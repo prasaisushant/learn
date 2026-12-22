@@ -113,6 +113,48 @@ anywhere.
 A new directory has a link count of 2 on ext4: its name in the parent, and the
 `.` inside it. Each subdirectory adds one more through its `..`.
 
+To find all names of one file, let `find` compare the inode. `-samefile a` means "the same inode as
+`a`", and `-xdev` keeps the search on one filesystem, because a hard link cannot leave it:
+
+```bash
+sudo find / -xdev -samefile a
+```
+
+### Replace a file safely
+
+If you write directly into `app.conf`, a program that reads it at that moment gets half a file.
+Write the new version under another name, and then rename it:
+
+```console
+$ echo "port = 2" > app.conf.new
+$ mv app.conf.new app.conf
+$ cat app.conf
+port = 2
+```
+
+A rename inside one filesystem changes only the name in the directory, in a single step. A reader
+gets the complete old file or the complete new file, never a mixture. This is called **atomic**.
+Between two filesystems, `mv` must copy the data, so it is not atomic. That is why the new file
+belongs in the same directory.
+
+If the file must also survive a power cut, run `sync app.conf.new` before the `mv`. It waits until
+the data is really on the disk.
+
+The same trick switches a symbolic link. Programs use the path `current`, and you change where it
+points:
+
+```console
+$ readlink current
+releases/1
+$ ln -s releases/2 new
+$ mv -T new current
+$ readlink current
+releases/2
+```
+
+`readlink` prints where a link points. Without `-T`, `mv` would follow `current` and put `new`
+**inside** the directory `releases/1`.
+
 ### Deleting
 
 `rm` calls `unlink`, which removes a name. That needs write permission on the
@@ -139,6 +181,43 @@ shows the space used. Virtual machine images often look like this.
 They disagree when a deleted file is still open, when a directory is hidden under
 a mount point, or when `du` lacks permission to read something. ext4 also
 reserves 5% of blocks for root by default, so ordinary users reach 100% earlier.
+
+The first two cases have their own commands:
+
+- **Deleted but still open:** `sudo lsof +L1` lists open files that have no name left. Restart the program that holds the file, and the space comes back.
+- **Hidden under a mount point:** if `/data` had files before a disk was mounted there, they still use space, but you cannot see them. Show the root filesystem a second time in another place, without the disks mounted on it:
+
+```bash
+sudo mkdir -p /mnt/root
+sudo mount --bind / /mnt/root
+sudo du -sh /mnt/root/data
+sudo umount /mnt/root
+```
+
+To see which directory is big, let `du` stop one level down and sort by size:
+
+```bash
+sudo du -xh --max-depth=1 /var | sort -rh | head
+```
+
+`-x` stays on one filesystem, `-h` prints sizes such as `2.1G`, and `sort -rh` understands these
+sizes and puts the biggest first.
+
+#### "No space left", but there is space
+
+A filesystem can run out of two things: blocks for data, and inodes. Each file needs one inode, and
+ext4 fixes their number when the filesystem is created. Millions of tiny files use up all inodes
+while many blocks are still free. `df -h` shows the blocks, and `df -i` shows the inodes.
+`sudo du --inodes -d 3 /var | sort -n | tail -3` shows which directories hold the most files. XFS
+creates inodes when it needs them, so it has this problem much less.
+
+A **disk quota** can also stop you. It is a limit for one user or group, and writing fails for that
+user only.
+
+#### Separate filesystems as a fence
+
+When `/var/log` is its own filesystem, a log that grows without end can fill only that one. The
+database on another filesystem keeps working.
 
 ### Main directories
 

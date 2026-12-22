@@ -439,6 +439,18 @@ list, and then remove the `echo`:
 for f in *.log; do echo cp -- "$f" "${f%.log}.bak"; done
 ```
 
+You can send the output of the **whole loop** to one file. `>` writes output into a file, and the
+[next section](#streams-redirection-and-pipes) explains it fully. Put it after `done`:
+
+```bash
+for f in *.log; do
+  echo "found $f"
+done > report.txt
+```
+
+If you put `> report.txt` after the `echo` inside the loop, each round opens the file again and
+empties it. Only the last line would be left.
+
 An `if` runs commands only when a test succeeds:
 
 ```bash
@@ -594,8 +606,31 @@ adds to the end.
 
 #### Who opens the file?
 
-In `cmd > file`, the **shell** opens the file, with your rights, before it starts `cmd`. The
-program does not know about the file. This matters when `cmd` has more rights than you.
+In `cmd > file`, the **shell** opens the file before it starts `cmd`. The program does not know
+about the file. This explains a famous problem with `sudo`, which runs one command as the
+administrator, called root:
+
+```console
+$ sudo echo 1 > /etc/test
+bash: /etc/test: Permission denied
+```
+
+You used `sudo`, so why is it denied? Look at the order:
+
+1. **Your** shell reads the line and sees `> /etc/test`.
+2. Your shell tries to open `/etc/test`. It runs as you, and you may not write in `/etc`.
+3. It stops here. `sudo` was never started.
+
+`sudo` applies only to `echo`, and `echo` needs no special rights. The part that needs them is the
+opening of the file. So let a program open the file, and start **that program** with `sudo`:
+
+```console
+$ echo 1 | sudo tee /etc/test
+1
+```
+
+`tee` reads its input, writes it to the file, and also prints it. Here `tee` runs as root and
+opens the file itself, so it works. `tee -a` adds to the end, like `>>`.
 
 #### A trap: reading and writing the same file
 
@@ -768,6 +803,26 @@ $ false | true; echo $?
 
 To see the code of every part, print `"${PIPESTATUS[@]}"` directly after the pipeline.
 
+### Windows line endings
+
+A line in a text file ends with an invisible character. Linux uses one, "new line". Windows uses
+two, "carriage return" and "new line". If you edit a script on Windows, the extra character stays
+at the end of each line. Linux then takes it as part of the text and looks for a program with that
+character in its name.
+
+You cannot see it with `cat`, but `cat -A` shows it as `^M`. `$` marks the end of the line:
+
+```console
+$ cat -A w.sh
+echo hi^M$
+$ file w.sh
+w.sh: ASCII text, with CRLF line terminators
+$ sed -i 's/\r$//' w.sh
+```
+
+The last command repairs the file. `\r` is the carriage return, and `$` is the end of the line, so
+it means "replace a carriage return at the end with nothing".
+
 ### A safe start for scripts
 
 By default, a script **continues after an error**. This one tries to enter a directory
@@ -807,6 +862,71 @@ An example for `-u`: a script contains `rm -r "$DIRR/tmp"`, but the variable is 
 
 This line does not catch everything. `-e` ignores failures inside `if`, `while`, `&&` and
 `||`, because there you are testing the result yourself.
+
+### Find the fault in a script
+
+Somebody gives you a script that does not work, and you did not write it. Go in this order.
+
+**Step 1. Look at the first line.** It is called the interpreter line, and it says which program
+reads the script. Does that program exist?
+
+```console
+$ head -1 i.sh
+#!/usr/bin/evn bash
+$ ./i.sh
+bash: ./i.sh: /usr/bin/evn: bad interpreter: No such file or directory
+```
+
+The missing file is not `i.sh` but `/usr/bin/evn`, a typing error for `/usr/bin/env`.
+
+**Step 2. Check the syntax with `bash -n`.** Bash reads the script but does not run anything, so
+this is always safe:
+
+```console
+$ bash -n bad.sh
+bad.sh: line 3: syntax error: unexpected end of file from `if' command on line 1
+```
+
+Here an `if` was opened in line 1 and never closed with `fi`. No output means that the syntax is
+fine.
+
+**Step 3. Watch it run with `bash -x`.** Bash prints every command just before it runs it, with the
+**real values** in place of the variables. This script should say "many files" for a directory with
+three files, but it does not:
+
+```bash
+#!/usr/bin/env bash
+dir=$1
+total=$(ls $dir | wc -l)
+if [ $total -gt 2 ]; then
+  echo "many files"
+fi
+```
+
+```console
+$ bash -x count.sh "my logs"
++ dir='my logs'
+++ ls my logs
+++ wc -l
+ls: cannot access 'my': No such file or directory
+ls: cannot access 'logs': No such file or directory
++ total=0
++ '[' 0 -gt 2 ']'
+```
+
+How to read this:
+
+1. A line with `+` is a command that Bash ran. `++` is a command inside `$( )`.
+2. A line without `+` is normal output or an error.
+3. Go down until a value is not what you expect. `total=0` is wrong, so the fault is just above it.
+4. `ls my logs` has two names instead of one. The quotes around `$dir` are missing.
+
+With `ls "$dir"`, the trace shows `ls 'my logs'`, then `total=3`, then `many files`.
+
+`bash -x` **really runs** the script. If the script deletes or changes things, use a test machine.
+
+**Step 4. Look at the exit code.** Put `echo "code: $?" >&2` directly after the command that you
+suspect. The table in [Exit codes](#exit-codes) tells you what the number means.
 
 ### Finding help offline
 
@@ -950,7 +1070,7 @@ than one fault.
 
 The error is `/bin/bash^M: bad interpreter`, with exit code 126. `^M` is a
 carriage return: the file has Windows line endings, so the kernel looks for a
-program called `bash\r`. `file errors.sh` confirms it with "CRLF line
+program called `bash\r`. See [Windows line endings](#windows-line-endings). `file errors.sh` confirms it with "CRLF line
 terminators". Fix it with `sed -i 's/\r$//' errors.sh`.
 
 Now it runs but shows two more faults:
@@ -1037,21 +1157,21 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **"Quotes are only for strings with spaces."** They also stop wildcards and empty values causing damage.
 - **"The script printed nothing, so it worked."** Check `$?`.
 - **"`&&` and `;` are the same."** `;` always continues. `&&` continues only after success.
-- **Reading `ls` output in scripts.** Use wildcards or `find -print0`.
+- **Reading `ls` output in scripts.** It breaks at spaces. Use `for f in *`.
 
 ## In production
 
-- **Containers:** many images have only `sh`, which is `dash` or BusyBox. Arrays and `[[ ]]` do not work there.
+- **Containers:** many images have only `sh`, a smaller shell than Bash. Some Bash features, such as `[[ ]]`, do not work there.
 - **Kubernetes:** a container with exit code 137 was killed with SIGKILL, often for using too much memory. Code 127 means the command in the manifest does not exist in the image.
 - **CI:** a step fails only when its shell returns non-zero. A pipeline without `pipefail` can hide a failed test.
 
 ## Oral questions
 
 1. *What happens when I type `ls *.log` and press Enter?* Strong answer: the shell expands the wildcard, finds `ls` in `PATH`, creates a process, runs the program, waits and stores the exit code. `ls` never sees the `*`.
-2. *Why does redirection with sudo fail?* Strong answer: the shell opens the file before sudo starts.
-3. *What are the limits of `set -e`?* Strong answer: ignored in conditions and in most of a pipeline, and it surprises people in functions called from `if`.
-4. *How do you debug a script you did not write?* Strong answer: `bash -n` for syntax, `bash -x` to trace, then check the interpreter line, variables and exit codes.
-5. *How do you handle file names safely?* Strong answer: quoting, wildcards, `--`, and zero-byte separators.
+2. *Why does redirection with sudo fail?* Strong answer: the shell opens the file before sudo starts, with your rights. `| sudo tee file` lets a program with root rights open it. ([Who opens the file?](#who-opens-the-file))
+3. *What does `set -euo pipefail` protect you from?* Strong answer: each of the three parts with an example. ([A safe start for scripts](#a-safe-start-for-scripts))
+4. *How do you debug a script you did not write?* Strong answer: the first line, `bash -n` for the syntax, `bash -x` to see real values, the first wrong value, then exit codes. ([Find the fault in a script](#find-the-fault-in-a-script))
+5. *How do you handle file names with spaces safely?* Strong answer: double quotes, `*` instead of `$(ls)`, and `--` before the names. ([Quoting](#quoting), [Loops and conditions](#loops-and-conditions))
 
 ## Cheat sheet
 
@@ -1061,7 +1181,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Both streams to a file | `cmd > f 2>&1` |
 | Count values | `sort \| uniq -c \| sort -rn` |
 | Exit codes of a pipeline | `echo "${PIPESTATUS[@]}"` |
-| Trace a script | `bash -x script.sh` |
+| Check a script without running it | `bash -n script.sh` |
+| Watch a script run | `bash -x script.sh` |
+| Write a file as root | `cmd \| sudo tee file` |
 | Find text in files | `grep -rn 'text' dir` |
 | Find large files | `find / -xdev -size +100M 2>/dev/null` |
 | Search the manual | `man -k word` |
