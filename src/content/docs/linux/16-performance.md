@@ -217,6 +217,39 @@ later. A program can demand that each write is on the disk before it continues, 
 the service up, change one thing at a time, and repeat. Look at percentiles. "99% of requests are faster
 than 200 ms" says more than an average, because an average hides the slow ones.
 
+### Waiting is invisible in a CPU profile
+
+`perf` shows where a program **uses** the CPU. Many slow programs do the opposite: they wait. For a disk, a lock, or a database. Then
+the CPU is idle, and the profile shows nothing special.
+
+| Question | Tool |
+| --- | --- |
+| Does the process use the CPU or wait? | `pidstat -p PID 1`. Low `%CPU` with slow answers means that it waits |
+| What does each thread wait for? | `sudo cat /proc/PID/task/*/wchan`, or `ps -Lo tid,stat,wchan:30 -p PID` |
+| Which system call takes long? | `sudo strace -f -T -p PID`. `-T` prints the time of each call |
+| How long do the calls take in total? | `sudo strace -c -f -p PID`, stop with Ctrl+C |
+
+`futex` means that it waits for a lock of another thread, `epoll_wait` for the next request, and `read` or `recvfrom` on a socket for
+the answer of another service.
+
+### Latency, throughput and the queue
+
+Three numbers describe each part of a system: how long one job takes, how many jobs per second it does, and how busy it is. They are
+connected. Near 100% use, the waiting time grows very fast:
+
+| Busy | Waiting time compared with the work itself |
+| --- | --- |
+| 50% | about 1 × |
+| 80% | about 4 × |
+| 90% | about 9 × |
+| 95% | about 19 × |
+
+This is a simple model with one queue, and random arrival of jobs. But the form of the curve is real. So a server with 90% use is not "well used". It has no
+reserve, and a small peak makes it slow. Also look at the slowest requests (the 99th percentile), and not at the average. An average of 50 ms can hide
+that one of 100 users waits for 5 seconds.
+
+More about memory, the page cache and NUMA is on the page [Memory](/linux/23-memory/).
+
 ## Worked example
 
 **Problem:** an API answers in 900 ms. It normally takes 50 ms.

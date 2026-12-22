@@ -223,6 +223,98 @@ This gives you three things: rarely used services use no memory until somebody n
 connections wait during a restart instead of failing, and the program can use a low port without
 root. The program must support it, because it receives an open socket.
 
+### Templates: one file, many services
+
+You need the same service three times, with different names. Do not copy the file. Write a **template**. Its name ends
+with `@`:
+
+```ini
+# /etc/systemd/system/say@.service
+[Unit]
+Description=Say hello to %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/echo hello from %i
+```
+
+```console
+$ sudo systemctl daemon-reload
+$ sudo systemctl start say@mia say@ben
+$ journalctl -u 'say@*' -o cat
+Starting say@mia.service - Say hello to mia...
+hello from mia
+...
+hello from ben
+```
+
+What you write after `@` replaces `%i` in the file. You already use such a unit: `getty@tty1.service` is the login on
+the first console. A typical use is `EnvironmentFile=/etc/app/%i.env`, with one file for each instance.
+
+| Placeholder | Becomes |
+| --- | --- |
+| `%i` | The text after `@` |
+| `%n` | The full name of the unit |
+| `%H` | The host name |
+| `%t` | `/run` |
+
+Names that stand for a path are written differently: `systemd-escape --path /srv/my-data` prints `srv-my\x2ddata`.
+You need this for `.mount` units, whose name must be the path.
+
+### Path and socket units
+
+A **path unit** starts a service when a file appears:
+
+```ini
+# /etc/systemd/system/import.path     (starts import.service)
+[Path]
+PathExistsGlob=/srv/inbox/*
+
+[Install]
+WantedBy=multi-user.target
+```
+
+The service must move or delete the file. If the file stays, systemd starts the service again and again, until it
+stops with `start-limit-hit`.
+
+A **socket unit** listens on a port **instead of** the program. The program starts with the first connection. Ubuntu
+uses this for SSH (`ssh.socket`). So on Ubuntu, a changed `Port` in `sshd_config` needs `sudo systemctl daemon-reload` and
+`sudo systemctl restart ssh.socket`.
+
+### Units for one user, and one-time timers
+
+You can have your own services without root. Put the file into `~/.config/systemd/user/` and add `--user` to each command:
+
+```bash
+systemctl --user daemon-reload
+systemctl --user enable --now mine.service
+journalctl --user -u mine
+```
+
+They stop when you log out. `sudo loginctl enable-linger NAME` lets them run without a login, also after a reboot.
+
+"Run this once in 30 minutes" needs no file at all:
+
+```console
+$ sudo systemd-run --unit=lab-once --on-active=30min /usr/bin/touch /var/tmp/once
+Running timer as unit: lab-once.timer
+Will run service as unit: lab-once.service
+```
+
+This is useful before a risky change of a firewall: plan a command that removes the rules, and stop the timer when all is well.
+Timers can be up to one minute late. If you need more precision, add `--timer-property=AccuracySec=1s`.
+
+### Check a unit before you use it
+
+```bash
+systemd-analyze verify /etc/systemd/system/app.service
+systemctl cat app.service            # the file and all drop-ins that apply
+systemctl show app.service -p Restart -p User
+```
+
+`verify` finds typing errors, wrong paths and missing units. Without it, systemd only writes a warning such as `Unknown key`
+to the log and ignores the line.
+
 ## Worked example
 
 **Problem:** `lab-web` does not answer after a configuration change.

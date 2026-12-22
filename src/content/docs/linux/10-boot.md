@@ -166,12 +166,9 @@ wait for the mount, and fail without it:
 RequiresMountsFor=/data
 ```
 
-**A lost root password.** In the GRUB menu, press `e`, add `init=/bin/bash` to the line that starts
-with `linux`, and boot with Ctrl+X. You get a root shell before any login. Then make the root
-filesystem writable with `mount -o remount,rw /`, run `passwd`, then `sync`, and restart with
-`reboot -f`. (Not tested on 26.04 for these notes.)
-Everybody who reaches the console can do this, so protect the console, set a GRUB password or encrypt
-the disk.
+**A lost root password.** You can change it from the GRUB menu, before any login. The steps are in
+[When you get no shell that way](#when-you-get-no-shell-that-way). On a system with SELinux, also run `touch /.autorelabel`
+before the restart, because the changed `/etc/shadow` has lost its label.
 
 ## Worked example
 

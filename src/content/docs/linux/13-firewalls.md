@@ -261,6 +261,22 @@ used connection tracking.
 **Remove one rule or table.** `iptables -D INPUT 2` deletes rule 2, as numbered by
 `--line-numbers`. `nft delete table inet NAME` removes a whole nftables table.
 
+### See the connections that the firewall knows
+
+The rule `ct state established` uses a table of connections. You can look at it:
+
+```bash
+sudo apt install conntrack
+sudo conntrack -L                      # all known connections
+sudo conntrack -L -p tcp --dport 443   # only some of them
+sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
+```
+
+What happens when this table is full is described [above](#save-rules-and-do-not-lock-yourself-out).
+
+A trap: when you add a rule that blocks a client, its **open** connection continues, because it is already in the table. Delete
+it with `sudo conntrack -D -s ADDRESS`.
+
 ## Worked example
 
 **Problem:** port 8080 on a server times out from a client. Is it the firewall?

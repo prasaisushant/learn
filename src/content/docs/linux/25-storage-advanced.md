@@ -1,0 +1,538 @@
+---
+title: RAID, encryption, quotas and NFS
+description: Survive a dead disk, take and restore snapshots, encrypt a disk, repair a filesystem, limit users and share directories.
+sidebar:
+  label: Advanced storage
+  order: 9.5
+---
+
+*Tested on Ubuntu 26.04.1 LTS with mdadm, cryptsetup, LVM and the kernel NFS server. All disks in the
+examples are files, so nothing can happen to your real data.*
+
+## Why this matters
+
+One of the two disks in a mirror dies. Nobody notices, because everything still works. Four months later
+the second disk dies, and the data is gone. The mirror did its job. What was missing was a person who could
+read one line in `/proc/mdstat`, and an alarm. This page shows what happens when storage fails, before it
+happens to you.
+
+## Objectives
+
+After this page you can:
+
+- read the state of a RAID and replace a dead disk
+- go back to an earlier state with an LVM snapshot
+- encrypt a disk and explain what this protects against
+- repair a filesystem that does not mount
+- limit how much space a user can use
+- share a directory with NFS and explain `root_squash`
+
+## Prerequisites
+
+- [Storage](/linux/09-storage/), especially partitions, `fstab` and LVM
+
+## Mental model
+
+Storage in Linux is a stack. Each layer takes a block device from below and gives a new block device to
+the layer above. No layer knows what the others do.
+
+```mermaid
+flowchart TB
+  D1[Disk 1] --> R
+  D2[Disk 2] --> R["RAID: /dev/md0<br/>survives a dead disk"]
+  R --> L["LUKS: /dev/mapper/safe<br/>unreadable without a key"]
+  L --> V["LVM: /dev/vg/data<br/>flexible size, snapshots"]
+  V --> F["Filesystem: ext4 or XFS<br/>names, owners, quotas"]
+  F --> N["NFS: the same files<br/>for other machines"]
+```
+
+You can leave out any layer. When something fails, `lsblk` shows your stack. Then check from the bottom to the top.
+
+## In depth
+
+### Practice disks
+
+A **loop device** makes a file look like a disk:
+
+```bash
+sudo truncate -s 200M /var/tmp/disk1.img
+sudo losetup -f --show /var/tmp/disk1.img
+```
+
+`-f` takes the first free loop device, and `--show` prints its name, for example `/dev/loop3`.
+`sudo losetup -d /dev/loop3` removes it. In the examples below, `/dev/loop31` to `/dev/loop34` are such
+practice disks.
+
+### RAID: create a mirror
+
+```console
+$ sudo mdadm --create /dev/md0 --level=1 --raid-devices=2 /dev/loop31 /dev/loop32
+$ cat /proc/mdstat
+Personalities : [raid1]
+md0 : active raid1 loop32[1] loop31[0]
+      203776 blocks super 1.2 [2/2] [UU]
+      [==>..................]  resync = 12.5% (25600/203776) finish=0.1min speed=25600K/sec
+```
+
+How to read it:
+
+1. `active raid1` with two members, `loop31` and `loop32`.
+2. `[2/2]`: two disks should be there, and two are there.
+3. `[UU]`: each `U` is one disk that is **up**.
+4. `resync`: the mirror copies the first disk to the second one. You can already use it.
+
+Now use `/dev/md0` like any disk: `mkfs.ext4 /dev/md0`, then mount it.
+
+### RAID: a disk dies
+
+We mark one disk as broken. A real disk does this by itself after errors.
+
+```console
+$ sudo mdadm /dev/md0 --fail /dev/loop32
+$ cat /proc/mdstat
+md0 : active raid1 loop32[1](F) loop31[0]
+      203776 blocks super 1.2 [2/1] [U_]
+```
+
+`(F)` means failed. **`[U_]` is the sign to remember**: one disk is missing. The files are still there, and
+programs notice nothing. That is why nobody looks.
+
+Replace the disk in three steps:
+
+```console
+$ sudo mdadm /dev/md0 --remove /dev/loop32
+mdadm: hot removed /dev/loop32 from /dev/md0
+$ sudo mdadm /dev/md0 --add /dev/loop33
+mdadm: added /dev/loop33
+$ cat /proc/mdstat
+md0 : active raid1 loop33[2] loop31[0]
+      203776 blocks super 1.2 [2/2] [UU]
+```
+
+`sudo mdadm --detail /dev/md0` shows more, for example `State : clean` and the role of each disk.
+
+On a real server, also do this:
+
+- **Before you pull a disk, be sure which one it is.** `ls -l /dev/disk/by-id/` shows the serial numbers, which are also printed on the disks. Pulling the healthy one ends the array.
+- Create the same partitions on the new disk first. If you boot from the mirror, install the boot loader on it too.
+- Save the array: `sudo mdadm --detail --scan | sudo tee -a /etc/mdadm/mdadm.conf`, and then `sudo update-initramfs -u`.
+- Set `MAILADDR` in `mdadm.conf`, or watch `/proc/mdstat` with your monitoring.
+- Let the monthly check run. It reads all blocks and finds bad ones **before** you need them.
+
+**Why RAID 5 is risky with large disks:** after one disk has failed, the array must read all the other
+disks completely to build the new one. That takes many hours, and one more failure in this time ends it.
+Use RAID 6 or RAID 10 for large disks.
+
+### Is the disk dying? SMART
+
+Disks count their own errors. *(Not tested here, because a virtual machine has no real disk.)*
+
+```bash
+sudo apt install smartmontools
+sudo smartctl -H /dev/sda           # the disk's own verdict
+sudo smartctl -a /dev/sda           # all values
+sudo smartctl -t short /dev/sda     # start a self-test
+```
+
+Look at `Reallocated_Sector_Ct`, `Current_Pending_Sector` and `Offline_Uncorrectable`. If one of them is not
+0 and grows, replace the disk. For NVMe disks, look at `Percentage Used` and `Media and Data Integrity
+Errors`. "PASSED" does not mean healthy: many disks die with it. Errors such as `I/O error` in `sudo dmesg`
+count more.
+
+### LVM snapshots: go back in time
+
+A snapshot keeps the state of a volume at one moment. This is useful before an upgrade.
+
+```console
+$ cat /mnt/r/f
+v1
+$ sudo lvcreate -s -L 20M -n snap /dev/vgx/data
+$ echo v2 | sudo tee /mnt/r/f
+```
+
+`-s` means snapshot, and `-L 20M` is the space for **changes**. What happened with the block of file `f`?
+
+1. We created the snapshot. Nothing was copied, so it took no time.
+2. We changed the file. **Before** LVM wrote the new block, it copied the old one into the space of the snapshot.
+3. The snapshot shows the old block, and the volume the new one.
+
+```console
+$ sudo mount -o ro /dev/vgx/snap /mnt/s
+$ cat /mnt/s/f
+v1
+$ sudo lvs
+  LV   VG  Attr       LSize   Pool Origin Data%
+  data vgx owi-aos--- 100.00m
+  snap vgx swi-aos---  20.00m      data   0.08
+```
+
+`Data%` shows how full the snapshot is. At 100% it becomes useless, so watch it. If the filesystem is XFS,
+add `nouuid` to the mount options, because the original has the same UUID.
+
+To go back, unmount both and merge the snapshot into the volume:
+
+```console
+$ sudo umount /mnt/r /mnt/s
+$ sudo lvconvert --merge /dev/vgx/snap
+  Merging of volume vgx/snap started.
+  vgx/data: Merged: 100.00%
+$ sudo mount /dev/vgx/data /mnt/r
+$ cat /mnt/r/f
+v1
+```
+
+If you want to **keep** the change instead, delete the snapshot with `sudo lvremove /dev/vgx/snap`.
+A forgotten snapshot makes each write slower. For a database, a snapshot has the state "as after a power
+failure". The database can normally repair that, but its own backup tool is safer.
+
+### Encrypt a disk with LUKS
+
+```console
+$ sudo cryptsetup luksFormat /dev/loop34
+$ sudo cryptsetup open /dev/loop34 safe
+$ lsblk /dev/loop34
+NAME   MAJ:MIN RM  SIZE RO TYPE  MOUNTPOINTS
+loop34   7:34   0  200M  0 loop
+└─safe 252:0    0  184M  0 crypt
+$ sudo mkfs.ext4 /dev/mapper/safe
+```
+
+1. `luksFormat` **destroys all data** on the disk and asks for a passphrase. It creates a random key for the data, and stores it encrypted in the header.
+2. Your passphrase only opens this key. That is why you can change the passphrase without encrypting the disk again.
+3. `open` creates `/dev/mapper/safe`. What you write there arrives encrypted on the disk.
+4. The first 16 MB are the header. So the new device is a little smaller.
+
+```bash
+sudo cryptsetup status safe                                   # is it open, and with which cipher?
+sudo cryptsetup luksDump /dev/loop34                          # header and key slots
+sudo cryptsetup luksAddKey /dev/loop34                        # a second passphrase
+sudo cryptsetup luksHeaderBackup /dev/loop34 --header-backup-file header.img
+sudo cryptsetup close safe
+```
+
+If the header is damaged, **all data is lost**, even with the correct passphrase. Keep a backup of the
+header in a safe place.
+
+| Encryption of a disk protects against | It does not protect against |
+| --- | --- |
+| A stolen server or laptop that is off | An attacker on the running system |
+| Data on a disk that you send back or throw away | `rm`, ransomware, a stolen backup |
+
+For a mount at boot, add a line to `/etc/crypttab` (`name UUID=... none luks`) and one to `fstab`. The server
+then waits for the passphrase at each boot. `systemd-cryptenroll` can store a key in the TPM chip, and
+`clevis` can ask a server in your network.
+
+### Repair a filesystem
+
+We overwrote the start of an ext4 filesystem. Now it does not mount:
+
+```console
+$ sudo mount /dev/loop32 /mnt/r
+mount: /mnt/r: wrong fs type, bad option, bad superblock on /dev/loop32, missing codepage or helper program, or other error.
+$ sudo e2fsck -y /dev/loop32
+/dev/loop32: ***** FILE SYSTEM WAS MODIFIED *****
+$ sudo mount /dev/loop32 /mnt/r
+```
+
+The **superblock** is the first page of the book: size, number of files, state. ext4 keeps copies of it,
+and `e2fsck` used one of them.
+
+Before you do this on real data, follow this order:
+
+1. **Unmount it.** Repairing a mounted filesystem destroys it. For the root filesystem, use the rescue mode or a live system.
+2. **Look at the disk.** If `sudo dmesg` shows `I/O error`, copy the disk to a healthy one first. The tool is `ddrescue`.
+3. **Test without changes:** `sudo e2fsck -n /dev/X`.
+4. Then repair: `sudo e2fsck -f /dev/X`. `-y` answers yes to all questions.
+5. Look into `lost+found`. Files without a name are there, and their name is their inode number.
+
+For XFS, the command is `sudo xfs_repair -n /dev/X` to test, and without `-n` to repair.
+
+| | ext4 | XFS |
+| --- | --- | --- |
+| Grow | `resize2fs /dev/X`, also mounted | `xfs_growfs /mountpoint`, only mounted |
+| Shrink | Yes, unmounted | Not in practice. Copy to a smaller one |
+| Number of inodes | Fixed at creation | Grows as needed |
+| Typical use | Ubuntu, Debian | Red Hat, very large files and disks |
+
+ext4 reserves 5% of the space for root, so that a full disk does not stop the system. On a data disk of
+10 TB, this is 500 GB. `sudo tune2fs -m 1 /dev/X` reduces it to 1%.
+
+### Quotas: a limit for each user
+
+```console
+$ sudo mkfs.ext4 -O quota /dev/loop32
+$ sudo mount -o usrquota /dev/loop32 /mnt/r
+$ sudo setquota -u student 5M 10M 0 0 /mnt/r
+$ dd if=/dev/zero of=/mnt/r/big bs=1M count=20
+dd: IO error: Disk quota exceeded
+$ sudo repquota /mnt/r
+                        Space limits                File limits
+User            used    soft    hard  grace    used  soft  hard  grace
+----------------------------------------------------------------------
+root      --     20K      0K      0K              2     0     0
+student   +-  10240K   5120K  10240K  7days       1     0     0
+```
+
+The four numbers of `setquota` are: soft and hard limit for space, then soft and hard limit for the number
+of files. `0` means no limit.
+
+- The **hard** limit can never be passed.
+- The **soft** limit can be passed for the grace time, here 7 days. After that, it works like a hard limit.
+- The first `+` in `+-` says that the user is over the soft limit for space.
+
+So "I cannot write, but `df` shows free space" has one more possible reason: a quota. The error text says so.
+On 26.04, the quota tools also print `Cannot stat() mounted device tmpfs`. You can ignore this.
+
+### NFS: share a directory
+
+On the server:
+
+```bash
+sudo apt install nfs-kernel-server
+sudo mkdir -p /srv/nfs /etc/exports.d
+echo '/srv/nfs 192.0.2.0/24(rw,sync,no_subtree_check)' | sudo tee /etc/exports.d/data.exports
+sudo exportfs -ra
+sudo exportfs -v
+```
+
+`exportfs -ra` reads the files again, and `-v` shows what is shared. There must be **no space** between the
+network and the bracket. With a space, the options would apply to the whole world.
+
+On the client:
+
+```bash
+sudo apt install nfs-common
+sudo mount -t nfs server.example.com:/srv/nfs /mnt/nfs
+```
+
+Our test used the same machine as server and client, with the address `127.0.0.1`:
+
+```console
+$ sudo touch /mnt/nfs/x
+touch: cannot touch '/mnt/nfs/x': Permission denied
+```
+
+Root is not allowed to write? This is **`root_squash`**, and it is the default. The server treats root of
+the client as the user `nobody`. Otherwise, anybody with root on a laptop would have root rights on the
+files of the server. Do not turn it off with `no_root_squash`. Give the directory to a normal user or group.
+
+Three more facts prevent most NFS problems:
+
+| Fact | Consequence |
+| --- | --- |
+| NFS compares **numbers**, not names | User 1001 is Mia on one machine and Ben on the other. Use the same IDs everywhere |
+| A `hard` mount (the default) waits forever for a dead server | Programs hang in state `D`, even `ls` and `df`. This protects your data. Find the cause at the server or in the network |
+| The normal mode has no encryption, and trusts the address of the client | Use it only in a trusted network, or with Kerberos (`sec=krb5p`), or through a VPN |
+
+In `fstab`, use `_netdev,nofail`, so that a missing server does not stop the boot:
+
+```text
+server.example.com:/srv/nfs /mnt/nfs nfs _netdev,nofail,x-systemd.automount 0 0
+```
+
+`x-systemd.automount` mounts it at the first access.
+
+### Other kinds of storage
+
+- **iSCSI and Fibre Channel** give you a block device from the network. You create the filesystem yourself. Never mount a normal filesystem on two machines at the same time: both would destroy it. **Multipath** (`multipath -ll`) joins several cables to the same disk into one device.
+- **Btrfs and ZFS** contain RAID, volumes, snapshots and checksums in one system. Checksums find data that a disk returned wrong without an error.
+- **LVM thin** volumes promise more space than there is. Watch the pool. When it is full, all its volumes stop.
+- **SSDs** want to know which blocks are free. Ubuntu runs `fstrim` every week with `fstrim.timer`.
+
+## Worked example
+
+**Problem:** the RAID alarm reports `[U_]` on a database server at 5 PM. What do you do, and in which order?
+
+1. **Is the data safe now?** `cat /proc/mdstat` shows that one disk still works. The service runs. There is no reason to act in panic.
+2. **Is there a good backup of today?** Check it now. If the second disk also dies tonight, this is all you have.
+3. **Why did it fail?** `sudo dmesg` shows I/O errors for `sdb`. `smartctl -a /dev/sdb` shows a growing number of reallocated sectors. It is the disk, not the cable.
+4. **Is the other disk healthy?** Check `sda` with `smartctl` too. Both are often from the same delivery and have the same age.
+5. **Which disk is it physically?** Note the serial number of `sdb` from `/dev/disk/by-id/`.
+6. **Replace it:** `--fail` if it is not yet marked, `--remove`, change the disk, create the partitions, `--add`.
+7. **Watch the rebuild** with `watch cat /proc/mdstat`. The database is slower during this time. `/proc/sys/dev/raid/speed_limit_max` limits the speed if it hurts too much.
+8. **At the end**, `[UU]` and a test of the boot loader on the new disk.
+
+## Demo lab
+
+You need `sudo apt install mdadm quota`. Files are in
+[`labs/linux/25-storage-advanced`](https://github.com/prasaisushant/learn/tree/main/labs/linux/25-storage-advanced).
+
+1. `sudo ./setup.sh`. Expected: `Mirror /dev/md/lab is mounted on /mnt/lab-raid. Spare part: /dev/loop43`.
+2. `cat /proc/mdstat`. Expected: `loop41` and `loop42` with `[UU]`. The kernel may call the array `md127`.
+3. Write a file: `echo safe | sudo tee /mnt/lab-raid/f`.
+4. `sudo mdadm /dev/md/lab --fail /dev/loop42`, then look at `/proc/mdstat`. Expected: `[U_]`, and `cat /mnt/lab-raid/f` still works.
+5. Remove `loop42`, add `loop43` and look again. Expected: a short `recovery` line and then `[UU]`.
+6. `sudo setquota -u lab-writer 5M 10M 0 0 /mnt/lab-raid`, then `sudo -u lab-writer dd if=/dev/zero of=/mnt/lab-raid/data/x bs=1M count=20`. Expected: `Disk quota exceeded`.
+7. `sudo ./teardown.sh`. Run `setup.sh` again before the break-fix scenario.
+
+## Exercises
+
+**Recall**
+
+1. What does `[U_]` mean in `/proc/mdstat`?
+2. What is the difference between a soft and a hard quota?
+3. What does `root_squash` do?
+
+**Apply**
+
+4. Replace the failed disk `/dev/sdb1` in `/dev/md0` with `/dev/sdc1`.
+5. Create a snapshot `before-upgrade` with 5 GB for `/dev/vg0/root`.
+6. Share `/srv/media` read-only with the network 198.51.100.0/24.
+
+**Troubleshoot**
+
+7. A snapshot from last month shows `Data%` 100. Can you go back to it?
+8. `df` hangs, and you cannot stop it with Ctrl+C. What is the likely cause?
+9. Files on an NFS mount belong to the wrong user. Why?
+
+**Design**
+
+10. A server has 8 disks of 16 TB for backups. Which RAID level?
+11. Should a cloud server have encrypted disks? Against whom does it help?
+12. Two web servers need the same uploaded files. Compare NFS, a block device on both, and object storage.
+
+<details>
+<summary>Solutions</summary>
+
+1. Two disks should be there, and one is missing. The array works without protection.
+2. The soft limit can be passed for a grace time. The hard limit cannot.
+3. The server treats root of the client as `nobody`.
+4. `sudo mdadm /dev/md0 --fail /dev/sdb1`, then `--remove /dev/sdb1`, then `--add /dev/sdc1`. Then watch `/proc/mdstat`.
+5. `sudo lvcreate -s -L 5G -n before-upgrade /dev/vg0/root`
+6. A line `/srv/media 198.51.100.0/24(ro,sync,no_subtree_check)` in a file in `/etc/exports.d/`, then `sudo exportfs -ra`.
+7. No. When the space for changes was full, the old blocks could no longer be kept, and the snapshot became invalid. Remove it.
+8. An NFS server does not answer, and the mount is `hard`. `df -l` shows only local filesystems. Check the server and the network.
+9. NFS uses the numbers of users. The same number belongs to another name on this machine.
+10. RAID 6: any two disks can fail, also during the long rebuild, and 6 of 8 disks are usable. RAID 10 is faster, but only half is usable.
+11. Yes. It helps against people who get the disk or a copy of it at the provider. It does not help against an attacker on the running server. Ask who holds the key.
+12. NFS is simple, but one more server that can fail. A block device on both machines destroys a normal filesystem. Object storage scales best, but the program must support it.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 20 minutes. Run `sudo ./break.sh` after `sudo ./setup.sh`.
+
+**What the user reports:** "The program lab-writer cannot save files on `/mnt/lab-raid`, but `df` shows that
+the disk is nearly empty." Fix it. Then find out if there is another problem with this storage that nobody
+has reported.
+
+<details>
+<summary>Solution</summary>
+
+1. `sudo -u lab-writer dd if=/dev/zero of=/mnt/lab-raid/data/new bs=1M count=20` says `Disk quota exceeded`. The text names the cause.
+2. `sudo repquota /mnt/lab-raid` shows a hard limit of 2048K for `lab-writer`.
+3. Remove or raise the limit: `sudo setquota -u lab-writer 0 0 0 0 /mnt/lab-raid`.
+4. The hidden problem: `cat /proc/mdstat` shows `loop42[1](F)` and `[U_]`. The mirror has only one disk left.
+5. `sudo mdadm /dev/md/lab --remove /dev/loop42`, then `sudo mdadm /dev/md/lab --add /dev/loop43`. After a moment, `/proc/mdstat` shows `[UU]`.
+6. Test: the `dd` command works.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? Type the file that shows the state of all software RAID arrays.
+= /proc/mdstat
+! `[UU]` is good, and `[U_]` means that a disk is missing.
+
+? One disk of a mirror has failed. What do the users notice?
++ Usually nothing
+- All files are gone
+- The filesystem is read-only
+! That is why you need an alarm.
+
+? Which RAID level survives any two failed disks?
+- RAID 0
+- RAID 5
++ RAID 6
+! RAID 10 survives two only if they are not in the same pair.
+
+? What does an LVM snapshot store at the moment when you create it?
+- A full copy of the volume
++ Nothing yet, and later the old blocks that are about to change
+- Only the names of the files
+! That is why it is created at once, and why it needs space later.
+
+? What happens when a snapshot is 100% full?
++ It becomes invalid
+- The volume stops
+- It grows by itself
+! Watch `Data%` in `lvs`.
+
+? The LUKS header is damaged, but you know the passphrase. Can you read the data?
+- Yes, always
++ No, unless you have a backup of the header
+- Yes, with `e2fsck`
+! The passphrase only opens the key in the header.
+
+? What must you do before `e2fsck` repairs a filesystem?
++ Unmount it
+- Delete the journal
+- Format it
+! Repairing a mounted filesystem destroys it.
+
+? A user gets an error when writing, but `df` shows free space. Which command shows limits for each user? Type it without `sudo` and without the path.
+= repquota
+~ quota
+! The error text is "Disk quota exceeded".
+
+? `sudo touch` on an NFS mount says "Permission denied". Which default is the reason? Type its name.
+~ root_squash
+! Root of the client becomes `nobody` on the server.
+
+? How does an NFS server with the normal security mode recognize a user?
+- By the password
+- By the name
++ By the number of the user
+! Use the same IDs on all machines.
+```
+
+## Common mistakes
+
+- **"We have RAID, so we need no backup."** RAID copies your `rm` to all disks at once.
+- **A RAID without an alarm.** The first failure is silent.
+- **Pulling the wrong disk.** Compare the serial number.
+- **`mkfs` or `luksFormat` on the wrong device.** Read `lsblk` again before you press Enter.
+- **Forgotten snapshots.** They fill up and slow down writes.
+- **`no_root_squash` to fix a permission problem.** Anybody with root on a client then has root rights on your files.
+- **A space in an exports line** between the network and the options.
+
+## In production
+
+- **Cloud:** the provider already mirrors the blocks of a disk. You do not need RAID 1 there. RAID 0 over several disks is sometimes used for speed. Snapshots of the provider are stored separately and are closer to a backup.
+- **Kubernetes:** a volume with `ReadWriteOnce` is a block device for one node, and `ReadWriteMany` is usually NFS or a similar system.
+- **Databases** want `hard` NFS mounts, or better no NFS. Read the documentation of the database first.
+- **Restore tests:** plan one every few months. Measure how long it takes. This number answers the question "when are we back?".
+
+## Oral questions
+
+1. *A disk in a RAID 1 fails. What do you do?* Strong answer: state, backup, cause, correct serial number, replace, watch the rebuild. ([RAID: a disk dies](#raid-a-disk-dies))
+2. *How does an LVM snapshot work, and why is it not a backup?* Strong answer: old blocks are copied before a change, limited space, same disks. ([LVM snapshots](#lvm-snapshots-go-back-in-time))
+3. *What does disk encryption protect against?* Strong answer: a disk in the wrong hands, not an attacker on the running system, and the header. ([Encrypt a disk](#encrypt-a-disk-with-luks))
+4. *A filesystem does not mount. Describe your steps.* Strong answer: `dmesg`, state of the disk, copy, test without changes, repair unmounted. ([Repair a filesystem](#repair-a-filesystem))
+5. *Why does `df` hang on a machine with an NFS mount?* Strong answer: hard mount, state `D`, why this is intended, where to look. ([NFS](#nfs-share-a-directory))
+
+## Cheat sheet
+
+| Task | Command |
+| --- | --- |
+| State of the RAID | `cat /proc/mdstat`, `sudo mdadm --detail /dev/md0` |
+| Replace a disk | `mdadm /dev/md0 --fail X`, `--remove X`, `--add Y` |
+| Health of a disk | `sudo smartctl -a /dev/sda` |
+| Create a snapshot | `sudo lvcreate -s -L 5G -n snap /dev/vg/data` |
+| Go back to it | `sudo lvconvert --merge /dev/vg/snap` |
+| Open an encrypted disk | `sudo cryptsetup open /dev/X name` |
+| Check ext4 without changes | `sudo e2fsck -n /dev/X` |
+| Set a quota | `sudo setquota -u USER SOFT HARD 0 0 /mnt` |
+| Show quotas | `sudo repquota /mnt` |
+| Reload and show NFS shares | `sudo exportfs -ra`, `sudo exportfs -v` |
+
+## Primary sources
+
+- [Linux kernel: RAID arrays](https://docs.kernel.org/admin-guide/md.html)
+- [cryptsetup: frequently asked questions](https://gitlab.com/cryptsetup/cryptsetup/-/wikis/FrequentlyAskedQuestions)
+- `man 8 mdadm`, `man 8 lvcreate`, `man 8 lvconvert`, `man 8 cryptsetup`, `man 8 e2fsck`
+- `man 8 setquota`, `man 5 exports`, `man 5 nfs`

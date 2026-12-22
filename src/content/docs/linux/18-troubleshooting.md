@@ -62,7 +62,7 @@ A changed symptom is progress. The first fault is gone, and you now see the next
 Most faults follow a change.
 
 ```bash
-last -x reboot | head -3                              # restarts
+journalctl --list-boots | tail -3                    # restarts
 tail -20 /var/log/apt/history.log                     # packages
 sudo find /etc -mmin -120 -type f                     # configuration, last 2 hours
 journalctl --since '2 hours ago' -p warning           # new warnings
@@ -361,7 +361,7 @@ systemctl --failed
 journalctl -p err --since '1 hour ago' --no-pager | tail -30
 sudo dmesg -T | tail -20
 sudo ss -tlnp
-last -x reboot | head -3
+journalctl --list-boots | tail -3
 ```
 
 ## Primary sources

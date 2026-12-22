@@ -15,7 +15,7 @@ uptime; free -m; df -h; df -i
 systemctl --failed
 journalctl -p err --since '1 hour ago' --no-pager | tail -30
 sudo ss -tlnp
-last -x reboot | head -3
+journalctl --list-boots | tail -3
 ```
 
 ## [Shell](/linux/01-shell/)
@@ -27,6 +27,16 @@ last -x reboot | head -3
 | Safe script header | `set -euo pipefail` |
 | Safe loop over files | `find . -name '*.log' -print0 \| xargs -0 -r ls -l` |
 | What is this command? | `type -a NAME` |
+
+### [Terminal and vim](/linux/22-terminal/)
+
+| Task | Command |
+| --- | --- |
+| Search your history | Ctrl+R |
+| Pause, continue in the background | Ctrl+Z, then `bg` |
+| List jobs, bring one back | `jobs`, `fg %1` |
+| Session that survives a lost connection | `tmux`, `tmux attach` |
+| vim: save and leave, leave without saving | `:wq`, `:q!` |
 
 ### [Exit codes](/linux/01-shell/#exit-codes)
 
@@ -71,6 +81,9 @@ last -x reboot | head -3
 | Test as another user | `sudo -u USER cat FILE` |
 | Grant one user access | `setfacl -m u:USER:r FILE` |
 | Rights to use sudo | `sudo -l` |
+| Execute bit only for directories | `chmod -R u=rwX,go=rX DIR` |
+| Add a group, keep the others | `sudo usermod -aG GROUP USER` |
+| End an account | `sudo usermod --lock --expiredate 1 USER` |
 
 ## [Packages](/linux/04-packages/)
 
@@ -80,6 +93,8 @@ last -x reboot | head -3
 | Which version, from where? | `apt-cache policy NAME` |
 | Changed files of a package | `dpkg -V NAME` |
 | Finish a broken installation | `sudo dpkg --configure -a; sudo apt-get -f install` |
+| Who needs this package? | `apt-cache rdepends --installed NAME` |
+| Missing library | `ldd PROGRAM`, `ldconfig -p` |
 
 ## [Processes](/linux/05-processes/) and [signals](/linux/06-signals/)
 
@@ -89,6 +104,7 @@ last -x reboot | head -3
 | Real program of a process | `sudo readlink /proc/PID/exe` |
 | Ask to stop, then force | `kill PID`, later `kill -9 PID` |
 | Exit code above 128 | Signal = code minus 128 |
+| Crashes | `coredumpctl list`, `coredumpctl info PID` |
 
 ## [systemd](/linux/07-systemd/) and [logs](/linux/08-logs/)
 
@@ -101,6 +117,8 @@ last -x reboot | head -3
 | Logs of a service | `journalctl -u NAME -n 50`, `-f` to follow |
 | Previous boot | `journalctl -b -1` |
 | Timers | `systemctl list-timers --all` |
+| Is the clock right? | `timedatectl`, `chronyc sources` |
+| Run once, later | `sudo systemd-run --on-active=30min COMMAND` |
 
 ## [Storage](/linux/09-storage/) and [boot](/linux/10-boot/)
 
@@ -112,6 +130,15 @@ last -x reboot | head -3
 | Slow boot | `systemd-analyze critical-chain` |
 | Emergency mode | Press Enter for a shell, then `findmnt --verify` |
 | No shell at all | GRUB: `e`, add `rw init=/bin/bash`, Ctrl+X |
+
+### [RAID, snapshots and NFS](/linux/25-storage-advanced/)
+
+| Task | Command |
+| --- | --- |
+| State of the RAID | `cat /proc/mdstat`. `[U_]` is a missing disk |
+| Snapshot, and back again | `sudo lvcreate -s -L 5G -n snap /dev/VG/LV`, `sudo lvconvert --merge /dev/VG/snap` |
+| Check ext4 without changes | `sudo e2fsck -n /dev/X`, unmounted |
+| Limits of users | `sudo repquota /MOUNT` |
 
 ## [Networking](/linux/11-networking/) and [SSH](/linux/12-ssh/)
 
@@ -125,6 +152,8 @@ last -x reboot | head -3
 | Debug a login | `ssh -v HOST` |
 | Check the server configuration | `sudo sshd -t`, `sudo sshd -T` |
 | Local tunnel | `ssh -L 8080:127.0.0.1:80 HOST` |
+| Connections by state | `ss -tan \| awk 'NR>1 {print $1}' \| sort \| uniq -c` |
+| Errors of a card | `ip -s link show DEV` |
 
 ## [Firewalls](/linux/13-firewalls/)
 
@@ -134,6 +163,14 @@ last -x reboot | head -3
 | iptables with counters | `sudo iptables -L -n -v --line-numbers` |
 | ufw state | `sudo ufw status verbose` |
 | Allow before you enable | `sudo ufw allow OpenSSH && sudo ufw enable` |
+
+## [Hardening and audit](/linux/26-hardening/)
+
+| Task | Command |
+| --- | --- |
+| Accounts with root rights | `awk -F: '$3 == 0' /etc/passwd` |
+| Set-UID programs | `sudo find / -xdev -perm -4000 -type f` |
+| Who changed it? | `sudo ausearch -k KEY -i`, field `auid` |
 
 ## [SELinux and AppArmor](/linux/14-mandatory-access/)
 
@@ -156,6 +193,16 @@ last -x reboot | head -3
 | Who waits? | `cat /proc/pressure/{cpu,io,memory}` |
 | Only failed system calls | `strace -f -Z CMD` |
 | Limits of a process | `cat /proc/PID/limits` |
+
+## [Memory](/linux/23-memory/) and [containers](/linux/24-containers/)
+
+| Task | Command |
+| --- | --- |
+| Is there enough memory? | `free -m`, column `available` |
+| Real share of a process | `sudo grep '^Pss:' /proc/PID/smaps_rollup` |
+| Files in memory | `df -h -t tmpfs` |
+| Host tools in the network of a container | `sudo nsenter -t PID -n COMMAND` |
+| Files of a container | `sudo ls /proc/PID/root/` |
 
 ## [Error messages](/linux/18-troubleshooting/)
 

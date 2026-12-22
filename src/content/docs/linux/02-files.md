@@ -233,6 +233,50 @@ database on another filesystem keeps working.
 | `/dev` | Devices |
 | `/srv`, `/opt` | Served data, and software from outside the distribution |
 
+### How the kernel finds a file
+
+You type `cat /var/log/syslog`. The kernel walks through the path, one part at a time:
+
+1. Start at `/`. Its inode number is known.
+2. Is there `x` permission on `/`? Look for the name `var` in it. This gives an inode number.
+3. The same again: `x` on `var`, find `log`. `x` on `log`, find `syslog`.
+4. Is there `r` permission on the file `syslog`? Then the program gets a file descriptor.
+
+So one missing `x`, anywhere on the way, stops you, even if the file itself has mode 777. `namei -l PATH`
+shows owner and mode of each part. Use it for every "Permission denied" that you do not understand.
+
+If a part is a mount point, the kernel continues in the other filesystem. If it is a symbolic link, the kernel
+continues with the text in the link.
+
+### Four times, not one
+
+```console
+$ stat /etc/hostname | tail -4
+Access: 2026-12-22 06:57:04.046990013 +0000
+Modify: 2026-12-22 06:56:54.503990582 +0000
+Change: 2026-12-22 06:56:54.510990581 +0000
+ Birth: 2026-12-12 16:27:56.968827214 +0000
+```
+
+| Time | Changes when |
+| --- | --- |
+| Access (atime) | The file is read. With the mount option `relatime` (default), at most about once a day |
+| Modify (mtime) | The **content** changes. `ls -l` shows this one |
+| Change (ctime) | The content or the **inode** changes: mode, owner, name, links |
+| Birth | The file was created. No normal tool can change it |
+
+`touch -d` can set mtime to any value, but not ctime. So if mtime is much older than ctime, somebody set the time,
+changed the mode, or unpacked an archive. This helps after a break-in.
+
+### Sparse files, and what `write` promises
+
+A program can jump forward in a file and write there. The gap needs no space on the disk. This is a **sparse**
+file. `ls -l` shows the full size, and `du` shows the real use. Images of virtual machines are often sparse. Copy them
+with `cp --sparse=always` or `rsync -S`, or the copy becomes full size.
+
+And after `write` says "success", the data is normally only in memory. [Memory](/linux/23-memory/#what-happens-when-you-write)
+shows when it reaches the disk, and what `fsync` does.
+
 ## Worked example
 
 **Problem:** `df` says a filesystem is 73% full but `du` finds almost nothing.

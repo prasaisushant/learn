@@ -205,6 +205,68 @@ rotation, you may see `app.log.1` there: the program still uses the renamed file
 **Timers without a next run.** `systemctl list-timers` hides inactive ones. Add `--all`. To write
 every minute, use `OnCalendar=minutely`. Check every expression with `systemd-analyze calendar`.
 
+### Is the clock right?
+
+You compare the logs of two servers, and the answer comes before the question. One clock is wrong. A wrong clock also
+breaks certificates, logins with codes, and databases.
+
+```console
+$ timedatectl
+               Local time: Tue 2026-12-22 14:41:40 UTC
+                 RTC time: Tue 2026-12-22 14:41:40
+                Time zone: Etc/UTC (UTC, +0000)
+System clock synchronized: no
+              NTP service: active
+```
+
+Read the two last lines together. The service runs, but the clock is **not** synchronized. Why?
+
+```console
+$ chronyc sources
+MS Name/IP address         Stratum Poll Reach LastRx Last sample
+===============================================================================
+^? 185.125.190.122               0   6     0     -     +0ns[   +0ns] +/-    0ns
+```
+
+`^?` and `Reach 0` mean that no answer came from this server. Our lab machine has no way to UDP port 123. On a healthy
+machine, one line begins with `^*`. This is the server in use. `chronyc tracking` then shows how far away your clock is.
+
+- Ubuntu 26.04 uses **chrony**. Older versions used `systemd-timesyncd`.
+- Keep servers in UTC. Then no hour is missing or doubled when the clocks change. `sudo timedatectl set-timezone Etc/UTC`.
+- `journalctl --utc` shows a log in UTC, whatever the machine uses.
+
+### Write to the log yourself
+
+```console
+$ logger -t lab 'hello from logger'
+$ journalctl -t lab -n 1
+Dec 22 14:41:40 lab lab[7759]: hello from logger
+```
+
+`-t` sets the name. `logger -p user.err TEXT` also sets the priority. Use it in scripts that cron runs, so that their messages
+are not lost.
+
+Each entry in the journal has many hidden fields. `-o json` or `-o verbose` shows them, and you can search for each one:
+
+```bash
+journalctl -t lab -n 1 -o json-pretty
+journalctl _UID=1000 --since today
+journalctl -F _SYSTEMD_UNIT          # all values of one field
+```
+
+### Send logs to another machine
+
+If a server dies or is attacked, its local logs are gone. With `rsyslog`, one line sends a copy to a central server:
+
+```text
+# /etc/rsyslog.d/60-forward.conf
+*.* @@logs.example.com:514
+```
+
+`@@` means TCP, and one `@` means UDP, which loses messages under load. Both send plain text. Use TLS outside of a trusted
+network. Then `sudo rsyslogd -N1` checks the file, and `sudo systemctl restart rsyslog` activates it. Other common senders are Grafana
+Alloy, Fluent Bit and Vector. *(The syntax comes from the rsyslog documentation. We did not run a second server for it.)*
+
 ## Worked example
 
 **Problem:** users saw errors "around 6 this morning". Find the cause.

@@ -47,28 +47,31 @@ or the content of a file, so you can copy them whole.
 
 | Page | What it covers |
 | --- | --- |
+| [How Linux fits together](/linux/21-how-linux-works/) | Kernel, system calls, libraries, `/proc` and `/sys` |
 | [The shell](/linux/01-shell/) | Redirection, pipes, quoting, safe scripts |
+| [Terminal, editors and jobs](/linux/22-terminal/) | Help pages, history, vim, nano, background jobs, tmux |
 | [find, grep and text tools](/linux/19-text-tools/) | find, grep, sed, awk, sort, xargs, tar, rsync, jq |
 | [Files and links](/linux/02-files/) | Inodes, links, finding files, disk use |
-| [Users and permissions](/linux/03-permissions/) | Modes, umask, ACLs, capabilities, sudo |
-| [Packages](/linux/04-packages/) | apt, repositories, versions, repair |
+| [Users and permissions](/linux/03-permissions/) | Accounts, chmod, umask, ACLs, capabilities, sudo |
+| [Packages](/linux/04-packages/) | apt, repositories, libraries, repair, Red Hat |
 
 ### Core
 
 | Page | What it covers |
 | --- | --- |
-| [Processes](/linux/05-processes/) | fork and exec, states, zombies, load |
+| [Processes](/linux/05-processes/) | fork and exec, states, zombies, load, crashes |
 | [Signals](/linux/06-signals/) | Handlers, clean shutdown, exit codes |
-| [systemd](/linux/07-systemd/) | Units, dependencies, restarts, sandboxing |
-| [Logs and scheduled jobs](/linux/08-logs/) | The journal, rotation, timers, cron |
+| [systemd](/linux/07-systemd/) | Units, templates, dependencies, restarts, sandboxing |
+| [Logs and scheduled jobs](/linux/08-logs/) | The journal, rotation, timers, cron, time |
 
 ### System
 
 | Page | What it covers |
 | --- | --- |
 | [Storage](/linux/09-storage/) | Partitions, filesystems, fstab, LVM |
+| [Advanced storage](/linux/25-storage-advanced/) | RAID, snapshots, encryption, repair, quotas, NFS |
 | [Boot and recovery](/linux/10-boot/) | Firmware, GRUB, initramfs, targets, rescue |
-| [Networking](/linux/11-networking/) | Addresses, routes, DNS, sockets, namespaces |
+| [Networking](/linux/11-networking/) | Addresses, routes, DNS, TCP states, bridges, VLANs |
 | [SSH](/linux/12-ssh/) | Keys, agents, tunnels, hardening |
 
 ### Security
@@ -77,12 +80,15 @@ or the content of a file, so you can copy them whole.
 | --- | --- |
 | [Firewalls](/linux/13-firewalls/) | iptables, nftables, ufw, NAT, packet tracing |
 | [SELinux and AppArmor](/linux/14-mandatory-access/) | Labels, profiles, denials, policy fixes |
+| [Hardening and audit](/linux/26-hardening/) | Passwords, PAM, ways to root, audit rules, incidents |
 
 ### Advanced
 
 | Page | What it covers |
 | --- | --- |
+| [Memory](/linux/23-memory/) | Virtual memory, page cache, swap, huge pages, NUMA |
 | [Control groups and memory](/linux/15-cgroups/) | Limits, the OOM killer, memory accounting |
+| [Containers from the inside](/linux/24-containers/) | Namespaces, overlay, debugging from the host |
 | [Performance](/linux/16-performance/) | CPU, disk, memory and network bottlenecks |
 | [Tracing and kernel tuning](/linux/17-tracing/) | strace, bpftrace, limits, sysctl |
 | [Troubleshooting method](/linux/18-troubleshooting/) | A repeatable method and a final lab |

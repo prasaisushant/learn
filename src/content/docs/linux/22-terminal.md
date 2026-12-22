@@ -1,0 +1,492 @@
+---
+title: Terminal, editors and jobs
+description: Work fast and safely in a terminal, edit files with nano and vim, control running jobs, and keep work alive with tmux.
+sidebar:
+  label: Terminal, editors and jobs
+  order: 1.2
+---
+
+*Tested on Ubuntu 26.04.1 LTS with Bash 5.3, vim 9.1, nano 8.7 and tmux.*
+
+## Why this matters
+
+You start a database update over SSH. It needs 40 minutes. After 25 minutes your train enters a tunnel,
+the connection breaks, and the update dies in the middle. With one extra command before the start, it
+would have continued without you. This page teaches that command, and the habits that make the difference
+between fighting with a terminal and using it.
+
+## Objectives
+
+After this page you can:
+
+- move and correct on the command line without the arrow keys
+- find an old command again in seconds
+- change a file with nano, and with vim when nothing else is installed
+- stop, continue and move jobs between foreground and background
+- keep work running after the connection breaks
+- repair a terminal that looks frozen or shows nonsense
+
+## Prerequisites
+
+- [The shell](/linux/01-shell/), the part [Getting around](/linux/01-shell/#getting-around)
+
+## Mental model
+
+Three different things are involved when you type:
+
+```mermaid
+flowchart LR
+  T["Terminal program<br/>the window on your laptop"] --> S["SSH connection"]
+  S --> D["Terminal device on the server<br/>/dev/pts/0"]
+  D --> B["Shell"]
+  B --> F["Foreground job<br/>gets your keys"]
+  B --> G["Background jobs<br/>run without keys"]
+```
+
+Only **one** job is in the foreground and receives your keys. When the connection ends, the terminal
+device disappears. The programs that belong to it get the signal SIGHUP ("hang up") and normally end.
+`tmux` puts itself in between, so that your programs belong to `tmux` and not to the connection.
+
+## In depth
+
+### Type less
+
+These keys work in Bash, in Python, in `mysql`, and in many other programs:
+
+| Key | Does |
+| --- | --- |
+| Tab | Completes a name. Press it twice to see all possibilities |
+| Ctrl+A, Ctrl+E | Go to the start or the end of the line |
+| Alt+B, Alt+F | One word back or forward |
+| Ctrl+W | Delete the word before the cursor |
+| Ctrl+U, Ctrl+K | Delete everything before or after the cursor |
+| Ctrl+Y | Put the deleted text back |
+| Ctrl+L | Clear the screen |
+| Ctrl+D | End of input. On an empty line, it closes the shell |
+| Ctrl+X, then Ctrl+E | Open the line in your editor. Good for long commands |
+
+**A useful habit:** you typed a long, dangerous command and are not sure. Press Ctrl+A, type `#`, and
+press Enter. The line is now a comment. Nothing happens, but it is in your history.
+
+### Find an old command
+
+1. Press **Ctrl+R**.
+2. Type a part of the command, for example `tar`.
+3. Press Ctrl+R again for older matches.
+4. Enter runs it. The right arrow key lets you change it first.
+
+| You type | Meaning |
+| --- | --- |
+| `history 20` | The last 20 commands |
+| `!!` | The last command again. Often as `sudo !!` |
+| `!$` | The last word of the last command |
+| Alt+. | The same, but you see it before you press Enter |
+
+The shell writes the history to `~/.bash_history` when it closes. So **never type a password in a
+command**. It stays in that file. With `HISTCONTROL=ignoreboth`, the default on Ubuntu, a command with a
+space in front is not saved.
+
+### Make the shell yours
+
+`~/.bashrc` runs each time an interactive shell starts. Put shortcuts and settings there:
+
+```bash
+alias ll='ls -alF'
+export EDITOR=vim
+export HISTSIZE=10000 HISTTIMEFORMAT='%F %T '
+```
+
+Load it again with `source ~/.bashrc`. A mistake in this file affects every new shell, so keep the old
+one open until a new one works.
+
+| File | Read by |
+| --- | --- |
+| `/etc/profile`, `~/.profile` | A login shell, for example over SSH |
+| `~/.bashrc` | Every other interactive shell. On Ubuntu, `~/.profile` loads it too |
+| Neither | Scripts and cron. That is why an alias does not work there |
+
+### Edit a file with nano
+
+`nano FILE` is the easiest editor. The keys are at the bottom of the screen, and `^` means Ctrl:
+
+| Key | Does |
+| --- | --- |
+| Ctrl+O, Enter | Save |
+| Ctrl+X | Close |
+| Ctrl+W | Search |
+| Ctrl+K, Ctrl+U | Cut the line, paste it |
+| Alt+U | Undo |
+
+### Edit a file with vim
+
+On many servers and in rescue systems, `vi` is the only editor. You need the basics, even if you prefer
+another one.
+
+vim has **modes**. This is the part that confuses everybody at first: in the normal mode, keys are
+commands and not text.
+
+```mermaid
+stateDiagram-v2
+  Normal --> Insert: i, a or o
+  Insert --> Normal: Esc
+  Normal --> CommandLine: colon
+  CommandLine --> Normal: Enter or Esc
+```
+
+**The five steps that are always enough:**
+
+1. `vim app.conf` opens the file in normal mode.
+2. Move to the right place with the arrow keys and press `i`. Now you can type.
+3. Press **Esc** to go back to normal mode.
+4. Type `:wq` and press Enter to save and close.
+5. If something went wrong, press Esc and type `:q!`. This closes without saving.
+
+When you know these, learn some more:
+
+| In normal mode | Does |
+| --- | --- |
+| `gg`, `G`, `42G` | First line, last line, line 42 |
+| `0`, `$` | Start and end of the line |
+| `w`, `b` | Next word, previous word |
+| `x`, `dd` | Delete a character, a line |
+| `yy`, `p` | Copy a line, paste it below |
+| `5dd` | A number in front repeats the command: delete 5 lines |
+| `u`, Ctrl+R | Undo, redo |
+| `/text`, `n` | Search, next match |
+| `o` | New line below, and start typing |
+| `cw` | Change this word |
+
+**Replace in the whole file.** The form is the same as in `sed`:
+
+```text
+:%s/port 80/port 8080/g
+```
+
+`%` means every line, and `g` every match in a line. Add `c` at the end, and vim asks before each change.
+
+**Two messages that you will see:**
+
+- **"Found a swap file"**: somebody has this file open, or vim crashed while it was open. Check with `ps aux | grep vim`. If nobody edits it, choose `R` to recover the text, save it, and delete the `.swp` file.
+- **"readonly option is set"**: you opened a file of root without `sudo`. Close it with `:q!` and use `sudoedit FILE`.
+
+`sudoedit` is safer than `sudo vim`. It copies the file, opens your editor **without** root rights, and
+copies the result back. A shell that you start from the editor is then not a root shell.
+
+### Jobs: foreground and background
+
+A job is a command that you started from this shell.
+
+```console
+$ sleep 300 &
+$ sleep 301 &
+$ jobs -l
+[1]-  1901 Running                    sleep 300 &
+[2]+  1902 Running                    sleep 301 &
+```
+
+`&` at the end starts a job in the background. The numbers in brackets are job numbers, and the long ones
+are process IDs.
+
+You started something without `&`, and it takes too long:
+
+1. Press **Ctrl+Z**. The job stops, and you get the prompt back. It is **paused**, not ended.
+2. `bg` lets it continue in the background.
+3. `fg` brings it back to the foreground.
+
+```console
+$ jobs
+[1]+  Stopped                    sleep 300
+[2]-  Running                    sleep 301 &
+$ bg %1
+[1]+ sleep 300 &
+$ jobs
+[1]-  Running                    sleep 300 &
+[2]+  Running                    sleep 301 &
+$ kill %1 %2
+```
+
+`%1` means job number 1. `+` is the current job, which `fg` and `bg` take when you give no number.
+
+| Key | Signal | Effect |
+| --- | --- | --- |
+| Ctrl+C | SIGINT | Asks the job to end |
+| Ctrl+Z | SIGTSTP | Pauses the job |
+| Ctrl+\\ | SIGQUIT | Ends it harder, when Ctrl+C does not help |
+
+**A forgotten Ctrl+Z is a common fault.** A paused program keeps its port, its locks and its memory, but
+it does not answer. `ps` shows it in state `T`.
+
+`jobs` shows only the jobs of this terminal. To look for a program that somebody started in **another** one, search all
+processes:
+
+```bash
+pgrep -af http.server            # number and full command of each match
+ps -o pid,stat,cmd -C python3    # state of all processes with the name python3
+```
+
+In the column `STAT`, `T` means paused, `S` means waiting, and `R` means running.
+
+### Keep work alive without the connection
+
+**The best way: `tmux`.** It is a terminal that lives on the server.
+
+1. `tmux new -s update` creates a session with the name `update`.
+2. Start your long command in it.
+3. Press **Ctrl+B**, let go, and press **D**. You leave the session. It continues.
+4. Later, from any computer: `tmux ls` lists the sessions, and `tmux attach -t update` brings you back.
+
+If the connection breaks, step 3 happens by itself.
+
+| After Ctrl+B | Does |
+| --- | --- |
+| `d` | Leave, and let it run |
+| `c`, `n`, `p` | New window, next, previous |
+| `%`, `"` | Split left and right, or top and bottom |
+| An arrow key | Go to the next part |
+| `[` | Scroll back. `q` ends it |
+| `z` | Make one part full size, and back |
+
+Two people can attach to the same session and see the same screen. This is good for working on a fault
+together.
+
+**You forgot tmux, and the job already runs?** Press Ctrl+Z, then:
+
+```bash
+bg
+disown -h %1
+```
+
+`disown -h` tells the shell not to send SIGHUP to this job when it ends. You cannot get its screen back,
+so its output is lost unless you sent it to a file.
+
+**`nohup command > out.log 2>&1 &`** does the same from the start. For something that must always run, use a
+[systemd service](/linux/07-systemd/). It also restarts after a crash or a reboot.
+
+### When the terminal behaves strangely
+
+| What you see | Cause | Solution |
+| --- | --- | --- |
+| Nothing reacts, as if frozen | You pressed Ctrl+S, which pauses the output | Ctrl+Q |
+| Strange characters, no line breaks | A program or a binary file changed the terminal | Type `reset` and press Enter, even if you cannot see it |
+| Your typing is invisible | A program ended while it was reading a password | `stty echo`, or `reset` |
+| SSH hangs after a network change | The connection is dead, but SSH does not know it | Enter, then `~`, then `.` |
+| The prompt is only `>` | A quote or a bracket is still open | Close it, or Ctrl+C |
+
+### Look at long output
+
+`less FILE` shows a file page by page. `man`, `journalctl` and `git` use it too, so the keys are worth
+learning:
+
+| Key | Does |
+| --- | --- |
+| Space, `b` | One page forward, back |
+| `/text`, `n`, `N` | Search, next, previous |
+| `g`, `G` | Start, end |
+| `F` | Follow new lines, like `tail -f`. Ctrl+C ends it |
+| `q` | Close |
+
+`less -S` does not wrap long lines. `watch -n 2 'df -h /'` runs a command every 2 seconds and shows the
+newest result. `watch -d` marks what changed.
+
+## Worked example
+
+**Problem:** you must run `apt full-upgrade` on a remote server. It takes long and also restarts the SSH
+service.
+
+1. Log in and start a session: `tmux new -s upgrade`.
+2. In it: `sudo apt full-upgrade`. Answer the questions.
+3. Split the window with Ctrl+B and `"`. In the second part, run `sudo tail -f /var/log/dpkg.log`.
+4. The connection breaks. Log in again and type `tmux attach -t upgrade`. Both parts are there, and the upgrade has continued.
+5. When all is done, `exit` in each part closes the session.
+
+Without `tmux`, the lost connection could end `dpkg` in the middle of a package. You would then need the
+[repair steps for apt](/linux/04-packages/#when-apt-is-stuck).
+
+## Demo lab
+
+Files are in
+[`labs/linux/22-terminal`](https://github.com/prasaisushant/learn/tree/main/labs/linux/22-terminal).
+You need `tmux`, `vim` and `python3`.
+
+1. `./setup.sh`, then `cd ~/lab-term`. Expected: `Lab ready in /home/you/lab-term`.
+2. Open `servers.conf` in vim. Change `port 80` to `port 8080` in every line with one command, and save. Expected: `grep -c 8080 servers.conf` prints `5`.
+3. In vim, delete the last line with `G` and `dd`, undo it with `u`, and leave without saving.
+4. Start `sleep 500`, press Ctrl+Z, then type `bg` and `jobs`. Expected: `Running`. End it with `kill %1`.
+5. Start `tmux new -s test`, run `watch date`, leave with Ctrl+B and D, and come back with `tmux attach -t test`. Expected: the time has continued.
+6. Press Ctrl+S, type something, and press Ctrl+Q. Expected: your text appears only after Ctrl+Q.
+7. When you have finished the exercises too, run `./teardown.sh`.
+
+## Exercises
+
+**Recall**
+
+1. What is the difference between Ctrl+C and Ctrl+Z?
+2. Which vim mode do you need for typing text, and how do you leave it?
+3. Why do programs end when your SSH connection breaks?
+
+**Apply**
+
+4. Replace `server` with `node` in all lines of `servers.conf`, in vim.
+5. Start a job in the background and bring it to the foreground.
+6. Create a tmux session called `backup`, leave it, and list all sessions.
+
+**Troubleshoot**
+
+7. Your terminal does not react, but other connections to the server work. What do you try first?
+8. A web server holds its port but does not answer. `ps` shows state `T`. What happened?
+9. vim says "Found a swap file". What do you do?
+
+**Design**
+
+10. A task takes 6 hours and must survive a lost connection and a reboot. What do you use?
+11. Which settings would you put into `~/.bashrc` on every server, and which not?
+12. Your team shares one administrator account. Why is the shell history not a good record of who did what?
+
+<details>
+<summary>Solutions</summary>
+
+1. Ctrl+C asks the job to end. Ctrl+Z only pauses it.
+2. Insert mode, with `i`. Esc leaves it.
+3. The terminal disappears, and the kernel sends SIGHUP to the programs that belong to it.
+4. `:%s/server/node/g`
+5. `sleep 100 &`, then `fg`.
+6. `tmux new -s backup`, Ctrl+B and D, `tmux ls`.
+7. Ctrl+Q, because Ctrl+S pauses the output. If that does not help, Enter, `~`, `.` ends a dead SSH connection.
+8. Somebody pressed Ctrl+Z. The program is paused. Use `fg` in that shell, or `kill -CONT PID`.
+9. Check whether somebody edits the file. If not, recover the text, save, and delete the swap file.
+10. A systemd service. tmux survives a lost connection, but not a reboot.
+11. History size with time, an editor, and harmless aliases. Not: secrets, and aliases that change the meaning of a normal command, because you then miss them on another server.
+12. Everybody has the same file, it can be changed or deleted, and commands from scripts are missing. Use personal accounts with `sudo`, which logs the name. The page [Hardening and auditing](/linux/26-hardening/) shows the audit system.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes. Run `./break.sh` after `./setup.sh`.
+
+**What the user reports:** "I started a small web server on port 8066 in a tmux session, and then my
+connection broke. Now `curl http://127.0.0.1:8066/` hangs. And there is a typing error in every line of the
+page. It must say `World`."
+
+Do not start a second web server. Correct the page with **one** editor command.
+
+<details>
+<summary>Solution</summary>
+
+1. `pgrep -af 8066` shows a Python web server with this port in its command line. `ps -o pid,stat,cmd -C python3` shows state `T`: paused.
+2. `tmux ls` shows the session `lab-web`. Attach with `tmux attach -t lab-web`. `jobs` shows `Stopped`.
+3. `bg` lets it continue. Leave with Ctrl+B and D. `curl` now answers.
+4. `vim ~/lab-term/www/index.html`, then `:%s/Wrold/World/g` and `:wq`. The file has 200 lines, so correcting them by hand is not an option. `sed -i 's/Wrold/World/g'` does the same without an editor.
+
+`kill -CONT PID` also works in step 3, from any shell.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? You are in vim and want to leave without saving. After Esc, what do you type?
+= :q!
+= :qa!
+! `:q` alone refuses when there are changes. `!` says that you mean it.
+
+? Which key searches your old commands?
+- Ctrl+S
++ Ctrl+R
+- Ctrl+Z
+! Press it again for older matches.
+
+? You pressed Ctrl+Z. What happened to the program?
+- It ended
+- It continues in the background
++ It is paused
+! `bg` lets it continue in the background, and `fg` brings it back.
+
+? Type the command that lets a paused job continue in the background.
+= bg
+= bg %1
+! It works like `command &` from the start.
+
+? Your terminal seems frozen after you pressed Ctrl+S. Which key helps?
++ Ctrl+Q
+- Ctrl+C
+- Esc
+! Ctrl+S pauses the output, and Ctrl+Q continues it.
+
+? How do you leave a tmux session without ending it?
+- `exit`
++ Ctrl+B, then D
+- Ctrl+C
+! `exit` would close it. After D, `tmux attach` brings you back.
+
+? What does `!!` stand for?
+- The last exit code
++ The last command
+- Run as root
+! `sudo !!` runs it again with sudo.
+
+? In vim, what does `5dd` do?
+- Goes to line 5
+- Deletes 5 characters
++ Deletes 5 lines
+! A number in front repeats the command.
+
+? Why is `sudoedit FILE` safer than `sudo vim FILE`?
+- It makes a backup
++ The editor runs without root rights
+- It checks the syntax
+! Only the copy back to the original is done as root.
+
+? The screen shows nonsense after `cat` of a binary file. Which command repairs it? Type it.
+= reset
+= stty sane
+! Type it even if you cannot see your text.
+```
+
+## Common mistakes
+
+- **Closing with Ctrl+Z.** The program is still there. Check with `jobs`.
+- **Long work without tmux.** Make it a habit: remote and longer than a minute means tmux.
+- **Passwords on the command line.** They stay in the history, and other users can see them in `ps`.
+- **Editing the only `~/.bashrc` and closing the shell.** Test in a second one first.
+- **Text in vim's normal mode.** Every letter is a command. Press `u` until the file looks right, or leave with `:q!`.
+
+## In production
+
+- **Containers** often have no editor, no `less` and no history. Changes in a container are lost anyway. Change the image or the configuration.
+- **`kubectl exec -it`** gives you a terminal in a container. If the connection breaks, your command ends as well.
+- **Jump hosts** are a good place for tmux. Your sessions stay there when your laptop sleeps.
+- **`kubectl edit`, `git commit`, `crontab -e` and `visudo`** open the editor from `EDITOR`. Learn to leave vim before you need it there.
+
+## Oral questions
+
+1. *Your SSH connection breaks during a long update. What happens, and how do you prevent it?* Strong answer: the terminal disappears, SIGHUP, tmux or a service. ([Keep work alive](#keep-work-alive-without-the-connection))
+2. *What do Ctrl+C, Ctrl+Z and Ctrl+D do?* Strong answer: end with SIGINT, pause with SIGTSTP, and end of input, which is not a signal. ([Jobs](#jobs-foreground-and-background))
+3. *A process is in state T. What now?* Strong answer: paused, find who did it, `fg` or `kill -CONT`. ([Jobs](#jobs-foreground-and-background))
+4. *How do you change 200 lines in a file on a server with only vi?* Strong answer: `:%s/old/new/g`, look at the result, save. ([vim](#edit-a-file-with-vim))
+5. *An alias works for you but not in cron. Why?* Strong answer: `~/.bashrc` is only for interactive shells. ([Make the shell yours](#make-the-shell-yours))
+
+## Cheat sheet
+
+| Task | Type |
+| --- | --- |
+| Search the history | Ctrl+R |
+| Last command with sudo | `sudo !!` |
+| vim: type, stop typing | `i`, Esc |
+| vim: save and close | `:wq` |
+| vim: close without saving | `:q!` |
+| vim: replace everywhere | `:%s/old/new/g` |
+| Pause, continue in background, bring back | Ctrl+Z, `bg`, `fg` |
+| New tmux session | `tmux new -s NAME` |
+| Leave it, come back | Ctrl+B D, `tmux attach -t NAME` |
+| Repair the screen | `reset` |
+| End a dead SSH connection | Enter `~` `.` |
+
+## Primary sources
+
+- `man 1 bash`, sections "READLINE", "HISTORY EXPANSION" and "JOB CONTROL"
+- `man 1 tmux`, `man 1 less`, `man 8 sudoedit`
+- `vimtutor`, a 30-minute course that is installed with vim
+- [GNU nano manual](https://www.nano-editor.org/dist/latest/nano.html)

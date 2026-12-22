@@ -185,6 +185,42 @@ ssh-keygen -L -f id_ed25519-cert.pub                      # show the certificate
 hours the access ends by itself. To block one earlier, list it in a file and point the server to it
 with `RevokedKeys`.
 
+### One connection for many commands
+
+Each `ssh` needs a new login. With **multiplexing**, the first connection stays open, and the others use it:
+
+```text
+Host *.example.com
+    ControlMaster auto
+    ControlPath ~/.ssh/cm-%C
+    ControlPersist 10m
+```
+
+`%C` is a short unique name for each target. `ssh -O check HOST` shows if a master runs, and `ssh -O exit HOST` ends it. On our slow
+test machine, the first login took 6.8 seconds, and the second one 0.3. This makes Ansible and Git much faster. After you were added to a new group on the server, end the master first, because the old login does not
+know the group.
+
+### Users who may only copy files
+
+A partner must send you files, but must not get a shell:
+
+```text
+# /etc/ssh/sshd_config.d/50-sftp.conf
+Match Group sftp-only
+    ChrootDirectory /srv/sftp/%u
+    ForceCommand internal-sftp
+    AllowTcpForwarding no
+    X11Forwarding no
+```
+
+1. `Match Group` applies the lines below only to this group.
+2. `ChrootDirectory` locks the user into this directory. `%u` is the user name.
+3. `ForceCommand` starts only the file transfer, whatever the client asks for.
+
+The directory `/srv/sftp/NAME` and all directories above it must belong to root, and nobody else may write there. Otherwise, the
+login ends at once, and the log says `bad ownership or modes for chroot directory`. Create a directory below it, for example
+`upload`, that belongs to the user.
+
 ## Worked example
 
 **Problem:** `Permission denied (publickey)`.

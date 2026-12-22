@@ -212,6 +212,104 @@ User=web
 AmbientCapabilities=CAP_NET_BIND_SERVICE
 ```
 
+### Change modes and owners
+
+With numbers, you set all bits. With **letters**, you change only some of them. A letter command has three parts:
+who, what, and which bits.
+
+| Who | What | Bits |
+| --- | --- | --- |
+| `u` owner, `g` group, `o` others, `a` all | `+` add, `-` remove, `=` exactly this | `r`, `w`, `x`, `s`, `t`, and `X` |
+
+One file, step by step:
+
+```console
+$ ls -l run.sh
+-rw-r----- 1 student student 0 Dec 22 14:41 run.sh
+$ chmod u+x run.sh; stat -c '%a %A' run.sh
+740 -rwxr-----
+$ chmod g-r,o= run.sh; stat -c '%a %A' run.sh
+700 -rwx------
+$ chmod a=r run.sh; stat -c '%a %A' run.sh
+444 -r--r--r--
+```
+
+1. `u+x`: the owner also gets `x`. The rest stays.
+2. `g-r,o=`: the group loses `r`, and others get nothing.
+3. `a=r`: everybody has exactly `r`.
+
+**A whole directory tree.** `chmod -R 755` is a typical mistake, because it also makes every text file executable.
+The capital `X` means: `x` only for directories, and for files that already have an `x`:
+
+```console
+$ chmod -R u=rwX,go=rX t
+$ stat -c '%a %n' t t/s t/f
+755 t
+755 t/s
+644 t/f
+```
+
+**Owner and group:**
+
+```bash
+sudo chown mia report.txt             # new owner
+sudo chown mia:dev report.txt         # owner and group
+chgrp dev report.txt                  # only the group
+sudo chown -R app:app /srv/app        # a whole tree
+chmod --reference=a.txt b.txt         # copy the mode of a.txt
+```
+
+Only root can give a file to somebody else. You can change the group of your own file to a group that you are in.
+Check the path twice before `chown -R` as root. `chown -R mia /` cannot be undone in a simple way.
+
+### More about accounts
+
+| File | Contains |
+| --- | --- |
+| `/etc/passwd` | Name, numbers, home, shell. Everybody can read it |
+| `/etc/shadow` | Password hashes and dates. Only root. The fields are explained in [Hardening](/linux/26-hardening/#3-accounts-and-passwords) |
+| `/etc/group` | Groups and their extra members |
+| `/etc/login.defs` | Default values, for example `UID_MIN 1000` and `HOME_MODE 0750` |
+| `/etc/skel/` | Files that `useradd -m` copies into each new home |
+
+```bash
+sudo useradd -m -s /bin/bash mia                    # a person
+sudo useradd -r -s /usr/sbin/nologin backup-app     # a service: low number, no login
+sudo passwd mia                                     # set the password
+sudo usermod -aG dev mia                            # add a group
+sudo gpasswd -d mia dev                             # remove from a group
+sudo userdel mia                                    # remove the account, keep the home
+sudo userdel -r mia                                 # also remove the home
+```
+
+After `userdel`, files outside of the home stay, and show only the old number. The next person with this number owns
+them. Find them with `sudo find / -xdev -nouser`.
+
+A new group works only after a new login. For one shell, `newgrp dev` starts it at once.
+
+### More about sudo
+
+```text
+# who    where=(as whom)      what
+%dev     ALL=(root)           /usr/bin/systemctl restart app.service
+mia      ALL=(postgres)       /usr/bin/psql
+%ops     ALL=(ALL:ALL)        ALL
+```
+
+`%` is a group. The second line lets mia run `sudo -u postgres psql`.
+
+| Command | Does |
+| --- | --- |
+| `sudo -u postgres psql` | Runs a command as another user |
+| `sudo -i` | A login shell as root, with its own environment |
+| `sudo -l` | Shows your own rights |
+| `sudo -k` | Forgets that you entered the password |
+| `sudoedit /etc/hosts` | Edits a copy as yourself, and then root puts it back |
+| `sudo visudo -f /etc/sudoers.d/dev` | Edits a rule file and checks it |
+
+`sudo` does not use your `PATH`. It uses `secure_path` from `/etc/sudoers`. So a command that works for you can be
+"not found" with sudo. Files in `/etc/sudoers.d/` with a dot in the name are ignored.
+
 ## Worked example
 
 **Problem:** alice is in group `dev`, the file is `640 root:dev`, and she still

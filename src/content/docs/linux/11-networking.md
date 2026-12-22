@@ -241,6 +241,149 @@ Now everything sent from the address 10.2.0.10 uses table 100, and leaves throug
 **Run a service by hand for a test.** `sudo systemd-run --unit=NAME --collect COMMAND` starts a command
 as a temporary service. `sudo systemctl stop NAME` ends it, and `--collect` removes it afterwards.
 
+### The states of a TCP connection
+
+`ss -tan` shows a state for each connection. The interesting ones appear when a connection **ends**. We opened a connection
+on one machine, and closed only the client side:
+
+```text
+State      Local Address:Port  Peer Address:Port
+LISTEN         127.0.0.1:7777       0.0.0.0:*
+CLOSE-WAIT     127.0.0.1:7777     127.0.0.1:55440
+FIN-WAIT-2     127.0.0.1:55440    127.0.0.1:7777
+```
+
+Then the server closed too:
+
+```text
+LISTEN         127.0.0.1:7777       0.0.0.0:*
+TIME-WAIT      127.0.0.1:55440    127.0.0.1:7777
+```
+
+1. The client said "I am finished" (FIN). It waits in `FIN-WAIT-2`.
+2. The kernel of the server knows it, but the **program** has not closed its side yet: `CLOSE-WAIT`.
+3. After the program closed it, the side that started closing stays in `TIME-WAIT` for 60 seconds, in case an old packet is still on the way.
+
+| Many connections in | Mean |
+| --- | --- |
+| `SYN-SENT` | Your requests get no answer: a firewall or a dead host |
+| `SYN-RECV` | Clients do not finish the handshake: a bad return route, or an attack |
+| `ESTAB` | Normal |
+| `CLOSE-WAIT` | **A bug in the local program.** It does not close its connections. A restart helps only for a while |
+| `TIME-WAIT` | Normally harmless. Thousands show that connections are not reused |
+
+Count them with `ss -tan | awk 'NR>1 {print $1}' | sort | uniq -c`.
+
+Why can `TIME-WAIT` become a problem? Each outgoing connection needs its own local port, from `32768` to `60999`
+(`sysctl net.ipv4.ip_local_port_range`). With more than about 470 new connections per second to **the same** address and port,
+all ports are in use, and you get "Cannot assign requested address". The solution is to keep connections open (keep-alive, a pool).
+
+### Where is the time lost?
+
+"The website is slow" has several possible places. `curl` measures them:
+
+```console
+$ curl -so /dev/null -w 'dns %{time_namelookup} connect %{time_connect} first byte %{time_starttransfer} total %{time_total}\n' http://archive.ubuntu.com/
+dns 0.062414 connect 0.071022 first byte 0.353778 total 0.359098
+```
+
+All values count from the start. So subtract:
+
+1. DNS needed 62 ms.
+2. The connection needed 9 ms more. This is about the time to the server and back.
+3. Then the server **thought** for 283 ms.
+4. The transfer needed only 5 ms.
+
+The network is fine here. The server is slow to answer.
+
+`mtr -rwc 20 HOST` shows each router on the way, with loss and time. Loss in the middle that does not continue to the last line is
+harmless: this router only answers slowly. To test how a program behaves on a slow network, add a delay on a test machine:
+
+```console
+$ sudo tc qdisc add dev lo root netem delay 100ms
+$ ping -c 2 127.0.0.1 | tail -1
+rtt min/avg/max/mdev = 201.421/202.278/203.135/0.857 ms
+$ sudo tc qdisc del dev lo root
+```
+
+Why 200 and not 100? The question and the answer are both delayed.
+
+### Is the cable or the card at fault?
+
+```console
+$ ip -s link show ens3
+    RX:  bytes packets errors dropped  missed   mcast
+      70898048   48287      0       0       0       0
+    TX:  bytes packets errors dropped carrier collsns
+        277686    3067      0       0       0       0
+```
+
+`errors` that grow point to a cable, a port or a card. `dropped` means that packets arrived, but the machine did not take them.
+`sudo ethtool ens3` shows speed, duplex and `Link detected: yes`. If a gigabit card says `100Mb/s`, try another cable first.
+
+### Bridges: a switch in software
+
+A **bridge** connects interfaces like a switch. Virtual machines and containers use one. This builds two "machines" and connects them:
+
+```bash
+sudo ip link add br0 type bridge
+sudo ip link set br0 up
+for n in a b; do
+  sudo ip netns add "$n"
+  sudo ip link add "v$n" type veth peer name eth0 netns "$n"
+  sudo ip link set "v$n" master br0 up
+  sudo ip -n "$n" link set eth0 up
+done
+sudo ip -n a addr add 10.9.0.1/24 dev eth0
+sudo ip -n b addr add 10.9.0.2/24 dev eth0
+sudo ip netns exec a ping -c 1 10.9.0.2
+```
+
+1. `veth` is a cable with two ends. `eth0` goes into the namespace, and `va` stays outside.
+2. `master br0` plugs the outer end into the switch.
+3. The ping goes from `a` through the bridge to `b`.
+
+```console
+$ bridge link
+4: va@ens3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br0 state forwarding priority 32 cost 2
+5: vb@ens3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master br0 state forwarding priority 32 cost 2
+$ bridge fdb show br br0 | grep 'master br0'
+ce:05:99:eb:70:ed dev va master br0
+da:f1:36:42:12:8f dev vb master br0
+```
+
+The second list is what the switch has learned: which MAC address is behind which port. Clean up with `sudo ip netns del a`, `sudo ip
+netns del b` and `sudo ip link del br0`.
+
+### VLANs and bonds
+
+A **VLAN** divides one cable into several separate networks. Each packet carries a number, the tag:
+
+```bash
+sudo ip link add link eth0 name eth0.10 type vlan id 10
+ip -d link show eth0.10            # shows: vlan protocol 802.1Q id 10
+```
+
+The port of the switch must also carry VLAN 10. If it does not, the interface is up, but nothing answers.
+
+A **bond** joins several cards into one interface, so that one cable can fail. `/proc/net/bonding/bond0` shows the mode and
+which card is active:
+
+| Mode | Behaviour | Needs the switch? |
+| --- | --- | --- |
+| `active-backup` | One card works, and the others wait | No |
+| `802.3ad` (LACP) | All cards work together. One connection still uses only one card | Yes |
+
+Both are normally written into the Netplan file, under `vlans:` and `bonds:`.
+
+### DHCP and IPv6
+
+- **DHCP** gives a machine its address, gateway and DNS servers. `networkctl status ens3` shows `Address: 10.0.2.15 (DHCPv4 via 10.0.2.2)`. An address from `169.254.0.0/16` on a normal card usually means that no DHCP server answered.
+- **IPv6** works beside IPv4. Every interface has an address that starts with `fe80::`. It is valid only on this cable, so you must name the interface: `ping fe80::1%ens3`.
+- IPv6 has no broadcast and no ARP. **Neighbour discovery** uses ICMPv6 instead. A firewall that drops all ICMPv6 therefore breaks IPv6 completely.
+- Routers announce themselves. `ip -6 route` shows such a route with `proto ra`.
+- When a name has both kinds of address, programs normally try IPv6 first. If IPv6 is broken, the start is slow. Compare `curl -4` and `curl -6`.
+
 ## Worked example
 
 **Problem:** `curl http://10.10.2.2/` from the client times out.

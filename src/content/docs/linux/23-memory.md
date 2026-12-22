@@ -1,0 +1,499 @@
+---
+title: How Linux uses memory
+description: Virtual and real memory, the page cache, swap, huge pages and NUMA, and how to find out where the memory went.
+sidebar:
+  label: Memory
+  order: 14.8
+---
+
+*Tested on Ubuntu 26.04.1 LTS, kernel 7.0, on a machine with 3 GB of memory.*
+
+## Why this matters
+
+Monitoring says that a server uses 95% of its memory. Somebody orders more. A week later the new memory is
+at 95% too, because Linux fills free memory with file data on purpose. On another server, 20 GB are really
+missing, and no process in `top` explains them. Both cases are easy when you know which kinds of memory
+exist and which command shows each kind.
+
+## Objectives
+
+After this page you can:
+
+- explain why a program can have 2 GB of memory and use only 250 MB
+- read `VSZ`, `RSS` and `PSS` correctly
+- say whether a server is really short of memory
+- explain what happens to data between `write` and the disk
+- find memory that belongs to no process
+- decide about swap, huge pages and overcommit
+
+## Prerequisites
+
+- [Processes](/linux/05-processes/)
+- [Files and links](/linux/02-files/)
+
+## Mental model
+
+Every program lives in its own **virtual** memory. It sees addresses that look like one large, private
+area. The kernel divides memory into pieces of 4096 bytes, called **pages**, and keeps a table that says
+which virtual page is in which real page.
+
+```mermaid
+flowchart LR
+  subgraph A[Program A sees]
+    a1[page 1]
+    a2[page 2]
+    a3[page 3]
+  end
+  subgraph B[Program B sees]
+    b1[page 1]
+    b2[page 2]
+  end
+  subgraph R[Real memory]
+    r1[A's data]
+    r2[libc, shared]
+    r3[B's data]
+  end
+  a1 --> r1
+  a2 --> r2
+  b1 --> r2
+  b2 --> r3
+  a3 -.->|not used yet| N[nothing]
+```
+
+Three things follow from this picture:
+
+1. A program cannot see the memory of another one. Its table does not contain it.
+2. Two programs can **share** a real page, for example the code of libc.
+3. A page can exist in the table without any real memory behind it.
+
+## In depth
+
+The examples use the small program from the [demo lab](#demo-lab). It reserves memory and then uses a part
+of it.
+
+### Reserved is not used
+
+```console
+$ python3 /opt/lab-mem/hold.py 200 100 &
+reserved 200 MB, used 100 MB
+$ ps -o pid,vsz,rss,cmd -C python3
+    PID    VSZ   RSS CMD
+   7115 223892 112280 python3 /opt/lab-mem/hold.py 200 100
+```
+
+What happened:
+
+1. The program asked for 200 MB. The kernel only wrote this into the table and said "yes".
+2. The program wrote to the first 100 MB. Each time it touched a new page, the CPU found nothing behind it and called the kernel. This is a **page fault**.
+3. The kernel gave it a real page, and the program continued without noticing.
+
+| Column | Meaning |
+| --- | --- |
+| `VSZ` | Everything in the table, in KB. It can be huge and says little |
+| `RSS` | What is in real memory now, in KB. Shared pages count in **every** program |
+
+`VSZ` is 224 MB, but `RSS` is only 112 MB: the 100 MB that were used, plus Python itself.
+
+### RSS counts shared memory twice
+
+A web server with 20 worker processes shows 20 times 80 MB. That is not 1600 MB, because the workers share
+most of it. The correct number is **PSS**. It divides each shared page by the number of programs that use it.
+
+```console
+$ sudo grep -E '^(Rss|Pss|Shared_Clean|Private_Dirty)' /proc/7115/smaps_rollup
+Rss:              112280 kB
+Pss:              106665 kB
+Pss_Dirty:        105524 kB
+Pss_Anon:         105524 kB
+Pss_File:           1141 kB
+Pss_Shmem:             0 kB
+Shared_Clean:       6704 kB
+Private_Dirty:    105524 kB
+```
+
+You can add PSS values. `Private_Dirty` is roughly what you get back when this one program ends.
+
+**Copy on write** is the reason for much of the sharing. After `fork`, parent and child use the same real
+pages. The kernel copies a page only when one of them writes to it. That is why `fork` is fast, even for a
+large program.
+
+### The kinds of memory
+
+Every page belongs to one of these kinds. The difference that matters is: **can the kernel take it back?**
+
+| Kind | What it is | Can the kernel take it back? |
+| --- | --- | --- |
+| Anonymous | Data of programs, without a file behind it | Only by moving it to swap |
+| File, clean | A copy of file data that is also on the disk | Yes, at once |
+| File, dirty | Changed file data, not yet on the disk | Yes, after writing it |
+| Shared memory, tmpfs | Files in `/dev/shm`, `/tmp` and `/run` | Only by moving it to swap |
+| Kernel | Tables, network buffers, caches for names and inodes | Partly |
+
+`/proc/meminfo` shows them all:
+
+```bash
+grep -E 'MemTotal|MemFree|MemAvailable|^Cached|Dirty|AnonPages|Shmem:|Slab|SReclaimable' /proc/meminfo
+```
+
+`sudo slabtop -o` shows what the kernel itself uses. A large `dentry` or inode cache is normal after a
+program has looked at millions of files.
+
+### The page cache
+
+When a program reads a file, the kernel keeps the data in free memory. The next read comes from there. We
+empty the cache first and then read a file of 200 MB twice:
+
+```console
+$ sync; echo 3 | sudo tee /proc/sys/vm/drop_caches
+$ time -p cat /var/tmp/big > /dev/null
+real 0.99
+$ time -p cat /var/tmp/big > /dev/null
+real 0.12
+$ free -m
+               total        used        free      shared  buff/cache   available
+Mem:            2966         443        2315           4         358        2522
+```
+
+1. The first read came from the disk.
+2. The second read came from memory and was eight times faster.
+3. `buff/cache` grew by 200 MB. `available` did not change, because this memory can be given back at once.
+
+So "memory is 95% full" is good news when most of it is cache. **Look at `available`**, not at `free`. Never
+empty the cache on a server to "free memory". It only makes the next reads slow.
+
+### What happens when you write
+
+A write also goes to memory first:
+
+```mermaid
+flowchart LR
+  P[Program calls write] --> C["Page cache<br/>the page is now dirty"]
+  C -->|a few seconds later| D[Disk]
+  P -.->|fsync waits until the data is here| D
+```
+
+1. `write` copies the data into the cache and returns. The program continues at once.
+2. The kernel writes dirty pages to the disk in the background, normally within about 30 seconds.
+3. If the power fails in between, these last seconds are lost. A program that cannot accept this calls `fsync` and waits.
+
+Two settings control the amount. At `vm.dirty_background_ratio` (10% of the available memory) the kernel
+starts to write. At `vm.dirty_ratio` (20%) it makes the programs wait.
+
+This explains a common mystery: copying a large file is very fast, and then suddenly everything stands still.
+The limit was reached, and now all writers wait for the disk. `grep -E 'Dirty|Writeback:' /proc/meminfo`
+shows it. On machines with very much memory and slow disks, smaller limits
+(`vm.dirty_bytes`, `vm.dirty_background_bytes`) make the pauses shorter.
+
+### Memory without a process
+
+You add up all programs and get 300 MB. But 700 MB are used. The usual suspect is a file in memory:
+
+```console
+$ df -h /dev/shm
+Filesystem      Size  Used Avail Use% Mounted on
+tmpfs           1.5G  400M  1.1G  27% /dev/shm
+$ grep -E 'Shmem:|AnonPages' /proc/meminfo
+AnonPages:        359936 kB
+Shmem:            414812 kB
+```
+
+A **tmpfs** is a filesystem that lives in memory. On Ubuntu 26.04, `/tmp` is one too. A file there uses
+memory until somebody deletes it, even after the program that wrote it has ended. In `free`, it is in the
+columns `shared` **and** `buff/cache`, but it can **not** be given back like the other cache.
+
+Check these places in this order:
+
+1. `df -h -t tmpfs` for files in memory.
+2. `sudo slabtop -o` for the kernel.
+3. `grep HugePages_Total /proc/meminfo` for reserved huge pages.
+4. In a virtual machine, `Balloon` in `/proc/meminfo`: the host has taken memory back.
+
+### Swap
+
+Swap is space on a disk for anonymous pages that nobody has used for a long time. A server without swap has
+no place for them. Then the kernel can only remove file pages, also the code of running programs, and must
+read them again a moment later. The machine becomes very slow **before** the out-of-memory killer acts.
+
+```console
+$ sudo fallocate -l 256M /swapfile
+$ sudo chmod 600 /swapfile
+$ sudo mkswap /swapfile
+$ sudo swapon /swapfile
+$ swapon --show
+NAME      TYPE SIZE USED PRIO
+/swapfile file 256M   0B   -1
+```
+
+For the next boot, add `/swapfile none swap sw 0 0` to `/etc/fstab`.
+
+- Swap that is **used** is no problem. Swap that is **moving** is one: look at `si` and `so` in `vmstat 1`.
+- `vm.swappiness` (0 to 200, default 60) says how readily the kernel swaps programs rather than dropping file data. It is not a percentage of memory.
+- **zram** and **zswap** compress pages in memory before they go to a disk. This is much faster than a disk.
+
+### Overcommit: more promises than memory
+
+Programs reserve much more than they use. So the kernel promises more memory than it has. This is called
+**overcommit**. It works well until too many programs use what they were promised. Then the
+[OOM killer](/linux/15-cgroups/#the-oom-killer) ends one of them.
+
+| `vm.overcommit_memory` | The kernel |
+| --- | --- |
+| 0 (default) | Refuses only requests that are obviously too large |
+| 1 | Always says yes. Redis asks for this, because it uses `fork` |
+| 2 | Never promises more than swap plus a part of the memory (`CommitLimit`). Programs get an error early |
+
+We tried mode 2 on our test machine. 2.4 GB were available, and a program asked for 2 GB, without using them yet:
+
+```console
+$ sudo sysctl vm.overcommit_memory=2
+OSError: [Errno 12] Cannot allocate memory
+$ grep Commit /proc/meminfo
+CommitLimit:     1518808 kB
+Committed_AS:     413336 kB
+```
+
+`Committed_AS` is the sum of all promises. The request would have passed `CommitLimit`, so the kernel refused it
+although the memory was free. Some database guides recommend this mode. Use it only after a test with your real programs.
+
+### Huge pages
+
+With 4 KB pages, a database with 64 GB needs 16 million table entries. The CPU keeps only a few thousand of
+them ready, in the **TLB**, and must look up the others in memory. Larger pages of 2 MB need 512 times fewer
+entries.
+
+| Kind | How it works | Use |
+| --- | --- | --- |
+| Transparent huge pages | The kernel uses them by itself. `/sys/kernel/mm/transparent_hugepage/enabled` shows `always`, `madvise` or `never` | Ubuntu uses `madvise`: only programs that ask for it |
+| Reserved huge pages | You set aside a number with `vm.nr_hugepages` | Databases such as PostgreSQL or Oracle, virtual machines |
+
+Reserved huge pages are gone for all other programs, even when nobody uses them. A wrong number here is a
+typical reason for "missing" memory. Some databases recommend turning transparent huge pages off, because
+building them can cause short pauses. Follow the documentation of the program.
+
+### NUMA: near and far memory
+
+Servers with two processors have two memory banks. Each processor reaches its own bank quickly and the other
+one more slowly. This is called **NUMA**.
+
+```bash
+numactl -H                                     # the nodes, their memory and the distances
+numastat -p PID                                # where the memory of a process is
+numactl --cpunodebind=0 --membind=0 COMMAND    # keep a program on one node
+```
+
+If a program has its threads on one node and its memory on the other, it runs slower, and no usual tool
+shows why. It can also run out of memory on one node while the other one has much free.
+
+### Is this server short of memory?
+
+Do not answer with one number. Ask in this order:
+
+| Question | Where | Bad sign |
+| --- | --- | --- |
+| How much can new programs get? | `free -m`, `available` | Less than about 10%, and falling |
+| Do programs wait for memory? | `cat /proc/pressure/memory` | `some avg60` is not near 0 |
+| Is swap moving? | `vmstat 1`, `si` and `so` | Not 0 for a long time |
+| Is the kernel reading back what it threw away? | `sar -B 1`, `majflt/s` | High, with a busy disk |
+| Was something killed? | `sudo journalctl -k -g oom` | Any line |
+
+A **major** page fault means that the page had to come from a disk. A **minor** one does not, and is normal.
+
+## Worked example
+
+**Problem:** the memory of a service grows by 1 GB each day. Is this a leak?
+
+1. **Measure over time.** `RSS` alone is not enough. Record `Pss_Anon` and `Pss_File` from `smaps_rollup` every hour.
+2. **Which part grows?** If only the file part grows, it is cache, and the kernel will take it back. Here `Pss_Anon` grows. This is data of the program.
+3. **Does it stop?** Many programs fill their own cache in the first hours. A line that becomes flat is not a leak. Here it rises all the time.
+4. **Does it follow the traffic?** Compare with the number of requests. A leak usually grows with each request, or with each error.
+5. **Limit the damage today:** set `MemoryHigh=` and `MemoryMax=` in the unit, so that the service is restarted before it hurts the others. See [Control groups](/linux/15-cgroups/).
+6. **Give the developers evidence:** the graph, the version in which it began, and a memory profile from the tools of that language.
+
+`pmap -x PID | sort -k3 -rn | head` shows the largest areas of a process. Many areas marked `[ anon ]` that
+grow support the idea of a leak.
+
+## Demo lab
+
+Files are in
+[`labs/linux/23-memory`](https://github.com/prasaisushant/learn/tree/main/labs/linux/23-memory).
+
+1. `sudo ./setup.sh`. Expected: `Ready.` and an example command.
+2. Start `python3 /opt/lab-mem/hold.py 200 100 &` and look at it with `ps -o pid,vsz,rss,cmd -C python3`. Expected: `VSZ` is about 224000, and `RSS` about 112000.
+3. Read `/proc/PID/smaps_rollup` for this process. Expected: `Private_Dirty` is about 100 MB.
+4. Create a file with `dd if=/dev/zero of=/var/tmp/big bs=1M count=200`, empty the cache as shown above, and read the file twice with `time`. Expected: the second time is much faster.
+5. Write a file into `/dev/shm` with `head -c 100M /dev/zero > /dev/shm/x` and compare `free -m` before and after. Expected: `shared` grows by 100. Delete the file.
+6. End the program with `kill %1`, and delete `/var/tmp/big`.
+7. When you have finished the exercises too, run `sudo ./teardown.sh`.
+
+## Exercises
+
+**Recall**
+
+1. What is the difference between `VSZ` and `RSS`?
+2. What is a dirty page?
+3. Why is `free` in `free -m` usually small on a healthy server?
+
+**Apply**
+
+4. Show the real share of memory (PSS) of the process with PID 1.
+5. Show how much memory files in `/dev/shm` and `/tmp` use.
+6. Create a swap file of 1 GB that is used after each boot.
+
+**Troubleshoot**
+
+7. Used memory is 10 GB, but all processes together have 4 GB. Name four places to look.
+8. A copy to a slow disk is fast for ten seconds, and then all programs hang. Why?
+9. A program gets "Cannot allocate memory", but `available` shows 8 GB. What do you check?
+
+**Design**
+
+10. Do you give a database server swap? Give reasons.
+11. A service has 20 worker processes with 200 MB `RSS` each. How do you find out how much memory you need for 40?
+12. Which memory alarm would you set for 100 servers?
+
+<details>
+<summary>Solutions</summary>
+
+1. `VSZ` is everything that the program has reserved or mapped. `RSS` is what is in real memory now.
+2. A page with changed file data that is not on the disk yet.
+3. The kernel uses free memory for the page cache, and gives it back when it is needed.
+4. `sudo grep '^Pss:' /proc/1/smaps_rollup`
+5. `df -h -t tmpfs`
+6. `fallocate`, `chmod 600`, `mkswap`, `swapon`, and the line `/swapfile none swap sw 0 0` in `/etc/fstab`.
+7. Files in tmpfs, memory of the kernel (`slabtop`), reserved huge pages, and in a virtual machine the balloon.
+8. The writes went to the page cache. Then `vm.dirty_ratio` was reached, and every program that writes must wait for the disk.
+9. `vm.overcommit_memory` and `CommitLimit`, a limit of the cgroup, `ulimit -v`, and on NUMA machines the free memory of each node.
+10. A small one, with a low `vm.swappiness`. It takes pages that are never used and gives you time to react. It must not become a place for active data, so alert when swap is moving.
+11. Add the PSS of the 20 workers. The private part grows with the number of workers, and the shared part does not. Estimate `40 × private + shared`, and then test.
+12. Pressure (`some avg60`), low `available` for some minutes, and every OOM kill. Not "used memory over 90%".
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes. Run `sudo ./break.sh` after `sudo ./setup.sh`.
+
+**What the user reports:** "The server had 650 MB more memory available this morning. Monitoring says that a
+service uses 2 GB, but the machine has only 3 GB and still works. Where is the memory?"
+
+Find both parts, explain the 2 GB, and get the memory back.
+
+<details>
+<summary>Solution</summary>
+
+1. `ps -eo pid,vsz,rss,cmd --sort=-rss | head -3` shows `hold.py` with `VSZ` 2067096 and `RSS` 266192. Monitoring looked at the virtual size. The service really uses about 260 MB. `cat /proc/PID/cgroup` names it: `lab-cache.service`.
+2. About 400 MB are still missing. `free -m` shows 405 under `shared`. `df -h -t tmpfs` shows 400M in `/dev/shm`, and `ls -lh /dev/shm` shows `lab-export.tmp`. No process uses it.
+3. `sudo systemctl stop lab-cache` and `sudo rm /dev/shm/lab-export.tmp`. `free -m` shows the memory again.
+
+On a real server, first ask who needs the file: `sudo lsof /dev/shm/lab-export.tmp`.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? A program has `VSZ` 8 GB and `RSS` 200 MB. How much real memory does it use now?
+- 8 GB
++ About 200 MB
+- 8.2 GB
+! `VSZ` is only what was reserved or mapped.
+
+? Which column of `free` shows what new programs can get? Type its name.
+~ available
+! It includes the cache that can be given back.
+
+? 20 processes share the same library. Which number can you add up correctly?
+- RSS
+- VSZ
++ PSS
+! PSS divides shared pages by the number of programs that use them.
+
+? What does the kernel do with memory that nobody needs?
+- It keeps it empty
++ It uses it for the page cache
+- It turns it off
+! Reading a file again is then much faster.
+
+? A program calls `write` and gets success. Where is the data?
+- Always on the disk
++ In memory, and later on the disk
+- In swap
+! Only `fsync` waits until it is on the disk.
+
+? Which kind of memory can the kernel take back at once?
++ Clean file pages
+- Data of programs
+- Files in `/dev/shm`
+! The data is also on the disk, so the copy can be dropped.
+
+? A file of 5 GB is in `/dev/shm`. No program has it open. How much memory does it use?
+- None
++ 5 GB
+- It is on the disk
+! It stays until somebody deletes it.
+
+? Swap is 40% used, and `si` and `so` are 0 all day. What do you do?
++ Nothing, this is fine
+- Add memory now
+- Restart the server
+! Old pages are in swap and nobody needs them. Movement would be the problem.
+
+? What is copy on write?
+- A backup of memory
+- Writing each page twice
++ Two processes share a page until one of them changes it
+! This makes `fork` fast.
+
+? Type the command that shows memory used by the kernel's own caches, once and without a live screen.
+= slabtop -o
+= sudo slabtop -o
+! `Slab` in `/proc/meminfo` is the total.
+```
+
+## Common mistakes
+
+- **Alarms on "used memory".** Use pressure and `available`.
+- **Emptying the page cache with a cron job.** It only makes the server slower.
+- **Adding up RSS.** Shared memory is counted many times.
+- **"No swap makes it faster."** Without swap, a shortage makes the machine hang earlier.
+- **Copying memory settings from the internet.** Measure first, change one value.
+- **Large files in `/tmp`.** On Ubuntu 26.04, they are in memory. Use `/var/tmp`.
+
+## In production
+
+- **Containers:** the page cache of a container counts towards its limit, but it can be given back. Look at `anon` in the file `memory.stat` of its [control group](/linux/15-cgroups/) before you raise a limit.
+- **Kubernetes:** the "working set" that `kubectl top` shows is the use without inactive file pages. It decides about evictions. An `emptyDir` with `medium: Memory` is a tmpfs, and it counts towards the memory limit.
+- **Java and other runtimes** reserve a heap. Set its maximum below the limit of the container, because threads and buffers need memory as well.
+- **Virtual machines:** the host can take memory back with a balloon driver. The guest then has less without a visible reason.
+
+## Oral questions
+
+1. *A server shows 95% used memory. Is that a problem?* Strong answer: page cache, `available`, pressure, swap movement. ([Is this server short of memory?](#is-this-server-short-of-memory))
+2. *Explain VSZ, RSS and PSS.* Strong answer: reserved, present, and the fair share of shared pages. ([Reserved is not used](#reserved-is-not-used), [RSS counts shared memory twice](#rss-counts-shared-memory-twice))
+3. *What happens to data after `write`?* Strong answer: page cache, dirty pages, limits, `fsync`. ([What happens when you write](#what-happens-when-you-write))
+4. *The processes do not explain the used memory. Where do you look?* Strong answer: tmpfs, kernel, huge pages, balloon. ([Memory without a process](#memory-without-a-process))
+5. *What is overcommit, and what does it have to do with the OOM killer?* Strong answer: promises against real use, the three modes, and who pays when it fails. ([Overcommit](#overcommit-more-promises-than-memory))
+
+## Cheat sheet
+
+| Task | Command |
+| --- | --- |
+| Overview | `free -m` |
+| Largest processes | `ps -eo pid,vsz,rss,cmd --sort=-rss \| head` |
+| Real share of a process | `sudo cat /proc/PID/smaps_rollup` |
+| Areas of a process | `pmap -x PID` |
+| Files in memory | `df -h -t tmpfs` |
+| Kernel caches | `sudo slabtop -o` |
+| Pressure | `cat /proc/pressure/memory` |
+| Movement of swap | `vmstat 1` |
+| Data waiting for the disk | `grep Dirty /proc/meminfo` |
+| NUMA nodes | `numactl -H` |
+
+## Primary sources
+
+- [Linux kernel: memory management concepts](https://docs.kernel.org/admin-guide/mm/concepts.html)
+- [Linux kernel: settings in /proc/sys/vm](https://docs.kernel.org/admin-guide/sysctl/vm.html)
+- [Linux kernel: overcommit](https://docs.kernel.org/mm/overcommit-accounting.html)
+- `man 5 proc_meminfo`, `man 1 free`, `man 8 swapon`, `man 8 numactl`

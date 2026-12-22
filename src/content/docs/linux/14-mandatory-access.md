@@ -114,6 +114,10 @@ profile lab-report /usr/local/bin/lab-report {
 
 Every rule ends with a comma. What is not listed is refused.
 
+`w` also covers creating and deleting. In a denial, `requested_mask="c"` means "create", and
+`operation="mknod"` is the creation of a file. Both need `w`. With `a`, a program can add to its log but
+not erase it: `/var/log/myapp.log a,`.
+
 ### Read a denial
 
 In the lab, root tries to read `/etc/shadow` with this script:
@@ -282,19 +286,6 @@ suggests access to `shadow_t` or a wide type such as `default_t`, the label is
 wrong and not the policy.
 
 `audit2why` explains a denial and names a matching boolean if there is one.
-
-### The letters in an AppArmor rule
-
-| Letter | Allows |
-| --- | --- |
-| `r` | Read |
-| `w` | Write, create and delete |
-| `a` | Only add to the end. Good for logs |
-| `ix`, `Px` | Run a program with the same profile, or with its own |
-
-`/etc/myapp/** r,` means everything below the directory, at any depth. One `*` means one level. In a
-denial, `requested_mask="c"` means "create", and `operation="mknod"` is the creation of a file. Both
-need `w`. `/var/log/myapp.log a,` lets the program add to the log but not erase it.
 
 ## Worked example
 

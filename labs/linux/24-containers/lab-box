@@ -1,0 +1,68 @@
+#!/usr/bin/env bash
+# A container in 60 lines: overlay, cgroup, namespaces, pivot_root, veth.
+# Usage: lab-box start | exec COMMAND... | stop
+set -euo pipefail
+[ "$(id -u)" -eq 0 ] || { echo "Run with sudo" >&2; exit 1; }
+base=/var/lib/lab-box
+root=$base/root
+cg=/sys/fs/cgroup/lab-box
+pidfile=/run/lab-box.pid
+
+start() {
+  [ ! -e "$pidfile" ] || { echo "Already running" >&2; exit 1; }
+
+  # 1. Files: the image below, a writable layer above
+  mount -t overlay overlay -o "lowerdir=$base/image,upperdir=$base/upper,workdir=$base/work" "$root"
+
+  # 2. Limits
+  mkdir -p "$cg"
+  echo 50M > "$cg/memory.max"
+  echo 20 > "$cg/pids.max"
+
+  # 3. A process with its own view of the system
+  sh -c 'echo $$ > "$1/cgroup.procs"; shift; exec "$@"' _ "$cg" \
+    unshare --mount --uts --ipc --net --pid --fork --propagation private \
+    sh -c '
+      hostname box
+      mount --bind "$1" "$1"
+      cd "$1"
+      mkdir -p old
+      pivot_root . old
+      exec /bin/sh -c "mount -t proc proc /proc; umount -l /old; exec sleep 1000000"
+    ' _ "$root" </dev/null >/dev/null 2>&1 &
+  sleep 1
+  pgrep -P "$!" > "$pidfile"
+  pid=$(cat "$pidfile")
+
+  # 4. Network: a cable from the host into the container
+  ip link add labbox0 type veth peer name eth0 netns "$pid"
+  ip addr add 10.77.0.1/24 dev labbox0
+  ip link set labbox0 up
+  nsenter -t "$pid" -n ip addr add 10.77.0.2/24 dev eth0
+  nsenter -t "$pid" -n ip link set lo up
+  nsenter -t "$pid" -n ip link set eth0 up
+  echo "Started. PID on the host: $pid"
+}
+
+run() {
+  [ -e "$pidfile" ] || { echo "Not running" >&2; exit 1; }
+  echo $$ > "$cg/cgroup.procs"
+  exec nsenter -t "$(cat "$pidfile")" --mount --uts --ipc --net --pid --root --wd "$@"
+}
+
+stop() {
+  [ ! -e "$pidfile" ] || kill -9 "$(cat "$pidfile")" 2>/dev/null || true
+  sleep 1
+  rm -f "$pidfile"
+  ip link del labbox0 2>/dev/null || true
+  umount "$root" 2>/dev/null || true
+  rmdir "$cg" 2>/dev/null || true
+  echo "Stopped"
+}
+
+case ${1:-} in
+  start) start ;;
+  exec) shift; run "$@" ;;
+  stop) stop ;;
+  *) echo "usage: lab-box start | exec COMMAND... | stop" >&2; exit 2 ;;
+esac

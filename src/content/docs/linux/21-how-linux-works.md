@@ -1,0 +1,506 @@
+---
+title: How Linux fits together
+description: The kernel, programs, libraries, devices and distributions, and what really happens when you start a program.
+sidebar:
+  label: How Linux fits together
+  order: 0.5
+---
+
+*Tested on Ubuntu 26.04.1 LTS, kernel 7.0, glibc 2.43.*
+
+## Why this matters
+
+A program was copied from one server to another. The file is there, and it is executable. Still,
+the shell says `No such file or directory`. Somebody who only knows commands is lost here. Somebody
+who knows the parts of Linux asks: which file is missing? The program itself, or something that the
+program needs? This page gives you that map. Every later page explains one part of it.
+
+## Objectives
+
+After this page you can:
+
+- explain what the kernel does and what a program does
+- describe what happens between typing `ls` and seeing the result
+- find the libraries that a program needs, and repair a missing one
+- recognise devices, pipes, `/proc` and `/sys` as different kinds of files
+- say what a distribution adds to the kernel, and which family a server belongs to
+
+## Prerequisites
+
+None. If a command is new to you, copy it and read the explanation below it. The page
+[The shell](/linux/01-shell/) teaches the commands themselves.
+
+## Mental model
+
+```mermaid
+flowchart TB
+  subgraph US["User space: every program, also those of root"]
+    A[Shell] --- B[Web server] --- C[systemd]
+    L["Libraries, such as libc"]
+  end
+  subgraph KS["Kernel space: one program with full power"]
+    P[Processes] --- M[Memory] --- F[Filesystems] --- N[Network] --- D[Drivers]
+  end
+  H[Hardware: CPU, memory, disks, network cards]
+  US -->|system calls| KS
+  KS --> H
+```
+
+A program can only calculate. For everything else, it must **ask the kernel**. This request is called a
+**system call**. The kernel checks whether the program may do it, does it, and returns a result or an
+error.
+
+## In depth
+
+### Kernel and user space
+
+The word "Linux" has two meanings.
+
+1. **The kernel** is one program. It starts first, stays in memory, and controls the hardware.
+2. **An operating system** is the kernel plus many programs: a shell, a service manager, tools and libraries.
+
+```console
+$ uname -srm
+Linux 7.0.0-48-generic x86_64
+$ head -4 /etc/os-release
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+NAME="Ubuntu"
+VERSION_ID="26.04"
+VERSION="26.04.1 LTS (Resolute Raccoon)"
+```
+
+The first command shows the kernel. The second shows the operating system around it.
+
+The CPU has two modes. In **kernel mode**, every instruction is allowed. In **user mode**, a program
+cannot touch the hardware or the memory of another program. If it tries, the CPU stops it and tells the
+kernel. That is why a crashing program does not take the whole machine with it.
+
+Root is **not** kernel mode. A program of root still runs in user mode and still has to ask. The kernel
+only says "yes" more often.
+
+### Watch a program ask
+
+`strace` shows the system calls of a program. The end of `echo hi` looks like this on any system:
+
+```text
+write(1, "hi\n", 3)                     = 3
+exit_group(0)                           = ?
++++ exited with 0 +++
+```
+
+1. `write` asks the kernel: "write these 3 bytes to number 1". Number 1 is the standard output.
+2. The kernel does it and returns `3`, the number of bytes written.
+3. `exit_group(0)` asks the kernel to end the program with exit code 0.
+
+Even a short `ls` makes more than a hundred calls. `strace -c` counts them:
+
+```console
+$ strace -c ls / 2>&1 >/dev/null | head -6
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ------------------
+ 23.59    0.007958         248        32           mmap
+ 16.58    0.005591        5591         1           execve
+ 15.41    0.005198         324        16           read
+  9.64    0.003250         270        12         1 openat
+```
+
+These calls are the ones to know:
+
+| Call | The program says |
+| --- | --- |
+| `execve` | Replace me with this program |
+| `clone`, `fork` | Make a copy of me |
+| `openat`, `read`, `write`, `close` | Work with a file |
+| `mmap`, `brk` | Give me memory |
+| `socket`, `connect`, `accept` | Work with the network |
+| `wait4`, `exit_group` | Wait for a child, end myself |
+
+The page [Tracing](/linux/17-tracing/) uses this to find faults in programs without their source code.
+
+### Libraries: code that programs share
+
+Most programs need the same things: print text, read files, look up names. This code is in **shared
+libraries**, files that end in `.so`. The most important one is **libc**, the C library. It contains the
+functions that make system calls for you.
+
+`ldd` lists what a program needs:
+
+```console
+$ ldd /usr/bin/ls
+	linux-vdso.so.1 (0x00007c209782b000)
+	libselinux.so.1 => /usr/lib/x86_64-linux-gnu/libselinux.so.1 (0x00007c20977ea000)
+	libc.so.6 => /usr/lib/x86_64-linux-gnu/libc.so.6 (0x00007c2096600000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007c209782d000)
+```
+
+(Some lines are left out.) Read a line as "I need the name on the left, and it was found at the path on
+the right". Do not run `ldd` on a program that you do not trust, because it can start parts of it.
+
+When you start the program, this happens:
+
+```mermaid
+flowchart LR
+  A[Shell calls execve] --> B[Kernel loads<br/>the program file]
+  B --> C[Kernel starts the loader<br/>ld-linux-x86-64.so.2]
+  C --> D[Loader finds and loads<br/>every library]
+  D --> E[The program begins]
+```
+
+The loader searches these places, in this order:
+
+1. A path that was written into the program when it was built (`RUNPATH`). Before that comes `LD_LIBRARY_PATH`, a variable that you can set for a test.
+2. The cache `/etc/ld.so.cache`. The command `ldconfig` builds it from the directories in `/etc/ld.so.conf.d/`.
+3. The standard directories `/lib` and `/usr/lib`.
+
+**When a library is missing**, the program stops before its first line:
+
+```console
+$ lab-greet
+lab-greet: error while loading shared libraries: libgreet.so.1: cannot open shared object file: No such file or directory
+$ ldd /usr/local/bin/lab-greet | grep 'not found'
+	libgreet.so.1 => not found
+```
+
+Three ways to repair it:
+
+| Situation | Repair |
+| --- | --- |
+| The library belongs to a package that is not installed | Install the package |
+| It is in an unusual directory | Write the directory into a file in `/etc/ld.so.conf.d/`, then run `sudo ldconfig` |
+| Only for a test | `LD_LIBRARY_PATH=/opt/lab-greet/lib lab-greet` |
+
+**When the loader itself is missing**, the message is worse: `No such file or directory` for a file that
+you can see. The program was built for another system, for example for Alpine Linux, which uses the C
+library **musl** and not glibc. `file PROGRAM` shows the name after `interpreter`. Check whether that
+file exists.
+
+A **statically linked** program contains all its libraries. It is bigger, but it runs without them. Go
+programs are often built like this, which is why they run in an empty container.
+
+### Almost everything is a file
+
+Linux shows many things as files, so that the same calls (`open`, `read`, `write`) work for all of them.
+The first letter of `ls -l` tells you what it really is.
+
+#### Devices
+
+```console
+$ ls -l /dev/vda /dev/null
+crw-rw-rw- 1 root root   1, 3 Dec 22 14:22 /dev/null
+brw-rw---- 1 root disk 253, 0 Dec 22 14:22 /dev/vda
+```
+
+- `b` is a **block device**: a disk, which you can read at any position.
+- `c` is a **character device**: a stream, such as a terminal.
+- In place of a size there are two numbers. The first (major) names the driver. The second (minor) tells the driver which device is meant.
+
+Some devices have no hardware at all:
+
+| Device | When you read it | When you write to it |
+| --- | --- | --- |
+| `/dev/null` | Ends at once | Everything disappears |
+| `/dev/zero` | Endless zero bytes | Everything disappears |
+| `/dev/urandom` | Endless random bytes | Adds to the randomness |
+| `/dev/full` | Endless zero bytes | Always "No space left on device". Good for tests |
+
+#### Named pipes
+
+A pipe with a name connects two programs that do not know each other:
+
+```console
+$ mkfifo /tmp/ff
+$ ls -l /tmp/ff
+prw-rw-r-- 1 student student 0 Dec 22 14:24 /tmp/ff
+$ echo hello > /tmp/ff &
+$ cat /tmp/ff
+hello
+```
+
+The `p` marks a pipe. A program that opens a pipe **waits until somebody opens the other end**. So a
+program that hangs for no visible reason may simply have opened a pipe where it expected a file.
+
+#### /proc and /sys
+
+These two directories use no space on the disk. When you read a file there, the kernel writes the
+answer at that moment.
+
+| Path | Shows |
+| --- | --- |
+| `/proc/PID/` | One process |
+| `/proc/meminfo`, `/proc/cpuinfo`, `/proc/loadavg` | The whole machine |
+| `/proc/sys/` | Settings of the kernel. `sysctl` reads and changes them |
+| `/sys/block/`, `/sys/class/net/` | Disks and network cards, with their settings |
+
+`free`, `ps`, `top` and `lscpu` only read these files and print them nicely. If a tool is missing in a
+container, read the file yourself:
+
+```console
+$ cat /proc/uptime
+256.08 127.81
+```
+
+The first number is the seconds since the start.
+
+### From hardware to a device file
+
+What happens when a disk is attached?
+
+1. The kernel finds the device on the bus and reads its identity numbers.
+2. It loads the matching **driver**. Many drivers are **modules**, files that the kernel loads only when it needs them.
+3. The kernel creates `/dev/vdb` and reports the event.
+4. **udev**, a program in user space, applies rules. It sets the owner and creates links with stable names in `/dev/disk/by-id/` and `/dev/disk/by-uuid/`.
+
+```bash
+lsmod                               # loaded modules
+lspci -k                            # devices with the driver that they use
+udevadm info -q property /dev/vda   # what udev knows about a device
+sudo udevadm monitor                # watch events, then attach a device
+sudo dmesg -w                       # what the kernel says at the same moment
+```
+
+If a device does not appear, find the step that failed. Does `dmesg` show nothing? Then the kernel does
+not see it. Does `lspci -k` show no driver? Then a module is missing.
+
+### Distributions
+
+A distribution takes the kernel, adds thousands of programs, tests them together, and delivers updates.
+
+| Family | Examples | Packages | Security module |
+| --- | --- | --- | --- |
+| Debian | Debian, Ubuntu | `.deb`, `apt` | AppArmor |
+| Red Hat | RHEL, Rocky, Alma, Fedora, Amazon Linux | `.rpm`, `dnf` | SELinux |
+| SUSE | SLES, openSUSE | `.rpm`, `zypper` | SELinux or AppArmor, by release |
+| Alpine | Alpine | `.apk`, `apk` | None by default |
+
+What stays the same: the kernel interface, the shell, and on the first three families also glibc and
+systemd. What changes: the package tool, some paths and names, and the versions.
+
+**Versions that look old.** An LTS distribution keeps one version of a program for years and copies only
+the security corrections into it. This is called **backporting**. A scanner that only compares version
+numbers may report a hole that is already closed. Check the package changelog or the security notice of
+the distribution.
+
+Alpine is a special case. It has musl, BusyBox and OpenRC in place of glibc, the GNU tools and systemd. It
+is popular for containers because it is small.
+
+### The whole way of one command
+
+You type `ls` and press Enter. Now you can name every step:
+
+1. The terminal driver in the kernel gives the line to the shell.
+2. The shell finds `/usr/bin/ls` through `PATH`.
+3. The shell calls `clone`. There are now two copies.
+4. The copy calls `execve`. The kernel checks the `x` permission and loads the file.
+5. The loader maps the libraries into memory.
+6. `ls` opens the directory and reads the names with system calls.
+7. The kernel answers from its cache in memory, or asks the disk driver.
+8. `ls` writes the text to number 1, the terminal, and ends.
+9. The shell, which was waiting, gets the exit code and shows the prompt again.
+
+Every fault with a command is a fault in one of these steps.
+
+## Worked example
+
+**Problem:** `./report` says `No such file or directory`, but `ls -l` shows the file with `x`.
+
+1. The message comes from `execve`. The kernel found something missing, but not necessarily the file itself.
+2. Ask what the file is: `file ./report`. There are two cases.
+3. **It is a script.** Then the missing file is the program in its first line. `head -1 ./report` shows it.
+4. **It is a program (ELF).** `file` prints `interpreter /lib/ld-musl-x86_64.so.1`. This loader does not exist on Ubuntu: `ls /lib/ld-musl*` finds nothing.
+5. So the program was built on Alpine. Build it again for this system, build it statically, or run it in an Alpine container.
+
+The rule behind it: "No such file" does not say **which** file. Ask what the program needs before it can
+start.
+
+## Demo lab
+
+Files are in
+[`labs/linux/21-how-linux-works`](https://github.com/prasaisushant/learn/tree/main/labs/linux/21-how-linux-works).
+The setup needs `gcc`: `sudo apt install gcc libc6-dev strace`.
+
+1. `sudo ./setup.sh`, then `lab-greet`. Expected: `Hello Mia, from the library`.
+2. `ldd /usr/local/bin/lab-greet`. Expected: a line with `/opt/lab-greet/lib/libgreet.so.1`.
+3. `strace lab-greet 2>&1 | grep -E 'libgreet|conf'`. Expected: the program opens its library and then its configuration.
+4. Create a pipe with `mkfifo /tmp/ff`. In one terminal run `cat /tmp/ff`. Expected: it waits. In a second terminal run `echo hello > /tmp/ff`. Expected: the first one prints `hello`.
+5. `echo test > /dev/full`. Expected: "No space left on device".
+6. When you have finished the exercises too, run `sudo ./teardown.sh`.
+
+## Exercises
+
+**Recall**
+
+1. What is a system call?
+2. What does the loader do, and when?
+3. What do the letters `b`, `c` and `p` mean at the start of `ls -l`?
+
+**Apply**
+
+4. Show the kernel version and the name of the distribution.
+5. Count how many shared libraries `/usr/bin/curl` needs.
+6. Show the system calls of `cat /etc/hostname` that open files.
+
+**Troubleshoot**
+
+7. A program says "error while loading shared libraries: libfoo.so.2". Name the steps.
+8. A program hangs when it reads its configuration, and it uses no CPU. `ls -l` shows `prw-r--r--`. What is wrong?
+9. You attached a disk, but it has no name in `/dev`. How do you find the step that failed?
+
+**Design**
+
+10. A small tool must run on ten different distributions. How do you build it?
+11. A scanner reports an old OpenSSH version on an LTS server. How do you decide whether this is a problem?
+12. When is Alpine a good base for a container, and when not?
+
+<details>
+<summary>Solutions</summary>
+
+1. A request from a program to the kernel for something that the program cannot do itself.
+2. It finds and loads the shared libraries, after `execve` and before the first line of the program.
+3. Block device, character device, named pipe.
+4. `uname -r` and `cat /etc/os-release`
+5. `ldd /usr/bin/curl | wc -l`. The count includes the loader and `linux-vdso`, which is a small piece of the kernel and not a file.
+6. `strace -e trace=openat cat /etc/hostname`
+7. `ldd PROGRAM | grep 'not found'`, then find the library. Is it in a package? Install it. Is it in an unusual directory? Add the directory in `/etc/ld.so.conf.d/` and run `sudo ldconfig`.
+8. The configuration is a named pipe. Opening it waits until somebody opens the other end. Replace it with a normal file.
+9. `sudo dmesg` shows whether the kernel saw the device, `lspci -k` whether a driver uses it, and `udevadm monitor` whether an event arrived.
+10. Build it statically, for example with Go. Then it needs only the kernel interface, which stays stable.
+11. Compare the complete package version with the security notice of the distribution. Corrections are backported without a new main version.
+12. Good for a static program and for small images. Less good for programs that were built for glibc, or when you need the usual tools for troubleshooting.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes. Run `sudo ./break.sh` after `sudo ./setup.sh`.
+
+**What the user reports:** "`lab-greet` worked yesterday. Now it does not even start."
+
+It must print `Hello Mia, from the library` again. There are two faults, one behind the other. The
+library file itself is still in `/opt/lab-greet/lib`.
+
+<details>
+<summary>Solution</summary>
+
+1. The message is `error while loading shared libraries: libgreet.so.1`. The directory is no longer known to the loader. Add it again:
+
+   ```bash
+   echo /opt/lab-greet/lib | sudo tee /etc/ld.so.conf.d/lab-greet.conf
+   sudo ldconfig
+   ```
+
+2. Now the program starts, but it hangs. `strace lab-greet 2>&1 | tail -1` stops at `openat(..., "/etc/lab-greet.conf", O_RDONLY`. `ls -l /etc/lab-greet.conf` shows `p` as the first letter: a named pipe. Press Ctrl+C and replace it with a file:
+
+   ```bash
+   sudo rm /etc/lab-greet.conf
+   echo Mia | sudo tee /etc/lab-greet.conf
+   ```
+
+The order matters: you can only see the second fault after the first is repaired.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? A program of root wants to read a disk. How does it do that?
+- It talks to the hardware directly
++ It makes a system call, like every program
+- It switches the CPU to kernel mode for itself
+! Root programs run in user mode too. The kernel only allows them more.
+
+? Type the command that lists the shared libraries of a program.
+= ldd
+! For example `ldd /usr/bin/ls`.
+
+? Which program finds the libraries when you start a program?
+- The shell
+- apt
++ The loader, `ld-linux-x86-64.so.2`
+! The kernel starts the loader, and the loader starts the program.
+
+? You added a file in `/etc/ld.so.conf.d/`. Which command must you run? Type it.
+~ ldconfig
+~ sudo ldconfig
+! It builds the cache `/etc/ld.so.cache` again.
+
+? What does the first letter `c` in `ls -l /dev/null` mean?
+- Compressed file
++ Character device
+- Configuration file
+! `b` would be a block device, such as a disk.
+
+? `ls -l` shows `x` on a program, but starting it says "No such file or directory". What can be missing?
++ Its loader or the interpreter in its first line
+- The `PATH` variable
+- The execute permission
+! The kernel needs that file before the program can begin.
+
+? Where does `free` get its numbers?
+- From a database of systemd
+- From the hardware
++ From `/proc/meminfo`
+! Most tools of this kind only read `/proc` and `/sys`.
+
+? What happens when a program opens a named pipe for reading and nobody writes?
+- It gets an error
+- It reads an empty file
++ It waits
+! It continues when another program opens the other end.
+
+? What is backporting?
++ Copying a security correction into an older version
+- Installing an older version again
+- Moving a service to an older server
+! That is why the version number of an LTS package can look old and still be safe.
+
+? Which C library does Alpine Linux use? Type its name.
+~ musl
+! Programs that were built for glibc usually do not run there.
+```
+
+## Common mistakes
+
+- **"Root can do everything."** The kernel still decides, and capabilities, security modules and read-only mounts can say no.
+- **"The file is missing"** when the message means its loader or interpreter.
+- **Setting `LD_LIBRARY_PATH` for the whole system.** Other programs then load the wrong library. Use it only for a test.
+- **Copying programs between distributions.** Different C libraries and versions make them fail.
+- **Judging security by the version number alone.** Ask the distribution.
+
+## In production
+
+- **Containers** share the kernel of the host. The image contains only user space. `uname -r` in a container shows the kernel of the host, and `/etc/os-release` shows the image.
+- **Small images** without a shell (distroless) contain one program and its libraries. You need a debug container to look inside.
+- **Kernel updates** need a reboot, because the running kernel stays in memory. Library updates need a restart of the services that use them.
+- **Cloud machines** see virtual devices such as virtio and NVMe. The driver must be in the image, or the machine does not start.
+
+## Oral questions
+
+1. *What happens when you type `ls` and press Enter?* Strong answer: the nine steps, with `clone`, `execve`, the loader and the exit code. ([The whole way of one command](#the-whole-way-of-one-command))
+2. *What is the difference between kernel space and user space?* Strong answer: CPU modes, protection, system calls, and that root is still in user space. ([Kernel and user space](#kernel-and-user-space))
+3. *A copied program does not start. How do you find out why?* Strong answer: the message, `file`, `ldd`, loader or library, then the repair. ([Libraries](#libraries-code-that-programs-share))
+4. *What does "everything is a file" mean?* Strong answer: one interface for disks, pipes and kernel information, with an example of each. ([Almost everything is a file](#almost-everything-is-a-file))
+5. *What is a distribution?* Strong answer: kernel plus tested programs plus updates, families, and backporting. ([Distributions](#distributions))
+
+## Cheat sheet
+
+| Task | Command |
+| --- | --- |
+| Kernel version | `uname -r` |
+| Distribution | `cat /etc/os-release` |
+| What kind of file is it? | `file NAME` |
+| Libraries of a program | `ldd PROGRAM` |
+| Update the library cache | `sudo ldconfig` |
+| Watch system calls | `strace PROGRAM` |
+| Count system calls | `strace -c PROGRAM` |
+| Loaded modules | `lsmod` |
+| Devices and drivers | `lspci -k` |
+| Watch device events | `sudo udevadm monitor` |
+
+## Primary sources
+
+- `man 2 intro`, `man 2 syscalls`, `man 8 ld.so`, `man 8 ldconfig`, `man 7 fifo`, `man 4 null`
+- [The Linux kernel: administration guide](https://docs.kernel.org/admin-guide/)
+- [The /proc filesystem](https://docs.kernel.org/filesystems/proc.html)
+- [Ubuntu security notices](https://ubuntu.com/security/notices)

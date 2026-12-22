@@ -189,6 +189,115 @@ library is one of them.
 **Release a held package.** `apt-mark hold NAME` stops updates of a package, `apt-mark showhold` lists
 the held ones, and `sudo apt-mark unhold NAME` releases it.
 
+### What is in a package
+
+A `.deb` file is an archive. You can look into it without installing it:
+
+```console
+$ apt-get download hello
+$ dpkg-deb -I hello_*.deb
+ new Debian package, version 2.0.
+ Package: hello
+ Version: 2.10-5build1
+ Architecture: amd64
+ Depends: libc6 (>= 2.38)
+$ dpkg-deb -c hello_*.deb
+-rwxr-xr-x root/root     26936 2026-02-02 20:44 ./usr/bin/hello
+```
+
+`-I` shows the information, and `-c` the files. A package can also contain scripts that run **as root**:
+
+| Script | Runs |
+| --- | --- |
+| `preinst`, `postinst` | Before and after the installation, for example to create a user and start the service |
+| `prerm`, `postrm` | Before and after the removal |
+
+After the installation, they are in `/var/lib/dpkg/info/NAME.postinst` and so on. If an installation fails with
+"installed post-installation script returned error exit status 1", read this script. It usually could not start the
+service. `systemctl status NAME` shows the real error.
+
+This is also why you should install packages only from sources that you trust.
+
+### Who needs whom
+
+```console
+$ apt-cache depends curl
+curl
+  Depends: libcurl4t64
+  Depends: libc6
+  Depends: zlib1g
+  Recommends: bash-completion
+$ apt-cache rdepends --installed curl
+curl
+Reverse Depends:
+  ubuntu-server
+  dracut-network
+```
+
+`rdepends` looks in the other direction: who needs `curl`? Ask this before you remove something. `Recommends` are
+also installed by default. `--no-install-recommends` leaves them out, which is common in containers.
+`sudo apt-get -s remove NAME` (`-s` is simulate) shows what would happen, without doing it.
+
+### Shared libraries
+
+Most programs use code from separate files, the **shared libraries**. `ldd` shows which ones a program needs:
+
+```console
+$ ldconfig -p | grep libcurl
+	libcurl.so.4 (libc6,x86-64) => /usr/lib/x86_64-linux-gnu/libcurl.so.4
+	libcurl-gnutls.so.4 (libc6,x86-64) => /usr/lib/x86_64-linux-gnu/libcurl-gnutls.so.4
+```
+
+1. At the start, the **loader** looks for each library in its cache, `/etc/ld.so.cache`.
+2. `ldconfig -p` prints this cache. `sudo ldconfig` builds it again from the directories in `/etc/ld.so.conf.d/`.
+3. If one is missing, you see "error while loading shared libraries". Then search for the package with `apt-file search NAME` (install `apt-file` first and run `sudo apt-file update`), or run `sudo ldconfig` if you installed it yourself.
+
+[How Linux fits together](/linux/21-how-linux-works/) has a lab for this error.
+
+### Add a source from somebody else
+
+Do it in this order. The names are examples:
+
+```bash
+sudo install -d -m 0755 /etc/apt/keyrings
+curl -fsSL https://packages.example.com/key.asc | sudo tee /etc/apt/keyrings/example.asc > /dev/null
+sudo nano /etc/apt/sources.list.d/example.sources
+sudo apt update
+apt-cache policy NAME
+```
+
+1. The key comes over HTTPS from the vendor. Compare its fingerprint with the one in their documentation: `gpg --show-keys --with-fingerprint FILE`.
+2. The third step writes the text from [Sources](#sources), with `Signed-By`.
+3. `apt-cache policy` shows from which source the package comes. This is important when Ubuntu has a package with the same name.
+
+Old guides use `apt-key add`. Such a key was trusted for **all** sources. The command does not exist any more.
+
+### Programs that are not from a package
+
+- Software that you build or copy yourself belongs in `/usr/local` or `/opt`. `/usr/bin` belongs to the packages. `/usr/local/bin` comes first in the `PATH`.
+- `update-alternatives` decides between several programs for the same job. `update-alternatives --display editor` shows the choice, and `sudo update-alternatives --config editor` changes it.
+- For Python, use a virtual environment (`python3 -m venv DIR`). `pip` refuses to change the system Python with "externally-managed-environment", because Ubuntu's own tools need it.
+
+### The same on Red Hat systems
+
+RHEL, Rocky, Alma, Fedora and Amazon Linux use `.rpm` files. The ideas are the same:
+
+| Task | Ubuntu, Debian | Red Hat |
+| --- | --- | --- |
+| Install | `apt install NAME` | `dnf install NAME` |
+| Update everything | `apt update && apt upgrade` | `dnf upgrade` |
+| Search | `apt search WORD` | `dnf search WORD` |
+| Which package owns a file? | `dpkg -S FILE` | `rpm -qf FILE` |
+| Files of a package | `dpkg -L NAME` | `rpm -ql NAME` |
+| Changed files | `dpkg -V NAME` | `rpm -V NAME` |
+| Installed packages | `dpkg -l` | `rpm -qa` |
+| Package for a missing file | `apt-file search FILE` | `dnf provides FILE` |
+| Undo a transaction | By hand | `dnf history undo ID` |
+| Sources | `/etc/apt/sources.list.d/` | `/etc/yum.repos.d/` |
+
+Some service names are different too: `apache2` is `httpd` there, and `ssh.service` is `sshd.service`. *(The
+Red Hat commands come from its documentation. They were not run for these notes.)*
+
 ## Worked example
 
 **Problem:** `curl` behaves strangely on one server. Was it changed?

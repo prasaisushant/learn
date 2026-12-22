@@ -235,6 +235,65 @@ three places to look:
 
 Zombies count too, because each one keeps its PID.
 
+### How the kernel shares the CPU
+
+You have 2 CPUs and 200 processes. How does it look as if all of them run?
+
+1. The kernel lets a process run for a few milliseconds.
+2. Then it stores the registers of this process and loads those of the next one. This is a **context switch**.
+3. A process that waits (for a disk, the network, a key) is not in the queue at all. Most processes wait most of the time.
+
+There are two kinds of switches, and they tell you something:
+
+```bash
+grep ctxt /proc/PID/status
+```
+
+| Line | Means |
+| --- | --- |
+| `voluntary_ctxt_switches` | The process gave up the CPU itself, because it waited. Typical for a web server |
+| `nonvoluntary_ctxt_switches` | The kernel took it away. If this grows fast, the process wants more CPU than it gets |
+
+A process can be tied to certain CPUs. `taskset -c 0,1 COMMAND` starts it there, and `taskset -cp PID` shows the present
+state:
+
+```console
+$ taskset -cp $$
+pid 7781's current affinity list: 0,1
+```
+
+`chrt -p PID` shows the scheduling class. Nearly everything is `SCHED_OTHER`. A real-time class such as `SCHED_FIFO` always
+goes first. A real-time program with an endless loop can block a CPU, so use it only when you know why.
+
+### When a program crashes: core dumps
+
+A program that reads memory which does not belong to it gets the signal `SIGSEGV`. The kernel ends it, and can save its
+memory in a file, the **core dump**. On Ubuntu 26.04, systemd collects these files:
+
+```console
+$ ./crash
+Segmentation fault         (core dumped) ./crash
+$ echo $?
+139
+$ coredumpctl list
+TIME                         PID  UID  GID SIG     COREFILE EXE                                  SIZE
+Tue 2026-12-22 14:31:43 UTC 5802 1000 1000 SIGSEGV present  /usr/lib/cargo/bin/coreutils/sleep 607.5K
+```
+
+1. `139` is 128 + 11, and signal 11 is `SIGSEGV`.
+2. `coredumpctl info PID` shows the command, the unit, the package and the last function calls.
+3. `coredumpctl debug PID` opens the dump in the debugger `gdb`. There, `bt` prints the way to the crash:
+
+```console
+(gdb) bt
+#0  0x000056bedf91e159 in save (p=0x0) at cr.c:2
+#1  0x000056bedf91e191 in main () at cr.c:3
+```
+
+Read it from bottom to top: `main` called `save` with the pointer `0x0`, and line 2 of `cr.c` failed. Even if you
+do not write C, this output is exactly what the developers need. The dumps are in `/var/lib/systemd/coredump/`.
+They contain the memory of the program, **also passwords and keys**. Treat them as secret.
+
 ## Worked example
 
 **Problem:** monitoring reports hundreds of dead processes.
