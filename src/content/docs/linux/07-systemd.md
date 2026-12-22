@@ -292,8 +292,8 @@ There are two faults. Fix the cause of each.
 <details>
 <summary>Solution</summary>
 
-1. `systemctl status lab-web` shows `status=200/CHDIR`, and the log says that changing to `/srv/lab-web` failed: no such file or directory. The directory is created by `lab-prepare.service`, but the `Requires=` line is gone and `After=` no longer names it. Add both back to the unit and run `sudo systemctl daemon-reload`. Creating the directory by hand would only hide the fault.
-2. Now the status is `203/EXEC`. `systemctl cat lab-web` shows a drop-in that changes `ExecStart` to `/usr/local/bin/python3`, which does not exist. Correct the path or remove the drop-in, then run `daemon-reload` again.
+1. `systemctl status lab-web` shows `status=203/EXEC`, and the log says "Unable to locate executable '/usr/local/bin/python3'". `systemctl cat lab-web` shows a drop-in that changes `ExecStart`. Correct the path or remove the drop-in, then run `sudo systemctl daemon-reload`.
+2. Now the status is `200/CHDIR`: changing to `/srv/lab-web` failed, because the directory does not exist. `lab-prepare.service` creates it, but the unit no longer has `Requires=lab-prepare.service`, and `After=` does not name it. Add both back and run `daemon-reload`. Creating the directory by hand would only hide the fault.
 3. If the start limit was reached, run `sudo systemctl reset-failed lab-web`. Then start it and test with `curl`.
 
 </details>

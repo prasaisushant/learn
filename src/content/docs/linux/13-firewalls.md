@@ -1,0 +1,399 @@
+---
+title: "Firewalls: netfilter, iptables, nftables and ufw"
+description: How Linux filters packets, how the three tools relate, and how to find the rule that blocks your traffic.
+sidebar:
+  label: "Firewalls: iptables, nftables, ufw"
+  order: 13
+---
+
+*Tested on Ubuntu 26.04.1 LTS, kernel 7.0, with its iptables (nft backend), nftables and ufw packages.*
+
+## Why this matters
+
+A server runs Docker, and ufw says that port 5432 is closed. A scan from the
+internet finds the database open. Docker published the port with its own rules,
+which act before ufw's. Both tools were correct. Nobody looked at the whole rule
+set that the kernel was using.
+
+## Objectives
+
+After this page you can:
+
+- explain the path of a packet through the netfilter hooks
+- explain how iptables, nftables and ufw relate to each other
+- write a stateful host firewall in iptables and in nftables from memory
+- explain why rule order matters, and read rule counters
+- use ufw safely on a remote server
+- find the exact rule that drops a packet
+
+## Prerequisites
+
+- [Networking on a Linux host](/linux/11-networking/)
+
+## Mental model
+
+**netfilter** is the filter in the kernel. The others are tools that write rules
+for it.
+
+```mermaid
+flowchart TB
+  U[ufw] --> I[iptables command]
+  D[Docker, Kubernetes, firewalld] --> I
+  D --> N
+  I -->|iptables-nft| N[nftables in the kernel]
+  A[nft command] --> N
+  N --> H[netfilter hooks]
+```
+
+A packet passes hooks in a fixed order, depending on where it is going:
+
+```mermaid
+flowchart LR
+  IN[Packet arrives] --> PRE[prerouting<br/>DNAT]
+  PRE --> R{For this host?}
+  R -->|yes| INP[input] --> APP[Local process]
+  R -->|no| FWD[forward] --> POST
+  APP --> OUT[output] --> POST[postrouting<br/>SNAT]
+  POST --> LEAVE[Packet leaves]
+```
+
+A firewall that protects services on the host uses **input**. Traffic for
+containers and virtual machines passes **forward** and never sees input rules.
+
+## In depth
+
+### Stateful filtering
+
+The kernel tracks connections (conntrack). Each packet belongs to a state:
+
+| State | Meaning |
+| --- | --- |
+| `new` | First packet of a connection |
+| `established` | Part of a connection that was seen in both directions |
+| `related` | A new flow that belongs to a known one, such as an ICMP error |
+| `invalid` | Does not fit any known connection |
+
+With one rule that accepts `established` and `related`, you only write rules for
+new connections. Without it, replies to your own requests are dropped.
+
+### iptables
+
+iptables has tables (`filter`, `nat`, `mangle`, `raw`) that hold chains (`INPUT`,
+`FORWARD`, `OUTPUT`, ...). Rules are checked from the top. The first rule with a
+final target decides. If none matches, the chain's policy applies.
+
+```bash
+iptables -A INPUT -i lo -j ACCEPT
+iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A INPUT -m conntrack --ctstate INVALID -j DROP
+iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT
+iptables -A INPUT -p tcp --dport 80 -m conntrack --ctstate NEW -j ACCEPT
+iptables -P INPUT DROP
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-A`, `-I`, `-D` | Append at the end, insert at the top, delete |
+| `-i`, `-o` | Input or output interface |
+| `-s`, `-d` | Source or destination address |
+| `-p tcp --dport 80` | Protocol and destination port |
+| `-m conntrack --ctstate` | Match the connection state |
+| `-j` | Target: `ACCEPT`, `DROP`, `REJECT`, `LOG`, or another chain |
+| `-P` | Chain policy |
+
+Set the policy to `DROP` **last**. Doing it first cuts off your own SSH session.
+
+`DROP` is silent, and the client waits for a timeout. `REJECT` answers at once.
+Inside a network, reject makes faults easier to find.
+
+Read the rules with counters:
+
+```console
+$ iptables -L INPUT -n -v --line-numbers
+Chain INPUT (policy DROP 3 packets, 180 bytes)
+num   pkts bytes target     prot opt in     out     source               destination
+1        0     0 ACCEPT     all  --  lo     *       0.0.0.0/0            0.0.0.0/0
+2        5   333 ACCEPT     all  --  *      *       0.0.0.0/0            0.0.0.0/0            ctstate RELATED,ESTABLISHED
+3        0     0 DROP       all  --  *      *       0.0.0.0/0            0.0.0.0/0            ctstate INVALID
+4        0     0 ACCEPT     icmp --  *      *       0.0.0.0/0            0.0.0.0/0            icmptype 8
+5        1    60 ACCEPT     tcp  --  *      *       0.0.0.0/0            0.0.0.0/0            tcp dpt:80 ctstate NEW
+```
+
+`-n` skips name lookups and `-v` shows packet counts. A counter that rises while
+you test shows the rule that matched. Here one new connection to port 80 was
+accepted by rule 5, and its other packets by rule 2. Three packets for a closed port
+met no rule, so the policy dropped them. `iptables -S` prints rules as commands.
+
+iptables handles IPv4 only. `ip6tables` handles IPv6. A server with strict IPv4
+rules and open IPv6 is a common gap.
+
+### Address translation (NAT)
+
+```bash
+# Port forward: traffic for port 8000 goes to a local port 80
+iptables -t nat -A PREROUTING -p tcp --dport 8000 -j REDIRECT --to-ports 80
+# Forward to another host
+iptables -t nat -A PREROUTING -p tcp --dport 443 -j DNAT --to-destination 10.0.0.5:443
+# Let a private network out through this host's address
+iptables -t nat -A POSTROUTING -s 10.0.0.0/24 -o ens3 -j MASQUERADE
+```
+
+DNAT happens in prerouting, before the filter rules, so input and forward rules
+must match the **new** address and port. For the last two, forwarding must be on.
+
+### nftables
+
+nftables is the current system. One tool handles IPv4 and IPv6, rules load as one
+atomic change, and sets make long lists fast. There are no built-in chains. You
+create a chain and attach it to a hook.
+
+```text
+#!/usr/sbin/nft -f
+flush ruleset
+table inet filter {
+  set admin_nets {
+    type ipv4_addr
+    flags interval
+    elements = { 10.20.0.0/24, 192.0.2.0/24 }
+  }
+  chain input {
+    type filter hook input priority filter; policy drop;
+    iif "lo" accept
+    ct state vmap { established : accept, related : accept, invalid : drop }
+    ip protocol icmp icmp type echo-request limit rate 5/second accept
+    icmpv6 type { echo-request, nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert } accept
+    tcp dport 80 accept
+    ip saddr @admin_nets tcp dport 22 accept
+    limit rate 5/minute log prefix "fw-drop: "
+    counter drop
+  }
+  chain forward { type filter hook forward priority filter; policy drop; }
+}
+```
+
+- `inet` covers IPv4 and IPv6 together.
+- Neighbour discovery in ICMPv6 must be allowed, or IPv6 stops working.
+- `flush ruleset` removes **everything**, including rules from Docker. Leave it out on such hosts and replace only your own table.
+
+`nft -c -f FILE` checks a file without loading it. On Ubuntu,
+`/etc/nftables.conf` is loaded at boot when `nftables.service` is enabled.
+
+### Several chains on one hook
+
+This rule explains many mysteries. Different tables can each attach a chain to the
+same hook, and the packet passes them in order of priority.
+
+- **drop** is final, at once.
+- **accept** ends only that chain. A later chain on the same hook can still drop the packet.
+
+So a packet needs an accept from every base chain. `iptables -L` shows only the
+iptables part. `nft list ruleset` shows all of it.
+
+### ufw
+
+ufw is a simple front end that writes iptables rules. It handles both IPv4 and
+IPv6.
+
+```bash
+sudo ufw allow OpenSSH                # first, on a remote server
+sudo ufw allow 443/tcp
+sudo ufw allow from 192.0.2.0/24 to any port 5432 proto tcp
+sudo ufw limit 2200/tcp               # block an address with too many new connections
+sudo ufw show added                   # rules waiting while ufw is inactive
+sudo ufw enable
+sudo ufw status numbered
+sudo ufw delete 2
+```
+
+By default ufw denies incoming and allows outgoing traffic, and it accepts
+replies. `limit` refuses an address after 6 new connections in 30 seconds. Rules
+that ufw cannot express go into `/etc/ufw/before.rules`.
+
+**Docker and ufw:** Docker's published ports are translated and then forwarded, so
+they never reach ufw's input rules. Publish on `127.0.0.1:5432:5432` when only the
+host needs the port, or put restrictions in Docker's `DOCKER-USER` chain.
+
+### Which tool should I use?
+
+| Situation | Choice |
+| --- | --- |
+| One server, simple rules | ufw |
+| Router, many rules, sets, IPv6 | nftables |
+| Existing scripts, Docker and older Kubernetes nodes | You must be able to read iptables |
+
+Use one tool to write rules on a host, and `nft list ruleset` to check the result.
+
+## Worked example
+
+**Problem:** port 8080 on a server times out from a client. Is it the firewall?
+
+1. Does the packet arrive? On the server: `tcpdump -nn -i any tcp port 8080`. A repeated SYN without a reply means yes, and that the server drops it or has no route back.
+2. Does something listen? `ss -tlnp 'sport = :8080'`. A missing service gives a refusal and not a timeout, so a drop is likely.
+3. Which rule? Compare the counters before and after one attempt: `nft list ruleset | grep counter`, or `iptables -L INPUT -nv`.
+4. When counters are not enough, trace the packet. Insert a rule that marks it, then watch:
+
+   ```bash
+   sudo nft insert rule inet filter input ip saddr 10.20.0.2 meta nftrace set 1
+   sudo nft monitor trace
+   ```
+
+   ```console
+   trace id 45ba9a5f inet filter input rule meta nftrace set 1 ip saddr 10.20.0.2 (verdict continue)
+   trace id 45ba9a5f inet filter input rule limit rate 5/minute burst 5 packets log prefix "fw-drop: " (verdict continue)
+   trace id 45ba9a5f inet filter input rule counter packets 3 bytes 180 drop (verdict drop)
+   ```
+
+   Each line names the table, chain and rule that the packet meets, and the final verdict.
+5. Remove the trace rule: `nft -a list chain inet filter input` prints handles, then `nft delete rule inet filter input handle N`.
+
+## Demo lab
+
+Files are in
+[`labs/linux/13-firewalls`](https://github.com/prasaisushant/learn/tree/main/labs/linux/13-firewalls).
+It uses two namespaces, so your own firewall stays untouched.
+
+1. `sudo ./setup.sh`, then define `C="sudo ip netns exec client"` and `S="sudo ip netns exec server"`.
+2. `$C curl -s http://10.20.0.1/`. Expected: `hello through the firewall`.
+3. Enter the six iptables rules above, each with `$S` in front.
+4. Port 80 still works. `$C curl -m 3 http://10.20.0.1:8080/`. Expected: a timeout.
+5. Append a reject rule and try again: `$S iptables -A INPUT -p tcp -j REJECT --reject-with tcp-reset`. Expected: an immediate failure.
+6. `$S nft list ruleset`. Expected: your iptables rules in nft syntax, which proves that both use one engine.
+7. Clear them: `$S nft flush ruleset`. Load the nftables example with `$S nft -f FILE`, and repeat the tests.
+8. `sudo ./teardown.sh`.
+
+## Exercises
+
+**Recall**
+
+1. Which hook sees traffic for a container on a bridge network?
+2. What is the difference between DROP and REJECT?
+3. Which packets have the state `related`?
+
+**Apply**
+
+4. Allow SSH only from `192.0.2.0/24`, in iptables, nftables and ufw.
+5. Save iptables rules and restore them.
+6. Add an address to a running nftables set for one hour.
+
+**Troubleshoot**
+
+7. The server can be reached, but it cannot download updates. What is missing?
+8. `iptables -L` is empty, but traffic is blocked. Where do you look?
+9. You added an ACCEPT rule with `-A`, and it has no effect. Why?
+
+**Design**
+
+10. How do you change the firewall of a remote server without locking yourself out?
+11. Write the policy for a server that has a public web service, private SSH and monitoring from one host.
+12. Host firewall, cloud security group, or both?
+
+<details>
+<summary>Solutions</summary>
+
+1. forward
+2. DROP is silent. REJECT sends an error or a reset.
+3. New flows tied to an existing one, for example ICMP "destination unreachable" for a connection you made.
+4. `iptables -A INPUT -s 192.0.2.0/24 -p tcp --dport 22 -j ACCEPT`; `ip saddr 192.0.2.0/24 tcp dport 22 accept`; `ufw allow from 192.0.2.0/24 to any port 22 proto tcp`. Each needs a default that drops the rest.
+5. `iptables-save > rules.v4` and `iptables-restore < rules.v4`. The `iptables-persistent` package loads them at boot.
+6. The set needs `flags timeout`. Then `nft add element inet filter blocked { 203.0.113.7 timeout 1h }`.
+7. The rule that accepts established and related traffic. Replies are dropped.
+8. `nft list ruleset`, for other tables, and `ip6tables -S`. A cloud firewall is another place.
+9. An earlier rule already decided. Insert it higher with `-I INPUT N`.
+10. Keep a session open, schedule a rollback (`echo 'nft flush ruleset' | sudo at now + 5 minutes`, or `systemd-run --on-active=5min`), load the rules atomically, test with a new login, then cancel the rollback.
+11. Input drop, with accept for loopback, established and related, 80 and 443 from anywhere, 22 from the admin network, the exporter port from the monitoring host, and ICMP with a limit. Log drops at a limited rate.
+12. Both. The cloud rule stops traffic before it reaches the host. The host rule still protects against neighbours and mistakes in the cloud configuration.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 20 minutes. Run `sudo ./break.sh` after `sudo ./setup.sh`.
+
+**What the user reports:** "The client can ping 10.20.0.1, but
+`http://10.20.0.1/` doesn't open. I checked: there is an ACCEPT rule for port 80."
+
+Fix it with the smallest change. There are two causes.
+
+<details>
+<summary>Solution</summary>
+
+1. `iptables -L INPUT -n -v --line-numbers` in the server namespace shows the ACCEPT for port 80 as rule 3. Rule 2 rejects all TCP from 10.20.0.0/24 first, and its counter rises. Delete it: `iptables -D INPUT 2`.
+2. The error changes from an immediate failure to a timeout, so another rule drops now. `nft list ruleset` shows a table `inet guard` with a chain on the same hook and `tcp dport 80 counter drop`. `iptables -L` never showed it. Remove it: `nft delete table inet guard`.
+
+The changed error message was the hint: first a reset, then silence.
+
+</details>
+
+## Quiz
+
+1. What is netfilter?
+2. In iptables, which matching rule decides: the first or the last?
+3. Why accept `ESTABLISHED,RELATED` near the top?
+4. Which hook does DNAT use for incoming packets?
+5. A chain with priority 0 accepts a packet, and a chain with priority 10 drops it. What happens?
+6. Which command shows every rule in the kernel's nftables: (a) `iptables -L` (b) `nft list ruleset` (c) `ufw status`?
+7. Does `iptables` filter IPv6?
+8. What is the first ufw rule on a remote server?
+9. Why can Docker ports stay open with ufw enabled?
+10. What does `nft -c -f` do?
+
+<details>
+<summary>Answers</summary>
+
+1. The packet filter framework inside the kernel, with hooks on the packet path.
+2. The first one with a final target.
+3. Replies pass, and most packets match early, which is fast.
+4. prerouting
+5. It is dropped. An accept ends only its own chain.
+6. (b)
+7. No. Use `ip6tables`, or nftables with `inet`.
+8. Allow SSH, before `ufw enable`.
+9. They are forwarded, so they never pass the input chain that ufw protects.
+10. It checks the file and changes nothing.
+
+</details>
+
+## Common mistakes
+
+- **Setting the DROP policy before the SSH rule.**
+- **Blocking all ICMP.** It breaks path MTU discovery and IPv6.
+- **Forgetting IPv6.**
+- **Rules that exist only in memory.** Test a reboot.
+- **Mixing tools on one host** without looking at the full rule set.
+
+## In production
+
+- **Containers:** Docker manages its own NAT and filter rules. Restart Docker after you flush them.
+- **Kubernetes:** kube-proxy writes iptables or nftables rules for Services, depending on its mode, and some network plugins replace it with eBPF. NetworkPolicies are enforced by the plugin. Do not edit these rules by hand.
+- **Cloud:** security groups are stateful. AWS network ACLs are not, so they need rules for return traffic too.
+
+## Oral questions
+
+1. *Follow a packet to a published container port.* Strong answer: prerouting, DNAT, routing decision, forward, bridge, and the translated reply.
+2. *iptables or nftables: what is the difference?* Strong answer: one kernel engine today, `iptables-nft`, atomic loads, sets, `inet` family.
+3. *A port times out. Prove whether the firewall does it.* Strong answer: capture, listener, counters, trace, return path.
+4. *What does stateful mean?* Strong answer: conntrack, states, return traffic, and the limit of the table (`nf_conntrack_max`).
+5. *How do you roll out firewall changes to many servers?* Strong answer: version control, syntax check, small batches, automatic rollback, monitoring.
+
+## Cheat sheet
+
+| Task | Command |
+| --- | --- |
+| Everything in the kernel | `sudo nft list ruleset` |
+| iptables with counters | `sudo iptables -L -n -v --line-numbers` |
+| iptables as commands | `sudo iptables -S` |
+| NAT rules | `sudo iptables -t nat -S` |
+| Check an nft file | `sudo nft -c -f FILE` |
+| Trace packets | `sudo nft monitor trace` |
+| ufw rules | `sudo ufw status numbered` |
+| Reset ufw | `sudo ufw reset` |
+
+Order for an input chain: loopback, established and related, invalid, ICMP, services, log, drop.
+
+## Primary sources
+
+- [nftables wiki](https://wiki.nftables.org/wiki-nftables/index.php/Main_Page): hooks, priorities, verdicts, tracing
+- [netfilter.org documentation](https://www.netfilter.org/documentation/)
+- `man 8 nft`, `man 8 iptables`, `man 8 iptables-extensions`, `man 8 ufw`
+- [Docker: packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)
+- [Kubernetes: virtual IPs and service proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/)
