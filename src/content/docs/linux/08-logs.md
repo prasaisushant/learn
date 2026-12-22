@@ -180,6 +180,31 @@ day fields are set, the job runs if **either** matches.
 | Missed runs | Skipped | `Persistent=true` |
 | Limits and dependencies | No | Yes |
 
+### Settings that are easy to forget
+
+**Where the journal is kept.** `Storage=` in a file under `/etc/systemd/journald.conf.d/` decides:
+
+| Value | Meaning |
+| --- | --- |
+| `auto` | On disk if `/var/log/journal` exists, otherwise in memory |
+| `persistent` | On disk. The directory is created |
+| `volatile` | Only in memory. Everything is gone after a reboot |
+
+After a change, run `sudo systemctl restart systemd-journald`.
+
+**A service that logs too much.** The journal drops messages when one service writes too many in a
+short time, and notes "Suppressed ... messages". `RateLimitIntervalSec=` and `RateLimitBurst=` set the
+limit.
+
+**Compress one round later.** With `compress`, logrotate packs the old file at once. A program that
+still writes to it would lose lines. `delaycompress` waits until the next rotation.
+
+**Which file does the program write to?** `sudo ls -l /proc/PID/fd` shows its open files. After a
+rotation, you may see `app.log.1` there: the program still uses the renamed file and needs a reload.
+
+**Timers without a next run.** `systemctl list-timers` hides inactive ones. Add `--all`. To write
+every minute, use `OnCalendar=minutely`. Check every expression with `systemd-analyze calendar`.
+
 ## Worked example
 
 **Problem:** users saw errors "around 6 this morning". Find the cause.

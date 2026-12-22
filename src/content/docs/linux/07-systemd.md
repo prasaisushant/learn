@@ -196,6 +196,33 @@ $ systemd-analyze security lab-web | tail -1
 
 Add settings one at a time and test after each.
 
+### More systemctl commands
+
+```bash
+systemctl --failed                     # units that have failed
+systemctl list-dependencies NAME       # what the unit pulls in, as a tree
+sudo systemctl set-property NAME MemoryMax=256M
+```
+
+`set-property` changes a limit of a running service at once and writes a drop-in for you, so it is
+still there after a restart. With `--runtime`, it lasts only until the next reboot.
+
+**Socket activation.** Normally a program opens its port itself. With a `.socket` unit, systemd opens
+the port and starts the service when the first connection arrives:
+
+```ini
+# hello.socket
+[Socket]
+ListenStream=80
+
+[Install]
+WantedBy=sockets.target
+```
+
+This gives you three things: rarely used services use no memory until somebody needs them, new
+connections wait during a restart instead of failing, and the program can use a low port without
+root. The program must support it, because it receives an open socket.
+
 ## Worked example
 
 **Problem:** `lab-web` does not answer after a configuration change.

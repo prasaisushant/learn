@@ -181,6 +181,37 @@ run. Always edit rules with `visudo`, which checks the syntax before saving.
 
 A rule for an editor, a shell or a program that can start one gives full root.
 
+### Shared directories and special files
+
+Three jobs that you will meet often:
+
+**Create a directory with owner and mode in one step.** `install -d` is `mkdir`, `chown` and `chmod`
+together:
+
+```bash
+sudo install -d -g dev -m 2770 /srv/team
+sudo setfacl -d -m g:dev:rwx /srv/team
+```
+
+The first `2` is set-GID, so new files get the group `dev`. `setfacl -d` sets the **default** ACL:
+new files in the directory start with this entry, whatever the umask of the person is.
+
+**Find programs with special rights.** `find -perm -4000` finds files with the set-UID bit, and
+`-2000` those with set-GID:
+
+```bash
+sudo find / -xdev -perm -4000 -type f
+```
+
+**Let a service use a low port without root.** Ports below 1024 need a capability. In a
+[systemd unit](/linux/07-systemd/), one line gives the service only this one:
+
+```ini
+[Service]
+User=web
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+```
+
 ## Worked example
 
 **Problem:** alice is in group `dev`, the file is `640 root:dev`, and she still

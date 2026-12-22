@@ -223,6 +223,44 @@ host needs the port, or put restrictions in Docker's `DOCKER-USER` chain.
 
 Use one tool to write rules on a host, and `nft list ruleset` to check the result.
 
+### Save rules, and do not lock yourself out
+
+iptables rules live in memory and are gone after a reboot. Save and load them like this:
+
+```bash
+sudo iptables-save > rules.v4
+sudo iptables-restore < rules.v4
+```
+
+The package `iptables-persistent` loads them at boot. For nftables, write the output of
+`sudo nft list ruleset` into `/etc/nftables.conf`.
+
+**Before you change a remote firewall, prepare the way back:**
+
+```bash
+sudo systemd-run --on-active=5min --unit=fw-rollback nft flush ruleset
+```
+
+1. This removes all rules in 5 minutes, whatever happens.
+2. Load the new rules, and test with a **new** login. An old session proves nothing, because it is already established.
+3. If it works, cancel the rollback: `sudo systemctl stop fw-rollback.timer`.
+
+If you locked yourself out, wait 5 minutes.
+
+**Entries that expire.** An nftables set with `flags timeout` forgets an address after a time:
+
+```bash
+sudo nft add element inet filter blocked '{ 203.0.113.7 timeout 1h }'
+```
+
+**The connection table can be full.** The kernel remembers every connection, up to
+`net.netfilter.nf_conntrack_max`. When it is full, new connections are dropped, and `dmesg` says
+`nf_conntrack: table full, dropping packet`. Compare it with `net.netfilter.nf_conntrack_count`. Both exist only after a rule has
+used connection tracking.
+
+**Remove one rule or table.** `iptables -D INPUT 2` deletes rule 2, as numbered by
+`--line-numbers`. `nft delete table inet NAME` removes a whole nftables table.
+
 ## Worked example
 
 **Problem:** port 8080 on a server times out from a client. Is it the firewall?

@@ -283,6 +283,19 @@ wrong and not the policy.
 
 `audit2why` explains a denial and names a matching boolean if there is one.
 
+### The letters in an AppArmor rule
+
+| Letter | Allows |
+| --- | --- |
+| `r` | Read |
+| `w` | Write, create and delete |
+| `a` | Only add to the end. Good for logs |
+| `ix`, `Px` | Run a program with the same profile, or with its own |
+
+`/etc/myapp/** r,` means everything below the directory, at any depth. One `*` means one level. In a
+denial, `requested_mask="c"` means "create", and `operation="mknod"` is the creation of a file. Both
+need `w`. `/var/log/myapp.log a,` lets the program add to the log but not erase it.
+
 ## Worked example
 
 **Problem:** nginx on a Red Hat system returns 403 for files in `/srv/www`. The modes

@@ -187,6 +187,60 @@ sudo ip netns exec client ip route      # run a command inside the namespace
 A Linux host forwards packets between interfaces only if
 `net.ipv4.ip_forward` is 1.
 
+### More tests you will need
+
+**UDP and one port.** `ss -t` shows TCP, and `ss -u` shows UDP. A filter in quotes picks a port:
+
+```bash
+sudo ss -ulnp 'sport = :53'      # which process uses UDP port 53
+```
+
+**Save a capture and read it later.** `-w` writes the packets to a file, and `-r` reads it. The words
+at the end are the filter:
+
+```bash
+sudo tcpdump -nn -i any -w /tmp/dns.pcap port 53
+tcpdump -nn -r /tmp/dns.pcap
+```
+
+**Is a port open, without extra tools?** Bash can open a TCP connection itself through a special name.
+`timeout 3` gives up after 3 seconds:
+
+```bash
+timeout 3 bash -c '</dev/tcp/HOST/PORT' && echo open
+```
+
+`curl -v telnet://HOST:PORT` does the same and prints a line with `connection to HOST` when it works.
+
+#### Small requests work, large ones hang
+
+A network card sends packets of at most 1500 bytes. This is the **MTU**. A VPN adds its own header, so
+less fits inside. A packet that is too large should cause an error message to the sender. If a firewall
+drops that message, the sender waits forever. Small requests fit, and large answers hang.
+
+```bash
+ping -M do -s 1472 HOST      # 1472 bytes of data + 28 bytes of headers = 1500
+tracepath HOST               # finds the largest size on the path
+```
+
+`-M do` forbids cutting the packet into pieces. If 1472 fails and 1400 works, the MTU is the cause.
+
+#### Two network cards
+
+A request comes in through card B, but the reply follows the **default route** and leaves through card
+A. A firewall that never saw the request drops the reply. Policy routing solves it: `ip rule` chooses a
+routing table by the source address.
+
+```bash
+sudo ip route add default via 10.2.0.1 dev eth1 table 100
+sudo ip rule add from 10.2.0.10 table 100
+```
+
+Now everything sent from the address 10.2.0.10 uses table 100, and leaves through `eth1`.
+
+**Run a service by hand for a test.** `sudo systemd-run --unit=NAME --collect COMMAND` starts a command
+as a temporary service. `sudo systemctl stop NAME` ends it, and `--collect` removes it afterwards.
+
 ## Worked example
 
 **Problem:** `curl http://10.10.2.2/` from the client times out.

@@ -200,6 +200,41 @@ Threads are tasks that share memory and files. `ps -eLf` lists them, and
 `/proc/PID/task` holds one directory each. To the scheduler, threads and processes
 are the same kind of thing.
 
+### Which program is it, and what may it use?
+
+**The real program.** A process can choose the name that `ps` shows. The kernel knows better:
+
+```bash
+sudo readlink /proc/PID/exe      # the program file
+cat /proc/PID/cgroup             # the service that it belongs to
+systemctl status PID             # the same, easier to read
+```
+
+Real kernel threads have parent 2 and no program file. If the process belongs to a service, stop the
+service with `sudo systemctl stop NAME`. A plain `kill` may only make systemd start it again. The
+page [systemd](/linux/07-systemd/) explains services.
+
+**Sort by memory.** `rss` is the real memory in KB, and the minus sign puts the biggest first:
+
+```bash
+ps -eo pid,rss,cmd --sort=-rss | head -6
+```
+
+**What a waiting process waits for.** `ps -eo pid,stat,wchan:30,cmd` adds `wchan`, the function in
+the kernel where the process sleeps. For state D, also look for disk errors with `sudo dmesg` and at
+the disk with `iostat -x 1`, which [Performance analysis](/linux/16-performance/) explains.
+
+**Limits.** "fork: Resource temporarily unavailable" means that no new process is allowed. There are
+three places to look:
+
+| Limit | Where to see it |
+| --- | --- |
+| Per user | `ulimit -u` in a shell of that user |
+| Per service | `systemctl show NAME -p TasksMax` |
+| Whole system | `sysctl kernel.pid_max kernel.threads-max` |
+
+Zombies count too, because each one keeps its PID.
+
 ## Worked example
 
 **Problem:** monitoring reports hundreds of dead processes.

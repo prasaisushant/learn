@@ -25,6 +25,22 @@ git clone https://github.com/prasaisushant/learn.git
 cd learn/labs/linux
 ```
 
+## How to read the examples
+
+Many examples show a command together with its output:
+
+```console
+$ echo hello
+hello
+```
+
+- `$` at the start stands for your prompt, such as `you@server:~$`. **Do not type it.** Type only `echo hello`.
+- The lines without `$` are the output. Do not type them either.
+- A line that starts with `#` inside a code block is a comment. The shell ignores it.
+
+If you paste the `$` too, you see `$: command not found`. Blocks without a `$` contain only commands
+or the content of a file, so you can copy them whole.
+
 ## Topics
 
 ### Basics

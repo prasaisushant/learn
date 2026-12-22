@@ -167,6 +167,20 @@ kernel fit most servers, and old advice from the internet can make things worse.
 - `lsmod` lists loaded modules, `modinfo NAME` describes one, and `sudo modprobe NAME` loads one with its dependencies.
 - `/etc/modules-load.d/*.conf` loads modules at boot. `/etc/modprobe.d/*.conf` sets options and blocks modules.
 
+### Limits come from three places
+
+| How the program was started | Who sets its open file limit |
+| --- | --- |
+| Login by SSH or console | `/etc/security/limits.conf`, read by PAM, the part that checks logins |
+| A systemd service | `LimitNOFILE=` in the unit. `limits.conf` is **not** read |
+| From a script | The script can lower it with `ulimit -n 256` |
+
+What counts in the end is the running process: `grep 'open files' /proc/PID/limits`.
+
+**Reading an address in strace.** A line such as
+`connect(5, {sa_family=AF_INET, sin_port=htons(5432), ...}` means: connect descriptor 5 to port 5432.
+`htons` only describes how the number is stored. If nothing follows, the program waits for an answer.
+
 ## Worked example
 
 **Problem:** a program prints only "startup failed".

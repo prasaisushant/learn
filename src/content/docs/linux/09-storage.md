@@ -171,6 +171,31 @@ ext4 can switch to read-only when it finds an error, if mounted with
 Read `sudo dmesg` before you remount it as writable. The disk may be failing, and
 more writes can make the damage worse.
 
+### When a filesystem does not let go
+
+`umount` says "target is busy" when a process has an open file there, or has its current directory
+there. Often it is your own shell. Find it, and then stop the process or leave with `cd`:
+
+```bash
+sudo fuser -vm /mnt/x        # processes that use this filesystem
+sudo lsof /mnt/x             # the same with the names of the files
+```
+
+`-m` means "the whole filesystem", and `-v` shows user and command. `umount -l` only hides the mount
+until the process ends. It does not solve the cause.
+
+### Snapshot, replica, backup
+
+These three are often mixed up:
+
+| | What it is | Does it help after `rm` by mistake? | After the disk dies? |
+| --- | --- | --- | --- |
+| Snapshot | The state at one moment, on the same storage | Yes | No |
+| Replica | A second copy that follows every change | No, it deletes too | Yes |
+| Backup | A separate copy with a history | Yes | Yes |
+
+A backup counts only when you have tested the restore.
+
 ## Worked example
 
 **Problem:** a cloud disk was enlarged from 20 GB to 40 GB, but `df` still shows

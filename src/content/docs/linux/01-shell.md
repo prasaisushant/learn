@@ -64,6 +64,22 @@ flowchart TD
 
 ## In depth
 
+### How to read the examples
+
+Many examples show a command together with its output:
+
+```console
+$ echo hello
+hello
+```
+
+- `$` at the start stands for your prompt, such as `you@server:~$`. **Do not type it.** Type only `echo hello`.
+- The lines without `$` are the output. Do not type them either.
+- A line that starts with `#` inside a code block is a comment. The shell ignores it.
+
+If you paste the `$` too, you see `$: command not found`. Blocks without a `$` contain only commands
+or the content of a file, so you can copy them whole.
+
 ### Getting around
 
 You are always **in** one directory, the current directory. `pwd` prints it, and `cd`
@@ -924,6 +940,9 @@ How to read this:
 With `ls "$dir"`, the trace shows `ls 'my logs'`, then `total=3`, then `many files`.
 
 `bash -x` **really runs** the script. If the script deletes or changes things, use a test machine.
+
+Always give the name of a script. `bash -x` alone starts a new shell and prints hundreds of lines
+from its startup files, such as `~/.bashrc`. If that happens, type `exit` to get back.
 
 **Step 4. Look at the exit code.** Put `echo "code: $?" >&2` directly after the command that you
 suspect. The table in [Exit codes](#exit-codes) tells you what the number means.

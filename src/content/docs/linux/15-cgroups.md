@@ -154,6 +154,29 @@ Swap lets the kernel move rarely used `anon` memory to disk. A small amount help
 absorb peaks. Constant movement (`si` and `so` in `vmstat`) means that the machine is
 too small. `MemorySwapMax=0` keeps a service out of swap.
 
+### Change limits while a service runs
+
+```bash
+sudo systemctl set-property NAME CPUQuota=150%          # one and a half CPUs, at once
+sudo systemctl set-property --runtime NAME MemoryMax=400M   # only until the next reboot
+systemd-cgtop -m                                        # groups sorted by memory
+systemctl show NAME -p MemoryCurrent                    # one value
+```
+
+For a single command, `systemd-run` creates a temporary service with limits. `-p` sets a property:
+
+```bash
+sudo systemd-run -p CPUWeight=10 -p IOWeight=10 -p MemoryMax=500M /usr/local/bin/backup
+```
+
+`IOWeight` is for the disk what `CPUWeight` is for the CPU: the share under competition. The default
+is 100, so 10 lets others go first.
+
+**The smallest limit in the tree wins.** A service lies inside a slice, and that may lie inside another.
+In the name, a dash means one level: `lab-batch.slice` is inside `lab.slice`. A service with 300 MB in
+a slice with 80 MB is killed at 80 MB. `systemctl status NAME` shows the path after `CGroup:`. Read
+`memory.max` at every level of it.
+
 ## Worked example
 
 **Problem:** a service disappears from time to time. Was it the OOM killer?

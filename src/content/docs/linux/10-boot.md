@@ -135,6 +135,44 @@ A slow unit in `blame` does not matter if nothing waited for it.
 fault came before the journal was written to disk, only the console has it. Make
 sure that you have console access **before** you need it.
 
+### Change what the machine starts
+
+`default.target` decides how far a normal boot goes. `multi-user.target` is a server without graphics,
+and `graphical.target` adds a desktop:
+
+```bash
+systemctl get-default
+sudo systemctl set-default multi-user.target
+```
+
+**Kernel parameters for good.** GRUB reads two variables. `GRUB_CMDLINE_LINUX_DEFAULT` is for normal
+entries, and `GRUB_CMDLINE_LINUX` is for the recovery entries too. Add your parameter to one of them
+and run `sudo update-grub`.
+
+**An older kernel.** Ubuntu keeps at least one older kernel. Choose it in the GRUB menu under "Advanced
+options for Ubuntu" when a new one does not start.
+
+**Two messages and what they mean:**
+
+- A `grub>` prompt: GRUB itself runs, but it did not find its configuration. Check that the `/boot` partition is there and that its UUID did not change.
+- `VFS: Unable to mount root fs`: the kernel runs, but it cannot reach the root filesystem. The `root=` value is wrong, or the initramfs is missing or lacks the storage driver.
+
+**A service that needs its data disk.** With `nofail`, the machine boots without the disk and stays
+reachable. But then the service must not start on an empty directory. This line in its unit makes it
+wait for the mount, and fail without it:
+
+```ini
+[Unit]
+RequiresMountsFor=/data
+```
+
+**A lost root password.** In the GRUB menu, press `e`, add `init=/bin/bash` to the line that starts
+with `linux`, and boot with Ctrl+X. You get a root shell before any login. Then make the root
+filesystem writable with `mount -o remount,rw /`, run `passwd`, then `sync`, and restart with
+`reboot -f`. (Not tested on 26.04 for these notes.)
+Everybody who reaches the console can do this, so protect the console, set a GRUB password or encrypt
+the disk.
+
 ## Worked example
 
 **Problem:** the server is unreachable after a reboot. The console counts to 90 seconds and then shows (test machine, shortened):

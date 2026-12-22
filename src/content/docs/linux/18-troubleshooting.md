@@ -145,6 +145,36 @@ fixed. "Sam made a mistake" cannot.
 - Type slowly. A wrong command costs more time than a slow one.
 - Sum up now and then: what is known, what is ruled out, what comes next.
 
+### Commands for collecting facts
+
+**What changed today?** `-newermt` compares the time of the last change with a date:
+
+```bash
+sudo find /etc -type f -newermt "$(date +%F)"
+```
+
+**Save the state before a restart.** `{ ...; }` groups commands, so that one redirection catches the
+output of all:
+
+```bash
+sudo bash -c '{ date; uptime; ps -eo pid,ppid,stat,rss,cmd; ss -tunap; df -h; df -i; free -m;
+  journalctl -p err -n 100 --no-pager; } > /tmp/state.txt 2>&1'
+```
+
+In `ss -tunap`, `-t` and `-u` are TCP and UDP, `-n` means numbers, `-a` all sockets, and `-p` the
+process. `--no-pager` prints the log directly.
+
+**Two of ten servers fail.** Collect the same facts on a good one and a bad one, and compare them. The
+differences are your suspects:
+
+```bash
+diff good/packages.txt bad/packages.txt
+```
+
+**Give a file to a service.** If a service runs as its own user, it must be able to read its files.
+`chown USER:GROUP FILE` changes the owner, and `chgrp GROUP FILE` only the group. Mode 640 with the
+group of the service is usually right for a configuration file.
+
 ## Worked example
 
 **Report:** "The shop is down."

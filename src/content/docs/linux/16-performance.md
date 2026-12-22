@@ -191,6 +191,32 @@ A number means little alone. Is 8 ms of write latency bad? It is if it was 0.5 m
 last week. Record normal values with monitoring, or with `sar`, which sysstat can
 collect in the background.
 
+### From a slow disk to the service
+
+`pidstat` shows one process or all, again and again. The last two numbers are the pause in seconds and
+the number of reports:
+
+```bash
+pidstat -p PID 1 10       # the CPU use of one process, 10 times
+sudo pidstat -d 1 3       # who reads and writes the disk
+systemctl status PID      # the service that a process belongs to
+```
+
+Which service waits most for the disk? Every group has its own pressure file. `sort -t '=' -k2 -rn` cuts
+the lines at `=` and sorts by the second part, the 10-second average:
+
+```bash
+grep -H some /sys/fs/cgroup/system.slice/*/io.pressure | sort -t '=' -k2 -rn | head
+```
+
+**Why some programs write so slowly.** Normally a write goes to memory first, and the kernel stores it
+later. A program can demand that each write is on the disk before it continues, for example
+`dd oflag=dsync`. Then a thousand small writes mean a thousand waits.
+
+**A load test that you can trust:** use realistic requests, create the load from another machine, warm
+the service up, change one thing at a time, and repeat. Look at percentiles. "99% of requests are faster
+than 200 ms" says more than an average, because an average hides the slow ones.
+
 ## Worked example
 
 **Problem:** an API answers in 900 ms. It normally takes 50 ms.
@@ -250,7 +276,7 @@ Files are in
 2. It is an average since boot.
 3. `some`: at least one task waited. `full`: all tasks that were not idle waited at the same time.
 4. `pidstat -p PID 1 10`
-5. Read `io.pressure` for each group: `grep -H some /sys/fs/cgroup/system.slice/*/io.pressure | sort -t= -k2 -rn | head`
+5. Read `io.pressure` for each group: `grep -H some /sys/fs/cgroup/system.slice/*/io.pressure | sort -t '=' -k2 -rn | head`
 6. `sudo perf record -F 99 -g -p PID -- sleep 30`
 7. The program, or its busy part, uses a single thread. More CPUs do not help. A faster CPU or parallel code does.
 8. Suspect short-lived processes. Count `sched_process_exec` with bpftrace, or watch how fast `processes` in `/proc/stat` grows.

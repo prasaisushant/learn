@@ -162,6 +162,33 @@ End-Date: 2026-12-22  06:07:28
 Snaps are separate packages with their own store, updates and confinement.
 `snap list` shows them, and `apt` does not manage their contents.
 
+### When apt is stuck
+
+**"Could not get lock".** Only one program may change packages at a time, so apt locks the database.
+The message means that another one is working, often the automatic updates. See which, and wait:
+
+```bash
+ps aux | grep -E 'apt|dpkg|unattended'
+```
+
+`ps aux` lists all processes. Never delete the lock file. Two programs at once can damage the
+database.
+
+**An installation was interrupted.** A package can be unpacked but not configured yet. Finish the
+job in this order:
+
+```bash
+sudo dpkg --configure -a             # configure what is only unpacked
+sudo apt --fix-broken install        # install missing dependencies
+```
+
+**An update is installed, but the old code still runs.** A running program keeps the old library in
+memory until it is restarted. `sudo lsof +L1` lists deleted files that are still open, and an old
+library is one of them.
+
+**Release a held package.** `apt-mark hold NAME` stops updates of a package, `apt-mark showhold` lists
+the held ones, and `sudo apt-mark unhold NAME` releases it.
+
 ## Worked example
 
 **Problem:** `curl` behaves strangely on one server. Was it changed?

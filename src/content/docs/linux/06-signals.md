@@ -152,6 +152,53 @@ signals sent from inside it. If the program has no SIGTERM handler, SIGTERM does
 nothing to it, even when it comes from the host. SIGKILL from outside the
 namespace still works.
 
+### Signals in daily work
+
+**Send a signal by name or user.** `kill` needs a PID. `pkill` finds the processes for you, and
+`pgrep -a` with the same conditions shows first who would be hit:
+
+```bash
+pgrep -a -u deploy
+sudo pkill -TERM -u deploy
+```
+
+**Clean up when a script ends.** `EXIT` is not a real signal, but `trap` accepts it. The command runs
+whenever the script ends, also after an error or Ctrl+C:
+
+```bash
+tmp=$(mktemp)                  # creates a file with a new name
+trap 'rm -f "$tmp"' EXIT
+```
+
+It does not run after SIGKILL, because nothing in the process runs after that.
+
+**The wrapper that swallows the signal.** Many services start through a small script:
+
+```bash
+#!/bin/bash
+python3 app.py
+```
+
+The script waits, and Python is its child. SIGTERM may reach only Bash, and Python never hears of it.
+In a container, Bash is then PID 1, Docker waits 10 seconds, and sends SIGKILL. The solution is one
+word:
+
+```bash
+#!/bin/bash
+exec python3 app.py
+```
+
+`exec` **replaces** Bash with Python. The PID stays the same, and the signal arrives at the right
+program. `systemd-cgls -u NAME.service` shows all processes of a service as a tree, so you can see
+whether a wrapper is in between.
+
+**Settings for stopping a service:** `KillSignal=SIGINT` changes the first signal,
+`TimeoutStopSec=6min` gives it more time, and `KillMode=mixed` sends the first signal only to the main
+process.
+
+**Exit code 141.** In `long_command | head`, `head` closes the pipe when it has enough. The next write
+of `long_command` gets SIGPIPE, number 13. 128 + 13 is 141, and this is no fault.
+
 ## Worked example
 
 **Problem:** a service takes exactly 90 seconds to stop. Why?

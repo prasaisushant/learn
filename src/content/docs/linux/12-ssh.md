@@ -160,6 +160,31 @@ existing sessions.
 only differences. A trailing `/` on the source copies the contents and not the
 directory itself.
 
+### Slow logins, too many keys
+
+- **"Too many authentication failures".** The agent offers all its keys, one after the other. The server counts each as a try and stops at `MaxAuthTries`. Tell the client to use only one: `IdentitiesOnly yes` together with `IdentityFile`.
+- **The login takes 20 seconds.** `ssh -vvv host` prints each step, and you see where it waits. Usual causes are a slow name lookup on the server, a slow PAM module (PAM is the part of Linux that checks logins), or a slow profile script.
+- **Settings for one user.** `sudo sshd -T` prints the settings in use. With `-C user=NAME,host=HOST,addr=ADDR`, it also applies the `Match` blocks for that connection.
+
+### Certificates for many people and servers
+
+With plain keys, 30 people and 300 servers mean 9000 entries, and each must be removed when somebody
+leaves. An SSH **certificate** solves this:
+
+1. You create one extra key pair, the certificate authority (CA).
+2. The CA signs a person's public key, with the allowed user name and an expiry time.
+3. Each server trusts the CA with one line, `TrustedUserCAKeys`, and needs no list of people.
+
+```bash
+ssh-keygen -t ed25519 -f ca                               # the CA
+ssh-keygen -s ca -I mia -n deploy -V +8h id_ed25519.pub   # sign for 8 hours
+ssh-keygen -L -f id_ed25519-cert.pub                      # show the certificate
+```
+
+`-I` is a name for the logs, `-n` the user name on the server, and `-V` how long it is valid. After 8
+hours the access ends by itself. To block one earlier, list it in a file and point the server to it
+with `RevokedKeys`.
+
 ## Worked example
 
 **Problem:** `Permission denied (publickey)`.
