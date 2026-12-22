@@ -1,0 +1,136 @@
+---
+title: Linux cheat sheet
+description: The most useful commands from all Linux pages, by task.
+sidebar:
+  label: Cheat sheet
+  order: 99
+---
+
+*For Ubuntu 26.04 LTS. Each section links to the page that explains it.*
+
+## First two minutes on a server
+
+```bash
+uptime; free -m; df -h; df -i
+systemctl --failed
+journalctl -p err --since '1 hour ago' --no-pager | tail -30
+sudo ss -tlnp
+last -x reboot | head -3
+```
+
+## [Shell](/linux/01-shell/)
+
+| Task | Command |
+| --- | --- |
+| Output and errors to one file | `cmd > out.log 2>&1` |
+| Show and save | `cmd 2>&1 \| tee out.log` |
+| Safe script header | `set -euo pipefail` |
+| Safe loop over files | `find . -name '*.log' -print0 \| xargs -0 -r ls -l` |
+| What is this command? | `type -a NAME` |
+
+## [Files](/linux/02-files/)
+
+| Task | Command |
+| --- | --- |
+| Details, inode, links | `stat FILE` |
+| Biggest directories | `sudo du -xhd1 / \| sort -h` |
+| Deleted but open files | `sudo lsof +L1` |
+| Changed in the last hour | `sudo find /etc -mmin -60 -type f` |
+
+## [Users and permissions](/linux/03-permissions/)
+
+| Task | Command |
+| --- | --- |
+| Every directory on a path | `namei -l PATH` |
+| Test as another user | `sudo -u USER cat FILE` |
+| Grant one user access | `setfacl -m u:USER:r FILE` |
+| Rights to use sudo | `sudo -l` |
+
+## [Packages](/linux/04-packages/)
+
+| Task | Command |
+| --- | --- |
+| Which package owns a file? | `dpkg -S PATH` |
+| Which version, from where? | `apt-cache policy NAME` |
+| Changed files of a package | `dpkg -V NAME` |
+| Finish a broken installation | `sudo dpkg --configure -a; sudo apt-get -f install` |
+
+## [Processes](/linux/05-processes/) and [signals](/linux/06-signals/)
+
+| Task | Command |
+| --- | --- |
+| Tree with states | `ps -eo pid,ppid,stat,wchan:20,cmd --forest` |
+| Real program of a process | `sudo readlink /proc/PID/exe` |
+| Ask to stop, then force | `kill PID`, later `kill -9 PID` |
+| Exit code above 128 | Signal = code minus 128 |
+
+## [systemd](/linux/07-systemd/) and [logs](/linux/08-logs/)
+
+| Task | Command |
+| --- | --- |
+| Unit with all drop-ins | `systemctl cat NAME` |
+| Change a unit | `sudo systemctl edit NAME` |
+| Load changed files | `sudo systemctl daemon-reload` |
+| Check a unit file | `systemd-analyze verify FILE` |
+| Logs of a service | `journalctl -u NAME -n 50`, `-f` to follow |
+| Previous boot | `journalctl -b -1` |
+| Timers | `systemctl list-timers --all` |
+
+## [Storage](/linux/09-storage/) and [boot](/linux/10-boot/)
+
+| Task | Command |
+| --- | --- |
+| Disks and filesystems | `lsblk -f` |
+| Check fstab before a reboot | `sudo findmnt --verify` |
+| Grow a logical volume and its filesystem | `sudo lvextend -r -L +5G /dev/VG/LV` |
+| Slow boot | `systemd-analyze critical-chain` |
+| Emergency mode | Press Enter for a shell, then `findmnt --verify` |
+| No shell at all | GRUB: `e`, add `rw init=/bin/bash`, Ctrl+X |
+
+## [Networking](/linux/11-networking/) and [SSH](/linux/12-ssh/)
+
+| Task | Command |
+| --- | --- |
+| Addresses, routes | `ip -br addr`, `ip route` |
+| Which way to an address? | `ip route get ADDRESS` |
+| Name as programs see it | `getent hosts NAME` |
+| Listening ports | `sudo ss -tlnp` |
+| Look at packets | `sudo tcpdump -ni any port 443` |
+| Debug a login | `ssh -v HOST` |
+| Check the server configuration | `sudo sshd -t`, `sudo sshd -T` |
+| Local tunnel | `ssh -L 8080:127.0.0.1:80 HOST` |
+
+## [Firewalls](/linux/13-firewalls/)
+
+| Task | Command |
+| --- | --- |
+| All rules on the system | `sudo nft list ruleset` |
+| iptables with counters | `sudo iptables -L -n -v --line-numbers` |
+| ufw state | `sudo ufw status verbose` |
+| Allow before you enable | `sudo ufw allow OpenSSH && sudo ufw enable` |
+
+## [SELinux and AppArmor](/linux/14-mandatory-access/)
+
+| Task | Command |
+| --- | --- |
+| AppArmor state, denials | `sudo aa-status`, `sudo journalctl -k -g DENIED` |
+| Reload a profile | `sudo apparmor_parser -r FILE` |
+| SELinux state, denials | `sestatus`, `sudo ausearch -m AVC -ts recent` |
+| Correct labels | `sudo restorecon -Rv PATH` |
+
+## [Memory](/linux/15-cgroups/), [performance](/linux/16-performance/), [tracing](/linux/17-tracing/)
+
+| Task | Command |
+| --- | --- |
+| Was something killed for memory? | `journalctl -k -g oom` |
+| Run with limits | `sudo systemd-run -p MemoryMax=200M -p CPUQuota=50% CMD` |
+| Overview each second | `vmstat 1` |
+| Disk latency | `iostat -xz 1` |
+| Which process uses the disk? | `sudo pidstat -d 1` |
+| Who waits? | `cat /proc/pressure/{cpu,io,memory}` |
+| Only failed system calls | `strace -f -Z CMD` |
+| Limits of a process | `cat /proc/PID/limits` |
+
+## [Error messages](/linux/18-troubleshooting/)
+
+The table on the troubleshooting page lists each common error with its first suspects.

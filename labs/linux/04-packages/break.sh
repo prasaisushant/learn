@@ -2,7 +2,7 @@
 # Break-fix scenario. Do not read this file before you have solved it.
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo" >&2; exit 1; }
-apt-get install -y -qq --allow-downgrades hello-lab=1.0 >/dev/null 2>&1
+apt-get install -y -qq -o DPkg::Lock::Timeout=300 --allow-downgrades hello-lab=1.0 >/dev/null 2>&1
 apt-mark hold hello-lab >/dev/null
 cat > /etc/apt/preferences.d/99-lab <<'EOF'
 Package: hello-lab

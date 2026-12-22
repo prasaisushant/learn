@@ -11,19 +11,66 @@ Many faults in those systems turn out to be ordinary Linux faults: a process
 that ignores a signal, a full disk, a wrong permission or a service that starts
 too early.
 
+## How to use these notes
+
+The pages go from beginner to expert. Read them in order if you are new, or open the
+one you need. Each page has explanations, a worked example, a lab, exercises, a broken
+system to repair, and a quiz. Solutions are hidden until you open them.
+
+You need one Ubuntu 26.04 LTS virtual machine that you may break. Take a snapshot
+first, and never run the `break.sh` scripts on a machine that matters:
+
+```bash
+git clone https://github.com/prasaisushant/learn.git
+cd learn/labs/linux
+```
+
 ## Topics
 
-| Topic | What it covers | Key tools |
-| --- | --- | --- |
-| Processes | Creation, states, zombies, load average | `ps`, `top`, `pstree`, `/proc` |
-| Signals | Delivery, default actions, clean shutdown | `kill`, `trap`, `strace` |
-| systemd | Units, dependencies, restarts, timers | `systemctl`, `systemd-analyze` |
-| Logs | The journal, filtering, retention | `journalctl`, `logrotate` |
-| Filesystems | Inodes, links, mounts, disk usage | `df`, `du`, `lsof`, `findmnt` |
-| Permissions | Modes, umask, special bits, ACLs, capabilities | `chmod`, `getfacl`, `namei` |
-| Boot | Firmware, boot loader, initramfs, targets, recovery | `journalctl -b`, `lsinitrd` |
-| Resource control | cgroups, limits, the out-of-memory killer | `systemd-cgtop`, `systemd-run` |
-| Performance | CPU, memory, disk and network bottlenecks | `vmstat`, `iostat`, `ss`, `perf` |
+### Basics
+
+| Page | What it covers |
+| --- | --- |
+| [The shell](/linux/01-shell/) | Redirection, pipes, quoting, safe scripts |
+| [Files and links](/linux/02-files/) | Inodes, links, finding files, disk use |
+| [Users and permissions](/linux/03-permissions/) | Modes, umask, ACLs, capabilities, sudo |
+| [Packages](/linux/04-packages/) | apt, repositories, versions, repair |
+
+### Core
+
+| Page | What it covers |
+| --- | --- |
+| [Processes](/linux/05-processes/) | fork and exec, states, zombies, load |
+| [Signals](/linux/06-signals/) | Handlers, clean shutdown, exit codes |
+| [systemd](/linux/07-systemd/) | Units, dependencies, restarts, sandboxing |
+| [Logs and scheduled jobs](/linux/08-logs/) | The journal, rotation, timers, cron |
+
+### System
+
+| Page | What it covers |
+| --- | --- |
+| [Storage](/linux/09-storage/) | Partitions, filesystems, fstab, LVM |
+| [Boot and recovery](/linux/10-boot/) | Firmware, GRUB, initramfs, targets, rescue |
+| [Networking](/linux/11-networking/) | Addresses, routes, DNS, sockets, namespaces |
+| [SSH](/linux/12-ssh/) | Keys, agents, tunnels, hardening |
+
+### Security
+
+| Page | What it covers |
+| --- | --- |
+| [Firewalls](/linux/13-firewalls/) | iptables, nftables, ufw, NAT, packet tracing |
+| [SELinux and AppArmor](/linux/14-mandatory-access/) | Labels, profiles, denials, policy fixes |
+
+### Advanced
+
+| Page | What it covers |
+| --- | --- |
+| [Control groups and memory](/linux/15-cgroups/) | Limits, the OOM killer, memory accounting |
+| [Performance](/linux/16-performance/) | CPU, disk, memory and network bottlenecks |
+| [Tracing and kernel tuning](/linux/17-tracing/) | strace, bpftrace, limits, sysctl |
+| [Troubleshooting method](/linux/18-troubleshooting/) | A repeatable method and a final lab |
+
+The [Linux cheat sheet](/linux/99-cheat-sheet/) collects the most useful commands from all pages.
 
 ## A first look at an unhealthy server
 

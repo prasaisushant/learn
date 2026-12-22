@@ -2,7 +2,7 @@
 # Installs lab-report, a small script, and an AppArmor profile that limits it.
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo" >&2; exit 1; }
-command -v aa-complain >/dev/null || apt-get install -y -qq apparmor-utils >/dev/null
+command -v aa-complain >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o DPkg::Lock::Timeout=300 apparmor-utils >/dev/null
 cat > /usr/local/bin/lab-report <<'EOF'
 #!/bin/bash
 # Usage: lab-report FILE. Prints a file and records the time.

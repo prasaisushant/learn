@@ -170,7 +170,7 @@ The missing 40 MB is not reachable by name. The usual reason is a deleted file
 that is still open. `lsof +L1` lists open files with a link count below 1:
 
 ```console
-$ sudo lsof +L1 /mnt/lab-files
+$ sudo lsof -a +L1 /mnt/lab-files
 COMMAND  PID USER  FD   TYPE DEVICE SIZE/OFF NLINK NODE NAME
 python3 2442 root   3w   REG    7,0 41943040     0   16 /mnt/lab-files/app/log/app.log (deleted)
 ```
@@ -266,7 +266,7 @@ shows 41 MB used while `du` finds about 48 KB.
 
 1. Find where the inodes went: `sudo du --inodes -d 3 /mnt/lab-files | sort -n | tail -3`. About a thousand empty files are in `app/sessions`. Delete them:
    `sudo find /mnt/lab-files/app/sessions -type f -delete`
-2. `sudo lsof +L1 /mnt/lab-files` shows a deleted `app.log` held by `python3`. Find its service with `systemctl status PID`. It is `lab-writer`. Run `sudo systemctl stop lab-writer`.
+2. `sudo lsof -a +L1 /mnt/lab-files` shows a deleted `app.log` held by `python3`. Find its service with `systemctl status PID`. It is `lab-writer`. Run `sudo systemctl stop lab-writer`.
 
 After both, `df -h` shows 1% and `df -i` shows about 2%.
 

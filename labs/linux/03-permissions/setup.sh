@@ -2,7 +2,7 @@
 # Creates users alice and bob, the group dev, and a shared directory.
 set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo" >&2; exit 1; }
-command -v setfacl >/dev/null || apt-get install -y -qq acl >/dev/null
+command -v setfacl >/dev/null || DEBIAN_FRONTEND=noninteractive apt-get install -y -qq -o DPkg::Lock::Timeout=300 acl >/dev/null
 groupadd -f dev
 for u in alice bob; do id "$u" >/dev/null 2>&1 || useradd -m -s /bin/bash "$u"; done
 usermod -aG dev alice
