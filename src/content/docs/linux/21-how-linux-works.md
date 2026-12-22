@@ -205,19 +205,50 @@ Some devices have no hardware at all:
 
 #### Named pipes
 
-A pipe with a name connects two programs that do not know each other:
+You know the pipe `|`. In `ls | wc -l`, the output of `ls` goes straight into `wc`. This works only when you start
+both programs in one line.
+
+What if the two programs run in different terminals? Then the pipe needs a **name**, so that both can find it.
+`mkfifo` ("make FIFO") creates such a named pipe. FIFO means "first in, first out": what is written first is
+read first.
+
+Create one:
 
 ```console
 $ mkfifo /tmp/ff
 $ ls -l /tmp/ff
 prw-rw-r-- 1 student student 0 Dec 22 14:24 /tmp/ff
-$ echo hello > /tmp/ff &
-$ cat /tmp/ff
-hello
 ```
 
-The `p` marks a pipe. A program that opens a pipe **waits until somebody opens the other end**. So a
-program that hangs for no visible reason may simply have opened a pipe where it expected a file.
+It looks like a file, but the first letter is `p`, for pipe. Now write into it in one terminal:
+
+```bash
+echo hello > /tmp/ff
+```
+
+Nothing happens, and the prompt does not come back. Open a **second** terminal and read from it:
+
+```bash
+cat /tmp/ff
+```
+
+What happened:
+
+1. `echo hello > /tmp/ff` opened the pipe for writing. Nobody was reading, so it **waited**.
+2. `cat /tmp/ff` opened the other end. Now the two were connected.
+3. `hello` went from the first program to the second one, through the memory of the kernel. It was never stored on the disk.
+4. Both programs ended. The pipe is still there, but it is empty.
+
+It is removed like a file, with `rm /tmp/ff`.
+
+| | Normal file | Named pipe |
+| --- | --- | --- |
+| Keeps the data | Yes | No. What was read is gone |
+| Reading when nobody has written | Returns at once | Waits |
+| Size in `ls -l` | Size of the data | Always 0 |
+
+The rule: a program that opens a pipe **waits until somebody opens the other end**. So a program that hangs
+for no visible reason may simply have opened a pipe where it expected a file.
 
 #### /proc and /sys
 
