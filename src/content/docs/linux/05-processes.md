@@ -306,32 +306,65 @@ intrusion. Keep the evidence before you stop it.
 
 ## Quiz
 
-1. Which call replaces the program but keeps the PID?
-2. Can you kill a zombie with `kill -9`?
-3. Load 8 on 8 CPUs: is it overloaded?
-4. Which state usually means waiting for storage?
-5. What happens to a running child when its parent ends?
-6. Which nice value gets the most CPU: (a) -20 (b) 0 (c) 19?
-7. Which `/proc` entry shows the real program file?
-8. What is the parent PID of kernel threads?
-9. Why does the shell fork before running `ls`?
-10. Does a sleeping process (`S`) add to the load average?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Which system call replaces the program but keeps the PID?
+- `fork`
++ `execve`
+- `wait`
+- `exit`
+! `fork` creates a process, and `execve` loads another program into it.
 
-1. `execve`
-2. No. It has already ended. Only its parent, or its new parent, can clear it.
-3. Not clearly. All CPUs are in use if the tasks are in R, or idle if they are in D.
-4. D
-5. It is adopted by PID 1 or a nearer process that asked for the role, and keeps running.
-6. (a). Lower values get more CPU.
-7. `/proc/PID/exe`
-8. 2, `kthreadd`.
-9. Otherwise `ls` would replace the shell.
-10. No. Only R and D count.
+? What does `kill -9` do to a zombie?
+- Removes it
+- Restarts it
++ Nothing
+! It has already ended. Only its parent can collect it, or PID 1 after the parent ends.
 
-</details>
+? The load average is 8 on a machine with 8 CPUs. What can you say?
+- It is overloaded
+- It is idle
++ Not enough: the tasks may be running, or waiting for a disk
+! Linux counts R and D states. Look at which one it is.
+
+? Type the letter of the process state that usually means waiting for storage.
+~ D
+! Uninterruptible sleep. The process does not react to signals in the meantime.
+
+? A parent ends, but its child is still running. What happens to the child?
+- It is killed
++ It keeps running with a new parent
+- It becomes a zombie
+! PID 1 adopts it, or a nearer process that asked for this role.
+
+? Which nice value gets the most CPU time?
++ -20
+- 0
+- 19
+! A lower value means less "nice" to others.
+
+? Type the path that shows the real program file of process 812.
+= /proc/812/exe
+! A process can change its displayed name, but not this link.
+
+? Kernel threads have the parent PID ...
+- 0
+- 1
++ 2
+! PID 2 is `kthreadd`.
+
+? Why does the shell fork before it runs `ls`?
+- To run `ls` as root
++ Otherwise `ls` would replace the shell
+- To make `ls` faster
+! `execve` replaces the calling program, so the shell does it in a child.
+
+? Does a process in state `S` add to the load average?
+- Yes
++ No
+! Only R and D count.
+```
 
 ## Common mistakes
 

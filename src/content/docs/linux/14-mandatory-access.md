@@ -415,32 +415,65 @@ reveals them all in one run.
 
 ## Quiz
 
-1. Can root be refused by AppArmor?
-2. If mode bits refuse access, can SELinux allow it?
-3. Which command shows the SELinux label of a file?
-4. What is the difference between `ix` and `Ux`?
-5. Why is `chcon` not a permanent fix?
-6. Which tool applies the correct SELinux labels: (a) `restorecon` (b) `getsebool` (c) `aa-logprof`?
-7. Where do you look for AppArmor denials on Ubuntu?
-8. What does `setsebool -P` add?
-9. What does the type `default_t` on a file usually tell you?
-10. Why is `disabled` worse than `permissive`?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Can AppArmor refuse an action of root?
++ Yes
+- No
+! The profile applies to the program, whatever its user.
 
-1. Yes. The profile applies to the program, whatever its user.
-2. No. Both checks must pass.
-3. `ls -Z`
-4. `ix` keeps the current profile for the new program. `Ux` runs it without limits.
-5. A relabel or `restorecon` replaces the label with the one from the policy.
-6. (a)
-7. In the kernel log: `journalctl -k -g DENIED`, or the audit log if auditd is installed.
-8. The value stays after a reboot.
-9. The path has no rule in the policy, for example a new directory in `/`.
-10. Files get no labels, and there is no log to learn from. Turning it on again needs a relabel.
+? The mode bits refuse access. Can SELinux allow it?
+- Yes
++ No
+! Both checks must agree. SELinux only takes rights away.
 
-</details>
+? Which option shows SELinux labels in `ls`, `ps` and `id`? Type it.
+= -Z
+! For example `ls -Z`.
+
+? In an AppArmor profile, what is the difference between `ix` and `Ux`?
++ `ix` keeps the limits for the new program, `Ux` removes them
+- `ix` is for scripts, `Ux` for binaries
+- There is none
+! Avoid `Ux`, because it is a way out of the profile.
+
+? Why is `chcon` not a permanent fix?
+- It works only until the reboot
++ The next relabel or `restorecon` undoes it
+- It needs a license
+! Use `semanage fcontext` for the rule, then `restorecon`.
+
+? Which command puts the labels from the policy on files?
++ `restorecon`
+- `getsebool`
+- `aa-logprof`
+- `setenforce`
+! `restorecon -Rv PATH` also prints each change.
+
+? Type the word that you search for in the kernel log to find AppArmor refusals.
+~ DENIED
+~ apparmor="DENIED"
+! `sudo journalctl -k -g DENIED`
+
+? What does `-P` add to `setsebool`?
+- It prints the value
++ The value stays after a reboot
+- It allows all ports
+! Without it, the change is only for the running system.
+
+? A file has the type `default_t`. What does this usually mean?
+- Everyone may read it
++ The policy has no rule for its path
+- It is a system file
+! It happens with new directories directly below `/`.
+
+? Why is `permissive` better than `disabled` while you look for a problem?
+- It is faster
++ Files keep getting labels, and denials are logged
+- It still blocks attackers
+! After `disabled`, you need a full relabel.
+```
 
 ## Common mistakes
 

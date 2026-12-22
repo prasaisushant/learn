@@ -310,32 +310,65 @@ Give her access with the smallest change. Do not use 777 or add new ACL entries.
 
 ## Quiz
 
-1. Owner bits are `---` and other bits are `r--`. Can the owner read the file?
-2. Which permission do you need to delete a file?
-3. What mode does a new directory get with umask `022`?
-4. What does set-GID on a directory do?
-5. In `ls -l`, what does a trailing `+` mean?
-6. Which user ID bypasses mode checks: (a) 0 (b) 1 (c) 1000?
-7. Why is `usermod -G dev alice` dangerous?
-8. What does `namei -l` help you find?
-9. Which capability allows binding port 80?
-10. Does set-UID work on a shell script on Linux?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Owner bits are `---` and other bits are `r--`. Can the owner read the file?
+- Yes, through the other bits
++ No
+! Only the first matching class counts, and that is the owner. The owner can still change the mode.
 
-1. No. Only the owner class is used, though the owner can change the mode.
-2. Write and execute on the directory that holds it.
-3. 755
-4. New files and directories in it inherit its group.
-5. The file has an ACL.
-6. (a). User ID 0 is root.
-7. Without `-a` it removes her other extra groups.
-8. The directory in a path that blocks access.
-9. `CAP_NET_BIND_SERVICE`
-10. No. The kernel ignores it on scripts.
+? Which user can delete a file with mode 600 that belongs to root?
+- Only root
++ Anyone with write and execute on the directory, if there is no sticky bit
+- Nobody
+! Deleting is a change of the directory and not of the file.
 
-</details>
+? The umask is `022`. Which mode does a new directory get? Type three digits.
+= 755
+= 0755
+! 777 without the bits in 022 is 755. A file would get 644.
+
+? What does set-GID on a directory do?
+- Everyone becomes a member of the group
++ New files inherit the group of the directory
+- Files run with the rights of the group
+! New subdirectories also inherit the set-GID bit.
+
+? In `ls -l`, a mode ends with `+`. What does it mean?
+- The file is compressed
+- The file is executable
++ The file has an ACL
+! Look at it with `getfacl`.
+
+? Which user ID bypasses the mode bits? Type the number.
+= 0
+! User ID 0 is root, whatever the name of the account.
+
+? What is dangerous about `usermod -G dev alice`?
+- It deletes Alice's home directory
++ It removes Alice from all other extra groups
+- It makes `dev` the primary group
+! Use `usermod -aG` to add a group.
+
+? A file is readable, but you get "Permission denied". Which command shows the mode of every directory on the path?
+- `ls -R`
+- `stat -f`
++ `namei -l`
+- `find -perm`
+! You need execute on every directory of the path.
+
+? A program that is not root must listen on port 80. Type the name of the capability.
+~ CAP_NET_BIND_SERVICE
+~ NET_BIND_SERVICE
+! It allows ports below 1024 without other root rights.
+
+? What happens if you set the set-UID bit on a shell script?
+- It runs as the owner of the file
++ Linux ignores the bit
+- The script cannot be started
+! The kernel ignores set-UID on scripts, because it cannot be made safe.
+```
 
 ## Common mistakes
 

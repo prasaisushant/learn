@@ -289,32 +289,66 @@ server.
 
 ## Quiz
 
-1. Which command shows the route the kernel will use for one address?
-2. A SYN gets an RST back. What will curl say?
-3. Does a change made with `ip addr add` survive a reboot?
-4. What does `ip neigh` show?
-5. Which file decides whether `/etc/hosts` is asked before DNS?
-6. Which command changes remote network settings most safely: (a) `netplan apply` (b) `netplan try`?
-7. What does a TTL of 63 on a reply from a Linux host suggest?
-8. Does tcpdump see an incoming packet that the local firewall drops?
-9. What must be 1 for Linux to act as a router?
-10. `ss` shows `Recv-Q 128, Send-Q 128` on a listening socket. What is wrong?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Which command shows the route that the kernel uses for `10.0.0.5`? Type it.
+= ip route get 10.0.0.5
+= ip r get 10.0.0.5
+= ip r g 10.0.0.5
+! It asks the kernel for the real decision, with interface and source address.
 
-1. `ip route get ADDRESS`
-2. Connection refused, or "Could not connect to server", immediately.
-3. No. Use netplan.
-4. The IP to MAC address table for directly connected hosts.
-5. `/etc/nsswitch.conf`
-6. (b). It rolls back unless you confirm.
-7. One router between you, because Linux starts at 64.
-8. Yes. It captures before the firewall on input.
-9. `net.ipv4.ip_forward`
-10. The accept queue is full. The program accepts connections too slowly.
+? The answer to a SYN is an RST. What does curl report?
+- A timeout after a long wait
++ A refused or failed connection, at once
+- An unknown host
+! The host answered, but nothing listens on that port.
 
-</details>
+? You ran `ip addr add`. Is the address still there after a reboot?
+- Yes
++ No
+! Write permanent settings with netplan.
+
+? What does `ip neigh` show?
+- The routers on the path
++ IP and MAC addresses of directly connected hosts
+- Other users on the server
+! It is the neighbour table, filled by ARP and NDP.
+
+? Which file decides whether `/etc/hosts` is asked before DNS?
+- `/etc/resolv.conf`
++ `/etc/nsswitch.conf`
+- `/etc/hostname`
+! The `hosts:` line gives the order.
+
+? You change the network settings of a remote server. Which command is safest?
+- `netplan apply`
++ `netplan try`
+- `ip link set down`
+! It goes back to the old settings unless you confirm.
+
+? A reply from a Linux host arrives with TTL 63. How many routers are between you?
+- 0
++ 1
+- 63
+! Linux starts at 64, and each router subtracts 1.
+
+? The local firewall drops an incoming packet. Does tcpdump on this host show it?
++ Yes
+- No
+! tcpdump captures incoming packets before the firewall.
+
+? Which sysctl must be 1 for Linux to forward IPv4 packets? Type its name.
+= net.ipv4.ip_forward
+= net/ipv4/ip_forward
+! Without it, the host drops packets that are not for itself.
+
+? A listening socket shows `Recv-Q 128` and `Send-Q 128`. What is wrong?
+- The network is slow
++ The program accepts connections too slowly
+- The port is blocked
+! For a listening socket, these are the current and the maximum length of the accept queue.
+```
 
 ## Common mistakes
 

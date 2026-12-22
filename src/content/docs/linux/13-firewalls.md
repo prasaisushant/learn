@@ -326,32 +326,65 @@ The changed error message was the hint: first a reset, then silence.
 
 ## Quiz
 
-1. What is netfilter?
-2. In iptables, which matching rule decides: the first or the last?
-3. Why accept `ESTABLISHED,RELATED` near the top?
-4. Which hook does DNAT use for incoming packets?
-5. A chain with priority 0 accepts a packet, and a chain with priority 10 drops it. What happens?
-6. Which command shows every rule in the kernel's nftables: (a) `iptables -L` (b) `nft list ruleset` (c) `ufw status`?
-7. Does `iptables` filter IPv6?
-8. What is the first ufw rule on a remote server?
-9. Why can Docker ports stay open with ufw enabled?
-10. What does `nft -c -f` do?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? What is netfilter?
+- A program like ufw
++ The part of the kernel that filters packets
+- A list of blocked addresses
+! iptables, nftables and ufw are tools that give it rules.
 
-1. The packet filter framework inside the kernel, with hooks on the packet path.
-2. The first one with a final target.
-3. Replies pass, and most packets match early, which is fast.
-4. prerouting
-5. It is dropped. An accept ends only its own chain.
-6. (b)
-7. No. Use `ip6tables`, or nftables with `inet`.
-8. Allow SSH, before `ufw enable`.
-9. They are forwarded, so they never pass the input chain that ufw protects.
-10. It checks the file and changes nothing.
+? Several rules in an iptables chain match a packet. Which one decides?
++ The first with a final target
+- The last
+- The strictest
+! `ACCEPT`, `DROP` and `REJECT` end the search in this chain.
 
-</details>
+? Why is the rule for `ESTABLISHED,RELATED` near the top?
+- It blocks attackers first
++ Replies pass, and most packets match early
+- It must be first or it is ignored
+! Most packets belong to connections that already exist.
+
+? On which hook does DNAT change incoming packets?
++ prerouting
+- input
+- postrouting
+! The new destination must be known before the routing decision.
+
+? One nftables chain (priority 0) accepts a packet, and a later chain on the same hook (priority 10) drops it. What happens?
+- It is accepted
++ It is dropped
+! An accept ends only its own chain. A drop is final.
+
+? Type the command that shows all nftables rules in the kernel.
+= nft list ruleset
+! It includes rules from Docker, ufw and iptables-nft.
+
+? Does `iptables` filter IPv6?
+- Yes
++ No
+! Use `ip6tables`, or nftables with the family `inet`.
+
+? What do you do before `ufw enable` on a remote server?
+- Reboot
++ Allow SSH
+- Delete all iptables rules
+! Otherwise you may lock yourself out.
+
+? ufw blocks port 8080, but a Docker container is reachable on it. Why?
+- ufw does not know TCP
+- Docker stops ufw
++ The packets are forwarded and do not pass the input chain
+! ufw's normal rules protect the input chain. Publish the port on `127.0.0.1` instead.
+
+? What does `nft -c -f rules.nft` do?
+- Clears all rules and loads the file
++ Checks the file and changes nothing
+- Compresses the file
+! `-c` means check.
+```
 
 ## Common mistakes
 

@@ -1,0 +1,118 @@
+.quiz {
+  --quiz-right: hsl(145 65% 28%);
+  --quiz-wrong: hsl(0 70% 42%);
+  display: grid;
+  gap: 1.25rem;
+  margin-top: 1.5rem;
+  accent-color: var(--sl-color-accent);
+}
+:root[data-theme='dark'] .quiz {
+  --quiz-right: hsl(145 55% 62%);
+  --quiz-wrong: hsl(0 85% 74%);
+}
+.quiz [hidden] {
+  display: none;
+}
+.quiz-question {
+  min-width: 0;
+  margin: 0;
+  padding: 1rem 1.25rem;
+  border: 1px solid var(--sl-color-gray-5);
+  border-radius: 0.5rem;
+}
+.quiz-question[data-state='right'] {
+  border-color: var(--quiz-right);
+}
+.quiz-question[data-state='wrong'] {
+  border-color: var(--quiz-wrong);
+}
+.quiz-question legend {
+  float: left;
+  width: 100%;
+  margin-bottom: 0.75rem;
+  padding: 0;
+  color: var(--sl-color-white);
+  font-weight: 600;
+}
+.quiz-body {
+  clear: both;
+  display: grid;
+  gap: 0.375rem;
+}
+.quiz label {
+  display: flex;
+  gap: 0.75rem;
+  align-items: baseline;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid transparent;
+  border-radius: 0.375rem;
+  cursor: pointer;
+}
+.quiz label:hover {
+  background: var(--sl-color-gray-6);
+}
+.quiz label:has(input:disabled) {
+  cursor: default;
+}
+.quiz label:has(input:focus-visible) {
+  outline: 2px solid var(--sl-color-accent);
+}
+.quiz label.is-right {
+  border-color: var(--quiz-right);
+}
+.quiz label.is-wrong {
+  border-color: var(--quiz-wrong);
+}
+.quiz input[type='radio'] {
+  flex: none;
+  margin: 0;
+  translate: 0 0.1rem;
+}
+.quiz input[type='text'] {
+  width: 100%;
+  max-width: 28rem;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--sl-color-gray-3);
+  border-radius: 0.375rem;
+  background: var(--sl-color-black);
+  color: var(--sl-color-white);
+  font-family: var(--__sl-font-mono);
+  font-size: max(1rem, 1em);
+}
+.quiz code {
+  padding: 0.125rem 0.375rem;
+  background: var(--sl-color-bg-inline-code);
+  font-family: var(--__sl-font-mono);
+  font-size: var(--sl-text-code-sm);
+  overflow-wrap: anywhere;
+}
+.quiz-feedback {
+  margin-top: 0.75rem;
+}
+[data-state='right'] .quiz-verdict {
+  color: var(--quiz-right);
+}
+[data-state='wrong'] .quiz-verdict {
+  color: var(--quiz-wrong);
+}
+.quiz-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 1rem;
+  align-items: center;
+}
+.quiz-actions button {
+  padding: 0.625rem 1.25rem;
+  border: 0;
+  border-radius: 999rem;
+  background: var(--sl-color-text-accent);
+  color: var(--sl-color-black);
+  font: inherit;
+  font-weight: 600;
+  cursor: pointer;
+}
+.quiz-result {
+  margin: 0;
+  color: var(--sl-color-white);
+  font-weight: 600;
+}

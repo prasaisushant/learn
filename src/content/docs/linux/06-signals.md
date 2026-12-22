@@ -264,32 +264,71 @@ real exit code. The same fix applies to container entrypoints.
 
 ## Quiz
 
-1. What does `kill PID` send by default?
-2. A process exits with 137. What happened?
-3. Which signal does Ctrl+Z send?
-4. After SIGTERM, how long does systemd wait by default: (a) 10 s (b) 30 s (c) 90 s?
-5. Are ignored signals still ignored after `execve`?
-6. What does `kill -0 PID` do?
-7. Why might a trap in Bash run late?
-8. Which signal would you use to ask nginx to reload?
-9. In `SigCgt`, which hexadecimal value alone means SIGTERM?
-10. What does `exec` in an entrypoint script change?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Which signal does `kill PID` send? Type its name.
+~ SIGTERM
+~ TERM
+~ 15
+! It asks the process to end, and the process may clean up first.
 
-1. SIGTERM, 15.
-2. It got SIGKILL (128 + 9), from a person, a timeout or the out-of-memory killer.
-3. SIGTSTP, 20.
-4. (c), `DefaultTimeoutStopSec`.
-5. Yes. Handlers are reset, but ignored signals stay ignored.
-6. It checks that the process exists and that you may signal it.
-7. Bash waits for the current foreground command to end.
-8. SIGHUP
-9. `4000`, bit 14.
-10. The program replaces the shell, becomes the main process and gets the signals directly.
+? A process ends with exit code 137. What happened?
+- It ended normally
+- It received SIGTERM
++ It received SIGKILL
+! 137 is 128 + 9. A person, a timeout or the out-of-memory killer may have sent it.
 
-</details>
+? What does Ctrl+Z send?
+- SIGINT
++ SIGTSTP
+- SIGQUIT
+- SIGKILL
+! The process stops and can continue with `fg` or `bg`.
+
+? How many seconds does systemd wait after SIGTERM by default? Type the number.
+~ 90
+~ 90s
+~ 90 s
+! `DefaultTimeoutStopSec` is 90 seconds. Then it sends SIGKILL.
+
+? A process ignores SIGINT and then calls `execve`. What does the new program do with SIGINT?
++ It ignores it too
+- It uses the default action
+- It uses the old handler
+! Ignored signals stay ignored. Handlers are reset to the default.
+
+? What does `kill -0 PID` do?
+- Ends the process at once
++ Only checks that the process exists and that you may signal it
+- Restarts the process
+! No signal is delivered.
+
+? A Bash script has a trap for SIGTERM, but it reacts late. Why?
+- Traps run only once a minute
+- SIGTERM cannot be trapped
++ Bash first waits for the running foreground command
+! Start the command in the background and use `wait`, which a signal interrupts.
+
+? Which signal tells nginx to load its configuration again?
++ SIGHUP
+- SIGSTOP
+- SIGCHLD
+- SIGPIPE
+! Many daemons use SIGHUP for this.
+
+? `SigCgt` in `/proc/PID/status` is `4000` (hexadecimal). Which signal does the process handle?
+- SIGHUP (1)
+- SIGKILL (9)
++ SIGTERM (15)
+! 4000 is bit 14 counted from 0, so signal 15.
+
+? What does `exec` in a container's entrypoint script change?
+- The program runs as root
++ The program replaces the shell and receives signals directly
+- The program runs in the background
+! Without it, the shell is the main process and may not pass on SIGTERM.
+```
 
 ## Common mistakes
 

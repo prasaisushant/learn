@@ -261,32 +261,65 @@ slice, then `sudo systemctl daemon-reload`. To try it first:
 
 ## Quiz
 
-1. Where is the cgroup v2 tree mounted?
-2. Which file counts OOM kills of a group?
-3. Can a child group use more memory than its parent allows?
-4. Exit code 137: is that proof of an OOM kill?
-5. What does `CPUQuota=200%` mean?
-6. Is low `free` memory a problem?
-7. Which signal does the OOM killer send: (a) SIGTERM (b) SIGKILL (c) SIGABRT?
-8. What does `CONSTRAINT_MEMCG` tell you?
-9. When does `CPUWeight` have no effect?
-10. How do you test a limit without changing files?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Where is the cgroup v2 tree mounted? Type the path.
+= /sys/fs/cgroup
+= /sys/fs/cgroup/
+! Each directory is a group, and its files are the settings and counters.
 
-1. `/sys/fs/cgroup`
-2. `memory.events`, the `oom_kill` field.
-3. No. Every level applies.
-4. No. It proves SIGKILL, not who sent it.
-5. At most two full CPUs.
-6. No. Look at `available`.
-7. (b)
-8. A cgroup limit was reached, not the limit of the machine.
-9. When CPU is idle.
-10. `systemctl set-property --runtime`, or `systemd-run -p`.
+? Which file counts the OOM kills of a group?
+- `memory.max`
+- `memory.current`
++ `memory.events`
+! Look at the field `oom_kill`.
 
-</details>
+? A child group allows 300 MB, and its parent 80 MB. How much can the child use?
+- 300 MB
++ 80 MB at most
+- 380 MB
+! Every level applies, so the tightest one wins.
+
+? A container ended with exit code 137. Is this proof of an OOM kill?
+- Yes
++ No
+! It proves SIGKILL, but not who sent it. Check `OOMKilled` or the kernel log.
+
+? What does `CPUQuota=200%` mean?
+- Twice the priority
++ At most two full CPUs
+- Two seconds of CPU in total
+! 100% is one CPU.
+
+? `free` shows little free memory. Which column tells you whether this is a problem? Type its name.
+~ available
+! Linux uses free memory as file cache and gives it back when needed.
+
+? Which signal does the OOM killer send?
+- SIGTERM
++ SIGKILL
+- SIGABRT
+! The process cannot clean up.
+
+? The kernel log shows `CONSTRAINT_MEMCG`. What does it tell you?
+- The whole machine ran out of memory
++ The limit of a cgroup was reached
+- The swap is full
+! `CONSTRAINT_NONE` would mean the whole machine.
+
+? When does `CPUWeight` have no effect?
++ When there is idle CPU time
+- When all CPUs are busy
+- On virtual machines
+! A weight is a share, and it only matters when groups compete.
+
+? How do you test a limit on a service without a permanent change?
+- `systemctl edit`
++ `systemctl set-property --runtime`
+- `systemctl mask`
+! The change is gone after a reboot.
+```
 
 ## Common mistakes
 

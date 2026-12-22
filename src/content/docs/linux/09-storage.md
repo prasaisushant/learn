@@ -279,32 +279,67 @@ mount would bring the fault back at the next boot.
 
 ## Quiz
 
-1. Why use a UUID and not `/dev/sdb1` in fstab?
-2. When growing storage, which layer comes first?
-3. Can XFS be made much smaller?
-4. What happens at boot when an fstab device is missing and has no `nofail`?
-5. What does `lvextend -r` add?
-6. Does RAID 1 replace a backup?
-7. Which command checks fstab without mounting: (a) `mount -a` (b) `findmnt --verify` (c) `lsblk`?
-8. What is a volume group?
-9. What does the last field of an fstab line control?
-10. Why can data still be lost after a crash on a journaling filesystem?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Why does fstab use a UUID and not `/dev/sdb1`?
+- UUIDs are faster
++ Kernel names can change between boots
+- `/dev/sdb1` is not allowed
+! The UUID belongs to the filesystem itself.
 
-1. Kernel names can change between boots.
-2. The bottom one, the disk. The filesystem comes last.
-3. No, plan as if it cannot shrink.
-4. The boot stops in emergency mode after a timeout.
-5. It resizes the filesystem as well.
-6. No. A deletion is mirrored at once.
-7. (b)
-8. A pool of space made of physical volumes, from which logical volumes are cut.
-9. The order of filesystem checks at boot.
-10. The journal protects the structure. Data that was not yet written with `fsync` can be missing.
+? You make a disk larger. Which layer do you grow last?
+- The partition
+- The physical volume
+- The logical volume
++ The filesystem
+! Work from the bottom to the top.
 
-</details>
+? You need an XFS filesystem that is half as big. What do you plan?
+- `xfs_growfs` with a smaller size
++ A new filesystem and a copy of the data
+- Nothing, it shrinks by itself
+! Plan as if XFS cannot shrink.
+
+? A device in fstab is missing at boot, and the line has no `nofail`. What happens?
+- The line is skipped
++ The boot stops in emergency mode after a timeout
+- The device is created
+! `local-fs.target` needs every filesystem without `nofail`.
+
+? Which option of `lvextend` also grows the filesystem? Type it.
+= -r
+= --resizefs
+! Without it, the space is there but the filesystem does not use it.
+
+? Is RAID 1 a backup?
+- Yes, there are two copies
++ No
+! A deletion or an encryption attack reaches both disks at once.
+
+? Which command checks fstab without mounting anything?
+- `mount -a`
++ `findmnt --verify`
+- `lsblk`
+! Run it before each reboot after a change.
+
+? What is a volume group?
+- A set of users
++ A pool of space from one or more physical volumes
+- A filesystem over several disks
+! Logical volumes are cut from this pool.
+
+? What does the last number of an fstab line control?
+- The mount order
++ The order of filesystem checks at boot
+- The backup level
+! Root uses 1, others 2, and 0 means no check.
+
+? The filesystem has a journal. Can data be lost in a crash?
+- No
++ Yes, data that was not yet written to disk
+! The journal protects the structure. A program must call `fsync` to be sure about its data.
+```
 
 ## Common mistakes
 

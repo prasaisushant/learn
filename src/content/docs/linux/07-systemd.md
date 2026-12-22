@@ -300,32 +300,63 @@ There are two faults. Fix the cause of each.
 
 ## Quiz
 
-1. Does `After=B` start B?
-2. Which directory holds your own units?
-3. A service has `Restart=on-failure` and exits with 0. Does it restart?
-4. What does `systemctl mask` do?
-5. Which command shows a unit with all of its drop-ins?
-6. Why must you write an empty `ExecStart=` first in a drop-in?
-7. Which type waits until the program says it is ready: (a) `simple` (b) `notify` (c) `exec`?
-8. Can a drop-in remove an `After=` line?
-9. What happens to child processes when a service stops, by default?
-10. Do you need `daemon-reload` after changing an `EnvironmentFile`?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? A unit has `After=B`. Does this start B?
+- Yes
++ No
+! It only sets the order if both are started. `Wants=` or `Requires=` starts B.
 
-1. No. It only sets the order if both are being started.
-2. `/etc/systemd/system`
-3. No. Zero is a clean exit.
-4. It links the unit to `/dev/null`, so it cannot be started at all.
-5. `systemctl cat NAME`
-6. Lists add up. The empty line clears the earlier value.
-7. (b)
-8. No. Dependencies cannot be reset by an empty value.
-9. They get SIGTERM and later SIGKILL with the rest of the cgroup.
-10. No, only a restart. systemd reads the file at each start.
+? Type the directory for your own unit files.
+= /etc/systemd/system
+= /etc/systemd/system/
+! Units from packages are in `/usr/lib/systemd/system`.
 
-</details>
+? A service has `Restart=on-failure` and exits with code 0. What happens?
+- systemd restarts it
++ It stays stopped
+! Zero is a clean exit.
+
+? What does `systemctl mask NAME` do?
+- Hides the unit from the list
+- Stops it until the next boot
++ Makes it impossible to start the unit
+! It links the unit to `/dev/null`.
+
+? Type the command that shows the unit `nginx` with all its drop-ins.
+= systemctl cat nginx
+= systemctl cat nginx.service
+! `systemctl show` prints the resulting properties instead.
+
+? Why do you write an empty `ExecStart=` first in a drop-in?
++ It clears the value from the original unit
+- It stops the service
+- It is only a comment
+! Values add up. Without the empty line, there would be two commands.
+
+? Which service type waits until the program itself reports that it is ready?
+- `simple`
+- `exec`
++ `notify`
+! The program sends `READY=1` to systemd.
+
+? Can a drop-in remove an `After=` line of the original unit?
+- Yes, with an empty `After=`
++ No
+! Dependencies cannot be reset. Copy the whole unit to `/etc` and edit the copy.
+
+? A service is stopped. What happens to its child processes by default?
+- They keep running
++ They are stopped as well
+! systemd signals the whole control group.
+
+? You changed a file that is used with `EnvironmentFile=`. What is needed?
+- `daemon-reload` only
++ A restart of the service
+- A reboot
+! systemd reads this file each time the service starts.
+```
 
 ## Common mistakes
 

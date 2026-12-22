@@ -271,32 +271,63 @@ that the root filesystem is writable, and remove the `/data` line from `/etc/fst
 
 ## Quiz
 
-1. Where does UEFI firmware look for the boot loader?
-2. Which command regenerates `grub.cfg` on Ubuntu?
-3. Which tool builds the initramfs on Ubuntu 26.04?
-4. How do you change a kernel parameter for one boot only?
-5. Which target does a normal server need: (a) `rescue` (b) `multi-user` (c) `emergency`?
-6. What stops the boot when an fstab device is missing?
-7. What does `init=/bin/bash` do?
-8. Which command finds the unit that really delayed the boot?
-9. Where do you read the parameters of the running kernel?
-10. Why can a missing storage driver not simply be loaded from `/lib/modules`?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Where does UEFI firmware find the boot loader?
+- In the first sector of the disk
++ On the EFI System Partition
+- In `/usr/bin`
+! It is a small FAT partition, mounted at `/boot/efi`. The first sector is the BIOS way.
 
-1. On the EFI System Partition.
-2. `update-grub`
-3. dracut
-4. Press `e` in the GRUB menu, edit the `linux` line, and press Ctrl+X.
-5. (b)
-6. `local-fs.target` requires the mount unless the line has `nofail`.
-7. The kernel starts Bash as PID 1, without systemd.
-8. `systemd-analyze critical-chain`
-9. `/proc/cmdline`
-10. `/lib/modules` is on the root filesystem, which cannot be read without that driver.
+? Type the Ubuntu command that generates `grub.cfg` again.
+= update-grub
+! Never edit `grub.cfg` directly. The next run overwrites it.
 
-</details>
+? Which tool builds the initramfs on Ubuntu 26.04? Type its name.
+~ dracut
+! Earlier releases used initramfs-tools.
+
+? How do you change a kernel parameter for one boot only?
+- Edit `/etc/default/grub`
++ Press `e` in the GRUB menu and edit the `linux` line
+- Edit `/proc/cmdline`
+! Ctrl+X starts it. Nothing is saved.
+
+? Which target does a normal server without a desktop use?
+- `rescue.target`
++ `multi-user.target`
+- `emergency.target`
+! `graphical.target` is the same plus a desktop.
+
+? An fstab device is missing. Which target fails and stops the boot?
+- `network.target`
++ `local-fs.target`
+- `timers.target`
+! It needs each filesystem that has no `nofail`.
+
+? What does the kernel parameter `init=/bin/bash` do?
+- Opens a shell after the login
++ Starts Bash as PID 1, without systemd
+- Changes the shell of root
+! You can repair a system this way when no login works.
+
+? Which command shows the chain of units that delayed the boot?
+- `systemd-analyze blame`
++ `systemd-analyze critical-chain`
+- `systemctl --failed`
+! A slow unit in `blame` does not matter if nothing waited for it.
+
+? Type the file that shows the parameters of the running kernel.
+= /proc/cmdline
+! `cat /proc/cmdline`
+
+? The initramfs lacks the driver for the disk. Why can the kernel not load it from `/lib/modules`?
+- Drivers cannot be loaded after the start
++ `/lib/modules` is on the disk that it cannot read yet
+- `/lib/modules` is encrypted
+! Solving this problem is the purpose of the initramfs.
+```
 
 ## Common mistakes
 

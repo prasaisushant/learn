@@ -303,32 +303,68 @@ run `daemon-reload`, and restart the timer.
 
 ## Quiz
 
-1. Which option follows new journal entries?
-2. What does `-p warning` include?
-3. Which unit do you enable for a scheduled job: the timer or the service?
-4. Why does a program keep writing to `app.log.1`?
-5. What does `logrotate -d` do?
-6. In `/etc/cron.d`, what is the sixth field?
-7. Which setting keeps the journal across reboots: (a) `Storage=persistent` (b) `Storage=volatile`?
-8. How do you check a calendar expression?
-9. Can one service unit started by a timer overlap with itself?
-10. What does "Suppressed 4312 messages" mean?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Type the option of `journalctl` that keeps showing new entries.
+= -f
+= --follow
+! It works like `tail -f`.
 
-1. `-f`
-2. Warning and everything more serious: levels 0 to 4.
-3. The timer.
-4. It still has that inode open. A rename does not change open files.
-5. It shows the actions without doing them.
-6. The user that runs the command.
-7. (a)
-8. `systemd-analyze calendar 'EXPRESSION'`
-9. No. A unit that is already active is not started again.
-10. The service passed the rate limit, and journald dropped lines.
+? What does `journalctl -p warning` show?
+- Only warnings
++ Warnings and everything more serious
+- Warnings and everything less serious
+! It shows levels 0 to 4.
 
-</details>
+? A job consists of `backup.service` and `backup.timer`. Which one do you enable?
+- `backup.service`
++ `backup.timer`
+- Both
+! The timer starts the service.
+
+? A program keeps writing to `app.log.1` after rotation. Why?
+- The disk is full
++ It still has the old file open
+- logrotate renamed it twice
+! Renaming does not change open files. Tell the program to reopen its log.
+
+? What does `logrotate -d FILE` do?
+- Deletes old logs
+- Runs in the background
++ Shows what would happen, and changes nothing
+! `-f` forces a real rotation.
+
+? What is the sixth field in a file in `/etc/cron.d`?
+- The command
++ The user
+- The year
+! A personal crontab has no user field.
+
+? Which setting keeps the journal after a reboot?
++ `Storage=persistent`
+- `Storage=volatile`
+- `Storage=none`
+! The journal is then stored in `/var/log/journal`.
+
+? Which command explains the expression `Mon *-*-* 03:00`?
+- `systemctl list-timers`
++ `systemd-analyze calendar`
+- `crontab -l`
+! It also prints the next time.
+
+? A timer fires while its service is still running from the last time. What happens?
+- A second copy starts
++ Nothing, no second copy starts
+- The running one is killed
+! A unit that is already active is not started again.
+
+? The journal says "Suppressed 4312 messages". What happened?
+- The messages are in another file
+- The messages were less important
++ The service logged too fast, and journald dropped lines
+! Look at `RateLimitIntervalSec` and `RateLimitBurst`.
+```
 
 ## Common mistakes
 

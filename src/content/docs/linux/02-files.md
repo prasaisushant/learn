@@ -277,32 +277,70 @@ many files. `find -delete` does not have that limit.
 
 ## Quiz
 
-1. Two names, one inode, and you delete one name. Is the data lost?
-2. Can a hard link cross filesystems?
-3. Which command shows inode usage?
-4. You need to delete a file in a directory. Which permission matters, and where?
-5. `ls -l` says 10G and `du` says 1M. What kind of file is it?
-6. Which time changes after `chmod`?
-7. What does `lsof +L1` list?
-8. Which directory is in memory and cleared at reboot: (a) `/var` (b) `/run` (c) `/srv`?
-9. What does a symbolic link store?
-10. Why can root still write when users see a full ext4 disk?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? One inode has two names. You delete one name. What happens to the data?
+- It is deleted
++ It stays, because one name is left
+- It moves to the trash
+! The link count drops from 2 to 1. The data is freed at 0, when no process has it open.
 
-1. No. The link count drops from 2 to 1.
-2. No. Inode numbers only have meaning inside one filesystem.
-3. `df -i`
-4. Write and execute on the directory, because deleting edits the directory.
-5. A sparse file. Its size is large but few blocks are allocated.
-6. ctime, because the inode changed.
-7. Open files whose link count is below 1, so deleted but still open.
-8. (b). `/run` is a tmpfs.
-9. A path, as text.
-10. ext4 reserves blocks for root, 5% by default.
+? Can a hard link point to a file on another filesystem?
+- Yes
++ No
+- Only as root
+! An inode number only has a meaning inside its own filesystem. Use a symbolic link.
 
-</details>
+? Type the command that shows how many inodes are used on each filesystem.
+= df -i
+= df -hi
+= df -ih
+! A filesystem can run out of inodes while it still has free space.
+
+? Which permission do you need to delete a file?
+- Write on the file
++ Write and execute on its directory
+- Ownership of the file, always
+! Deleting removes a name from the directory, so the directory is what changes.
+
+? `ls -l` shows 10G for a file, and `du` shows 1M. What is it?
+- A damaged file
+- A symbolic link
++ A sparse file
+! Its size is large, but few blocks are really allocated.
+
+? Which time stamp changes when you run `chmod` on a file?
+- atime
+- mtime
++ ctime
+! The mode is stored in the inode, and ctime is the time of the last inode change.
+
+? What does `lsof +L1` list?
++ Open files that have been deleted
+- Files with one hard link
+- Files opened only once
+! It lists open files with a link count below 1.
+
+? Which directory is in memory and empty after a reboot?
+- `/var`
++ `/run`
+- `/srv`
+- `/etc`
+! `/run` is a tmpfs.
+
+? What does a symbolic link store?
+- An inode number
+- A copy of the file
++ A path, as text
+! This is why it can break when the target moves.
+
+? A normal user cannot write to a "full" ext4 disk, but root can. Why?
+- Root compresses files
++ ext4 reserves some blocks for root
+- Root writes to memory
+! By default 5% of the blocks are reserved.
+```
 
 ## Common mistakes
 

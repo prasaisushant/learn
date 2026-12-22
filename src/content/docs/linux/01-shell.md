@@ -680,32 +680,65 @@ that uses `set -e`.
 
 ## Quiz
 
-1. Why is `cd` a builtin?
-2. What does `echo '$HOME'` print?
-3. True or false: `cmd 2>&1 > f` sends errors to `f`.
-4. What exit code does a process killed by SIGKILL give?
-5. Which is safer in a loop: (a) `$(ls)` (b) `*`?
-6. What does `set -u` do?
-7. Why does `uniq -c` need sorted input?
-8. What does `sort f > f` leave in `f`?
-9. Which manual section describes `/etc/passwd`?
-10. How do you run `script.sh` from the current directory, and why?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Why must `cd` be a builtin?
+- Because it runs faster than a program
++ A separate program could only change its own directory, not the shell's
+- Because it needs root rights
+- Because it is not in `PATH`
+! Every process has its own current directory, and a child cannot change the shell's.
 
-1. The current directory belongs to the process, so a child cannot change the shell's.
-2. `$HOME`. Single quotes stop all expansion.
-3. False. 2 is copied from 1 while 1 is still the terminal.
-4. 137, which is 128 + 9.
-5. (b). Wildcards give one word per name, and `$(ls)` splits on spaces.
-6. It makes using an unset variable an error.
-7. It only compares neighbouring lines.
-8. Nothing. The shell empties the file before `sort` reads it.
-9. Section 5, file formats.
-10. `./script.sh`, because the current directory is not in `PATH`.
+? Type exactly what `echo '$HOME'` prints.
+= $HOME
+! Single quotes stop all expansion, so the text stays as you typed it.
 
-</details>
+? Where do errors go with `cmd 2>&1 > f`?
+- Into the file `f`
++ To the screen
+- Nowhere, they are discarded
+! Stream 2 is connected to the place where stream 1 points at that moment, which is still the screen.
+
+? Which exit code does the shell report for a process killed by SIGKILL (signal 9)? Type the number.
+= 137
+! 128 + 9 = 137.
+
+? Which loop is safe for file names with spaces?
+- `for f in $(ls)`
++ `for f in *`
+- `for f in "$(ls)"`
+! A wildcard gives one word for each name. `$(ls)` is text that is split at spaces, and in quotes it becomes one single word.
+
+? What does `set -u` do in a script?
+- Stops at the first command that fails
++ Makes the use of an unset variable an error
+- Prints each command before it runs
+- Runs the script as another user
+! It catches typing errors in variable names. Stopping at failures is `-e`.
+
+? Why do you run `sort` before `uniq -c`?
+- `uniq` accepts only letters
+- `sort` removes the empty lines
++ `uniq` only compares lines that are next to each other
+! Equal lines that are apart would be counted separately.
+
+? What is in `f` after `sort f > f`?
+- The sorted lines
+- The original lines
++ Nothing, the file is empty
+! The shell empties the file before `sort` starts to read.
+
+? Which manual section explains the file `/etc/passwd`? Type the number.
+= 5
+! Section 5 is file formats: `man 5 passwd`.
+
+? `script.sh` is executable and in your current directory. Type the command that runs it.
+= ./script.sh
+= bash script.sh
+= bash ./script.sh
+! The current directory is normally not in `PATH`, so you write `./script.sh`.
+```
 
 ## Common mistakes
 

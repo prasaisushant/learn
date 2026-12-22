@@ -238,32 +238,67 @@ each fault.
 
 ## Quiz
 
-1. What do you need before you change anything?
-2. Why change only one thing at a time?
-3. The error changed from "timed out" to "refused". Is that good news?
-4. Which check splits "service" from "network" fastest?
-5. What is wrong with fixing a 403 with `chmod -R 777`?
-6. When is a workaround acceptable?
-7. Where do you see which packages were updated yesterday?
-8. Why test as the service's user and not as root?
-9. "Cannot assign requested address": what does it tell you?
-10. What belongs in an incident review: (a) who made the mistake (b) how to prevent it?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? What do you need before you change anything?
+- Permission to restart the server
++ One command that shows the fault, and saved evidence
+- A list of possible fixes
+! You use the same command after each change.
 
-1. A command that shows the fault reliably, and the evidence saved.
-2. Otherwise you do not know which change had an effect.
-3. Yes. Packets now reach a host that answers.
-4. Connecting to the port from the server itself.
-5. It hides the cause and lets every local user change the content.
-6. When service must be restored first, and the cause is recorded and followed up.
-7. `/var/log/apt/history.log`
-8. Root bypasses mode bits and hides permission faults.
-9. The program tries to use an IP address that this host does not have.
-10. (b)
+? Why do you change only one thing at a time?
+- It is a rule of systemd
++ Otherwise you do not know which change helped
+- It is faster
+! Undo a change that did not help.
 
-</details>
+? The error changes from "timed out" to "refused". What does it mean?
+- It got worse
++ Progress: a host now answers
+- Nothing changed
+! Now check whether the service listens.
+
+? Which test best separates "the service" from "the network"?
+- A reboot
+- A ping to the server
++ Connecting to the port on the server itself
+! If it works locally, look at the way to the server.
+
+? What is wrong with `chmod -R 777` against a 403 error?
+- It is too slow
++ It hides the cause and lets every user change the files
+- It works only for root
+! Find the one missing permission with `namei -l`.
+
+? When is a workaround acceptable?
+- Never
++ When service must be restored first, and the cause is recorded
+- Always, if users are happy
+! The cause must be followed up.
+
+? Which file shows the packages that apt changed yesterday? Type the full path.
+= /var/log/apt/history.log
+! Most faults follow a change.
+
+? Why do you test file access as the user of the service and not as root?
++ Root bypasses the mode bits
+- Root is slower
+- Root cannot read logs
+! `sudo -u USER cat FILE` shows what the service sees.
+
+? A program logs "Cannot assign requested address". What does this mean?
+- The port is in use
++ It wants to use an IP address that this host does not have
+- The DNS server is down
+! Compare its configuration with `ip -br addr`.
+
+? What belongs in an incident review?
+- Who made the mistake
++ How to prevent the fault next time
+- Only the time of the repair
+! Write about systems and not about people.
+```
 
 ## Common mistakes
 

@@ -282,32 +282,66 @@ To go from a process to its service, use `systemctl status PID` or `/proc/PID/cg
 
 ## Quiz
 
-1. Which `vmstat` column shows tasks that wait for a CPU?
-2. Is `wa` a kind of idle or busy time?
-3. What does a high `st` value mean?
-4. Which value in `iostat` best shows how slow a disk is?
-5. Is 100% `%util` on an SSD proof that it is saturated?
-6. Which file shows that tasks lose time because of memory: (a) `/proc/meminfo` (b) `/proc/pressure/memory`?
-7. Why can `top` miss the cause of a high load?
-8. What does `perf record -g` add?
-9. How do you prove that a process is the cause without killing it?
-10. Why are averages dangerous for latency?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Which `vmstat` column counts tasks that run or wait for a CPU? Type the letter.
+= r
+! Compare it with the number of CPUs.
 
-1. `r`
-2. Idle, while a disk operation was pending.
-3. The hypervisor gave CPU time to other machines.
-4. `await`, for reads and writes separately.
-5. No. It only means that at least one request was in progress all the time.
-6. (b)
-7. Processes that live for less than its interval are not seen.
-8. Call chains, so you see which code led to the hot function.
-9. Pause it with SIGSTOP, measure, and continue it with SIGCONT.
-10. A few very slow requests disappear in them. Use percentiles.
+? What does the CPU do during `wa` time?
+- It copies data to the disk
++ It is idle while a disk operation is pending
+- It waits for memory
+! A busy CPU can hide it.
 
-</details>
+? The column `st` is high in a VM. What does it mean?
+- The VM swaps
+- A process is stopped
++ The hypervisor gives CPU time to other machines
+! The host is overloaded, or your credit is used up.
+
+? Which `iostat` value shows best how slow a disk is?
+- `w/s`
++ `r_await` and `w_await`
+- `rkB/s`
+! They are the average milliseconds for each operation.
+
+? An SSD shows 100% `%util`. Is it at its limit?
+- Yes
++ Not necessarily
+! It only means that at least one operation was always in progress. SSDs work on many at once.
+
+? Which file shows that tasks lose time because memory is short?
+- `/proc/meminfo`
++ `/proc/pressure/memory`
+- `/proc/swaps`
+! Pressure measures waiting and not use.
+
+? The CPU is busy, but no process in `top` explains it. What is a likely cause?
+- `top` is broken
++ Many processes that live for a very short time
+- A zombie process
+! They end between two pictures of `top`. Watch new processes with bpftrace.
+
+? What does `-g` add to `perf record`?
+- A graph on the screen
+- Graphics card data
++ Call chains
+! You see which code called the busy function.
+
+? You suspect one process. How do you test it without killing it?
++ Pause it with SIGSTOP, measure, and continue with SIGCONT
+- Change its name
+- Attach `less` to it
+! If the problem stops while it is paused, you have proof. Think about its users first.
+
+? Why is an average dangerous when you look at response times?
+- It is hard to calculate
++ It hides a few very slow requests
+- It is always too high
+! Use percentiles, such as p95 and p99.
+```
 
 ## Common mistakes
 

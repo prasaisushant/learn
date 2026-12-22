@@ -259,32 +259,69 @@ Then `sudo apt-get update && sudo apt-get install hello-lab`, and check with
 
 ## Quiz
 
-1. Which tool solves dependencies: dpkg or apt?
-2. Which command lists the files of an installed package?
-3. What does `5` mean in `dpkg -V` output?
-4. Which command shows the version that apt will choose?
-5. What priority allows a downgrade: (a) 500 (b) 990 (c) 1001?
-6. Does `apt remove` delete configuration files?
-7. What does `apt-mark hold` do?
-8. Why use `Signed-By`?
-9. Which command finishes an interrupted configuration?
-10. What does `/var/run/reboot-required` tell you?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Which tool finds and installs the dependencies of a package?
+- `dpkg`
++ `apt`
+- `tar`
+! `dpkg` only checks them and stops if they are missing.
 
-1. apt. dpkg only checks them and fails if they are missing.
-2. `dpkg -L NAME`
-3. The file's checksum differs from the recorded one.
-4. `apt-cache policy NAME`
-5. (c). It must be above 1000.
-6. No. `purge` does.
-7. It stops install, upgrade and removal from changing the package.
-8. It limits which source a key can vouch for.
-9. `sudo dpkg --configure -a`
-10. An installed update needs a reboot to take effect.
+? Type the command that lists the files of the installed package `nginx`.
+= dpkg -L nginx
+= dpkg --listfiles nginx
+! `dpkg -S PATH` answers the opposite question.
 
-</details>
+? `dpkg -V` prints a `5` for a file. What does it mean?
+- Five errors were found
++ The content differs from the packaged version
+- The file has mode 5
+! The checksum is different from the recorded one.
+
+? Type the command that shows which version of `curl` apt would install, and from where.
+= apt-cache policy curl
+= apt policy curl
+! "Candidate" is the version that apt chooses.
+
+? From which pin priority on does apt downgrade a package?
+- 100
+- 500
+- 990
++ Above 1000
+! Lower priorities never replace an installed newer version.
+
+? What is left after `apt remove nginx`?
+- Nothing
++ Its configuration files
+- Its programs
+! `apt purge` deletes the configuration too.
+
+? What does `apt-mark hold NAME` do?
++ Keeps the package at its version
+- Downloads it without installing
+- Marks it for deletion
+! Upgrades skip it until you run `apt-mark unhold`.
+
+? What is the purpose of `Signed-By` in a repository file?
+- It encrypts the download
+- It makes downloads faster
++ It limits which key can sign this repository
+! Without it, a key for one source could vouch for packages of another.
+
+? An installation was interrupted. Which command finishes the open configuration?
+- `apt update`
++ `dpkg --configure -a`
+- `apt autoremove`
+- `dpkg -L`
+! After it, `apt-get -f install` repairs missing dependencies.
+
+? What does the file `/var/run/reboot-required` tell you?
+- The server crashed
+- The disk is full
++ An installed update needs a reboot
+! It is common after a kernel update.
+```
 
 ## Common mistakes
 

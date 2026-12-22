@@ -273,32 +273,65 @@ again is at the end of `setup.sh`.
 
 ## Quiz
 
-1. Which file holds the keys that may log in as a user?
-2. Does the private key get sent to the server?
-3. What does `sshd -t` do?
-4. What does `-L 8080:web:80` mean?
-5. Why is a group-writable home directory a problem?
-6. Which is safer through a bastion: (a) `ssh -A` (b) `ProxyJump`?
-7. Does reloading sshd end open sessions?
-8. Where do you look for the real reason of a refused key?
-9. What does `ssh-keygen -R host` do?
-10. Which key type is a good default today?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Which file on the server lists the keys that may log in as a user?
+- `~/.ssh/known_hosts`
++ `~/.ssh/authorized_keys`
+- `~/.ssh/id_ed25519`
+- `/etc/ssh/ssh_config`
+! It is in the home directory of the user on the server.
 
-1. `~/.ssh/authorized_keys` in that user's home on the server.
-2. No. Only the public key and a signature.
-3. It checks the configuration and the host keys without starting.
-4. Local port 8080 leads to `web:80` through the server.
-5. Another member could replace `authorized_keys`. `StrictModes` refuses it.
-6. (b). The jump host never gets access to your agent.
-7. No.
-8. The server log: `journalctl -u ssh`.
-9. It removes that host's key from `known_hosts`.
-10. Ed25519
+? Is your private key sent to the server when you log in?
+- Yes, encrypted
++ No
+! The client sends the public key and a signature.
 
-</details>
+? Type the command that checks the server configuration for errors.
+= sshd -t
+! Always run it before you restart the SSH server.
+
+? What does `ssh -L 8080:web:80 server` do?
++ Your local port 8080 leads to `web:80` through the server
+- Port 8080 on the server leads to your port 80
+- It logs in to `web` on port 8080
+! `-R` is the other direction.
+
+? A home directory is writable for its group, and the key login fails. Why?
+- The key is too short
++ sshd refuses it, because others could replace `authorized_keys`
+- The group has no shell
+! This check is called `StrictModes`.
+
+? What is the safest way through a bastion host?
+- `ssh -A`
++ `ProxyJump`
+- Copying your private key to the bastion
+! The bastion never gets access to your agent or your key.
+
+? What happens to open sessions when you reload sshd?
+- They end
++ They stay open
+! Keep one open while you test a change, as a way back.
+
+? A key is refused. Where is the real reason?
+- In the output of the client
++ In the log of the server
+- In `known_hosts`
+! `sudo journalctl -u ssh`. The client only learns "Permission denied".
+
+? What does `ssh-keygen -R host` do?
+- Creates a new key for the host
+- Deletes your key on the host
++ Removes the host's key from `known_hosts`
+! Use it when a server was really rebuilt.
+
+? Which key type is a good default today? Type its name.
+~ ed25519
+~ ssh-ed25519
+! The keys are short, fast and secure.
+```
 
 ## Common mistakes
 

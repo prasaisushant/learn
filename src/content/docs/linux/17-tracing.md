@@ -269,32 +269,65 @@ Running as root would have hidden the first fault.
 
 ## Quiz
 
-1. Which strace option follows child processes?
-2. Is every `ENOENT` in a trace a problem?
-3. What does `EMFILE` mean?
-4. Why can strace be a risk on a busy database?
-5. How do you make a sysctl value permanent?
-6. Does `limits.conf` apply to systemd services?
-7. Which tool counts events inside the kernel at low cost: (a) strace (b) bpftrace (c) ps?
-8. What does `futex` in a hanging process suggest?
-9. Which command shows kernel messages with readable times?
-10. What does `ptrace_scope = 1` mean for you?
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
-<details>
-<summary>Answers</summary>
+```quiz
+? Type the strace option that follows child processes.
+= -f
+= --follow-forks
+! Without it, you may see only the wrapper script.
 
-1. `-f`
-2. No. Programs search several places, and most attempts fail.
-3. The process has reached its own limit of open files.
-4. It stops the process at each system call, so everything becomes much slower.
-5. A file in `/etc/sysctl.d/`.
-6. No. Use `LimitNOFILE=` in the unit.
-7. (b)
-8. It waits for a lock held by another thread or process.
-9. `sudo dmesg -T`
-10. Without root you can only trace processes that you started from the tracer.
+? A trace shows many `ENOENT` lines. Is something broken?
+- Yes, each one is a missing file
++ Not necessarily, programs try several places
+! Look at the last failure before the program gives up.
 
-</details>
+? Type the name of the error for "too many open files in this process".
+~ EMFILE
+! `ENFILE` is the limit of the whole system.
+
+? Why is strace risky on a busy database?
+- It changes the data
++ It stops the process at every system call
+- It needs a restart
+! Everything becomes much slower. bpftrace costs far less.
+
+? Where do you put a sysctl setting that must survive a reboot?
+- `/proc/sys`
++ A file in `/etc/sysctl.d/`
+- `~/.bashrc`
+! Load it with `sudo sysctl --system`.
+
+? You raised the limit for open files in `/etc/security/limits.conf`, but the systemd service still has the old one. Why?
+- A reboot is missing
++ That file does not apply to services
+- The value is too high
+! Use `LimitNOFILE=` in the unit.
+
+? Which tool counts events inside the kernel at low cost?
+- strace
++ bpftrace
+- ps
+! It runs a small checked program in the kernel.
+
+? A process hangs in `futex`. What does it wait for?
+- The disk
+- The network
++ A lock held by another thread or process
+! Look at the other threads.
+
+? Which command shows kernel messages with readable times?
+- `lsmod`
++ `dmesg -T`
+- `uname -a`
+! `journalctl -k` also works and keeps older boots.
+
+? `kernel.yama.ptrace_scope` is 1. What can a normal user trace?
+- Nothing
+- All of their own processes
++ Processes that the tracer started itself
+! For others you need root.
+```
 
 ## Common mistakes
 
