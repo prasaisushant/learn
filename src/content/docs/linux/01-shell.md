@@ -68,6 +68,9 @@ current directory. `.` is the current directory and `~` is your home directory.
 
 ### How a command is found
 
+When you type a command, the shell first asks: can I do this myself, or do I have to
+start a program? `type` shows the answer:
+
 ```console
 $ type cd ls grep
 cd is a shell builtin
@@ -75,12 +78,89 @@ ls is /usr/bin/ls
 grep is /usr/bin/grep
 ```
 
-`cd` must be a builtin. The current directory belongs to each process, so a
-separate `cd` program would change its own directory and then exit, leaving the
-shell where it was.
+- A **builtin**, such as `cd`, is a part of the shell. No new program starts.
+- A **program**, such as `ls`, is a file on the disk. The shell has to find it and start it.
 
-For a program, the shell searches each directory in `PATH`, left to right. The
-current directory is normally not in `PATH`, which is why you type `./script.sh`.
+#### Why `cd` is a builtin
+
+Two facts explain it:
+
+1. Every running program, called a process, has its **own** current directory.
+2. A program that you start gets a **copy** of the shell's current directory. If it changes its copy, the shell does not notice.
+
+Imagine that `cd` were a separate program:
+
+```mermaid
+sequenceDiagram
+  participant S as Your shell (in /home/student)
+  participant C as Separate cd program
+  S->>C: start, with a copy of /home/student
+  C->>C: change own directory to /tmp
+  C-->>S: exit
+  Note over S: still in /home/student
+```
+
+The program would move itself and then end. Your shell would not have moved. Only the
+shell can change the shell's own directory, so `cd` has to be built in.
+
+You can see this yourself. Parentheses run commands in a second shell, a copy of yours:
+
+```console
+$ pwd
+/home/student
+$ (cd /tmp; pwd)
+/tmp
+$ pwd
+/home/student
+```
+
+The copy moved to `/tmp` and ended. Your shell stayed where it was.
+
+<details>
+<summary>Try it: a script go.sh contains only the line cd /var/log. Where are you after ./go.sh, and where after source go.sh?</summary>
+
+After `./go.sh` you are still in the old directory. The script ran in a new process, and
+only that process moved. After `source go.sh` you are in `/var/log`, because `source` runs
+the lines in your own shell.
+
+</details>
+
+#### How the shell finds a program
+
+You type `ls`, but the file is `/usr/bin/ls`. The shell finds it with `PATH`, a list of
+directories separated by colons. `echo "$PATH"` prints yours. A short example:
+
+```text
+/usr/local/bin:/usr/bin:/bin
+```
+
+The shell looks in these directories from left to right and runs the first match:
+
+1. Is there a `/usr/local/bin/ls`? No, go on.
+2. Is there a `/usr/bin/ls`? Yes. Run it and stop looking.
+
+If no directory has the file, you see `command not found`.
+
+#### Why you type `./script.sh`
+
+The shell looks **only** in the directories in `PATH`. It does not look in the directory
+that you are in, even if the file is right there:
+
+```console
+$ hello.sh
+hello.sh: command not found
+$ ./hello.sh
+hello
+```
+
+`.` means "this directory", so `./hello.sh` means "the file `hello.sh` in this
+directory". A name that contains a `/` tells the shell exactly where the file is, and it
+does not search `PATH`.
+
+This is also safer. Otherwise somebody could put a harmful program called `ls` in a shared
+directory, and you might run it by accident.
+
+#### Which `ls` is it?
 
 On Ubuntu 26.04 the core utilities are the Rust implementation, uutils. The GNU
 versions are still installed with a `gnu` prefix, such as `gnuls`:
