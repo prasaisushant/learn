@@ -215,7 +215,7 @@ sudo cat /proc/PID/environ | tr '\0' '\n'  # its environment
 sudo nsenter -t PID -a                     # everything: a shell in the container, if it has one
 ```
 
-How do you find the PID?
+How do you find the PID? *(The Docker and `crictl` commands come from their documentation. Our lab has no Docker.)*
 
 | Runtime | Command |
 | --- | --- |

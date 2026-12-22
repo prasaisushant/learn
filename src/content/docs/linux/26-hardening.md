@@ -417,7 +417,7 @@ somebody must update it after each planned change. Otherwise, everyone ignores t
 
 The **CIS Benchmark** for Ubuntu is a list of several hundred checks, each with a reason. Level 1 is meant to
 break nothing, and level 2 is stricter. `sudo apt install lynis` and `sudo lynis audit system` give a quick free
-report.
+report. *(Not tested here.)*
 
 Do not apply all of it blindly. For each point, decide: apply it, or write down why not. Put the result into
 Ansible or an image, so that the next server has it from the start.

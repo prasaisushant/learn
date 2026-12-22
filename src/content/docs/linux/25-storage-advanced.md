@@ -220,7 +220,7 @@ header in a safe place.
 
 For a mount at boot, add a line to `/etc/crypttab` (`name UUID=... none luks`) and one to `fstab`. The server
 then waits for the passphrase at each boot. `systemd-cryptenroll` can store a key in the TPM chip, and
-`clevis` can ask a server in your network.
+`clevis` can ask a server in your network. *(These boot settings come from the manuals. They were not tested here.)*
 
 ### Repair a filesystem
 
@@ -246,6 +246,7 @@ Before you do this on real data, follow this order:
 5. Look into `lost+found`. Files without a name are there, and their name is their inode number.
 
 For XFS, the command is `sudo xfs_repair -n /dev/X` to test, and without `-n` to repair.
+*(The XFS commands on this page come from the manuals. They were not tested here.)*
 
 | | ext4 | XFS |
 | --- | --- | --- |
@@ -333,6 +334,8 @@ server.example.com:/srv/nfs /mnt/nfs nfs _netdev,nofail,x-systemd.automount 0 0
 `x-systemd.automount` mounts it at the first access.
 
 ### Other kinds of storage
+
+*(An overview from the documentation. Not tested here.)*
 
 - **iSCSI and Fibre Channel** give you a block device from the network. You create the filesystem yourself. Never mount a normal filesystem on two machines at the same time: both would destroy it. **Multipath** (`multipath -ll`) joins several cables to the same disk into one device.
 - **Btrfs and ZFS** contain RAID, volumes, snapshots and checksums in one system. Checksums find data that a disk returned wrong without an error.
