@@ -1,0 +1,40 @@
+---
+title: Infrastructure Notes
+description: Practical notes on Linux, networking, security, Kubernetes, DevOps and cloud, from the basics to advanced topics.
+template: splash
+hero:
+  tagline: Practical notes on Linux, networking, security, DevOps and cloud, from the basics to advanced topics.
+  actions:
+    - text: Start with Linux
+      link: /linux/
+      icon: right-arrow
+    - text: View on GitHub
+      link: https://github.com/prasaisushant/learn
+      icon: external
+      variant: minimal
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components';
+
+## Subjects
+
+<CardGrid>
+  <LinkCard title="Linux" href="/linux/" description="Processes, systemd, filesystems, permissions, boot and performance." />
+  <LinkCard title="Networking" href="/networking/" description="Subnetting, routing, TCP, DNS, TLS, firewalls and load balancing." />
+  <LinkCard title="Security" href="/security/" description="Hardening, identity, secrets, threat modelling, detection and compliance." />
+  <LinkCard title="Containers and Kubernetes" href="/kubernetes/" description="Images, namespaces, cgroups, scheduling, networking and cluster operations." />
+  <LinkCard title="DevOps" href="/devops/" description="Git, CI/CD, infrastructure as code, GitOps and the software supply chain." />
+  <LinkCard title="Cloud" href="/cloud/" description="AWS, Azure and Google Cloud, compared area by area." />
+  <LinkCard title="Observability" href="/observability/" description="Metrics, logs, traces, alerting, SLOs and incident reviews." />
+  <LinkCard title="System design" href="/system-design/" description="Caching, queues, replication, consensus and capacity planning." />
+</CardGrid>
+
+## How the notes work
+
+Each subject opens with an overview of its topics, and detailed pages are added
+under it. A detailed page explains one idea in plain language first, then covers
+the internals, a hands-on lab, exercises, a broken system to repair, and a quiz.
+
+Answers stay collapsed until you open them, so you can try each question first.
+Labs run on a single Ubuntu virtual machine, and each page lists the versions it
+was written for.
