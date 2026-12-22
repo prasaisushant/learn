@@ -32,9 +32,23 @@ None. You need a terminal on an Ubuntu virtual machine that you can break safely
 
 ## Mental model
 
-The shell is a program that reads a line, rewrites it, and starts other
-programs. Most surprises come from the rewriting step, because the program only
-sees the result.
+The shell is a program that reads what you type and starts other programs for you.
+Before it starts them, it **rewrites your line**. The program never sees what you
+typed. It only sees the result.
+
+```console
+$ name=logs
+$ echo $name/*.log
+logs/access.log
+```
+
+You typed `$name/*.log`, but `echo` received `logs/access.log`. The shell did this:
+
+1. It replaced `$name` with `logs`. The line is now `echo logs/*.log`.
+2. It replaced `logs/*.log` with the names of matching files.
+3. It started `echo` with the result.
+
+Most surprises in the shell come from this rewriting. These are all the steps, in order:
 
 ```mermaid
 flowchart TD
@@ -52,19 +66,45 @@ flowchart TD
 
 ### Getting around
 
+You are always **in** one directory, the current directory. `pwd` prints it, and `cd`
+moves you to another one:
+
+```console
+$ pwd
+/home/student/demo
+$ cd logs
+$ pwd
+/home/student/demo/logs
+$ cd ..
+$ pwd
+/home/student/demo
+```
+
+`cd logs` went down into `logs`, and `cd ..` went one level up.
+
+There are two ways to write a path:
+
+- **Absolute:** starts with `/`, for example `/var/log`. It means the same place wherever you are.
+- **Relative:** starts with anything else, for example `logs`. The shell begins at the current directory.
+
+| Short form | Meaning |
+| --- | --- |
+| `.` | The current directory |
+| `..` | The directory above |
+| `~` | Your home directory |
+| `cd -` | Back to the directory you were in before |
+
+The commands you need every day:
+
 | Command | What it does |
 | --- | --- |
-| `pwd` | Prints the current directory |
-| `cd dir`, `cd ..`, `cd -` | Goes into a directory, up one level, or back to the previous one |
-| `ls -la` | Lists files: `-l` long format, `-a` includes names that start with a dot |
-| `cp -a src dst` | Copies: `-a` keeps modes, owners, times and links |
+| `ls -la` | Lists files. `-l` shows details, `-a` includes hidden names, which start with a dot |
+| `cp -a src dst` | Copies. `-a` keeps permissions, times and links |
 | `mv old new` | Renames or moves |
-| `rm -r dir` | Deletes a directory and everything in it. There is no undo |
-| `less file` | Views a file. `/word` searches, `q` quits |
-| `head -n 5`, `tail -n 5`, `tail -f` | First lines, last lines, follow new lines |
-
-A path that starts with `/` is absolute. Any other path is relative to the
-current directory. `.` is the current directory and `~` is your home directory.
+| `rm -r dir` | Deletes a directory and everything in it. **There is no undo** |
+| `less file` | Shows a file page by page. `/word` searches, `q` quits |
+| `head -n 5 file` | First 5 lines |
+| `tail -n 5 file` | Last 5 lines. `tail -f file` keeps showing new lines |
 
 ### How a command is found
 
@@ -270,66 +310,227 @@ files. Leave the `*` outside the quotes. If the directory is in a variable, writ
 
 ### Streams, redirection and pipes
 
-Every process starts with three open files: 0 is standard input, 1 is standard
-output and 2 is standard error.
+#### Every program has three streams
 
-| Syntax | Effect |
-| --- | --- |
-| `cmd > f` | Output to `f`, replacing its contents |
-| `cmd >> f` | Output added to the end of `f` |
-| `cmd 2> f` | Errors to `f` |
-| `cmd > f 2>&1` | Both to `f`. Order matters: point 1 at `f`, then make 2 a copy of 1 |
-| `a \| b` | Output of `a` becomes input of `b`. Errors still go to the terminal |
+A stream is a channel for text. Each one has a number:
 
-The shell empties the target of `>` before the command starts, so
-`sort f > f` destroys `f`.
+| Number | Name | Normally connected to |
+| --- | --- | --- |
+| 0 | Standard input | Your keyboard |
+| 1 | Standard output: results | Your screen |
+| 2 | Standard error: error messages | Your screen |
+
+Results and errors both appear on the screen, so they look like one stream. They are not,
+and you can send them to different places.
+
+#### Send output to a file
+
+```console
+$ echo first > out.txt
+$ echo second > out.txt
+$ cat out.txt
+second
+$ echo third >> out.txt
+$ cat out.txt
+second
+third
+```
+
+`>` replaces the content of the file, so `first` is gone. `>>` adds to the end.
+
+#### Results and errors are separate
+
+This helper prints one line to each stream. `>&2` means "send this to stream 2":
+
+```bash
+two() { echo result; echo problem >&2; }
+```
+
+```console
+$ two > out.txt
+problem
+$ cat out.txt
+result
+```
+
+`>` catches only stream 1. The error still goes to the screen. To catch errors, name
+stream 2:
+
+```console
+$ two 2> err.txt
+result
+$ cat err.txt
+problem
+```
+
+#### Send both to one file
+
+```console
+$ two > both.txt 2>&1
+$ cat both.txt
+result
+problem
+```
+
+Read it from left to right:
+
+1. `> both.txt` connects stream 1 to the file.
+2. `2>&1` connects stream 2 to **the place where stream 1 points now**, which is the file.
+
+The order matters. Turned around, it does something else:
+
+```console
+$ two 2>&1 > only.txt
+problem
+$ cat only.txt
+result
+```
+
+1. `2>&1` connects stream 2 to the place where stream 1 points now. That is still the screen.
+2. `> only.txt` moves stream 1 to the file. Stream 2 stays on the screen.
+
+#### Pipes connect programs
+
+`|` takes the results of the left program and gives them to the right one as input. The
+file `f` contains the lines `b`, `a`, `b`:
+
+```console
+$ sort f
+a
+b
+b
+$ sort f | uniq
+a
+b
+$ sort f | uniq | wc -l
+2
+```
+
+`sort` puts the lines in order, `uniq` removes repeated neighbours, and `wc -l` counts what
+is left. A pipe carries only stream 1. Errors still go to the screen.
+
+#### A trap: reading and writing the same file
+
+```console
+$ sort f > f
+$ wc -c f
+0 f
+```
+
+The file is now empty. The shell empties the target of `>` **before** it starts `sort`, so
+`sort` finds nothing to read. Write to a new file and rename it: `sort f > f.new && mv f.new f`.
 
 ### Exit codes
 
-Every command returns a number. Zero means success.
+When a program ends, it returns a number that says how it went. **Zero means success.
+Anything else means failure.** `$?` holds the number of the last command:
+
+```console
+$ true; echo $?
+0
+$ false; echo $?
+1
+```
+
+`true` and `false` are tiny programs that only succeed or fail, which is handy for tests.
+
+You can act on the result:
+
+```console
+$ mkdir new && echo created
+created
+$ false || echo failed
+failed
+```
+
+`&&` runs the next command only after success. `||` runs it only after a failure.
+
+Some numbers have a fixed meaning:
 
 | Code | Usual meaning |
 | --- | --- |
 | 0 | Success |
-| 1 to 125 | Failure, defined by the program |
-| 126 | Found but could not be run |
+| 1 to 125 | Failure. The program decides what each number means |
+| 126 | The file was found but could not be run, for example without execute permission |
 | 127 | Command not found |
-| 128 + n | Killed by signal n, so 137 is SIGKILL and 143 is SIGTERM |
+| 128 + n | Killed by signal n. 137 is 128 + 9 (SIGKILL), 143 is 128 + 15 (SIGTERM) |
 
-A pipeline returns the code of its last command, which hides earlier failures:
+#### Pipes hide failures
+
+A pipeline returns the code of its **last** command only:
 
 ```console
 $ false | true; echo $?
 0
+```
+
+`false` failed, but nobody noticed. In real life this is `mysqldump ... | gzip > backup.gz`: the
+dump fails, `gzip` succeeds, and you believe that you have a backup. Change it with
+`pipefail`:
+
+```console
 $ set -o pipefail
 $ false | true; echo $?
 1
 ```
 
-`${PIPESTATUS[@]}` holds the code of every part of the last pipeline.
+To see the code of every part, print `"${PIPESTATUS[@]}"` directly after the pipeline.
 
 ### A safe start for scripts
+
+By default, a script **continues after an error**. This one tries to enter a directory
+that does not exist:
+
+```bash
+#!/usr/bin/env bash
+cd /nosuchdir
+echo "still running in $PWD"
+```
+
+```console
+$ bash a.sh
+a.sh: line 2: cd: /nosuchdir: No such file or directory
+still running in /home/student/demo
+```
+
+Now imagine that the next line was `rm -r *`. It would delete the files in the wrong
+directory. Add one line at the top of every script:
 
 ```bash
 #!/usr/bin/env bash
 set -euo pipefail
 ```
 
-- `-e` stops at the first command that fails. It is ignored inside `if`, `while`, `&&` and `||`.
-- `-u` treats an unset variable as an error.
-- `-o pipefail` makes a pipeline fail if any part fails.
+With this line, the same script stops at the failed `cd` and returns 1.
 
-These catch many mistakes, but they do not replace checking errors yourself.
+| Part | What it does | What it protects you from |
+| --- | --- | --- |
+| `-e` | Stops at the first command that fails | Continuing in the wrong state |
+| `-u` | Treats an unset variable as an error | Typing errors in names |
+| `-o pipefail` | A pipeline fails if any part fails | Hidden failures, as above |
+
+An example for `-u`: a script contains `rm -r "$DIRR/tmp"`, but the variable is called
+`DIR`. Without `-u`, the unknown name becomes empty, and the command is `rm -r /tmp`. With
+`-u`, the script stops with `DIRR: unbound variable`.
+
+This line does not catch everything. `-e` ignores failures inside `if`, `while`, `&&` and
+`||`, because there you are testing the result yourself.
 
 ### Finding help offline
 
-- `man ls` opens the manual. `man 5 passwd` picks section 5, file formats.
-- `man -k word` searches manual titles.
-- `help cd` documents shell builtins, which have no page of their own.
-- `command --help` prints a short summary.
+You will often work on servers without a browser. The answers are on the machine:
 
-Section 1 is commands, 2 is system calls, 5 is file formats, 7 is overviews and
-8 is administration.
+| You want | Use |
+| --- | --- |
+| A short reminder of the options | `ls --help` |
+| The full manual of a program | `man ls`. Search with `/word`, next match with `n`, quit with `q` |
+| Help for a builtin such as `cd` | `help cd` |
+| The right command, when you know only the topic | `man -k word` |
+
+The manual has numbered sections, because one name can mean two things. `man passwd`
+explains the command (section 1), and `man 5 passwd` explains the file `/etc/passwd`. Section 1
+is commands, 2 is system calls, 5 is file formats, 7 is overviews, and 8 is
+administration.
 
 ## Worked example
 
@@ -344,9 +545,13 @@ $ head -2 logs/access.log
 192.0.2.12 10:00:02 GET /api/orders 200 374
 ```
 
-The status is field 5. Count each value. `sort` puts equal lines together,
-because `uniq -c` only counts neighbouring lines. `sort -rn` sorts by number,
-largest first.
+Each line has six fields, separated by spaces. The status is field 5. Now build a pipeline
+with one small step at a time:
+
+1. `awk '{print $5}'` prints only field 5 of each line.
+2. `sort` puts equal values next to each other.
+3. `uniq -c` counts equal neighbours. This is why `sort` must come first.
+4. `sort -rn` sorts by number (`-n`), largest first (`-r`).
 
 ```console
 $ awk '{print $5}' logs/access.log | sort | uniq -c | sort -rn
