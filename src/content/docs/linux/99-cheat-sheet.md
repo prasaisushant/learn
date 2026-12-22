@@ -28,6 +28,20 @@ last -x reboot | head -3
 | Safe loop over files | `find . -name '*.log' -print0 \| xargs -0 -r ls -l` |
 | What is this command? | `type -a NAME` |
 
+### [Exit codes](/linux/01-shell/#exit-codes)
+
+| Code | Meaning |
+| --- | --- |
+| 0 | Success |
+| 1 to 125 | The program reports a failure. See its manual |
+| 124 | `timeout` stopped it |
+| 126, 127 | Found but not executable, not found |
+| 130 | Ctrl+C |
+| 137 | Killed by force, often for memory |
+| 139 | Crash (segmentation fault) |
+| 143 | Asked to stop with a normal `kill` |
+| 255 | `ssh` could not connect or log in |
+
 ## [Files](/linux/02-files/)
 
 | Task | Command |

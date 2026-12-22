@@ -464,15 +464,90 @@ failed
 
 `&&` runs the next command only after success. `||` runs it only after a failure.
 
-Some numbers have a fixed meaning:
+#### The codes that you will meet
 
-| Code | Usual meaning |
+There are three groups. First look at which group a number is in.
+
+**Group 1: the program itself reports a result (0 to 125).** Each program decides what its
+numbers mean, so the same number can mean different things. `grep` is a good example:
+
+```console
+$ grep root /etc/passwd > /dev/null; echo $?
+0
+$ grep nosuchuser /etc/passwd; echo $?
+1
+$ grep root /nope; echo $?
+grep: /nope: No such file or directory
+2
+```
+
+For `grep`, 0 means "found", 1 means "searched, but found nothing", and 2 means "could not
+search". So 1 is not always a fault. The manual explains the numbers: `man grep`, section
+EXIT STATUS.
+
+**Group 2: the shell could not start the program (126 and 127).**
+
+```console
+$ nosuchcmd; echo $?
+nosuchcmd: command not found
+127
+$ touch plain; ./plain; echo $?
+./plain: Permission denied
+126
+```
+
+- **127:** the shell did not find it. Check the spelling, `PATH`, and whether it is installed.
+- **126:** the shell found it but may not run it. Usually `chmod +x` is missing.
+
+**Group 3: a signal ended the program (above 128).** A signal is a short message from the
+system or from a user, such as "stop". The code is 128 plus the number of the signal. So
+subtract 128 to find the signal: 130 - 128 = 2.
+
+| Code | Signal | What happened |
+| --- | --- | --- |
+| 130 | 2, SIGINT | Somebody pressed Ctrl+C |
+| 137 | 9, SIGKILL | Killed by force: `kill -9`, or the system ran out of memory |
+| 139 | 11, SIGSEGV | The program crashed ("Segmentation fault"). This is a bug in the program |
+| 141 | 13, SIGPIPE | It wrote into a pipe that nobody reads any more. Often harmless, for example with `head` |
+| 143 | 15, SIGTERM | It was asked to stop: a normal `kill`, or a service that is being stopped |
+
+You do not have to remember the names. `kill -l` translates the code:
+
+```console
+$ kill -l 137
+KILL
+```
+
+Two more numbers are common, although they come from single programs:
+
+| Code | Meaning |
 | --- | --- |
-| 0 | Success |
-| 1 to 125 | Failure. The program decides what each number means |
-| 126 | The file was found but could not be run, for example without execute permission |
-| 127 | Command not found |
-| 128 + n | Killed by signal n. 137 is 128 + 9 (SIGKILL), 143 is 128 + 15 (SIGTERM) |
+| 124 | `timeout` stopped the command, because it took too long: `timeout 1 sleep 100` |
+| 255 | `ssh` could not connect or log in. Other codes from `ssh` come from the remote command |
+
+#### Return a code from your own script
+
+`exit` ends a script with the number that you choose:
+
+```bash
+#!/usr/bin/env bash
+if [ ! -f /etc/myapp.conf ]; then
+  echo "configuration is missing" >&2
+  exit 1
+fi
+```
+
+Without `exit`, a script returns the code of its last command. Use only 0 to 125. Larger
+numbers would look like the special codes above, and 256 even becomes 0, which means
+success.
+
+<details>
+<summary>Try it: a container stopped with code 137, and a job in a pipeline with code 127. What do you check first for each?</summary>
+
+137 is 128 + 9, so something killed the container by force. Check memory first. 127 means
+"command not found", so a program is missing in the image of the job, or its name is wrong.
+
+</details>
 
 #### Pipes hide failures
 
