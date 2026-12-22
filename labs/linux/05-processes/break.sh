@@ -14,7 +14,7 @@ while True:
     time.sleep(0.01)
 EOF
 systemd-run --quiet --unit=lab-collector --collect -p TasksMax=310 python3 /opt/lab-collector/collector.py
-systemd-run --quiet --unit=lab-indexer --collect -p Nice=-5 sh -c 'exec -a "[kworker/u9:3]" python3 -c "
+systemd-run --quiet --unit=lab-indexer --collect -p Nice=-5 bash -c 'exec -a "[kworker/u9:3]" python3 -c "
 while True: pass"'
 sleep 5
 echo "Broken. The server feels slow, and monitoring reports hundreds of dead processes."

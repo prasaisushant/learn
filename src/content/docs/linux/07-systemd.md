@@ -1,0 +1,371 @@
+---
+title: systemd services
+description: How systemd starts, orders, restarts and limits services, and how to debug one that will not run.
+sidebar:
+  order: 7
+---
+
+*Tested on Ubuntu 26.04.1 LTS, systemd 259.*
+
+## Why this matters
+
+After a power cut, an application server comes back but the application does not.
+It started before the database, failed five times in two seconds, and systemd
+stopped trying. Starting it by hand worked, so the fault looked random. Three
+settings decide this outcome: ordering, dependency and restart limits.
+
+## Objectives
+
+After this page you can:
+
+- write a service unit from memory
+- explain the difference between `Wants=`, `Requires=` and `After=`
+- explain the difference between starting and enabling a unit
+- change a packaged unit safely with a drop-in
+- diagnose a failed service from its status, exit code and log
+- limit what a service can do to the rest of the system
+
+## Prerequisites
+
+- [Signals](/linux/06-signals/)
+- [Users and permissions](/linux/03-permissions/)
+
+## Mental model
+
+systemd is PID 1. It keeps a graph of units. When you start one, systemd collects
+everything it needs, puts it in order, and starts what it can at the same time.
+
+```mermaid
+flowchart LR
+  F1["/usr/lib/systemd/system<br/>from packages"] --> M[Merged unit]
+  F2["/run/systemd/system<br/>temporary"] --> M
+  F3["/etc/systemd/system<br/>yours, wins"] --> M
+  D["NAME.d/*.conf<br/>drop-ins"] --> M
+  M -->|daemon-reload| G[Graph of units in memory]
+  G --> J[Start and stop jobs]
+  J --> C[Service in its own cgroup]
+  C --> L[Output to the journal]
+```
+
+## In depth
+
+### Unit types
+
+| Type | Purpose |
+| --- | --- |
+| `.service` | A program |
+| `.socket` | Listens on a socket and starts a service when a connection arrives |
+| `.timer` | Starts a unit at a time |
+| `.mount` | A mounted filesystem. `/etc/fstab` lines become these |
+| `.target` | A named group of units, such as `multi-user.target` |
+| `.slice` | A group for resource limits |
+
+### A complete service
+
+```ini
+[Unit]
+Description=Lab web server
+Requires=lab-prepare.service
+After=lab-prepare.service network.target
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/srv/lab-web
+ExecStart=/usr/bin/python3 -m http.server 8080
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
+```
+
+- `ExecStart` is not run by a shell. Pipes, `&&` and `>` do not work unless you start `/bin/sh -c`.
+- `DynamicUser=yes` creates a temporary user while the service runs.
+- `Restart=on-failure` restarts after a non-zero exit code, a signal such as SIGKILL, or a timeout. It does not restart after a clean exit.
+
+### When does "started" mean ready?
+
+| `Type=` | systemd treats the unit as started when |
+| --- | --- |
+| `simple` (default) | The process was created, even if the program file is missing |
+| `exec` | The program was executed successfully |
+| `notify` | The program says that it is ready |
+| `oneshot` | The program has finished. Add `RemainAfterExit=yes` to keep the unit active |
+| `forking` | The first process exits and leaves a child. For old daemons |
+
+A unit ordered after a `simple` service can start before that service is ready to
+answer. Use `notify` when the program supports it.
+
+### Dependencies and order are separate
+
+| Setting | Meaning |
+| --- | --- |
+| `Wants=B` | Start B too. If B fails, go on |
+| `Requires=B` | Start B too. With `After=B`, do not start if B fails. Stopping B also stops this unit |
+| `BindsTo=B` | Like `Requires`, and stop when B stops for any reason |
+| `After=B` | Order only. It does not start B |
+
+`Requires=` without `After=` starts both at the same moment, so the dependent
+service can run before the other is ready. You usually want both lines.
+
+`After=network.target` only means that network management has started. A service
+that needs a working address at start uses `Wants=` and `After=` with
+`network-online.target`.
+
+### Start and enable
+
+```console
+$ systemctl is-enabled lab-web
+enabled
+$ ls -l /etc/systemd/system/multi-user.target.wants/lab-web.service
+lrwxrwxrwx 1 root root 35 Dec 22 06:14 ... -> /etc/systemd/system/lab-web.service
+```
+
+`start` runs it now. `enable` creates this link, so that the target starts it at
+boot. `enable --now` does both. `mask` links the unit to `/dev/null`, so that
+nothing can start it.
+
+### Changing units
+
+Never edit files in `/usr/lib/systemd/system`, because an update replaces them.
+Run `sudo systemctl edit NAME`, which creates a drop-in:
+
+```ini
+# /etc/systemd/system/lab-web.service.d/override.conf
+[Service]
+ExecStart=
+ExecStart=/usr/bin/python3 -m http.server 9090
+```
+
+Settings that are lists, such as `ExecStart`, must be emptied first. Dependencies
+such as `After=` and `Requires=` are an exception: an empty line in a drop-in
+**cannot** remove them. For that, copy the whole unit with
+`systemctl edit --full`.
+
+After editing files by hand, run `sudo systemctl daemon-reload`, then restart the
+service. `systemctl cat NAME` shows every file that applies, in order.
+
+### Restarts and limits
+
+`RestartSec` is the pause before each restart, 100 ms by default. If a unit starts
+more than `StartLimitBurst` times (5) within `StartLimitIntervalSec` (10 s),
+systemd stops trying and the unit stays failed. `systemctl reset-failed NAME`
+clears the counter.
+
+For a service that waits for something else, use a longer pause:
+
+```ini
+[Service]
+Restart=on-failure
+RestartSec=5s
+```
+
+Five starts then take more than 10 seconds, so the limit is never reached.
+
+### Exit codes
+
+`systemctl status` shows the reason. Low numbers come from the program. Numbers
+from 200 come from systemd, before the program ran:
+
+| Code | Meaning |
+| --- | --- |
+| `200/CHDIR` | `WorkingDirectory` is missing |
+| `203/EXEC` | The program could not be executed: wrong path, no `x`, bad interpreter |
+| `217/USER` | The user does not exist |
+| `226/NAMESPACE` | Sandbox setup failed, often a missing path |
+
+### Making a service safer
+
+```ini
+[Service]
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ReadWritePaths=/var/lib/myapp
+CapabilityBoundingSet=
+```
+
+`ProtectSystem=strict` makes almost the whole filesystem read-only for the
+service. `systemd-analyze security NAME` scores a unit:
+
+```console
+$ systemd-analyze security lab-web | tail -1
+→ Overall exposure level for lab-web.service: 8.2 EXPOSED :-(
+```
+
+Add settings one at a time and test after each.
+
+## Worked example
+
+**Problem:** `lab-web` does not answer after a configuration change.
+
+```console
+$ systemctl status lab-web
+     Active: active (running) since Tue 2026-12-22 06:15:31 UTC; 1s ago
+   Main PID: 5197 (python3)
+             └─5197 /usr/bin/python3 -m http.server 8O80
+```
+
+"Active" one second after a start proves little, so look closer. The process
+list shows the real command line, and the port is `8O80` with a letter O. The unit
+file does not contain that:
+
+```console
+$ systemctl cat lab-web | grep -A3 override
+# /etc/systemd/system/lab-web.service.d/override.conf
+...
+EnvironmentFile=/etc/lab-web.env
+ExecStart=/usr/bin/python3 -m http.server ${LAB_PORT}
+```
+
+`systemctl cat` led from the unit to the drop-in and then to the environment file.
+Correct the value there and restart. No `daemon-reload` is needed, because
+systemd reads the environment file at each start.
+
+## Demo lab
+
+Files are in
+[`labs/linux/07-systemd`](https://github.com/prasaisushant/learn/tree/main/labs/linux/07-systemd).
+
+1. `sudo ./setup.sh`, then `curl http://localhost:8080/`. Expected: `hello from lab-web`.
+2. `systemctl status lab-web`. Find the main PID, the memory use and the cgroup.
+3. Kill it: `sudo kill -9 $(systemctl show -p MainPID --value lab-web)`. Wait 3 seconds and run
+   `systemctl show lab-web -p NRestarts,ActiveState`. Expected: `NRestarts=1`, `active`.
+4. Run `sudo systemctl edit lab-web` and set port 9090 with a drop-in. Restart and test.
+5. Stop the dependency: `sudo systemctl stop lab-prepare`. Expected: `lab-web` stops too, because of `Requires=`.
+6. `./teardown.sh`.
+
+## Exercises
+
+**Recall**
+
+1. What does `enable` change on disk?
+2. What is the default `TimeoutStopSec`?
+3. What does exit status `203/EXEC` mean?
+
+**Apply**
+
+4. Write a unit that runs `/usr/local/bin/worker` as user `worker` and always restarts it after 5 seconds.
+5. List all failed units and all units that a service depends on.
+6. Limit a service to 256 MB of memory without editing its main file.
+
+**Troubleshoot**
+
+7. A unit reports "Start request repeated too quickly". What do you do?
+8. A command works in your shell but gives `203/EXEC` or "not found" in a unit. Why?
+9. You changed a unit file, but the service still behaves the old way. What did you forget?
+
+**Design**
+
+10. An application needs a database on another host. Should the unit depend on it?
+11. When is socket activation useful?
+12. What would you put in a standard unit template for your team?
+
+<details>
+<summary>Solutions</summary>
+
+1. It creates symbolic links in a `.wants` or `.requires` directory, as described in `[Install]`.
+2. 90 seconds.
+3. The program could not be executed.
+4. `[Service]` with `User=worker`, `ExecStart=/usr/local/bin/worker`, `Restart=always`, `RestartSec=5`, plus `[Install]` with `WantedBy=multi-user.target`.
+5. `systemctl --failed` and `systemctl list-dependencies NAME`
+6. `sudo systemctl set-property NAME MemoryMax=256M`, or a drop-in with `MemoryMax=256M`.
+7. Read the log to find the first failure and fix that. Then `systemctl reset-failed` and start.
+8. No shell and a different environment: aliases, your `PATH` changes and shell syntax do not exist. Check the interpreter line and execute permission too.
+9. `daemon-reload`, or the restart after it.
+10. No. systemd cannot see other hosts. The program should retry the connection, and the unit should restart with a sensible pause.
+11. To start rarely used services on demand, to keep the port open during a restart, or to bind a low port without root.
+12. A dedicated user, `Restart=on-failure` with a pause, sandbox settings, memory and task limits, and documentation links.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes. Run `sudo ./break.sh` after `sudo ./setup.sh`.
+
+**What the user reports:** "Since yesterday's change, `http://localhost:8080/`
+doesn't answer. `systemctl start lab-web` doesn't help."
+
+There are two faults. Fix the cause of each.
+
+<details>
+<summary>Solution</summary>
+
+1. `systemctl status lab-web` shows `status=200/CHDIR`, and the log says that changing to `/srv/lab-web` failed: no such file or directory. The directory is created by `lab-prepare.service`, but the `Requires=` line is gone and `After=` no longer names it. Add both back to the unit and run `sudo systemctl daemon-reload`. Creating the directory by hand would only hide the fault.
+2. Now the status is `203/EXEC`. `systemctl cat lab-web` shows a drop-in that changes `ExecStart` to `/usr/local/bin/python3`, which does not exist. Correct the path or remove the drop-in, then run `daemon-reload` again.
+3. If the start limit was reached, run `sudo systemctl reset-failed lab-web`. Then start it and test with `curl`.
+
+</details>
+
+## Quiz
+
+1. Does `After=B` start B?
+2. Which directory holds your own units?
+3. A service has `Restart=on-failure` and exits with 0. Does it restart?
+4. What does `systemctl mask` do?
+5. Which command shows a unit with all of its drop-ins?
+6. Why must you write an empty `ExecStart=` first in a drop-in?
+7. Which type waits until the program says it is ready: (a) `simple` (b) `notify` (c) `exec`?
+8. Can a drop-in remove an `After=` line?
+9. What happens to child processes when a service stops, by default?
+10. Do you need `daemon-reload` after changing an `EnvironmentFile`?
+
+<details>
+<summary>Answers</summary>
+
+1. No. It only sets the order if both are being started.
+2. `/etc/systemd/system`
+3. No. Zero is a clean exit.
+4. It links the unit to `/dev/null`, so it cannot be started at all.
+5. `systemctl cat NAME`
+6. Lists add up. The empty line clears the earlier value.
+7. (b)
+8. No. Dependencies cannot be reset by an empty value.
+9. They get SIGTERM and later SIGKILL with the rest of the cgroup.
+10. No, only a restart. systemd reads the file at each start.
+
+</details>
+
+## Common mistakes
+
+- **Using `Requires=` without `After=`.**
+- **Trusting "active (running)" right after a start.** Test the service itself.
+- **Starting programs with `nohup ... &` inside a unit.** Let systemd run the program in the foreground.
+- **Putting secrets in `Environment=`.** Local users can read unit properties. Use `LoadCredential=`.
+
+## In production
+
+- **Containers:** the container runtime does this job, so images normally run one program and no systemd.
+- **Kubernetes:** the `kubelet` and the container runtime are systemd services on each node. When a node is `NotReady`, start with `systemctl status kubelet` and `journalctl -u kubelet`.
+- **Cloud:** first-boot scripts run from the `cloud-init` units. Order your service after `cloud-final.service` only if it needs their result, and check for ordering loops.
+
+## Oral questions
+
+1. *Explain `Wants`, `Requires` and `After`.* Strong answer: dependency and order are separate, what happens on failure, and an example.
+2. *A service will not start. What do you do?* Strong answer: status, exit code, journal, `systemctl cat`, run the command as the same user, check sandbox and security module.
+3. *How does systemd know which processes belong to a service?* Strong answer: cgroups, not PIDs or PID files.
+4. *How do you change a vendor unit?* Strong answer: drop-in, empty list values, `daemon-reload`, never edit `/usr/lib`.
+5. *How would you make a service survive a slow dependency?* Strong answer: retries in the program, `Restart` with a pause, start limits, and no false trust in ordering.
+
+## Cheat sheet
+
+| Task | Command |
+| --- | --- |
+| State and last log lines | `systemctl status NAME` |
+| Log since boot | `journalctl -b -u NAME` |
+| Full definition | `systemctl cat NAME` |
+| One property | `systemctl show NAME -p Restart` |
+| Edit safely | `sudo systemctl edit NAME` |
+| Failed units | `systemctl --failed` |
+| Check a file for errors | `systemd-analyze verify FILE` |
+| Boot time by unit | `systemd-analyze blame` |
+
+Defaults: `RestartSec` 100 ms, start limit 5 in 10 s, stop timeout 90 s.
+
+## Primary sources
+
+- [`systemd.unit(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.unit.html): dependencies, drop-ins, start limits
+- [`systemd.service(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html), [`systemd.exec(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html): types, sandboxing, exit codes
+- [`systemctl(1)`](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)
+- [Network configuration synchronization points](https://systemd.io/NETWORK_ONLINE/)

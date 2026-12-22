@@ -16,7 +16,6 @@ while True:
 EOF
 cat > /opt/lab-worker/start.sh <<'EOF'
 #!/bin/bash
-trap '' INT
 export APP_ENV=production
 python3 /opt/lab-worker/app.py
 echo "app finished"
@@ -33,4 +32,4 @@ EOF
 rm -f /run/lab-worker.state
 systemctl daemon-reload
 systemctl start lab-worker
-echo "Broken. Try: time sudo systemctl stop lab-worker"
+echo "Broken. Stop the service: /run/lab-worker.state should then say \"saved\", but it is missing."

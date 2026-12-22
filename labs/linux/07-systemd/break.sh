@@ -4,20 +4,17 @@ set -euo pipefail
 [ "$(id -u)" -eq 0 ] || { echo "Run with sudo" >&2; exit 1; }
 systemctl stop lab-web lab-prepare
 rm -rf /srv/lab-web
+sed -i '/^Requires=lab-prepare/d; s/^After=.*/After=network.target/' /etc/systemd/system/lab-web.service
 mkdir -p /etc/systemd/system/lab-web.service.d
 cat > /etc/systemd/system/lab-web.service.d/override.conf <<'EOF'
 [Unit]
-After=
-Requires=
 StartLimitIntervalSec=60
 StartLimitBurst=3
 [Service]
 RestartSec=100ms
-EnvironmentFile=/etc/lab-web.env
 ExecStart=
-ExecStart=/usr/bin/python3 -m http.server ${LAB_PORT}
+ExecStart=/usr/local/bin/python3 -m http.server 8080
 EOF
-echo 'LAB_PORT="8O80"' > /etc/lab-web.env
 systemctl daemon-reload
 systemctl start lab-web 2>/dev/null || true
 sleep 4
