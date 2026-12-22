@@ -1,0 +1,345 @@
+---
+title: Files, inodes and links
+description: What a file really is on Linux, and why a disk can be full when no file looks big.
+sidebar:
+  order: 2
+---
+
+*Tested on Ubuntu 26.04.1 LTS, kernel 7.0, ext4.*
+
+## Why this matters
+
+A database stops with "No space left on device". An engineer deletes a 40 GB log
+file, but `df` still shows 100%. They delete more files, then reboot the server
+in the middle of the day. A restart of one service would have been enough: a
+process still had the deleted file open, so the space was never freed.
+
+## Objectives
+
+After this page you can:
+
+- explain the difference between a file name, an inode and data blocks
+- explain hard links and symbolic links, and choose between them
+- diagnose a full disk when `df` and `du` disagree
+- diagnose "No space left on device" when there is free space
+- find which process holds a file open
+- describe the main directories of a Linux system
+
+## Prerequisites
+
+- [The shell and the command line](/linux/01-shell/)
+
+## Mental model
+
+A directory is a list of names. Each name points to an inode by number. The
+inode holds everything about the file except its name, and points to the blocks
+that hold the data.
+
+```mermaid
+flowchart LR
+  subgraph Directory
+    a[name: a]
+    b[name: b]
+    c[name: c]
+  end
+  a --> i[(inode 13<br/>mode, owner, size,<br/>times, link count 2)]
+  b --> i
+  c --> s[(inode 14<br/>symlink: text a)]
+  i --> d[data blocks]
+  s -.->|looks up the name| a
+  p[open file in a process] --> i
+```
+
+The kernel frees the inode and its blocks only when no name **and** no open file
+points to it.
+
+## In depth
+
+### File types
+
+The first character of `ls -l` shows the type.
+
+| Character | Type | Example |
+| --- | --- | --- |
+| `-` | Regular file | `/etc/hosts` |
+| `d` | Directory | `/etc` |
+| `l` | Symbolic link | `/bin` |
+| `b`, `c` | Block or character device | `/dev/vda`, `/dev/null` |
+| `s` | Unix socket | `/run/systemd/notify` |
+| `p` | Named pipe | made with `mkfifo` |
+
+### What the inode stores
+
+```console
+$ stat a
+  File: a
+  Size: 6         	Blocks: 8          IO Block: 4096   regular file
+Device: 7,0	Inode: 13          Links: 2
+Access: (0664/-rw-rw-r--)  Uid: ( 1000/ student)   Gid: ( 1000/ student)
+Access: 2026-12-22 06:03:45.658960711 +0000
+Modify: 2026-12-22 06:03:45.660960710 +0000
+Change: 2026-12-22 06:03:45.865960698 +0000
+ Birth: 2026-12-22 06:03:45.658960711 +0000
+```
+
+- `Blocks` counts 512-byte units, so this 6-byte file uses 4096 bytes on disk.
+- `Links: 2` means two names point to this inode.
+- `Modify` (mtime) changes when the content changes. `Change` (ctime) changes when the inode changes, for example after `chmod`. You cannot set ctime with `touch`.
+- The name is not there. It lives in the directory.
+
+### Hard links and symbolic links
+
+```console
+$ echo hello > a; ln a b; ln -s a c; ls -li
+13 -rw-rw-r-- 2 student student     6 Dec 22 06:03 a
+13 -rw-rw-r-- 2 student student     6 Dec 22 06:03 b
+14 lrwxrwxrwx 1 student student     1 Dec 22 06:03 c -> a
+$ rm a; cat b; cat c
+hello
+cat: c: No such file or directory
+```
+
+`-i` prints the inode number. `a` and `b` are two equal names for one file, so
+removing `a` leaves the data. `c` only stores the text `a`, which no longer leads
+anywhere.
+
+| | Hard link | Symbolic link |
+| --- | --- | --- |
+| Points to | An inode | A path |
+| Works across filesystems | No | Yes |
+| Can point to a directory | No | Yes |
+| After the original name is removed | Still works | Broken |
+
+A new directory has a link count of 2 on ext4: its name in the parent, and the
+`.` inside it. Each subdirectory adds one more through its `..`.
+
+### Deleting
+
+`rm` calls `unlink`, which removes a name. That needs write permission on the
+**directory**, not on the file. If a process still has the file open, the data
+stays until the process closes it.
+
+### Size against space used
+
+```console
+$ truncate -s 20M sparse
+$ ls -lh sparse; du -h sparse
+-rw-rw-r-- 1 student student 20M Dec 22 06:03 sparse
+0	sparse
+```
+
+A sparse file has a size but few or no blocks. `ls` shows the size and `du`
+shows the space used. Virtual machine images often look like this.
+
+### `df` and `du` measure different things
+
+- `df` asks the filesystem how many blocks are free.
+- `du` walks the directory tree and adds up the files it can see.
+
+They disagree when a deleted file is still open, when a directory is hidden under
+a mount point, or when `du` lacks permission to read something. ext4 also
+reserves 5% of blocks for root by default, so ordinary users reach 100% earlier.
+
+### Main directories
+
+| Path | Contents |
+| --- | --- |
+| `/etc` | System configuration |
+| `/usr` | Installed programs and libraries. `/bin`, `/sbin` and `/lib` are links into it |
+| `/var` | Data that grows: logs, caches, databases |
+| `/home`, `/root` | Home directories |
+| `/run` | Runtime state in memory, gone after a reboot |
+| `/tmp` | Temporary files. In memory (tmpfs) on Ubuntu 26.04 |
+| `/proc`, `/sys` | Kernel information shown as files |
+| `/dev` | Devices |
+| `/srv`, `/opt` | Served data, and software from outside the distribution |
+
+## Worked example
+
+**Problem:** `df` says a filesystem is 73% full but `du` finds almost nothing.
+
+```console
+$ df -h /mnt/lab-files
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/loop0       60M   41M   16M  73% /mnt/lab-files
+$ sudo du -sh /mnt/lab-files
+48K	/mnt/lab-files
+```
+
+The missing 40 MB is not reachable by name. The usual reason is a deleted file
+that is still open. `lsof +L1` lists open files with a link count below 1:
+
+```console
+$ sudo lsof +L1 /mnt/lab-files
+COMMAND  PID USER  FD   TYPE DEVICE SIZE/OFF NLINK NODE NAME
+python3 2442 root   3w   REG    7,0 41943040     0   16 /mnt/lab-files/app/log/app.log (deleted)
+```
+
+Process 2442 holds it as descriptor 3. Restarting the service closes it. If you
+cannot restart it, you can empty the file through `/proc`, which frees the blocks
+but destroys the content:
+
+```bash
+sudo truncate -s 0 /proc/2442/fd/3
+```
+
+## Demo lab
+
+Files are in
+[`labs/linux/02-files`](https://github.com/prasaisushant/learn/tree/main/labs/linux/02-files).
+
+1. `sudo ./setup.sh`. Expected: `Mounted /mnt/lab-files`.
+2. Compare space and inodes:
+
+   ```console
+   $ df -h /mnt/lab-files; df -i /mnt/lab-files
+   Filesystem      Size  Used Avail Use% Mounted on
+   /dev/loop0       60M  152K   56M   1% /mnt/lab-files
+   Filesystem     Inodes IUsed IFree IUse% Mounted on
+   /dev/loop0       1024    12  1012    2% /mnt/lab-files
+   ```
+
+3. In `/mnt/lab-files`, repeat the hard link and symbolic link commands above.
+   Expected: `cat b` works and `cat c` fails after `rm a`.
+4. Create the sparse file and compare `ls -lh` with `du -h`. Expected: 20M and 0.
+5. Leave the directory with `cd`, then `sudo ./teardown.sh`.
+
+## Exercises
+
+**Recall**
+
+1. Which file attribute is not in the inode?
+2. What is the difference between mtime and ctime?
+3. When does the kernel free a file's blocks?
+
+**Apply**
+
+4. Find every name on the root filesystem that points to the same inode as a given file.
+5. List the ten largest directories directly under `/var`.
+6. Replace a configuration file so that a reader never sees a half-written version.
+
+**Troubleshoot**
+
+7. `df -h` shows 50% free, but writes fail with "No space left on device". What do you check?
+8. You deleted a big log and the space did not come back. What next?
+9. `du -sh /data` is far smaller than `df` reports, and no deleted files are open. What else could it be?
+
+**Design**
+
+10. An application writes one small file per session, millions a day. What are the risks, and what would you change?
+11. How would you lay out filesystems so that a runaway log cannot stop a database?
+12. Releases live in `/srv/app/releases/N`. How do you switch versions instantly?
+
+<details>
+<summary>Solutions</summary>
+
+1. The name. It is stored in the directory.
+2. mtime changes with the content. ctime changes with content or metadata, and tools cannot set it directly.
+3. When the link count is 0 and no process has it open.
+4. `sudo find / -xdev -samefile FILE`
+5. `sudo du -xh --max-depth=1 /var | sort -rh | head`
+6. Write a temporary file in the same directory, then `mv` it over the old one. A rename within one filesystem is atomic.
+7. `df -i`. The inodes may be used up. A disk quota is another cause.
+8. `sudo lsof +L1`, then restart or signal the process that holds it.
+9. Files hidden under a mount point. Bind-mount the parent elsewhere to look, for example `sudo mount --bind / /mnt/root`.
+10. Inodes run out and directory operations slow down. Use a database, or expire and shard the files into subdirectories, or choose a filesystem with dynamic inodes such as XFS.
+11. Put `/var/log` and the database on separate filesystems, set log limits, and alert on both space and inodes.
+12. Point a symbolic link `current` at the release. Create a new link and rename it over the old one: `ln -s releases/2 new && mv -T new current`.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 20 minutes. Run `sudo ./break.sh` after `sudo ./setup.sh`.
+
+**What the user reports:** "The application can't write anything to
+`/mnt/lab-files/app`. It says no space left on device, but I don't see any big
+files."
+
+Restore writes without unmounting. There are two separate faults.
+
+<details>
+<summary>Solution</summary>
+
+`df -i` shows 1024 of 1024 inodes used, which causes the error. `df -h` also
+shows 41 MB used while `du` finds about 48 KB.
+
+1. Find where the inodes went: `sudo du --inodes -d 3 /mnt/lab-files | sort -n | tail -3`. About a thousand empty files are in `app/sessions`. Delete them:
+   `sudo find /mnt/lab-files/app/sessions -type f -delete`
+2. `sudo lsof +L1 /mnt/lab-files` shows a deleted `app.log` held by `python3`. Find its service with `systemctl status PID`. It is `lab-writer`. Run `sudo systemctl stop lab-writer`.
+
+After both, `df -h` shows 1% and `df -i` shows about 2%.
+
+`rm app/sessions/*` can fail with "Argument list too long" when there are very
+many files. `find -delete` does not have that limit.
+
+</details>
+
+## Quiz
+
+1. Two names, one inode, and you delete one name. Is the data lost?
+2. Can a hard link cross filesystems?
+3. Which command shows inode usage?
+4. You need to delete a file in a directory. Which permission matters, and where?
+5. `ls -l` says 10G and `du` says 1M. What kind of file is it?
+6. Which time changes after `chmod`?
+7. What does `lsof +L1` list?
+8. Which directory is in memory and cleared at reboot: (a) `/var` (b) `/run` (c) `/srv`?
+9. What does a symbolic link store?
+10. Why can root still write when users see a full ext4 disk?
+
+<details>
+<summary>Answers</summary>
+
+1. No. The link count drops from 2 to 1.
+2. No. Inode numbers only have meaning inside one filesystem.
+3. `df -i`
+4. Write and execute on the directory, because deleting edits the directory.
+5. A sparse file. Its size is large but few blocks are allocated.
+6. ctime, because the inode changed.
+7. Open files whose link count is below 1, so deleted but still open.
+8. (b). `/run` is a tmpfs.
+9. A path, as text.
+10. ext4 reserves blocks for root, 5% by default.
+
+</details>
+
+## Common mistakes
+
+- **Deleting an active log with `rm`.** The process keeps writing to the deleted inode. Truncate it, or use log rotation.
+- **Only monitoring space.** Monitor inodes too.
+- **"A symlink's permissions protect the target."** Linux ignores the link's own mode and checks the target.
+- **"Hard links are copies."** They are the same file. A change through one name is visible through the other.
+
+## In production
+
+- **Containers:** image layers are combined with overlayfs. Deleting a file from a lower layer hides it with a marker, so the image does not get smaller.
+- **Kubernetes:** a node under disk or inode pressure evicts pods. ConfigMap volumes are updated by switching a symbolic link.
+- **Cloud:** growing a virtual disk does not grow the filesystem. See [Storage and mounts](/linux/09-storage/).
+
+## Oral questions
+
+1. *What happens when I run `rm`?* Strong answer: unlink, link count, open descriptors, and when blocks are freed.
+2. *`df` is full and `du` is not. Go.* Strong answer: deleted open files, hidden mounts, reserved blocks, with the command for each.
+3. *Hard or symbolic link for a release switch?* Strong answer: symbolic, because it can point to a directory and be replaced atomically.
+4. *What is an inode?* Strong answer: metadata and block pointers, no name, one per file, limited in number on ext4.
+5. *How do you replace a file safely?* Strong answer: temporary file on the same filesystem, sync if it must survive a crash, then rename.
+
+## Cheat sheet
+
+| Task | Command |
+| --- | --- |
+| Free space, free inodes | `df -h`, `df -i` |
+| Biggest directories | `du -xh --max-depth=1 DIR \| sort -rh \| head` |
+| Inodes by directory | `du --inodes -d 2 DIR \| sort -n` |
+| Deleted but open files | `lsof +L1` |
+| Who uses this mount? | `lsof /mnt/x` or `fuser -vm /mnt/x` |
+| Inode details | `stat FILE`, `ls -li` |
+| Same inode | `find / -xdev -samefile FILE` |
+
+## Primary sources
+
+- [`inode(7)`](https://man7.org/linux/man-pages/man7/inode.7.html), [`unlink(2)`](https://man7.org/linux/man-pages/man2/unlink.2.html), [`rename(2)`](https://man7.org/linux/man-pages/man2/rename.2.html), [`symlink(7)`](https://man7.org/linux/man-pages/man7/symlink.7.html)
+- [`hier(7)`](https://man7.org/linux/man-pages/man7/hier.7.html): directory layout
+- [Kernel documentation: ext4](https://docs.kernel.org/filesystems/ext4/index.html)
+- `man 8 lsof`, `man 8 tune2fs` (reserved blocks)

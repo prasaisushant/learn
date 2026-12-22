@@ -1,0 +1,328 @@
+---
+title: Packages and updates
+description: How apt and dpkg install, verify, hold and repair software on Ubuntu.
+sidebar:
+  order: 4
+---
+
+*Tested on Ubuntu 26.04.1 LTS with its default apt and dpkg.*
+
+## Why this matters
+
+A security fix is released and the dashboard says that every server is updated.
+One server is still vulnerable. Someone held the package a year ago to avoid a
+bug, so every upgrade since then skipped it without an error.
+
+## Objectives
+
+After this page you can:
+
+- explain what dpkg does and what apt adds
+- find which package owns a file, and check whether it was changed
+- explain which version apt will choose, and why
+- hold, pin and downgrade a package on purpose
+- repair a broken source or an interrupted install
+
+## Prerequisites
+
+- [The shell and the command line](/linux/01-shell/)
+- [Users and permissions](/linux/03-permissions/)
+
+## Mental model
+
+`dpkg` installs one `.deb` file and records what it did. `apt` works above it: it
+downloads lists from repositories, picks versions, solves dependencies, and calls
+`dpkg`.
+
+```mermaid
+flowchart LR
+  S[Sources in /etc/apt] -->|apt update| L[Package lists]
+  P[Pins and holds] --> C{Choose a version}
+  L --> C
+  C -->|apt install or upgrade| D[Download .deb files]
+  D --> K[dpkg unpacks and configures]
+  K --> DB[(dpkg database)]
+```
+
+`apt update` refreshes the lists and installs nothing. `apt upgrade` installs.
+
+## In depth
+
+### Everyday commands
+
+| Task | Command |
+| --- | --- |
+| Refresh lists | `sudo apt update` |
+| Upgrade installed packages | `sudo apt upgrade` |
+| Allow removals to complete an upgrade | `sudo apt full-upgrade` |
+| Install a version | `sudo apt install name=1.0` |
+| Remove, keep configuration | `sudo apt remove name` |
+| Remove with configuration | `sudo apt purge name` |
+| Remove unused dependencies | `sudo apt autoremove` |
+
+In scripts use `apt-get` and `apt-cache`. `apt` warns that its output may change.
+
+### Sources
+
+Ubuntu stores its sources in deb822 format in
+`/etc/apt/sources.list.d/ubuntu.sources`. A third-party source looks like this:
+
+```text
+Types: deb
+URIs: https://packages.example.com/apt
+Suites: stable
+Components: main
+Signed-By: /etc/apt/keyrings/example.asc
+```
+
+`Signed-By` limits that key to this source. Repositories are trusted through
+signatures on their index, and the index holds a checksum for each package.
+
+### Asking dpkg
+
+```console
+$ dpkg -S /usr/bin/ssh
+openssh-client: /usr/bin/ssh
+$ dpkg -L hello-lab
+/.
+/etc
+/etc/hello-lab.conf
+/usr
+/usr/bin
+/usr/bin/hello-lab
+$ sudo dpkg -V hello-lab
+??5?????? c /etc/hello-lab.conf
+```
+
+`-S` finds the owner of a file, `-L` lists a package's files, and `-V` compares
+files with recorded checksums. `5` means the checksum differs and `c` marks a
+configuration file. No output means that nothing changed.
+
+In `dpkg -l`, the first letters are the wanted and the actual state. `ii` is
+installed. `rc` is removed with its configuration left behind.
+
+### Configuration files
+
+When you changed a configuration file and the new package also changes it, dpkg
+asks which to keep. Without a terminal, choose in advance:
+
+```console
+$ sudo apt-get install -y -o Dpkg::Options::=--force-confold hello-lab
+$ ls /etc/hello-lab*
+/etc/hello-lab.conf
+/etc/hello-lab.conf.dpkg-dist
+```
+
+Your file stays, and the new one is saved as `.dpkg-dist` for you to compare.
+
+### Which version wins
+
+```console
+$ apt-cache policy hello-lab
+hello-lab:
+  Installed: (none)
+  Candidate: 2.0
+  Version table:
+     2.0 500
+        500 file:/srv/lab-repo ./ Packages
+     1.0 500
+        500 file:/srv/lab-repo ./ Packages
+```
+
+The candidate has the highest priority. Between equal priorities, the highest
+version wins. 500 is the default and 100 is the installed version. A pin above
+1000 allows a downgrade.
+
+- **Hold:** `apt-mark hold name` stops any change to the package. List holds with `apt-mark showhold`.
+- **Pin:** a file in `/etc/apt/preferences.d/` changes priorities.
+
+### Automatic updates and restarts
+
+`unattended-upgrades` installs security updates. A process that is already
+running keeps using the old library until it restarts. On Ubuntu Server,
+`needrestart` reports those services, and `/var/run/reboot-required` appears when a
+reboot is needed.
+
+### History
+
+`/var/log/apt/history.log` records each command and `/var/log/dpkg.log` records
+each step:
+
+```console
+$ tail -5 /var/log/apt/history.log
+Start-Date: 2026-12-22  06:07:24
+Commandline: apt-get install -y -o Dpkg::Options::=--force-confold hello-lab
+Requested-By: student (1000)
+Upgrade: hello-lab:amd64 (1.0, 2.0)
+End-Date: 2026-12-22  06:07:28
+```
+
+### Snaps
+
+Snaps are separate packages with their own store, updates and confinement.
+`snap list` shows them, and `apt` does not manage their contents.
+
+## Worked example
+
+**Problem:** `curl` behaves strangely on one server. Was it changed?
+
+1. Which file runs? `type -a curl`. An extra copy in `/usr/local/bin` comes first in `PATH` and does not belong to a package.
+2. Who owns it? `dpkg -S "$(command -v curl)"`. "No path found" means that apt did not install it.
+3. Is the packaged file intact? `dpkg -V curl`. No output means yes.
+4. What changed recently? `grep -A4 curl /var/log/apt/history.log`.
+
+Each step rules out one cause before the next. `dpkg -V` finds accidents. It is
+not proof against an attacker, who could change the recorded checksums as well.
+
+## Demo lab
+
+Files are in
+[`labs/linux/04-packages`](https://github.com/prasaisushant/learn/tree/main/labs/linux/04-packages).
+The setup script builds a tiny package in two versions and a local repository.
+
+1. `sudo ./setup.sh`. Expected: `Local repository ready with hello-lab 1.0 and 2.0`.
+2. `apt-cache policy hello-lab`. Expected: candidate 2.0.
+3. Install the old version: `sudo apt-get install -y hello-lab=1.0`, then run
+   `hello-lab`. Expected: `hello-lab 1.0`.
+4. Change the configuration with `echo greeting=mine | sudo tee /etc/hello-lab.conf`,
+   then run `sudo dpkg -V hello-lab`. Expected: a line with `5` and `c`.
+5. Upgrade with `--force-confold` as above. Expected: a `.dpkg-dist` file.
+6. `sudo apt-get remove -y hello-lab; dpkg -l hello-lab | tail -1`. Expected: a line starting with `rc`.
+7. `sudo ./teardown.sh`.
+
+## Exercises
+
+**Recall**
+
+1. What is the difference between `apt update` and `apt upgrade`?
+2. What does `rc` mean in `dpkg -l`?
+3. What is the default priority of a repository version?
+
+**Apply**
+
+4. Find the package that owns `/etc/ssh/sshd_config`.
+5. List every held package.
+6. Show which versions of `openssh-server` are available and which will be chosen.
+
+**Troubleshoot**
+
+7. apt says "Could not get lock /var/lib/dpkg/lock-frontend". What do you do?
+8. An install was interrupted, and apt now refuses to run. What do you run?
+9. A security update is installed, but a scanner says the running service is still vulnerable. Why?
+
+**Design**
+
+10. How would you roll out updates to 200 servers?
+11. When is a pin better than a hold?
+12. What do you check before adding a third-party repository?
+
+<details>
+<summary>Solutions</summary>
+
+1. `update` refreshes the lists. `upgrade` installs newer versions.
+2. Removed, but configuration files remain.
+3. 500
+4. `dpkg -S /etc/ssh/sshd_config`. It may say no path found, because a package script can create the file. Then `grep -l sshd_config /var/lib/dpkg/info/*` helps.
+5. `apt-mark showhold`
+6. `apt-cache policy openssh-server`
+7. Another package process is running, often automatic updates. Find it with `ps aux | grep -E 'apt|dpkg|unattended'` and wait. Do not delete the lock file.
+8. `sudo dpkg --configure -a`, then `sudo apt --fix-broken install`.
+9. The process still uses the old library in memory. Restart the service. `sudo lsof +L1` shows deleted libraries that are still in use.
+10. A fixed snapshot or mirror, a test group first, then batches, health checks between batches, restarts included, and a way back.
+11. When you want a version range or a preferred source, and still want fixes inside it. A hold blocks everything.
+12. Who runs it, its signing key, `Signed-By`, which packages it could replace, how it is updated, and whether a pin should limit it.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes. Run `sudo ./break.sh` after `sudo ./setup.sh`.
+
+**What the user reports:** "`apt update` shows an error about a repository, and
+`hello-lab` stays on 1.0 even though 2.0 was released."
+
+Finish with a clean `apt update` and version 2.0 installed.
+
+<details>
+<summary>Solution</summary>
+
+There are three causes.
+
+1. A source points to a directory that does not exist. `grep -rn tools-repo /etc/apt` finds `/etc/apt/sources.list.d/tools.sources`. Remove it.
+2. `apt-cache policy hello-lab` shows candidate 1.0 with priority 1001, so a pin exists. `grep -rl hello-lab /etc/apt` finds `/etc/apt/preferences.d/99-lab`. Remove it.
+3. `apt-mark showhold` lists `hello-lab`. Run `sudo apt-mark unhold hello-lab`.
+
+Then `sudo apt-get update && sudo apt-get install hello-lab`, and check with
+`hello-lab`. Before removing a hold on a real server, find out why it was set.
+
+</details>
+
+## Quiz
+
+1. Which tool solves dependencies: dpkg or apt?
+2. Which command lists the files of an installed package?
+3. What does `5` mean in `dpkg -V` output?
+4. Which command shows the version that apt will choose?
+5. What priority allows a downgrade: (a) 500 (b) 990 (c) 1001?
+6. Does `apt remove` delete configuration files?
+7. What does `apt-mark hold` do?
+8. Why use `Signed-By`?
+9. Which command finishes an interrupted configuration?
+10. What does `/var/run/reboot-required` tell you?
+
+<details>
+<summary>Answers</summary>
+
+1. apt. dpkg only checks them and fails if they are missing.
+2. `dpkg -L NAME`
+3. The file's checksum differs from the recorded one.
+4. `apt-cache policy NAME`
+5. (c). It must be above 1000.
+6. No. `purge` does.
+7. It stops install, upgrade and removal from changing the package.
+8. It limits which source a key can vouch for.
+9. `sudo dpkg --configure -a`
+10. An installed update needs a reboot to take effect.
+
+</details>
+
+## Common mistakes
+
+- **Deleting lock files.** Two package processes can damage the database.
+- **Mixing releases in the sources.** It leads to dependency conflicts that are hard to undo.
+- **"Updated means fixed."** Running processes keep the old code until they restart.
+- **Piping a script from the internet into a root shell.** Read it first, and prefer a signed repository.
+
+## In production
+
+- **Containers:** run `apt-get update` and `apt-get install` in the same image layer, or the cached list goes stale. Remove `/var/lib/apt/lists` in that layer too.
+- **Kubernetes:** `kubelet` and `kubeadm` are normally held, because their versions must change in a set order.
+- **Cloud:** build updated machine images and replace servers, instead of patching each one by hand.
+
+## Oral questions
+
+1. *apt or dpkg: who does what?* Strong answer: repository, solver and download against unpack, configure and record.
+2. *Why did this package not upgrade?* Strong answer: hold, pin, phased update, missing dependency or stale list, with the command for each.
+3. *How does apt know a package is genuine?* Strong answer: signed index, checksums, limited keys.
+4. *How do you roll back?* Strong answer: an exact version if it is still available, data and configuration changes, and why a snapshot or image is safer.
+5. *How do you patch a library used by many services?* Strong answer: update, find processes that use the old file, restart in order.
+
+## Cheat sheet
+
+| Task | Command |
+| --- | --- |
+| Who owns this file? | `dpkg -S PATH` |
+| Files in a package | `dpkg -L NAME` |
+| Changed files | `sudo dpkg -V NAME` |
+| Candidate and sources | `apt-cache policy NAME` |
+| Holds | `apt-mark showhold` |
+| Upgradable packages | `apt list --upgradable` |
+| Repair | `sudo dpkg --configure -a`, `sudo apt --fix-broken install` |
+| History | `less /var/log/apt/history.log` |
+
+## Primary sources
+
+- `man 8 apt`, `man 8 apt-get`, `man 8 apt-mark`, `man 1 dpkg`, `man 1 dpkg-query`
+- [`apt_preferences(5)`](https://manpages.debian.org/apt_preferences.5): priorities and pins
+- [`sources.list(5)`](https://manpages.debian.org/sources.list.5): the deb822 format
+- [Ubuntu Server documentation: package management](https://documentation.ubuntu.com/server/how-to/software/package-management/)
