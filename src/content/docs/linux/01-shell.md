@@ -466,9 +466,18 @@ failed
 
 #### The codes that you will meet
 
-There are three groups. First look at which group a number is in.
+The full range is 0 to 255. First look at which part of the range a number is in:
 
-**Group 1: the program itself reports a result (0 to 125).** Each program decides what its
+| Code | Meaning | Group |
+| --- | --- | --- |
+| 0 | Success | 1: the program reports a result |
+| 1 to 125 | Failure. The program decides what each number means | 1 |
+| 126 | Found, but could not be run | 2: the shell could not start it |
+| 127 | Command not found | 2 |
+| 128 + n (129 to 192) | Ended by signal number n, from 1 to 64 | 3: a signal ended it |
+| 255 | Used by some programs, such as `ssh`, for a general error | 1 |
+
+**Group 1: the program itself reports a result (usually 0 to 125).** Each program decides what its
 numbers mean, so the same number can mean different things. `grep` is a good example:
 
 ```console
@@ -499,12 +508,13 @@ $ touch plain; ./plain; echo $?
 - **127:** the shell did not find it. Check the spelling, `PATH`, and whether it is installed.
 - **126:** the shell found it but may not run it. Usually `chmod +x` is missing.
 
-**Group 3: a signal ended the program (above 128).** A signal is a short message from the
+**Group 3: a signal ended the program (128 + n).** A signal is a short message from the
 system or from a user, such as "stop". The code is 128 plus the number of the signal. So
 subtract 128 to find the signal: 130 - 128 = 2.
 
 | Code | Signal | What happened |
 | --- | --- | --- |
+| 128 + n | n | The general rule: ended by signal n |
 | 130 | 2, SIGINT | Somebody pressed Ctrl+C |
 | 137 | 9, SIGKILL | Killed by force: `kill -9`, or the system ran out of memory |
 | 139 | 11, SIGSEGV | The program crashed ("Segmentation fault"). This is a bug in the program |
