@@ -308,6 +308,179 @@ files. Leave the `*` outside the quotes. If the directory is in a variable, writ
 
 </details>
 
+### Variables
+
+A variable is a name for a value. Three rules cover most of it:
+
+```console
+$ name=mia
+$ echo "$name"
+mia
+$ echo "${name}_backup"
+mia_backup
+$ today=$(date +%F)
+$ echo "$today"
+2026-12-22
+```
+
+1. **Set** it without spaces around `=` and without `$`. `name = mia` would try to run a command called `name`.
+2. **Read** it with `$`, in double quotes.
+3. Put **braces** around the name if more text follows. `"$name_backup"` looks for a variable called `name_backup`, finds none, and prints an empty line.
+
+`$( )` runs a command and gives you its output, so `today` now holds the date.
+
+#### Cut off a part of a value
+
+Often you have a file name and need it without its ending. The shell can do this inside the
+braces:
+
+```console
+$ file=photo.old.jpg
+$ echo "${file%.jpg}"
+photo.old
+$ echo "${file%.jpg}.png"
+photo.old.png
+```
+
+Read `${file%.jpg}` piece by piece:
+
+| Piece | Meaning |
+| --- | --- |
+| `${` and `}` | Use a variable, and change the value on the way |
+| `file` | The name of the variable, without `$` |
+| `%` | Cut at the **end** |
+| `.jpg` | The text to cut |
+
+So it means "the value of `file`, without `.jpg` at the end". The new ending `.png` comes
+after the closing brace. `"${f%.txt}"` works the same way: `f` is the variable, and `.txt` is
+cut from its end.
+
+If the value does not end with that text, nothing is cut. This only makes a new **text**. The
+variable stays the same, and no file on the disk is renamed. For that, you give the old and
+the new name to `mv`.
+
+`#` does the same at the **start**. A `*` in the cut text means "anything":
+
+| You write | Cuts | `/var/log/app.log` becomes |
+| --- | --- | --- |
+| `${path%.log}` | This text at the end | `/var/log/app` |
+| `${path#/var/}` | This text at the start | `log/app.log` |
+| `${path##*/}` | Everything up to the last `/` | `app.log` |
+| `${path%/*}` | The last `/` and everything after it | `/var/log` |
+
+To remember it: on a US keyboard, `#` is left of `%`. `#` cuts on the left, and `%` cuts on the
+right.
+
+A single sign cuts as little as possible, and a double sign as much as possible:
+
+```console
+$ f=backup.tar.gz
+$ echo "${f%.*}"
+backup.tar
+$ echo "${f%%.*}"
+backup
+```
+
+#### More that you can do inside the braces
+
+```console
+$ text="old report old.txt"
+$ echo "${text/old/new}"
+new report old.txt
+$ echo "${text//old/new}"
+new report new.txt
+$ echo "${text// /_}"
+old_report_old.txt
+$ echo "${#text}"
+18
+$ word=Hello
+$ echo "${word^^} ${word,,}"
+HELLO hello
+```
+
+| You write | Result |
+| --- | --- |
+| `${x/old/new}` | Replaces the first `old` |
+| `${x//old/new}` | Replaces every `old` |
+| `${x// /_}` | Replaces every space with `_` |
+| `${#x}` | The number of characters |
+| `${x:0:3}` | 3 characters, counted from position 0 |
+| `${x^^}`, `${x,,}` | All upper case, all lower case |
+| `${x:-8080}` | The value, or `8080` if `x` is empty or not set |
+| `${x:?message}` | Stops a script with the message if `x` is empty or not set |
+
+The last two make scripts safer. `port="${PORT:-8080}"` gives a default value, and
+`"${dir:?is not set}"` stops the script before it works with an empty path.
+
+### Loops and conditions
+
+A `for` loop runs the same commands for each item in a list:
+
+```bash
+for f in *.log; do
+  cp -- "$f" "${f%.log}.bak"
+done
+```
+
+In a directory with `a.log` and `b c.log`, this makes the copies `a.bak` and `b c.bak`.
+Step by step, for the second file:
+
+1. `*.log` becomes the list of matching names. `f` is now `b c.log`.
+2. `"${f%.log}.bak"` becomes `b c.bak`.
+3. The shell runs `cp` with these two names. The quotes keep each name together.
+
+`--` means "no more options after this". It protects you from a file whose name starts
+with `-`.
+
+**Before a loop changes anything, test it.** Put `echo` in front of the command, look at the
+list, and then remove the `echo`:
+
+```bash
+for f in *.log; do echo cp -- "$f" "${f%.log}.bak"; done
+```
+
+An `if` runs commands only when a test succeeds:
+
+```bash
+if [ -e notes ]; then
+  echo "it exists"
+else
+  echo "it does not exist"
+fi
+```
+
+`[` is a command. It returns 0 for yes and 1 for no, and `if` looks at this exit code. The
+spaces around `[` and `]` are required.
+
+| Test | True when |
+| --- | --- |
+| `[ -e path ]` | It exists |
+| `[ -f path ]`, `[ -d path ]` | It is a normal file, it is a directory |
+| `[ -s path ]` | The file is not empty |
+| `[ -z "$x" ]`, `[ -n "$x" ]` | The value is empty, is not empty |
+| `[ "$a" = "$b" ]` | The two texts are equal |
+| `[ "$a" -gt "$b" ]` | The number is greater. Also `-lt`, `-eq`, `-ge`, `-le`, `-ne` |
+
+#### Arguments of a script
+
+`$1` is the first argument, `$2` the second, and `$#` is how many there are:
+
+```bash
+#!/usr/bin/env bash
+if [ $# -ne 1 ]; then
+  echo "usage: greet.sh NAME" >&2
+  exit 2
+fi
+echo "Hello $1"
+```
+
+```console
+$ ./greet.sh
+usage: greet.sh NAME
+$ ./greet.sh "Mia Lee"
+Hello Mia Lee
+```
+
 ### Streams, redirection and pipes
 
 #### Every program has three streams
@@ -363,6 +536,13 @@ $ cat err.txt
 problem
 ```
 
+#### Throw output away
+
+`/dev/null` is a special file that swallows everything written to it. `two > /dev/null`
+hides the results and still shows errors. `two 2> /dev/null` hides the errors, which is useful
+with `find` as a normal user. You can use both kinds of redirection in one command, with a
+different target for each stream.
+
 #### Send both to one file
 
 ```console
@@ -408,6 +588,14 @@ $ sort f | uniq | wc -l
 
 `sort` puts the lines in order, `uniq` removes repeated neighbours, and `wc -l` counts what
 is left. A pipe carries only stream 1. Errors still go to the screen.
+
+`tee` sits in a pipe and writes to a file **and** to the screen: `cmd | tee out.txt`. `tee -a`
+adds to the end.
+
+#### Who opens the file?
+
+In `cmd > file`, the **shell** opens the file, with your rights, before it starts `cmd`. The
+program does not know about the file. This matters when `cmd` has more rights than you.
 
 #### A trap: reading and writing the same file
 
@@ -715,11 +903,11 @@ Files are in
 
 4. Print the three addresses with the most requests in `access.log`.
 5. Save only the errors of a command to a file, and discard its output.
-6. Rename every `.txt` file in a directory to `.md`, including names with spaces.
+6. Rename every `.txt` file in a directory to `.md`, including names with spaces. ([Hint: cut off a part of a value](#cut-off-a-part-of-a-value))
 
 **Troubleshoot**
 
-7. A script works when you run it, but cron says "command not found". Why?
+7. A script works when you run it, but cron, which starts jobs at fixed times, says "command not found". Why?
 8. `sudo echo 1 > /etc/test` says "Permission denied". Why, and what works?
 9. `backup.sh | tee log` reports success although the backup failed. Fix it.
 
@@ -727,7 +915,7 @@ Files are in
 
 10. A nightly job copies a database dump to another host. What should the script check, and what should it do when a check fails?
 11. When would you stop using Bash and move to Python or Go?
-12. How would you make a script safe to run twice?
+12. How would you make a script safe to run twice? Try `mkdir x` twice, then look up `mkdir -p`.
 
 <details>
 <summary>Solutions</summary>

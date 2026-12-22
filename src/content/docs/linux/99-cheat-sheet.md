@@ -42,6 +42,18 @@ last -x reboot | head -3
 | 143 | Asked to stop with a normal `kill` |
 | 255 | `ssh` could not connect or log in |
 
+## [Find and process text](/linux/19-text-tools/)
+
+| Task | Command |
+| --- | --- |
+| Find by name | `find DIR -name '*.log'` |
+| Big files | `find DIR -xdev -type f -size +100M` |
+| Search inside all files | `grep -rn 'text' DIR` |
+| Settings without comments | `grep -vE '^#\|^$' FILE` |
+| Replace, look first | `sed 's/old/new/g' FILE` |
+| Print a column | `awk '{print $2}' FILE` |
+| Count values | `sort FILE \| uniq -c \| sort -rn` |
+
 ## [Files](/linux/02-files/)
 
 | Task | Command |

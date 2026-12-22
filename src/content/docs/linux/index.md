@@ -32,6 +32,7 @@ cd learn/labs/linux
 | Page | What it covers |
 | --- | --- |
 | [The shell](/linux/01-shell/) | Redirection, pipes, quoting, safe scripts |
+| [find, grep and text tools](/linux/19-text-tools/) | find, grep, sed, awk, sort, xargs, tar, rsync, jq |
 | [Files and links](/linux/02-files/) | Inodes, links, finding files, disk use |
 | [Users and permissions](/linux/03-permissions/) | Modes, umask, ACLs, capabilities, sudo |
 | [Packages](/linux/04-packages/) | apt, repositories, versions, repair |
