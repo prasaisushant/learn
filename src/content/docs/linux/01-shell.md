@@ -423,7 +423,11 @@ The file is now empty. The shell empties the target of `>` **before** it starts 
 ### Exit codes
 
 When a program ends, it returns a number that says how it went. **Zero means success.
-Anything else means failure.** `$?` holds the number of the last command:
+Anything else means failure.**
+
+You do not see this number, but the shell remembers it in a special variable called `$?`.
+"The last command" is simply the command that ran just before. So run a command, and then
+print `$?` to ask "did that work?":
 
 ```console
 $ true; echo $?
@@ -432,7 +436,22 @@ $ false; echo $?
 1
 ```
 
-`true` and `false` are tiny programs that only succeed or fail, which is handy for tests.
+`true` and `false` are tiny commands that only succeed or fail, which is handy for tests. The
+`;` lets you write two commands on one line.
+
+Read `$?` **immediately**. Every command replaces it, even `echo`:
+
+```console
+$ ls /nope
+ls: cannot access '/nope': No such file or directory
+$ echo $?
+2
+$ echo $?
+0
+```
+
+The first `echo $?` shows the result of `ls`, which failed with 2. The second one shows the
+result of the first `echo`, which worked. To use the number later, save it: `code=$?`.
 
 You can act on the result:
 
