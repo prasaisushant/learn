@@ -1,0 +1,484 @@
+---
+title: SELinux and AppArmor
+description: How mandatory access control limits even root, how to read a denial, and how to fix a policy without turning it off.
+sidebar:
+  order: 14
+---
+
+*AppArmor parts tested on Ubuntu 26.04.1 LTS, kernel 7.0. SELinux parts tested on Ubuntu 24.04.5 LTS with the packages `selinux-basics` and `selinux-policy-default`, because labels for processes did not work on 26.04 in our test.*
+
+## Why this matters
+
+A web server is moved to a new disk, and every page returns 403. The modes and the
+owner are correct. After an hour someone runs `setenforce 0`, and the site works. It
+stays that way for two years, until an attacker uses a plugin bug to read files that
+SELinux would have protected. The correct fix was one command that set a label.
+
+## Objectives
+
+After this page you can:
+
+- explain the difference between discretionary and mandatory access control
+- compare how AppArmor and SELinux describe a program and a file
+- recognise that a security module caused a refusal
+- read a denial message and say who wanted to do what
+- write and correct an AppArmor profile
+- fix the four common SELinux problems: file label, port label, boolean, missing rule
+
+## Prerequisites
+
+- [Users and permissions](/linux/03-permissions/)
+- [Logs and scheduled jobs](/linux/08-logs/)
+
+## Mental model
+
+File modes are **discretionary**: the owner of a file decides. A program that runs
+as you can do everything that you can do. **Mandatory** access control adds a second
+check with rules from the administrator. The program cannot change them, even as root.
+
+```mermaid
+flowchart LR
+  A[Program calls open] --> B{Mode bits and ACL}
+  B -->|no| X[EACCES: Permission denied]
+  B -->|yes| C{Security module:<br/>AppArmor or SELinux}
+  C -->|no| Y[EACCES and an audit message]
+  C -->|yes| Z[File opened]
+```
+
+Both must agree. A security module only takes rights away. It never grants what the
+mode bits refuse.
+
+| | AppArmor | SELinux |
+| --- | --- | --- |
+| Default on | Ubuntu, Debian, SUSE (older releases) | Red Hat family, Fedora, Android |
+| Identifies files by | Path | Label stored with the file |
+| Identifies programs by | Profile, usually attached to a path | Domain, a label on the process |
+| Programs without a rule | Not limited | Mostly run in an unconfined domain |
+| Difficulty | Easier to read and write | More precise, and more to learn |
+
+## In depth: AppArmor
+
+### State
+
+```console
+$ sudo aa-status
+apparmor module is loaded.
+179 profiles are loaded.
+103 profiles are in enforce mode.
+```
+
+| Mode | Effect |
+| --- | --- |
+| enforce | Refuse and log |
+| complain | Allow and log |
+| unconfined | No limits |
+
+`ps -eZ` shows the profile of each process:
+
+```console
+$ ps -eZ | grep -v unconfined
+LABEL                               PID TTY          TIME CMD
+/usr/sbin/chronyd (enforce)        1265 ?        00:00:07 chronyd
+rsyslogd (enforce)                 1299 ?        00:00:06 rsyslogd
+```
+
+### A profile
+
+Profiles are text files in `/etc/apparmor.d/`.
+
+```text
+abi <abi/4.0>,
+include <tunables/global>
+
+profile lab-report /usr/local/bin/lab-report {
+  include <abstractions/base>
+  include <abstractions/bash>
+
+  /usr/bin/bash ix,
+  /usr/local/bin/lab-report r,
+  /srv/lab-report/** r,
+  /var/log/lab-report.log w,
+}
+```
+
+| Rule | Meaning |
+| --- | --- |
+| `r`, `w`, `a`, `k`, `m` | Read, write, append only, lock, map as executable code |
+| `ix` | Run it under the same profile |
+| `Px` | Run it under its own profile |
+| `Ux` | Run it without limits. Avoid it |
+| `*` and `**` | Within one directory, and across directories |
+| `capability net_bind_service,` | Allow a capability |
+| `network inet stream,` | Allow TCP over IPv4 |
+| `deny /etc/shadow r,` | Always refuse, without a log line |
+
+Every rule ends with a comma. What is not listed is refused.
+
+### Read a denial
+
+In the lab, root tries to read `/etc/shadow` with this script:
+
+```console
+$ sudo lab-report /etc/shadow
+/usr/local/bin/lab-report: line 3: /etc/shadow: Permission denied
+$ sudo journalctl -k -g DENIED -n 1
+lab kernel: audit: type=1400 audit(1797921622.013:352): apparmor="DENIED"
+operation="open" class="file" profile="lab-report" name="/etc/shadow" pid=13164
+comm="lab-report" requested_mask="r" denied_mask="r" fsuid=0 ouid=0
+```
+
+Read it like a sentence: **profile** `lab-report`, running **comm** `lab-report`,
+tried to **open** the file **name** and wanted `r`. That is all you need for a rule.
+
+### Change a profile
+
+```bash
+sudo aa-complain /etc/apparmor.d/lab-report     # allow and log while you work
+sudo nano /etc/apparmor.d/lab-report
+sudo apparmor_parser -r /etc/apparmor.d/lab-report    # reload
+sudo aa-enforce /etc/apparmor.d/lab-report
+```
+
+`aa-complain`, `aa-enforce` and `aa-logprof` come from the package
+`apparmor-utils`. `aa-logprof` reads the log and suggests rules. Read each
+suggestion before you accept it.
+
+For profiles from a package, put your additions in `/etc/apparmor.d/local/NAME`,
+which updates do not overwrite.
+
+### Ubuntu and user namespaces
+
+Ubuntu uses AppArmor to restrict unprivileged user namespaces
+(`kernel.apparmor_restrict_unprivileged_userns = 1`). Programs with their own
+sandbox, such as browsers, need a profile that allows it. A downloaded AppImage that
+fails with a "sandbox" error is a common result.
+
+## In depth: SELinux
+
+### Labels
+
+Every process, file and port has a label with four parts:
+
+```text
+system_u:object_r:httpd_sys_content_t:s0
+user     role     type                level
+```
+
+With the default **targeted** policy, the **type** is the part that matters. The type
+of a process is called a domain. Rules say which domain may do what to which type:
+
+```text
+allow httpd_t httpd_sys_content_t:file { read open getattr };
+```
+
+`-Z` shows labels in many tools, such as `ls`, `ps`, `id` and `ss`:
+
+```console
+$ ps -eZ | grep nginx
+system_u:system_r:httpd_t:s0        620 ?        00:00:00 nginx
+$ ls -Z /etc/passwd /etc/shadow
+  system_u:object_r:etc_t:s0 /etc/passwd
+system_u:object_r:shadow_t:s0 /etc/shadow
+$ id -Z
+unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
+```
+
+nginx runs in `httpd_t`, the domain for all web servers. A user's shell is unconfined.
+
+### Modes
+
+| Command | Purpose |
+| --- | --- |
+| `getenforce` | `Enforcing`, `Permissive` or `Disabled` |
+| `sestatus` | More detail |
+| `sudo setenforce 0` | Permissive until the next boot: allow and log |
+| `/etc/selinux/config` | The mode at boot |
+
+Do not set `disabled`. New files then get no labels, and turning SELinux back on
+needs a full relabel. To test one service, make only its domain permissive:
+`sudo semanage permissive -a httpd_t`.
+
+```console
+$ sestatus
+SELinux status:                 enabled
+SELinuxfs mount:                /sys/fs/selinux
+SELinux root directory:         /etc/selinux
+Loaded policy name:             default
+Current mode:                   permissive
+Mode from config file:          permissive
+```
+
+On the Red Hat family the policy name is `targeted`.
+
+### The four usual problems
+
+Start with the denial: `sudo ausearch -m AVC -ts recent`. In a script or a pipe, add
+`--input-logs`, or `ausearch` reads its standard input and finds nothing.
+
+Here nginx may not serve a page from `/srv/shop`, although the modes allow it:
+
+```console
+$ curl -s -o /dev/null -w '%{http_code}\n' http://127.0.0.1:8080/
+403
+$ sudo ausearch -m AVC -ts recent -c nginx
+type=AVC msg=audit(1797923474.346:256): avc:  denied  { getattr } for  pid=623
+comm="nginx" path="/srv/shop/index.html" dev="vda1" ino=20698
+scontext=system_u:system_r:httpd_t:s0 tcontext=unconfined_u:object_r:var_t:s0
+tclass=file permissive=0
+```
+
+The process type `httpd_t` wanted to read the attributes (`getattr`) of a `file` of type
+`var_t`. nginx itself only logs "13: Permission denied".
+
+**1. A file has the wrong label.** This is the most common one, after content was put
+in an unusual place or moved with `mv`, which keeps the old label.
+
+```bash
+sudo semanage fcontext -a -t httpd_sys_content_t '/srv/shop(/.*)?'   # the rule
+sudo restorecon -Rv /srv/shop                                         # apply it
+```
+
+```text
+Relabeled /srv/shop/index.html from unconfined_u:object_r:var_t:s0 to unconfined_u:object_r:httpd_sys_content_t:s0
+```
+
+The next request returns the page with status 200.
+
+`chcon` changes a label directly, but the next relabel undoes it. Use it only for
+tests.
+
+**2. A service uses an unusual port.**
+
+```console
+$ sudo semanage port -l | grep '^http_port_t'
+http_port_t                    tcp      80, 443, 488, 8008, 8009, 8443, 8448
+$ sudo ausearch -m AVC -ts recent -c nginx
+avc:  denied  { name_bind } for  pid=811 comm="nginx" src=8099
+scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:unreserved_port_t:s0 tclass=tcp_socket permissive=0
+$ sudo semanage port -a -t http_port_t -p tcp 8099
+```
+
+**3. The policy has a switch for it.** Booleans turn on optional rights:
+
+```bash
+getsebool -a | grep httpd
+sudo setsebool -P httpd_can_network_connect on     # -P keeps it after a reboot
+```
+
+A web server that acts as a proxy and gives 502 on a Red Hat system often needs this
+one.
+
+**4. A rule is really missing.** Create a small module, and read it before you load
+it:
+
+```bash
+sudo ausearch -m AVC -ts recent | audit2allow -M myapp
+cat myapp.te
+sudo semodule -i myapp.pp
+```
+
+`audit2allow` allows whatever happened, including things that should be refused. If it
+suggests access to `shadow_t` or a wide type such as `default_t`, the label is
+wrong and not the policy.
+
+`audit2why` explains a denial and names a matching boolean if there is one.
+
+## Worked example
+
+**Problem:** nginx on a Red Hat system returns 403 for files in `/srv/www`. The modes
+are 644 and 755.
+
+1. Is it SELinux? `getenforce` says Enforcing. `sudo ausearch -m AVC -ts recent -c nginx` shows a denial with `tcontext=...:var_t`. Yes.
+2. What label should it have? `matchpathcon /var/www/html` shows `httpd_sys_content_t`, and `ls -dZ /srv/www` shows `var_t`.
+3. Which of the four problems is it? A wrong label. No boolean and no new policy are needed.
+4. Add the rule with `semanage fcontext`, apply it with `restorecon -Rv /srv/www`, and test.
+5. Confirm that `getenforce` still says Enforcing.
+
+If there were no AVC line at all, the cause would be elsewhere: check modes, the nginx
+configuration, and its error log. Some denials are hidden by `dontaudit` rules.
+`sudo semodule -DB` shows them for a while, and `sudo semodule -B` hides them again.
+
+## Demo lab
+
+Files are in
+[`labs/linux/14-mandatory-access`](https://github.com/prasaisushant/learn/tree/main/labs/linux/14-mandatory-access).
+The lab uses AppArmor on Ubuntu.
+
+1. `sudo ./setup.sh`. Read the profile in `/etc/apparmor.d/lab-report`.
+2. `sudo lab-report /srv/lab-report/q1.txt`. Expected: `quarterly numbers`.
+3. `sudo lab-report /etc/shadow`. Expected: "Permission denied", although you are root.
+4. `sudo journalctl -k -g 'profile="lab-report"' -n 1`. Expected: `apparmor="DENIED"` with `name="/etc/shadow"`.
+5. `sudo aa-complain /etc/apparmor.d/lab-report`, and repeat step 3. Expected: it works, and the log says `ALLOWED`. Go back with `sudo aa-enforce`.
+6. `sudo ./teardown.sh`.
+
+### SELinux lab
+
+Use a **separate** VM, because this replaces AppArmor on the whole machine. Fedora,
+AlmaLinux and Rocky Linux have SELinux on by default, so skip steps 1 and 2 there. On Ubuntu
+24.04 LTS:
+
+1. Install it: `sudo apt install selinux-basics selinux-policy-default auditd policycoreutils-python-utils nginx`.
+2. `sudo selinux-activate`, `sudo systemctl disable apparmor`, and reboot. The first boot labels all files, takes several minutes, and restarts the machine. `getenforce` then prints `Permissive`.
+3. Create a page outside the usual place, and give it the wrong label:
+
+   ```bash
+   sudo mkdir -p /srv/shop
+   echo 'shop page' | sudo tee /srv/shop/index.html
+   sudo chcon -R -t var_t /srv/shop
+   echo 'server { listen 8080; root /srv/shop; }' | sudo tee /etc/nginx/conf.d/shop.conf
+   sudo systemctl restart nginx
+   sudo setenforce 1
+   ```
+
+4. `curl -i http://127.0.0.1:8080/`. Expected: 403. Find the AVC message.
+5. Fix the label with `semanage fcontext` and `restorecon`. Expected: `shop page`.
+6. Change the port to 8099 in `shop.conf` and restart nginx. Expected: it fails. Find the `name_bind` denial, and allow the port with `semanage port`.
+7. Finish with `getenforce`. Expected: `Enforcing`. Delete the VM.
+
+## Exercises
+
+**Recall**
+
+1. What is the difference between discretionary and mandatory access control?
+2. How do AppArmor and SELinux each identify a file?
+3. What do the modes complain and permissive do?
+
+**Apply**
+
+4. Write an AppArmor rule that lets a program read everything below `/etc/myapp` and append to `/var/log/myapp.log`.
+5. Label `/data/web` for a web server on SELinux, so that it survives a relabel.
+6. List all processes that AppArmor confines.
+
+**Troubleshoot**
+
+7. You copied files with `cp` and they work, then moved others with `mv` and they do not. Why, on SELinux?
+8. An AppArmor profile was edited, but nothing changed. What was forgotten?
+9. A service works in permissive mode and fails in enforcing mode. What are your next steps?
+
+**Design**
+
+10. How do you introduce a profile for a production service safely?
+11. A vendor's installation guide says "disable SELinux". What do you answer?
+12. What do these systems protect against, and what not?
+
+<details>
+<summary>Solutions</summary>
+
+1. Discretionary: the owner of the file decides. Mandatory: rules set by the administrator that owners and programs cannot change.
+2. AppArmor by path, SELinux by the label stored with the file.
+3. They allow the action and log what would have been refused.
+4. `/etc/myapp/** r,` and `/var/log/myapp.log a,`
+5. `sudo semanage fcontext -a -t httpd_sys_content_t '/data/web(/.*)?'`, then `sudo restorecon -Rv /data/web`.
+6. `sudo aa-status`, or `ps -eZ | grep -v unconfined`
+7. `cp` creates a new file with the label of the target directory. `mv` within a filesystem keeps the old label. Run `restorecon`.
+8. Loading it: `sudo apparmor_parser -r FILE`. A process that started without a profile also needs a restart.
+9. Collect the denials, sort each into label, port, boolean or missing rule, fix them, and test again in enforcing mode.
+10. Run it in complain mode under real load, include rare actions such as rotation and backup, review the log, enforce it on one server, then on all.
+11. No. Run it in permissive mode for a test, collect the denials, and make the needed rules. Ask the vendor for a policy.
+12. They limit what a broken or hijacked program can reach. They do not stop abuse of access that the policy allows, and they do not replace updates. A kernel bug can get around them.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 20 minutes. Run `sudo ./break.sh` after `sudo ./setup.sh`.
+
+**What the user reports:** "We moved the reports to `/data/reports` and changed the
+log file. Now `sudo lab-report /data/reports/annual.txt` says permission denied. But I'm
+root, and the file is readable for everyone!"
+
+Fix it with the profile in enforce mode, and with the smallest rights possible.
+
+<details>
+<summary>Solution</summary>
+
+`sudo journalctl -k -g 'profile="lab-report"' -n 5` shows denials for
+`/data/reports/annual.txt` (`requested_mask="r"`) and for `/var/log/lab/report.log`
+(`operation="mknod"`, `requested_mask="c"`), which the script wants to create. Lines
+about `/dev/tty` are harmless: Bash works without it.
+
+In `/etc/apparmor.d/lab-report`, replace the old log line with:
+
+```text
+  /data/reports/** r,
+  /var/log/lab/report.log w,
+```
+
+Load it with `sudo apparmor_parser -r /etc/apparmor.d/lab-report` and test. Rules such as
+`/data/** rw` or `aa-complain` would also "work", but give away more than is needed.
+
+Here both denials appear at once, because the script continues after the first error. A
+program that stops at the first error shows them one after the other. Complain mode
+reveals them all in one run.
+
+</details>
+
+## Quiz
+
+1. Can root be refused by AppArmor?
+2. If mode bits refuse access, can SELinux allow it?
+3. Which command shows the SELinux label of a file?
+4. What is the difference between `ix` and `Ux`?
+5. Why is `chcon` not a permanent fix?
+6. Which tool applies the correct SELinux labels: (a) `restorecon` (b) `getsebool` (c) `aa-logprof`?
+7. Where do you look for AppArmor denials on Ubuntu?
+8. What does `setsebool -P` add?
+9. What does the type `default_t` on a file usually tell you?
+10. Why is `disabled` worse than `permissive`?
+
+<details>
+<summary>Answers</summary>
+
+1. Yes. The profile applies to the program, whatever its user.
+2. No. Both checks must pass.
+3. `ls -Z`
+4. `ix` keeps the current profile for the new program. `Ux` runs it without limits.
+5. A relabel or `restorecon` replaces the label with the one from the policy.
+6. (a)
+7. In the kernel log: `journalctl -k -g DENIED`, or the audit log if auditd is installed.
+8. The value stays after a reboot.
+9. The path has no rule in the policy, for example a new directory in `/`.
+10. Files get no labels, and there is no log to learn from. Turning it on again needs a relabel.
+
+</details>
+
+## Common mistakes
+
+- **Turning it off as a first step.** You lose the protection and the evidence.
+- **`chmod 777` against a security module.** It changes nothing except your exposure.
+- **Loading the output of `audit2allow` without reading it.**
+- **Forgetting other paths.** With AppArmor, a new path needs a new rule.
+
+## In production
+
+- **Containers:** Docker applies the `docker-default` AppArmor profile on Ubuntu. On SELinux hosts, containers run as `container_t`, and a volume needs the `:Z` or `:z` option so that it gets a matching label.
+- **Kubernetes:** set a profile with `securityContext.appArmorProfile`, and SELinux with `securityContext.seLinuxOptions`.
+- **Cloud:** Red Hat images run in enforcing mode, while Amazon Linux 2023 starts in permissive mode. Know what your image does.
+
+## Oral questions
+
+1. *What does mandatory access control add to file permissions?* Strong answer: who sets the rules, limits on root and on hijacked services, both checks needed.
+2. *A service gets "Permission denied" but the modes are right. What next?* Strong answer: parent directories, ACL, denial log, label or profile, and not `setenforce 0`.
+3. *AppArmor or SELinux?* Strong answer: path against label, defaults, precision against ease, and what happens to moved files.
+4. *Explain an AVC message.* Strong answer: source and target context, class, permission, then one of the four fixes.
+5. *When is it right to write a new rule?* Strong answer: after labels, ports and booleans are ruled out, and after you agree that the access is needed.
+
+## Cheat sheet
+
+| Task | AppArmor | SELinux |
+| --- | --- | --- |
+| Status | `sudo aa-status` | `sestatus` |
+| Process label | `ps -eZ` | `ps -eZ` |
+| Denials | `sudo journalctl -k -g DENIED` | `sudo ausearch -m AVC -ts recent` |
+| Test mode for one program | `sudo aa-complain PROFILE` | `sudo semanage permissive -a TYPE` |
+| Fix files | Edit the path rule | `semanage fcontext`, `restorecon` |
+| Load rules | `sudo apparmor_parser -r FILE` | `sudo semodule -i FILE.pp` |
+| Suggest rules | `sudo aa-logprof` | `audit2allow` |
+
+## Primary sources
+
+- [`apparmor.d(5)`](https://manpages.debian.org/apparmor.d.5), and the [AppArmor wiki](https://gitlab.com/apparmor/apparmor/-/wikis/home)
+- [Ubuntu security documentation: AppArmor](https://documentation.ubuntu.com/security/security-features/privilege-restriction/apparmor/)
+- [Red Hat: Using SELinux](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/using_selinux/index)
+- [The SELinux Notebook](https://github.com/SELinuxProject/selinux-notebook)
+- [Kernel documentation: Linux Security Modules](https://docs.kernel.org/admin-guide/LSM/index.html)

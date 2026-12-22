@@ -91,7 +91,7 @@ it.
 Ubuntu 26.04 builds it with **dracut**. Earlier releases used initramfs-tools.
 
 ```bash
-lsinitrd | head                                # contents of the current image
+sudo lsinitrd | head                           # contents of the current image
 sudo dracut --force                            # rebuild for the running kernel
 sudo dracut --force --kver 7.0.0-48-generic    # rebuild for another one
 ```
@@ -199,7 +199,7 @@ Take a snapshot of the VM first, and open its **console**, not SSH. Files are in
 
 1. `sudo ./setup.sh`. It shows the GRUB menu for 15 seconds at each boot, on the screen and on the serial console.
 2. Run `cat /proc/cmdline`, `systemctl get-default` and `systemd-analyze`. Write the values down.
-3. Look inside the initramfs: `lsinitrd | grep -E 'ext4|virtio' | head`.
+3. Look inside the initramfs: `sudo lsinitrd | grep '\.ko' | head`. Expected: kernel modules.
 4. Reboot, press `e`, and add `rw init=/bin/bash` to the `linux` line. Run `ps -e | head`. Expected: Bash is PID 1. Restart with `echo b > /proc/sysrq-trigger`.
 5. Continue with the break-fix scenario. At the end, `sudo ./teardown.sh` restores everything.
 
@@ -328,7 +328,7 @@ that the root filesystem is writable, and remove the `/data` line from `/etc/fst
 | Previous boot's errors | `journalctl -b -1 -p err` |
 | Rebuild GRUB configuration | `sudo update-grub` |
 | Rebuild the initramfs | `sudo dracut --force` |
-| Look inside it | `lsinitrd` |
+| Look inside it | `sudo lsinitrd` |
 | Check fstab | `sudo findmnt --verify` |
 | Boot analysis | `systemd-analyze critical-chain` |
 
