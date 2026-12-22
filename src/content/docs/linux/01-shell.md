@@ -172,28 +172,101 @@ ls (uutils coreutils) 0.10.0
 
 ### Quoting
 
+**The problem in one sentence:** the shell uses spaces to separate words, but file names
+can contain spaces too. Quotes tell the shell which spaces belong to a name.
+
+#### Spaces separate arguments
+
+To see what a program receives, define a small helper. It prints each argument in its own
+brackets:
+
+```bash
+show() { printf '[%s]\n' "$@"; }
+```
+
 ```console
-$ for f in $(ls logs); do echo "[$f]"; done      # wrong
+$ show old report.txt
+[old]
+[report.txt]
+$ show "old report.txt"
+[old report.txt]
+```
+
+Without quotes there are two arguments. With quotes there is one. The quotes themselves
+are not passed on. They are only a message to the shell.
+
+#### The same happens with variables
+
+```console
+$ file="old report.txt"
+$ show $file
+[old]
+[report.txt]
+$ show "$file"
+[old report.txt]
+$ show '$file'
+[$file]
+```
+
+The shell first replaces `$file` with its value, and **then** splits the result at the
+spaces. Double quotes stop the splitting. Single quotes stop everything, so even `$file`
+stays as it is.
+
+| You write | What the shell does | The program receives |
+| --- | --- | --- |
+| `$file` | Inserts the value, splits it at spaces, expands wildcards such as `*` | `old` and `report.txt` |
+| `"$file"` | Inserts the value and leaves it alone | `old report.txt` |
+| `'$file'` | Nothing | The text `$file` |
+
+This is not only about looks. `rm $file` would try to delete two files, `old` and
+`report.txt`. If files with those names exist, you lose the wrong ones.
+
+**The rule:** put double quotes around every variable: `"$file"`. Use single quotes when
+you want the text exactly as you typed it.
+
+#### Loops over files
+
+The directory `logs` contains three files: `access.log`, `notes.txt` and `old report.txt`.
+
+This loop is **wrong**:
+
+```console
+$ for f in $(ls logs); do echo "[$f]"; done
 [access.log]
 [notes.txt]
 [old]
 [report.txt]
-$ for f in logs/*; do echo "[$f]"; done          # right
+```
+
+Three files, but four results. What happened:
+
+1. `$(ls logs)` runs `ls` and inserts its output as plain text.
+2. The shell splits this text at spaces and line ends. It cannot know that `old report.txt` was one name.
+3. The loop runs once for each piece, so `old` and `report.txt` are treated as two files.
+
+The quotes in `"[$f]"` do not help. The name was already split before the loop started.
+
+This loop is **right**:
+
+```console
+$ for f in logs/*; do echo "[$f]"; done
 [logs/access.log]
 [logs/notes.txt]
 [logs/old report.txt]
 ```
 
-The first loop splits `old report.txt` into two words. A wildcard produces one
-word per file name, whatever the name contains.
+Here the shell itself looks up the files that match `logs/*`. It knows where each name
+begins and ends, so every file stays one word, whatever its name contains. Inside the
+loop, still write `"$f"` with quotes.
 
-| You write | The program receives |
-| --- | --- |
-| `$var` | The value, split on spaces, with wildcards expanded |
-| `"$var"` | The value as one argument |
-| `'$var'` | The four characters `$var`, with no expansion |
+<details>
+<summary>Try it: what does for f in "logs/*"; do echo "[$f]"; done print, and why?</summary>
 
-Quote every variable unless you have a reason not to.
+It prints `[logs/*]`, once. Quotes also stop wildcards, so the shell does not look for
+files. Leave the `*` outside the quotes. If the directory is in a variable, write
+`"$dir"/*`.
+
+</details>
 
 ### Streams, redirection and pipes
 
