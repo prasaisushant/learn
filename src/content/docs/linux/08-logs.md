@@ -10,7 +10,7 @@ sidebar:
 ```story
 3:14 in the morning. You are awake on purpose.
 The laptop glows in the dark. In the window runs the diary of beans, live. 3:13:58. 3:13:59. 3:14:00. Then two lines jump onto the screen, and the disk begins to rattle.
-`CRON[21834]: (tom) CMD (/home/tom/do-not-touch.sh)`
+`CRON[21834]: (root) CMD (/home/tom/do-not-touch.sh)`
 There you are. Tom has gone, but **his alarm clock is still ringing**. Every night.
 ```
 
@@ -53,10 +53,10 @@ seg -p err | how bad? | red
 And watching live, like in the story:
 
 ```bash
-journalctl -f
+sudo journalctl -f
 ```
 
-Ctrl+C ends it.
+Ctrl+C ends it. Without `sudo`, a normal user may see only their own messages.
 
 ### An alarm clock in five fields
 
@@ -135,7 +135,7 @@ the clerk can see: the time, who came, and from which room. The reporter cannot 
 
 journald is a service that starts very early. It receives messages from five places:
 
-| Source | `_TRANSPORT` | Example |
+| Source | Its name in the field `_TRANSPORT` (fields come [below](#read-one-line)) | Example |
 | --- | --- | --- |
 | Output of services (standard output and error) | `stdout` | `print("hello")` in a program that systemd started |
 | The old log interface of Linux | `syslog` | `logger`, `sshd`, `cron` |
@@ -190,7 +190,7 @@ seg Dec 23 03:14:01 | when | blue | 1.4
 seg beans | which machine | gray
 seg CRON | who | green
 seg [21834] | process number | orange
-seg (tom) CMD ... | what | purple | 1.4
+seg (root) CMD ... | what | purple | 1.4
 ```
 
 ```console
@@ -472,14 +472,24 @@ Field names use capital letters, digits and `_`, and must not start with `_`. Th
 
 **What belongs in a log line?** What happened, to which object (order, user number, file), with which result, and how long it took. Never passwords, tokens, or personal data.
 
+**Three places for the output of a service:**
+
+| Line in the unit | Where the output goes |
+| --- | --- |
+| `StandardOutput=append:/var/log/shop.log` | To the end of this file |
+| `StandardOutput=file:/var/log/shop.log` | Into this file, but it writes from the **beginning** and covers what was there |
+| `StandardOutput=null` | Nowhere. If something goes wrong, you have nothing to read |
+
+In the first two cases, the journal gets nothing, and you must rotate the file yourself.
+
 ### Where the journal is stored
 
 ```guess
 ? The service crashed yesterday, and then the server was restarted. Is yesterday still in the journal?
 - Always
 - Never
-+ That depends on whether one directory exists
-! If `/var/log/journal` exists, the diary is on the disk and survives. If not, it lies in memory, and with the restart it is gone. Find this out **before** the day on which you need it.
++ That depends on one setting
+! The setting is `Storage=`. On Ubuntu 26.04, it is `persistent`: the diary is on the disk and survives. Many other systems have `auto`. Then it survives only if the directory `/var/log/journal` exists. If not, the diary lies in memory, and with the restart it is gone. Find this out **before** the day on which you need it.
 ```
 
 ```console
@@ -561,6 +571,8 @@ Our test service printed 400 lines at once and had the limit `LogRateLimitBurst=
 
 First ask why the service writes so much. If the messages are needed, raise the limit only for this service, with `LogRateLimitBurst=` in its unit. `LogRateLimitIntervalSec=0` turns the limit off.
 
+**One loud service, many quiet ones.** A service that writes too much pushes the old messages of all others out of the journal. `LogNamespace=shop` gives it a journal of its own, with its own size. Read it with `journalctl --namespace=shop`. `LogLevelMax=notice` drops everything that is less important than this level.
+
 ### Keep your place: cursors
 
 A script wants to read "everything since last time". Times are not exact enough. The cursor is a bookmark:
@@ -625,6 +637,37 @@ This sends plain text. Use TLS outside of a trusted network. *(The syntax was ch
 
 Why another machine? A dead server cannot show its logs, and an attacker with root deletes them.
 
+**Why are some logs closed?** `/var/log/auth.log` (on Red Hat `/var/log/secure`) shows who logged in and who used `sudo`. Sometimes it even contains a password that somebody typed in the field for the name. So normal users may not read it: on Ubuntu it belongs to `syslog:adm` with mode 640, on Red Hat to root with 600.
+
+**Sort by program.** A rule can send the lines of one program into a file of its own:
+
+```text
+:programname, isequal, "myapp" /var/log/myapp.log
+& stop
+```
+
+`& stop` means: this message is finished, do not look at further rules. The files in `/etc/rsyslog.d` are read in the order of their names. So call yours `30-myapp.conf`, and it comes before `50-default.conf`.
+
+If the file stays empty, look at `journalctl -u rsyslog`. On Ubuntu, rsyslog runs as the user `syslog`, and this user must be allowed to write in the directory.
+
+**Read a file of a program that knows no log service.** The module `imfile` follows a text file:
+
+```text
+module(load="imfile")
+input(type="imfile" File="/opt/shop/shop.log" Tag="shop:")
+```
+
+**One directory for each sender.** On the machine that collects:
+
+```text
+template(name="PerHost" type="string" string="/var/log/remote/%HOSTNAME%/syslog.log")
+*.* action(type="omfile" dynaFile="PerHost")
+```
+
+A **template** is a pattern for a name. `%HOSTNAME%` is replaced for each message.
+
+**Can TCP lose messages?** Yes, a few. When the connection breaks, everything that was on its way is gone. The protocol **RELP** (modules `omrelp` and `imrelp`) confirms each message, and it sends again what was not confirmed.
+
 ### Is the clock right?
 
 ```scene
@@ -664,7 +707,7 @@ System clock synchronized: no
 
 **Wrong clock, or only another zone?** You see 14:05 on server A and 13:58 on server B for the same event. Zones differ by whole hours, and in a few countries by 30 or 45 minutes. So a difference of 7 minutes is never a zone. It is a wrong clock, or a line that was written late, because the program collects its output first. Compare `date -u` on both machines. If the clocks agree, it was the late line. Logs that write the zone with the time (`2026-12-23T14:05:00+00:00`) avoid the question.
 
-**The clock on the mainboard (RTC).** At boot, the kernel takes the time from it, because there is no network yet. If its battery is empty, the machine wakes up in the past. Then certificates are "not yet valid", Kerberos logins fail, and all files seem to come from the future. chrony repairs the difference only when it reaches its time servers, and after the start only slowly (see "Slew or step" below). `sudo hwclock --show` prints the RTC, and `sudo hwclock --systohc` writes the correct system time back into it. In a virtual machine, the RTC comes from the host, so look at the clock of the **host** too.
+**The clock on the mainboard (RTC).** At boot, the kernel takes the time from it, because there is no network yet. If its battery is empty, the machine wakes up in the past. Then certificates are "not yet valid", logins at a central login server (**Kerberos**) fail, and all files seem to come from the future. chrony repairs the difference only when it reaches its time servers, and after the start only slowly (see "Slew or step" below). `sudo hwclock --show` prints the RTC, and `sudo hwclock --systohc` writes the correct system time back into it. In a virtual machine, the RTC comes from the host, so look at the clock of the **host** too.
 
 In our example, the service runs, but the clock is **not** synchronized. Why?
 
@@ -733,6 +776,34 @@ The clocks change on Sunday, 28 March 2027. The next run is on **Monday**: the t
 The cron of Ubuntu behaves differently. Its manual says that a job with a fixed time in the missing hour runs soon after the change, and a job in the doubled hour is not run again. Jobs with `*` in the minute or hour simply follow the new time. Other cron programs may skip the job or run it twice.
 
 Three ways around it: keep the server in UTC. Or plan jobs outside of 1 to 3 o'clock. Or write the job so that a missing or a second run does no harm.
+
+**The kernel knows no time zones.** It counts the seconds since 1 January 1970 in UTC. Only when a program **shows** a time, it looks into `/etc/localtime` and calculates. So a new time zone does not change the clock.
+
+```bash
+TZ=Asia/Tokyo date            # another zone, for this command only
+date -u -d @1790000000        # turn such a number of seconds into a date
+```
+
+**When a country changes its summer time**, the new rules come with the package `tzdata`. Update it, and restart programs that run for a long time. They still have the old rules in memory.
+
+**Only one may turn the clock.** If chrony runs, `systemd-timesyncd` must be off. On Ubuntu, the package of chrony removes the other one by itself.
+
+**On Red Hat, the names differ:** the service is `chronyd`, and the file is `/etc/chrony.conf`. On Ubuntu they are `chrony` and `/etc/chrony/`.
+
+**How many time servers?** With two that disagree, nobody knows which one is wrong. With three, the majority decides. The fourth is a reserve. So take at least four.
+
+**Be the time server for others.** In the configuration of chrony:
+
+```text
+allow 10.20.0.0/16
+local stratum 10
+```
+
+`allow` lets this network ask. `local` goes on answering even if your own sources are gone; the high number says "I am not very exact". Open UDP port 123. `chronyc clients` shows who asks.
+
+**Signed time: NTS.** Normal time packets can be forged. NTS signs them, with keys from a connection over TCP port 4460. A small trap: certificates have dates. If your clock is wrong by years, the certificate looks invalid, and the clock cannot be corrected.
+
+**Virtual machines that sleep.** After a pause, their clock is far behind. `makestep 1 -1` allows chrony to jump at any time if the error is more than one second. `-1` means "without a limit on how often". By default, it jumps only during the first corrections.
 
 ### Rotate text files
 
@@ -805,6 +876,21 @@ sudo cat /var/lib/logrotate/status              # when was each file rotated the
 ```
 
 `logrotate.timer` starts it once a day. So `hourly` in a file has no effect, unless you make this timer run every hour.
+
+**The common rules** are in `/etc/logrotate.conf`: for example `weekly`, `rotate 4` and `create`. Its line `include /etc/logrotate.d` reads the files of the packages. What stands there for one log is stronger than the common rule.
+
+**A new rule does nothing at first.** At the first run, logrotate only writes today's date for this file into `/var/lib/logrotate/status`. A `weekly` rule rotates one week later. To test at once, use `sudo logrotate -f FILE`.
+
+**A log that can only grow.** With `chattr +a`, a file can be extended, but not renamed or deleted. So the rotation fails. Take the flag away before and put it back after:
+
+```text
+prerotate
+    chattr -a /var/log/shop.log
+endscript
+postrotate
+    chattr +a /var/log/shop.log
+endscript
+```
 
 #### `tail -f` or `tail -F`: the log was rotated
 
@@ -926,10 +1012,9 @@ Wed 2026-12-23 02:28:41 UTC    20min Tue 2026-12-22 14:29:59 UTC            - fw
 
 `--all` also shows timers that are switched off.
 
-**If the job still runs when the timer fires again**, nothing happens. A unit can run only once at a time. If the job fails, the service is "failed", and `systemctl --failed` shows it. `OnFailure=notify.service` in the `[Unit]` part can then start another unit that
-tells you.
+**If the job still runs when the timer fires again**, nothing happens. A unit can run only once at a time. If the job fails, the service is "failed", and `systemctl --failed` shows it.
 
-**Report success, not only failure.** `OnFailure=` in the `[Unit]` part of the service starts another unit when the job fails:
+**Report success, not only failure.** First the failure: `OnFailure=` in the `[Unit]` part of the service starts another unit when the job fails, and this one tells you. The last line of the example is the better half: it reports each success.
 
 ```ini
 # backup.service
@@ -958,7 +1043,7 @@ But `OnFailure=` has a hole: if the timer is disabled or the machine is off, not
 ```story
 "It works when I type it. At night, it does not work." Lena has written her first cron job.
 You ask only one question: "Which directory are you in when you type it?" Her face changes slowly.
-At night, nobody is there who has a terminal, a home, a long `PATH`. Your job wakes up **in an empty room**.
+At night, nobody is there who has a terminal, your settings, a long `PATH`. Your job wakes up **in a nearly empty room**.
 ```
 
 cron is older and exists on every Unix system. One line is one job:
@@ -1029,7 +1114,7 @@ $ flock -n /tmp/job.lock echo second; echo $?
 1
 ```
 
-`-n` means "do not wait". The second command did not run, and `flock` ended with code 1. Without `-n`, it would wait. The lock disappears by itself when the command ends, also after a crash.
+`-n` means "do not wait". The second command did not run, and `flock` ended with code 1. Without `-n`, it would wait. The lock disappears by itself when the command ends, also after a crash. One exception: if the command leaves a child running in the background, that child still holds the lock. `flock -o` avoids this.
 
 Two things to know:
 
@@ -1052,7 +1137,61 @@ At 6:25, `run-parts` starts every script in the directory. If the program **anac
 
 **For other users.** `sudo crontab -u mia -l` shows the crontab of mia, and `-e` edits it. If the file `/etc/cron.allow` exists, only the names in it may use `crontab`. If not, all may, except the names in `/etc/cron.deny`.
 
+**Find every alarm clock on a machine.** You have taken over a server, as you did with beans. `crontab -l` shows only your **own** jobs. These are all the places:
+
+```bash
+sudo ls /var/spool/cron/crontabs            # who has an own crontab? One file for each user
+sudo crontab -u root -l                     # read one of them, here that of root
+cat /etc/crontab; ls /etc/cron.d            # the tables of the system. Here, field 6 is the user
+ls /etc/cron.hourly /etc/cron.daily /etc/cron.weekly /etc/cron.monthly
+systemctl list-timers --all                 # timers of systemd
+atq                                         # single jobs of `at`, if it is installed
+```
+
+On beans, the second command gave the answer. In the crontab of root stood one line:
+
+```text
+14 3 * * * /home/tom/do-not-touch.sh
+```
+
+To switch such a job off without losing it, open the table with `sudo crontab -u root -e` and write a `#` in front of the line. And one question should remain in your head: why does **root** run a file that lies in the home of a normal user?
+
 **One single run in the future:** `systemd-run --on-active=30min COMMAND`. Or install `at`: `echo '/usr/local/bin/x.sh' | at now + 5 minutes`. `atq` lists what waits, and `atrm NUMBER` deletes it.
+
+**What would run today?** `/etc/cron.daily` contains scripts. `run-parts --test` lists the ones that would run, and starts nothing:
+
+```console
+$ run-parts --test /etc/cron.daily
+/etc/cron.daily/apport
+/etc/cron.daily/apt-compat
+/etc/cron.daily/dpkg
+/etc/cron.daily/logrotate
+/etc/cron.daily/man-db
+```
+
+Is yours missing? Then it is not executable (`chmod +x`), or it has a dot in its name.
+
+**How anacron remembers.** It writes the date of the last run into `/var/spool/anacron`. `/etc/anacrontab` says how many days may pass. If more have passed, the job runs. Only days count, so it can do a job at most once a day.
+
+**Once, at a certain time: `at`.** Install the package `at`. Its service `atd` must run.
+
+```bash
+at 22:00                                      # type the commands, end with Ctrl+D
+echo /usr/local/bin/report.sh | at 22:00      # the same in one line
+at 22:00 tomorrow
+atq                                           # what is waiting?
+```
+
+**More about `flock`.**
+
+| Option | Effect |
+| --- | --- |
+| `-w 60` | Wait at most 60 seconds, then give up with exit code 1 |
+| `-E 75` | Use this exit code for "I did not get the lock". So you can tell it from an error of the command |
+| `-x` | An **exclusive** lock, the default: only one may have it |
+| `-s` | A **shared** lock: many may have it at the same time |
+
+It is like a room. Many people can sit and read in it (`-s`). But if somebody wants to paint the walls (`-x`), they must wait until **all** readers are gone, and then nobody else may come in.
 
 ## Worked example
 

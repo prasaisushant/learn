@@ -8,9 +8,9 @@ sidebar:
 *The commands ran in the official image of Amazon Linux 2023, with dnf 4.14 and rpm 4.16. It belongs to the Red Hat family and uses the same tools as RHEL, AlmaLinux, Rocky and CentOS Stream 9 and 10. Parts that we did not run are marked.*
 
 ```story
-The second café has a finished system, and it speaks another dialect.
+Mira has bought a second café. Its server came with it, and it speaks another dialect.
 `sudo apt update`. "command not found." For a moment, your heart sinks. Then you look at `/etc/os-release` and have to smile. It is only the other family.
-At 2:00 in the night, a new version stops the web server. On Ubuntu, you would now search for the old package by hand. Here, you type one line: `dnf history undo last`. And you go back to bed.
+At 2:00 in the night, a new version stops the web server. You type one line: `dnf history undo last`. And you go back to bed. (Newer Ubuntu versions have learned this trick too: `apt history-undo`.)
 ```
 
 ```guess
@@ -39,7 +39,7 @@ seg .rpm | the parcel | orange
 seg /etc/yum.repos.d/ | the addresses | gray
 ```
 
-What is really better here: dnf writes a diary of everything it does, with a number for each entry.
+What dnf has been able to do for many years, and apt only since a short time: it writes a diary of everything it does, with a number for each entry.
 
 ```scene
 title Every change has a number, and you can go back
@@ -113,6 +113,8 @@ Both are links to the same program. So `yum install nginx` in an old guide still
 
 ### Which system is this?
 
+On an AlmaLinux machine:
+
 ```console
 $ cat /etc/redhat-release
 AlmaLinux release 10.3 (Mauve Lion)
@@ -143,6 +145,10 @@ flowchart LR
 **Which one for a production server without a subscription?** AlmaLinux or Rocky Linux: they behave like RHEL, they are free, and they get updates for 10 years. **Why not Fedora?** You would have to move to a new version about once a year, and new things are tried there first. It is good for a laptop and for seeing what the next RHEL will bring. If the maker of your software supports only RHEL, or if you need somebody to call at night, buy RHEL.
 
 `/etc/os-release` exists on all systems, also on Ubuntu. Scripts read `ID` and `ID_LIKE` there.
+
+**CentOS Linux is history.** CentOS Linux 8 ended at the end of 2021, and CentOS Linux 7 on 30 June 2024. They get no more repairs. Only **CentOS Stream** goes on, and it is something else: a preview of the next RHEL. Move old machines to AlmaLinux, Rocky or RHEL.
+
+**You cannot stay on 9.4.** When 9.5 comes out, 9.4 normally gets no more repairs. "We stay on 9.4" therefore means "we take no security updates". `dnf upgrade` moves you along; inside version 9 this is safe, because the programs stay compatible. If a machine must stay, Red Hat sells longer support for some of these versions (**EUS**, Extended Update Support).
 
 ### The name of a package
 
@@ -296,6 +302,8 @@ nginx.x86_64                1:1.30.8-1.amzn2023.0.1                 amazonlinux
 
 (Older lines are left out.) An `@` means "installed from this repository". `@System` means that dnf does not know the repository.
 
+**Back to the official versions.** You had a foreign repository, and some packages came from it. After you removed it, these versions are too new for your system. `sudo dnf distro-sync` brings **every** package to the version in the enabled repositories. If necessary, it goes down to an older one.
+
 ### Ask rpm about what is installed
 
 `rpm -q` means "query". One more letter says what you want to know:
@@ -311,7 +319,7 @@ nginx.x86_64                1:1.30.8-1.amzn2023.0.1                 amazonlinux
 | `rpm -qi nginx` | **I**nformation |
 | `rpm -qR NAME` | What it **r**equires |
 | `rpm -q --scripts NAME` | The scripts that run at installation and removal |
-| `rpm -q --changelog NAME` | What the distribution changed. Look here for a CVE number |
+| `rpm -q --changelog NAME` | What the distribution changed. Look here for a **CVE number**, the public number of one known security hole, for example `CVE-2026-12345` |
 | `rpm -qp... FILE.rpm` | **p**: ask a file, not the database. For example `rpm -qpl FILE.rpm` |
 
 `rpm -qa --last | head` is one of the best questions after "it worked yesterday":
@@ -332,6 +340,14 @@ error: Failed dependencies:
 ```
 
 `--nodeps` and `--force` switch this protection off. Do not use them to "solve" an error.
+
+**One file out of a package**, without installing it:
+
+```bash
+rpm2cpio openssh-server-*.rpm | cpio -idmv ./usr/sbin/sshd
+```
+
+`rpm2cpio` turns the package into a simple archive, and `cpio` unpacks it: `-i` unpack, `-d` create directories, `-m` keep the times, `-v` show the names. The file is then in `./usr/sbin/sshd`, below your current directory.
 
 ### Were files changed? rpm -V
 
@@ -370,6 +386,16 @@ Each position is one test. A dot means "the same", and a letter means "different
 The `c` after it means configuration file. Changes there are normal. A `5` on a program in `/usr/bin` or `/usr/sbin` is **not** normal: the disk is damaged, someone replaced it by hand, or there is an intruder. An intruder with root can also change the database, so a clean result is no proof.
 
 `sudo dnf reinstall nginx-core` repaired the mode of the program. It did not touch the changed configuration.
+
+**Repair the modes.** After a wild `chmod -R`, `rpm` can put back modes and owners, because it has them in its database:
+
+```bash
+sudo rpm --setperms openssh-server      # the modes
+sudo rpm --setugids openssh-server      # the owners
+sudo rpm --restore openssh-server       # newer versions: both
+```
+
+`-a` instead of a name does it for all packages. Files that came from no package are not repaired.
 
 ### Configuration files at an update
 
@@ -433,6 +459,8 @@ amazonlinux-debuginfo  Amazon Linux 2023 repository - Debug             disabled
 amazonlinux-source     Amazon Linux 2023 repository - Source packages   disabled
 ```
 
+`debuginfo` has extra data for debuggers, and `source` the source code of the packages. You normally need neither, so both are off.
+
 `sudo dnf config-manager --set-enabled ID` switches one on. The command is in the package `dnf-plugins-core`.
 
 **The usual repositories on RHEL and its relatives:**
@@ -471,6 +499,36 @@ b>s "10 years" green
 a>s
 e>s "extra" orange
 ```
+
+**Build your own repository.** This is easier than it sounds:
+
+1. Sign each package: `rpmsign --addsign shop-1.0.rpm`.
+2. Put all packages into one directory and run `createrepo_c DIR`. It writes the list of the contents into `DIR/repodata`. Run it again after each change.
+3. Offer the directory over HTTPS, and give your machines a `.repo` file.
+
+**No internet? Use the DVD.** `baseurl` can also be a directory. The installation medium of RHEL has two repositories:
+
+```ini
+[dvd-baseos]
+name=DVD BaseOS
+baseurl=file:///mnt/BaseOS
+enabled=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+
+[dvd-appstream]
+name=DVD AppStream
+baseurl=file:///mnt/AppStream
+enabled=1
+gpgcheck=1
+gpgkey=file:///etc/pki/rpm-gpg/RPM-GPG-KEY-redhat-release
+```
+
+Mount it first with `sudo mount -o loop,ro rhel.iso /mnt`. Note the **three** slashes: `file://` and then the path `/mnt/...`. *We did not run this one.*
+
+**Why so careful with EPEL?** The community builds it, not Red Hat. Red Hat's support does not help with these packages, and nobody promises how long they live. So take only what you really need.
+
+**Trust a new key.** Before `rpm -K` can check a package, `rpm` must know the key of its maker: `sudo rpm --import https://example.com/KEY`.
 
 ### Updates, and only security updates
 
@@ -517,6 +575,16 @@ Reboot should not be necessary.
 ```
 
 **Automatic updates:** the package `dnf-automatic`. In `/etc/dnf/automatic.conf`, `upgrade_type = security` and `apply_updates = yes`, and then `sudo systemctl enable --now dnf-automatic.timer`. Without the change, the file says `upgrade_type = default` and `apply_updates = no`: all updates, but only a report.
+
+**Three kinds of notices.** Red Hat gives each update a number with four letters in front:
+
+| Letters | Meaning |
+| --- | --- |
+| **RHSA** | Security |
+| **RHBA** | Repair of a bug |
+| **RHEA** | Something new (*enhancement*) |
+
+`dnf updateinfo list --security` shows only the first kind.
 
 ### Hold a version
 
@@ -569,6 +637,8 @@ ID     | Command line             | Date and time    | Action(s)      | Altered
 | `sudo dnf history undo 11` | Do the opposite of number 11. Installed becomes removed, and upgraded becomes downgraded |
 | `sudo dnf history undo last` | The same for the last one |
 | `sudo dnf history rollback 9` | Undo everything after number 9 |
+
+This was on another day, directly after `sudo dnf install tree`. The opposite of "install" is "remove":
 
 ```console
 $ sudo dnf history undo last
@@ -635,6 +705,8 @@ sudo rpm --rebuilddb                          # build it again from its data
 
 **An update was interrupted.** Then two versions of a package can be registered. `sudo dnf check` lists the problems, `dnf repoquery --duplicates` shows double packages, and `sudo dnf remove --duplicates` cleans up.
 
+**Two ways around a problem.** `dnf upgrade --skip-broken` leaves out packages that do not fit. `--nobest` accepts a version that is not the newest. Both are for today only: what is left out stays old, perhaps with a security hole. Find the reason soon.
+
 ### From apt to dnf
 
 | Task | Ubuntu | Red Hat |
@@ -649,11 +721,13 @@ sudo rpm --rebuilddb                          # build it again from its data
 | Changed files | `dpkg -V X` | `rpm -V X` |
 | Which versions exist? | `apt policy X` | `dnf --showduplicates list X` |
 | Hold a version | `apt-mark hold X` | `dnf versionlock add X` |
-| Undo | By hand | `dnf history undo` |
+| Undo | `apt history-undo ID` (Ubuntu 26.04) | `dnf history undo` |
 | Repositories | `/etc/apt/sources.list.d/` | `/etc/yum.repos.d/` |
 | Web server package and service | `apache2` | `httpd` |
 | Log of logins | `/var/log/auth.log` | `/var/log/secure` |
 | Administrator group | `sudo` | `wheel` |
+
+**The login files are different, too.** On Red Hat, `authselect` writes `/etc/pam.d/system-auth` and `password-auth`. Changes by hand are lost. The lock after too many wrong passwords is switched on with `sudo authselect enable-feature with-faillock`. What this lock does is explained under [Hardening](/linux/26-hardening/).
 
 ## Worked example
 
@@ -735,7 +809,7 @@ You need a machine from the Red Hat family. The easiest one is a container. Dock
 9. The program is not the one from the package. It has another size and content, and it is not a configuration file. Treat it as an incident: save the evidence, compare with a clean package (`dnf download openssh-server`, `rpm -K`), look at `rpm -qa --last` and the logs. Do not simply reinstall.
 10. In groups: first test machines, then a few servers, then the rest, with checks between them. Take the packages from your own mirror with a fixed state, so that all groups get the same versions. `upgrade --security`, `needs-restarting -r`, and restarts behind a load balancer.
 11. No. Then anybody who controls the server or the path to it can install programs as root on your machine. Ask for the public key, compare the fingerprint, and set `gpgkey`.
-12. RHEL puts fixes into old versions. For each CVE, use `dnf updateinfo list --cve CVE-...` and `rpm -q --changelog NAME | grep CVE-...`, or let the scanner use Red Hat's own data (OVAL or CSAF).
+12. RHEL puts fixes into old versions. For each CVE, use `dnf updateinfo list --cve CVE-...` and `rpm -q --changelog NAME | grep CVE-...`, or let the scanner use Red Hat's own data (OVAL or CSAF, lists for machines that say which version closes which hole).
 
 </details>
 
@@ -767,7 +841,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - The tool for graphical programs
 ! Both are links to the same program.
 
-? Type the command that shows which package the file `/etc/hosts` belongs to.
+? Type the `rpm` command that shows which package the file `/etc/hosts` belongs to.
 = rpm -qf /etc/hosts
 ! `f` stands for file.
 

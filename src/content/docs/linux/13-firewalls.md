@@ -10,8 +10,8 @@ sidebar:
 
 ```story
 The window is frozen. You press Enter. Nothing. Again. Nothing.
-You had typed one single line: "From now on, refuse everything that is not allowed." A good sentence. But you had not yet written down **what** is allowed. The first one whom the guard put out of the door was you.
-Mira must drive to the café, on a Sunday, and switch beans off and on. "Next time," she says, very friendly, "you plan the way back **first**." There is a way back that opens by itself after five minutes. You will find it on this page.
+You had typed one single `iptables` line: "From now on, refuse everything that is not allowed." A good sentence. But you had not yet written down **what** is allowed. The first one whom the guard put out of the door was you.
+Mira must drive to the café, on a Sunday, and switch beans off and on. "Next time," she says, very friendly, "you plan the way back **first**." There is a way back that opens by itself after five minutes. You will find it on this page. (Off and on helped only because the line was typed and not saved. With `ufw`, the rules come back at each start.)
 ```
 
 ```guess
@@ -19,7 +19,7 @@ Mira must drive to the café, on a Sunday, and switch beans off and on. "Next ti
 + Yes
 - No
 - Only the first time
-! The guard reads from top to bottom and stops at the **first** line that fits. Line 1 fits. Nobody ever reads line 2. The order is not a detail. The order **is** the rule.
+! The guard reads from top to bottom and stops at the **first** line that fits. Line 1 fits, so for port 22 nobody reads line 2. For all other ports, line 2 still works. The order is not a detail. The order **is** the rule.
 ```
 
 ## The basics first
@@ -54,6 +54,8 @@ sudo ufw allow OpenSSH
 sudo ufw allow 443/tcp
 sudo ufw enable
 ```
+
+`ufw enable` does the other two things by itself: answers may come in, and everything else from outside is refused. Over SSH, it first asks `Proceed with operation (y|n)?`. Say `y` only if the first line is already done.
 
 :::tip[First visit?]
 Read [Firewalls in plain words](#firewalls-in-plain-words) and [ufw](#ufw). And read [Do not lock yourself out](#save-rules-and-do-not-lock-yourself-out) **before** you touch a machine that is far away.
@@ -135,7 +137,7 @@ The order of the rules is the most common mistake. Look at this list:
 1. Accept port 22 from everybody
 2. Drop everything from 203.0.113.7
 
-Can 203.0.113.7 reach port 22? Yes. Rule 1 fits first, and nobody reads rule 2. So put exact rules and refusals **before** general permissions.
+Can 203.0.113.7 reach port 22? Yes. Rule 1 fits first, and for this packet nobody reads rule 2. So put exact rules and refusals **before** general permissions.
 
 
 ### Stateful filtering
@@ -165,10 +167,11 @@ udp      17 28 src=10.0.2.15 dst=10.0.2.3 sport=56162 dport=53 src=10.0.2.3 dst=
 | `tcp 6`, `udp 17`, `icmp 1` | The protocol, and its official number |
 | `431999` | Seconds until the entry is forgotten, if no packet comes. For an open TCP connection it starts at 5 days, for UDP at 30 seconds |
 | `ESTABLISHED`, `TIME_WAIT` | The state of the TCP connection. UDP has none |
-| The first `src dst sport dport` | The direction of the first packet |
+| The first `src dst sport dport` | The direction of the first packet **that conntrack saw**. In line 1, this is turned round: the SSH connection was already open when conntrack began to look, and the first packet that it saw was one from the server |
 | The second `src dst sport dport` | What the answer must look like. **With address translation, this side is different.** So here you can see where a packet really went |
 | `[ASSURED]` | Packets went in both directions. Such an entry is not deleted when the table is full |
 | `[UNREPLIED]` | No answer yet. Many of these: the other side is away, or somebody scans you |
+| No word in brackets | One question and one answer, as in the DNS line. More traffic is needed for `[ASSURED]` |
 | `mark`, `use` | For special rules, and for the kernel itself |
 
 `conntrack` comes from the package `conntrack`. In rules, a packet belongs to one of these states:
@@ -283,13 +286,21 @@ num   pkts bytes target     prot opt in     out     source               destina
 
 A counter that rises while
 you test shows the rule that matched. Here one new connection to port 80 was
-accepted by rule 5, and its other packets by rule 2. Three packets for a closed port
+accepted by rule 6, and its other packets by rule 2. Two packets for a closed port
 met no rule, so the policy dropped them. `iptables -S` prints rules as commands, so that you can copy them.
 
 iptables handles IPv4 only. `ip6tables` handles IPv6. A server with strict IPv4
 rules and open IPv6 is a common gap.
 
 **Two iptables in one name.** `iptables -V` prints `iptables v1.8.11 (nf_tables)`. This one writes into nftables of the kernel. The word `legacy` in the brackets means the old system. If both are used on one machine, each tool shows only its own half.
+
+**Only for one user.** In `OUTPUT`, the kernel knows which user sends a packet. A web server has no reason to send mail. If it does, somebody has broken in:
+
+```bash
+sudo iptables -I OUTPUT -p tcp -m multiport --dports 25,465,587 -m owner --uid-owner www-data -j REJECT
+```
+
+In nftables, this is `meta skuid "www-data" tcp dport { 25, 465, 587 } reject`.
 
 ### Address translation (NAT)
 
@@ -441,7 +452,7 @@ The names after `priority` stand for numbers. A lower number comes first:
 `nft -c -f FILE` checks a file without loading it. On Ubuntu,
 `/etc/nftables.conf` is loaded at boot when `nftables.service` is enabled.
 
-**Work with running rules.** Each rule has a number, its **handle**. `-a` shows it:
+**Work with running rules.** Each rule has a number, its **handle**. `-a` shows it, here with a shorter version of our chain:
 
 ```console
 $ sudo nft -a list chain inet filter input
@@ -481,6 +492,24 @@ sudo nft add element inet filter admin_nets { 10.30.0.0/24 }
 sudo nft list set inet filter admin_nets
 ```
 
+**Translate old rules.** `iptables-translate` shows one rule in the new language, and `iptables-restore-translate -f rules.v4` a complete file. Read the result before you use it.
+
+**A list that fills itself.** This rule counts new SSH connections for each address. Whoever makes more than five a minute is dropped:
+
+```text
+set blocked {
+    type ipv4_addr
+    flags dynamic,timeout
+    timeout 10m
+}
+...
+tcp dport 22 ct state new add @blocked { ip saddr limit rate over 5/minute } drop
+```
+
+`dynamic` allows a rule to put addresses in, and `timeout 10m` removes each one after ten minutes.
+
+**And what goes out?** Most rules look at what comes in. Blocking outgoing traffic, too, makes life hard for a burglar: no loading of tools, no sending of your data. The difficulty: programs need mirrors and services whose addresses change all the time. Usual answers are a proxy that decides by the **name**, or a mirror of your own.
+
 ### Several chains on one hook
 
 ```guess
@@ -491,7 +520,7 @@ sudo nft list set inet filter admin_nets
 ! Imagine two guards behind each other. The first one lets you through. Then you stand in front of the second one. A "yes" is only valid for one guard. A "no" is final. This is why you must look at **all** the rules: `nft list ruleset`.
 ```
 
-This rule explains many mysteries. Imagine two guards behind each other at the same door, each with an own list. If the first one says "stay outside", you are outside. If the first one says "come in", you stand in front of the second one.
+This rule explains many mysteries. It is why a port can be closed although your firewall says "allowed": there is a second guard behind the first one, with an own list.
 
 Different tables can each attach a chain to the
 same hook, and the packet passes them in order of priority.
@@ -593,6 +622,14 @@ sudo iptables -I DOCKER-USER -i ens3 -p tcp -m conntrack --ctorigdstport 5432 ! 
 
 Read it from the left: what comes in on `ens3`, was sent **originally** to port 5432, and does **not** come from 192.0.2.0/24, is dropped. Why not simply `--dport 5432`? Docker's DNAT has already changed the packet at this point. With `-p 5432:80`, the port is now 80. `--ctorigdstport` asks the connection table for the port that the client used. (We checked that this rule loads, but we did not test it with Docker.) Like all iptables rules, it is gone after a reboot, so load it from a script or a systemd service.
 
+**Traffic that only passes through** (this machine is a router) is refused by ufw by default. Allow one way:
+
+```bash
+sudo ufw route allow in on eth1 out on eth0
+```
+
+The default is `DEFAULT_FORWARD_POLICY` in `/etc/default/ufw`.
+
 ### firewalld on Red Hat systems
 
 Red Hat, Fedora and their relatives use **firewalld**. Its idea is the **zone**: each interface belongs to a zone such as `public`, `internal` or `trusted`, and each zone has its own list of allowed services.
@@ -611,6 +648,28 @@ sudo firewall-cmd --reload
 There is also the opposite way: try rules without `--permanent`, and when all is well, save everything that works now with `sudo firewall-cmd --runtime-to-permanent`. This is safer over SSH, because a mistake is gone after `--reload` or a restart.
 
 All these commands change the **default** zone. If your network card is in another one, nothing seems to happen. Look at `--get-active-zones`, and name the zone: `sudo firewall-cmd --permanent --zone=internal --add-service=https`.
+
+**Service or port?** `--add-port=8080/tcp` only opens a number. `--add-service=http` opens everything that belongs to a service, because its description lists the ports. See them with `firewall-cmd --get-services` and `firewall-cmd --info-service=http`. Use a port only if there is no description.
+
+**Only from one network.** SSH should be open for `10.20.0.0/16` and for nobody else. First take the general permission away, then add a precise one:
+
+```bash
+sudo firewall-cmd --permanent --zone=public --add-rich-rule='rule family="ipv4" source address="10.20.0.0/16" service name="ssh" accept'
+sudo firewall-cmd --permanent --zone=public --remove-service=ssh
+sudo firewall-cmd --reload
+```
+
+A **rich rule** is a rule as a sentence: for this family, from this source, this service, accept. Are you yourself in this network? If not, you have just locked yourself out.
+
+**Put something into another zone:**
+
+| Task | Command |
+| --- | --- |
+| A card | `sudo firewall-cmd --permanent --zone=internal --change-interface=eth1` |
+| The same with NetworkManager | `sudo nmcli connection modify NAME connection.zone internal` |
+| A whole network | `sudo firewall-cmd --permanent --zone=internal --add-source=10.30.0.0/16` |
+
+If both fit, the **source** wins over the card. After `--permanent`, always `--reload`. *We did not run firewalld.*
 
 ### Which tool should I use?
 
@@ -731,6 +790,10 @@ What to do when it is full:
 
 **Remove one rule or table.** `iptables -D INPUT 2` deletes rule 2, as numbered by
 `--line-numbers`. `nft delete table inet NAME` removes a whole nftables table.
+
+**Never write names into the rules.** `-s office.example.com` is looked up only **once**, when the rule is loaded. Later changes are not seen. And at the start of the machine there may be no name server yet. Then this one line fails, and `iptables-restore` loads the whole table **or nothing**. The machine stands there without rules. Write addresses.
+
+**First the firewall, then the network.** The units of the firewall have `Before=network-pre.target`. So the rules are ready before the first card is switched on, and there is no open second in between. Keep this if you write your own unit.
 
 ## Worked example
 

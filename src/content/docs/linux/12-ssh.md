@@ -30,8 +30,8 @@ title Two checks, one after the other
 y laptop 0,0.6 "Your laptop" "private key"
 b server 100,0.6 "beans" "host key"
 y -- b
-step First, both agree on a secret language. From now on, a listener in the hotel hears only noise. | y>b "encryption" gray ; b>y gray | hi y,b
-step **Check 1: is this really beans?** The server proves it with its host key. Your laptop compares it with its notes. | b>y "I am beans" green | hi b
+step First, both agree on a secret. A listener in the hotel hears every word of it, and still does not know the secret. | y>b "let us agree" gray ; b>y gray | hi y,b
+step **Check 1: is this really beans?** The server proves it with its host key. Your laptop compares it with its notes. From now on, everything is encrypted. | b>y "I am beans" green | hi b
 step **Check 2: is this really you?** The server asks for a proof. | b>y "and you?" orange | hi y
 step Your laptop signs with the private key. The server checks the signature with the **public** key. | y>b "signature" green | hi y
 step Both are sure. The prompt appears. | y>b "welcome" blue | hi y,b
@@ -44,7 +44,7 @@ lock | The public key is a lock | You may give it to everybody. Put it on every 
 key | The private key is the key | It stays on your laptop, for ever. Nobody ever gets it, not even a colleague
 ```
 
-Three commands, and you never type a password for this server again:
+Three commands **on your laptop**, and you never type a password for this server again. In place of `you@server`, write your user name there and the address of the machine:
 
 ```bash
 ssh-keygen -t ed25519
@@ -53,7 +53,7 @@ ssh you@server
 ```
 
 1. Make a pair: a lock and a key.
-2. Put the lock on the server.
+2. Put the lock on the server. For this one time, you need the password.
 3. Go in with the key.
 
 :::tip[First visit?]
@@ -278,6 +278,8 @@ $ ps -o pid,ppid,user,cmd -C sshd,sshd-session
 
 The first is the listener. `[priv]` still runs as root and does only the few things that need it. The last one runs as you and handles your data. This split is called **privilege separation**: an error in the big part does not give root. `notty` means that there is no terminal, because we ran a command. `0 of 10-100 startups` counts connections that have not logged in yet.
 
+**"Store now, decrypt later."** Somebody can record encrypted traffic today and keep it, in the hope that a quantum computer can open it in many years. So new versions of OpenSSH use an exchange of keys that is made against this, called **post-quantum**. They warn you if a server cannot do it yet. The answer is to update the server. Your own login key needs no replacement for this reason: it only proves who you are, and an old recording of that is useless.
+
 ### Your keys
 
 ```bash
@@ -332,6 +334,21 @@ Load key "kopen": bad permissions
 student@127.0.0.1: Permission denied (publickey).
 ```
 
+**You lost the `.pub` file?** The public key can be calculated from the private one:
+
+```bash
+ssh-keygen -y -f ~/.ssh/id_ed25519 > ~/.ssh/id_ed25519.pub
+```
+
+**A passphrase, or not?** `ssh-keygen` asks for one. It encrypts the file with your key. If somebody steals your laptop, the key alone is then worthless. Choose one. The agent in the next part remembers it for you.
+
+**`ssh-copy-id` cannot log in.** On many machines the login by password is off, for example on cloud images and with Multipass. Then you need another door for the first key:
+
+1. On your computer: `cat ~/.ssh/id_ed25519.pub`. Copy this one line.
+2. Open the machine another way, for example with `multipass shell NAME` or the console of the cloud.
+3. There: `mkdir -p ~/.ssh && chmod 700 ~/.ssh`, then paste the line at the end of `~/.ssh/authorized_keys` with an editor.
+4. `chmod 600 ~/.ssh/authorized_keys`
+
 ### The agent: type the passphrase once
 
 The **agent** is a small program on your laptop that holds your unlocked keys in memory. `ssh` asks it to sign. It never gives a key away.
@@ -369,7 +386,7 @@ y>b "?" orange
 y>c "?" red
 ```
 
-You called the second café from the hotel. "Did anybody do something with the server?" "Oh yes, the supplier was here yesterday. They installed it again." So it was harmless. But you **asked first**. This is the whole difference.
+You called the second café from the hotel. "Did anybody do something with the server?" "Oh yes, the supplier was here yesterday. They installed it again." That explains a new key. But is it **this** key? You let them read out the fingerprint on the console, and compare it with yours. It is the same. Only now do you delete the old line. This is the whole difference.
 
 At the first connection, SSH cannot know the server. It asks:
 
@@ -411,6 +428,20 @@ ssh-keygen -R HOST       # remove
 Find out which one it is **before** you run `ssh-keygen -R`.
 
 For many servers, `ssh-keyscan HOST` prints the host keys, and you can put them into `/etc/ssh/ssh_known_hosts` for all users. But `ssh-keyscan` does not check anything. Compare the fingerprints first, or use certificates.
+
+**Who may read the host keys?** The private ones, `/etc/ssh/ssh_host_*_key`, belong to root and have mode 600. (Some versions of Red Hat use 640 with a special group.) The `.pub` files are for everybody.
+
+**Copied machines have the same identity.** If you copy a virtual machine, the copy has the same host keys. Nobody can tell the two apart, and a key stolen from one is good for the other. In the copy:
+
+```bash
+sudo rm /etc/ssh/ssh_host_*
+sudo ssh-keygen -A              # creates all missing host keys
+sudo systemctl restart ssh
+```
+
+Better: delete them in the template, before you copy. On Ubuntu, `sudo dpkg-reconfigure openssh-server` creates new ones too.
+
+**Change a host key without frightening everybody.** Add the new key as a second `HostKey` beside the old one. Clients with `UpdateHostKeys yes` learn it at their next login. After some weeks, remove the old one.
 
 ### The client configuration
 
@@ -473,6 +504,17 @@ Which settings are really used for a host? Ask. Nothing is connected:
 ssh -G app-1 | grep -E '^(user|hostname|port|identityfile|proxyjump) '
 ```
 
+**A very old device.** A switch from 2012 says `no matching host key type found. Their offer: ssh-rsa`. The old signature is switched off today, because it is weak. Allow it for this **one** device, never for all:
+
+```text
+Host oldswitch
+    HostName 10.0.5.9
+    HostKeyAlgorithms +ssh-rsa
+    PubkeyAcceptedAlgorithms +ssh-rsa
+```
+
+`+` means "in addition to the normal list". The second line is only for an old key of your own.
+
 ### The server configuration
 
 The server reads `/etc/ssh/sshd_config`. On Ubuntu its first active line is `Include /etc/ssh/sshd_config.d/*.conf`. Here, too, **the first value wins**. So your own files win over the main file, and among your files the one with the lowest name wins.
@@ -495,6 +537,8 @@ AllowGroups ssh-users
 MaxAuthTries 3
 X11Forwarding no
 ```
+
+Four tables follow, to look things up. For the beginning, five settings are enough: `PermitRootLogin`, `PasswordAuthentication`, `AllowGroups`, `MaxAuthTries` and `LogLevel`. If you know them, jump to the [next part](#limit-a-single-key).
 
 **Who may log in, and how:**
 
@@ -587,6 +631,41 @@ $ systemctl status ssh.socket
 
 systemd creates these `Listen` lines from `Port` in `sshd_config`. After a change you need `sudo systemctl daemon-reload` and `sudo systemctl restart ssh.socket`. A reload of `ssh` alone is not enough. Remember the firewall. On Red Hat, SELinux also has a list of ports for SSH. With another port, `sshd` cannot start and says `Permission denied`, although it is root. Add your port to the list first: `sudo semanage port -a -t ssh_port_t -p tcp 2222`. The [SELinux page](/linux/14-mandatory-access/) explains the command.
 
+**The name of the service.** On Ubuntu and Debian it is `ssh`, and on Red Hat it is `sshd`. So there, type `sudo systemctl reload sshd` and `journalctl -u sshd`.
+
+**`PermitRootLogin` has three common values:**
+
+| Value | Root may log in |
+| --- | --- |
+| `yes` | With everything, also with a password. Never do this |
+| `prohibit-password` | Only without a password, so with a key |
+| `no` | Not at all |
+
+**Comma or space?** In `AuthenticationMethods`, a comma means **and**, and a space means **or**. `publickey,password publickey,keyboard-interactive` is: a key and a password, **or** a key and a code.
+
+**Keys from one central place.** With many servers, nobody wants to edit `authorized_keys` on each. `AuthorizedKeysCommand` names a program that prints the keys of a user, for example from the directory of the company. If somebody leaves, you remove the key in one place. The program must belong to root, nobody else may write to it, and it runs as the user in `AuthorizedKeysCommandUser`.
+
+**`AllowTcpForwarding no` is no wall.** It only stops the forwarding of `sshd` itself. Whoever has a shell can start another program that does the same. To really stop tunnels, take away the shell and filter outgoing connections in the firewall.
+
+**The algorithms on Red Hat** are set for the whole system, for SSH, TLS and others together:
+
+```bash
+update-crypto-policies --show
+sudo update-crypto-policies --set DEFAULT:NO-SHA1
+```
+
+Change them here, and not with `Ciphers` in `sshd_config`.
+
+**Watch one login very closely.** Start a second server in the foreground, on another port:
+
+```bash
+sudo /usr/sbin/sshd -d -p 2222
+```
+
+Now connect with `ssh -p 2222`. The server prints every step, serves this one connection, and ends. (It runs without the limits of the real service, so an error of SELinux can be missing here.)
+
+**Windows of a remote program: X11.** If the server has `X11Forwarding yes`, `ssh -X HOST` shows the window of a graphical program on your own screen.
+
 ### Limit a single key
 
 In `authorized_keys`, options can stand in front of a key:
@@ -611,6 +690,14 @@ you asked for: rm -rf something
 ```
 
 Nothing was deleted. The command of the client was only text.
+
+**A key only for a tunnel.** `permitopen` limits the targets of `-L` for this key:
+
+```text
+restrict,port-forwarding,permitopen="db.internal:5432",command="/usr/sbin/nologin" ssh-ed25519 AAAA... reports
+```
+
+With this key, one can reach the database through the server, and nothing else.
 
 ### Jump hosts
 
@@ -671,11 +758,13 @@ Now `psql -h localhost -p 9000` talks to the database.
 
 **`-R`, remote: let them reach something here.** `ssh -N -R 8080:localhost:3000 host` opens port 8080 **on the server**, and it leads to port 3000 on your laptop. It listens only on the server's localhost, unless `GatewayPorts` allows more.
 
-**`-D`, dynamic.** `ssh -N -D 1080 host` starts a SOCKS proxy on your laptop. A browser that uses it reaches everything that `host` can reach.
+**`-D`, dynamic.** `ssh -N -D 1080 host` starts a **SOCKS proxy** on your laptop: a helper that takes the requests of your browser and sends them on through SSH. A browser that uses it reaches everything that `host` can reach.
 
 `-f` sends `ssh` to the background after the login. `-o ExitOnForwardFailure=yes` ends it if the port is already in use. Without it, you get a connection with no tunnel.
 
 Forwarding goes around firewalls. This is useful for you, and also for attackers. So switch it off on servers that do not need it.
+
+**Who looks up the name?** With `ssh -D 1080 HOST` you have a proxy. `curl --socks5 localhost:1080 http://intranet/` asks **your own** name server for `intranet`. It does not know the name, and now it knows what you were looking for. With `--socks5-hostname`, the far end looks it up.
 
 ### Copying files
 
@@ -686,6 +775,14 @@ Forwarding goes around firewalls. This is useful for you, and also for attackers
 | `rsync -av dir/ host:/path/` | Many files. It sends only differences and can continue later |
 
 For `rsync`: `-a` keeps modes, times and links, `-v` prints names, `-n` only shows what it would do, and `--delete` removes files at the target that no longer exist here. **The slash matters:** `dir/` copies the contents, and `dir` copies the directory itself. Always try `--delete` with `-n` first.
+
+**`cd` or `lcd`?** In `sftp`, `cd`, `pwd` and `ls` work on the server. With an `l` in front (*local*), `lcd`, `lpwd` and `lls` work on your side.
+
+**`subsystem request failed on channel 0`.** Modern `scp` uses the protocol of `sftp`. If the line `Subsystem sftp ...` is missing in `sshd_config`, it fails. `scp -O` uses the old protocol.
+
+**`rsync` with another port or key** gets its SSH options as one text: `rsync -a -e 'ssh -p 2222 -i /root/.ssh/bk_key' /srv/data/ bk@backup1:/srv/data/`.
+
+**`ssh` in a loop** eats the list that the loop reads. Use `ssh -n`: [here is why](/linux/01-shell/#read-a-file-line-by-line).
 
 ### Certificates for many people and servers
 
@@ -780,6 +877,8 @@ echo 'HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub' | sudo tee /etc/ss
 ```
 
 The last line contains `@cert-authority`, the names for which this CA counts, and the content of `ca.pub`. `ssh -v` then says `Host 'web1.example.com' is known and matches the ED25519-CERT host certificate`. Use a separate CA for servers and for people, so that a stolen one does less harm.
+
+**Another name in the certificate.** Normally, the name in the certificate (the *principal*) must be the name of the account. With `AuthorizedPrincipalsFile /etc/ssh/auth_principals/%u`, each account has its own list. If the file `auth_principals/deploy` holds the line `web-team`, everybody whose certificate says `web-team` may log in as `deploy`.
 
 ### A key and a code from the phone
 
@@ -901,6 +1000,8 @@ If the network breaks, the terminal freezes. `ssh` itself listens for keys that 
 | Enter `~` `.` | End the connection now |
 | Enter `~` `#` | List forwarded ports |
 | Enter `~` `?` | Help |
+
+**Why does Ctrl+C not help?** Your client does not handle it. It sends it to the other side as a normal sign, and nothing gets there any more. Only Enter, `~`, `.` is read on your own side.
 
 ### Read the error message
 

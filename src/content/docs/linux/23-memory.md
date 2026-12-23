@@ -24,14 +24,14 @@ You turn the laptop around. "Beans does the same." Mira puts the card away. She 
 
 ## The basics first
 
-Your memory is a desk. The disk is the cupboard at the end of the corridor. What lies on the desk is quick to reach. So a good worker leaves things lying there:
+Your memory is a desk. The disk is the shelf in the cellar. What lies on the desk is quick to reach. So a good worker leaves things lying there:
 
 ```boxes
 title The desk of beans: 8 GB
 row
-seg Programs | cannot simply be put away | blue | 2
-seg File cache | can be put away at once | green | 5.7
-seg free | empty | gray | 1.1
+seg Programs, 2.1 GB | cannot simply be put away | blue | 2.4
+seg File cache, 5.7 GB | can be put away at once | green | 5.7
+seg 0.18 | free | gray | 0.7
 ```
 
 What happens when a new program needs space?
@@ -122,14 +122,14 @@ Three things follow from this picture:
 
 ### Memory in plain words
 
-You work at a desk. Everything that you need now must lie **on the desk**, because you can only read from there. The desk is the memory (RAM). The shelf in the cellar is the disk: large, but every walk takes time.
+Back to the desk (the memory, RAM) and the shelf in the cellar (the disk): you can only read what lies **on the desk**, and every walk to the cellar takes time. Now with the correct names:
 
 | At the desk | In Linux | Name |
 | --- | --- | --- |
 | Your own notes, which exist only here | Data of programs | **Anonymous** memory |
 | Copies of books from the cellar, in case you need them again | Files that were read | **Page cache** |
 | A copy in which you have written something | Changed, not yet saved | **Dirty** page |
-| A box next to the desk for old notes | Space on the disk for memory | **Swap** |
+| A box in the cellar for your own old notes | Space on the disk for memory | **Swap** |
 | The desk is full, and somebody throws your notes away | | **OOM killer** |
 
 An empty desk is no advantage. It is good when many books lie there, because you can put them back at any time without losing anything. So a server with "95% used memory" can be completely healthy.
@@ -138,6 +138,20 @@ The question is always: **how much of it can be put back?** This number is calle
 
 The examples use the small program from the [demo lab](#demo-lab). It reserves memory and then uses a part
 of it.
+
+**Two technical names.** The plan of a process, "this page is in that place", is its **page table**. The part of the CPU that looks things up in it is the **MMU** (memory management unit).
+
+**Count the page faults of one program:**
+
+```console
+$ ps -o min_flt,maj_flt,comm -p 1
+ MINFL  MAJFL COMMAND
+ 26687     27 systemd
+```
+
+`MINFL` are the cheap ones: a page only had to be given. `MAJFL` are the expensive ones: something had to be read from the disk. `pidstat -r 1` shows them each second, and `/usr/bin/time -v COMMAND` counts them for one command.
+
+**New pages are always empty.** Before the kernel gives a page to a program, it fills it with zeros. Otherwise the program could read the old secrets of another one. This costs time. So a program that takes and returns big pieces all the time should keep and reuse them.
 
 ### Reserved is not used
 
@@ -337,10 +351,34 @@ The number 3 means "throw away everything that can be read again": 1 is only the
 
 1. The first read came from the disk.
 2. The second read came from memory and was eight times faster.
-3. `buff/cache` grew by 200 MB. `available` did not change, because this memory can be given back at once.
+3. The file is now in `buff/cache`: 200 of the 358 MB belong to it. `available` still counts them, because this memory can be given back at once.
+
+(The columns do not add up to `total`: `used` is `total` minus `available`, so a part of the cache is counted in both.)
 
 So "memory is 95% full" is good news when most of it is cache. **Look at `available`**, not at `free`. Never
 empty the cache on a server to "free memory". It only makes the next reads slow.
+
+**What does `time` say?** It shows three times:
+
+```console
+$ time sleep 1
+
+real    0m1.140s
+user    0m0.091s
+sys     0m0.047s
+```
+
+| Line | Meaning |
+| --- | --- |
+| `real` | The time on the clock on the wall |
+| `user` | The time in which a CPU worked on the program itself |
+| `sys` | The time in which a CPU worked for it **in the kernel**, for example to read files |
+
+Now compare. If `real` is much bigger than `user` + `sys`, the program was **waiting**: for the disk, the network, or simply for `sleep`. If `user` + `sys` is bigger than `real`, several CPUs worked at the same time.
+
+**The memory for names.** The kernel also remembers names of files and inodes. `vm.vfs_cache_pressure` (100 by default) says how willingly it gives this memory back. A higher number means sooner.
+
+**Databases go around the cache.** They often have a cache of their own. To avoid keeping everything twice, they read with `O_DIRECT`, past the page cache. Then you must set the size of their cache yourself, for example `innodb_buffer_pool_size` for MySQL. The kernel does not do it for you.
 
 ### What happens when you write
 
@@ -375,6 +413,19 @@ This explains a common mystery: copying a large file is very fast, and then sudd
 The limit was reached, and now all writers wait for the disk. `grep -E 'Dirty|Writeback:' /proc/meminfo`
 shows it. On machines with very much memory and slow disks, smaller limits
 (`vm.dirty_bytes`, `vm.dirty_background_bytes`) make the pauses shorter.
+
+**How much can be lost in a power cut?** Two numbers decide:
+
+| Setting | Value | Meaning |
+| --- | --- | --- |
+| `vm.dirty_writeback_centisecs` | 500 | The writer wakes up every 5 seconds |
+| `vm.dirty_expire_centisecs` | 3000 | It writes what has been dirty for more than 30 seconds |
+
+So without `fsync`, the last 30 to 35 seconds can be missing.
+
+**Percent or bytes.** The limits exist twice: `vm.dirty_ratio` in percent and `vm.dirty_bytes` in bytes. Only one counts. If you set the one, the other shows 0.
+
+**How do databases stay fast, although they use `fsync` for every order?** With two tricks. They first write only a short line at the end of one file, the **write-ahead log**, because writing in a row is fast. And they collect several orders and confirm them together with one `fsync`.
 
 ### Memory without a process
 
@@ -411,9 +462,9 @@ Check these places in this order:
 ### Swap
 
 ```scene
-title Swap is the cellar. It is good for things that nobody needs
+title Swap is a box in the cellar, for notes that nobody needs now
 m chip 0,0.6 "Memory" "the desk"
-s disk 100,0.6 "Swap" "the cellar"
+s disk 100,0.6 "Swap" "a box in the cellar"
 m -- s
 step Something has not been used for days. It goes into the cellar, and there is more space on the desk. **That is good.** | m>s "once" green | hi s
 step The desk is much too small. Down, up, down, up. Nobody works any more, everybody is only carrying things. **That is bad.** | m>s "all the time" red ; s>m "all the time" red | hi m,s
@@ -468,6 +519,55 @@ For the next boot, add `/swapfile none swap sw 0 0` to `/etc/fstab`.
   | **zswap** | A compressed waiting room **in front of** your normal swap. Only what does not fit goes on to the disk | Yes, it needs real swap behind it |
 
   Both are much faster than a disk. They help on machines with little memory or a slow disk, such as small cloud machines and laptops. The price is CPU time for the compression, and the compressed pages still need some memory. They do not help when the programs really use all their memory all the time.
+
+**Who is in the swap?** Each process says it in its status file:
+
+```bash
+grep VmSwap /proc/[0-9]*/status | sort -k2 -n | tail -5
+```
+
+This lists the five with the most. `top` can show a column `SWAP`.
+
+**`thrashing`.** This is the name of the state in which the machine only carries pages in and out and does no real work any more. Everything takes minutes. More swap does not help here. Less work or more memory does.
+
+**What does the number in `vm.swappiness` mean?** It compares two ways to get space: move pages of programs into the swap, or throw away cached files.
+
+| Value | Meaning |
+| --- | --- |
+| 0 | Avoid swap as long as possible. It is **not** off |
+| 60 | The default: rather throw away files |
+| 100 | Both cost the same |
+| above 100 (up to 200) | Prefer swap. Good for zram, because it is faster than any disk |
+
+**Several swap areas.** The one with the higher priority is filled first. If two have the **same** priority, the kernel uses them in turn, and this is faster with two disks. `swapon -p 10 /dev/sdb2` sets it, or `pri=10` in `/etc/fstab`.
+
+**Rules for a swap file.** It must have no holes, because the kernel writes directly to its blocks. So create it with `fallocate` or `dd`, never with `truncate`. `fallocate` reserves real blocks at once. `truncate` only writes down a size. A file is practically as fast as a partition.
+
+**Hibernation** writes the whole memory into the swap and switches the machine off. At the next start, the kernel must know where it is: `resume=UUID=...` on its line.
+
+**When is no swap better?** When a quick end is better than a slow machine, for example in a cluster where another server takes over. Or when secrets must never reach a disk.
+
+**zram by hand.** This is swap in the memory, but compressed:
+
+```console
+$ sudo modprobe zram
+$ sudo zramctl --find --size 256M --algorithm zstd
+/dev/zram0
+$ sudo mkswap /dev/zram0
+$ sudo swapon -p 100 /dev/zram0
+$ zramctl
+NAME       ALGORITHM DISKSIZE DATA COMPR TOTAL STREAMS MOUNTPOINT
+/dev/zram0 zstd          256M   4K   58B   20K         [SWAP]
+```
+
+| Column | Meaning |
+| --- | --- |
+| `DISKSIZE` | So much may go in, **before** compression. Nothing is reserved |
+| `DATA` | So much is in it now |
+| `COMPR` | So much is left after compression |
+| `TOTAL` | So much memory it really costs |
+
+`DATA` divided by `TOTAL` tells you whether it is worth it. To have it at every start, use `systemd-zram-generator` with the file `/etc/systemd/zram-generator.conf`. In a power cut, you lose nothing more than with swap on a disk: swap is worthless after a restart anyway. Only hibernation is impossible.
 
 ### Overcommit: more promises than memory
 
@@ -555,6 +655,10 @@ Hugepagesize:       2048 kB
 
 Here `Free` equals `Total`: nobody uses them, and 128 MB are lost for all others. If it looks like this on your server while the database runs, the database does not use them.
 
+**`HugePages_Total` stays below what you asked for.** Huge pages need a big free area in one piece. On a machine that has been running for a long time, the memory is full of small pieces. `echo 1 | sudo tee /proc/sys/vm/compact_memory` pushes them together. Then set the number again. The safe way is `hugepages=512` on the line of the kernel, because at the start everything is still free.
+
+Reserved huge pages never go into the swap.
+
 ### NUMA: near and far memory
 
 Servers with two processors have two memory banks. Each processor reaches its own bank quickly and the other
@@ -589,6 +693,28 @@ node   0   1
 - The table of distances says how far it is. 10 is "at home". 21 means about 2.1 times as slow.
 
 `numastat -p PID` shows one column for each node, with the MB of this process. If its memory is mainly in the column `Node 1`, but `ps -o psr -p PID` shows that it runs on CPU 2 (node 0), then each access takes the long way.
+
+**Who gets which memory?** A page comes from the node of the CPU that **touches it first**. If one thread fills the whole cache of a database at the start, everything lies on its node, and the other CPUs have a long way. Remedies:
+
+| Command | Meaning |
+| --- | --- |
+| `numactl --interleave=all CMD` | Spread the pages over all nodes in turn. Good for one big cache for everybody |
+| `numactl --membind=1 CMD` | Only from node 1. If it is full, it **fails** |
+| `numactl --preferred=1 CMD` | First node 1, and another one if it is full |
+
+Another way is one copy of the program for each node.
+
+**`numastat` without options** counts the pages for each node:
+
+| Counter | Meaning |
+| --- | --- |
+| `numa_hit` | Got here, and wanted here |
+| `numa_miss` | Got here, although another node was wanted |
+| `other_node` | Got here by a CPU of another node |
+
+High numbers in the last two mean long ways.
+
+**The kernel tries to help.** With `kernel.numa_balancing = 1`, it watches which node uses a page and moves the page or the task. For programs that you have already pinned, this is only extra work. Switch it off there.
 
 ### Is this server short of memory?
 
@@ -625,6 +751,8 @@ This is better than any percentage of used memory, because it measures the pain 
 
 A **major** page fault means that the page had to come from a disk. A **minor** one does not, and is normal.
 
+**A virtual machine never gives memory back?** The host sees only "this page was touched once". It cannot see that the guest has freed it, or uses it only as a cache. So the process of the machine grows up to its full size. A helper in the guest, the **balloon** driver, can return memory to the host.
+
 ## Worked example
 
 **Problem:** the memory of a service grows by 1 GB each day. Is this a leak?
@@ -633,7 +761,7 @@ A **major** page fault means that the page had to come from a disk. A **minor** 
 2. **Which part grows?** If only the file part grows, it is cache, and the kernel will take it back. Here `Pss_Anon` grows. This is data of the program.
 3. **Does it stop?** Many programs fill their own cache in the first hours. A line that becomes flat is not a leak. Here it rises all the time.
 4. **Does it follow the traffic?** Compare with the number of requests. A leak usually grows with each request, or with each error.
-5. **Limit the damage today:** set `MemoryHigh=` and `MemoryMax=` in the unit, so that the service is restarted before it hurts the others. See [Control groups](/linux/15-cgroups/).
+5. **Limit the damage today:** set `MemoryHigh=` (from here on, the kernel slows the service down), `MemoryMax=` (here it is ended) and `Restart=on-failure` in the unit. So the service is ended and started again before it hurts the others. See [Control groups](/linux/15-cgroups/).
 6. **Give the developers evidence:** the graph, the version in which it began, and a memory profile from the tools of that language.
 
 `pmap -x PID | sort -k3 -rn | head` shows the largest areas of a process:

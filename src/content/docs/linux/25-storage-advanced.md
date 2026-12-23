@@ -136,13 +136,7 @@ The tools: `sudo apt install mdadm lvm2 cryptsetup quota`.
 You write an important letter by hand and make a copy. If one paper burns, you still have the other one. That is **RAID 1**. But if you write something wrong,
 the copy has the same mistake. So RAID is not a backup. It only means: **the server continues when a disk dies**.
 
-**How can RAID 5 survive with less than a full copy?** It uses a sum. Three disks hold the numbers 5, 3 and their sum:
-
-| Disk A | Disk B | Disk C (sum) |
-| --- | --- | --- |
-| 5 | 3 | 8 |
-
-Disk B dies. What was on it? 8 − 5 = 3. One missing number can always be calculated. Two missing numbers cannot. That is why RAID 5 survives one disk, and RAID 6,
+**RAID 5** uses the trick with the sum, from the picture above: 8 − 5 = 3. One missing number can always be calculated. Two missing numbers cannot. That is why RAID 5 survives one disk, and RAID 6,
 with two different sums, survives two. The sum is called **parity**. The real calculation uses XOR and not addition, but the idea is the same.
 
 There is a price. To change one number, RAID must also read the old sum and write a new one. One small write becomes two reads and two writes. So RAID 5 and 6 are slow for databases, and
@@ -153,6 +147,10 @@ RAID 10 is better there.
 | Hardware controller | The operating system sees one disk | You need the tool of the maker to see a failed disk. Linux alone reports nothing |
 | Linux (`md`, this page) | Works on every machine, and disks can move to another one | You must watch it yourself |
 | Cloud disks | The provider already keeps copies | You normally need no RAID for safety |
+
+**The names of the parts.** A **hot spare** is a disk that waits in the array with nothing to do. In `/proc/mdstat` it has an `(S)`. As soon as another disk fails, the rebuild onto the spare begins by itself, also at 3 o'clock at night. You add one with `mdadm --add` to an array that is already complete, or with `--spare-devices=1` when you create it.
+
+**The write hole of RAID 5.** For one write, RAID 5 must change two disks: the data and the parity. If the power fails exactly between the two, they no longer fit together. Nobody notices. But if a disk dies later, the missing piece is calculated from a wrong parity, and the result is wrong data. The bitmap does not help here: it only makes the check after a crash shorter. What closes the hole is a **journal device** (`--write-journal`), a **PPL** (a small log of the parity on the disks), a controller with a battery, or ZFS. A UPS, a battery for the server, makes the case rare.
 
 ### RAID: create a mirror
 
@@ -198,6 +196,8 @@ step The mirror copies everything onto it. This is the dangerous time: if disk 1
 step `[UU]`. Both are there again. **Now** you may sleep. | s>a green ; s>c green | hi a,c
 ```
 
+Linux can do this while everything runs. The box must be able to do it, too: servers have slots at the front, from which you pull a disk. In a small machine such as beans, the disks sit inside the case. It must be switched off to change one.
+
 We mark one disk as broken. A real disk does this by itself after errors.
 
 ```console
@@ -236,6 +236,47 @@ On a real server, also do this:
 disks completely to build the new one. That takes many hours, and one more failure in this time ends it.
 Use RAID 6 or RAID 10 for large disks.
 
+**Add a disk and get more space.** A RAID 5 of three disks can become one of four, while everybody works. First add the disk (it is a spare then), and after that let the array grow:
+
+```console
+$ sudo mdadm /dev/md7 --add /dev/loop3
+mdadm: added /dev/loop3
+$ sudo mdadm --grow /dev/md7 --raid-devices=4 --backup-file=/var/tmp/bk
+mdadm: Need to backup 3072K of critical section..
+$ cat /proc/mdstat
+md7 : active raid5 loop3[4] loop2[3] loop1[1] loop0[0]
+      405504 blocks super 1.2 level 5, 512k chunk, algorithm 2 [4/4] [UUUU]
+      [==>..................]  reshape = 12.5% (25600/202752) finish=0.2min speed=12800K/sec
+```
+
+**Reshape** means: all data is laid out again over four disks. With big disks this takes many hours. The backup file must lie on **another** disk; it holds the piece that is just being moved. When it is ready, make the filesystem bigger with `resize2fs`.
+
+**Who sends the mail when a disk dies?** `mdadm --monitor` does, started by `mdmonitor`. An alarm that nobody has tested is no alarm:
+
+```bash
+sudo mdadm --monitor --scan --test --oneshot      # sends a test mail for each array
+```
+
+**One slow disk makes all slow.** The array waits for its slowest member. A disk that is only slow is **not** thrown out; md does this only after errors. Look for it with `iostat -x`. `UNC` in `dmesg` means a sector that cannot be read. Exchange the disk while it still lives, so that you never lose the protection:
+
+```bash
+sudo mdadm /dev/md0 --add /dev/sde1
+sudo mdadm /dev/md0 --replace /dev/sdc1 --with /dev/sde1
+```
+
+**Many disks "die" in the same minute.** This is almost never true. They share something: a controller, a cable, a power supply. Stop, repair this part, and put the array together again from what is written on the disks:
+
+1. `sudo mdadm --examine /dev/sd[b-e]1 | grep -E 'Events|Role'`. Each disk counts its changes. If the numbers under `Events` are equal or almost equal, the data fits together.
+2. `sudo mdadm --stop /dev/md0`
+3. `sudo mdadm --assemble --force /dev/md0 /dev/sd[b-e]1`
+4. Mount it read-only and look before you use it.
+
+**Never use `--create` for a rescue.** It writes a new description over the old one. If the order of the disks or one small setting is different, everything is lost.
+
+**Two speed limits.** Besides `speed_limit_max`, there is `dev.raid.speed_limit_min` (default 1000 KB per second for each disk). The rebuild gets at least this much, even if the users need the disk.
+
+**`mismatch_cnt` is not zero.** After a check, this number says how many sectors differ between the disks. On a RAID 1 with swap this can be harmless: a page can change while it is written to both. `echo repair` instead of `check` makes the halves equal again, but md does not know which one was right. It simply takes one.
+
 ### Is the disk dying? SMART
 
 Disks count their own errors. *(Not tested here, because a virtual machine has no real disk.)*
@@ -269,6 +310,39 @@ If one of the first three is not 0 **and grows**, replace the disk. For NVMe dis
 Errors`. "PASSED" does not mean healthy: many disks die with it. Errors such as `I/O error` in `sudo dmesg`
 count more. The service `smartd` checks the disks regularly and can send a mail.
 
+**A test runs inside the disk.** `sudo smartctl -t long /dev/sda` comes back at once. The disk now tests itself and can still be used. Hours later, read the result with `sudo smartctl -l selftest /dev/sda`.
+
+**Test regularly, and get a mail.** This line in `/etc/smartd.conf` does everything:
+
+```text
+/dev/sda -a -m admin@example.com -s (S/../.././02|L/../../6/03)
+```
+
+`-a` watches all values, and `-m` is the address for the mail. `-s` is the plan: `S` is the short test, every day at 02 o'clock. `L` is the long test, on day 6 of the week (Saturday) at 03 o'clock. The dots mean "any".
+
+**Test the surface with `badblocks`.** Look at the letter before you press Enter:
+
+| Command | What it does |
+| --- | --- |
+| `badblocks -sv` | Only reads. Harmless |
+| `badblocks -nsv` | Writes, and puts the old content back. Only on an unmounted disk |
+| `badblocks -wsv` | Overwrites **everything**. Only for an empty disk |
+
+**Disks behind a RAID controller.** `/dev/sda` is then a disk that the controller invents. Ask for a real one with `smartctl -d megaraid,0 -a /dev/sda`; the number counts the disks. Or use the tool of the maker.
+
+**Which file is on the bad sector?** On ext4 you can find it. Calculate: (sector minus the beginning of the partition) divided by 8 is the block, because a block has 8 sectors. Then:
+
+```bash
+sudo debugfs -R 'icheck 123456' /dev/sda1     # block to inode
+sudo debugfs -R 'ncheck 7890' /dev/sda1       # inode to name
+```
+
+When this sector is written again, the disk takes a reserve sector for it. The old content is lost, so bring the file back from the backup.
+
+**Cheap disks in a RAID.** A desktop disk tries for minutes to read a bad sector. The kernel waits only 30 seconds, resets it, and md throws the disk out. Disks for servers give up after 7 seconds and let the RAID deliver the data. `sudo smartctl -l scterc,70,70 /dev/sda` sets these 7 seconds, if the disk can do it (the unit is a tenth of a second).
+
+*The SMART commands were not run by us: a virtual machine has no real disk.*
+
 ### LVM snapshots: go back in time
 
 ```scene
@@ -283,6 +357,18 @@ step If you look into the snapshot, you see the old page from there, and all oth
 ```
 
 A snapshot keeps the state of a volume at one moment. This is useful before an upgrade.
+
+First we need a volume with one file on it. This makes a volume group `vgx` from one of the practice disks (take the name that `losetup` gave you):
+
+```bash
+sudo pvcreate /dev/loop20
+sudo vgcreate vgx /dev/loop20
+sudo lvcreate -L 100M -n data vgx
+sudo mkfs.ext4 -q /dev/vgx/data
+sudo mkdir -p /mnt/r
+sudo mount /dev/vgx/data /mnt/r
+echo v1 | sudo tee /mnt/r/f
+```
 
 ```console
 $ cat /mnt/r/f
@@ -369,6 +455,18 @@ The capital letters `S` and `O` mean "will be merged". The next activation is th
 If you want to **keep** the change instead, delete the snapshot with `sudo lvremove /dev/vgx/snap`.
 A forgotten snapshot makes each write slower. For a database, a snapshot has the state "as after a power
 failure". The database can normally repair that, but its own backup tool is safer.
+
+**Freeze for a moment.** A storage system can make its own snapshot, from outside. The filesystem must be in order at this moment:
+
+```bash
+sudo fsfreeze -f /srv/data      # write everything out, stop all new writes
+# ... take the snapshot in the storage system ...
+sudo fsfreeze -u /srv/data      # go on
+```
+
+If `-u` never comes, all programs that write there hang in state D. So never freeze the root filesystem by hand. (An LVM snapshot does this by itself.)
+
+**A copy of a disk on the same machine.** LVM then finds two disks with the same numbers and refuses to work. `sudo vgimportclone -n vgcopy /dev/sdc` gives the copy new numbers and a new name.
 
 ### Encrypt a disk with LUKS
 
@@ -477,6 +575,46 @@ safe     UUID=574a5d0a-0bde-450f-b44d-5e7ef77140b2   none   luks
 
 **TRIM through the encryption.** A filesystem can tell the SSD which blocks are free ([TRIM](#trim-tell-the-disk-what-is-free)). LUKS stops this by default. The option `discard` in `/etc/crypttab` lets it through. The price: a person who holds the disk can see **which blocks are free**, so how full it is, and sometimes which filesystem it has. They still cannot read any data. Most people accept this.
 
+**Open it with a file instead of a passphrase.** For a second disk, this is comfortable: the machine starts without a question.
+
+```bash
+sudo dd if=/dev/urandom of=/root/data.key bs=512 count=8
+sudo chmod 400 /root/data.key
+sudo cryptsetup luksAddKey /dev/sdb1 /root/data.key     # asks for an old passphrase
+```
+
+Then write the path into the third column of `/etc/crypttab`. Think about it: whoever steals the whole server also has the file. It protects only if the root disk is encrypted too.
+
+**Make it bigger.** The encryption is one more layer, and each layer must grow, from the outside to the inside:
+
+```bash
+sudo lvextend -L +10G vg0/data
+sudo cryptsetup resize data
+sudo resize2fs /dev/mapper/data
+```
+
+**Encrypted swap.** This line in `/etc/crypttab` takes a new random key at every start:
+
+```text
+swap  /dev/vg0/swap  /dev/urandom  swap
+```
+
+After a restart, nobody can read the old swap, not even you. So hibernation, which saves the memory there, is impossible.
+
+**A server in another building.** Who types the passphrase after a restart? There are three ways:
+
+| Way | How | If somebody steals the server |
+| --- | --- | --- |
+| `dropbear-initramfs` | A tiny SSH server runs very early. You log in and type the passphrase | Safe |
+| TPM | A chip in the machine gives the key if the boot was not changed | The disk alone is safe. The **whole** server opens itself |
+| Clevis with Tang | The machine asks a server in your network | Safe, as soon as it is outside your network |
+
+**The TPM no longer opens after an update.** The chip measures the boot in registers, called **PCRs**. PCR 7, for example, holds the state of Secure Boot. The key is bound to these values. If they change, type the passphrase, and bind the key again:
+
+```bash
+sudo systemd-cryptenroll --wipe-slot=tpm2 --tpm2-device=auto /dev/sda3
+```
+
 ### Repair a filesystem
 
 We overwrote the start of an ext4 filesystem. Now it does not mount:
@@ -533,12 +671,39 @@ For XFS, the command is `sudo xfs_repair -n /dev/X` to test, and without `-n` to
 ext4 reserves 5% of the space for root, so that a full disk does not stop the system. On a data disk of
 10 TB, this is 500 GB. `sudo tune2fs -m 1 /dev/X` reduces it to 1%.
 
+**The superblock is broken.** `Bad magic number in super-block` means that the first page of the book is unreadable. ext4 keeps copies. `mkfs.ext4 -n` tells you where they are. `-n` means "do not do it, only show":
+
+```console
+$ sudo mkfs.ext4 -n /dev/loop0
+...
+Superblock backups stored on blocks:
+        32768
+$ sudo e2fsck -b 32768 /dev/loop0
+```
+
+Be careful to type the `-n`. `sudo dumpe2fs /dev/loop0 | grep -i superblock` shows the same, if the first page is still readable.
+
+**Repair only the safe things.** `e2fsck -p` (*preen*) corrects what is surely right and stops at everything else. The boot uses it.
+
+**Exit codes for scripts.** They are added together if several are true:
+
+| Code | Meaning |
+| --- | --- |
+| 0 | No errors |
+| 1 | Errors were found **and corrected**. Also a success |
+| 2 | Corrected, but restart the machine |
+| 4 | Errors are left |
+| 8 | The check itself failed |
+
+**The root filesystem** cannot be checked while it is in use. Add `fsck.mode=force` to the line of the kernel once. `fsck.repair=yes` answers all questions with yes. Without `force`, a filesystem that is marked as clean is not really checked.
+
 ### Quotas: a limit for each user
 
 ```console
 $ sudo mkfs.ext4 -O quota /dev/loop32
 $ sudo mount -o usrquota /dev/loop32 /mnt/r
 $ sudo setquota -u student 5M 10M 0 0 /mnt/r
+$ sudo chown student /mnt/r           # so that student may write there
 $ dd if=/dev/zero of=/mnt/r/big bs=1M count=20
 dd: IO error: Disk quota exceeded
 $ sudo repquota /mnt/r
@@ -571,6 +736,38 @@ of files. `0` means no limit.
 So "I cannot write, but `df` shows free space" has one more possible reason: a quota. The error text says so.
 On 26.04, the quota tools also print `Cannot stat() mounted device tmpfs`. You can ignore this.
 
+**Edit in an editor, and copy.** `sudo edquota -u anna` opens the limits of Anna in an editor. `sudo edquota -p anna user1 user2` gives the same limits to others.
+
+**On XFS**, quotas belong to the filesystem itself. Switch them on with a mount option. A remount is not enough: unmount completely and mount again.
+
+```console
+$ sudo mount -o uquota /dev/sdb1 /mnt/q
+$ sudo xfs_quota -x -c 'limit bsoft=5m bhard=6m student' /mnt/q
+$ sudo xfs_quota -x -c 'report -h' /mnt/q
+User quota on /mnt/q (/dev/loop4)
+                        Blocks
+User ID      Used   Soft   Hard Warn/Grace
+---------- ---------------------------------
+root            0      0      0  00 [------]
+student         0     5M     6M  00 [------]
+```
+
+`-x` is the expert mode, which may change things, and `-c` is the command. `bsoft` and `bhard` are the soft and the hard limit for the blocks.
+
+**A limit for a directory, whoever writes.** XFS calls this a **project**. The directory gets a number:
+
+```console
+$ sudo mount -o prjquota /dev/sdb1 /mnt/q
+$ echo "10:/mnt/q/alpha" | sudo tee -a /etc/projects
+$ echo "alpha:10" | sudo tee -a /etc/projid
+$ sudo xfs_quota -x -c 'project -s alpha' /mnt/q
+$ sudo xfs_quota -x -c 'limit -p bhard=4m alpha' /mnt/q
+$ dd if=/dev/zero of=/mnt/q/alpha/f bs=1M count=10
+dd: IO error: No space left on device
+```
+
+`/etc/projects` says which directory has the number 10, and `/etc/projid` gives the number a name. Note the message: at the limit of a project, it says "no space left", although `df` for the whole disk shows a lot.
+
 ### NFS: share a directory
 
 ```scene
@@ -598,7 +795,7 @@ sudo exportfs -v
 
 ```console
 $ sudo exportfs -v
-/srv/nt       	127.0.0.1(sync,wdelay,hide,no_subtree_check,sec=sys,rw,secure,root_squash,no_all_squash)
+/srv/nfs      	192.0.2.0/24(sync,wdelay,hide,no_subtree_check,sec=sys,rw,secure,root_squash,no_all_squash)
 ```
 
 `exportfs -ra` reads the files again, and `-v` shows what is really shared, with all default values. The normal file is `/etc/exports`. Files in `/etc/exports.d/` that end with `.exports` are read as well.
@@ -611,7 +808,18 @@ $ sudo exportfs -v
 | `sync` | The server says "done" only when the data is on the disk |
 | `no_subtree_check` | Switches off a check that makes trouble. It is the default, and writing it down avoids a warning |
 
-`exportfs -ra` reads the files again, and `-v` shows what is shared. There must be **no space** between the
+The output shows more words than you wrote. These are the defaults:
+
+| Word | Meaning |
+| --- | --- |
+| `wdelay` | The server waits a moment before it writes, in case more data comes for the same place |
+| `hide` | Another filesystem that is mounted inside this directory is not shown to the clients |
+| `sec=sys` | The server believes the user numbers that the client sends. No password, no Kerberos |
+| `secure` | The request must come from a port below 1024, which only root can use on the client |
+| `root_squash` | Root of the client becomes `nobody` here |
+| `no_all_squash` | All other users keep their number |
+
+There must be **no space** between the
 network and the bracket. With a space, the options would apply to the whole world.
 
 On the client:
@@ -638,7 +846,7 @@ Three more facts prevent most NFS problems:
 | --- | --- |
 | NFS compares **numbers**, not names | User 1001 is Mia on one machine and Ben on the other. Use the same IDs everywhere |
 | A `hard` mount (the default) waits forever for a dead server | Programs hang in state `D`, even `ls` and `df`. This protects your data. Find the cause at the server or in the network |
-| The normal mode has no encryption, and trusts the address of the client | Use it only in a trusted network, or with Kerberos (`sec=krb5p`), or through a VPN |
+| The normal mode has no encryption, and trusts the address of the client | Use it only in a trusted network, or with Kerberos (a central login service of a company, `sec=krb5p`), or through a VPN (an encrypted tunnel between networks) |
 
 **`soft` instead of `hard`?** With the mount option `soft`, NFS gives up after some time (`timeo` × `retrans`), and the program gets an error. This sounds better, and it is dangerous: many programs do not expect that a write to an open file fails. Then a file is half written, and nobody notices. Use `soft` only for data that is only read and that you can lose.
 
@@ -689,6 +897,71 @@ mount.nfs: access denied by server while mounting 127.0.0.1:/srv/nope
 | `Connection refused` | The service does not run: `systemctl status nfs-server` |
 
 `showmount -e SERVER` asks a server for its list. It uses the older version 3, which needs more ports, so it can fail while the mount works. `nfsstat -m` shows the options that are really in use, such as `vers=4.2` and `hard`.
+
+**On Red Hat**, one package contains everything, server and client: `nfs-utils`.
+
+**Everybody becomes one user.** For a common directory where owners do not matter:
+
+```text
+/srv/drop  192.0.2.0/24(rw,sync,all_squash,anonuid=1500,anongid=1500)
+```
+
+`all_squash` turns every user into one, and the two numbers say which one.
+
+**Everything belongs to `nobody`.** NFSv4 can send owners as **names**, such as `mia@example.com`. If the part behind the `@` is different on both sides, nobody is recognized. Write the same `Domain = example.com` into `/etc/idmapd.conf` on both machines, and empty the memory with `sudo nfsidmap -c`.
+
+**Kerberos in three strengths:**
+
+| Option | What it gives |
+| --- | --- |
+| `sec=krb5` | Proves who you are |
+| `sec=krb5i` | Also: nobody can change the data on the way |
+| `sec=krb5p` | Also: nobody can read it on the way |
+
+Each machine needs a **keytab** for this, a file with its own key.
+
+**Version 3 or 4?**
+
+| | NFSv3 | NFSv4 |
+| --- | --- | --- |
+| The server remembers who has a file open | No (*stateless*) | Yes |
+| Locks | An extra service | Built in |
+| Ports | Several: rpcbind, mountd, lock service | Only TCP 2049 |
+
+One port is much easier for a firewall. Take version 4.
+
+**Mount only when somebody comes: autofs.** A hundred home directories on a server, and each machine needs only a few. **autofs** mounts a directory at the first access and unmounts it after some minutes of silence. Two files:
+
+```text
+# /etc/auto.master
+/home   /etc/auto.home
+
+# /etc/auto.home
+*   -rw   nas1:/export/home/&
+```
+
+`*` is any name, and `&` is replaced by exactly this name. So `ls /home/anna` mounts `nas1:/export/home/anna`.
+
+**A share of a Windows server.** Here the protocol is **SMB**, and the type is `cifs`. Install `cifs-utils`.
+
+```bash
+sudo mount -t cifs //files01/team /mnt/team -o credentials=/root/.smbcred,uid=1000
+```
+
+In `/etc/fstab`:
+
+```text
+//files01/team  /mnt/team  cifs  credentials=/root/.smbcred,_netdev,uid=1000  0  0
+```
+
+The file `.smbcred` holds two lines, `username=anna` and `password=...`, and has mode 600. So the password is not in `fstab`, which everybody can read. `uid=` says to whom the files belong on this machine. `_netdev` waits for the network. *We did not run autofs and cifs.*
+
+**Four traps:**
+
+- **More than 16 groups.** With `sec=sys`, a request has room for 16 groups. Whoever is in more is refused at some files. `--manage-gids` for `rpc.mountd` lets the server look up the groups itself.
+- **I do not see the change yet.** A client remembers facts about files for some seconds. A change is surely seen only if the writer has closed the file and you open it after that. So do not use a file on NFS as a signal between machines.
+- **Quota.** The server checks it, by number. The client collects writes, so `Disk quota exceeded` can come as late as `fsync` or `close`. A program must check both.
+- **SQLite on NFS.** This small database needs locks that work. Over NFS, this is not sure. Two machines can write at the same time and destroy the file.
 
 ### Backups: the copy that saves you
 
@@ -814,9 +1087,33 @@ v1
    - **Append-only or immutable.** The target accepts new data and refuses to delete or change for a fixed time, for example 30 days. `restic` has a server with `--append-only`, and S3 has "object lock".
    - **Offline.** One copy that is not connected to anything: a disk in a safe, or a tape. No network, no attack.
 
+**Only the changes, with tar.** `--listed-incremental` uses a small file as its memory:
+
+```bash
+tar --listed-incremental=data.snar -czf full.tgz /srv/data       # Sunday: everything
+tar --listed-incremental=data.snar -czf monday.tgz /srv/data     # Monday: only what changed
+```
+
+`data.snar` holds the state at the last run. To restore, unpack the full one first and then the others in order.
+
 ### Other kinds of storage
 
+*You do not need this part today. It is for the day when somebody says "thin pool", "SAN" or "bucket". If you are tired, go on with [Demo lab](#demo-lab).*
+
+```scene
+title Thin: promise more than you have
+a server 0,0 "Volume 1" "promised 1 TB"
+b server 0,1.1 "Volume 2" "promised 1 TB"
+c server 0,2.2 "Volume 3" "promised 1 TB"
+p disk 100,1.1 "Pool" "really 1 TB"
+step Three volumes believe that they have 1 TB each. Really there is 1 TB for all of them. | | hi p
+step At first, everybody writes only a little. All is fine, and no space lies around unused. | a>p "100 GB" green ; b>p "50 GB" green ; c>p "80 GB" green | hi p
+step One day, the pool is full. Volume 3 says: "I still have 600 GB free." It is wrong, and **all three** stop. | c>p "no space" red | hi a,b,c
+```
+
 **LVM thin: promise more than you have.** A normal volume takes its space at once. A thin volume takes it only when data is written, like an airline that sells more seats than there are:
+
+Make a volume group `prac` from two practice disks again, as on the [storage page](/linux/09-storage/#lvm-a-pool-of-space), and a directory `/mnt/prac`. Then:
 
 ```console
 $ sudo lvcreate --type thin-pool -L 200M -n pool prac
@@ -910,13 +1207,47 @@ The checksum of the file is the same as before the damage. Btrfs saw that one co
 
   **Multipath:** for safety, a server has two or four cables to the storage. Linux sees the same LUN once for each way, as `/dev/sdb`, `/dev/sdc`, `/dev/sdd` and `/dev/sde`. These are **not** four disks. **device-mapper multipath** joins them into one device, `/dev/mapper/mpatha`. If a cable fails, it uses the others, and it can also share the work between them. **Always use `/dev/mapper/mpatha`** for LVM, `mkfs` and `fstab`. If you take `/dev/sdb`, you have only one cable, and everything stops when it fails. `sudo multipath -ll` lists each path with its state: `active ready` is good, `failed faulty` is a dead cable.
 
+#### Btrfs and ZFS: some words you will meet
+
+**A copy in no time.** `cp --reflink` on XFS and Btrfs shares the blocks between two files. Changed parts get new blocks. It is no backup: every block exists only once. If this sector dies, both files are damaged.
+
+**Btrfs.** A **subvolume** is like a directory that can be mounted on its own, with `mount -o subvol=NAME`. All subvolumes share the free space and have no fixed size.
+
+| Task or problem | What to do |
+| --- | --- |
+| Send a snapshot to another machine | `btrfs send -p OLD NEW \| ssh host btrfs receive /backup`. Both must be read-only (created with `-r`), and the old one must exist on both sides |
+| "No space left", but `df` shows some | Btrfs gives out space in big pieces, separately for data and for metadata. Look with `btrfs filesystem usage`, and collect half-empty pieces with `btrfs balance start -dusage=50 /mnt` |
+| A database is slow | Each change goes to a new place, so the file falls into many pieces. `chattr +C` on the empty directory switches this off for new files, together with their checksums |
+| A disk of a RAID 1 is missing, and it does not mount | `mount -o degraded`, then `btrfs replace start`, and at the end `btrfs balance` |
+
+**ZFS.** Three words, from the bottom to the top:
+
+- A **vdev** is a group of disks. Here lies the protection: a mirror, or `raidz` (similar to RAID 5).
+- A **pool** is made of one or more vdevs.
+- A **dataset** is a filesystem in the pool. All share the space.
+
+If **one** vdev is lost, the whole pool is lost. So `zpool add tank /dev/sdx` with a single disk is a dangerous mistake: from then on, everything depends on this one disk.
+
+| Command | Use |
+| --- | --- |
+| `zpool status` | The health. `READ`, `WRITE` and `CKSUM` count the errors of each disk. ZFS has already repaired them from the other half |
+| `zpool scrub tank` | Read and check everything |
+| `zpool clear`, `zpool replace` | Set the counters back. If the errors return, exchange the disk (and check the cable first) |
+| `zfs list -t snapshot`, `zfs list -o space` | What do the snapshots hold? |
+| `zfs destroy tank/data@monday` | Delete a snapshot |
+| `zfs rollback tank/data@monday` | Go back to it. Everything newer is lost |
+
+ZFS has its own cache, the **ARC**. `free` shows it as used memory. This is no fault: it becomes smaller when others need the space. `zfs_arc_max` sets a limit. For a database, set `recordsize` of its dataset to the size of its pages.
+
+**A filesystem as a normal program: FUSE.** Usually a filesystem is a part of the kernel. With **FUSE**, a normal program does this work, for example `sshfs` (files over SSH) or `ntfs-3g`. If it crashes, only this program ends, and a user needs no root to mount. But each access goes from the kernel to the program and back, so it is slower.
+
 
 #### TRIM: tell the disk what is free
 
 ```fact
-An SSD cannot simply write over old data.
-It has to erase a whole block first, and that takes much longer than reading.
-So it wants to know early what you no longer need. TRIM is like putting the empty cups on the counter, before the next guest is waiting.
+An SSD wears out by writing.
+Each cell can be erased only a limited number of times. So the disk constantly moves your data around inside, to use all cells equally. You never notice it.
+But it can only do this well if it knows which data you no longer need. And nobody tells it by itself.
 ```
 
 You delete a file of 10 GB. The filesystem only writes into its list: "these blocks are free". The disk does not know this. For an old spinning disk, it does not matter. For an **SSD**, it does.
@@ -1154,6 +1485,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You read `[U_]` with other eyes now, and you know which net catches which fall.
-The new disk is in. Beans must be switched off for this, and on again. You press the button. The fan starts. And then white letters on black: `You are in emergency mode`. Mira opens in 40 minutes.
+The new disk is here. The disks of beans sit inside the case, so for the change it must be switched off, and on again. You press the button. The fan starts. And then white letters on black: `You are in emergency mode`. Mira opens in 40 minutes.
 /linux/10-boot/ | Boot and recovery
 ```

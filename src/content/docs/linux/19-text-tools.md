@@ -12,7 +12,7 @@ coreutils 0.10, jq 1.8.1, rsync 3.5.2.*
 ```story
 Beans keeps a diary: one file, 400,000 lines.
 You want to know what happened last night at 3:14. "I print it for you," offers Mira. That would be about 8,000 pages.
-Instead, you type one short command and press Enter. After less than a second, two lines remain. The second one says: `03:14:07 coffee: finished`. "Finished with **what**?" asks Mira.
+Instead, you type one short command and press Enter. After less than a second, two lines remain. The second one says: `03:19:07 coffee: finished`. "Finished with **what**?" asks Mira.
 ```
 
 ```guess
@@ -46,6 +46,9 @@ row grep coffee
 seg 03:12 | gone | gray
 seg 03:14 | coffee, stays | green
 seg 03:15 | gone | gray
+row awk, second column
+seg 03:12 | gone | gray
+seg web | stays | green
 ```
 
 Each tool alone is small. The trick is to put them in a row. One gives its result to the next one:
@@ -107,7 +110,7 @@ the difference that beginners mix up most often.
 ## In depth
 
 The examples use the files of the lab. Run `setup.sh` from the [demo lab](#demo-lab) and `cd ~/lab-text`, and
-type along.
+type along. Some small examples use files with names of one letter, such as `c` or `t`. The lab makes them, too: they are in `~/lab-text-small`.
 
 ### find: which files?
 
@@ -181,6 +184,10 @@ $ find . \( -name '*.tmp' -o -name '*.bak' \) -print
 ```
 
 The first command reads as "`.tmp`, or (`.bak` and print)", so it prints one file only. Brackets keep the two names together. The shell also uses brackets, so write a backslash before each, and spaces around them. With `-delete`, the first form would leave files behind.
+
+**Symbolic links.** `find /srv -type l` lists all of them. `find /srv -xtype l` lists only the **broken** ones, whose target is gone.
+
+**The fast brother: `locate`.** `locate nginx.conf` answers at once, because it does not search the disk. It looks into a list that is rebuilt only from time to time. So it does not know new files, and it still shows deleted ones. `sudo updatedb` refreshes the list. The package is `plocate`. `find` is slower, but it looks at the real tree, now.
 
 #### Do something with each file
 
@@ -263,6 +270,26 @@ etc/app.conf.bak:db_port = 5432
 $ grep -rl 9090 .
 ./etc/app.conf.bak
 ```
+
+**Only yes or no.** `grep -q` prints nothing. It only sets the exit code, which is just right for scripts:
+
+```bash
+if grep -q '^deploy:' /etc/passwd; then
+  echo "The user exists."
+fi
+```
+
+**`binary file matches`.** The file contains bytes that are no text. `grep` then does not show the lines. `grep -a` treats it as text and shows them.
+
+**Compressed logs.** `zgrep PATTERN file.gz` searches without unpacking, and `zgrep -l PATTERN *.gz` lists the files that match.
+
+**Why does my `tail -f | grep | cut` show nothing?** Programs write line by line to a **terminal**. Into a **pipe**, they collect a big block first, because that is faster. So a filter in the middle holds the lines back. Tell it to send each line at once:
+
+```bash
+tail -f app.log | grep --line-buffered ERROR | cut -d' ' -f1
+```
+
+`sed` has `-u` for this. For other programs, write `stdbuf -oL` in front.
 
 #### Patterns
 
@@ -368,6 +395,8 @@ The name `grep` was once a command in an old editor.
 There, `g/re/p` meant: "**g**lobally, look for the **r**egular **e**xpression, and **p**rint the lines." People used it so often that it became a program of its own, in 1973.
 ```
 
+**Match it, but do not print it.** With `-oP`, `\K` throws away everything that was matched before it: `grep -oP 'user=\K\S+'` prints only `amy` from `user=amy`. `(?<=user=)\S+` does the same: it means "there must be `user=` in front".
+
 ### sed: change text
 
 `sed 's/OLD/NEW/'` replaces the first `OLD` in each line. `g` at the end replaces all:
@@ -455,6 +484,19 @@ $ sed -E 's/id=([0-9]+) time=([0-9]+)ms/\2 \1/' lg
 
 We took the two numbers out of each line and turned their order around. This is how you make a table from a log.
 
+**Add whole lines.** `a` adds a line **after** each match, and `i` **before** it:
+
+```bash
+sed '/^\[server\]/a port = 8080' app.conf      # after
+sed '/^\[server\]/i # changed by Mia' app.conf  # before
+```
+
+With `-i` in front, `sed` changes the file itself.
+
+**Turn it around.** `!` means "not": `sed '/^#/!d'` deletes every line that does **not** begin with `#`. Only the comments remain.
+
+**On a Mac, `sed` is another program.** macOS and the BSD systems have their own versions of `sed`, `date`, `ls` and others, with other options than the GNU tools on Linux. There, `sed -i` needs a value behind it: `sed -i '' 's/a/b/' file`. On Linux the same line fails. If a guide from the web does not work, trust the manual page of the machine in front of you.
+
 ### awk: columns and sums
 
 `awk` splits each line into columns. `$1` is the first, `$2` the second, `$NF` the last, and
@@ -509,7 +551,7 @@ db 5
 3. At the end, `for (k in sum)` goes through all names. The order is random, so add `| sort` if it matters.
 
 You can answer real questions with it: bytes per address from a web log, or memory per user from `ps`:
-`ps -eo user,rss | awk 'NR>1 {s[$1]+=$2} END {for (u in s) print s[u], u}' | sort -rn`.
+`ps -eo user,rss | awk 'NR>1 {s[$1]+=$2} END {for (u in s) print s[u], u}' | sort -rn`. (`rss` is the memory of a process, in KiB, so the result is in KiB, too.)
 
 | More | Does |
 | --- | --- |
@@ -517,6 +559,48 @@ You can answer real questions with it: bytes per address from a web log, or memo
 | `awk '$3 ~ /^10\./'` | Column 3 begins with `10.` |
 | `awk '{printf "%-6s %5d\n", $1, $2}'` | Output in columns. `%-6s` is text with 6 places from the left, and `%5d` a number with 5 places from the right |
 | `awk 'NR==5'`, `awk 'NF==0'` | Line 5, empty lines |
+
+**A value from the shell.** `awk` does not know the variables of the shell. Hand them over with `-v`:
+
+```bash
+limit=80
+awk -v limit="$limit" '$3 > limit' data.txt
+```
+
+Inside `awk`, a variable has **no** `$`. `$limit` would mean "the field with the number 80".
+
+**Numbers with a sign behind them.** `91%` is text for `awk`, and text is compared like words in a dictionary. `+0` turns it into a number:
+
+```bash
+df -P | awk 'NR>1 && $5+0 > 80 {print $6, $5}'
+```
+
+This lists all filesystems that are more than 80% full. `NR>1` skips the headline.
+
+**The separator of the output.** `-F:` sets only the separator for reading. As soon as you change a field, `awk` builds the line again, with spaces. `OFS` is the separator for the output:
+
+```bash
+awk 'BEGIN{FS=OFS=":"} $1=="mia"{$7="/bin/zsh"} {print}' passwd.copy
+```
+
+**Remove doubles without sorting.** This famous line prints each line only the first time:
+
+```console
+$ printf 'a\nb\na\nc\n' | awk '!seen[$0]++'
+a
+b
+c
+```
+
+`seen` is a table that counts each line. The first time, the count is 0. `!0` means "true", so the line is printed. After that it is 1, and "not 1" is false.
+
+**Two files at once.** `NR` counts all lines, and `FNR` starts again for each file. So `NR==FNR` is true only in the first file:
+
+```bash
+awk 'NR==FNR {ok[$1]; next} $1 in ok' allowed.txt all.txt
+```
+
+The first part puts the names of `allowed.txt` into a table, and `next` goes to the next line. The second part prints the lines of `all.txt` whose first field is in the table. A trap: if the first file is empty, the condition is true for the second one.
 
 ### sort, uniq, cut, tr, wc
 
@@ -571,12 +655,16 @@ First by column 2 as text, and inside each group by column 3 as a number (`n`).
 
 | Command | What it does |
 | --- | --- |
-| `sort -h` | Sorts sizes such as `10K`, `2M`: `du -sh * \| sort -h` |
+| `sort -h` | Sorts sizes such as `10K`, `2M`: `du -sh * \| sort -h` (`du -sh` prints the size of each directory, see [Files](/linux/02-files/)) |
 | `sort -u` | Sorts and removes repeated lines |
 | `wc -l` | Counts lines. `-w` counts words, `-c` bytes |
 | `tr a-z A-Z` | Changes letters to upper case |
 | `tr , '\n'` | Turns each comma into a new line |
 | `tr -s ' '` | Turns several spaces into one |
+
+**The other ways of `uniq`.** In a sorted list, `uniq -u` prints only the lines that occur **once**. `uniq -d` prints one copy of each line that occurs **several times**.
+
+**Sort a file that is bigger than the memory.** `sort` can do that. It writes sorted pieces to `/tmp` and puts them together at the end. If `/tmp` is too small, name another place: `sort -T /srv/tmp big.log`. `-S 8G` allows more memory, and `--parallel=4` uses four CPUs.
 
 ### xargs: from a list to a command
 
@@ -619,6 +707,16 @@ find . -name '*.txt' -print0 | xargs -0 -r ls -l
 `-r` runs nothing when the list is empty. Without it, `xargs` runs the command once without
 names, and `ls` then lists the current directory.
 
+**Several at the same time.** `-P 4` runs up to four commands side by side. `gzip` uses only one CPU, so this uses four:
+
+```bash
+find logs -name '*.log' -print0 | xargs -0 -P 4 -n 1 gzip
+```
+
+The same trick asks many servers at once: `xargs -P 5 -I{} ssh -n {} uptime < hosts.txt`.
+
+**`unmatched single quote`.** Without `-0`, `xargs` also treats quotes and backslashes in the names as special signs. A file such as `mia's list` then breaks the command. One more reason for `-print0` and `-0`.
+
 ### column, comm, paste, split, xxd
 
 Five small tools that save time:
@@ -656,6 +754,8 @@ $ echo hi | xxd
 ```
 
 On the left is the position, then the bytes in hexadecimal, then the text. `0a` is the end of the line. `0d0a` would be a Windows line ending.
+
+`comm` (and its relative `join`) needs **sorted** files. Otherwise the result is wrong, and it warns `file 1 is not in sorted order`. Sort them first: `comm <(sort a) <(sort b)`.
 
 ### diff, tar, rsync, curl, jq
 
@@ -750,7 +850,7 @@ Pictures, videos and files that are already compressed do not get smaller. Do no
 | Paths with `../`, or paths that begin with `/` | Files land outside of your directory, for example in `/etc/cron.d` |
 | A link that points to another place, and then a file "in" this link | The same in a hidden way |
 | Existing files | They are overwritten without a question |
-| Owners and set-UID bits | As **root**, `tar` keeps them. Then a program in your directory gives root rights to everybody |
+| Owners and set-UID bits | A program with the set-UID bit runs with the rights of its **owner**, whoever starts it ([Permissions](/linux/03-permissions/#special-bits)). As root, `tar` keeps owner and bit. Then a program in your directory gives root rights to everybody |
 | A small archive with 1000 GB of zeros | The disk is full |
 
 GNU `tar` stops the first kind by itself. We built such an archive:
@@ -905,6 +1005,118 @@ Why not `grep` and `cut`? JSON has no fixed lines. Today, the answer is one long
 
 `-r` prints plain text without quotes. `jq length FILE` counts the items in a list, here `3`. `jq .` prints any JSON nicely. Install it with `sudo apt install jq` if it is missing.
 
+#### More about compressed files
+
+`gzip file` **replaces** the file: `file` is gone, and `file.gz` is there. `gzip -k` keeps the original. `gunzip file.gz` (or `gzip -d`) unpacks.
+
+You can work with such a file without unpacking it:
+
+| Command | Does the same as |
+| --- | --- |
+| `zcat f.gz` | `cat` |
+| `zless f.gz` | `less` |
+| `zgrep WORD f.gz` | `grep` |
+
+To change something inside, let it run through a pipe into a new file:
+
+```bash
+zcat dump.gz | sed 's/oldname/newname/g' | gzip > new.gz
+```
+
+#### More about tar
+
+**Leave something out, and store short paths:**
+
+```bash
+tar -czf app.tgz --exclude='app/cache' --exclude='*.log' -C /srv app
+```
+
+`-C /srv` means: go to `/srv` first. The names in the archive then begin with `app/`, not with `srv/app/`.
+
+**Take out one single file.** Name it exactly as `tar -t` shows it:
+
+```bash
+tar -xzf backup.tgz -C /tmp etc/nginx/nginx.conf
+```
+
+**Copy a tree through a pipe.** As the name of the archive, `-` means "the standard output" when you pack, and "the standard input" when you unpack. So no archive ever lies on a disk:
+
+```bash
+tar -czf - /srv/app | ssh backup1 'tar -xzf - -C /restore'
+```
+
+**What plain `tar` forgets.** ACLs, SELinux labels and capabilities are extra notes on a file. Ask for them, when you pack **and** when you unpack:
+
+```bash
+tar --acls --selinux --xattrs --xattrs-include='*' -cpzf full.tgz /srv
+```
+
+**Who owns the files after a rescue?** `tar` stores the names of the owners. When root unpacks, it looks up each name in the running system. In a rescue system, `postgres` may have another number or not exist. `--numeric-owner` takes the stored numbers instead.
+
+**When something is wrong:**
+
+- `gzip -t file.tgz` tests an archive quickly.
+- A cut-off archive is not lost. Everything before the cut can still be unpacked. Only the last file is incomplete.
+- `file changed as we read it` with exit code 1: somebody wrote to a file while `tar` read it. For a log this does not matter. For a database the copy is worthless, so use its own backup tool or a snapshot. Exit code 2 is a real error.
+
+#### More about rsync
+
+**What `-a` does not copy.** Its name is *archive*, but three things are missing:
+
+| Option | Also keeps |
+| --- | --- |
+| `-H` | Hard links. Without it, each name becomes a full copy |
+| `-A` | ACLs |
+| `-X` | Extended attributes: SELinux labels, capabilities |
+| `-S` | Holes in sparse files |
+| `--numeric-ids` | The numbers of the owners instead of their names |
+
+So a complete move of a disk is `rsync -aHAXS --numeric-ids OLD/ NEW/`. Run it once while the programs still work. Then stop them, and run it again with `--delete`. The second run is short, because only the changes are left.
+
+**How does it decide what to copy?** If size and time are equal, it skips the file. A change that keeps both is missed. `-c` compares the content, but it must read every file completely, on both sides.
+
+**Another port or key** goes to ssh with `-e`:
+
+```bash
+rsync -a -e 'ssh -p 2222 -i ~/.ssh/backup_key' /srv/data/ bk@backup1:/srv/data/
+```
+
+**A backup for each day that looks complete.** With `--link-dest`, files that did not change become hard links to the backup of yesterday:
+
+```bash
+rsync -a --delete --link-dest=/backup/monday /srv/data/ /backup/tuesday/
+```
+
+Every day looks like a full copy, but costs only the changes. The price: all days share **one** real copy of each file. If this copy is damaged, it is damaged in all of them. So you still need a second disk.
+
+**Three details.** In `--exclude=/logs/`, the first `/` means the top of the copied tree, not the root of the system. Excluded files at the target are safe from `--delete`, unless you add `--delete-excluded`. And only over a network does `rsync` send just the changed parts of a file. On one machine it copies whole files. `--inplace` writes into the existing file instead of a new one; this saves space, but until the end the file is half old and half new.
+
+#### More about curl
+
+| Option | Effect |
+| --- | --- |
+| `-C - -O URL` | Continue a broken download. The server must allow it (it answers with status 206) |
+| `--retry 5` | Try again after an error that may pass, five times |
+| `--retry-connrefused` | Also if nobody listens yet |
+| `--connect-timeout 10` | At most 10 seconds for the connection |
+| `-m 60` | At most 60 seconds for **everything** |
+
+#### More about jq
+
+```bash
+jq '.servers[0].name' f.json         # the first item: lists begin with 0
+jq '.servers[-1]' f.json             # the last one
+jq -r '.[] | [.name, .cpu] | @csv' f.json    # lines for a spreadsheet
+jq --arg h "$host" '.[] | select(.name == $h)' f.json
+jq -s 'length' lines.json            # many single objects: read them as one list
+```
+
+- `--arg h "$host"` hands over a value of the shell as text. Never glue it into the filter yourself: a quote in it would break everything.
+- `-s` (*slurp*) holds everything in memory, so be careful with huge files.
+- A field that does not exist gives `null`, and the exit code is still 0. `jq -e` ends with an error for `null` and `false`. That is what a script needs.
+- `.port // 80` means "80, if there is no port". A trap: it also takes 80 if the value is `false`. To ask whether a field exists, use `has("port")`.
+- `parse error` means: this was no JSON. Look at the text. Often it is an error page in HTML.
+
 ## Worked example
 
 **Problem:** "Which parts of the application have errors, and how many?"
@@ -937,7 +1149,7 @@ the output is right again. The last step that you removed contains the fault.
 Files are in
 [`labs/linux/19-text-tools`](https://github.com/prasaisushant/learn/tree/main/labs/linux/19-text-tools).
 
-1. `./setup.sh`, then `cd ~/lab-text`. Expected: `Lab ready in /home/you/lab-text`.
+1. `./setup.sh`, then `cd ~/lab-text`. Expected: `Lab ready in /home/you/lab-text and /home/you/lab-text-small`.
 2. `find . -type f -empty`. Expected: `./data/empty.txt`.
 3. `grep -c INFO logs/app.log`. Expected: `4`.
 4. `sed '/^#/d' etc/app.conf`. Expected: the settings without the two comment lines.
@@ -985,7 +1197,7 @@ All of them use `~/lab-text`.
 7. `grep -w port etc/app.conf`, or `grep '^port' etc/app.conf`.
 8. It compares characters, and `1` comes before `2`. Use `sort -n`.
 9. The shell replaced `*.log` with several names from the current directory, so `find` received too many arguments. Write `'*.log'`.
-10. Use logrotate if you can. If not: print the list first, limit the path and use `-type f`, test on one server, then roll out in steps, and log what was deleted.
+10. Use logrotate if you can (a tool that renames and deletes old logs, see [Logs](/linux/08-logs/)). If not: print the list first, limit the path and use `-type f`, test on one server, then roll out in steps, and log what was deleted.
 11. When the separator is several spaces, or when you need a condition or a sum.
 12. `less` opens it without reading it all. Use `tail`, or `grep -m 20` to stop after 20 matches. Better, copy a part to another machine.
 

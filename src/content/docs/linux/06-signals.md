@@ -18,7 +18,7 @@ Always the last one. Mira has begun to suspect the guests. You look into Tom's s
 - It ends a program
 + It sends a message
 - It deletes a program from the disk
-! `kill` knows more than 60 different messages, and most of them kill nobody. One means "read your settings again", another one "take a break". The name is one of the great misunderstandings of Linux.
+! `kill` knows more than 60 different messages. A program can react to nearly all of them in its own way: many services take one as "read your settings again", and another one means "take a break". Only if the program has no answer of its own do most of them end it. The name is one of the great misunderstandings of Linux.
 ```
 
 ## The basics first
@@ -95,9 +95,7 @@ flowchart LR
 
 ### What a signal is, in plain words
 
-Imagine a colleague who works with headphones on. You cannot talk to them, but you can tap them on the
-shoulder. The tap says only "stop, please" or "look at your list again". It carries no text. What happens next depends
-on the colleague.
+Remember the colleague with the headphones and the tap on the shoulder. The tap says only "stop, please" or "look at your list again". It carries no text. What happens next depends on the colleague.
 
 A signal is this tap. It is a **number** that the kernel gives to a process. It has no message with it, only its number.
 
@@ -372,6 +370,8 @@ For the normal signals (1 to 31), the kernel notes only "there is one". So three
 signals.** The real-time signals (34 to 64) wait in a queue, and all of them arrive. This matters for `SIGCHLD`:
 one signal can stand for several finished children, so a good parent collects **all** of them each time.
 
+**A parent that wants no news.** If a program sets `SIGCHLD` to "ignore" itself, the kernel throws the exit codes of its children away at once. Then there are no zombies. The price: the parent never learns how its children ended.
+
 ### Read the settings of a process
 
 You will see a riddle like `SigIgn: 0000000000004006`. It is only a row of light switches:
@@ -534,6 +534,8 @@ handler then uses the same list or lock, the program breaks or hangs. In C, only
 **Interrupted system calls.** A signal also wakes a program that waits in a system call, such as `read`. The call may then return the error `EINTR`
 ("interrupted"). Good programs simply try again. In `strace`, you see it as `ERESTART...` or `EINTR`, and it is normal.
 
+**A signal in the middle of a call.** A program waits in `read`, and a signal arrives. After the handler, the call ends with the error `EINTR` ("interrupted"), and the program must try again. With the flag `SA_RESTART`, the kernel does this by itself.
+
 ### Children, `exec`, and what they inherit
 
 When a program starts another one, two things happen (see [Processes](/linux/05-processes/)). The settings travel like this:
@@ -577,6 +579,8 @@ $ ps -o pid,stat,cmd -p 2872
 ```
 
 Without `nohup`, the same signal ended the process with code 129.
+
+**Where does the output of `nohup` go?** If it would go to a terminal, `nohup` puts it into the file `nohup.out` in the current directory. If you may not write there, the file is in your home directory.
 
 ### Groups, sessions and the terminal
 
@@ -641,6 +645,8 @@ $ jobs -l
 **Ctrl+C does not stop a loop?** In `for f in *; do convert "$f"; done`, Ctrl+C goes to `convert` **and** to Bash. If `convert` handles the signal and ends normally,
 Bash thinks that the program had a reason and continues with the next file. Hold Ctrl+C, or press Ctrl+Z and then `kill %1`.
 
+**A session of its own.** `setsid ./job` starts a program in a **new** session without a terminal. The Ctrl+C and the `SIGHUP` of your terminal no longer reach it. A simple `&` does less: the job runs in the background, but it stays in the session of your terminal.
+
 ### What `systemctl stop` does
 
 You need three words from the [next page](/linux/07-systemd/). A **service** is a program that systemd starts and watches. Its settings are in a **unit file**, in a part that begins with `[Service]`. To change one, type `sudo systemctl edit NAME`, write `[Service]` and the setting below it, save, and run `sudo systemctl restart NAME`. If this is new for you, read this section now for the idea, and do exercises 6 and 11 after the next page.
@@ -687,12 +693,12 @@ ExecMainStatus=10
 
 ```scene
 title The receptionist who tells nobody
-s gear 0,0.6 "systemd" "stop!"
+s gear 0,0.6 "docker stop" "stop!"
 w terminal 50,0.6 "start.sh" "the wrapper"
 p gear 100,0.6 "Program" "saves orders"
-step systemd wants to stop the service and taps the first process. That is only the small start script. | s>w "TERM" blue | hi w
+step Docker wants to stop the container and taps only process number 1. That is only the small start script. | s>w "TERM" blue | hi w
 step The script does not pass it on. The real program knows nothing and goes on working. | | hi p
-step After 90 seconds, systemd loses its patience. | s>w>p "KILL" red | hi p
+step After 10 seconds, Docker loses its patience. | s>w>p "KILL" red | hi p
 step With one word, `exec`, the script **becomes** the program. Nobody stands in between any more. | s>w>p "TERM" green | hi p
 ```
 
@@ -703,7 +709,17 @@ Many services start through a small script:
 python3 app.py
 ```
 
-There are two processes. Bash waits, and Python is its child. If `SIGTERM` goes only to Bash, Python never hears of it. It is like
+There are two processes. Bash waits, and Python is its child. When does `SIGTERM` go **only** to Bash?
+
+| Case | Who gets SIGTERM | What happens |
+| --- | --- | --- |
+| A normal systemd service (`KillMode=control-group`) | Every process | Python gets it, too. No problem |
+| systemd with `KillMode=mixed` | Only the first process | Bash ends at once, and systemd sends SIGKILL to the rest directly after it |
+| systemd with `KillMode=process` | Only the first process | Bash ends, and Python simply goes on without a parent |
+| `docker stop` | Only number 1 in the container | Number 1 ignores signals that it does not handle. After 10 seconds, everything is killed |
+| `kill PID` by hand | Only this process | Bash ends, and Python goes on without a parent |
+
+If `SIGTERM` goes only to Bash, Python never hears of it. It is like
 telling the receptionist to go home while the office behind keeps working. Later, somebody switches off the light (`SIGKILL`).
 
 The repair is one word:
@@ -817,7 +833,7 @@ If the sender is the kernel, look for the out-of-memory killer with `sudo journa
 **Problem:** a service takes exactly 90 seconds to stop. Why?
 
 1. **The number is a hint.** 90 seconds is the default of `TimeoutStopSec`. So `SIGTERM` had no effect, and `SIGKILL` ended the service.
-2. **Confirm it in the log:** `journalctl -u app -n 20` shows `State 'stop-sigterm' timed out. Killing.`
+2. **Confirm it in the log:** `journalctl -u app -n 20` (`-u` picks the service, `-n` the number of lines, see [Logs](/linux/08-logs/)) shows `State 'stop-sigterm' timed out. Killing.`
 3. **Which processes are there?** `systemd-cgls -u app.service` shows only one, `python3 app.py`. So there is no wrapper.
 4. **What does it do with 15?** `grep -E 'SigIgn|SigCgt' /proc/PID/status` shows `SigCgt: ...4002`. Bit value 4000 is signal 15. So a handler exists.
 5. **Then the handler hangs.** `sudo strace -f -p PID` during the next stop ends with `connect(5, {sa_family=AF_INET, sin_port=htons(5432), ...`. `connect` opens a network connection, `AF_INET` means IPv4, and 5432 is the port. This is the usual port of the database PostgreSQL.
@@ -1006,7 +1022,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 2. *Walk me through stopping a pod.* Strong answer: terminating, endpoints in parallel, preStop, SIGTERM to PID 1, grace period, SIGKILL. ([Kubernetes](#what-kubernetes-does-when-it-stops-a-pod))
 3. *Why did my handler not run?* Strong answer: wrapper shell, KillMode, PID 1 rules, SIGKILL from a timeout or OOM. ([The checklist](#a-signal-does-not-work-the-checklist))
 4. *How would you prove that a process ignores SIGTERM?* Strong answer: `SigIgn` in `/proc`, decoded, or `strace -e trace=signal`. ([Read the settings](#read-the-settings-of-a-process))
-5. *How do you design shutdown for a queue worker?* Strong answer: stop taking work, finish or return the current item, idempotent processing, time limit. ([Handle signals in a program](#handle-signals-in-a-program))
+5. *How do you design shutdown for a queue worker?* Strong answer: stop taking work, finish or return the current item, processing that does no harm if it runs twice (**idempotent**), time limit. ([Handle signals in a program](#handle-signals-in-a-program))
 
 ## Cheat sheet
 

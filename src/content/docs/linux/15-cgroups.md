@@ -9,7 +9,7 @@ sidebar:
 
 ```story
 The guilty one is alive. The innocent one is dead.
-Lena's report ate 5 GB. When beans had no memory left, the kernel had to choose somebody. It chose the largest program that it could find at that moment: the database with all the orders.
+Lena's report ate 5 GB, spread over three processes. When beans had no memory left, the kernel had to choose somebody. It looks at single processes, and the largest one at that moment was the database with all the orders.
 "That is unfair," says Lena. It is. The kernel had only one second and no idea what is important to you. **Nobody had told it.** On this page, you tell it.
 ```
 
@@ -27,12 +27,12 @@ Without limits, all programs live in one flat with one fridge. Whoever is quicke
 
 ```scene
 title Without walls, and with them
-r chart 0,1 "Report" "always hungry"
-d db 0,2.1 "Database" "important"
+r chart 0,1 "Report" "3 processes"
+d db 0,2.1 "Database" "1 process, 2.1 GB"
 g lock 48,0 "Limit" "2 GB"
 m chip 100,1 "Memory" "8 GB"
 step No limits: the report takes and takes. | r>m "5 GB" red | hi r
-step Now the database wants a little. Nothing is left. The kernel must end somebody, and it takes the largest one. | d>m "1 page" blue ; m>d "no: killed" red | hi d
+step Now the database wants a little. Nothing is left. The kernel must end somebody. It looks at **single** processes, and the largest one is the database. | d>m "1 page" blue ; m>d "no: killed" red | hi d
 step With a limit: the report has 2 GB, and not one byte more. | r>g>m "2 GB" orange | hi g
 step If it wants more, **it** is ended, and nobody else. The database notices nothing. | g>r "stop" red ; d>m "fine" green | hi g,d
 ```
@@ -58,7 +58,7 @@ Two numbers are enough for the beginning: `MemoryMax` and `CPUQuota`. Read [The 
 ## Why this matters
 
 A Java service in a container is killed every few hours. The application log ends
-in the middle of a line and shows no error. The team raises the heap size, and now
+in the middle of a line and shows no error. The team raises the heap size (the memory that Java may use for its data), and now
 it is killed more often. The kernel ended it for passing the container's memory
 limit, and a larger heap only reached the limit sooner.
 
@@ -198,6 +198,14 @@ $ systemctl status batch.slice
 ```
 
 All services in `batch.slice` **together** get 300 MB and half a CPU. A dash in the name means a level: `lab-batch.slice` lies inside `lab.slice`.
+
+**By hand.** A group gives its children the right to a controller with a `+`:
+
+```bash
+echo +memory | sudo tee /sys/fs/cgroup/mygroup/cgroup.subtree_control
+```
+
+If this says `Device or resource busy`, there are processes in the group itself. The rule is: a group either has processes, **or** it hands controllers to its children. Move the processes into a child first. A box holds either things or smaller boxes, not both.
 
 ### Files that matter
 
@@ -344,14 +352,16 @@ throttled_usec 5548811
 | **`nr_throttled`** | In how many of them it used up its quota and had to stop. Here 74 of 75 |
 | `throttled_usec` | How long it stood still: 5.5 seconds |
 
-When the quota is used up, **all**
-threads of the group wait for the next period. Now calculate for a web server with 8 threads and a quota of 100% (one CPU):
+When the quota is used up, **all** threads of the group wait for the next period. Now calculate for a web server with 8 threads and a quota of 100% (one CPU):
 
+1. A request arrives. The 8 threads share the work, and each of them needs 15 ms of CPU time.
 2. Together they need 120 ms of CPU time for it. After 12.5 ms, they have used 8 × 12.5 = 100 ms, and the quota is empty.
 3. All stand still for 87.5 ms, until the next period begins.
 4. Then they need 2.5 ms more. The user waits 102.5 ms for something that needs 15 ms without a quota. And the graph says "CPU 40%", because the average over a minute is low.
 
 `nr_throttled` in `cpu.stat` shows it. A percentage of `nr_throttled` / `nr_periods` above about 5% is worth a look. The solution is a higher quota, fewer threads, or only a weight.
+
+**Why does `Nice=` do so little?** The CPU is divided in two steps. First **between the groups**, by their weight. Then, **inside** a group, by the nice value. Two services are in two groups. So their nice values never meet. Use `CPUWeight=` or `CPUQuota=` between services.
 
 ### Memory: what counts
 
@@ -371,7 +381,7 @@ This explains a frequent worry: "The container is at 95% of its limit!" If most 
 
 There are two limits, like the yellow and the red light:
 
-- **`memory.high`** (yellow): above this, the kernel slows the group down and reclaims memory hard. Nothing is killed. The service becomes slow, and you have time to react.
+- **`memory.high`** (yellow): above this, the kernel slows the group down and **reclaims** memory hard (it takes it back: it throws away cached files and moves data to swap). Nothing is killed. The service becomes slow, and you have time to react.
 - **`memory.max`** (red): if reclaim cannot keep the group below this, the out-of-memory (OOM) killer ends a process **in this group**. Others are not touched.
 
 A good practice is to set `MemoryHigh` about 10 to 20% below `MemoryMax`, and an alert on the counter `high` in `memory.events`.
@@ -403,7 +413,7 @@ title One second in the life of the kernel
 k shield 45,0 "Kernel" "no memory left"
 a gear 0,1.2 "sshd" "9 MB"
 b db 45,1.2 "postgres" "2.1 GB"
-c chart 100,1.2 "report" "1.9 GB"
+c chart 100,1.2 "report" "3 x 1.7 GB"
 step Somebody needs a page. Nothing is free, and nothing can be thrown away. | | hi k
 step The kernel gives points to all: mostly by size. | k>a "few" gray ; k>b "most" red ; k>c "many" orange | hi b
 step It takes the one with the most points. No question, no goodbye: SIGKILL. | k>b "killed" red | hi b
@@ -457,7 +467,7 @@ oom-kill:constraint=CONSTRAINT_MEMCG,...,oom_memcg=/system.slice/lab-eat.service
 Memory cgroup out of memory: Killed process 42824 (python3) total-vm:223860kB, anon-rss:30552kB, file-rss:6912kB, shmem-rss:0kB, UID:0 pgtables:136kB oom_score_adj:0
 ```
 
-The table under `Tasks state` has one line for each process in the group. `rss` is counted in pages of 4 KB: `rss_anon` is 7638 pages, and 7638 × 4 = 30552 KB. This is exactly the `anon-rss` in the last line, and just above our limit of 30 MB (30720 KB with the memory that the kernel needs for the group). `total_vm` is the reserved size, also in pages. `swapents` is what is in swap, and `name` is the program. With several processes, look for the largest `rss_anon`: this one used the memory.
+The table under `Tasks state` has one line for each process in the group. `rss` is counted in pages of 4 KB: `rss_anon` is 7638 pages, and 7638 × 4 = 30552 KB. This is exactly the `anon-rss` in the last line. It is just **below** our limit of 30 MB (30720 KB). But the memory of the kernel for this group counts, too, for example 136 KB of page tables. Together they reach the limit. `total_vm` is the reserved size, also in pages. `swapents` is what is in swap, and `name` is the program. With several processes, look for the largest `rss_anon`: this one used the memory.
 
 **A killer in user space.** The kernel acts only at the very last moment, when everything is already slow. **systemd-oomd** acts earlier. It watches the memory pressure and the swap of whole groups, and kills a **whole group**. Ubuntu Desktop uses it. On our server, it is not installed (package `systemd-oomd`).
 
@@ -466,6 +476,16 @@ The table under `Tasks state` has one line for each process in the group. `rss` 
 - Its kills are **not** in the kernel log. Search with `journalctl -u systemd-oomd`, where a line says that a group was killed because of memory pressure or swap. So if a service died with SIGKILL and `journalctl -k -g oom` is empty, look there.
 
 (We did not run it. This part follows its manual.)
+
+**One process of the service was killed. What happens to the others?** `OOMPolicy=` decides:
+
+| Value | Effect |
+| --- | --- |
+| `stop` | The usual default: systemd stops the whole service cleanly |
+| `continue` | Only a line in the log. The rest goes on |
+| `kill` | The kernel ends all processes of the group at the same time |
+
+**Earlier than the kernel: `systemd-oomd`.** It watches the pressure of a group. If it stays above a limit for some time, it ends the group before the whole machine stands still. `ManagedOOMMemoryPressureLimit=60%` sets the limit.
 
 ### Swap
 
@@ -492,7 +512,7 @@ user.slice/user-1000.slice                      21      -     1.4G        -     
 system.slice                                    65      -   290.3M        -        -
 ```
 
-The columns are the name of the group, the number of processes and threads, the CPU in percent, the memory, and what it reads and writes per second. `/` is everything. A `-` means that this is not measured.
+The columns are the name of the group, the number of processes and threads, the CPU in percent, the memory, and what it reads and writes per second. `/` is the whole machine. Its memory is counted in another way: without the file cache that can be given back. The groups below it count their cache. So `user.slice` can show more than `/`. A `-` means that this is not measured.
 
 For a single command, `systemd-run` creates a temporary service with limits. `-p` sets a property:
 

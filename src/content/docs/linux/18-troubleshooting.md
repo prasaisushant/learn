@@ -41,7 +41,7 @@ step Two questions, and only **one** place is left. | | hi d
 The whole method fits on a note that you can stick to your screen:
 
 ```boxes
-title Seven steps
+title Eight steps
 row Understand
 seg 1 Symptom | what exactly? | blue
 seg 2 Change | what is new? | blue
@@ -52,6 +52,7 @@ seg 5 Test | one cheap one | orange
 row Finish
 seg 6 Repair | the cause | green
 seg 7 Check | as the user | green
+seg 8 Write | cause, prevention | green
 ```
 
 :::tip[First visit?]
@@ -172,7 +173,7 @@ journalctl --since '2 hours ago' -p warning           # new warnings
 - Bad, you have lost time
 + Very good, you have crossed out half of the possibilities
 - It means nothing
-! Whoever only looks for proof of their own idea finds some, always. So choose a test that could **prove you wrong**. If it cannot do so, you have something that you can rely on.
+! Whoever only looks for proof of their own idea finds some, always. So choose a test that could **prove you wrong**. If the idea survives such a test, you can rely on it.
 ```
 
 Say it as a sentence that can be wrong: "The service cannot write, because the
@@ -337,6 +338,17 @@ EDAC MC0: 1 CE memory read error on CPU_SrcID#0_Channel#1_DIMM#0
 
 The line names the place: memory controller 0, channel 1, module (DIMM) 0. So plan to replace exactly this module in the next days, count the errors (`ras-mc-ctl --summary` from the package `rasdaemon`), and move important services away. Computers without ECC show no message at all. There, `memtest86+` from the GRUB menu tests the memory. *(The line is an example from the documentation style of the kernel. We have no broken memory here.)*
 
+**Two messages that people mix up:**
+
+| Message | Meaning |
+| --- | --- |
+| `soft lockup - CPU#2 stuck for 22s!` | A **CPU** works in the kernel without a break and lets nobody else in. A mistake in a driver. In a virtual machine: the host gave it no time |
+| `task X blocked for more than 120 seconds` | A **task** sleeps and waits, usually for a disk or for NFS |
+
+The first one works too much, and the second one cannot work at all.
+
+**Too hot?** `sensors` (package `lm-sensors`) shows temperatures and fans. On a server, `sudo ipmitool sensor` asks the BMC. If a CPU is too hot, it slows itself down. This is called **throttling**.
+
 ### Errors and their first suspects
 
 | Error text | First suspects | Page |
@@ -358,9 +370,9 @@ The line names the place: memory controller 0, channel 1, module (DIMM) 0. So pl
 ```story
 `df -h`: `/` is 100% full. `findmnt /mnt/backup`: nothing. The backup disk is not there. **Again.**
 You remember. In the back room lies the cable, beside a vacuum cleaner. Last time, you plugged the disk in again and were content. That was a workaround. The cause was still there: a script that never asks whether its disk exists, and a `nofail` that says nothing.
-This time, you do three things. You delete tonight's wrong copy, and the shop is back at 3:41. You plug the disk in. And you write **one line** at the top of the script:
-`mountpoint -q /mnt/backup || { echo "backup disk missing" >&2; exit 1; }`
-`mountpoint -q` asks without a word: "Is something mounted here?" If not, the script stops, and says so. This was the repair.
+This time, you do four things. You delete tonight's wrong copy, and the shop is back at 3:41. You plug the disk in. You turn the old `$OLD/*` into `"${OLD:?}"/*`, so that an empty word can never delete everything. And you write **one line** at the top of the script:
+`mountpoint -q /mnt/backup || { logger -t backup -p user.err "backup disk missing"; exit 1; }`
+`mountpoint -q` asks without a word: "Is something mounted here?" If not, `logger` writes an error into the journal, and the script stops. A simple `echo` would not be enough: cron throws the output away if the server has no mail. And your monitoring now looks each morning for the line "backup finished". If it is missing, your phone rings. **This** was the repair.
 ```
 
 - **Workaround:** restores service, and the cause remains. Good in an outage, if you record it.
@@ -405,6 +417,8 @@ Prevention:  The script checks the mount and fails loudly. Alert at 80% disk use
 
 Not one word about the person with the vacuum cleaner. A cable that one can pull out by accident **will** be pulled out. The fault is a system that says nothing about it.
 
+A second example, from another shop:
+
 ```text
 Impact:      Orders failed for 24 minutes for all users.
 Cause:       A metrics job filled the data volume and kept a deleted file open.
@@ -440,6 +454,15 @@ The two parts that people forget:
 During the change, one person types and another one reads the plan aloud. Do not add a small extra change. Afterwards, write down what was different from the plan.
 
 A small change needs only a small plan. But the questions "what if it fails?" and "how do I know that it worked?" are free, so always ask them.
+
+**Not on Friday afternoon.** If something breaks slowly, you will notice it when nobody is there. Change things in the morning, when everybody is awake and the next day is a working day.
+
+**Two ways to change a server:**
+
+| Way | Gain | Price |
+| --- | --- | --- |
+| **In place**: change the running one | Simple. Good for small changes and for servers with a lot of data | The way back is work |
+| **Blue/green**: build a second one beside it, test it, then send the guests there | The way back takes a second: send them back | Everything twice, and both must share the data |
 
 ### Working while others watch
 
@@ -689,7 +712,8 @@ A postcard lies in the letter box. A beach, and on the back a handwriting that y
 "Dear unknown successor! Mira writes that beans is still alive. I am glad. You surely want to know why **3:14**. Two reasons.
 The serious one: at 3:00, everybody starts their jobs, all over the world. At 3:14, it is quiet. And in a long log, you find such an odd minute at once.
 The true one: 3.14. **Pi.** I found it funny.
-PS: Have you ever switched it off? Tom"
+PS: And why never switch it off? Because I was never sure that everything comes back by itself. Tom"
+You think of the thunderstorm, of the missing `enable`, of the morning with the emergency mode. Tom was right. But today, beans comes back by itself. You have tried it. Twice.
 You laugh so loudly that Mira comes out of the kitchen. Then you take the old yellow note from the server. You turn it over, and write the first line of real documentation that beans has ever had.
 ```
 

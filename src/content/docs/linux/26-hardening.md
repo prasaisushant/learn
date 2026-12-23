@@ -10,7 +10,7 @@ sidebar:
 
 ```story
 11,000 strangers rattle at the door every night.
-That is normal. You put a server on the internet, and after a few minutes, somebody tries the handle. They are programs, they do not mean you. But 40 of the attempts used the name `tom`.
+That is normal. You put a server on the internet, and somebody tries the handle. They are programs, they do not mean you. But 40 of the attempts used the name `tom`.
 You look: the account still exists. It may still use `sudo`. In its `authorized_keys` lie three keys. One of them has the comment `tom@old-laptop`. Tom sold this laptop last year. **Where is it now?**
 ```
 
@@ -109,6 +109,8 @@ Two more ideas return in every section:
 
 Start with the question "what do I have, and who wants it?" A test machine without data needs less than a database with customers.
 
+**Why so few rights?** Because of the day when something goes wrong. If a person makes a mistake, or somebody breaks into a program, the damage is only as big as the rights of this person or program. The employee with the key for the coffee machine cannot empty the safe, not even by accident. This is called **least privilege**.
+
 
 ### 1. Fewer doors
 
@@ -162,15 +164,26 @@ For machines that must not restart often, **Livepatch** (part of Ubuntu Pro) and
 
 How can you repair a kernel that is running? The patch is a module with a corrected version of **one function**. The kernel changes the beginning of the old function into "go there instead". In plain words: the wrong page stays in the book, and a note on it says "read page 312". This works only for selected security holes in single functions. It does not bring a new version of the kernel, and it does nothing for OpenSSL or glibc, which are not in the kernel. So still plan a restart every few months.
 
+**Which packages want the restart?** `cat /var/run/reboot-required.pkgs` lists them. By default, Ubuntu does not restart by itself. If a machine may do this at night, write into `/etc/apt/apt.conf.d/52my-reboot`:
+
+```text
+Unattended-Upgrade::Automatic-Reboot "true";
+Unattended-Upgrade::Automatic-Reboot-Time "04:00";
+```
+
+**The CPU needs updates as well.** Inside the CPU there is a small program, the **microcode**. Some security holes can be repaired only there. The packages are `intel-microcode` and `amd64-microcode` (on Red Hat `microcode_ctl`). The CPU forgets the new code when the power goes off. So it is loaded again at every start, very early, out of the initramfs. `grep -m1 microcode /proc/cpuinfo` shows the version.
+
 ### 3. Accounts and passwords
 
 ```bars
-title How long does a computer need to guess? A rough picture: each character more multiplies the time
-8 small letters | 4 | minutes or less | red
-10 mixed characters | 30 | years | orange
-4 random words and more | 65 | very long | green
-SSH key | 100 | nobody lives that long | green
+title Somebody has stolen a badly protected list. How long until a password in it is guessed?
+8 random small letters | 4 | seconds | red
+4 random words | 25 | hours | orange
+10 random mixed characters | 50 | about 20 years | green
+6 random words | 75 | thousands of years | green
 ```
+
+We calculated this with 100 billion tries per second, against a **fast** hash. Linux uses a slow one on purpose (see below), so there it takes much longer. "Random" is important: a word with a year behind it falls in the first minute, however long it is. And an SSH key cannot be guessed at all.
 
 Each line in `/etc/shadow` has nine fields, separated by `:`:
 
@@ -200,7 +213,7 @@ Last password change					: Dec 22, 2026
 Password expires					: Mar 22, 2027
 ...
 $ sudo passwd -S mia
-mia L 2026-12-22 0 90 7 -1
+mia P 2026-12-22 0 90 7 -1
 ```
 
 After the name: `L` means locked, `P` a usable password, and `NP` no password. Then come the date of the last change, and the fields 4 to 7. `-1` means "not set". For somebody who stays until a certain day, use
@@ -245,6 +258,26 @@ It is read from left to right: first the local files, then the dynamic users of 
 
 **Kerberos** often belongs to such a directory. You type your password once, and a central server gives you a **ticket** with a time stamp. You show this ticket to all other servers, so the password never travels to them. This is why the clocks must agree: with a difference of more than 5 minutes, every ticket looks old or false.
 
+**Two commands that look alike:**
+
+| Command | Effect |
+| --- | --- |
+| `sudo chage -d 0 lena` (or `sudo passwd -e lena`) | The **password** is old. At the next login, Lena must choose a new one |
+| `sudo chage -E 0 tom` | The **account** is closed. Tom cannot log in at all |
+
+`-d` sets the day of the last change. Day 0 is 1 January 1970, so the password counts as very old:
+
+```console
+$ sudo chage -l q1
+Last password change                                    : password must be changed
+Password expires                                        : password must be changed
+Password inactive                                       : password must be changed
+```
+
+**A new rule does not change old accounts.** `PASS_MAX_DAYS`, `PASS_MIN_DAYS` and `PASS_WARN_AGE` in `/etc/login.defs` are only a form that is copied when an account is **created**. For everybody who is already there, use `sudo chage -M 365 lena`.
+
+**Is the list in order?** `sudo pwck -r` checks `/etc/passwd` and `/etc/shadow` and changes nothing: do all lines have the right number of fields, do the home directories and shells exist? `grpck` does the same for groups.
+
 ### 4. PAM: who asks for the password?
 
 ```scene
@@ -253,9 +286,9 @@ a terminal 0,0 "ssh"
 b crown 0,1.1 "sudo"
 c pc 0,2.2 "login"
 p list 50,1.1 "PAM" "goes down a list"
-x lock 100,0 "Password right?" "pam_unix"
-y clock 100,1.1 "Too many tries?" "pam_faillock"
-z phone 100,2.2 "Code right?" "second factor"
+y clock 100,0 "Too many tries?" "pam_faillock, optional"
+x lock 100,1.1 "Password right?" "pam_unix"
+z phone 100,2.2 "Code right?" "optional"
 a -- p
 b -- p
 c -- p
@@ -420,6 +453,46 @@ Do not lock forever. Otherwise, anybody who
 knows a user name can lock that person out. To undo everything: `sudo pam-auth-update --disable faillock
 faillock_notify`.
 
+**With a key, PAM is only half asked.** `sshd` checks the key itself. It skips the `auth` lines of PAM. `account` and `session` still run. So:
+
+- An account that has expired (`chage -E`) is refused, also with a key.
+- `faillock` or a code from the phone in `auth` does **nothing** for a login with a key.
+
+**The danger of `sufficient`.** If such a line succeeds, all later lines of this kind are skipped. If it fails, PAM simply goes on. So a check that stands **behind** a `sufficient` line may never be asked. Put it in front.
+
+**A typing mistake can lock everybody out.** If PAM cannot load a module, it writes `unable to dlopen` and `adding faulty module` into the log. The line then counts as failed. With `required`, nobody gets in any more. So keep a root shell open while you change PAM.
+
+**Three small modules:**
+
+| Module | Use |
+| --- | --- |
+| `pam_nologin` | If the file `/etc/nologin` exists, only root may log in. The others see the text of the file. Sessions that are open stay open. Good for maintenance |
+| `pam_wheel` | `auth required pam_wheel.so use_uid group=admins` in `/etc/pam.d/su`: only this group may use `su` |
+| `pam_access` | Rules in `/etc/security/access.conf`, who may come from where |
+
+The rules of `pam_access` are read from top to bottom, and the first match decides:
+
+```text
++:ops:10.0.0.0/8
+-:ALL:ALL
+```
+
+The group `ops` may come from the internal network, and everybody else is refused. The other way round, nobody could log in.
+
+**Good passwords: the strange minus sign.** In `/etc/security/pwquality.conf`:
+
+| Line | Meaning |
+| --- | --- |
+| `minlen = 14` | At least this long |
+| `dcredit = -1` | **At least one** digit. The minus means "demand" |
+| `ucredit = -1` | At least one capital letter |
+| `dcredit = 1` | Something else: a digit gives one extra **point** towards the length |
+| `difok = 5` | At least five characters must be different from the old password |
+
+**No old passwords.** `pam_pwhistory` with `remember=5` refuses the last five. Clever people then change it six times in one minute, to get back to the old one. `chage -m 1` stops this: at least one day between two changes.
+
+**The lock survives a restart, or not.** `faillock` keeps its notes in `/run`, so they are gone after a restart. `dir = /var/lib/faillock` in `/etc/security/faillock.conf` keeps them.
+
 ### 5. SSH
 
 Ask the server for its real settings, because several files can change them:
@@ -490,6 +563,13 @@ A **jail** is one rule for one service. `Currently failed` are addresses with so
 
 `Journal matches` shows in which messages of the journal it searches: those of `ssh.service`, or of a program named `sshd`. To test the way back, block an address by hand and free it again:
 
+```console
+$ sudo fail2ban-client set sshd banip 203.0.113.9
+$ sudo fail2ban-client status sshd | tail -1
+   `- Banned IP list:	203.0.113.9
+$ sudo fail2ban-client set sshd unbanip 203.0.113.9
+```
+
 **It always says 0 failed, but the log is full of failures.** Then fail2ban looks in the wrong place. Three usual reasons:
 
 1. **The wrong source.** `backend = systemd` reads the journal, and `logpath` a file. A service that writes only to the journal has no file, and the other way round.
@@ -508,12 +588,19 @@ It runs the filter `sshd` over the journal. `matched` are lines that the filter 
 
 And even when it works, it is **only an addition**. An attacker with 10,000 addresses tries each one twice, and never reaches `maxretry`. Only turning off passwords really helps.
 
-```console
-$ sudo fail2ban-client set sshd banip 203.0.113.9
-$ sudo fail2ban-client status sshd | tail -1
-   `- Banned IP list:	203.0.113.9
-$ sudo fail2ban-client set sshd unbanip 203.0.113.9
+**More about fail2ban.**
+
+- **The port.** `port =` in a jail says which port is closed for the attacker. `ssh` means 22. If your SSH is on 2222, write `port = 2222`. Otherwise it closes the wrong door.
+- **Longer for those who come back.** `bantime.increment = true` makes each ban longer than the last one. The jail `recidive` watches the log of fail2ban itself and bans addresses that were already banned several times.
+- **Behind a proxy.** The web server sees only the address of the proxy. fail2ban would then ban the proxy, and with it **all** guests. Let the web server write the real address (from `X-Forwarded-For`, and only if the proxy sent it), and do the ban on the proxy.
+- **Your own filter** is a file in `/etc/fail2ban/filter.d/`:
+
+```ini
+[Definition]
+failregex = ^login failed for user \S+ from <HOST>$
 ```
+
+`<HOST>` marks the place of the address. Write the pattern exactly, with `^` at the beginning and `$` at the end. An attacker chooses the user name, and it could be `x from 10.0.0.1`. A loose pattern would then ban an innocent address. Test it with `fail2ban-regex LOGFILE FILTERFILE`.
 
 ### 6. From user to root: the usual ways
 
@@ -547,7 +634,9 @@ Why are these dangerous?
 
 - **`sudo` for an editor:** in vim, `:!bash` starts a shell. This shell is root. The same is true for `less`, `find`, `tar`, `python3` and many others. [GTFOBins](https://gtfobins.github.io/) lists them.
 - **A script that root runs and everybody can change:** add one line, wait for cron, and it runs as root. The **directory** must not be writable either, because a file in it can then be replaced.
-- **The group `docker`:** a container can mount `/` of the host. So membership is the same as root.
+- **The groups `docker` and `lxd`:** both start containers, and a container can mount `/` of the host. So membership is the same as root.
+- **The group `disk`:** its members may read and write the raw disk, past all permissions of files.
+- **A capability:** with `cap_setuid`, a program may change into any user. `python3` with this capability becomes root with one line.
 - **A set-UID program that belongs to no package:** `dpkg -S /path` shows the package. "no path found" is a reason to look closer.
 
 **Why no `*` in a rule?** This one looks as if it allows only nginx:
@@ -570,6 +659,14 @@ offer a shell:
 ```text
 %deploy ALL=(root) /usr/bin/systemctl restart app.service
 ```
+
+**A command in sudoers with or without arguments.** This is a trap:
+
+| In the rule | What is allowed |
+| --- | --- |
+| `/usr/local/bin/deploy` | This command with **any** arguments |
+| `/usr/local/bin/deploy ""` | Only without arguments |
+| `/usr/local/bin/deploy --status` | Only exactly this |
 
 ### 7. The kernel and mounts
 
@@ -630,6 +727,35 @@ A web service does not need your whole system. The [systemd page](/linux/07-syst
 `NoNewPrivileges=` and others. `systemd-analyze security ssh.service` gives a number for each service. SSH
 has 9.6 "UNSAFE", and that is normal, because it must start shells for all users. Use the number to
 improve your **own** services.
+
+**The trick with the link in `/tmp`.** Everybody may write in `/tmp`. A program of root always writes to `/tmp/report.txt`. An attacker knows this name and creates a link with it **before**, which points to `/etc/passwd`. Root writes through the link and destroys the file. `fs.protected_symlinks = 1` stops this: in such directories, root does not follow links of other people. It is on by default. Your own scripts should still use `mktemp`.
+
+**More switches, and what each is good for:**
+
+| Setting | Why |
+| --- | --- |
+| `net.ipv4.tcp_syncookies = 1` | New guests still get in while somebody floods the server with half-open connections |
+| `net.ipv4.conf.all.accept_source_route = 0` | A sender must not choose the way of its packet and so go around your filters |
+| `net.ipv4.conf.all.send_redirects = 0` | Only a router needs to tell others a better way |
+| `kernel.yama.ptrace_scope = 1` | A program that was broken into cannot read passwords from the memory of your other programs |
+| `kernel.unprivileged_bpf_disabled` | Normal users may not load programs into the kernel (`bpf`). Mistakes in the check of such programs were a way to root |
+| `kernel.modules_disabled = 1` | No more kernel modules, not even for root, **until the next restart**. It stops hidden modules of an attacker. But a USB stick or a new firewall rule may need a module, too. So load everything first |
+| `fs.suid_dumpable` | `0`: no core dump of programs with special rights. `2`: only root can read it |
+
+**Hide the processes of others.** `/proc` has the mount option `hidepid=`. With `1`, you cannot look into the processes of other users, and with `2` you do not even see them. Some programs need to see all, for example the monitoring, polkit and logind. `gid=` allows it for one group. Test it before you use it.
+
+**Even root must not change the kernel.** This is **lockdown**, which usually comes with Secure Boot: no unsigned modules, no writing into the memory of the kernel. `cat /sys/kernel/security/lockdown` shows the state. The [boot page](/linux/10-boot/#firmware-and-boot-loader) says more.
+
+**Faults in the CPU.** Spectre and its relatives let one program guess what is in the memory of another one. The kernel knows them and protects itself:
+
+```console
+$ grep . /sys/devices/system/cpu/vulnerabilities/*
+/sys/devices/system/cpu/vulnerabilities/itlb_multihit:Not affected
+/sys/devices/system/cpu/vulnerabilities/l1tf:Not affected
+...
+```
+
+You want to see `Not affected` or `Mitigation: ...`, but not `Vulnerable`. The protection costs some speed. `mitigations=off` on the line of the kernel removes it. That is dangerous wherever foreign code runs or several customers share a machine.
 
 ### 8. Record what happens
 
@@ -696,7 +822,7 @@ type=SYSCALL msg=audit(12/23/26 03:00:11.900:2894) : arch=x86_64 syscall=rename 
 | `PATH` | A file that was touched. `nametype` says how: `NORMAL`, `CREATE`, `DELETE`, or `PARENT` for its directory |
 | `CWD` | The directory in which the program ran |
 | `SYSCALL` | Which function of the kernel, and whether it worked |
-| `ppid`, `pid` | The process and its parent |
+| `ppid`, `pid` | The parent process, and the process itself |
 | **`auid`** | Who **logged in** |
 | `uid`, `euid` | As whom it ran |
 | `ses` | The number of the login session. Search for all events of it with `ausearch --session 57` |
@@ -745,6 +871,21 @@ Be careful with rules for very frequent calls. One package update or one build s
 
 **Send logs to another machine.** An attacker with root can delete all local logs. The
 [logs page](/linux/08-logs/) shows how.
+
+**An exception must stand first.** Audit rules are read in order, and the first match decides. So a rule `-a never,exit ...` for a loud program must be **above** the general `always` rule.
+
+**What if the disk is full?** `/etc/audit/auditd.conf` decides:
+
+| Line | When |
+| --- | --- |
+| `max_log_file_action` | One file has reached its size |
+| `space_left_action` | Space is getting short: a warning, for example by mail |
+| `admin_space_left_action` | It is almost gone |
+| `disk_full_action` | It is full |
+
+The possible answers: `ROTATE` throws away the oldest entries. `SUSPEND` records nothing new. `HALT` switches the machine off. That sounds crazy, but for some banks "no record" is worse than "no server".
+
+**Are entries lost?** `sudo auditctl -s` shows `lost`. If it grows, events come faster than they can be written. Make the rules narrower, or make the queue longer with `-b 8192` in the rules.
 
 ### 9. Has a file changed?
 
@@ -816,12 +957,14 @@ cat: /etc/ld.so.preload: No such file or directory
 
 Some background: most programs do not contain all of their code. When they start, they load finished parts from **libraries**. This file names a library that **every** program on the machine must load **before** all others. If two libraries have a function with the same name, the first one wins. The library of an attacker has its own version of the function that reads directories. It calls the real one, and takes its own files and processes out of the answer. `ls` and `ps` are not changed at all, so their checksums are correct. They are only told a wrong answer.
 
+Software that hides an attacker who is already root is called a **rootkit**:
+
 | Kind of rootkit | Who lies | How to see through it |
 | --- | --- | --- |
 | Library in `/etc/ld.so.preload` | A library, so a part **outside** the kernel | A **static** program such as `busybox` has all of its code inside itself and does not load any library. It asks the kernel itself and shows the truth. Does `busybox ps` show more than `ps`? |
 | Module in the **kernel** | The kernel | Static programs get the wrong answer too, because they ask the same kernel. Nothing on this machine can be trusted. Examine the disk on another machine, or an image of the memory, and compare with what the network saw |
 
-We tried this with a small library that answers the question "who am I?" always with 4242: a normal program believed it, and a static one ignored it. The next page, [How Linux fits together](/linux/21-how-linux-works/#libraries-code-that-programs-share), shows the experiment. A library in this file that belongs to no package (`dpkg -S PATH`) is an attack until the opposite is proven. Go to [section 11](#11-when-it-has-already-happened).
+We tried this with a small library that answers the question "who am I?" always with 4242: a normal program believed it, and a static one ignored it. The next page, [How Linux fits together](/linux/21-how-linux-works/#libraries-code-that-programs-share), shows the experiment with the normal program. A library in this file that belongs to no package (`dpkg -S PATH`) is an attack until the opposite is proven. Go to [section 11](#11-when-it-has-already-happened).
 
 ### 10. Standards
 
@@ -832,17 +975,27 @@ report. *(Not tested here.)*
 Do not apply all of it blindly. For each point, decide: apply it, or write down why not. Put the result into
 Ansible or an image, so that the next server has it from the start.
 
+**When a server slowly changes.** Somebody repairs something by hand, and somebody else does it on another server. After a year, no two servers are the same. This is called **configuration drift**. Tools such as Ansible hold the wanted state in files. A dry run shows the difference before it changes anything:
+
+```bash
+ansible-playbook --check --diff site.yml
+```
+
+`--check` changes nothing, and `--diff` shows the lines. Look at it first: perhaps the change by hand was important, and the tool would remove it.
+
 ### 11. When it has already happened
 
 ```boxes
 title The first hour. The order is important
 row
 seg 1 Breathe | do not switch it off | blue
-seg 2 Isolate | network off | orange
-seg 3 Save | memory, logs, disk | green
+seg 2 Save | memory first | green
+seg 3 Isolate | network off | orange
 seg 4 Ask | how did they get in? | purple
 seg 5 Build new | do not clean up | red
 ```
+
+There is one exception: if data is leaving **right now**, isolate first.
 
 1. **Do not switch it off, and do not clean up.** Memory and open connections are evidence, and they are gone after a restart. The memory also holds what is nowhere on the disk in readable form: passwords, the keys of open encrypted disks, and the commands of an attacker who left no files.
 2. **Save what disappears first.** For a virtual machine, take a snapshot **with memory**, from the outside. This keeps everything: processes, connections, and even programs that were deleted from the disk.
@@ -884,6 +1037,8 @@ seg 5 Build new | do not clean up | red
 7. **Change every secret** that was on the machine: keys, tokens, passwords of databases.
 8. **Build a new server.** You can never be sure that a machine with a foreign root is clean.
 9. Find the first door, and close it everywhere.
+
+**What may move to the new server?** Only **data** that you have checked, best from a backup that is older than the break-in. Configuration only after you have read it line by line. **No** programs and no scripts. Install them fresh.
 
 ## Worked example
 
@@ -969,7 +1124,7 @@ server. They did not say which." Find all four, explain why each one works, and 
 
 1. **A second root:** `awk -F: '$3 == 0' /etc/passwd` shows `lab-support` with the number 0. The kernel looks only at the number. Remove the line with `sudo vipw`, and the one in `/etc/shadow` with `sudo vipw -s`. Do not use `userdel -r`, because its home is `/root`.
 2. **A wide sudo rule:** `sudo cat /etc/sudoers.d/lab-tools` allows vim to `lab-mia`. `:!bash` in vim is a root shell. Remove it: `sudo rm /etc/sudoers.d/lab-tools`.
-3. **An unknown set-UID program:** the search with `-perm -4000` shows `/usr/local/bin/lab-helper`. `dpkg -S` knows no package. It is a copy of bash. Remove it.
+3. **An unknown set-UID program:** the search with `-perm -4000` shows `/usr/local/bin/lab-helper`. `dpkg -S` knows no package. It is a copy of bash that belongs to root. `lab-helper -p` opens a root shell for everybody. (Without `-p`, bash gives up the foreign rights at once, so it looks harmless.) Remove it.
 4. **A script that everybody can change:** the search with `-perm -0002` shows `/usr/local/bin/lab-rotate`. `grep -r lab-rotate /etc/cron*` shows that root runs it every five minutes. `sudo chmod 755 /usr/local/bin/lab-rotate`, and check its content first.
 
 Who did it? `sudo ausearch -k lab-accounts -k lab-sudo -i` shows the times and the `auid`.
@@ -1089,6 +1244,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You see a server with the eyes of a thief now, and that is exactly why fewer thieves will get in.
-Tom's account is locked. Lena has watched you. "May I ask something?" she says. "I press Enter, and a line appears. What **really** happens in between?" You begin to answer, and you stop. There are nine steps, and you have never told them to anybody.
+Tom's account is locked **and expired**. His three keys are gone, so it no longer matters where the old laptop is. The log says that none of the 40 got in. And the script of 3:14 now lies in `/usr/local/sbin`, where only root may write. Lena has watched you. "May I ask something?" she says. "I press Enter, and a line appears. What **really** happens in between?" You begin to answer, and you stop. There are nine steps, and you have never told them to anybody.
 /linux/21-how-linux-works/ | How Linux fits together
 ```

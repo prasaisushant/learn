@@ -10,7 +10,7 @@ sidebar:
 ```story
 The program says nothing. So you listen at the wall.
 `order-sync` has been hanging since eight o'clock. No message, no log. The supplier: "Works here."
-You type one short command. A single line appears, and stays: it is trying to reach an address, again and again, that begins with 192.168. That is no server of the supplier. That is an address in **Tom's old living room**. He had tested it there two years ago and forgotten one line.
+You type one short command. A single line appears, and stays: it is trying to reach an address that begins with 192.168. That is no server of the supplier. That is an address in **Tom's old living room**. He had tested it there two years ago and left it in the settings as a second address. This morning, the first one failed.
 ```
 
 ```guess
@@ -18,7 +18,7 @@ You type one short command. A single line appears, and stays: it is trying to re
 - Install it again
 - Read the source code
 + Listen to what it asks the kernel just before
-! It wants to open a file, and the kernel says no. The programmer has only not passed this on to you. Between the program and the kernel, however, **nothing can be hidden**. There you read: which file, and why not.
+! It wants to open a file, and the kernel says no. The programmer has only not passed this on to you. But whatever it asks the kernel **cannot be hidden**. There you read: which file, and why not. (Only a mistake in its own calculation stays invisible here.)
 ```
 
 ## The basics first
@@ -226,7 +226,7 @@ failures before the program gives up.
 | `EACCES` | Permission denied | Modes, ACL, AppArmor or SELinux |
 | `EPERM` | Operation not permitted | A missing capability |
 | `EMFILE` | Too many open files in this process | `ulimit -n` |
-| `ENOSPC` | No space left | Disk, inodes, or inotify watches |
+| `ENOSPC` | No space left | Disk, inodes, or inotify watches. **inotify** is a service of the kernel: a program says "tell me when this file changes". Each such order is a watch, and each user may have only a limited number |
 | `EADDRINUSE` | Address in use | Another process has the port |
 | `ECONNREFUSED` | Connection refused | Nothing listens there |
 | `ETIMEDOUT` | No answer | Firewall or routing |
@@ -240,6 +240,13 @@ Attaching to another process needs root, or the same user and permission from Ya
 :::caution
 strace stops the program two times for each call. A busy database can become 10 to 100 times slower. On production, use it for a few seconds, with a filter such as `-e trace=connect`, or use bpftrace.
 :::
+
+**Four things that surprise people:**
+
+- **`EINPROGRESS`** after `connect` is no error. The program does not want to wait. It says "begin", and later it asks with `poll` whether the connection is ready. If `poll` returns 0, the time was over and nobody answered.
+- **The lowest free number.** `open` always gives the lowest number that is free. If a program closes 1 and then opens a file, this file becomes number 1, its standard output. Redirections in the shell work like this.
+- **`passwd` fails under strace.** If a normal user watches a set-UID program, the kernel ignores the special right. Otherwise you could steal the secrets of root. Watch it as root: `sudo strace -u mia passwd`.
+- **strace has a price.** It stops the program at each call. A server in a cluster can miss its regular "I am alive" because of this, and the others throw it out. Be careful in production.
 
 ### strace: where is the time?
 
@@ -283,6 +290,11 @@ $ strace -c ls /etc > /dev/null
 
 100 000 `read` calls with 1 byte each are a typical finding: the program reads without a buffer.
 
+**`time` as a first question.** Before you use strace, run `time COMMAND`. `real` is the time on the clock, `user` is the CPU time in the program, and `sys` is the CPU time in the kernel for it.
+
+- `real` much bigger than the other two: the program **waits**.
+- `sys` much bigger than `user`: it makes very many system calls, for example it writes each byte alone.
+
 ### A process that hangs
 
 ```scene
@@ -314,6 +326,10 @@ sudo cat /proc/PID/stack        # where in the kernel, for state D
 | `epoll_wait(`, `poll(` | The next request | Often **no fault at all**: a server without work |
 | `flock(`, `fcntl(... F_SETLKW` | A lock on a file | `lslocks` shows who has it |
 | Nothing, not even when it starts | State D, in the kernel | `/proc/PID/stack`, `dmesg` |
+
+**Reading an address in strace.** A line such as
+`connect(5, {sa_family=AF_INET, sin_port=htons(5432), ...}` means: connect descriptor 5 to port 5432.
+`htons` only describes how the number is stored. If nothing follows, the program waits for an answer.
 
 An example with `sleep`:
 
@@ -376,6 +392,19 @@ sleep   1669 student   2w  FIFO   0,16      0t0  16653 pipe
 
 `sudo lsof FILE` asks the other way round: who has this file open? `sudo lsof -i :443` does the same for a port, and `sudo lsof +L1` finds deleted files that are still open.
 
+**Two writers, one file.** Each `open` has its own place in the file. If two programs open the same log, each writes at its own place, over the lines of the other. With `O_APPEND` (this is what `>>` does), each write goes to the present end. So logs are always opened this way.
+
+**How much did it read?** `sudo cat /proc/PID/io`:
+
+| Line | Counts |
+| --- | --- |
+| `rchar`, `wchar` | All bytes that the program read and wrote, also from the cache and from pipes |
+| `read_bytes`, `write_bytes` | Only what really came from the disk or went there |
+
+If `rchar` is huge and `read_bytes` is small, the cache does good work.
+
+**In `lslocks`**, `WRITE` is an exclusive lock and `READ` a shared one. A star, `WRITE*`, means: this process is still **waiting** for it.
+
 ### bpftrace: watch the whole system
 
 ```boxes
@@ -422,6 +451,8 @@ Attached 2 probes
 2030   ls           /usr/bin/ls
 2031   sleep        /usr/bin/sleep
 ```
+
+In `%-6d` and `%-12s`, the number is the width of the column, and `-` puts the text on the left side of it.
 
 `printf` prints a line: `%d` is a number, `%s` a text, and `\n` a new line. `args.filename` is a value of this event, and `str()` turns an address into text.
 
@@ -476,6 +507,8 @@ A histogram shows what an average hides: most reads need 64 to 512 microseconds,
 If a container or a cloud machine refuses with `Operation not permitted`, it lacks the capability `CAP_BPF`.
 
 ### Open file limits
+
+*For services and logins, the limit comes from another place than your shell: see [Limits come from three places](#limits-come-from-three-places).*
 
 ```guess
 ? A web server works perfectly. On the day of the big sale, it suddenly says: `Too many open files`. But it has only ten files. What else does it count?
@@ -540,6 +573,17 @@ The letter in the brackets is the option: `ulimit -u` shows only that one. In `/
 
 **Leak or real need?** Count twice with some minutes between: `sudo ls /proc/PID/fd | wc -l`. If the number only grows, the program forgets to close, and a higher limit only delays the problem. If it goes up and down with the traffic, raise the limit.
 
+**The whole machine.** The limits above are for one process. There is also a count for everything together:
+
+```console
+$ cat /proc/sys/fs/file-nr
+1621    0       9223372036854775807
+```
+
+The first number is what is open now, and the last is the limit. The middle one is always 0 today. Here the limit is so high that nobody will reach it.
+
+**Locked memory.** Some programs (databases, Elasticsearch, Vault) want to forbid that their memory goes into the swap. The limit for this is `LimitMEMLOCK=` in the unit.
+
 ### sysctl: settings of the kernel
 
 The kernel has more than 1000 settings. Each one is a file below `/proc/sys`, and `sysctl` is a comfortable way to read and write them. A point in the name is a directory: `vm.swappiness` is `/proc/sys/vm/swappiness`.
@@ -567,6 +611,22 @@ prints which file sets what.
 **Rules for tuning.** Measure first. Change one value. Measure again. Write down the
 reason next to the setting. Remove it if nothing improved. The defaults of a current
 kernel fit most servers, and old advice from the internet can make things worse.
+
+**Which files are read?**
+
+| Command | Reads |
+| --- | --- |
+| `sudo sysctl -p` | **Only** `/etc/sysctl.conf`. On Ubuntu 26.04 this file does not even exist, so you get `No such file or directory` |
+| `sudo sysctl -p FILE` | Only this file |
+| `sudo sysctl --system` | All directories, like at the start of the machine |
+
+So if you wrote a file into `/etc/sysctl.d`, `sysctl -p` does not see it. Use `--system`.
+
+**The same name replaces.** If `/etc/sysctl.d` and `/usr/lib/sysctl.d` both have a file `50-default.conf`, only the one in `/etc` is read, and the other one not at all. This rule is the same for units of systemd and for tmpfiles.d.
+
+**What after an error in the kernel?** `kernel.panic_on_oops = 1` turns an error that the kernel would survive into a full stop. With `kernel.panic = 10`, the machine restarts after 10 seconds. The gain: nothing goes on with a damaged kernel. The price: more restarts, perhaps again and again.
+
+**Who changed this file?** `inotifywait -m DIR` (package `inotify-tools`) reports at once **what** happens in a directory. It never says **who** did it. For that, use an [audit rule](/linux/26-hardening/#8-record-what-happens) or bpftrace.
 
 ### Kernel log and modules
 
@@ -709,6 +769,8 @@ What happened?
 
 `modinfo labmod` shows who signed it (`signer:`). When a driver is missing after an update, look at `dkms status` first. If the new kernel is not in the list, the build failed, often because the package `linux-headers-generic` is not installed. The log is `/var/lib/dkms/NAME/VERSION/build/make.log`. `sudo dkms remove labmod/1.0 --all` removes everything.
 
+**Never use force.** `Invalid module format` means that the module was built for another kernel. `modprobe --force` loads it anyway. But inside the kernel, everything can change from version to version. A module that puts its hand in the wrong place can crash the machine or destroy data. Build it again for this kernel.
+
 ### Limits come from three places
 
 | How the program was started | Who sets its open file limit |
@@ -729,9 +791,14 @@ app       hard    nofile    65536
 
 `app` is a user, `@app` would be a group, and `*` is everybody except root. `soft` is the value that counts now, and the user may raise it up to `hard`. `nofile` is the number of open files, and `nproc` the number of processes. It counts from the next login. Test it with `ulimit -Sn` and `ulimit -Hn`.
 
-**Reading an address in strace.** A line such as
-`connect(5, {sa_family=AF_INET, sin_port=htons(5432), ...}` means: connect descriptor 5 to port 5432.
-`htons` only describes how the number is stored. If nothing follows, the program waits for an answer.
+**Change it while the program runs.** Without a restart:
+
+```bash
+sudo prlimit --pid 2031 --nofile=8192:16384      # soft : hard
+prlimit --pid 2031 --nofile                      # check it
+```
+
+This is good for tonight. Write it into the unit as well, or it is gone after the next restart.
 
 ## Worked example
 

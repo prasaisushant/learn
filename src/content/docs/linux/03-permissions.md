@@ -9,8 +9,8 @@ sidebar:
 
 ```story
 Lena is new in the café. She wants to correct a price on the website.
-"Permission denied." In Tom's notes stands the magic cure: `chmod 777`. You look around on beans, and you find it **everywhere**. Even the file with the prices.
-"So everybody could change our prices?" asks Mira. Everybody who gets into beans, even through a small hole in the website. "Since when?" You look at the date. For three years.
+"Permission denied." In Tom's notes stands the magic cure: `chmod 777`. You look around on beans, and you find it **everywhere**. Even on the old price lists and on the scripts. Only this one file was forgotten.
+"So everybody could change our files?" asks Mira. Everybody who gets into beans, even through a small hole in the website. "Since when?" You look at the date. For three years.
 ```
 
 ```guess
@@ -187,6 +187,8 @@ seg /bin/bash | first program | purple
 
 **Two traps.** Without `-a`, `usermod -G` **replaces** all extra groups. If this removes you from `sudo`, you cannot repair it. And groups are read at login: a running session does not see a new group. Log out and in, also from tmux.
 
+**`$SHELL` is not always your shell.** This variable holds the login shell from `/etc/passwd`. If you start `zsh` by hand, `$SHELL` still says `/bin/bash`. `ps -p $$` shows what really runs.
+
 ### Mode bits: r, w, x
 
 Every file and directory has nine bits. The letters mean different things for files and for directories, and this is the part that most people get wrong:
@@ -252,6 +254,8 @@ So `rwxr-x---` is 750. The usual values:
 **Deleting depends on the directory, not on the file.** You can delete a file that you cannot even
 read, if you can write to its directory.
 
+**Uploads on a website.** What if a guest of the website uploads a script, and the web server runs it? The mode bits do not help here, and neither does the mount option `noexec`: the interpreter only **reads** the file. Keep uploads outside the directory of the website, or switch off scripts for this path in the configuration of the web server.
+
 ### Change modes and owners
 
 With numbers, you set all bits. With **letters**, you change only some of them. A letter command has three parts:
@@ -303,6 +307,15 @@ chmod --reference=a.txt b.txt         # copy the mode of a.txt
 
 Only root can give a file to somebody else. You can change the group of your own file to a group that you are in.
 Check the path twice before `chown -R` as root. `chown -R mia /` cannot be undone in a simple way.
+
+**After a `chmod -R 777 /etc`**, one of the first things that breaks is SSH. `sshd` refuses its private keys if others can read them, and nobody can log in. Repair the modes from a backup, or copy them from an equal machine:
+
+```bash
+getfacl -R /etc > modes.txt           # on the healthy machine
+sudo setfacl --restore=modes.txt      # on the broken one, from the same start directory
+```
+
+On Red Hat, `rpm --setperms PACKAGE` puts back the modes of a package.
 
 ### Special bits
 
@@ -364,7 +377,7 @@ If such a program has a hole, everybody gets root through it. This is why every 
 ### umask: the mode of new files
 
 ```boxes
-title What the program asks for, minus what the umask covers
+title What the umask covers is taken out of what the program asks for
 row The program asks: 666
 seg rw- | owner | blue
 seg rw- | group | green
@@ -447,6 +460,25 @@ other::---
 
 Each right must be in the entry **and** in the mask. When an ACL exists, the middle three letters of `ls -l` are the **mask**, so `chmod 600` set the mask to nothing and switched off everybody. Look for `#effective`. Repair it with `sudo setfacl -m m::r config.yml`.
 
+**Who may change it?** Only the owner of a file and root may change its mode or its ACL. The right to write is not enough.
+
+**The order of the questions.** The kernel goes through the list from top to bottom and stops at the first match:
+
+1. Are you the owner? Then the entry of the owner counts.
+2. Is there an entry with your name (`user:bob`)? Then only this one counts.
+3. Are you in the owning group or in a named group? Then these count.
+4. Otherwise: `other`.
+
+So `user:bob:---` locks out Bob, even if his group may read. With several groups there is one more detail: a single entry must contain **everything** that you ask for. If one group gives `r` and another gives `w`, you can open the file for reading, and you can open it for writing, but not for both at once.
+
+**Save and copy ACLs.** `getfacl -R /srv/data > acls.txt` saves the ACLs, modes and owners of a tree, and `setfacl --restore=acls.txt` puts them back. Start both in the same directory. When you copy, not every tool takes ACLs along:
+
+| Keeps ACLs | Loses them |
+| --- | --- |
+| `cp -a`, `cp -p` | `cp -r` |
+| `rsync -A` (often as `-aAX`) | `rsync -a` |
+| `tar --acls`, at both ends | plain `tar` |
+
 ### Root and capabilities
 
 ```boxes
@@ -528,6 +560,26 @@ $ lsattr config.yml
 ```
 
 `chattr -i` removes it. In `lsattr`, `i` is immutable, `a` is "only append", and `e` is normal on ext4 (it tells how the blocks are stored). **"Permission denied" and "Operation not permitted"** are different messages: the first is about mode bits, and the second usually means that a special right is missing.
+
+**A copy loses its capabilities.** They are stored in an **extended attribute**. That is a small note attached to a file, with a name and a value. Plain `cp` does not copy it. Use `sudo cp -a`, or run `setcap` again.
+
+You can attach such notes yourself. The tools are in the package `attr`:
+
+```bash
+setfattr -n user.origin -v scanner photo.png
+getfattr -d photo.png
+```
+
+The word before the dot says who the note is for:
+
+| Beginning | Used for |
+| --- | --- |
+| `user.` | Your own notes, if you may write the file |
+| `security.` | Capabilities (`security.capability`) and SELinux labels |
+| `system.` | ACLs |
+| `trusted.` | Only for root |
+
+The flags of `chattr` (such as `i`, immutable) are **not** extended attributes. No copy tool takes them along. List them with `lsattr -R`, and set them again after a restore.
 
 ### sudo
 
@@ -614,6 +666,43 @@ them. Find them with `sudo find / -xdev -nouser`.
 
 A new group works only after a new login. For one shell, `newgrp dev` starts it at once.
 
+**Two commands to create a user.** On Debian and Ubuntu they behave very differently:
+
+| Command | What happens |
+| --- | --- |
+| `sudo adduser anna` | The friendly one. It creates the home directory, sets Bash and asks for a password |
+| `sudo useradd anna` | The bare one. **No** home directory, and the shell is `/bin/sh` |
+
+```console
+$ sudo useradd q1
+$ getent passwd q1
+q1:x:1003:1003::/home/q1:/bin/sh
+$ ls -d /home/q1
+ls: cannot access '/home/q1': No such file or directory
+```
+
+In scripts, use `useradd -m -s /bin/bash anna`. On Red Hat, `useradd` does create the home directory.
+
+**Change an account later:**
+
+| Task | Command |
+| --- | --- |
+| Another login shell | `sudo usermod -s /bin/bash leo`, or for yourself `chsh -s /bin/zsh` |
+| Move the home directory | `sudo usermod -d /data/home/tom -m tom`. Without `-m`, only the entry changes, and the files stay where they were |
+| Another number | `sudo usermod -u 1500 tom`. The files in the home directory get the new owner. All others keep the old number: find them with `find / -xdev -uid 1004` and use `chown` |
+
+The allowed shells are listed in `/etc/shells`, and `chsh` checks this list. For the last two, the user must not be logged in. `sudo pwck` looks for mistakes in `/etc/passwd` and `/etc/shadow`, for example a home directory or a shell that does not exist.
+
+**Passwords in scripts.** Never write a password as plain text. Create the hash once and hand over only this:
+
+```bash
+openssl passwd -6                       # asks, and prints the hash
+echo 'anna:$6$...' | sudo chpasswd -e   # -e: this is already a hash
+sudo chage -d 0 anna                    # must choose a new one at the first login
+```
+
+**`newgrp web`** starts a new shell in which `web` is your main group. New files then belong to `web`. `exit` brings you back.
+
 ### More about sudo
 
 ```text
@@ -654,10 +743,37 @@ visudo: invalid sudoers file
 
 You see the file, line 1, character 20, and an arrow below the place. A good result is `parsed OK`. But then we named a correct file `ops.rules`, and `visudo -c` also said `parsed OK`, because it does not read files with a dot. So the second check is: does the user have the right? `sudo -l -U webadmin` lists the rules that count for this user. If yours is missing, look at the **file name**, and rename it to `ops`.
 
+**`su` or `su -`?** `su tom` makes you Tom, but you keep your directory and most of your variables. `su - tom` is a real login: Tom's home directory, Tom's settings, Tom's `PATH`. Usually you want the minus sign.
+
+**`sudo` throws your variables away.** This is on purpose. A variable such as `LD_PRELOAD` can load foreign code into a program, and with `sudo` this code would run as root. But sometimes you need one, for example the address of a proxy:
+
+```bash
+sudo --preserve-env=https_proxy apt update     # keep this one, this time
+sudo https_proxy=http://proxy:3128 apt update  # or set it directly
+```
+
+To keep it always, write `Defaults env_keep += "https_proxy"` with `visudo`. Services do not get it from here either: they need `Environment=` in their unit.
+
+The same happens to `EDITOR`. `sudo systemctl edit` does not know your favourite editor. Use `sudo EDITOR=nano systemctl edit NAME`. For all users on Ubuntu, `sudo update-alternatives --config editor` sets it, and `select-editor` sets it for you. (If `VISUAL` is set, it is asked before `EDITOR`.)
+
+**Names for lists.** If the rules become long, sudoers can give a name to a list:
+
+```text
+User_Alias  WEBTEAM = eva, tom
+Cmnd_Alias  WEB = /usr/bin/systemctl reload nginx, /usr/bin/systemctl restart nginx
+WEBTEAM ALL = WEB
+```
+
+**`NOEXEC:`** in front of a command stops it from starting other programs. This is meant against `less` and `vim`, where one can open a shell. It is only a help and no wall: the program itself can still read and write files as root.
+
+**Which option belongs to whom?** In `sudo -u postgres psql -l`, the `-u postgres` belongs to `sudo`, and `-l` to `psql`. The rule is the same for all commands that start another one (`xargs`, `env`, `nice`, `timeout`, `nohup`, `ssh`): before the name of the inner command, everything belongs to the outer one. From the name on, all belongs to the inner one.
+
+**Why does Ubuntu have a new sudo?** `sudo-rs` is written in a language (Rust) that rules out a whole class of memory errors. For a program that runs as root for everybody, this is a good idea. The classic one is still there as `sudo.ws`. If you need a function that the new one lacks, `sudo update-alternatives --config sudo` switches.
+
 ## Worked example
 
 **Problem:** alice is in group `dev`, the file is `640 root:dev`, and she still
-gets "Permission denied".
+gets "Permission denied". (Read along here. The directory `releases` is not in the lab yet. In the break-fix scenario, you meet a similar machine, and you will look yourself.)
 
 `namei -l` prints the owner and mode of every part of a path. Run as alice, it stops where the path breaks:
 

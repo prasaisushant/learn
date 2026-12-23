@@ -34,7 +34,7 @@ disk | The disk is the storage room | Large and slow. What lies there is still t
 letter | The network card is the back door | Here, data comes in and goes out
 ```
 
-Now imagine ten cooks in one kitchen, and nobody who decides who gets the stove. That is a computer without an operating system. Somebody must say who is next. This somebody is the **kernel**:
+Now imagine ten guests who all shout their orders at this one cook, and nobody decides whose turn it is. That is a computer without an operating system. Somebody must say who is next. This somebody is the **kernel**:
 
 ```scene
 title A program never touches the disk itself. It always asks the kernel
@@ -232,6 +232,13 @@ Android uses it, and so do many televisions, most Wi-Fi routers, and the small h
 All of the 500 fastest supercomputers in the world have run on Linux since 2017.
 ```
 
+**The licence: the GPL.** The kernel has the licence GPL, version 2. It is a deal with two sides:
+
+- Everybody may use, change, copy and even sell the program.
+- Whoever gives it to somebody else, also inside a router or a television, must offer that person the **source code**, with all changes, under the same licence.
+
+It is like a recipe that you may cook and sell. But if you improve it, your customers may see the improved recipe too.
+
 ### Distributions
 
 A **distribution** takes the Linux kernel, adds thousands of programs, tests that they work together, and sends you corrections for years. There are hundreds of them, but most belong to a few families:
@@ -282,6 +289,26 @@ For a server, take the **LTS**. With an interim version, you would have to upgra
 
 **Why are the versions in an LTS so old?** Because it keeps the same version of each program for years, and copies only the security corrections into it. This is called **backporting**. So nothing changes under your feet, and it is still safe. A tool that only compares version numbers may say "this version has a hole", although it was closed long ago. Then look at the security notices of the distribution before you worry.
 
+**What does 26.04.1 mean?** It is the same release, 26.04. The third number only says: this installation image already contains all updates up to a certain day. If you run `apt upgrade` on an older 26.04, you arrive at the same place.
+
+**Fixed or rolling?** There are two ways to publish a distribution:
+
+| Kind | How it works | Examples |
+| --- | --- | --- |
+| **Fixed release** | A numbered version. The programs in it stay almost the same for years and get repairs | Ubuntu, Debian stable, RHEL |
+| **Rolling release** | No big versions. Every program moves to its newest version all the time | Arch, openSUSE Tumbleweed |
+
+A fixed release is like a printed menu: you know what you get. A rolling one is a blackboard that changes every day. Servers usually prefer the printed menu.
+
+**Two kernels for one LTS.** Ubuntu offers two series of kernels for an LTS:
+
+- **GA**: the series with which the release came out. It stays for the whole life. Choose it if you want as little change as possible.
+- **HWE** (hardware enablement): newer series, taken from later Ubuntu versions. Choose it for new hardware or new functions. The package has a name such as `linux-generic-hwe-24.04`.
+
+**After the end of support**, a release leaves the normal servers and moves to `old-releases.ubuntu.com`. `apt update` then says `no longer has a Release file`. To save such a machine, first write the new address into its package sources. Then go from release to release until you reach an LTS. A new installation is usually better.
+
+**Server or Desktop?** Both images install the same system with the same package sources. The server image has no graphical desktop and fewer programs. With the missing packages (`ubuntu-desktop`, `nginx`), one can do the work of the other.
+
 ### Shell and terminal
 
 On a laptop, you click on pictures. On a server, there is usually no picture at all. You **type**. Three words belong to this, and many people mix them up:
@@ -317,6 +344,8 @@ You have connected a keyboard and a screen to the box, only for today. Mira take
 "It only waits," you say. "It waits for a word from us."
 ```
 
+The examples on these pages come from our practice machine, which has the name `lab`. On beans, you would read `beans` in its place.
+
 Type the word after the `$`, and press Enter. The `$` itself belongs to the prompt, so **do not type it**. The lines below it are the answer.
 
 ```console
@@ -332,7 +361,7 @@ Wed Dec 23 05:35:15 UTC 2026
 
 If nothing seems to happen, the command may be waiting. **Ctrl+C** stops it and gives you the prompt back. Remember this one first.
 
-Now ask the machine what it is:
+Now ask the machine what it is. The second command, `cat`, shows the content of a file:
 
 ```console
 $ uname -srm
@@ -444,7 +473,7 @@ folder / | the root, the beginning of everything
   folder tmp | the notepad. It is emptied
 ```
 
-The way from the top to a file is its **path**. The names are separated by `/`: the file at the bottom right is `/home/student/note.txt`.
+The way from the top to a file is its **path**. The names are separated by `/`: the path of the file `note.txt` in the picture is `/home/student/note.txt`.
 
 The most important directories:
 
@@ -631,6 +660,7 @@ A snapshot is like a photo of the whole machine: the files, the settings, everyt
 **The files for the labs.** Some later pages have small scripts that prepare something or break it for you. Fetch them once, **inside** the Linux machine:
 
 ```bash
+sudo apt update                 # load the list of available programs first
 sudo apt install git
 git clone https://github.com/prasaisushant/learn.git
 ```
@@ -638,6 +668,25 @@ git clone https://github.com/prasaisushant/learn.git
 `git clone` downloads a copy of a project into a new directory, here `learn`. The scripts are in `learn/labs/linux`. You do not need them for this page.
 
 *(The Multipass commands come from its documentation. Our own tests use another kind of virtual machine.)*
+
+**Who are you on a cloud machine?** A cloud image has no password. It has a ready user and accepts your SSH key. The name depends on the image:
+
+| Image | User |
+| --- | --- |
+| Ubuntu | `ubuntu` |
+| Amazon Linux, RHEL on AWS | `ec2-user` |
+| Debian | `admin` or `debian` |
+
+So the first login is `ssh -i lab.pem ubuntu@ADDRESS`. `-i` names the file with your key.
+
+**You have a Mac with an Apple chip (M1 or later)?** It has an ARM CPU. Take the image with `arm64` (also called `aarch64`) in its name. `amd64` (also called `x86_64`) is for Intel and AMD.
+
+**What WSL2 is, and what it is not.** WSL2 runs a real Linux kernel, built by Microsoft, in a small virtual machine. Some things are different from a server:
+
+- there is no boot loader and no normal boot, and it stops when nobody uses it
+- it has its own network behind the one of Windows
+- systemd is a setting in `/etc/wsl.conf`
+- your Windows disk is under `/mnt/c`. Every access there crosses from one system to the other, so many small files are very slow. Keep your projects in the Linux filesystem, for example in `~/project`.
 
 ## Worked example
 
@@ -861,6 +910,6 @@ Answer aloud, in two minutes each, without notes.
 
 ```next
 You can say what a kernel is, find your way through the tree of directories, and read the three most common error messages.
-You have seen that `>` puts text into a file. But who does that, the program or somebody else? The answer explains why `sudo echo 1 > /etc/test` is refused, although you are root. And in Tom's home directory lies a file with the name `do-not-touch.sh`.
+You have seen that `>` puts text into a file. But who does that, the program or somebody else? The answer explains why `sudo echo 1 > /etc/test` is refused, although `sudo` stands in front. And in Tom's home directory lies a file with the name `do-not-touch.sh`.
 /linux/01-shell/ | The shell
 ```

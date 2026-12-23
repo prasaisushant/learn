@@ -11,7 +11,7 @@ sidebar:
 ```story
 A container does not exist.
 Not in the kernel, at least: Linux has no part with this name. The supplier sends you "a container". Lena looks for the small computer inside it. She will not find one.
-On this page, you build one yourself, with nothing but commands that you already know. When it is finished, you will ask: "**That is all?**" Yes. That is all. And nobody can tell you fairy tales about containers any more.
+On this page, you build one yourself, with nothing but a few normal commands. When it is finished, you will ask: "**That is all?**" Yes. That is all. And nobody can tell you fairy tales about containers any more.
 ```
 
 ```guess
@@ -223,7 +223,7 @@ COPY app.py /app/
 CMD ["python3", "/app/app.py"]
 ```
 
-`FROM` is the image to start with. `COPY` puts a file into it. Each such step makes a new layer. `CMD` is the program that will be PID 1. And the most important commands:
+`FROM` is the image to start with. `COPY` puts a file into it. `RUN` (not used here) runs a command while the image is built, and keeps the changed files. Each such step makes a new layer. `CMD` is the program that will be PID 1. And the most important commands:
 
 ```bash
 docker build -t myapp:1.0 .                          # build from the Dockerfile in this directory
@@ -235,6 +235,44 @@ docker stop web && docker rm web                     # end it and delete it
 ```
 
 `-d` means in the background. `-p 8080:80` leads port 8080 of the host to port 80 inside. `-v` mounts the directory `/srv/data` of the host as `/data`. With `:ro` at the end (`-v /srv/data:/data:ro`), the container can only read it. `-it` gives you a terminal. Podman has the same commands. (Docker is not used in the lab of this page. We build the container by hand, so that you see what these commands do inside.)
+
+#### More words and options
+
+**Tag or digest?** `nginx:1.28` is a **tag**. The maker can stick it on another image tomorrow. A **digest** such as `nginx@sha256:4c1c...` is calculated from the content. It always means exactly the same image. For a server, a digest is safer.
+
+**Where does the data live?**
+
+| Form | Meaning |
+| --- | --- |
+| `-v dbdata:/var/lib/mysql` | A **volume**. It has a name, and Docker cares for it, under `/var/lib/docker/volumes` |
+| `-v /srv/db:/var/lib/mysql` | A **bind mount**. A directory of the host that you choose and care for |
+
+A trap: do not mount a **single file**. Many editors save a new file and rename it. The container still holds the old inode and never sees the change. Mount the directory.
+
+**Two lines for the start.** In a Dockerfile, `ENTRYPOINT` is the fixed program, and `CMD` holds its usual arguments:
+
+```dockerfile
+ENTRYPOINT ["ping"]
+CMD ["-c", "3", "localhost"]
+```
+
+`docker run my-ping` pings `localhost` three times. `docker run my-ping -c 1 web1` replaces only the `CMD`: it runs `ping -c 1 web1`.
+
+**Options for `docker run`:**
+
+| Option | Effect |
+| --- | --- |
+| `--rm` | Delete the container when it ends |
+| `-i` | Keep the input open |
+| `-t` | Give it a terminal. Together, `-it`, you get a shell that you can use |
+| `--restart no` | Never start again. The default |
+| `--restart on-failure` | Only after an exit code that is not 0 |
+| `--restart always` | Always, and also after a restart of Docker, even if you had stopped it by hand |
+| `--restart unless-stopped` | The same, but what you stopped by hand stays stopped |
+
+**Docker or Podman?** With Docker, you talk to a service that runs all the time as root, `dockerd`. Podman has no such service: it starts the container directly, as a child of **you**. The commands are almost the same.
+
+**Practise Linux in a container?** For commands and packages, yes. But images are small: often there are no manual pages, no `ping`, and no systemd. The only first process is the command you started, so `systemctl` fails. For services, boot, kernel and disks, take a virtual machine.
 
 ### Layers: which files it has
 
@@ -356,6 +394,20 @@ Between `containerd` and your program stays a small process, `containerd-shim`, 
 
 **OCI** is the standard behind this. It says how an image looks and how it is started. So an image that was built with Docker also runs with Podman or in Kubernetes.
 
+**How does a layer delete a file?** The lower layer cannot be changed. So the upper one puts a mark there: "this is gone". The mark is called a **whiteout**. In the upper directory it looks like a character device with the numbers 0, 0.
+
+**Clean up.** `docker system df` shows the space for images, containers, volumes and the build cache. `docker system prune` removes stopped containers, unused networks, and images without a name.
+
+**A secret in `ARG` is no secret.** Whoever has the image can read it with `docker history --no-trunc`. Give it only for one step. It then never lands in a layer:
+
+```dockerfile
+RUN --mount=type=secret,id=token cat /run/secrets/token | ./download.sh
+```
+
+Build with `docker build --secret id=token,src=token.txt .`
+
+**`exec format error`.** The image was built on a new Mac (`arm64`), and the server has `amd64`. Build it for the server: `docker build --platform linux/amd64 .`
+
 ### Build a container by hand
 
 ```boxes
@@ -397,6 +449,8 @@ sh -c 'echo $$ > /sys/fs/cgroup/lab-box/cgroup.procs; exec "$@"' _ \
     exec /bin/sh -c "mount -t proc proc /proc; umount -l /old; exec sleep 1000000"
   ' _ "$root" &
 ```
+
+A detail that looks like magic: the `_`. The words after `sh -c '...'` become `$0`, `$1`, `$2` and so on inside the quotes. `_` only fills the place `$0`, which we do not need. So `$root` arrives as `$1`.
 
 | Line | Why |
 | --- | --- |
@@ -468,7 +522,7 @@ $ sudo nsenter -t 6359 -n ip addr show eth0
 ```
 
 `-t` is the target process and `-n` its network. We used `ip` of the **host**, because the files are still those of the host.
-This solves the story at the top. It works with `ss`, `tcpdump`, `curl` and every other tool:
+This solves the case of the supplier. It works with `ss`, `tcpdump`, `curl` and every other tool:
 
 ```bash
 sudo nsenter -t PID -n ss -tlnp            # what listens in the container?
@@ -498,6 +552,18 @@ $ sudo lsns
 
 The columns are: `NS` the number of the namespace, `TYPE` its kind, `NPROCS` how many processes are in it, `PID` the first one of them, `USER` its owner, and `COMMAND` what it is. A line with a small `NPROCS` is often a container.
 
+**Follow the output.** `docker logs web` shows everything so far. `docker logs -f web` stays and shows new lines, like `tail -f`.
+
+**The log that fills the disk.** By default, Docker writes the output of each container into `/var/lib/docker/containers/ID/ID-json.log` and never rotates it. Set a limit in `/etc/docker/daemon.json`:
+
+```json
+{ "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "3" } }
+```
+
+It counts only for containers that are created after that.
+
+**Which mounts does it see?** `cat /proc/PID/mountinfo` shows the mounts as this process sees them. Does a new mount on the host appear in the container? This is called **propagation**: `shared` in both directions, `slave` only from the host into the container, `private` not at all.
+
 ### What a container does not hide
 
 ```console
@@ -516,6 +582,8 @@ $ cat /sys/fs/cgroup/lab-box/memory.max
 $ cat /sys/fs/cgroup/lab-box/pids.current
 2
 ```
+
+Why 2, if the container has only one process? The second one is `unshare`, which waits outside for its child. It belongs to the group, but not to the PID namespace.
 
 `memory.events` and `pids.events` in the same directory count how often a limit was reached. At the limit of `pids.max`,
 no new process can start, and programs say `fork: Resource temporarily unavailable`.
@@ -540,9 +608,9 @@ title The number is what counts, not the name
 a crown 0,0 "root inside" "uid 0"
 b crown 100,0 "root outside" "uid 0"
 c crown 0,1.5 "root inside" "uid 0"
-d person 100,1.5 "nobody outside" "uid 100000"
+d person 100,1.5 "normal user" "uid 1000"
 step Normally, it is the **same** root. If it finds a hole in the wall, it is root on the whole machine. | a>b "breaks out" red | hi b
-step With user namespaces, the kernel translates the number. Inside a king, outside a nobody. | c>d "breaks out" orange | hi d
+step With user namespaces, the kernel translates the number. Inside a king, outside only the normal user who started the container. | c>d "breaks out" orange | hi d
 ```
 
 In our container, `id` shows `uid=0`. **It is the same root as on the host**, only with a smaller view. If it
@@ -674,6 +742,17 @@ Ubuntu allows it only for programs with a suitable AppArmor profile, such as Pod
 part of the kernel that attackers can reach. If a rootless tool that you installed by hand fails with this error, it
 needs a profile. Do not turn the setting off for the whole machine.
 
+**Not root at all.** The best answer is in the Dockerfile: `USER 10001`. All following steps and the program itself then run with this number.
+
+**Podman without root.** Its images are in your home directory, in `~/.local/share/containers/storage`. Two things are special:
+
+- **The owner of a mounted directory.** The user 33 in the container is, for example, 100032 on the host. `podman unshare chown 33:33 DIR` runs `chown` inside your own world of numbers and does the calculation for you. The ending `:U` at the volume (`-v ./data:/data:U`) does it at the start.
+- **A container as a service.** Write a file `~/.config/containers/systemd/web.container`, a so-called **Quadlet**. systemd makes a service from it. With `loginctl enable-linger`, it runs when nobody is logged in.
+
+**Find out what a program needs.** A seccomp profile can allow a call but write it down: the action `SCMP_ACT_LOG`. Run the program for a while, read the log, and build a tight profile from it.
+
+**`dmesg: Operation not permitted`.** Reading the log of the kernel needs the capability `CAP_SYSLOG`, if `kernel.dmesg_restrict` is 1.
+
 ### How containers reach the network
 
 ```scene
@@ -707,6 +786,12 @@ flowchart LR
 In Kubernetes, all containers of a **Pod** share one network namespace. That is why they reach each other with
 `localhost`, and why two of them cannot use the same port.
 
+**The office is suddenly unreachable.** Docker uses `172.17.0.0/16` and more networks of this kind. If your company uses the same numbers, the server sends the packets to its own containers. Choose others in `/etc/docker/daemon.json`, and restart Docker:
+
+```json
+{ "bip": "10.200.0.1/24", "default-address-pools": [ { "base": "10.201.0.0/16", "size": 24 } ] }
+```
+
 ### Virtual machines on Linux: KVM, QEMU and libvirt
 
 **In plain words:** containers are rooms in one house. They share the walls and the heating, which is the kernel. A **virtual machine** is a separate house on the same ground: it has its own kernel, and even its own (simulated) hardware. It needs more room and more time to start, but a fire in one house does not reach the other.
@@ -729,7 +814,7 @@ INFO: /dev/kvm exists
 KVM acceleration can be used
 ```
 
-The first command counts the CPUs with these functions: `vmx` is Intel, and `svm` is AMD. 0 means no, or that it is switched off in the firmware. `kvm-ok` is in the package `cpu-checker`. Without KVM, QEMU still works, but it must imitate every single instruction and is very slow.
+The first command counts the lines with these functions: `vmx` is Intel, and `svm` is AMD. 0 means no, or that it is switched off in the firmware. (On newer Intel CPUs each CPU has a second line, `vmx flags`, so you see twice the number of CPUs. Only "0 or not 0" counts.) `kvm-ok` is in the package `cpu-checker`. Without KVM, QEMU still works, but it must imitate every single instruction and is very slow.
 
 **And is this machine itself a guest?**
 
@@ -740,7 +825,7 @@ $ systemd-detect-virt -c
 none
 ```
 
-Without an option, it names the kind of virtual machine (`kvm`, `vmware`, `microsoft`, `amazon`), or `none` on real hardware. `-c` asks only for containers. This is useful when numbers look strange: in a guest, `st` in `top` shows CPU time that the host gave to others.
+Without an option, it names the kind of virtual machine (`kvm`, `vmware`, `microsoft`, `amazon`), or `none` on real hardware. Our `qemu` means: a QEMU machine without the help of the CPU, so everything is imitated, slowly. `-c` asks only for containers. This is useful when numbers look strange: in a guest, `st` in `top` shows CPU time that the host gave to others.
 
 **Create one.** We did this on our test machine, with an empty disk and no system on it, only to see the parts:
 
@@ -803,7 +888,7 @@ Domain snapshot before-update created
 ```console
 $ ps -C qemu-system-x86_64 -o pid,user:15,rss,args
     PID USER              RSS COMMAND
-  45601 libvirt-qemu    39500 /usr/bin/qemu-system-x86_64 -name guest=lab1,debug-threads=on ...
+  45715 libvirt-qemu    39500 /usr/bin/qemu-system-x86_64 -name guest=lab1,debug-threads=on ...
 $ systemd-cgls /machine.slice
 CGroup /machine.slice:
 └─machine-qemu\x2d2\x2dlab1.scope
@@ -812,6 +897,8 @@ CGroup /machine.slice:
     ├─vcpu0
     └─emulator
 ```
+
+`vcpu0` and `emulator` are no processes. They are smaller groups that libvirt makes for the threads of the machine.
 
 It runs as the user `libvirt-qemu`, in its own control group below `machine.slice`, and with its own AppArmor profile. So `top`, `MemoryMax=` and the OOM killer treat it like any other process. If a virtual machine "suddenly switched off", look for `oom` in the kernel log of the **host**. The messages of QEMU are in `/var/log/libvirt/qemu/NAME.log`, and the settings in `/etc/libvirt/qemu/NAME.xml`.
 
@@ -824,6 +911,64 @@ It runs as the user `libvirt-qemu`, in its own control group below `machine.slic
 | Separation | Good, but one bug in the kernel is enough | Strong |
 | Other systems, own modules | No | Yes |
 | Typical use | Many copies of one application | Different customers, other systems, a whole server |
+
+#### More about virtual machines
+
+**A CPU of the guest is a thread of the host.** The QEMU process has one thread for each virtual CPU. The scheduler of the host treats it like any other thread. So a guest with 8 CPUs on a host with 4 gets no 8 CPUs.
+
+**`<domain type='kvm'>` or `'qemu'>`?** This is in the description of the machine (`virsh edit NAME`). `kvm` uses the help of the CPU. `qemu` imitates everything and is very slow. If a machine is surprisingly slow, look here.
+
+**`virsh list` is empty, but the machine runs.** A normal user talks to a private collection, `qemu:///session`. The machines of the system are in the other one:
+
+```bash
+virsh -c qemu:///system list --all
+```
+
+`export LIBVIRT_DEFAULT_URI=qemu:///system` saves you the typing.
+
+**A machine from a cloud image** needs a user and a key. `cloud-init` in the guest reads them at the first start:
+
+```yaml
+#cloud-config
+users:
+  - name: mia
+    sudo: ALL=(ALL) NOPASSWD:ALL
+    shell: /bin/bash
+    ssh_authorized_keys: ["ssh-ed25519 AAAA... mia@laptop"]
+```
+
+Hand this file over with `virt-install ... --cloud-init user-data=user.yaml`. The other way is a small extra disk, which `cloud-localds seed.iso user.yaml` builds.
+
+**Ten machines from one image.** `qcow2` can store only the difference to another image:
+
+```bash
+qemu-img create -f qcow2 -b base.qcow2 -F qcow2 vm1.qcow2
+```
+
+This takes a second and almost no space. But `base.qcow2` must **never** be changed or deleted from now on. All ten stand on it.
+
+**Copy a machine.** `virt-clone` gives the copy a new MAC address and a new UUID. `virt-sysprep` (or `cloud-init clean` in the guest) removes what must not exist twice: the machine ID, the SSH host keys, old logs.
+
+**A machine is `paused`, and nobody did it.** Usually the disk of the **host** is full. QEMU stops the guest before its data is damaged. `virsh domblkerror NAME` shows the reason. Make space, then `virsh resume NAME`.
+
+**`virsh console` stays black.** The guest needs a login on its serial line: `sudo systemctl enable --now serial-getty@ttyS0`. For the messages of the kernel, add `console=ttyS0` to its line.
+
+**An image from another system does not start.** The new machine must have the same firmware (BIOS or UEFI) and the same kind of disk connection (`virtio`, `sata`) as the old one: `virt-install --boot uefi --disk ...,bus=virtio`.
+
+**Settings with a price:**
+
+| Setting | Gain | Price |
+| --- | --- | --- |
+| CPU `host-passthrough` | All functions of the CPU, best speed | You can move the machine only to a host with the same CPU |
+| Disk cache `none` | Goes past the cache of the host | |
+| Disk cache `writeback` | Uses the cache, but respects `fsync` of the guest | Some memory of the host |
+| Disk cache `unsafe` | Very fast | Ignores `fsync`. After a power cut, the guest can be destroyed |
+
+**Make an image smaller again.** Files that are deleted in the guest still take space on the host. Three things are necessary: `discard='unmap'` in the description of the disk, `sudo fstrim -av` in the guest, and a filesystem on the host that can free pieces inside a file (ext4 and XFS can).
+
+**Move a running machine.** At a **live migration**, the memory is copied while the guest works. What changed in between is copied again, and again. At the end there is a very short pause for the rest. If the guest changes its memory faster than the network can copy, this never ends.
+
+**A snapshot into a new file.** All new writes go into a second file, and the old one stays as it is. To keep the changes, melt both together: `virsh blockcommit NAME vda --active --pivot`. To throw them away, go back to the old file and delete the new one.
 
 ## Worked example
 
@@ -894,7 +1039,7 @@ You need `sudo apt install busybox-static`. Files are in
 6. Compare `sudo readlink /proc/A/ns/net` and `sudo readlink /proc/B/ns/net`. The same number means the same namespace.
 7. The program is PID 1 and does not handle `SIGTERM`, or a shell in front of it does not pass it on. Handle the signal, use `exec`, or start with `--init`.
 8. It calculates its heap from the memory of the host. Set the heap, or use a version that reads the limit of the control group.
-9. The earlier layer still contains it. The later one only hides it. Change the password, and use build secrets.
+9. The earlier layer still contains it. The later one only hides it. Change the password, and use build secrets: `RUN --mount=type=secret,id=pw ...` shows the file to this one step only, and it gets into no layer. *(From the documentation, not run.)*
 10. Not alone. They share the kernel, and one bug is enough. Give each customer a kernel of their own: a virtual machine, or a very small one that starts in a fraction of a second (Firecracker, Kata Containers). gVisor is another way: a program answers the system calls instead of the real kernel.
 11. Only the needed capability, `--cap-add NET_ADMIN`. Better: do the change on the host, or with an allowed `--sysctl`.
 12. Data in a volume or a database outside. Logs to standard output, where the runtime collects them. Configuration from the environment or mounted files, and secrets as secrets, not in the image.
@@ -911,7 +1056,7 @@ and said that the network is dead too." There are two faults. Repair both withou
 <details>
 <summary>Solution</summary>
 
-1. `sudo lab-box exec sh -c 'ls /'` says `fork: retry: Resource temporarily unavailable`. No new process can be created. This is a limit, and not a lack of memory.
+1. `sudo lab-box exec sh -c 'ls /; ping -c 1 -W 2 10.77.0.1'` says `fork: retry: Resource temporarily unavailable`. No new process can be created. This is a limit, and not a lack of memory.
 2. `cat /sys/fs/cgroup/lab-box/pids.max` shows 2, and `pids.events` counts the refused attempts in `max`.
 3. `echo 20 | sudo tee /sys/fs/cgroup/lab-box/pids.max`. The first part of the command works now.
 4. `ping` says `sendto: Network is unreachable`. Look from the host: `sudo nsenter -t $(cat /run/lab-box.pid) -n ip addr show eth0`. The address is there, but the word `UP` is missing.
@@ -1030,6 +1175,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You have built a container out of nothing. From now on, the word is not magic for you, but four commands.
-Saturday, 3 pm. The queue goes to the door. Every payment takes **four seconds**. Lena checks the CPU: 12%. "The server is bored," she says. "So why is everything so slow?"
+Saturday, 3 pm. The queue goes to the door. Every payment takes **four seconds**. Lena checks the CPU: 3%. "The server is bored," she says. "So why is everything so slow?"
 /linux/16-performance/ | Performance
 ```

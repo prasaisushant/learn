@@ -8,17 +8,17 @@ sidebar:
 *AppArmor parts tested on Ubuntu 26.04.1 LTS, kernel 7.0. SELinux parts tested on Ubuntu 24.04.5 LTS with the packages `selinux-basics` and `selinux-policy-default`, because labels for processes did not work on 26.04 in our test.*
 
 ```story
-You move the website to the new disk. Error 403.
+On the server of the second café, the one from the Red Hat family, you move the website to a new disk. Error 403.
 You check the rights: 644 and 755, perfect. The owner: right. The path: right. You read the file as root: it works. Only the web server may not.
 In a forum, the best-rated answer says: `setenforce 0`. You type it, and **everything works**. So was that the solution? You have just sent the guard home. Tomorrow you will have forgotten about it.
 ```
 
 ```guess
-? A web server runs as root. An attacker takes it over. What can the attacker read?
+? A web server runs as root, and SELinux guards it. An attacker takes the web server over. What can the attacker read?
 - Everything, because root may do everything
-+ Only what a web server needs, if SELinux or an AppArmor profile guards it
++ Only what a web server needs
 - Nothing
-! For this guard, it does not matter **who** you are. It asks: **which program** are you, and is this part of your job? A web server that reads the passwords? No. Not even as root.
+! For this guard, it does not matter **who** you are. It asks: **which program** are you, and is this part of your job? A web server that reads the passwords? No. Not even as root. (Without a guard, or without a profile for this program, the answer would be: everything.)
 ```
 
 ## The basics first
@@ -36,6 +36,8 @@ step The normal rights are fine: `r--` for everybody. | a>b "yes" green | hi a
 step The guard looks at the badge: "web". And at the sticker on the file: "web page". That fits. | b>f "yes" green | hi b,f
 step On another file, the sticker says "passwords". Badge and sticker do not fit. The rights of the first lock help nothing. | b>a>p "no!" red | hi b
 ```
+
+The picture shows SELinux, which looks at stickers. AppArmor does the same job in another way: it looks at the **path** of the file.
 
 There are two such guards. You usually meet only one of them, depending on your system:
 
@@ -156,6 +158,20 @@ LABEL                               PID TTY          TIME CMD
 rsyslogd (enforce)                 1299 ?        00:00:06 rsyslogd
 ```
 
+**People have labels, too.** `ps` shows `unconfined_u` for a normal login: SELinux does not limit this person. You can change that for somebody:
+
+```bash
+sudo semanage login -l                 # who gets which SELinux user?
+sudo semanage login -a -s user_u ana   # ana may not use sudo or su any more
+```
+
+| SELinux user | May do |
+| --- | --- |
+| `guest_u` | Almost nothing, no network |
+| `user_u` | Work normally, but no `su` and no `sudo` |
+| `staff_u` | Work normally, and `sudo` |
+| `sysadm_u` | Administrate |
+
 ### A profile
 
 ```boxes
@@ -174,6 +190,8 @@ Profiles are text files in `/etc/apparmor.d/`. Our example limits this small scr
 while IFS= read -r line; do echo "$line"; done < "$1"
 echo "report $(printf '%(%F %T)T')" >> /var/log/lab-report.log
 ```
+
+(You do not need to know each sign. Line 3 prints the file line by line. Line 4 adds a line with the current time to the log.)
 
 So what must it be allowed to do? Run Bash, read its own file, read the reports in `/srv/lab-report`, and write one log. The profile says exactly this:
 
@@ -309,11 +327,21 @@ sudo apparmor_parser -r /etc/apparmor.d/usr.sbin.chronyd      # load the MAIN pr
 
 `sudo aa-disable /etc/apparmor.d/NAME` switches one profile off. This is better than switching off AppArmor.
 
+**The data has moved, and AppArmor says no.** AppArmor looks at the **real** path. A symbolic link from the old to the new place does not help. Tell it that both places mean the same, in `/etc/apparmor.d/tunables/alias`:
+
+```text
+alias /var/lib/mysql/ -> /srv/mysql/,
+```
+
+Then load the profile again. A bind mount to the old place works too.
+
 ### Ubuntu and user namespaces
+
+A **user namespace** lets a normal user be "root" inside a small closed world ([Containers](/linux/24-containers/#root-inside-root-outside) shows it). Browsers use this to lock up web pages: a **sandbox**. But it also gives attackers more ways into the kernel.
 
 Ubuntu uses AppArmor to restrict unprivileged user namespaces
 (`kernel.apparmor_restrict_unprivileged_userns = 1`). Programs with their own
-sandbox, such as browsers, need a profile that allows it. A downloaded AppImage that
+sandbox, such as browsers, need a profile that allows it. A downloaded **AppImage** (a program in one single file from the internet) that
 fails with a "sandbox" error is a common result.
 
 ```boxes
@@ -378,6 +406,8 @@ nginx runs in `httpd_t`, the domain for all web servers. A user's shell is uncon
 
 The long end of `id -Z` is a range: from `s0`, the level without a category, up to `s0:c0.c1023`, the level with all categories from 0 to 1023. The dash means "from ... to", and the dot means "all between". So this user may use everything. A container has only two single categories, such as `s0:c12,c98`, and can therefore not read the files of another container.
 
+**How does a process get its label?** Nobody gives it by hand. The program file has a label such as `httpd_exec_t` (`exec` for "here one enters"). When systemd starts this file, the policy says: the process now goes into the room `httpd_t`. This is a **domain transition**. If root starts the same program in a shell, it usually stays `unconfined_t`. So a test by hand can work, while the service fails.
+
 ### Modes
 
 | Command | Purpose |
@@ -415,6 +445,13 @@ Mode from config file:          permissive
 ```
 
 On the Red Hat family the policy name is `targeted`.
+
+**Two words for the line of the kernel. They look alike, but they are very different:**
+
+| Parameter | Effect |
+| --- | --- |
+| `enforcing=0` | One start in **permissive** mode. SELinux writes down everything and gives labels to new files. Good for a repair |
+| `selinux=0` | Completely off. New files get **no** label. When you switch it on again, the whole disk must be labelled |
 
 ### The four usual problems
 
@@ -551,13 +588,37 @@ wrong and not the policy.
 
 `audit2why` explains a denial and names a matching boolean if there is one.
 
+**`semanage: command not found`.** On Red Hat it is in the package `policycoreutils-python-utils`. `dnf provides '*/semanage'` finds it.
+
+**A directory where the website may write.** `httpd_sys_content_t` is for reading only. For uploads there is `httpd_sys_rw_content_t`. Give it to this one directory and not to the whole website:
+
+```bash
+sudo semanage fcontext -a -t httpd_sys_rw_content_t '/srv/www/uploads(/.*)?'
+sudo restorecon -Rv /srv/www/uploads
+```
+
+**The same rules for another place.** You moved the website from `/var/www` to `/srv/www`. Do not copy all rules by hand. Say "treat it in the same way":
+
+```bash
+sudo semanage fcontext -a -e /var/www /srv/www
+sudo restorecon -Rv /srv/www
+```
+
+Home directories in another place need this as well, or SSH keys stop working, because `sshd` wants to see the type `ssh_home_t`: `sudo semanage fcontext -a -e /home /data/home`, then `sudo restorecon -R /data/home`.
+
+**What have I changed on this machine?** `-C` shows only your own changes: `semanage fcontext -l -C`, `semanage port -l -C`, `semanage boolean -l -C`. To take them to another server, use `semanage export -f my.txt` there and `semanage import -f my.txt` here, then `restorecon`.
+
+**`status=203/EXEC` and `Permission denied`.** The program of your service is in a home directory. Files there have the type `user_home_t`, and a service may not start them. Put it into `/usr/local/bin`, and run `restorecon` on it. Then it is `bin_t`.
+
+**After a restore, everything has the wrong label.** Labels are extended attributes, and plain `tar` and `rsync -a` forget them. Use `tar --selinux`, `rsync -aX`, or simply `restorecon -R` afterwards.
+
 ## Worked example
 
 **Problem:** nginx on a Red Hat system returns 403 for files in `/srv/www`. The modes
 are 644 and 755.
 
 1. Is it SELinux? `getenforce` says Enforcing. `sudo ausearch -m AVC -ts recent -c nginx` shows a denial with `tcontext=...:var_t`. Yes.
-2. What label should it have? `matchpathcon /var/www/html` shows `httpd_sys_content_t`, and `ls -dZ /srv/www` shows `var_t`.
+2. What label should it have? `matchpathcon PATH` asks the book of rules which label a path should have. For `/var/www/html`, it says `httpd_sys_content_t`, and `ls -dZ /srv/www` shows `var_t`.
 3. Which of the four problems is it? A wrong label. No boolean and no new policy are needed.
 4. Add the rule with `semanage fcontext`, apply it with `restorecon -Rv /srv/www`, and test.
 5. Confirm that `getenforce` still says Enforcing.
@@ -581,6 +642,8 @@ The lab uses AppArmor on Ubuntu.
 
 ### Containers and shares: a label for the files
 
+(This part is for the time after the page about [containers](/linux/24-containers/). There, `-v HOST:CONTAINER` shows a directory of the host inside the container.)
+
 **A container cannot read its volume.** On a Red Hat host, `-v /srv/data:/data` gives `Permission denied`, although the user and the mode are right. The process in the container has the type `container_t`, and it may only touch files with the type `container_file_t`. Your directory has another label. A letter after the path changes it:
 
 | Option | What it does |
@@ -600,6 +663,17 @@ Both write new labels onto the files **of the host**, with everything below the 
 | The mount | `findmnt -T /srv/share`. Is it `ro`? |
 
 For the label: `sudo semanage fcontext -a -t samba_share_t '/srv/share(/.*)?'`, then `sudo restorecon -Rv /srv/share`. The switch `samba_export_all_rw` allows everything, so prefer the label. To find the layer, try to write, and then look at `sudo ausearch -m AVC -ts recent`. If there is an entry, it is SELinux. If not, read the log in `/var/log/samba/`. *(This part comes from the manuals. We did not run Samba or Podman here.)*
+
+**Files that cannot have a label of their own.** On NFS, every file has the type `nfs_t`, and `restorecon` does not help. There are two ways:
+
+- A switch: `sudo setsebool -P httpd_use_nfs on`. The web server may use NFS.
+- One label for the complete mount, with an option. This also works for a USB stick with FAT:
+
+```bash
+sudo mount -o context="system_u:object_r:httpd_sys_content_t:s0" nas1:/web /srv/web
+```
+
+**One directory for several services.** If the web server, FTP and Samba should all read the same files, use the type `public_content_t`. `public_content_rw_t` is for writing.
 
 ### SELinux lab
 
@@ -808,6 +882,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You no longer send the guard home. You read what it has written, and repair the sticker.
-You are curious, and you count the failed logins on beans: 11,000. **In one night.** Most of them try `root`, `admin`, `test`. But 40 of them try `tom`. Nobody guesses a name like this by chance. Somebody knows him.
+You are curious, and you count the failed logins on beans: 11,000. **In one night.** Most of them try `root`, `admin`, `test`. But 40 of them try `tom`. A common name, it stands in many lists of the attackers. Only: on beans, there really is a `tom`.
 /linux/26-hardening/ | Hardening and audit
 ```

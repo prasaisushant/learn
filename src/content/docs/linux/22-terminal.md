@@ -10,8 +10,8 @@ sidebar:
 
 ```story
 Beans needs an update. You sit at home on the sofa.
-You are connected over SSH. It says: "about 40 minutes". At minute 25, the cat steps on the router.
-The next morning, Mira calls. "The cash desk says something about a **broken package**." The update died in the middle, exactly when your connection ended.
+You are connected over SSH: the shell of the distant server, in a window on your own laptop. It says: "about 40 minutes". At minute 25, the cat steps on the router.
+The next morning, Mira calls. "The cash desk says something about a **half-finished database**." The update script died in the middle, exactly when your connection ended.
 But why does a program on a server in the café care about a cat in your living room?
 ```
 
@@ -168,6 +168,24 @@ The shell writes the history to `~/.bash_history` when it closes. So **never typ
 command**. It stays in that file. With `HISTCONTROL=ignoreboth`, the default on Ubuntu, a command with a
 space in front is not saved.
 
+**The exclamation mark.** In your terminal, `!` calls old commands: `!now` runs the last command that began with `now`. This even works inside double quotes, and then it surprises you:
+
+```console
+$ echo "Hello!now"
+bash: !now: event not found
+```
+
+Use single quotes: `echo 'Hello!now'`. Scripts do not have this problem.
+
+**Two terminals, one history.** Bash writes the history to `~/.bash_history` when a shell **closes**. Normally it replaces the file, so the last terminal wins. `shopt -s histappend` adds to the end instead (Ubuntu has it in `~/.bashrc`). If you want every command saved at once, add `PROMPT_COMMAND='history -a'`.
+
+**You typed a password.** Remove this one line:
+
+1. `history` shows the number of the line.
+2. `history -d 512` deletes line 512 from memory.
+3. `history -w` writes the list to the file.
+4. Change the password anyway. Somebody may have seen it already.
+
 ### Make the shell yours
 
 `~/.bashrc` runs each time an interactive shell starts. Put shortcuts and settings there:
@@ -193,6 +211,30 @@ one open until a new one works.
 | `~/.bashrc` | Every other interactive shell. On Ubuntu, `~/.profile` loads it too |
 | Neither | Scripts and cron. That is why an alias does not work there |
 
+**More about aliases.** `alias` alone lists all of them. `unalias ll` removes one for this shell. And if an alias is in your way, there are three ways to run the original:
+
+```bash
+\rm file
+command rm file
+/usr/bin/rm file
+```
+
+**The prompt is a variable, too.** It is called `PS1`. `\u` is the user, `\h` the host, `\w` the directory, and `\$` becomes `$` or `#`. Many teams colour the prompt of important servers red in `~/.bashrc`, so that nobody mixes up two windows:
+
+```bash
+PS1='\[\e[31m\]\u@\h\[\e[0m\]:\w\$ '
+```
+
+`\e[31m` switches to red and `\e[0m` back. The brackets `\[ \]` tell Bash that these signs take no space on the line.
+
+**Which file is read at login?** A login Bash reads `/etc/profile`. Then it reads only the **first** of these files that exists:
+
+1. `~/.bash_profile`
+2. `~/.bash_login`
+3. `~/.profile`
+
+So if you create a new `~/.bash_profile` on Ubuntu, `~/.profile` is no longer read, and with it your `~/.bashrc` is lost at login. On Red Hat, `~/.bash_profile` is the normal file.
+
 #### Where to set an environment variable
 
 | For whom | Where | Form |
@@ -204,6 +246,21 @@ one open until a new one works.
 | A systemd service | `Environment=` or `EnvironmentFile=` [in its unit](/linux/07-systemd/) | |
 
 The last line is important: **a service sees none of the others.** It does not start from a login, so a variable in `~/.bashrc` or `/etc/environment` never reaches it. "It works in my shell, but not as a service" is often exactly this. After a change in these files, log in again.
+
+**`ssh HOST COMMAND` finds less.** `ssh web1 deploy` starts a shell that is no login shell and has no human in front of it. It does not read `~/.profile`. So a program in `~/bin` is "not found", although it works when you log in. Four ways out:
+
+- the full path: `ssh web1 /home/mia/bin/deploy`
+- a link in `/usr/local/bin`
+- a login shell: `ssh web1 'bash -lc "deploy"'`
+- the variable in `/etc/environment`
+
+**Never print something in `~/.bashrc`.** Bash reads this file also for `scp`, `sftp` and `rsync`. A friendly `echo "Hello"` then lands in the middle of their data, and they stop with `Received message too long` or `is your shell clean?`. The file of Ubuntu begins with a line that ends early if no human is there. Put your text below it:
+
+```bash
+case $- in *i*) ;; *) return;; esac
+```
+
+`$-` holds the options of the shell, and `i` means *interactive*.
 
 #### Language: `LANG` and `LC_ALL`
 
@@ -235,6 +292,10 @@ a A b B
 | Ctrl+W | Search |
 | Ctrl+K, Ctrl+U | Cut the line, paste it |
 | Alt+U | Undo |
+
+**Go to a line.** An error message says "line 87"? `nano +87 file` opens the file there. `nano -l` or Alt+N shows line numbers, and Ctrl+_ jumps to a line. In vim it is `vim +87 file` and `:set number`.
+
+**After a crash.** If nano is killed or loses its terminal, it saves your unsaved text as `file.save`. Compare it with `diff file file.save`, take what you need, and delete it.
 
 ### Edit a file with vim
 
@@ -318,6 +379,19 @@ How does the second one work? `:w !COMMAND` does not write to a file. It gives t
 `sudoedit` is safer than `sudo vim`. It copies the file, opens your editor **without** root rights, and
 copies the result back. A shell that you start from the editor is then not a root shell.
 
+**Three more helpers:**
+
+| Command | Effect |
+| --- | --- |
+| `:e!` | Throw away all changes since the last save, load the file again, and **stay** in vim |
+| `:set paste` | Before you paste text: switch off the automatic indentation. Otherwise each line moves further to the right. Afterwards `:set nopaste` |
+| `:set expandtab shiftwidth=2 tabstop=2` | Good for YAML: two spaces instead of a tab. Write it into `~/.vimrc` without the colon to keep it |
+
+**The message about a swap file (E325).** While you edit, vim keeps a file `.name.swp`. If it finds an old one, it shows user, machine, date and process ID. Read these lines before you press a key:
+
+- `(STILL RUNNING)` stands behind the process ID: somebody has the file open right now, perhaps you in another window. Quit, or open it read-only.
+- It does not: vim crashed earlier. Choose *Recover*, compare the text, save it, and delete the `.swp` file.
+
 ### Jobs: foreground and background
 
 Only one program can have your keyboard, just as only one guest can stand at the counter. The others may sit at the tables and go on eating:
@@ -340,7 +414,9 @@ A job is a command that you started from this shell.
 
 ```console
 $ sleep 300 &
+[1] 1901
 $ sleep 301 &
+[2] 1902
 $ jobs -l
 [1]-  1901 Running                    sleep 300 &
 [2]+  1902 Running                    sleep 301 &
@@ -355,7 +431,13 @@ You started something without `&`, and it takes too long:
 2. `bg` lets it continue in the background.
 3. `fg` brings it back to the foreground.
 
+Here we fetch job 1 to the foreground, stop it with Ctrl+Z (you see `^Z`), and let it go on in the background:
+
 ```console
+$ fg %1
+sleep 300
+^Z
+[1]+  Stopped                    sleep 300
 $ jobs
 [1]+  Stopped                    sleep 300
 [2]-  Running                    sleep 301 &
@@ -429,6 +511,27 @@ so its output is lost unless you sent it to a file.
 **`nohup command > out.log 2>&1 &`** does the same from the start. For something that must always run, use a
 [systemd service](/linux/07-systemd/). It also restarts after a crash or a reboot.
 
+**Where does the output of `nohup` go?** If you do not redirect it, `nohup` writes it to `nohup.out` in the current directory. If you may not write there, the file is in your home directory.
+
+**A trap of `disown`.** The job stays alive, but its terminal is gone. When it next prints something, it gets an error, and many programs then end. So redirect output **and** errors when you start it.
+
+**The three words of tmux:**
+
+- A **session** is a group of windows. You can leave it and come back.
+- A **window** fills the whole screen, like a tab in the browser.
+- A **pane** is a part of a window with its own shell.
+
+| You want | Do this |
+| --- | --- |
+| Come back, or create it if it is not there | `tmux new -A -s work` |
+| Close the current pane | Ctrl+B, then `x`, then `y`. The programs in it end |
+| Scroll back | Ctrl+B, then `[`. Move with the arrows and PageUp, search upwards with Ctrl+R, leave with `q` |
+| Reach the inner tmux, if one runs inside another | Ctrl+B **twice**, then the key |
+
+For the last case, it is easier to give one of them another key: `set -g prefix C-a` in `~/.tmux.conf`.
+
+**Record everything.** `script today.log` writes down all that appears on the terminal, until you type `exit`. `script -a` adds to an old file.
+
 ### When the terminal behaves strangely
 
 | What you see | Cause | Solution |
@@ -438,6 +541,17 @@ so its output is lost unless you sent it to a file.
 | Your typing is invisible | A program ended while it was reading a password | `stty echo`, or `reset` |
 | SSH hangs after a network change | The connection is dead, but SSH does not know it | Enter, then `~`, then `.` |
 | The prompt is only `>` | A quote or a bracket is still open | Close it, or Ctrl+C |
+
+**`unknown terminal` or `missing or unsuitable terminal`.** The variable `TERM` holds the type of your terminal. Programs such as `vim` and `top` look this name up in a database on the **server** (*terminfo*). A new terminal program may have a name that an old server does not know.
+
+```bash
+export TERM=xterm-256color          # quick help: a name that everybody knows
+infocmp | ssh web1 tic -x -         # lasting: copy your entry to the server
+```
+
+The package `ncurses-term` also brings many more names.
+
+**The whole desktop hangs.** Ctrl+Alt+F3 opens a text console with a login (F1 to F6 are possible). Log in there and end the program that hangs. Or restart the desktop with `sudo systemctl restart gdm`; this closes everything that is open. Ctrl+Alt+F1 or F2 brings you back.
 
 ### Look at long output
 
@@ -457,12 +571,12 @@ newest result. `watch -d` marks what changed.
 
 ## Worked example
 
-**Problem:** you must run `apt full-upgrade` on a remote server. It takes long and also restarts the SSH
+**Problem:** you must run `apt full-upgrade` on a remote server. This command installs all updates (the page about [packages](/linux/04-packages/) explains it). It takes long and also restarts the SSH
 service.
 
 1. Log in and start a session: `tmux new -s upgrade`.
 2. In it: `sudo apt full-upgrade`. Answer the questions.
-3. Split the window with Ctrl+B and `"`. In the second part, run `sudo tail -f /var/log/dpkg.log`.
+3. Split the window with Ctrl+B and `"`. In the second part, run `sudo tail -f /var/log/dpkg.log`. (`dpkg` is the program that puts the files in place, and it writes this log.)
 4. The connection breaks. Log in again and type `tmux attach -t upgrade`. Both parts are there, and the upgrade has continued.
 5. When all is done, `exit` in each part closes the session.
 
@@ -532,7 +646,7 @@ You need `tmux`, `vim` and `python3`.
 Time limit: 15 minutes. Run `./break.sh` after `./setup.sh`.
 
 **What the user reports:** "I started a small web server on port 8066 in a tmux session, and then my
-connection broke. Now `curl http://127.0.0.1:8066/` hangs. And there is a typing error in every line of the
+connection broke. Now `curl http://127.0.0.1:8066/` hangs (`curl` asks a web server for a page and prints it). And there is a typing error in every line of the
 page. It must say `World`."
 
 Do not start a second web server. Correct the page with **one** editor command.

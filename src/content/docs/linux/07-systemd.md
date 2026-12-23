@@ -33,11 +33,13 @@ u file 36,1.8 "clock.service" "the instructions"
 p run 80,0.6 "Program"
 j book 80,1.8 "Journal" "the diary"
 step You say: `systemctl start clock`. | y>s "start" blue | hi s
-step systemd reads the note with the instructions, the **unit file**. Which program? As which user? What must run first? | u>s "how?" orange | hi u
+step systemd looks at the instructions from the **unit file**. It has them in its memory. Which program? As which user? What must run first? | u>s "how?" orange | hi u
 step It starts the program. | s>p "start" green | hi p
 step Everything that the program prints lands in the diary. | p>j "output" gray | hi j
-step If the program falls over, the manager reads the note again. Does it say `Restart=`? Then it goes on. | s>p "again" orange | hi s,p
+step If the program falls over, the manager looks at the instructions again. Do they say `Restart=`? Then it goes on. | s>p "again" orange | hi s,p
 ```
+
+Note one thing at once: systemd works with its **copy in memory**. If you change the file, tell the manager: `sudo systemctl daemon-reload`. Otherwise it goes on with the old text.
 
 Four commands are enough for a long time:
 
@@ -109,11 +111,7 @@ flowchart LR
 
 ### What systemd does, in plain words
 
-Think of the manager of a restaurant. Before opening, somebody must switch on the ovens, then the cooks can
-start, and only then do the doors open. If a cook falls ill, the manager calls another one. In the evening,
-everything is closed in the opposite order. And there is a book in which the manager writes what happened.
-
-systemd is this manager for a Linux machine:
+You know the manager of the restaurant already. This is what each job is called in systemd. In the evening, by the way, everything is closed in the opposite order: first the doors, then the cooks, and the ovens last.
 
 | In the restaurant | In systemd |
 | --- | --- |
@@ -420,6 +418,8 @@ ExecStart=/usr/local/bin/app
 
 The program finds the copy in the directory `$CREDENTIALS_DIRECTORY`. We tried it with a file that only root may read:
 
+`systemd-run` starts one command as a service, without a unit file. Each `-p` sets one line of the unit. `--wait --pipe` shows the output here in the terminal, and `-q` leaves out the remarks:
+
 ```console
 $ sudo systemd-run --wait --pipe -q -p DynamicUser=yes -p LoadCredential=dbpass:/etc/lab-dbpass \
     bash -c 'cat $CREDENTIALS_DIRECTORY/dbpass; cat /etc/lab-dbpass'
@@ -430,6 +430,19 @@ cat: /etc/lab-dbpass: Permission denied
 The copy could be read, and the original not. The copy disappears when the service stops.
 
 **Do you need a shell?** Write it down: `ExecStart=/bin/bash -c 'a | b'`. Better, put the lines into a script.
+
+**`EnvironmentFile=` is no shell script.** systemd reads the file by itself. `DIR=$HOME/data` stays exactly this text, and `$(date)` too. Write complete values.
+
+**A minus sign in front of the command.** `ExecStartPre=-/usr/bin/rm /run/shop.lock` means: if this command fails, go on anyway. Without the minus, the service would not start. It works for `ExecStart=` and `ExecStop=` too.
+
+**A reload that lies.** `ExecReload=/bin/kill -HUP $MAINPID` only sends a signal and is done. `systemctl reload` then says "success", even if the program finds a mistake in its configuration a moment later. Put a check in front. If it fails, the signal is not sent:
+
+```ini
+ExecReload=/usr/sbin/nginx -t
+ExecReload=/bin/kill -HUP $MAINPID
+```
+
+The other way is `Type=notify-reload`. There, the program itself reports when it is ready.
 
 ### Restart: which ends count?
 
@@ -535,6 +548,11 @@ A common mistake is `Type=forking` for a program that stays in the foreground. s
 then kills it with `Result: timeout`. The other direction is as bad: a program that goes to the background with `Type=simple` looks as
 if it had ended at once.
 
+**Two rules for the types.**
+
+- `Type=oneshot` does not accept `Restart=always` and `Restart=on-success`: a job that ends well should not start again at once. `on-failure` is allowed. For a job that repeats, use a [timer](/linux/08-logs/#systemd-timers).
+- `Type=forking` needs `PIDFile=` with the right path. Such a program starts a child and leaves. Only the file tells systemd which process is the main one. With a wrong path, it watches the wrong one or none.
+
 ### Dependencies and order are separate
 
 ```guess
@@ -612,6 +630,17 @@ You can also see many lines that you did not write: `systemctl show ssh -p After
 
 If A is after B, B after C, and C after A, there is no possible order. systemd then leaves one unit out and writes
 `Found ordering cycle` to the log. So one service is missing after some boots and nobody knows why. Search the journal for this text.
+
+**What happens if the other one stops?** Service A needs B. There are two cases:
+
+| In the unit of A | Somebody stops or restarts B | B crashes by itself |
+| --- | --- | --- |
+| `Requires=B` | A stops or restarts too | A goes on |
+| `PartOf=B` | A stops or restarts too | A goes on |
+| `BindsTo=B` with `After=B` | A stops or restarts too | **A stops too** |
+| `Wants=B` | A goes on | A goes on |
+
+**Start only if ...** `ConditionPathExists=/etc/shop.conf` checks something before the start. If it is not true, the start is **skipped quietly**, and the unit is `inactive`. `AssertPathExists=` checks the same, but then the start **fails** with an error. If a service "does not start and there is no error", look for a line with `Condition`.
 
 ### Start, enable, mask
 
@@ -709,12 +738,16 @@ systemd-delta --type=extended    # all units on this machine that have drop-ins
 
 If you forget the first one, `status` warns you: `The unit file, source configuration file or drop-ins of clock.service changed on disk. Run 'systemctl daemon-reload' to reload units.`
 
+**Which small file wins?** systemd puts the drop-ins from all three directories into **one** list and sorts it by **file name**. The directory does not count here. For a single value, the last one wins. So `50-vendor.conf` from `/usr/lib` beats your `10-local.conf` from `/etc`. Call yours `90-local.conf`. Or use exactly the same name in `/etc`: then it replaces the file of the vendor.
+
+`systemd-delta` without an option shows everything that differs from the original: extended units, units that are replaced completely by a copy in `/etc`, and masked ones.
+
 ### Restarts and limits
 
 ```story
 The new version of the orders program has a typing mistake in its settings.
 It falls over. systemd picks it up. It falls over. Five times in two seconds. Then systemd folds its arms: `start-limit-hit`. "Now it is **your** turn," it says, in a way.
-You repair the typing mistake and type `start`. And systemd still refuses. Do you know which word is missing?
+The unit has a long memory: `StartLimitIntervalSec=1h`. You repair the typing mistake and type `start`. And systemd still refuses. Do you know which word is missing?
 ```
 
 A program with an error in its configuration fails at once. With `Restart=`, it would start and fail thousands of times per hour. So systemd has a brake:
@@ -738,8 +771,8 @@ This allows 10 starts in 5 minutes. `StartLimitIntervalSec=0` turns the brake of
 /etc/systemd/system/lab-l.service:3: Unknown key 'StartLimitIntervalSec' in section [Service], ignoring.
 ```
 
-When the limit is reached, the unit stays `failed` with `start-limit-hit`, and also your own `systemctl start` is refused. After you have repaired the cause,
-`sudo systemctl reset-failed NAME` clears the counter.
+When the limit is reached, the unit stays `failed` with `start-limit-hit`. **Within the interval**, your own `systemctl start` is refused, too. With the default of 10 seconds, this is soon over. With an interval of 5 minutes or one hour, you would have to wait that long. After you have repaired the cause,
+`sudo systemctl reset-failed NAME` clears the counter, and you can start at once.
 
 For a service that waits for something else, use a longer pause:
 
@@ -817,6 +850,30 @@ hole. It says how much an attacker could do **after** getting in. Most services 
 Add settings one at a time and test after each. If the service fails with `226/NAMESPACE`, a path in the settings does not exist.
 If it says `Read-only file system` or `Permission denied`, it needs one more `ReadWritePaths=`.
 
+**All levels, side by side:**
+
+| Setting | Values |
+| --- | --- |
+| `ProtectSystem=` | `yes`: `/usr` and the boot directories are read-only. `full`: also `/etc`. `strict`: everything except `/dev`, `/proc` and `/sys` |
+| `ProtectHome=` | `yes`: `/home` is empty for the service. `read-only`: it may look, but not change |
+| `ProtectProc=` | `invisible`: it does not see the processes of other users |
+
+**No network, or only a little:**
+
+| Setting | Effect |
+| --- | --- |
+| `PrivateNetwork=yes` | The service has its own network with nothing in it except `lo` |
+| `IPAddressDeny=any` with `IPAddressAllow=localhost 10.0.5.0/24` | It reaches only these addresses |
+| `RestrictAddressFamilies=AF_UNIX AF_INET` | Only these **kinds** of connections. It does not limit addresses |
+
+**Capabilities: upper limit or gift?** `CapabilityBoundingSet=` is a ceiling. The service and its children can never get more, not even as root. `AmbientCapabilities=` is a gift: a service without root gets this one right, for example to use port 80.
+
+**`status=31/SYS`.** The service used a system call that is not on its list, and the kernel ended it. `SystemCallFilter=` is a list that grows with each line. Add the missing call in a drop-in: `SystemCallFilter=NAME`. With `~` in front, you take one away.
+
+**Leave out one setting for Java and Node.js.** `MemoryDenyWriteExecute=yes` forbids memory that is writable and executable at the same time. These programs translate their code while they run and need exactly this. They would crash.
+
+**A user only for the time of the run.** With `DynamicUser=yes`, systemd invents a user at the start. The number can be another one each time. If you also write `StateDirectory=shop`, the data is in `/var/lib/private/shop`, and systemd gives it to the new number at each start.
+
 ### More systemctl commands
 
 ```bash
@@ -859,9 +916,22 @@ $ nc -w 3 127.0.0.1 7777
 hello from systemd
 ```
 
+Two tools that the [networking page](/linux/11-networking/) teaches: `ss -tlnp` lists the programs that wait at a port, and `'sport = :7777'` picks only port 7777. `nc` connects to a port and prints what comes, and `-w 3` ends it after 3 seconds of silence.
+
 You start the **socket**, not the service. `ss` shows that `systemd` (PID 1) holds the port. With `Accept=yes`, systemd accepts each connection itself and starts one copy of the service for it, so the name needs the `@`. This works with any program that reads and writes text. With `Accept=no`, the default, there is one `lab-hello.service` for all connections. It gets the open socket as file descriptor 3, and the program must be written for that. nginx, Docker and sshd can do it.
 
 This gives you three things: rarely used services use no memory until somebody needs them, new connections wait during a restart instead of failing, and the program can use a low port without root.
+
+**Who listens for whom?** With socket activation, systemd opens the port, and the service starts at the first guest:
+
+```console
+$ systemctl list-sockets
+LISTEN          UNIT              ACTIVATES
+0.0.0.0:22      ssh.socket        ssh.service
+0.0.0.0:111     rpcbind.socket    rpcbind.service
+```
+
+`LISTEN` is the address, `UNIT` is the socket unit, and `ACTIVATES` is the service that it starts.
 
 ### Templates: one file, many services
 
@@ -901,6 +971,10 @@ the first console. A typical use is `EnvironmentFile=/etc/app/%i.env`, with one 
 Names that stand for a path are written differently: `systemd-escape --path /srv/my-data` prints `srv-my\x2ddata`.
 You need this for `.mount` units, whose name must be the path.
 
+**All of them at once.** `sudo systemctl restart 'job@*'` restarts all running instances. The quotes are important: `systemctl` should see the star, not the shell.
+
+**Paths as names.** A `/` is not allowed in the name of a unit, so it becomes a `-`. `systemd-escape --path --template=check@.service /srv/data` builds the whole name for you: `check@srv-data.service`. Inside the unit, `%i` is the name as it is written, `%I` is translated back, and `%f` is translated back with a `/` in front: `/srv/data`.
+
 ### Path and socket units
 
 A **path unit** starts a service when a file appears:
@@ -920,6 +994,14 @@ stops with `start-limit-hit`.
 A **socket unit** listens on a port **instead of** the program. The program starts with the first connection. Ubuntu
 uses this for SSH (`ssh.socket`). So on Ubuntu, a changed `Port` in `sshd_config` needs `sudo systemctl daemon-reload` and
 `sudo systemctl restart ssh.socket`.
+
+**When exactly does a path unit start?**
+
+| Line | It reacts when |
+| --- | --- |
+| `PathExists=` | The file is there |
+| `PathChanged=` | Somebody has written to the file **and closed it** |
+| `PathModified=` | At every single write |
 
 ### Units for one user, and one-time timers
 
@@ -943,6 +1025,15 @@ Will run service as unit: lab-once.service
 
 This is useful before a risky change of a firewall: plan a command that removes the rules, and stop the timer when all is well.
 Timers can be up to one minute late. If you need more precision, add `--timer-property=AccuracySec=1s`.
+
+**`WantedBy=default.target`.** The systemd of a user has no `multi-user.target`. If you copy a unit from the system to `~/.config/systemd/user`, change this line. Otherwise it does not start at login.
+
+**`Failed to connect to bus`.** You used `systemctl --user` from cron, or after `su`. There is no real login, so the variable `XDG_RUNTIME_DIR` is missing, or the systemd of this user does not run at all. As root, ask from outside:
+
+```bash
+sudo systemctl --user -M app@ status shop.service
+sudo loginctl enable-linger app      # the systemd of app runs also without a login
+```
 
 ### Directories that must exist: `/run` and systemd-tmpfiles
 
@@ -992,6 +1083,8 @@ q /var/tmp 1777 root root 30d
 ```
 
 After 10 days without use, a file in `/tmp` disappears, and in `/var/tmp` after 30. (`q` is like `d`, and makes a subvolume on Btrfs.) Do not keep work there.
+
+**Protect something from the cleaning.** A line `x /tmp/keep` tells it to leave this directory and everything in it alone. With a big `X`, only the directory itself is protected, not its contents.
 
 ### Check a unit before you use it
 
@@ -1213,7 +1306,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Edit safely | `sudo systemctl edit NAME` |
 | Failed units | `systemctl --failed` |
 | Check a file for errors | `systemd-analyze verify FILE` |
-| Boot time by unit | `systemd-analyze blame` |
+| Boot time by unit (see [Boot](/linux/10-boot/)) | `systemd-analyze blame` |
 
 Defaults: `RestartSec` 100 ms, start limit 5 in 10 s, stop timeout 90 s.
 

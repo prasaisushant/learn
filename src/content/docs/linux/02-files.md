@@ -169,6 +169,8 @@ The first character of `ls -l` shows the type.
 | `s` | Unix socket | `/run/systemd/notify` |
 | `p` | Named pipe | made with `mkfifo` |
 
+**And the ending of the name?** `photo.jpg` is a picture because of its **content**, not because of `.jpg`. Linux itself does not use the ending. It is a habit for people, and some programs look at it. The command `file` reads the content. Most formats begin with typical bytes, the **magic number**: a program for Linux begins with `7f 45 4c 46` (a byte 127, then `ELF`), and a script with `#!`. The kernel decides by these bytes, too. So a website that accepts files must look at the content, and never only at the name.
+
 ### What an inode is
 
 Think of a library. The **catalogue card** says where the book stands, how thick it is, who may read it. The **title** in the index only points to the card. Linux works the same way:
@@ -254,6 +256,26 @@ To find all names of one file, let `find` compare the inode. `-samefile a` means
 sudo find / -xdev -samefile a
 ```
 
+**A trap with short paths.** A relative target starts at the directory of the **link**, not at the place where you typed the command:
+
+```bash
+cd /srv
+ln -s data/today links/today       # wrong: points to /srv/links/data/today
+ln -s ../data/today links/today    # right
+ln -sr data/today links/today      # ln calculates the right path by itself
+```
+
+Think of a note on a door: "two rooms to the left" is meant from **this** door, not from the desk where the note was written.
+
+**The whole chain.** A link can lead to another link. On Debian and Ubuntu this is common: `/usr/bin/editor` leads to `/etc/alternatives/editor`, and that leads to the real program. `readlink` shows one step. `readlink -f` goes to the end:
+
+```console
+$ readlink -f /usr/bin/editor
+/usr/bin/nano
+```
+
+`realpath` does the same.
+
 ### What cp, mv and rm really do
 
 ```guess
@@ -278,6 +300,10 @@ With names and inodes, you can predict each command:
 | `sed -i ... a`, most editors | They write a new file and rename it. So the inode is **new**, and a hard link still points to the old content |
 
 `cp` does not copy everything: the new file belongs to you, and gets the time of now. `cp -a` keeps owner, mode, times and links (the owner only as root). `cp -r` copies directories.
+
+**A copy that needs no space.** On XFS and Btrfs, `cp` can make a **reflink**: a new file with its own inode that shares the data blocks with the old one. Only when one of the two changes, the changed part gets new blocks. So a change in one is **not** seen in the other. That is the difference to a hard link. `cp --reflink=always` insists on it. `cp` does it by itself where it is possible. (`du` counts both files completely, although the space is used only once.)
+
+**`Text file busy`.** The kernel does not let anybody write into a program that is running. Put a new file beside it, and move it over the old name with `mv`. The running program keeps the old inode, and the next start takes the new one.
 
 ### Replace a file safely
 
@@ -326,6 +352,8 @@ step `mv app.conf.new app.conf` turns the pointer around, in one single step. | 
 step Whoever reads now gets the complete new file. Nobody ever saw something in between. | r>n>b "read" green | hi r
 ```
 
+**The same trap with `ln`.** If the link leads to a **directory**, `ln -sf NEW LINK` goes through the link and creates a new link inside that directory. The old link stays as it was. Use `ln -sfn NEW LINK`. `-n` means: treat the link itself as the target.
+
 ### Deleting, and why the space does not come back
 
 ```scene
@@ -355,6 +383,18 @@ Two more consequences:
 
 There is no trash on the command line. `rm -i` asks before each file. `rm -rf DIR` never asks, so look with `ls` first, and be careful with variables: `rm -rf "$DIR/"*` with an empty `DIR` begins at `/`.
 
+**Save a file that was deleted by mistake.** As long as a program has it open, the content is still there. You can copy it back:
+
+```bash
+sudo lsof +L1                      # open files that have no name any more
+sudo ls -l /proc/2031/fd           # the same for one process
+sudo cp /proc/2031/fd/3 /srv/rescued.db
+```
+
+`2031` is the process ID, and `3` is the number of the open file. Do **not** stop or restart the program before the copy is ready. When it closes the file, the content is gone.
+
+**And if nobody has it open?** Then it is difficult. ext4 clears the entries in the inode that say where the data was. Tools such as `extundelete` search the journal, and `photorec` searches the whole disk for known beginnings of files. Names and directories are lost. Stop writing to the disk at once, make an image of it, and work only with the image. A backup is so much easier.
+
 ### Size against space used
 
 A program can jump forward in a file and write there. The gap needs no space on the disk. The filesystem only notes: "here are zeros". This is a **sparse** file:
@@ -370,6 +410,10 @@ $ ls -lh sparse; du -h sparse
 with `cp --sparse=always` or `rsync -S`, or the copy becomes full size.
 
 The other direction exists too: many tiny files use more space than their size, because each one needs at least one block of 4 KB.
+
+**The opposite of a hole: `fallocate`.** `truncate -s 1G f` only writes down a size. Nothing is reserved, so a later write can fail because the disk is full. `fallocate -l 1G f` really reserves the blocks, at once, without writing them. The file reads as zeros in both cases.
+
+**Copy sparse files.** `tar -S` and `rsync -S` keep the holes. But both must still read the full size, with all the zeros. So the copy is small, and the job still takes long.
 
 ### Is the disk full? df and du
 
@@ -437,6 +481,8 @@ The directory `/mnt/backup` holds 60 GB, and Tom's note says: "This is the backu
 Keep this question. The answer is on the page about storage, and it will not please Mira.
 ```
 
+**Hard links count once.** `du` counts each inode only one time in a run, at the first place where it meets it. If you ask for two backup directories that share files, the first number is the full size, and the second shows only what is **additional** there.
+
 #### "No space left", but there is space
 
 A filesystem can run out of two things: blocks for data, and inodes. In the library: there is still space on the shelves, but no empty cards in the catalogue. Each file needs one inode, and
@@ -454,6 +500,8 @@ creates inodes when it needs them, so it has this problem much less.
 
 A **disk quota** can also stop you. It is a limit for one user or group, and writing fails for that
 user only.
+
+**A directory that stays slow.** A directory is a list, and it grows with its entries. On ext4 it does not become shorter when the files are deleted. If a directory once held a million files, `ls` stays slow there. Make a new directory, move the rest, and give it the old name.
 
 #### Separate filesystems as a fence
 
@@ -493,6 +541,8 @@ You do not need to learn this table by heart. But if you know the idea behind it
 | `/boot` | Kernel, initramfs and boot loader |
 | `/mnt`, `/media` | Places to mount something for a short time, and removable disks |
 | `/srv`, `/opt` | Data that the server offers, and large software from outside the distribution |
+
+**Why `/bin` is a link.** On modern systems `/bin`, `/sbin` and `/lib` are links to the directories below `/usr`. This is called **merged /usr**. All files of the distribution lie in one tree, which you can share, save or make read-only as a whole. The old paths still work.
 
 ### How the kernel finds a file
 
@@ -582,6 +632,10 @@ After a program writes and gets the answer "success", the data is normally only 
 
 If the power fails in these seconds, the data is gone. A program that must be sure calls `fsync`, and then the kernel answers only when the disk has it. Databases do this. `sync` does it for everything. This is also why you must unmount a USB stick before you pull it out. [Memory](/linux/23-memory/#what-happens-when-you-write) explains the details.
 
+**When `fsync` fails.** Then a program must not simply try again. The kernel may already have marked the pages as clean, and the second `fsync` says "all fine", although the data never reached the disk. A good database treats the first error as final: it stops and repairs itself from its log.
+
+**`Argument list too long`.** This one comes from the kernel as well. When a program starts, its arguments and its environment together may only have a limited size (`getconf ARG_MAX` shows it, here 2097152 bytes). In `rm *` with a million files, the shell writes a million names, and `rm` never starts. `find . -maxdepth 1 -type f -delete` needs no list, and `xargs` cuts the list into pieces. Builtins of the shell such as `echo *` start no program, so they have no limit.
+
 ## Worked example
 
 **Problem:** `df` says a filesystem is 73% full but `du` finds almost nothing.
@@ -614,6 +668,10 @@ but destroys the content:
 ```bash
 sudo truncate -s 0 /proc/2442/fd/3
 ```
+
+`/proc` has one directory for each running process, here 2442. In it, `fd/3` is a door to the file that this process has open as number 3. So you still reach the file, although its name is gone.
+
+**Which program is it, and how do you stop it properly?** Often it is a service, a program that runs in the background. `systemctl status 2442` shows to which service a process number belongs, and `sudo systemctl stop NAME` stops this service. More is on the page about [systemd](/linux/07-systemd/).
 
 ## Demo lab
 

@@ -50,4 +50,19 @@ printf 'old notes\n' > "logs/old report.txt"
 : > data/empty.txt
 head -c 3000000 /dev/zero > logs/debug.log
 touch -d '30 days ago' "logs/old report.txt" logs/debug.log
-echo "Lab ready in $lab"
+# Small files for the short examples on the page
+small="${HOME:?}/lab-text-small"
+mkdir -p "$small"
+printf 'id=42 time=350ms\nid=7 time=1200ms\n' > "$small"/lg
+printf 'user="amy" role="admin"\n' > "$small"/g
+printf -- '-----BEGIN CERT-----\nAAA\n-----END CERT-----\nsome text\n-----BEGIN CERT-----\nBBB\n-----END CERT-----\n' > "$small"/b.pem
+printf 'Port 22\nPermitRootLogin yes\n' > "$small"/s.conf
+printf 'web 10\ndb 5\nweb 7\n' > "$small"/c
+printf 'web1,web,4\nweb2,web,2\ndb1,db,16\ncache1,cache,8\ncache2,cache,2\n' > "$small"/s.csv
+printf 'web1 10.0.0.1 up\ndatabase2 10.0.0.22 down\n' > "$small"/t
+printf 'a\nb\nc\n' > "$small"/l1
+printf 'b\nc\nd\n' > "$small"/l2
+printf 'port = 80\nhost = a\nuser = x\n' > "$small"/o1
+printf 'port = 8080\nhost = a\nuser = x\nmode = b\n' > "$small"/o2
+printf '{"items":[{"name":"web1","state":"running","ip":"10.0.0.4"},{"name":"web2","state":"stopped","ip":"10.0.0.5"}]}\n' > "$small"/j
+echo "Lab ready in $lab and $small"

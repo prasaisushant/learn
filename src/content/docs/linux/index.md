@@ -30,7 +30,7 @@ stage terminal | Command line basics | You need no knowledge at all. The first w
 page /linux/28-what-is-linux/ | What is Linux? | What does a computer do that nobody looks at?
 page /linux/01-shell/ | The shell | How can one empty word delete a whole disk?
 page /linux/22-terminal/ | Terminal, editors and jobs | The connection breaks during an update. What now?
-page /linux/19-text-tools/ | find, grep and text tools | How do you find one line among four million?
+page /linux/19-text-tools/ | find, grep and text tools | How do you find one line among 400,000?
 stage folder | Files, users and packages | What lies on the disk, who may use it, and how new things get there
 page /linux/02-files/ | Files and links | You delete 40 GB, and nothing becomes free. Why?
 page /linux/03-permissions/ | Users and permissions | Why is 777 never the answer?
@@ -58,7 +58,7 @@ page /linux/23-memory/ | Memory | Why is free memory wasted memory?
 page /linux/15-cgroups/ | Control groups and memory | Why did the kernel kill the innocent one?
 page /linux/24-containers/ | Containers from the inside | Can you build a container without Docker?
 stage chart | Performance and troubleshooting | Measure, listen, and find every fault
-page /linux/16-performance/ | Performance | CPU at 12%, and everything is slow. Who is waiting?
+page /linux/16-performance/ | Performance | CPU at 3%, and everything is slow. Who is waiting?
 page /linux/17-tracing/ | Tracing and kernel tuning | How do you hear what a program does not say?
 page /linux/18-troubleshooting/ | Troubleshooting method | 3:20 in the morning, the phone rings. What do you do first?
 stage book | To look things up | When you know what you are looking for | extra

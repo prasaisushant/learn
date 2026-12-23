@@ -41,13 +41,15 @@ step **Second, it replaces.** Which names fit the star? It looks into the direct
 step **Third, it starts** the program and hands over the finished words. `rm` hears only "a.log, b.log". | s>p "a.log b.log" green | hi p
 ```
 
-**Cut, replace, start.** If a command does something strange, ask yourself: what did the line look like after step two? You can even look at it. Put `echo` in front:
+**Cut, replace, start.** If a command does something strange, ask yourself: what did the line look like after step two? (There is one exception: what comes out of a variable **without quotes** is cut a second time. That is why you need [quotes](#quoting).)
+
+You can even look at it. Put `echo` in front:
 
 ```bash
 echo rm *.log
 ```
 
-It prints the line that `rm` would get, and deletes nothing.
+It prints the line that `rm` would get, and deletes nothing. Two limits: you do not see where one name ends and the next begins if a name contains a space. And use it only for a simple command. If the line has a `>`, `|`, `;` or `&&`, the shell still carries that part out: `echo cmd > file` empties the file.
 
 ### Three pipes on every program
 
@@ -189,6 +191,26 @@ The commands you need every day:
 | `mkdir dir` | Creates a directory. `-p` also creates the ones above it, and does not complain if it exists |
 | `touch file` | Creates an empty file |
 
+**The home of somebody else.** `~` is your own home directory. `~bob` is the home of the user `bob`: `cd ~bob`.
+
+**Copy or move several files.** You can name several sources. Then the **last** name must be a directory that already exists:
+
+```console
+$ cp a.txt b.txt backup
+cp: target 'backup': No such file or directory
+$ mkdir backup
+$ cp a.txt b.txt backup/
+```
+
+A trap: with only **one** source, `cp a.txt backup` works even without the directory. It then makes a file that is called `backup`. Write the slash at the end, `backup/`, and `cp` complains instead.
+
+**`cp` and `mv` overwrite without a question.** If the target exists, its old content is gone. Two options protect you:
+
+| Option | Effect |
+| --- | --- |
+| `cp -i`, `mv -i` | Ask before a file is overwritten (*interactive*) |
+| `cp -n`, `mv -n` | Never overwrite (*no clobber*) |
+
 ### How a command is found
 
 When you type a command, the shell first asks: can I do this myself, or do I have to
@@ -308,6 +330,25 @@ $ ls --version | head -1
 ls (uutils coreutils) 0.10.0
 ```
 
+**All matches, in the order of the shell.** `type` also knows aliases, and `type -a` shows everything with this name:
+
+```console
+$ type ll
+ll is aliased to `ls -alF'
+$ type -a ls
+ls is aliased to `ls --color=auto'
+ls is /usr/bin/ls
+ls is /bin/ls
+$ type -a echo
+echo is a shell builtin
+echo is /usr/bin/echo
+echo is /bin/echo
+```
+
+The first line wins. The order is always: alias, word of the shell language (such as `if`), function, builtin, and then the files in `PATH`.
+
+**The shell remembers paths.** It searches `PATH` only the first time. `type ls` then says `ls is hashed (/usr/bin/ls)`. This is fast, but it has a trap: if a program moves to another directory, your open shell still tries the old path and says `No such file or directory`. `hash -r` makes it forget everything. `hash` alone shows the list.
+
 ### Quoting
 
 **The problem in one sentence:** the shell uses spaces to separate words, but file names
@@ -407,6 +448,8 @@ After this backslash there must be no space.
 
 The directory `logs` contains three files: `access.log`, `notes.txt` and `old report.txt`.
 
+A **loop** does the same work for each item of a list. `for f in LIST; do COMMAND; done` means: put the first item into `f`, run the command, then the next item. `;` only separates the parts on one line. `$(ls logs)` is replaced by the output of `ls logs`. More about it is in [Loops and conditions](#loops-and-conditions).
+
 This loop is **wrong**:
 
 ```console
@@ -463,7 +506,7 @@ $ echo "$today"
 ```
 
 1. **Set** it without spaces around `=` and without `$`. `name = mia` would try to run a command called `name`.
-2. **Read** it with `$`, in double quotes.
+2. **Read** it with `$`, in double quotes. `$( )` runs a command and gives you its output, so `today` now holds the date.
 3. Put **braces** around the name if more text follows. `"$name_backup"` looks for a variable called `name_backup`, finds none, and prints an empty line.
 
 #### Environment variables: `export`
@@ -490,7 +533,7 @@ $ bash -c 'echo "[$x]"'
 
 You already have some: `HOME` is your home directory, `USER` your name, `PWD` the current directory, `PATH` the list for commands, and `EDITOR` the editor that other programs open for you.
 
-**Add a directory to your `PATH` for good.** Write this at the end of `~/.bashrc`, and open a new shell:
+**Add a directory to your `PATH` for good.** Write this at the end of `~/.bashrc`, and open a new shell. (`nano ~/.bashrc` opens the file. Save with Ctrl+O and Enter, and leave with Ctrl+X.)
 
 ```bash
 export PATH="$PATH:$HOME/tools"
@@ -500,8 +543,6 @@ export PATH="$PATH:$HOME/tools"
 
 This is only for your shell. [Terminal](/linux/22-terminal/#where-to-set-an-environment-variable) shows where to set a variable for all users or for a service.
 
-`$( )` runs a command and gives you its output, so `today` now holds the date.
-
 ```scene
 title A normal variable stays at home. An exported one travels along
 s terminal 0,0.5 "Your shell" "x=1"
@@ -510,6 +551,14 @@ b gear 95,1.2 "Program" "has a copy of x"
 s>a "without export" gray
 s>b "with export: x=1" green
 ```
+
+**Look at them.** Three commands show variables, and they do not show the same:
+
+| Command | Shows |
+| --- | --- |
+| `env` or `printenv` | Only exported variables |
+| `printenv HOME` | One exported variable |
+| `set` | **All** variables of the shell, also the ones without `export`, and the functions |
 
 #### Cut off a part of a value
 
@@ -650,6 +699,8 @@ seg a.txt | exists | blue
 seg a.txt b.txt c.txt | whether they exist or not | orange
 ```
 
+The shell puts the names in **alphabetical order**. So `rm -rf /*` would begin with `/bin`, then `/boot`, then `/dev`. If somebody stops it after a second, the system is already broken.
+
 ### Calculate
 
 `$(( ))` calculates with whole numbers:
@@ -724,6 +775,8 @@ spaces around `[` and `]` are required.
 
 Bash also has `[[ ... ]]`. It is safer, because it does not split variables, and it knows patterns: `[[ $name == web* ]]` is true for every name that starts with `web`. It works only in Bash, not in the simple shell `sh`.
 
+**What is `$( )` called?** *Command substitution*. The shell runs the command inside and puts its output in this place. Old scripts write it with backticks: `` `date` ``. Both do the same, but `$( )` can stand inside another `$( )`.
+
 #### Read a file line by line
 
 `for` works with a list of words or names. For the lines of a file, use `while read`. The file `t` has two lines with three words each:
@@ -767,6 +820,21 @@ The first form reads a file. The second form reads the output of a command: `<(C
 
 The same trap exists for `cd` and for every variable that you set behind a pipe: `echo mia | read -r name` leaves `name` empty.
 
+**The loop that runs only once.** This script should ask every server in a list for its uptime:
+
+```bash
+while read -r host; do
+  ssh "$host" uptime
+done < hosts.txt
+```
+
+It asks only the first one. Why? The file is the input of the **whole loop**, so `ssh` inside can read it too. It takes all the remaining lines and sends them to the first server. Give `ssh` nothing to read:
+
+```bash
+ssh -n "$host" uptime              # -n: no input
+ssh "$host" uptime < /dev/null     # the same by hand
+```
+
 #### Your first script
 
 A script is a text file with commands. You need three steps.
@@ -796,6 +864,8 @@ A script is a text file with commands. You need three steps.
    ```
 
 `bash hello.sh Mia` works without step 2, because then you start `bash`, and it only reads the file.
+
+**`sh` is not `bash`.** `/bin/sh` is another program on every system: on Debian and Ubuntu it is `dash`, a small and fast shell. On Red Hat it is Bash. A script with `#!/bin/sh` that uses `[[ ]]` or lists (arrays) therefore works on Rocky and fails on Ubuntu. Write `#!/bin/bash` if you use what Bash can do. With `#!/bin/sh`, use only the basic language that all shells have in common, called **POSIX**.
 
 #### Arguments of a script
 
@@ -875,6 +945,17 @@ third
 
 `>` replaces the content of the file, so `first` is gone. `>>` adds to the end.
 
+**A safety catch.** `set -o noclobber` forbids `>` to overwrite a file:
+
+```console
+$ set -o noclobber
+$ echo y > f
+bash: f: cannot overwrite existing file
+$ echo z >| f
+```
+
+`>|` overwrites anyway, this one time. `>>` still works. `set +o noclobber` switches it off again.
+
 #### Results and errors are separate
 
 This helper prints one line to each stream. `>&2` means "send this to stream 2":
@@ -944,6 +1025,14 @@ step `2>&1` says: exit 2 goes to the place where exit 1 ends **now**. That is th
 step Turned around, `2>&1` comes first. At that moment, exit 1 still ends on the screen, so exit 2 stays there. | p>f "1" green ; p>s "2" red | hi s
 ```
 
+**Start something in the background completely.** Then all three streams need a new place, also the input:
+
+```bash
+./long-job.sh > job.log 2>&1 < /dev/null &
+```
+
+Who reads from `/dev/null` gets "end of input" at once. So the job can never wait for your keyboard, and it cannot take keys that you meant for something else.
+
 #### Pipes connect programs
 
 A pipe is a conveyor belt in a kitchen. Everybody does one small thing and pushes the plate on. Build one yourself:
@@ -1005,7 +1094,7 @@ opens the file itself, so it works. `tee -a` adds to the end, like `>>`.
 title Why sudo echo 1 > /etc/test is refused
 y terminal 0,0.6 "Your shell" "not root"
 f file 95,0 "/etc/test" "only for root"
-s crown 95,1.3 "sudo" "never started"
+s crown 95,1.3 "sudo" "root rights"
 step The shell sees the `>` and wants to open the file **itself**. | y>f "open" blue | hi y
 step It is a normal user. The kernel refuses. | f>y "denied" red | hi f
 step `sudo` stands in the line, but the shell never came that far. | | hi s
@@ -1022,6 +1111,8 @@ $ wc -c f
 
 The file is now empty. The shell empties the target of `>` **before** it starts `sort`, so
 `sort` finds nothing to read. Write to a new file and rename it: `sort f > f.new && mv f.new f`.
+
+`sort` has an own option for this wish. `sort -o list.txt list.txt` is safe, because `sort` opens the output only after it has read everything.
 
 #### Text directly in the command: here-documents
 
@@ -1057,6 +1148,8 @@ EOT
 `tee FILE` writes its input into the file **and** to the screen. `> /dev/null` hides the second one. `tee -a` adds to the end and does not overwrite. This is useful on its own: `make 2>&1 | tee build.log` shows the output and keeps it.
 
 For one short text, there is `<<<`: `grep mia <<< "ben and mia"`.
+
+The form with three signs, `<<<`, has a name of its own: **here-string**. It gives one short text to the input: `wc -w <<< "one two three"` prints `3`.
 
 ### Exit codes
 
@@ -1218,7 +1311,7 @@ $ false | true; echo $?
 0
 ```
 
-`false` failed, but nobody noticed. In real life this is `mysqldump ... | gzip > backup.gz`: the
+`false` failed, but nobody noticed. In real life this is `mysqldump ... | gzip > backup.gz` (the first writes out a database, the second makes it smaller): the
 dump fails, `gzip` succeeds, and you believe that you have a backup. Change it with
 `pipefail`:
 
@@ -1228,7 +1321,9 @@ $ false | true; echo $?
 1
 ```
 
-To see the code of every part, print `"${PIPESTATUS[@]}"` directly after the pipeline.
+This holds until you close the shell. `set +o pipefail` turns it off.
+
+To see the code of every part, print `"${PIPESTATUS[@]}"` directly after the pipeline. `PIPESTATUS` is a list with numbered places. `[@]` means all of them, and `[0]` only the first part of the pipeline.
 
 ### Windows line endings
 
@@ -1397,6 +1492,21 @@ SYNOPSIS
 
 So `wc -l notes.txt` fits: one option, one file. After it come `DESCRIPTION` with each option, often `EXIT STATUS` with the numbers that it returns, `EXAMPLES`, and `SEE ALSO` with related pages. Beginners should jump to the examples: type `/EXAMPLES` and Enter.
 
+**The documentation of a package** is in `/usr/share/doc/PACKAGE/`. There you find a README, the list of changes, and often complete example configurations. On Debian and Ubuntu, `README.Debian` tells you what the distribution does differently. Look there when the manual page has no complete example.
+
+**One name, several sections.** Section 1 is commands, and section 3 is functions for programmers in C:
+
+| Command | Shows |
+| --- | --- |
+| `man 1 printf` | The command |
+| `man 3 printf` | The function in C |
+| `man -f printf` (or `whatis printf`) | A list of all pages with this name |
+| `man -a printf` | All of them, one after the other |
+
+**You do not know the name?** `apropos WORD` does the same as `man -k WORD`: it searches the short descriptions. On a new system it may say `nothing appropriate`, because its index is missing. `sudo mandb` builds it.
+
+**No manual pages at all?** Small images for clouds and containers leave them out. Ubuntu calls such a system *minimized*. `sudo unminimize` brings them back. Until then, use `--help` or the manual pages on the web.
+
 ## Worked example
 
 **Problem:** a web log shows errors. Which status codes appear, and which path
@@ -1413,7 +1523,7 @@ $ head -2 logs/access.log
 Each line has six fields, separated by spaces. The status is field 5. Now build a pipeline
 with one small step at a time:
 
-1. `awk '{print $5}'` prints only field 5 of each line.
+1. `awk '{print $5}'` prints only field 5 of each line. This `$5` belongs to `awk` and means "column 5". It has nothing to do with a shell variable, and the single quotes keep the shell away from it.
 2. `sort` puts equal values next to each other.
 3. `uniq -c` counts equal neighbours. This is why `sort` must come first.
 4. `sort -rn` sorts by number (`-n`), largest first (`-r`).
@@ -1441,6 +1551,8 @@ whose size is 500.
 Files are in
 [`labs/linux/01-shell`](https://github.com/prasaisushant/learn/tree/main/labs/linux/01-shell).
 
+Go there first: `cd ~/learn/labs/linux/01-shell` (see [Get a machine for practice](/linux/28-what-is-linux/#get-a-machine-for-practice)). All scripts of a lab must be started from its own directory.
+
 1. Run `./setup.sh`, then `cd ~/lab-shell`. Expected: `Lab ready in /home/you/lab-shell`.
 2. Run the two counting pipelines above. Expected: the same counts.
 3. Send output and errors to different files:
@@ -1452,7 +1564,7 @@ Files are in
    ls: cannot access '/nope': No such file or directory
    ```
 
-4. Count lines in every `.txt` file safely. `-print0` and `-0` separate names
+4. Count lines in every `.txt` file safely. `find` searches files by their name, and `xargs` hands the names to `wc` (both are on [the next page but one](/linux/19-text-tools/)). `-print0` and `-0` separate names
    with a zero byte, so spaces are harmless:
 
    ```console
@@ -1462,7 +1574,7 @@ Files are in
     2 total
    ```
 
-5. Clean up with `./teardown.sh`.
+5. Clean up: go back with `cd ~/learn/labs/linux/01-shell`, then run `./teardown.sh`.
 
 ## Exercises
 

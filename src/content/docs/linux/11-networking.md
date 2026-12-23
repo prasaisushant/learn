@@ -251,6 +251,8 @@ sudo ip link set ens3 down                  # switch off. Not on the card that c
 
 Changes made with `ip` are gone after a reboot. This makes them good for tests.
 
+**`netstat` in old guides.** `ss` has replaced it: `netstat -tlnp` is `ss -tlnp` today. The old tools `ifconfig`, `route`, `arp` and `netstat` are often not installed any more (package `net-tools`).
+
 ### Your routes: `ip route`
 
 ```scene
@@ -305,6 +307,10 @@ sudo ip route add 10.8.0.0/16 via 10.0.2.9      # a route by hand
 sudo ip route del 10.8.0.0/16
 ```
 
+**Down and up is not the same as before.** `ip link set ens3 down` also removes all routes over this card. After `up`, only the route to the own network comes back. The way to the internet, the **default route**, stays away. Bring it back with `sudo netplan apply`, or by hand with `sudo ip route add default via 10.0.5.1`. On a server far away, never type `down` without a plan.
+
+**Test with another sender.** A machine with two addresses can choose: `ping -I 10.0.5.20 HOST`, `curl --interface 10.0.5.20 URL`, `nc -s 10.0.5.20 HOST PORT`. In a route of Netplan, `from: 10.0.5.20` sets the sender.
+
 ### Your neighbours: `ip neigh`
 
 The IP address says which machine. But on the cable, a packet needs a MAC address. So the kernel shouts to all: "Who has 10.0.2.2?" The owner answers with its MAC address. This is **ARP**. The answers are kept in a table:
@@ -324,10 +330,12 @@ fe80::2 dev ens3 lladdr 52:56:00:00:00:02 router STALE
 | `STALE` | Known, but not checked for a while. **This is normal**, and it will be checked at the next use |
 | `DELAY`, `PROBE` | It is being checked now |
 | `INCOMPLETE` | Asked, and no answer yet |
-| **`FAILED`** | Nobody answered. The machine is off, has another address, or is in another VLAN |
+| **`FAILED`** | Nobody answered. The machine is off, has another address, or is in another separated network ([VLAN](#vlans-and-bonds)) |
 | `PERMANENT` | Set by hand |
 
 ARP works only on your own cable. For a far machine, you see only the MAC address of the **gateway** here. Two machines with the same IP address show up as a MAC address that changes again and again.
+
+**An address moves to another machine.** For example, server B takes over the address of the dead server A. All neighbours still have the old card in their list. So B calls out loud, without being asked: "This address is here now!" This is a **gratuitous ARP**. Programs such as keepalived do it by themselves. By hand: `sudo arping -U -I eth0 10.0.5.20`.
 
 ### Permanent configuration on Ubuntu
 
@@ -362,7 +370,7 @@ YAML uses spaces to show what belongs together. Never use tabs.
 
 ```bash
 sudo netplan get                 # all files together, as Netplan understands them
-sudo netplan generate            # only check the syntax
+sudo netplan generate            # check the syntax and write the files for networkd under /run; nothing is activated yet
 sudo netplan try                 # apply, and go back after 120 seconds unless you press Enter
 sudo netplan apply               # apply without a safety net
 ```
@@ -402,6 +410,48 @@ sudo nmcli connection up ens3                # use the new settings now
 
 `modify` only changes the saved settings. Nothing happens until `up`. `ens3` is here the name of the connection, and it can differ from the name of the card. `ipv4.method manual` means a fixed address, and `auto` means DHCP. The files are in `/etc/NetworkManager/system-connections/`. As with Netplan, you can lock yourself out over SSH.
 
+**Recognize the card by its MAC address.** The name `enp4s0` says where the card is plugged in: bus 4, slot 0. A new card can change this, and then the configuration fits nothing. The MAC address stays:
+
+```yaml
+network:
+  version: 2
+  ethernets:
+    lan0:
+      match:
+        macaddress: "52:54:00:12:34:56"
+      set-name: lan0
+      dhcp4: true
+      dhcp4-overrides:
+        use-dns: false
+      nameservers:
+        addresses: [10.0.5.53]
+      routes:
+        - to: 10.80.0.0/16
+          via: 10.0.5.254
+```
+
+- `match` finds the card, and `set-name` gives it a name. A pattern such as `name: "en*"` is also possible.
+- `use-dns: false` takes the address from DHCP, but **not** its name servers. Then your own `nameservers` count.
+- `routes` adds a way to another network, here over the router `10.0.5.254`.
+- For IPv6, `accept-ra: false` ignores the announcements of the router. Then you must set the default route yourself.
+
+**`Permissions for ... are too open`.** These files can contain passwords, for example of a Wi-Fi. `sudo chmod 600 /etc/netplan/*.yaml`.
+
+**On a cloud image**, `cloud-init` may write its own network file again. You can switch this off in `/etc/cloud/cloud.cfg.d/99-disable-network-config.cfg` with the line `network: {config: disabled}`.
+
+**`unmanaged`** in `networkctl` means: systemd-networkd does not care for this card. For `lo` and `docker0` this is normal.
+
+**NetworkManager, the tool of Red Hat and of desktops.** `nmtui` is its menu for the terminal, for people who do not like long commands. With `nmcli`, the sign in front counts:
+
+| Command | Effect |
+| --- | --- |
+| `nmcli connection modify ens3 ipv4.dns 10.0.5.53` | **Replace** the whole list |
+| `... +ipv4.dns 10.0.5.54` | Add to the list |
+| `... -ipv4.dns 10.0.5.54` | Take away from the list |
+| `... +ipv4.routes "10.80.0.0/16 10.0.5.254"` | Add a route |
+
+After that, `sudo nmcli connection up ens3`. The files are in `/etc/NetworkManager/system-connections`. They must belong to root with mode 600, or they are ignored. After you have edited one by hand, run `sudo nmcli connection reload`.
+
 ### What the error tells you
 
 ```scene
@@ -415,7 +465,7 @@ y>b "at once: no" orange
 y>c "...waiting..." red
 ```
 
-You ring at a door. There are three possible results: somebody says "go away", nobody answers, or the street does not exist. The error messages are the same:
+Somebody opens (**open**). A voice says at once "there is nobody with this name here" (**refused**). Or you hear nothing at all, however long you wait (**timeout**). There is a fourth case: the street does not exist (**no route**). The messages of the programs say exactly this:
 
 ```console
 $ nc -zv 127.0.0.1 22
@@ -656,6 +706,23 @@ Current DNS Server: 10.0.2.3
 
 `+` is on and `-` is off. `stub` means that `/etc/resolv.conf` points to `127.0.0.53`. `DNS Servers` are the real servers behind it. With a VPN, there is a second `Link` with its own servers, and `DNS Domain` says which names go there.
 
+**My change in `/etc/resolv.conf` is gone.** On Ubuntu this file is only a link:
+
+```console
+$ readlink -f /etc/resolv.conf
+/run/systemd/resolve/stub-resolv.conf
+```
+
+systemd-resolved writes it new again and again. Set your name servers in Netplan or in `/etc/systemd/resolved.conf`.
+
+**Every name takes five seconds.** On a system without systemd-resolved, `resolv.conf` can have several `nameserver` lines. They are asked in order. If the first one is dead, the program waits 5 seconds, **every time**. This line helps:
+
+```text
+options timeout:1 attempts:2 rotate
+```
+
+Wait only one second, try twice, and take turns.
+
 ### Reading packets with tcpdump
 
 ```story
@@ -730,6 +797,8 @@ At the end, tcpdump prints `10 packets captured`, `24 packets received by filter
 On input, tcpdump sees packets **before** the firewall. If the SYN arrives on the
 server and no reply leaves, suspect the server's firewall or routing. So a capture on **both** sides at the same time finds the guilty half: did it leave here, and did it arrive there?
 
+**`cksum ... (incorrect -> ...)` on packets that you send.** This is normal. The network card calculates the checksum, and tcpdump looks before that. Only on packets that **arrive** it is a real sign.
+
 ### Network namespaces
 
 ```scene
@@ -776,6 +845,8 @@ sudo sysctl --system
 
 Each network namespace has its own value: `sudo ip netns exec NAME sysctl -w net.ipv4.ip_forward=1`.
 
+**Names in a namespace.** `127.0.0.53`, the usual name server of Ubuntu, does not exist in there: each namespace has its own empty `lo`. If the file `/etc/netns/NAME/resolv.conf` exists, `ip netns exec NAME` uses it instead of the normal one. Write a real name server into it.
+
 ### More tests you will need
 
 **UDP and one port.** `ss -t` shows TCP, and `ss -u` shows UDP. A filter in quotes picks a port:
@@ -811,7 +882,7 @@ timeout 3 bash -c '</dev/tcp/HOST/PORT' && echo open
 
 #### Small requests work, large ones hang
 
-A network card sends packets of at most 1500 bytes. This is the **MTU**. A VPN adds its own header, so
+A network card sends packets of at most 1500 bytes. This is the **MTU**. A **VPN** is a tunnel: it packs each packet into another, encrypted one, and sends it through the internet to a second network. On your machine, the entrance is an extra interface, for example `wg0`. The packaging needs space, so
 less fits inside. A packet that is too large should cause an error message to the sender. If a firewall
 drops that message, the sender waits forever. Small requests fit, and large answers hang.
 
@@ -935,6 +1006,10 @@ Why can `TIME-WAIT` become a problem? Each outgoing connection needs its own loc
 (`sysctl net.ipv4.ip_local_port_range`). With more than about 470 new connections per second to **the same** address and port,
 all ports are in use, and you get "Cannot assign requested address". The solution is to keep connections open (keep-alive, a pool).
 
+**Too many half-open doors.** An attacker sends thousands of `SYN` packets and never answers. Each one takes a place in the queue, until there is no room for real guests. This is a **SYN flood**. The answer of the kernel are **SYN cookies**: if the queue is full, it remembers nothing. It hides its notes in the number that it sends back. A real client returns this number, and the kernel reads its own notes from it. The log says `Possible SYN flooding on port 443. Sending cookies.` But this message can also mean: many real guests, and a queue that is too short.
+
+**`Address already in use`, but nobody listens.** The old program has just ended, and its last connections are still in `TIME-WAIT`. They hold the port. The right repair is in the program: it should set the option `SO_REUSEADDR` before it listens. Do not play with the timers of the kernel.
+
 ### Where is the time lost?
 
 "The website is slow" has several possible places. `curl` measures them:
@@ -1046,6 +1121,8 @@ $ ip -s link show ens3
 | `collsns` | Two devices sent at once. Today it means a wrong duplex setting |
 
 `sudo ethtool ens3` shows speed, duplex and `Link detected: yes`. If a gigabit card says `100Mb/s`, try another cable first. A virtual card says `Speed: Unknown!`, which is normal.
+
+**The card drops packets when it is busy.** It has a small waiting room, the **ring**. `ethtool -g eth0` shows its size, and `sudo ethtool -G eth0 rx 4096` makes it bigger. If one CPU does all the work of the network, spread it: with more queues of the card (`ethtool -L`) or with the service `irqbalance`.
 
 ### Bridges: a switch in software
 
@@ -1168,7 +1245,9 @@ The bond itself is `up`, because `n1` has taken over. One card is `down`. **Nobo
 
 ### DHCP and IPv6
 
-- **DHCP** gives a machine its address, gateway and DNS servers. `networkctl status ens3` shows `Address: 10.0.2.15 (DHCPv4 via 10.0.2.2)`. An address from `169.254.0.0/16` on a normal card usually means that no DHCP server answered.
+**DHCP in plain words.** You come to a hotel. At the reception, you get a room number, for some days, and a note: "The exit is there, the information desk is there." **DHCP** is this reception. The machine asks at its start: "Is there a DHCP server?" Usually the router answers. It lends the machine an address for a certain time (the **lease**), and names the gateway and the DNS servers. Before the time is over, the machine asks for more.
+ `networkctl status ens3` shows `Address: 10.0.2.15 (DHCPv4 via 10.0.2.2)`. An address from `169.254.0.0/16` on a normal card usually means that no DHCP server answered.
+
 **IPv6 in plain words.** IPv4 has about 4 billion addresses, and they are used up. IPv6 addresses are four times as long, so there are enough for everything.
 
 An address has 128 bits. It is written as eight groups of four hexadecimal digits (0 to 9 and a to f), with colons between them. Two rules make it shorter:

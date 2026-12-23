@@ -226,7 +226,7 @@ The page [Tracing](/linux/17-tracing/) uses this to find faults in programs with
 - The file report
 + Another file, which the program needs for its start
 - The permission to run it
-! The message is honest, but it does not say **which** file. Every program names a loader in its first bytes. If this one does not exist, the start fails, and the message sounds as if your own eyes were lying.
+! The message is honest, but it does not say **which** file. Most programs name a loader in their first bytes. If this one does not exist, the start fails, and the message sounds as if your own eyes were lying.
 ```
 
 Most programs need the same things: print text, read files, look up names. This code is in **shared
@@ -331,19 +331,7 @@ The first command shows the version of glibc on this machine: 2.43. The second (
 
 What to do: build the program on the **oldest** system on which it should run, or put it into a container with its own libraries, or build it statically. **Never copy a newer `libc.so.6` onto the server.** Every program uses this file, also `ls`, `sudo` and the package manager. If it does not fit, nothing starts any more, not even the tools for the repair.
 
-**Put your own library in front: `LD_PRELOAD`.** This variable names a library that is loaded **before** all others. If it has a function with the same name as one in libc, the program uses yours. We wrote a library in which the function "who am I?" always answers 4242:
-
-```console
-$ ./whoami2
-1000
-$ LD_PRELOAD=$PWD/p.so ./whoami2
-4242
-$ sudo chown root whoami2 && sudo chmod 4755 whoami2
-$ LD_PRELOAD=$PWD/p.so ./whoami2
-1000
-```
-
-Try it yourself. These are the two files:
+**Put your own library in front: `LD_PRELOAD`.** This variable names a library that is loaded **before** all others. If it has a function with the same name as one in libc, the program uses yours. We wrote a library in which the function "who am I?" always answers 4242. Try it yourself. You do not need to know the language C. The first file is one function that always gives back 4242. The second one asks the function `getuid` for the number of the user, and prints the answer:
 
 ```c
 /* p.c: the false answer */
@@ -364,9 +352,41 @@ gcc -shared -fPIC -o p.so p.c           # -shared: build a library. -fPIC: it ca
 gcc -o whoami2 w.c
 ```
 
+```console
+$ ./whoami2
+1000
+$ LD_PRELOAD=$PWD/p.so ./whoami2
+4242
+$ sudo chown root whoami2 && sudo chmod 4755 whoami2
+$ LD_PRELOAD=$PWD/p.so ./whoami2
+1000
+```
+
 `whoami2` is a small program that prints the number of its user, and `p.so` is our library. The program was not changed, and still it tells something wrong.
 
 This is useful for tests, and also for attackers: they can make a program lie. So the loader **ignores** `LD_PRELOAD` and `LD_LIBRARY_PATH` for set-UID programs such as `sudo`, as the last line shows. Otherwise, any user could load their own code into a program that runs as root.
+
+**One library, three names.**
+
+| Name | Who uses it |
+| --- | --- |
+| `libfoo.so` | The **builder** of programs. It comes with the `-dev` package |
+| `libfoo.so.1` | The finished **program**. It asks for exactly this name (*soname*) |
+| `libfoo.so.1.4.2` | The real file. The other two are links |
+
+The number after `.so.` changes when the library is no longer compatible. `.so.1` and `.so.2` can lie side by side: old programs take the one, new programs the other.
+
+**Three error messages, three different problems:**
+
+| Message | When | What to do |
+| --- | --- | --- |
+| `/usr/bin/ld: cannot find -lfoo` | While you **build**. `ld` is the linker, and `libfoo.so` is missing | Install `libfoo-dev` (Red Hat: `foo-devel`), or name the directory with `-L` |
+| `cannot open shared object file` | At the **start**. The loader finds no `libfoo.so.1` | Install the library |
+| `symbol lookup error: undefined symbol: NAME` | At the start or later. The library is there, but in the wrong version: this function is not in it | `ldd PROGRAM` shows which file is loaded. `nm -D FILE.so \| grep NAME` shows whether the function is in it |
+
+**Some answers need no system call.** What time is it? Programs ask this very often. So the kernel puts a tiny library into every process, `linux-vdso.so.1`. It reads the time without a trip into the kernel. That is why `strace` does not show these questions.
+
+**Not for special programs.** For set-UID programs **and** for programs with capabilities, the loader ignores `LD_LIBRARY_PATH` and `LD_PRELOAD`. Otherwise everybody could slip them foreign code.
 
 ### Almost everything is a file
 
@@ -393,6 +413,15 @@ Some devices have no hardware at all:
 | `/dev/zero` | Endless zero bytes | Everything disappears |
 | `/dev/urandom` | Endless random bytes | Adds to the randomness |
 | `/dev/full` | Endless zero bytes | Always "No space left on device". Good for tests |
+
+**Somebody deleted `/dev/null`.** This happens: a script of root ran `rm` on it, and the next program created a **normal file** with this name. Now it fills up instead of swallowing everything. Create the device again:
+
+```bash
+sudo rm /dev/null
+sudo mknod -m 666 /dev/null c 1 3
+```
+
+`c` is a character device, and `1 3` are the major and the minor number that you saw above. `-m 666` lets everybody read and write. For a disk, the type is `b`; the numbers are in `/sys/block/sdc/dev`. A restart helps as well, because the kernel fills `/dev` again.
 
 #### Named pipes
 
@@ -450,6 +479,16 @@ It is removed like a file, with `rm /tmp/ff`.
 
 The rule: a program that opens a pipe **waits until somebody opens the other end**. So a program that hangs
 for no visible reason may simply have opened a pipe where it expected a file.
+
+**A pipe can be full.** It holds only 64 KiB by default. If the reader is slow or hangs, the writer must wait. So a program can stand still although nothing is wrong with it. `strace` then shows it in `write()`.
+
+**A reader that waits forever.** The reader learns "this is the end" only when **all** copies of the writing end are closed. A child in the background inherits such a copy:
+
+```bash
+(sleep 60 &) | cat          # cat ends only after 60 seconds
+```
+
+The main part is ready at once, but `sleep` still holds the pipe. Give such a helper another output: `sleep 60 > /dev/null &`.
 
 #### Four ways in which programs talk to each other
 
@@ -511,16 +550,25 @@ $ cat /proc/uptime
 
 The first number is the seconds since the start. The second is how many seconds the CPUs had nothing to do, added up for all CPUs. So with two CPUs, it can be larger than the first.
 
+**The tree and the shortcuts.** The real tree of the devices is `/sys/devices`. `/sys/class` contains only links into it, sorted by kind: all network cards, all disks. This one shows the driver of a card:
+
+```console
+$ readlink /sys/class/net/ens3/device/driver
+../../../../bus/virtio/drivers/virtio_net
+```
+
+**Who interrupts the CPU?** `cat /proc/interrupts` has one line for each source and one column for each CPU. When a packet arrives, the card interrupts the CPU: "Something is here!" While the CPU answers, it can do nothing else. So the first answer does only the most urgent thing. The rest is done a little later, by a **softirq** or a thread of the kernel.
+
 ### From hardware to a device file
 
 ```scene
 title You plug in a disk. One second later, /dev/sdb is there
 d disk 0,0.6 "Disk" "plugged in"
 k shield 34,0.6 "Kernel" "finds a driver"
-u tool 67,0.6 "udev" "gives names"
-f file 100,0.6 "/dev/sdb" "ready"
+f file 67,0.6 "/dev/sdb" "is there"
+u tool 100,0.6 "udev" "owner, extra names"
 d>k
-k>u
+k>f
 u>f
 ```
 
@@ -528,7 +576,7 @@ What happens when a disk is attached?
 
 1. The kernel finds the device on the **bus** (the common line inside the machine to which cards and disks are connected, such as PCI or USB) and reads its identity numbers.
 2. It loads the matching **driver**. Many drivers are **modules**, files that the kernel loads only when it needs them.
-3. The kernel creates `/dev/vdb` and reports the event.
+3. The kernel creates the device file, for example `/dev/sdb` (in many virtual machines `/dev/vdb`), and reports the event.
 4. **udev**, a program in user space, applies rules. It sets the owner and creates links with stable names in `/dev/disk/by-id/` and `/dev/disk/by-uuid/`.
 
 See which driver a device uses:
@@ -564,6 +612,10 @@ udevadm info -q property /dev/vda   # what udev knows about a device. -q propert
 If a device does not appear, find the step that failed. Does `dmesg` show nothing? Then the kernel does
 not see it. Does `lspci -k` show no driver? Then a module is missing.
 
+**`/dev` lives in the memory.** It is a filesystem of the type `devtmpfs`. The kernel creates the files in it, and udev adds rights, names and links. This explains a strange accident: a typing mistake such as `dd of=/dev/sdbb` creates a **normal file** in the memory, which grows until the memory is full. `find /dev -type f` finds such files.
+
+**`Direct firmware load for ... failed with error -2`.** Many devices need a small program of their own, the **firmware**. The driver loads it from `/lib/firmware` into the device. Error -2 means "file not found". Install or update `linux-firmware`, and restart.
+
 #### Write your own udev rule
 
 Why? A name such as `/dev/sdb` can change at the next boot. A program that needs one certain device, such as a USB serial adapter or a backup disk, wants a name that never changes. You may also want to give a group access to a device.
@@ -595,7 +647,17 @@ Why? A name such as `/dev/sdb` can change at the next boot. A program that needs
    lrwxrwxrwx 1 root root 3 Dec 23 03:48 /dev/lab-disk -> vda
    ```
 
-`==` compares: the rule applies only if all comparisons fit. `=` and `+=` do something: `SYMLINK+=` adds a link, `GROUP="dialout"` and `MODE="0660"` set the rights. For a real device, compare the serial number (`ATTRS{serial}=="..."`), because `KERNEL` is just the name that can change. Files are read in the order of their names, so `99-` comes late.
+`==` compares: the rule applies only if all comparisons fit. `=` and `+=` do something: `SYMLINK+=` adds a link, `GROUP="dialout"` and `MODE="0660"` set the rights. `ATTR{...}` looks at the device itself, and `ATTRS{...}` also at the devices above it, such as the USB plug. With the wrong one, the rule silently does nothing. For a real device, compare the serial number (`ATTRS{serial}=="..."`), because `KERNEL` is just the name that can change. Files are read in the order of their names, so `99-` comes late.
+
+**Three helpers for your own rules:**
+
+- **`ATTR` or `ATTRS`?** `ATTR{...}` looks only at the device itself. `ATTRS{...}`, with an S, looks also at its parents. A USB adapter appears as `ttyUSB0`, but the serial number belongs to the USB device **above** it. So you need `ATTRS{serial}`.
+- **Test it.** `sudo udevadm test /sys/class/tty/ttyUSB0` shows which files are read and which rules match. It does not start the programs of `RUN`.
+- **`RUN+=` is only for short things.** udev kills what takes long. For a backup that starts when the disk is plugged in, let the rule start a service:
+
+```text
+ACTION=="add", ENV{ID_FS_LABEL}=="backup", TAG+="systemd", ENV{SYSTEMD_WANTS}+="backup.service"
+```
 
 ### What machine is this?
 
@@ -648,6 +710,12 @@ The **cache** is very fast memory inside the CPU, and L3 is its largest and slow
 
 `locale` shows language and character set. `LANG=C.UTF-8` means English messages in a neutral form. Scripts that read the output of commands should set `LC_ALL=C`, because a German system writes `1,5` and not `1.5`, and sorts differently.
 
+**Twins.** If you copy a virtual machine, more is the same than you want: the machine ID, the SSH host keys, and perhaps the MAC address. Two machines with the same MAC address disturb each other in the network. How to give the copy new SSH keys is on the [SSH page](/linux/12-ssh/#is-it-the-right-server-known_hosts).
+
+**The small computer inside the big one.** Servers have a **BMC** on the board (the makers call it iDRAC, iLO or simply IPMI). It is a computer of its own, with its own network port. It works even when the server is off or dead: it switches the power, shows the screen in your browser, and keeps a list of faults of the hardware.
+
+**Less memory than you paid for?** `sudo dmidecode -t memory` shows each slot. `No Module Installed` means empty. If you know that something is in there, it may sit badly, be broken, or be in the wrong slot. Sometimes the firmware uses half of it as a mirror. Or somebody wrote `mem=` on the line of the kernel.
+
 ### Sharing the CPU: who runs now?
 
 ```fact
@@ -680,6 +748,15 @@ You type `ls` and press Enter. Now you can name every step:
 9. The shell, which was waiting, gets the exit code and shows the prompt again.
 
 Every fault with a command is a fault in one of these steps.
+
+**`cannot execute binary file: Exec format error`.** The file is a program, but for another kind of CPU. Compare the two:
+
+```bash
+file ./tool        # ... ELF 64-bit LSB executable, ARM aarch64 ...
+uname -m           # x86_64
+```
+
+There are two names for each: `x86_64` is also called `amd64`, and `aarch64` is also called `arm64`. Download the version for your CPU.
 
 ## Worked example
 

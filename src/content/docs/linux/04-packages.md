@@ -10,7 +10,7 @@ sidebar:
 ```story
 214 packages can be updated. One of them cannot.
 Next to it stands the word `hold`. Tom did this one year ago, because of a small problem with the printer. The printer was thrown away long ago. The sign is still there.
-Since then, every update has walked past this one package. Without an error, and without a word that somebody would read.
+Since then, every update has walked past this one package. Without an error, and only with one small line that nobody reads. You will learn to read it on this page.
 ```
 
 ```guess
@@ -37,7 +37,7 @@ a -- d
 step `apt update`: apt fetches the newest **catalogue** from the warehouse. Nothing is installed. | r>a "catalogue" blue | hi a
 step `apt install htop`: apt looks into the catalogue. What does `htop` need so that it works? | y>a "htop, please" blue | hi a
 step It orders `htop` and everything that belongs to it. | r>a "parcels" orange | hi r
-step It checks the **seal** on the parcels. Is it really from Ubuntu? | | hi a
+step It checks the parcels against the **sealed** catalogue. Are they really from Ubuntu? | | hi a
 step `dpkg` unpacks them, puts each file into its place, and writes down where everything went. | a>d "install" green | hi d
 ```
 
@@ -191,6 +191,32 @@ seg the catalogue | stays as it is | gray
 seg your programs | are new | green
 ```
 
+**Check a download by hand.** apt checks its packages itself. But if you load a file from a website, such as an installation image, you do it yourself. There are two questions, and each needs its own command:
+
+1. **Is the file complete and unchanged?** The website offers a list of checksums. `sha256sum -c` compares your files with it.
+2. **Is the list itself real?** An attacker who can replace the file can also replace the list. So the maker signs the list. `gpg --verify` checks the signature.
+
+```bash
+gpg --import maker-key.asc                      # the public key of the maker, once
+gpg --verify SHA256SUMS.gpg SHA256SUMS          # is the list from the maker?
+sha256sum -c --ignore-missing SHA256SUMS        # does my file match the list?
+```
+
+`--ignore-missing` skips the files of the list that you did not download. The answer looks like this:
+
+```console
+$ sha256sum -c SHA256SUMS
+a.txt: OK
+b.txt: FAILED
+sha256sum: WARNING: 1 computed checksum did NOT match
+```
+
+Compare the fingerprint of the key with the one on the website of the maker. A signature with an unknown key proves nothing.
+
+**Space for downloads.** apt keeps the downloaded `.deb` files in `/var/cache/apt/archives`. `sudo apt clean` deletes them all. `sudo apt autoclean` deletes only those that can no longer be downloaded.
+
+**Who repairs what?** The free security updates cover the part `main` of the archive completely. The big part `universe` is cared for by the community. Many repairs for it come only through **Ubuntu Pro** (`esm-apps`), which is free for a few private machines. That is the meaning of the message `Get more security updates through Ubuntu Pro with 'esm-apps' enabled`. `pro security-status --esm-apps` lists the packages. You can sign up (`sudo pro attach`), remove the package, or accept the risk knowingly.
+
 ### Sources: where packages come from
 
 Ubuntu's own sources are in `/etc/apt/sources.list.d/ubuntu.sources`. Each other source has its own file there:
@@ -240,7 +266,7 @@ c>p
 
 ```fact
 The way of a package through the internet does not have to be safe.
-The seal is on the parcel, not on the road. If somebody changes one single byte on the way, the check fails and `apt` refuses.
+The seal is on the list, not on the road. And the list knows the fingerprint of every single parcel. If somebody changes one single byte on the way, the check fails and `apt` refuses.
 ```
 
 ### Asking dpkg
@@ -318,7 +344,15 @@ $ ls /etc/hello-lab*
 sudo find /etc -name '*.dpkg-*' -o -name '*.ucf-*'
 ```
 
+**A deleted configuration file stays away.** If you delete a file in `/etc`, dpkg takes this as your decision. Even `--reinstall` does not bring it back. Ask for it:
+
+```bash
+sudo apt install --reinstall -o Dpkg::Options::="--force-confmiss" nginx-common
+```
+
 ### Which version wins
+
+You can also give points to a source yourself. Such a rule is called a **pin**, and it is explained below.
 
 ```bars
 title Who has the highest number? The source with the most points wins
@@ -383,9 +417,33 @@ Read it as two rules. Each one has three lines: `Package` says which packages, w
 
 Any number between the ones in the table works as well: only which one is **higher** counts, and whether it is below 0 or at least 1000.
 
+**Pin a version.** A pin can also name a range of versions. This keeps `nginx` on 1.28, and still takes every repair **inside** 1.28:
+
+```text
+Package: nginx*
+Pin: version 1.28.*
+Pin-Priority: 900
+```
+
+`*` means "any text". A version 1.30 keeps the normal 500, so 1.28 wins with 900. A **hold** is stricter: it also blocks the repairs. `apt-cache policy nginx` shows whether the rule works.
+
+**How do you notice a hold?** Look at the last lines of an update:
+
+```console
+$ sudo apt upgrade
+...
+Not upgrading:
+  liberror-perl
+
+Summary:
+  Upgrading: 8, Installing: 8, Removing: 0, Not Upgrading: 1
+```
+
+There is a new version of `liberror-perl`, but it stands under "Not upgrading". One reason can be a hold, which somebody set and forgot. `apt-mark showhold` tells you. In the café, that is a good question to ask about everything that Tom has set up.
+
 ### Go back to an older version
 
-An update made things worse. Unlike `dnf`, apt has no undo, so you do it by hand:
+An update made things worse. On Ubuntu 26.04, `apt history-list` shows the changes with their numbers, and `sudo apt history-undo ID` takes one back, if the old version is still available. By hand, it goes like this:
 
 1. **What changed?** `tail -20 /var/log/apt/history.log` shows the old and the new version: `Upgrade: hello-lab:amd64 (1.0, 2.0)`.
 2. **Is the old version still available?** `apt-cache policy NAME` lists all versions. The archive normally keeps the first version of the release and the newest one. The ones between are only in `/var/cache/apt/archives/`, if you did not clean it.
@@ -393,6 +451,19 @@ An update made things worse. Unlike `dnf`, apt has no undo, so you do it by hand
 4. **Hold it:** `sudo apt-mark hold NAME`, or tonight's automatic update brings the new version back.
 
 The program is old again, but its **data and configuration** are not. A new version may have changed the format of its database. Makers do not test downgrades. So before a risky update, take a snapshot of the machine and a backup.
+
+**Undo a whole step.** apt in Ubuntu 26.04 keeps a history of its actions and can reverse one:
+
+```console
+$ apt history-list
+...
+34  apt-get -o DPkg::Lock... 2026-12-23  04:54:09   Install   75
+35  apt-get -o DPkg::Lock... 2026-12-23  05:29:20   Install   13
+```
+
+The columns are: number, command, date and time, what was done, and how many packages. `apt history-info 35` shows every package of this step, and who did it. `sudo apt history-undo 35` turns it back: here it would remove the 13 packages again.
+
+It has limits. The old versions must still be available. Your data and changed configuration files are not turned back.
 
 ### Automatic updates and restarts
 
@@ -404,7 +475,7 @@ The program is old again, but its **data and configuration** are not. A new vers
 ! The web server loaded the old library into memory 90 days ago, and it still works with this old copy. The new file lies on the disk and helps nobody. Do you recognise the ghost from the page [Files and links](/linux/02-files/)? It is the same one.
 ```
 
-`unattended-upgrades` installs security updates every day by itself. Its settings are in `/etc/apt/apt.conf.d/50unattended-upgrades`, and its log is in `/var/log/unattended-upgrades/`. Two timers start the work: `apt-daily.timer` loads the catalogue, and `apt-daily-upgrade.timer` installs.
+`unattended-upgrades` installs security updates every day by itself. Its settings are in `/etc/apt/apt.conf.d/50unattended-upgrades`, and its log is in `/var/log/unattended-upgrades/`. Two timers (alarm clocks of systemd, see [Logs and scheduled jobs](/linux/08-logs/#systemd-timers)) start the work: `apt-daily.timer` loads the catalogue, and `apt-daily-upgrade.timer` installs.
 
 **An update is not finished when the files are new.** A program that is already running keeps the old library in memory, with the old hole, until it restarts.
 
@@ -416,6 +487,28 @@ The program is old again, but its **data and configuration** are not. A new vers
 
 
 **"The following upgrades have been deferred due to phasing".** Ubuntu gives a new version first to a small part of all machines, and to more of them each day. If many report errors, it stops. So your machine waits some days for its turn. This is no error. Security updates are not phased.
+
+**The two files.** `/etc/apt/apt.conf.d/20auto-upgrades` switches the daily run on:
+
+```text
+APT::Periodic::Update-Package-Lists "1";
+APT::Periodic::Unattended-Upgrade "1";
+```
+
+`1` means "every day", and `0` means "off". In `50unattended-upgrades` you decide the details:
+
+| Line | Effect |
+| --- | --- |
+| `Unattended-Upgrade::Allowed-Origins { ... };` | From which sources updates may come. Usually only the security ones |
+| `Unattended-Upgrade::Package-Blacklist { "postgresql-16"; };` | Never touch these packages |
+| `Unattended-Upgrade::Automatic-Reboot "true";` | Restart by itself if it is needed. The default is **no** |
+| `Unattended-Upgrade::Automatic-Reboot-Time "03:30";` | At this time |
+
+`sudo unattended-upgrade --dry-run --debug` shows what would happen.
+
+**No new kernel ever comes?** Each version of the kernel is a package of its own. A **metapackage**, an almost empty package that only depends on others, always asks for the newest one. It is called `linux-generic`. If somebody removed it, the old kernel stays forever, with all its holes. `sudo apt install linux-generic` brings it back. Ubuntu LTS has two series, GA and HWE: [the first page](/linux/28-what-is-linux/#which-version-lts-and-interim) explains them.
+
+**The step to the next release.** `sudo do-release-upgrade` goes from one LTS to the next. It says `No new release found` until the first point release is out: from 24.04 to 26.04 only when 26.04.1 exists. `/etc/update-manager/release-upgrades` with `Prompt=lts` means that only LTS versions are offered. `-d` forces the early step. Use it only on a test machine. A release after its end of life moves to `old-releases.ubuntu.com`; write this address into the sources before you upgrade.
 
 ### History: what was installed, when, and by whom?
 
@@ -445,7 +538,7 @@ $ tail -3 /var/log/dpkg.log
 2026-12-23 03:16:03 status installed man-db:amd64 2.13.1-1build1
 ```
 
-If the last line for a package is not `installed`, the work was interrupted there. Older months are in `history.log.1.gz`, and `zgrep` searches in them.
+The words: `trigproc` is the work of a trigger (see above), `status` a new state, `half-configured` means "the setup has begun", and `<none>` means that there is no second version to compare with. If the last line for a package is not `installed`, the work was interrupted there. The exception is a package that you removed: it ends with `config-files` or `not-installed`. Older months are in `history.log.1.gz`, and `zgrep` searches in them.
 
 ### Snaps
 
@@ -460,6 +553,12 @@ A **snap** is a different kind of package. It contains the program **and** all i
 | `snap logs NAME` | The log of its services |
 
 Three differences matter in daily work. Snaps update themselves, several times per day if needed. `apt` does not know them. And their files are elsewhere: programs in `/snap/bin`, data in `/var/snap/NAME`. Some names in `apt`, such as `firefox`, only install the snap.
+
+**Update now:** `sudo snap refresh` updates all snaps, and `sudo snap refresh firefox` only one.
+
+**What may a snap do?** A normal snap lives in a cage. It reaches only what its **interfaces** allow, like doors in a wall. `snap connections firefox` lists them. `sudo snap connect NAME:removable-media` opens one, here to USB disks. A snap that was installed with `--classic` has no cage. It can do everything that a normal program can.
+
+**Why is something 100% full?** Each snap is one read-only file that is mounted under `/snap`. A read-only filesystem is always exactly full. This is normal. Leave it out with `df -h -x squashfs`, and in your monitoring too.
 
 ### When apt is stuck
 
@@ -549,11 +648,11 @@ Reverse Depends:
 ### Shared libraries
 
 ```scene
-title One library, many programs. One update repairs them all
+title One library, many programs. One update repairs them all, after a restart
 l book 50,0 "libssl" "the shared code"
 a gear 0,1.3 "curl"
 b gear 50,1.3 "nginx"
-c gear 100,1.3 "ssh"
+c gear 100,1.3 "wget"
 a -- l
 b -- l
 c -- l
@@ -603,11 +702,15 @@ apt-cache policy NAME
 
 **What a signature does not protect against.** It proves who made the package and that nobody changed it on the way. It does not prove that the package is good. If the vendor itself is attacked, or makes a mistake, the signature is still correct. And the scripts in a package run as root. So add only sources that you really need.
 
+**What is a PPA?** A *Personal Package Archive*: a package source of any person or group, on the servers of Ubuntu's Launchpad. You add it with `sudo add-apt-repository ppa:OWNER/NAME`. Ubuntu does **not** check these packages, and their scripts run as root on your machine. Trust the owner, or do not add it.
+
 ### Programs that are not from a package
 
 - Software that you build or copy yourself belongs in `/usr/local` or `/opt`. `/usr/bin` belongs to the packages. `/usr/local/bin` comes first in the `PATH`.
 - `update-alternatives` decides between several programs for the same job. `update-alternatives --display editor` shows the choice, and `sudo update-alternatives --config editor` changes it.
-- For Python, use a virtual environment (`python3 -m venv DIR`). `pip` refuses to change the system Python with "externally-managed-environment", because Ubuntu's own tools need it.
+- For Python, use a **virtual environment**: a directory with its own Python packages, for one project only. `python3 -m venv DIR` makes it, and `DIR/bin/pip install NAME` installs into it. `pip` refuses to change the system Python with "externally-managed-environment", because Ubuntu's own tools need it.
+
+**A Python program as a service.** A virtual environment has its own Python in `DIR/bin/python`. Write the full path into `ExecStart=`, for example `/opt/shop/venv/bin/python /opt/shop/app.py`. You do not need `activate`: it only changes the `PATH` of your shell.
 
 #### Build a program from its source
 
@@ -641,6 +744,12 @@ dpkg-query: no path found matching pattern /usr/local/bin/hello
 **What you lose.** The last command shows it: `dpkg` does not know this file. So `apt` never updates the program, and no security fix arrives by itself. There is no list of its files. Some projects have `sudo make uninstall`, but you need the same source directory for it. So keep the source, write down the version and the options, and use a package whenever there is one. `--prefix=/opt/NAME` helps: everything is in one directory, and you can delete it.
 
 Other projects use `cmake` or `meson` in place of `configure`. The three ideas are the same. Read `README` or `INSTALL` first, and never run `configure` or `make` as root.
+
+**`fatal error: openssl/ssl.h: No such file or directory`.** The library may be installed, but the description for programmers is missing. These files end in `.h` (*header*) and are in an extra package: `libNAME-dev` on Debian and Ubuntu, `NAME-devel` on Red Hat. For OpenSSL, these are `libssl-dev` and `openssl-devel`.
+
+**`missing separator`.** In a `Makefile`, every command line must begin with a **tab**. An editor that writes spaces instead breaks it.
+
+**Install to another place first.** `make install DESTDIR=/tmp/stage` puts all files below `/tmp/stage`, as if this were the root of the system. The program itself still believes in its real paths. You can look at everything before it touches your system. The builders of packages work this way.
 
 ### Red Hat systems
 
@@ -712,7 +821,7 @@ The setup script builds a tiny package in two versions and a local repository.
 7. Another package process is running, often automatic updates. Find it with `ps aux | grep -E 'apt|dpkg|unattended'` and wait. Do not delete the lock file.
 8. `sudo dpkg --configure -a`, then `sudo apt --fix-broken install`.
 9. The process still uses the old library in memory. Restart the service. `sudo lsof +L1` shows deleted libraries that are still in use.
-10. A fixed snapshot or mirror, a test group first, then batches, health checks between batches, restarts included, and a way back.
+10. A **mirror** is your own copy of the repository, and you decide when it changes. So all servers get the same versions. Then a test group first, then batches, health checks between batches, restarts included, and a way back.
 11. When you want a version range or a preferred source, and still want fixes inside it. A hold blocks everything.
 12. Who runs it, its signing key, `Signed-By`, which packages it could replace, how it is updated, and whether a pin should limit it.
 
@@ -850,6 +959,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You know why "all updates are installed" and "we are safe" are two different sentences.
-The second café of Mira buys a finished system. You log in, type `sudo apt update` and read: `apt: command not found`. This is Linux too, but from another family. And it can do something that Ubuntu cannot: turn back time with one single command.
+The second café of Mira buys a finished system. You log in, type `sudo apt update` and read: `apt: command not found`. This is Linux too, but from another family. And it has long been able to do something that Ubuntu learned only recently: turn back time with one single command.
 /linux/27-packages-redhat/ | Packages on Red Hat
 ```

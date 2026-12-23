@@ -55,7 +55,9 @@ ps -eo pid,stat,cmd | head -20
 
 ### The load is a queue
 
-Imagine a shop with two tills. The load says how many customers are at the tills and in the queue together. With **two** tills, a load of 2 is perfect. With one till, half of the people are waiting. So always divide by the number of CPUs:
+Imagine a shop with two tills. The load says how many customers are at the tills and in the queue together. With **two** tills, a load of 2 is perfect. With one till, half of the people are waiting. So always divide by the number of CPUs.
+
+There is a third group. Some customers stand at an **empty shelf** and wait for a delivery. They need no till, but the load counts them, too. In Linux, these are processes that wait for a disk (state D). So a load of 9 with empty tills is possible: nine people at the shelf.
 
 ```try
 load
@@ -164,6 +166,14 @@ done
 5. The parent's `wait4` returns and gives it the status: `WIFEXITED` says that it ended normally, and `WEXITSTATUS` is the exit code. `SIGCHLD` is the signal "a child has ended". Only now does the kernel remove the entry of the child.
 
 Between fork and exec, the shell can prepare things for the child. This is how `ls > out.txt` works: the child opens `out.txt` as its output, and then becomes `ls`. `ls` knows nothing about it.
+
+**One call, two answers.** `fork()` is called once and returns twice, because afterwards there are two processes. Each gets a different answer, and so it knows who it is:
+
+| Who | Answer |
+| --- | --- |
+| The child | 0 |
+| The parent | The process ID of the child |
+| The parent, if it failed | -1. There are too many processes, or no memory |
 
 ### ps: a photo of the processes
 
@@ -283,6 +293,8 @@ When the wait ends, the process handles the waiting signal and disappears. Some 
 
 **What you do:** not kill the process, but repair what it waits for: the disk, the NFS server (a directory that another server lends over the network), or the iSCSI connection (a disk of another server, used over the network).
 
+**The message `task NAME:2031 blocked for more than 120 seconds`.** The kernel looks regularly for tasks that are in state D for a long time. It writes them into its log, and that is all: nothing is killed. The limit is in `kernel.hung_task_timeout_secs`. So do not look at the program in the message. Look at what it waits for: the disk (`iostat`, errors in `dmesg`) or a network filesystem.
+
 ### Zombies
 
 ```guess
@@ -336,13 +348,13 @@ $ uptime
 
 The time, how long the machine has been running, how many users are logged in, and three numbers. They answer: **how many processes wanted to work, on average, in the last 1, 5 and 15 minutes?**
 
-In plain words, think of a shop with 2 tills. The load is the number of customers at the tills **and** in the queue:
+Back to the shop with 2 tills. If nobody stands at the empty shelf, you can read it like this:
 
 - Load 1: one till is free.
 - Load 2: both tills are busy, and nobody waits. This is 100%.
 - Load 4: two are served, and two wait.
 
-So the number means nothing without the number of CPUs. `nproc` prints it. **Divide: load ÷ CPUs.** Load 4 on 2 CPUs is 2.0, so there is twice as much work as the CPUs can do. Load 4 on 16 CPUs is 0.25, and the machine is nearly idle.
+So the number means nothing without the number of CPUs. `nproc` prints it. **Divide: load ÷ CPUs.** Load 4 on 2 CPUs is 2.0, so there are two tasks for each CPU. If all of them want to calculate, that is twice too much. But they may also wait for a disk, see below. Load 4 on 16 CPUs is 0.25, and the machine is nearly idle.
 
 | Load ÷ CPUs | Rule of thumb |
 | --- | --- |
@@ -454,7 +466,14 @@ $ uptime
  02:33:12 up 33 min,  1 user,  load average: 5.63, 3.23, 2.29
 ```
 
-We need only four of these columns now:
+`vmstat 1 4` prints one line per second, four times. The first line is the average since the start of the machine, so ignore it. You need only four columns now:
+
+- `r`: tasks that want a CPU (state R)
+- `b`: tasks that wait for a disk operation. It does **not** count every task in state D
+- `id`: percent of CPU time that was idle
+- `wa`: idle, while at least one task waited for a disk
+
+The table explains all columns, to look them up. More is on the [Performance page](/linux/16-performance/).
 
 | Column | Meaning |
 | --- | --- |
@@ -463,12 +482,7 @@ We need only four of these columns now:
 | `us`, `sy`, `id`, `wa`, `st` | CPU time in percent: programs, kernel, idle, idle while a disk works, taken away by the host |
 | The rest | `swpd` to `cache`: memory in KB. `si`, `so`: swap in and out, where swap is a part of the disk that helps out when memory is short. `bi`, `bo`: blocks from and to disks. `in`, `cs`: **interrupts** (a device says "I have something for you") and **context switches** (the CPU changes from one task to another) per second. `gu`: time for guests of this machine. [Performance](/linux/16-performance/) explains them |
 
-`vmstat 1 4` prints one line per second, four times. The first line is the average since the start of the machine, so ignore it. You need these columns now, and the [Performance page](/linux/16-performance/) explains all of them:
-
-- `r`: tasks that want a CPU (state R)
-- `b`: tasks that wait for a disk operation. It does **not** count every task in state D
-- `id`: percent of CPU time that was idle
-- `wa`: idle, while at least one task waited for a disk
+Now read your four columns like this:
 
 | You see | The reason | Go to |
 | --- | --- | --- |
@@ -674,12 +688,16 @@ $ ps -o pid,ni,pri,cls,psr,stat,pcpu,time,cmd -p 6180,6181,6182
 
 A normal user can only make a process nicer. Going below 0, or back down, needs root. Each step changes the share by a factor of about 1.25, so ten steps make about 9. For the disk there is `ionice -c 3 COMMAND`: use the disk only when nobody else does. It works only with some I/O schedulers.
 
+`nice COMMAND` without a number starts it with the nice value **10**.
+
+**The same for services.** For the CPU there is `Nice=10` in the unit. For the disk, `IOSchedulingClass=idle` does the same as `ionice -c 3`: the service gets the disk only when nobody else wants it. `IOSchedulingPriority=` is the number inside a class.
+
 ### How the kernel shares the CPU
 
 You have 2 CPUs and 200 processes. How does it look as if all of them run?
 
 1. The kernel lets a process run for a few milliseconds.
-2. Then it stores the registers of this process and loads those of the next one. This is a **context switch**.
+2. Then it stores the registers of this process (a few very fast memory places inside the CPU, with the numbers that it is working on) and loads those of the next one. This is a **context switch**.
 3. A process that waits (for a disk, the network, a key) is not in the queue at all. Most processes wait most of the time.
 
 **Who is next?** Think of a referee with a notebook. For each task, it writes down how much CPU time the task has had. The task that got **less than its fair share** goes next. The nice value changes how fast the time is counted: for a task with a high nice value, one real second counts as several, so its turn comes less often. The scheduler that does this is called **EEVDF** (before kernel 6.6 it was CFS). Two consequences:
@@ -748,6 +766,20 @@ $ ps -o pid,cls,rtprio,ni,cmd -C sleep
 
 `RTPRIO` is the real-time priority, 1 to 99, and higher wins. `chrt -p PID` shows the class of a running process. A real-time program with an endless loop can block a CPU, so use it only when you know why.
 
+**How many CPUs may I use?** Children inherit the CPU list of their parent. `nproc` counts only the allowed ones, while `/proc/cpuinfo` always shows all:
+
+```console
+$ taskset -c 0 sh -c 'nproc; taskset -p $$'
+1
+pid 2623's current affinity mask: 1
+```
+
+A program that asks for `nproc` starts the right number of threads.
+
+**The mask.** Without `-c`, `taskset` shows a number in which each bit is one CPU. Bit 0 is CPU 0, with the value 1. Bit 1 is CPU 1, with the value 2. Bit 2 is CPU 2, with the value 4. So a mask of `5` is 4 + 1: CPU 2 and CPU 0.
+
+**A safety rope for real-time tasks.** A real-time task that never ends could block the whole machine. So by default, all of them together get at most 0.95 of each second: `kernel.sched_rt_runtime_us = 950000`. In the rest, you can log in and stop it.
+
 ### Threads
 
 ```boxes
@@ -784,7 +816,7 @@ $ ps -L -p "$(pidof rsyslogd)" -o pid,tid,nlwp,comm
 | Open files, current directory | The registers of the CPU, so also the place in the program where it is now |
 | User and rights, signal handlers | Which signals it blocks, its number (`TID`), its nice value |
 
-Why does one bad thread end all? An error such as a segmentation fault sends a signal, and the default action of the signal ends the **process**, not the thread. This makes sense: the memory is shared, so nobody knows what the broken thread has destroyed for the others.
+Why does one bad thread end all? An error such as a **segmentation fault** (the program touched memory that is not its own, see [core dumps](#when-a-program-crashes-core-dumps)) sends a [signal](/linux/06-signals/), and the default action of the signal ends the **process**, not the thread. This makes sense: the memory is shared, so nobody knows what the broken thread has destroyed for the others.
 
 ### /proc/PID: everything about one process
 
@@ -814,6 +846,8 @@ Max open files            1024                 524288               files
 
 The **soft** limit applies now, and the process can raise it by itself up to the **hard** limit. "Too many open files" means that the soft limit of open files is reached. For a service, set `LimitNOFILE=` in its unit.
 
+**Who can read what?** Everybody can see the **arguments** of every process with `ps`. The **environment** (`/proc/PID/environ`) can be read only by the same user and by root. So a password in the environment is better hidden than one in the command line. But it is not a safe: every child inherits it, and it can turn up in error reports. A file that only the service may read is better.
+
 ### Which program is it really?
 
 A process can choose the name that `ps` shows. The kernel knows better:
@@ -835,9 +869,11 @@ three places to look:
 
 | Limit | Where to see it | How to raise it |
 | --- | --- | --- |
-| Per user | `ulimit -u` in a shell of that user | A line `mia soft nproc 20000` in `/etc/security/limits.conf` ([the format](/linux/17-tracing/#limits-come-from-three-places)), then log in again |
+| Per user | `ulimit -u` in a shell of that user | A line `mia soft nproc 20000` in `/etc/security/limits.conf` ([the format](/linux/17-tracing/#limits-come-from-three-places)), then log in again. The four words: who, `soft` or `hard` limit, what (`nproc` is the number of processes), how many |
 | Per service | `systemctl show NAME -p TasksMax` | `TasksMax=8000` in the unit |
 | Whole system | `sysctl kernel.pid_max kernel.threads-max` | `sudo sysctl -w kernel.pid_max=4194304`. To keep it, a line in a file in `/etc/sysctl.d/` |
+
+`sysctl` reads and changes settings of the kernel. `-w` writes a new value, which is gone after a restart.
 
 `ps -L -u mia | wc -l` counts the tasks of a user, threads included. Before you raise a limit, find out **who** makes so many. Often a program is broken, and a higher limit only delays the problem.
 
@@ -877,6 +913,19 @@ They contain the memory of the program, **also passwords and keys**. Treat them 
 **No dump was saved?** For a service, `LimitCORE=infinity` below `[Service]` allows it. The largest size and the total space are set in `/etc/systemd/coredump.conf` (`ProcessSizeMax=`, `MaxUse=`). For function names and line numbers in `bt`, the debugger needs the **debug symbols** of the program. They are usually in a separate package.
 
 `ltrace COMMAND` is a relative of `strace`: it shows the calls to **libraries**, not to the kernel. It is useful when a program compares or reads something and then ends without a message.
+
+**Who gets the dump?** `/proc/sys/kernel/core_pattern` decides:
+
+```console
+$ cat /proc/sys/kernel/core_pattern
+|/usr/lib/systemd/systemd-coredump %P %u %g %s %t %c %h %d %F
+```
+
+A `|` at the beginning means: hand the dump to this program. The signs with `%` are facts about the crash, such as `%P` for the process ID and `%s` for the signal. Without the `|`, it is a file name. With the simple name `core`, the file lands in the current directory of the process. For a service this is `/`, where it may not write, and then no dump is saved at all.
+
+**A dump of a living process.** `sudo gcore 2031` (package `gdb`) writes the memory of a running program to a file. The program stands still during this time and then goes on. Check the free space first. And protect the file: everything in the memory is in it, also passwords.
+
+**Programs with special rights.** A set-UID program holds secrets that its user must not see. `fs.suid_dumpable` says what happens to its dumps: `0` means none is written. `2` means only root can read it. systemd-coredump sets it to `2`.
 
 ## Worked example
 
@@ -994,7 +1043,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```quiz
 ? The load is `8.1, 3.0, 1.2` on a machine with 4 CPUs. What do you read from it?
 - It was busy, and it is over now
-+ The work began a few minutes ago, and there is about twice as much as the CPUs can do
++ It began a few minutes ago. About 8 tasks run or wait, that is 2 for each CPU
 - Everything is normal
 ! The first number is the newest. 8.1 ÷ 4 is about 2. Check next if the tasks are in R or D.
 
@@ -1092,7 +1141,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`sched(7)`](https://man7.org/linux/man-pages/man7/sched.7.html): nice values and scheduling
 
 ```next
-"High load" is no longer a number for you. It is a question: who is waiting, and for what?
-You want to stop the program of the cash desk. `kill` does it. But every time, the last order disappears. With another program, this never happens. The same command, the same second. What does the other one do in the short moment before its end?
+"High load" is no longer a number for you. It is a question: who is waiting, and for what? On beans, nine processes stood in state D and waited for one slow disk. No new computer was needed.
+Every evening, a script of Tom's stops the cash desk, and every time the last order disappears. When you stop it by hand with `kill`, this never happens. The same program, the same second. What does it do in the short moment before its end, and why can it not do so with Tom's script?
 /linux/06-signals/ | Signals
 ```

@@ -9,16 +9,16 @@ sidebar:
 
 ```story
 Four seconds. Count them slowly: one, two, three, four.
-That is how long each payment takes, and there are thirty people in the queue. The CPU is at 12%. "We need a faster computer," says Mira. That would cost 2,000, and it would not change **anything**.
+That is how long each payment takes, and there are thirty people in the queue. The CPU is at 3%. "We need a faster computer," says Mira. That would cost 2,000, and it would not change **anything**.
 You ask three questions. After 60 seconds, you know who it is. It is somebody in this room, and that person has no idea.
 ```
 
 ```guess
-? The CPU is at 12%, and everything is slow. What is the most likely reason?
+? The CPU is at 3%, and everything is slow. What is the most likely reason?
 - The CPU is too weak
 + The programs are **waiting** for something else
 - The display is wrong
-! A cook who is waiting for the oven is not working. And still your meal does not come. A low CPU with a slow program does not say "everything is fine". It says: "Look for what they are waiting for."
+! A cook who is waiting for the oven is not working. And still your meal does not come. A low CPU with a slow program does not say "everything is fine". It says: "Look for what they are waiting for." (Careful with numbers such as 12%: on a machine with 8 CPUs, this can be **one** CPU that is completely full. `mpstat -P ALL` shows it.)
 ```
 
 ## The basics first
@@ -44,16 +44,18 @@ step Is somebody waiting? This is what your users feel. | a>b "and then" orange 
 step Does something fail? Errors are quick to find, and they are often the whole answer. | b>c "and then" red | hi c
 ```
 
-One command answers half of it. Remember only four of its columns:
+One command answers half of it. Remember only five of its columns:
 
 ```boxes
 title vmstat 1 5: where to look first
 row
-seg r | waits for the CPU | blue
+seg r | runs, or waits for a CPU | blue
 seg b | waits for the disk | orange
 seg si so | memory is short | red
 seg wa | idle, waits for the disk | orange
 ```
+
+Compare `r` with the number of your CPUs (`nproc`): 2 on 2 CPUs is fine, 8 on 2 CPUs means a queue.
 
 :::tip[First visit?]
 Read [Where to begin](#where-to-begin) and [vmstat](#vmstat-every-column). Then you will find the reason in most cases. perf, percentiles and flame graphs are for later.
@@ -114,7 +116,7 @@ users feel.
 
 A computer has four things that can run out: **CPU, memory, disk and network**. Nearly each "it is slow" is one of them, or it is waiting for another machine.
 
-In plain words, think of a restaurant kitchen. The cooks are the CPUs, the worktop is the memory, the cellar is the disk, and the street is the network. If the food is late, are there too few cooks? Is the worktop full, so that they run to the cellar all the time? Or do the cooks stand around because the delivery has not arrived? Hiring more cooks helps only in the first case.
+Back to the kitchen. If the food is late, are there too few cooks? Is the worktop full, so that they run to the store room all the time? Or do the cooks stand around because the delivery has not arrived? Hiring more cooks helps only in the first case.
 
 These commands answer it in about a minute:
 
@@ -238,12 +240,20 @@ $ pidstat -p 6292 1 2
 
 More reports: `-d` for the disk, `-r` for memory, `-w` for context switches, `-t` for threads, and `-p PID` for one process.
 
+**One CPU does all the network work.** `mpstat -P ALL 1` shows one CPU with a high `%soft`, and the others sleep. `cat /proc/interrupts` shows the same: all numbers of the card grow in one column. Spread it:
+
+- **More queues in the card** (this is called RSS): `ethtool -l eth0` shows them, and `sudo ethtool -L eth0 combined 4` sets them.
+- **`irqbalance`**: a service that moves the interrupts to different CPUs. By hand, it is the file `/proc/irq/NUMBER/smp_affinity`.
+- **RPS**: the kernel spreads the packets in software, if the card has only one queue.
+
+**100% busy, but slow.** Perhaps the CPU has a low clock: because of a setting that saves power, or because it is too hot. `lscpu -e` shows the current speed of each CPU, and `cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor` shows the rule. `performance` means fast, and `powersave` depends on the driver. In a virtual machine these files are often missing.
+
 ### Disk: iostat
 
 ```story
 `b` is 6. Six programs are waiting for the disk. `iostat` says: 180 ms per write. Normal are 2.
-`pidstat -d 1` gives you the name: `rsync`, user `lena`.
-Every Saturday at 3 pm, Lena copies the photos of the week onto beans. 40 GB, exactly when the queue is longest. She goes pale. You type one line, `ionice -c3`, and move the job to the evening. Payment: **0.3 seconds**. Cost: nothing.
+`pidstat -U -d 1` gives you the name: `rsync`, user `lena`.
+Every Saturday at 3 pm, Lena copies the photos of the week onto beans. 40 GB, exactly when the queue is longest. She goes pale. You stop the copy and move the job to the evening. Payment: **0.3 seconds**. Cost: nothing.
 ```
 
 `vmstat` tells you that the disk is involved. `iostat` tells you which one, and how slow it is. In this test, a program writes small blocks and waits for each one:
@@ -369,6 +379,8 @@ $ fio --name=t --filename=/var/tmp/t1 --size=300M --rw=randread --bs=4k --iodept
 
 The result (shortened): 6226 operations per second (**IOPS**) are only 24 MiB/s, because each one has 4 KB. `lat` is the time for one operation: 2.5 ms on average, and 99% were faster than 4 ms (`4015` microseconds). Check it with Little's law, which comes below: 16 on the way ÷ 0.0025 s = 6400 per second. That fits. Do not run such a test on a busy production disk, and never with a **device** as the file name of a write test: it would destroy everything on it.
 
+**Live, like `top`:** `sudo iotop -o` shows which process reads and writes right now. `-o` hides all others. (Package `iotop-c`.)
+
 ### Memory
 
 In plain words: the kernel uses all free memory as a cache for files. Free memory is wasted memory. So a small number at `free` is no problem. The problem begins when programs need more than there is.
@@ -474,6 +486,16 @@ $ ss -tino state established
 | `retrans:0/5` | Repeated now / in total. The field is missing if there were none |
 
 `ip -s link` shows `errors` and `dropped` of a card. They should not grow.
+
+**The connection dies when nobody speaks.** Many firewalls forget a silent connection after some minutes. **Keepalive** is a small "Are you still there?". But only programs that ask for it (`SO_KEEPALIVE`) use it, and the first question comes after **two hours**:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `net.ipv4.tcp_keepalive_time` | 7200 | Seconds of silence before the first question |
+| `net.ipv4.tcp_keepalive_intvl` | 75 | Seconds between two questions |
+| `net.ipv4.tcp_keepalive_probes` | 9 | After so many without an answer, the connection is dead |
+
+Set the first one below the limit of the firewall, for example 300. Or tell the connection pool of the program to close quiet connections itself.
 
 ### Pressure: one number for "someone waits"
 
@@ -633,6 +655,10 @@ sudo perf script | ./FlameGraph/stackcollapse-perf.pl | ./FlameGraph/flamegraph.
 
 `perf script` prints every sample as text. The first script counts equal ones, and the second draws the picture. Open `cpu.svg` in a browser and click on a box to enlarge it.
 
+**Is the CPU really calculating?** `perf stat COMMAND` counts the finished instructions for each tick of the clock (`insn per cycle`, IPC). A low number (below about 1) at 100% CPU means: it mostly waits for the **memory**. A faster clock hardly helps then. Better is data that lies close together.
+
+**Before and after.** `perf diff old.data new.data` compares two recordings and shows which function takes more time now.
+
 ### Waiting is invisible in a CPU profile
 
 `perf` shows where a program **uses** the CPU. Many slow programs do the opposite: they wait. For a disk, a lock, or a database. Then
@@ -716,6 +742,19 @@ jobs in progress = throughput × time per job
 An example: 400 requests per second, and each takes 0.25 seconds. Then 400 × 0.25 = **100** requests are in progress at each moment. With 100 workers, all of them are busy.
 
 Turn it around, and you get the limit: **workers ÷ time per job**. 100 ÷ 0.25 s = 400 requests per second. Now the database gets slower, and each request takes 0.5 seconds: 100 ÷ 0.5 = only **200** per second. But still 400 arrive. So 200 more wait after each second, and the queue grows until requests fail with a timeout. Nothing in the web server itself has changed. More workers help only if the database can do more at once. Otherwise they only move the queue.
+
+**64 threads, but only 15 times faster?** A part of each job cannot be shared. This is **Amdahl's law**:
+
+`speedup = 1 / (s + (1 - s) / N)`
+
+`s` is the part that only one can do, and `N` is the number of workers. With `s` = 5% and 64 threads, you get 1 / (0.05 + 0.95 / 64) = 15.4. And with endlessly many threads, never more than 20. Ten cooks do not help if there is only one oven.
+
+**One slow friend stops everybody.** The shop asks a payment service, and this one is slow today. Each worker waits for it. Soon **all** workers wait, and even the pages without payment do not open any more. Protection:
+
+- a short time limit for every question to somebody else
+- separate workers for this service
+- after several failures, do not ask for a while (a **circuit breaker**, like a fuse)
+- an older answer from a cache, if that is good enough
 
 ### Compare with normal
 
@@ -932,7 +971,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [bpftrace documentation](https://github.com/bpftrace/bpftrace/tree/master/docs)
 
 ```next
-You have saved 2,000 with one line, because you asked who is **waiting**, and not who is working.
+You have saved 2,000 with one question: who is **waiting**? Not: who is working?
 On Monday, a program hangs that sends the orders to the supplier. No error. No log. No CPU. It just sits there. The supplier says: "Works here." There is a tool with which you can hear what a program is whispering.
 /linux/17-tracing/ | Tracing and kernel tuning
 ```

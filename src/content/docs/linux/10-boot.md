@@ -10,7 +10,7 @@ sidebar:
 ```story
 40 minutes until the café opens. The screen says: `You are in emergency mode.`
 No website, no cash desk, no SSH. Only black and a blinking line. Your heart is beating up to your neck.
-Then you read, slowly, from the top. The last line before the stop: `Timed out waiting for device /dev/disk/by-uuid/...` Waiting for a disk. Yesterday, you wrote a new line into `/etc/fstab`. **Without** `nofail`, because you wanted to be warned. Well, now you are.
+Then you read, slowly, from the top. The last line before the stop: `Timed out waiting for device /dev/disk/by-uuid/...` Waiting for a disk. Yesterday, you wrote the line for the backup disk in `/etc/fstab` new. **Without** `nofail`, because this time you wanted to be warned if it is missing. Well, now you are.
 ```
 
 ```guess
@@ -96,9 +96,7 @@ To place a fault, ask which stage printed the last line.
 
 ### Booting in plain words
 
-A machine without power knows nothing. The kernel is a file on a disk, but to read a file you need a driver, and the driver is in the kernel. How does it get out of this circle?
-
-It climbs a ladder. Each step is small, and knows only how to find the next, larger one:
+You know the ladder. Its reason is a circle: the kernel is a file on a disk, but to read a file you need a driver, and the driver is in the kernel. So each step can do only a little more than the one before. This table says **what** each one can do:
 
 | Step | Who | What it can do | What it looks for |
 | --- | --- | --- | --- |
@@ -239,7 +237,7 @@ file in `/etc/default/grub.d/`, then run `sudo update-grub`.
 | `GRUB_TIMEOUT_STYLE=menu` | `hidden` shows no menu |
 | `GRUB_CMDLINE_LINUX_DEFAULT` | Kernel parameters for the normal entries |
 | `GRUB_CMDLINE_LINUX` | Kernel parameters for all entries, also recovery |
-| `GRUB_TERMINAL="console serial"` | Show the menu on the serial console too |
+| `GRUB_TERMINAL="console serial"` | Show the menu on the **serial console** too. This is a simple line for text that leads out of the machine. A cloud provider or a virtual machine program can show it to you, also without a screen and without network |
 
 Files in `grub.d` are read after `/etc/default/grub` and win. On a cloud image, `50-cloudimg-settings.cfg` sets `GRUB_TIMEOUT=0`. If your change in `/etc/default/grub` does nothing, this file is the reason.
 
@@ -267,6 +265,37 @@ may have to repair.
 | `vmlinuz`, `initrd.img` | Links to the newest ones |
 
 Each kernel needs about 100 MB. **A full `/boot` is a common reason for a failed update.** `sudo apt autoremove` deletes old kernels, but keeps the running one and the newest ones.
+
+**Into the setup without a race for the key.** `sudo systemctl reboot --firmware-setup` restarts and opens the UEFI setup by itself.
+
+**Windows on the same machine.** GRUB can find it with the program `os-prober`. This search is switched off by default. Install `os-prober`, write `GRUB_DISABLE_OS_PROBER=false` into `/etc/default/grub`, and run `sudo update-grub`.
+
+**Lockdown.** Secure Boot checks everything up to the kernel. But what if root changes the kernel **while it runs**? Then the whole chain was for nothing. So with Secure Boot, distributions usually switch on **lockdown**:
+
+```console
+$ cat /sys/kernel/security/lockdown
+[none] integrity confidentiality
+```
+
+The word in brackets is active. Here it is `none`, because this practice machine has no Secure Boot. With `integrity`, even root cannot load an unsigned module, write to `/dev/mem`, or use hibernation.
+
+**Another kernel on Red Hat.** There, each kernel has a small file in `/boot/loader/entries/` (this standard is called **BLS**). The tool for it is `grubby`:
+
+```bash
+sudo grubby --info=ALL                                        # all entries
+sudo grubby --default-kernel                                  # which one starts?
+sudo grubby --set-default /boot/vmlinuz-5.14.0-503.el9.x86_64 # choose another
+sudo grubby --update-kernel=ALL --args="audit=1"              # a parameter for all
+```
+
+Do not edit the files by hand: you will forget one of them. New kernels take over the parameters. *We did not run these.*
+
+**Try another kernel exactly once**, on a server far away. If it does not start, the next restart brings back the old one:
+
+1. Write `GRUB_DEFAULT=saved` into `/etc/default/grub` and run `sudo update-grub`.
+2. Set the good one as normal: `sudo grub-set-default 'NAME'`.
+3. `sudo grub-reboot 'Advanced options for Ubuntu>Ubuntu, with Linux VERSION'`, for one time only. The `>` goes from the menu into the submenu.
+4. Restart.
 
 ### Kernel parameters
 
@@ -317,6 +346,16 @@ Nothing is saved. So this is a safe way to try something.
 $ sudo shutdown -r +10 'Kernel update'
 Reboot scheduled for Wed 2026-12-23 04:23:32 UTC, use 'shutdown -c' to cancel.
 ```
+
+**More words for this line:**
+
+| Parameter | Effect |
+| --- | --- |
+| `module_blacklist=NAME` | Do not load this module. For a driver that hangs the boot |
+| `systemd.debug_shell` | A root shell without a password on Ctrl+Alt+F9, very early. To look into a boot that hangs. The service `debug-shell` does the same at every start. **Never** leave it on: everybody at the keyboard is root |
+| `console=ttyS0,115200n8` | Also write to the serial line: 115200 is the speed, `n` no parity bit, `8` data bits. `tty0` is the screen. With several, all get the messages. The **last** one becomes `/dev/console`, where the emergency shell appears |
+
+**Words that should make you suspicious.** If one of these is in `/proc/cmdline` and nobody knows why, ask: `apparmor=0` (no AppArmor), `audit=0` (no audit), `mitigations=off` (no protection against faults in the CPU).
 
 ### The initramfs
 
@@ -374,6 +413,14 @@ sudo lsinitrd | grep megaraid_sas                      # is it in there now?
 If the image lacks a storage driver, the boot ends in a dracut shell with a message
 that the root device does not exist. There, `lsblk` or `ls /dev` shows whether the disk is there, and `cat /run/initramfs/rdsosreport.txt` is the report. If the disk is missing, a driver is missing. If the disk is there, the UUID in `root=` is wrong.
 
+**Moved to other hardware, and it does not boot.** The initramfs often contains only the drivers for **this** machine. In a new one, the driver for the disk is missing. Red Hat has an entry in the menu with `0-rescue`: its initramfs contains all drivers. Start it, and build the normal one again:
+
+```bash
+sudo dracut --force --kver VERSION --add-drivers "virtio_blk virtio_scsi"
+```
+
+The two `virtio` drivers are for the disks of virtual machines. `--no-hostonly` takes all drivers.
+
 ### systemd takes over
 
 ```tree
@@ -411,6 +458,22 @@ This is the last station. A server without a desktop says `graphical.target` too
 
 `local-fs.target` needs every fstab filesystem without `nofail`. If one fails,
 systemd starts `emergency.target`. The idea behind it: it is safer to stop than to run a database on an empty directory.
+
+**The old numbers.** Before systemd, the state of a machine was a number, the **runlevel**. Old guides and old people still use them:
+
+| Runlevel | Today's target | Meaning |
+| --- | --- | --- |
+| 0 | `poweroff.target` | Off |
+| 1 | `rescue.target` | For repairs, one user |
+| 3 | `multi-user.target` | Normal, without a desktop |
+| 5 | `graphical.target` | With a desktop |
+| 6 | `reboot.target` | Restart |
+
+`sudo init 0` still switches off, and `sudo init 6` restarts.
+
+**`System is booting up. Unprivileged users are not permitted to log in yet.`** While the file `/run/nologin` (or `/etc/nologin`) exists, only root may log in. systemd removes `/run/nologin` near the end of the boot. If the message does not go away, a unit hangs. `systemctl list-jobs` shows which one.
+
+**Not now, please.** `sudo systemd-inhibit --what=shutdown ./long-backup.sh` blocks a shutdown while the command runs. `systemd-inhibit --list` shows who blocks.
 
 ### Measuring: why does the boot take so long?
 
@@ -451,7 +514,7 @@ graphical.target @2min 5.696s
 
 Read it from the bottom to the top. `@` is the time when it was ready or started, and `+` is how long it took. Here, `snapd.seeded.service` cost 51 seconds, and the end waited for it. `dpkg-db-backup.service` took 48 seconds in `blame`, but it is not in the chain, so it cost nothing.
 
-`NetworkManager-wait-online.service` or `systemd-networkd-wait-online.service` with about 2 minutes is a classic: a network card in the configuration has no cable. This service waits until **all** configured cards are ready, and gives up after 2 minutes. Do not simply switch it off, because services such as an NFS mount may need the network. Say which card is not important:
+`NetworkManager-wait-online.service` or `systemd-networkd-wait-online.service` with about 2 minutes is a classic: a network card in the configuration has no cable. This service waits until **all** configured cards are ready, and gives up after 2 minutes. Do not simply switch it off, because services such as an NFS mount may need the network. Say which card is not important (the files of Netplan are explained on the [networking page](/linux/11-networking/)):
 
 ```yaml
 # /etc/netplan/60-spare.yaml
@@ -553,6 +616,26 @@ $ sudo dmesg | head -2
 ```
 
 `sudo dmesg --level=err,warn` keeps only the problems.
+
+**Oops or panic?** Both are errors inside the kernel.
+
+- An **oops**: the kernel ends the task that was running, writes a report, and goes on. But something in it may be damaged. It is like a cook who drops a pot and goes on cooking between the pieces.
+- A **panic**: the kernel stops completely.
+
+`kernel.panic_on_oops = 1` turns every oops into a panic, and `kernel.panic = 10` restarts 10 seconds after a panic. For a group of servers, a clean restart is often better than a damaged machine that goes on.
+
+**The letters behind `Tainted:`** say why the developers may not help you: `P` is a module that is not open source, `O` is a module from outside the kernel, and `E` is an unsigned one.
+
+**Crash or power cut?** In both cases the log simply ends. Outside the machine there is another witness: the small extra computer of a server (**BMC**), the log of the hypervisor, or the UPS. It notes when the power went away.
+
+**Test the crash dump for real.** An untested kdump often does not work. In a maintenance window, and only then:
+
+```bash
+sync
+echo c | sudo tee /proc/sysrq-trigger     # crashes the machine AT ONCE
+```
+
+After the restart, there must be a dump in `/var/crash`.
 
 ### Change what the machine starts
 
@@ -717,6 +800,8 @@ Anyone who can reach the console can do this. Disk encryption is the real protec
 3. Now GRUB asks for the password for **every** start. If you want it only for `e` and the prompt, add `--unrestricted` to the line `CLASS=` in `/etc/grub.d/10_linux`.
 4. Run `sudo update-grub`, and test it while you still have a way back.
 
+**`(recovery mode)` on Ubuntu.** Under *Advanced options*, each kernel has such an entry. It starts very little and shows a menu: `fsck` checks the disks, `dpkg` repairs packages, `clean` makes space, `grub` renews the boot loader, `network` switches on the network, `root` opens a shell, and `resume` goes on normally.
+
 ### Repair from a rescue system
 
 **In plain words:** the car does not start, so you cannot drive it to the workshop. You bring a second car with tools. The second car is a healthy Linux that can see the broken disk:
@@ -766,11 +851,25 @@ Two traps:
 - `update-grub` may also find the helper machine (`Found Ubuntu 26.04.1 LTS (26.04) on /dev/vda1`) and write an entry for it. Run `sudo update-grub` once more when the machine runs alone again.
 - If both disks were made from the same image, they have the **same UUIDs and labels**. Then the helper may mount the wrong one at its next boot. Use a helper from another image, and use device names such as `/dev/vdb1` here.
 
+**The same for UEFI.** `grub-install /dev/sda` is for the old BIOS. With UEFI, the boot loader is a file on the EFI partition. Start the rescue system in UEFI mode, too (the directory `/sys/firmware/efi` must exist). Mount as above, and also:
+
+```bash
+sudo mount /dev/sda1 /mnt/b/boot/efi      # before the chroot: the EFI partition
+grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=ubuntu   # inside
+update-grub
+```
+
+**`Exec format error` at the `chroot`.** The rescue system was made for another kind of CPU. A rescue stick for `amd64` cannot start programs for `arm64`. `file /mnt/b/usr/bin/bash` shows what you need.
+
 
 ## Demo lab
 
-Take a snapshot of the VM first, and open its **console**, not SSH. Files are in
+Take a snapshot of the VM first, and open its **console**, not SSH. The console is the screen of the machine itself: you see it from the first second, before there is a network. In VirtualBox, it is the window that opens when you start the machine. Files are in
 [`labs/linux/10-boot`](https://github.com/prasaisushant/learn/tree/main/labs/linux/10-boot).
+
+:::caution[You use Multipass?]
+`multipass shell` works only when the system is running, so you cannot see the GRUB menu or repair a machine that does not start. Read along here, or do this lab in VirtualBox. If you try it with Multipass, the way back is only `multipass restore`.
+:::
 
 1. `sudo ./setup.sh`. It shows the GRUB menu for 15 seconds at each boot, on the screen and on the serial console.
 2. Run `cat /proc/cmdline`, `systemctl get-default` and `systemd-analyze`. Write the values down.
@@ -882,11 +981,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - Edit `/proc/cmdline`
 ! Ctrl+X starts it. Nothing is saved.
 
-? Which target does a normal server without a desktop use?
+? Which target is enough for a server without a desktop?
 - `rescue.target`
 + `multi-user.target`
 - `emergency.target`
-! `graphical.target` is the same plus a desktop.
+! `graphical.target` is the same plus a desktop. Ubuntu often sets it as the default on a server, too. Without a desktop, it then has nothing more to start.
 
 ? An fstab device is missing. Which target fails and stops the boot?
 - `network.target`
@@ -960,7 +1059,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Ubuntu 26.04 release notes](https://documentation.ubuntu.com/release-notes/26.04/): dracut as the default
 
 ```next
-You can tell from one line which step of the start has failed. The café opened on time, with nine minutes to spare.
+You can tell from one line which step of the start has failed. It was the backup disk: its cable was loose again. You put `nofail` back into the line, and the café opened on time, with nine minutes to spare.
 Beans is running again. `systemctl status` says: everything green. You open the web shop on the server: it works. You open it on your phone: nothing. The program runs, the network is fine, no firewall. And still, nobody comes through. It is only one number in one column.
 /linux/11-networking/ | Networking
 ```

@@ -10,7 +10,7 @@ sidebar:
 ```story
 The backup disk lies on the shelf. Its cable lies next to it.
 Somebody has pulled it out while cleaning, seven months ago. But the script has reported "finished" every night. "Then where are the backups?" asks Mira.
-You look again. In the directory `/mnt/backup` lie 60 GB. No disk is behind it. So all backups were written onto the **same disk** that they should protect, and they have filled it up. Without one single error.
+You look again. In the directory `/mnt/backup` lie 60 GB. No disk is behind it. So all backups were written onto the **same disk** that they should protect, and they have nearly filled it up. Without one single error.
 ```
 
 ```guess
@@ -100,7 +100,7 @@ directly on a disk.
 
 ### Storage in plain words
 
-Think of a piece of land on which you want to keep books:
+You know the four steps from the picture. Here they are with their names and commands:
 
 | Step | With land and books | With storage | Command |
 | --- | --- | --- | --- |
@@ -211,7 +211,7 @@ they are invisible, but they still use space. `df` then shows a full disk, and `
 
 ```tree
 title What lsblk shows: a disk and what is on it
-disk vda | the whole disk, 11 GB
+disk vda | the whole disk, 12 GB
   tool vda1 | a partition, 10 GB
     folder / | mounted here
   tool vda13 | another one
@@ -276,6 +276,16 @@ TARGET    SOURCE       FSTYPE OPTIONS
 
 `TARGET` is the directory, `SOURCE` the device, and `OPTIONS` are the options that are active **now**. They can differ from those in `fstab`.
 
+**The names below `/dev/disk`** are symbolic links to the real devices. Each directory names the disks by something else:
+
+| Directory | The name comes from |
+| --- | --- |
+| `by-id` | Model and serial number of the disk |
+| `by-path` | The place where it is plugged in |
+| `by-uuid` | The filesystem on it |
+
+**Two sizes of a sector.** Modern disks write in pieces of 4096 bytes (the **physical** sector). But many still pretend to have pieces of 512 bytes (the **logical** sector), because old programs want that. If somebody writes 512 bytes, the disk must read the big piece, change a part of it, and write it back. That is slow.
+
 ### Partitions
 
 The partition table is a small list at the start of the disk: "part 1 goes from here to there".
@@ -330,20 +340,20 @@ without changes. **Nothing is written before `w`.** So if you are unsure, press 
 **Make a partition larger.** We make our practice disk larger, as an administrator does with the disk of a virtual machine. The program `growpart` (package `cloud-guest-utils`) moves the end of a partition into the free space behind it:
 
 ```console
-$ truncate -s 400M /var/tmp/g.img
+$ sudo truncate -s 400M /var/tmp/d1.img
 $ sudo losetup -c /dev/loop0
 $ lsblk /dev/loop0
 NAME      MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
 loop0       7:0    0  400M  0 loop
-└─loop0p1 259:0    0  199M  0 part /mnt/g
+└─loop0p1 259:0    0  199M  0 part /srv/data
 $ sudo growpart /dev/loop0 1
 CHANGED: partition=1 start=2048 old: size=407519 end=409566 new: size=817119 end=819166
 $ sudo resize2fs /dev/loop0p1
 ...
 The filesystem on /dev/loop0p1 is now 102139 (4k) blocks long.
-$ df -h /mnt/g
+$ df -h /srv/data
 Filesystem      Size  Used Avail Use% Mounted on
-/dev/loop0p1    358M  152K  340M   1% /mnt/g
+/dev/loop0p1    358M  152K  340M   1% /srv/data
 ```
 
 1. `truncate` made the file behind the disk larger, and `losetup -c` told the kernel to look at the size again. On a real virtual machine, you do this step in the hypervisor.
@@ -355,6 +365,50 @@ If the kernel does not notice a changed table, run `sudo partprobe /dev/sdb`.
 
 You do not always need a partition. A data disk of a virtual machine can carry the filesystem or LVM directly. Then there is one step less when it grows. But other people may believe that the disk is empty, because
 `parted` shows no partition.
+
+**Old marks on a disk.** `wipefs` finds the marks of filesystems, RAID, LVM and partition tables. Without an option, it only shows them:
+
+```console
+$ sudo wipefs /dev/loop0
+DEVICE OFFSET TYPE UUID LABEL
+loop0  0x1fe  dos
+$ sudo wipefs -a /dev/loop0
+/dev/loop0: 2 bytes were erased at offset 0x000001fe (dos): 55 aa
+```
+
+`-a` erases these marks. Then an old disk no longer looks like a part of a RAID. The data itself stays on the disk, so this is **no** safe way to delete secrets.
+
+**More than four with MBR.** The old table has room for four entries. The trick: one entry is an **extended** partition. It is only a box, and in this box are more partitions, the **logical** ones. They are always numbered from 5. So a disk with `sda1`, `sda2` and `sda5` has nothing missing.
+
+**Who writes when?** `fdisk`, `gdisk` and `cfdisk` collect your changes and write only at `w` (or *Write*). With `q` nothing has happened. `parted` writes **every** command at once. There is no way back.
+
+**Save the table before you change it:**
+
+```bash
+sudo sfdisk -d /dev/sda > sda.table      # -d: dump, as text
+sudo sfdisk /dev/sda < sda.table         # put it back
+```
+
+The file holds only the layout: where each partition begins and how long it is. It holds no data.
+
+**You deleted the table, and the machine still runs?** Do not restart. The kernel still knows the old layout. Read the beginning and the length of each partition, in sectors:
+
+```bash
+cat /sys/block/sda/sda1/start /sys/block/sda/sda1/size
+```
+
+Create the partitions again with **exactly** these numbers, and without `mkfs`. The data was never touched.
+
+**`Not all of the space available ... Fix/Ignore?`** The disk of a virtual machine was enlarged. GPT keeps a copy of its table at the end of the disk, and now the end is somewhere else. Nothing is broken. Answer `Fix`.
+
+**Why partitions begin at 1 MiB.** If a partition begins in the middle of a physical sector, every block of the filesystem lies on **two** of them, and each write costs double. Modern tools begin at sector 2048, which is 1 MiB, and this always fits. An old partition that is wrong must be created again: back up, new partition, restore.
+
+**Make a plain partition smaller** (ext4, unmounted). The filesystem must never be bigger than its partition. So work with some space between:
+
+1. `sudo e2fsck -f /dev/sdb1` checks it.
+2. `sudo resize2fs /dev/sdb1 18G` makes the filesystem **smaller** than you want in the end.
+3. Shrink the partition to 20G.
+4. `sudo resize2fs /dev/sdb1` without a size fills the partition exactly.
 
 ### Filesystems: ext4 and XFS
 
@@ -398,10 +452,53 @@ Free blocks:              43570
 2547 of 50944 blocks are 5%. Only root can use them. With `sudo tune2fs -m 1 DEVICE`, you reduce this to 1% on a large data disk. The cloud image of Ubuntu already has 0 for its root filesystem.
 Three more lines are useful: `Filesystem state` (`clean` or `with errors`), `Mount count`, and `Last checked`.
 
+**Give it a name later.** A label does not need a new format:
+
+```bash
+sudo e2label /dev/sdb1 data          # ext4
+sudo xfs_admin -L data /dev/sdb1     # XFS, only when it is not mounted
+```
+
+**More or fewer inodes.** With ext4, you choose their number when you create it: `mkfs.ext4 -N 5000000` names the number, and `-i 8192` means "one inode for every 8192 bytes".
+
+**What is an extent?** The entry "from block 5000, 2000 blocks in a row". One such line describes a big piece of a file. A list of all 2000 blocks would be much longer.
+
+**Read an XFS.** What `tune2fs -l` is for ext4, `xfs_info` is for XFS:
+
+```console
+$ xfs_info /mnt/x
+meta-data=/dev/loop4             isize=512    agcount=4, agsize=25600 blks
+...
+data     =                       bsize=4096   blocks=102400, imaxpct=25
+...
+log      =internal log           bsize=4096   blocks=16384, version=2
+```
+
+| Field | Meaning |
+| --- | --- |
+| `isize` | Size of an inode in bytes |
+| `agcount` | The disk is divided into so many areas (*allocation groups*). They can work side by side |
+| `bsize`, `blocks` | Size of a block and number of blocks. The product is the size |
+| `log` | The journal: here inside, 16384 blocks |
+
+**The check that does nothing.** `fsck` on an XFS always says "fine", because `fsck.xfs` is an empty program. XFS repairs itself from its journal at the mount. If you need a real check, use `xfs_repair`.
+
+**Three ways to use the journal of ext4** (mount option `data=`):
+
+| Value | Meaning |
+| --- | --- |
+| `ordered` | The default. First the data is written, then the entry about it |
+| `writeback` | No order. Faster, but after a crash a file can contain old rubbish |
+| `journal` | The data goes into the journal as well. Safe, but everything is written twice |
+
+**Will it be checked by itself?** `tune2fs -l` shows `Maximum mount count: -1` and `Check interval: 0`. Both mean: no regular check. `tune2fs -c 30` would check after 30 mounts. `Errors behavior: Continue` means that it goes on writing after an error.
+
+**A new XFS on an old system.** A new `mkfs.xfs` switches on functions that an old kernel does not know. The mount then fails with `wrong fs type`, and `dmesg` names the function. Create the filesystem on the **older** machine.
+
 ### Mounting and fstab
 
 ```story
-You look into the file `/etc/fstab` on beans. One line belongs to the backup disk, and at its end stands: `nofail`.
+You look into the file `/etc/fstab` on beans. One line belongs to the backup disk, and in the middle of it stands: `nofail`.
 "If the disk is missing, go on without it, and say nothing." This is why beans started so well after the thunderstorm. And it is why nobody was warned.
 One word, two sides. Without it, beans would not have started **at all**. Which of the two is better? You will have your own opinion after this section, and an even stronger one after the page about booting.
 ```
@@ -428,7 +525,7 @@ UUID=57a381aa-c720-445b-af59-1ac2b6efcc8b  /srv/data    ext4  defaults,nofail  0
 | Field | Meaning |
 | --- | --- |
 | 1 | What: `UUID=`, `LABEL=`, or `/dev/mapper/...` for LVM |
-| 2 | Where: an existing directory. `none` for swap |
+| 2 | Where: an existing directory. `none` for swap (space on the disk that helps out when the [memory](/linux/23-memory/#swap) is short) |
 | 3 | The type: `ext4`, `xfs`, `vfat`, `nfs`, `swap` |
 | 4 | Options, with commas and **without spaces** |
 | 5 | For an old backup program. Always 0 |
@@ -461,11 +558,9 @@ touch: cannot touch '/srv/data/n': Read-only file system
 
 Remember the first message. A script with the correct mode `rwxr-xr-x` that gives `Permission denied` is often on a filesystem with `noexec`. Check with `findmnt -T /srv/data/x.sh`.
 
-**A missing device without `nofail` stops the boot.** Check every change before
+**A missing device without `nofail` stops the boot.** Then the machine is in **emergency mode**: you get a shell for root on the console, and almost nothing else runs. SSH does not work. [Boot](/linux/10-boot/#worked-example) shows how to repair it.
 
-In emergency mode you get a shell for root on the console, and almost nothing else runs. SSH does not work. [Boot](/linux/10-boot/#worked-example) shows how to repair it.
-
-you reboot. A correct file looks like this:
+So check every change before you reboot. A correct file looks like this:
 
 ```console
 $ sudo findmnt --verify
@@ -507,6 +602,35 @@ $ systemctl status srv-data.mount
        What: /dev/loop0p1
 ```
 
+**A bind mount that stays.** It shows a directory at a second place. In `/etc/fstab` it looks like this:
+
+```text
+/srv/www  /home/anna/www  none  bind  0  0
+```
+
+There is no filesystem type, so `none` stands there, and `bind` is the option.
+
+**What should happen after an error?** `errors=remount-ro` is one of three values:
+
+| Value | Effect |
+| --- | --- |
+| `remount-ro` | Go on, but read-only. The damage cannot grow |
+| `continue` | Go on writing. The damage can spread |
+| `panic` | Stop the whole machine. Good for a pair of servers, where the partner takes over |
+
+**`mount point is busy` when you switch to read-only.** Some program has a file open for writing:
+
+```console
+$ sudo mount -o remount,ro /mnt/x
+mount: /mnt/x: mount point is busy.
+$ sudo fuser -vm /mnt/x
+                     USER        PID ACCESS COMMAND
+/mnt/x:              root     kernel mount /mnt/x
+                     root       2674 F.... sleep
+```
+
+The big `F` means: open for writing. Here it is the process 2674.
+
 ### LVM: a pool of space
 
 ```scene
@@ -535,7 +659,9 @@ into one bank account, and from it you fill several envelopes. When one envelope
 | **VG**, volume group | The account | `vg` |
 | **LV**, logical volume | An envelope. This is what you format and mount | `lv` |
 
-**Practice disks.** Use new ones. `pvcreate` destroys what is on a disk, so never take one that is mounted:
+**Practice disks.** First put away the disk from the last exercise, so that its name is free again: `sudo umount /srv/data`, `sudo losetup -d /dev/loop0`, `sudo rm /var/tmp/d1.img`. If you wrote it into `/etc/fstab`, delete that line as well.
+
+Use new ones. `pvcreate` destroys what is on a disk, so never take one that is mounted:
 
 ```console
 $ truncate -s 512M /var/tmp/p1.img
@@ -661,7 +787,9 @@ $ sudo lvreduce -r -L 200M /dev/prac/data
   Logical volume prac/data successfully resized.
 ```
 
-Have a backup first. XFS cannot do this: there you make a new, smaller volume and copy. Without `-r`, new versions of `lvreduce` refuse when they see a filesystem that is larger than the new size. Old versions only ask, and one wrong "y" destroys the data.
+**The disk below became larger.** You enlarged the virtual disk, and no new disk is there. LVM does not notice this by itself. `sudo pvresize /dev/vdb` tells it: "look again how large this PV is". After that, `sudo vgs` shows more free space (`VFree`), and `lvextend` can use it. If the PV is in a partition, this must grow first, with `growpart`.
+
+**Before you make a volume smaller,** have a backup. XFS cannot do this: there you make a new, smaller volume and copy. Without `-r`, new versions of `lvreduce` refuse when they see a filesystem that is larger than the new size. Old versions only ask, and one wrong "y" destroys the data.
 
 At the end of the exercise, clean up: `sudo vgremove prac`, then `sudo losetup -d` for each disk, and delete the files.
 
@@ -669,7 +797,31 @@ At the end of the exercise, clean up: `sudo vgremove prac`, then `sudo losetup -
 
 If one disk of a VG without RAID dies, all volumes that have a part on it are damaged. More disks in one pool mean more risk. So put RAID below LVM, or use storage that already has it.
 
+**You removed a volume by mistake.** LVM saves its plan before every change, in `/etc/lvm/archive`. So you can go back:
+
+```bash
+sudo vgcfgrestore --list vg0                               # which plans exist?
+sudo vgcfgrestore -f /etc/lvm/archive/vg0_00012-123.vg vg0  # go back to this one
+sudo lvchange -ay vg0/data                                 # switch the volume on
+```
+
+This works because `lvremove` deletes only the entry in the plan. The data stays on the disk until somebody else uses the place, or until TRIM clears it. So do nothing else before.
+
+**You made a volume smaller and forgot the filesystem.** The same thought helps. Stop all writing, and unmount if you can. Bring the volume back to its old size at once, with `vgcfgrestore` or `lvextend`. The blocks are still there. No `fsck` and no new volume before that.
+
+**One disk of the group is missing:**
+
+```bash
+sudo lvs -o +devices                                        # which volume lies on which disk?
+sudo vgchange -ay --activationmode partial vg0              # switch on what is left
+sudo vgreduce --removemissing vg0                           # take the lost disk out of the plan
+```
+
+With `--force`, the last command also deletes the volumes that are damaged. Save the others first.
+
 ### RAID in one table
+
+**RAID** joins several disks so that they work like one. There are two reasons: one disk may die without a stop, or many disks together are faster. The **level** says how the data is spread. Level 0 only makes it fast and large: if one disk dies, everything is gone, so take it only for data that you can lose. The [next page](/linux/25-storage-advanced/#raid-a-disk-dies) builds a RAID and lets a disk die.
 
 | Level | Survives | Usable space from n disks |
 | --- | --- | --- |
@@ -681,6 +833,8 @@ If one disk of a VG without RAID dies, all volumes that have a part on it are da
 
 RAID protects against disk failure. It does not protect against deletion or
 corruption.
+
+**Why is RAID 0 fast?** It cuts the data into pieces and lays them on the disks in turn: piece 1 on the first, piece 2 on the second. This is called **striping**. Two disks then work on one file at the same time. If one of them dies, every second piece is missing, and everything is lost.
 
 ### Read-only filesystems
 
@@ -696,6 +850,8 @@ The first one is the serious one. ext4 can switch to read-only when it finds an 
 `errors=remount-ro`. Ubuntu cloud images use that option for the root filesystem. It is a protection: if the catalogue is damaged, each new entry can make it worse.
 
 Do not just mount it as writable again. The disk may be failing. First read `dmesg`. If there are `I/O error` lines, the disk or the connection to it is the problem: save the data first. If there are none, unmount it and [check it](/linux/25-storage-advanced/#repair-a-filesystem). For the root filesystem, this means a restart, and `fsck` runs at boot.
+
+**Force a check at the next start.** Add `fsck.mode=force` to the line of the kernel, once ([how](/linux/10-boot/#kernel-parameters)). The root filesystem is then checked before anybody writes to it. The result is in `journalctl -b -u systemd-fsck-root` or, on systems with initramfs-tools, in `/run/initramfs/fsck.log`.
 
 ### When a filesystem does not let go
 
