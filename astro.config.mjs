@@ -4,7 +4,7 @@ import starlight from '@astrojs/starlight';
 import mermaid from 'astro-mermaid';
 import quiz from './src/quiz/integration.mjs';
 import visuals from './src/visuals/integration.mjs';
-import { networkingStages } from './src/networking-stages.mjs';
+import { networkingGroups } from './src/networking-menu.mjs';
 
 // Each directory under src/content/docs/ becomes a sidebar group. New pages in
 // it are added automatically, sorted by their `sidebar.order` frontmatter.
@@ -36,10 +36,14 @@ export default defineConfig({
           collapsed: true,
           items: [
             'networking',
-            ...networkingStages.map(({ label, pages }) => ({
+            ...networkingGroups.map(({ label, pages }) => ({
               label,
               collapsed: true,
-              items: pages.map((page) => `networking/${page}`),
+              items: pages.map((entry) =>
+                typeof entry === 'string'
+                  ? `networking/${entry}`
+                  : { slug: `networking/${entry.page}`, label: entry.label },
+              ),
             })),
           ],
         },

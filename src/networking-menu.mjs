@@ -1,18 +1,19 @@
-// The order of the networking pages, in stages. A new page must be added here.
-export const networkingStages = [
+// The order and the names of the networking pages in the menu. A new page must be added here.
+// An entry is the name of the page file, or { page, label } for another name in the menu.
+export const networkingGroups = [
   {
-    label: 'Start from zero',
+    label: 'Basics for beginners',
     pages: [
-      '00-1-first-look',
-      '00-2-bits-and-numbers',
-      '00-3-addresses',
-      '00-4-how-a-message-travels',
-      '00-5-first-commands',
-      '00-6-words',
+      { page: '00-1-first-look', label: 'How the internet works' },
+      { page: '00-2-bits-and-numbers', label: 'Bits, bytes and number systems' },
+      { page: '00-3-addresses', label: 'MAC and IP addresses' },
+      { page: '00-4-how-a-message-travels', label: 'Packets, ports and DNS' },
+      { page: '00-5-first-commands', label: 'First network commands' },
+      { page: '00-6-words', label: 'Glossary' },
     ],
   },
   {
-    label: 'Stage 1: The café opens',
+    label: 'Network fundamentals',
     pages: [
       '01-what-is-a-network',
       '02-layers',
@@ -25,7 +26,7 @@ export const networkingStages = [
     ],
   },
   {
-    label: 'Stage 2: A second floor',
+    label: 'Subnetting, switching and IPv6',
     pages: [
       '04-subnetting',
       '10-network-devices',
@@ -35,7 +36,7 @@ export const networkingStages = [
     ],
   },
   {
-    label: 'Stage 3: More branches',
+    label: 'Routing',
     pages: [
       '14-routing',
       '15-ospf',
@@ -44,20 +45,20 @@ export const networkingStages = [
     ],
   },
   {
-    label: 'Stage 4: The services that everybody needs',
+    label: 'Transport and network services',
     pages: [
       '18-tcp-and-udp',
       '20-dhcp',
       '21-dns',
       '23-nat',
-      '19-tcp-performance',
+      { page: '19-tcp-performance', label: 'TCP performance' },
       '22-dns-advanced',
       '24-monitoring',
       '25-mail-and-files',
     ],
   },
   {
-    label: 'Stage 5: The web shop',
+    label: 'Web, TLS and load balancing',
     pages: [
       '26-http',
       '27-tls',
@@ -66,7 +67,7 @@ export const networkingStages = [
     ],
   },
   {
-    label: 'Stage 6: Locks and guards',
+    label: 'Network security and VPN',
     pages: [
       '30-firewalls-and-acls',
       '31-local-attacks',
@@ -76,7 +77,7 @@ export const networkingStages = [
     ],
   },
   {
-    label: 'Stage 7: Networks made of software',
+    label: 'Virtual and cloud networks',
     pages: [
       '35-tunnels-and-overlays',
       '36-container-networking',
@@ -85,7 +86,7 @@ export const networkingStages = [
     ],
   },
   {
-    label: 'Stage 8: Work like a professional',
+    label: 'Design, operations and troubleshooting',
     pages: [
       '39-qos-and-multicast',
       '41-network-design',
