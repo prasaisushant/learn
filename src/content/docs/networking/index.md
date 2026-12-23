@@ -111,3 +111,14 @@ Find the lowest layer that is broken, repair it, and then go up.
 | [Network operations](/networking/42-network-operations/) | Documentation, racks, power, changes, life cycle, recovery |
 | [Troubleshooting](/networking/43-troubleshooting/) | The seven steps, tools on every system, symptom tables, a final lab with twelve faults |
 | [One request, packet by packet](/networking/44-one-request/) | Everything together: what happens when you open a website |
+
+### Exams and reference
+
+| Page | What it covers |
+| --- | --- |
+| [Practice exam: CCNA](/networking/90-practice-ccna/) | 60 questions in six parts |
+| [Practice exam: Network+](/networking/91-practice-network-plus/) | 50 questions in five parts |
+| [Practice exam: A+ networking](/networking/92-practice-a-plus/) | 40 questions on the networking parts |
+| [Practice: subnetting](/networking/93-practice-subnetting/) | 40 short tasks |
+| [Exam map](/networking/98-exam-map/) | Which page teaches which subject of the exams |
+| [Cheat sheet](/networking/99-cheat-sheet/) | The whole module on one page |
