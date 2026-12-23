@@ -56,3 +56,16 @@ Find the lowest layer that is broken, repair it, and then go up.
 | [Reading packets](/networking/07-packet-capture/) | tcpdump, Wireshark, tshark, filters |
 | [Wi-Fi](/networking/08-wifi/) | Channels, standards, security, roaming, controllers, faults |
 | [Home and small office](/networking/09-home-and-office/) | Ways to the internet, the router box, safe setup, port forwarding, server roles |
+
+### Switching and routing
+
+| Page | What it covers |
+| --- | --- |
+| [Switches and routers](/networking/10-network-devices/) | The command line of network devices, saving, users, AAA, updates, LLDP and CDP |
+| [VLANs](/networking/11-vlans/) | Several networks on one switch, trunks, native VLAN, routing between VLANs |
+| [Loops and bundles](/networking/12-loops-and-bundles/) | Broadcast storms, spanning tree and its protections, LACP |
+| [IPv6](/networking/13-ipv6/) | Addresses, neighbour discovery, SLAAC, DHCPv6, living with IPv4 |
+| [Routing](/networking/14-routing/) | Routing tables, static and floating routes, policy routing, VRF, traceroute |
+| [OSPF](/networking/15-ospf/) | Link state, neighbours, costs, areas, and RIP and EIGRP in short |
+| [Gateway redundancy](/networking/16-gateway-redundancy/) | VRRP, HSRP, tracking, split brain |
+| [BGP and the internet](/networking/17-bgp/) | Autonomous systems, choice of the path, steering, filters, RPKI |

@@ -303,7 +303,7 @@ interface GigabitEthernet0/0
  no shutdown
 ```
 
-`description` is a note for people. `ip address` takes the address and the **mask in the long form**. `no shutdown` switches the port on, because router ports are off at the start. `show ip interface brief` lists all ports with address and state. How to get to this command line is on the page Switches and routers: the command line.
+`description` is a note for people. `ip address` takes the address and the **mask in the long form**. `no shutdown` switches the port on, because router ports are off at the start. `show ip interface brief` lists all ports with address and state. How to get to this command line is on the page [Switches and routers: the command line](/networking/10-network-devices/).
 
 ## Worked example
 

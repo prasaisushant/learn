@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Open the command line of a router that runs FRR.
+#   sudo ./cli r1                          interactive
+#   sudo ./cli r1 -c "show ip route"       one command
+[ "$(id -u)" -eq 0 ] || { echo "Run with sudo" >&2; exit 1; }
+node=${1:?"Usage: sudo ./cli NODE [-c COMMAND]"}
+shift
+# The host name of its own (unshare --uts) makes the prompt show the name of the router.
+exec ip netns exec "$node" unshare --uts sh -c 'hostname "$0"; exec vtysh --config_dir /etc/frr "$@"' \
+  "$node" --vty_socket "/run/netlab/frr/$node" "$@"

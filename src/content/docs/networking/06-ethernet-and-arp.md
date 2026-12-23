@@ -205,7 +205,7 @@ The times are different everywhere. Linux checks after about 30 seconds. A Cisco
 
 A host can also announce itself without being asked: "10.6.0.2 is at 02:00:00:00:00:03, everybody take note!" This is a **gratuitous ARP** (GARP). All others correct their table at once. It is used:
 
-- when a second firewall or server takes over the address of a failed one (Gateway redundancy)
+- when a second firewall or server takes over the address of a failed one ([Gateway redundancy](/networking/16-gateway-redundancy/))
 - when a virtual machine moves to another physical server, so that the **switches** learn the new port
 - to find a duplicate address: "Does anybody already have my address?"
 

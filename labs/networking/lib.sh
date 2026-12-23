@@ -102,6 +102,27 @@ need() {
   command -v "$1" >/dev/null || { echo "Missing: $1. Install it with: sudo apt install $2" >&2; exit 1; }
 }
 
+# frr NODE "DAEMON..."           start the routing program FRR on a node. Its configuration comes from stdin.
+# Afterwards, "sudo ./cli NODE" opens the command line of this router.
+# Each node gets its own /etc/frr (through /etc/netns/NODE) and its own /run/frr.
+frr() {
+  local n=$1 daemons="mgmtd zebra staticd ${2:-}" d
+  need vtysh frr
+  install -d -o frr -g frr "$RUN/frr/$n" "/etc/netns/$n/frr"
+  cat > "/etc/netns/$n/frr/frr.conf"
+  echo "service integrated-vtysh-config" > "/etc/netns/$n/frr/vtysh.conf"
+  chown -R frr:frr "/etc/netns/$n/frr"
+  for d in $daemons; do
+    systemd-run --quiet --collect --unit="netlab-$n-$d" --property="BindPaths=$RUN/frr/$n:/run/frr" \
+      ip netns exec "$n" "/usr/lib/frr/$d" --log syslog
+    [ "$d" = mgmtd ] && sleep 0.3
+  done
+  for d in $daemons; do
+    for _ in $(seq 50); do [ -S "$RUN/frr/$n/$d.vty" ] && break; sleep 0.2; done
+  done
+  "$(dirname "${BASH_SOURCE[0]}")/cli" "$n" -b >/dev/null 2>&1
+}
+
 # stop_lab                       remove everything the labs created
 stop_lab() {
   local n

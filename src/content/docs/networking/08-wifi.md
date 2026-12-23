@@ -198,7 +198,7 @@ Cisco calls the protocol between a lightweight access point and its controller *
 
 Modes of a Cisco access point that exams like to ask: **local** (normal service), **FlexConnect**, **monitor** (only listens for foreign access points), **sniffer** (records packets), **rogue detector**, **bridge/mesh**, and **SE-Connect** (measures disturbance).
 
-The port of the switch: a lightweight access point with central switching needs a simple **access** port. An autonomous one or FlexConnect with several names (SSIDs) needs a **trunk**, because each name is its own VLAN. See VLANs.
+The port of the switch: a lightweight access point with central switching needs a simple **access** port. An autonomous one or FlexConnect with several names (SSIDs) needs a **trunk**, because each name is its own VLAN. See [VLANs](/networking/11-vlans/).
 
 **Roaming.** You walk through the building with a phone call. **The device decides** when it changes to the next access point, not the network. Some devices hold on to a far one for too long (**sticky client**). Helpful: overlap of the cells of about 15 to 20%, not too much power, and the standards 802.11k (list of neighbours), 802.11v (suggestion to change) and 802.11r (fast change of the keys). **Band steering** pushes devices that can do 5 GHz away from 2.4 GHz.
 
