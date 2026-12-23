@@ -47,63 +47,324 @@ directly on a disk.
 
 ## In depth
 
+### Storage in plain words
+
+Think of a piece of land on which you want to keep books:
+
+| Step | With land and books | With storage | Command |
+| --- | --- | --- | --- |
+| 1 | You buy the land | **Disk** `/dev/vda` | `lsblk` |
+| 2 | You divide it with fences | **Partition** `/dev/vda1` | `parted`, `fdisk` |
+| 3 | You build a library with shelves and a catalogue | **Filesystem** `ext4` | `mkfs.ext4` |
+| 4 | You open a door, so that people can enter | **Mount** at `/srv/data` | `mount` |
+
+A new disk is empty land. You cannot put a file on it, because there is no catalogue that remembers where the file is. And a library without a door
+is useless, even when it is full.
+
+This also explains the most common problem. When you buy more land behind the fence, the library does not grow by itself. Somebody must move the fence, and then add
+shelves. So "I made the disk bigger, but `df` shows the old size" means: steps 2 and 3 are missing.
+
+**LVM** is an extra step between 2 and 3. You put several pieces of land into one pool, and cut pieces of any size from it.
+
+### A new disk, from zero to a file
+
+We do all four steps on a practice disk. A **loop device** makes a file look like a disk, so nothing on your machine is in danger:
+
+```bash
+sudo truncate -s 300M /var/tmp/d1.img                # an empty file of 300 MB
+sudo losetup -fP --show /var/tmp/d1.img              # prints the name, for example /dev/loop0
+```
+
+`-f` takes the first free device, `-P` looks for partitions, and `--show` prints the name. On a real server, the disk has a name such as `/dev/sdb` or `/dev/nvme1n1`.
+
+> **Before you go on, be sure that you have the correct disk.** `mkfs` asks no question and keeps nothing. Compare the size in `lsblk`, and check that it has no mount point. Then
+> check once more.
+
+**Step 1 and 2: a partition.**
+
+```console
+$ sudo parted -s /dev/loop0 mklabel gpt mkpart data ext4 1MiB 200MiB
+$ lsblk /dev/loop0
+NAME      MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+loop0       7:0    0  300M  0 loop
+└─loop0p1 259:0    0  199M  0 part
+```
+
+- `-s` (script) asks no questions.
+- `mklabel gpt` writes a new, empty partition table. **An old table is gone.**
+- `mkpart data ext4 1MiB 200MiB` creates a partition with the name `data` from 1 MiB to 200 MiB. The first MiB stays free, so that the partition starts at a good position for all disks. `ext4` here is only a note. It creates no filesystem.
+
+**Step 3: a filesystem.**
+
+```console
+$ sudo mkfs.ext4 -L data /dev/loop0p1
+Creating filesystem with 50944 4k blocks and 50944 inodes
+Filesystem UUID: dda7a479-a06d-4058-b896-9cb9ad488fbd
+Superblock backups stored on blocks:
+	32768
+
+Allocating group tables: done
+Writing inode tables: done
+Creating journal (4096 blocks): done
+Writing superblocks and filesystem accounting information: done
+```
+
+| Line | Meaning |
+| --- | --- |
+| `50944 4k blocks` | The space is cut into blocks of 4 KB. 50944 × 4 KB = 199 MB. A file always uses whole blocks |
+| `50944 inodes` | At most this many files. **You cannot change this later** on ext4 |
+| `Filesystem UUID` | A unique number for this filesystem. You use it in `/etc/fstab` |
+| `Superblock backups` | Copies of the first page, for [a repair](/linux/25-storage-advanced/#repair-a-filesystem) |
+| `journal` | A notebook. ext4 first writes there what it will change. After a power failure, it reads the notebook and finishes or forgets the change |
+
+`-L data` gives it a label, a name for people.
+
+**Step 4: mount it.**
+
+```console
+$ sudo mkdir -p /srv/data
+$ sudo mount /dev/loop0p1 /srv/data
+$ df -hT /srv/data
+Filesystem     Type  Size  Used Avail Use% Mounted on
+/dev/loop0p1   ext4  171M  152K  157M   1% /srv/data
+```
+
+The partition has 199 MB, but `Size` says 171 MB. The rest is the catalogue: the inodes and the journal. And `Avail` is less than `Size` minus `Used`, because
+ext4 keeps 5% for root. The meaning of all `df` columns is in [Files](/linux/02-files/#is-the-disk-full-df-and-du).
+
+The new directory `/srv/data` belongs to root. For an application, change it **after** the mount: `sudo chown app: /srv/data`.
+
+**What about files that were in the directory before?** The mount covers them, like a carpet over a stain. They are not deleted:
+
+```console
+$ sudo touch /srv/data/hidden        # nothing is mounted now
+$ sudo mount /dev/loop0p1 /srv/data
+$ ls /srv/data
+lost+found
+$ sudo umount /srv/data
+$ ls /srv/data
+hidden
+```
+
+This is a real problem on servers. If a data disk was not mounted for one night, the application wrote its files into the empty directory, on the root disk. After the mount
+they are invisible, but they still use space. `df` then shows a full disk, and `du` cannot find the reason. To look under the carpet, use
+`sudo mount --bind / /mnt`, and look into `/mnt/srv/data`.
+
+`lost+found` is a directory of ext4 for files without a name that a repair finds. Leave it there.
+
+
 ### See what you have
 
 ```console
-$ lsblk
-NAME       MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
-loop0        7:0    0  512M  0 loop
-└─lab-data 252:0    0  200M  0 lvm  /mnt/lab-data
-loop1        7:1    0  512M  0 loop
+$ lsblk -o NAME,MAJ:MIN,RM,SIZE,RO,TYPE,FSTYPE,UUID,MOUNTPOINTS
+NAME    MAJ:MIN RM  SIZE RO TYPE FSTYPE  UUID                                 MOUNTPOINTS
+sr0      11:0    1  366K  1 rom  iso9660 2026-12-22-05-52-32-00
+vda     253:0    0   12G  0 disk
+├─vda1  253:1    0 10.9G  0 part ext4    d49dc942-4b60-458f-8636-2d5210309304 /
+├─vda13 253:13   0 1023M  0 part ext4    2da8deec-49b6-4c76-8dfe-36d8dbc10d04 /boot
+├─vda14 253:14   0    4M  0 part
+└─vda15 253:15   0  106M  0 part vfat    623A-B480                            /boot/efi
 ```
 
-`lsblk -f` adds the filesystem type and UUID. `findmnt` shows mounts as a tree.
+| Column | Meaning |
+| --- | --- |
+| `NAME` | The tree shows what lies on what: `vda1` is a part of `vda` |
+| `MAJ:MIN` | The numbers by which the kernel knows the device. The first one is the kind of driver, the second one the device. Error messages sometimes show only these numbers |
+| `RM` | 1: can be removed, such as a USB stick or a CD |
+| `SIZE` | The size of this layer, **not** the free space. Free space is a matter of the filesystem: `df` |
+| `RO` | 1: read-only |
+| `TYPE` | `disk`, `part` (partition), `lvm`, `crypt` (encrypted), `raid1`, `loop` (a file as a disk), `rom` |
+| `FSTYPE` | What is on it: `ext4`, `xfs`, `vfat`, `swap`, `LVM2_member`, `crypto_LUKS`. Empty: nothing known, so possibly a new disk |
+| `UUID` | The unique number of the filesystem |
+| `MOUNTPOINTS` | Where it is mounted. Empty: not mounted |
 
-Names such as `/dev/sda` are given in the order the kernel finds disks, so they
-can change at the next boot. Use the UUID, a label, or an LVM name instead.
+Plain `lsblk` shows fewer columns. `lsblk -f` is a short form for the filesystem columns, with `FSAVAIL` (free space) and `FSUSE%`.
+
+**The names of disks:**
+
+| Name | Kind |
+| --- | --- |
+| `/dev/sda`, `sdb` | SATA, SAS, USB, and many virtual disks |
+| `/dev/nvme0n1` | NVMe: controller 0, disk 1. Its partitions have a `p`: `nvme0n1p1` |
+| `/dev/vda` | A virtual disk of KVM (virtio) |
+| `/dev/xvda` | A virtual disk of Xen, for example older AWS machines |
+| `/dev/mapper/...`, `/dev/dm-0` | LVM and encryption |
+| `/dev/md0` | RAID of Linux |
+
+The kernel gives the names in the order in which it finds the disks. So `sdb` can be `sdc` after the next boot. **Never write such a name into `/etc/fstab`.** Use the UUID, a label, or an LVM name instead.
+`ls -l /dev/disk/by-uuid/` and `/dev/disk/by-id/` show which name belongs to which disk now. The second one has the serial numbers.
+
+```console
+$ sudo blkid /dev/loop0p1
+/dev/loop0p1: LABEL="data" UUID="dda7a479-a06d-4058-b896-9cb9ad488fbd" BLOCK_SIZE="4096" TYPE="ext4" PARTLABEL="data" PARTUUID="f7561b7e-ffc2-44d3-b4c1-0f848555c40a"
+```
+
+`UUID` and `LABEL` belong to the filesystem. `PARTUUID` and `PARTLABEL` belong to the partition. If you create a new filesystem, the `UUID` changes, and your old `fstab` line is wrong. This is a common reason
+for a machine that does not boot.
+
+`findmnt` shows the mounts:
+
+```console
+$ findmnt /srv/data
+TARGET    SOURCE       FSTYPE OPTIONS
+/srv/data /dev/loop0p1 ext4   rw,relatime
+```
+
+`TARGET` is the directory, `SOURCE` the device, and `OPTIONS` are the options that are active **now**. They can differ from those in `fstab`.
 
 ### Partitions
 
-GPT is the current partition table format. It supports disks over 2 TB and keeps
-a backup copy at the end of the disk. `parted -l` or `sudo fdisk -l` prints it.
-On a cloud image, `sudo growpart /dev/vda 1` enlarges partition 1 into the free
-space behind it. Note the space before the number.
+The partition table is a small list at the start of the disk: "part 1 goes from here to there".
 
-### Filesystems
+| | MBR (`msdos`) | GPT |
+| --- | --- | --- |
+| Age | 1983 | Current |
+| Largest disk | 2 TB | Practically no limit |
+| Number of partitions | 4 primary ones. More only with a trick | 128 |
+| Safety | One copy | A second copy at the end of the disk, and a checksum |
+
+```console
+$ sudo parted -s /dev/vda print
+Model: Virtio Block Device (virtblk)
+Disk /dev/vda: 12.9GB
+Sector size (logical/physical): 512B/512B
+Partition Table: gpt
+Disk Flags:
+
+Number  Start   End     Size    File system  Name             Flags
+13      1049kB  1074MB  1073MB  ext4                          bls_boot
+14      1075MB  1079MB  4194kB                                bios_grub
+15      1079MB  1190MB  111MB   fat32                         boot, esp
+ 1      1190MB  12.9GB  11.7GB  ext4         cloudimg-rootfs
+```
+
+| Part | Meaning |
+| --- | --- |
+| `Sector size` | The smallest unit of the disk. Physical 4096 means a modern disk |
+| `Partition Table` | `gpt` or `msdos`. `unknown` means that there is none: a new disk |
+| `Number` | The number in the name: 13 is `vda13` |
+| `Start`, `End`, `Size` | The place on the disk. **The order on the disk is not the order of the numbers.** Partition 1 is the last one here |
+| `Flags` | What the partition is for. `esp`: the firmware looks here for the boot loader. `bios_grub`: a place for GRUB on old machines |
+
+Why is partition 1 the last one? Because only the **last** partition can grow when the disk grows. This is a good idea also for your own disks.
+
+`fdisk` shows the same in sectors:
+
+```console
+$ sudo fdisk -l /dev/loop0
+Disk /dev/loop0: 300 MiB, 314572800 bytes, 614400 sectors
+Units: sectors of 1 * 512 = 512 bytes
+Disklabel type: gpt
+
+Device       Start    End Sectors  Size Type
+/dev/loop0p1  2048 409599  407552  199M Linux filesystem
+```
+
+`Start 2048` is 2048 × 512 bytes = 1 MiB. `fdisk` without `-l` is a program with menus: `p` print, `n` new, `d` delete, `w` write and quit, `q` quit
+without changes. **Nothing is written before `w`.** So if you are unsure, press `q`.
+
+**Make a partition larger.** `growpart` moves the end of a partition into the free space behind it. Note the space before the number:
+
+```console
+$ sudo growpart /dev/loop3 1
+CHANGED: partition=1 start=2048 old: size=202752 end=204799 new: size=407519 end=409566
+```
+
+The start stays the same, so the data stays where it is. Only the size in the list changes, here from 202752 to 407519 sectors, or from 99 MB to 199 MB. `NOCHANGE` means that there is no free space behind it.
+
+If the kernel does not notice a changed table, run `sudo partprobe /dev/sdb`.
+
+You do not always need a partition. A data disk of a virtual machine can carry the filesystem or LVM directly. Then there is one step less when it grows. But other people may believe that the disk is empty, because
+`parted` shows no partition.
+
+### Filesystems: ext4 and XFS
+
+Both are good, and both keep a journal. Take the default of your distribution, if you have no special reason.
 
 | | ext4 | XFS |
 | --- | --- | --- |
+| Default on | Ubuntu, Debian | Red Hat and its relatives |
 | Create | `mkfs.ext4` | `mkfs.xfs` |
 | Grow while mounted | `resize2fs DEVICE` | `xfs_growfs MOUNTPOINT` |
-| Shrink | Only unmounted | Limited and rarely used. Plan as if you cannot |
+| Shrink | Only unmounted | Not in practice. Plan as if you cannot |
 | Inodes | Fixed at creation | Created when needed |
 | Check | `fsck.ext4`, unmounted | `xfs_repair`, unmounted |
+| Good at | Everything, small systems | Very large files, many writers at the same time |
 
-Both keep a journal, which makes the structure consistent after a crash. It does
-not promise that the last data written by an application is there. Programs that
-need this call `fsync`.
+**What does the journal promise?** After a crash, the **structure** is correct: no file has lost its place in the catalogue. It does
+not promise that the last data of an application is there. When a program writes, the data first stays in memory, and the kernel writes it to disk some seconds later. Programs that
+need more call `fsync`, which means: "come back only when it is really on the disk". Databases do this at each commit. That is why they need fast disks.
+
+`tune2fs -l` prints the settings of an ext4 filesystem:
+
+```console
+$ sudo tune2fs -l /dev/loop0p1 | grep -E "Reserved block count|Block count|Free blocks|Inode count"
+Inode count:              50944
+Block count:              50944
+Reserved block count:     2547
+Free blocks:              43570
+```
+
+2547 of 50944 blocks are 5%. Only root can use them. With `sudo tune2fs -m 1 DEVICE`, you reduce this to 1% on a large data disk. The cloud image of Ubuntu already has 0 for its root filesystem.
+Three more lines are useful: `Filesystem state` (`clean` or `with errors`), `Mount count`, and `Last checked`.
 
 ### Mounting and fstab
+
+`mount` lasts until the next reboot. `/etc/fstab` is the list of what to mount at boot. Each line has six fields:
 
 ```text
 # device                                   mount point  type  options          dump pass
 UUID=57a381aa-c720-445b-af59-1ac2b6efcc8b  /srv/data    ext4  defaults,nofail  0    2
 ```
 
+| Field | Meaning |
+| --- | --- |
+| 1 | What: `UUID=`, `LABEL=`, or `/dev/mapper/...` for LVM |
+| 2 | Where: an existing directory. `none` for swap |
+| 3 | The type: `ext4`, `xfs`, `vfat`, `nfs`, `swap` |
+| 4 | Options, with commas and **without spaces** |
+| 5 | For an old backup program. Always 0 |
+| 6 | Order of the check at boot: 1 for the root filesystem, 2 for others, 0 for no check. Use 0 for XFS and network filesystems |
+
 | Option | Effect |
 | --- | --- |
 | `defaults` | `rw,suid,dev,exec,auto,nouser,async` |
+| `ro`, `rw` | Read-only, or read and write |
 | `nofail` | Boot continues if the device is missing |
 | `x-systemd.device-timeout=10s` | Wait 10 seconds for the device, not 90 |
-| `noexec,nosuid,nodev` | Block running programs, set-UID and device files |
+| `noauto` | Do not mount at boot, only by hand |
+| `noexec` | No program on it can run |
+| `nosuid`, `nodev` | Set-UID and device files have no effect. Good for directories where strangers write |
+| `relatime` (default), `noatime` | How often the [access time](/linux/02-files/) of files is written. `noatime`: never. It saves writes |
 | `_netdev` | Needs the network first |
-| `ro` | Read-only |
+| `errors=remount-ro` | ext4: on an error, change to read-only |
 
-The last field is the check order at boot: 1 for the root filesystem, 2 for others
-and 0 for none.
+You can see the effect of two of them:
+
+```console
+$ /srv/data/x.sh
+run
+$ sudo mount -o remount,noexec,ro /srv/data
+$ /srv/data/x.sh
+bash: /srv/data/x.sh: Permission denied
+$ sudo touch /srv/data/n
+touch: cannot touch '/srv/data/n': Read-only file system
+```
+
+Remember the first message. A script with the correct mode `rwxr-xr-x` that gives `Permission denied` is often on a filesystem with `noexec`. Check with `findmnt -T /srv/data/x.sh`.
 
 **A missing device without `nofail` stops the boot.** Check every change before
-you reboot:
+you reboot. A correct file looks like this:
+
+```console
+$ sudo findmnt --verify
+
+0 parse errors, 0 errors, 1 warning
+   [W] your fstab has been modified, but systemd still uses the old version;
+       use 'systemctl daemon-reload' to reload
+```
+
+And this is a wrong one:
 
 ```console
 $ sudo findmnt --verify
@@ -112,14 +373,39 @@ $ sudo findmnt --verify
    [E] unreachable on boot required source: UUID=deadbeef-0000-0000-0000-000000000000
 
 0 parse errors, 2 errors, 0 warnings
-$ sudo systemctl daemon-reload && sudo mount -a
 ```
 
-`mount -a` mounts everything in fstab that is not mounted. It does not apply
-changed options to a filesystem that is already mounted. For that, use
+`target` is the directory: it does not exist. `source` is the device: nobody has this UUID. `parse errors` are typing errors in the line itself. So do these four steps, every time:
+
+1. `sudo findmnt --verify`
+2. `sudo systemctl daemon-reload`, because systemd makes a `.mount` unit from each line
+3. `sudo mount -a` mounts everything in fstab that is not mounted. An error here would have been an error at boot
+4. `findmnt /srv/data`, to see that it is really there
+
+`mount -a` does not apply changed options to a filesystem that is already mounted. For that, use
 `sudo mount -o remount /srv/data`.
 
-### LVM
+Because each line is a unit, you can ask systemd too. The name of the unit is the path, with `-` instead of `/`:
+
+```console
+$ systemctl status srv-data.mount
+● srv-data.mount - /srv/data
+     Loaded: loaded (/etc/fstab; generated)
+     Active: active (mounted) since Wed 2026-12-23 02:46:41 UTC; 245ms ago
+      Where: /srv/data
+       What: /dev/loop0p1
+```
+
+### LVM: a pool of space
+
+**Why?** A partition is a fixed piece of one disk. If `/srv/data` is full and there is another partition behind it, you are stuck. LVM puts a pool in between. It works like money: you pay several incomes
+into one bank account, and from it you fill several envelopes. When one envelope is empty, you add from the account.
+
+| Term | In the picture | Command prefix |
+| --- | --- | --- |
+| **PV**, physical volume | One income: a disk or partition for LVM | `pv` |
+| **VG**, volume group | The account | `vg` |
+| **LV**, logical volume | An envelope. This is what you format and mount | `lv` |
 
 ```console
 $ sudo pvcreate /dev/loop0
@@ -129,10 +415,55 @@ $ sudo mkfs.ext4 /dev/lab/data
 $ sudo mount /dev/lab/data /mnt/lab-data
 ```
 
-`-L` is the size and `-n` the name. `-l 100%FREE` uses all free space. LVM hands
+`-L` is the size and `-n` the name. `-l 100%FREE` uses all free space. The device has two names for the same thing: `/dev/lab/data` and `/dev/mapper/lab-data`. LVM hands
 out space in extents of 4 MB, so 512 MB of disk gives 508 MB of usable space.
 
-Later, add a disk and grow the volume while it is mounted:
+**Look at it.** There is one command for each level:
+
+```console
+$ sudo pvs
+  PV         VG   Fmt  Attr PSize   PFree
+  /dev/loop0 labx lvm2 a--  296.00m 196.00m
+$ sudo vgs
+  VG   #PV #LV #SN Attr   VSize   VFree
+  labx   1   1   0 wz--n- 296.00m 196.00m
+$ sudo lvs
+  LV   VG   Attr       LSize   Pool Origin Data%  Meta%  Move Log Cpy%Sync Convert
+  d    labx -wi-a----- 100.00m
+```
+
+| Column | Meaning |
+| --- | --- |
+| `PSize`, `PFree` | Size of the disk, and how much of it no volume uses |
+| `VSize`, **`VFree`** | The same for the pool. `VFree` is the answer to "can I still grow something?" |
+| `#PV`, `#LV`, `#SN` | Number of disks, volumes and snapshots |
+| `LSize` | Size of the volume |
+| `Pool`, `Origin`, `Data%`, `Meta%` | Only for thin volumes and [snapshots](/linux/25-storage-advanced/#lvm-snapshots-go-back-in-time) |
+| `Move`, `Log`, `Cpy%Sync`, `Convert` | Only for mirrors, and while a volume moves to another disk. Normally empty |
+
+`Attr` is a row of letters. Each position has a meaning, and `-` means "no":
+
+| Where | Letters | Meaning |
+| --- | --- | --- |
+| `pvs`: `a--` | `a` | New volumes may use this disk. A third letter `m` means **missing**: the disk is gone |
+| `vgs`: `wz--n-` | `w` `z` | Writable, and can change its size. A `p` in place 4 (partial) means that a disk is missing |
+| `lvs`: `-wi-a-----` | 1st: `-` normal, `o` has a snapshot, `s` is a snapshot, `V` thin volume | What it is |
+| | 2nd: `w` or `r` | Writable or read-only |
+| | 3rd: `i` | New space comes from where the pool decides. This is normal |
+| | 5th: `a` active, `I` invalid snapshot | Without `a`, there is no device. `sudo vgchange -ay` activates |
+| | 6th: `o` | Open: mounted or used |
+
+`vgdisplay`, `lvdisplay` and `pvdisplay` show the same as long lists. In `vgdisplay`, look at these three lines:
+
+```text
+  PE Size               4.00 MiB
+  Alloc PE / Size       25 / 100.00 MiB
+  Free  PE / Size       49 / 196.00 MiB
+```
+
+A `PE` (physical extent) is one piece of 4 MB. 25 pieces are used, and 49 are free.
+
+**Grow a volume while it is mounted.** Add a disk to the pool, and then enlarge the volume:
 
 ```console
 $ sudo vgextend lab /dev/loop1
@@ -144,12 +475,14 @@ $ df -h /mnt/lab-data
 /dev/mapper/lab-data  647M  152K  619M   1% /mnt/lab-data
 ```
 
-`lvextend` alone changes nothing that a user can see. `lvextend -r` grows the
-filesystem in the same step.
+`lvextend` alone changes nothing that a user can see: the shelf is longer, but the catalogue does not know it. `lvextend -r` grows the
+filesystem in the same step. `-L 700M` means "to 700 MB", and `-L +700M` means "700 MB more". Look twice at the plus sign.
 
-An LVM **snapshot** is a point-in-time view that stores only changed blocks. If
-its space fills up, it becomes invalid. It lives on the same disks, so it is not a
-backup.
+**Replace an old disk without stopping anything:** `vgextend` the new disk, `sudo pvmove /dev/OLD` moves all data away from the old one while programs work, and `sudo vgreduce lab /dev/OLD` takes it out of the pool.
+
+**Do not fill the pool completely.** Leave some free space in the VG. You need it for snapshots and for the volume that is full on Sunday night.
+
+If one disk of a VG without RAID dies, all volumes that have a part on it are damaged. More disks in one pool mean more risk. So put RAID below LVM, or use storage that already has it.
 
 ### RAID in one table
 
@@ -381,11 +714,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *`df` still shows the old size after we grew the disk. Why?* Strong answer: layers, checked from the bottom, with the command for each.
-2. *How do you add a data disk safely?* Strong answer: identify the disk with certainty, filesystem, UUID, fstab with `nofail`, verify, mount, test.
-3. *When is LVM worth it?* Strong answer: flexibility and snapshots against another layer.
-4. *A filesystem became read-only. What now?* Strong answer: kernel log, disk health, take a copy, unmounted check, not a blind remount.
-5. *What does fsync give you?* Strong answer: data on stable storage, its cost, and why databases depend on it.
+1. *`df` still shows the old size after we grew the disk. Why?* Strong answer: layers, checked from the bottom, with the command for each. ([Storage in plain words](#storage-in-plain-words))
+2. *How do you add a data disk safely?* Strong answer: identify the disk with certainty, filesystem, UUID, fstab with `nofail`, verify, mount, test. ([A new disk](#a-new-disk-from-zero-to-a-file))
+3. *When is LVM worth it?* Strong answer: flexibility and snapshots against another layer. ([LVM](#lvm-a-pool-of-space))
+4. *A filesystem became read-only. What now?* Strong answer: kernel log, disk health, take a copy, unmounted check, not a blind remount. ([Read-only filesystems](#read-only-filesystems))
+5. *What does fsync give you?* Strong answer: data on stable storage, its cost, and why databases depend on it. ([ext4 and XFS](#filesystems-ext4-and-xfs))
 
 ## Cheat sheet
 

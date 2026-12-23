@@ -63,6 +63,29 @@ sudo losetup -f --show /var/tmp/disk1.img
 `sudo losetup -d /dev/loop3` removes it. In the examples below, `/dev/loop31` to `/dev/loop34` are such
 practice disks.
 
+### RAID in plain words
+
+You write an important letter by hand and make a copy. If one paper burns, you still have the other one. That is **RAID 1**. But if you write something wrong,
+the copy has the same mistake. So RAID is not a backup. It only means: **the server continues when a disk dies**.
+
+**How can RAID 5 survive with less than a full copy?** It uses a sum. Three disks hold the numbers 5, 3 and their sum:
+
+| Disk A | Disk B | Disk C (sum) |
+| --- | --- | --- |
+| 5 | 3 | 8 |
+
+Disk B dies. What was on it? 8 − 5 = 3. One missing number can always be calculated. Two missing numbers cannot. That is why RAID 5 survives one disk, and RAID 6,
+with two different sums, survives two. The sum is called **parity**. The real calculation uses XOR and not addition, but the idea is the same.
+
+There is a price. To change one number, RAID must also read the old sum and write a new one. One small write becomes two reads and two writes. So RAID 5 and 6 are slow for databases, and
+RAID 10 is better there.
+
+| Who does it? | Good | Bad |
+| --- | --- | --- |
+| Hardware controller | The operating system sees one disk | You need the tool of the maker to see a failed disk. Linux alone reports nothing |
+| Linux (`md`, this page) | Works on every machine, and disks can move to another one | You must watch it yourself |
+| Cloud disks | The provider already keeps copies | You normally need no RAID for safety |
+
 ### RAID: create a mirror
 
 ```console
@@ -71,15 +94,25 @@ $ cat /proc/mdstat
 Personalities : [raid1]
 md0 : active raid1 loop32[1] loop31[0]
       203776 blocks super 1.2 [2/2] [UU]
-      [==>..................]  resync = 12.5% (25600/203776) finish=0.1min speed=25600K/sec
+      [=>...................]  resync =  6.2% (12800/203776) finish=0.2min speed=12800K/sec
+      bitmap: 1/1 pages [4KB], 65536KB chunk
+
+unused devices: <none>
 ```
 
-How to read it:
+`--level=1` is a mirror, `--raid-devices=2` the number of disks, and then the disks follow. How to read the state:
 
-1. `active raid1` with two members, `loop31` and `loop32`.
-2. `[2/2]`: two disks should be there, and two are there.
-3. `[UU]`: each `U` is one disk that is **up**.
-4. `resync`: the mirror copies the first disk to the second one. You can already use it.
+| Part | Meaning |
+| --- | --- |
+| `Personalities : [raid1]` | The kinds of RAID that the kernel has loaded |
+| `md0 : active raid1` | The array, its state and its level |
+| `loop32[1] loop31[0]` | The members. The number is the place in the array. `(F)` after it means failed, `(S)` means spare |
+| `203776 blocks` | The usable size in KB |
+| `super 1.2` | The format of the information that md writes on each disk |
+| **`[2/2]`** | Two disks should be there, and two are there |
+| **`[UU]`** | One letter for each disk. `U` is up, `_` is missing |
+| `resync = 6.2%`, `finish`, `speed` | The mirror copies the first disk to the second one. You can already use it |
+| `bitmap` | A list of the regions that were just written. After a crash, only these are compared, and not the whole disk |
 
 Now use `/dev/md0` like any disk: `mkfs.ext4 /dev/md0`, then mount it.
 
@@ -131,13 +164,30 @@ Disks count their own errors. *(Not tested here, because a virtual machine has n
 sudo apt install smartmontools
 sudo smartctl -H /dev/sda           # the disk's own verdict
 sudo smartctl -a /dev/sda           # all values
-sudo smartctl -t short /dev/sda     # start a self-test
+sudo smartctl -t short /dev/sda     # start a self-test, about 2 minutes. -t long reads the whole disk
 ```
 
-Look at `Reallocated_Sector_Ct`, `Current_Pending_Sector` and `Offline_Uncorrectable`. If one of them is not
-0 and grows, replace the disk. For NVMe disks, look at `Percentage Used` and `Media and Data Integrity
+The table of values has these columns:
+
+| Column | Meaning |
+| --- | --- |
+| `ID#`, `ATTRIBUTE_NAME` | Which value |
+| `VALUE`, `WORST`, `THRESH` | A grade from the maker. High is good. If `VALUE` falls to `THRESH`, the disk calls itself broken. Hard to compare between makers |
+| `TYPE` | `Pre-fail`: important. `Old_age`: normal wear |
+| `WHEN_FAILED` | `-` is good |
+| **`RAW_VALUE`** | The real count. **Look here** |
+
+| Value | What it means in plain words |
+| --- | --- |
+| `Reallocated_Sector_Ct` | So many places were bad, and the disk uses reserve places instead |
+| `Current_Pending_Sector` | So many places cannot be read at the moment. The data there may be lost |
+| `Offline_Uncorrectable` | So many places could not be repaired |
+| `UDMA_CRC_Error_Count` | Errors on the way to the disk: often **the cable**, not the disk |
+| `Power_On_Hours` | The age. 8760 hours are one year |
+
+If one of the first three is not 0 **and grows**, replace the disk. For NVMe disks, the output is a plain list. Look at `Percentage Used` (100% means that the planned life is over), `Available Spare`, and `Media and Data Integrity
 Errors`. "PASSED" does not mean healthy: many disks die with it. Errors such as `I/O error` in `sudo dmesg`
-count more.
+count more. The service `smartd` checks the disks regularly and can send a mail.
 
 ### LVM snapshots: go back in time
 
@@ -166,8 +216,22 @@ $ sudo lvs
   snap vgx swi-aos---  20.00m      data   0.08
 ```
 
-`Data%` shows how full the snapshot is. At 100% it becomes useless, so watch it. If the filesystem is XFS,
-add `nouuid` to the mount options, because the original has the same UUID.
+How to read `lvs` now: the first letter of `Attr` is `o` for the **origin** (the original volume) and `s` for the **snapshot**. `Origin` says of which volume it is a snapshot.
+**`Data%` shows how full the space for changes is.** At 100% there is no place for the next old block, and the snapshot becomes useless. We tried it: a snapshot of 20 MB, and then 30 MB of new data:
+
+```console
+$ sudo dd if=/dev/urandom of=/mnt/r/big bs=1M count=30 status=none
+$ sudo lvs
+  LV   VG  Attr       LSize   Pool Origin Data%
+  data vgx owi-aos--- 100.00m
+  snap vgx swi-I-s---  20.00m      data   100.00
+$ sudo dmesg | tail -1
+device-mapper: snapshots: Invalidating snapshot: Unable to allocate exception.
+```
+
+The `I` in place 5 means **invalid**. The original volume is fine, but you cannot go back any more. So make a snapshot large enough for all changes until you delete it, and watch it. `sudo lvextend -L +20M vgx/snap` enlarges it in time.
+
+If the filesystem is XFS, add `nouuid` to the mount options, because the original has the same UUID.
 
 To go back, unmount both and merge the snapshot into the volume:
 
@@ -191,9 +255,9 @@ failure". The database can normally repair that, but its own backup tool is safe
 $ sudo cryptsetup luksFormat /dev/loop34
 $ sudo cryptsetup open /dev/loop34 safe
 $ lsblk /dev/loop34
-NAME   MAJ:MIN RM  SIZE RO TYPE  MOUNTPOINTS
-loop34   7:34   0  200M  0 loop
-└─safe 252:0    0  184M  0 crypt
+NAME     MAJ:MIN RM  SIZE RO TYPE  MOUNTPOINTS
+loop34     7:34   0  200M  0 loop
+└─safe   252:0    0  184M  0 crypt
 $ sudo mkfs.ext4 /dev/mapper/safe
 ```
 
@@ -201,6 +265,27 @@ $ sudo mkfs.ext4 /dev/mapper/safe
 2. Your passphrase only opens this key. That is why you can change the passphrase without encrypting the disk again.
 3. `open` creates `/dev/mapper/safe`. What you write there arrives encrypted on the disk.
 4. The first 16 MB are the header. So the new device is a little smaller.
+
+**A picture for the two keys:** the real key lies in a small safe, and your passphrase opens the safe. You can have several safes (up to 32 **key slots**) with the same key inside, each with another
+passphrase: one for you, one in the vault of the company, one in the TPM chip. To take away somebody's access, destroy one safe. The data does not change.
+
+```console
+$ sudo cryptsetup status safe
+/dev/mapper/safe is active.
+  type:    LUKS2
+  cipher:  aes-xts-plain64
+  keysize: 512 [bits]
+  key location: keyring
+  device:  /dev/loop34
+  sector size:  512 [bytes]
+  offset:  32768 [512-byte units] (16777216 [bytes])
+  size:    376832 [512-byte units] (192937984 [bytes])
+  mode:    read/write
+```
+
+`cipher` is the method: AES in the mode for disks. `keysize` is 512 because this mode uses two keys of 256 bits. `offset` is where the data starts, after the 16 MB header. `size` is the usable part.
+
+In the output of `luksDump`, look at `Keyslots`: each number is one passphrase or key. `PBKDF: argon2id` is a slow and memory-hungry calculation on purpose. For you, one attempt takes a second. For an attacker who tries millions, this is very expensive.
 
 ```bash
 sudo cryptsetup status safe                                   # is it open, and with which cipher?
@@ -245,8 +330,28 @@ Before you do this on real data, follow this order:
 4. Then repair: `sudo e2fsck -f /dev/X`. `-y` answers yes to all questions.
 5. Look into `lost+found`. Files without a name are there, and their name is their inode number.
 
-For XFS, the command is `sudo xfs_repair -n /dev/X` to test, and without `-n` to repair.
-*(The XFS commands on this page come from the manuals. They were not tested here.)*
+`e2fsck` works in five steps, and prints them:
+
+```console
+$ sudo e2fsck -fn /dev/labx/d
+Pass 1: Checking inodes, blocks, and sizes
+Pass 2: Checking directory structure
+Pass 3: Checking directory connectivity
+Pass 4: Checking reference counts
+Pass 5: Checking group summary information
+/dev/labx/d: 12/25600 files (8.3% non-contiguous), 2678/25600 blocks
+```
+
+1. Does each inode make sense, and does no block belong to two files?
+2. Are the entries in the directories correct?
+3. Can every directory be reached from the top?
+4. Is the number of names of each file correct?
+5. Do the counters of free space agree?
+
+The last line is the result: 12 of 25600 inodes and 2678 of 25600 blocks are used. The percentage is the part of files that lie in more than one piece. `-f` means "check even if it looks clean".
+
+For XFS, the command is `sudo xfs_repair -n /dev/X` to test, and without `-n` to repair. It has seven phases, and ends the test with
+`No modify flag set, skipping filesystem flush and exiting.` If it asks you to replay the log, mount and unmount the filesystem once first. The option `-L` throws the log away, and with it the last changes. Use it only when nothing else works.
 
 | | ext4 | XFS |
 | --- | --- | --- |
@@ -274,6 +379,8 @@ root      --     20K      0K      0K              2     0     0
 student   +-  10240K   5120K  10240K  7days       1     0     0
 ```
 
+In `repquota`, `used` is what the user has now, `soft` and `hard` are the limits, and `grace` is the time that is left. The same four columns follow for the number of files.
+
 The four numbers of `setquota` are: soft and hard limit for space, then soft and hard limit for the number
 of files. `0` means no limit.
 
@@ -286,6 +393,8 @@ On 26.04, the quota tools also print `Cannot stat() mounted device tmpfs`. You c
 
 ### NFS: share a directory
 
+A disk belongs to one machine. With **NFS**, a server lends one of its directories to other machines over the network. On the client, it looks like a normal directory. The programs notice no difference, until the network is slow or the server is away.
+
 On the server:
 
 ```bash
@@ -295,6 +404,14 @@ echo '/srv/nfs 192.0.2.0/24(rw,sync,no_subtree_check)' | sudo tee /etc/exports.d
 sudo exportfs -ra
 sudo exportfs -v
 ```
+
+| Part of the line | Meaning |
+| --- | --- |
+| `/srv/nfs` | The directory to share |
+| `192.0.2.0/24` | Who may use it: this network. Never use `*` |
+| `rw` | Read and write. `ro` is safer, if reading is enough |
+| `sync` | The server says "done" only when the data is on the disk |
+| `no_subtree_check` | Switches off a check that makes trouble. It is the default, and writing it down avoids a warning |
 
 `exportfs -ra` reads the files again, and `-v` shows what is shared. There must be **no space** between the
 network and the bracket. With a space, the options would apply to the whole world.

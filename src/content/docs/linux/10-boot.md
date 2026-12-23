@@ -47,28 +47,153 @@ To place a fault, ask which stage printed the last line.
 
 ## In depth
 
+### Booting in plain words
+
+A machine without power knows nothing. The kernel is a file on a disk, but to read a file you need a driver, and the driver is in the kernel. How does it get out of this circle?
+
+It climbs a ladder. Each step is small, and knows only how to find the next, larger one:
+
+| Step | Who | What it can do | What it looks for |
+| --- | --- | --- | --- |
+| 1 | **Firmware** (UEFI or BIOS), in a chip on the board | Test the memory, read very simple filesystems | A boot loader |
+| 2 | **Boot loader** (GRUB) | Show a menu, read ext4 | A kernel and an initramfs |
+| 3 | **Kernel** | Everything, but it does not know your disks yet | The first program in the initramfs |
+| 4 | **initramfs**, a tiny Linux in memory | Load drivers, open LVM and encrypted disks | The real root filesystem |
+| 5 | **systemd** | Start all services in the correct order | Its default target |
+
+Think of the initramfs as the toolbox that you carry in your hand. The big toolbox is in the locked garage, and you need a tool to open the garage.
+
+**Use this ladder to find a fault.** Which step wrote the last line on the screen?
+
+| Last thing you see | Step | Where to look |
+| --- | --- | --- |
+| Nothing, or "No bootable device" | 1 | Boot order, disk, EFI partition |
+| `grub>` or `grub rescue>` | 2 | `/boot`, `grub.cfg` |
+| `Loading initial ramdisk ...`, then nothing | 3 | Kernel, graphics, console settings |
+| `VFS: Unable to mount root fs` or a `dracut` shell | 4 | `root=`, initramfs, storage driver |
+| `Timed out waiting for device`, emergency mode | 5 | `/etc/fstab` |
+| Login works, but a service is missing | 5 | `systemctl --failed` |
+
+### One boot, in its own log
+
+You can see the steps in the journal. The number is the time in seconds since the kernel started. The test machine is slow, a normal server is 5 to 10 times faster:
+
+```console
+$ journalctl -b -o short-monotonic | grep -E "Linux version|Running in initrd|Mounted sysroot|Switching root|Reached target"
+[   15.439618] localhost kernel: Linux version 7.0.0-48-generic ...
+[   15.800008] localhost systemd[1]: Running in initrd.
+[   36.522589] localhost systemd[1]: Reached target initrd-root-device.target - Initrd Root Device.
+[   42.960727] localhost systemd[1]: Mounted sysroot.mount - /sysroot.
+[   47.482784] localhost systemd[1]: Switching root.
+[   76.757754] lab systemd[1]: Reached target cryptsetup.target - Local Encrypted Volumes.
+[   93.477834] lab systemd[1]: Reached target local-fs.target - Local File Systems.
+...
+```
+
+1. `Linux version`: the kernel runs. (It has its first message at 15 seconds only because the journal was started then.)
+2. `Running in initrd`: systemd runs for the first time, **inside the initramfs**.
+3. `initrd-root-device.target`: the disk with the root filesystem has appeared.
+4. `Mounted sysroot.mount`: the real root is now mounted at `/sysroot`.
+5. `Switching root`: `/sysroot` becomes `/`, and systemd starts again, now from the real disk. The name of the host changes from `localhost` to `lab`, because only now `/etc/hostname` can be read.
+6. `local-fs.target`: everything from `/etc/fstab` is mounted.
+
+
 ### Firmware and boot loader
 
-UEFI firmware reads boot entries from its own memory and starts a program from the
-EFI System Partition, a small FAT filesystem mounted at `/boot/efi`. With Secure
-Boot, the firmware checks a signature on `shim`. `shim` checks GRUB, and GRUB
-checks the kernel. Older BIOS machines load the first sector of the disk instead.
+There are two kinds of firmware:
 
-`sudo efibootmgr` lists the entries. `[ -d /sys/firmware/efi ]` tells you whether the
-running system was started through UEFI.
+| | BIOS (old) | UEFI (current) |
+| --- | --- | --- |
+| How it finds the boot loader | Runs the first 512 bytes of the disk | Reads a list in its own memory, and starts a **file** |
+| Where the boot loader is | In special places outside of any filesystem | In the **EFI System Partition**, a small FAT filesystem, mounted at `/boot/efi` |
+| Secure Boot | No | Yes |
 
-GRUB shows its menu when you press Esc, or hold Shift on BIOS machines. Ubuntu cloud
-images set `GRUB_TIMEOUT=0`, so there is no time to press anything, and by default the
-menu is not sent to a serial console. Set a timeout of a few seconds on servers that you
-may have to repair. Its
-configuration, `/boot/grub/grub.cfg`, is generated. Edit `/etc/default/grub` or a
+`[ -d /sys/firmware/efi ] && echo UEFI || echo BIOS` tells you which one started the running system.
+
+On a UEFI machine with Ubuntu, these files are important:
+
+```console
+$ sudo ls -1 /boot/efi/EFI/ubuntu
+BOOTX64.CSV
+grub.cfg
+grubx64.efi
+mmx64.efi
+shimx64.efi
+```
+
+`shimx64.efi` is started first, and it starts `grubx64.efi`. The small `grub.cfg` here only says where the real one is.
+
+**Secure Boot** is a chain of signatures, so that nobody can put a wrong program into the start. The firmware checks `shim`, which Microsoft has signed. `shim` checks GRUB, and GRUB
+checks the kernel. The kernel then also refuses modules without a correct signature. This is why a driver that was built on your machine sometimes does not load: `Key was rejected by service`.
+`mokutil --sb-state` shows whether Secure Boot is on.
+
+`sudo efibootmgr` lists the entries in the memory of the firmware. On a BIOS machine, such as our test machine, it says `EFI variables are not supported on this system.`
+
+**GRUB** shows a menu, loads the kernel and the initramfs into memory, and starts the kernel. This is one entry from its configuration, shortened:
+
+```text
+menuentry 'Ubuntu' ... {
+	insmod part_gpt
+	insmod ext2
+	search --no-floppy --fs-uuid --set=root 2da8deec-49b6-4c76-8dfe-36d8dbc10d04
+	linux	/vmlinuz-7.0.0-48-generic root=UUID=d49dc942-4b60-458f-8636-2d5210309304 ro  console=tty1 console=ttyS0
+	initrd	/initrd.img-7.0.0-48-generic
+}
+```
+
+| Line | Meaning |
+| --- | --- |
+| `insmod` | Load a part of GRUB that can read GPT disks and ext filesystems |
+| `search --fs-uuid --set=root` | Find the filesystem with this UUID. Here it is `/boot`, not `/` |
+| `linux` | The kernel file, and after it the **kernel parameters** |
+| `root=UUID=` | Tells the initramfs which filesystem is the real `/` |
+| `initrd` | The initramfs file |
+
+If one of the two UUIDs is wrong, the boot stops at step 2 or step 4.
+
+**Change the configuration.** `/boot/grub/grub.cfg` is generated, so your changes there would be lost. Edit `/etc/default/grub` or a
 file in `/etc/default/grub.d/`, then run `sudo update-grub`.
+
+| Setting | Meaning |
+| --- | --- |
+| `GRUB_DEFAULT=0` | Which entry starts by itself. 0 is the first one |
+| `GRUB_TIMEOUT=5` | How many seconds the menu waits |
+| `GRUB_TIMEOUT_STYLE=menu` | `hidden` shows no menu |
+| `GRUB_CMDLINE_LINUX_DEFAULT` | Kernel parameters for the normal entries |
+| `GRUB_CMDLINE_LINUX` | Kernel parameters for all entries, also recovery |
+| `GRUB_TERMINAL="console serial"` | Show the menu on the serial console too |
+
+Files in `grub.d` are read after `/etc/default/grub` and win. On a cloud image, `50-cloudimg-settings.cfg` sets `GRUB_TIMEOUT=0`. If your change in `/etc/default/grub` does nothing, this file is the reason.
+
+GRUB shows its menu when you press Esc, or hold Shift on BIOS machines. With a timeout of 0, there is no time to press anything. Set a few seconds on servers that you
+may have to repair.
+
+**What is in `/boot`?**
+
+| File | Meaning |
+| --- | --- |
+| `vmlinuz-VERSION` | The kernel, 17 MB here |
+| `initrd.img-VERSION` | The initramfs for this kernel, 69 MB here |
+| `config-VERSION` | How the kernel was built. `grep CONFIG_NAME` tells you whether a function is there |
+| `System.map-VERSION` | Names and addresses of the functions, for debugging |
+| `vmlinuz`, `initrd.img` | Links to the newest ones |
+
+Each kernel needs about 100 MB. **A full `/boot` is a common reason for a failed update.** `sudo apt autoremove` deletes old kernels, but keeps the running one and the newest ones.
 
 ### Kernel parameters
 
-`cat /proc/cmdline` shows the parameters of this boot. To change them **once**, press
+Kernel parameters are the options of the kernel, like options of a command. `cat /proc/cmdline` shows those of this boot:
+
+```console
+$ cat /proc/cmdline
+BOOT_IMAGE=/vmlinuz-7.0.0-48-generic root=UUID=d49dc942-4b60-458f-8636-2d5210309304 ro console=tty1 console=ttyS0
+```
+
+`ro` mounts the root filesystem read-only first, so that it can be checked. systemd later makes it writable. `console=` says where messages go: `tty1` is the screen, `ttyS0` the first serial port. The last one in the line also gets the output of systemd.
+
+To change them **once**, press
 `e` in the GRUB menu, edit the line that starts with `linux`, and press Ctrl+X.
-Nothing is saved.
+Nothing is saved. So this is a safe way to try something.
 
 | Parameter | Effect |
 | --- | --- |
@@ -76,6 +201,7 @@ Nothing is saved.
 | `systemd.unit=emergency.target` | Minimal: almost no units, root shell |
 | `init=/bin/bash` | No systemd at all, only a shell. The root filesystem is read-only unless you also change `ro` to `rw` |
 | `rd.break` | Stop inside the initramfs, before the real root is used (dracut) |
+| `systemd.mask=NAME.service` | Start without this service, if it stops the boot |
 | `nomodeset` | Basic graphics, for a black screen |
 | `console=ttyS0,115200` | Messages on the serial console, needed on many cloud machines |
 | `quiet splash` | Hides messages. Remove both when you debug |
@@ -84,29 +210,56 @@ Nothing is saved.
 
 The kernel must mount the root filesystem, but the driver or tools for it, such as
 NVMe, LVM or disk encryption, may themselves be stored on that filesystem. The
-initramfs solves this. It is a small temporary system in memory with the needed
-modules and tools. It finds the real root, mounts it, and starts `/sbin/init` from
-it.
+initramfs solves this circle. It is a small temporary system in one file. GRUB loads it into memory together with the kernel. What happens then:
+
+1. The kernel unpacks it into memory and starts its `/init`. On Ubuntu this is already systemd.
+2. `udev` finds the hardware and loads the drivers.
+3. If needed, it asks for the passphrase of an encrypted disk, and activates RAID and LVM.
+4. It finds the filesystem from `root=`, and mounts it at `/sysroot`.
+5. It changes `/` to this filesystem, deletes itself from memory, and starts `/sbin/init` from the real disk.
 
 Ubuntu 26.04 builds it with **dracut**. Earlier releases used initramfs-tools.
 
+```console
+$ sudo lsinitrd > /tmp/li.txt
+$ grep -c "\.ko" /tmp/li.txt
+1335
+$ grep "\.ko" /tmp/li.txt | grep -E "nvme-core|dm-crypt"
+-rw-r--r--   1 root     root        34261 Dec  2 09:32 usr/lib/modules/7.0.0-48-generic/kernel/drivers/md/dm-crypt.ko.zst
+-rw-r--r--   1 root     root       117792 Dec  2 09:32 usr/lib/modules/7.0.0-48-generic/kernel/drivers/nvme/host/nvme-core.ko.zst
+```
+
+It contains 1335 modules (`.ko` files, **k**ernel **o**bjects). So the image of Ubuntu fits nearly any machine. Other systems build a small one that fits only this machine (`hostonly`). Such a system may not start when you move its disk to other hardware.
+
 ```bash
-sudo lsinitrd | head                           # contents of the current image
+sudo lsinitrd                                  # contents of the current image
 sudo dracut --force                            # rebuild for the running kernel
 sudo dracut --force --kver 7.0.0-48-generic    # rebuild for another one
 ```
 
+When do you need to rebuild it? After you changed something that the early boot needs: `/etc/crypttab`, `mdadm.conf`, a storage driver, or a file in `/etc/modprobe.d/` for such a driver. A kernel update does it for you.
+
 If the image lacks a storage driver, the boot ends in a dracut shell with a message
-that the root device does not exist.
+that the root device does not exist. There, `lsblk` or `ls /dev` shows whether the disk is there, and `cat /run/initramfs/rdsosreport.txt` is the report. If the disk is missing, a driver is missing. If the disk is there, the UUID in `root=` is wrong.
 
 ### systemd takes over
 
-systemd mounts filesystems from fstab, then works towards the default target:
+A **target** is a named point on the way: "all local filesystems are mounted", "the network is configured". systemd goes from one to the next, and starts what belongs to each:
+
+```mermaid
+flowchart LR
+  A["local-fs.target<br/>fstab is mounted"] --> B["sysinit.target<br/>basic setup done"]
+  B --> C["basic.target<br/>sockets, timers, paths"]
+  C --> D["multi-user.target<br/>your services"]
+  D --> E["graphical.target<br/>desktop"]
+```
 
 ```console
 $ systemctl get-default
 graphical.target
 ```
+
+This is the last station. A server without a desktop says `graphical.target` too. Then this target has nothing more to start.
 
 | Target | Contents |
 | --- | --- |
@@ -116,24 +269,78 @@ graphical.target
 | `graphical.target` | The same plus a desktop, if one is installed |
 
 `local-fs.target` needs every fstab filesystem without `nofail`. If one fails,
-systemd starts `emergency.target`.
+systemd starts `emergency.target`. The idea behind it: it is safer to stop than to run a database on an empty directory.
 
-### Measuring
+### Measuring: why does the boot take so long?
 
-```bash
-systemd-analyze                   # time in firmware, loader, kernel, initrd, userspace
-systemd-analyze blame             # units by start time
-systemd-analyze critical-chain    # the chain that delayed the target
+```console
+$ systemd-analyze
+Startup finished in 7.083s (kernel) + 43.190s (initrd) + 2min 7.609s (userspace) = 2min 57.883s
+graphical.target reached after 2min 5.696s in userspace.
 ```
 
-A slow unit in `blame` does not matter if nothing waited for it.
-`critical-chain` shows what did delay the boot.
+The parts are steps 3, 4 and 5 of the ladder. On a UEFI machine, `firmware` and `loader` stand before them. Large servers need minutes in `firmware`, and nothing in Linux can change that.
+
+```console
+$ systemd-analyze blame
+51.185s snapd.seeded.service
+49.356s snapd.service
+48.582s dpkg-db-backup.service
+38.237s networkd-dispatcher.service
+```
+
+`blame` lists how long each unit took to start. But many units start **at the same time**, so you cannot add these numbers, and the first one is not always guilty. It is like cooking: the soup takes one hour, but if you do other
+things during this hour, it does not make dinner later. For the real reason, follow the chain:
+
+```console
+$ systemd-analyze critical-chain
+The time when unit became active or started is printed after the "@" character.
+The time the unit took to start is printed after the "+" character.
+
+graphical.target @2min 5.696s
+└─multi-user.target @2min 5.693s
+  └─snapd.seeded.service @1min 14.475s +51.185s
+    └─basic.target @1min 13.650s
+      └─sockets.target @1min 13.648s
+        └─snapd.socket @1min 13.283s +269ms
+          └─sysinit.target @1min 13.036s
+            └─cloud-init-network.service @1min 1.397s +11.587s
+              └─cloud-init-local.service @47.281s +14.014s
+```
+
+Read it from the bottom to the top. `@` is the time when it was ready or started, and `+` is how long it took. Here, `snapd.seeded.service` cost 51 seconds, and the end waited for it. `dpkg-db-backup.service` took 48 seconds in `blame`, but it is not in the chain, so it cost nothing.
+
+`NetworkManager-wait-online.service` or `systemd-networkd-wait-online.service` with about 2 minutes is a classic: a network card in the configuration has no cable.
 
 ### Evidence from a failed boot
 
-`journalctl -b -1` shows the previous boot, and `-p err` keeps only errors. If the
-fault came before the journal was written to disk, only the console has it. Make
+```console
+$ journalctl --list-boots
+IDX BOOT ID                          FIRST ENTRY                 LAST ENTRY
+ -1 75074b19391c48bcae157275a26de0bd Tue 2026-12-22 14:48:48 UTC Tue 2026-12-22 14:49:22 UTC
+  0 c6533928ce25467a914ead2bd251855d Wed 2026-12-23 02:00:17 UTC Wed 2026-12-23 02:48:50 UTC
+```
+
+`0` is this boot, and `-1` the one before. `journalctl -b -1` shows its messages, and `-p err` keeps only errors. `journalctl -b -1 -e` jumps to the end. **The last lines tell you how it ended:**
+
+| The last lines | What it means |
+| --- | --- |
+| `Stopping ...`, `Reached target shutdown.target` | A normal shutdown. Somebody or something asked for it |
+| Normal messages, and then nothing | Power loss, a crash, or a hard reset from outside |
+| `Out of memory`, `panic`, `I/O error` | There is your reason |
+
+If the fault came before the journal was written to disk, or if this boot is not in the list, only the console has it. Make
 sure that you have console access **before** you need it.
+
+`dmesg` shows the messages of the kernel from this boot. The number in brackets is the time in seconds since its start, and `sudo dmesg -T` prints a normal time:
+
+```console
+$ sudo dmesg | head -2
+[    0.000000] Linux version 7.0.0-48-generic (buildd@lcy02-amd64-070) (x86_64-linux-gnu-gcc ...
+[    0.000000] Command line: BOOT_IMAGE=/vmlinuz-7.0.0-48-generic root=UUID=d49dc942-4b60-458f-8636-2d5210309304 ro console=tty1 console=ttyS0
+```
+
+`sudo dmesg --level=err,warn` keeps only the problems.
 
 ### Change what the machine starts
 
@@ -379,11 +586,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *What happens between power-on and the login prompt?* Strong answer: every stage, what it loads, and how it hands over.
-2. *A server did not come back after a reboot. What do you do?* Strong answer: console, last stage reached, previous boot's log, smallest fix, verification before the reboot.
-3. *Explain the initramfs to a junior colleague.* Strong answer: the chicken-and-egg problem, contents, switch to the real root.
-4. *How do you reset a lost root password?* Strong answer: GRUB edit, writable root, `passwd`, SELinux relabel where it is used, and how to prevent abuse.
-5. *How do you make boots faster?* Strong answer: measure with `critical-chain`, cut dependencies, and first ask whether it matters.
+1. *What happens between power-on and the login prompt?* Strong answer: every stage, what it loads, and how it hands over. ([Booting in plain words](#booting-in-plain-words))
+2. *A server did not come back after a reboot. What do you do?* Strong answer: console, last stage reached, previous boot's log, smallest fix, verification before the reboot. ([Evidence](#evidence-from-a-failed-boot))
+3. *Explain the initramfs to a junior colleague.* Strong answer: the chicken-and-egg problem, contents, switch to the real root. ([The initramfs](#the-initramfs))
+4. *How do you reset a lost root password?* Strong answer: GRUB edit, writable root, `passwd`, SELinux relabel where it is used, and how to prevent abuse. ([Without a shell](#when-you-get-no-shell-that-way))
+5. *How do you make boots faster?* Strong answer: measure with `critical-chain`, cut dependencies, and first ask whether it matters. ([Measuring](#measuring-why-does-the-boot-take-so-long))
 
 ## Cheat sheet
 
