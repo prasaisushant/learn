@@ -170,7 +170,7 @@ wlan0: CTRL-EVENT-CONNECTED - Connection to 02:00:00:00:00:00 completed [id=0 id
 Two ways to prove who you are:
 
 - **Personal** (PSK, pre-shared key): one password for all. Good for homes. When somebody leaves the company, you would have to change it everywhere.
-- **Enterprise** (802.1X): each person has an own account or certificate, and a central server (**RADIUS**) checks it. You can lock out one person. See 802.1X.
+- **Enterprise** (802.1X): each person has an own account or certificate, and a central server (**RADIUS**) checks it. You can lock out one person. See [802.1X](/networking/31-local-attacks/).
 
 **Why is WPA3 better?** With WPA2, an attacker can record the 4-way handshake and then try millions of passwords at home. A short password falls in hours. **SAE** (WPA3-Personal) allows only one guess per live conversation with the access point. And even if the password is known later, old recordings stay secret (**forward secrecy**). WPA3 also requires protected management frames (**PMF**, 802.11w), so nobody can throw your devices out with forged "please disconnect" messages.
 

@@ -1,0 +1,530 @@
+---
+title: IPsec and OpenVPN
+description: AH and ESP, transport and tunnel mode, IKEv2 phases, proposals, traffic selectors, NAT traversal, strongSwan, Cisco IOS site-to-site, and OpenVPN with certificates.
+sidebar:
+  label: IPsec and OpenVPN
+  order: 34
+---
+
+*Tested on Ubuntu 26.04.1 LTS with strongSwan 6.0.4 and OpenVPN 2.7.0. The Cisco parts come from the documentation of Cisco. We did not run them.*
+
+## Why this matters
+
+WireGuard is nice, but the partner company has a firewall of vendor A, you have one of vendor B, and the cloud has a "VPN gateway". They all speak one common language: **IPsec**. Almost every connection between two companies uses it.
+
+IPsec has a bad reputation: hundreds of options, and both sides must choose the same ones. A typical evening: two administrators on the phone, "phase 1 is up, phase 2 is not". After this page you know what that means and which line is wrong.
+
+## Objectives
+
+After this page you can:
+
+- explain the parts of IPsec: IKE, ESP, AH, SA
+- distinguish transport and tunnel mode
+- follow the two phases and read their messages
+- find the typical faults: proposal, secret, traffic selectors, ports
+- explain a site-to-site configuration on strongSwan and Cisco IOS
+- set up OpenVPN and say when it is the better choice
+
+## Prerequisites
+
+- [VPN basics and WireGuard](/networking/33-wireguard/)
+- [TLS](/networking/27-tls/) and [certificates](/networking/28-certificates/)
+- [NAT](/networking/23-nat/)
+
+## Mental model
+
+Two embassies want to exchange secret letters.
+
+1. **First the ambassadors meet** in a room without windows. They check each other's ID and agree on how to talk safely. (**IKE, phase 1**)
+2. In this room, they agree on the rules for the **letters**: which lock, which key, which departments may write. (**Phase 2**)
+3. From now on, the messengers run with locked boxes. (**ESP**)
+4. After an hour, new keys. (**Rekeying**)
+
+```mermaid
+sequenceDiagram
+  participant A as gw1: 203.0.113.1
+  participant B as gw2: 198.51.100.1
+  A->>B: IKE_SA_INIT: proposals, key exchange (UDP 500)
+  B->>A: IKE_SA_INIT: chosen, key exchange
+  Note over A,B: From here on encrypted
+  A->>B: IKE_AUTH: who I am, proof, networks (UDP 4500)
+  B->>A: IKE_AUTH: who I am, proof, networks
+  Note over A,B: Both SAs are up
+  A->>B: ESP: the packets of the users
+  B->>A: ESP
+```
+
+## In depth
+
+### The parts
+
+| Part | Task | On the cable |
+| --- | --- | --- |
+| **IKE** (Internet Key Exchange), today version 2 | Check each other, agree on keys | UDP **500**, with NAT UDP **4500** |
+| **ESP** (Encapsulating Security Payload) | Carries the data: **encrypted**, and protected against changes | IP protocol **50** (no TCP, no UDP, **no ports**) |
+| **AH** (Authentication Header) | Only protects against changes, **no encryption**. Does not get through NAT. Rare today | IP protocol **51** |
+| **SA** (security association) | The agreement: these keys, this method, for this direction. Data need **two**, one per direction | Found by its number, the **SPI** |
+
+| | **Tunnel mode** | **Transport mode** |
+| --- | --- | --- |
+| Packed is | The whole packet, with a new IP header | Only the content, the old IP header stays |
+| Use | **Between networks** (gateways) | Between two computers, or around GRE |
+
+```text
+Tunnel:    [new IP][ESP][ old IP | TCP | data ][end of ESP]
+Transport: [old IP][ESP][          TCP | data ][end of ESP]
+```
+
+### Phase 1: IKE SA
+
+Both sides must agree on:
+
+| | Remember: **HAGLE** | In the lab |
+| --- | --- | --- |
+| **H** | Hash: against changes | `prfsha384` (included in GCM for the data) |
+| **A** | Authentication: how do we prove who we are? | `psk` = pre-shared key. Better: certificates |
+| **G** | Group: Diffie-Hellman, how a common key is made | `ecp384` (= group 20) |
+| **L** | Lifetime | 4 hours |
+| **E** | Encryption | `aes256gcm16` |
+
+Together, this is a **proposal**. If the lists of both sides have nothing in common, nothing works. Use today: AES-GCM or AES-256 with SHA-256 and more, group 14 (2048 bit) as the minimum, better 19, 20, 21 or 31. **No longer:** DES, 3DES, MD5, SHA-1, groups 1, 2, 5.
+
+IKEv1 (old) has six messages in "main mode" or three in the unsafe "aggressive mode". IKEv2 needs four in all. Take v2.
+
+### Phase 2: the child SA
+
+Here it is about the data: the method for ESP, and above all the **traffic selectors**: from which network to which network? In old words: "interesting traffic", "crypto ACL", "proxy IDs".
+
+They must be **mirror images**:
+
+| | gw1 | gw2 |
+| --- | --- | --- |
+| local | 10.1.0.0/24 | **10.2.0.0/24** |
+| remote | 10.2.0.0/24 | **10.1.0.0/24** |
+
+**PFS** (perfect forward secrecy): a new Diffie-Hellman for each renewal. One side with, the other without: a famous fault, which appears only at the first renewal, an hour later.
+
+### The configuration with strongSwan
+
+`/etc/swanctl/swanctl.conf` on gw1:
+
+```text
+connections {
+  office {
+    version = 2
+    local_addrs = 203.0.113.1
+    remote_addrs = 198.51.100.1
+    proposals = aes256gcm16-prfsha384-ecp384
+    dpd_delay = 10s
+    local {
+      auth = psk
+      id = 203.0.113.1
+    }
+    remote {
+      auth = psk
+      id = 198.51.100.1
+    }
+    children {
+      lan {
+        local_ts = 10.1.0.0/24
+        remote_ts = 10.2.0.0/24
+        esp_proposals = aes256gcm16-ecp384
+        start_action = trap
+        dpd_action = trap
+      }
+    }
+  }
+}
+secrets {
+  ike-office {
+    id-1 = 203.0.113.1
+    id-2 = 198.51.100.1
+    secret = "a-long-random-secret-only-for-the-lab"
+  }
+}
+```
+
+| Line | Meaning |
+| --- | --- |
+| `office`, `lan` | Names, free to choose |
+| `version = 2` | Only IKEv2 |
+| `local_addrs`, `remote_addrs` | The public addresses of the two gateways |
+| `proposals` | Phase 1 |
+| `dpd_delay` | **Dead peer detection:** if it is quiet for 10 seconds, ask "are you still there?" |
+| `auth = psk`, `id` | How to prove, and the name that is shown. **The ID must fit the expectation of the other side** |
+| `children` | Phase 2 |
+| `local_ts`, `remote_ts` | Traffic selectors |
+| `start_action = trap` | Build the tunnel when the first packet for it comes. `start` = at once |
+| `secrets` | The common secret for these two IDs |
+
+Load with `swanctl --load-all`.
+
+### Read the state
+
+```console
+$ sudo swanctl --list-sas
+office: #1, ESTABLISHED, IKEv2, 783df136ebcda3ba_i* a06f7608aa7e080a_r
+  local  '203.0.113.1' @ 203.0.113.1[4500]
+  remote '198.51.100.1' @ 198.51.100.1[4500]
+  AES_GCM_16-256/PRF_HMAC_SHA2_384/ECP_384
+  established 14s ago, rekeying in 13635s
+  lan: #2, reqid 1, INSTALLED, TUNNEL, ESP:AES_GCM_16-256
+    installed 14s ago, rekeying in 3525s, expires in 3946s
+    in  cebfc0db,     84 bytes,     1 packets,    13s ago
+    out c2c2f82d,     84 bytes,     1 packets,    13s ago
+    local  10.1.0.0/24
+    remote 10.2.0.0/24
+```
+
+| Line | Meaning |
+| --- | --- |
+| `office: #1, ESTABLISHED, IKEv2, ..._i* ..._r` | **Phase 1 is up.** The two long numbers identify the conversation: `i` = who started, `r` = who answered, `*` = I am this one |
+| `local`, `remote` | ID in quotes, then address and port |
+| `AES_GCM_16-256/...` | Method that was chosen |
+| `established`, `rekeying in` | Since when, seconds until new keys |
+| `lan: #2, ... INSTALLED, TUNNEL` | **Phase 2 is up**, tunnel mode. `reqid` connects it with the rules in the kernel |
+| `expires in` | Hard end, if the renewal fails |
+| **`in`, `out`** | SPI, bytes, packets, last one. **Look here first:** out grows and in stays 0? Then nothing comes back |
+| `local`, `remote` | The networks |
+
+In the kernel, where the work is done: `ip xfrm state` (the SAs, **with the keys**: never paste this in a ticket) and `ip xfrm policy` (which networks go into the tunnel).
+
+> A surprise: with IPsec there is **no interface** and **no line in the routing table**. The policy catches the packets. Therefore, `ip route` does not show the tunnel. (There is also a route-based way with an interface, `ip link add ... type xfrm`, on Cisco: VTI. It is easier to understand and can carry OSPF.)
+
+### On the cable
+
+```console
+203.0.113.1.500 > 198.51.100.1.500: isakmp 2.0 msgid 00000000: parent_sa ikev2_init[I]:
+203.0.113.1.4500 > 198.51.100.1.4500: NONESP-encap: isakmp 2.0 msgid 00000001: child_sa  ikev2_auth[I]:
+203.0.113.1 > 198.51.100.1: ESP(spi=0xc2c2f82d,seq=0x1), length 120
+```
+
+First the start on port 500 (`isakmp` is the old name of IKE). Then the proof on 4500. Then ESP: only SPI, a sequence number (against repeating old packets), and length. Networks, ports and content are invisible.
+
+### NAT traversal
+
+ESP has no ports, so a NAT for many computers cannot tell them apart. IKE notices a NAT on the way and packs ESP into **UDP 4500** (NAT-T). Therefore the firewall must let through: **UDP 500, UDP 4500, and protocol 50**.
+
+### NAT exemption: the forgotten rule
+
+The gateway usually translates everything that goes to the internet to its public address. If it also translates the packets for the tunnel, their sender no longer fits the traffic selector, and they go unencrypted to the internet or nowhere. The rule for NAT needs an exception: "not for 10.2.0.0/24".
+
+### Error messages
+
+Real messages from the lab, with `swanctl --initiate --child lan`:
+
+| Message | Phase | Meaning |
+| --- | --- | --- |
+| No answer, retransmits | 1 | Not reachable: firewall, wrong address |
+| **`NO_PROPOSAL_CHOSEN`** after `IKE_SA_INIT` | 1 | Methods do not fit |
+| **`AUTHENTICATION_FAILED`** after `IKE_AUTH` | 1 | Secret, certificate or **ID** wrong |
+| **`TS_UNACCEPTABLE`** | 2 | The networks are not mirror images. `keeping IKE_SA`: phase 1 stays |
+| `NO_PROPOSAL_CHOSEN` later | 2 | ESP method or PFS |
+| All up, `in` = 0 | Data | Firewall for ESP, NAT exemption, way back, firewall behind |
+
+**The side that refuses knows more.** For safety, it sends only a short word. In its own log stands the reason. So always ask for the log of the **other** side.
+
+## On Cisco devices
+
+A site-to-site VPN with IKEv2 and a tunnel interface, on R1:
+
+```text
+crypto ikev2 proposal PROP
+ encryption aes-gcm-256
+ prf sha384
+ group 20
+crypto ikev2 policy POL
+ proposal PROP
+crypto ikev2 keyring KEYS
+ peer R2
+  address 198.51.100.1
+  pre-shared-key LAB-SECRET
+crypto ikev2 profile IKE
+ match identity remote address 198.51.100.1 255.255.255.255
+ authentication remote pre-share
+ authentication local pre-share
+ keyring local KEYS
+crypto ipsec transform-set ESP-SET esp-gcm 256
+ mode tunnel
+crypto ipsec profile TUNNEL
+ set transform-set ESP-SET
+ set ikev2-profile IKE
+interface Tunnel0
+ ip address 10.255.0.1 255.255.255.252
+ tunnel source GigabitEthernet0/0
+ tunnel destination 198.51.100.1
+ tunnel mode ipsec ipv4
+ tunnel protection ipsec profile TUNNEL
+ip route 10.2.0.0 255.255.255.0 Tunnel0
+```
+
+Read it in blocks: methods for phase 1; when to use them; the secret; who the other side is and how to prove; **transform set** = methods for phase 2; both together in a profile; the tunnel interface uses it; and a normal route into the tunnel.
+
+| Command | Shows |
+| --- | --- |
+| `show crypto ikev2 sa` | Phase 1. Good: `READY` |
+| `show crypto isakmp sa` | Phase 1 for IKEv1. Good: `QM_IDLE` |
+| `show crypto ipsec sa` | Phase 2. Look at `#pkts encaps` (packed) and `#pkts decaps` (unpacked) |
+
+`encaps` grows and `decaps` does not: your packets go out, nothing comes back.
+
+Older configurations use a **crypto map** on the interface with an access list for the networks. Remote access from Cisco is called Secure Client (earlier AnyConnect), mostly over TLS. **GRE over IPsec** and **DMVPN** (many branches build direct tunnels among each other) carry routing protocols; see tunnels and overlays.
+
+## OpenVPN
+
+OpenVPN uses **TLS**, as in the browser, and runs as a normal program.
+
+| | WireGuard | IPsec | OpenVPN |
+| --- | --- | --- | --- |
+| Way | UDP, one port | UDP 500, 4500, ESP | UDP **1194**, or **TCP 443** |
+| Proof | Keys | Secret, certificates, EAP | Certificates, user and password, MFA |
+| Speed | Very high | Very high (hardware) | Lower; since 2.7, much better with the kernel module DCO |
+| Strength | Simple | Everybody speaks it, built into systems | Gets through almost every firewall, sends routes and DNS to the client |
+| Weakness | No users, only UDP | Complicated | Many options |
+
+The server in the lab:
+
+```text
+port 1194
+proto udp
+dev tun0
+topology subnet
+server 10.98.0.0 255.255.255.0
+push "route 10.1.0.0 255.255.255.0"
+ca root.pem
+cert vpn.chain.pem
+key vpn.key
+dh none
+remote-cert-tls client
+data-ciphers AES-256-GCM:CHACHA20-POLY1305
+keepalive 10 60
+```
+
+| Line | Meaning |
+| --- | --- |
+| `dev tun0` | **tun** = layer 3, IP packets. **tap** = layer 2, whole Ethernet frames |
+| `topology subnet`, `server ...` | One common network, addresses for the clients come from here |
+| `push "route ..."` | Tell the client: this network goes through the tunnel. `push "redirect-gateway def1"` = full tunnel |
+| `ca`, `cert`, `key` | As on the page [Certificates](/networking/28-certificates/) |
+| `dh none` | Only modern key exchange with elliptic curves |
+| `remote-cert-tls client` | Accept only certificates for clients |
+| `data-ciphers` | Allowed methods |
+| `keepalive 10 60` | Ask every 10 s, after 60 s without an answer, start again |
+
+The client has `client`, `remote 203.0.113.1 1194`, `nobind` (no fixed own port), and very important: `remote-cert-tls server` and `verify-x509-name vpn.shop.example name`. Without these, any other client with a valid certificate could play the server.
+
+The last line of the log at success:
+
+```text
+Initialization Sequence Completed
+```
+
+And the routes that came from the server:
+
+```console
+$ ip route
+default via 192.0.2.254 dev eth0
+10.1.0.0/24 via 10.98.0.1 dev tun0 metric 200
+10.98.0.0/24 dev tun0 proto kernel scope link src 10.98.0.2
+192.0.2.0/24 dev eth0 proto kernel scope link src 192.0.2.10
+```
+
+**TCP only in an emergency.** TCP in TCP: when a packet is lost, both repeat at the same time, and the connection crawls.
+
+**Other names** for exams: **PPTP** (old, broken, never use), **L2TP/IPsec** (L2TP does not encrypt, IPsec does it), **SSTP** (Microsoft, over TLS), **always-on VPN**.
+
+## Worked example
+
+**Problem:** "The tunnel to the partner company is up, says the firewall. But their server 10.2.0.10 does not answer."
+
+1. `swanctl --list-sas`: phase 1 ESTABLISHED, `lan` INSTALLED. `out 8400 bytes, 100 packets`, `in 0 bytes`. We send, nothing comes back.
+2. Do our packets arrive? The partner looks at his side: `in 100 packets`, `out 0`. So the tunnel is **good in both directions**. The fault lies behind his gateway.
+3. Is the server alive? Yes, from his own network.
+4. The way back: his server has another router as its default gateway, and that one does not know 10.1.0.0/24.
+5. A route there: `10.1.0.0/24` via the VPN gateway. It works.
+6. **Remember:** the four counters (in and out, on both sides) show the place of the fault in one minute.
+
+## Demo lab
+
+In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. Needed: `sudo apt install charon-systemd strongswan-swanctl openvpn`. In the lab, `sudo ./swan NODE ...` is the command `swanctl` of a node. The setup takes about 20 seconds.
+
+1. `sudo ./34-ipsec-and-openvpn/setup.sh`
+2. `sudo ./swan gw1 --list-sas`: empty. The tunnel starts only with the first packet.
+3. In a second terminal: `on isp tcpdump -ni one`.
+4. `on pc1 ping -c 3 10.2.0.10`. The first ping is lost: during this time, the tunnel is built. Follow the messages in tcpdump: init, auth, ESP.
+5. Again `sudo ./swan gw1 --list-sas`. Read every line.
+6. `on gw1 ip route` and `on gw1 ip xfrm policy`: where is the tunnel?
+7. **OpenVPN:** `sudo ./34-ipsec-and-openvpn/openvpn.sh`, then `on laptop curl http://10.1.0.10/` and `on laptop ip route`. The log: `journalctl -u netlab-openvpn-client -o cat | tail`.
+8. `sudo ./34-ipsec-and-openvpn/teardown.sh`
+
+## Exercises
+
+**Recall**
+
+1. Which part encrypts: AH or ESP?
+2. Which ports and protocols must a firewall let through for IPsec?
+3. What is agreed in phase 1, what in phase 2?
+
+**Apply**
+
+4. Write the two `ts` lines for a gateway with 172.16.5.0/24 at home and 192.168.80.0/22 at the partner. And the lines of the partner.
+5. Is this proposal good: `3des-sha1-modp1024`?
+6. Which line in OpenVPN gives the client a DNS server? (Search in `man openvpn` for `dhcp-option`.)
+
+**Troubleshoot**
+
+7. `received AUTHENTICATION_FAILED`, but the secret is certainly the same. What else?
+8. The tunnel works for exactly one hour, then it stops until somebody restarts it. Why?
+9. `#pkts encaps: 500`, `#pkts decaps: 0`. What do you know?
+
+**Design**
+
+10. WireGuard, IPsec or OpenVPN for: (a) partner with a firewall from another vendor, (b) 30 own Linux servers, (c) sales people in hotels where only web is allowed?
+11. A PSK of six letters for five partners, the same one. Two problems?
+12. A tunnel for the most important branch must not fail. What do you plan?
+
+<details>
+<summary>Solutions</summary>
+
+1. ESP.
+2. UDP 500, UDP 4500, IP protocol 50 (ESP).
+3. Phase 1: who are you, and a safe channel for talking. Phase 2: keys and networks for the data.
+4. Here: `local_ts = 172.16.5.0/24`, `remote_ts = 192.168.80.0/22`. There: exactly swapped.
+5. No, all three parts are out of date.
+6. `push "dhcp-option DNS 10.1.0.53"`.
+7. The ID: for example, behind a NAT, the private address is sent as the ID, but the public one is expected.
+8. The renewal fails: different PFS or lifetimes.
+9. You pack and send, nothing comes back: other side, firewall for ESP, way back there.
+10. (a) IPsec, (b) WireGuard, (c) OpenVPN over TCP 443.
+11. It can be guessed (long random ones are needed), and each partner can pretend to be another one.
+12. Two lines from two providers, two gateways, two tunnels with BGP or OSPF over them.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 20 minutes for all three. Run `setup.sh`. Then one after the other: `sudo ./34-ipsec-and-openvpn/break.sh 1`, `2` and `3`. After each one, find and repair the fault in `/etc/netns/gw2/swanctl/swanctl.conf`, then load it: `sudo ./swan gw2 --load-all`.
+
+**What the users report:** always the same: "pc1 cannot reach 10.2.0.10." You may look at the configuration only at the end.
+
+<details>
+<summary>Solution</summary>
+
+Always: `sudo ./swan gw1 --initiate --child lan` and read the last lines.
+
+1. `received TS_UNACCEPTABLE notify, no CHILD_SA built`, `keeping IKE_SA`. Phase 1 is good, the networks do not fit. On gw2 stands `local_ts = 10.20.0.0/24` instead of `10.2.0.0/24`.
+2. `received NO_PROPOSAL_CHOSEN notify error`, directly after `IKE_SA_INIT`. On gw2 the methods were changed to `aes128-sha256-modp2048`. Put back `proposals = aes256gcm16-prfsha384-ecp384`.
+3. `received AUTHENTICATION_FAILED notify error`. The proposals fitted (`selected proposal: ...`), the proof did not: another secret on gw2.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? Which part of IPsec encrypts the data?
+- AH
++ ESP
+- IKE
+! AH protects only against changes. IKE agrees on the keys.
+
+? Which UDP port does IKE use at the start? Type the number.
+= 500
+! With NAT traversal, 4500.
+
+? Which mode packs the whole packet, with a new IP header?
++ Tunnel mode
+- Transport mode
+- Aggressive mode
+! Usual between two networks.
+
+? The message is TS_UNACCEPTABLE. What is wrong?
+- The secret
+- The encryption method
++ The networks of the two sides do not fit together
+! Traffic selectors must be mirror images.
+
+? The message is NO_PROPOSAL_CHOSEN right at the start. What do you compare?
++ Encryption, hash and group on both sides
+- The routes
+- The certificates
+! There must be at least one common set.
+
+? Which IP protocol number does ESP have? Type the number.
+= 50
+! AH is 51.
+
+? Which VPN gets through a firewall that allows only TCP 443?
+- WireGuard
+- IPsec
++ OpenVPN
+! `proto tcp`, `port 443`.
+
+? What is dead peer detection for?
++ To notice that the other side is gone, and build the tunnel again
+- To find attackers
+- To count packets
+! Otherwise packets would go into nothing until the end of the lifetime.
+
+? On Cisco, "show crypto ipsec sa" shows encaps growing, decaps 0. What does it mean?
+- The tunnel is perfect
++ We send, but nothing comes back
+- Phase 1 has failed
+! Look at the other side.
+
+? L2TP is used together with IPsec. Why?
+- L2TP is too fast
++ L2TP itself does not encrypt
+- IPsec cannot make tunnels
+! L2TP makes the tunnel, IPsec protects it.
+```
+
+## Common mistakes
+
+- **Agreeing by phone.** Send each other a table: addresses, IDs, methods, groups, lifetimes, networks, PFS.
+- **Forgetting the NAT exemption.**
+- **Opening only UDP 500.** Then the handshake starts and stops at 4500.
+- **Testing from the gateway itself.** Its sender address is the public one and does not fit the selector. Test from a computer inside, or with `ping -I`.
+- **Overlapping networks** on both sides.
+- **MTU:** ESP costs 50 to 80 bytes. Limit the MSS, on Cisco `ip tcp adjust-mss 1360`.
+
+## In production
+
+- **Clouds:** VPN gateways of AWS, Azure and Google are IPsec with IKEv2 and BGP, always with **two** tunnels. Set up both.
+- **Phones and Windows** have IKEv2 built in, no extra program needed.
+- **MACsec** (802.1AE) encrypts one cable at layer 2: between two switches or data centres.
+- **Monitoring:** not only "phase 1 up" but a ping through the tunnel.
+
+## Oral questions
+
+1. *What happens from the first ping until the tunnel works?* Strong answer: policy, IKE init, auth, child SA, ESP, why the first ping is lost. ([Mental model](#mental-model))
+2. *Phase 1 is up, phase 2 is not. What do you check?* Strong answer: selectors, ESP proposal, PFS, log of the other side. ([Error messages](#error-messages))
+3. *Why does IPsec need NAT traversal?* Strong answer: ESP without ports, UDP 4500, recognition. ([NAT traversal](#nat-traversal))
+4. *Compare WireGuard, IPsec and OpenVPN.* Strong answer: way, proof, compatibility, one use for each. ([OpenVPN](#openvpn))
+5. *How do you find the place of a fault with the packet counters?* Strong answer: in and out on both sides. ([Worked example](#worked-example))
+
+## Cheat sheet
+
+| Command | Meaning |
+| --- | --- |
+| `swanctl --load-all` | Load configuration |
+| `swanctl --list-conns`, `--list-sas` | Configured, active |
+| `swanctl --initiate --child lan` | Build now, with messages |
+| `swanctl --terminate --ike office` | Tear down |
+| `ip xfrm state`, `ip xfrm policy` | In the kernel |
+| `tcpdump -ni wan 'udp port 500 or udp port 4500 or esp'` | On the cable |
+
+| Number | What |
+| --- | --- |
+| UDP 500, UDP 4500 | IKE, NAT-T |
+| Protocol 50, 51 | ESP, AH |
+| UDP 1194 | OpenVPN |
+| UDP 1701, TCP 1723 | L2TP, PPTP |
+
+## Primary sources
+
+- [RFC 7296: IKEv2](https://www.rfc-editor.org/rfc/rfc7296), [RFC 4301: architecture](https://www.rfc-editor.org/rfc/rfc4301), [RFC 4303: ESP](https://www.rfc-editor.org/rfc/rfc4303)
+- [strongSwan: swanctl.conf](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html)
+- [NIST SP 800-77: guide to IPsec VPNs](https://csrc.nist.gov/pubs/sp/800/77/r1/final)
+- `man openvpn`, [OpenVPN: source code and documentation](https://github.com/OpenVPN/openvpn)

@@ -82,3 +82,17 @@ Find the lowest layer that is broken, repair it, and then go up.
 | [NAT](/networking/23-nat/) | Source and destination NAT, PAT, connection table, hairpin, CGNAT, NAT64 |
 | [Time, logs and monitoring](/networking/24-monitoring/) | NTP, SNMP, syslog, flow data, port mirroring, alarms |
 | [Mail, files and other services](/networking/25-mail-and-files/) | SMTP, SPF, DKIM, DMARC, FTP, TFTP, SMB, LDAP, SIP, the port table |
+
+### Web, security and VPN
+
+| Page | What it covers |
+| --- | --- |
+| [HTTP](/networking/26-http/) | Requests, status codes, headers, caches, HTTP/2 and HTTP/3, reverse proxies, `curl` |
+| [TLS](/networking/27-tls/) | Encryption, the handshake, SNI, versions, finding faults with `openssl` |
+| [Certificates](/networking/28-certificates/) | CAs, chains, an own CA, Let's Encrypt, mTLS, revocation |
+| [Load balancing](/networking/29-load-balancing/) | Layer 4 and 7, algorithms, health checks, sessions, draining, CDN |
+| [Firewalls and ACLs](/networking/30-firewalls-and-acls/) | Zones, screened subnet, nftables on a router, Cisco access lists, wildcard masks |
+| [Local attacks and 802.1X](/networking/31-local-attacks/) | ARP spoofing, port security, DHCP snooping, DAI, RADIUS, TACACS+ |
+| [Network defence](/networking/32-network-defence/) | Risk, scans, DDoS, IDS and IPS, segmentation, zero trust, SASE, laws |
+| [VPN and WireGuard](/networking/33-wireguard/) | Remote access, site-to-site, keys, AllowedIPs, silent faults |
+| [IPsec and OpenVPN](/networking/34-ipsec-and-openvpn/) | IKEv2, ESP, phases, traffic selectors, strongSwan, Cisco, OpenVPN |

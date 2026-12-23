@@ -279,7 +279,7 @@ Server: SimpleHTTP/0.6 Python/3.14.4
 | `-z conv,tcp` | Statistics: all TCP conversations. In both directions the number of frames and bytes, when it began, and how many seconds it lasted |
 | `-z follow,tcp,ascii,0` | The content of connection number 0 as text. `76` and `185` are the lengths of the parts |
 
-**With encryption, you see less.** In HTTPS, the capture shows addresses, ports, times, sizes and usually the name of the server, but not the pages. TLS shows how to decrypt your **own** test traffic.
+**With encryption, you see less.** In HTTPS, the capture shows addresses, ports, times, sizes and usually the name of the server, but not the pages. [TLS](/networking/27-tls/) shows how to decrypt your **own** test traffic.
 
 ### Where do you put the camera?
 

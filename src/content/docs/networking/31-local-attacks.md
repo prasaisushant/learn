@@ -1,0 +1,555 @@
+---
+title: Attacks on the local network
+description: ARP spoofing, MAC flooding, rogue DHCP and access points, VLAN hopping, and the defences port security, DHCP snooping, DAI, RA guard and 802.1X with RADIUS and TACACS+.
+sidebar:
+  label: Local attacks and 802.1X
+  order: 31
+---
+
+*Tested on Ubuntu 26.04.1 LTS with dsniff 2.5 and nftables. The Cisco parts come from the documentation of Cisco. We did not run them.*
+
+## Why this matters
+
+The firewall to the internet is expensive and good. Then a visitor plugs a small computer into the socket of the meeting room. He is **inside**. No firewall sees him. The basics of the local network (ARP, DHCP, Ethernet) are from a time when everybody trusted everybody: each answer is believed, no matter who sends it.
+
+This page shows the attacks in a closed lab, so that you recognize them and can switch on the protection of the switch. **Use them only in your own lab.** In a foreign network without permission in writing, this is a crime in most countries.
+
+## Objectives
+
+After this page you can:
+
+- explain and recognize ARP spoofing, MAC flooding, rogue DHCP, evil twin and VLAN hopping
+- say which protection helps against which attack
+- configure port security, DHCP snooping and DAI, and bring a blocked port back
+- explain 802.1X with its three roles
+- compare RADIUS and TACACS+ and explain AAA
+
+## Prerequisites
+
+- [Ethernet and ARP](/networking/06-ethernet-and-arp/)
+- [VLANs](/networking/11-vlans/)
+- [DHCP](/networking/20-dhcp/)
+- [IPv6](/networking/13-ipv6/) for router advertisements
+
+## Mental model
+
+A **house with flats**. The street door is well locked. But inside:
+
+- The name plates at the letter boxes are pieces of paper. Anybody can stick his name over yours (**ARP spoofing**).
+- Someone sits down at the entrance and says "I am the caretaker, please follow me" (**rogue DHCP**).
+- The protection: the caretaker, the switch, knows who has moved in where (**DHCP snooping**), compares every plate with his book (**DAI**), and looks at the ID card before he opens a flat (**802.1X**).
+
+```mermaid
+flowchart LR
+  pc["pc<br/>10.1.0.10<br/>MAC ...:01"] ---|"port1"| sw1["sw1"]
+  server["server<br/>10.1.0.80<br/>MAC ...:03"] ---|"port2"| sw1
+  r1["r1<br/>10.1.0.1"] ---|"port3"| sw1
+  attacker["attacker<br/>10.1.0.66<br/>MAC ...:07"] ---|"port4"| sw1
+```
+
+## In depth
+
+### ARP spoofing
+
+ARP asks: "Who has 10.1.0.80?" Everybody may answer, and even without a question. So the attacker simply says to the pc again and again: "10.1.0.80 is **me**."
+
+Before and after, in the lab:
+
+```console
+$ ip neigh
+10.1.0.80 dev eth0 lladdr 02:00:00:00:00:03 REACHABLE
+$ curl http://10.1.0.80/
+hello from server
+```
+
+```console
+$ ip neigh
+10.1.0.80 dev eth0 lladdr 02:00:00:00:00:07 REACHABLE
+10.1.0.66 dev eth0 lladdr 02:00:00:00:00:07 DELAY
+$ curl http://10.1.0.80/
+hello from server, please enter your password again
+```
+
+`lladdr` is the MAC address. It has changed from `:03` to `:07`. And two addresses have the **same** MAC: this is the most important sign.
+
+On the cable:
+
+```console
+09:23:15.207621 02:00:00:00:00:07 > 02:00:00:00:00:01, ethertype ARP (0x0806), length 42: Reply 10.1.0.80 is-at 02:00:00:00:00:07, length 28
+```
+
+From MAC `:07` to the pc: "10.1.0.80 is at `:07`". There was no question before.
+
+The attacker is now **on path** (also called man in the middle): everything goes through him. He can read, change, or throw away. If he does the same for the default gateway, he has the whole internet traffic of the pc.
+
+**What helps?**
+
+1. **Encryption:** with TLS or SSH, he sees only noise, and the pc warns about the false certificate. This works in every network.
+2. **DAI** on the switch, see below.
+3. Fixed entries (`ip neigh replace 10.1.0.80 lladdr 02:00:00:00:00:03 dev eth0 nud permanent`): only for a few very important devices.
+
+An honest cause for the same sign is **two devices with the same address**. `arping -D -I eth0 10.1.0.80` asks if anybody uses this address.
+
+### MAC flooding
+
+The switch learns: "MAC X is at port 4", in a table with limited space. The attacker sends thousands of frames with invented senders. When the table is full, the switch does not find the real addresses any more and sends their frames out of **all** ports. The switch becomes a hub, and the attacker hears everything.
+
+In the lab, three seconds of the tool `macof` filled the table from 24 to 1019 entries (`bridge fdb show br br0 | wc -l`).
+
+**What helps: port security.** One port gets one or two MAC addresses, not a thousand.
+
+### Rogue DHCP and starvation
+
+- **Rogue DHCP server:** a second server answers faster and gives out a wrong gateway or a wrong DNS server. Often it is not even an attack but a home router that somebody brought along.
+- **DHCP starvation:** ask with thousands of invented MAC addresses until the pool is empty. Then come with an own server.
+
+**What helps: DHCP snooping.**
+
+The same with IPv6: **false router advertisements**. One packet is enough, and all computers take the attacker as the gateway, even in networks where nobody uses IPv6 on purpose. **What helps: RA guard.**
+
+### VLAN hopping
+
+Get from VLAN 10 to VLAN 20, although no router allows it:
+
+1. **Switch spoofing:** the attacker pretends to be a switch, and the port becomes a trunk by itself (DTP). Then he has **all** VLANs. Protection: `switchport mode access`, `switchport nonegotiate`.
+2. **Double tagging:** he packs **two** VLAN tags around the frame. The first switch takes the outer one away, because it is the native VLAN, and sends the rest over the trunk. The next switch sees the inner tag: VLAN 20. Only one direction works. Protection: a native VLAN that nobody uses.
+
+### Attacks on wireless
+
+- **Rogue access point:** a foreign or forbidden AP hangs in your network. An employee wanted better reception.
+- **Evil twin:** a false AP with the **same name** as yours. The phones connect to the stronger signal. Protection: WPA3 or 802.1X with a check of the certificate, and wireless systems that search for foreign senders (WIDS).
+- **Deauthentication:** throw people out with false "goodbye" frames. Protection: protected management frames (802.11w).
+
+### Attacks on people
+
+The cheapest attack needs no technology. Exams ask for the names:
+
+| Name | What happens |
+| --- | --- |
+| **Phishing** | False mail with a link. **Spear phishing**: made for one person. **Vishing**: by phone. **Smishing**: by SMS |
+| **Shoulder surfing** | Look over the shoulder at the password |
+| **Dumpster diving** | Search the rubbish for papers |
+| **Tailgating** | Go through the door behind somebody. (Piggybacking: with his consent) |
+| **Impersonation** | "I am from IT" |
+
+Technology helps only a little: training, second factor, shredder, doors for one person.
+
+## The protection on the switch
+
+### Port security
+
+```text
+interface GigabitEthernet0/5
+ switchport mode access
+ switchport port-security
+ switchport port-security maximum 2
+ switchport port-security mac-address sticky
+ switchport port-security violation shutdown
+```
+
+| Line | Meaning |
+| --- | --- |
+| `port-security` | Switch it on. Without this line, all the others have no effect |
+| `maximum 2` | At most two MAC addresses (phone and pc). Default: 1 |
+| `mac-address sticky` | Learn the first ones and write them into the configuration |
+| `violation ...` | What happens to the third one |
+
+| Violation | Drops the frames | Counts and reports | Closes the port |
+| --- | --- | --- | --- |
+| **protect** | Yes | No | No |
+| **restrict** | Yes | **Yes** | No |
+| **shutdown** (default) | Yes | Yes | **Yes: err-disabled** |
+
+```text
+SW1# show port-security interface GigabitEthernet0/5
+Port Security              : Enabled
+Port Status                : Secure-shutdown
+Violation Mode             : Shutdown
+Aging Time                 : 0 mins
+Aging Type                 : Absolute
+SecureStatic Address Aging : Disabled
+Maximum MAC Addresses      : 2
+Total MAC Addresses        : 2
+Configured MAC Addresses   : 0
+Sticky MAC Addresses       : 2
+Last Source Address:Vlan   : 0200.0000.0007:10
+Security Violation Count   : 1
+```
+
+On or off; state (`Secure-up` = good, `Secure-shutdown` = closed); reaction; whether learned addresses expire (three lines, 0 = never); allowed, present, typed in, learned by sticky; **the last sender and its VLAN**: here you find the culprit; number of violations.
+
+**Bring it back:** first remove the cause, then `shutdown` and `no shutdown` on the interface. Or automatically: `errdisable recovery cause psecure-violation` and `errdisable recovery interval 300`.
+
+### DHCP snooping
+
+The switch divides its ports:
+
+- **Trusted:** here is the DHCP server or the way to it (uplink).
+- **Untrusted:** all others. Offers from a server are thrown away here.
+
+It also writes a book: which MAC got which address, at which port, in which VLAN. This **binding table** is the base for the next two protections.
+
+```text
+ip dhcp snooping
+ip dhcp snooping vlan 10
+interface GigabitEthernet0/24
+ ip dhcp snooping trust
+interface range GigabitEthernet0/1 - 20
+ ip dhcp snooping limit rate 10
+```
+
+On globally; for VLAN 10; the uplink is trusted; the others may send 10 DHCP packets per second (against starvation).
+
+```text
+SW1# show ip dhcp snooping binding
+MacAddress          IpAddress        Lease(sec)  Type           VLAN  Interface
+------------------  ---------------  ----------  -------------  ----  --------------------
+02:00:00:00:00:01   10.1.0.10        85012       dhcp-snooping  10    GigabitEthernet0/1
+Total number of bindings: 1
+```
+
+MAC, address, rest of the lease in seconds, how learned, VLAN, port.
+
+**The classic error:** the `trust` at the uplink is missing. Then nobody gets an address. Another one: the switch adds "option 82" (at which port the client is), and a DHCP server on a Cisco router refuses it: `no ip dhcp snooping information option`.
+
+### DAI: dynamic ARP inspection
+
+Every ARP packet from an untrusted port is compared with the book. "10.1.0.80 is at `:07`"? The book says something else: away with it.
+
+```text
+ip arp inspection vlan 10
+interface GigabitEthernet0/24
+ ip arp inspection trust
+```
+
+**DAI needs DHCP snooping.** Devices with a **static** address are not in the book. For them, write an ARP access list:
+
+```text
+arp access-list STATIC
+ permit ip host 10.1.0.80 mac host 0200.0000.0003
+ip arp inspection filter STATIC vlan 10
+```
+
+`show ip arp inspection` counts forwarded and dropped packets.
+
+**IP source guard** (`ip verify source` on the port) does the same for all IP packets: only the address from the book may send.
+
+### RA guard, storm control and the rest
+
+```text
+ipv6 nd raguard policy HOSTS
+ device-role host
+interface GigabitEthernet0/5
+ ipv6 nd raguard attach-policy HOSTS
+ storm-control broadcast level 5.00
+ storm-control action shutdown
+```
+
+`device-role host`: there is a computer here, so no router advertisements. **Storm control:** if broadcasts take more than 5 % of the bandwidth, drop the rest or close the port.
+
+| Attack | Protection |
+| --- | --- |
+| ARP spoofing | DAI, encryption |
+| MAC flooding | Port security |
+| Rogue DHCP, starvation | DHCP snooping, rate limit |
+| False IPv6 router | RA guard |
+| VLAN hopping | Access mode, nonegotiate, unused native VLAN |
+| False switch as root | BPDU guard, root guard ([page 12](/networking/12-loops-and-bundles/)) |
+| Foreign device | 802.1X, closed unused ports |
+| Broadcast storm | Storm control, spanning tree |
+
+**Hardening of every switch:** unused ports `shutdown` and in an empty VLAN, no default passwords, SSH instead of Telnet, own management network, current software, `no cdp enable` towards strangers.
+
+### The same on Linux
+
+A Linux bridge can do it too, with nftables on the table `bridge`:
+
+```text
+table bridge guard {
+  chain prerouting {
+    type filter hook prerouting priority 0;
+    iifname "port4" arp saddr ip != 10.1.0.66 log prefix "arp guard: " drop
+    iifname "port4" arp saddr ether != 02:00:00:00:00:07 drop
+    iifname "port4" udp sport 67 drop
+  }
+}
+```
+
+At port4: ARP packets that claim another IP or another MAC address are dropped, and DHCP answers (source port 67) too. After this, in our lab the pc got the real server back within seconds. Virtualization platforms and clouds do exactly this: that is why ARP spoofing does not work between machines in a cloud.
+
+## 802.1X: the ID card at the socket
+
+Port security knows only MAC addresses, and these can be copied in one second (`ip link set eth0 address ...`). **MAC filtering** in wireless networks has the same weakness. 802.1X asks for a real proof: a certificate or a password.
+
+```mermaid
+sequenceDiagram
+  participant P as Supplicant: the pc
+  participant S as Authenticator: the switch or AP
+  participant R as Authentication server: RADIUS
+  S->>P: Who are you? (EAPOL)
+  P->>S: anna
+  S->>R: Access-Request: anna
+  R->>P: Challenge and proof (EAP, through the switch)
+  P->>R: Answer
+  R->>S: Access-Accept, VLAN 10
+  S->>P: The port is open
+```
+
+| Role | Who | Task |
+| --- | --- | --- |
+| **Supplicant** | Computer, phone | Proves who it is |
+| **Authenticator** | Switch, access point | The doorman. Does not decide anything himself, only passes it on. Until then, only **EAPOL** goes through the port |
+| **Authentication server** | RADIUS server | Decides, and can give a VLAN or an access list |
+
+**EAP** is the frame for different proofs: **EAP-TLS** (certificates on both sides, the best), **PEAP** and **EAP-TTLS** (password in a TLS tunnel). With PEAP, the client **must** check the certificate of the server, otherwise the evil twin collects the passwords.
+
+Devices that cannot do it (printers) come in by **MAB**: MAC authentication bypass, only by MAC address, in a poor VLAN.
+
+```text
+aaa new-model
+radius server RAD1
+ address ipv4 10.9.0.5 auth-port 1812 acct-port 1813
+ key LAB-SECRET
+aaa authentication dot1x default group radius
+dot1x system-auth-control
+interface GigabitEthernet0/5
+ switchport mode access
+ authentication port-control auto
+ dot1x pae authenticator
+```
+
+Switch on AAA; describe the server with address, two ports and shared secret; ask this server for 802.1X; switch it on globally; and per port: open only after a success (`auto`), and play the role of the authenticator.
+
+**NAC** (network access control) goes further: is the virus scanner up to date, is the disk encrypted? If not: quarantine network.
+
+## AAA, RADIUS and TACACS+
+
+**AAA** are three questions:
+
+- **Authentication:** who are you?
+- **Authorization:** what may you do?
+- **Accounting:** what did you do?
+
+| | **RADIUS** | **TACACS+** |
+| --- | --- | --- |
+| Transport | **UDP 1812** (accounting 1813) | **TCP 49** |
+| Encrypts | Only the password | The **whole** content |
+| The three A | Authentication and authorization together | **Separated**: each command can be checked |
+| Origin | Open standard | Cisco, today described in an RFC |
+| Typical for | **Users**: wireless, VPN, 802.1X | **Administrators** on devices |
+
+Login of the administrators on a Cisco device:
+
+```text
+aaa new-model
+username rescue privilege 15 algorithm-type scrypt secret VeryLong
+tacacs server TAC1
+ address ipv4 10.9.0.6
+ key LAB-SECRET
+aaa authentication login default group tacacs+ local
+aaa authorization exec default group tacacs+ local
+```
+
+`group tacacs+ local`: first the server, and **if it does not answer**, the local users. If the server says no, it is no. Without `local`, you lock yourself out when the server is dead.
+
+Related words: **LDAP** (directory with users), **Kerberos** (tickets), **SAML** and OIDC (login for websites, **SSO** = log in once for everything), **MFA** (more than one kind of proof: something you know, you have, you are), **RBAC** (rights by role), **least privilege** (only as much as needed).
+
+## Worked example
+
+**Problem:** "Since 9 o'clock, some people in the office get a certificate warning on all pages. Others have no problem."
+
+1. **Only some, all pages:** so it is something near them, not a website.
+2. On an affected pc: `ip route`: gateway 10.1.0.1. `ip neigh`: `10.1.0.1 lladdr 02:00:00:00:00:07`. And `10.1.0.66` has the same MAC. ARP spoofing, or a wrong device.
+3. On the switch, search the port: `show mac address-table address 0200.0000.0007`: Gi0/14, the meeting room.
+4. **Close the port**, note time and MAC. Do not simply pull the cable and throw the device away: it is evidence. Inform the security team.
+5. **Clean up:** the neighbour tables correct themselves within a minute, or `ip neigh flush dev eth0`.
+6. **Consequences:** who typed a password in spite of the warning must change it.
+7. **Prevent it:** DHCP snooping and DAI, unused sockets off, 802.1X.
+
+## Demo lab
+
+In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. The tool `arpspoof` comes with `sudo apt install dsniff`. Everything stays inside your machine.
+
+1. `sudo ./31-local-attacks/setup.sh`
+2. `on pc curl http://10.1.0.80/`, `on pc ip neigh`. Write down the MAC of the server.
+3. In a second terminal: `on pc tcpdump -ni eth0 -e arp` (`-e` shows MAC addresses).
+4. **The attack:** `sudo ./31-local-attacks/break.sh`. It starts `arpspoof` in both directions and a false web page.
+5. Again `curl` and `ip neigh`. What has changed? What do you see in tcpdump?
+6. **The defence:** save the table `bridge guard` from above as `guard.nft`, then `on sw1 nft -f guard.nft`. Wait some seconds, then `on pc curl http://10.1.0.80/` again. Look at `sudo dmesg | grep 'arp guard'` (if nothing appears: `sudo sysctl net.netfilter.nf_log_all_netns=1`).
+7. **MAC flooding:** `on sw1 bridge fdb show br br0 | wc -l`, then `on attacker timeout 3 macof -i eth0 -n 2000`, count again.
+8. **Limit the learning:** `on sw1 ip link set br0 type bridge fdb_max_learned 50` and `on sw1 bridge fdb flush dev br0 dynamic`. Flood again and count.
+9. `sudo ./31-local-attacks/teardown.sh`
+
+## Exercises
+
+**Recall**
+
+1. Which sign in `ip neigh` shows ARP spoofing?
+2. Name the three roles in 802.1X.
+3. What do "protect", "restrict" and "shutdown" do?
+
+**Apply**
+
+4. Write the lines for port security: one address, port must stay open, but report.
+5. Which ports are trusted for DHCP snooping, on a switch with 20 pcs, one printer, one uplink to the core with the DHCP server?
+6. Read: `aaa authentication login default group radius local`. What happens if the server does not answer, and what if the password is wrong?
+
+**Troubleshoot**
+
+7. After switching on DHCP snooping, nobody gets an address. First suspicion?
+8. After switching on DAI, only the printer with a fixed address is unreachable. Why?
+9. A port is `err-disabled`. Write down the steps.
+
+**Design**
+
+10. Protect a meeting room with four sockets where guests come and go.
+11. Why is MAC filtering no real protection? What do you take instead?
+12. RADIUS or TACACS+ for (a) wireless of 500 employees, (b) administrators of 200 switches?
+
+<details>
+<summary>Solutions</summary>
+
+1. Two IP addresses with the same MAC, or the MAC of the gateway changes.
+2. Supplicant, authenticator, authentication server.
+3. All drop. Restrict also counts and reports, shutdown also closes the port.
+4. `switchport port-security`, `switchport port-security maximum 1`, `switchport port-security violation restrict`.
+5. Only the uplink.
+6. No answer: the local users count. Wrong password: refused, the local list is not asked.
+7. The uplink is not trusted.
+8. It is not in the binding table, because it never asked DHCP. ARP access list.
+9. Find the cause (`show port-security interface`, `show interfaces status err-disabled`), remove it, `shutdown`, `no shutdown`, watch.
+10. 802.1X, without success a guest VLAN with internet only; DHCP snooping, DAI; sockets off if the room is empty.
+11. MAC addresses can be seen and copied. 802.1X with certificates.
+12. (a) RADIUS, (b) TACACS+.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes. Run `setup.sh`, then `break.sh`. Behave as if you did not know what the script does.
+
+**What the users report:** "The server suddenly asks for my password again. The page looks strange." You may use every node, but first only `pc` and `sw1`. Find the guilty **port**, stop the effect on the switch, and bring back the pc.
+
+<details>
+<summary>Solution</summary>
+
+1. `on pc ip neigh`: 10.1.0.80 has the MAC `02:00:00:00:00:07`. Before, it was `:03`.
+2. `on sw1 bridge fdb show br br0 | grep 02:00:00:00:00:07`: `dev port4`.
+3. Close it: `on sw1 ip link set port4 down`.
+4. `on pc ip neigh flush dev eth0`, then `on pc curl http://10.1.0.80/`: `hello from server`.
+5. The lasting way: the table `bridge guard`, for all ports with users.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? What does an attacker do in ARP spoofing?
++ He claims that the IP address of another device belongs to his MAC address
+- He fills the table of the switch
+- He guesses the password of the switch
+! And everybody believes it.
+
+? Which protection compares ARP packets with the binding table? Type the abbreviation.
+~ dai
+! Dynamic ARP inspection. It needs DHCP snooping.
+
+? Which port must be trusted for DHCP snooping?
+- All ports with computers
++ The port towards the DHCP server
+- None
+! Without it, nobody gets an address.
+
+? What is the default reaction of port security to a foreign MAC address?
+- protect
+- restrict
++ shutdown
+! The port becomes err-disabled.
+
+? What helps against MAC flooding?
++ Port security
+- RA guard
+- A native VLAN
+! It limits the number of addresses per port.
+
+? How do you call the switch in 802.1X?
+- Supplicant
++ Authenticator
+- Authentication server
+! It passes the messages on and opens the port.
+
+? Which protocol encrypts the whole content and uses TCP 49?
+- RADIUS
++ TACACS+
+- LDAP
+! Typical for the login of administrators.
+
+? Which UDP port does RADIUS use for authentication? Type the number.
+= 1812
+! 1813 is accounting.
+
+? A false access point has the same name as yours. What is this called?
++ Evil twin
+- Tailgating
+- VLAN hopping
+! Rogue AP is the general word for a foreign access point.
+
+? What protects against double tagging?
+- A longer password
++ A native VLAN that nobody uses
+- DHCP snooping
+! The trick only works from the native VLAN.
+```
+
+## Common mistakes
+
+- **Switching on DAI without DHCP snooping.** All ARP is dropped, everything stands still.
+- **Forgetting devices with static addresses.**
+- **`sticky` and then a new pc:** the port closes. Delete the old address: `clear port-security sticky interface ...`.
+- **Repairing err-disabled without looking for the cause.** In a minute it is closed again.
+- **"We are inside, so no encryption needed."** This page shows why that is wrong.
+- **RADIUS server dead and no plan for it.** Two servers, and a decision what happens then.
+
+## In production
+
+- **Order of introduction:** first snooping only watching for some weeks, build the table, then DAI. 802.1X first in "monitor mode" (open, but logging).
+- **Clouds and virtualization:** the platform checks source addresses. In VMware: "forged transmits" and "promiscuous mode" on "reject".
+- **Containers** in the same bridge network of Docker can attack each other in this way. Take away the right `NET_RAW`.
+- **Private VLANs / client isolation:** devices in the same network may only talk to the gateway. Standard in hotels.
+
+## Oral questions
+
+1. *Explain ARP spoofing, how you find it and how you prevent it.* Strong answer: unrequested answers, same MAC twice, port on the switch, DAI, TLS. ([ARP spoofing](#arp-spoofing))
+2. *How do DHCP snooping and DAI belong together?* Strong answer: trusted ports, binding table, comparison, static devices. ([The protection on the switch](#the-protection-on-the-switch))
+3. *What happens when I plug my laptop into a port with 802.1X?* Strong answer: three roles, EAPOL, EAP, RADIUS, VLAN, MAB. ([802.1X](#8021x-the-id-card-at-the-socket))
+4. *RADIUS or TACACS+?* Strong answer: transport, encryption, separation, users or admins. ([AAA](#aaa-radius-and-tacacs))
+5. *Harden a new access switch. What do you do?* Strong answer: unused ports, access mode, port security, snooping, DAI, BPDU guard, SSH, AAA. ([RA guard, storm control and the rest](#ra-guard-storm-control-and-the-rest))
+
+## Cheat sheet
+
+| Cisco | Meaning |
+| --- | --- |
+| `switchport port-security` + `maximum`, `violation` | Limit MAC addresses |
+| `show port-security interface IF` | State, last sender |
+| `ip dhcp snooping`, `... vlan 10`, `... trust` | DHCP snooping |
+| `show ip dhcp snooping binding` | The book |
+| `ip arp inspection vlan 10`, `... trust` | DAI |
+| `ipv6 nd raguard` | False IPv6 routers |
+| `storm-control broadcast level 5.00` | Limit broadcasts |
+| `show interfaces status err-disabled` | Closed ports and reason |
+
+| Linux | Meaning |
+| --- | --- |
+| `ip neigh` | Which MAC for which IP |
+| `arping -D -I eth0 IP` | Is this address used twice? |
+| `bridge fdb show br br0` | MAC table |
+| `tcpdump -ni eth0 -e arp` | ARP with MAC addresses |
+
+## Primary sources
+
+- [Cisco: Catalyst security configuration guides](https://www.cisco.com/c/en/us/support/switches/catalyst-9300-series-switches/products-installation-and-configuration-guides-list.html)
+- [RFC 826: ARP](https://www.rfc-editor.org/rfc/rfc826), [RFC 2865: RADIUS](https://www.rfc-editor.org/rfc/rfc2865), [RFC 8907: TACACS+](https://www.rfc-editor.org/rfc/rfc8907), [RFC 6105: RA guard](https://www.rfc-editor.org/rfc/rfc6105)
+- [IEEE 802.1X](https://1.ieee802.org/security/802-1x/)
+- `man arpspoof`, `man arping`, [nftables: bridge filtering](https://wiki.nftables.org/wiki-nftables/index.php/Bridge_filtering)

@@ -1,0 +1,40 @@
+flush ruleset
+
+table inet filter {
+  # Traffic that goes THROUGH the firewall
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+
+    ct state established,related accept
+    ct state invalid drop
+
+    iifname "inside" oifname "outside" accept
+    iifname "inside" oifname "dmz" tcp dport { 22, 80 } accept
+    iifname "outside" oifname "dmz" ip daddr 10.2.0.80 tcp dport 80 accept
+    iifname "dmz" oifname "inside" ip saddr 10.2.0.80 ip daddr 10.1.0.20 tcp dport 5432 accept
+
+    limit rate 5/second log prefix "fw drop: " flags all
+    counter drop
+  }
+
+  # Traffic TO the firewall itself
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    ct state established,related accept
+    iifname "lo" accept
+    icmp type echo-request limit rate 10/second accept
+    iifname "inside" ip saddr 10.1.0.10 tcp dport 22 accept
+  }
+}
+
+table ip nat {
+  chain prerouting {
+    type nat hook prerouting priority dstnat;
+    iifname "outside" ip daddr 203.0.113.50 tcp dport 80 dnat to 10.2.0.80
+  }
+  chain postrouting {
+    type nat hook postrouting priority srcnat;
+    oifname "outside" masquerade
+  }
+}

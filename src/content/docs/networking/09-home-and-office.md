@@ -144,10 +144,10 @@ Checklist when it does not work: Does the inner device have a fixed address or a
 | Word | Meaning | Danger |
 | --- | --- | --- |
 | **UPnP** | Programs may open ports in the router themselves, without asking you | Malware can do it too. Switch it off |
-| **DMZ host** in home routers | **All** ports go to one inner device | Everything on it is open to the world. Do not use it. (A real DMZ is something else: Firewalls) |
+| **DMZ host** in home routers | **All** ports go to one inner device | Everything on it is open to the world. Do not use it. (A real DMZ is something else: [Firewalls](/networking/30-firewalls-and-acls/)) |
 | **Dynamic DNS** (DDNS) | A name that always points to your changing address | Fine, but it makes you easy to find |
 
-**The better way: a VPN.** Open one single port for WireGuard, and reach the camera, the printer and the storage through it, as if you were at home. See WireGuard.
+**The better way: a VPN.** Open one single port for WireGuard, and reach the camera, the printer and the storage through it, as if you were at home. See [WireGuard](/networking/33-wireguard/).
 
 ### Servers and other helpers in an office
 

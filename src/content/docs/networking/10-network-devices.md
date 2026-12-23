@@ -378,7 +378,7 @@ GigabitEthernet0/2     unassigned      YES unset  administratively down down
 | down / down | No cable, other side off |
 | administratively down / down | `shutdown` is configured. Fix: `no shutdown` |
 | up / down | Layer 1 works, layer 2 not: for example a different encapsulation |
-| down / down (err-disabled) | A protection switched it off, on switches. See Local attacks |
+| down / down (err-disabled) | A protection switched it off, on switches. See [Local attacks](/networking/31-local-attacks/) |
 
 AAA with two servers, and local users as a reserve:
 

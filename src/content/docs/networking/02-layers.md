@@ -471,7 +471,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Load balancers** are sold as "layer 4" (fast, looks at ports) and "layer 7" (understands HTTP). See Load balancing.
+- **Load balancers** are sold as "layer 4" (fast, looks at ports) and "layer 7" (understands HTTP). See [Load balancing](/networking/29-load-balancing/).
 - **Containers and clouds** wrap a whole Ethernet frame into a UDP packet again. Then you see the layers twice: 2, 3, 4, and inside again 2, 3, 4, 7. See Tunnels and overlays.
 - **Incident calls:** write down for each layer "proven", "broken" or "not tested". It ends many discussions.
 

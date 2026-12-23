@@ -1,0 +1,24 @@
+flush ruleset
+
+table inet guard {
+  # Addresses that behaved badly. An entry disappears after one minute.
+  set blocked {
+    type ipv4_addr
+    flags dynamic, timeout
+    timeout 1m
+  }
+
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+
+    ip saddr @blocked counter drop
+    ct state established,related accept
+
+    # The web server is open for everybody, but nobody may open more than 20 connections per second
+    tcp dport 80 ct state new meter persource { ip saddr limit rate over 20/second burst 40 packets } counter drop
+    tcp dport 80 ct state new accept
+
+    # Nobody has a reason to touch another port. Who does it is blocked.
+    iifname "outside" add @blocked { ip saddr } log prefix "guard: " counter drop
+  }
+}

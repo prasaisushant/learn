@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# The command swanctl of one node: sudo ./swan NODE ARGUMENTS
+[ "$(id -u)" -eq 0 ] || { echo "Run with sudo" >&2; exit 1; }
+node=$1; shift
+ip netns exec "$node" sh -c 'mount --bind "/run/netlab/ipsec/$0" /run && exec swanctl "$@"' "$node" "$@" 2>&1 | grep -v "^plugin .*failed to load"
+exit "${PIPESTATUS[0]}"

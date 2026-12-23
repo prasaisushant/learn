@@ -315,9 +315,9 @@ What makes calls bad? Latency above 150 ms, jitter above 30 ms, loss above 1 %. 
 | --- | --- |
 | **Print server** | Takes print jobs: IPP (TCP 631), RAW (TCP 9100), LPD (515) |
 | **Database** | Microsoft SQL 1433, MySQL 3306, PostgreSQL 5432, Oracle 1521 |
-| **Proxy** | Fetches web pages for others. Page HTTP |
-| **Load balancer** | Divides the work. Page Load balancing |
-| **AAA server** | Checks logins: RADIUS, TACACS+. Page Defend the network |
+| **Proxy** | Fetches web pages for others. Page [HTTP](/networking/26-http/) |
+| **Load balancer** | Divides the work. Page [Load balancing](/networking/29-load-balancing/) |
+| **AAA server** | Checks logins: RADIUS, TACACS+. Page [Defend the network](/networking/32-network-defence/) |
 | **UTM** | A box with firewall, virus check, web filter, VPN in one |
 | **SCADA, ICS** | Control of factories, water, power. Old, sensitive, must be separated. Modbus: TCP 502 |
 | **IoT device** | Lamp, camera, thermostat. Own VLAN! MQTT: TCP 1883, 8883 |

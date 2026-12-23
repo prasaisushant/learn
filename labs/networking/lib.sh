@@ -141,3 +141,18 @@ stop_lab() {
   rm -rf "$RUN"
   echo "The lab is removed."
 }
+
+# ipsec NODE                     start strongSwan on a node. The connections come from stdin (swanctl.conf).
+# Afterwards, "sudo ./swan NODE ARGUMENTS" is the command swanctl of this node.
+ipsec() {
+  local n=$1
+  need charon-systemd charon-systemd
+  need swanctl strongswan-swanctl
+  mkdir -p "$RUN/ipsec/$n" "/etc/netns/$n/swanctl"
+  (cd "/etc/netns/$n/swanctl" && mkdir -p x509 x509ca x509ocsp x509aa x509ac x509crl pubkey private rsa ecdsa pkcs8 pkcs12)
+  cat > "/etc/netns/$n/swanctl/swanctl.conf"
+  chmod 600 "/etc/netns/$n/swanctl/swanctl.conf"
+  service "$n" "ipsec-$n" sh -c "mount --bind $RUN/ipsec/$n /run && exec charon-systemd"
+  for _ in $(seq 50); do [ -S "$RUN/ipsec/$n/charon.vici" ] && break; sleep 0.2; done
+  "$(dirname "${BASH_SOURCE[0]}")/swan" "$n" --load-all >/dev/null
+}

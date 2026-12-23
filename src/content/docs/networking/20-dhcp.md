@@ -266,7 +266,7 @@ DHCP has no password. The first answer wins. So **any** device can play DHCP ser
 
 And the other attack, **DHCP starvation**: a program asks with thousands of invented MAC addresses until the pool is empty. After that, the attacker offers his own.
 
-The protection is on the switch: **DHCP snooping**. Offers and ACKs are allowed only from trusted ports. It is on the page Defend the network.
+The protection is on the switch: **DHCP snooping**. Offers and ACKs are allowed only from trusted ports. It is on the page [Defend the network](/networking/32-network-defence/).
 
 ### What about IPv6?
 

@@ -1,0 +1,535 @@
+---
+title: Certificates
+description: What is inside a certificate, chains and authorities, an own CA, automatic renewal with ACME, mutual TLS, revocation, and the typical faults.
+sidebar:
+  label: Certificates
+  order: 28
+---
+
+*Tested on Ubuntu 26.04.1 LTS with OpenSSL 3.5.5, nginx 1.28.3 and certbot 4.0.0. We tested ACME against Pebble, the test authority of Let's Encrypt, inside our lab, not against the real one.*
+
+## Why this matters
+
+On 3 February 2020, Microsoft Teams was dead for about three hours, worldwide. The reason: a certificate had expired. It happened to Spotify, LinkedIn, Ericsson and to thousands of small companies too. Nobody attacks, nothing breaks. A date passes, and everything stops.
+
+Certificates are identity cards for computers. This page shows how they work, how you make them, and how you make sure that **nobody ever has to think of the date again**.
+
+## Objectives
+
+After this page you can:
+
+- read a certificate field by field
+- explain the chain from the server to the root, and what every client must have
+- build an own authority with OpenSSL
+- explain ACME with HTTP-01 and DNS-01, and set up automatic renewal with a hook
+- set up mutual TLS, and lock out a stolen certificate
+- find the usual faults with two commands
+
+## Prerequisites
+
+- [TLS](/networking/27-tls/)
+
+## Mental model
+
+A certificate is a **passport**.
+
+| Passport | Certificate |
+| --- | --- |
+| Name and photo | Name (SAN) and **public key** |
+| Issued by the state | Issued by a **CA** (certificate authority) |
+| Valid from, to | Not Before, Not After |
+| Stamp, hologram | **Signature** of the CA |
+| The border officer does not know you, but he knows the state | Your browser does not know the server, but it knows the CA |
+
+The passport is not secret. You show it to everybody. What proves that it is **yours** is your face: only you have it. For a server, this is the **private key**.
+
+States do not work with one big stamp for everything. The root is in a safe. It signs only a few offices, and these make the passports:
+
+```mermaid
+flowchart TD
+  root["Root CA<br/>signs itself<br/>is installed in your computer"] --> inter["Intermediate CA<br/>signed by the root<br/>the server must send it"]
+  inter --> www["www.shop.example<br/>signed by the intermediate<br/>the server sends it"]
+  inter --> anna["anna<br/>a certificate for a person"]
+```
+
+## In depth
+
+### Read a certificate
+
+```console
+$ openssl x509 -in www.pem -noout -text
+Certificate:
+    Data:
+        Version: 3 (0x2)
+        Serial Number:
+            69:a5:44:bc:7b:8a:5f:36:25:6e:ff:d6:1f:91:df:4e:99:5a:6b:72
+        Signature Algorithm: ecdsa-with-SHA256
+        Issuer: O=Lab, CN=Lab Intermediate CA
+        Validity
+            Not Before: Dec 23 09:06:24 2026 GMT
+            Not After : Mar 23 09:06:24 2027 GMT
+        Subject: CN=www.shop.example
+        Subject Public Key Info:
+            Public Key Algorithm: id-ecPublicKey
+                Public-Key: (256 bit)
+                pub:
+                    04:9e:e2:16:a8:ef:2e:0b:33:4c:fb:0c:6a:66:8e:
+                    ...
+        X509v3 extensions:
+            X509v3 Subject Alternative Name:
+                DNS:www.shop.example, DNS:shop.example
+            X509v3 Extended Key Usage:
+                TLS Web Server Authentication
+            X509v3 Key Usage: critical
+                Digital Signature
+            X509v3 Basic Constraints: critical
+                CA:FALSE
+            X509v3 Authority Key Identifier:
+                27:DB:EB:EC:36:03:B0:AD:80:10:C6:0B:89:D4:85:1E:49:9C:34:DC
+            X509v3 Subject Key Identifier:
+                2B:4B:9D:17:C5:89:11:93:3F:B7:BA:AD:A2:9D:2D:C4:CE:02:27:1E
+    Signature Algorithm: ecdsa-with-SHA256
+    Signature Value:
+        30:44:02:20:05:77:ba:4a:...
+```
+
+`x509` is the name of the format. `-in` file, `-noout` do not print the coded form, `-text` everything readable. (Two long numbers are shortened.)
+
+| Field | Meaning |
+| --- | --- |
+| Version | Always 3 |
+| **Serial Number** | Number at this CA. Needed to lock it |
+| Signature Algorithm | How the CA has signed |
+| **Issuer** | Who issued it |
+| **Validity** | From, to, always in GMT (UTC) |
+| **Subject** | For whom. `CN` common name, `O` organisation, `C` country |
+| Subject Public Key Info | Kind and value of the public key |
+| **Subject Alternative Name (SAN)** | **The names that count.** Browsers ignore the CN |
+| **Extended Key Usage** | For what: here only for web **servers**. `TLS Web Client Authentication` for users |
+| Key Usage | What the key may do |
+| **Basic Constraints: CA:FALSE** | May not issue other certificates |
+| Authority, Subject Key Identifier | Fingerprints, to find the right issuer |
+| `critical` | Who does not understand this field must refuse |
+| Signature Value | The stamp |
+
+Short questions: `openssl x509 -in FILE -noout -subject -issuer -dates -ext subjectAltName`.
+
+A **wildcard** `*.shop.example` is valid for `www.shop.example`, but **not** for `shop.example` and **not** for `a.b.shop.example`. Practical, but one stolen key opens all.
+
+How much was checked? **DV** (domain validated): only that you control the domain. Automatic, free. **OV, EV**: the company too. Browsers do not show a difference any more.
+
+### The files
+
+| Ending, text inside | Content |
+| --- | --- |
+| `.pem`, `.crt`, `.cer` with `-----BEGIN CERTIFICATE-----` | Certificate, as text (Base64) |
+| `.key` with `-----BEGIN PRIVATE KEY-----` | **Private key. Secret!** |
+| `.csr` with `BEGIN CERTIFICATE REQUEST` | The application to the CA |
+| `fullchain.pem` | Certificate **plus** intermediate |
+| `.der` | The same as binary data |
+| `.p12`, `.pfx` | Everything in one file with a password. Windows, Java |
+
+Several certificates can stand one after the other in a PEM file. First the one of the server, then the intermediate.
+
+### The chain, and the most frequent fault
+
+The client has only the **roots** (Ubuntu: more than 100 in `/etc/ssl/certs`, package `ca-certificates`). It gets the certificate of the server. Who signed it? "Lab Intermediate CA". The client does not know this one. **So the server must send the intermediate too.**
+
+```console
+$ openssl verify -CAfile root.pem www.pem
+CN=www.shop.example
+error 20 at 0 depth lookup: unable to get local issuer certificate
+error www.pem: verification failed
+$ openssl verify -CAfile root.pem -untrusted inter.pem www.pem
+www.pem: OK
+```
+
+`-CAfile` whom I trust, `-untrusted` more certificates for building the chain. "Depth 0" is the server certificate, 1 the intermediate, 2 the root.
+
+What makes this fault so confusing: **it works in the browser, but not with curl, Java or the app.** Browsers remember intermediates from other pages, or fetch them. Programs do not. So always test with curl.
+
+### An own authority
+
+For internal names (`wiki.corp.example`, databases, VPN), you can make your own CA. The steps in the lab are in `pki.sh`. The core:
+
+```bash
+# 1. root: a key, and a certificate that signs itself
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out root.key
+openssl req -x509 -new -key root.key -subj "/O=Lab/CN=Lab Root CA" -days 3650 \
+  -addext "basicConstraints=critical,CA:TRUE" -addext "keyUsage=critical,keyCertSign,cRLSign" -out root.pem
+
+# 2. server: a key and an application (CSR)
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out www.key
+openssl req -new -key www.key -subj "/CN=www.shop.example" -out www.csr
+
+# 3. the CA signs the application
+openssl x509 -req -in www.csr -CA inter.pem -CAkey inter.key -days 90 -extfile www.ext -out www.pem
+```
+
+- `genpkey`: make a key. `EC` with the curve `prime256v1`.
+- `req -x509`: a certificate directly, instead of an application. `-subj` the name. `-addext` additional fields.
+- `req -new`: the application. It contains the public key and is signed with the private one. **The private key never leaves the server.**
+- `x509 -req`: sign an application. `-CA`, `-CAkey` with what. `-extfile`: a text file with the fields, for example `subjectAltName=DNS:www.shop.example`.
+
+Then every computer must trust the root. On Ubuntu:
+
+```bash
+sudo cp root.pem /usr/local/share/ca-certificates/lab-root.crt
+sudo update-ca-certificates
+```
+
+(The ending must be `.crt`.) On Windows: group policy. Firefox and Java have their own lists.
+
+**Whoever has the root key can pretend to be every page in the world for these computers.** So: root key offline, the intermediate for daily work. Better than own scripts: `step-ca`, HashiCorp Vault, or the service of your cloud.
+
+### ACME: certificates without humans
+
+**Let's Encrypt** gives certificates for free, by a program. The language is called **ACME**. The question is only: **does this domain belong to you?**
+
+```mermaid
+sequenceDiagram
+  participant S as your server (certbot)
+  participant CA as Let's Encrypt
+  S->>CA: I want a certificate for www.shop.example
+  CA->>S: Prove it: put this text at<br/>/.well-known/acme-challenge/W0ie...
+  Note over S: writes the file
+  S->>CA: ready
+  CA->>S: GET http://www.shop.example/.well-known/acme-challenge/W0ie...<br/>from several places in the world
+  Note over CA: right text = he controls the name
+  S->>CA: here is my CSR
+  CA->>S: certificate
+```
+
+| Way | Proof | Good for | Needs |
+| --- | --- | --- | --- |
+| **HTTP-01** | A file on the web server | Normal web servers | **Port 80 open from the internet** |
+| **DNS-01** | A TXT record `_acme-challenge.shop.example` | **Wildcards**, internal servers, many servers | Access to the DNS by a program (API key) |
+| TLS-ALPN-01 | A special certificate on port 443 | Load balancers | Port 443 |
+
+With certbot and the way "webroot" (certbot only writes the file, your web server delivers it):
+
+```console
+$ sudo certbot certonly --webroot -w /run/netlab/site -d www.shop.example --agree-tos ...
+Requesting a certificate for www.shop.example
+
+Successfully received certificate.
+Certificate is saved at: /tmp/le/live/www.shop.example/fullchain.pem
+Key is saved at:         /tmp/le/live/www.shop.example/privkey.pem
+This certificate expires on 2027-03-23.
+These files will be updated when the certificate renews.
+Certbot has set up a scheduled task to automatically renew this certificate in the background.
+```
+
+`certonly`: only get it, do not change the web server. `-w`: the folder of the page. `-d`: the name (several `-d` are possible). (In our test, we used other folders with `--config-dir` and the test server with `--server`. Normally, the files are in `/etc/letsencrypt/live/NAME/`.)
+
+In the log of the web server, you see the authority coming. The real one comes from several places too, so do not limit it by address:
+
+```console
+10.1.0.10 - - [23/Dec/2026:09:12:37 +0000] "GET /.well-known/acme-challenge/W0ieYHR-Kgp6-... HTTP/1.1" 200 87 "-" "LetsEncrypt-Pebble-VA (linux; amd64)"
+```
+
+**Four files:** `cert.pem` only the certificate, `chain.pem` only the intermediate, **`fullchain.pem`** both (use this one), `privkey.pem` the key.
+
+**Renewal.** The package installs a systemd timer. Twice a day, it runs `certbot renew`. This looks at all certificates and does something only if one is near its end:
+
+```console
+$ sudo certbot renew
+Processing /tmp/le/renewal/www.shop.example.conf
+Certificate not yet due for renewal
+```
+
+**The trap: the web server does not notice.** It has the old certificate in its memory. The file is new, but the users see the old one until it expires. So you need a **deploy hook**: a program that runs after every success.
+
+```bash
+sudo tee /etc/letsencrypt/renewal-hooks/deploy/reload-nginx <<'END'
+#!/bin/sh
+systemctl reload nginx
+END
+sudo chmod +x /etc/letsencrypt/renewal-hooks/deploy/reload-nginx
+```
+
+In our test, a hook with `echo "new certificate for $RENEWED_DOMAINS in $RENEWED_LINEAGE"` wrote: `new certificate for www.shop.example in /tmp/le/live/www.shop.example`. certbot gives these two variables: the names and the folder. Or for one certificate only: `--deploy-hook "systemctl reload nginx"`.
+
+**Test it, before you need it:** `sudo certbot renew --dry-run` goes the whole way with a test authority. (Hooks in the folder do not run in this test.) And use `--staging` for your first tries. The real authority has limits, for example for the number of failed tries per hour.
+
+Other programs: **Caddy** and **Traefik** can do it themselves, `cert-manager` in Kubernetes, `acme.sh`, `lego`.
+
+**Lifetimes are getting shorter.** Public certificates may be valid for 200 days at most since March 2026, 100 days from March 2027, and 47 days from March 2029. Who still renews by hand has a problem soon.
+
+### Certificate Transparency
+
+All public certificates stand in public logs. On crt.sh, you find every certificate that was ever issued for your domain. Good: you notice if somebody else gets one. Bad: `secret-project.shop.example` is not secret any more. With a **CAA record** in DNS, you say who may issue: `0 issue "letsencrypt.org"`.
+
+### Mutual TLS: the user has a certificate too
+
+Normally, only the server shows an identity card. With **mTLS** (mutual TLS), the client must too. Instead of a password, a key. For programs among themselves, VPNs, devices.
+
+```text
+server {
+  listen 443 ssl;
+  server_name api.shop.example;
+  ssl_certificate         api.chain.pem;
+  ssl_certificate_key     api.key;
+  ssl_client_certificate  ca-chain.pem;
+  ssl_verify_client       on;
+  ssl_verify_depth        2;
+  ssl_crl                 all.crl;
+}
+```
+
+- `ssl_client_certificate`: which CA may issue the cards of the **users**.
+- `ssl_verify_client on`: without a valid card, you do not get in. `optional` lets the application decide.
+- `ssl_verify_depth 2`: up to two authorities between.
+- `ssl_crl`: the list of locked cards.
+
+```console
+$ curl -s -i https://api.shop.example/
+HTTP/1.1 400 Bad Request
+<center>No required SSL certificate was sent</center>
+
+$ curl --cert anna.pem --key anna.key https://api.shop.example/
+hello CN=anna
+```
+
+(Shortened.) The server knows the name from the certificate and did not need a password. **But a valid card is not yet a permission.** The application must still decide what "anna" may do.
+
+### Lock a certificate: revocation
+
+Ben has left the company, or his laptop was stolen. His certificate is still valid for 80 days.
+
+| Way | How | Problem |
+| --- | --- | --- |
+| **CRL** (certificate revocation list) | The CA publishes a signed list of serial numbers | Becomes long, must be fetched regularly |
+| **OCSP** | The client asks the CA: "Is number X still good?" | Slow, and the CA sees who visits what. Let's Encrypt has switched it off in 2025 |
+| **OCSP stapling** | The server fetches the answer and sends it along | |
+| **Short lifetime** | Some days or hours. Then no lock is needed | Needs automation |
+
+Browsers hardly check locks for normal pages (they use an own compressed list). For **your own** mTLS, the CRL works well, because you control the server:
+
+```console
+$ openssl ca -config ca.cnf -revoke ben.pem
+Revoking Certificate 4F9D30E55D836FAD305391CD53DFAC05ADBE53E6.
+Database updated
+$ openssl ca -config ca.cnf -gencrl -out inter.crl
+$ openssl crl -in inter.crl -noout -text
+        Issuer: O=Lab, CN=Lab Intermediate CA
+        Last Update: Dec 23 09:06:38 2026 GMT
+        Next Update: Jan 22 09:06:38 2027 GMT
+Revoked Certificates:
+    Serial Number: 4F9D30E55D836FAD305391CD53DFAC05ADBE53E6
+        Revocation Date: Dec 23 09:06:37 2026 GMT
+```
+
+(Shortened.) After `nginx` has loaded the new list, Ben gets 400, and the log says `client SSL certificate verify error: (23:certificate revoked)`. **Careful:** a CRL also has an end (Next Update). If you forget to renew it, **all** users are locked out.
+
+## Worked example
+
+**Problem:** "The app of our customers shows 'connection not secure' since this morning. In the browser, the page is fine."
+
+1. Browser good, program bad: think of the chain. Or of the time.
+2. ```text
+   openssl s_client -connect www.shop.example:443 -servername www.shop.example </dev/null
+   ```
+
+   At the top: `verify error:num=20:unable to get local issuer certificate`. Under "Certificate chain" stands only number 0.
+3. What happened this morning? The certificate was renewed. The colleague copied `cert.pem` by hand, not `fullchain.pem`.
+4. **Repair:** `ssl_certificate .../fullchain.pem`, then `nginx -t` (test the configuration) and `systemctl reload nginx`.
+5. Now the chain shows 0 and 1, and `Verify return code: 0 (ok)`.
+6. **Prevention:** no copying by hand (certbot with hook), a check from outside every hour with a program that behaves like the app, and an alarm at 14 days before the end.
+
+## Demo lab
+
+In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`.
+
+```mermaid
+flowchart LR
+  client["client 10.1.0.10<br/>trusts only the Lab Root CA"] --- r1 --- web["web 10.2.0.80<br/>www.shop.example<br/>api.shop.example (mTLS)"]
+```
+
+1. `sudo ./28-certificates/setup.sh`. All files are in `/run/netlab/pki`.
+2. `sudo openssl x509 -in /run/netlab/pki/www.pem -noout -text`. Read each field. The same with `root.pem`: what is different at Issuer, Subject and Basic Constraints?
+3. **The chain on the line:** `on client openssl s_client -connect www.shop.example:443 -servername www.shop.example </dev/null`. Find "Certificate chain" (`s:` subject, `i:` issuer) and "Verify return code".
+4. **Verify:** both `openssl verify` commands from above, with the full paths.
+5. **mTLS:** `on client curl https://api.shop.example/`, then with `--cert /run/netlab/pki/anna.pem --key /run/netlab/pki/anna.key`.
+6. **Lock Ben:**
+
+   ```text
+   cd /run/netlab/pki
+   sudo openssl ca -config ca.cnf -revoke ben.pem
+   sudo openssl ca -config ca.cnf -gencrl -out inter.crl
+   cat inter.crl root.crl | sudo tee all.crl > /dev/null
+   sudo systemctl kill -s HUP netlab-nginx
+   ```
+
+   Then try as Ben and as Anna. Look at `/run/netlab/error.log`.
+7. **A page in the internet:** `openssl s_client -connect example.com:443 -servername example.com </dev/null | openssl x509 -noout -subject -issuer -dates`. How long is it valid?
+8. `cd -`, then `sudo ./28-certificates/teardown.sh`
+
+## Exercises
+
+**Recall**
+
+1. What does the CA sign, and with which key?
+2. Why does the server send the intermediate, but not the root?
+3. Which field do browsers compare with the name?
+
+**Apply**
+
+4. Which names does a certificate for `*.corp.example` cover: `corp.example`, `mail.corp.example`, `a.mail.corp.example`?
+5. Write one command that prints only the end date of the certificate of `example.org` on port 443.
+6. In the lab, issue a certificate for `status.shop.example` with 10 days. (`sudo bash -c '. ./lib.sh; . ./pki.sh; issue status status.shop.example DNS:status.shop.example serverAuth -days 10'`.) Check it with `openssl verify`.
+
+**Troubleshoot**
+
+7. certbot says "Timeout during connect (likely firewall problem)". What do you check?
+8. The file on the disk is valid until March, but the browser shows a certificate until tomorrow. Why?
+9. All mTLS users are locked out at the same minute, although nobody was locked. What do you look at?
+
+**Design**
+
+10. 30 internal services without access from the internet need certificates that every browser trusts. How?
+11. How do you find all certificates of your company?
+12. Own CA or Let's Encrypt for the VPN of the employees? Why?
+
+<details>
+<summary>Solutions</summary>
+
+1. The data of the certificate (name, public key, dates, rights), with its own private key.
+2. The client has the root already, and must have it: a root that somebody sends proves nothing. It does not have the intermediate.
+3. Subject Alternative Name.
+4. Only `mail.corp.example`.
+5. `openssl s_client -connect example.org:443 -servername example.org </dev/null 2>/dev/null | openssl x509 -noout -enddate`.
+6. `openssl verify -CAfile /run/netlab/pki/root.pem -untrusted /run/netlab/pki/inter.pem /run/netlab/pki/status.pem` says OK.
+7. Port 80 from outside (firewall, port forwarding), A **and AAAA** records: does the name lead to this server, also over IPv6?
+8. The web server has not loaded it again. The deploy hook is missing. `systemctl reload nginx`.
+9. The CRL has expired (Next Update), or an intermediate certificate has.
+10. DNS-01 with Let's Encrypt: only the public DNS is needed, no access from outside. A wildcard or one certificate for each.
+11. Certificate Transparency (crt.sh) for public ones, a scan of the own network on all TLS ports, lists from clouds and Kubernetes. Then central monitoring.
+12. An own CA. You decide who gets a client certificate, and you can lock it. A public CA would let everybody in the world in who has a certificate from there.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes. Run `setup.sh`, then `sudo ./28-certificates/break.sh`. It prints two commands.
+
+**What the users report:** (1) A partner: "Our program does not trust https://www.shop.example/ any more." (2) Anna: "The interface does not let me in: 400 Bad Request."
+
+<details>
+<summary>Solution</summary>
+
+1. `on client curl https://www.shop.example/`: `unable to get local issuer certificate`. `openssl s_client` shows only entry 0 in the chain. In `/run/netlab/nginx.conf` stands `ssl_certificate .../www.pem`. Set it to `www.chain.pem`, then HUP.
+2. `/run/netlab/error.log`: `client SSL certificate verify error: (10:certificate has expired)`. `sudo openssl x509 -in /run/netlab/pki/anna.pem -noout -dates`: `notAfter=Jan  1 00:00:00 2026 GMT`. Anna needs a new one:
+
+   ```text
+   sudo bash -c '. ./lib.sh; . ./pki.sh; issue anna anna email:anna@shop.example clientAuth'
+   ```
+
+   Now `curl` with her certificate says `hello CN=anna`.
+
+The answer 400 told the client nothing about the reason. The log of the server did. Look there first with mTLS.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? A page works in the browser, but curl says "unable to get local issuer certificate". What is missing?
+- The root on the server
++ The intermediate certificate, which the server should send
+- The private key
+! Use fullchain.pem.
+
+? Which part of a certificate is secret?
++ None. Only the private key is secret, and it is not in the certificate
+- The public key
+- The serial number
+! Everybody may see a certificate.
+
+? In which field do browsers look for the name? Type the abbreviation.
+~ san
+! Subject Alternative Name.
+
+? Which ACME way do you need for a wildcard certificate?
+- HTTP-01
++ DNS-01
+- TLS-ALPN-01
+! With a TXT record.
+
+? certbot has renewed, but users still see the old certificate. What is missing?
+- A new domain
++ A deploy hook that reloads the web server
+- An open port 25
+! The server keeps the old one in memory.
+
+? Which file do you send to a CA to get a certificate? Type the abbreviation.
+~ csr
+! Certificate signing request. Never the key.
+
+? What does mutual TLS add?
+- Double encryption
++ The client also proves who it is with a certificate
+- Two servers
+! Useful between programs.
+
+? Which list contains locked certificates? Type the abbreviation.
+~ crl
+! Certificate revocation list.
+
+? Does `*.shop.example` cover `shop.example`?
+- Yes
++ No
+- Only with HTTP/2
+! The star stands for exactly one part.
+
+? What does a CAA record in DNS say?
+- Where the certificate is stored
++ Which authorities may issue certificates for the domain
+- When it expires
+! For example `0 issue "letsencrypt.org"`.
+```
+
+## Common mistakes
+
+- **Only `cert.pem` in the web server.**
+- **Renewed but not reloaded.**
+- **An alarm only by mail to a colleague who has left.**
+- **Private keys sent by mail.** The CSR exists so that the key stays where it is.
+- **Closing port 80 "for security"** and then wondering that HTTP-01 fails. Leave it open and redirect.
+- **A CA certificate for clients that is too general** (all public roots) with mTLS.
+
+## In production
+
+- **Kubernetes:** cert-manager gets and renews certificates and puts them into Secrets. The Ingress loads them itself.
+- **Clouds:** ACM (AWS), Google-managed certificates, App Service certificates (Azure). The key stays with the provider.
+- **Service mesh:** certificates with a life of 24 hours or less, for every Pod, automatically. The standard for the names is SPIFFE.
+- **Monitoring:** `blackbox_exporter` (Prometheus) gives the end date as a value. Check the **address in use**, not the file.
+
+## Oral questions
+
+1. *How does your browser know that it is really the bank?* Strong answer: SAN, chain to an installed root, dates, proof of the private key. ([Mental model](#mental-model), [The chain](#the-chain-and-the-most-frequent-fault))
+2. *Explain ACME. HTTP-01 or DNS-01?* Strong answer: proof of control, port 80 against DNS API, wildcards, internal servers. ([ACME](#acme-certificates-without-humans))
+3. *How do you make sure that no certificate ever expires?* Strong answer: automation, hook, dry run, monitoring from outside, list. ([ACME](#acme-certificates-without-humans))
+4. *What is mTLS, and what does it not solve?* Strong answer: both sides, no password, not a permission, revocation. ([Mutual TLS](#mutual-tls-the-user-has-a-certificate-too))
+5. *A private key was stolen. What do you do?* Strong answer: new key and certificate, revoke, CRL or short life, search for the cause, why forward secrecy helps. ([Lock a certificate](#lock-a-certificate-revocation))
+
+## Cheat sheet
+
+| Task | Command |
+| --- | --- |
+| Read a file | `openssl x509 -in F -noout -text` |
+| Only the important | `openssl x509 -in F -noout -subject -issuer -dates -ext subjectAltName` |
+| From a server | `openssl s_client -connect H:443 -servername H -showcerts </dev/null` |
+| Check the chain | `openssl verify -CAfile ROOT -untrusted INTER CERT` |
+| Do key and certificate fit? | Compare `openssl x509 -in CERT -noout -pubkey` with `openssl pkey -in KEY -pubout` |
+| Read a CSR | `openssl req -in F -noout -text` |
+| Test the renewal | `certbot renew --dry-run` |
+| With a client certificate | `curl --cert C --key K URL` |
+
+## Primary sources
+
+- [RFC 5280: certificates and CRLs](https://www.rfc-editor.org/rfc/rfc5280), [RFC 8555: ACME](https://www.rfc-editor.org/rfc/rfc8555), [RFC 8659: CAA](https://www.rfc-editor.org/rfc/rfc8659)
+- [Let's Encrypt documentation](https://letsencrypt.org/docs/), [certbot documentation](https://eff-certbot.readthedocs.io/), [Pebble](https://github.com/letsencrypt/pebble)
+- [nginx: ssl module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html), [CA/Browser Forum: rules](https://cabforum.org/working-groups/server/baseline-requirements/documents/)

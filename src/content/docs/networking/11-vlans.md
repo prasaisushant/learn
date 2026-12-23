@@ -110,7 +110,7 @@ What does a trunk do with a frame that arrives **without** a tag? It belongs to 
 Two dangers come from it:
 
 - **Mismatch:** side A has native VLAN 10, side B has 20. Then staff traffic silently arrives in the guest network. In our lab, we did exactly this. A PC in VLAN 10 could suddenly ping a guest.
-- **VLAN hopping:** an attacker in the native VLAN packs a frame in two tags. The first switch removes the outer one, the second switch reads the inner one, and the frame lands in a foreign VLAN. See Local attacks.
+- **VLAN hopping:** an attacker in the native VLAN packs a frame in two tags. The first switch removes the outer one, the second switch reads the inner one, and the frame lands in a foreign VLAN. See [Local attacks](/networking/31-local-attacks/).
 
 So: use an **unused number** (such as 999) as the native VLAN on all trunks, on both sides, and leave VLAN 1 empty.
 

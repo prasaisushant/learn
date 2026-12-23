@@ -1,0 +1,500 @@
+---
+title: Network defence
+description: CIA, threats and risk, malware, DDoS and SYN cookies, port scans, IDS and IPS, segmentation, zero trust, SASE, physical security and compliance.
+sidebar:
+  label: Network defence
+  order: 32
+---
+
+*Tested on Ubuntu 26.04.1 LTS with nmap 7.98, hping3 and nftables.*
+
+## Why this matters
+
+No single wall is enough. Attackers need **one** hole, defenders have to look after all of them. In most big break-ins, the thieves were in the network for weeks. The first computer was unimportant: a printer, a forgotten test server, the laptop of a trainee. From there they walked on, door by door, because nobody had put doors **inside**.
+
+Good defence therefore plans with the thought: "One of our devices is already broken into. What now?"
+
+## Objectives
+
+After this page you can:
+
+- use the words threat, vulnerability, exploit and risk correctly
+- read a port scan and make the attack surface smaller
+- explain DDoS and stop a SYN flood in the lab
+- explain IDS, IPS, honeypot, SIEM, zero trust and SASE
+- plan segmentation for offices, IoT and industry
+- name the most important laws and standards
+
+## Prerequisites
+
+- [Firewalls and access lists](/networking/30-firewalls-and-acls/)
+- [Attacks on the local network](/networking/31-local-attacks/)
+- [Monitoring](/networking/24-monitoring/)
+
+## Mental model
+
+A **castle**. A ditch, a wall, a gate, inside another wall, the tower with the treasure, guards who walk around, and bells. An enemy who has crossed the ditch is not at the treasure yet. This is **defence in depth**: several different layers, so that one mistake is not the end.
+
+```mermaid
+flowchart LR
+  internet["Internet"] --> scrub["DDoS protection<br/>CDN"]
+  scrub --> fw["Firewall<br/>IPS"]
+  fw --> waf["WAF"]
+  waf --> app["Web server<br/>(own zone)"]
+  app --> seg["Second firewall:<br/>only port 5432"]
+  seg --> db["Database<br/>encrypted, backup"]
+  app -.-> siem["Logs, SIEM"]
+  fw -.-> siem
+  db -.-> siem
+```
+
+## In depth
+
+### The words
+
+**CIA**, the three goals:
+
+| | Means | Is broken by |
+| --- | --- | --- |
+| **Confidentiality** | Only the right people read it | Spying, stolen laptop |
+| **Integrity** | Nobody has changed it | Changed bank account in an invoice |
+| **Availability** | It is there when needed | DDoS, encrypted by ransomware, power failure |
+
+| Word | Meaning | In the house |
+| --- | --- | --- |
+| **Vulnerability** | A weak point | The window does not close |
+| **Threat** | Something that could use it | Burglars in the area |
+| **Exploit** | The tool or the way to use it | The crowbar |
+| **Risk** | Probability × damage | How bad, how likely? |
+| **Mitigation** | What makes the risk smaller | A new window |
+| **Zero-day** | A weak point without a repair yet | |
+| **CVE** | The public number of a weak point, with **CVSS** points from 0 to 10 | |
+
+What to do with a risk: **avoid** it (switch the thing off), **reduce** it, **transfer** it (insurance), or **accept** it, in writing.
+
+### Malware
+
+| Name | What it does |
+| --- | --- |
+| **Virus** | Hangs on to files, needs somebody to start it |
+| **Worm** | Spreads by itself through the network |
+| **Trojan** | Looks useful, contains something evil |
+| **Ransomware** | Encrypts your data and wants money. Backup that is **not** reachable over the network! |
+| **Spyware**, **keylogger** | Watches, records the keys |
+| **Rootkit** | Hides deep in the system |
+| **Botnet** | Many infected devices, controlled from a distance (**C2**, command and control) |
+
+Signs in the network: many DNS questions for strange names, connections at regular intervals to the same foreign address, one pc that contacts all others on port 445, uploads at night.
+
+### Attack surface: what is open?
+
+Everything that can be reached can be attacked. So look at yourself **with the eyes of the attacker**:
+
+```console
+$ sudo nmap -Pn -n -sV --version-light -p- --min-rate 3000 10.2.0.80
+Starting Nmap 7.98 ( https://nmap.org ) at 2026-12-23 09:26 +0000
+Nmap scan report for 10.2.0.80
+Host is up (0.00028s latency).
+Not shown: 65532 closed tcp ports (reset)
+PORT     STATE SERVICE VERSION
+80/tcp   open  http    SimpleHTTPServer 0.6 (Python 3.14.4)
+5432/tcp open  http    SimpleHTTPServer 0.6 (Python 3.14.4)
+8080/tcp open  http    SimpleHTTPServer 0.6 (Python 3.14.4)
+```
+
+| Part | Meaning |
+| --- | --- |
+| `-Pn` | Do not ping first |
+| `-n` | No names |
+| `-sV --version-light` | Find out which program it is, with few tests |
+| `-p-` | All ports, 1 to 65535. Without it: the 1000 most common |
+| `--min-rate 3000` | At least 3000 packets per second |
+| `Not shown: 65532 closed ... (reset)` | These answered with RST: nobody is there, and no firewall |
+| `PORT STATE SERVICE VERSION` | Port, state, usual name, what really answers |
+
+The server was meant for port 80. What are 5432 and 8080 doing there? This question is the purpose of the scan. By the way: a fourth web server runs on `127.0.0.1:3306`. The scan does **not** see it, because it listens only for the computer itself. That is the simplest protection of all.
+
+| State | Answer | Meaning |
+| --- | --- | --- |
+| **open** | SYN-ACK | A program is listening |
+| **closed** | RST | Reachable, but nobody is listening |
+| **filtered** | Nothing | A firewall throws it away |
+
+Other kinds: `-sS` (half-open SYN scan, the default as root), `-sT` (complete connection), `-sU` (UDP, slow), `-sn` (only who is there), `-O` (guess the system). **Only scan what belongs to you or what you have written permission for.**
+
+A **vulnerability scanner** (Nessus, OpenVAS) goes further and compares versions with the CVE lists. A **penetration test** is done by people who really try to break in, with a contract.
+
+**Hardening** is the answer: switch off services, change default passwords, install updates, listen only where needed, old protocols off (Telnet, FTP, SNMPv2, SMBv1).
+
+### DoS and DDoS
+
+**DoS** (denial of service): make something unusable by overload. **DDoS**: from many places at once, usually a botnet.
+
+| Kind | Idea | Example | Protection |
+| --- | --- | --- | --- |
+| **Volume** | Fill the line | UDP flood; **amplification** | Only before your line: provider, CDN, scrubbing centre |
+| **Protocol** | Fill the tables | **SYN flood** | SYN cookies, limits |
+| **Application** | Expensive requests | Search for "a" 5000 times per second | Rate limit, cache, WAF |
+
+**Amplification and reflection:** the attacker sends a small question with **your** address as the sender to open DNS or NTP servers. The big answers all go to you. That is why open resolvers are bad, and why providers should throw away packets with false senders (BCP 38).
+
+### SYN flood in the lab
+
+Every SYN needs a place in the memory of the server until the handshake is complete. The attacker sends SYNs with invented senders and never completes them. All places are taken, and real visitors get none.
+
+```console
+$ curl -sS -m 2 http://10.2.0.80/
+curl: (28) Connection timed out after 2002 milliseconds
+```
+
+On the server:
+
+```console
+$ ss -Htn state syn-recv
+0      0      [::ffff:10.2.0.80]:80 [::ffff:213.238.244.210]:3654
+0      0      [::ffff:10.2.0.80]:80   [::ffff:185.22.83.185]:3653
+$ nstat -az TcpExtSyncookiesSent TcpExtTCPReqQFullDrop TcpExtListenDrops
+#kernel
+TcpExtSyncookiesSent            0                  0.0
+TcpExtListenDrops               3798               0.0
+TcpExtTCPReqQFullDrop           3798               0.0
+```
+
+`ss`: `-H` no heading, `-t` TCP, `-n` numbers, `state syn-recv`: half-open connections. Columns: receive queue, send queue, own address, other side. (`::ffff:` is the way to write IPv4 in an IPv6 socket.) The foreign addresses are invented. `nstat -az` shows counters of the kernel (`-a` absolute, `-z` zeros too): name, number, rate. **`TCPReqQFullDrop`: 3798 requests were thrown away because the table was full.**
+
+**SYN cookies** are the solution. The server stores **nothing** and hides the information in its own sequence number of the answer. If the client is real, it sends this number back with its ACK, and only then does the server take memory.
+
+> **In plain words:** instead of writing your name in the reservation book, the waiter gives you a ticket. He only sets the table for people who come back with a ticket.
+
+```console
+$ sudo sysctl -w net.ipv4.tcp_syncookies=1
+$ curl -sS -m 2 http://10.2.0.80/
+hello from web
+$ nstat -az TcpExtSyncookiesSent
+#kernel
+TcpExtSyncookiesSent            1047               0.0
+```
+
+The flood goes on, but the visitor gets the page. On normal systems, the value 1 is the default: cookies are used only when the table is full.
+
+### Rate limits and automatic blocking
+
+`/run/netlab/guard.nft` in the lab:
+
+```text
+set blocked {
+  type ipv4_addr
+  flags dynamic, timeout
+  timeout 1m
+}
+chain forward {
+  type filter hook forward priority filter; policy drop;
+  ip saddr @blocked counter drop
+  ct state established,related accept
+  tcp dport 80 ct state new meter persource { ip saddr limit rate over 20/second burst 40 packets } counter drop
+  tcp dport 80 ct state new accept
+  iifname "outside" add @blocked { ip saddr } log prefix "guard: " counter drop
+}
+```
+
+- `set blocked`: a list of addresses. `dynamic`: rules may fill it. Every entry disappears after one minute.
+- First line of the chain: who is on the list is thrown away.
+- `meter persource`: an own counter for **each** source address. More than 20 new connections per second (short: 40 at once) are dropped.
+- Last line: who touches another port than 80 gets on the list. Real visitors never do that, a port scan always does.
+
+After a scan:
+
+```console
+$ sudo nft list set inet guard blocked
+        elements = { 203.0.113.66 expires 46s949ms }
+```
+
+The attacker cannot open the web page any more, the friend can.
+
+**Be careful with automatic blocking:** sender addresses of single packets can be forged. An attacker could make you block your own customers or your DNS server. Therefore short times and a list of exceptions. Well-known tools for this are fail2ban and CrowdSec, which read log files.
+
+### IDS and IPS
+
+| | **IDS** (detection) | **IPS** (prevention) |
+| --- | --- | --- |
+| Stands | Beside the line, gets a copy (mirror port, TAP) | **In** the line |
+| Does | Reports | Drops the packets |
+| If it is wrong | An unnecessary alarm | A blocked customer |
+| If it fails | Nobody notices | Decide: line closed (fail closed) or open (fail open) |
+
+Ways to recognize: **signature** (known pattern; does not know new attacks) and **anomaly** (different from usual; more false alarms). **False positive:** alarm without an attack. **False negative:** attack without an alarm, the worse one. Programs: Suricata, Snort, Zeek. With encrypted traffic, they see only names, sizes and times.
+
+- **EDR:** the watcher on the computer itself. It sees programs, not only packets.
+- **SIEM:** collects all logs in one place and connects them: "Login at 3 o'clock **and** then 5 GB upload".
+- **Honeypot:** a trap. A computer without any real task. Whoever contacts it is suspicious. **Honeynet**: a whole network of them.
+
+### Filters for the way out
+
+- **URL filter** and **content filter:** block categories (malware, gambling), usually in a proxy.
+- **DNS filter:** dangerous names are not resolved.
+- **Egress rules:** which server needs the internet at all? A database does not. So the thief cannot load tools or send data out.
+- **DLP** (data loss prevention): looks for credit card numbers in outgoing data.
+
+### Segmentation
+
+Divide the network so that a problem stays small. The way from one computer to the next is called **lateral movement**, and segmentation makes it hard.
+
+| Group | Why alone? |
+| --- | --- |
+| Guests, **BYOD** (own devices) | You do not control them |
+| **IoT**: cameras, lamps, door locks | Rarely get updates |
+| **OT**, **ICS/SCADA**, **IIoT**: machines, power plants | 20 years old, may never be restarted. A scan can stop them. Separate, with a one-way or strictly watched gate |
+| Servers, database | Only from the application |
+| **Management** | Switches, hypervisors: only for administrators through a **jump box** (one well-guarded computer through which everybody must go) |
+| Payment | Rules of the card companies |
+
+**Microsegmentation:** rules between single machines, even in the same VLAN: security groups, NetworkPolicy.
+
+### Zero trust
+
+The old idea: outside bad, inside good. The new one: **the place means nothing. Every access is checked.**
+
+1. **Verify explicitly:** person, device, state of the device, place, time.
+2. **Least privilege:** only this one application, only for this time.
+3. **Assume breach:** act as if somebody is already in.
+
+In practice: no VPN into the whole network, but a gate in front of each application (**ZTNA**, zero trust network access) with login, second factor and device check.
+
+> **In plain words:** the old office checks you at the street door, then all rooms are open. The new office has a card reader at every room.
+
+**SASE** (secure access service edge) = network (SD-WAN) and security together, as a service from the cloud. The security half alone is called **SSE** (security service edge). It contains: **SWG** (secure web gateway: filter for the web), **CASB** (watches cloud services), **ZTNA**, and a firewall as a service.
+
+### Passwords and proofs
+
+- **Length** counts more than strange characters. A password manager, no reuse, block known stolen ones.
+- **MFA:** two different kinds of: something you **know**, you **have**, you **are** (biometrics). Best: passkeys and FIDO2, because they do not work on false pages. SMS is the weakest.
+- **Certificates** for machines.
+- **Geofencing:** login only from certain countries. A small help, because a VPN goes around it.
+- **Offboarding:** on the last day of an employee, all accounts off.
+
+### Physical security
+
+Whoever stands in front of the switch has won: password reset by the console takes minutes. So: locked rooms and racks, badge readers, biometrics, cameras (they do not prevent, they prove), an **access control vestibule** (mantrap: two doors, only one opens), visitors with company, sensors for opening. And **awareness training** for everybody: people are the most used way in.
+
+### Encryption everywhere
+
+**In transit** (on the way): TLS, IPsec, SSH, MACsec on the cable. **At rest** (stored): encrypted disks, so that a stolen one is worthless. **Key management:** who has the keys, where are they, when are they changed? A key beside the lock protects nothing.
+
+### Laws and standards
+
+| Name | About |
+| --- | --- |
+| **GDPR** | Personal data of people in the EU. Report a leak within 72 hours |
+| **PCI DSS** | Everybody who handles card data. Separate network, scans, logs |
+| **Data locality** | Some data may not leave a country. Look at the cloud region and the backup |
+| **ISO 27001**, **NIST CSF** | How to organize security |
+| **CIS Benchmarks** | Lists for hardening single systems |
+
+An **audit** compares: is it done as written?
+
+### When it happens: incident response
+
+1. **Prepare:** list of contacts, backups, exercises.
+2. **Detect and analyse:** real or false alarm? What is affected?
+3. **Contain:** take the computer off the network, but do **not** switch it off (the memory is evidence).
+4. **Eradicate:** remove the cause. In doubt, install new.
+5. **Recover:** bring back, watch.
+6. **Lessons learned:** without blame.
+
+## Worked example
+
+**Problem:** the monitoring says: "`cam-07` (a camera, 10.40.0.17) opened 1900 connections in ten minutes."
+
+1. **What is normal?** A camera talks to one recorder. Flow data show: port 445 to 10.10.0.1, .2, .3 and so on. This is a scan of the network: it is infected, and searches for others.
+2. **Contain:** put the port in the quarantine VLAN. Not off.
+3. **How far did it get?** Log of the firewall: `IN=iot OUT=office ... DPT=445` dropped, 1900 times. The segmentation held.
+4. **How did it get in?** Port 23 (Telnet) was reachable from the internet, default password. Automatic port forwarding by the router (UPnP).
+5. **Repair:** reset, new firmware, password, no forwarding, UPnP off. Check all other cameras of the same type.
+6. **Lesson:** without the VLAN for cameras, this would be a ransomware story.
+
+## Demo lab
+
+In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. Needed: `sudo apt install nmap hping3`. Everything stays inside your machine.
+
+1. `sudo ./32-network-defence/setup.sh`
+2. **Scan:** `on attacker nmap -Pn -n -p- 10.2.0.80`. Compare with `on web ss -tln`. Which port does nmap not find, and why?
+3. **The guard:** `on fw nft -f /run/netlab/guard.nft`, then `on friend curl http://10.2.0.80/`.
+4. `on attacker nmap -Pn -n -F --max-retries 0 10.2.0.80` (`-F`: the 100 most common ports; do not try again). Then `on attacker curl -m 2 http://10.2.0.80/` and the friend again.
+5. `on fw nft list set inet guard blocked` and `sudo dmesg | grep guard: | tail -1`. Wait one minute: the attacker may come back.
+6. **Flood:** `on fw nft flush ruleset`, then `sudo ./32-network-defence/break.sh`. Try as friend, look with `ss` and `nstat` on `web`, switch on the cookies.
+7. `sudo ./32-network-defence/teardown.sh`
+
+## Exercises
+
+**Recall**
+
+1. What is the difference between a vulnerability and a threat?
+2. `open`, `closed`, `filtered`: what came back each time?
+3. Name the three principles of zero trust.
+
+**Apply**
+
+4. Which part of CIA is hurt: (a) ransomware, (b) a listened phone call, (c) a changed price list?
+5. Change `guard.nft`: 5 new connections per second, block for 10 minutes. Which two lines?
+6. Which kind of DDoS: (a) 300 Gbit/s UDP from port 53, (b) 400,000 half-open connections, (c) 9000 logins per second?
+
+**Troubleshoot**
+
+7. The monitoring server of your company was suddenly blocked by the guard rule. Why, and what do you do?
+8. The IPS is new, and the order page does not work for some customers. How do you proceed?
+9. The line is full with UDP, your firewall drops everything correctly, but the shop is still unreachable. Why?
+
+**Design**
+
+10. Plan the segments for a factory with office, 60 machines, 40 cameras, guests.
+11. A supplier must maintain one machine from outside. How, without VPN into the whole network?
+12. You have money for only one: IPS, MFA for all, or a new firewall. What do you take, and why?
+
+<details>
+<summary>Solutions</summary>
+
+1. The weak point itself; and somebody or something that could use it.
+2. SYN-ACK; RST; nothing.
+3. Verify explicitly, least privilege, assume breach.
+4. Availability; confidentiality; integrity.
+5. `limit rate over 5/second` and `timeout 10m`.
+6. Volume (DNS amplification); protocol (SYN flood); application.
+7. It tests other ports, too, and got on the list. Add an exception before the last line: `ip saddr ADDRESS accept`.
+8. Look for the signature in the log, first set it to "only report" for this rule, check, report the false positive. New IPS always start in watching mode.
+9. The packets have already filled the line when they arrive at the firewall. Only the provider or a protection service in front of it can help.
+10. Office, machines (OT) with a gate in between, cameras only to the recorder, guests only internet, management separate with a jump box.
+11. ZTNA or a jump box with MFA, only this machine, only during the appointment, recorded.
+12. MFA: stolen passwords are the most frequent way in, and it is cheap.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes. Run `setup.sh`, then `sudo ./32-network-defence/break.sh`.
+
+**What the users report:** "The page does not open, or only sometimes." The server is not busy, and the program is running. Find proof of the kind of attack, make the page work **while the attack goes on**, and say why blocking the source addresses does not help here.
+
+<details>
+<summary>Solution</summary>
+
+1. `on web ss -Htn state syn-recv`: half-open connections from strange addresses all over the world. `on web nstat -az TcpExtTCPReqQFullDrop`: grows with every call. It is a SYN flood.
+2. `on web sysctl net.ipv4.tcp_syncookies`: 0. Somebody switched them off.
+3. `on web sysctl -w net.ipv4.tcp_syncookies=1`. The friend gets the page at once. `TcpExtSyncookiesSent` grows.
+4. The senders are invented, each one comes only once. A list of blocked addresses would become endless and hit innocent people. A limit per source does not help for the same reason.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? Ransomware encrypts all files. Which goal is hurt first of all?
+- Confidentiality
+- Integrity
++ Availability
+! Often confidentiality too, if data were copied before.
+
+? nmap reports "filtered". What happened?
+- An RST came back
++ No answer came back
+- The port is open
+! Usually a firewall that drops.
+
+? Which kernel feature helps against a SYN flood? Type the two words.
+~ syn cookies
+~ syncookies
+~ syn cookie
+! The server stores nothing until the client has proved that it exists.
+
+? What is the main difference between IDS and IPS?
++ IDS reports, IPS stands in the line and blocks
+- IDS is for IPv6
+- IPS only reads logs
+! That is why a false alarm of an IPS hurts more.
+
+? A computer without a real task is there to attract attackers. What is it called? Type the word.
+~ honeypot
+! Several of them are a honeynet.
+
+? Which idea belongs to zero trust?
+- Whoever is inside is trusted
++ Every access is checked, no matter where it comes from
+- Firewalls are not needed any more
+! The place means nothing.
+
+? Small questions with a forged sender, big answers to the victim. What is this?
+- SYN flood
++ Amplification
+- Phishing
+! With open DNS or NTP servers.
+
+? What is an exploit?
+- The weak point
+- The possible damage
++ The way or tool to use a weak point
+! Vulnerability, threat, exploit, risk: learn the four.
+
+? Which rules must a shop follow that handles card data? Type the abbreviation.
+~ pci dss
+~ pci
+~ pci-dss
+! Payment Card Industry Data Security Standard.
+
+? An infected pc is found. What do you do first?
+- Switch it off and install new
++ Separate it from the network, but leave it on
+- Wait until the evening
+! Contain it, keep the evidence.
+```
+
+## Common mistakes
+
+- **Buying tools instead of closing holes.** Updates, MFA, backups and segmentation prevent most of it.
+- **An IDS whose messages nobody reads.**
+- **Backups that are reachable from the same network.** Ransomware encrypts them first.
+- **Forgetting the way out.** Most networks filter only inwards.
+- **Security by hiding** (SSH on port 2222): makes logs quieter, stops nobody.
+- **Trying a scan at work without asking.**
+
+## In production
+
+- **Cloud:** protection against volume attacks is built in (AWS Shield, Cloudflare). Flow logs and GuardDuty-like services search for signs.
+- **Kubernetes:** by default, every pod can talk to every other. The first NetworkPolicy should be "deny all".
+- **Regular scan from outside,** automatically, and compare with yesterday: a new open port is an alarm.
+- **Purple team:** attackers and defenders practise together.
+
+## Oral questions
+
+1. *Threat, vulnerability, exploit, risk: explain with an example.* Strong answer: one story with all four, and mitigation. ([The words](#the-words))
+2. *How does a SYN flood work, and why do cookies help?* Strong answer: memory for half-open connections, information in the sequence number, false senders. ([SYN flood](#syn-flood-in-the-lab))
+3. *What does zero trust mean in practice?* Strong answer: three principles, ZTNA, device state, not a product. ([Zero trust](#zero-trust))
+4. *An attacker controls the web server. What stops him?* Strong answer: zones, egress rules, least rights, IDS, SIEM. ([Segmentation](#segmentation))
+5. *What do you do in the first hour of a break-in?* Strong answer: analyse, contain without switching off, inform, evidence. ([Incident response](#when-it-happens-incident-response))
+
+## Cheat sheet
+
+| Command | Meaning |
+| --- | --- |
+| `nmap -sn NET` | Who is there? |
+| `nmap -Pn -n -p- HOST` | All TCP ports |
+| `nmap -sU -p 53,161 HOST` | UDP ports |
+| `ss -tulpn` | What am I listening on? |
+| `ss -Htn state syn-recv` | Half-open connections |
+| `nstat -az TcpExtListenDrops` | Dropped requests |
+| `sysctl net.ipv4.tcp_syncookies` | Cookies on? |
+| `nft list set inet guard blocked` | Blocked addresses |
+
+| Short | Long |
+| --- | --- |
+| IDS, IPS | Detection, prevention |
+| SIEM, EDR | Logs together, watcher on the computer |
+| ZTNA, SASE, SSE | Access per application, network + security as a service, security only |
+| SWG, CASB, DLP | Web filter, cloud watcher, against data leaks |
+
+## Primary sources
+
+- [NIST SP 800-207: zero trust architecture](https://csrc.nist.gov/pubs/sp/800/207/final), [NIST SP 800-61: incident response](https://csrc.nist.gov/pubs/sp/800/61/r3/final)
+- [RFC 4987: SYN flooding](https://www.rfc-editor.org/rfc/rfc4987), [BCP 38: ingress filtering](https://www.rfc-editor.org/info/bcp38)
+- [Nmap reference guide](https://nmap.org/book/man.html), [nftables: sets and meters](https://wiki.nftables.org/wiki-nftables/index.php/Meters)
+- [MITRE ATT&CK](https://attack.mitre.org/), [CIS Controls](https://www.cisecurity.org/controls)

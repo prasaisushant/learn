@@ -140,7 +140,7 @@ table ip nat {
 }
 ```
 
-- A **table** is a folder for rules, a **chain** a list of rules at one place on the way of the packet. More about it in Firewalls.
+- A **table** is a folder for rules, a **chain** a list of rules at one place on the way of the packet. More about it in [Firewalls](/networking/30-firewalls-and-acls/).
 - **`prerouting`**: before the routing decision. **DNAT must happen here**, because the new target decides where the packet goes.
 - **`postrouting`**: after the decision, just before leaving. **SNAT happens here.**
 - `ip daddr` target address, `ip saddr` source address, `tcp dport` target port, `oifname "wan"`: leaves through this interface.
@@ -234,7 +234,7 @@ After that, the "reference number" is unknown. Your open SSH session hangs. That
 
 Many providers have no more public addresses for each customer. They do a second NAT in their own network. The customer gets an address from **100.64.0.0/10**, or a private one. This is **CGNAT**.
 
-How to recognise it: the address on the WAN side of your router is different from the one that a web page shows you. The consequence: **port forwarding on your own router has no effect**, because the router of the provider in front knows nothing of it. Ways out: IPv6, a public address for extra money, or a tunnel to a server outside (WireGuard).
+How to recognise it: the address on the WAN side of your router is different from the one that a web page shows you. The consequence: **port forwarding on your own router has no effect**, because the router of the provider in front knows nothing of it. Ways out: IPv6, a public address for extra money, or a tunnel to a server outside ([WireGuard](/networking/33-wireguard/)).
 
 ### IPv6: NAT64 and DNS64
 

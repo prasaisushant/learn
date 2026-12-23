@@ -100,7 +100,7 @@ C sees only the first frame. That is why listening to others on a switch does no
 
 An entry disappears after **300 seconds** without a frame from this device. When a device moves to another port, its first frame corrects the table.
 
-**What happens when the table is full?** Cheap switches have room for 8000 addresses. Then everything unknown is flooded, and the switch behaves like a hub. Attackers use this: see Attacks on the local network.
+**What happens when the table is full?** Cheap switches have room for 8000 addresses. Then everything unknown is flooded, and the switch behaves like a hub. Attackers use this: see [Attacks on the local network](/networking/31-local-attacks/).
 
 Two old words for how a switch passes a frame on:
 
@@ -231,7 +231,7 @@ ARPING 10.6.0.2
 There are two explanations:
 
 - **Innocent:** somebody typed the same address twice, or a copied virtual machine kept its settings.
-- **Evil:** somebody answers for others on purpose, to read their traffic. This is **ARP spoofing**, see Attacks on the local network.
+- **Evil:** somebody answers for others on purpose, to read their traffic. This is **ARP spoofing**, see [Attacks on the local network](/networking/31-local-attacks/).
 
 **Where is this device?** You have the MAC address, and the switch knows the port. On Cisco: `show mac address-table address 0200.0000.0005`. If the port leads to another switch, continue there. In the end you stand in front of one socket.
 

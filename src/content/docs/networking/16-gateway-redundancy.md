@@ -389,7 +389,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Kubernetes** control planes on own hardware often use keepalived or **kube-vip** for the address of the API server.
-- **Load balancers:** two HAProxy machines with keepalived are a classic: Load balancing.
+- **Load balancers:** two HAProxy machines with keepalived are a classic: [Load balancing](/networking/29-load-balancing/).
 - **Cloud:** load balancers and NAT gateways are redundant inside one zone or region. Read which one.
 - **Maintenance:** lower the priority first, watch the change, then work on the router.
 

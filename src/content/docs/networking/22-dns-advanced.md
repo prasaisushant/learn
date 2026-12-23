@@ -149,7 +149,7 @@ It starts and ends with the SOA. From the client, the same command says `; Trans
 
 Classic DNS has no protection. An attacker who sends a wrong answer faster than the right server poisons the cache (**DNS cache poisoning**). The random id and the random source port make this difficult, but not impossible, and on the way, anybody can change an answer.
 
-DNSSEC gives every group of records a **signature**. The owner signs with a **private** key. Everybody checks with the **public** key. (How such key pairs work comes in TLS. Here the picture of the seal is enough: only one can make it, everybody can check it.)
+DNSSEC gives every group of records a **signature**. The owner signs with a **private** key. Everybody checks with the **public** key. (How such key pairs work comes in [TLS](/networking/27-tls/). Here the picture of the seal is enough: only one can make it, everybody can check it.)
 
 | Record | Contains |
 | --- | --- |
