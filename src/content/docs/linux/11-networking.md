@@ -1008,6 +1008,8 @@ all ports are in use, and you get "Cannot assign requested address". The solutio
 
 **Too many half-open doors.** An attacker sends thousands of `SYN` packets and never answers. Each one takes a place in the queue, until there is no room for real guests. This is a **SYN flood**. The answer of the kernel are **SYN cookies**: if the queue is full, it remembers nothing. It hides its notes in the number that it sends back. A real client returns this number, and the kernel reads its own notes from it. The log says `Possible SYN flooding on port 443. Sending cookies.` But this message can also mean: many real guests, and a queue that is too short.
 
+**Why not simply block the attacker in the firewall?** Because you do not know the address. The attacker does not need your answer, so a false sender stands on every packet, each time another one. You would block innocent people. And if so much arrives that the **line** itself is full, nothing on your server helps any more. Then only somebody in front of you can filter: your provider, or a service against such floods (DDoS protection).
+
 **`Address already in use`, but nobody listens.** The old program has just ended, and its last connections are still in `TIME-WAIT`. They hold the port. The right repair is in the program: it should set the option `SO_REUSEADDR` before it listens. Do not play with the timers of the kernel.
 
 ### Where is the time lost?

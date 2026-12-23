@@ -213,7 +213,7 @@ sha256sum: WARNING: 1 computed checksum did NOT match
 
 Compare the fingerprint of the key with the one on the website of the maker. A signature with an unknown key proves nothing.
 
-**Space for downloads.** apt keeps the downloaded `.deb` files in `/var/cache/apt/archives`. `sudo apt clean` deletes them all. `sudo apt autoclean` deletes only those that can no longer be downloaded.
+**Space for downloads.** Downloaded `.deb` files go to `/var/cache/apt/archives`. `apt` deletes them after a successful installation, but `apt-get` keeps them. `sudo apt clean` deletes them all. `sudo apt autoclean` deletes only those that can no longer be downloaded.
 
 **Who repairs what?** The free security updates cover the part `main` of the archive completely. The big part `universe` is cared for by the community. Many repairs for it come only through **Ubuntu Pro** (`esm-apps`), which is free for a few private machines. That is the meaning of the message `Get more security updates through Ubuntu Pro with 'esm-apps' enabled`. `pro security-status --esm-apps` lists the packages. You can sign up (`sudo pro attach`), remove the package, or accept the risk knowingly.
 
@@ -538,7 +538,7 @@ $ tail -3 /var/log/dpkg.log
 2026-12-23 03:16:03 status installed man-db:amd64 2.13.1-1build1
 ```
 
-The words: `trigproc` is the work of a trigger (see above), `status` a new state, `half-configured` means "the setup has begun", and `<none>` means that there is no second version to compare with. If the last line for a package is not `installed`, the work was interrupted there. The exception is a package that you removed: it ends with `config-files` or `not-installed`. Older months are in `history.log.1.gz`, and `zgrep` searches in them.
+The words: `trigproc` is the work of a trigger (see above), `status` a new state, `half-configured` means "the setup has begun", and `<none>` means that there is no second version to compare with. If the last line for a package is not `installed`, the work was interrupted there. The exception is a package that you removed: it ends with `config-files` or `not-installed`. Older months are in `dpkg.log.1`, `dpkg.log.2.gz` and so on (for apt: `history.log.1.gz`), and `zgrep` searches in them.
 
 ### Snaps
 

@@ -560,7 +560,7 @@ The columns are: `NS` the number of the namespace, `TYPE` its kind, `NPROCS` how
 { "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "3" } }
 ```
 
-It counts only for containers that are created after that.
+Then restart Docker: `sudo systemctl restart docker` (this stops running containers for a moment). It counts only for containers that are created after that.
 
 **Which mounts does it see?** `cat /proc/PID/mountinfo` shows the mounts as this process sees them. Does a new mount on the host appear in the container? This is called **propagation**: `shared` in both directions, `slave` only from the host into the container, `private` not at all.
 
@@ -947,7 +947,7 @@ qemu-img create -f qcow2 -b base.qcow2 -F qcow2 vm1.qcow2
 
 This takes a second and almost no space. But `base.qcow2` must **never** be changed or deleted from now on. All ten stand on it.
 
-**Copy a machine.** `virt-clone` gives the copy a new MAC address and a new UUID. `virt-sysprep` (or `cloud-init clean` in the guest) removes what must not exist twice: the machine ID, the SSH host keys, old logs.
+**Copy a machine.** Switch it off first. `virt-clone` gives the copy a new MAC address and a new UUID. `virt-sysprep -d COPY` removes what must not exist twice: the machine ID, the SSH host keys, old logs. **Never** use it on a running machine: it can destroy the disk. The other way, in the guest: `sudo cloud-init clean --logs --machine-id`. At the next start, cloud-init also makes new SSH host keys.
 
 **A machine is `paused`, and nobody did it.** Usually the disk of the **host** is full. QEMU stops the guest before its data is damaged. `virsh domblkerror NAME` shows the reason. Make space, then `virsh resume NAME`.
 
@@ -960,6 +960,7 @@ This takes a second and almost no space. But `base.qcow2` must **never** be chan
 | Setting | Gain | Price |
 | --- | --- | --- |
 | CPU `host-passthrough` | All functions of the CPU, best speed | You can move the machine only to a host with the same CPU |
+| CPU with a fixed name, such as `x86-64-v3` or `EPYC-Rome` | You can move it to every host that has at least these functions | It does not see newer functions, and loses a little speed. With different hosts, take the newest model that **all** of them know (`virsh hypervisor-cpu-baseline` finds it) |
 | Disk cache `none` | Goes past the cache of the host | |
 | Disk cache `writeback` | Uses the cache, but respects `fsync` of the guest | Some memory of the host |
 | Disk cache `unsafe` | Very fast | Ignores `fsync`. After a power cut, the guest can be destroyed |

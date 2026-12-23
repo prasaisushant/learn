@@ -651,7 +651,7 @@ systemd creates these `Listen` lines from `Port` in `sshd_config`. After a chang
 
 ```bash
 update-crypto-policies --show
-sudo update-crypto-policies --set DEFAULT:NO-SHA1
+sudo update-crypto-policies --set DEFAULT:NO-SHA1   # useful on version 8. From 9 on, DEFAULT already refuses SHA-1 signatures. Restart the machine after it
 ```
 
 Change them here, and not with `Ciphers` in `sshd_config`.
@@ -697,7 +697,7 @@ Nothing was deleted. The command of the client was only text.
 restrict,port-forwarding,permitopen="db.internal:5432",command="/usr/sbin/nologin" ssh-ed25519 AAAA... reports
 ```
 
-With this key, one can reach the database through the server, and nothing else.
+With this key, `-L` reaches only the database, and there is no shell. But `port-forwarding` allows `-R` too. To forbid that, write `AllowTcpForwarding local` for this user in a `Match` block of `sshd_config` (or limit it with `permitlisten=`).
 
 ### Jump hosts
 

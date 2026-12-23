@@ -485,7 +485,7 @@ The table under `Tasks state` has one line for each process in the group. `rss` 
 | `continue` | Only a line in the log. The rest goes on |
 | `kill` | The kernel ends all processes of the group at the same time |
 
-**Earlier than the kernel: `systemd-oomd`.** It watches the pressure of a group. If it stays above a limit for some time, it ends the group before the whole machine stands still. `ManagedOOMMemoryPressureLimit=60%` sets the limit.
+**Earlier than the kernel: `systemd-oomd`.** It watches the pressure of a group. If it stays above a limit for some time, it ends the group before the whole machine stands still. In the unit, `ManagedOOMMemoryPressure=kill` switches this on, and `ManagedOOMMemoryPressureLimit=60%` sets the limit. Without the first line, the second one does nothing.
 
 ### Swap
 

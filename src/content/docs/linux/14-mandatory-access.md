@@ -601,12 +601,15 @@ sudo restorecon -Rv /srv/www/uploads
 
 ```bash
 sudo semanage fcontext -a -e /var/www /srv/www
+sudo semanage fcontext -a -t httpd_sys_rw_content_t '/var/www/uploads(/.*)?'   # own rules now need the OLD path
 sudo restorecon -Rv /srv/www
 ```
 
+From now on, SELinux looks up every path below `/srv/www` as if it were `/var/www`. So the rule for `/srv/www/uploads` from the example above no longer counts, and you write it again with `/var/www` in front.
+
 Home directories in another place need this as well, or SSH keys stop working, because `sshd` wants to see the type `ssh_home_t`: `sudo semanage fcontext -a -e /home /data/home`, then `sudo restorecon -R /data/home`.
 
-**What have I changed on this machine?** `-C` shows only your own changes: `semanage fcontext -l -C`, `semanage port -l -C`, `semanage boolean -l -C`. To take them to another server, use `semanage export -f my.txt` there and `semanage import -f my.txt` here, then `restorecon`.
+**What have I changed on this machine?** `-C` shows only your own changes: `semanage fcontext -l -C`, `semanage port -l -C`, `semanage boolean -l -C`. To take them to another server, run `sudo semanage export -f my.txt` **here**, copy the file, and run `sudo semanage import -f my.txt` **there**, then `restorecon`. Be careful: the import deletes the own changes of the other server first.
 
 **`status=203/EXEC` and `Permission denied`.** The program of your service is in a home directory. Files there have the type `user_home_t`, and a service may not start them. Put it into `/usr/local/bin`, and run `restorecon` on it. Then it is `bin_t`.
 

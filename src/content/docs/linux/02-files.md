@@ -395,6 +395,12 @@ sudo cp /proc/2031/fd/3 /srv/rescued.db
 
 **And if nobody has it open?** Then it is difficult. ext4 clears the entries in the inode that say where the data was. Tools such as `extundelete` search the journal, and `photorec` searches the whole disk for known beginnings of files. Names and directories are lost. Stop writing to the disk at once, make an image of it, and work only with the image. A backup is so much easier.
 
+**Somebody typed `rm -rf /` and stopped it after some seconds.** The most important rule: do **not** restart, and do **not** log out. Without `/bin` or `/boot`, there may be no way back in. The shell that is open now is your last door.
+
+1. Keep this root shell open.
+2. Copy what is left to another machine, first the data: `/home`, `/srv`, the databases in `/var`.
+3. Then build the machine new, and bring the data back from the backup. Do not try to patch the old one. You would never know what is still missing.
+
 ### Size against space used
 
 A program can jump forward in a file and write there. The gap needs no space on the disk. The filesystem only notes: "here are zeros". This is a **sparse** file:
@@ -413,7 +419,7 @@ The other direction exists too: many tiny files use more space than their size, 
 
 **The opposite of a hole: `fallocate`.** `truncate -s 1G f` only writes down a size. Nothing is reserved, so a later write can fail because the disk is full. `fallocate -l 1G f` really reserves the blocks, at once, without writing them. The file reads as zeros in both cases.
 
-**Copy sparse files.** `tar -S` and `rsync -S` keep the holes. But both must still read the full size, with all the zeros. So the copy is small, and the job still takes long.
+**Copy sparse files.** `tar -S` and `rsync -S` keep the holes. `tar` asks the filesystem where the holes are and skips them, so it is fast. `rsync` must read the full size, with all the zeros. So the copy is small, but the job still takes long.
 
 ### Is the disk full? df and du
 
@@ -634,7 +640,7 @@ If the power fails in these seconds, the data is gone. A program that must be su
 
 **When `fsync` fails.** Then a program must not simply try again. The kernel may already have marked the pages as clean, and the second `fsync` says "all fine", although the data never reached the disk. A good database treats the first error as final: it stops and repairs itself from its log.
 
-**`Argument list too long`.** This one comes from the kernel as well. When a program starts, its arguments and its environment together may only have a limited size (`getconf ARG_MAX` shows it, here 2097152 bytes). In `rm *` with a million files, the shell writes a million names, and `rm` never starts. `find . -maxdepth 1 -type f -delete` needs no list, and `xargs` cuts the list into pieces. Builtins of the shell such as `echo *` start no program, so they have no limit.
+**`Argument list too long`.** This one comes from the kernel as well. When a program starts, its arguments and its environment together may only have a limited size (`getconf ARG_MAX` shows it, here 2097152 bytes). In `rm *` with a million files, the shell writes a million names, and `rm` never starts. `find . -maxdepth 1 -type f ! -name '.*' -delete` needs no list (without `! -name '.*'` it would delete the hidden files too, which `rm *` does not), and `xargs` cuts the list into pieces. Builtins of the shell such as `echo *` start no program, so they have no limit.
 
 ## Worked example
 

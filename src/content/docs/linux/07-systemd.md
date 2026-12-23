@@ -551,7 +551,7 @@ if it had ended at once.
 **Two rules for the types.**
 
 - `Type=oneshot` does not accept `Restart=always` and `Restart=on-success`: a job that ends well should not start again at once. `on-failure` is allowed. For a job that repeats, use a [timer](/linux/08-logs/#systemd-timers).
-- `Type=forking` needs `PIDFile=` with the right path. Such a program starts a child and leaves. Only the file tells systemd which process is the main one. With a wrong path, it watches the wrong one or none.
+- `Type=forking` should have `PIDFile=` with the right path. Such a program starts a child and leaves. Without the file, systemd can only guess which process is the main one. With a wrong path, it watches the wrong one or none.
 
 ### Dependencies and order are separate
 
@@ -635,8 +635,8 @@ If A is after B, B after C, and C after A, there is no possible order. systemd t
 
 | In the unit of A | Somebody stops or restarts B | B crashes by itself |
 | --- | --- | --- |
-| `Requires=B` | A stops or restarts too | A goes on |
-| `PartOf=B` | A stops or restarts too | A goes on |
+| `Requires=B` | A stops or restarts too | A goes on. But if `Restart=` starts B again, A is restarted too |
+| `PartOf=B` | A stops or restarts too | A goes on. But if `Restart=` starts B again, A is restarted too |
 | `BindsTo=B` with `After=B` | A stops or restarts too | **A stops too** |
 | `Wants=B` | A goes on | A goes on |
 

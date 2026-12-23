@@ -311,8 +311,9 @@ Check the path twice before `chown -R` as root. `chown -R mia /` cannot be undon
 **After a `chmod -R 777 /etc`**, one of the first things that breaks is SSH. `sshd` refuses its private keys if others can read them, and nobody can log in. Repair the modes from a backup, or copy them from an equal machine:
 
 ```bash
-getfacl -R /etc > modes.txt           # on the healthy machine
-sudo setfacl --restore=modes.txt      # on the broken one, from the same start directory
+sudo getfacl -R /etc > modes.txt      # on the healthy machine; the names are stored without the first /
+# copy modes.txt to /root on the broken machine, then there:
+cd / && sudo setfacl --restore=/root/modes.txt      # must run in /, with the full path of the list
 ```
 
 On Red Hat, `rpm --setperms PACKAGE` puts back the modes of a package.
@@ -471,7 +472,7 @@ Each right must be in the entry **and** in the mask. When an ACL exists, the mid
 
 So `user:bob:---` locks out Bob, even if his group may read. With several groups there is one more detail: a single entry must contain **everything** that you ask for. If one group gives `r` and another gives `w`, you can open the file for reading, and you can open it for writing, but not for both at once.
 
-**Save and copy ACLs.** `getfacl -R /srv/data > acls.txt` saves the ACLs, modes and owners of a tree, and `setfacl --restore=acls.txt` puts them back. Start both in the same directory. When you copy, not every tool takes ACLs along:
+**Save and copy ACLs.** `getfacl -R /srv/data > acls.txt` saves the ACLs, modes and owners of a tree, and `setfacl --restore=acls.txt` puts them back. `getfacl` leaves out the first `/` of a path, so run the restore in `/`: `cd / && sudo setfacl --restore=/root/acls.txt`. When you copy, not every tool takes ACLs along:
 
 | Keeps ACLs | Loses them |
 | --- | --- |
@@ -754,7 +755,7 @@ sudo https_proxy=http://proxy:3128 apt update  # or set it directly
 
 To keep it always, write `Defaults env_keep += "https_proxy"` with `visudo`. Services do not get it from here either: they need `Environment=` in their unit.
 
-The same happens to `EDITOR`. `sudo systemctl edit` does not know your favourite editor. Use `sudo EDITOR=nano systemctl edit NAME`. For all users on Ubuntu, `sudo update-alternatives --config editor` sets it, and `select-editor` sets it for you. (If `VISUAL` is set, it is asked before `EDITOR`.)
+The same happens to `EDITOR`. `sudo systemctl edit` does not know your favourite editor. Use `sudo EDITOR=nano systemctl edit NAME`. For all users on Ubuntu, `sudo update-alternatives --config editor` sets it. (`select-editor` sets it only for you, and only for programs that use `sensible-editor`, such as `crontab -e`.) If both are set, `systemctl` asks `EDITOR` before `VISUAL`; `visudo` and `crontab` ask `VISUAL` first.
 
 **Names for lists.** If the rules become long, sudoers can give a name to a list:
 

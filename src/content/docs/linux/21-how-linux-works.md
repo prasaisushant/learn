@@ -423,6 +423,8 @@ sudo mknod -m 666 /dev/null c 1 3
 
 `c` is a character device, and `1 3` are the major and the minor number that you saw above. `-m 666` lets everybody read and write. For a disk, the type is `b`; the numbers are in `/sys/block/sdc/dev`. A restart helps as well, because the kernel fills `/dev` again.
 
+And if somebody deletes `/dev/sdc`? Do not panic. Only the **name** is gone. The data on the disk stays, and a filesystem that is already mounted goes on working, because the kernel does not need the name any more. Only new commands with this name fail, such as `mount /dev/sdc`.
+
 #### Named pipes
 
 ```scene
@@ -612,7 +614,7 @@ udevadm info -q property /dev/vda   # what udev knows about a device. -q propert
 If a device does not appear, find the step that failed. Does `dmesg` show nothing? Then the kernel does
 not see it. Does `lspci -k` show no driver? Then a module is missing.
 
-**`/dev` lives in the memory.** It is a filesystem of the type `devtmpfs`. The kernel creates the files in it, and udev adds rights, names and links. This explains a strange accident: a typing mistake such as `dd of=/dev/sdbb` creates a **normal file** in the memory, which grows until the memory is full. `find /dev -type f` finds such files.
+**`/dev` lives in the memory.** It is a filesystem of the type `devtmpfs`. The kernel creates the files in it, and udev adds rights, names and links. This explains a strange accident: a typing mistake such as `dd of=/dev/sdbb` creates a **normal file** in the memory, which grows until `/dev` is full (`df -h /dev` shows the limit). Then `dd` says `No space left on device`, although the disk is empty. `find /dev -type f` finds such files.
 
 **`Direct firmware load for ... failed with error -2`.** Many devices need a small program of their own, the **firmware**. The driver loads it from `/lib/firmware` into the device. Error -2 means "file not found". Install or update `linux-firmware`, and restart.
 

@@ -290,7 +290,7 @@ sudo grubby --update-kernel=ALL --args="audit=1"              # a parameter for 
 
 Do not edit the files by hand: you will forget one of them. New kernels take over the parameters. *We did not run these.*
 
-**Try another kernel exactly once**, on a server far away. If it does not start, the next restart brings back the old one:
+**Try another kernel exactly once**, on a server far away. If it does not start, the next restart brings back the old one. This needs a `/boot` on a normal partition: on LVM or software RAID, GRUB cannot write, and the choice stays for ever. Somebody must also be able to cause this restart. The parameter `panic=10` does it by itself after a kernel panic:
 
 1. Write `GRUB_DEFAULT=saved` into `/etc/default/grub` and run `sudo update-grub`.
 2. Set the good one as normal: `sudo grub-set-default 'NAME'`.
@@ -459,7 +459,7 @@ This is the last station. A server without a desktop says `graphical.target` too
 `local-fs.target` needs every fstab filesystem without `nofail`. If one fails,
 systemd starts `emergency.target`. The idea behind it: it is safer to stop than to run a database on an empty directory.
 
-**The old numbers.** Before systemd, the state of a machine was a number, the **runlevel**. Old guides and old people still use them:
+**The old numbers.** Before systemd, the state of a machine was a number, the **runlevel**. New systemd versions no longer know these numbers, but old guides and experienced colleagues still use them:
 
 | Runlevel | Today's target | Meaning |
 | --- | --- | --- |
@@ -469,7 +469,7 @@ systemd starts `emergency.target`. The idea behind it: it is safer to stop than 
 | 5 | `graphical.target` | With a desktop |
 | 6 | `reboot.target` | Restart |
 
-`sudo init 0` still switches off, and `sudo init 6` restarts.
+These commands are gone in new versions: since systemd 258, so also on Ubuntu 26.04, `sudo init 0`, `sudo init 6`, `runlevel` and `telinit` no longer work. Use `sudo systemctl poweroff` and `sudo systemctl reboot`. On older systems, such as Red Hat 9, `init 0` and `init 6` still work.
 
 **`System is booting up. Unprivileged users are not permitted to log in yet.`** While the file `/run/nologin` (or `/etc/nologin`) exists, only root may log in. systemd removes `/run/nologin` near the end of the boot. If the message does not go away, a unit hangs. `systemctl list-jobs` shows which one.
 
@@ -854,7 +854,7 @@ Two traps:
 **The same for UEFI.** `grub-install /dev/sda` is for the old BIOS. With UEFI, the boot loader is a file on the EFI partition. Start the rescue system in UEFI mode, too (the directory `/sys/firmware/efi` must exist). Mount as above, and also:
 
 ```bash
-sudo mount /dev/sda1 /mnt/b/boot/efi      # before the chroot: the EFI partition
+sudo mount /dev/vdb15 /mnt/b/boot/efi     # before the chroot: the EFI partition of the BROKEN disk (see lsblk -f)
 grub-install --target=x86_64-efi --efi-directory=/boot/efi --bootloader-id=ubuntu   # inside
 update-grub
 ```

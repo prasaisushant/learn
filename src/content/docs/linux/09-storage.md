@@ -369,14 +369,14 @@ You do not always need a partition. A data disk of a virtual machine can carry t
 **Old marks on a disk.** `wipefs` finds the marks of filesystems, RAID, LVM and partition tables. Without an option, it only shows them:
 
 ```console
-$ sudo wipefs /dev/loop0
+$ sudo wipefs /dev/sdx
 DEVICE OFFSET TYPE UUID LABEL
-loop0  0x1fe  dos
-$ sudo wipefs -a /dev/loop0
-/dev/loop0: 2 bytes were erased at offset 0x000001fe (dos): 55 aa
+sdx    0x1fe  dos
+$ sudo wipefs -a /dev/sdx          # asks nothing. Look twice at the name
+/dev/sdx: 2 bytes were erased at offset 0x000001fe (dos): 55 aa
 ```
 
-`-a` erases these marks. Then an old disk no longer looks like a part of a RAID. The data itself stays on the disk, so this is **no** safe way to delete secrets.
+`-a` erases these marks. Then an old disk no longer looks like a part of a RAID, and nothing on it can be mounted any more. So use it only on a disk that you want to empty (`sdx` is an example; do not run it on our practice disk). `--backup` saves the erased bytes in a file. The data itself stays on the disk, so this is **no** safe way to delete secrets.
 
 **More than four with MBR.** The old table has room for four entries. The trick: one entry is an **extended** partition. It is only a box, and in this box are more partitions, the **logical** ones. They are always numbered from 5. So a disk with `sda1`, `sda2` and `sda5` has nothing missing.
 
@@ -397,7 +397,7 @@ The file holds only the layout: where each partition begins and how long it is. 
 cat /sys/block/sda/sda1/start /sys/block/sda/sda1/size
 ```
 
-Create the partitions again with **exactly** these numbers, and without `mkfs`. The data was never touched.
+Create the same kind of table (GPT or MBR) and the partitions again with **exactly** these numbers, and without `mkfs`. These numbers always count 512 bytes. If `fdisk` asks `Do you want to remove the signature?`, answer **No**: this is your filesystem. The data was never touched.
 
 **`Not all of the space available ... Fix/Ignore?`** The disk of a virtual machine was enlarged. GPT keeps a copy of its table at the end of the disk, and now the end is somewhere else. Nothing is broken. Answer `Fix`.
 
@@ -807,7 +807,7 @@ sudo lvchange -ay vg0/data                                 # switch the volume o
 
 This works because `lvremove` deletes only the entry in the plan. The data stays on the disk until somebody else uses the place, or until TRIM clears it. So do nothing else before.
 
-**You made a volume smaller and forgot the filesystem.** The same thought helps. Stop all writing, and unmount if you can. Bring the volume back to its old size at once, with `vgcfgrestore` or `lvextend`. The blocks are still there. No `fsck` and no new volume before that.
+**You made a volume smaller and forgot the filesystem.** The same thought helps. Stop all writing, and unmount. Bring the old plan back at once with `vgcfgrestore`, and then switch the volume off and on (`lvchange -an`, `lvchange -ay`). This gives you exactly the old blocks. `lvextend` could take others. No `fsck` and no new volume before that.
 
 **One disk of the group is missing:**
 

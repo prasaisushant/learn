@@ -546,7 +546,7 @@ For the last case, it is easier to give one of them another key: `set -g prefix 
 
 ```bash
 export TERM=xterm-256color          # quick help: a name that everybody knows
-infocmp | ssh web1 tic -x -         # lasting: copy your entry to the server
+infocmp -x | ssh web1 tic -x -      # lasting: run this on your OWN computer. It copies your entry to the server
 ```
 
 The package `ncurses-term` also brings many more names.

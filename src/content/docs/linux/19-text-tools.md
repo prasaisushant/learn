@@ -1061,7 +1061,7 @@ tar --acls --selinux --xattrs --xattrs-include='*' -cpzf full.tgz /srv
 
 #### More about rsync
 
-**What `-a` does not copy.** Its name is *archive*, but three things are missing:
+**What `-a` does not copy.** Its name is *archive*, but some things are missing:
 
 | Option | Also keeps |
 | --- | --- |
@@ -1089,7 +1089,7 @@ rsync -a --delete --link-dest=/backup/monday /srv/data/ /backup/tuesday/
 
 Every day looks like a full copy, but costs only the changes. The price: all days share **one** real copy of each file. If this copy is damaged, it is damaged in all of them. So you still need a second disk.
 
-**Three details.** In `--exclude=/logs/`, the first `/` means the top of the copied tree, not the root of the system. Excluded files at the target are safe from `--delete`, unless you add `--delete-excluded`. And only over a network does `rsync` send just the changed parts of a file. On one machine it copies whole files. `--inplace` writes into the existing file instead of a new one; this saves space, but until the end the file is half old and half new.
+**Three details.** In `--exclude=/logs/`, the first `/` means the top of the copied tree, not the root of the system. Excluded files at the target are safe from `--delete`, unless you add `--delete-excluded`. And only over a network does `rsync` send just the changed parts of a file. On one machine it copies whole files: to find the changes, it must read both files completely, so a simple copy is faster there. `--inplace` writes into the existing file instead of a new one; this saves space, but until the end the file is half old and half new. It also helps if the target makes snapshots: only the changed blocks are new, and the snapshots stay small. (On one machine, add `--no-whole-file` for this.)
 
 #### More about curl
 

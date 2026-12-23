@@ -1137,7 +1137,7 @@ At 6:25, `run-parts` starts every script in the directory. If the program **anac
 
 **For other users.** `sudo crontab -u mia -l` shows the crontab of mia, and `-e` edits it. If the file `/etc/cron.allow` exists, only the names in it may use `crontab`. If not, all may, except the names in `/etc/cron.deny`.
 
-**Find every alarm clock on a machine.** You have taken over a server, as you did with beans. `crontab -l` shows only your **own** jobs. These are all the places:
+**Find every alarm clock on a machine.** You have taken over a server, as you did with beans. `crontab -l` shows only your **own** jobs. These are the most important places (also look at `/etc/anacrontab` and at the timers of single users, `systemctl --user list-timers`; on Red Hat, the crontabs are in `/var/spool/cron`):
 
 ```bash
 sudo ls /var/spool/cron/crontabs            # who has an own crontab? One file for each user

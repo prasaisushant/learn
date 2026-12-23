@@ -605,7 +605,7 @@ After a restart, nobody can read the old swap, not even you. So hibernation, whi
 
 | Way | How | If somebody steals the server |
 | --- | --- | --- |
-| `dropbear-initramfs` | A tiny SSH server runs very early. You log in and type the passphrase | Safe |
+| An SSH server in the initramfs | A tiny SSH server runs very early. You log in and type the passphrase. The package `dropbear-initramfs` needs initramfs-tools. With dracut (the default on 26.04 and on Red Hat) you need a dracut module such as `dracut-sshd`. Test it on a machine that you can reach | Safe |
 | TPM | A chip in the machine gives the key if the boot was not changed | The disk alone is safe. The **whole** server opens itself |
 | Clevis with Tang | The machine asks a server in your network | Safe, as soon as it is outside your network |
 
@@ -744,7 +744,7 @@ On 26.04, the quota tools also print `Cannot stat() mounted device tmpfs`. You c
 $ sudo mount -o uquota /dev/sdb1 /mnt/q
 $ sudo xfs_quota -x -c 'limit bsoft=5m bhard=6m student' /mnt/q
 $ sudo xfs_quota -x -c 'report -h' /mnt/q
-User quota on /mnt/q (/dev/loop4)
+User quota on /mnt/q (/dev/sdb1)
                         Blocks
 User ID      Used   Soft   Hard Warn/Grace
 ---------- ---------------------------------
@@ -934,13 +934,13 @@ One port is much easier for a firewall. Take version 4.
 
 ```text
 # /etc/auto.master
-/home   /etc/auto.home
+/home/nas   /etc/auto.home
 
 # /etc/auto.home
 *   -rw   nas1:/export/home/&
 ```
 
-`*` is any name, and `&` is replaced by exactly this name. So `ls /home/anna` mounts `nas1:/export/home/anna`.
+`*` is any name, and `&` is replaced by exactly this name. So `ls /home/nas/anna` mounts `nas1:/export/home/anna`. Be careful: autofs **covers** the directory in `auto.master`. If you write `/home` there, all local home directories are hidden, also your own with its SSH keys. Do that only when every home is on the server. After a change: `sudo systemctl reload autofs`.
 
 **A share of a Windows server.** Here the protocol is **SMB**, and the type is `cifs`. Install `cifs-utils`.
 
@@ -959,9 +959,9 @@ The file `.smbcred` holds two lines, `username=anna` and `password=...`, and has
 **Four traps:**
 
 - **More than 16 groups.** With `sec=sys`, a request has room for 16 groups. Whoever is in more is refused at some files. `--manage-gids` for `rpc.mountd` lets the server look up the groups itself.
-- **I do not see the change yet.** A client remembers facts about files for some seconds. A change is surely seen only if the writer has closed the file and you open it after that. So do not use a file on NFS as a signal between machines.
+- **I do not see the change yet.** A client remembers facts about files for some seconds. A change is surely seen only if the writer has closed the file and you open it after that. The mount option `actimeo=1` shortens this time to one second, and `noac` switches the memory for these facts off. Both cost speed, because the client asks the server much more often. So do not use a file on NFS as a signal between machines. A database or a message queue is made for this.
 - **Quota.** The server checks it, by number. The client collects writes, so `Disk quota exceeded` can come as late as `fsync` or `close`. A program must check both.
-- **SQLite on NFS.** This small database needs locks that work. Over NFS, this is not sure. Two machines can write at the same time and destroy the file.
+- **SQLite on NFS.** This small database needs locks that work. Over NFS, this is not sure. Two machines can write at the same time and destroy the file. If several servers need the same data, use a database with a server of its own (PostgreSQL, MariaDB). Then only this one program touches the files, and all others ask it over the network. Or let one single machine use the SQLite file, on its own disk. A restart of a machine that hangs may free the lock, but it repairs neither the reason nor the file.
 
 ### Backups: the copy that saves you
 
@@ -1090,11 +1090,12 @@ v1
 **Only the changes, with tar.** `--listed-incremental` uses a small file as its memory:
 
 ```bash
+rm -f data.snar                                                  # Sunday: forget the old state
 tar --listed-incremental=data.snar -czf full.tgz /srv/data       # Sunday: everything
 tar --listed-incremental=data.snar -czf monday.tgz /srv/data     # Monday: only what changed
 ```
 
-`data.snar` holds the state at the last run. To restore, unpack the full one first and then the others in order.
+`data.snar` holds the state at the last run. Without it, tar saves everything again. To restore, unpack the full one first and then the others in order, into an empty directory, each with `tar --listed-incremental=/dev/null -xzf FILE`. Without this option, files come back that were deleted in between.
 
 ### Other kinds of storage
 
@@ -1218,7 +1219,7 @@ The checksum of the file is the same as before the damage. Btrfs saw that one co
 | Send a snapshot to another machine | `btrfs send -p OLD NEW \| ssh host btrfs receive /backup`. Both must be read-only (created with `-r`), and the old one must exist on both sides |
 | "No space left", but `df` shows some | Btrfs gives out space in big pieces, separately for data and for metadata. Look with `btrfs filesystem usage`, and collect half-empty pieces with `btrfs balance start -dusage=50 /mnt` |
 | A database is slow | Each change goes to a new place, so the file falls into many pieces. `chattr +C` on the empty directory switches this off for new files, together with their checksums |
-| A disk of a RAID 1 is missing, and it does not mount | `mount -o degraded`, then `btrfs replace start`, and at the end `btrfs balance` |
+| A disk of a RAID 1 is missing, and it does not mount | `mount -o degraded`. `btrfs filesystem show` gives the number (devid) of the missing disk. Then `btrfs replace start DEVID /dev/sdNEW /mnt`, and at the end `btrfs balance start -dconvert=raid1,soft -mconvert=raid1,soft /mnt`, because data written in between may exist only once |
 
 **ZFS.** Three words, from the bottom to the top:
 
@@ -1226,16 +1227,16 @@ The checksum of the file is the same as before the damage. Btrfs saw that one co
 - A **pool** is made of one or more vdevs.
 - A **dataset** is a filesystem in the pool. All share the space.
 
-If **one** vdev is lost, the whole pool is lost. So `zpool add tank /dev/sdx` with a single disk is a dangerous mistake: from then on, everything depends on this one disk.
+If **one** vdev is lost, the whole pool is lost. So `zpool add -f tank /dev/sdx` with a single disk is a dangerous mistake: from then on, everything depends on this one disk. Without `-f`, ZFS refuses with `mismatched replication level`. Take this seriously. To add a half to a mirror, the command is `zpool attach`.
 
 | Command | Use |
 | --- | --- |
-| `zpool status` | The health. `READ`, `WRITE` and `CKSUM` count the errors of each disk. ZFS has already repaired them from the other half |
+| `zpool status -v` | The health. `READ`, `WRITE` and `CKSUM` count the errors of each disk. With a mirror or raidz, ZFS repairs bad data from the good copy. If there is no good copy, `errors:` at the end lists the damaged files: bring them back from the backup |
 | `zpool scrub tank` | Read and check everything |
 | `zpool clear`, `zpool replace` | Set the counters back. If the errors return, exchange the disk (and check the cable first) |
 | `zfs list -t snapshot`, `zfs list -o space` | What do the snapshots hold? |
 | `zfs destroy tank/data@monday` | Delete a snapshot |
-| `zfs rollback tank/data@monday` | Go back to it. Everything newer is lost |
+| `zfs rollback tank/data@monday` | Go back to it. Everything newer is lost. If there are newer snapshots, ZFS refuses. `-r` deletes them too |
 
 ZFS has its own cache, the **ARC**. `free` shows it as used memory. This is no fault: it becomes smaller when others need the space. `zfs_arc_max` sets a limit. For a database, set `recordsize` of its dataset to the size of its pages.
 

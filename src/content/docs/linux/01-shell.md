@@ -49,7 +49,7 @@ You can even look at it. Put `echo` in front:
 echo rm *.log
 ```
 
-It prints the line that `rm` would get, and deletes nothing. Two limits: you do not see where one name ends and the next begins if a name contains a space. And use it only for a simple command. If the line has a `>`, `|`, `;` or `&&`, the shell still carries that part out: `echo cmd > file` empties the file.
+It prints the line that `rm` would get, and deletes nothing. Two limits: you do not see where one name ends and the next begins if a name contains a space. And use it only for a simple command. If the line has a `>`, `|`, `;` or `&&`, the shell still carries that part out: `echo cmd > file` overwrites the file. The same is true for a command in `$( )`: it really runs.
 
 ### Three pipes on every program
 

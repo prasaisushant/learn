@@ -151,7 +151,7 @@ $ ps -o min_flt,maj_flt,comm -p 1
 
 `MINFL` are the cheap ones: a page only had to be given. `MAJFL` are the expensive ones: something had to be read from the disk. `pidstat -r 1` shows them each second, and `/usr/bin/time -v COMMAND` counts them for one command.
 
-**New pages are always empty.** Before the kernel gives a page to a program, it fills it with zeros. Otherwise the program could read the old secrets of another one. This costs time. So a program that takes and returns big pieces all the time should keep and reuse them.
+**New pages are always empty.** Before the kernel gives a page to a program, it fills it with zeros. Otherwise the program could read the old secrets of another one. This costs time. So a program that takes and returns big pieces all the time should keep and reuse them. If you cannot change the program, two things can help: tell its memory manager to keep what was freed (with glibc, the variable `MALLOC_TRIM_THRESHOLD_`), or use huge pages, so that one fault brings 2 MB instead of 4 KB.
 
 ### Reserved is not used
 
@@ -714,7 +714,7 @@ Another way is one copy of the program for each node.
 
 High numbers in the last two mean long ways.
 
-**The kernel tries to help.** With `kernel.numa_balancing = 1`, it watches which node uses a page and moves the page or the task. For programs that you have already pinned, this is only extra work. Switch it off there.
+**The kernel tries to help.** With `kernel.numa_balancing = 1`, it watches which node uses a page and moves the page or the task. How does it watch? From time to time, it takes some pages out of the page table. The next access then causes a page fault, and the kernel sees which CPU came. These extra faults and the moving are the price. For programs that you have already pinned, this is only extra work. Switch it off there.
 
 ### Is this server short of memory?
 

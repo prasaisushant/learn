@@ -171,7 +171,7 @@ Unattended-Upgrade::Automatic-Reboot "true";
 Unattended-Upgrade::Automatic-Reboot-Time "04:00";
 ```
 
-**The CPU needs updates as well.** Inside the CPU there is a small program, the **microcode**. Some security holes can be repaired only there. The packages are `intel-microcode` and `amd64-microcode` (on Red Hat `microcode_ctl`). The CPU forgets the new code when the power goes off. So it is loaded again at every start, very early, out of the initramfs. `grep -m1 microcode /proc/cpuinfo` shows the version.
+**The CPU needs updates as well.** Inside the CPU there is a small program, the **microcode**. Some security holes can be repaired only there. The packages are `intel-microcode` and `amd64-microcode` (on Red Hat `microcode_ctl`). The CPU forgets the new code when the power goes off. So it is loaded again at every start, very early, out of the initramfs. Why so early? The new code can bring new abilities to the CPU. The kernel looks at the abilities only once, at the beginning, and then chooses its protection against faults such as Spectre. `grep -m1 microcode /proc/cpuinfo` shows the version, and `sudo dmesg | grep microcode` shows when it was loaded.
 
 ### 3. Accounts and passwords
 
@@ -263,7 +263,7 @@ It is read from left to right: first the local files, then the dynamic users of 
 | Command | Effect |
 | --- | --- |
 | `sudo chage -d 0 lena` (or `sudo passwd -e lena`) | The **password** is old. At the next login, Lena must choose a new one |
-| `sudo chage -E 0 tom` | The **account** is closed. Tom cannot log in at all |
+| `sudo chage -E 1 tom` | The **account** is closed. Tom cannot log in at all. (Take 1 and not 0: some programs read 0 as "never ends") |
 
 `-d` sets the day of the last change. Day 0 is 1 January 1970, so the password counts as very old:
 
@@ -474,10 +474,11 @@ The rules of `pam_access` are read from top to bottom, and the first match decid
 
 ```text
 +:ops:10.0.0.0/8
++:root:LOCAL cron crond
 -:ALL:ALL
 ```
 
-The group `ops` may come from the internal network, and everybody else is refused. The other way round, nobody could log in.
+The group `ops` may come from the internal network, root may work at the console and through cron, and everybody else is refused. (`+:(ops):...` with brackets means surely the group and not a user of this name.) The other way round, nobody could log in. Keep a root shell open while you test.
 
 **Good passwords: the strange minus sign.** In `/etc/security/pwquality.conf`:
 

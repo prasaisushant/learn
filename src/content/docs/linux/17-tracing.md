@@ -246,7 +246,7 @@ strace stops the program two times for each call. A busy database can become 10 
 - **`EINPROGRESS`** after `connect` is no error. The program does not want to wait. It says "begin", and later it asks with `poll` whether the connection is ready. If `poll` returns 0, the time was over and nobody answered.
 - **The lowest free number.** `open` always gives the lowest number that is free. If a program closes 1 and then opens a file, this file becomes number 1, its standard output. Redirections in the shell work like this.
 - **`passwd` fails under strace.** If a normal user watches a set-UID program, the kernel ignores the special right. Otherwise you could steal the secrets of root. Watch it as root: `sudo strace -u mia passwd`.
-- **strace has a price.** It stops the program at each call. A server in a cluster can miss its regular "I am alive" because of this, and the others throw it out. Be careful in production.
+- **strace has a price.** It uses the system call `ptrace`, as debuggers such as `gdb` do. With `ptrace`, one process may stop another one and look inside. The kernel stops the program **twice** for each call, at the beginning and at the end. A server in a cluster can miss its regular "I am alive" because of this, and the others throw it out. Be careful in production.
 
 ### strace: where is the time?
 

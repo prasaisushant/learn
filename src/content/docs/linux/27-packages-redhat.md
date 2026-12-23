@@ -390,9 +390,10 @@ The `c` after it means configuration file. Changes there are normal. A `5` on a 
 **Repair the modes.** After a wild `chmod -R`, `rpm` can put back modes and owners, because it has them in its database:
 
 ```bash
-sudo rpm --setperms openssh-server      # the modes
-sudo rpm --setugids openssh-server      # the owners
-sudo rpm --restore openssh-server       # newer versions: both
+sudo rpm --setugids openssh-server      # 1. the owners (this clears set-UID bits)
+sudo rpm --setperms openssh-server      # 2. the modes (this puts the set-UID bits back)
+sudo rpm --setcaps openssh-server       # 3. the capabilities
+sudo rpm --restore openssh-server       # newer versions: all three, in the right order
 ```
 
 `-a` instead of a name does it for all packages. Files that came from no package are not repaired.
