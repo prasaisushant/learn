@@ -89,6 +89,23 @@ On Ubuntu, journald also gives each message to **rsyslog**. This second service 
 You find the same message in both places. The journal is better for searching. The text files are easy to copy, and old tools read them. Red Hat systems name them
 `/var/log/messages` and `/var/log/secure`.
 
+**Who was logged in?** On Ubuntu 26.04, the old commands `last` and `lastb` are not installed. The same questions, answered with what you have:
+
+| Question | Command |
+| --- | --- |
+| Who is logged in now? | `loginctl`, or `who` |
+| Who logged in over SSH, and from where? | `sudo journalctl _COMM=sshd-session -g Accepted --since yesterday` |
+| Which logins failed? | `sudo journalctl _COMM=sshd-session -g 'Failed\|Invalid' --since yesterday` |
+| When did sessions begin and end? | `sudo journalctl -u systemd-logind` |
+| When did one user last log in? | `lslogins mia` |
+
+```console
+$ sudo journalctl _COMM=sshd-session -g Accepted -n 1
+Dec 23 04:03:47 lab sshd-session[15325]: Accepted publickey for student from 10.0.2.2 port 44452 ssh2: ED25519 SHA256:n/nmwOMH...
+```
+
+You see the user, the address, the method and the fingerprint of the key. `-g` searches in the text of the messages, and `-n 1` shows only the newest. On older systems and on Red Hat, `last` lists logins and reboots, and `sudo lastb` failed logins.
+
 ### Read one line
 
 ```console
