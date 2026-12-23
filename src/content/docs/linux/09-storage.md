@@ -7,6 +7,57 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, e2fsprogs 1.47.2, LVM2.*
 
+```story
+The backup disk lies on the shelf. Its cable lies next to it.
+Somebody has pulled it out while cleaning, seven months ago. But the script has reported "finished" every night. "Then where are the backups?" asks Mira.
+You look again. In the directory `/mnt/backup` lie 60 GB. No disk is behind it. So all backups were written onto the **same disk** that they should protect, and they have filled it up. Without one single error.
+```
+
+```guess
+? A disk is not connected, and a script writes into its directory `/mnt/backup`. What happens?
+- The script stops with an error
+- The data waits until the disk is back
++ The data lands on the main disk
+! For Linux, `/mnt/backup` is first of all a normal directory. Only when a disk is mounted there does it become a door to another place. Without the disk, the door leads into the same old room.
+```
+
+## The basics first
+
+A new disk is a piece of empty land. You cannot put a book on a meadow. Four things must happen first:
+
+```scene
+title From empty land to the first file
+d disk 0,0.6 "Disk" "empty land"
+p tool 34,0.6 "Partition" "a fence"
+f list 67,0.6 "Filesystem" "shelves, catalogue"
+m folder 100,0.6 "Mount" "a door"
+d -- p
+p -- f
+f -- m
+step The **disk** arrives. It has a name such as `/dev/sdb`, and nobody can use it yet. | | hi d
+step The **partition** puts a fence around a piece of it. | d>p "parted" blue | hi p
+step The **filesystem** builds shelves and an empty catalogue. Now files are possible. | p>f "mkfs" orange | hi f
+step The **mount** gives it a door in your house, for example `/srv/data`. Now you can go in. | f>m "mount" green | hi m
+```
+
+Remember this row. Nearly every fault on this page has the same reason: one of the four steps is missing, or still has its old size.
+
+```boxes
+title The disk was enlarged from 20 to 40 GB. Why does df still show 20?
+row Disk
+seg 40 GB | new | green
+row Partition
+seg 20 GB | the fence stands in the old place | red
+seg | unused | gray
+row Filesystem
+seg 20 GB | shelves only as far as the fence | red
+seg | unused | gray
+```
+
+:::tip[First visit?]
+Do [A new disk, from zero to a file](#a-new-disk-from-zero-to-a-file) yourself. It uses a practice disk, so you cannot break anything. Then read [fstab](#mounting-and-fstab). LVM can wait.
+:::
+
 ## Why this matters
 
 A disk alert fires at 95%. An engineer doubles the disk in the cloud console and
@@ -158,6 +209,16 @@ they are invisible, but they still use space. `df` then shows a full disk, and `
 
 ### See what you have
 
+```tree
+title What lsblk shows: a disk and what is on it
+disk vda | the whole disk, 11 GB
+  tool vda1 | a partition, 10 GB
+    folder / | mounted here
+  tool vda13 | another one
+    folder /boot | mounted here
+disk vdb | a new disk. Nothing below it: still empty land
+```
+
 ```console
 $ lsblk -o NAME,MAJ:MIN,RM,SIZE,RO,TYPE,FSTYPE,UUID,MOUNTPOINTS
 NAME    MAJ:MIN RM  SIZE RO TYPE FSTYPE  UUID                                 MOUNTPOINTS
@@ -297,6 +358,17 @@ You do not always need a partition. A data disk of a virtual machine can carry t
 
 ### Filesystems: ext4 and XFS
 
+```scene
+title Why the power may fail: the journal
+p gear 0,0.6 "Program"
+j book 50,0.6 "Journal" "what I want to do"
+d disk 100,0.6 "Catalogue" "how it is"
+step A program creates a file. The filesystem writes into the journal first: "I am going to change these three places." | p>j "plan" blue | hi j
+step Then it changes the catalogue. | j>d "do it" green | hi d
+step The power fails in the middle. Half of the changes are done. | | hi d
+step At the next start, it reads the journal and finishes the work, or drops it. The catalogue is whole again. | j>d "repair" orange | hi j
+```
+
 Both are good, and both keep a journal. Take the default of your distribution, if you have no special reason.
 
 | | ext4 | XFS |
@@ -327,6 +399,24 @@ Free blocks:              43570
 Three more lines are useful: `Filesystem state` (`clean` or `with errors`), `Mount count`, and `Last checked`.
 
 ### Mounting and fstab
+
+```story
+You look into the file `/etc/fstab` on beans. One line belongs to the backup disk, and at its end stands: `nofail`.
+"If the disk is missing, go on without it, and say nothing." This is why beans started so well after the thunderstorm. And it is why nobody was warned.
+One word, two sides. Without it, beans would not have started **at all**. Which of the two is better? You will have your own opinion after this section, and an even stronger one after the page about booting.
+```
+
+```boxes
+title One line of fstab is one sentence with six words
+row Words 1 to 3
+seg UUID=... | which disk | blue
+seg /srv/data | which door | green
+seg ext4 | which shelves | orange
+row Words 4 to 6
+seg defaults,nofail | which rules | purple
+seg 0 | dump: always 0 today | gray
+seg 2 | check: after the root disk | gray
+```
 
 `mount` lasts until the next reboot. `/etc/fstab` is the list of what to mount at boot. Each line has six fields:
 
@@ -418,6 +508,23 @@ $ systemctl status srv-data.mount
 ```
 
 ### LVM: a pool of space
+
+```scene
+title LVM: throw all disks into one pot, and fill glasses from it
+a disk 0,0 "Disk 1" "500 GB"
+b disk 0,1.3 "Disk 2" "500 GB"
+g db 48,0.65 "The pool" "1000 GB"
+x folder 100,0 "/srv/data" "600 GB"
+y folder 100,1.3 "/var/log" "100 GB"
+a -- g
+b -- g
+g -- x
+g -- y
+step Each disk goes into the pool. | a>g "pvcreate" blue ; b>g blue | hi g
+step From the pool, you take volumes in any size, even larger than one disk. | g>x "lvcreate" green ; g>y green | hi x,y
+step `/srv/data` is getting full? 300 GB are still in the pool. Take 100 of them, while everybody goes on working. | g>x "+100 GB" orange | hi x
+step The pool is empty? Put a new disk into it. Nobody has to stop. | | hi g
+```
 
 **Why?** A partition is a fixed piece of one disk. If `/srv/data` is full and there is another partition behind it, you are stuck. LVM puts a pool in between. It works like money: you pay several incomes
 into one bank account, and from it you fill several envelopes. When one envelope is empty, you add from the account.
@@ -609,6 +716,14 @@ The letters in `ACCESS`: `c` means that this is the **current directory** of the
 until the process ends. It does not solve the cause.
 
 ### Snapshot, replica, backup
+
+```guess
+? Lena deletes the order list by mistake. The disks are a mirror (RAID 1). Is the list still there on the second disk?
+- Yes, that is what the mirror is for
++ No
+- Yes, for 24 hours
+! A mirror copies everything at once, also mistakes. It helps when a disk dies. It does not help when a person makes a mistake. For that, you need a copy from **yesterday**.
+```
 
 These three are often mixed up:
 
@@ -844,3 +959,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`systemd.mount(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.mount.html): `nofail` and device timeouts
 - `man 8 lvm`, `man 8 lvextend`, `man 8 resize2fs`, `man 8 xfs_growfs`
 - [Kernel documentation: ext4](https://docs.kernel.org/filesystems/ext4/index.html) and [XFS](https://docs.kernel.org/filesystems/xfs/index.html)
+
+```next
+You can turn empty land into a room with a door, and you understand why seven months of backups lay in the wrong place.
+You connect the disk again. While you are in the back room, you see two disks inside beans. Tom has built a mirror: if one dies, the other one goes on. A good idea. You look into `/proc/mdstat`, only out of curiosity. There stands `[U_]`. That small line is not a decoration.
+/linux/25-storage-advanced/ | Advanced storage
+```

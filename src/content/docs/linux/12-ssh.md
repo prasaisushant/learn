@@ -7,6 +7,59 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, OpenSSH 10.2p1.*
 
+```story
+The Wi-Fi of the hotel is called "FREE". You type `ssh cafe2`, the server of the second café.
+`WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!` `IT IS POSSIBLE THAT SOMEONE IS DOING SOMETHING NASTY!`
+Your friend next to you says: "Oh, that. You just delete the line, then it goes." You take your hands off the keyboard. Either the server was installed again, or somebody else is **pretending to be your server**, and waits for your password. How do you find out which one it is?
+```
+
+```guess
+? You log in with an SSH key. Does your private key travel over the network?
+- Yes, but encrypted
+- Only the first time
++ No, never
+! Your laptop proves that it **has** the key, without showing it. How can you prove that you know a secret without telling it? This is the most beautiful trick on this page.
+```
+
+## The basics first
+
+SSH solves two problems at the same time. Nobody can listen, and **both** sides prove who they are. The second one is often forgotten:
+
+```scene
+title Two checks, one after the other
+y laptop 0,0.6 "Your laptop" "private key"
+b server 100,0.6 "beans" "host key"
+y -- b
+step First, both agree on a secret language. From now on, a listener in the hotel hears only noise. | y>b "encryption" gray ; b>y gray | hi y,b
+step **Check 1: is this really beans?** The server proves it with its host key. Your laptop compares it with its notes. | b>y "I am beans" green | hi b
+step **Check 2: is this really you?** The server asks for a proof. | b>y "and you?" orange | hi y
+step Your laptop signs with the private key. The server checks the signature with the **public** key. | y>b "signature" green | hi y
+step Both are sure. The prompt appears. | y>b "welcome" blue | hi y,b
+```
+
+### A key pair is a lock and its key
+
+```cards
+lock | The public key is a lock | You may give it to everybody. Put it on every server
+key | The private key is the key | It stays on your laptop, for ever. Nobody ever gets it, not even a colleague
+```
+
+Three commands, and you never type a password for this server again:
+
+```bash
+ssh-keygen -t ed25519
+ssh-copy-id you@server
+ssh you@server
+```
+
+1. Make a pair: a lock and a key.
+2. Put the lock on the server.
+3. Go in with the key.
+
+:::tip[First visit?]
+Do the three commands above, and read [Your keys](#your-keys) and [known_hosts](#is-it-the-right-server-known_hosts). The protocol in eight steps is wonderful, but it can wait for a rainy day.
+:::
+
 ## Why this matters
 
 An engineer hardens a server: password login off, root login off, one allowed
@@ -85,6 +138,21 @@ SSH uses two different key pairs. Many people mix them up:
 
 ### The protocol, step by step
 
+```boxes
+title Eight steps between Enter and the prompt
+row Nobody knows anybody yet
+seg 1 | call | gray
+seg 2 | versions | gray
+seg 3 | methods | gray
+row The secret
+seg 4 | mix the colours | orange
+seg 5 | server proves itself | orange
+seg 6 | encrypt | green
+row You
+seg 7 | you prove yourself | blue
+seg 8 | the prompt | blue
+```
+
 This is what happens between Enter and the prompt. We show the lines that `ssh -v` prints. `-v` means "tell me what you do". `-vv` and `-vvv` tell more.
 
 **Step 1: TCP connection.** The client opens a normal connection to port 22.
@@ -133,6 +201,18 @@ If there is no common method, you see `no matching key exchange method found`. T
 
 SSH does this with numbers. The result is the **shared secret**, and the keys for encryption are made from it. The secret is new for each connection. So if someone steals the server's host key next year, they still cannot
 read a connection that they recorded today. This property is called **forward secrecy**.
+
+```scene
+title Everybody may listen, and still nobody learns the secret
+a person 0,0.7 "You" "secret: red"
+b server 100,0.7 "beans" "secret: blue"
+e bad 50,1.8 "Listener" "hears all of it"
+a -- b
+step Both say loudly: "We start with **yellow**." The listener hears it. | a>b "yellow" gray ; b>a gray | hi e
+step You mix in your secret red and send only the mixture: orange. The listener sees orange and cannot take the red out of it. | a>b "orange" orange | hi a
+step beans mixes in its secret blue and sends the mixture: green. | b>a "green" green | hi b
+step Each one adds the **own** secret colour to the mixture of the other one. Both have yellow, red and blue now: the same brown. The listener does not. | | hi a,b
+```
 
 **Step 5: The server proves its identity.** Together with its mixture, the server sends its public host key and a signature over everything exchanged so far.
 
@@ -277,6 +357,19 @@ $ ssh-add -l
 **Agent forwarding** (`ssh -A`) lets the server use the agent on your laptop, so that you can go on from there to a third machine. The danger: while you are connected, **root on that server can use your keys too**. Use a jump host instead (see below).
 
 ### Is it the right server? known_hosts
+
+```scene
+title Three possible reasons for the large warning
+y laptop 0,1 "You" "old note"
+a tool 100,0 "Reinstalled" "harmless"
+b server 100,1 "Other machine" "same address"
+c bad 100,2 "Attacker" "in the middle"
+y>a "?" green
+y>b "?" orange
+y>c "?" red
+```
+
+You called the second café from the hotel. "Did anybody do something with the server?" "Oh yes, the supplier was here yesterday. They installed it again." So it was harmless. But you **asked first**. This is the whole difference.
 
 At the first connection, SSH cannot know the server. It asks:
 
@@ -521,6 +614,18 @@ Nothing was deleted. The command of the client was only text.
 
 ### Jump hosts
 
+```scene
+title One visible door for a whole house
+l laptop 0,0.6 "Laptop" "has the key"
+b shield 45,0.6 "Bastion" "public"
+s server 100,0 "Server 1" "hidden"
+t server 100,1.3 "Server 2" "hidden"
+l -- b
+b -- s
+b -- t
+l>b>s "encrypted all the way" green
+```
+
 Most servers have no public address. You reach them through one machine, the **bastion** or jump host.
 
 ```bash
@@ -534,6 +639,18 @@ ssh -J mia@bastion.example.com deploy@10.0.5.7
 The bastion sees only encrypted data, and your key stays on the laptop. That is why it is safer than `ssh -A`. Several hosts are possible: `-J first,second`.
 
 ### Port forwarding
+
+```scene
+title -L: a tunnel to the database that nobody can see
+l laptop 0,0.6 "Laptop" "localhost:9000"
+s server 55,0.6 "beans" "SSH"
+d db 100,0.6 "Database" "127.0.0.1:5432"
+l == s
+s -- d
+step The database listens only inside beans. From outside, you cannot reach it. | | hi d
+step You open a tunnel: `ssh -L 9000:localhost:5432 beans`. | l>s "tunnel" green | hi l,s
+step Your program talks to port 9000 on your **own** laptop. SSH carries it to the other end. | l>s>d "query" blue | hi d
+```
 
 A forwarded port is a tunnel. You put something in at one end, and it comes out at the other.
 
@@ -571,6 +688,12 @@ Forwarding goes around firewalls. This is useful for you, and also for attackers
 For `rsync`: `-a` keeps modes, times and links, `-v` prints names, `-n` only shows what it would do, and `--delete` removes files at the target that no longer exist here. **The slash matters:** `dir/` copies the contents, and `dir` copies the directory itself. Always try `--delete` with `-n` first.
 
 ### Certificates for many people and servers
+
+```bars
+title 30 people and 300 servers. How many lines must somebody look after?
+With plain keys | 100 | 9000 | red
+With a certificate authority | 4 | 300, one per server | green
+```
 
 With plain keys, 30 people and 300 servers mean 9000 entries, and each must be removed when somebody leaves. It is like giving everybody a copy of 300 keys.
 
@@ -716,6 +839,12 @@ Host *.example.com
 On our slow test machine, the first login took 6.8 seconds and the second 0.3. Ansible and Git become much faster. `ssh -O check HOST` shows if a connection is open, and `ssh -O exit HOST` closes it. Close it after you were added to a group on the server, because the old login does not know the new group.
 
 ### Users who may only copy files
+
+```story
+The bakery wants to send its price list every morning. Automatically, onto beans.
+"We only need an account," writes the baker in a mail. "With root, please, then there are no problems."
+You give them a room with one single door, one single shelf, and no window. They can put files on the shelf. That is all. They have not noticed until today.
+```
 
 A partner must send you files, but must not get a shell:
 
@@ -1031,3 +1160,9 @@ Modes: `~/.ssh` 700, private key 600, `authorized_keys` 600, home not writable b
 - [RFC 4251: SSH architecture](https://www.rfc-editor.org/rfc/rfc4251), [RFC 4254: channels](https://www.rfc-editor.org/rfc/rfc4254)
 - [RFC 4252: SSH authentication protocol](https://www.rfc-editor.org/rfc/rfc4252), [RFC 4253: transport layer](https://www.rfc-editor.org/rfc/rfc4253)
 - [Ubuntu Server documentation: OpenSSH](https://documentation.ubuntu.com/server/how-to/security/openssh-server/)
+
+```next
+You prove who you are without ever showing your secret, and you no longer click away a warning in capital letters.
+You are so happy with your safe door that you also want to lock the others. From the hotel, you type one line for the firewall. Enter. The window freezes. **You have locked yourself out.** 900 kilometres from the café.
+/linux/13-firewalls/ | Firewalls
+```

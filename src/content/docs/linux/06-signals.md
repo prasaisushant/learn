@@ -7,6 +7,53 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, Bash 5.3.9, systemd 259. Signal numbers are for x86-64.*
 
+```story
+Every evening at closing time, one order is missing.
+Always the last one. Mira has begun to suspect the guests. You look into Tom's script for the evening. There stands: `pkill -9 cashdesk`.
+"What does the 9 mean?" asks Lena. It means: no goodbye. The program was just about to write down the last order. You delete three characters. Since then, no order has been missing.
+```
+
+```guess
+? What does the command `kill` do?
+- It ends a program
++ It sends a message
+- It deletes a program from the disk
+! `kill` knows more than 60 different messages, and most of them kill nobody. One means "read your settings again", another one "take a break". The name is one of the great misunderstandings of Linux.
+```
+
+## The basics first
+
+Imagine a colleague with headphones. You cannot talk to them. But you can tap them on the shoulder. A signal is such a tap. It carries only a number, and the colleague knows what each number means.
+
+You need only four of them for the start:
+
+```cards
+letter | TERM, 15 | "Please finish." The program may clean up first. `kill` sends this one if you say nothing else
+no | KILL, 9 | "Out, now." The program does not even hear it. The kernel removes it
+terminal | INT, 2 | You press **Ctrl+C**
+gear | HUP, 1 | "Your terminal is gone." Many services take it as "read your settings again"
+```
+
+This is the difference between the first two, and the reason for the missing order:
+
+```scene
+title TERM asks. KILL does not ask
+a person 0,0.7 "You" "kill"
+k shield 38,0.7 "Kernel"
+p gear 75,0.7 "Cash desk"
+f file 100,0.7 "orders"
+step `kill PID` sends TERM. The kernel taps the program on the shoulder. | a>k>p "TERM" blue | hi p
+step The program has prepared for this. It writes down the last order. | p>f "save" green | hi p,f
+step Then it ends by itself. Nothing is lost. | | hi f
+step `kill -9 PID` never reaches the program. The kernel simply removes it, in the middle of a word. | a>k "KILL" red | hi k
+```
+
+So the right order is: ask, wait some seconds, and only then use force.
+
+:::tip[First visit?]
+Read [What a signal is](#what-a-signal-is-in-plain-words), [Send signals](#send-signals) and [Exit codes](#exit-codes-who-ended-the-program). The rest is for the day when a program does not listen.
+:::
+
 ## Why this matters
 
 Every deployment of an order service loses a few orders. The code has a handler
@@ -92,6 +139,16 @@ bash: kill: (1) - Operation not permitted
 ```
 
 ### What can the receiver do?
+
+```boxes
+title Three answers to a tap on the shoulder
+row
+seg Default | the kernel does the usual thing, mostly: end | gray
+seg Ignore | "I did not notice anything" | orange
+seg Handle | run my own piece of code | green
+row But not for these two
+seg KILL, STOP | no choice. The kernel does it alone | red
+```
 
 For each signal, a process has one of these settings:
 
@@ -207,6 +264,14 @@ $ timeout 1 sleep 5; echo $?
 
 ### Exit codes: who ended the program?
 
+```guess
+? A program ended with the number 137. Nobody typed anything. Who did it?
+- The program itself
+- A user with the number 137
++ Probably the kernel, because the memory was full
+! 137 is 128 + 9, so signal 9. If nobody typed `kill -9`, the first suspect is the kernel itself. When the memory runs out, it chooses one process and ends it. You will meet this moment again on the page [Control groups and memory](/linux/15-cgroups/).
+```
+
 When a signal ends a program, the shell shows **128 + the number**:
 
 | Code | Calculation | Meaning |
@@ -235,6 +300,17 @@ and this surprises many people. Two ways out: let the first program stop by itse
 A program that **handles** `SIGTERM` and then ends itself normally has code 0, not 143. So 0 after a stop is a good sign.
 
 ### Pending and blocked: signals that wait
+
+```scene
+title A paused program has a full mailbox
+y person 0,0.6 "You"
+m letter 50,0.6 "Mailbox" "in the kernel"
+p sleep 100,0.6 "Program" "paused"
+step The program is paused (`STOP`). It hears nothing. | | hi p
+step You send `TERM`. The kernel puts it into the mailbox. Nothing happens, and you wonder why. | y>m "TERM" blue | hi m
+step You send `CONT`: "go on". The program wakes up. | y>m>p "CONT" green | hi p
+step First it opens the mailbox, finds the `TERM`, and ends. | m>p "TERM" red | hi m
+```
 
 A process can **block** a signal for a while. This is not the same as ignoring it.
 
@@ -297,6 +373,22 @@ signals.** The real-time signals (34 to 64) wait in a queue, and all of them arr
 one signal can stand for several finished children, so a good parent collects **all** of them each time.
 
 ### Read the settings of a process
+
+You will see a riddle like `SigIgn: 0000000000004006`. It is only a row of light switches:
+
+```boxes
+title The last digits of 4006 as switches. A 1 means: this signal is ignored
+row Digit 4: signals 13 to 16
+seg 0 | 16 | gray
+seg 1 | 15 TERM | orange
+seg 0 | 14 | gray
+seg 0 | 13 | gray
+row Digit 6: signals 1 to 4
+seg 0 | 4 | gray
+seg 1 | 3 QUIT | orange
+seg 1 | 2 INT | orange
+seg 0 | 1 | gray
+```
 
 `/proc/PID/status` shows what a process does with each signal:
 
@@ -488,6 +580,17 @@ Without `nohup`, the same signal ended the process with code 129.
 
 ### Groups, sessions and the terminal
 
+```scene
+title Ctrl+C goes to the whole group in the foreground
+t tablet 0,0.7 "Terminal" "Ctrl+C"
+a gear 60,0 "cat" "foreground"
+b gear 100,0 "grep" "foreground"
+c gear 60,1.5 "backup &" "background"
+group "Group in front" a,b green
+t>a "INT" red
+t>b "INT" red
+```
+
 Why does Ctrl+C stop a whole pipeline and not only its last command? The shell puts all parts of one line into a **process group**.
 Look at a shell with two background jobs:
 
@@ -582,6 +685,17 @@ ExecMainStatus=10
 
 ### The wrapper that swallows the signal
 
+```scene
+title The receptionist who tells nobody
+s gear 0,0.6 "systemd" "stop!"
+w terminal 50,0.6 "start.sh" "the wrapper"
+p gear 100,0.6 "Program" "saves orders"
+step systemd wants to stop the service and taps the first process. That is only the small start script. | s>w "TERM" blue | hi w
+step The script does not pass it on. The real program knows nothing and goes on working. | | hi p
+step After 90 seconds, systemd loses its patience. | s>w>p "KILL" red | hi p
+step With one word, `exec`, the script **becomes** the program. Nobody stands in between any more. | s>w>p "TERM" green | hi p
+```
+
 Many services start through a small script:
 
 ```bash
@@ -613,6 +727,11 @@ wait "$child"      # wait again, until the program has really ended
 ```
 
 ### PID 1 is special
+
+```fact
+Process number 1 is the only one that survives a `kill -9` from its own world.
+The kernel protects it, because without number 1, the whole system would stop. In a container, **your** program is number 1, and suddenly it does not react to a normal stop. This surprises nearly everybody once.
+```
 
 The first process of a machine, and of every container, has the number 1. If it ended, everything would end with it. So the kernel protects it from
 accidents: **a signal without a handler does nothing to PID 1**, not even the default action.
@@ -909,3 +1028,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`kill(2)`](https://man7.org/linux/man-pages/man2/kill.2.html), [`pid_namespaces(7)`](https://man7.org/linux/man-pages/man7/pid_namespaces.7.html): PID 1 rules
 - [`systemd.kill(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.kill.html), [`systemd.service(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html)
 - [Kubernetes: pod termination](https://kubernetes.io/docs/concepts/workloads/pods/pod-lifecycle/#pod-termination)
+
+```next
+You ask first, wait, and use force only at the end. And a 137 tells you a story.
+A thunderstorm. The power is off for ten minutes. Beans comes back all by itself. The website runs, the database runs. Only the orders do not. "But Tom **started** it," says Mira. Yes. That is exactly the problem.
+/linux/07-systemd/ | systemd
+```

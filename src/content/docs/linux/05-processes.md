@@ -7,6 +7,64 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, procps-ng 4.0.4.*
 
+```story
+Saturday, 11 o'clock. The queue reaches the door.
+The cash desk needs ten seconds for each coffee. "The computer is too slow, buy a new one!" shouts somebody from the queue. You look at beans. The load is 9. That is much. The CPU is doing: **nothing**. 97% bored.
+A computer that is overloaded and bored at the same time? You have the queue in front of you, and suddenly you understand it. The barista is not slow. The barista is waiting for the milk.
+```
+
+```guess
+? The load is 9, and the CPU is almost idle. What are the nine processes doing?
+- They are working very slowly
++ They are waiting, usually for the disk or the network storage
+- They are broken and must be ended
+! In Linux, the load counts not only who works. It also counts who waits for the disk. More CPUs would not make a single coffee faster. Most people learn this only after the new server has arrived.
+```
+
+## The basics first
+
+A **program** is a recipe in a book. A **process** is somebody who cooks it right now. Every process has a number, the **PID**, and every process has a parent. So all of them together are a family tree:
+
+```tree
+title Everybody has a parent. At the top stands number 1
+gear systemd, PID 1 | the first one. The kernel starts it
+  gear sshd | waits for visitors
+    terminal bash | your shell
+      run ps | the command that you have just typed
+  gear nginx | the web server
+    run nginx worker | serves the guests
+  clock cron | the alarm clock
+```
+
+### What is it doing right now?
+
+A process is nearly always in one of these states. One letter tells you which one:
+
+```cards
+run | R, running | Works, or stands in the queue for the CPU
+sleep | S, sleeping | Waits for something, for example for a guest. That is normal: most processes sleep nearly all the time
+disk | D, waiting for the disk | Waits so deeply that nobody can wake it
+bad | Z, zombie | Has already ended. Only its name still stands in the list
+```
+
+You can look at it yourself. The column `STAT` shows the letter:
+
+```bash
+ps -eo pid,stat,cmd | head -20
+```
+
+### The load is a queue
+
+Imagine a shop with two tills. The load says how many customers are at the tills and in the queue together. With **two** tills, a load of 2 is perfect. With one till, half of the people are waiting. So always divide by the number of CPUs:
+
+```try
+load
+```
+
+:::tip[First visit?]
+Read [ps](#ps-a-photo-of-the-processes), [States](#states-what-is-it-doing) and [The load is high](#the-load-is-high-find-the-reason). With these three, you can find out within one minute why a machine is slow.
+:::
+
 ## Why this matters
 
 An alert says the load average is 60 on an 8-core server. Someone adds CPUs, and
@@ -69,6 +127,17 @@ Each process has its own:
 - parent, the process that started it (**PPID**)
 
 ### Starting a program: fork, exec, wait
+
+```scene
+title How a shell starts ls: first a copy, then a new brain
+s terminal 0,0.5 "Shell" "PID 100"
+c terminal 60,0.5 "Copy" "PID 101"
+l gear 100,0.5 "ls" "PID 101"
+step **fork:** the shell makes a copy of itself. Now there are two shells. | s>c "copy" blue | hi c
+step **exec:** the copy throws its own program away and loads `ls` in its place. The number stays the same. | c>l "becomes ls" orange | hi l
+step **wait:** the first shell sleeps and waits for its child. | | hi s
+step `ls` is finished and says goodbye with a number: 0. The shell wakes up and shows you the prompt again. | l>c>s "exit 0" green | hi s
+```
 
 Linux starts a program in two steps, which looks strange at first. First a process makes a **copy of itself**. Then the copy **becomes** another program.
 
@@ -216,6 +285,25 @@ When the wait ends, the process handles the waiting signal and disappears. Some 
 
 ### Zombies
 
+```guess
+? In the list stands a zombie. You send it `kill -9`, the strongest signal of all. What happens?
+- It disappears
++ Nothing
+- The computer becomes faster
+! You cannot kill what is already dead. A zombie uses no CPU and no memory. It is only a line in a list that its parent has not collected yet. The question is not "how do I kill it?" but "why does the parent not look after it?"
+```
+
+```scene
+title A zombie is a parcel that nobody collects
+c bad 0,0.5 "Child" "has ended"
+k letter 50,0.5 "Kernel" "keeps the note"
+p person 100,0.5 "Parent" "should ask"
+step The child ends. Its last word is a number, the exit status. | c>k "exit 1" red | hi c
+step The kernel keeps this number in the list of processes, until the parent asks. **This is the zombie.** | | hi k
+step The parent asks with `wait`. The line disappears. This normally takes no time at all. | p>k "wait" blue ; k>p "exit 1" green | hi p
+step But if the parent never asks, the lines become more and more, until no new process can start. | | hi k
+```
+
 A process ends. Its exit status must wait somewhere until the parent asks for it. So the kernel keeps a small entry: the zombie. It has no memory, no open files, and uses no CPU.
 
 In plain words: a parcel lies at the post office. The sender is gone. It stays in the list until someone signs for it.
@@ -281,6 +369,14 @@ $ cat /proc/loadavg
 
 The three averages, then `1/173`: 1 task wants to run now, out of 173 that exist (threads count too). The last number is the newest PID.
 
+```bars
+title 4 programs want the CPU, and the machine has 2. What the three numbers show after one minute
+Truth | 100 | 4 | red
+1 minute | 63 | 2.5 | orange
+5 minutes | 18 | 0.7 | blue
+15 minutes | 6 | 0.3 | gray
+```
+
 ### Load average: how it is calculated
 
 It is not a simple average. The kernel does not remember the last minute. Every 5 seconds it counts the tasks in R and D, and mixes this number into the old value:
@@ -328,6 +424,17 @@ Three things to learn from this:
 So for "what is happening **now**", do not use the load. Use `vmstat 1` or `top`.
 
 ### The load is high: find the reason
+
+```scene
+title Two roads. One question decides which one is yours
+l bell 0,0.7 "Load is high" "9 on 4 CPUs"
+q question 45,0.7 "CPU busy?" "vmstat 1"
+b chip 100,0 "Yes: who?" "top"
+w disk 100,1.4 "No: who waits?" "state D"
+l>q
+q>b "busy" orange
+q>w "bored" blue
+```
 
 Always ask the same questions, in this order.
 
@@ -432,6 +539,17 @@ full avg10=0.01 avg60=2.47 avg300=1.57 total=22238038
 
 ### top: a film instead of a photo
 
+```boxes
+title The third line of top: what does the CPU spend its time on?
+row
+seg us | your programs | blue
+seg sy | the kernel | orange
+seg ni | nice programs | gray
+seg id | bored | green
+seg wa | waits for the disk | red
+seg st | stolen by the host | purple
+```
+
 `top` shows the processes again every 3 seconds. Here with the four loops:
 
 ```console
@@ -531,6 +649,11 @@ The columns are the same as in `top`. Keys: F3 searches, F4 filters, F5 shows th
 
 ### Priority: nice
 
+```fact
+The number means how **nice** a process is to the others.
+A process with nice 19 lets everybody go first. This is why a **high** number means a **low** priority. Only root may be impolite and go below 0.
+```
+
 When several processes want the same CPU, the kernel shares it. The **nice** value changes the shares. It goes from -20 (gets more) to 19 (gets less). "Nice" is meant literally: a high value is friendly to the others.
 
 ```console
@@ -626,6 +749,17 @@ $ ps -o pid,cls,rtprio,ni,cmd -C sleep
 `RTPRIO` is the real-time priority, 1 to 99, and higher wins. `chrt -p PID` shows the class of a running process. A real-time program with an endless loop can block a CPU, so use it only when you know why.
 
 ### Threads
+
+```boxes
+title Two processes are two houses. Two threads are two people in one house
+row Process A: one house
+seg thread 1 | cooks | blue
+seg thread 2 | reads | blue
+seg shared memory | one fridge for both | orange
+row Process B: another house
+seg thread 1 | sleeps | green
+seg own memory | its own fridge | orange
+```
 
 A process can do several things at once with **threads**. In plain words: processes are separate kitchens, and threads are several cooks in the same kitchen. They share the fridge (memory) and the tools (open files). This is fast, but one cook who sets fire to the kitchen ends the work of all.
 
@@ -956,3 +1090,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`ps(1)`](https://man7.org/linux/man-pages/man1/ps.1.html): state codes
 - [`proc_loadavg(5)`](https://man7.org/linux/man-pages/man5/proc_loadavg.5.html), [`proc(5)`](https://man7.org/linux/man-pages/man5/proc.5.html)
 - [`sched(7)`](https://man7.org/linux/man-pages/man7/sched.7.html): nice values and scheduling
+
+```next
+"High load" is no longer a number for you. It is a question: who is waiting, and for what?
+You want to stop the program of the cash desk. `kill` does it. But every time, the last order disappears. With another program, this never happens. The same command, the same second. What does the other one do in the short moment before its end?
+/linux/06-signals/ | Signals
+```

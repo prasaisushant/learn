@@ -7,6 +7,53 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, GRUB 2, dracut, systemd 259.*
 
+```story
+40 minutes until the café opens. The screen says: `You are in emergency mode.`
+No website, no cash desk, no SSH. Only black and a blinking line. Your heart is beating up to your neck.
+Then you read, slowly, from the top. The last line before the stop: `Timed out waiting for device /dev/disk/by-uuid/...` Waiting for a disk. Yesterday, you wrote a new line into `/etc/fstab`. **Without** `nofail`, because you wanted to be warned. Well, now you are.
+```
+
+```guess
+? One line in `/etc/fstab` names a disk that no longer exists. What does the server do at the next start?
+- It ignores the line
++ It stops, and nobody can reach it over the network
+- It deletes the line
+! A missing backup disk stops the whole machine, if the line does not say `nofail`. Linux prefers no server to a server without its data. The mistake is made today. You notice it at the next restart, maybe in one year.
+```
+
+## The basics first
+
+How does a computer start, when the operating system lies on the disk, and you need an operating system to read a disk? It climbs a ladder. Each step knows only how to find the next one:
+
+```scene
+title Five steps from the button to the prompt
+f chip 0,0 "1 Firmware" "finds a disk"
+g list 50,0 "2 GRUB" "finds the kernel"
+k shield 100,0 "3 Kernel" "finds hardware"
+i tool 25,1.4 "4 initramfs" "finds the disk"
+s gear 78,1.4 "5 systemd" "starts services"
+step You press the button. The **firmware**, a small program on the mainboard, looks for a disk to start from. | | hi f
+step It starts **GRUB**. GRUB shows the menu and loads the kernel into memory. | f>g "start" blue | hi g
+step The **kernel** wakes up and looks around: which CPU, how much memory, which devices? | g>k "start" blue | hi k
+step It needs drivers for the disk, and they lie **on** the disk. So it brings a small toolbox along: the **initramfs**. | k>i "open the box" orange | hi i
+step Now the real disk is there. **systemd** takes over and starts everything else. Here you are at home again. | i>s "take over" green | hi s
+```
+
+This ladder is also your best tool for a fault. **Which step spoke last?** The next one is the problem.
+
+```boxes
+title The last words on the screen, and what they tell you
+row
+seg No bootable device | firmware found no disk | red
+seg grub> | GRUB lost its settings | orange
+seg Unable to mount root fs | the toolbox is wrong | orange
+seg emergency mode | systemd misses something | blue
+```
+
+:::tip[First visit?]
+Read [One boot, in its own log](#one-boot-in-its-own-log) and the [worked example](#worked-example) with a cup of tea. You do not want to read them for the first time at three in the morning.
+:::
+
 ## Why this matters
 
 A server is restarted for a kernel update and never comes back. The monitoring
@@ -101,6 +148,17 @@ $ journalctl -b -o short-monotonic | grep -E "Linux version|Running in initrd|Mo
 
 
 ### Firmware and boot loader
+
+```scene
+title Secure Boot: everybody checks the seal of the next one
+f chip 0,0.6 "Firmware" "knows Microsoft"
+s shield 34,0.6 "shim" "signed"
+g list 67,0.6 "GRUB" "signed"
+k lock 100,0.6 "Kernel" "signed"
+f>s "ok?" green
+s>g
+g>k
+```
 
 There are two kinds of firmware:
 
@@ -212,6 +270,15 @@ Each kernel needs about 100 MB. **A full `/boot` is a common reason for a failed
 
 ### Kernel parameters
 
+```boxes
+title The line that GRUB gives to the kernel
+row
+seg linux /vmlinuz | which kernel | blue | 1.3
+seg root=UUID=... | where is home? | green | 1.3
+seg ro | read only at first | gray | 0.8
+seg quiet | say little | orange | 0.8
+```
+
 Kernel parameters are the options of the kernel, like options of a command. `cat /proc/cmdline` shows those of this boot:
 
 ```console
@@ -252,6 +319,14 @@ Reboot scheduled for Wed 2026-12-23 04:23:32 UTC, use 'shutdown -c' to cancel.
 ```
 
 ### The initramfs
+
+```guess
+? The driver for the disk lies on the disk. How does the kernel read it?
+- All drivers are built into the kernel
+- The firmware brings it
++ From a small package that GRUB loads into memory together with the kernel
+! The key lies in the car, and the car is locked. So somebody hands you a small toolbox through the window. This is the initramfs: a tiny Linux that lives for a few seconds, only to open the door for the real one.
+```
 
 The kernel must mount the root filesystem, but the driver or tools for it, such as
 NVMe, LVM or disk encryption, may themselves be stored on that filesystem. The
@@ -300,6 +375,15 @@ If the image lacks a storage driver, the boot ends in a dracut shell with a mess
 that the root device does not exist. There, `lsblk` or `ls /dev` shows whether the disk is there, and `cat /run/initramfs/rdsosreport.txt` is the report. If the disk is missing, a driver is missing. If the disk is there, the UUID in `root=` is wrong.
 
 ### systemd takes over
+
+```tree
+title Stations on the way up. Each one waits for those below it
+list graphical.target | the desktop, if there is one
+  list multi-user.target | normal work: SSH, web server, cash desk
+    list basic.target | the basics are there
+      list sysinit.target | the system is prepared
+        list local-fs.target | all disks from fstab are mounted. **Here it stops when one is missing**
+```
 
 A **target** is a named point on the way: "all local filesystems are mounted", "the network is configured". systemd goes from one to the next, and starts what belongs to each:
 
@@ -381,6 +465,11 @@ network:
 Then run `sudo netplan apply`. If nobody uses the card at all, remove it from the configuration. This works for systemd-networkd, the usual network service on Ubuntu servers. Desktops use NetworkManager, which does not know this line. In a file of systemd-networkd, the same setting is `RequiredForOnline=no` below `[Link]`.
 
 ### Evidence from a failed boot
+
+```fact
+When the kernel dies, it can start a second kernel.
+The second one has been waiting in a small reserved corner of the memory the whole time. It does only one thing: it writes down the memory of the dead one, so that somebody can find out what happened. Then it restarts the machine. This is called kdump.
+```
 
 ```console
 $ journalctl --list-boots
@@ -488,6 +577,15 @@ options for Ubuntu" when a new one does not start.
 - `VFS: Unable to mount root fs`: the kernel runs, but it cannot reach the root filesystem. The `root=` value is wrong, or the initramfs is missing or lacks the storage driver.
 
 ### Start by hand from the `grub>` prompt
+
+```boxes
+title Lost at the grub prompt? Four sentences bring you home
+row
+seg set root=(hd0,gpt1) | "look here" | blue
+seg linux /vmlinuz ... | "this kernel" | orange
+seg initrd /initrd.img | "this toolbox" | orange
+seg boot | "go!" | green
+```
 
 **In plain words:** GRUB is a driver who has lost the note with the address, but can still drive. So you tell the way: which disk, which kernel, which initramfs. We deleted `grub.cfg` on a test machine and typed this. You need the console.
 
@@ -860,3 +958,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`dracut(8)` and `dracut.cmdline(7)`](https://dracut-ng.github.io/dracut-ng/)
 - [GNU GRUB manual](https://www.gnu.org/software/grub/manual/grub/grub.html)
 - [Ubuntu 26.04 release notes](https://documentation.ubuntu.com/release-notes/26.04/): dracut as the default
+
+```next
+You can tell from one line which step of the start has failed. The café opened on time, with nine minutes to spare.
+Beans is running again. `systemctl status` says: everything green. You open the web shop on the server: it works. You open it on your phone: nothing. The program runs, the network is fine, no firewall. And still, nobody comes through. It is only one number in one column.
+/linux/11-networking/ | Networking
+```

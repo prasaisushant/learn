@@ -7,6 +7,64 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, systemd 259.*
 
+```story
+After the thunderstorm, everything comes back. Almost everything.
+The website runs. The cash desk runs. The orders do not. You log in and type one line, and they are there again. "Will this happen at each thunderstorm?" asks Mira.
+Tom had started the service, two years ago. It never stopped until today, so nobody noticed that he had forgotten one word.
+```
+
+```guess
+? A service has been running for two years. Can you be sure that it comes back after a reboot?
+- Yes, it has proved it
++ No. Running now and starting at boot are two different settings
+- Yes, if there is no error in the log
+! `start` means "now". `enable` means "at every boot". You can have one without the other. A server that has not been restarted for two years is not reliable. It is untested.
+```
+
+## The basics first
+
+A restaurant needs somebody who comes first in the morning, switches on the ovens, lets the cooks in, and opens the door only when everything is ready. On Linux, this is **systemd**, process number 1.
+
+```scene
+title What happens when you say "start"
+y person 0,0.6 "You" "systemctl"
+s gear 36,0.6 "systemd" "the manager"
+u file 36,1.8 "clock.service" "the instructions"
+p run 80,0.6 "Program"
+j book 80,1.8 "Journal" "the diary"
+step You say: `systemctl start clock`. | y>s "start" blue | hi s
+step systemd reads the note with the instructions, the **unit file**. Which program? As which user? What must run first? | u>s "how?" orange | hi u
+step It starts the program. | s>p "start" green | hi p
+step Everything that the program prints lands in the diary. | p>j "output" gray | hi j
+step If the program falls over, the manager reads the note again. Does it say `Restart=`? Then it goes on. | s>p "again" orange | hi s,p
+```
+
+Four commands are enough for a long time:
+
+| You want | You type |
+| --- | --- |
+| How is it? | `systemctl status NAME` |
+| Start it now | `sudo systemctl start NAME` |
+| Start it at every boot | `sudo systemctl enable NAME` |
+| New settings, start again | `sudo systemctl restart NAME` |
+
+```boxes
+title start and enable are two different switches
+row only start
+seg today | runs | green
+seg after a reboot | gone | red
+row only enable
+seg today | does not run yet | red
+seg after a reboot | runs | green
+row enable --now
+seg today | runs | green
+seg after a reboot | runs | green
+```
+
+:::tip[First visit?]
+Write [your first service](#your-first-service-step-by-step). It takes ten minutes, and after that, half of this page explains itself. Then read [status, line by line](#every-line-of-systemctl-status).
+:::
+
 ## Why this matters
 
 After a power cut, an application server comes back but the application does not.
@@ -280,6 +338,15 @@ machine with a problem.
 
 ### Unit types
 
+```cards
+gear | .service | A program that runs
+clock | .timer | An alarm clock for a service
+internet | .socket | A door. Whoever knocks starts the service
+disk | .mount | A disk that gets a place in the tree
+list | .target | A group with a name, such as "everything for normal work"
+eye | .path | Watches a file and reacts
+```
+
 The end of the name says what kind of unit it is:
 
 | Type | Purpose |
@@ -401,6 +468,17 @@ value into your monitoring.
 
 ### When does "started" mean ready?
 
+```scene
+title The cook is in the kitchen. Can the guests order?
+s gear 0,0.7 "systemd"
+d db 50,0.7 "Database" "needs 8 s"
+w server 100,0.7 "Web shop"
+step systemd starts the database. The process exists at once. | s>d "start" blue | hi d
+step With `Type=simple`, this is already "started" for systemd. So it starts the shop, too. | s>d>w "go!" orange | hi w
+step The shop asks the database. It is still reading its files. **Error.** | w>d "hello?" red | hi d
+step With `Type=notify`, the database reports by itself: "I am ready." Only then does the shop start. | d>s "READY=1" green ; s>d>w "now" green | hi s
+```
+
 The cook has arrived in the kitchen. Can the guests order already? Not yet: the cook must put on the apron and heat the pan first. In the same
 way, a database process exists long before it can answer. `Type=` tells systemd which moment counts:
 
@@ -458,6 +536,24 @@ then kills it with `Result: timeout`. The other direction is as bad: a program t
 if it had ended at once.
 
 ### Dependencies and order are separate
+
+```guess
+? In the unit of the shop stands `Requires=database.service`. Does the database start first?
+- Yes, that is what "requires" means
++ Not necessarily. Both may start at the same time
+- Only if both belong to the same user
+! `Requires=` only says: "I want it, too." The order is another question, and it needs another line: `After=database.service`. Nearly everybody falls into this hole once, and it works on most days. That is what makes it so nasty.
+```
+
+```boxes
+title Two questions, two settings
+row Do I need it?
+seg Wants= | nice to have | green
+seg Requires= | not without it | orange
+row Who goes first?
+seg After= | I go behind it | blue
+seg Before= | I go ahead of it | blue
+```
 
 This is the point that most people get wrong. There are two different questions:
 
@@ -557,6 +653,17 @@ Failed to mask unit: File '/etc/systemd/system/clock.service' already exists
 
 ### Changing units: the three directories
 
+```scene
+title Three notes, one above the other. The upper one wins
+e file 50,0 "/etc" "you" 
+r file 50,1.2 "/run" "until the reboot"
+u file 50,2.4 "/usr/lib" "the package"
+note 72,0.05 "this one wins" green
+note 72,2.45 "never edit this" red
+u -- r
+r -- e
+```
+
 | Directory | Who writes there | Priority |
 | --- | --- | --- |
 | `/usr/lib/systemd/system` | Packages | Lowest |
@@ -603,6 +710,12 @@ systemd-delta --type=extended    # all units on this machine that have drop-ins
 If you forget the first one, `status` warns you: `The unit file, source configuration file or drop-ins of clock.service changed on disk. Run 'systemctl daemon-reload' to reload units.`
 
 ### Restarts and limits
+
+```story
+The new version of the orders program has a typing mistake in its settings.
+It falls over. systemd picks it up. It falls over. Five times in two seconds. Then systemd folds its arms: `start-limit-hit`. "Now it is **your** turn," it says, in a way.
+You repair the typing mistake and type `start`. And systemd still refuses. Do you know which word is missing?
+```
 
 A program with an error in its configuration fails at once. With `Restart=`, it would start and fail thousands of times per hour. So systemd has a brake:
 
@@ -653,6 +766,13 @@ from 200 come from systemd, before the program ran:
 | `226/NAMESPACE` | Sandbox setup failed, often a missing path |
 
 ### Making a service safer
+
+```bars
+title The exposure value of a service. 10 is the worst. Rough values, yours will differ
+A unit without protection | 96 | 9.6 | red
+With five good lines | 45 | about 4 to 5 | orange
+With all that fits | 15 | below 2 | green
+```
 
 If an attacker takes over your web server, they can do what the service may do. So take away what it does not need. These settings need no change in the program:
 
@@ -1103,3 +1223,9 @@ Defaults: `RestartSec` 100 ms, start limit 5 in 10 s, stop timeout 90 s.
 - [`systemd.service(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.service.html), [`systemd.exec(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.exec.html): types, sandboxing, exit codes
 - [`systemctl(1)`](https://www.freedesktop.org/software/systemd/man/latest/systemctl.html)
 - [Network configuration synchronization points](https://systemd.io/NETWORK_ONLINE/)
+
+```next
+You can write a service that survives thunderstorms, and you know the word that Tom forgot.
+And now, finally, you have the tools for the oldest riddle in this café. `systemctl list-timers` shows alarm clocks. But at 3:14, there is **nothing** in this list. So who is waking up beans every night?
+/linux/08-logs/ | Logs and scheduled jobs
+```

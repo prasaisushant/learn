@@ -7,6 +7,81 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, systemd 259, with rsyslog and logrotate from the default server image.*
 
+```story
+3:14 in the morning. You are awake on purpose.
+The laptop glows in the dark. In the window runs the diary of beans, live. 3:13:58. 3:13:59. 3:14:00. Then two lines jump onto the screen, and the disk begins to rattle.
+`CRON[21834]: (tom) CMD (/home/tom/do-not-touch.sh)`
+There you are. Tom has gone, but **his alarm clock is still ringing**. Every night.
+```
+
+```guess
+? Why 3:14, and not simply 3:00?
+- Tom made a mistake
+- cron does not allow full hours
++ To avoid the crowd. At full hours, thousands of other jobs start
+! On many servers, everything starts at 0:00 and 3:00, and all wait for each other. An odd minute is a good habit. And Tom had another reason for exactly this number. You will read it at the very end of the Linux pages.
+```
+
+## The basics first
+
+A server has a diary, the **journal**. Everybody who has something to say gives it to one clerk, `journald`. The clerk writes down the time, the name, and the message:
+
+```scene
+title Everybody reports to the same clerk
+k chip 0,0 "Kernel" "disk, network"
+s gear 0,1.1 "Services" "their output"
+u person 0,2.2 "You" "logger"
+j book 55,1.1 "journald" "the clerk"
+q eye 100,1.1 "journalctl" "you ask"
+k>j
+s>j
+u>j
+j>q "answers" green
+```
+
+You do not read a diary with a million lines from the beginning. You ask questions. A good question has two parts: **who** and **when**.
+
+```boxes
+title A question to the diary
+row
+seg journalctl | the question | gray
+seg -u ssh | who? | blue
+seg -S 03:00 -U 03:30 | when? | green | 1.5
+seg -p err | how bad? | red
+```
+
+And watching live, like in the story:
+
+```bash
+journalctl -f
+```
+
+Ctrl+C ends it.
+
+### An alarm clock in five fields
+
+The other half of this page is about jobs that start by themselves. The old alarm clock is called **cron**, and it needs only five fields:
+
+```boxes
+title `14 3 * * *` means: every night at 3:14
+row
+seg 14 | minute | blue
+seg 3 | hour | green
+seg * | every day of the month | gray
+seg * | every month | gray
+seg * | every day of the week | gray
+```
+
+Change the line, and read what it means:
+
+```try
+cron
+```
+
+:::tip[First visit?]
+Read [journalctl: which entries?](#journalctl-which-entries), try the lab, and look at the [timers](#systemd-timers). This is enough for daily work. The rest is there when you must prove something.
+:::
+
 ## Why this matters
 
 A payment service fails at 03:10. The team opens its log file and finds that it
@@ -108,6 +183,16 @@ You see the user, the address, the method and the fingerprint of the key. `-g` s
 
 ### Read one line
 
+```boxes
+title One line of the diary
+row
+seg Dec 23 03:14:01 | when | blue | 1.4
+seg beans | which machine | gray
+seg CRON | who | green
+seg [21834] | process number | orange
+seg (tom) CMD ... | what | purple | 1.4
+```
+
 ```console
 $ journalctl -u ssh -n 1
 Dec 23 02:07:34 lab sshd-session[2136]: pam_unix(sshd:session): session opened for user student(uid=1000) by student(uid=0)
@@ -164,6 +249,15 @@ $ journalctl -u ssh -n 1 -o json-pretty
 `SYSLOG_IDENTIFIER=sshd`, but not `_EXE`.
 
 ### Priorities: how serious is it?
+
+```bars
+title The smaller the number, the more serious it is
+0 emerg | 100 | the system is dead | red
+3 err | 75 | something failed | red
+4 warning | 60 | look at this soon | orange
+6 info | 35 | normal work | blue
+7 debug | 20 | for programmers | gray
+```
 
 | Number | Name | In plain words |
 | --- | --- | --- |
@@ -380,6 +474,14 @@ Field names use capital letters, digits and `_`, and must not start with `_`. Th
 
 ### Where the journal is stored
 
+```guess
+? The service crashed yesterday, and then the server was restarted. Is yesterday still in the journal?
+- Always
+- Never
++ That depends on whether one directory exists
+! If `/var/log/journal` exists, the diary is on the disk and survives. If not, it lies in memory, and with the restart it is gone. Find this out **before** the day on which you need it.
+```
+
 ```console
 $ sudo ls -lh /var/log/journal/*/
 -rw-r-----+ 1 root systemd-journal 8.0M Dec 23 02:10 system.journal
@@ -525,6 +627,18 @@ Why another machine? A dead server cannot show its logs, and an attacker with ro
 
 ### Is the clock right?
 
+```scene
+title Two servers, one event, two times
+a server 0,0.6 "Web server" "14:05:10"
+c clock 50,0.6 "Real time" "14:05:10"
+b server 100,0.6 "Database" "14:03:40"
+a -- c
+c -x b
+step The web server asks the database. In its diary stands 14:05:10. | a>c>b "query" blue | hi a
+step The database writes the answer into its own diary: 14:03:40. | | hi b
+step If you put both diaries next to each other, the answer came **before** the question. You search for a ghost, and it is only a wrong clock. | | hi a,b
+```
+
 You compare the logs of two servers, and the answer comes before the question. One clock is wrong. A wrong clock also breaks certificates, logins with codes, and databases.
 
 ```console
@@ -622,6 +736,17 @@ Three ways around it: keep the server in UTC. Or plan jobs outside of 1 to 3 o'c
 
 ### Rotate text files
 
+```scene
+title Why the log is empty after midnight
+p gear 0,0.6 "Program" "holds the file"
+o file 100,0 "app.log.1" "old"
+n file 100,1.3 "app.log" "new, empty"
+step The program writes into `app.log`. It holds the **file**, not the name. | p>o "write" blue | hi o
+step At midnight, the file gets a new name: `app.log.1`. A new, empty `app.log` is made. | | hi n
+step The program notices nothing. It goes on writing into the old file. | p>o "write" red | hi o
+step A small signal says: "open your file again." Now it finds the new one. | p>n "write" green | hi n
+```
+
 The journal limits its own size. A text file such as `/var/log/app/app.log` grows until the disk is full. **logrotate** solves this. Think of a notebook. When it is full, you put it on the shelf, take a new one, and throw away the oldest from the shelf.
 
 ```text
@@ -705,6 +830,15 @@ new2
 For logs, always use `-F`. For services, `journalctl -f` does not have this problem.
 
 ### systemd timers
+
+```scene
+title An alarm clock and its sleeper: two files with the same name
+t clock 0,0.5 "backup.timer" "when?"
+s gear 55,0.5 "backup.service" "what?"
+j book 100,0.5 "Journal" "how did it go?"
+t>s "ring" orange
+s>j "output" gray
+```
 
 A **timer** is an alarm clock for a service. You need two files with the same name:
 
@@ -820,6 +954,12 @@ ExecStart=/usr/local/bin/send-alarm "%i has failed"
 But `OnFailure=` has a hole: if the timer is disabled or the machine is off, nothing fails, and nobody hears anything. So the better way is the other one. `ExecStartPost=` runs only after success and reports to a monitor. The **monitor** raises the alarm when the report does **not** arrive in time.
 
 ### cron
+
+```story
+"It works when I type it. At night, it does not work." Lena has written her first cron job.
+You ask only one question: "Which directory are you in when you type it?" Her face changes slowly.
+At night, nobody is there who has a terminal, a home, a long `PATH`. Your job wakes up **in an empty room**.
+```
 
 cron is older and exists on every Unix system. One line is one job:
 
@@ -1158,3 +1298,9 @@ Priorities: 0 emerg, 1 alert, 2 crit, 3 err, 4 warning, 5 notice, 6 info, 7 debu
 - [`journalctl(1)`](https://www.freedesktop.org/software/systemd/man/latest/journalctl.html), [`journald.conf(5)`](https://www.freedesktop.org/software/systemd/man/latest/journald.conf.html)
 - [`systemd.timer(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.timer.html), [`systemd.time(7)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.time.html)
 - `man 8 logrotate`, `man 5 crontab`
+
+```next
+You have found out who wakes beans at 3:14. It is Tom's script, and it writes a **backup**, every single night.
+"That is good, isn't it?" says Mira. It would be good. The script writes to `/mnt/backup`, the backup disk. Then you look at the shelf behind beans. There lies a disk with the label "backup". Next to it lies its cable.
+/linux/09-storage/ | Storage
+```

@@ -9,6 +9,71 @@ sidebar:
 *Tested on Ubuntu 26.04.1 LTS with mdadm, cryptsetup, LVM and the kernel NFS server. All disks in the
 examples are files, so nothing can happen to your real data.*
 
+```story
+`[U_]`. Two places, and one of them is empty.
+U means "up". The line means "gone". One of the two disks in beans is dead. Since when? The journal knows: for four months. Since then, the whole café has been hanging on **one** disk.
+Nothing was slow. Nothing blinked. The mirror did its work so well that nobody noticed. You order a new disk, and that night you do not sleep very well.
+```
+
+```guess
+? One of two mirrored disks dies. What do the people who work with the server notice?
+- Everything becomes slow
+- An error message on every screen
++ Nothing at all
+! This is the strength of a mirror, and its greatest danger. If no alarm tells you that the first disk is dead, then you learn it from the second one.
+```
+
+## The basics first
+
+This page has four safety nets. Each one catches a **different** fall. People who know only one of them believe that they are safe:
+
+```cards
+disk | RAID | A disk dies. The others go on working
+clock | Snapshot | "I want to go back to the state before the update"
+parcel | Backup | Somebody deleted it, a fire, a thief. The copy is somewhere else
+lock | Encryption | Somebody steals the disk, and can read nothing
+```
+
+```boxes
+title What helps against what?
+row A disk dies
+seg RAID | yes | green
+seg Snapshot | no | red
+seg Backup | yes, slowly | orange
+row Deleted by mistake
+seg RAID | no | red
+seg Snapshot | yes | green
+seg Backup | yes | green
+row The café burns down
+seg RAID | no | red
+seg Snapshot | no | red
+seg Backup | only if it was elsewhere | green
+```
+
+### The trick of RAID 5
+
+How can three disks survive the loss of any one, without a full copy? With arithmetic from primary school:
+
+```scene
+title Three disks, one of them only for the sum
+a disk 0,0.6 "Disk A" "5"
+b disk 38,0.6 "Disk B" "3"
+s disk 76,0.6 "Disk C" "the sum: 8"
+>>>
+25
+<<<
+s disk 76,0.6 "Disk C" "the sum: 8"
+===
+s disk 80,0.6 "Disk C" "the sum: 8"
+step Disk A holds the 5, disk B holds the 3. Disk C holds the sum: 8. | a>b>s "5 + 3 = 8" blue | hi s
+step Disk B dies. What was on it? | | hi b
+step 8 − 5 = 3. The lost number is back. Nobody had copied it. | s>a "8 − 5 = 3" green | hi a,s
+```
+
+:::tip[First visit?]
+Build a mirror and break it on purpose: [create](#raid-create-a-mirror), then [a disk dies](#raid-a-disk-dies). Then read [Backups](#backups-the-copy-that-saves-you). These three parts can save a company.
+:::
+
 ## Why this matters
 
 One of the two disks in a mirror dies. Nobody notices, because everything still works. Four months later
@@ -127,6 +192,18 @@ Now use `/dev/md0` like any disk: `mkfs.ext4 /dev/md0`, then mount it.
 
 ### RAID: a disk dies
 
+```scene
+title A dead disk, a new one, and nobody has to stop
+s server 0,0.7 "Cash desk" "works on"
+a disk 60,0 "Disk 1" "healthy"
+b bad 100,0 "Disk 2" "dead"
+c disk 60,1.4 "Disk 3" "new"
+step Disk 2 dies. `/proc/mdstat` shows `[U_]`. The cash desk notices nothing. | s>a "read, write" blue | hi b
+step You take the dead one out and add a new one. | | hi c
+step The mirror copies everything onto it. This is the dangerous time: if disk 1 dies now, all is lost. | a>c "copy" orange | hi a,c
+step `[UU]`. Both are there again. **Now** you may sleep. | s>a green ; s>c green | hi a,c
+```
+
 We mark one disk as broken. A real disk does this by itself after errors.
 
 ```console
@@ -199,6 +276,17 @@ Errors`. "PASSED" does not mean healthy: many disks die with it. Errors such as 
 count more. The service `smartd` checks the disks regularly and can send a mail.
 
 ### LVM snapshots: go back in time
+
+```scene
+title A snapshot copies nothing, until something changes
+p gear 0,0.7 "Program" "writes"
+v disk 50,0.7 "Volume" "today"
+s clock 100,0.7 "Snapshot" "yesterday"
+step You make a snapshot of 100 GB. It takes less than a second, because **nothing** is copied. | | hi s
+step A program wants to change a page. Wait! First, the **old** page is put into the snapshot. | v>s "old page" orange | hi s
+step Only then is the new page written. | p>v "new page" blue | hi v
+step If you look into the snapshot, you see the old page from there, and all others from the volume. A picture of yesterday. | v>s "unchanged pages" gray | hi s
+```
 
 A snapshot keeps the state of a volume at one moment. This is useful before an upgrade.
 
@@ -289,6 +377,14 @@ A forgotten snapshot makes each write slower. For a database, a snapshot has the
 failure". The database can normally repair that, but its own backup tool is safer.
 
 ### Encrypt a disk with LUKS
+
+```guess
+? You encrypted a disk of 4 TB. Now you want another password. How long does this take?
+- About ten hours, everything must be encrypted again
++ About two seconds
+- It is not possible
+! Your password never encrypts the disk. It only opens a small safe, and in this safe lies the real key. You change the lock of the safe, and the 4 TB stay as they are.
+```
 
 ```console
 $ sudo cryptsetup luksFormat /dev/loop34
@@ -483,6 +579,17 @@ On 26.04, the quota tools also print `Cannot stat() mounted device tmpfs`. You c
 
 ### NFS: share a directory
 
+```scene
+title One disk in the back room, many computers in the café
+s server 50,0 "beans" "/srv/menu"
+a tablet 0,1.4 "Counter" "/mnt/menu"
+b pc 50,1.4 "Office" "/mnt/menu"
+c laptop 100,1.4 "Lena" "/mnt/menu"
+s -- a
+s -- b
+s -- c
+```
+
 A disk belongs to one machine. With **NFS**, a server lends one of its directories to other machines over the network. On the client, it looks like a normal directory. The programs notice no difference, until the network is slow or the server is away.
 
 On the server:
@@ -590,6 +697,20 @@ mount.nfs: access denied by server while mounting 127.0.0.1:/srv/nope
 `showmount -e SERVER` asks a server for its list. It uses the older version 3, which needs more ports, so it can fail while the mount works. `nfsstat -m` shows the options that are really in use, such as `vers=4.2` and `hard`.
 
 ### Backups: the copy that saves you
+
+```story
+Mira is relieved. "Good that we have backups again."
+You ask the most uncomfortable question in the whole trade: "Have you ever tried to **get something back** from them?"
+Silence. You try it. The script had saved everything, except the directory with the orders. A typing mistake, two years old. A backup that nobody has tested is not a backup. It is a hope.
+```
+
+```boxes
+title 3-2-1: remember three numbers
+row
+seg 3 copies | the original and two more | blue
+seg 2 kinds of storage | not the same model twice | orange
+seg 1 somewhere else | another building | green
+```
 
 RAID protects against a dead disk. A snapshot protects against your own mistake of the last hour. Neither helps when the machine burns, when an attacker encrypts everything, or when you notice after three weeks that a file is missing. For this you need a **backup**: a separate copy with a history.
 
@@ -797,6 +918,12 @@ The checksum of the file is the same as before the damage. Btrfs saw that one co
 
 
 #### TRIM: tell the disk what is free
+
+```fact
+An SSD cannot simply write over old data.
+It has to erase a whole block first, and that takes much longer than reading.
+So it wants to know early what you no longer need. TRIM is like putting the empty cups on the counter, before the next guest is waiting.
+```
 
 You delete a file of 10 GB. The filesystem only writes into its list: "these blocks are free". The disk does not know this. For an old spinning disk, it does not matter. For an **SSD**, it does.
 
@@ -1030,3 +1157,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [cryptsetup: frequently asked questions](https://gitlab.com/cryptsetup/cryptsetup/-/wikis/FrequentlyAskedQuestions)
 - `man 8 mdadm`, `man 8 lvcreate`, `man 8 lvconvert`, `man 8 cryptsetup`, `man 8 e2fsck`
 - `man 8 setquota`, `man 5 exports`, `man 5 nfs`
+
+```next
+You read `[U_]` with other eyes now, and you know which net catches which fall.
+The new disk is in. Beans must be switched off for this, and on again. You press the button. The fan starts. And then white letters on black: `You are in emergency mode`. Mira opens in 40 minutes.
+/linux/10-boot/ | Boot and recovery
+```

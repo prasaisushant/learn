@@ -7,6 +7,71 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, iproute2, tcpdump. Subnetting, routing protocols and TLS belong to the [Networking](/networking/) section.*
 
+```story
+On the server, the shop opens. On the phone, it does not.
+"It works on my machine," says the man who has written the shop, on the phone. He is even right. You ask him to read out one line from `ss -tln`. "127.0.0.1:8080," he reads.
+You smile. The shop is open, and the shopkeeper is standing behind the counter. But **the door leads only into his own kitchen**.
+```
+
+```guess
+? "Connection refused" or "Connection timed out": which one is the better news?
++ Refused
+- Timed out
+- Both mean the same
+! "Refused" is an answer. Somebody is there and says no, so the way is fine, and you only look for the program. "Timed out" is silence, and the reason can be anywhere on the way.
+```
+
+## The basics first
+
+This page is about the network **from the side of one Linux machine**. How networks work in general has its own module, [Networking](/networking/).
+
+Every machine must be able to answer four questions. For each question, there is one command:
+
+```cards
+house | Who am I? | My own address. `ip addr`
+router | How do I get out? | The way to other networks. `ip route`
+book | What is the number of this name? | The phone book, DNS. `getent hosts NAME`
+key | Who is listening on my doors? | Programs and their ports. `ss -tlnp`
+```
+
+An address leads to the house, and the **port** leads to the right door in it:
+
+```scene
+title One house, many doors
+g internet 0,1 "A guest" "from outside"
+s server 45,1 "beans" "192.168.1.20"
+a key 100,0 "Port 22" "SSH"
+b cloud 100,1 "Port 443" "website"
+c lock 100,2 "Port 5432" "database, inside only"
+s -- a
+s -- b
+s -- c
+step A guest wants to see the website: address 192.168.1.20, **door 443**. | g>s>b "to :443" blue | hi b
+step You want to work on the server: the same address, **door 22**. | g>s>a "to :22" green | hi a
+step Somebody tries the door of the database. It listens only on 127.0.0.1, on the inside. From outside, there is no door. | g>s "to :5432" red ; s>g "refused" red | hi c
+```
+
+### Always from the inside to the outside
+
+If something does not work, do not guess. Go along the way, one step after the other:
+
+```scene
+title Where does it stop? Five small questions
+a laptop 0,0.6 "Address?" "ip addr"
+b router 25,0.6 "Router?" "ping gateway"
+c internet 50,0.6 "Outside?" "ping 1.1.1.1"
+d book 75,0.6 "Name?" "getent hosts"
+e key 100,0.6 "Door?" "nc -zv"
+a>b
+b>c
+c>d
+d>e
+```
+
+:::tip[First visit?]
+Read until [Listening sockets](#listening-sockets-ss). With `ip addr`, `ip route` and `ss -tlnp`, you solve most cases on a server. Then try the lab.
+:::
+
 ## Why this matters
 
 Two services cannot talk to each other. One team says that the network is down.
@@ -81,6 +146,13 @@ Four layers work together, and each one trusts the one below:
 When something does not work, go from the bottom to the top. If the cable is out, no HTTP setting helps.
 
 ### Addresses and subnets: what does `/24` mean?
+
+```boxes
+title 192.168.1.20/24: three numbers for the street, one for the house
+row
+seg 192 . 168 . 1 | the street: the same for all neighbours | blue | 3
+seg 20 | the house | orange
+```
 
 An IPv4 address is a number of 32 bits, written as four numbers from 0 to 255. The first part is the street (the network), and the rest is the house. **The number after the slash says how many bits
 belong to the street.**
@@ -180,6 +252,17 @@ sudo ip link set ens3 down                  # switch off. Not on the card that c
 Changes made with `ip` are gone after a reboot. This makes them good for tests.
 
 ### Your routes: `ip route`
+
+```scene
+title The routing table is a set of signs. The most exact one wins
+m server 0,1 "beans" "where to?"
+a switch 100,0 "192.168.1.0/24" "my own street"
+b lock 100,1 "10.8.0.0/24" "through the tunnel"
+c router 100,2 "default" "everything else"
+m>a "to 192.168.1.50" green
+m>b "to 10.8.0.7" orange
+m>c "to 1.1.1.1" blue
+```
 
 ```console
 $ ip route
@@ -321,6 +404,17 @@ sudo nmcli connection up ens3                # use the new settings now
 
 ### What the error tells you
 
+```scene
+title Ring at the door, and listen to what happens
+y person 0,1 "You" "ring"
+a yes 100,0 "Open" "somebody answers"
+b no 100,1 "Refused" "nobody at this door"
+c question 100,2 "Timeout" "silence"
+y>a "connected" green
+y>b "at once: no" orange
+y>c "...waiting..." red
+```
+
 You ring at a door. There are three possible results: somebody says "go away", nobody answers, or the street does not exist. The error messages are the same:
 
 ```console
@@ -374,6 +468,14 @@ rtt min/avg/max/mdev = 1.125/2.557/3.989/1.432 ms
 **What ping proves:** the machine is reachable on the IP layer, in both directions. **What it does not prove:** that a service works. And no answer does not prove that the machine is down, because many firewalls block ping. Then test a port with `nc`.
 
 ### Listening sockets: `ss`
+
+```boxes
+title The most important column: at which door does the program stand?
+row
+seg 127.0.0.1:8080 | only for programs on this machine | red
+seg 192.168.1.20:8080 | only through this one network card | orange
+seg 0.0.0.0:8080 | for everybody, on all cards | green
+```
 
 A **socket** is one end of a connection: an address and a port. A server program **listens** on a port, like a person at a counter.
 
@@ -449,6 +551,18 @@ The first number is the count. `TcpRetransSegs` counts packets that had to be se
 Why can the port be in use although you stopped the service? Two programs cannot listen on the same address and port: `Address already in use`. Find the other one with `sudo ss -tlnp 'sport = :80'`.
 
 ### Name resolution: from a name to an address
+
+```scene
+title Who is asked first?
+p gear 0,0.6 "Program" "shop.com?"
+h file 35,0.6 "/etc/hosts" "a small list"
+r book 70,0.6 "resolved" "with a memory"
+d internet 100,0.6 "DNS server" "asks the world"
+step The program wants the number of a name. | p>h "shop.com?" blue | hi p
+step First, a small file on your own machine. If somebody wrote a line there years ago, **it wins**, even if it is wrong. | | hi h
+step Then the helper `systemd-resolved`. Has somebody asked this a short time ago? | h>r "shop.com?" blue | hi r
+step Only now does the question leave the house. | r>d "shop.com?" orange ; d>r "203.0.113.10" green | hi d
+```
 
 People remember names, and machines need numbers. **DNS** is the phone book. It is not one book, but a chain of questions. For `www.example.com`:
 
@@ -544,6 +658,12 @@ Current DNS Server: 10.0.2.3
 
 ### Reading packets with tcpdump
 
+```story
+"Your server does not answer," says the partner company. "Yes, it does," you say. For three days, mails go to and fro.
+Then you type one line with `tcpdump`. Now you **see** every packet that comes in, and every packet that goes out. The question arrives. The answer leaves. It gets lost on their side.
+You send them eleven lines of text. The answer comes after ten minutes: "Sorry. Our firewall."
+```
+
 When two programs tell different stories, look at the wire. `tcpdump` shows each packet. This is one small web request on the same machine:
 
 ```console
@@ -612,6 +732,15 @@ server and no reply leaves, suspect the server's firewall or routing. So a captu
 
 ### Network namespaces
 
+```scene
+title A second machine inside the machine, only for the network
+h server 0,0.6 "beans" "its own network"
+v cable 50,0.6 "veth" "a cable in software"
+n box 100,0.6 "Namespace" "its own network"
+h -- v
+v -- n
+```
+
 A namespace is a separate copy of the network stack: interfaces, routes, firewall
 and sockets. It is like a second machine that has only a network and nothing else. Containers are built on it, and the lab uses it to create three
 "machines" on one host.
@@ -671,6 +800,14 @@ timeout 3 bash -c '</dev/tcp/HOST/PORT' && echo open
 ```
 
 `curl -v telnet://HOST:PORT` does the same and prints a line with `connection to HOST` when it works.
+
+```guess
+? Small web pages open. Large ones hang for ever. `ping` works well. What is wrong?
+- The server is too slow
++ Large packets get lost on the way
+- DNS
+! A tunnel makes the pipe a little narrower. Small letters fit through, and large parcels get stuck. If nobody reports this, both sides wait. It is one of the most beautiful faults of all, because everything "works".
+```
 
 #### Small requests work, large ones hang
 
@@ -912,6 +1049,19 @@ $ ip -s link show ens3
 
 ### Bridges: a switch in software
 
+```scene
+title A switch that exists only in software
+b switch 50,1.3 "br0" "the bridge"
+a box 0,0 "Container 1"
+c box 50,0 "Container 2"
+d server 100,0 "Virtual machine"
+o router 50,2.6 "Network card" "to the real cable"
+a -- b
+c -- b
+d -- b
+b -- o
+```
+
 A **bridge** connects interfaces like a switch. Virtual machines and containers use one. This builds two "machines" and connects them:
 
 ```bash
@@ -1066,6 +1216,17 @@ Three things to remember:
 - When a name has both kinds of address, programs normally try IPv6 first. If IPv6 is broken, the start is slow. Compare `curl -4` and `curl -6`.
 
 ### Certificates: who is on the other side?
+
+```scene
+title A certificate is a passport for a website
+b laptop 0,0.6 "Browser" "is it really you?"
+s server 55,0.6 "Website" "shows a passport"
+c crown 100,0.6 "CA" "the office"
+step Before anything else, the office has checked the website and given it a passport. | c>s "signs" orange | hi c
+step Your browser comes and asks for it. | b>s "who are you?" blue ; s>b "my passport" green | hi s
+step The browser knows the seal of the office. Is it real? Does the name fit? Is it still valid? | | hi b
+step All three fit. Only now does it send your password. | b>s "encrypted" green | hi b,s
+```
 
 **In plain words:** encryption alone does not help if you talk to a thief. A certificate is an **identity card** for a server. It says "I am `www.example.com`", and an office that everybody trusts has signed it. Your program checks four things, as a guard does with an identity card:
 
@@ -1425,3 +1586,9 @@ Flags: `S` SYN, `S.` SYN-ACK, `.` ACK, `P` push, `F` FIN, `R` reset.
 - [Netplan documentation](https://netplan.readthedocs.io/en/stable/)
 - [`systemd-resolved.service(8)`](https://www.freedesktop.org/software/systemd/man/latest/systemd-resolved.service.html)
 - [RFC 9293: Transmission Control Protocol](https://www.rfc-editor.org/rfc/rfc9293)
+
+```next
+You ask one question after the other, and you know which silence is good news.
+Two weeks of holiday. From the hotel, you want to look at the server of the second café. You type `ssh cafe2`, and the screen fills with capital letters: `WARNING: REMOTE HOST IDENTIFICATION HAS CHANGED!` Is this a harmless message, or is somebody sitting between you and the café?
+/linux/12-ssh/ | SSH
+```
