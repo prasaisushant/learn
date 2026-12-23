@@ -46,62 +46,175 @@ flowchart TD
 
 ## In depth
 
+### Control groups in plain words
+
+Several families share a house with one water tank. If one family lets the water run all day, the others have none. So the owner installs a meter and a valve for each flat.
+A **control group** (cgroup) is this: a meter and a valve for a group of processes. The meter tells you who uses how much. The valve limits it.
+
+| Before cgroups | With cgroups |
+| --- | --- |
+| Limits for one process (`ulimit`). A program with 50 processes gets 50 times the limit | One limit for all processes of a service together |
+| `ps` shows processes. Which belong to the shop? | The group is the service |
+| A process can leave its parent and hide | A child always stays in the group of its parent |
+
+You already use them. systemd puts each service, and each login, into its own group. Docker and Kubernetes do the same with each container. `memory: 300Mi` in Kubernetes is nothing else than one number in one of these files.
+
+
 ### Finding the group
 
-Ubuntu 26.04 supports only cgroup v2, one tree for all resources.
+The kernel shows the groups as directories below `/sys/fs/cgroup`. A directory is a group, and the files in it are meters and valves. Ubuntu 26.04 supports only cgroup v2, one tree for all resources.
 
 ```console
 $ stat -fc %T /sys/fs/cgroup
 cgroup2fs
 ```
 
-`cat /proc/PID/cgroup` prints the path of a process, and `systemd-cgls` prints the
-tree. systemd creates a group for each service, so nothing can escape by forking.
+Old systems with version 1 print `tmpfs`, and have one tree for each resource.
+
+We start a service with four limits, and look at its group:
+
+```console
+$ sudo systemd-run --unit=lx -p MemoryMax=100M -p MemoryHigh=80M -p CPUQuota=20% -p TasksMax=50 python3 busy.py
+Running as unit: lx.service; invocation ID: b3456171071445a6b843201e728d0d8f
+$ cat /proc/12587/cgroup
+0::/system.slice/lx.service
+$ cd /sys/fs/cgroup/system.slice/lx.service
+$ cat cgroup.procs
+12587
+```
+
+`0::` is the sign of version 2, and then comes the path below `/sys/fs/cgroup`. `busy.py` stands for a small program that needs 40 MB and all the CPU that it can get.
+
+`systemd-cgls` prints the whole tree with its processes:
+
+```console
+$ systemd-cgls
+CGroup /:
+-.slice
+├─user.slice
+│ └─user-1000.slice
+│   ├─user@1000.service …
+│   │ └─init.scope
+│   │   ├─6691 /usr/lib/systemd/systemd --user
+│   └─session-59.scope
+│     ├─12164 sshd-session: student [priv]
+...
+```
+
+| Part | Contains |
+| --- | --- |
+| `system.slice` | All services |
+| `user.slice` | One slice for each user, and in it one scope for each login |
+| `machine.slice` | Virtual machines and some containers |
+| `init.scope` | systemd itself |
 
 ### Files that matter
 
 | File | Content |
 | --- | --- |
 | `cgroup.procs` | Processes in this group |
-| `memory.current`, `memory.max`, `memory.high` | Use, hard limit, soft limit |
+| `cgroup.controllers` | Which resources can be limited here: `cpu memory pids io` |
+| `memory.current`, `memory.peak` | Use now, and the highest value so far, in bytes |
+| `memory.max`, `memory.high` | Hard limit, soft limit. `max` means no limit |
 | `memory.events` | Counters, including `oom_kill` |
 | `memory.stat` | What the memory is: `anon`, `file` and more |
 | `cpu.max` | Quota and period in microseconds |
 | `cpu.stat` | CPU time and throttling |
 | `cpu.weight` | Share when CPU is scarce. Default 100 |
-| `pids.max`, `pids.current` | Limit and number of tasks |
-| `cpu.pressure`, `memory.pressure`, `io.pressure` | Time lost while waiting |
+| `pids.max`, `pids.current` | Limit and number of tasks. This stops a program that starts endless children |
+| `cpu.pressure`, `memory.pressure`, `io.pressure` | Time lost while waiting, [explained here](/linux/23-memory/#is-this-server-short-of-memory) |
+| `cgroup.freeze` | `1` stops all processes of the group, and `0` lets them go on |
 
-Change limits through systemd, not by writing to these files:
+Our four limits are now four numbers in files:
 
-| systemd setting | cgroup file |
+| systemd setting | cgroup file | Its content |
+| --- | --- | --- |
+| `MemoryMax=100M` | `memory.max` | `104857600` |
+| `MemoryHigh=80M` | `memory.high` | `83886080` |
+| `CPUQuota=20%` | `cpu.max` | `20000 100000` |
+| `TasksMax=50` | `pids.max` | `50` |
+| `CPUWeight=50` | `cpu.weight` | `50` |
+
+Change limits through systemd, not by writing to these files. systemd would write its own values again.
+
+**`memory.stat`: what is the memory?**
+
+```console
+$ head -3 memory.stat
+anon 45121536
+file 0
+kernel 208896
+```
+
+| Line | Meaning |
 | --- | --- |
-| `MemoryMax=300M` | `memory.max` |
-| `MemoryHigh=250M` | `memory.high` |
-| `CPUQuota=20%` | `cpu.max` |
-| `CPUWeight=50` | `cpu.weight` |
-| `TasksMax=100` | `pids.max` |
+| `anon` | Data of the programs. **This is what counts for a limit** |
+| `file` | Cached files. Can be given back |
+| `kernel` | What the kernel needs for this group, including `kernel_stack` and `pagetables` |
+| `sock` | Network buffers |
+| `shmem` | Shared memory and tmpfs files that this group has written |
+
+**`memory.events`: did something happen?**
+
+```console
+$ cat memory.events
+low 0
+high 0
+max 0
+oom 0
+oom_kill 0
+oom_group_kill 0
+```
+
+| Counter | Grows when |
+| --- | --- |
+| `low` | The group had to give back memory although it was below its protection (`MemoryLow=`) |
+| `high` | It passed `memory.high` and was slowed down |
+| `max` | It reached `memory.max`, and the kernel had to clean up |
+| `oom` | Cleaning up was not enough |
+| `oom_kill` | So many processes were killed |
+
+If `max` grows and `oom_kill` does not, the service lives at its limit. It works, but it is slow, because the kernel throws its cache away all the time.
 
 ### CPU: weight and quota
 
-**Weight** matters only under competition. A group may use idle CPU freely.
-**Quota** is a fixed ceiling, even on an idle machine.
+**Weight** is a share of the cake when all are hungry. **Quota** is a fixed portion, even if the rest of the cake is thrown away.
+
+An example with weight: A has 100, and B has 50. Both want all of the CPU. Then A gets two thirds and B one third. If B sleeps, A gets everything. So weight never wastes CPU.
+
+**Quota** is a fixed ceiling, even on an idle machine:
 
 ```console
-$ cd /sys/fs/cgroup/system.slice/lab-cpu.service
 $ cat cpu.max
 20000 100000
 $ cat cpu.stat
-usage_usec 1319693
-nr_periods 65
-nr_throttled 65
-throttled_usec 4973074
+usage_usec 1511664
+user_usec 1201604
+system_usec 310060
+nr_periods 75
+nr_throttled 74
+throttled_usec 5548811
 ```
 
-A quota of 20% gives 20,000 of every 100,000 microseconds. When it is used up, all
-threads of the group wait for the next period. A program with many threads can use
-the quota in the first milliseconds and then stand still, which users see as slow
-responses while average CPU looks low. `nr_throttled` in `cpu.stat` shows it.
+(Lines with 0 are left out.) `20000 100000` means: 20,000 of every 100,000 microseconds, so 20 of 100 milliseconds. 200% would be `200000 100000`: two full CPUs.
+
+| Line | Meaning |
+| --- | --- |
+| `usage_usec` | CPU time used, in microseconds: 1.5 seconds |
+| `user_usec`, `system_usec` | How much of it in the program, and how much in the kernel |
+| `nr_periods` | How many periods of 100 ms the group was active |
+| **`nr_throttled`** | In how many of them it used up its quota and had to stop. Here 74 of 75 |
+| `throttled_usec` | How long it stood still: 5.5 seconds |
+
+When the quota is used up, **all**
+threads of the group wait for the next period. Now calculate for a web server with 8 threads and a quota of 100% (one CPU):
+
+1. A request arrives, and 8 threads work at the same time.
+2. Together they use 100 ms of CPU time in 12.5 ms.
+3. The quota is empty. All stand still for 87.5 ms.
+4. The user waits 100 ms for something that needed 12.5 ms. And the graph says "CPU 40%", because the average over a minute is low.
+
+`nr_throttled` in `cpu.stat` shows it. A percentage of `nr_throttled` / `nr_periods` above about 5% is worth a look. The solution is a higher quota, fewer threads, or only a weight.
 
 ### Memory: what counts
 
@@ -144,6 +257,20 @@ $ sudo journalctl -k -g oom
 kernel: oom-kill:constraint=CONSTRAINT_MEMCG,...,oom_memcg=/system.slice/lab-mem.service,...
 kernel: Memory cgroup out of memory: Killed process 9914 (python3) total-vm:121508kB, anon-rss:102092kB, ...
 ```
+
+**How to read the kernel message:**
+
+| Part | Meaning |
+| --- | --- |
+| `python3 invoked oom-killer` | This process asked for memory at the wrong moment. **It is not always the one that is killed, and not always the guilty one** |
+| `Tasks state` and the table below it | All candidates, with `rss` in pages. Multiply by 4 for KB |
+| `constraint=` | Which limit: see below |
+| `oom_memcg=` | The group whose limit was reached |
+| `task_memcg=`, `task=`, `pid=` | The group, name and number of the victim |
+| `total-vm:121508kB` | Reserved memory. Not important |
+| **`anon-rss:102092kB`** | Its own data in memory. This is what counted |
+| `file-rss`, `shmem-rss` | Files and shared memory |
+| `oom_score_adj:0` | A correction by `OOMScoreAdjust=` |
 
 - Result `oom-kill`: systemd saw that the kernel did it. The service log also says "The kernel OOM killer killed some processes in this unit."
 - `constraint=CONSTRAINT_MEMCG`: a cgroup limit was reached. `CONSTRAINT_NONE` means that the whole machine ran out.
@@ -359,11 +486,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *What is a container, in terms of the kernel?* Strong answer: namespaces for the view, cgroups for the limits, plus capabilities and seccomp, and no separate kernel.
-2. *A pod is OOMKilled. How do you investigate?* Strong answer: limit against use over time, anon against cache, leak or size, runtime settings, node or cgroup.
-3. *Why can a CPU limit make a service slow while CPU is free?* Strong answer: quota per period, many threads, throttling counters.
-4. *How does Linux decide what to kill?* Strong answer: overcommit, `oom_score`, adjustment, cgroup against global.
-5. *What does "available" mean in `free`?* Strong answer: an estimate that includes cache that can be reclaimed.
+1. *What is a container, in terms of the kernel?* Strong answer: namespaces for the view, cgroups for the limits, plus capabilities and seccomp, and no separate kernel. ([In plain words](#control-groups-in-plain-words))
+2. *A pod is OOMKilled. How do you investigate?* Strong answer: limit against use over time, anon against cache, leak or size, runtime settings, node or cgroup. ([The OOM killer](#the-oom-killer))
+3. *Why can a CPU limit make a service slow while CPU is free?* Strong answer: quota per period, many threads, throttling counters. ([Weight and quota](#cpu-weight-and-quota))
+4. *How does Linux decide what to kill?* Strong answer: overcommit, `oom_score`, adjustment, cgroup against global. ([The OOM killer](#the-oom-killer))
+5. *What does "available" mean in `free`?* Strong answer: an estimate that includes cache that can be reclaimed. ([Reading free](#reading-free))
 
 ## Cheat sheet
 

@@ -32,6 +32,12 @@ After this page you can:
 
 ## Mental model
 
+**In plain words:** in an office, the door of each room has a lock, and the person who works there decides who gets a key. These are the file modes. Now the company adds a guard with a list: "The cleaning staff may enter rooms 1 to 5, and nothing else." Even
+if somebody gives a cleaner the key of room 9, the guard says no. This is mandatory access control. The guard does not ask **who** you are, but **in which role** you are here.
+
+Why is that useful? A web server runs as root or as its own user, and an attacker takes it over through a bug. With file modes alone, the attacker can read every file that is readable for all: `/etc/passwd`, configurations, source code.
+With a profile for the web server, the attacker can only do what a web server normally does.
+
 File modes are **discretionary**: the owner of a file decides. A program that runs
 as you can do everything that you can do. **Mandatory** access control adds a second
 check with rules from the administrator. The program cannot change them, even as root.
@@ -67,11 +73,31 @@ apparmor module is loaded.
 103 profiles are in enforce mode.
 ```
 
+The complete output continues like this:
+
+```text
+2 profiles are in complain mode.
+0 profiles are in prompt mode.
+0 profiles are in kill mode.
+74 profiles are in unconfined mode.
+3 processes have profiles defined.
+3 processes are in enforce mode.
+   /usr/sbin/chronyd (1251)
+   /usr/sbin/chronyd (1263)
+   /usr/sbin/rsyslogd (1323) rsyslogd
+0 processes are in complain mode.
+0 processes are unconfined but have a profile defined.
+```
+
+The first half counts **profiles** (rules that are loaded), and the second half counts **processes** that run now. Only three processes are really limited on this machine. The line `unconfined but have a profile defined` should be 0. If it is not, this process was started before its profile was loaded: restart it.
+
 | Mode | Effect |
 | --- | --- |
 | enforce | Refuse and log |
 | complain | Allow and log |
-| unconfined | No limits |
+| prompt | Ask the user, for desktop programs |
+| kill | End the process at the first violation |
+| unconfined | No limits. Such a profile only gives the program a name, mostly for the rule about user namespaces below |
 
 `ps -eZ` shows the profile of each process:
 
@@ -100,6 +126,17 @@ profile lab-report /usr/local/bin/lab-report {
   /var/log/lab-report.log w,
 }
 ```
+
+What the first lines do:
+
+| Line | Meaning |
+| --- | --- |
+| `abi <abi/4.0>,` | The version of the language of the rules |
+| `include <tunables/global>` | Loads variables such as `@{HOME}` |
+| `profile lab-report /usr/local/bin/lab-report` | The name, and the program for which it is |
+| `include <abstractions/base>` | A ready set of rules that nearly every program needs: libraries, time zone, `/dev/null`. There are others for `bash`, `nameservice` (users, DNS), `ssl_certs`, `python` |
+
+And the rules:
 
 | Rule | Meaning |
 | --- | --- |
@@ -130,6 +167,23 @@ lab kernel: audit: type=1400 audit(1797921622.013:352): apparmor="DENIED"
 operation="open" class="file" profile="lab-report" name="/etc/shadow" pid=13164
 comm="lab-report" requested_mask="r" denied_mask="r" fsuid=0 ouid=0
 ```
+
+| Field | Meaning |
+| --- | --- |
+| `audit(1797921622.013:352)` | Time in seconds since 1970, and the number of the event |
+| `apparmor="DENIED"` | Refused. `ALLOWED` appears in complain mode: it **would** be refused |
+| `operation` | What it wanted: `open`, `exec`, `mknod` (create), `unlink` (delete), `connect`, `capable` |
+| **`profile`** | Which rules said no |
+| **`name`** | The file |
+| `pid`, `comm` | The process and the short name of the program |
+| **`requested_mask`** | The rights that it asked for |
+| `denied_mask` | The part of them that is missing |
+| `fsuid`, `ouid` | The user of the process, and the owner of the file. 0 is root |
+
+:::note[No line in the journal?]
+If `auditd` is installed, it takes these messages, and `journalctl -k` stays empty. We ran into this ourselves. Then search there:
+`sudo grep 'apparmor="DENIED"' /var/log/audit/audit.log`, or `sudo ausearch --input-logs -m AVC -ts recent`.
+:::
 
 Read it like a sentence: **profile** `lab-report`, running **comm** `lab-report`,
 tried to **open** the file **name** and wanted `r`. That is all you need for a rule.
@@ -174,6 +228,17 @@ of a process is called a domain. Rules say which domain may do what to which typ
 ```text
 allow httpd_t httpd_sys_content_t:file { read open getattr };
 ```
+
+In this rule, `allow` is followed by the domain, the type, the class (`file`) and the allowed actions.
+
+**A picture for it:** each process wears a colored badge, and each file has a colored sticker. The policy is a list: "green badges may read blue stickers". Nobody looks at the path or the name of the file. That is why a file with the wrong sticker cannot be read, even when it is in the correct directory.
+
+| Part of the label | Example | Meaning |
+| --- | --- | --- |
+| User | `system_u` | An SELinux user, not the Linux user. Started by the system: `system_u`. Started by a person: `unconfined_u` |
+| Role | `system_r`, `object_r` | Which domains are possible. Files always have `object_r` |
+| **Type** | `httpd_t` | The badge or the sticker |
+| Level | `s0`, `s0:c12,c98` | Categories. Containers get two random ones, so that one container cannot read the files of another one |
 
 `-Z` shows labels in many tools, such as `ls`, `ps`, `id` and `ss`:
 
@@ -231,7 +296,18 @@ scontext=system_u:system_r:httpd_t:s0 tcontext=unconfined_u:object_r:var_t:s0
 tclass=file permissive=0
 ```
 
-The process type `httpd_t` wanted to read the attributes (`getattr`) of a `file` of type
+| Field | Meaning |
+| --- | --- |
+| `avc: denied` | AVC (access vector cache) is the part that decides |
+| **`{ getattr }`** | What was refused: `read`, `write`, `open`, `getattr` (read size and mode), `name_bind` (open a port), `name_connect` (connect to one) |
+| `pid`, `comm` | The process |
+| `path`, `dev`, `ino` | The file, its disk and its inode. Sometimes there is only `name` and no path. Then find it with `find / -xdev -inum 20698` |
+| **`scontext`** | **S**ource: the label of the process |
+| **`tcontext`** | **T**arget: the label of the file |
+| `tclass` | The kind of the target: `file`, `dir`, `tcp_socket` |
+| `permissive=0` | 0: really refused. 1: only logged |
+
+So: the process type `httpd_t` wanted to read the attributes (`getattr`) of a `file` of type
 `var_t`. nginx itself only logs "13: Permission denied".
 
 **1. A file has the wrong label.** This is the most common one, after content was put
@@ -247,6 +323,10 @@ Relabeled /srv/shop/index.html from unconfined_u:object_r:var_t:s0 to unconfined
 ```
 
 The next request returns the page with status 200.
+
+The pattern `'/srv/shop(/.*)?'` is a [regular expression](/linux/19-text-tools/): the directory itself, and everything below it. `-a` adds a rule, `-t` is the type. In `restorecon`, `-R` means with all subdirectories, and `-v` prints each change.
+
+Why two commands? `semanage` writes into the book of rules which label belongs there. `restorecon` compares the files with this book and corrects them. If you only do the first one, nothing changes on the files.
 
 `chcon` changes a label directly, but the next relabel undoes it. Use it only for
 tests.
@@ -494,11 +574,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *What does mandatory access control add to file permissions?* Strong answer: who sets the rules, limits on root and on hijacked services, both checks needed.
-2. *A service gets "Permission denied" but the modes are right. What next?* Strong answer: parent directories, ACL, denial log, label or profile, and not `setenforce 0`.
-3. *AppArmor or SELinux?* Strong answer: path against label, defaults, precision against ease, and what happens to moved files.
-4. *Explain an AVC message.* Strong answer: source and target context, class, permission, then one of the four fixes.
-5. *When is it right to write a new rule?* Strong answer: after labels, ports and booleans are ruled out, and after you agree that the access is needed.
+1. *What does mandatory access control add to file permissions?* Strong answer: who sets the rules, limits on root and on hijacked services, both checks needed. ([Mental model](#mental-model))
+2. *A service gets "Permission denied" but the modes are right. What next?* Strong answer: parent directories, ACL, denial log, label or profile, and not `setenforce 0`. ([Read a denial](#read-a-denial))
+3. *AppArmor or SELinux?* Strong answer: path against label, defaults, precision against ease, and what happens to moved files. ([Mental model](#mental-model))
+4. *Explain an AVC message.* Strong answer: source and target context, class, permission, then one of the four fixes. ([The four usual problems](#the-four-usual-problems))
+5. *When is it right to write a new rule?* Strong answer: after labels, ports and booleans are ruled out, and after you agree that the access is needed. ([The four usual problems](#the-four-usual-problems))
 
 ## Cheat sheet
 

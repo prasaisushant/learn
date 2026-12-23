@@ -52,6 +52,18 @@ Ask two questions for each layer: **what does it stop?** And: **if it fails, do 
 
 ## In depth
 
+### Security in plain words
+
+Think of a house. You lock the door, but you also close the windows, you do not leave the jewels on the table, and you tell the neighbour to look after it. No single measure is perfect. Together they make a burglary long, loud and not worth it. This is **defence in depth**.
+
+Two more ideas return in every section:
+
+- **Least privilege:** give each person and program only what they need for their work. A cleaner needs no key for the safe.
+- **Assume that one layer fails.** Then ask what stops the attacker next, and how you would notice it.
+
+Start with the question "what do I have, and who wants it?" A test machine without data needs less than a database with customers.
+
+
 ### 1. Fewer doors
 
 A service that does not run cannot be attacked. Look at what listens:
@@ -62,6 +74,8 @@ udp UNCONN 0  0      0.0.0.0:111    0.0.0.0:* users:(("rpcbind",pid=4054,fd=5),(
 udp UNCONN 0  0    127.0.0.1:323    0.0.0.0:* users:(("chronyd",pid=1161,fd=4))
 udp UNCONN 0  0      0.0.0.0:51792  0.0.0.0:* users:(("rpc.mountd",pid=5269,fd=4))
 ```
+
+The columns are explained on the [Networking page](/linux/11-networking/#listening-sockets-ss). Here, the address and the program matter:
 
 1. `127.0.0.1` can be reached only from the machine itself. This is fine.
 2. `0.0.0.0` (or `[::]`) can be reached from everywhere, unless a firewall blocks it.
@@ -150,6 +164,8 @@ auth	requisite			pam_deny.so
 auth	required			pam_permit.so
 auth	optional			pam_cap.so
 ```
+
+Each line has three parts: the **kind** of question, **how much** the answer counts, and the **module** with its options. `nullok` allows an empty password. Do not worry: an empty password still does not work over SSH.
 
 Read it from top to bottom:
 
@@ -381,6 +397,35 @@ $ sudo useradd audit-test
 $ sudo ausearch -k accounts -i
 type=SYSCALL ... : arch=x86_64 syscall=rename success=yes ... auid=student uid=root ... comm=useradd exe=/usr/sbin/useradd
 ```
+
+One event has several lines with the same number. This is a complete one, a little shortened:
+
+```console
+$ sudo ausearch --input-logs -k accounts -i
+type=PROCTITLE msg=audit(12/23/26 03:00:11.900:2894) : proctitle=useradd audx
+type=PATH msg=audit(12/23/26 03:00:11.900:2894) : item=4 name=/etc/passwd inode=52472 mode=file,644 ouid=root nametype=CREATE
+type=PATH msg=audit(12/23/26 03:00:11.900:2894) : item=2 name=/etc/passwd+ inode=52472 mode=file,644 ouid=root nametype=DELETE
+type=CWD msg=audit(12/23/26 03:00:11.900:2894) : cwd=/home/student
+type=SYSCALL msg=audit(12/23/26 03:00:11.900:2894) : arch=x86_64 syscall=rename success=yes exit=0 ppid=11072 pid=11074 auid=student uid=root euid=root tty=(none) ses=57 comm=useradd exe=/usr/sbin/useradd key=accounts
+```
+
+| Line or field | Meaning |
+| --- | --- |
+| `2894` | The number of the event. Lines with the same number belong together |
+| `PROCTITLE` | The complete command line |
+| `PATH` | A file that was touched. `nametype` says how: `NORMAL`, `CREATE`, `DELETE`, or `PARENT` for its directory |
+| `CWD` | The directory in which the program ran |
+| `SYSCALL` | Which function of the kernel, and whether it worked |
+| `ppid`, `pid` | The process and its parent |
+| **`auid`** | Who **logged in** |
+| `uid`, `euid` | As whom it ran |
+| `ses` | The number of the login session. Search for all events of it with `ausearch --session 57` |
+| `comm`, `exe` | The program, short and with its path |
+| `key` | Your word from the rule |
+
+Here you can also see how `useradd` works: it writes a new file `/etc/passwd+` and renames it to `/etc/passwd`. This is the [safe way to replace a file](/linux/02-files/#replace-a-file-safely).
+
+`sudo aureport --input-logs --summary` counts everything: logins, failed logins, changes to accounts, AVCs. It is a good weekly look.
 
 **`auid` is the important field.** It is the user who **logged in**, and it does not change with `sudo` or `su`.
 So `uid=root auid=student` means: student did this as root. `-i` translates numbers into names. In a script or

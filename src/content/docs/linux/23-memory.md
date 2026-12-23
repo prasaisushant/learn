@@ -68,6 +68,22 @@ Three things follow from this picture:
 
 ## In depth
 
+### Memory in plain words
+
+You work at a desk. Everything that you need now must lie **on the desk**, because you can only read from there. The desk is the memory (RAM). The shelf in the cellar is the disk: large, but every walk takes time.
+
+| At the desk | In Linux | Name |
+| --- | --- | --- |
+| Your own notes, which exist only here | Data of programs | **Anonymous** memory |
+| Copies of books from the cellar, in case you need them again | Files that were read | **Page cache** |
+| A copy in which you have written something | Changed, not yet saved | **Dirty** page |
+| A box next to the desk for old notes | Space on the disk for memory | **Swap** |
+| The desk is full, and somebody throws your notes away | | **OOM killer** |
+
+An empty desk is no advantage. It is good when many books lie there, because you can put them back at any time without losing anything. So a server with "95% used memory" can be completely healthy.
+The question is always: **how much of it can be put back?** This number is called `available`.
+
+
 The examples use the small program from the [demo lab](#demo-lab). It reserves memory and then uses a part
 of it.
 
@@ -111,6 +127,17 @@ Shared_Clean:       6704 kB
 Private_Dirty:    105524 kB
 ```
 
+The calculation of PSS: a page that only you use counts 4 KB. A page that four programs share counts 1 KB for each of them.
+
+| Line | Meaning |
+| --- | --- |
+| `Rss` | All pages in real memory |
+| `Pss` | The fair share |
+| `Pss_Dirty` | The part of it that was changed |
+| `Pss_Anon`, `Pss_File`, `Pss_Shmem` | The share by kind: own data, files, shared memory |
+| `Shared_Clean` | Used by others too, and unchanged: libraries |
+| `Private_Dirty` | Only this process, and changed |
+
 You can add PSS values. `Private_Dirty` is roughly what you get back when this one program ends.
 
 **Copy on write** is the reason for much of the sharing. After `fork`, parent and child use the same real
@@ -129,14 +156,84 @@ Every page belongs to one of these kinds. The difference that matters is: **can 
 | Shared memory, tmpfs | Files in `/dev/shm`, `/tmp` and `/run` | Only by moving it to swap |
 | Kernel | Tables, network buffers, caches for names and inodes | Partly |
 
-`/proc/meminfo` shows them all:
+### Every line of `/proc/meminfo` that you need
 
-```bash
-grep -E 'MemTotal|MemFree|MemAvailable|^Cached|Dirty|AnonPages|Shmem:|Slab|SReclaimable' /proc/meminfo
+`free` takes its numbers from this file. These are the lines of our test machine, in KB:
+
+```console
+$ cat /proc/meminfo
+MemTotal:        3037612 kB
+MemFree:         1762408 kB
+MemAvailable:    2574116 kB
+Buffers:          103588 kB
+Cached:           819324 kB
+SwapCached:            0 kB
+Active(anon):     111520 kB
+Inactive(anon):        0 kB
+Active(file):     552476 kB
+Inactive(file):   357076 kB
+Mlocked:            9716 kB
+SwapTotal:             0 kB
+SwapFree:              0 kB
+Dirty:               288 kB
+Writeback:             0 kB
+AnonPages:        111972 kB
+Mapped:            88224 kB
+Shmem:              5936 kB
+Slab:             139908 kB
+SReclaimable:      75944 kB
+SUnreclaim:        63964 kB
+KernelStack:        3200 kB
+PageTables:         5300 kB
+CommitLimit:     1518804 kB
+Committed_AS:     488864 kB
+HugePages_Total:       0
+Hugepagesize:       2048 kB
+...
 ```
 
-`sudo slabtop -o` shows what the kernel itself uses. A large `dentry` or inode cache is normal after a
-program has looked at millions of files.
+| Line | Meaning |
+| --- | --- |
+| `MemTotal` | All memory that the kernel can use. A little less than you bought |
+| `MemFree` | Really empty. Small on a healthy server |
+| **`MemAvailable`** | How much new programs can get without swap. The kernel estimates it from the free memory and the cache that it can give back |
+| `Buffers` | Cache for the structure of the disks, such as directories of ext4 |
+| `Cached` | Contents of files, and **also** `Shmem` |
+| `Active`, `Inactive` | Used recently, or not. The kernel takes from `Inactive` first. `(anon)` is program data, `(file)` is file data |
+| `Mlocked` | A program does not allow this memory to be swapped |
+| `Dirty` | Must still be written to the disk |
+| `Writeback` | Is being written at this moment |
+| **`AnonPages`** | The data of all programs. Cannot be given back without swap |
+| `Mapped` | Files that programs use as memory, such as libraries |
+| **`Shmem`** | Shared memory and files in tmpfs. Cannot be given back either |
+| `Slab` | Memory of the kernel for its small objects |
+| `SReclaimable`, `SUnreclaim` | The part of `Slab` that can be given back, and the part that cannot. If `SUnreclaim` grows for days, the kernel or a driver has a leak |
+| `KernelStack`, `PageTables` | Grow with the number of threads, and with the size of the programs |
+| `CommitLimit`, `Committed_AS` | See [Overcommit](#overcommit-more-promises-than-memory) |
+| `HugePages_Total`, `Hugepagesize` | See [Huge pages](#huge-pages) |
+
+**Check the sum.** Where are the 3037 MB?
+
+- Free: 1762 MB
+- File cache: `Buffers` + `Cached` = 923 MB
+- Programs: `AnonPages` = 112 MB
+- Kernel: `Slab` + `KernelStack` + `PageTables` = 148 MB
+
+Together 2945 MB. The rest belongs to the kernel in other places. If your sum has a gap of several gigabytes, look at [Memory without a process](#memory-without-a-process).
+
+`sudo slabtop -o` shows what the kernel itself uses:
+
+```console
+$ sudo slabtop -o
+  OBJS ACTIVE  USE OBJ SIZE  SLABS OBJ/SLAB CACHE SIZE NAME
+ 72156  72156 100%    0.19K   3436       21     13744K dentry
+ 52845  52620  99%    0.10K   1355       39      5420K buffer_head
+ 25024  24463  97%    0.67K   1088       23     17408K proc_inode_cache
+```
+
+`OBJS` is the number of objects, `ACTIVE` how many are in use, `USE` the same as a percentage, `OBJ SIZE` the size of one, and `SLABS` and `OBJ/SLAB` how they are packed. **`CACHE SIZE` is the memory that this line uses.**
+`dentry` are names of files, and `..._inode_cache` are inodes. They are large after a
+program has looked at millions of files. This is normal, and they can be given back.
 
 ### The page cache
 
@@ -224,6 +321,17 @@ NAME      TYPE SIZE USED PRIO
 /swapfile file 256M   0B   -1
 ```
 
+| Command | What it does |
+| --- | --- |
+| `fallocate -l 256M` | Creates a file of this size |
+| `chmod 600` | Only root may read it, because it will contain memory of all programs |
+| `mkswap` | Writes the header for swap |
+| `swapon` | Starts to use it. `swapoff` stops: it needs enough free memory for everything in it |
+
+In `swapon --show`, `TYPE` is `file` or `partition`, `USED` is how much is in it, and `PRIO` is the priority. If there are several, the higher number is filled first.
+
+How much swap? There is no exact rule. 2 to 4 GB are enough on most servers. It is a place for things that nobody needs, not a replacement for memory. A laptop that should hibernate needs as much as it has memory.
+
 For the next boot, add `/swapfile none swap sw 0 0` to `/etc/fstab`.
 
 - Swap that is **used** is no problem. Swap that is **moving** is one: look at `si` and `so` in `vmstat 1`.
@@ -295,6 +403,17 @@ Do not answer with one number. Ask in this order:
 | Is swap moving? | `vmstat 1`, `si` and `so` | Not 0 for a long time |
 | Is the kernel reading back what it threw away? | `sar -B 1`, `majflt/s` | High, with a busy disk |
 | Was something killed? | `sudo journalctl -k -g oom` | Any line |
+
+**Reading `/proc/pressure/memory`:**
+
+```console
+$ cat /proc/pressure/memory
+some avg10=0.00 avg60=0.00 avg300=0.00 total=530
+full avg10=0.00 avg60=0.00 avg300=0.00 total=530
+```
+
+`some` is the percentage of time in which **at least one** program had to wait for memory. `full` is the time in which **all** of them waited, so nobody worked. The averages are over 10, 60 and 300 seconds, and `total` counts microseconds since the boot.
+This is better than any percentage of used memory, because it measures the pain and not the filling. A value of `some avg60=5` means that programs lost 5% of the last minute. The files `cpu` and `io` in the same directory work the same way.
 
 A **major** page fault means that the page had to come from a disk. A **minor** one does not, and is normal.
 
