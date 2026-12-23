@@ -1,6 +1,6 @@
 ---
 title: DevOps
-description: Version control, CI/CD, infrastructure as code, GitOps and supply chain security.
+description: CI/CD, infrastructure as code, GitOps, supply chain security and platform engineering.
 sidebar:
   label: Overview
   order: 0
@@ -36,7 +36,6 @@ flowchart LR
 
 | Area | Tools | What it covers |
 | --- | --- | --- |
-| Scripting and code | Git, Bash, Python, Go | History and branching, safe scripts, small tested tools |
 | Infrastructure as code | Terraform, OpenTofu, Ansible | State, locking, modules, drift, import; roles, inventory, idempotence |
 | Images and packaging | Docker BuildKit, Helm, Kustomize | Multi-stage builds, layer caching, chart templates, overlays |
 | GitOps | Argo CD, Flux | Sync, drift correction, promotion between environments |
@@ -46,3 +45,24 @@ flowchart LR
 | Supply chain | Cosign, Syft, SLSA | Image signing, software bills of materials, build provenance |
 | Secrets | HashiCorp Vault, External Secrets Operator, SOPS | Short-lived credentials, rotation, secrets in Git |
 | Artifact storage | Harbor, Nexus Repository | Registries, retention, proxy caches |
+
+Git, scripting and the languages themselves have their own section:
+[Programming and Git](/programming/).
+
+## Platform engineering
+
+When every team builds its own pipelines and clusters, they all solve the same
+problems again. A platform team offers these things as a product that other teams
+can use without asking.
+
+| Topic | What it covers | Common tools |
+| --- | --- | --- |
+| Developer portal | One place for services, owners and documentation | Backstage |
+| Golden paths | Ready templates that are the easiest and the safest way | Software templates, shared pipelines |
+| Self-service infrastructure | Teams order a database or an environment themselves | Crossplane, Terraform modules |
+| Shared clusters | Isolation, quotas and fair use between teams | Namespaces, vCluster, Kyverno |
+| Preview environments | A temporary copy for each change | Argo CD ApplicationSets |
+| Measuring success | Speed and stability of delivery, satisfaction of the teams | DORA metrics, surveys |
+
+Start small: one path that solves one common problem well. A platform that nobody
+asked for is only one more system to maintain.

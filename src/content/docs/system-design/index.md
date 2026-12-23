@@ -28,3 +28,6 @@ as well as what it gains.
 3. What happens when each part fails?
 4. Which part reaches its limit first?
 5. How is it deployed, monitored and rolled back?
+
+How to run real databases and message systems is covered under
+[Databases and messaging](/databases/).

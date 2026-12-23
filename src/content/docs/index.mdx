@@ -1,6 +1,6 @@
 ---
 title: Infrastructure Notes
-description: Practical notes on Linux, networking, security, Kubernetes, DevOps and cloud, from the basics to advanced topics.
+description: Practical notes on Linux, networking, programming, security, Kubernetes, DevOps, cloud and reliability, from the basics to advanced topics.
 template: splash
 hero:
   tagline: Practical notes on Linux, networking, security, DevOps and cloud, from the basics to advanced topics.
@@ -21,11 +21,15 @@ import { CardGrid, LinkCard } from '@astrojs/starlight/components';
 <CardGrid>
   <LinkCard title="Linux" href="/linux/" description="Processes, systemd, filesystems, permissions, boot and performance." />
   <LinkCard title="Networking" href="/networking/" description="Subnetting, routing, TCP, DNS, TLS, firewalls and load balancing." />
-  <LinkCard title="Security" href="/security/" description="Hardening, identity, secrets, threat modelling, detection and compliance." />
+  <LinkCard title="Programming and Git" href="/programming/" description="Git, Bash, Python, Go, Rust, APIs, and how to run every common language." />
+  <LinkCard title="Security" href="/security/" description="Hardening, identity, application and cloud security, detection and testing." />
   <LinkCard title="Containers and Kubernetes" href="/kubernetes/" description="Images, namespaces, cgroups, scheduling, networking and cluster operations." />
-  <LinkCard title="DevOps" href="/devops/" description="Git, CI/CD, infrastructure as code, GitOps and the software supply chain." />
+  <LinkCard title="DevOps" href="/devops/" description="CI/CD, infrastructure as code, GitOps, supply chain and platform engineering." />
   <LinkCard title="Cloud" href="/cloud/" description="AWS, Azure and Google Cloud, compared area by area." />
-  <LinkCard title="Observability" href="/observability/" description="Metrics, logs, traces, alerting, SLOs and incident reviews." />
+  <LinkCard title="Databases and messaging" href="/databases/" description="PostgreSQL, MySQL, Redis and Kafka: backups, replication and upgrades." />
+  <LinkCard title="Virtualization and storage" href="/virtualization/" description="KVM, VMware vSphere, Proxmox VE and Ceph on your own servers." />
+  <LinkCard title="Observability" href="/observability/" description="Metrics, logs, traces, dashboards and alerting." />
+  <LinkCard title="SRE and reliability" href="/sre/" description="Service levels, on-call, incidents, disaster recovery and chaos testing." />
   <LinkCard title="System design" href="/system-design/" description="Caching, queues, replication, consensus and capacity planning." />
 </CardGrid>
 
