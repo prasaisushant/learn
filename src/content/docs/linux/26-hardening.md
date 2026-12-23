@@ -146,6 +146,10 @@ sudo apt purge nfs-kernel-server
 
 Purge is better than disable, because a package that is not there needs no updates.
 
+**Services that you should never see today:** Telnet, `rsh`, classic FTP and TFTP send everything as readable text, also the password. The replacements are `ssh`, `sftp` and `https`. Find them with `sudo ss -tulpn` (ports 23, 514, 21 and 69), and remove their packages.
+
+**And from outside?** `nmap` shows which doors a stranger finds open. It is explained on the [Networking page](/linux/11-networking/#more-tests-you-will-need).
+
 ### 2. Updates
 
 Most successful attacks use bugs that were repaired long ago. Ubuntu installs security updates every day with
@@ -172,6 +176,17 @@ Unattended-Upgrade::Automatic-Reboot-Time "04:00";
 ```
 
 **The CPU needs updates as well.** Inside the CPU there is a small program, the **microcode**. Some security holes can be repaired only there. The packages are `intel-microcode` and `amd64-microcode` (on Red Hat `microcode_ctl`). The CPU forgets the new code when the power goes off. So it is loaded again at every start, very early, out of the initramfs. Why so early? The new code can bring new abilities to the CPU. The kernel looks at the abilities only once, at the beginning, and then chooses its protection against faults such as Spectre. `grep -m1 microcode /proc/cpuinfo` shows the version, and `sudo dmesg | grep microcode` shows when it was loaded.
+
+**Where do you hear about a new hole?**
+
+| Source | For |
+| --- | --- |
+| `ubuntu.com/security/notices` (USN), `pro security-status` | Ubuntu |
+| Red Hat advisories (RHSA), `dnf updateinfo list` | Red Hat |
+| The CISA list *Known Exploited Vulnerabilities* | Holes that attackers **really use**. Repair these first |
+| The mailing list *oss-security* | All open source, very early |
+
+**A number for the danger: CVSS.** Each known hole has a name, for example `CVE-2024-3094`, and a number from 0 to 10. From 7 on, it is high, and from 9 on critical. But the number does not know **you**. A 9.8 in a program that nobody can reach is less urgent than a 7.5 on your public web server. So ask three questions: do we have it, can somebody reach it, and is it already used?
 
 ### 3. Accounts and passwords
 
@@ -312,6 +327,51 @@ Number of days of warning before password expires       : 7
 | Red Hat | `sudo dnf install oddjob-mkhomedir`, `sudo authselect enable-feature with-mkhomedir`, and `sudo systemctl enable --now oddjobd` |
 
 **The password is right, and the login is refused.** The log says `pam_sss(sshd:account): Access denied for user lena`. The first question ("is it really Lena?") was answered with yes. The second ("may Lena come in **here**?") was answered with no. The rule is `access_provider` in `/etc/sssd/sssd.conf`. For example, `simple` together with `simple_allow_groups = ops` lets in only the group `ops`. For Active Directory, `sudo realm permit -g ops` writes such a rule. *We did not run this and the table above.*
+
+**Connect a machine to an LDAP directory.** This is the setup that comes before the search for faults above. *It follows the documentation, and we did not run it.*
+
+1. Install it: `sudo apt install sssd sssd-ldap ldap-utils` (Red Hat: `sudo dnf install sssd openldap-clients`).
+2. Ask the directory by hand first. `ldapsearch` is to LDAP what `dig` is to DNS:
+
+   ```bash
+   ldapsearch -x -H ldaps://ldap.example.com -b dc=example,dc=com '(uid=lena)'
+   ```
+
+   `-x` is a simple login, here without a name. `-H` is the server, `-b` the place in the tree where the search begins, and the last word is the question. With `-D NAME -W`, you log in and are asked for the password.
+3. Write `/etc/sssd/sssd.conf`:
+
+   ```ini
+   [sssd]
+   services = nss, pam
+   domains = example.com
+
+   [domain/example.com]
+   id_provider = ldap
+   auth_provider = ldap
+   ldap_uri = ldaps://ldap.example.com
+   ldap_search_base = dc=example,dc=com
+   ldap_tls_cacert = /etc/ssl/certs/company-ca.pem
+   cache_credentials = true
+   ```
+
+4. `sudo chown root:root /etc/sssd/sssd.conf` and `sudo chmod 600` on it. With another mode, SSSD does not start.
+5. Red Hat: `sudo authselect select sssd with-mkhomedir`. Ubuntu: `sudo pam-auth-update --enable mkhomedir`.
+6. `sudo systemctl enable --now sssd`, and then test: `getent passwd lena` and `id lena`.
+
+`id_provider` answers "who is this?", and `auth_provider` checks the password.
+
+**Active Directory** is easier, because `realm` writes everything for you:
+
+```bash
+realm discover example.com              # is it there? What is missing here?
+sudo realm join -U admin example.com    # join. Writes sssd.conf and a key for this machine
+realm list                              # what is joined now?
+sudo realm leave                        # go out again
+```
+
+Before that, two things must be right: DNS, and the clock. *Winbind* is the other way, from the Samba project. You find it on file servers with Samba (`wbinfo -u` lists the users).
+
+**Look at your Kerberos tickets:** `kinit lena` gets one, `klist` shows it with its times, and `kdestroy` throws it away. The settings are in `/etc/krb5.conf`. The key of the machine is in `/etc/krb5.keytab`, and `sudo klist -k` lists it. `Clock skew too great` means that the clocks differ.
 
 ### 4. PAM: who asks for the password?
 
@@ -554,6 +614,10 @@ session  optional  pam_exec.so  /usr/local/sbin/notify-login
 ```
 
 The script finds the user in `PAM_USER`, the other machine in `PAM_RHOST`, and in `PAM_TYPE` whether a session begins (`open_session`) or ends (`close_session`). `optional` is important: then an error of the script does not refuse the login. **But PAM waits until the script has ended.** If it hangs, for example because a mail server does not answer, nobody can log in by SSH any more. So give each command that uses the network a limit, such as `timeout 5 curl ...`, and keep a root shell open while you test.
+
+**More small things about PAM.** `pam_listfile` lets in only the names in a file: `auth required pam_listfile.so item=user sense=allow file=/etc/allowed onerr=fail`. The single file `/etc/pam.conf` is from old days, and it is ignored when the directory `/etc/pam.d` exists. Two modules have new names: `pam_cracklib` is now `pam_pwquality`, and `pam_tally2` is now `pam_faillock`.
+
+**Passwords that are already known.** Attackers try lists of passwords that were stolen elsewhere. `pwquality` compares a new password with a dictionary, and you can put your own words into it, for example the name of the company. The service *Have I Been Pwned* knows many stolen ones. A program sends it only the first five signs of a checksum, never the password.
 
 ### 5. SSH
 
@@ -1076,6 +1140,19 @@ We tried this with a small library that answers the question "who am I?" always 
 
 The first one: check everything that begins with `/etc`, with the set of tests named `NORMAL`. The second one, with `!`, excludes. Be careful: `!/usr` takes away everything that **begins** with it, also `/usr/bin`. There, an attacker would be happy. Exclude only small places that change all the time. (The names of the sets differ. They are defined in the same configuration.)
 
+**Two more searchers.** `rkhunter` and `chkrootkit` look for traces of known root kits. `sudo rkhunter --propupd` remembers the present state (do it only on a clean machine, and after each planned update), and `sudo rkhunter --check --sk` looks (`--sk` does not wait for a key). Expect many false alarms. And they run on the machine that may be lying to them.
+
+**A virus scanner for Linux?** `clamav` finds mainly viruses for **Windows**. This is useful on mail servers and file servers. `sudo freshclam` loads the newest list, and `clamscan -r -i /srv/upload` searches. `-r` is for all directories, and `-i` prints only infected files.
+
+**Who watches what?**
+
+| Tool | Looks at |
+| --- | --- |
+| AIDE, `rpm -V` | Files on this machine |
+| fail2ban | Logs |
+| Snort, Suricata | Packets in the network |
+| OpenVAS (Greenbone) | Machines from outside: which known holes do they have? |
+
 ### 10. Standards
 
 The **CIS Benchmark** for Ubuntu is a list of several hundred checks, each with a reason. Level 1 is meant to
@@ -1092,6 +1169,17 @@ ansible-playbook --check --diff site.yml
 ```
 
 `--check` changes nothing, and `--diff` shows the lines. Look at it first: perhaps the change by hand was important, and the tool would remove it.
+
+**A program that checks the list: OpenSCAP.** On Red Hat:
+
+```bash
+sudo dnf install openscap-scanner scap-security-guide
+F=/usr/share/xml/scap/ssg/content/ssg-rhel10-ds.xml
+oscap info $F                                                    # which profiles are there?
+sudo oscap xccdf eval --profile cis --report report.html $F      # check, and write a page
+```
+
+The page shows each rule with `pass`, `fail` or `notapplicable`. With `--remediate`, it changes the system by itself. Use this only on a test machine, because it may switch off things that you need. *We did not run it.*
 
 ### 11. When it has already happened
 
@@ -1149,6 +1237,15 @@ There is one exception: if data is leaving **right now**, isolate first.
 9. Find the first door, and close it everywhere.
 
 **What may move to the new server?** Only **data** that you have checked, best from a backup that is older than the break-in. Configuration only after you have read it line by line. **No** programs and no scripts. Install them fresh.
+
+**Signs of a known attack (IOC).** After a big attack, experts publish its traces: checksums of files, addresses, file names. Each is an *indicator of compromise*. Search for them:
+
+```bash
+sudo find / -xdev -type f -size -1024k -exec sha256sum {} + | grep -f bad-hashes.txt
+sudo journalctl --since "30 days ago" | grep -F -f bad-addresses.txt
+```
+
+`grep -f FILE` takes all lines of the file as patterns. If you find nothing, this does not prove that you are clean.
 
 ## Worked example
 

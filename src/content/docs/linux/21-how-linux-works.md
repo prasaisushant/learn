@@ -518,6 +518,17 @@ But this has a price. If two people write on the same whiteboard at the same tim
 
 **Shared memory that nobody uses.** `ipcs -m` shows the old kind of shared memory (*System V*). The column `nattch` (*number attached*) says how many processes use the piece now. Such a piece stays even when its program has ended. If `nattch` is 0 and the program is really gone, `sudo ipcrm -m ID` removes it. The ID is in the column `shmid`.
 
+**A post office for messages: D-Bus.** Many services do not open their own socket. They meet at the **message bus**. `systemctl`, NetworkManager and the login service talk over it. There is one *system bus* for the machine and one *session bus* for each logged-in user. `busctl list` shows who is there:
+
+```console
+$ busctl list | head -3
+NAME          PID PROCESS         USER            CONNECTION    UNIT                      SESSION DESCRIPTION
+:1.0          510 systemd-resolve systemd-resolve :1.0          systemd-resolved.service  -       -
+:1.1            1 systemd         root            :1.1          init.scope                -       -
+```
+
+`Failed to connect to bus` is a well-known message. It means that `systemctl` did not find this post office. This is normal in a container, or with `systemctl --user` after `sudo su - mia`, because no real login has happened.
+
 #### /proc and /sys
 
 These two directories use no space on the disk. When you read a file there, the kernel writes the
@@ -640,6 +651,8 @@ virtio_pci
 
 `v` is the maker (*vendor*), and `d` the device. `-R` only prints the name of the module and loads nothing. If a device has no driver after an update, this shows whether any module knows it.
 
+**The list of the dependencies.** Next to `modules.alias`, there is `modules.dep`. Each line has a module, and after the colon the modules that it needs. `sudo depmod -a` writes both lists again. You need it only after you have copied a `.ko` file into the directory by hand.
+
 #### Write your own udev rule
 
 Why? A name such as `/dev/sdb` can change at the next boot. A program that needs one certain device, such as a USB serial adapter or a backup disk, wants a name that never changes. You may also want to give a group access to a device.
@@ -741,6 +754,38 @@ The **cache** is very fast memory inside the CPU, and L3 is its largest and slow
 **The small computer inside the big one.** Servers have a **BMC** on the board (the makers call it iDRAC, iLO or simply IPMI). It is a computer of its own, with its own network port. It works even when the server is off or dead: it switches the power, shows the screen in your browser, and keeps a list of faults of the hardware.
 
 **Less memory than you paid for?** `sudo dmidecode -t memory` shows each slot. `No Module Installed` means empty. If you know that something is in there, it may sit badly, be broken, or be in the wrong slot. Sometimes the firmware uses half of it as a mirror. Or somebody wrote `mem=` on the line of the kernel.
+
+**All in one list: `lshw`.**
+
+```console
+$ sudo lshw -short
+H/W path        Device      Class          Description
+======================================================
+                            system         Ubuntu 24.04 PC v2 (i440FX + PIIX, arch_caps fix, 1996)
+/0/400                      processor      QEMU TCG CPU version 2.5+
+/0/1000                     memory         3GiB System Memory
+...
+```
+
+`H/W path` is the place in the tree of the hardware, and `Device` the name in Linux, if there is one. `sudo lshw -class network` shows only one kind, with many details. (Ours is a virtual machine, so the names are strange.)
+
+**USB: `lsusb`.** Each line has the bus, the number of the device, and an ID of two parts: maker and product. `lsusb -t` draws the tree with driver and speed (`5000M` is USB 3, `480M` is USB 2). A fast disk that hangs on a 480M port is slow. `sudo lsusb -v -d ID` shows everything about one device.
+
+**Memory in blocks: `lsmem`.**
+
+```console
+$ lsmem
+RANGE                                 SIZE  STATE REMOVABLE BLOCK
+0x0000000000000000-0x00000000bfffffff   3G online       yes  0-23
+
+Memory block size:                128M
+Total online memory:                3G
+Total offline memory:               0B
+```
+
+You gave a virtual machine more memory, and it does not see it? Perhaps the new blocks are `offline`. `sudo chmem -e 2G` switches 2 GB on.
+
+(`lsdev` in old guides listed interrupts and ports. Read `/proc/interrupts` and `/proc/ioports` instead.)
 
 ### Sharing the CPU: who runs now?
 

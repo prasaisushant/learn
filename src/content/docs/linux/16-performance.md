@@ -248,6 +248,25 @@ More reports: `-d` for the disk, `-r` for memory, `-w` for context switches, `-t
 
 **100% busy, but slow.** Perhaps the CPU has a low clock: because of a setting that saves power, or because it is too hot. `lscpu -e` shows the current speed of each CPU, and `cat /sys/devices/system/cpu/cpu0/cpufreq/scaling_governor` shows the rule. `performance` means fast, and `powersave` depends on the driver. In a virtual machine these files are often missing.
 
+**Too many changes from task to task?** The column `cs` of `vmstat` counts them for the machine. `pidstat -w` shows them for each process:
+
+```console
+$ pidstat -w 1 1
+16:53:23      UID       PID   cswch/s nvcswch/s  Command
+16:53:24        0        12      4.84      1.61  kworker/u8:0-events_power_efficient
+16:53:24        0        14      0.81      0.00  ksoftirqd/0
+16:53:24        0        15     83.87      0.00  rcu_preempt
+```
+
+| Column | Meaning |
+| --- | --- |
+| `cswch/s` | **Voluntary**: the process had to wait for something, and gave the CPU back. This is normal for services |
+| `nvcswch/s` | **Not voluntary**: the process wanted to go on, but its time was over. Many of these mean that too many programs want the same CPU |
+
+There is no fixed limit. Compare with a normal day.
+
+**The graphics card.** It calculates pictures, and today also AI. `lspci | grep -iE 'vga|3d'` shows which one is there. For cards of NVIDIA, `nvidia-smi` prints the driver, the temperature, the memory and the processes, and `nvtop` is like `top` for all makers. On Ubuntu, `sudo ubuntu-drivers install` finds the right driver. *Our machine has no such card.*
+
 ### Disk: iostat
 
 ```story
@@ -381,6 +400,17 @@ The result (shortened): 6226 operations per second (**IOPS**) are only 24 MiB/s,
 
 **Live, like `top`:** `sudo iotop -o` shows which process reads and writes right now. `-o` hides all others. (Package `iotop-c`.)
 
+**What can the disk do, and how is it set?** `hdparm` asks SATA disks:
+
+| Command | Effect |
+| --- | --- |
+| `sudo hdparm -I /dev/sda` | Model, speeds and abilities |
+| `sudo hdparm -tT /dev/sda` | A quick test of reading: `-T` from the cache, `-t` from the disk |
+| `sudo hdparm -W /dev/sda` | Is the write cache of the disk on? `-W 0` switches it off: slower, but safer without a battery |
+| `sudo hdparm -S 120 /dev/sda` | Sleep after 10 minutes (120 times 5 seconds) |
+
+These settings are gone after a restart. `/etc/hdparm.conf` keeps them on Debian and Ubuntu. Leave the options with `--security` alone: they can erase or lock the disk. For SAS disks, `sdparm --get=WCE /dev/sda` shows the write cache (*write cache enable*), and `sudo sdparm --set=WCE=1 --save /dev/sda` switches it on for ever. *Our disks are virtual, so we did not run this.*
+
 ### Memory
 
 In plain words: the kernel uses all free memory as a cache for files. Free memory is wasted memory. So a small number at `free` is no problem. The problem begins when programs need more than there is.
@@ -496,6 +526,8 @@ $ ss -tino state established
 | `net.ipv4.tcp_keepalive_probes` | 9 | After so many without an answer, the connection is dead |
 
 Set the first one below the limit of the firewall, for example 300. Or tell the connection pool of the program to close quiet connections itself.
+
+**Which program uses the line?** `ss` shows connections, but not how much runs through them. Three tools show it live: `sudo nethogs ens3` for each **process**, `sudo iftop -i ens3` for each **pair of machines**, and `sudo iptraf-ng` with a menu.
 
 ### Pressure: one number for "someone waits"
 
@@ -769,6 +801,58 @@ sar -d -s 02:00:00 -e 04:00:00               # disks between 2 and 4 o'clock
 ```
 
 `-u` is CPU, `-r` memory, `-q` load and queue, `-d` disks, `-n DEV` network, `-W` swap. `-s` and `-e` are start and end.
+
+**When will it be full?** A graph of yesterday does not answer this, but a small calculation does. Write down once a week how much is used (`df -h`, `sar -r`). An example: four weeks ago, 300 GB were used, and today it is 356 GB. That is 56 GB in 28 days, so 2 GB each day. The disk has 500 GB, so 144 GB are free. 144 / 2 = **72 days**. Order the new disk now, not at 95%. Many companies act at 80%. But look at the reason as well. Perhaps nobody deletes old logs.
+
+**A black box for the whole machine: `atop`.** "At 3 o'clock everything was slow." `sar` shows numbers, but not **which process** it was. `atop` (package `atop`) runs as a service and saves the complete list of processes every 10 minutes:
+
+```bash
+atop                                         # now, like top
+sudo atop -r /var/log/atop/atop_20261223     # open the file of a day
+sudo atop -r /var/log/atop/atop_20261223 -b 03:00
+```
+
+In a file, `t` goes one step forward, and `T` one back. `-b` is the time to begin.
+
+**Settings for a purpose: `tuned`.** A database server, a laptop and a virtual machine want different settings of the kernel. You could set twenty values by hand. `tuned` has ready packs of them, the **profiles**. On Red Hat, it is normally there already. On Ubuntu, install the package `tuned`. We ran this in our virtual machine:
+
+```console
+$ tuned-adm active
+Current active profile: virtual-guest
+$ tuned-adm recommend
+virtual-guest
+$ sysctl vm.dirty_ratio vm.swappiness
+vm.dirty_ratio = 30
+vm.swappiness = 30
+$ sudo tuned-adm profile throughput-performance
+$ sysctl vm.dirty_ratio vm.swappiness
+vm.dirty_ratio = 40
+vm.swappiness = 10
+$ sudo tuned-adm verify
+Verification succeeded, current system settings match the preset profile.
+See TuneD log file ('/var/log/tuned/tuned.log') for details.
+```
+
+tuned had noticed by itself that this is a virtual machine. After the change, the kernel really had other values.
+
+| Command | Effect |
+| --- | --- |
+| `tuned-adm list` | All profiles, each with one line of explanation |
+| `tuned-adm active` | Which one counts now? |
+| `tuned-adm recommend` | Which one fits this machine? |
+| `sudo tuned-adm profile NAME` | Take this one, now and after each start |
+| `sudo tuned-adm verify` | Are all values still as the profile wants them? |
+| `sudo tuned-adm off` | Take no profile |
+
+| Profile | For |
+| --- | --- |
+| `balanced` | A bit of everything |
+| `throughput-performance` | Servers that must do as much as possible |
+| `latency-performance` | Short waiting times. Needs more power |
+| `virtual-guest`, `virtual-host` | Inside a virtual machine, or the machine below it |
+| `powersave` | Save power |
+
+`tuned` must keep running (`systemctl is-enabled tuned`). It can also overwrite a value that you set in `/etc/sysctl.d`. So if a value is not what you wrote, ask `tuned-adm active`. Your own profile is a directory in `/etc/tuned/profiles/`, with a file `tuned.conf`. It can begin with `include=throughput-performance` in the part `[main]`, and then you write only what is different. (On older versions, the directory is directly in `/etc/tuned/`.)
 
 ### A load test that you can trust
 

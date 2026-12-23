@@ -357,6 +357,13 @@ The first line wins. The order is always: alias, word of the shell language (suc
 
 **The shell remembers paths.** It searches `PATH` only the first time. `type ls` then says `ls is hashed (/usr/bin/ls)`. This is fast, but it has a trap: if a program moves to another directory, your open shell still tries the old path and says `No such file or directory`. `hash -r` makes it forget everything. `hash` alone shows the list.
 
+**`which` and `whereis`.** Many guides use `which ls`. It searches only the directories in `PATH`. So it does not know aliases, functions and commands of the shell itself: `which cd` prints nothing. `type -a` shows everything. In scripts, write `command -v ls`. `whereis` also finds the manual page:
+
+```console
+$ whereis ls
+ls: /usr/bin/ls /usr/share/man/man1/ls.1.gz
+```
+
 ### Quoting
 
 **The problem in one sentence:** the shell uses spaces to separate words, but file names
@@ -519,6 +526,15 @@ $ echo "$today"
 2. **Read** it with `$`, in double quotes. `$( )` runs a command and gives you its output, so `today` now holds the date.
 3. Put **braces** around the name if more text follows. `"$name_backup"` looks for a variable called `name_backup`, finds none, and prints an empty line.
 
+**The shell calculates only with whole numbers.** `echo $((17/5))` prints `3`. For the rest, there is `bc` (package `bc`), a calculator that reads from its input:
+
+```console
+$ echo 'scale=2; 17/5' | bc
+3.40
+```
+
+`scale=2` means two digits after the point. `awk` can do it without another package: `awk 'BEGIN {print 17/5}'` prints `3.4`.
+
 #### Environment variables: `export`
 
 A variable belongs to your shell. A program that you start does **not** see it, unless you export it. In plain words: a normal variable is a note in your pocket, and `export` puts a copy of the note into the bag of everybody that you send away.
@@ -569,6 +585,15 @@ s>b "with export: x=1" green
 | `env` or `printenv` | Only exported variables |
 | `printenv HOME` | One exported variable |
 | `set` | **All** variables of the shell, also the ones without `export`, and the functions |
+
+**Suddenly no command is found.** You have made a mistake in `~/.bashrc`, for example `PATH=/opt/tool` instead of `PATH=$PATH:/opt/tool`. Now even `ls` and `vim` are gone. They are still there, only the shell does not know where to look. Give it a good `PATH` for this window, repair the file, and open a new window:
+
+```bash
+PATH=/usr/bin:/usr/sbin
+nano ~/.bashrc
+```
+
+A full path always works, too: `/usr/bin/nano ~/.bashrc`.
 
 #### Cut off a part of a value
 
@@ -1520,6 +1545,8 @@ So `wc -l notes.txt` fits: one option, one file. After it come `DESCRIPTION` wit
 **Help for a part of a command.** Big commands have parts, and each has its own help: `ip address help`, `nmcli connection help`, `docker run --help`. Their manual pages are often joined with a hyphen: `man ip-address`, `man docker-run`.
 
 **Which files does it use?** Look for the heading `FILES` near the end of a manual page. It lists the configuration files.
+
+**`info`: a third place.** Some GNU programs have a complete book, for example `info coreutils` (package `info`). It is made of pages with links. Move to a link with the arrow keys, and Enter opens it. `u` goes one level up, `n` to the next page, `/` searches, and `q` leaves.
 
 ## Worked example
 

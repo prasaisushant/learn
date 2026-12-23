@@ -306,6 +306,15 @@ Now go through the possible causes:
 
 The repair for each case is on the [networking page](/linux/11-networking/#certificates-who-is-on-the-other-side).
 
+**The shell itself is slow.** The prompt needs seconds to appear, or each key waits:
+
+| What is slow? | Look at |
+| --- | --- |
+| Only the login over SSH | `ssh -v`: where does it wait? Often DNS or a login directory |
+| Each new window | Your own start files. `time bash -i -c exit` measures them, and `time bash --norc -i -c exit` is without them. `bash -xi -c exit` shows the line that waits |
+| Every command | Load, memory, or a home directory on a dead network disk |
+| Only typing over SSH | The way there. `ping` and `mtr` show delay and loss |
+
 ### Faults that come and go
 
 These are the hardest, because you look and everything is fine. Do not wait for luck:
@@ -360,6 +369,26 @@ The first one works too much, and the second one cannot work at all.
 **Too hot?** `sensors` (package `lm-sensors`) shows temperatures and fans. On a server, `sudo ipmitool sensor` asks the BMC. If a CPU is too hot, it slows itself down. This is called **throttling**.
 
 **`soft lockup - CPU#3 stuck for 22s! [name:1234]`.** This is only a warning. The program in brackets was on this CPU and did not let go of it for a long time. The kernel does not kill it. If it happens once in a virtual machine, the host was often overloaded. If it comes again and again with the same name, look at this program or its driver.
+
+**The server does not answer at all.** Go from the power to the network:
+
+1. **Does it have power?** Servers have a small second computer for this, the **BMC** (names: iDRAC, iLO, IPMI). It has its own address and works also when the server is off.
+2. **What does the BMC say?** `ipmitool` asks it, from the server itself or from another machine:
+
+   | Command | Shows or does |
+   | --- | --- |
+   | `sudo ipmitool chassis status` | Is it on? Why did it switch off the last time? |
+   | `sudo ipmitool sel list` | The diary of the hardware: power supplies, memory errors, temperature |
+   | `sudo ipmitool chassis power on` | Switch it on. `cycle` is off and on again, `soft` asks the system to shut down |
+   | `sudo ipmitool lan print` | The address of the BMC |
+   | `ipmitool -I lanplus -H BMC -U admin sel list` | The same from another machine. It asks for the password |
+
+3. **What is on its screen?** `ipmitool ... sol activate` brings the serial console over the network. (`~.` ends it.) The web page of the BMC often shows the screen, too.
+4. **It has booted, but nobody reaches it.** Then it is the network. Test from a machine in the same network.
+
+**Temperatures.** `sensors` (package `lm-sensors`) prints them. Run `sudo sensors-detect` once before. `+78.0°C (high = +80.0°C, crit = +100.0°C)` means: now 78, a warning from 80, and at 100 the machine protects itself.
+
+*Our machine is a virtual one, so we ran none of this.*
 
 ### Errors and their first suspects
 

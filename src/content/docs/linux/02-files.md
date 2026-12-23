@@ -578,6 +578,8 @@ You do not need to learn this table by heart. But if you know the idea behind it
 
 **Why `/bin` is a link.** On modern systems `/bin`, `/sbin` and `/lib` are links to the directories below `/usr`. This is called **merged /usr**. All files of the distribution lie in one tree, which you can share, save or make read-only as a whole. The old paths still work.
 
+**Where does what belong?** The list of the directories is a standard with a name: the **FHS** (*Filesystem Hierarchy Standard*). `man hier` explains each directory on your own machine, and it works without the internet.
+
 ### How the kernel finds a file
 
 You type `cat /var/log/syslog`. The kernel walks through the path, one part at a time:

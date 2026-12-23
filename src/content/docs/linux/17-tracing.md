@@ -803,6 +803,51 @@ install rds /bin/false
 
 **`Module ... not found` on Red Hat.** Rare modules are in a package of their own: `sudo dnf install kernel-modules-extra`.
 
+**`modprobe` or `insmod`?** `insmod` is the simple tool. It needs the full path of the file, and it does not look for other modules that are needed first. We tried it with a module that needs others:
+
+```console
+$ sudo insmod /lib/modules/7.0.0-48-generic/kernel/fs/btrfs/btrfs.ko.zst
+insmod: ERROR: could not insert module ...: Unknown symbol in module
+```
+
+`Unknown symbol` means: this module calls functions from another one that is not there. `modprobe btrfs` loads the others first. In the same way, `rmmod NAME` removes exactly one module, and `modprobe -r NAME` also those that nobody needs any more. If you have copied a new `.ko` file into the directory, run `sudo depmod -a`, so that `modprobe` knows it.
+
+### Build your own kernel
+
+*You will hardly ever need this. The distribution builds the kernel for you and brings the security repairs. But it shows how a kernel is made, and some exams ask for it. We did not run this part, because it takes hours on our small machine.*
+
+**In plain words:** the source of the kernel is a very large box of bricks. A file with the name `.config` says for each brick: build it in, make a module out of it, or leave it out. Then `make` builds.
+
+```bash
+sudo apt install build-essential flex bison bc libssl-dev libelf-dev libncurses-dev
+tar -xf linux-7.0.5.tar.xz                   # from kernel.org
+cd linux-7.0.5
+cp /boot/config-$(uname -r) .config          # begin with the settings of your present kernel
+make olddefconfig                            # new questions get their default answer
+make menuconfig                              # change something in a menu
+make -j$(nproc)                              # build, with all CPUs
+sudo make modules_install                    # copy the modules to /lib/modules/VERSION
+sudo make install                            # copy the kernel to /boot, build the initramfs, write the GRUB menu
+sudo reboot
+```
+
+In `make menuconfig`, there is a sign in front of each line. `[*]` or `<*>` (in the file: `=y`) means built in. `<M>` (`=m`) means a module. Empty means left out. Built in is needed for things without which the system cannot find its disk, if you use no initramfs.
+
+| Command | What it does |
+| --- | --- |
+| `make menuconfig` | A menu in the terminal. `xconfig` and `gconfig` are the same with windows |
+| `make oldconfig` | Asks only about what is new since your `.config` |
+| `make olddefconfig` | The same, but takes the default everywhere |
+| `make localmodconfig` | Only the modules that are loaded now. Much faster to build. But the printer that is not plugged in today is missing |
+| `make config` | Asks about everything, thousands of questions. Nobody does this |
+| `make clean` | Deletes the results, keeps `.config` |
+| `make mrproper` | Deletes `.config` as well. Save it before |
+| `make bindeb-pkg`, `make binrpm-pkg` | Builds normal packages. You can install them with `apt` or `dnf`, and also **remove** them cleanly |
+
+**The way back.** Leave the old kernel installed. If the new one does not start, choose the old one in the GRUB menu. To remove a kernel that you built yourself, delete its files in `/boot` and its directory in `/lib/modules/`, and then run `sudo update-grub`.
+
+A repair for the source comes as a [patch](/linux/04-packages/#build-a-program-from-its-source): `xz -dc patch.xz | patch -p1`. The source is often in `/usr/src/linux-VERSION`, with a link `/usr/src/linux` to it. In its directory `Documentation`, and on `docs.kernel.org`, all parameters are explained.
+
 ### Limits come from three places
 
 | How the program was started | Who sets its open file limit |

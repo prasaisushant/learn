@@ -306,6 +306,19 @@ In nftables, this is `meta skuid "www-data" tcp dport { 25, 465, 587 } reject`.
 
 **Look at the policy first.** If `INPUT` has the policy `DROP` and you delete the rules, then nothing is allowed any more, and your SSH connection hangs. Set `sudo iptables -P INPUT ACCEPT` before you use `-F`.
 
+**A list with a name: `ipset`.** A thousand addresses would be a thousand rules, and each packet would walk through all of them. With `ipset` (package `ipset`), it is one rule and one list:
+
+```bash
+sudo ipset create bad hash:net
+sudo ipset add bad 203.0.113.0/24
+sudo iptables -I INPUT -m set --match-set bad src -j DROP
+sudo ipset save > bad.save             # for the next start
+```
+
+`hash:net` is the kind of the list: networks. `src` compares the sender. `sudo ipset list bad` shows what is in it, with the number of entries. `nftables` has such lists built in, and there they are called *sets*.
+
+**`/etc/hosts.allow` and `/etc/hosts.deny`** are the older idea (TCP wrappers): lists in which some programs look before they accept a guest. Red Hat has removed them since version 8, and most programs no longer read them. Use the firewall.
+
 ### Address translation (NAT)
 
 ```scene
@@ -362,6 +375,16 @@ Three traps:
 - Only the **first** packet of a connection goes through the `nat` table. The rest follows the conntrack entry. So the counters there count connections, not packets, and a changed rule has no effect on open connections.
 - Packets that a program on **this** machine sends do not pass `PREROUTING`. So `curl localhost:8000` on the firewall itself does not test your port forward. Test from another machine.
 - The answer must come back through the same firewall. If 10.0.0.5 uses another gateway, the client gets an answer from an address that it never asked, and throws it away.
+
+**A router for IPv6.** The setting has another name: `net.ipv6.conf.all.forwarding = 1`. IPv6 also needs its own rules, because `iptables` sees only IPv4:
+
+```bash
+sudo ip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+sudo ip6tables -A FORWARD -p ipv6-icmp -j ACCEPT
+sudo ip6tables -A FORWARD -s 2001:db8:1::/64 -m conntrack --ctstate NEW -j ACCEPT
+```
+
+The second line is important. IPv6 cannot work without its ICMP messages. In `nftables`, a table of the family `inet` counts for both, so you write each rule only once. NAT is normally not needed with IPv6, because there are enough addresses.
 
 ### nftables
 

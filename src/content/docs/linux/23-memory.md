@@ -608,6 +608,38 @@ NAME       ALGORITHM DISKSIZE DATA COMPR TOTAL STREAMS MOUNTPOINT
 
 **Which method for zram?** `lz4` is faster. `zstd` usually makes the data smaller. If memory is very short, take `zstd`, and if the CPU is weak, `lz4`.
 
+**A partition or a logical volume as swap.** A file is the easiest way. But you will also meet the two others, and in the exams for administrators you must add swap **without** switching off the swap that is already there.
+
+*A partition.* Make it with `fdisk`, with the type `swap`. (The way is on the [storage page](/linux/09-storage/#partitions).) Then:
+
+```console
+$ sudo mkswap /dev/loop0p1
+Setting up swapspace version 1, size = 100 MiB (104853504 bytes)
+no label, UUID=ca259f8b-6b7b-4df0-ba58-28286eec449e
+```
+
+Write a line with this UUID into `/etc/fstab`. There is no directory, so the second word is `none`:
+
+```text
+UUID=ca259f8b-6b7b-4df0-ba58-28286eec449e  none  swap  defaults  0  0
+```
+
+Now switch on everything that is in the file, and look:
+
+```console
+$ sudo systemctl daemon-reload
+$ sudo swapon -a
+$ swapon --show
+NAME         TYPE      SIZE USED PRIO
+/dev/loop0p1 partition 100M   0B   -1
+```
+
+`swapon -a` leaves swap alone that is already on. So nothing is interrupted.
+
+*A logical volume.* Only the first step is different: `sudo lvcreate -L 1G -n swap vg1`. After that, `sudo mkswap /dev/vg1/swap`, a line in `/etc/fstab` with `/dev/vg1/swap` or the UUID, and `sudo swapon -a`. In `swapon --show`, it has a name such as `/dev/dm-0`.
+
+`mkswap` destroys what is on the device. Look twice at the name.
+
 ### Overcommit: more promises than memory
 
 ```fact

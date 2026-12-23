@@ -680,6 +680,18 @@ They show the **built-in** values. These are in force as long as nobody sets som
 
 **A text before or after the login?** `Banner /etc/issue.net` shows a text **before** the user has proved who they are. Here you put the legal notice. The *message of the day* (motd) comes **after** a good login.
 
+**The three texts at a login:**
+
+| File | Who sees it, and when |
+| --- | --- |
+| `/etc/issue` | Everybody at the local console, before the login. `\n` becomes the name of the machine, and `\l` the terminal |
+| `/etc/issue.net` | People who come over SSH, before the login. Only if `Banner /etc/issue.net` is set |
+| `/etc/motd` | After the login. Ubuntu also runs the scripts in `/etc/update-motd.d` and shows their output. `sudo chmod -x` on one of them switches it off |
+
+A typical notice for the first two: `Only for authorized users. All access is logged.` Do not write the version of the system there. This helps only attackers.
+
+**Windows from far away: three words about X11.** With `ssh -X`, the program runs on the server and draws on **your** screen. The variable `DISPLAY` tells it where: `:0` is the first screen of this machine, and `localhost:10.0` is the tunnel that SSH made. `cannot open display` means that `DISPLAY` is empty: you connected without `-X`, or the package `xauth` is missing on the server. `xauth` keeps the secret word for the screen, in `~/.Xauthority`. An old guide says `xhost +`? Do not do it: this lets **everybody** draw on your screen and read your keys. (An even older way was XDMCP, a login screen over the network without encryption.)
+
 ### Limit a single key
 
 In `authorized_keys`, options can stand in front of a key:

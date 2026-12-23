@@ -787,6 +787,18 @@ Be careful to type the `-n`. `sudo dumpe2fs /dev/loop0 | grep -i superblock` sho
 
 **The root filesystem** cannot be checked while it is in use. Add `fsck.mode=force` to the line of the kernel once. `fsck.repair=yes` answers all questions with yes. Without `force`, a filesystem that is marked as clean is not really checked.
 
+**The backup tool of XFS.** `xfsdump` saves a mounted XFS, with all rights and attributes. `xfsrestore` brings it back:
+
+```bash
+sudo xfsdump -l 0 -L full -M m1 -f /backup/x.dump /srv/data      # level 0: everything
+sudo xfsdump -l 1 -L inc -M m2 -f /backup/x1.dump /srv/data      # level 1: only what is new since level 0
+sudo xfsrestore -t -f /backup/x.dump                             # list
+sudo xfsrestore -r -f /backup/x.dump /restore                    # first the full one,
+sudo xfsrestore -r -f /backup/x1.dump /restore                   # then the next level
+```
+
+`-l` is the level, from 0 to 9. `-L` and `-M` are labels for the session and the medium, and without them it asks. `-r` is for a chain of backups. (A very old command, `xfs_check`, is gone. Use `xfs_repair -n`.)
+
 ### Quotas: a limit for each user
 
 ```console
@@ -1080,6 +1092,31 @@ Everybody in the network may read, and the one machine may also write. If two en
 
 **`fsid=0` changes the paths.** It marks the top of everything that NFS version 4 shows. With `/srv/nfs *(ro,fsid=0)`, the client does not write `nas1:/srv/nfs/docs`, but `nas1:/docs`.
 
+**autofs, step by step.** Install and switch it on: `sudo apt install autofs` (Red Hat: `sudo dnf install autofs nfs-utils`), then `sudo systemctl enable --now autofs`. Do not change the main file. Write your own one into `/etc/auto.master.d/`. Its name must end in `.autofs`:
+
+```text
+# /etc/auto.master.d/lab.autofs
+/shares  /etc/auto.shares
+/-       /etc/auto.direct
+```
+
+Each line says: this place, and the file with the details (the **map**). There are two kinds:
+
+| Kind | Line in the master file | Line in the map | Result |
+| --- | --- | --- | --- |
+| **Indirect** | `/shares /etc/auto.shares` | `docs  -rw,sync,fstype=nfs4  nas1:/srv/nfs/docs` | `/shares/docs`. The key is only a **name** |
+| **Direct** | `/- /etc/auto.direct` | `/data/anna  -rw,fstype=nfs4  nas1:/export/home/anna` | `/data/anna`. The key is the **whole path**. `/-` stands for "no common place" |
+
+The middle column of the map has the mount options, with a `-` in front. After `sudo systemctl restart autofs`:
+
+```console
+$ ls /shares
+$ ls /shares/docs
+a
+```
+
+**The first `ls` shows nothing, and this is right.** autofs mounts only when somebody asks for the name. So never test with `ls /shares`. Ask for the full path, and then look with `findmnt`. `sudo automount -m` prints all maps as autofs has understood them. autofs makes the directories itself. The mount goes away after 300 seconds without use.
+
 ### Backups: the copy that saves you
 
 ```story
@@ -1214,6 +1251,32 @@ tar --listed-incremental=data.snar -czf monday.tgz /srv/data     # Monday: only 
 
 `data.snar` holds the state at the last run. Without it, tar saves everything again. To restore, unpack the full one first and then the others in order, into an empty directory, each with `tar --listed-incremental=/dev/null -xzf FILE`. Without this option, files come back that were deleted in between.
 
+**Magnetic tape.** Large companies still use it (LTO), because a tape on a shelf needs no power and no hacker can reach it. The device has two names: `/dev/st0` rewinds the tape after each use, `/dev/nst0` does **not** (*n* for no). To write two archives one behind the other, take `nst0`:
+
+| Command | Effect |
+| --- | --- |
+| `sudo tar -cvf /dev/nst0 /etc` | Write an archive at the current place |
+| `sudo mt -f /dev/nst0 status` | Where is the tape? |
+| `sudo mt -f /dev/nst0 rewind` | Back to the beginning |
+| `sudo mt -f /dev/nst0 fsf 1` | One file forward |
+| `sudo mt -f /dev/nst0 eod` | To the end of the data |
+| `sudo mt -f /dev/nst0 offline` | Give the tape out |
+
+*We have no tape drive, so this was not run.*
+
+**Backup for a whole company.** Bacula (and its relative Bareos), AMANDA and BackupPC have one central server and a small program on each client.
+
+**You sell a server or give a disk away.** `rm` and `mkfs` do not remove the data. **All of these commands destroy everything on the disk, without a question.**
+
+| What is it? | How |
+| --- | --- |
+| A hard disk that turns | `sudo shred -v -n 1 /dev/sdX` writes random data over everything. This takes hours |
+| An SSD | `sudo blkdiscard /dev/sdX`, or for NVMe `sudo nvme format -s1 /dev/nvme0n1`. Writing over it is not enough, because an SSD keeps old copies in places that you cannot reach |
+| A disk with LUKS | `sudo cryptsetup erase /dev/sdX` destroys only the keys. This takes one second, and the rest is worthless noise |
+| Very secret data | Encrypt from the first day, or let a company destroy the disk |
+
+`shred -u FILE` destroys a single file. On an SSD, on a filesystem with a journal or with snapshots, this is not reliable, and it does nothing about the copies in your backup.
+
 ### Other kinds of storage
 
 *You do not need this part today. It is for the day when somebody says "thin pool", "SAN" or "bucket". If you are tired, go on with [Demo lab](#demo-lab).*
@@ -1325,6 +1388,81 @@ The checksum of the file is the same as before the damage. Btrfs saw that one co
 
   **Multipath:** for safety, a server has two or four cables to the storage. Linux sees the same LUN once for each way, as `/dev/sdb`, `/dev/sdc`, `/dev/sdd` and `/dev/sde`. These are **not** four disks. **device-mapper multipath** joins them into one device, `/dev/mapper/mpatha`. If a cable fails, it uses the others, and it can also share the work between them. **Always use `/dev/mapper/mpatha`** for LVM, `mkfs` and `fstab`. If you take `/dev/sdb`, you have only one cable, and everything stops when it fails. `sudo multipath -ll` lists each path with its state: `active ready` is good, `failed faulty` is a dead cable.
 
+**One disk, one number that never changes.** `/dev/sdb` can be `/dev/sdc` tomorrow. The **WWN** (or WWID) is fixed in the disk at the factory. `lsblk -o NAME,SIZE,WWN` shows it, and `/dev/disk/by-id/wwn-...` is a link to the device. Multipath uses this number to see that two paths lead to the same disk. (`/usr/lib/udev/scsi_id -g -u /dev/sda` asks the disk directly.)
+
+Two more names for networks of disks: **FCoE** is Fibre Channel over normal network cables, and **AoE** (ATA over Ethernet) is a simple form that works only inside one network.
+
+**A disk over the network, first way: NBD.** The *network block device* is the simplest one. The server offers a file or a disk, and the client sees `/dev/nbd0`. There is no encryption and no password by default, so use it only in a network that you trust.
+
+On the server (package `nbd-server`), add this to `/etc/nbd-server/config`, and restart `nbd-server`:
+
+```ini
+[disk1]
+  exportname = /srv/disk1.img
+```
+
+`[disk1]` is the name for the clients. The file must belong to the user `nbd`. On the client (package `nbd-client`):
+
+```console
+$ sudo modprobe nbd
+$ sudo nbd-client 10.0.5.9 -N disk1 /dev/nbd0
+Negotiation: ..size = 200MB
+Connected /dev/nbd0
+$ lsblk /dev/nbd0
+NAME MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+nbd0  43:0    0  200M  0 disk
+$ sudo mkfs.ext4 -q /dev/nbd0
+$ sudo nbd-client -d /dev/nbd0
+```
+
+`-N` is the name of the export, and `-d` disconnects (unmount first). `sudo nbd-client -l SERVER` lists the exports. Ours answered `listing not allowed by server`, because the server must allow this with `allowlist = true` in the part `[generic]`. For the boot, write the connection into `/etc/nbdtab`, and use `_netdev` in `/etc/fstab`.
+
+**Second way: iSCSI, the disk from a large storage box.** Companies use this one. Three words first: the **target** is the side that gives the disk, the **initiator** is your server, and the **IQN** is a name such as `iqn.2026-01.lab.test:disk1` (year and month, the domain backwards, then a free word). The port is 3260.
+
+1. Install the client: `sudo apt install open-iscsi` (Red Hat: `iscsi-initiator-utils`).
+2. Your server has a name, too. It is in `/etc/iscsi/initiatorname.iscsi`, ours was `iqn.2004-10.com.ubuntu:01:cc19f88cc0`. Tell it to the people of the storage box, so that they let you in.
+3. Ask what is there:
+
+   ```console
+   $ sudo iscsiadm -m discovery -t sendtargets -p 10.0.5.20
+   10.0.5.20:3260,1 iqn.2026-01.lab.test:disk1
+   ```
+
+4. If it needs a password (this is called **CHAP**), store it for this target. Without it, our login ended with `iSCSI login failed due to authorization failure`:
+
+   ```bash
+   T="sudo iscsiadm -m node -T iqn.2026-01.lab.test:disk1 -p 10.0.5.20"
+   $T --op update -n node.session.auth.authmethod -v CHAP
+   $T --op update -n node.session.auth.username -v labuser
+   $T --op update -n node.session.auth.password -v 'THE-PASSWORD'
+   ```
+
+5. Log in. Now there is a new disk:
+
+   ```console
+   $ sudo iscsiadm -m node -T iqn.2026-01.lab.test:disk1 -p 10.0.5.20 --login
+   Login to [iface: default, target: iqn.2026-01.lab.test:disk1, portal: 10.0.5.20,3260] successful.
+   $ lsblk -S
+   NAME HCTL       TYPE VENDOR   MODEL         REV SERIAL  TRAN
+   sda  2:0:0:1    disk IET      VIRTUAL-DISK 0001 beaf11  iscsi
+   ```
+
+   `TRAN` says how the disk is connected. The last number of `HCTL` is the **LUN**, the number of the disk inside the target.
+6. From here, it is a normal disk: partition, filesystem, mount. In `/etc/fstab`, take the UUID and add `_netdev`, so that the machine waits for the network.
+7. Log in again after each start. On Ubuntu, this is **not** the default (`node.startup = manual` in `/etc/iscsi/iscsid.conf`). Switch it on for this target: `$T --op update -n node.startup -v automatic`.
+
+| Part of the command | Meaning |
+| --- | --- |
+| `-m discovery`, `-m node`, `-m session` | Search, work with a known target, show the connections of now |
+| `-t sendtargets` | "Send me the list of your targets" |
+| `-T`, `-p` | The name of the target, and the address of the server (*portal*) |
+| `--login`, `--logout` | Connect, disconnect. Unmount before the logout! |
+| `-o delete` | Forget this target |
+
+If the storage box does not answer, the kernel waits 120 seconds (`node.session.timeo.replacement_timeout`) before programs see an error. With multipath, this is much too long, and people set about 5. (In our test, server and client were the same machine. We put the address `10.0.5.20` into the text, so that it is easier to read.)
+
+**Look at a Windows share without mounting it:** `smbclient -L //files01 -U anna` lists the shares, and `smbclient //files01/team -U anna` opens one, with commands such as `ls`, `get` and `put`. And for NFS, `rpcinfo -p SERVER` lists the services that have registered on port 111, with their ports.
+
 #### Btrfs and ZFS: some words you will meet
 
 **A copy in no time.** `cp --reflink` on XFS and Btrfs shares the blocks between two files. Changed parts get new blocks. It is no backup: every block exists only once. If this sector dies, both files are damaged.
@@ -1380,6 +1518,8 @@ sudo zfs snapshot tank/www@before-upgrade
 **Compress in ZFS.** `sudo zfs set compression=zstd tank/www` works at once, but only for data that is written from now on. `zfs get compressratio tank/www` shows how much it helps. Reading can even become faster, because less data comes from the disk.
 
 *We did not run the commands of this part.*
+
+**From ext4 to Btrfs without copying.** `sudo btrfs-convert /dev/sdb1` turns an unmounted ext4 into Btrfs. The old state stays in a subvolume named `ext2_saved`, and `btrfs-convert -r` goes back. Make a backup first. *We did not run this.*
 
 
 #### TRIM: tell the disk what is free

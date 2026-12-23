@@ -338,6 +338,57 @@ sudo fwupdmgr update       # install. Updates of the UEFI are written at the nex
 
 *We ran only `fwupdmgr get-devices`, which lists the devices. Our virtual machine has no firmware to update.*
 
+**Names of a kernel file.** `vmlinux` is the kernel as it was built, large and not packed. For the boot, it is packed (with gzip, xz or zstd), and this file is called `bzImage`. Installed in `/boot`, it gets the name `vmlinuz`, with a `z`. `zImage` is a very old form for tiny kernels.
+
+**Other boot loaders.** GRUB is the usual one, but not the only one:
+
+| Name | Where you meet it |
+| --- | --- |
+| **systemd-boot** | A small loader for UEFI only. Each entry is a text file on the EFI partition, in `loader/entries/`, with the lines `title`, `linux`, `initrd` and `options`. `bootctl status` and `bootctl list` show it |
+| **SYSLINUX** and its family | `isolinux` on CDs and DVDs, `extlinux` on ext4 or Btrfs, `pxelinux` for the network |
+| **U-Boot** | Small boards with ARM or RISC-V. Its settings are variables: `printenv` shows them, `setenv` changes one, `saveenv` saves. It loads the kernel, the initramfs, and a **device tree** (`.dtb`), a description of the board |
+
+**PXE, one step deeper.** The DHCP server sends two more values: the address of the server with the files (`next-server`) and the name of the file. An old BIOS loads `pxelinux.0`. This looks for its menu in `pxelinux.cfg/`, first in a file named after the MAC address, and at the end in the file `default`:
+
+```text
+DEFAULT install
+LABEL install
+  KERNEL vmlinuz
+  INITRD initrd.img
+  APPEND ip=dhcp inst.ks=http://10.0.5.10/web.ks
+```
+
+A machine with UEFI loads `shimx64.efi`, then `grubx64.efi`, and this reads a `grub.cfg`.
+
+**Install without answering questions.** The installer asks for the language, the disk and the password. A file can answer instead:
+
+| System | Name of the file | How the installer finds it |
+| --- | --- | --- |
+| Red Hat | **Kickstart** | `inst.ks=URL` in the kernel line |
+| Ubuntu Server | **autoinstall** | A file `user-data` for cloud-init |
+| Debian | **preseed** | `url=` or a file in the image |
+
+After each installation, Red Hat writes the answers into `/root/anaconda-ks.cfg`. This is a good start for your own file:
+
+```text
+lang en_US.UTF-8
+rootpw --lock
+autopart --type=lvm
+%packages
+@^minimal-environment
+nginx
+%end
+%post
+echo "installed by kickstart" > /etc/motd
+%end
+```
+
+`autopart` divides the disk, `%packages` lists the packages (a name with `@` is a whole group), and `%post` is a script that runs at the end. `ksvalidator FILE` checks the file.
+
+**When even the entry is lost: the UEFI shell.** Some firmware offers a small prompt, `Shell>`. `map -r` lists the filesystems, `FS0:` goes to the first one, and `\EFI\ubuntu\shimx64.efi` starts the loader by its name. After that, repair the entry with `efibootmgr` or `grub-install`.
+
+*We did not run this part.*
+
 ### Kernel parameters
 
 ```boxes
@@ -473,6 +524,8 @@ The two `virtio` drivers are for the disks of virtual machines. `--no-hostonly` 
 
 **Only the newest one.** `sudo update-initramfs -u` builds the initramfs of the newest kernel. The older kernels in the menu keep the old one. If your change must also be there when you boot an older kernel, use `sudo update-initramfs -u -k all`. On Red Hat, this is `sudo dracut --regenerate-all --force`. But first test the change with one kernel. As long as an old image is untouched, you have a way back.
 
+(Old guides say `mkinitrd`. It did the same work. Today it is `dracut`, or `update-initramfs` on Debian and Ubuntu.)
+
 ### systemd takes over
 
 ```tree
@@ -537,6 +590,12 @@ These commands are gone in new versions: since systemd 258, so also on Ubuntu 26
 | `systemctl reboot --force --force` | Restarts at once. Nothing is stopped, nothing is unmounted. **Data can be lost.** Only if nothing else works. Run `sync` before |
 
 **Tell the others first.** `wall 'Restart in 10 minutes'` writes to the terminals of all users who are logged in. `write mia` writes to one person (if the command is installed). `logger` is something else: it writes only into the log, and nobody sees it on the screen.
+
+**One look into a museum.** Before systemd, the file `/etc/inittab` said which runlevel was the normal one: `id:3:initdefault:`. The services were scripts in `/etc/init.d`. In `/etc/rc3.d`, there were links to them: `S20nginx` means "start, as number 20", and `K80nginx` "stop, as number 80" (*kill*). Runlevels 2 and 4 are like 3 today. Now, `systemctl set-default` does the work of the file.
+
+**`shutdown` with a time tells the others by itself.** `sudo shutdown -r 22:00 'New kernel'` writes to all terminals, and it repeats the message when the time comes near. `sudo shutdown -c` cancels it. `wall -g ops 'text'` writes only to the members of the group `ops`.
+
+**Who listens to the power button?** `systemd-logind` does. In `/etc/systemd/logind.conf`, `HandlePowerKey=ignore` switches the button off, and `HandleLidSwitch=ignore` lets a laptop run with a closed lid. An old program for the same job was `acpid`.
 
 ### Measuring: why does the boot take so long?
 

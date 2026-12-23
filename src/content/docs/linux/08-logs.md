@@ -181,6 +181,8 @@ Dec 23 04:03:47 lab sshd-session[15325]: Accepted publickey for student from 10.
 
 You see the user, the address, the method and the fingerprint of the key. `-g` searches in the text of the messages, and `-n 1` shows only the newest. On older systems and on Red Hat, `last` lists logins and reboots, and `sudo lastb` failed logins.
 
+**One more relative.** `syslog-ng` does the same job as `rsyslog`, with its own language in `/etc/syslog-ng/syslog-ng.conf`.
+
 ### Read one line
 
 ```boxes
@@ -258,6 +260,8 @@ student  pts/0    10.0.2.2         16:05    4:10   0.66s  0.02s vim notes.txt
 ```
 
 (We wrote the last line by hand, so that each column has a value.) `FROM` is the other machine, and `IDLE` the time since the last key, here 4 minutes and 10 seconds. `JCPU` is the CPU time of all processes on this terminal, `PCPU` that of the current command, and `WHAT` is this command. `who` is the short list without the command.
+
+**When was each account used last?** Old guides say `lastlog`. New systems no longer have it, because it can count the time only until 2038. `lslogins -u` lists the normal accounts with their last login.
 
 ### Priorities: how serious is it?
 
@@ -836,6 +840,12 @@ This alone does not wait for anything. Something must hold the target back until
 
 **Two that fight for one clock.** In a virtual machine, the tools of the hypervisor (for example VMware Tools) can also set the time. If chrony runs too, they pull in different directions. You see it in the log of chrony: `System clock wrong by ... seconds` with the same large number, again and again. Let only one of them do it. Usually you switch off the regular time setting of the guest tools.
 
+**Find the name of a time zone:** `timedatectl list-timezones | grep Berlin` prints `Europe/Berlin`. `tzselect` finds it with questions, but it changes nothing. The zones are files in `/usr/share/zoneinfo`, and `/etc/localtime` is a link to one of them.
+
+**Old names.** `ntpd` with `/etc/ntp.conf` was the time service of earlier years, and `ntpq -p` showed its clocks. Today, this is chrony and `chronyc sources`.
+
+**Much more exact: PTP.** NTP reaches about a millisecond. That is not enough for telephone networks or stock exchanges. **PTP** (*Precision Time Protocol*) lets the network card write the time on the packet and reaches less than a microsecond. `ethtool -T ens3` shows whether a card can do it. The programs are in the package `linuxptp`: `ptp4l` sets the clock of the card, and `phc2sys` takes it over into the system.
+
 ### Rotate text files
 
 ```scene
@@ -1270,6 +1280,8 @@ flock -n 9 || exit 1              # take the lock on number 9. Somebody else has
 0, 1 and 2 are the usual three channels, so we take a free number. When the script ends, the file is closed, and the lock is free again.
 
 **"Do it when the machine is not busy."** The package `at` also has the command `batch`. `at 22:00` starts a job once at a fixed time. `batch` starts it as soon as the load falls below a limit.
+
+**Who may use `at`?** `/etc/at.allow` and `/etc/at.deny` work like the files of cron: if the first one exists, only the names in it may. If neither exists, only root may. Ubuntu has an `at.deny` with the names of system accounts.
 
 ## Worked example
 

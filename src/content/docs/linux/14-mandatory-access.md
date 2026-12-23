@@ -631,6 +631,14 @@ sudo semanage port -m -t http_port_t -p tcp 8081
 
 **Samba and home directories** also need a switch: `sudo setsebool -P samba_enable_home_dirs on`.
 
+**A helper that explains in words.** On Red Hat, the package `setroubleshoot-server` brings `sealert`:
+
+```bash
+sudo sealert -a /var/log/audit/audit.log
+```
+
+It reads the denials and says what happened, how sure it is, and which command could help. The journal also contains lines with `run: sealert -l ID`, for one single denial. Read the proposal, but do not simply run it. It often proposes a new rule with `audit2allow`, where only a label is wrong. *We did not run this.*
+
 ## Worked example
 
 **Problem:** nginx on a Red Hat system returns 403 for files in `/srv/www`. The modes
@@ -695,6 +703,49 @@ sudo mount -o context="system_u:object_r:httpd_sys_content_t:s0" nas1:/web /srv/
 **One directory for several services.** If the web server, FTP and Samba should all read the same files, use the type `public_content_t`. `public_content_rw_t` is for writing.
 
 **Virtual machines get the same protection.** All guests run as the same Linux user. So this user could read all disk images. libvirt therefore gives each guest its own pair of numbers, for example `c57,c301`, and the same pair to its image (this is called **sVirt**). A guest that has broken out reads only its own image.
+
+**A small Samba server, from the beginning.** Install it with `sudo apt install samba` (Red Hat: `sudo dnf install samba`, and the service is named `smb`). Make a directory that belongs to the right user, and add a block to the end of `/etc/samba/smb.conf`:
+
+```ini
+[team]
+   path = /srv/share
+   valid users = sam
+   read only = no
+```
+
+`[team]` is the name that the others see. `valid users` says who may come in, and `@ops` would mean a whole group. Then check the file, give the user a password for Samba, and start again:
+
+```bash
+testparm -s                           # is the file right? Prints what counts
+sudo smbpasswd -a sam                 # the Linux user sam must already exist
+sudo systemctl restart smbd           # Red Hat: smb
+```
+
+Samba keeps its own list of passwords, so `smbpasswd` is a separate step. `-a` adds somebody to it. Now test it, on the same machine or from another one (package `smbclient`). It asks for the password each time:
+
+```console
+$ smbclient -L //127.0.0.1 -U sam
+	Sharename       Type      Comment
+	---------       ----      -------
+	print$          Disk      Printer Drivers
+	team            Disk
+	IPC$            IPC       IPC Service (lab server (Samba, Ubuntu))
+$ smbclient //127.0.0.1/team -U sam -c 'put hello.txt; ls'
+putting file hello.txt as \hello.txt (0.1 kB/s) (average 0.1 kB/s)
+  hello.txt                           A        6  Wed Dec 23 17:08:20 2026
+```
+
+`-L` lists the shares, `-U` is the user, and `-c` runs commands and ends. `print$` and `IPC$` are made by Samba itself. (We left out the lines `.` and `..`, and the last line about free space.) With a wrong password, the answer was `NT_STATUS_LOGON_FAILURE`. If the directory does not let the user write, it is `NT_STATUS_ACCESS_DENIED`.
+
+| Word | Meaning |
+| --- | --- |
+| Ports 445 and 139 (TCP) | 445 is the one that counts today. In the firewall: `sudo ufw allow from 10.0.5.0/24 to any app Samba`, or `firewall-cmd --add-service=samba`. Never open it to the internet |
+| `[homes]` | A special block: each user gets their own home directory as a share |
+| `username map = /etc/samba/users.map` | A list of other names, such as `sam = "Sam Miller"` |
+| `sudo smbstatus` | Who is connected, and which files are open? |
+| `nmblookup NAME` | Asks for an old Windows name (NetBIOS). Ubuntu has switched this off (`disable netbios = yes`) |
+| `net`, `samba-tool` | For work with a Windows domain. `samba-tool` is for a Samba that is itself the domain controller |
+| `rpcclient` | Asks a Windows or Samba server small questions by hand, for example for its users. Mostly for finding faults |
 
 ### SELinux lab
 

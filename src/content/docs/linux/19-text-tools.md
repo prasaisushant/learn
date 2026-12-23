@@ -189,6 +189,8 @@ The first command reads as "`.tmp`, or (`.bak` and print)", so it prints one fil
 
 **The fast brother: `locate`.** `locate nginx.conf` answers at once, because it does not search the disk. It looks into a list that is rebuilt only from time to time. So it does not know new files, and it still shows deleted ones. `sudo updatedb` refreshes the list. The package is `plocate`. `find` is slower, but it looks at the real tree, now.
 
+**Two old names.** `egrep` is `grep -E`, and `fgrep` is `grep -F` (search for exactly this text, without patterns). Use the forms with the option. New versions of GNU grep print a warning for the old names.
+
 #### A trap with `-size`
 
 `find` counts in whole units and rounds **up**. A file with 9,500 bytes needs 10 units of 1 KiB, so for `find` it is "10k". We made three files, with 0, 9,000 and 9,500 bytes:
@@ -851,6 +853,22 @@ On the left is the position, then the bytes in hexadecimal, then the text. `0a` 
 
 **Cut a file by size.** Some USB sticks have the old filesystem FAT32. A file there must be smaller than 4 GiB. `split -b 3G big.img part.` makes pieces of 3 GiB, and `cat part.* > big.img` puts them together again.
 
+**Numbers in front of the lines.** `nl FILE` numbers only the lines with text. `nl -ba FILE` and `cat -n FILE` number all.
+
+**`od`: like `xxd`, but on every machine.** It shows the bytes of a file:
+
+```console
+$ od -An -tx1 u8.txt
+ 67 72 c3 bc 6e 0a
+$ od -c u8.txt
+0000000   g   r 303 274   n  \n
+0000006
+```
+
+`-An` leaves out the positions, and `-tx1` means "hexadecimal, one byte each". `-c` shows letters where it can. The `ü` needs two bytes here, `c3 bc`, and `0a` is the end of the line.
+
+**Two files side by side.** `sdiff -s A B` shows only the lines that differ. In the middle, `|` means changed, `<` only left, and `>` only right.
+
 ### diff, tar, rsync, curl, jq
 
 **diff** shows what changed between two files:
@@ -1118,6 +1136,59 @@ To change something inside, let it run through a pipe into a new file:
 ```bash
 zcat dump.gz | sed 's/oldname/newname/g' | gzip > new.gz
 ```
+
+**One file: `bzip2`, `xz`, `zstd`.** They all work like `gzip`. The original disappears, if you do not say `-k` (*keep*):
+
+```console
+$ bzip2 -k n
+$ xz -k n
+$ zstd -q -k n
+$ ls -l n*
+-rw-rw-r-- 1 student student 3893 Dec 23 16:45 n
+-rw-rw-r-- 1 student student  918 Dec 23 16:45 n.bz2
+-rw-rw-r-- 1 student student  568 Dec 23 16:45 n.xz
+-rw-rw-r-- 1 student student 1725 Dec 23 16:45 n.zst
+```
+
+(`zstd` always keeps the original. `-q` is quiet.) Each family has the same helpers:
+
+| | gzip | bzip2 | xz | zstd |
+| --- | --- | --- | --- | --- |
+| Unpack | `gunzip` | `bunzip2` | `unxz` | `unzstd` |
+| Only print | `zcat` | `bzcat` | `xzcat` | `zstdcat` |
+| Search in it | `zgrep` | `bzgrep` | `xzgrep` | `zstdgrep` |
+| Read page by page | `zless` | `bzless` | `xzless` | `zstdless` |
+
+**A zip file from a Windows user.** `zip` packs **and** compresses in one step. The packages are `zip` and `unzip`:
+
+```console
+$ zip -r site.zip site
+  adding: site/ (stored 0%)
+  adding: site/a.txt (stored 0%)
+  adding: site/index.html (stored 0%)
+$ unzip -l site.zip
+Archive:  site.zip
+  Length      Date    Time    Name
+---------  ---------- -----   ----
+        0  2026-12-23 16:45   site/
+        2  2026-12-23 16:45   site/a.txt
+        3  2026-12-23 16:45   site/index.html
+---------                     -------
+        5                     3 files
+$ unzip -q site.zip -d out
+```
+
+| Option | Meaning |
+| --- | --- |
+| `zip -r` | With all directories below. Without it, the archive holds only an empty directory |
+| `unzip -l` | Only list. **Always look first**: some archives have no directory of their own and spread their files everywhere |
+| `unzip -d out` | Unpack into the directory `out` |
+| `unzip -t` | Test whether the archive is whole |
+| `(stored 0%)` | Too small to compress |
+
+For a backup of a Linux system, take `tar`. It knows owners, links and special files better.
+
+**A `.7z` file.** The package is `7zip` (older: `p7zip-full`). `7z l FILE` lists, `7z t FILE` tests, `7z x FILE` unpacks, and `7z a new.7z DIR` packs. Take `x`, not `e`: `e` throws all files into one directory. It does not store the owners of Linux.
 
 #### More about tar
 

@@ -389,6 +389,28 @@ rpm2cpio openssh-server-*.rpm | cpio -idmv ./usr/sbin/sshd
 
 `rpm2cpio` turns the package into a simple archive, and `cpio` unpacks it: `-i` unpack, `-d` create directories, `-m` keep the times, `-v` show the names. The file is then in `./usr/sbin/sshd`, below your current directory.
 
+**`cpio`, the box inside.** An RPM package holds its files in the old archive format **cpio**, and an initramfs does the same. `cpio` reads the names of the files from its input, so `find` stands in front:
+
+```console
+$ find site -print0 | cpio -0 -o -H newc > a.cpio
+1 block
+$ cpio -t < a.cpio
+site
+site/a.txt
+site/index.html
+1 block
+$ cpio -idmv < a.cpio
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-o`, `-i`, `-t` | Pack (*out*), unpack (*in*), list |
+| `-0` | The names end with a zero byte, as `-print0` writes them |
+| `-H newc` | The format that RPM and the initramfs use |
+| `-d`, `-m`, `-v` | Make directories, keep the times, show the names |
+
+`cpio -p DIR` copies a tree without an archive.
+
 ### Were files changed? rpm -V
 
 ```guess
@@ -570,6 +592,20 @@ Mount it first with `sudo mount -o loop,ro rhel.iso /mnt`. Note the **three** sl
 **Why so careful with EPEL?** The community builds it, not Red Hat. Red Hat's support does not help with these packages, and nobody promises how long they live. So take only what you really need.
 
 **Trust a new key.** Before `rpm -K` can check a package, `rpm` must know the key of its maker: `sudo rpm --import https://example.com/KEY`.
+
+**Register a RHEL machine.** RHEL loads its packages from Red Hat only when the machine is registered:
+
+```bash
+sudo subscription-manager register --username NAME               # asks for the password
+sudo subscription-manager register --org ID --activationkey KEY  # for scripts: no password
+sudo subscription-manager status                                 # is all well?
+sudo subscription-manager repos --list                           # everything that you may use
+sudo subscription-manager repos --enable=codeready-builder-for-rhel-10-x86_64-rpms
+dnf repolist                                                     # does it work?
+sudo subscription-manager unregister                             # before you delete the machine
+```
+
+The command writes the file `/etc/yum.repos.d/redhat.repo`. Do not edit it by hand, because it is written again. *We did not run these commands.*
 
 ### Updates, and only security updates
 

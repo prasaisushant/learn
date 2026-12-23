@@ -749,6 +749,19 @@ The number (UID) stays the same. So all files still belong to the same person.
 
 Keep a second administrator logged in until you have tested it.
 
+**`adduser` and `deluser` on Debian and Ubuntu:**
+
+| Task | Friendly command (Debian, Ubuntu) | On every Linux |
+| --- | --- | --- |
+| Put mia into the group dev | `sudo adduser mia dev` | `sudo usermod -aG dev mia` |
+| Take her out again | `sudo deluser mia dev` | `sudo gpasswd -d mia dev` |
+| Delete the account | `sudo deluser mia` | `sudo userdel mia` |
+| With the home directory | `sudo deluser --remove-home mia` | `sudo userdel -r mia` |
+
+On Red Hat, `adduser` is only another name for `useradd`. It asks nothing.
+
+**A restricted shell is not a wall.** With `sudo usermod -s /bin/rbash guest`, the user cannot use `cd`, cannot write a `/` in a command, and cannot change `PATH`. This looks safe. But in `vim`, `:!bash` opens a normal shell, and `ssh HOST bash` goes around it as well. If somebody may do only one thing, use `ForceCommand` or a chroot in the [SSH server](/linux/12-ssh/).
+
 ### More about sudo
 
 ```text
@@ -827,6 +840,19 @@ Failed to restart cron.service: Access denied as the requested operation require
 ```
 
 (Other versions say `Interactive authentication required`.) In a script, use `sudo` with a fitting rule.
+
+**A rule for polkit.** The group `ops` shall restart services without a password. This is a file in `/etc/polkit-1/rules.d/`, for example `50-ops.rules`:
+
+```js
+polkit.addRule(function(action, subject) {
+  if (action.id == "org.freedesktop.systemd1.manage-units" &&
+      subject.isInGroup("ops")) {
+    return polkit.Result.YES;
+  }
+});
+```
+
+In words: if somebody asks for the action "manage units" and is in the group `ops`, say yes. `pkaction` lists the names of all actions. `pkexec COMMAND` runs one command as root and asks polkit, not sudo. Be careful: whoever may manage **all** units is nearly root. *We did not test this rule.*
 
 ## Worked example
 

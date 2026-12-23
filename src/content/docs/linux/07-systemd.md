@@ -130,6 +130,15 @@ The things that it looks after are mostly **daemons**. A daemon is a program tha
 
 Not everybody loves it. The critics say: it is very big and does too many different things. Its logs are not simple text files. And it exists only for Linux. It is good to know both sides. On nearly all servers that you meet, it is the standard.
 
+**Old names in old guides:**
+
+| Old | Today |
+| --- | --- |
+| **Upstart**, the init of Ubuntu until 14.10 | systemd |
+| `update-rc.d NAME defaults` (Debian), `chkconfig NAME on` (Red Hat) | `systemctl enable NAME` |
+| `chkconfig --list` | `systemctl list-unit-files` |
+| `inetd`, `xinetd`: start a service when a guest comes | `.socket` units |
+
 ### Your first service, step by step
 
 Here is a program that never ends. It writes the time every five seconds:
@@ -377,6 +386,60 @@ The end of the name says what kind of unit it is:
 | `.target` | A named group of units, such as `multi-user.target` |
 | `.slice` | A group for resource limits |
 | `.scope` | Processes that systemd did not start itself, such as your login session |
+
+**A mount as a unit.** `/etc/fstab` is enough for most cases. systemd makes units out of it. But you can also write such a unit yourself, for example to give it dependencies:
+
+```ini
+# /etc/systemd/system/srv-web.mount
+[Unit]
+Description=Web data
+
+[Mount]
+What=/dev/disk/by-uuid/57a381aa-c720-445b-af59-1ac2b6efcc8b
+Where=/srv/web
+Type=ext4
+Options=noatime
+
+[Install]
+WantedBy=multi-user.target
+```
+
+**The name of the file must be the path**, with `-` in the place of `/`: `/srv/web` becomes `srv-web.mount`. If the path itself has a hyphen, ask systemd:
+
+```console
+$ systemd-escape -p --suffix=mount /srv/my-data
+srv-my\x2ddata.mount
+```
+
+`-p` means that it is a path. Then `sudo systemctl daemon-reload` and `sudo systemctl enable --now srv-web.mount`.
+
+**Mount only when somebody comes.** Write a second file with the same name and the ending `.automount`, and enable **this one** instead:
+
+```ini
+# /etc/systemd/system/srv-web.automount
+[Automount]
+Where=/srv/web
+TimeoutIdleSec=10min
+
+[Install]
+WantedBy=multi-user.target
+```
+
+We tried it. Before the first `ls /srv/web`, nothing was mounted. After it, `findmnt` showed two lines: `autofs`, the guard who waits at the door, and `ext4`, the real filesystem.
+
+**A printer.** Printing is done by the service **CUPS** (`cups.service`). Its web page is `http://localhost:631`, the settings are in `/etc/cups/`, and the logs in `/var/log/cups/`.
+
+| Task | Command |
+| --- | --- |
+| Add a printer that needs no driver | `sudo lpadmin -p office -E -v ipp://10.0.5.20/ipp/print -m everywhere` |
+| Which printers are there, what is waiting? | `lpstat -t` |
+| Print two copies | `lpr -P office -# 2 FILE`, or `lp -d office -n 2 FILE` |
+| The queue with the job numbers | `lpq -P office`, or `lpq -a` for all |
+| Delete one job, or all of yours | `lprm 42`, or `lprm -` (also `cancel 42`) |
+| The normal printer | `lpoptions -d office` |
+| Stop and start a printer | `sudo cupsdisable office`, `sudo cupsenable office` |
+
+In `lpadmin`, `-p` is the name that you choose, `-E` switches the printer on, `-v` is the address, and `-m everywhere` means "a modern printer that describes itself". After a paper jam, a printer often stays *disabled*. Then `cupsenable` helps.
 
 ### A complete service
 

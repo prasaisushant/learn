@@ -833,6 +833,8 @@ $ ps -L -p "$(pidof rsyslogd)" -o pid,tid,nlwp,comm
 
 Why does one bad thread end all? An error such as a **segmentation fault** (the program touched memory that is not its own, see [core dumps](#when-a-program-crashes-core-dumps)) sends a [signal](/linux/06-signals/), and the default action of the signal ends the **process**, not the thread. This makes sense: the memory is shared, so nobody knows what the broken thread has destroyed for the others.
 
+**See threads in the tree.** `pstree -p` prints the number behind each name. Names in braces, such as `{sshd}(812)`, are **threads** of the process in front of them, not processes of their own. `-T` hides them. A line such as `3*[{tokio}]` means three equal ones.
+
 ### /proc/PID: everything about one process
 
 The kernel shows each process as a directory. `ps` and `top` only read these files.

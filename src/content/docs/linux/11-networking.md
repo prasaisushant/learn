@@ -346,6 +346,14 @@ ARP works only on your own cable. For a far machine, you see only the MAC addres
 
 **An address moves to another machine.** For example, server B takes over the address of the dead server A. All neighbours still have the old card in their list. So B calls out loud, without being asked: "This address is here now!" This is a **gratuitous ARP**. Programs such as keepalived do it by themselves. By hand: `sudo arping -U -I eth0 10.0.5.20`.
 
+**Do two machines have the same address?** Then the connection works, and a moment later it does not. Ask the network who has the address:
+
+```bash
+sudo arping -D -I ens3 -c 3 10.0.8.15       # package iputils-arping
+```
+
+`-D` means "look for a double". If somebody answers, you see the MAC address, and with it you can find the port on the switch. A MAC address can also be changed: `sudo ip link set dev ens4 address 02:00:00:00:00:01` (when the card is down). Attackers use this to look like another machine. So a MAC address proves nothing. Switches can limit which addresses may appear at a port (*port security*).
+
 ### Permanent configuration on Ubuntu
 
 Ubuntu uses **Netplan**. You write what you want into a YAML file in `/etc/netplan/`, and Netplan writes the configuration for the program that does the work: `systemd-networkd` on servers, or NetworkManager on
@@ -510,6 +518,96 @@ sudo nmcli connection up lan
 **Old guides name `ifcfg` files** in `/etc/sysconfig/network-scripts`. RHEL 10 does not read them any more. Today the files are `/etc/NetworkManager/system-connections/NAME.nmconnection`.
 
 *We did not run the `nmcli` commands.*
+
+**A fixed IPv6 address.** The same card can have an IPv4 and an IPv6 address. Both work side by side. (IPv6 itself is explained [below](#dhcp-and-ipv6).) With `nmcli`, all words begin with `ipv6.`:
+
+```bash
+sudo nmcli connection modify lan ipv6.method manual \
+  ipv6.addresses 2001:db8:1::10/64 ipv6.gateway 2001:db8:1::1 ipv6.dns 2001:db8:1::53
+sudo nmcli connection up lan
+```
+
+| `ipv6.method` | Meaning |
+| --- | --- |
+| `manual` | A fixed address, as you write it |
+| `auto` | From the router (and DHCPv6, if the router says so). The default |
+| `link-local` | Only the `fe80::` address |
+| `disabled` | No IPv6 on this card |
+
+*We did not run `nmcli`.* The same with Netplan:
+
+```yaml
+network:
+  version: 2
+  ethernets:
+    ens3:
+      dhcp4: true
+      accept-ra: false
+      addresses:
+        - 2001:db8:1::10/64
+      routes:
+        - to: default
+          via: 2001:db8:1::1
+      nameservers:
+        addresses: [2001:db8:1::53]
+```
+
+For a quick test, which is gone after a restart, use `ip`. We did it on a card that exists only for practice:
+
+```console
+$ sudo ip link add d0 type dummy
+$ sudo ip link set d0 up
+$ sudo ip -6 addr add 2001:db8:1::10/64 dev d0
+$ ip -6 route show dev d0
+2001:db8:1::/64 proto kernel metric 256 pref medium
+fe80::/64 proto kernel metric 256 pref medium
+```
+
+The route to the own network comes by itself. A default route is `sudo ip -6 route add default via 2001:db8:1::1`. Check with `ip -6 addr`, `ip -6 route` and `ping -6 ADDRESS`. (`ping6` and `traceroute6` are the old names of `ping -6` and `traceroute -6`.)
+
+**Debian without Netplan** uses the file `/etc/network/interfaces` and the package `ifupdown`:
+
+```text
+auto eth0
+iface eth0 inet static
+    address 10.0.8.15/24
+    gateway 10.0.8.1
+```
+
+`auto` means "at the boot", and `inet static` "a fixed IPv4 address". `sudo ifdown eth0` and `sudo ifup eth0` switch it off and on. Be careful over SSH.
+
+**Wi-Fi.** On a laptop with NetworkManager:
+
+```bash
+nmcli device wifi list                       # networks, channel, signal
+nmcli --ask device wifi connect "Blue Cup"   # asks for the password
+rfkill list                                  # is the radio blocked by a switch?
+```
+
+`iw dev wlan0 link` shows the connection without NetworkManager, and `sudo iw dev wlan0 scan` searches. The signal is a negative number in **dBm**: -45 is very good, -80 is bad. The program `wpa_supplicant` does the encryption in the background. (`iwconfig` and `iwlist` are the old commands.) *Our machine has no Wi-Fi, so this was not run.*
+
+**A bond with `nmcli`:**
+
+```bash
+sudo nmcli connection add type bond con-name bond0 ifname bond0 \
+  bond.options mode=active-backup,miimon=100
+sudo nmcli connection add type ethernet con-name p1 ifname ens4 controller bond0
+sudo nmcli connection add type ethernet con-name p2 ifname ens5 controller bond0
+sudo nmcli connection up bond0
+```
+
+`miimon=100` checks the cables every 100 milliseconds. Older versions say `master` in place of `controller`. *We did not run this.*
+
+**Old commands and new ones.** `ifconfig`, `route` and `arp` come from the package `net-tools`. New systems do not have it:
+
+| Old | New |
+| --- | --- |
+| `ifconfig` | `ip addr` |
+| `ifconfig eth0 10.0.8.15 netmask 255.255.255.0 up` | `ip addr add 10.0.8.15/24 dev eth0`, then `ip link set eth0 up` |
+| `route -n` | `ip route` |
+| `route add default gw 10.0.8.1` | `ip route add default via 10.0.8.1` |
+| `arp -a` | `ip neigh` |
+| `netstat -tulpn` | `ss -tulpn` |
 
 ### What the error tells you
 
@@ -815,6 +913,16 @@ These two commands last until the card goes down. *We did not run them.*
 
 **Do not call your network `.local`.** This ending is reserved for another way, *multicast DNS*, in which machines in the same room ask each other. So `systemd-resolved` does not send such names to your DNS server, unless the domain is configured for it. Use another name, for example `home.arpa`, or a part of your own domain.
 
+**Two shorter questions than `dig`.** `host NAME` prints only the addresses, and `host -t MX example.com` the mail servers:
+
+```console
+$ host localhost
+localhost has address 127.0.0.1
+localhost has IPv6 address ::1
+```
+
+`nslookup NAME` does the same. It is also on Windows, so it helps when you support somebody by telephone. `Non-authoritative answer` in its output is normal: the answer comes from a cache. `nslookup -type=MX example.com 192.0.2.53` asks one certain server.
+
 ### Reading packets with tcpdump
 
 ```story
@@ -1004,6 +1112,43 @@ timeout 3 bash -c '</dev/tcp/HOST/PORT' && echo open
 ```
 
 **`martian source` in the kernel log.** A "Martian" is a packet with an address that cannot be real here, for example one that comes from the network and says it is from `127.0.0.1`. Either a route is wrong, or somebody is lying. `net.ipv4.conf.all.log_martians = 1` writes such packets into the log.
+
+**Look from outside: `nmap`.** `ss` shows what listens. But what can a stranger reach through the firewall? `nmap` (package `nmap`) knocks on the doors of a machine. **Do this only with machines that you are allowed to test.** Scanning the machines of others can be a crime.
+
+```console
+$ nmap -sT -p 22,9998,9999 127.0.0.1
+Starting Nmap 7.98 ( https://nmap.org ) at 2026-12-23 17:09 +0000
+Nmap scan report for localhost (127.0.0.1)
+Host is up (0.0024s latency).
+
+PORT     STATE    SERVICE
+22/tcp   open     ssh
+9998/tcp filtered distinct32
+9999/tcp closed   abyss
+
+Nmap done: 1 IP address (1 host up) scanned in 1.64 seconds
+```
+
+For the test, we asked our own machine, and a firewall rule threw the packets for port 9998 away. `latency` is how long an answer took. The column `SERVICE` is only the usual name for this number, from a list. It does **not** say which program is really there. The column `STATE` is the important one:
+
+| State | Meaning |
+| --- | --- |
+| `open` | A program answers |
+| `closed` | The machine answers "nobody here". So the port is reachable, but empty |
+| `filtered` | No answer at all. A firewall throws the packets away |
+
+| Option | Meaning |
+| --- | --- |
+| `-p 1-65535` | All ports. Without it, only the 1000 most common |
+| `-sS` | Send only the first packet of a connection. Fast, needs root |
+| `-sT` | Make a complete connection. Works without root |
+| `-sU` | UDP. Slow |
+| `-sV` | Ask each service for its name and version |
+| `-sn 10.0.5.0/24` | No ports: only which machines are there |
+
+Compare the result with `sudo ss -tlnp` on the server. Something is `open` outside, and you did not expect it? Then you have found something.
+
+**Read a capture with a mouse.** Save it with `tcpdump -w file.pcap`, copy the file to your laptop, and open it in **Wireshark**. It explains every field of every packet. `tshark -r file.pcap` is the same for the terminal.
 
 #### Small requests work, large ones hang
 
@@ -1226,6 +1371,8 @@ $ sudo tc qdisc del dev lo root
 
 Why 200 and not 100? The question and the answer are both delayed.
 
+**Jitter** is how much the delay changes from packet to packet. In `mtr`, it is the column `StDev`. A download does not notice it, but a telephone call does.
+
 ### Is the cable or the card at fault?
 
 ```console
@@ -1439,6 +1586,16 @@ Three things to remember:
 - A second set of firewall rules is needed. A server that is closed on IPv4 can be open on IPv6.
 - When a name has both kinds of address, programs normally try IPv6 first. If IPv6 is broken, the start is slow. Compare `curl -4` and `curl -6`.
 
+**No address from DHCP?** Ask again, and watch:
+
+| Question | Command |
+| --- | --- |
+| Ask for an address again | `sudo networkctl renew ens3`, or with NetworkManager `sudo nmcli connection up NAME` |
+| What does the machine say about it? | `journalctl -u systemd-networkd -n 20` |
+| Do question and answer really travel? | `sudo tcpdump -nn -i ens3 port 67 or port 68` |
+
+You see only questions and no answers? Then no server hears you: a wrong VLAN, or no server at all. If the server is there and has no free address left (its *pool* is full), it does not answer either. Look into its log.
+
 ### Certificates: who is on the other side?
 
 ```scene
@@ -1586,6 +1743,37 @@ Certificate will not expire
 **What if the private key was stolen?** The certificate would still be valid until its end date. The CA can **revoke** it, which means: put it on a list of blocked certificates. Many clients check this only partly or not at all, and `curl` does not do it by default. This is one reason why certificates today live only for weeks or months. After a theft: make a new key, get a new certificate, and have the old one revoked.
 
 How a CA works inside, and TLS itself, belong to the security subject.
+
+**A certificate that you sign yourself.** For a test, you do not need a CA. `-x509` makes a finished certificate instead of a request, and it is signed with its own key:
+
+```console
+$ openssl req -x509 -newkey rsa:2048 -nodes -days 365 -keyout k.pem -out c.pem \
+    -subj /CN=www.lab.test -addext subjectAltName=DNS:www.lab.test
+$ openssl x509 -in c.pem -noout -subject -issuer -dates
+subject=CN=www.lab.test
+issuer=CN=www.lab.test
+notBefore=Dec 23 16:52:27 2026 GMT
+notAfter=Dec 23 16:52:27 2027 GMT
+```
+
+`subject` and `issuer` are the same. This is how you recognize it: somebody has written their own identity card. The encryption is as good as with any other certificate. But nobody has checked who it is, so every program complains:
+
+```console
+$ curl https://www.lab.test:4433/
+curl: (60) SSL certificate OpenSSL verify result: self-signed certificate (18)
+```
+
+Do not switch the check off with `-k`. Give the program this one certificate as trusted: `curl --cacert c.pem https://...`. Then we got the page. This is fine for tests and for two machines that you both control. For everything that people open in a browser, take a certificate from a CA.
+
+**Which version of TLS?** 1.0 and 1.1 are old and unsafe. 1.2 and 1.3 are good. Ask a server for a certain one:
+
+```bash
+openssl s_client -connect www.example.com:443 -tls1_2 </dev/null
+```
+
+Our own OpenSSL does not even want to try the old ones: `-tls1_1` ended with `no protocols available`. Other weak things that a scan may find: MD5, SHA-1, 3DES and RC4. On Red Hat, the *crypto policy* switches them off for all programs at once.
+
+**LibreSSL** is a copy of OpenSSL that the OpenBSD people take care of. `openssl version` shows which one you have.
 
 ## Worked example
 

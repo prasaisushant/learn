@@ -243,6 +243,16 @@ It is like a recipe that you may cook and sell. But if you improve it, your cust
 
 **Upstream and downstream.** The people who write a program are **upstream**, like the spring of a river. A distribution that packs it is **downstream**. If somebody says "this is an upstream bug", then the original project must repair it. After that, the repair flows down to your distribution as an update.
 
+**Three kinds of licences.** You will meet these words in every list of software:
+
+| Word | The deal | Examples |
+| --- | --- | --- |
+| **Copyleft** | You may change it and pass it on. Then your changes must stay open, too | GPL: the kernel, Bash |
+| **Permissive** | You may do nearly everything, also put it into a closed product | MIT, BSD, Apache |
+| **Proprietary** | You may use it, but you do not get the source | Many drivers and commercial programs |
+
+**One old name.** The **LSB** (*Linux Standard Base*) wanted to make all distributions alike. It is hardly alive today, but the command `lsb_release` still has its name.
+
 ### Distributions
 
 A **distribution** takes the Linux kernel, adds thousands of programs, tests that they work together, and sends you corrections for years. There are hundreds of them, but most belong to a few families:
@@ -278,6 +288,21 @@ a -- x
 ```
 
 **How Debian makes a release.** A new package first goes to **unstable** (its nickname is always *sid*). After some time without serious faults, it moves to **testing**. At some point, testing is frozen, repaired, and becomes the next **stable**. Servers use stable. Ubuntu takes most of its packages from Debian unstable and makes its own releases from them.
+
+**If you ever meet SUSE.** You know `apt`, so you can already read this table:
+
+| Task | Ubuntu | SUSE |
+| --- | --- | --- |
+| Load the new lists | `apt update` | `zypper refresh` |
+| Install, remove | `apt install`, `apt remove` | `zypper install`, `zypper remove` |
+| Bring new versions | `apt upgrade` | `zypper update` |
+| Search, show details | `apt search`, `apt show` | `zypper search`, `zypper info` |
+| Show the sources, add one | files in `sources.list.d` | `zypper repos`, `zypper addrepo URL NAME` |
+| Who brings this file? | `apt-file search FILE` | `zypper what-provides FILE` |
+
+*We did not run `zypper`.*
+
+**Linux without a screen.** Your router, a cash register and a car can run Linux, too. This is called an **embedded system**: small, made for one job, often with BusyBox instead of the normal commands.
 
 ### Which version? LTS and interim
 
@@ -315,6 +340,8 @@ A fixed release is like a printed menu: you know what you get. A rolling one is 
 
 **Server or Desktop?** Both images install the same system with the same package sources. The server image has no graphical desktop and fewer programs. With the missing packages (`ubuntu-desktop`, `nginx`), one can do the work of the other.
 
+**The numbers of the kernel.** `7.0.0-48-generic` reads like this: `7` is the main version, the next `0` the new functions, and the third number the repairs. `48` counts the builds of Ubuntu. On kernel.org, you find three kinds: **mainline** is the newest work, **stable** is the last finished one with repairs, and **longterm** (LTS) gets repairs for years. A server gets its kernel from the distribution, and the distribution brings the repairs into it.
+
 ### Shell and terminal
 
 On a laptop, you click on pictures. On a server, there is usually no picture at all. You **type**. Three words belong to this, and many people mix them up:
@@ -341,6 +368,17 @@ student@lab:~$
 | `lab` | The name of the machine. Look at it before each dangerous command. Many accidents happen on the wrong server |
 | `~` | Where you are. `~` is a short form for your own directory |
 | `$` | You are a normal user. `#` in this place means that you are the administrator |
+
+**What draws the windows on a desktop?** A server needs none of this. But the words appear often:
+
+| Word | Its job | Examples |
+| --- | --- | --- |
+| Display server | Draws the windows and reads mouse and keys | **Wayland** (today), X.Org or **X11** (old) |
+| Display manager | The login screen | gdm, sddm, lightdm |
+| Window manager | Moves windows and draws their frames. In Wayland, it is one program with the display server, the *compositor* | Mutter, KWin |
+| Desktop | All together, with menu and programs | GNOME, KDE |
+
+`echo $XDG_SESSION_TYPE` says where you are: `wayland`, `x11`, or `tty` for a login without windows.
 
 ### Your first commands
 
@@ -411,6 +449,17 @@ Filesystem      Size  Used Avail Use% Mounted on
 | `Mounted on` | In which directory you find it. `/` is the top of everything |
 
 Sizes are counted in **bytes**. One byte is about one letter. `M` stands for about a million bytes, and `G` for about a billion. `Mi` and `Gi` are nearly the same, only a little more, because computers count with 1024 and not with 1000.
+
+**Kinds of CPU.** A program is made for one kind, and it does not run on another. (`Exec format error` is the message for this.)
+
+| `uname -m` | Name in packages | Where |
+| --- | --- | --- |
+| `x86_64` | `amd64` | Normal PCs and servers, from Intel and AMD |
+| `aarch64` | `arm64` | Phones, Raspberry Pi, new Macs, cheap cloud servers |
+| `riscv64` | `riscv64` | RISC-V: an open design that everybody may build. Still mostly small boards |
+| `i686` | `i386` | Old PCs with 32 bits |
+
+`dpkg --print-architecture` prints the name for packages.
 
 ### The parts of a command
 

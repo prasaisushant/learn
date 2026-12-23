@@ -237,6 +237,17 @@ This counts always, also for the automatic updates. A variable in your shell doe
 
 **`NO_PUBKEY`, although the key is there.** apt loads the lists and checks them as a user without rights, `_apt`. If the key file has mode 600, this user cannot read it. Give it mode 644, and the directory 755.
 
+**Other checksums.** `sha512sum` works like `sha256sum`, only with a longer number. `md5sum` still finds a damaged copy. But an attacker can make another file with the same MD5 number, so do not use it for safety.
+
+**A checksum with a secret: HMAC.** A checksum says "the file did not change". But who made it? If two sides share a secret word, they put it into the calculation. Then the number also says "it comes from somebody who knows the word". Many web services sign their messages in this way:
+
+```console
+$ echo -n text | openssl dgst -sha256 -hmac KEY
+SHA2-256(stdin)= dff3c723b9589f1d0df2bc33be08d3a3f03885b5c77ad99da501283c4279151b
+```
+
+(In real life, the secret does not belong on the command line, because `ps` shows it.)
+
 ### Sources: where packages come from
 
 Ubuntu's own sources are in `/etc/apt/sources.list.d/ubuntu.sources`. Each other source has its own file there:
@@ -601,6 +612,94 @@ Three differences matter in daily work. Snaps update themselves, several times p
 
 **When may it update?** By default, snaps look for updates four times a day. This allows it only on Sunday morning: `sudo snap set system refresh.timer=sun,04:00-06:00`.
 
+### Flatpak
+
+**In plain words:** Flatpak is the same idea as snap, but from other people, and mostly for programs with windows. Red Hat 10 delivers some of its desktop programs this way. You may choose the shop yourself. The best known shop is **Flathub**.
+
+```bash
+sudo apt install flatpak             # Red Hat: often already there, else dnf install flatpak
+sudo flatpak remote-add --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
+flatpak remotes                      # which shops do I know?
+flatpak search gimp                  # search in all shops
+sudo flatpak install flathub org.gimp.GIMP
+flatpak run org.gimp.GIMP
+```
+
+`remote-add` adds a shop: first your short name for it, then its address. `--if-not-exists` makes no error if it is already there.
+
+A program has a long name, the **application ID**: `org.gimp.GIMP` is a domain backwards and then the program. So two programs can never have the same name.
+
+| Command | Does |
+| --- | --- |
+| `flatpak list` | What is installed. `--app` shows only programs, without the runtimes |
+| `flatpak info ID` | Version, size, and which runtime it needs |
+| `flatpak remote-ls flathub` | Everything in this shop |
+| `sudo flatpak update` | New versions of all. With an ID, only of this one |
+| `sudo flatpak uninstall ID` | Remove. `--delete-data` also deletes its data in your home directory |
+| `sudo flatpak uninstall --unused` | Remove runtimes that nobody needs any more |
+| `sudo flatpak remote-delete flathub` | Forget the shop |
+
+**What is a runtime?** A large box with libraries that many programs share, for example the one of GNOME. So the first program loads much, and the second one little.
+
+**For all, or only for you?** Without an option, everything counts for the whole machine (`--system`, in `/var/lib/flatpak`). With `--user`, it goes into `~/.local/share/flatpak`, and you need no `sudo`. But then write `--user` with **every** command. A shop that was added with `--user` is not there for `--system`. This is a frequent trap.
+
+**What may the program do?** It runs in a sandbox, like a snap. `flatpak info --show-permissions ID` lists the doors that are open. `flatpak override --user --nofilesystem=home ID` closes one, here the way to your home directory, and `--filesystem=~/Pictures` opens another. `flatpak override --user --reset ID` takes your changes back.
+
+`apt` and `dnf` know nothing about Flatpak. So your update script needs one more line: `flatpak update -y`. (`-y` answers all questions with yes.)
+
+*Our practice machine cannot reach Flathub. We checked only that the command is there and how it fails without the network, so the rest follows the documentation.*
+
+### Your own key: sign and encrypt with GPG
+
+Above, you checked the signature of somebody else. Now the other side: you make a key, sign a file, and send a secret.
+
+**In plain words:** a key pair is an open padlock and its only key. You give the padlock to everybody (**public key**). Anybody can close a box with it, but only you can open it (**private key**). A signature works in the other direction: only you can make it, and everybody can check it.
+
+**1. Make the key.** `gpg --full-generate-key` asks for the kind (the default is good), the lifetime (one year is good, you can extend it), your name, your mail address, and a password for the key.
+
+```console
+$ gpg --list-keys
+pub   ed25519 2026-12-23 [SC] [expires: 2027-12-23]
+      CBCC03CC1FB6B43B3ECF2846C7DA3B27F93A0847
+uid           [ultimate] Mia <mia@lab.test>
+sub   cv25519 2026-12-23 [E] [expires: 2027-12-23]
+```
+
+| Part | Meaning |
+| --- | --- |
+| `pub`, `sub` | The main key and a second key that belongs to it. `ed25519` and `cv25519` are the kinds |
+| `[SC]`, `[E]` | What it is for: *sign* and *certify* (sign other keys), *encrypt* |
+| The long line | The **fingerprint**. It is the only real name of a key. Compare it by telephone |
+| `[ultimate]` | How much you trust it. For your own key, completely |
+
+**2. Exchange the public keys.** `gpg --armor --export mia@lab.test > mia.asc` writes yours into a file. `--armor` makes readable text of it. The other person runs `gpg --import mia.asc`.
+
+**3. Use them:**
+
+| Task | Command |
+| --- | --- |
+| Encrypt for Mia | `gpg -e -r mia@lab.test s.txt` makes `s.txt.gpg`. `-r` is the receiver. The original stays there! |
+| Decrypt | `gpg -d s.txt.gpg` prints it. `-o FILE` in front writes a file |
+| Encrypt with a password, without any keys | `gpg -c s.txt` (*symmetric*). Good for a backup |
+| Sign | `gpg --detach-sign --armor s.txt` makes `s.txt.asc`. The file itself is not changed |
+| Check | `gpg --verify s.txt.asc s.txt` |
+
+```console
+$ gpg --verify s.txt.asc s.txt
+gpg: Good signature from "Mia <mia@lab.test>" [ultimate]
+$ echo x >> s.txt
+$ gpg --verify s.txt.asc s.txt
+gpg: BAD signature from "Mia <mia@lab.test>" [ultimate]
+```
+
+(We left out the lines with the date and the key.) One more letter in the file, and the signature is bad.
+
+**4. If the key is lost or stolen.** You tell the world with a **revocation certificate**: "This key is no longer valid." gpg makes one together with the key, in `~/.gnupg/openpgp-revocs.d/`. Copy it to a safe place **now**, because you will need it when the machine is gone. Open the file and read it first: there is a colon in front of the important line, so that nobody uses it by mistake. Remove the colon, import the file, and give your public key to all again.
+
+**Where is everything?** In `~/.gnupg`. It must have mode 700, or gpg complains with `unsafe permissions`. The private keys are in `private-keys-v1.d`. For a backup: `gpg --export-secret-keys --armor mia@lab.test > secret.asc`, and guard this file well.
+
+**Why does it not ask for the password every time?** A small helper, `gpg-agent`, remembers it for 10 minutes. In `~/.gnupg/gpg-agent.conf`, `default-cache-ttl 60` makes it 60 seconds. `gpgconf --kill gpg-agent` makes it forget at once.
+
 ### When apt is stuck
 
 ```story
@@ -753,6 +852,18 @@ apt-cache policy NAME
 
 **A Python program as a service.** A virtual environment has its own Python in `DIR/bin/python`. Write the full path into `ExecStart=`, for example `/opt/shop/venv/bin/python /opt/shop/app.py`. You do not need `activate`: it only changes the `PATH` of your shell.
 
+**Three languages with their own package managers:**
+
+| Tool | Language | Where the things go |
+| --- | --- | --- |
+| `pip` | Python | Into the virtual environment |
+| `npm` | JavaScript | `npm install` puts them into `node_modules` of the project and writes the exact versions into `package-lock.json`. `npm ci` installs exactly these, good for servers. `npm audit` lists known holes |
+| `cargo` | Rust | `cargo install NAME` builds the program and puts it into `~/.cargo/bin` |
+
+All three have the same catch: `apt upgrade` does not know them. **You** must bring the security updates. And never run them with `sudo`, because each package may run its own code during the installation.
+
+**What is inside? The SBOM.** Every program is made of many foreign parts. In 2024, somebody hid a back door in `xz`, a small library that nearly every Linux uses. The first question on such a day is: "Where do we have it?" A **Software Bill of Materials** is the list of ingredients of a program or an image. Tools such as `syft` write it, and `grype` or `trivy` compare it with the list of known holes. What helps against such attacks (**supply chain**): few sources, signed packages, fixed versions.
+
 #### Build a program from its source
 
 Sometimes there is no package. Then you get the source, the text that programmers write, and turn it into a program. For the classic kind of project, there are three commands. In plain words: `configure` looks which tools and ingredients are in your kitchen and writes the recipe, `make` cooks, and `make install` carries the food to the table.
@@ -817,6 +928,49 @@ sudo cmake --install build
 ```
 
 `-S` is the directory with the source, and `-B` the one for the results. *We did not run `cmake`.*
+
+**A patch: only the difference.** Somebody sends you a repair for a program. It is a small text file that says "take this line away, put that one in". `diff -u` makes it, and `patch` (package `patch`) puts it in:
+
+```console
+$ diff -u old new > c.diff
+$ cat c.diff
+--- old	2026-12-23 16:45:41.697785955 +0000
++++ new	2026-12-23 16:45:41.699785955 +0000
+@@ -1,3 +1,3 @@
+ one
+-two
++TWO
+ three
+$ patch --dry-run work < c.diff
+checking file work
+$ patch work < c.diff
+patching file work
+```
+
+| Part | Meaning |
+| --- | --- |
+| `---`, `+++` | The old and the new file |
+| `@@ -1,3 +1,3 @@` | The place: from line 1, 3 lines, before and after |
+| `-`, `+`, a space | Take away, put in, stays (so that `patch` finds the place) |
+| `--dry-run` | Only try. Nothing is changed |
+| `patch -R` | Take the patch out again |
+
+For a whole tree, make it with `diff -ruN old-dir new-dir`. Go into the source directory and use `patch -p1 < c.diff`. `-p1` cuts off the first part of the path: `a/src/main.c` becomes `src/main.c`.
+
+If the place looks different, it fails, and you find the piece that did not fit in a `.rej` file:
+
+```console
+$ patch bad < c.diff
+patching file bad
+Hunk #1 FAILED at 1.
+1 out of 1 hunk FAILED -- saving rejects to file bad.rej
+$ ls bad*
+bad  bad.orig  bad.rej
+```
+
+`bad.orig` is the file before the patch. A *hunk* is one piece of the patch.
+
+**Copy, owner and mode in one step.** `sudo install -m 755 -o root -g root tool /usr/local/bin/` copies the file, gives it to root, and sets the mode. `install -d DIR` makes a directory. Many a `make install` uses exactly this.
 
 ### Red Hat systems
 

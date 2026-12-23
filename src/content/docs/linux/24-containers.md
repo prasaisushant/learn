@@ -345,6 +345,50 @@ HEALTHCHECK --interval=30s CMD curl -f http://localhost/health || exit 1
 
 *We did not run the Docker commands of this part.*
 
+**Bring your image to a registry.** `push` needs a name with the address of the registry, so give the image a second name first:
+
+```bash
+docker login registry.example.com
+docker tag myapp:1.0 registry.example.com/shop/myapp:1.0
+docker push registry.example.com/shop/myapp:1.0
+docker pull registry.example.com/shop/myapp:1.0        # on another machine
+docker image ls                                        # which images are here?
+```
+
+**Values for the program.** `-e LEVEL=debug` sets an environment variable, and `--env-file app.env` reads many from a file. `docker inspect web` prints everything about a container, and `-f` picks one value: `docker inspect -f '{{.State.Status}}' web`. `docker stats` shows CPU and memory of all containers, like `top`.
+
+**Clean up:**
+
+| Command | Deletes |
+| --- | --- |
+| `docker container prune` | All containers that have ended |
+| `docker image prune -a` | All images that no container uses |
+| `docker volume prune` | Volumes that nobody uses. **There may be data in them!** |
+| `docker system prune` | Ended containers, unused networks, and leftovers of builds |
+
+**The same with Podman.** Nearly every command is the same: write `podman` in place of `docker`. We tried this with a tiny image of our own, which contains only a small web server:
+
+```console
+$ sudo podman run -d --name web -p 8080:80 -e LEVEL=debug localhost/mini:1
+394385db25ec616507c3eb9994d7bf5d3c7387adb2717c6f4746f162cd9a979e
+$ sudo podman ps
+CONTAINER ID  IMAGE             COMMAND               CREATED        STATUS        PORTS                 NAMES
+394385db25ec  localhost/mini:1  httpd -f -p 80 -h...  3 seconds ago  Up 2 seconds  0.0.0.0:8080->80/tcp  web
+$ curl localhost:8080
+Hello from the container
+$ sudo podman exec web env
+PATH=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
+container=podman
+LEVEL=debug
+HOME=
+$ sudo podman inspect -f '{{.State.Status}}' web
+running
+```
+
+`0.0.0.0:8080->80/tcp` means: port 8080 on all addresses of the host leads to port 80 of the container. The variable `LEVEL` has arrived inside.
+
+`sudo podman stats --no-stream` prints one table and ends. Our small server used `262.1kB / 3.111GB` of memory: what it uses, and the limit. There was no limit, so this is the memory of the whole machine.
+
 ### Layers: which files it has
 
 ```scene
@@ -828,7 +872,44 @@ needs a profile. Do not turn the setting off for the whole machine.
 
 **What can "root" in a user namespace do?** Its rights count only for things that belong to its own namespace. So it may create more namespaces, set up its own network, and mount things inside. It may not mount a disk of the host. This is how a container without real root is built.
 
-**Quadlet for the whole system.** The file, for example `web.container`, is in `/etc/containers/systemd/`. After `sudo systemctl daemon-reload`, there is a `web.service`. `systemctl enable` fails, because the unit is generated. You do not need it: the part `[Install]` with `WantedBy=multi-user.target` in your file makes it start at the boot. *We did not run this.*
+**Quadlet for the whole system.** The file, for example `web.container`, is in `/etc/containers/systemd/`. After `sudo systemctl daemon-reload`, there is a `web.service`. `systemctl enable` fails, because the unit is generated. You do not need it: the part `[Install]` with `WantedBy=multi-user.target` in your file makes it start at the boot.
+
+A complete file, `/etc/containers/systemd/web.container`:
+
+```ini
+[Unit]
+Description=Web page in a container
+
+[Container]
+Image=localhost/mini:1
+PublishPort=8080:80
+Volume=/srv/www:/www:ro
+Environment=LEVEL=debug
+
+[Service]
+Restart=always
+
+[Install]
+WantedBy=multi-user.target
+```
+
+You know most parts from normal [units](/linux/07-systemd/). New is only `[Container]`. Its lines are the options of `podman run` with other names: `PublishPort` is `-p`, `Volume` is `-v`, and `Environment` is `-e`. On a system with SELinux, write `:ro,Z` at the volume, so that the files get the right label. We tried it:
+
+```console
+$ sudo systemctl daemon-reload
+$ sudo systemctl start web
+$ systemctl status web
+● web.service - Web page in a container
+     Loaded: loaded (/etc/containers/systemd/web.container; generated)
+     Active: active (running) since Wed 2026-12-23 17:13:27 UTC; 4s ago
+...
+$ curl localhost:8080
+From the host
+$ sudo systemctl enable web
+Failed to enable unit: Unit /run/systemd/generator/web.service is transient or generated
+```
+
+`generated` says that systemd made this unit from your file. The page came from `/srv/www` on the host. In `podman ps`, the container has the name `systemd-web`. If there is no `web.service` after `daemon-reload`, your file has a mistake, and `/usr/libexec/podman/quadlet -dryrun` says which one. The logs are where all logs are: `journalctl -u web`.
 
 ### How containers reach the network
 
@@ -868,6 +949,40 @@ In Kubernetes, all containers of a **Pod** share one network namespace. That is 
 ```json
 { "bip": "10.200.0.1/24", "default-address-pools": [ { "base": "10.201.0.0/16", "size": 24 } ] }
 ```
+
+**Containers that know each other's names.** A web application needs its database. On the standard network, a container can reach another one only by its address, and this changes. Make a network of your own. In it, the **name** of a container works like a name in DNS:
+
+```bash
+docker network create shop
+docker run -d --name db  --network shop postgres:18
+docker run -d --name web --network shop -p 8080:80 myapp:1.0     # reaches the database as "db"
+```
+
+The database has no `-p`, and this is right: only `web` must reach it, not the whole world.
+
+| Command | What it does |
+| --- | --- |
+| `docker network ls` | All networks |
+| `docker network inspect shop` | Who is in it, with which address |
+| `docker network connect shop old` | Bring a running container into it. `disconnect` takes it out |
+| `docker network rm shop` | Delete it, when it is empty |
+
+**The kinds of networks:**
+
+| Kind | In plain words |
+| --- | --- |
+| `bridge` | A switch in software on this host. The normal kind |
+| `host` | No network of its own. The container uses the one of the host |
+| `none` | No network at all |
+| `overlay` | One network over several hosts |
+| `macvlan` | The container gets its own MAC address and an address in your **real** network, like a machine on the same cable. The host itself cannot reach it. Many clouds and Wi-Fi networks do not allow it |
+| `ipvlan` | The same, but all share the MAC address of the card. Good if the switch allows only one |
+
+```bash
+docker network create -d macvlan --subnet 10.0.5.0/24 --gateway 10.0.5.1 -o parent=ens3 lan
+```
+
+*We did not run the commands with `docker` here, but we did the main part with Podman:* after `sudo podman network create shop`, and with two containers in this network, `sudo podman exec web wget -qO- http://db/` got the page of the other container by its name. `podman network inspect shop` showed the network `10.89.0.0/24` and `"dns_enabled": true`. This last value is the reason why the names work.
 
 ### Virtual machines on Linux: KVM, QEMU and libvirt
 
@@ -1076,6 +1191,34 @@ Never do this while the guest is running. Two systems that write to one disk des
 **Virtual machines in a virtual machine.** This is *nested virtualization*. The outer host must allow it: the module option `nested=1` of `kvm_intel` or `kvm_amd`, and for the guest a CPU mode that shows the needed flag, such as `host-passthrough`. Then `/proc/cpuinfo` in the guest contains `vmx` or `svm`.
 
 *We did not run the commands of this part.*
+
+**Which network does a guest get?** libvirt knows several kinds:
+
+| Kind | Who can reach the guest? |
+| --- | --- |
+| **NAT** (the network `default`) | The guest can go out. From outside, nobody comes in |
+| **Isolated** (host-only) | Only the host and the other guests |
+| **Routed** | Everybody, if the routers know the way to this network |
+| **Bridged** | The guest is in the real network, like a machine of its own. The host needs a bridge such as `br0`, and then `--network bridge=br0` |
+
+`virsh net-list --all` lists them, `virsh net-start default` starts one, `virsh net-autostart default` does it at each boot, and `virsh net-dumpxml default` shows the settings.
+
+**More CPUs or memory for a guest:**
+
+```bash
+virsh setvcpus web1 4 --config          # from the next start
+virsh setmem web1 4G --live             # now, up to the maximum
+virsh setmaxmem web1 8G --config        # the maximum itself. The guest must be off
+virsh domstats web1                     # what does it use?
+```
+
+`--live` counts now, `--config` for the next start. You can write both. The states in `virsh list --all` are `running`, `paused`, `shut off` and `crashed`.
+
+**A larger disk.** Switch the guest off, and remove its snapshots. Then `qemu-img resize disk.qcow2 +10G`. In the guest, make the partition and the filesystem larger ([growpart](/linux/09-storage/#partitions), then `resize2fs` or `xfs_growfs`). While the guest runs, use `virsh blockresize` instead. Never use `--shrink` without a backup: what is behind the new end is lost.
+
+**With windows.** `virt-manager` is the graphical program for all this. It can also manage a server far away: `virt-manager -c qemu+ssh://mia@host/system`. `virt-viewer web1` shows only the screen of one guest.
+
+*We did not run this part.*
 
 ## Worked example
 

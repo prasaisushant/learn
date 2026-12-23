@@ -252,6 +252,10 @@ export TMOUT
 
 `readonly` stops users from changing it in this shell. Why do this? Somebody goes to lunch and leaves a root shell open. Everybody who passes by can sit down and use it.
 
+**The opposite of a start file.** When a login shell ends, Bash reads `~/.bash_logout`. For example, it can clear the screen. Ubuntu puts such a file into each new home directory.
+
+**Change the language and the signs.** `localectl` shows the settings, and `sudo localectl set-locale LANG=en_US.UTF-8` changes them for everybody, from the next login.
+
 #### Where to set an environment variable
 
 | For whom | Where | Form |
@@ -435,6 +439,8 @@ copies the result back. A shell that you start from the editor is then not a roo
 
 **Compare two files.** `vimdiff A B` shows them side by side. `]c` jumps to the next difference and `[c` back to the previous one. `do` takes the text from the other side, and `dp` puts yours there. `:qa` closes both.
 
+**You landed in emacs?** This is another big editor. Ctrl+X Ctrl+S saves, and Ctrl+X Ctrl+C leaves. `export EDITOR=nano` decides which editor other programs open.
+
 ### Jobs: foreground and background
 
 Only one program can have your keyboard, just as only one guest can stand at the counter. The others may sit at the tables and go on eating:
@@ -587,6 +593,17 @@ For the last case, it is easier to give one of them another key: `set -g prefix 
 | Keep more lines to scroll back | `set -g history-limit 50000` in the same file. It counts for new panes |
 | Load this file without a restart | `tmux source-file ~/.tmux.conf` |
 
+**`screen`, the older brother of tmux.** You find it on old servers. The keys begin with Ctrl+A:
+
+| Command | Effect |
+| --- | --- |
+| `screen -S work` | A new session with the name `work` |
+| Ctrl+A, then `d` | Leave it. It goes on |
+| `screen -ls` | Which sessions are there? |
+| `screen -r work` | Come back |
+
+On Red Hat, it is only in EPEL. There, take `tmux`.
+
 ### When the terminal behaves strangely
 
 | What you see | Cause | Solution |
@@ -609,6 +626,31 @@ The package `ncurses-term` also brings many more names.
 **The whole desktop hangs.** Ctrl+Alt+F3 opens a text console with a login (F1 to F6 are possible). Log in there and end the program that hangs. Or restart the desktop with `sudo systemctl restart gdm`; this closes everything that is open. Ctrl+Alt+F1 or F2 brings you back.
 
 **Copy and paste in a terminal window.** Ctrl+C already has a job: it ends the program. So in most terminal windows on Linux, Ctrl+**Shift**+C copies and Ctrl+Shift+V pastes. Or select text with the mouse and paste it with the middle button.
+
+**`GrÃ¼n` instead of `Grün`.** The computer stores numbers, not letters. An **encoding** is the table between them. **UTF-8** is today's table for all languages of the world. It needs one byte for the simple letters and up to four for others. **ISO-8859-1** is an old table with only 256 signs, one byte each. If a program reads with the wrong table, you see such strange pairs.
+
+```console
+$ file -i l1.txt
+l1.txt: text/plain; charset=iso-8859-1
+$ iconv -f ISO-8859-1 -t UTF-8 l1.txt > u8.txt
+$ file -i u8.txt
+u8.txt: text/plain; charset=utf-8
+```
+
+`file -i` guesses the table. `iconv` translates: `-f` is *from*, and `-t` is *to*. Never write into the file that you read. `iconv -l` lists all tables.
+
+**A desktop far away.** Most servers need only SSH. If you really need the picture of a desktop, there are these ways:
+
+| Name | What it is |
+| --- | --- |
+| **VNC** | Sends pictures of the screen, port 5900 and up. Often without encryption, so put it into an SSH tunnel |
+| **RDP** | The way of Windows, TCP port 3389. New versions of GNOME offer it, too. Programs for you: Remmina, `xfreerdp` |
+| **SPICE** | For the screen of virtual machines, opened with `virt-viewer` |
+| `ssh -X` | Only single windows of old X11 programs, see the [SSH page](/linux/12-ssh/) |
+
+**X11 and Wayland.** With X11, each program can see the windows and the keys of all others. Wayland separates them. **Xwayland** lets old programs run in it. The settings of X11 are in `/etc/X11/xorg.conf.d/`, and usually nobody must touch them. RHEL 10 has no X.Org server any more.
+
+**Help for people who see, hear or move differently.** GNOME has a menu *Accessibility*: a screen reader (Orca), a magnifier, high contrast, a keyboard on the screen, and *sticky keys*, so that Ctrl and C can be pressed one after the other.
 
 ### Look at long output
 

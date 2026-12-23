@@ -449,6 +449,18 @@ The partition table has been altered.
 
 **An old mark that protects.** A disk with GPT has an MBR in its first sector, too. It contains only one entry, of the type `ee`, and this covers the whole disk. It is called the **protective MBR**. Old programs know nothing about GPT. They see this entry, think "full", and leave the disk alone.
 
+**The brother of `fdisk`: `gdisk`.** It is made for GPT and uses the same keys: `p` print, `n` new, `d` delete, `t` type, `w` write, `q` quit. The types are short codes:
+
+| Code | Type |
+| --- | --- |
+| `8300` | A normal Linux filesystem |
+| `8200` | Swap |
+| `8e00` | LVM |
+| `ef00` | The EFI partition |
+| `fd00` | Linux RAID |
+
+`sudo sgdisk -p /dev/sdb` prints the table in one command, good for scripts. (On old MBR disks, the type `fd` meant "Linux raid autodetect". Today, `mdadm` finds its members without it.)
+
 ### Filesystems: ext4 and XFS
 
 ```scene
@@ -539,6 +551,46 @@ log      =internal log           bsize=4096   blocks=16384, version=2
 **Must I defragment?** Normally not. ext4 and XFS look for a large free piece before they write, so files rarely fall into many parts. On an SSD, it helps almost nothing and wears out the disk. `sudo filefrag FILE` counts the pieces of one file. For the rare exception, there are `e4defrag` (ext4) and `xfs_fsr` (XFS).
 
 **Make an XFS near its final size.** XFS divides the disk into large blocks, the *allocation groups*. Their size is fixed by `mkfs`. When the filesystem grows, it gets **more** groups, not bigger ones. An image of 2 GB that grows to 20 TB then has thousands of tiny groups, and this is slow.
+
+**VFAT: the filesystem that everybody can read.** Windows, Mac, cameras and the firmware of your computer all know FAT. You need it for USB sticks and for the EFI partition. The tools are in the package `dosfstools`:
+
+```console
+$ sudo mkfs.vfat -F 32 -n USB /dev/loop0p2
+mkfs.fat 4.2 (2021-01-31)
+$ sudo blkid /dev/loop0p2
+/dev/loop0p2: LABEL_FATBOOT="USB" LABEL="USB" UUID="AF4E-03B3" BLOCK_SIZE="512" TYPE="vfat" PARTUUID="da08c95d-..."
+```
+
+`-F 32` is the kind (FAT32), and `-n` the name. The UUID is short, with only eight signs. The line in `/etc/fstab`:
+
+```text
+UUID=AF4E-03B3  /mnt/usb  vfat  defaults,uid=1000,umask=022  0  0
+```
+
+After `sudo systemctl daemon-reload` and `sudo mount /mnt/usb`, everything belongs to the user 1000:
+
+```console
+$ findmnt /mnt/usb
+TARGET   SOURCE       FSTYPE OPTIONS
+/mnt/usb /dev/loop0p2 vfat   rw,relatime,uid=1000,fmask=0022,dmask=0022,...
+```
+
+`umask` was split into `fmask` for files and `dmask` for directories. You can also set the two yourself.
+
+| | FAT32 | exFAT | ext4, XFS |
+| --- | --- | --- | --- |
+| Owners, modes, links | No | No | Yes |
+| Largest file | 4 GiB minus 1 byte | Very large | Very large |
+| Journal | No | No | Yes |
+| Create | `mkfs.vfat -F 32 -n NAME` | `mkfs.exfat -L NAME` | `mkfs.ext4`, `mkfs.xfs` |
+| Check | `fsck.vfat` | `fsck.exfat` | see the [repair section](/linux/25-storage-advanced/#repair-a-filesystem) |
+| Package | `dosfstools` | `exfatprogs` | already there |
+
+`sudo fatlabel DEVICE` shows the name of a FAT filesystem, and with a second word it changes it.
+
+**One program with several names.** `mkfs.ext4` is really `mke2fs -t ext4`. Its default values are in `/etc/mke2fs.conf`.
+
+**Is an XFS in many pieces?** `sudo xfs_db -r -c 'frag -f' DEVICE` prints a percentage. `xfs_db` looks deep into the structure, so always use `-r` (only read). `sudo xfs_fsr -v /srv/data` puts files together while the filesystem is in use.
 
 ### Mounting and fstab
 
@@ -693,6 +745,26 @@ sudo mount -o uid=anna,gid=anna,umask=022 /dev/sdc1 /mnt/usb
 `umask=022` takes the right to write away from the group and the others.
 
 **An ISO image** is a file that contains a whole CD or DVD. Its format, `iso9660`, can only be read. So it is always mounted read-only: `sudo mount -o loop,ro FILE.iso /mnt`. `loop` makes the file look like a disk.
+
+**The wish and the reality.** `/etc/fstab` says what **should** be mounted. What **is** mounted, the kernel knows. You read it in `/proc/mounts`. `/etc/mtab` is only a link to the same list, and `findmnt` prints it nicely.
+
+One more option: `nodiratime` writes no access time for directories. `noatime` already contains it.
+
+**Make an ISO image.** `mount` can open one, and `genisoimage` makes one (also known as `mkisofs`; a newer program is `xorriso`):
+
+```bash
+genisoimage -o out.iso -J -R -V LAB iso/
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-o out.iso` | The result |
+| `-R` | *Rock Ridge*: keep Linux names, owners and links |
+| `-J` | *Joliet*: long names for Windows |
+| `-V LAB` | The name of the disc |
+| `iso/` | The directory with the files |
+
+Without `-R` and `-J`, all names are cut to the old short form. Two more words you may read: **UDF** is the filesystem of DVDs, and **El Torito** is the standard that makes a disc bootable.
 
 ### LVM: a pool of space
 
@@ -901,6 +973,33 @@ LVM first asks `Are you sure you want to convert linear LV ... to raid1 ...? [y/
 
 **The power failed during `pvmove`.** Nothing is lost. `pvmove` copies piece by piece and notes how far it is. After the restart, `sudo pvmove` without a name goes on. `sudo pvmove --abort` gives up.
 
+**Count in pieces, not in megabytes.** LVM gives out space only in whole pieces, the **extents**. You choose their size when you make the group, and you can count in them:
+
+```console
+$ sudo vgcreate -s 16M vg1 /dev/loop1
+$ sudo lvcreate -l 10 -n lv1 vg1
+$ sudo lvs vg1
+  LV   VG  Attr       LSize
+  lv1  vg1 -wi-a----- 160.00m
+$ sudo vgs -o +vg_extent_size vg1
+  VG  #PV #LV #SN Attr   VSize   VFree   Ext
+  vg1   1   1   0 wz--n- 592.00m 432.00m 16.00m
+```
+
+| Option | Meaning |
+| --- | --- |
+| `vgcreate -s 16M` | Each piece is 16 MB. The default is 4 MB |
+| `lvcreate -l 10` | **Small** `l`: ten pieces. 10 × 16 MB = 160 MB |
+| `lvcreate -L 160M` | **Large** `L`: a size. It is rounded up to whole pieces |
+| `-l 50%VG` | Half of the whole group |
+| `-l 100%FREE` | All that is still free |
+| `lvextend -r -l +100%FREE vg1/lv1` | Grow by all that is free, with the filesystem |
+| `vgs -o +vg_extent_size` | Add the column `Ext` to the normal ones |
+
+We asked for a volume with 100 MB in this group. LVM answered `Rounding up size to full physical extent 112.00 MiB`, because 7 × 16 is 112.
+
+**`pvs` or `pvscan`?** `pvs`, `vgs` and `lvs` are for reading. `pvscan`, `vgscan` and `lvscan` look for LVM on the disks again, for example after you have connected one. The settings of LVM are in `/etc/lvm/lvm.conf`, and `sudo lvmconfig` prints them. There, a **filter** can tell LVM to leave some disks alone, for example those that belong to virtual machines. On Red Hat 9 and later, there is a list of allowed disks instead (`lvmdevices`).
+
 ### RAID in one table
 
 **RAID** joins several disks so that they work like one. There are two reasons: one disk may die without a stop, or many disks together are faster. The **level** says how the data is spread. Level 0 only makes it fast and large: if one disk dies, everything is gone, so take it only for data that you can lose. The [next page](/linux/25-storage-advanced/#raid-a-disk-dies) builds a RAID and lets a disk die.
@@ -985,6 +1084,16 @@ These three are often mixed up:
 | Backup | A separate copy with a history | Yes | Yes |
 
 A backup counts only when you have tested the restore.
+
+**`dd` copies a whole disk, byte by byte.** Three typical tasks:
+
+```bash
+sudo dd if=ubuntu.iso of=/dev/sdX bs=4M status=progress conv=fsync   # an image to a USB stick
+sudo dd if=/dev/sdX of=disk.img bs=4M status=progress                # a disk into a file
+sudo dd if=/dev/sdX of=mbr.bin bs=512 count=1                        # only the first sector
+```
+
+`if` is the input, `of` the output, `bs` the size of one piece, and `count` how many pieces. `status=progress` shows how far it is. `conv=fsync` waits at the end until everything is really on the disk. `dd` asks nothing, and a wrong letter behind `of=` destroys the wrong disk. So look with `lsblk` **directly before** the command: size, name, and nothing mounted.
 
 ## Worked example
 
