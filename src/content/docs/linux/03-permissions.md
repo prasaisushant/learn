@@ -463,6 +463,8 @@ drwxr-x--- root dev  lab-app
                       releases - Permission denied
 ```
 
+Each line is one part of the path, from `/` down to the file. The columns are the same as in `ls -l`: type and permissions, owner, group, name. To reach the file, alice needs `x` on **every** directory line.
+
 Run it with sudo to see the rest:
 
 ```console
@@ -550,6 +552,19 @@ Files are in
 10. A sudoers rule with the exact command and unit, a key limited to that account, and no wildcard in the rule.
 11. `AmbientCapabilities=CAP_NET_BIND_SERVICE` in the systemd unit, or socket activation, where systemd opens the port and passes it on. File capabilities also work but are lost when the binary is replaced.
 12. Groups for stable teams, ACLs for a few exceptions, separate machines or containers when teams do not trust each other.
+
+</details>
+
+### More practice: read the output
+
+1. `ls -l` shows `-rw-r-----+ 1 root dev`. What does the plus sign tell you, and what do you run?
+2. `drwxrwxrwt` on `/tmp`: what is the `t`?
+
+<details>
+<summary>Solutions</summary>
+
+1. There is an ACL. `getfacl FILE` shows it. The middle three letters are then the mask, not the rights of the group.
+2. The sticky bit. Everybody can create files, but only the owner can delete an own file.
 
 </details>
 

@@ -236,8 +236,12 @@ In an outage, restore service first. But save the evidence: copy logs, `ps`, `ss
 
 ### 7. Verify
 
-Use the command from step 1, from the user's side. Then ask whether the repair survives a
-restart of the service and a reboot.
+Use the command from step 1, from the user's side. "The service is running" is not a verification. "The user can order" is one. Then ask four questions:
+
+1. Does it survive a restart of the service?
+2. Does it survive a reboot? Is everything `enabled`, in `fstab`, in a file and not only in memory?
+3. Did the repair break something else? Look at the errors of the last 10 minutes: `journalctl -p err --since '10 min ago'`.
+4. Did I take back all temporary changes: debug logs, open firewall rules, `setenforce 0`?
 
 ### 8. A five-line incident review
 

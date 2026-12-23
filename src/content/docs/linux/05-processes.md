@@ -557,7 +557,18 @@ goes first. A real-time program with an endless loop can block a CPU, so use it 
 
 A process can do several things at once with **threads**. In plain words: processes are separate kitchens, and threads are several cooks in the same kitchen. They share the fridge (memory) and the tools (open files). This is fast, but one cook who sets fire to the kitchen ends the work of all.
 
-`ps -eLf` lists each thread. `LWP` is the number of the thread, and `NLWP` how many threads the process has. `/proc/PID/task` has one directory for each. For the kernel, threads and processes are the same kind of thing, a **task**. So threads count in the load and in task limits.
+```console
+$ ps -L -p "$(pidof rsyslogd)" -o pid,tid,nlwp,comm
+    PID     TID NLWP COMMAND
+   1217    1217    4 rsyslogd
+   1217    1283    4 in:imuxsock
+   1217    1284    4 in:imklog
+   1217    1286    4 rs:main Q:Reg
+```
+
+`-L` prints one line for each thread, and `-p` selects the process. `PID` is the process and is the same in all lines. `TID` is the number of the thread, and `NLWP` how many threads the process has: 4. The first thread always has the same number as the process. A program can give each thread its own name, which you see in the last column. Here `in:` marks threads that receive messages, and `rs:` one that writes them.
+
+`ps -eLf` lists the threads of all processes. There the number of the thread is called `LWP`. `/proc/PID/task` has one directory for each. For the kernel, threads and processes are the same kind of thing, a **task**. So threads count in the load and in task limits.
 
 ### /proc/PID: everything about one process
 

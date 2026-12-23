@@ -600,6 +600,19 @@ You need `sudo apt install mdadm quota`. Files are in
 
 </details>
 
+### More practice: read the output
+
+1. `/proc/mdstat` shows `[4/3] [UU_U]`. Which RAID levels could this be, and what do you do first?
+2. Your backup runs each night at 1:00. At 23:00 the disk dies. How much is lost, and what is the name of this number?
+
+<details>
+<summary>Solutions</summary>
+
+1. Four disks, one is missing. The data is there, so it can be RAID 5, 6 or 10. First check that the backup is good, and then replace the disk.
+2. 22 hours of work. The allowed value is called RPO.
+
+</details>
+
 ## Break-fix scenario
 
 Time limit: 20 minutes. Run `sudo ./break.sh` after `sudo ./setup.sh`.

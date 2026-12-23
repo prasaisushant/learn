@@ -569,12 +569,20 @@ server and no reply leaves, suspect the server's firewall or routing. So a captu
 ### Network namespaces
 
 A namespace is a separate copy of the network stack: interfaces, routes, firewall
-and sockets. Containers are built on it, and the lab uses it to create three
+and sockets. It is like a second machine that has only a network and nothing else. Containers are built on it, and the lab uses it to create three
 "machines" on one host.
 
-```bash
-sudo ip netns exec client ip route      # run a command inside the namespace
+```console
+$ sudo ip netns add demo
+$ ip netns list
+demo
+$ sudo ip netns exec demo ip -br addr
+lo               DOWN
+$ sudo ip netns exec demo ping -c 1 127.0.0.1
+ping: connect: Network is unreachable
 ```
+
+`ip netns exec demo COMMAND` runs a command inside the namespace. It is completely empty: it does not even have a working loopback. `sudo ip -n demo link set lo up` switches it on. For a connection to the outside, it needs a virtual cable, which the [section on bridges](#bridges-a-switch-in-software) builds. `sudo ip netns del demo` removes it.
 
 A Linux host forwards packets between interfaces only if
 `net.ipv4.ip_forward` is 1.
@@ -860,6 +868,23 @@ client 10.10.1.2 ---- 10.10.1.1 router 10.10.2.1 ---- 10.10.2.2 server
 10. Replies follow the default route and may leave through the other card. Reverse path filters or stateful firewalls then drop them. Use policy routing (`ip rule`).
 11. Rarely: bootstrapping before DNS exists, or a short test. It is easy to forget and hard to manage.
 12. `curl -v telnet://HOST:PORT`, or in Bash `timeout 3 bash -c '</dev/tcp/HOST/PORT' && echo open`.
+
+</details>
+
+### More practice: read the output
+
+1. How many addresses does `10.0.0.0/27` have, and which is the broadcast address?
+2. `ip neigh` shows `10.0.2.1 dev ens3 FAILED`, and this is your gateway. What follows?
+3. `dig` says `status: NOERROR` and `ANSWER: 0`. Does the name exist?
+4. `ss -tan` shows 900 connections in `CLOSE-WAIT`. Who is guilty?
+
+<details>
+<summary>Solutions</summary>
+
+1. 2 to the power of (32 − 27) = 32 addresses. The broadcast address is 10.0.0.31.
+2. Nobody answers to ARP for this address. No packet leaves your network. Check the cable, the VLAN, and whether the address of the gateway is correct.
+3. Yes, but not with this type of record. For example, it has only an IPv6 address: try `dig NAME AAAA`.
+4. The local program. The other side has closed, and the program does not close its side.
 
 </details>
 

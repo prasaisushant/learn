@@ -527,6 +527,19 @@ Files are in
 
 </details>
 
+### More practice: read the output
+
+1. `df -h /` says 100%, and `df -i /` says 12%. `sudo du -xsh /` finds only 40% of the space. What is your next command?
+2. `ls -l` shows `lrwxrwxrwx 1 root root 11 ... current -> releases/42`. Do the permissions `rwxrwxrwx` mean that everybody can change the target?
+
+<details>
+<summary>Solutions</summary>
+
+1. `sudo lsof +L1`, for deleted files that are still open. Then look under the mount points.
+2. No. The mode of a link is never used. The mode of the target counts.
+
+</details>
+
 ## Break-fix scenario
 
 Time limit: 20 minutes. Run `sudo ./break.sh` after `sudo ./setup.sh`.

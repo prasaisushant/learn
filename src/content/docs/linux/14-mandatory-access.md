@@ -188,21 +188,26 @@ If `auditd` is installed, it takes these messages, and `journalctl -k` stays emp
 Read it like a sentence: **profile** `lab-report`, running **comm** `lab-report`,
 tried to **open** the file **name** and wanted `r`. That is all you need for a rule.
 
-### Change a profile
+### Write or change a profile
 
-```bash
-sudo aa-complain /etc/apparmor.d/lab-report     # allow and log while you work
-sudo nano /etc/apparmor.d/lab-report
-sudo apparmor_parser -r /etc/apparmor.d/lab-report    # reload
-sudo aa-enforce /etc/apparmor.d/lab-report
-```
+Nobody writes a profile from memory. You let the program run, look at what it needs, and allow that.
 
-`aa-complain`, `aa-enforce` and `aa-logprof` come from the package
-`apparmor-utils`. `aa-logprof` reads the log and suggests rules. Read each
-suggestion before you accept it.
+1. **Start with a frame.** `sudo aa-genprof /path/to/program` creates a new profile, and then waits while you use the program in a second terminal. Or write the short form from above.
+2. **Complain mode:** it allows everything and logs what is missing.
 
-For profiles from a package, put your additions in `/etc/apparmor.d/local/NAME`,
-which updates do not overwrite.
+   ```console
+   $ sudo aa-complain /etc/apparmor.d/lab-report
+   Setting /etc/apparmor.d/lab-report to complain mode.
+   ```
+
+3. **Use the program completely:** start, reload, rotate its logs, all functions. What you do not try now will be missing later.
+4. **Read the log:** `sudo aa-logprof` goes through the messages and suggests a rule for each. Read each
+   suggestion before you accept it. It may suggest one exact file where you want `/var/lib/app/**`, or access to something that the program should not have.
+5. **Load it again** after each change by hand: `sudo apparmor_parser -r /etc/apparmor.d/lab-report`.
+6. **Switch it on:** `sudo aa-enforce /etc/apparmor.d/lab-report`, and watch the log for some days.
+
+The tools come from the package `apparmor-utils`. For profiles from a package, put your additions in `/etc/apparmor.d/local/NAME`,
+which updates do not overwrite. `sudo aa-disable /etc/apparmor.d/NAME` switches one profile off. This is better than switching off AppArmor.
 
 ### Ubuntu and user namespaces
 

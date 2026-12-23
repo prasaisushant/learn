@@ -170,8 +170,17 @@ configuration file, where a change is normal.
 
 ### Configuration files
 
-When you changed a configuration file and the new package also changes it, dpkg
-asks which to keep. Without a terminal, choose in advance:
+You changed `/etc/hello-lab.conf`. Then a new version of the package brings a new version of this file. Which one should win? dpkg does not know, so it asks:
+
+| Answer | Means |
+| --- | --- |
+| `N` (default) or `O` | Keep yours. The new one is saved beside it as `.dpkg-dist` |
+| `Y` or `I` | Take the new one. Yours is saved as `.dpkg-old` |
+| `D` | Show the difference |
+
+If you never changed the file, dpkg replaces it without a question.
+
+Without a terminal, for example in a script, choose in advance:
 
 ```console
 $ sudo apt-get install -y -o Dpkg::Options::=--force-confold hello-lab
@@ -180,7 +189,11 @@ $ ls /etc/hello-lab*
 /etc/hello-lab.conf.dpkg-dist
 ```
 
-Your file stays, and the new one is saved as `.dpkg-dist` for you to compare.
+`--force-confold` keeps the old one, and `--force-confnew` takes the new one. Your file stays here, and the new one is saved for you to compare: `diff -u /etc/hello-lab.conf /etc/hello-lab.conf.dpkg-dist`. After a large upgrade, search for such files, because they may contain new settings that you need:
+
+```bash
+sudo find /etc -name '*.dpkg-*' -o -name '*.ucf-*'
+```
 
 ### Which version wins
 
@@ -259,10 +272,9 @@ The program is old again, but its **data and configuration** are not. A new vers
 
 **"The following upgrades have been deferred due to phasing".** Ubuntu gives a new version first to a small part of all machines, and to more of them each day. If many report errors, it stops. So your machine waits some days for its turn. This is no error. Security updates are not phased.
 
-### History
+### History: what was installed, when, and by whom?
 
-`/var/log/apt/history.log` records each command and `/var/log/dpkg.log` records
-each step:
+This is the first place to look when something is broken "since this morning".
 
 ```console
 $ tail -5 /var/log/apt/history.log
@@ -273,10 +285,35 @@ Upgrade: hello-lab:amd64 (1.0, 2.0)
 End-Date: 2026-12-22  06:07:28
 ```
 
+| Line | Meaning |
+| --- | --- |
+| `Commandline` | What was typed. `/usr/bin/unattended-upgrade` means the automatic update |
+| `Requested-By` | The user behind `sudo`, with the number |
+| `Upgrade` | Package, and in the brackets the old and the new version. Other words are `Install`, `Remove`, `Purge`, `Downgrade` |
+
+`/var/log/dpkg.log` has one line for each step of each package:
+
+```console
+$ tail -3 /var/log/dpkg.log
+2026-12-23 03:15:54 status half-configured man-db:amd64 2.13.1-1build1
+2026-12-23 03:16:03 status installed man-db:amd64 2.13.1-1build1
+```
+
+If the last line for a package is not `installed`, the work was interrupted there. Older months are in `history.log.1.gz`, and `zgrep` searches in them.
+
 ### Snaps
 
-Snaps are separate packages with their own store, updates and confinement.
-`snap list` shows them, and `apt` does not manage their contents.
+A **snap** is a different kind of package. It contains the program **and** all its libraries, runs in a sandbox, and comes from a store of Canonical. This way the same package works on all versions of Ubuntu.
+
+| Command | Does |
+| --- | --- |
+| `snap list` | Shows installed snaps. A server may have none |
+| `snap install NAME`, `snap remove NAME` | Installs, removes |
+| `snap refresh --hold=72h NAME` | No update in the next 72 hours |
+| `snap revert NAME` | Back to the version before |
+| `snap logs NAME` | The log of its services |
+
+Three differences matter in daily work. Snaps update themselves, several times per day if needed. `apt` does not know them. And their files are elsewhere: programs in `/snap/bin`, data in `/var/snap/NAME`. Some names in `apt`, such as `firefox`, only install the snap.
 
 ### When apt is stuck
 
@@ -350,8 +387,11 @@ Reverse Depends:
   dracut-network
 ```
 
-`rdepends` looks in the other direction: who needs `curl`? Ask this before you remove something. `Recommends` are
-also installed by default. `--no-install-recommends` leaves them out, which is common in containers.
+`Depends` is required. `Recommends` is useful and installed by default. `Suggests` is only an idea, and it is not installed.
+
+`rdepends` looks in the other direction: who needs `curl`? Ask this before you remove something.
+
+`apt-get install --no-install-recommends NAME` leaves the recommended packages out, which is common in containers.
 `sudo apt-get -s remove NAME` (`-s` is simulate) shows what would happen, without doing it.
 
 ### Shared libraries

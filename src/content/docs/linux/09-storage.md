@@ -499,10 +499,18 @@ corruption.
 
 ### Read-only filesystems
 
-ext4 can switch to read-only when it finds an error, if mounted with
-`errors=remount-ro`. Ubuntu cloud images use that option for the root filesystem.
-Read `sudo dmesg` before you remount it as writable. The disk may be failing, and
-more writes can make the damage worse.
+A program says `Read-only file system`, although yesterday it could write. There are three possible reasons:
+
+| Reason | How to see it |
+| --- | --- |
+| The kernel changed it after an error | `sudo dmesg \| grep -iE 'remount\|I/O error\|EXT4-fs'` |
+| It was mounted like this | `findmnt -T PATH` shows `ro`, and `fstab` too |
+| Only this service sees it like this | `ProtectSystem=` in its unit. In your shell, you can write |
+
+The first one is the serious one. ext4 can switch to read-only when it finds an error, if mounted with
+`errors=remount-ro`. Ubuntu cloud images use that option for the root filesystem. It is a protection: if the catalogue is damaged, each new entry can make it worse.
+
+Do not just mount it as writable again. The disk may be failing. First read `dmesg`. If there are `I/O error` lines, the disk or the connection to it is the problem: save the data first. If there are none, unmount it and [check it](/linux/25-storage-advanced/#repair-a-filesystem). For the root filesystem, this means a restart, and `fsck` runs at boot.
 
 ### When a filesystem does not let go
 
@@ -609,6 +617,21 @@ The lab uses files as disks, through loop devices.
 10. For: snapshots, joining several disks, online growth. Against: cloud disks already grow and have snapshots, and another layer adds steps and mistakes.
 11. `/var` or `/var/log`, database data, and home directories, so that one cannot fill another.
 12. A snapshot is quick and local. A replica gives availability but copies mistakes as well. A backup is separate, has history, and counts only if a restore was tested.
+
+</details>
+
+### More practice: read the output
+
+1. `lsblk` shows `sdb` with 100G, no children and an empty `FSTYPE`. Can you format it?
+2. `sudo vgs` shows `VFree 0`, and `/srv` is full. What are your two choices?
+3. `df -h` shows `Size 171M` for a partition of 199M. Where is the rest?
+
+<details>
+<summary>Solutions</summary>
+
+1. Probably it is a new disk. But first check `sudo blkid /dev/sdb` and `sudo parted /dev/sdb print`, compare the size and the serial number, and ask.
+2. Add a disk to the group with `vgextend`, or take space from another volume. ext4 can only shrink unmounted, and XFS not at all.
+3. In the inodes, the journal and other structures of the filesystem. In addition, 5% of the space is reserved for root and missing in `Avail`.
 
 </details>
 

@@ -144,6 +144,14 @@ journalctl --list-boots | tail -3
 | Emergency mode | Press Enter for a shell, then `findmnt --verify` |
 | No shell at all | GRUB: `e`, add `rw init=/bin/bash`, Ctrl+X |
 
+### [Backups with restic](/linux/25-storage-advanced/#backups-the-copy-that-saves-you)
+
+| Task | Command |
+| --- | --- |
+| Back up, list | `restic backup DIR`, `restic snapshots` |
+| Restore to another place | `restic restore ID --target DIR` |
+| Test the repository | `restic check` |
+
 ### [RAID, snapshots and NFS](/linux/25-storage-advanced/)
 
 | Task | Command |

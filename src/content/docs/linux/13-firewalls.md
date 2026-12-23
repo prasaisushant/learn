@@ -337,14 +337,18 @@ sudo nft list set inet filter admin_nets
 
 ### Several chains on one hook
 
-This rule explains many mysteries. Different tables can each attach a chain to the
+This rule explains many mysteries. Imagine two guards behind each other at the same door, each with an own list. If the first one says "stay outside", you are outside. If the first one says "come in", you stand in front of the second one.
+
+Different tables can each attach a chain to the
 same hook, and the packet passes them in order of priority.
 
 - **drop** is final, at once.
 - **accept** ends only that chain. A later chain on the same hook can still drop the packet.
 
-So a packet needs an accept from every base chain. `iptables -L` shows only the
-iptables part. `nft list ruleset` shows all of it.
+So a packet needs an accept from every base chain. An example: ufw allows port 8080, but `/etc/nftables.conf` has its own table with `policy drop` and no rule for 8080. The port is closed, and `ufw status` looks correct.
+
+`iptables -L` shows only the
+iptables part. `nft list ruleset` shows all of it. Search in it for all lines with `hook input`: each one is a guard.
 
 ### ufw
 
@@ -565,6 +569,19 @@ It uses two namespaces, so your own firewall stays untouched.
 10. Keep a session open, schedule a rollback (`echo 'nft flush ruleset' | sudo at now + 5 minutes`, or `systemd-run --on-active=5min`), load the rules atomically, test with a new login, then cancel the rollback.
 11. Input drop, with accept for loopback, established and related, 80 and 443 from anywhere, 22 from the admin network, the exporter port from the monitoring host, and ICMP with a limit. Log drops at a limited rate.
 12. Both. The cloud rule stops traffic before it reaches the host. The host rule still protects against neighbours and mistakes in the cloud configuration.
+
+</details>
+
+### More practice: read the output
+
+1. In `iptables -L -n -v`, the policy line says `policy DROP 5120 packets`, and the number grows while a user tests. What do you know?
+2. The log shows `IN=eth0 OUT=docker0 ... DPT=80`. In which chain was the packet?
+
+<details>
+<summary>Solutions</summary>
+
+1. The packets arrive, but no rule fits. Add a rule, or find out why the existing one does not fit: interface, source or port.
+2. In `forward`, because both interfaces are filled. A rule in `INPUT` cannot help.
 
 </details>
 

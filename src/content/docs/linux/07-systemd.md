@@ -803,6 +803,21 @@ Files are in
 
 </details>
 
+### More practice: read the output
+
+1. `systemctl status app` shows `activating (auto-restart)` and `NRestarts=212`. What is going on, and where do you look?
+2. A unit has `Active: active (exited)`. Is it broken?
+3. `Loaded: loaded (/etc/systemd/system/nginx.service; enabled)`. The package update brought a new unit file, but it has no effect. Why?
+
+<details>
+<summary>Solutions</summary>
+
+1. The program ends again and again, and systemd starts it each time. Look at the log for the reason of **one** end: `journalctl -u app -n 50`.
+2. No. It is a `oneshot` unit with `RemainAfterExit=yes`. It did its work and ended with 0.
+3. A full copy in `/etc` hides the file of the package in `/usr/lib`. Remove the copy, and use a drop-in.
+
+</details>
+
 ## Break-fix scenario
 
 Time limit: 15 minutes. Run `sudo ./break.sh` after `sudo ./setup.sh`.

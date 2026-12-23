@@ -294,6 +294,16 @@ AllowGroups ssh-users
 Before you activate `AllowGroups`, put yourself into this group. Then `sudo sshd -t`, reload, and test with a
 **second** connection. The reasons are on the [SSH page](/linux/12-ssh/).
 
+What each line prevents:
+
+| Setting | Reason |
+| --- | --- |
+| `PermitRootLogin no` | Everybody logs in with an own name, so the log shows who it was |
+| `PasswordAuthentication no`, `KbdInteractiveAuthentication no` | No password can be guessed. Both are needed, because the second one is another way to ask for a password |
+| `X11Forwarding no` | A server needs no windows |
+| `MaxAuthTries 3` | Fewer attempts for each connection |
+| `AllowGroups ssh-users` | A new account cannot log in until somebody decides it |
+
 `fail2ban` reads the log and blocks addresses with many failures. With password logins turned off, it mainly keeps
 the log short:
 
@@ -307,6 +317,8 @@ Status for the jail: sshd
 `- Actions
    |- Currently banned:	0
 ```
+
+A **jail** is one rule for one service. `Currently failed` are addresses with some failures that are still counted, `Total failed` all since the start, and `Currently banned` the addresses that are blocked now. `sudo fail2ban-client set sshd unbanip ADDRESS` lets one in again, for example your own.
 
 ### 6. From user to root: the usual ways
 

@@ -589,6 +589,19 @@ Files are in
 
 </details>
 
+### More practice: read the output
+
+1. `strace` ends with `openat(AT_FDCWD, "/etc/app/key.pem", O_RDONLY) = -1 EACCES (Permission denied)`. What is your next command?
+2. `ls -l /proc/PID/fd` shows `0 -> /dev/pts/3`, and strace shows `read(0, `. What does the program want?
+
+<details>
+<summary>Solutions</summary>
+
+1. `namei -l /etc/app/key.pem`, to see the permissions of the file and of each directory. Then look for a denial of AppArmor or SELinux.
+2. It waits for input from your keyboard.
+
+</details>
+
 ## Break-fix scenario
 
 Time limit: 15 minutes. Run `sudo ./break.sh` after `sudo ./setup.sh`. Work as a normal

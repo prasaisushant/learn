@@ -407,6 +407,8 @@ check web2
 check db1
 ```
 
+`-n1` means one name for each run, so `echo check` ran three times. Without it, `xargs` puts as many names as possible into one run: `check web1 web2 db1`. If the name must stand in the middle of the command, use `-I{}`: `xargs -I{} cp {} /backup/` replaces `{}` with the name.
+
 It splits at spaces, so file names with spaces break:
 
 ```console

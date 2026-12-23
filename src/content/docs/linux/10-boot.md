@@ -393,6 +393,8 @@ Press Enter for system maintenance
 (or press Control-D to continue):
 ```
 
+The word in brackets is the result of one unit: `OK` worked, `TIME` waited until the time limit, `DEPEND` was not even tried, because something it needs had failed. So read upwards to the first line that is not `DEPEND`: that is the cause, and the rest follows from it. Here it is the `dev-d…` line, a device that never appeared. The 90 seconds are the normal limit for a device.
+
 The kernel and the initramfs worked, because systemd is printing. A device in fstab
 is missing.
 
@@ -486,6 +488,19 @@ Take a snapshot of the VM first, and open its **console**, not SSH. Files are in
 10. Reboot regularly in a planned way, in small batches, with checks after each. A reboot that is never tested is a risk that grows.
 11. Usually yes, with a service that requires the mount (`RequiresMountsFor=`). The machine stays reachable, and the application does not start without its data.
 12. A working serial or virtual console, a tested root or break-glass login, a rescue image, and documentation that does not live on that server.
+
+</details>
+
+### More practice: read the output
+
+1. `systemd-analyze blame` shows `apt-daily.service` with 40 seconds, but `critical-chain` does not contain it. Must you act?
+2. The last lines of `journalctl -b -1` are normal messages of a web server, and then nothing. What does this tell you?
+
+<details>
+<summary>Solutions</summary>
+
+1. No. It ran in parallel, and nothing waited for it.
+2. There was no orderly shutdown: power loss, a hard reset, or a crash. Look at the console, the hypervisor or the hardware log.
 
 </details>
 

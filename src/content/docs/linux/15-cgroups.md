@@ -222,8 +222,14 @@ A group is charged for the memory its processes allocate (`anon`), the files it 
 read or written that are still cached (`file`), and some kernel memory. The kernel
 can drop clean cache at any time. It cannot drop `anon` memory without swap.
 
-- **`memory.high`:** above this, the kernel slows the group down and reclaims memory hard. Nothing is killed.
-- **`memory.max`:** if reclaim cannot keep the group below this, the out-of-memory (OOM) killer ends a process **in this group**.
+This explains a frequent worry: "The container is at 95% of its limit!" If most of it is `file`, the program has only read files. When it needs memory, the cache goes. Look at `anon` in `memory.stat`, or at the *working set* in Kubernetes, which leaves out the old part of the cache.
+
+There are two limits, like the yellow and the red light:
+
+- **`memory.high`** (yellow): above this, the kernel slows the group down and reclaims memory hard. Nothing is killed. The service becomes slow, and you have time to react.
+- **`memory.max`** (red): if reclaim cannot keep the group below this, the out-of-memory (OOM) killer ends a process **in this group**. Others are not touched.
+
+A good practice is to set `MemoryHigh` about 10 to 20% below `MemoryMax`, and an alert on the counter `high` in `memory.events`.
 
 ### Reading `free`
 
@@ -234,9 +240,16 @@ Mem:            2966         523        1273           4        1350        2443
 Swap:              0           0           0
 ```
 
-`free` is memory that nothing uses, and a low value is normal. `buff/cache` is
-mostly file cache that can be given back. **`available`** estimates how much new
-programs could get without swapping. Watch that one.
+| Column | Meaning |
+| --- | --- |
+| `total` | All memory, in MB because of `-m`. `-h` chooses a good unit |
+| `used` | What cannot be given back at once |
+| `free` | Memory that nothing uses. A low value is normal |
+| `shared` | Files in memory (tmpfs) and shared memory |
+| `buff/cache` | Mostly file cache that can be given back |
+| **`available`** | How much new programs could get without swapping. **Watch this one** |
+
+In a container, `free` shows the numbers of the **host**, not your limit. The [Memory page](/linux/23-memory/) explains each number in depth.
 
 ### The OOM killer
 
@@ -375,6 +388,19 @@ Files are in
 10. Measure the peak under real load, add a margin, set `high` a little below `max`, alert on `memory.events`, and review it.
 11. Usually no. Give it a weight or a request, and leave out the quota, because throttling adds delay. Use a quota where fairness or cost requires a ceiling.
 12. Put limits on all applications, reserve memory for system services, protect SSH and the agent with a lower OOM score, and alert on memory pressure early.
+
+</details>
+
+### More practice: read the output
+
+1. `cpu.stat` shows `nr_periods 1000` and `nr_throttled 400`. What does it mean for users?
+2. `memory.events` shows `max 5312` and `oom_kill 0`. Is all well?
+
+<details>
+<summary>Solutions</summary>
+
+1. In 40% of the periods, the group had to stand still, up to about 100 ms each time. Response times jump. Raise or remove the quota.
+2. Not really. The group reaches its limit all the time, and the kernel throws the cache away again and again. It works, but slowly.
 
 </details>
 
