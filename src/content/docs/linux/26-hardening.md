@@ -478,7 +478,7 @@ The rules of `pam_access` are read from top to bottom, and the first match decid
 -:ALL:ALL
 ```
 
-The group `ops` may come from the internal network, root may work at the console and through cron, and everybody else is refused. (`+:(ops):...` with brackets means surely the group and not a user of this name.) The other way round, nobody could log in. Keep a root shell open while you test.
+The group `ops` may come from the internal network, root may work at the console and through cron, and everybody else is refused. (`+:(ops):...` with brackets means surely the group and not a user of this name.) The other way round, nobody could log in. Keep a root shell open while you test. The last line can also stop the cron jobs of all other users, for example of `www-data`. Add a line such as `+:www-data:cron crond` for each user whose jobs must run.
 
 **Good passwords: the strange minus sign.** In `/etc/security/pwquality.conf`:
 

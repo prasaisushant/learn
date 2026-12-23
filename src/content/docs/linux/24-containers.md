@@ -560,7 +560,7 @@ The columns are: `NS` the number of the namespace, `TYPE` its kind, `NPROCS` how
 { "log-driver": "json-file", "log-opts": { "max-size": "10m", "max-file": "3" } }
 ```
 
-Then restart Docker: `sudo systemctl restart docker` (this stops running containers for a moment). It counts only for containers that are created after that.
+Then restart Docker: `sudo systemctl restart docker` (careful: this stops running containers, and only those with a restart policy such as `--restart always` start again by themselves. The setting `"live-restore": true` in the same file keeps them running). It counts only for containers that are created after that.
 
 **Which mounts does it see?** `cat /proc/PID/mountinfo` shows the mounts as this process sees them. Does a new mount on the host appear in the container? This is called **propagation**: `shared` in both directions, `slave` only from the host into the container, `private` not at all.
 
