@@ -191,9 +191,13 @@ The most important lines: **Reference ID** (whom do I follow), **Stratum 4** (on
 
 **How many servers?** One: you must believe it. Two: if they differ, you do not know who is right. So **at least four**, or one own that asks four. Why four? With three, two can outvote a wrong one. The fourth keeps this majority if one fails.
 
+**The leap second:** now and then, one second is added to the world time. Some big services do not add it at once, but spread it over 24 hours (**leap smear**). During this day, they differ from the others by up to one second. So never mix both kinds in one list of servers.
+
 **In a company**, not every device asks the internet. Two to four own servers ask outside, and all others ask these. Only a few computers need UDP 123 through the firewall, all devices agree with each other, and the time goes on when the internet is down.
 
-**A very large difference:** a classic NTP program refuses to jump more than 1000 seconds (about 17 minutes): it believes that something is wrong, and stops. Then set the clock roughly by hand first (at Cisco `clock set 14:30:00 23 December 2026`). chrony also changes only slowly after the start, except when you tell it to jump: `sudo chronyc makestep`.
+**How does NTP correct a clock?** A small error: the clock runs a little faster or slower until it fits (**slew**). A large one: it jumps (**step**). A jump **back** is ugly: the same minute comes twice, logs and databases get a wrong order. **A very large difference:** a classic NTP program refuses to jump more than 1000 seconds (about 17 minutes): it believes that something is wrong, and stops. Then set the clock roughly by hand first (at Cisco `clock set 14:30:00 23 December 2026`). chrony also changes only slowly after the start, except when you tell it to jump: `sudo chronyc makestep`.
+
+**In a Windows domain,** the PCs take the time from a domain controller, and all domain controllers follow one of them, the one with the role **PDC emulator**. So give good servers from outside to **this** one. `w32tm /query /source` shows from where a computer takes its time, `w32tm /resync` asks again. And why does it matter so much? With more than 5 minutes of difference, Kerberos, the login of the domain, refuses.
 
 | | NTP | **PTP** (IEEE 1588) | **NTS** |
 | --- | --- | --- | --- |
@@ -207,6 +211,8 @@ The most important lines: **Reference ID** (whom do I follow), **Stratum 4** (on
 **PTP and the switches:** an ordinary switch lets a packet wait now longer, now shorter, and nobody measures it. A PTP switch helps in one of two ways. A **boundary clock** takes the time from above and is itself the clock for the devices below. A **transparent clock** writes into the packet how long it waited inside.
 
 Set devices to **UTC** where possible. Otherwise, one hour appears twice in the logs every autumn.
+
+**Does NTP know your time zone?** No. NTP always carries **UTC**. Each device adds its own time zone and summer time, only for showing. So if a device is wrong by *exactly* one or more hours, NTP works, and the **time zone** is set wrong. On Cisco: `clock timezone CET 1`, and `clock summer-time CEST recurring`.
 
 ### Values: SNMP
 
@@ -455,12 +461,15 @@ There are different kinds of monitoring:
 
 **95th percentile:** many providers bill like this. They take a value every 5 minutes, sort all of the month, throw away the highest 5 %, and the highest one left is the bill. So 36 hours of peaks per month cost nothing.
 
+Why does the provider agree to this? He must keep enough capacity for your **lasting** high use, and exactly this is what you pay. A short peak costs him little.
+
 **What do you watch?** For each device: reachable, CPU, memory, temperature. For each interface: state, load in both directions, **errors and drops**. For the way: latency, jitter, loss. For services: do DNS, DHCP and the web page answer correctly?
 
 **Good alarms:**
 
 - They need **action**. An alarm to which nobody reacts teaches everybody to ignore alarms (**alert fatigue**).
 - They wait a moment: "for 5 minutes above 90 %".
+- They have two limits, one for on and one for off (**hysteresis**): alarm at 80 %, all clear only below 70 %. Otherwise, a value that swings around 80 gives a hundred mails, "alarm, good, alarm, good".
 - They know dependencies: if the router is dead, not 200 alarms for everything behind it.
 - They say what to do: a link to the instructions.
 
@@ -498,9 +507,12 @@ R1(config)# snmp-server host 10.9.0.10 version 2c lab-read
 R1(config)# snmp-server enable traps
 ```
 
+**Do not send a trap for each PC that goes to sleep.** `no snmp trap link-status` on the ports of the users stops "port up, port down" for these ports. Keep it on for uplinks and servers.
+
 - `ntp server 10.9.0.10 prefer`: with several servers, this one is the first choice.
 - `logging source-interface Loopback0`: all messages leave with the **same** address, whichever way they take. Otherwise r1 appears in the log under several addresses. The same for traps: `snmp-server trap-source Loopback0`, and for time: `ntp source Loopback0`.
 - `snmp-server community lab-read RO 20`: the number at the end is an **access list**: only these managers may ask.
+- `snmp-server view SMALL iso included`, then `snmp-server view SMALL 1.3.6.1.2.1.4.21 excluded`: a **view** says which parts of the tree may be read. Here everything without the routing table, which can be huge and load the processor. Then bind it: `snmp-server community lab-read view SMALL RO 20`.
 
 - `logging trap LEVEL`: what goes to the **server**. It has nothing to do with SNMP traps. Default: informational (6).
 - `logging buffered`: how much stays in the memory of the device. `logging console` and `logging monitor`: what appears on the console, and on SSH (there you need `terminal monitor`).
@@ -517,6 +529,8 @@ R1(config)# snmp-server enable traps
   Two traps of another kind: IOS does **not** show SNMPv3 users in `show running-config` (use `show snmp user`), so they are missing in your backup. And the keys belong to the *engine ID* of this one device. After an exchange of the hardware, create the users again.
 
 - A router as a time server: `ntp master 3` (stratum 3).
+
+- Who may ask? `ntp access-group serve-only 20`: the addresses of list 20 may ask for the time, nothing more. `ntp access-group peer 10`: with these, we also set our own clock. As soon as one such line exists, all others get nothing.
 
 - NTP with a key, so that nobody gives you a false time:
 
@@ -583,6 +597,8 @@ R1(config-flow-monitor)# cache timeout active 60
 R1(config)# interface g0/0
 R1(config-if)# ip flow monitor MON1 input
 ```
+
+**Only one direction, please.** With `input` on **all** interfaces, each packet that passes is counted once. With `input` and `output` on all interfaces, it is counted twice, and your diagram shows double traffic.
 
 **Record:** which fields (`match` makes the flow, `collect` is counted). **Exporter:** where to. **Monitor:** joins both and holds the table. Without the last line on the interface, nothing is collected. Look: `show flow monitor MON1 cache`.
 

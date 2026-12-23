@@ -96,6 +96,8 @@ On the page before, a cable was cut, and the static routes on the other side did
 
 So routers talk to each other. "I am here, I have these networks, my cable to you is alive." If something breaks, they calculate new ways within seconds, and nobody gets up at night. The most common language for this inside a company is **OSPF** (Open Shortest Path First).
 
+The time from the change until all routers know it and agree again is called **convergence**. In this time, packets can get lost or run in circles, and users see a short break. Good protocols and good settings make it short.
+
 ## Objectives
 
 After this page you can:
@@ -223,6 +225,18 @@ The states on the way:
 | Loading | I fetch missing cards | |
 | **Full** | Same pile | Good |
 
+**The five kinds of OSPF packets.** Think of two people who compare their collections of cards:
+
+| Type | Name | In plain words |
+| --- | --- | --- |
+| 1 | **Hello** | "I am here." Finds neighbours and keeps them |
+| 2 | **DBD** (database description) | "This is the **list** of my cards" |
+| 3 | **LSR** (link state request) | "Please send me these three, I do not have them" |
+| 4 | **LSU** (link state update) | "Here they are." Carries the cards (LSAs) themselves |
+| 5 | **LSAck** (acknowledgment) | "Received, thank you" |
+
+Now the states read like a story: *ExStart* and *Exchange* use type 2, *Loading* uses types 3 and 4, and type 5 confirms.
+
 ```console
 $ sudo ./cli r1 -c "show ip ospf neighbor"
 
@@ -314,6 +328,8 @@ If the cable breaks **behind a switch**, the port stays up. Then only the dead t
 
 Why not simply very short Hellos? They cost work for the main processor, for each neighbour and each protocol. BFD is tiny, often runs in the hardware, and **one** BFD session serves OSPF, BGP and static routes together. On Cisco: at the port `bfd interval 300 min_rx 300 multiplier 3` (after 3 × 300 = 900 ms without a sign: dead), and under `router ospf 1` the line `bfd all-interfaces`. Too fast is bad, too: 3 × 50 ms is shorter than a short overload, and gives false alarms.
 
+**BFD gives false alarms?** Often the small packets only wait too long in a jam. Besides a longer time, you can give them priority with [QoS](/networking/39-qos-and-multicast/), let the hardware send them, or tell the router to wait before it trusts a flapping neighbour again (*dampening*).
+
 ### The designated router
 
 Ten routers on **one** switch would be 45 pairs that all exchange everything. So they elect a speaker, the **DR** (designated router), and a deputy, the **BDR**. All others (**DROther**) become Full only with these two. Between each other, they stay in 2-Way. The number of pairs falls from 45 to 17.
@@ -356,6 +372,14 @@ With 500 routers, the pile is big, and each broken cable makes all of them calcu
 - **Area 0** is the **backbone**. All other areas must touch it. If this is impossible for a while (two companies join), a **virtual link** connects a far area through another area: `area 10 virtual-link ROUTER-ID` on both border routers. Only as a temporary repair.
 - **ABR** (area border router): a router with ports in two areas.
 - **ASBR** (autonomous system boundary router): brings routes from other sources, such as static ones or BGP (**redistribution**).
+
+**How do you redistribute on Cisco?** Below `router ospf 1`:
+
+```text
+R3(config-router)# redistribute static subnets
+```
+
+`static` = the routes that I typed by hand. `subnets` = also networks that are smaller than the old classes; old versions leave them out without this word. The other routers then show `O E2 172.31.0.0/16 [110/20]`: **E2** = from outside, and **20** is the normal cost of such a route. (Not run by us.)
 
 ```mermaid
 flowchart TB
@@ -437,6 +461,7 @@ R1(config-if)# ip ospf authentication key-chain OSPF-KEYS
 
 - **RIP** sends its whole table every 30 seconds: version 1 by broadcast, version 2 to the group 224.0.0.9. RIPv2 knows masks, RIPv1 does not. Its old problem is **count to infinity**: two routers tell each other a dead route again and again, each time one step longer. Against it: **split horizon** (do not tell a neighbour what you learned from him), **poisoned** routes with metric 16 ("infinite"), and the **hold-down timer** (180 seconds: do not believe worse news about a lost route).
   Another trap is **auto-summary**: at the border of an old class network, RIP tells only the whole class, such as 172.16.0.0/16. If parts of it lie on two sides, packets go the wrong way. So on Cisco always: `router rip`, `version 2`, `no auto-summary`, `network 172.16.0.0`, `passive-interface g0/0`.
+  - **The four clocks of RIP:** *update* 30 s (send the table), *invalid* 180 s (no news: the route is marked `possibly down`, distance 16), *hold-down* 180 s (believe no worse news in this time), *flush* 240 s (delete the route; counted from the last news).
 - **EIGRP** remembers a second-best way in advance (**feasible successor**) and changes immediately. The best way is the **successor**. The condition: the neighbour's own distance must be smaller than my best distance, because then the way cannot lead back over me. The algorithm is called **DUAL**.
   - **Neighbours need** the same AS number, the same K values (weights for the metric), the same subnet and authentication. The timers may differ.
   - `show ip eigrp topology`: `P` (**passive**) is good: the route is calm. `A` (**active**) means that the router is searching. `FD` is my best distance. In `(3072/2816)`, the first number is my distance over this neighbour, the second the neighbour's own.
@@ -444,6 +469,19 @@ R1(config-if)# ip ospf authentication key-chain OSPF-KEYS
   - `variance 2` also uses ways that cost up to twice the best one, if they are feasible successors.
 - **IS-IS** thinks like OSPF: every router has the whole map and calculates the cheapest way. Its areas are called level 1 (inside) and level 2 (backbone). It does not need IP to talk, but runs directly on Ethernet, so the same instance carries IPv4 and IPv6. Large providers and data centres like it, because it is stable and simple to extend. In offices you hardly meet it.
 - **IGP** (interior gateway protocol) is the general word for protocols inside a company. BGP is an **EGP**, for between.
+
+**A small EIGRP configuration** (typical form, not run by us):
+
+```text
+R1(config)# router eigrp 100
+R1(config-router)# network 10.5.1.0 0.0.0.255
+R1(config-router)# network 10.0.0.0 0.0.0.3
+R1(config-router)# passive-interface g0/0
+R1(config-router)# no auto-summary
+R1# show ip eigrp neighbors
+```
+
+`100` = the AS number, equal on all neighbours. `network` with a wildcard mask, as with OSPF. `passive-interface`: no neighbours on the port of the PCs. **`no auto-summary`**: old versions announce only `10.0.0.0/8` at the border of a class. If parts of it lie on two sides, a router in the middle sends half of the packets to the wrong side.
 
 In FRR, RIP looks like this. `R(n)` is a normal RIP route, `Metric 2` means two steps, and `Time` is how long it stays valid without news:
 
@@ -480,20 +518,22 @@ R1(config-if)# ip ospf hello-interval 5
 | Command | Meaning |
 | --- | --- |
 | `router ospf 1` | 1 is the **process number**. It counts only on this router and need not be equal |
-| `network 10.1.0.0 0.0.0.255 area 0` | Switch on OSPF on **all ports whose address fits**. The second part is a [wildcard mask](/networking/04-subnetting/). It does not say which networks are announced: the mask of the port does |
+| `network 10.1.0.0 0.0.0.255 area 0` | Switches on OSPF on **all ports whose address fits**. The second part is a [wildcard mask](/networking/04-subnetting/). It does not say which networks are announced: the mask of the port does |
 | `ip ospf 1 area 0` on the port | The modern way |
 | `passive-interface default` | All ports silent, then open single ones |
-| `default-information originate` | Give your default route to all others. With `always`, even if you have none. The others see `O*E2 0.0.0.0/0 [110/1]`: the star means "candidate for the default route" |
+| `default-information originate` | Give your default route to all others. Without `always`, it disappears together with your own one. With `always`, you give it even if you have none. **Two exits:** `metric 10` at the main one, `metric 100` at the replacement: the smaller number wins. The others see `O*E2 0.0.0.0/0 [110/1]`: the star means "candidate for the default route" |
+
+**A loopback of 10.9.9.1/24 arrives at the neighbours as `/32`.** This is normal: OSPF announces a loopback as one single address. If you want the real mask, type `ip ospf network point-to-point` at the loopback.
 
 ```text
 R1# show ip ospf neighbor
 Neighbor ID     Pri   State           Dead Time   Address         Interface
-2.2.2.2           0   FULL/  -        00:00:35    10.0.12.2       GigabitEthernet0/1
+2.2.2.2           0   FULL/  -        00:00:17    10.0.12.2       GigabitEthernet0/1
 
 R1# show ip ospf interface brief
 Interface    PID   Area            IP Address/Mask    Cost  State Nbrs F/C
 Gi0/1        1     0               10.0.12.1/30       10    P2P   1/1
-Gi0/0        1     0               10.1.0.1/24        1     DR    0/0
+Gi0/0        1     0               10.1.0.1/24        100   DR    0/0
 ```
 
 `Nbrs F/C`: Full neighbours / all neighbours. Also: `show ip protocols` (router ID, networks, passive ports), `show ip ospf`, `show ip ospf database`, `show ip route ospf`, `clear ip ospf process`. With `point-to-point` there is no election, so the state is `FULL/  -` and `P2P`. On a normal Ethernet, you would read `FULL/DR`, `FULL/BDR` or `2WAY/DROTHER`.
@@ -529,7 +569,7 @@ O   2001:DB8:2::/64 [110/2]
 
 In place of the neighbour's address there is its **Interface ID**, the number of its port. The next hop is link-local.
 
-Two typical faults: (1) `%OSPFv3-4-NORTRID` in the log: no router ID, because the router has no IPv4 address. Cure: `router-id`. (2) No neighbour at all, although the ping to `fe80::2%g0/1` works: `show ipv6 ospf interface brief` does not list the port, because `ipv6 ospf 1 area 0` is missing there, or stands in another area.
+Two typical faults: (1) `%OSPFv3-4-NORTRID` in the log: no router ID, because the router has no IPv4 address. Cure: `router-id`. (2) No neighbour at all, although `ping fe80::2` works (the router asks `Output Interface:`; answer `GigabitEthernet0/1`, written out and without a space): `show ipv6 ospf interface brief` does not list the port, because `ipv6 ospf 1 area 0` is missing there, or stands in another area.
 
 ## Worked example
 
@@ -717,6 +757,10 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Cost changed only on one side.** The ways there and back are different.
 - **Mask instead of wildcard** in the `network` command.
 - **Redistribution in both directions** between two protocols, without filters. Loops. Two cures: give every redistributed route a **tag** and refuse this tag on the way back (`route-map`), or make the foreign routes less trusted than the original: `distance ospf external 130` is above RIP with 120. (You can change the distance of each protocol.)
+
+**The same number on two routers that are far apart.** Somebody copied a configuration, and now two routers have the router ID 1.1.1.1. They are no neighbours, so no log says "duplicate". But both write the card with the same name and overwrite each other, again and again. Routes of both places come and go, and SPF never rests. Compare `show ip ospf` on both, give one a new `router-id`, then `clear ip ospf process`.
+
+**Into EIGRP or RIP, a start value is needed.** `redistribute ospf 1` alone gives routes that count as unreachable, because the other protocol does not know what an OSPF cost means. So say it: `redistribute ospf 1 metric 1000000 10 255 1 1500` (bandwidth in kbit/s, delay, reliability, load, MTU), or once for all with `default-metric`.
 
 ## In production
 

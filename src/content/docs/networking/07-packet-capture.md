@@ -415,9 +415,13 @@ monitor capture CAP stop
 monitor capture CAP export flash:cap.pcap
 ```
 
-`CAP` is a name that you choose, `both` means both directions, `match` is the filter. Then copy the file with SCP and open it in Wireshark.
+`CAP` is a name that you choose, `both` means both directions, `match` is the filter. `flash:` is the storage inside the device. Then copy the file with SCP (copying files over SSH) and open it in Wireshark.
 
 A card normally takes only frames for its own MAC address. For listening, it is switched to **promiscuous mode**: take everything. tcpdump does this itself.
+
+**And Wi-Fi?** Promiscuous mode is not enough there. In normal mode (**managed**), the card gives you only your own traffic, already dressed up as Ethernet. To see what is really in the air (beacons, repeats, signal strength, frames of others), the card must go into **monitor mode**: it belongs to no network and only listens, on **one** channel. Not every card and driver can do it. A mirror port at the switch does not help here: a cable carries no radio frames.
+
+**Two cameras, one packet.** Sometimes you capture at both ends at the same time, to see where a packet gets lost. How do you find the same packet in both files? By the **sequence number** of TCP, or by the number in the field *Identification* of the IP header. Both stay the same on the way. For times, both clocks must be right ([NTP](/networking/24-monitoring/#time-ntp)). If they were not: take the handshake in both files as the common zero point.
 
 ### Is it allowed?
 

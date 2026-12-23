@@ -420,7 +420,22 @@ interface GigabitEthernet0/1
 | `log` | Report matches |
 | `in` / `out` | **Seen from the router:** in = the packet comes from the cable into the router |
 
+**No free number between two lines?** `ip access-list resequence HR 10 10` gives new numbers to list HR: start at 10, in steps of 10.
+
 One list per interface, per direction, per protocol (IPv4, IPv6). Packets that the router creates itself are not checked by an `out` list.
+
+**A list that does not exist blocks nothing.** Type `ip access-group OFICE in` with a typing error, and the router says nothing and lets **everything** through. The same with an empty list. As soon as the first line stands in it, the invisible "deny all" at the end is active, too. So after binding, always check with `show ip interface g0/1` **and** `show access-lists` that both names are the same.
+
+**A line only at certain times:**
+
+```text
+R1(config)# time-range WORK
+R1(config-time-range)# periodic weekdays 8:00 to 17:00
+R1(config)# ip access-list extended HR
+R1(config-ext-nacl)# permit tcp any host 10.2.0.10 eq 443 time-range WORK
+```
+
+The line counts only in this time, by the clock of the **router**. So it needs NTP and the right time zone. `show time-range` says whether it is active now. (Not run by us.)
 
 **Change single lines of a numbered list:** this also works, through the command for named lists. The number is then the name:
 
@@ -434,6 +449,15 @@ ip access-list standard 15
 
 **Other protocols by name:** besides `tcp`, `udp`, `icmp` and `ip`, there are `ospf`, `eigrp`, `gre` and `esp`. If you bind a list `in` at an interface with OSPF, you need `permit ospf any any`. Otherwise the invisible last line throws away the Hellos, and after 40 seconds the neighbour is gone.
 
+**ICMP has no ports.** There you write the kind of message:
+
+| Line | Meaning |
+| --- | --- |
+| `permit icmp any any echo-reply` | Answers to **our** pings may come in |
+| `deny icmp any any echo` | Pings from outside may not |
+| `permit icmp any any unreachable` | "Cannot be reached", and also "packet too big" of IPv4. Needed for the MTU |
+| `permit icmp any any time-exceeded` | The answers for traceroute |
+
 ```text
 R1# show ip access-lists
 Extended IP access list FROM-DMZ
@@ -445,6 +469,19 @@ Extended IP access list FROM-DMZ
 Number, rule, and **how often it matched**. `www` is the name for 80. `show ip interface GigabitEthernet0/1` shows which list is bound to an interface: `Inbound access list is FROM-DMZ`.
 
 **IPv6:** `ipv6 access-list NAME`, always extended and named, with prefix instead of wildcard, bound with `ipv6 traffic-filter NAME in`. Never block ICMPv6 completely. Before the last deny, Cisco adds two invisible permits for neighbour discovery. If you write your own `deny ipv6 any any`, they no longer work.
+
+In an IPv6 list, OSPF is written as a number: `permit 89 fe80::/10 any`. The neighbours speak from their link-local addresses.
+
+**The forgotten back door: SSH over IPv6.** `access-class` at the lines protects only IPv4. If the router also has an IPv6 address, everybody can try passwords there. So make a second list:
+
+```text
+R1(config)# ipv6 access-list VTY6
+R1(config-ipv6-acl)# permit ipv6 2001:db8:1:1::/64 any
+R1(config)# line vty 0 15
+R1(config-line)# ipv6 access-class VTY6 in
+```
+
+Only the management network `2001:db8:1:1::/64` may log in. Note the word order: for IPv6, it is `ipv6 access-class`, and at an interface `ipv6 traffic-filter`. (Not run by us.)
 
 ```text
 ipv6 access-list V6-IN
@@ -481,7 +518,7 @@ interface GigabitEthernet0/1
  zone-member security OUTSIDE
 ```
 
-Zones; what traffic (class map); what to do with it (policy map); from where to where (zone pair); which interface belongs where. Answers come back because of `inspect`. (Typical form, not run by us.)
+Zones; what traffic (class map; `match-any` = one of the lines must fit); what to do with it (policy map; `class-default` = everything else); from where to where (zone pair; `service-policy` binds the policy to it); which interface belongs where. Answers come back because of `inspect`. (Typical form, not run by us.)
 
 **Practise:** what does this list do, bound `in` on the interface of 10.1.0.0/24?
 
@@ -697,6 +734,10 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Review:** twice a year, delete rules with zero matches, after asking.
 - **Central management:** big companies manage hundreds of firewalls from one place, with objects (names) instead of addresses.
 - **High availability:** two firewalls share the connection table (`conntrackd`, state sync), so that a switch does not cut anything.
+
+**Objects and groups: one rule instead of 24.** 3 PCs, 4 servers and 2 ports are 3 × 4 × 2 = 24 single lines. With one group for the PCs, one for the servers and one for the ports, it is **one** (on Cisco IOS: `object-group network` and `object-group service`). The danger: the same group often stands in many rules. Add one address, and you open a door in **all** of them. So look first where the group is used.
+
+**Rules with names (FQDN objects):** "allow `updates.example.com`". The firewall asks DNS from time to time and filters by the addresses that **it** gets. With a CDN, the server may get other addresses than the firewall, and some connections fail for no visible reason. Cures: both use the same resolver, or you filter by the name inside the connection (SNI), or through a proxy.
 
 ## Oral questions
 

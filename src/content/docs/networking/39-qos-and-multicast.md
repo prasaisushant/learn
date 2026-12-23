@@ -164,6 +164,16 @@ The phone has a remedy against jitter: the **jitter buffer**. It collects packet
 2. **Mark:** write it on the packet, as early as possible, so that the others need not guess again.
 3. **Treat:** where there is a jam: which queue, how much, what is dropped? What **one** device does with a packet because of its mark is called **PHB** (per-hop behaviour). Per hop, because each router decides **for itself**. The mark is only a wish. The next company may ignore or overwrite it.
 
+**Two schools of QoS.** You may meet these names in an exam:
+
+| | **IntServ** | **DiffServ** |
+| --- | --- | --- |
+| Idea | Reserve a table: each conversation asks all routers on the way for bandwidth (protocol **RSVP**) | A few classes, like first and second class on a train. Each packet carries its class (DSCP) |
+| Promise | Firm, for each conversation | Better treatment, no promise for a single one |
+| Work for the routers | Remember every conversation: too much for big networks | Only some classes: works everywhere |
+
+Practically everybody uses **DiffServ**, and so does this page.
+
 ### Marking: DSCP
 
 In the IP header, there are 6 bits for the class: **DSCP**, values 0 to 63.
@@ -181,6 +191,8 @@ In the IP header, there are 6 bits for the class: **DSCP**, values 0 to 63.
 **AFxy:** x = class (4 is best), y = how early it is dropped (3 first). Value = 8x + 2y. AF41 = 8·4 + 2·1 = 34.
 
 At layer 2, there are 3 bits in the VLAN tag: **CoS** (802.1p), 0 to 7, voice 5. In wireless: **WMM** with four classes. From best to worst: **voice, video, best effort, background**. The access point chooses the class from the DSCP mark. If this translation is wrong, voice flies as normal data.
+
+**How can radio give priority?** Nobody hands out turns in the air. Each device waits a short fixed time plus a random time, then sends. WMM simply lets the voice class wait **shorter**. So it wins more often. Background data waits longest.
 
 In tcpdump you see the whole old byte `tos`. EF = 46 shifted by two bits = `0xb8`.
 
@@ -346,9 +358,27 @@ interface GigabitEthernet0/0
 | `service-policy WAN-OUT` | A policy inside another one: first shape everything, and inside this speed, voice goes first |
 | `service-policy output SHAPE-48M` | Bind it to the interface, outgoing |
 
+**The order counts.** The classes in a policy map are checked from top to bottom, and **the first one that fits wins**. So the special class (`VOICE`) stands above the general one. What fits nowhere lands in `class-default`.
+
 **What if there are too many calls?** Ten calls fit into the priority class, the eleventh is accepted, too. Then packets of **all eleven** are dropped, and all sound bad. So the phone system must **refuse** the eleventh: *call admission control* (CAC).
 
 `show policy-map interface GigabitEthernet0/0`: per class packets, bytes, drops, queue. Other words: `bandwidth percent 30` (guaranteed), `police 10000000` (hard limit), `random-detect` (WRED), `set dscp ef` (mark). On switches with IP phones: `auto qos voip cisco-phone` on the port, it makes everything at once. Or only `trust device cisco-phone` (Catalyst 9000; on very old switches `mls qos trust device cisco-phone`).
+
+**Marking looks like this.** It is done early, where the packets come in:
+
+```text
+class-map match-all VOICE-IN
+ match access-group name PHONES
+policy-map MARK
+ class VOICE-IN
+  set dscp ef
+ class class-default
+  set dscp default
+interface GigabitEthernet0/5
+ service-policy input MARK
+```
+
+`match access-group name PHONES`: what the access list PHONES permits. `set dscp ef`: write mark 46. `set dscp default`: write 0 on everything else, so nobody can give himself priority. `input`: we **mark** at the entrance, and we **queue** at the exit. (Typical form, not run by us.)
 
 ### Multicast
 
@@ -369,6 +399,8 @@ A television picture with 8 Mbit/s for 500 rooms: unicast 4 Gbit/s, multicast 8 
 | `232.0.0.0/8` | SSM (source-specific multicast): the receiver also names the **sender**. Nobody else can send into it, and no meeting point is needed |
 | `239.0.0.0/8` | Private, for your own use |
 | `ff00::/8` | IPv6 |
+
+**"My phone does not find the printer in the other VLAN."** Now you see why: printers and screens announce themselves by mDNS to 224.0.0.251, and this range is never routed. Cure: an **mDNS gateway** (reflector) on the router, switch or Wi-Fi controller (on Linux, the program Avahi can do it), plus a firewall rule only for the needed ports. See [page 22](/networking/22-dns-advanced/).
 
 **The MAC address** is calculated: `01:00:5e` plus the last 23 bits of the group. The calculation:
 

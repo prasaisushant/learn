@@ -221,9 +221,13 @@ Often everything still works "somehow", because both routers know the way. It be
 | Address may be the real one of a router | Yes | No | No |
 | Both work at the same time | No (several groups) | No (several groups) | **Yes**: different PCs get different MAC addresses for the same gateway |
 
+**Why not take 200 ms everywhere?** The change gets fast, but also nervous. If the processor is busy or a few Hellos are lost, the replacement believes "he is dead" and takes over, and a moment later gives back. 1 s and 3 s are a good middle. For more speed, take [BFD](/networking/15-ospf/).
+
 **Use both routers:** in VLAN 10, r1 is active, in VLAN 20, r2. Each is the replacement for the other. Remember [spanning tree](/networking/12-loops-and-bundles/): the root of a VLAN should be the active gateway of this VLAN, or traffic takes a detour. (Two switches that act as one with MLAG or vPC are an exception: both forward packets for the virtual MAC, active or not. So nothing has to cross the line between them.)
 
 **IPv6:** VRRP version 3 and HSRP version 2 can do it. Without them, IPv6 can also use several router advertisements with different preference, but the change is slower. With HSRP, the virtual address is link-local (`standby version 2`, `standby 1 ipv6 autoconfig`), and the active router announces it in its router advertisements.
+
+How slow is it without them? The PC notices a dead router only when its own questions stay without an answer (NUD, [page 13](/networking/13-ipv6/)), after some seconds up to half a minute. In the worst case, when the *router lifetime* ends: at Cisco 1800 seconds, so 30 minutes.
 
 In data centres with VXLAN, one uses an **anycast gateway**: all switches have the same gateway address at the same time. And the same **MAC address**. A virtual machine that moves to another rack keeps its gateway and its ARP entry, and the nearest switch routes at once. With HSRP on two central routers, traffic between two subnets in the same rack would go up and down again.
 
@@ -300,7 +304,7 @@ Vl10        10   110 P Active  local           10.1.0.3        10.1.0.1
 | Initial | Not started | The port is down |
 | Learn | Does not know the virtual address yet | `standby 10 ip` without an address, and nobody tells it |
 | Listen | Knows the address, hears the others | Normal for the **third** router. Only active and standby send messages |
-| Speak | Sends, takes part in the election | Hears no answers: other VLAN, group, version or password |
+| Speak | Sends, takes part in the election | Normal for only about 10 seconds. A router that hears nobody goes on to Standby and Active. If it always comes back to Speak: messages are lost, or the port goes up and down |
 | **Standby** | The replacement | Good |
 | **Active** | Does the work | **Active on both?** They do not hear each other: split brain |
 
@@ -314,7 +318,7 @@ Vl10               10  100 3609       Y  Backup  10.1.0.2        10.1.0.1
 
 `Pri`: priority. `Time`: after so many milliseconds without news, this router takes over (3 seconds + skew time). `Own`: `Y` if the virtual address is the real address of this router. Then its priority is always 255. `Pre`: preemption is on, as normal for VRRP. `State`: `Init` (port down), `Backup` or `Master`. `Master addr`: the real address of the master. `Group addr`: the virtual address.
 
-**A case:** R1 shows `Master`, `Master addr 10.1.0.2`. R2 also shows `Master`, with `Master addr 10.1.0.3`: itself. Both are master. The PCs jump between two MAC addresses. The routers do not hear each other: check with a ping from R1 to 10.1.0.3. If it fails: VLAN or trunk between them. If it works: group number, password or an access list that blocks protocol 112.
+**A case:** R1 shows `Master`, `Master addr 10.1.0.2`. R2 also shows `Master`, with `Master addr 10.1.0.3`: itself. Both are master. Both use the **same** virtual MAC address, so the PCs notice little. But the switches see this one address jump between two ports (`MACFLAP`). (In our lab, two MAC addresses answered, because `keepalived` normally uses the real addresses of the cards.) The routers do not hear each other: check with a ping from R1 to 10.1.0.3. If it fails: VLAN or trunk between them. If it works: group number, password or an access list that blocks protocol 112.
 
 ## Worked example
 
@@ -503,6 +507,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Load balancers:** two HAProxy machines with keepalived are a classic: [Load balancing](/networking/29-load-balancing/).
 - **Cloud:** load balancers and NAT gateways are redundant inside one zone or region. Read which one.
 - **Maintenance:** lower the priority first, watch the change, then work on the router.
+
+- **Exchange a whole core switch** (it is the active gateway and also the root of the spanning tree): prepare the new one on the table, without a cable, with VTP off or transparent. Check on the partner that all VLANs, trunks and routes are there. Then move **both** roles to the partner by priority, HSRP **and** the root, and test. Exchange the device, test, and move both roles back.
 
 ## Oral questions
 

@@ -238,9 +238,11 @@ The cheapest attack needs no technology. Exams ask for the names:
 | Name | What happens |
 | --- | --- |
 | **Phishing** | False mail with a link. **Spear phishing**: made for one person. **Vishing**: by phone. **Smishing**: by SMS. **Whaling**: aimed at the bosses ("big fish") |
+| **QR code phishing** (*quishing*) | A QR code on a poster, in a mail or glued over the real one leads to a false login page. The code **hides the address**. So look at the address that the phone shows, do not log in there, open the known page by hand, and report it |
 | **Shoulder surfing** | Look over the shoulder at the password |
 | **Dumpster diving** | Search the rubbish for papers |
 | **Tailgating** | Go through the door behind somebody. (Piggybacking: with his consent) |
+| **Baiting** | An infected USB stick lies in the car park, "Salaries 2026" is written on it. Somebody plugs it in out of curiosity. Give it to IT, never plug it in |
 | **Impersonation** | "I am from IT" |
 
 **How they get you:** hurry ("in ten minutes your account is closed"), fear, authority ("I am the director"), or your wish to help. When you feel one of these, **stop**. The answer is always the same: hang up, call back with a number that you **already know**, never read out a code, and report it.
@@ -269,7 +271,7 @@ interface GigabitEthernet0/5
 | `mac-address sticky` | Learn the first ones and write them into the configuration |
 | `violation ...` | What happens to the third one |
 
-Without the first line, IOS accepts the others without complaint, and **nothing is protected**. So always check `Port Security : Enabled`.
+Without the line `switchport port-security` alone, IOS accepts the others without complaint, and **nothing is protected**. So always check `Port Security : Enabled`. (And without `switchport mode access`, a dynamic port refuses port security.)
 
 | Violation | Drops the frames | Counts and reports | Closes the port |
 | --- | --- | --- | --- |
@@ -331,6 +333,8 @@ Total number of bindings: 1
 
 MAC, address, rest of the lease in seconds, how learned, VLAN, port.
 
+**After a restart, this table is empty.** The PCs keep their lease and do not ask again, so the switch knows nobody. DAI and IP source guard (they use this table, see below) then throw away honest PCs. So save the table: `ip dhcp snooping database flash:/snoop.db`. The switch reads it again when it starts.
+
 **The classic error:** the `trust` at the uplink is missing. Then nobody gets an address. Another one: the switch adds "option 82" (at which port the client is), and a DHCP server on a Cisco router refuses it: `no ip dhcp snooping information option`. Why does the router refuse it? A packet with option 82 should come from a relay, and then the field "address of the relay" (giaddr) is filled. Here it is still 0.0.0.0, and that looks forged. Two repairs: the line above **on the switch**, or on the router `ip dhcp relay information trust-all`.
 
 ### DAI: dynamic ARP inspection
@@ -367,6 +371,8 @@ interface GigabitEthernet0/5
 ```
 
 `device-role host`: there is a computer here, so no router advertisements. **Storm control:** if broadcasts take more than 5 % of the bandwidth, the switch blocks **all** broadcasts at this port, until there are fewer again. With `action shutdown` it closes the port instead. With two numbers, `storm-control broadcast level 5.00 3.00`: block above 5 %, let them in again below 3 %. Other traffic goes on.
+
+**RA guard has a brother.** A false **DHCPv6** server can give your PCs a false DNS server, and RA guard does not stop this. **DHCPv6 guard** does: server messages come in only at the port of the real server. It is the same idea as the trusted port of DHCP snooping.
 
 | Attack | Protection |
 | --- | --- |
@@ -426,6 +432,17 @@ sequenceDiagram
 
 Devices that cannot do it (printers) come in by **MAB**: MAC authentication bypass, only by MAC address, in a poor VLAN. How: the switch sends the MAC address to the RADIUS server **as user name and password**. The server has a list of the known printers and answers with the VLAN. Because everybody can copy a MAC address, this VLAN may reach only the print server.
 
+**How many devices may stand behind one port?** The switch must know this:
+
+| Mode | Who gets in |
+| --- | --- |
+| **single-host** | One device only |
+| **multi-domain** | One telephone and one PC, each must log in. Right for a desk with an IP phone |
+| **multi-auth** | Several devices, each must log in |
+| **multi-host** | The first one logs in, and **everybody behind it** gets in for free. The weak one |
+
+A detail with IP phones: the PC is pulled out of the phone, but the cable between phone and switch stays up. So how does the switch notice? A good phone tells it. Otherwise, let the session end after some silent minutes, or let it log in again regularly.
+
 ```text
 aaa new-model
 radius server RAD1
@@ -441,11 +458,23 @@ interface GigabitEthernet0/5
 
 Switch on AAA; describe the server with address, two ports and shared secret; ask this server for 802.1X; switch it on globally; and per port: open only after a success (`auto`), and play the role of the authenticator.
 
+`auto` is the important word. The normal value of a port is **`force-authorized`**: open for everybody, without a login! And `force-unauthorized` = always closed.
+
 **"RADIUS server is not responding", but ping works.** The server is there, but it throws the question away **without an answer**. Causes: the shared secret is not the same on both sides; the server does not know this switch (or it comes with another source address, then `ip radius source-interface`); other ports (old: 1645, 1646); a firewall; the service is stopped. The log of the server tells you which.
 
 **All servers dead?** Those who are already inside stay in until the next check. New ones do not get in. Decide **before**: *fail closed* = nobody gets in, safe, but nobody works. *Fail open* = into a poor emergency VLAN (Cisco: *critical authentication*).
 
+**Three rescue VLANs,** easy to mix up:
+
+| VLAN | When | Typical |
+| --- | --- | --- |
+| **Guest VLAN** | The device does not answer at all: it does not speak 802.1X | Visitor, only internet |
+| **Auth-fail VLAN** (restricted) | It tried, but the login was **refused** | Password run out: only the page for help |
+| **Critical VLAN** | **No server** answers | The most necessary things |
+
 **NAC** (network access control) goes further. It looks at the **condition** of the device (**posture assessment**): are the updates installed, is the virus scanner current, is the firewall on, is the disk encrypted, is there forbidden software? If not, it comes into a **quarantine network**, where it reaches only the update server. After the repair (*remediation*), it is checked again and let in.
+
+**How does the NAC throw somebody out who is already in?** Normally, the switch asks and the server answers. For this, the direction must turn: the server sends the switch a **CoA** (change of authorization): "put this port into another VLAN", or "let him log in again". The switch must expect it (`aaa server radius dynamic-author`, with address and shared secret of the server), and a firewall in between must let it through to the **switch**: UDP 3799 in the standard, 1700 at Cisco.
 
 ## AAA, RADIUS and TACACS+
 
@@ -454,6 +483,8 @@ Switch on AAA; describe the server with address, two ports and shared secret; as
 - **Authentication:** who are you?
 - **Authorization:** what may you do?
 - **Accounting:** what did you do?
+
+In the log, you can see all of it: `user=j.lee` is the name that was typed in (*identification*). Then comes the proof (authentication), then level 15 (authorization), then start, stop and each command (accounting).
 
 | | **RADIUS** | **TACACS+** |
 | --- | --- | --- |
@@ -539,6 +570,10 @@ sequenceDiagram
 | **OAuth 2.0** | **Permission**, not login: "this app may read my calendar", without giving it the password |
 | **OIDC** | Login, built on OAuth: "Sign in with ..." |
 | **SSO** (single sign-on) | Log in once, use everything. Kerberos, SAML and OIDC make it possible |
+
+**The false app: consent phishing.** A mail leads to the **real** login page. After the login, it asks: "The app *Mail Helper* wants to read your mail. Allow?" Who clicks yes gives the attacker an own token, without losing password or second factor. So changing the password may not help: you must **remove the app** and withdraw its token. Prevention: users may not allow unknown apps, an administrator decides, and somebody looks through the allowed apps regularly.
+
+**Locked in the directory, but still in the application?** After the login, each application runs its own session, and it ends only after its time. So when somebody leaves, end the sessions, too. Better: short sessions, and **SCIM**, a standard with which the directory creates and locks the account in every application by itself.
 
 SSO has two sides. Good: one password, one place to lock somebody out. Bad: **one stolen account opens everything**, and if the IdP is down, nobody can log in. So never without MFA.
 
@@ -702,7 +737,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Order of introduction:** first snooping only watching for some weeks, build the table, then DAI. 802.1X first in "monitor mode" (open, but logging).
+- **Order of introduction:** first snooping only watching for some weeks, build the table, then DAI. 802.1X in steps: (1) *monitor mode*: open, only logging; (2) make the list of devices for MAB; (3) a small test group; (4) *low-impact mode*: open, but a list allows only the necessary things before the login; (5) *closed mode*, floor by floor.
 - **Clouds and virtualization:** the platform checks source addresses. In VMware: "forged transmits" and "promiscuous mode" on "reject".
 - **Containers** in the same bridge network of Docker can attack each other in this way. Take away the right `NET_RAW`.
 - **Private VLANs / client isolation:** devices in the same network may only talk to the gateway. Standard in hotels.

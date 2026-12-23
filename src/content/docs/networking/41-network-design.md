@@ -195,7 +195,7 @@ s2 -- l2
 s2 -- l3
 ```
 
-In an office, traffic goes up and down (**north-south**). In a data centre, servers talk mostly to each other (**east-west**). For this, there is **spine-leaf**: Why has this grown so much? One web page today is made by twenty small services on twenty virtual machines, and they all ask each other.
+In an office, traffic goes up and down (**north-south**). In a data centre, servers talk mostly to each other (**east-west**). Why has this grown so much? One web page today is made by twenty small services on twenty virtual machines, and they all ask each other. For this, there is **spine-leaf**:
 
 ```mermaid
 flowchart TB
@@ -230,11 +230,14 @@ One box is everything: router, switch, access point, firewall, DHCP. Good enough
 | Kind | Good | Bad |
 | --- | --- | --- |
 | **Leased line**, Ethernet line | Guaranteed, private | Expensive |
+| **Dark fibre** | You rent the bare glass. Your own optics, so you choose the speed and change it when you want | You must watch and repair your side yourself. Not available everywhere |
 | **MPLS** L3VPN | Any place with any place, QoS, contract | Expensive, slow to order, not encrypted |
 | **Internet + VPN** | Cheap, everywhere, fast | No guarantee |
 | **LTE/5G** | In a day, good reserve | Changing quality, volume |
 | **Satellite** | Everywhere. Low orbit about 40 ms, geostationary **over 500 ms** | Weather |
 | **Direct Connect** | Into the [cloud](/networking/38-cloud-networking/) | Only there |
+
+**Dark or lit?** With **dark** fibre, no light comes from the provider: you bring it. With a **lit** service, his devices stand at both ends, he watches them, and he sells you a fixed bandwidth with a contract. More speed is then a new order.
 
 Connection to the provider:
 

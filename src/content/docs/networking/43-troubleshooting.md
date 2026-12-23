@@ -199,6 +199,16 @@ Trap in the exam: "What do you do **next**?" Look for which step has just been f
 | **Compare** (spot the difference) | What is different at the computer where it works? | A colleague beside you has no problem |
 | **Swap** | Other cable, other port, other computer | Suspicion of hardware |
 
+**The classic order of pings.** Each step adds one more part. The first one that fails shows you where to look:
+
+| Step | `ping` to | If it works, this is good |
+| --- | --- | --- |
+| 1 | `127.0.0.1` | The network software of this computer |
+| 2 | The own address, for example 192.168.1.20 | The card and its IP settings. Nothing leaves the computer yet |
+| 3 | The gateway, for example 192.168.1.1 | Cable or Wi-Fi, switch, VLAN |
+| 4 | An address outside, for example 1.1.1.1 | Router, provider, NAT |
+| 5 | A name, for example `example.com` | DNS |
+
 **Three questions narrow it down more than any tool:**
 
 1. **Who?** Only one person, a room, a building, everybody? One person: the computer or its cable. One room: the switch or the VLAN. Everybody: router, server, provider.
@@ -269,8 +279,9 @@ curl -v https://www.example.com
 | Show addresses | `ip addr` | `ipconfig`, `ipconfig /all` | `ifconfig` |
 | New DHCP lease | `networkctl renew IF` | `ipconfig /release`, then `ipconfig /renew` | `sudo ipconfig set en0 DHCP` |
 | Routing table | `ip route` | `route print`, `netstat -r` | `netstat -rn` |
+| Add a route | `sudo ip route add 10.20.0.0/16 via 192.168.1.254` | `route -p add 10.20.0.0 mask 255.255.0.0 192.168.1.254` | `sudo route add 10.20.0.0/16 192.168.1.254` |
 | Neighbours (ARP) | `ip neigh` | `arp -a` | `arp -a` |
-| Reach a target | `ping -c 4 HOST` | `ping HOST` (4 times), `ping -t` (endless) | `ping -c 4 HOST` |
+| Reach a target | `ping -c 4 HOST` | `ping HOST` (4 times), `ping -n 10 HOST` (10 times), `ping -t` (endless) | `ping -c 4 HOST` |
 | Way to the target | `traceroute`, `mtr`, `tracepath` | `tracert`, `pathping` | `traceroute` |
 | Ask DNS | `dig`, `nslookup`, `resolvectl` | `nslookup`, `Resolve-DnsName` | `dig`, `nslookup` |
 | Empty the DNS cache | `resolvectl flush-caches` | `ipconfig /flushdns` | `sudo dscacheutil -flushcache` and `sudo killall -HUP mDNSResponder` |
@@ -281,6 +292,8 @@ curl -v https://www.example.com
 | Name of the computer | `hostname` | `hostname` | `hostname` |
 | Wi-Fi | `iw dev`, `nmcli dev wifi` | `netsh wlan show interfaces` | Option key and click on the Wi-Fi symbol |
 
+Two traps in this table. On Windows, the number of pings is **`-n`**; on Linux it is `-c`, and `-n` means "no names" there. And `route -p`: without the `-p` (*persistent*), the Windows route is gone after a restart. The command needs a window as administrator. `route delete 10.20.0.0` removes it.
+
 (`lsof -i` lists the programs that have network connections open, `-i` = internet.)
 
 **More about Windows,** because A+ and Network+ ask for it:
@@ -288,11 +301,12 @@ curl -v https://www.example.com
 - **`ipconfig`**: address, mask, gateway. **`/all`** adds the MAC address ("Physical Address"), the DHCP server, the lease times and the DNS servers.
 - **`tracert -d`**: without looking up names, faster. **`pathping`**: first the way, then some minutes of measuring loss at each hop (like `mtr`).
 - **`netstat`**: `-a` all, `-n` numbers instead of names, `-o` process number, `-b` program name (as administrator), `-e` statistics of the interface, `-r` routes.
+- **From the port to the program** on Windows, in two steps: `netstat -ano | findstr :80` finds the line, and the last number in it is the process number (PID), for example 8816. Then `tasklist /FI "PID eq 8816"` names the program. With the mouse: Task Manager, *Details*, column *PID*.
 - **`nslookup NAME SERVER`**: ask a certain DNS server. `nslookup -type=mx example.com`: another record type.
 - **`netsh interface ip show config`**: settings. `netsh winsock reset` and `netsh int ip reset`: repair the network software of Windows, then restart.
 - **`net use`**: network drives. `net use Z: \\server\share /persistent:yes` connects one, also after a restart. `net use Z: /delete` removes it. Names with `$` at the end are **administrative shares** (`\\fs1\C$`, `ADMIN$`): Windows makes them by itself, they are hidden, and only administrators get in. More in [files and shares](/networking/25-mail-and-files/).
 - **Proxy:** ping and `nslookup` work, but **no page opens**? Look at *Settings*, *Network & internet*, *Proxy*, and at `netsh winhttp show proxy`. Firefox can have its own setting, so it may work where Edge fails. ([More](/networking/26-http/))
-- **Two connections, the wrong one is used** (cable and Wi-Fi): Windows takes the one with the smaller metric. `Get-NetIPInterface` shows it, `Set-NetIPInterface -InterfaceAlias "Wi-Fi" -InterfaceMetric 50` changes it (PowerShell as administrator).
+- **Two connections, the wrong one is used** (cable and Wi-Fi): Windows takes the one with the smaller metric. It calculates this itself from the speed, so a fast cable normally wins against Wi-Fi. `Get-NetIPInterface` shows it, `Set-NetIPInterface -InterfaceAlias "Wi-Fi" -InterfaceMetric 50` changes it (PowerShell as administrator).
 - **`gpresult /r`**: which group policies apply (perhaps one that sets a proxy).
 - **Network reset** in the settings: throws all network settings away. Last resort.
 - **Network profile:** Windows sorts each network as **public**, **private** or **domain**. This chooses the rules of the [firewall](/networking/30-firewalls-and-acls/), and whether others can see your computer. **Wrongly public:** the internet works, but shares and printers do not, and nobody can ping this computer. Change it: *Settings*, *Network & internet*, click on the connection, *Private network*. In PowerShell: `Get-NetConnectionProfile`.
@@ -354,7 +368,7 @@ Packet sent with the DF bit set
 Success rate is 100 percent (100/100), round-trip min/avg/max = 1/2/4 ms
 ```
 
-(Typical form, example values, not run by us.) In square brackets stands what counts if you press only Enter. **Three answers matter:** the number (100 finds small losses), the source (tests the way back), and size 1500 with **DF = yes** (tests the MTU: with a tunnel on the way, you get `M` or `.`). In one line, the same: `ping 10.2.0.10 source 10.1.0.1 repeat 100 size 1500 df-bit`.
+(Typical form, example values, not run by us.) In square brackets stands what counts if you press only Enter. **Three answers matter:** the number (100 finds small losses), the source (tests the way back), and size 1500 with **DF = yes** (tests the MTU: with a tunnel on the way, you get `M` or `.`). The rest you skip with Enter: *validate* and *data pattern* check the content, *Loose, Strict, Record ...* are old IP options, *Sweep range* tries many sizes one after the other. In one line, the same: `ping 10.2.0.10 source 10.1.0.1 repeat 100 size 1500 df-bit`.
 
 `traceroute` and Enter asks in the same way: target, source, numeric display (no names, faster), timeout, probe count, first and last TTL, port.
 
@@ -402,6 +416,8 @@ Stop a running command: **Ctrl+Shift+6**.
 | Good for 90 metres, bad for 130 | Copper: 100 metres maximum | Switch in between, or fibre |
 | Problems beside the lift or lamps | Electromagnetic interference (EMI) | Shielded cable, other way, fibre |
 | Cable in the ceiling melts or smokes in a fire test | Not **plenum** rated | Plenum cable in air spaces |
+
+**The laptop loses its network after each pause?** On Windows, open the *Device Manager*, your network card, tab *Power Management*, and clear "Allow the computer to turn off this device to save power". In the tab *Driver*, you can update the driver, or go back to the old one if the trouble began after an update.
 
 **How is it on Linux?** `ip -s link show eth0` shows errors and drops, `sudo ethtool eth0` speed and duplex, `sudo ethtool -S eth0` all counters of the card, `sudo ethtool -m eth0` the light level of a transceiver. Counters count since the start. So look **twice**: does it rise **now**?
 

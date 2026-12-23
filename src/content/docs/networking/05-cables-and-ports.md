@@ -157,15 +157,22 @@ The normal network cable has eight thin wires, twisted in four pairs. Why twiste
 
 **100 metres** is the limit for copper in total: 90 m in the wall and 10 m for the short cables at both ends. Behind that, the signal is too weak. This loss over distance is called **attenuation**.
 
+**The weakest part decides.** Cable, socket, patch panel and patch cord make one chain. A fine Cat 6A cable on an old Cat 5e panel is a Cat 5e line. So buy and check **all** parts in the same category.
+
 | Word | Meaning |
 | --- | --- |
 | **UTP** | Unshielded twisted pair. Cheap, light, normal in offices |
 | **STP**, FTP | Shielded, with metal foil or mesh. For places with strong disturbance: factories, lifts, next to power cables. The shield must be earthed |
 | **Plenum** | The jacket gives little and less poisonous smoke in a fire. Required in the space above ceilings and under floors where air for the building flows. Normal cable (PVC, "non-plenum") is forbidden there in many countries |
+| **Riser** (CMR) | A jacket that stops a fire from climbing from floor to floor. The minimum for vertical shafts without moving air. The order from strict to normal: plenum (CMP), riser (CMR), general purpose (CM). The stricter one may always replace the other, never the opposite |
 | **Direct burial** | With a jacket against water, for the ground outside |
 | **Solid / stranded** | Solid: one thick wire per core. Less loss, so for long fixed cables in the wall. Stranded: many thin ones, flexible, but more loss, so only for short patch cables |
 | **Crosstalk** | One pair disturbs its neighbour. Typical cause: too much of the twist was opened at the plug |
 | **Alien crosstalk** | Two neighbouring *cables* disturb each other. It limits 10 Gbit/s over copper. Cat 6A keeps more distance or has a shield, and bundles should not be tied too tightly |
+
+**Why does alien crosstalk hurt 10 Gbit/s and hardly 1 Gbit/s?** 10 Gbit/s uses much higher frequencies (a Cat 6A cable is tested up to 500 MHz, 1 Gbit/s stays under about 100 MHz), and the signal has little reserve. The chip in the card can calculate away the disturbance of its **own** four pairs, because it knows what it sends there. It knows nothing about the neighbour cable.
+
+**Lay it gently.** Do not bend a copper cable tighter than about **4 times** its thickness, and fibre not tighter than about 10 times. A sharp bend moves the pairs apart: loss and reflections. Keep away from power cables, and if you must cross one, cross at a right angle.
 
 ### The plug: RJ45, T568A and T568B
 
@@ -200,7 +207,7 @@ Only orange and green are exchanged. It does not matter which one you use, but *
 
 10 and 100 Mbit/s use only the pairs on pins 1-2 and 3-6. **1 Gbit/s needs all four pairs.** So a cable with one broken wire on pins 4, 5, 7 or 8 still works, but only with 100 Mbit/s. This explains many "slow" computers. With 1 Gbit/s, each pair even sends in both directions at the same time.
 
-**A nasty fault: the split pair.** All pins are connected one to one, but the pins 3 and 6 use wires from two *different* twisted pairs. A simple tester says "good", because the current flows. But the twist does not help, so there is much crosstalk. Only a **certifier** finds it. Follow the colours of T568A or B, and it does not happen.
+**A nasty fault: the split pair.** All pins are connected one to one, but the pins 3 and 6 use wires from two *different* twisted pairs. A simple tester says "good", because the current flows. But the twist does not help, so there is much crosstalk. You need a tester that also measures crosstalk: a certifier, or a better wiremap tester that can show "split pair". Follow the colours of T568A or B, and it does not happen.
 
 ### Names of Ethernet standards
 
@@ -254,6 +261,8 @@ There are two kinds, and **they do not fit together**:
 10 Gbit/s reaches about 300 m with OM3 and 400 m with OM4.
 
 Most fibre links use **two** fibres: one to send (TX) and one to receive (RX). They must be crossed: TX of one side to RX of the other. If there is no light, exchange the two plugs first. This is the most frequent mistake.
+
+Two words from the shop: a **simplex** cord has one fibre, a **duplex** cord has two, one for each direction. Most links need duplex.
 
 There are also modules for **one** fibre (**BiDi**, bidirectional): they send and receive with two different colours, and save half of the fibres. You need a matching **pair**: one sends with 1310 and receives 1490 nm, the other the opposite.
 
@@ -319,7 +328,17 @@ If the device has no slot, or the way is longer than 100 metres, a **media conve
 
 **Lanes and breakout.** SFP, SFP+ and SFP28 have one lane. QSFP+ (40 Gbit/s) is 4 × 10, and QSFP28 is 4 × 25. So one large port can be **split** with a **breakout cable** into four ports with 10 or 25 Gbit/s, for example for four servers. The switch must support it and be configured for it. A module such as LR4 cannot be split: it puts its four lanes as four colours into one pair of fibres.
 
+**Many colours in one fibre: WDM** (wavelength division multiplexing). Between two buildings, you have only two fibres, but need eight links. Give each link its own colour of light, mix all of them into one fibre, and separate them at the other end, like a prism. The mixing box is called a **multiplexer** (mux), one at each end. It is often only glass, without power. Each transceiver must send in the colour of its input.
+
+| | **CWDM** (coarse) | **DWDM** (dense) |
+| --- | --- | --- |
+| Colours | Few, with wide gaps (up to 18) | Many, very close together (40, 80 or more) |
+| Price | Cheap | Expensive, exact lasers |
+| Distance | Up to about 80 km | Very far, because the light can be amplified on the way |
+
 Both ends need the same speed and the same wavelength, and both must fit the fibre: `SR` for multimode, `LR` for single-mode. SFP and SFP+ look the same, so read the label. Some makers accept only their own modules. Then the port stays off with a message such as `unsupported transceiver`, and Cisco puts it into the state `err-disabled`. (Cisco has the hidden command `service unsupported-transceiver` for foreign modules. The maker may then refuse support, so it is not for production.)
+
+**Old and new together:** a 1 Gbit/s SFP usually works in an SFP+ port, then at 1 Gbit/s (check the list of the switch). The other way round, a 10 Gbit/s SFP+ in an SFP port does **not** work. And fibre optics of 10 Gbit/s do not agree on a lower speed as copper does. So both ends need the same speed and the same type.
 
 **Fibre Channel** is not Ethernet. It is another network, for storage (SAN), with its own switches and its own modules that look like SFP.
 
@@ -355,9 +374,11 @@ The giver, the switch or injector, is called **PSE** (power sourcing equipment).
 
 The rest becomes heat in the cable, because copper has a resistance. The longer or thinner the wire, the more is lost. The standard calculates with 100 metres. So use thick copper (23 AWG, a *smaller* number is thicker) and no large tight bundles. Cables of **copper-clad aluminium** (CCA) are cheap, have more resistance and do not meet the standards.
 
-Data and power use the same wires without disturbing each other: the power is equal on both wires of a pair, and data is the *difference* between them. **Mode A** uses the pairs with data (1-2 and 3-6), **Mode B** the other two, and 802.3bt all four.
+Data and power use the same wires without disturbing each other: the power is equal on both wires of a pair, and data is the *difference* between them. **Mode A** uses the pairs 1-2 and 3-6 (the data pairs of 10 and 100 Mbit/s), **Mode B** the pairs 4-5 and 7-8, and 802.3bt all four.
 
 **The power budget.** A switch with 24 PoE+ ports often cannot give 30 W to all of them. Its power supply may have only 370 W. Calculate: 370 ÷ 30 = 12 access points. The 13th stays dark, although its port is fine. On Cisco, `show power inline` shows the budget, what is used, and each port.
+
+**Remember what hangs on the switch.** Restart it, and all phones, cameras and access points restart, too: 5 to 15 minutes until everything is back. Some switches have **perpetual PoE** (the power stays on during a restart) and **fast PoE** (power comes back before the system of the switch is ready). And spread the access points of one floor over two switches.
 
 **On Cisco devices** (from the documentation of Cisco, not run by us):
 
@@ -367,6 +388,8 @@ Data and power use the same wires without disturbing each other: the power is eq
 | `power inline auto max 15400` | The same, but at most 15.4 W (the number is in milliwatts) |
 | `power inline static` | Reserve the power **before** a device is connected, for important ports |
 | `power inline never` | No power here |
+
+`shutdown` and `no shutdown` at the port also take the power away and give it back. So they restart a hanging camera, too. The data link goes down at the same time.
 
 `show power inline`, typical form with example values:
 
@@ -390,6 +413,13 @@ Gi1/0/13  auto   power-deny 0.0     Ieee PD             4     30.0
 - **Power**: what is reserved now. **Class**: 0 to 8. **Max**: the most that this port gives.
 
 If the switch has no PoE, a **PoE injector** between switch and device adds the power.
+
+**An injector has two sockets.** `Data in` (or `LAN`) goes to the switch. `Data + power out` (or `PoE`) goes to the device. Swap them, and the device stays dark. A **splitter** does the opposite and sits at the end: it takes PoE from the cable and gives normal data plus a small power plug (5, 9 or 12 volts), for a device that knows no PoE.
+
+| | Where | What it does |
+| --- | --- | --- |
+| **Injector** | Between switch and cable | Puts power in |
+| **Splitter** | At the device | Takes power out |
 
 ### Speed, duplex and auto-negotiation
 
@@ -474,6 +504,14 @@ Settings for enp0s3:
 | `Current message level` | How much the driver writes into the log |
 | **`Link detected`** | Is there a signal? |
 
+**What is this error correction?** **FEC** (forward error correction) sends a little extra data. With it, the receiver can repair wrong bits itself. From 25 Gbit/s on, both ends must use the **same kind** (`RS`, `BaseR` or none). If not, the link stays down although light, speed and modules are good. Look with `sudo ethtool --show-fec eth0`, set with `sudo ethtool --set-fec eth0 encoding rs`. (Not run by us, our lab has no such card.)
+
+**Wake-on-LAN: how do you wake a sleeping PC?** The card stays a little awake. It waits for a **magic packet**: a broadcast that contains its own MAC address 16 times. Three things follow:
+
+- It must be allowed in the settings of the computer (BIOS/UEFI) and of the card.
+- Broadcasts do not pass a router. So a computer in the **same** network must send it.
+- A sleeping PC keeps the link at 10 or 100 Mbit/s to save power. So a low speed at night, with one "down, up" each evening and each morning, is **no** cable fault.
+
 ```bash
 sudo ethtool -s eth0 autoneg on                          # negotiate again
 sudo ethtool -s eth0 speed 100 duplex full autoneg off   # fixed: only for a test
@@ -549,7 +587,17 @@ GigabitEthernet1/0/5 is up, line protocol is up (connected)
 | `output errors` | The sum of errors while sending |
 | `deferred` | Had to wait before sending because the cable was busy. Only with half duplex |
 
+**Which sizes get lost?** This tells you a lot, before you touch a cable:
+
+| What you see | Likely cause |
+| --- | --- |
+| Loss grows with the size of the packet, no size fails completely | Single wrong bits: cable, dirty fibre, weak light. A long frame is hit more easily |
+| Everything above one exact size fails, everything below works | MTU ([page 19](/networking/19-tcp-performance/)) |
+| Loss comes and goes with the load, at all sizes | A jam: too much traffic |
+
 The first line has two parts: `is up` is layer 1, and `line protocol is up` is layer 2.
+
+**Is this port still used?** The line `Last input never, output 00:00:01` (or `20w3d` = 20 weeks and 3 days) shows how long nothing came in. Compare it with the running time of the switch (`show version`), because a restart sets it back.
 
 | Status | Meaning |
 | --- | --- |
@@ -561,7 +609,7 @@ The first line has two parts: `is up` is layer 1, and `line protocol is up` is l
 
 `show interfaces status` is the short form for all ports: name, status, VLAN, duplex, speed. `a-full` and `a-1000` mean "negotiated automatically".
 
-**Port flapping** means that a port goes up and down again and again. It is nearly always a loose plug, a bad cable or module, or too little PoE. It does not only disturb this one user: spanning tree reacts, switches forget addresses and flood, routers calculate their ways again, and the log fills.
+**Port flapping** means that a port goes up and down again and again. It is nearly always a loose plug, a bad cable or module, or too little PoE. It does not only disturb this one user: spanning tree (the protocol that prevents loops between switches, [page 12](/networking/12-loops-and-bundles/)) reacts, switches forget addresses and send frames to all ports, routers calculate their ways again, and the log fills.
 
 **The values at the top:**
 
@@ -569,11 +617,11 @@ The first line has two parts: `is up` is layer 1, and `line protocol is up` is l
 | --- | --- |
 | `MTU` | The largest packet |
 | `BW` | Bandwidth in kbit/s. **Only a number for calculations**, for example the cost of OSPF. It does not limit the port |
-| `DLY` | Delay in microseconds, also only a number for calculations (EIGRP) |
+| `DLY` | Delay in microseconds, also only a number for calculations (EIGRP, a routing protocol of Cisco, [page 15](/networking/15-ospf/)) |
 | `reliability 255/255` | Parts of 255. 255 = no errors on the line |
 | `txload`, `rxload` | Load for sending and receiving, in parts of 255. 12/255 is 5%. 242/255 is **95%**: full |
-| `5 minute input rate` | The average of the last five minutes |
-| `Input queue ... drops` | Packets for the **processor** of the device came faster than it could take them. A new cable does not help: look at `show processes cpu sorted`. In `97%/22%`, the second number is the part caused by packets (interrupts) |
+| `5 minute input rate` | The average of the last five minutes. So a short peak is hidden. `load-interval 30` at the interface makes it 30 seconds |
+| `Input queue ... drops` | Packets for the **processor** of the device came faster than it could take them. A new cable does not help: look at `show processes cpu sorted`. In `97%/22%`, the first number is the whole load, the second the part caused directly by arriving packets (**interrupts**: the hardware calls the processor) |
 | `Total output drops` | The waiting line for sending was full |
 
 **Drops at a low average?** The average over five minutes hides **microbursts**: two ports send into a third one for some milliseconds at full speed, and its short waiting line overflows.

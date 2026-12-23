@@ -226,6 +226,8 @@ tcpdump sees only lengths. `curl -v` tells the content:
 
 Why is the Client Hello so big? `X25519MLKEM768` is a key exchange that is also safe against quantum computers, and needs more than 1100 bytes. That is why it does not fit in one normal packet. (The capture shows 1576 bytes in one piece, because the kernel only splits it later: [offloading](/networking/07-packet-capture/).) ([TLS](/networking/27-tls/), [certificates](/networking/28-certificates/))
 
+**And this can break things.** Some old firewalls and proxies expect the whole Client Hello in **one** packet, and drop the connection if it comes in two. Then a new browser fails where an old one works. The real cure is an update of the firewall. Switching off the new key exchange is only a help for today.
+
 ### Step 7: HTTP, packets 16 to 24
 
 From here on, all is encrypted. curl shows the inside:

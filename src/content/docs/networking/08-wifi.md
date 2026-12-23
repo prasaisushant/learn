@@ -183,7 +183,7 @@ Radio waves have a **frequency**: how often they swing per second, in hertz. 2.4
 | --- | --- | --- |
 | **2.4 GHz** | Goes far, through walls. Every device can use it | Crowded: neighbours, Bluetooth, microwave ovens, baby phones. Only 3 channels that do not overlap |
 | **5 GHz** | Many channels, fast | Shorter range. Some channels must give way to radar |
-| **6 GHz** | Very much room, no old devices | Shortest range. Needs new devices (Wi-Fi 6E or 7). Requires WPA3 |
+| **6 GHz** | Very much room, no old devices | Shortest range. Needs new devices (Wi-Fi 6E or 7). Requires WPA3. Open networks must use **OWE** (see Security below), WPA2 is not allowed at all |
 
 Metal and water stop radio. A lift, a filled bookshelf, a fish tank or a crowd of people (who are mostly water) all make shadows.
 
@@ -249,12 +249,16 @@ The speed on paper is for one perfect device with many antennas. In reality, exp
 
 **MIMO:** several antennas send several streams at the same time. **MU-MIMO:** to several devices at once. **OFDMA** divides one transmission into parts for many small messages, like one truck with parcels for twenty houses instead of twenty trips.
 
+**Both ends decide.** An access point may have four antennas (written 4x4), but most phones and laptops have **two**. So their link uses two streams, about half of the big number on the box. The other antennas are not useless: with MU-MIMO they serve other devices in the same moment.
+
 **What is new in Wi-Fi 6 and 7?**
 
 - **OFDM and OFDMA.** Both divide a channel into many small subcarriers. With **OFDM** (older), one device gets the whole channel for its turn. With **OFDMA**, several devices share it at the same moment.
 - **BSS colouring:** each access point marks its frames with a number, the "colour". A device recognizes a weak frame of the neighbour on the same channel, and may speak anyway.
 - **Target wake time (TWT):** device and access point agree when to talk next. In between, the device sleeps. Sensors live longer with one battery.
 - **MLO** (multi-link operation, Wi-Fi 7): one connection uses two or more bands **at once**. A normal device uses only one band at a time.
+
+Two bands at once bring three things: more **speed** (both are added), less **waiting** (send on the band that is free first), and more **safety** (one band is disturbed, the other carries on).
 
 ### Names: SSID, BSSID, ESSID
 
@@ -275,6 +279,8 @@ The speed on paper is for one perfect device with many antennas. In reality, exp
 | **Ad hoc** | Devices talk directly, without an access point |
 | **Mesh** | Access points pass the data on by radio, where no cable can be laid. Only some have a cable. If the way to the next access point (**backhaul**) uses the same radio as the devices, everything is sent twice, and about half of the speed is lost at each step. A separate radio for the backhaul avoids this |
 | **Point-to-point** | Two antennas look at each other, for example between two buildings |
+
+**What about the small "Wi-Fi extender" for the socket?** A **range extender** (repeater) listens to your Wi-Fi and says everything again, louder. That is easy: no cable. But every word is said twice in the same air, so only about **half the speed** is left. And it can only repeat what it hears well: place it halfway, not in the dead corner. Better where possible: a second access point **with a cable**. It gives the full speed.
 
 ### Joining, step by step
 
@@ -318,12 +324,14 @@ With the names: the shared secret is the **PMK** (pairwise master key). With WPA
 | --- | --- | --- |
 | **Open** | None | Only for guests, together with other protection |
 | **OWE** ("Enhanced Open") | Yes, but without a password | Better for guests |
-| **WEP** (1999) | RC4, broken | Never. It can be cracked in minutes |
+| **WEP** (1999) | RC4, broken | Never. It can be cracked in minutes, see below |
 | **WPA** (2003) | TKIP | Never. It was an emergency repair of WEP |
 | **WPA2** (2004) | **AES (CCMP)** | Yes, with a long password |
-| **WPA3** (2018) | AES. Personal: with **SAE**. Enterprise: 802.1X, on request with 192-bit security (GCMP-256) | Yes, whenever the devices can do it |
+| **WPA3** (2018) | AES. Personal: with **SAE**. Enterprise: 802.1X, on request with 192-bit security (GCMP-256, a stronger way to use AES than CCMP) | Yes, whenever the devices can do it |
 
-A password for WPA2 or WPA3 has **8 to 63 characters** (or 64 hexadecimal digits). With WEP or TKIP, a network is also limited to the speed of 802.11g, 54 Mbit/s: the faster standards demand AES.
+**Why is WEP broken?** WEP mixes the fixed key with a small number that changes with each packet, the **initialisation vector** (IV). This number has only 24 bits, and it is sent readable. So in a busy network, the same number soon comes again. An attacker collects packets with weak and repeated numbers, and calculates the key from them. A longer password does not help, because the fault is in the method.
+
+A password for WPA2 or WPA3 has **8 to 63 characters**. (WPA2 also accepts the finished key itself, as 64 hexadecimal digits.) With WEP or TKIP, a network is also limited to the speed of 802.11g, 54 Mbit/s: the faster standards demand AES.
 
 Two ways to prove who you are:
 
@@ -357,15 +365,24 @@ Other words:
 | Beacons, answers to searching devices | Login and security rules |
 | Confirmations (ACK), repeats | Joining and **roaming** |
 | Sending, receiving, encrypting | Channels and power of all access points (**RRM**) |
-| | QoS, configuration, firmware |
+| | QoS (quality of service: which data goes first, [page 39](/networking/39-qos-and-multicast/)), configuration, firmware |
+
+**Both need the same software.** After you update the controller, each access point loads the fitting image and restarts, before it serves anybody. For some hundred access points, this can take long. So load the image onto the access points **before** (*pre-download*), then restart the controller, or update them in groups (*rolling upgrade*).
 
 **RRM** (radio resource management) chooses channels and power by itself. If one access point fails, its neighbours speak louder and close the gap.
 
-Both talk by **CAPWAP**, in two tunnels: UDP port **5246** for control, **always encrypted** (with DTLS), and UDP **5247** for the data of the users, normally **not** encrypted.
+Both talk by **CAPWAP**, in two tunnels: UDP port **5246** for control, **always encrypted** (with DTLS, the form of TLS for UDP, [page 27](/networking/27-tls/)), and UDP **5247** for the data of the users, normally **not** encrypted.
 
-**How does an access point find its controller?** It asks by broadcast in its own subnet, tries the address of its last controller or one that you typed in, looks at **DHCP option 43**, and asks DNS for `CISCO-CAPWAP-CONTROLLER.localdomain`.
+**How does an access point find its controller?** It asks by broadcast in its own subnet, tries the address of its last controller or one that you typed in, looks at **DHCP option 43** (an extra field in the DHCP answer, in which the administrator writes the address of the controller, [page 20](/networking/20-dhcp/)), and asks DNS for `CISCO-CAPWAP-CONTROLLER.` plus the own domain, which it learned by DHCP, for example `CISCO-CAPWAP-CONTROLLER.example.com`. If it finds none, it searches again and again, restarts, sends no network name and serves nobody.
 
 **Where can the controller live?** As an own device or virtual machine in the data centre (centralized), inside a switch (embedded), inside one of the access points (small offices), or in the cloud. With **cloud** management, only the settings go to the cloud. The data of the users stays local. If the internet fails, the Wi-Fi goes on, but you cannot change anything.
+
+**And if the controller dies?** Two ways to prepare:
+
+| | How | What users notice |
+| --- | --- | --- |
+| **N+1** | One spare controller for several. Each access point knows a *primary* and a *secondary* name and must log in at the second one | Off for a minute or more |
+| **SSO pair** (stateful switchover) | Two controllers as twins. The second one always has a copy of the configuration, the access points and the users | Almost nothing |
 
 Two ways for the **data of the users**:
 
@@ -375,6 +392,8 @@ Two ways for the **data of the users**:
 Modes of a Cisco access point that exams like to ask: **local** (normal service), **FlexConnect**, **monitor** (only listens for foreign access points), **sniffer** (records packets), **rogue detector**, **bridge/mesh**, and **SE-Connect** (measures disturbance).
 
 A **rogue detector** has its radio off. It listens on the **cable** for MAC addresses that others heard in the air. So it finds out whether a foreign access point hangs in *your* network.
+
+**You have found a foreign access point. Where does it hang?** Its address on the cable is usually nearly the same as its BSSID in the air: the same beginning, only the last digits differ a little. Search it on the switch with `show mac address-table`, follow it from switch to switch to the port of the user, and **shut that port**. Then go there.
 
 **Which port on the switch?** First three words that page 11 explains: a **VLAN** is a separate network on the same switch, an **access port** belongs to one of them, and a **trunk** carries several over one cable. See [VLANs](/networking/11-vlans/).
 
@@ -387,7 +406,7 @@ flowchart LR
 
 - Lightweight access point with central switching: **access port**. All names travel inside the tunnel.
 - Autonomous access point, or FlexConnect with several names: **trunk**, because each name has its own VLAN.
-- **Controller: trunk**, because the data of all VLANs comes out there. Usually several cables form a bundle, a **LAG** (link aggregation group, [page 12](/networking/12-loops-and-bundles/)). Older Cisco controllers (AireOS) need the bundle **without** a protocol (`channel-group 1 mode on`). The newer Catalyst 9800 can also use LACP.
+- **Controller: trunk**, because the data of all VLANs comes out there. Usually several cables form a bundle, a **LAG** (link aggregation group, [page 12](/networking/12-loops-and-bundles/)). Older Cisco controllers (AireOS) need the bundle **without** a protocol (`channel-group 1 mode on`). The newer Catalyst 9800 can also use LACP (the protocol with which both ends agree on the bundle, [page 12](/networking/12-loops-and-bundles/)).
 
 **The interfaces of a Cisco controller:**
 
@@ -401,6 +420,8 @@ flowchart LR
 **Roaming.** You walk through the building with a phone call. **The device decides** when it changes to the next access point, not the network. Some devices hold on to a far one for too long (**sticky client**). Helpful: overlap of the cells of about 15 to 20%, not too much power, and the standards 802.11k (list of neighbours), 802.11v (suggestion to change) and 802.11r (fast change of the keys). **Band steering** pushes devices that can do 5 GHz away from 2.4 GHz. (The device may ignore this, for example if its 5 GHz signal is too weak.)
 
 If the user walks to an access point of **another controller** with another subnet (**layer 3 roaming**), the old controller becomes the **anchor**, the new one the **foreign** controller. The data goes through a tunnel between both. So the laptop keeps its address, and the call does not break.
+
+**The same trick for guests: the guest anchor.** Guests should not touch the inside of the company at all. So the inner controller packs their data into a tunnel and carries it to a second controller, the **anchor**, in the DMZ (the separate zone at the firewall). There the guests get their address and their gateway, and from there they only go to the internet. For the guest, it looks normal. For the inner network, there is nothing but a tunnel.
 
 ### Signal: how much is enough?
 
@@ -455,6 +476,7 @@ Also: more than 4 or 5 names (SSIDs) on one access point cost a lot of time, bec
 | --- | --- | --- | --- |
 | Which network, which signal? | `iw dev wlan0 link` | `netsh wlan show interfaces` | Hold Option, click the Wi-Fi symbol |
 | Which networks are here? | `sudo iw dev wlan0 scan` | `netsh wlan show networks mode=bssid` | Wireless Diagnostics, Window, Scan |
+| Which Wi-Fi passwords are saved? | `nmcli -s connection show NAME` | `netsh wlan show profiles` lists the names, `netsh wlan show profile name="SSID" key=clear` shows the password (line *Key Content*) | Settings, Wi-Fi, Advanced |
 | Report | `journalctl -u wpa_supplicant` | `netsh wlan show wlanreport` | Wireless Diagnostics |
 | Connect | `nmcli device wifi connect NAME --ask` | Settings | Settings |
 
@@ -493,7 +515,7 @@ Risks: unwanted messages (**bluejacking**), stolen data (**bluesnarfing**), fals
 
 - **SIM or eSIM** identifies the **customer**, the **IMEI** the **device** (a stolen phone can be blocked by it). The **APN** is the name of the provider's door to the internet: if it is wrong, you can make calls, but have no data.
 - **WWAN** (wireless wide area network): mobile data directly in the laptop. It needs a mobile modem (built in, or as USB stick) and a SIM with a data plan.
-- Signal of a mobile router: **RSRP** is the strength (good above −90 dBm, bad below −110), **SINR** the distance from the noise (good above 13 dB, bad near 0). Cure: near the window, external antenna, other provider.
+- Signal of a mobile router: **RSRP** is the strength (good above −90 dBm, bad below −110), **SINR** the distance from the noise (good above 13 dB, bad near 0), **RSRQ** the quality of the signal (good above about −10 dB, bad below −15). Cure: near the window, external antenna, other provider.
 
 **Your phone as a router.** **Hotspot:** the phone is an access point for several devices. It needs a good password and much battery. **USB tethering:** one laptop at a cable, and the phone is charged at the same time.
 
@@ -514,11 +536,12 @@ A controller has a web page. The path is always the same, and exams ask for it:
 | **General** | Profile Name, SSID | A name for you, and the name that users see |
 | | Status | **Enabled**, at the very end |
 | | Interface | The dynamic interface of the users. **Trap:** at first `management` stands there, so users would land in the administration network |
+| | Radio Policy | *All*, or only one band: `802.11a only` is 5 GHz, `802.11b/g only` is 2.4 GHz. **Trap:** with the wrong one, devices of the other band do not see the name |
 | | Broadcast SSID | On |
 | **Security, Layer 2** | Layer 2 Security | `WPA+WPA2` (or WPA2+WPA3) |
 | | WPA2 Policy, Encryption | On, **AES**. Leave TKIP off |
 | | Authentication Key Management | **PSK**, format ASCII, 8 to 63 characters. In companies: `802.1X` |
-| **Security, AAA Servers** | Authentication Servers | The RADIUS server, only for 802.1X |
+| **Security, AAA Servers** (AAA: who are you, what may you do, what did you do; [page 31](/networking/31-local-attacks/)) | Authentication Servers | The RADIUS server, only for 802.1X |
 | **QoS** | Quality of Service | **Silver** (best effort) is the normal setting |
 | **Advanced** | Session Timeout | After how many seconds the device must log in again |
 | | Client Exclusion | Block a device for some time after several failed logins |
@@ -529,7 +552,7 @@ A controller has a web page. The path is always the same, and exams ask for it:
 
 **Check:** Monitor, Clients. The client must be in the state `RUN`, with an address from the right network.
 
-**The newer Catalyst 9800** divides this into parts: a **WLAN profile** (SSID, security) and a **policy profile** (VLAN, QoS, central or local). A **policy tag** joins both, and you give the tag to the access points. **Without the tag on the access point, the name is not sent.**
+**The newer Catalyst 9800** divides this into parts: a **WLAN profile** (SSID, security) and a **policy profile** (VLAN, QoS, central or local). A **policy tag** joins both, and you give the tag to the access points. **The name is sent only by access points whose policy tag contains it.** An access point without an own tag has the `default-policy-tag`. This one contains all WLANs with the numbers 1 to 16, joined to the default policy profile. So users can land in the wrong VLAN.
 
 ## Worked example
 
@@ -597,6 +620,8 @@ Linux can simulate Wi-Fi cards, with a real access point and a real client. Inst
 6. **The log of the join:** `sudo journalctl -u netlab-wpa -o cat | tail -8` (`-u` chooses the service, `-o cat` shows only the text). Find the five lines from the section "Joining".
 7. The configuration of the access point is a short file. `cat 08-wifi/hostapd.conf`: `ssid`, `channel`, `hw_mode=g` (2.4 GHz), `wpa=2` (WPA2), `wpa_key_mgmt=WPA-PSK` (one password), `rsn_pairwise=CCMP` (AES). Also: `interface` is the radio card, `driver=nl80211` the normal way in which Linux talks to Wi-Fi cards, `ieee80211n=1` switches Wi-Fi 4 on, and `wpa_passphrase` is the password.
 8. `sudo ./08-wifi/teardown.sh`
+
+   **How does a sleeping phone get its messages?** It tells the access point "I sleep", and the access point keeps the packets for it. Every beacon carries a list, the **TIM** (traffic indication map): "for these devices, something is waiting". The phone wakes for a moment, reads the list, and fetches its packets or sleeps on. Broadcasts for everybody are sent after each DTIM beacon.
 
 ## Exercises
 
@@ -673,10 +698,10 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```quiz
 ? Which three channels in 2.4 GHz do not overlap?
-- 1, 5, 9
+- 1, 3, 5
 + 1, 6, 11
 - 1, 4, 8
-! Channels are only 5 MHz apart, and a signal needs 20 to 22 MHz. So the distance must be at least 5 channels.
+! Channels are only 5 MHz apart, and a signal needs 20 to 22 MHz. The usual safe distance is 5 channels.
 
 ? Which band has the longest range?
 + 2.4 GHz

@@ -293,6 +293,17 @@ What if you begin with the smallest? The line gets .0 to .3. Then the office wit
 
 You can also join. Four neighbours `10.1.0.0/24`, `10.1.1.0/24`, `10.1.2.0/24` and `10.1.3.0/24` are together exactly `10.1.0.0/22`. A router in another city needs one line instead of four. This is **route summarization** (also aggregation, or supernetting).
 
+**The same idea, used in real life: a full network must grow.** The network `10.1.4.0/24` has no free addresses left. You want to make a `/23` of it, with 510 hosts, without giving every device a new address. The steps, in this order:
+
+1. **Is the neighbour free, and does the start fit?** A /23 must start at an even number in the third part. `10.1.4.0` fits, and `10.1.5.0/24` must be unused. (From `10.1.5.0/24`, you would have to take `10.1.4.0`, the block *below*.)
+2. **Some days before:** make the lease time of [DHCP](/networking/20-dhcp/) short, for example one hour. Then all PCs ask soon for the new values.
+3. **The gateway** gets the mask `/23`. If there are two gateways, both of them.
+4. **Everything that names the old network:** routes, access lists, NAT, objects in the firewall.
+5. **The DHCP server:** the scope with the new mask, and the new addresses.
+6. **Devices with a fixed address by hand:** printers, servers, cameras. Change the mask on each one.
+
+What happens if you forget a printer? It still believes in `/24`, so for it, a PC at 10.1.5.20 is far away. It sends the answer to the gateway, and the gateway passes it on. It works, by a detour. But the other direction may confuse you in every later search for a fault.
+
 When does it work exactly?
 
 1. The number of networks is a power of two: 2, 4, 8.

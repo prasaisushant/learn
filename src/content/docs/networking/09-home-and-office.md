@@ -167,12 +167,27 @@ Glass fibre | 100 | 1000 Mbit/s and more | green
 | **WISP** | Radio from a local tower | 10 to 1000 | Antenna on the roof | A provider for villages. Needs a free line of sight |
 | **Leased line** | Fibre or copper | Any, guaranteed | Router of the provider | For companies: expensive, with a contract about repair times (**SLA**) |
 
+**One fibre for the whole street: PON** (passive optical network). The provider does not lay one fibre to each house. One device at the provider, the **OLT** (optical line terminal), sends light into one fibre, and a small glass part without power, the **splitter**, divides it to up to 32 or 64 houses. Two consequences:
+
+- *Down*, all houses get the same light, and each ONT takes only what is addressed to it (it is encrypted).
+- *Up*, all houses share one colour, so each may speak only in its own **time slot**. One broken ONT that speaks all the time disturbs all neighbours.
+
+**Internet by TV cable that drops out:** each TV splitter in the flat divides the signal. A two-way splitter takes about 3.5 dB, so more than half. And a loose **F connector** (the screw plug) lets noise in. Connect the modem to the first socket or the first splitter, remove splitters that nobody needs, tighten the plugs, and look at the signal page of the modem.
+
 **Asymmetric** means that the download is faster than the upload (the A in ADSL). For video calls, backups and own servers, the **upload** decides.
 
 ### Modem, ONT and router
 
 - A **modem** or **ONT** only translates: from the line of the provider into Ethernet. It is layer 1 and 2.
 - A **router** connects your network with that of the provider: layer 3.
+
+**What does the router ask in "WAN connection type"?** Three answers are common, and the provider tells you which one:
+
+| Type | What you must type in | Typical |
+| --- | --- | --- |
+| **DHCP** (dynamic) | Nothing | TV cable, fibre |
+| **PPPoE** | User name and password, sometimes also a VLAN number | DSL, some fibre lines |
+| **Static** | Address, mask, gateway and DNS servers, all from the provider | Company lines |
 
 Often both are in one box. If you put your **own** router behind the box of the provider, there are two routers, and both do address translation: **double NAT**. Web pages work, but port forwarding, some games and VPNs do not. Two ways out:
 
@@ -227,13 +242,20 @@ Do these steps in this order, before anybody uses the network:
 
 Place the router in the middle of the flat and high up, not in the cupboard with the electricity meter.
 
+**No cable possible, and the Wi-Fi does not reach?** Two kinds of small boxes use wires that are already in the wall, always in pairs:
+
+| | Uses | Good and bad |
+| --- | --- | --- |
+| **Powerline** | The power sockets | Quick to set up. Slow or unstable with old wiring, over different circuits, behind a multiple socket with surge protection, and beside noisy machines |
+| **MoCA** | The coaxial cable of the TV | Usually faster and steadier. Needs a TV socket in both rooms, fitting splitters, and a filter so that the signal does not leave the flat |
+
 **Filters in the router.** Many home routers offer three kinds. Know what they can do, and what not:
 
 | Filter | Does | Limits |
 | --- | --- | --- |
 | **IP filtering** | Allows or blocks certain addresses or ports, for example "the camera 192.168.1.40 may not go to the internet" | Give the device a DHCP reservation first, otherwise its address changes. Large services use many changing addresses, so blocking a website this way hardly works |
 | **Content filter**, parental control | Blocks kinds of pages (gambling, violence), often per device and time of day | Works by names. Mobile data and VPN go around it |
-| **DNS filter** | The DNS server gives no address for dangerous names. You set, for example, the address of a filtering DNS service in the router | A device with its own DNS server or DNS over HTTPS goes around it |
+| **DNS filter** | The DNS server gives no address for dangerous names. You set, for example, the address of a filtering DNS service in the router | A device with its own DNS server or DNS over HTTPS (DNS questions hidden in encrypted web traffic, [page 22](/networking/22-dns-advanced/)) goes around it |
 
 Test each filter: once with something forbidden, once with something allowed, and from a second device.
 

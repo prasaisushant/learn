@@ -160,6 +160,8 @@ sequenceDiagram
 
 **2. Asymmetric encryption: a pair of keys.** What one key does, only the other one can undo. The **private** key stays secret. The **public** key may be known to everybody. Slow, so only for small things. **RSA** (2048 bits or more), **ECDSA**, **Ed25519** (elliptic curves: much shorter keys with the same strength).
 
+**How long must a key be?** You cannot compare the numbers of different methods. A key of 256 bits with elliptic curves is about as strong as RSA with 3072 bits, or AES with 128. That is why ECDSA certificates are so small and quick.
+
 **The colour trick with numbers** (Diffie-Hellman). Everybody knows p = 23 and g = 5. *mod 23* means: the rest after dividing by 23.
 
 | | Anna | Ben |
@@ -288,6 +290,7 @@ TLS 1.3:  TLS_AES_256_GCM_SHA384     group: X25519MLKEM768
 
 - **ECDHE:** key exchange by the colour trick with elliptic curves. **E = ephemeral**: new secret colours for every connection.
 - **ECDSA** or RSA: how the server signs, given by the kind of its certificate.
+  A server can hold **two** certificates at the same time, one RSA for old clients and one ECDSA for new ones, and picks what the client can do.
 - **AES256-GCM:** encryption with 256 bits. **GCM** encrypts and seals in one step (**AEAD**). The older CBC has weaknesses. With CBC, the seal was a separate step, and small mistakes in the order let attackers read data (*padding oracle*). GCM has one hard rule, too: for each packet a new number (**nonce**). The same nonce twice with the same key opens the content.
 - **SHA384:** hash for deriving the keys.
 - In TLS 1.3, exchange and signature are chosen separately, so the name is shorter.
@@ -312,7 +315,7 @@ CLIENT_HANDSHAKE_TRAFFIC_SECRET 5be48a72512a169bd79787022e5a
 CLIENT_TRAFFIC_SECRET_0 5be48a72512a169bd79787022e5a9b826e82
 ```
 
-(We cut the lines after 60 characters.) First the kind of secret, then the number of this connection (the same in all lines), then the secret itself. One for each direction, for the handshake and for the data.
+(We cut the lines after 60 characters.) First the kind of secret, then the number of this connection (the same in all lines), then the secret itself. One for each direction, for the handshake and for the data. (`EXPORTER_SECRET` is an extra one, from which programs can make further keys. You do not need it here.)
 
 With this file, `tshark` opens the recording of the same connection. `-o` sets an option, `-Y http2` shows only HTTP/2:
 
@@ -321,6 +324,8 @@ $ tshark -n -o tls.keylog_file:/tmp/keys.log -Y http2 -r - < /tmp/k.pcap
    15   0.443818    10.2.0.80 -> 10.1.0.10    HTTP2 252 SETTINGS[0], WINDOW_UPDATE[0], SETTINGS[0], HEADERS[1]: 200 OK
    16   0.448184    10.2.0.80 -> 10.1.0.10    HTTP2 117 DATA[1] (text/html)
 ```
+
+`SETTINGS`: the two sides tell each other their limits. `WINDOW_UPDATE`: "you may send so much more". `HEADERS` and `DATA`: the answer. The number in brackets is the stream, and 0 is the connection itself.
 
 (Shortened.) Without the file, the same packets are only "Application Data". In Wireshark: *Edit*, *Preferences*, *Protocols*, *TLS*, *(Pre)-Master-Secret log filename*. **Whoever has this file can read everything.** Delete it after the test, and never set the variable permanently.
 

@@ -214,6 +214,8 @@ $ sudo ip netns exec client iperf3 -c 10.2.0.10 -t 8
 
 Useful options: `-R` the other direction (the server sends), `-P 4` four streams at once, `-u -b 20M` UDP with 20 Mbit/s (shows jitter and loss), `-t` time.
 
+**What does iperf3 leave out?** It sends from memory to memory. No disk, no file server, no program takes part. So it cuts the problem in two: iperf3 is fast, but the copy is slow: look at disk, server and program. iperf3 is slow, too: it is the network.
+
 Now we make the receive window of the server small, at most 256 KB:
 
 ```console
@@ -359,7 +361,7 @@ In this line, words may appear that tell you **who the brake is**:
 
 ### MTU, MSS and black holes
 
-The **MTU** is the largest IP packet on a line, usually 1500. The **MSS** is the data part: 1460. Every tunnel needs space for its own header, so its MTU is smaller: PPPoE (DSL) 1492, WireGuard 1420, VXLAN 1450. (PPPoE needs 8 bytes for its header. On a Cisco router: `ip mtu 1492` and `ip tcp adjust-mss 1452` at the dialer interface, 1492 − 40.)
+The **MTU** is the largest IP packet on a line, usually 1500. The **MSS** is the data part: 1460. Every tunnel needs space for its own header, so its MTU is smaller: PPPoE (DSL) 1492, WireGuard 1420, VXLAN 1450. (PPPoE needs 8 bytes for its header. On a Cisco router: `ip mtu 1492` and `ip tcp adjust-mss 1452` at the *dialer* interface (the virtual interface that makes the PPPoE connection), 1492 − 40.)
 
 What happens with a big packet in front of a small line?
 

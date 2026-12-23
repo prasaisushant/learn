@@ -266,6 +266,8 @@ $ dig +short TXT shop.example
 
 `v=spf1` the version, `ip4:...` this address may, `-all` nobody else. `~all` would mean "others are suspicious". `include:_spf.google.com`: also those of Google. A weakness: SPF checks only the **envelope**, and it breaks when a mail is forwarded.
 
+**The limit of ten.** For one check, the receiver asks DNS at most **10** times (`include`, `a`, `mx` and `redirect` count, `ip4` does not). A company with many cloud tools and an `include` for each soon reaches this. Then the result is `permerror`, and the check fails for everybody. So remove tools that you no longer use.
+
 **DKIM:** the sending server signs text and header lines with a private key, and writes the signature into the header. The public key is in DNS under a name like `selector1._domainkey.shop.example`. It survives forwarding. But the signature may be from **another** domain than the one the user sees.
 
 **DMARC** connects both with the visible sender (**alignment**):
@@ -278,6 +280,8 @@ $ dig +short TXT _dmarc.shop.example
 `p=` is the rule: `none` only watch, `quarantine` into the spam folder, `reject` refuse. `rua=` where to send the daily reports. A mail passes if SPF **or** DKIM is good **and** the domain is the same as in the visible `From`.
 
 **What they do not protect against:** a mail from `anna@sh0p.example` (with a zero) passes all three, because the attacker really owns this domain. So does a mail from a **hacked real mailbox**. The typical fraud: "I am the boss, please pay this today", or "our bank account has changed" (**business email compromise**, BEC). The protection is a rule for people: check new bank accounts by telephone, with the number that you already know.
+
+Such look-alike names have an own word: **typosquatting** (`sh0p`, `shopp`, `shop-support`). What helps: buy the nearest variants yourself, watch new names and new certificates that look like yours, and mark mail from outside with a clear line at the top.
 
 **The safe order for a company:** make a list of all systems that send mail (shop, newsletter, printer, monitoring). SPF and DKIM for all of them. DMARC with `p=none`, read the reports for some weeks. Then `quarantine`, then `reject`. If you start with `reject`, your own bills land in the bin. Google, Yahoo and Microsoft demand all three from big senders.
 
@@ -338,6 +342,8 @@ sequenceDiagram
 - **Active:** the server opens the data connection **to** the client. The firewall and the NAT at the client see a stranger who knocks, and block. So it hardly works today.
 - **Passive:** the client opens both. The firewall at the **server** must also allow a range of high ports.
 
+**Read the answer of passive FTP:** `227 Entering Passive Mode (203,0,113,10,195,80)`. The first four numbers are the address, the last two the port: 195 × 256 + 80 = **50000**.
+
 ```console
 $ curl -sv ftp://10.5.0.21/sw7.cfg
 < 220 pyftpdlib 2.1.0 ready.
@@ -390,7 +396,7 @@ With FTP you copy files. With these two, you work with them **as if they were on
 
 **Never open 445 to the internet.** The worm WannaCry spread this way in 2017. Many providers block it.
 
-**Signed SMB:** with *SMB signing*, each message carries a proof. So nobody can change it on the way, or take your login and use it at another server (**NTLM relay**). Switch off the very old version **SMBv1**. But first look for old scanners, printers and disk boxes that know nothing newer.
+**Signed SMB:** with *SMB signing*, each message carries a proof. So nobody can change it on the way, or take your login and use it at another server (**NTLM relay**; NTLM is the older Windows login method, used where Kerberos does not work). Switch off the very old version **SMBv1**. It has holes through which a program from outside can take over the computer: the worm **WannaCry** spread around the world in this way, over port 445. And it cannot encrypt. But first look for old scanners, printers and disk boxes that know nothing newer.
 
 **Who is allowed, with NFS?** Version 3 believes the client. The client says "I am user number 1001", and the server checks only the address of the computer. So number 1001 on two computers is the same owner, even if they are different people. `root_squash` (the normal setting) turns the root user of the client into a user without rights. Real proof needs Kerberos (`sec=krb5`).
 
@@ -403,6 +409,8 @@ New-SmbShare -Name Sales -Path D:\Sales -ChangeAccess "Authenticated Users"
 ```
 
 **Two locks, one after the other:** the **share permission** counts only over the network. The **NTFS permission** (tab *Security*) counts always, also at the computer itself. Over the network, both are checked, and **the stricter one wins**.
+
+**And if a user is in several groups?** The rights of all groups are **added**. But a **Deny** wins over every Allow. Example: Anna is in *Sales* (Allow Modify) and in *Trainees* (Deny Write). She can read, but not change. Because this is hard to foresee, use Deny almost never. Give Allow only to the right groups.
 
 | Share says | NTFS says | Over the network | At the computer itself |
 | --- | --- | --- | --- |
@@ -424,6 +432,8 @@ net use Z: /delete
 
 **Share a printer:** *Settings*, *Printers*, choose it, *Printer properties*, *Sharing*, "Share this printer". Others open `\\pc5` and double click on it. The computer with the printer must be on.
 
+**"The printer is offline", but it prints.** Windows asks network printers by SNMP how they feel, with the community `public`. If the printer no longer answers that, Windows shows it as offline. *Printer properties*, *Ports*, *Configure Port*: clear **SNMP Status Enabled**, or enter the right community.
+
 | Error | Meaning |
 | --- | --- |
 | "Network path not found" (53) | Name, network or TCP 445. Try `\\` with the address |
@@ -437,17 +447,37 @@ net use Z: /delete
 | --- | --- | --- |
 | Accounts | Each computer has its **own**. Anna on five computers = five accounts, five passwords | One account in the center, on the **domain controller** |
 | Who checks the login? | The computer itself | The domain controller (Active Directory) |
-| Rules for all | By hand on each one | Central, with **group policies** |
+| Rules for all | By hand on each one | Central, with **group policies**: settings that the domain controller gives to all computers and users, for example the password length or a drive letter |
 | Size | At home, small offices, up to about 10 to 20 computers | Companies |
 | Needs | Nothing | A server, DNS that points to the domain controller, right time |
+
+**Which ports must be open between a PC and the domain controller?** If a firewall stands between them, a missing one gives strange half faults ("login works, but no drive letters"):
+
+| Port | For |
+| --- | --- |
+| 53 TCP, UDP | DNS: find the domain controller |
+| 88 | Kerberos: log in. **464**: change the password |
+| 123 UDP | Time |
+| 135 TCP, then a high port (49152 to 65535) | RPC, calls between Windows programs. 135 is the reception, which tells the high port |
+| 389 TCP, UDP; **636** encrypted | LDAP, the directory |
+| 445 TCP | SMB: group policies, drives |
+| 3268, 3269 (encrypted) | Global catalog: search in all domains of the company |
 
 Look: *Settings*, *System*, *About*, or `systeminfo` (line "Domain"; `WORKGROUP` is the normal name of a workgroup). Change: *Settings*, *Accounts*, *Access work or school*, or `sysdm.cpl`, button *Change*. Joining a domain needs an account with this right, and a restart. Windows **Home** cannot join.
 
 For whole disks over the network (block storage), there are **iSCSI** (TCP 3260) and **Fibre Channel**. This kind of network is called a **SAN**. A **NAS** is a box with SMB and NFS.
 
+**Rules for iSCSI.** Your server believes that this is its own disk. If a disk does not answer for some seconds, programs freeze, virtual machines stand still, and disks switch to "read only". So:
+
+- An own VLAN, better own switches. At least 10 Gbit/s. Never over the internet.
+- **Two separate ways:** two cards, two switches, two subnets. The driver of the server uses both at the same time (**multipath**, MPIO). A bundle of cables (LACP) does not do this job: one session stays on one cable.
+- Jumbo frames only if **every** device on the way has them.
+
 ### Directory: LDAP
 
 Where does the printer know the mail address of Anna from? From the **directory**: a central list of all people, groups and computers. **LDAP** (Lightweight Directory Access Protocol) is the language for asking it. Port **389**, with TLS **636** (LDAPS). The best-known directory is **Active Directory** from Microsoft. It also uses Kerberos (port 88) for login and DNS for finding everything.
+
+**"Nobody can log in at the VPN", but all accounts are fine.** The VPN gateway itself needs an account to ask the directory: the **bind account** (a service account). If its password has run out or it is locked, all logins fail at once. Test this account first, with `ldapsearch` or the test button of the gateway.
 
 ```text
 cn=Anna Berg,ou=Sales,dc=corp,dc=example
@@ -461,11 +491,13 @@ Read it like an address, from right to left: domain corp.example, department Sal
 | --- | --- | --- | --- |
 | **SSH** | TCP 22 | Command line, encrypted | People try passwords all day. Log in with **keys**, switch passwords off, no root |
 | **Telnet** | TCP 23 | Command line | **All readable, with password**. Only for exams and museums |
-| **RDP** | TCP and UDP 3389 | Windows desktop, encrypted | Favourite door of blackmailers. **Never directly on the internet**: VPN or RD gateway (443), NLA (login **before** the desktop appears), second factor |
+| **RDP** | TCP and UDP 3389 | Windows desktop, encrypted | Favourite door of blackmailers. **Never directly on the internet**: VPN or RD gateway (a Windows server at the edge that checks the login and carries RDP inside HTTPS, 443), NLA (login **before** the desktop appears), second factor |
 | **VNC** | TCP 5900 | Screen of any system | Often a short password and no encryption. Only through a VPN or an SSH tunnel |
 | **WinRM** | TCP 5985 (HTTP), 5986 (HTTPS) | PowerShell on another Windows computer: `Enter-PSSession srv1` | Whoever gets in is administrator. Only from the admin network, only 5986 between networks |
 | **SPICE** | Often TCP 5900 and up | Screen of a **virtual machine**, given by the host, also before the system starts | The host decides. With TLS, only in the admin network |
 | **VPN** | See [VPN](/networking/34-ipsec-and-openvpn/) | Not a remote control, but the safe way **to** one | A stolen laptop is inside. Second factor, only the needed targets |
+
+**How do keys work?** `ssh-keygen` makes a pair. The **public** key goes to the server, into the file `~/.ssh/authorized_keys` (`ssh-copy-id USER@SERVER` puts it there). The **private** key stays with you. The risk: a stolen private key opens the door and never runs out by itself. So protect it with a passphrase, and delete the keys of people who left. After a change in `/etc/ssh/sshd_config`, `sudo sshd -t` checks the file for typing errors **before** you reload.
 
 **RDP or VNC?** VNC shows the **living screen**: the person in front of it sees everything and can move the mouse, too. With RDP you get a session, and on Windows 10 and 11 the screen there is **locked**. Only **Pro** and **Enterprise** can be reached by RDP, **Home** cannot. And on Pro you must switch it on (*Settings*, *System*, *Remote Desktop*) and the firewall must allow it. For helping somebody, or for Home, there is **Quick Assist**.
 
@@ -490,6 +522,11 @@ ssh -L 5432:10.0.5.20:5432 anna@jump.example.com
 ```
 
 `-L` own port : target : port of the target. The target is seen **from the server** `jump`. Now your database program connects to `localhost:5432`, and it comes out at 10.0.5.20. For a service that listens only on the server itself, write `-L 3306:127.0.0.1:3306`.
+
+**Two more switches that you should know:**
+
+- **`ssh -J admin@jump admin@router`**: over a **jump server** to the target, in one command. Your private key stays on your own computer. Never copy it to the jump server.
+- **`ssh -D 1080 USER@HOST`**: a small proxy on your own computer (**SOCKS**, a proxy for any kind of connection). A browser that uses `localhost:1080` sends everything encrypted to HOST, and it goes out from there. Useful for tests in a foreign network. For a company also a risk: it goes around filters and logs.
 
 ### Phone: SIP and RTP
 
@@ -516,7 +553,19 @@ sequenceDiagram
 
 The numbers are like those of HTTP. When a phone logs in (`REGISTER`), a first `401` is **normal**: "prove who you are". `403` means wrong or blocked account. And whenever such an answer comes, the network is fine.
 
+The answers that you meet most often:
+
+| Answer | In words |
+| --- | --- |
+| `404` | This number does not exist |
+| `408` | No answer in time: network or firewall |
+| `486` | Busy |
+| `488` | No common codec |
+| `503` | The server is overloaded or down |
+
 Inside INVITE and 200 OK there is a small text (**SDP**): `c=IN IP4 10.1.20.5` is the address, `m=audio 16384 RTP/AVP 0 8 101` is the port and the possible codecs (0 = G.711 µ-law, 8 = G.711 A-law, 101 = keys pressed). Behind NAT there is the **private** address: then nobody hears you.
+
+**"Press 1 for sales", and nothing happens.** The key tones (**DTMF**) were sent as normal sound, and a codec that compresses strongly, such as G.729, damaged them. Let the phone send them as separate events in the RTP stream (`telephone-event`, the `101` above), and set the same on both sides.
 
 **How much does a call need?** The **codec** turns voice into bytes:
 
@@ -529,7 +578,16 @@ Inside INVITE and 200 OK there is a small text (**SDP**): `c=IN IP4 10.1.20.5` i
 
 **Encrypted:** **SRTP** encrypts the voice. But its key often stands in the SIP message. So SRTP without SIP over TLS is a lock with the key beside it. Use both.
 
+Even with both, a recording still shows **who** talks with whom, when and how long. Only the content is hidden. And you can no longer read SIP on the wire: for faults, you need the logs of the phone system.
+
 "It rings, but nobody hears anything", or only one hears: SIP works, RTP is blocked, often because of [NAT](/networking/23-nat/#what-nat-breaks). Other words: a **PBX** is the phone system of the company, H.323 (1720) is an older standard. An **SBC** (session border controller) stands at the edge, like a firewall for calls, and repairs such addresses.
+
+**How do old phones and the outside world get in?**
+
+- **SIP trunk:** the line of the phone system to the public telephone network, over IP, from a provider. It replaces the old ISDN and analog lines.
+- **ATA** (analog telephone adapter): a small box for old phones, fax machines and door phones. The phone goes into an **FXS** port, which gives tone and ringing current. An **FXO** port goes the other way, to the old line of the telephone company.
+
+**The line to headquarters is dead. Can the branch still call?** If the phone system stands only there: no, not even an emergency call. So prepare: a small replacement in the router of the branch (Cisco calls it **SRST**) with an own line, or a second line, or mobile phones. And for each phone, store the right building and floor, so that the ambulance finds the place.
 
 **Toll fraud:** if a phone system is open to the internet, attackers try passwords all night. Then they call their own expensive numbers, for thousands on one weekend. Protection: SIP only from your provider or through an SBC, long passwords with a lock after some errors, forbid foreign and expensive numbers, a cost limit with an alarm.
 
@@ -549,6 +607,8 @@ What makes calls bad? Latency above 150 ms, jitter above 30 ms, loss above 1 %. 
 | **IoT device** | Lamp, camera, thermostat. Own VLAN! MQTT: TCP 1883, 8883 |
 
 Port 631 can use TLS (**IPPS**). 9100 and 515 send the page **readable** through the network. And with Microsoft SQL, a second database on the same server (a *named instance*, `SRV1\SALES`) gets a **changing** port. The client asks for it on **UDP 1434**. For a firewall, give the instance a fixed port.
+
+For the named instance, a fixed port is better: give it, for example, TCP 14330, open only this one, and connect with `SRV1,14330`. Then nobody needs UDP 1434.
 
 ### The big port table
 
@@ -609,7 +669,7 @@ R1# show flash:
 | --- | --- | --- |
 | TFTP | Simple, everywhere | No password, no encryption, slow over distance |
 | FTP | Password, faster (`ip ftp username`, `ip ftp password`) | Readable |
-| **SCP, SFTP** | Encrypted. To copy **to** the router: `ip scp server enable` | Needs SSH |
+| **SCP, SFTP** | Encrypted. The router can fetch files with both. To push a file **to** the router, only SCP works: `ip scp server enable` | Needs SSH |
 
 **Always check the hash** after copying. A damaged image means that the device does not start.
 
@@ -639,8 +699,10 @@ R1(config)# ip scp server enable
 ```
 
 ```text
-scp NEWIMAGE.bin admin@10.1.99.1:flash:NEWIMAGE.bin
+scp -O NEWIMAGE.bin admin@10.1.99.1:flash:NEWIMAGE.bin
 ```
+
+`-O` (a capital O): speak the old SCP. From version 9 on, the command `scp` of OpenSSH really speaks SFTP inside, and the router does not understand this. Without `-O`, the login works, and then you only see `scp: Connection closed`. (From the documentation of Cisco, not run by us.)
 
 `aaa authorization exec default local` gives the level 15 of the user **already at login**. Without it: "Privilege denied" or similar. Another typical error: "Not enough space on device": look with `dir flash:` first.
 

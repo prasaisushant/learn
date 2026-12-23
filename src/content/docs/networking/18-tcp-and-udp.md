@@ -194,9 +194,11 @@ The TCP header has at least 20 bytes:
 | Header length (data offset) | 4 bits | How long the header is, because options can follow |
 | **Flags** | 8 bits | See the next table. (Old books count 9, with a bit that was given up) |
 | **Window** | 16 bits | "I have space for so many more bytes" |
-| Checksum | 16 bits | Finds damaged packets |
+| Checksum | 16 bits | Finds damaged packets. It also covers the two IP addresses |
 | Urgent pointer | 16 bits | Almost never used |
 | Options | 0 to 40 bytes | MSS, window scale, SACK, timestamps |
+
+**Why do the IP addresses count for a TCP checksum?** So that a packet that went to the wrong host is noticed. For the calculation, TCP and UDP put a small **pseudo-header** with both addresses in front, which is never sent. A normal router changes neither address nor port, so the number stays right. But [NAT](/networking/23-nat/) changes them. So a NAT router must calculate **two** checksums new: that of IP and that of TCP or UDP.
 
 | Flag | In tcpdump | Meaning |
 | --- | --- | --- |
@@ -452,6 +454,8 @@ If you get **nothing at all**, you cannot know more: the packet was lost, a fire
 | To many at once | Broadcast, multicast. TCP can only do one to one |
 | The program does it better itself | QUIC (HTTP/3), WireGuard |
 
+Why only one to one? Handshake, confirmations and window belong to exactly two ends. Imagine one TCP stream to 500 screens: all 500 would have to confirm, and the slowest would hold up all others.
+
 | | TCP | UDP |
 | --- | --- | --- |
 | Connection | Yes, with handshake | No |
@@ -608,7 +612,7 @@ For each one, say first from the client what the reason is. Only then look at th
    tcp   LISTEN 0      5                  *:8080            *:*
    ```
 
-   Port 80 listens only on 127.0.0.1. The program must be started with the right address. In the lab: `sudo systemctl stop netlab-web-server-80`, then `sudo ./18-tcp-and-udp/setup.sh` builds everything new, also the echo service of number 3.
+   Port 80 listens only on 127.0.0.1. The program must be started with the right address. In the lab: first look at numbers 2 and 3, because this repairs all three. Then `sudo ./18-tcp-and-udp/teardown.sh`, and after it `sudo ./18-tcp-and-udp/setup.sh` builds everything new, also the echo service of number 3.
 2. `on client nc -vz -w 3 10.2.0.10 8080`: timed out. The server listens on `*:8080` (above). So something in between throws away. `on r1 nft list ruleset` shows `tcp dport 8080 drop`. Repair: `on r1 nft flush ruleset`.
 3. UDP 9000: capture with `on client tcpdump -n -i eth0 udp or icmp` and send again. There comes `ICMP 10.2.0.10 udp port 9000 unreachable`. So the server got it, but nobody listens. In the `ss` list, the UDP line is missing: the service is stopped.
 

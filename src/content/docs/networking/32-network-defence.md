@@ -168,6 +168,8 @@ flowchart LR
 
 What to do with a risk: **avoid** it (switch the thing off), **reduce** it, **transfer** it (insurance), or **accept** it, in writing.
 
+**The danger from inside** has a name: **insider threat**. Somebody who may be there does damage. On purpose: an angry employee copies the customer list. Or by mistake: the salary list goes to the wrong address. A firewall at the edge sees neither. What helps: only the necessary rights, two people for dangerous steps (*separation of duties*), logs, locking accounts on the last day, and training.
+
 Three words that are often mixed up. A **patch** removes the hole. A **workaround** avoids it for now: the maker has no patch yet, so you switch the function off. A **compensating control** is another protection where a repair is impossible: the old machine with Windows 7 stands alone in a VLAN behind a firewall.
 
 ### Malware
@@ -355,7 +357,7 @@ Ways to recognize: **signature** (known pattern; does not know new attacks) and 
 alert tcp any any -> 10.2.0.0/24 22 (msg:"many SSH logins"; flags:S; detection_filter: track by_src, count 10, seconds 60; sid:1000001;)
 ```
 
-Action (`alert` or `drop`), protocol, from where (address, port), to where (address, port). In brackets: the text of the message, only packets with SYN, only from the tenth in 60 seconds from the same source, and the number of the rule.
+Action (`alert` or `drop`), protocol, from where (address, port), to where (address, port). In brackets: the text of the message, only packets with SYN, only after more than 10 in 60 seconds from the same source, and the number of the rule.
 
 - **EDR:** the watcher on the computer itself. It sees programs, not only packets.
 - **SIEM:** collects all logs in one place and connects them: "Login at 3 o'clock **and** then 5 GB upload".
@@ -383,6 +385,10 @@ Divide the network so that a problem stays small. The way from one computer to t
 
 **Microsegmentation:** rules between single machines, even in the same VLAN: security groups, NetworkPolicy.
 
+How can this work for 2000 virtual machines? Nobody types it in. A central controller (**SDN**, [page 40](/networking/40-automation/)) holds the rules by group, "web may talk to database", and gives them to every virtual switch. If a machine moves to another host, its rules move with it.
+
+**The strongest separation: the air gap.** A network without any connection to others: machines in a factory, the last backup. But it is not perfect: malware comes in by USB stick, by the laptop of a technician, or in an infected update.
+
 ### Zero trust
 
 The old idea: outside bad, inside good. The new one: **the place means nothing. Every access is checked.**
@@ -393,7 +399,13 @@ The old idea: outside bad, inside good. The new one: **the place means nothing. 
 
 In practice: no VPN into the whole network, but a gate in front of each application (**ZTNA**, zero trust network access) with login, second factor and device check.
 
+What is better than with a VPN? A VPN gateway is visible on the internet itself, and it usually checks your device once, at login. ZTNA checks person and device again and again.
+
 The two parts have names. The **policy decision point** thinks: who, which device, from where, is that normal? The **policy enforcement point** is the gate that opens or stays closed, for each access. And from the internet, the application is **invisible**: only the gate can be reached.
+
+**How can an application be reached if no door is open?** A trick with the direction. A small program inside, the **connector**, opens a connection from inside **out** to the provider of the gate, over TCP 443. The user also goes to the provider and logs in there. The provider joins the two. Whoever scans your address finds no open port.
+
+**In which order does a company change?** First make lists: people, devices, applications, who needs what. Then one login for all (SSO) with MFA, and management of the devices. Then a small test group. Then application by application, first only logging. Old programs that know no modern login go behind such a connector or into their own closed network. The old VPN is switched off last.
 
 > **In plain words:** the old office checks you at the street door, then all rooms are open. The new office has a card reader at every room.
 
@@ -409,6 +421,8 @@ The two parts have names. The **policy decision point** thinks: who, which devic
 | **Dictionary** | A **list** of likely words: Summer2026!, football | No words from life, block lists |
 | **Password spraying** | **One** common password at **many** accounts. So no account reaches the limit for locking | Look at all accounts together, MFA |
 | **Credential stuffing** | Name and password from a **stolen list** of another website | Never use one twice, MFA |
+
+**The side door past MFA:** very old mail and login methods (*legacy authentication*, for example IMAP with name and password) cannot ask for a second factor at all. Attackers look exactly for these. So block them. Otherwise, MFA protects only the front door.
 
 At the login page, a lock or a growing pause after some errors stops the first two. With a stolen database, the attacker tries at home without any limit: then only length and slow [hashes](/networking/27-tls/) help.
 
@@ -446,8 +460,11 @@ On Cisco devices: `security passwords min-length 12` and `login block-for 120 at
 
 - **Certificates** for machines.
 - **Geofencing:** login only from certain countries. A small help, because a VPN goes around it.
+- **Impossible travel:** login in Oslo at 9:00, in Sydney at 9:20. Nobody flies so fast. An innocent reason can be a VPN. So this is a reason to ask, not to lock at once.
+- **Conditional access:** rules that put all this together. "From a company laptop in the office: come in. From a private device: only with MFA. From an unusual country: no."
 - **Offboarding:** on the last day of an employee: lock the account, end open sessions, withdraw VPN keys and certificates, change shared passwords, take back badge and devices. **Lock, don't delete:** the files and logs still belong to somebody, and an error can be undone.
 - **Administrators** (*privileged access management*): two accounts each, one for mails and one for admin work. Admin rights only for some hours. One emergency password in a safe, with an alarm when it is used. Sessions are recorded.
+- **Programs** need an own account, too: a **service account**, with only the rights for this job, a long secret, and no login at a screen. Never use the account of a person: when Anna changes her password or leaves, the backup stops, and the log says "Anna" for everything.
 
 ### Physical security
 
@@ -482,7 +499,10 @@ Every protection belongs to one of four **kinds**:
 | **PCI DSS** | Everybody who handles card data. Scans, logs, encryption. A separate network is not demanded but recommended: only systems that touch card data are checked, so the check becomes smaller and cheaper. You must prove by tests that it is really separate |
 | **Data locality** | Some data may not leave a country. Look at the cloud region and the backup |
 | **ISO 27001**, **NIST CSF** | How to organize security |
+| **AUP** (acceptable use policy) | The house rules: what may employees do with devices and network of the company? Private use, no illegal downloads, no shared passwords, "we record this and that". Everybody signs, so that nobody can say "I did not know" |
 | **CIS Benchmarks** | Lists for hardening single systems |
+
+**The simple rules behind data protection:** collect only what you need. Say what for. Keep it only for a fixed time, then delete it. Let only the right people see it. Example guest Wi-Fi: nobody needs the birthday of the guest, and the log of connections is deleted after the fixed time.
 
 An **audit** compares: is it done as written?
 
@@ -494,6 +514,8 @@ An **audit** compares: is it done as written?
 4. **Eradicate:** remove the cause. In doubt, install new.
 5. **Recover:** bring back, watch.
 6. **Lessons learned:** without blame.
+
+**If it may go to court,** the evidence must be beyond doubt. Then a **chain of custody** is needed: a list without gaps of who had the disk, when, and why. Seal the original. Make a copy bit by bit, with a **write blocker** between them (a device that lets you read but never write). Compare the hash of both, and work only with the copy.
 
 ## Worked example
 

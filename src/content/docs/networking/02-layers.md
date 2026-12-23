@@ -258,7 +258,7 @@ In daily speech, people say "packet" for everything. That is fine, as long as no
 
 **Two halves of layer 2.** The standards of the IEEE divide the data link layer into two **sublayers**, and exams ask for them:
 
-- **LLC** (logical link control, IEEE 802.2), the upper half: says which layer 3 protocol is inside, and is the common door to layer 3 for Ethernet and Wi-Fi.
+- **LLC** (logical link control, IEEE 802.2), the upper half: says which layer 3 protocol is inside, and is the common door to layer 3. (Wi-Fi really sends an LLC header. Normal Ethernet frames use the EtherType field instead.)
 - **MAC** (media access control), the lower half: hardware addresses, building the frame, the checksum, and the question "who may send now?"
 
 :::note[Numbers with 0x: hexadecimal]

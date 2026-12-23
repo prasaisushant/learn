@@ -301,7 +301,7 @@ If count reaches max, the kernel writes `nf_conntrack: table full, dropping pack
 
 Remedies: keep connections open and use them again, more public addresses, shorter times, no NAT where it is not needed.
 
-And for a full **table** of connections: first find out who fills it (`conntrack -L | grep -o 'src=[^ ]*' | sort | uniq -c | sort -n`: often one single computer with malware or a scan). Then, if there is enough memory, a larger table: `sudo sysctl -w net.netfilter.nf_conntrack_max=524288`.
+And for a full **table** of connections: first find out who fills it (`sudo conntrack -L | sed 's/^[^=]*src=\([^ ]*\).*/\1/' | sort | uniq -c | sort -n` counts the entries for each sender: often one single computer with malware or a scan). Then, if there is enough memory, a larger table: `sudo sysctl -w net.netfilter.nf_conntrack_max=524288`.
 
 ### Time limits
 
@@ -318,9 +318,11 @@ After that, the "reference number" is unknown. Your open SSH session hangs. That
 ### What NAT breaks
 
 - **Nobody can start from outside.** Good for protection by chance, bad for phone calls, games, own servers. Programs help themselves: **STUN** (ask a server outside: what do I look like?), **hole punching** (both sides send at the same time), **TURN** (a server in the middle passes everything on), **UPnP** (the program asks the router to open a port, comfortable and dangerous). STUN fails with **symmetric NAT**: there, the router takes another public port for **each target**, so the answer of the STUN server is not valid for the other side. Then only TURN helps.
-- **Protocols with addresses inside the data:** FTP and SIP write their own address into the text. The router must read and change it (**ALG**, application layer gateway). Often it makes things worse, and one switches it off. A sign of it: a call that always ends after about 32 seconds. A confirmation never arrived, and SIP gives up.
+- **Protocols with addresses inside the data:** FTP (files) and SIP (it sets up phone calls, [page 25](/networking/25-mail-and-files/)) write their own address into the text. The router must read and change it (**ALG**, application layer gateway). Often it makes things worse, and one switches it off. A sign of it: a call that always ends after about 32 seconds. A confirmation never arrived, and SIP gives up.
 - **IPsec:** its packets (ESP) have no ports, so PAT cannot tell two computers apart. So ESP is packed into UDP 4500 (**NAT traversal**). The variant AH also protects the addresses in the IP header, and does not work through NAT at all.
 - **Finding out who it was:** a complaint about 203.0.113.50 can mean 500 people. You need the time and the **port**, and a log.
+
+**Why is changing the text not enough?** FTP and SIP open a **second** connection, to the address and port that stand in the text: FTP for the file, SIP for the voice (RTP). So the helper must do two things: write the public address into the text, **and** open this port in the firewall for a moment. If SIP is encrypted, it can read nothing and helps nobody. Other ways: passive FTP, STUN (the phone asks a server outside "how do you see me?"), or a session border controller, a special gate for calls.
 
 **NAT is not a firewall.** It hides, but it does not check. What a program inside has opened is open. In IPv6, there is normally no NAT, and the protection comes from a real firewall that allows nothing from outside.
 
@@ -349,6 +351,8 @@ In a network with only IPv6, how do you reach a server that has only IPv4?
 
 1. **DNS64:** the DNS server finds only an A record, 203.0.113.1. It invents an AAAA from it: `64:ff9b::cb00:7101` (the prefix 64:ff9b::/96 and the IPv4 address in hex).
 2. **NAT64:** the router for this prefix translates the packet to IPv4 and back.
+
+An invented answer has no signature. A device that checks [DNSSEC](/networking/22-dns-advanced/) itself refuses it for signed names. So let the DNS64 server do the check, or let the device make the AAAA itself after its check, or use 464XLAT.
 
 Mobile phone networks work like this. Programs with a typed IPv4 address do not work there; for them, there is **464XLAT**. The other word, **NPTv6**, only exchanges the front part of IPv6 addresses 1:1.
 
@@ -384,11 +388,11 @@ R1(config)# ip nat inside source list 1 interface g0/1 overload
 **With a pool of addresses:**
 
 ```text
-R1(config)# ip nat pool PUBLIC 203.0.113.50 203.0.113.60 netmask 255.255.255.0
+R1(config)# ip nat pool PUBLIC 203.0.113.52 203.0.113.60 netmask 255.255.255.0
 R1(config)# ip nat inside source list 1 pool PUBLIC overload
 ```
 
-**Dynamic NAT** is the same **without** `overload`: `ip nat inside source list 1 pool PUBLIC`. Each device gets an own public address from the pool, first come, first served. Here there are 11. The twelfth device gets nothing until one becomes free (24 hours is the normal time). So PAT is used nearly everywhere.
+**Dynamic NAT** is the same **without** `overload`: `ip nat inside source list 1 pool PUBLIC`. Each device gets an own public address from the pool, first come, first served. A pool from 203.0.113.52 to .60 has 9 addresses. The tenth device gets nothing until one becomes free (24 hours is the normal time). So PAT is used nearly everywhere. And leave addresses with a static entry (see below) out of the pool.
 
 **Static 1:1, and one port:**
 

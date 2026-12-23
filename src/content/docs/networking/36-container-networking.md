@@ -186,15 +186,19 @@ flowchart BT
 
 | | Needed | Watch out |
 | --- | --- | --- |
-| **Processor** | Virtualization support: Intel **VT-x**, AMD **AMD-V** | Often switched **off in the BIOS/UEFI**. Error: "VT-x is not available" |
+| **Processor** | Virtualization support: Intel **VT-x**, AMD **AMD-V** | Often switched **off in the BIOS/UEFI** (the settings of the computer itself; press a key such as F2 or Del right after switching on). Error: "VT-x is not available" |
 | **Memory** | Sum of all guests plus the host. **Usually the first limit** | Too much given out: everything becomes slow |
-| **Storage** | Space for each disk file, and a fast SSD | Old snapshots grow and fill the disk |
+| **Storage** | Space for each disk file, and a fast SSD (a disk made of memory chips, without moving parts) | Old snapshots grow and fill the disk |
 | **Network** | Bridged, NAT or host-only, see the next part | |
 | **Security** | Each guest needs its **own** updates and firewall, like a real computer. Update the hypervisor, too | **VM escape**: malware breaks out of the guest into the host. **VM sprawl**: forgotten machines that nobody updates |
+
+**Copied one machine, and now both behave strangely?** A copy is a twin with the same papers: same name, same fixed address, same MAC, same SSH host keys, and the same **machine-id** (a long number in `/etc/machine-id`, from which Linux also makes its name for DHCP). So two copies fight for one lease. The right way: a clean **template**. Empty `/etc/machine-id`, delete the host keys, let the hypervisor give a new MAC, and let **cloud-init** (a program that sets up a new machine at its first start) do the rest. On Windows, this cleaning is called **sysprep**.
 
 **VDI:** on the desk stands only a small **thin client**. It shows the picture and sends keyboard and mouse. The desktop itself runs in your own data centre (*on-premises*) or in the cloud (**DaaS**, desktop as a service). Good: no data on a stolen laptop, a new desktop in minutes, access from everywhere. The price: **without a network, nobody works**, and high latency makes every click tough.
 
 **A container** needs an **image**: a read-only template with the program and all that belongs to it. It lies in a **registry** (Docker Hub, or your own). A container is a running copy of it. From one image, you can start a hundred.
+
+**Where do the data live?** Files that a program writes inside a container die with it: `docker rm`, and they are gone. What must stay belongs in a **volume**, a folder outside that is hung into the container: `docker run -v shopdata:/var/lib/postgresql/data postgres:17`. A new container with the same volume finds everything again.
 
 **NFV** (network functions virtualization): routers, firewalls and load balancers as virtual machines or containers instead of boxes. Good: ready in minutes, copied and enlarged at once, no hardware to order. Bad: without special chips they are slower, and they share the host with others. If the host is overloaded, your firewall is slow.
 
@@ -412,6 +416,14 @@ What to do:
    sudo iptables -I DOCKER-USER -i eth0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
    ```
 
+**Three habits that keep a container a container:**
+
+- **Know the image.** `latest` from an unknown maker is foreign code that can change every day. Take a known maker and a fixed version, and let a scanner check it.
+- **No root inside.** If somebody breaks out of the container, he is root on the host at once. Start the program as a normal user (`--user 1000`).
+- **Never give `/var/run/docker.sock` to a web container.** This file is the remote control of Docker. Whoever has it can start a container with the whole disk of the host: he **is** root.
+
+   `-s` = address of the sender, `! -s` = every sender **except** this one. `-m conntrack --ctstate RELATED,ESTABLISHED` = the packet belongs to a connection that already exists, the same as `ct state established,related` in nftables.
+
    `-I` puts a rule **at the top**, so the second one stands above the first. It lets in the **answers**. If you forget it, your containers cannot load anything from the internet any more, because the answers also come from outside. `eth0` is the outer card of your host. If you name a port here, it is the one **of the container** (80, not 8080), because the DNAT has already happened. These rules are gone after a restart: put them into a service or a tool such as `iptables-persistent`.
 
 ### Inside the container
@@ -459,7 +471,7 @@ $ sudo nsenter -t $pid -n tcpdump -ni eth0
    }
    ```
 
-   From the big range `base`, each new network gets a piece of size /24. Then `sudo systemctl restart docker`. **Existing networks keep their old addresses**: delete them and make them again (`docker network rm`, `create`), also with Compose (`down`, `up`).
+   From the big range `base`, each new network gets a piece of size /24. Then `sudo systemctl restart docker`. **Existing networks keep their old addresses**: delete them and make them again (`docker network rm`, `create`). With Docker Compose (a tool that starts several containers from one YAML file): `docker compose down`, then `docker compose up -d`.
 7. **MTU:** the host is in a VPN or an overlay with 1450, Docker uses 1500: small works, big hangs. `docker network create -o com.docker.network.driver.mtu=1450 shop`.
 
 ## Worked example
@@ -626,7 +638,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Publishing the database** "for a moment".
 - **Using the default network** and wondering about missing names.
 - **`--network host` as the solution for everything.** It takes away the separation.
-- **Emptying the firewall** (`nft flush ruleset`) also deletes the rules of Docker, and all published ports are dead. `sudo systemctl restart docker` (the service) writes them again. `docker restart NAME` restarts only one container and does not help.
+- **Emptying the firewall** (`nft flush ruleset`) also deletes the rules of Docker. The containers no longer reach the internet (no NAT), and the protection by `DOCKER-USER` is gone. The treacherous part: published ports often **still answer**, because a helper program, `docker-proxy`, passes them on. But every client then appears as 172.17.0.1. `sudo systemctl restart docker` (the service) writes the rules again. `docker restart NAME` restarts only one container and does not help.
 
 ## In production
 

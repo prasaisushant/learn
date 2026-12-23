@@ -242,6 +242,8 @@ Consequences:
 
 **Everything into the tunnel, but how do the encrypted packets get out?** They would go into the tunnel, too, and turn in a circle. `wg-quick` solves it with a second routing table: it puts the new default route into table **51820**, and gives its own encrypted packets a mark, so that they use the normal table. So `ip route` still shows the **old** default route, and you think the tunnel does not work. Look with `ip rule` and `ip route get 1.1.1.1`: there you see `dev wg0`.
 
+Other VPN programs solve the same problem more simply: they add one route for exactly the public address of the VPN server (`/32`) over the normal router. The longest prefix wins, so only these packets stay outside.
+
 More consequences:
 
 - The same network may stand at only **one** peer. If you enter it at a second one, the first one loses it, without a message.
@@ -285,7 +287,7 @@ peer: NsOhG7dxuuehFO04lU0nItJshMs+5xTeImMoyf22r38=
 | `public key` (interface) | **My** public key. The other side must have exactly this one |
 | `listening port` | My UDP port |
 | `endpoint` | Where his last valid packet came from. For the laptop: the public address of its home router, with the port that the NAT chose |
-| **`latest handshake`** | Last successful agreement of keys. **Under 2 minutes and with traffic: healthy. No line at all: there was none yet. **WireGuard only makes one when there is something to send.** So send a ping first, then look. Still nothing: they don't understand each other** |
+| **`latest handshake`** | Last successful agreement of keys. A new one comes about every 2 minutes, as long as data flow. So **under about 3 minutes and with traffic: healthy.** No line at all: there was none yet. WireGuard only makes one when there is something to send. So send a ping first, then look. **Still nothing: they don't understand each other** |
 | `transfer` | Received and sent. "0 B received" with a growing "sent": nobody answers |
 
 ### The handshake
@@ -323,7 +325,7 @@ Three things are not done by WireGuard:
    }
    ```
 
-   (Only the lines for WireGuard.) From the tunnel into the office, and from the office into the branch.
+   (Only the lines for WireGuard.) From the tunnel into the office, and from the office into the branch. If the laptop should also reach the branch through the gateway, `forward` needs one more line, because this traffic comes in **and** goes out through the tunnel: `iifname "wg0" oifname "wg0" accept`.
 3. **The way back:** the servers in the office must know that `10.99.0.0/24` is behind the gateway. Easy if it is their default gateway. Otherwise: a static route, or NAT on the gateway (then the servers see only its address).
 
 ### The other side: network to network
@@ -373,7 +375,7 @@ The first line is from the laptop, the second one from the gateway: "somebody ca
 - **PresharedKey** in both `[Peer]` blocks: an additional secret, as a reserve against future quantum computers.
 - **Users and login:** WireGuard knows only keys. Products such as Tailscale, NetBird or Headscale add login, distribution of keys and direct ways through NAT.
 - **WireGuard uses only UDP.** In networks that allow only TCP 443, it does not work. Then OpenVPN over TCP or a TLS VPN is needed.
-- **Load a changed file without interruption:** `wg syncconf wg0 <(wg-quick strip wg0)`. `strip` prints the file without the lines that only `wg-quick` understands (Address, DNS, PostUp). `<(...)` gives the output of a command to another one as if it were a file. The tunnels stay up. But new **routes** are not made.
+- **Load a changed file without interruption:** `sudo bash -c 'wg syncconf wg0 <(wg-quick strip wg0)'`. `strip` prints the file without the lines that only `wg-quick` understands (Address, DNS, PostUp). `<(...)` gives the output of a command to another one as if it were a file. All of it needs root, so the whole line runs inside one `bash` with `sudo`. The tunnels stay up. But new **routes** are not made.
 
 ## Worked example
 

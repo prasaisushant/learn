@@ -155,6 +155,15 @@ The first line loads the installation script and runs it as root. Look at such s
 | **Pod network** | 10.42.0.0/16, each node gets a /24 | The pods |
 | **Service network** | 10.43.0.0/16 | The Services. **Exists on no cable and no interface** |
 
+**Who decides, who works?** A cluster has two kinds of machines, and their names come up everywhere:
+
+| | Parts | In plain words |
+| --- | --- | --- |
+| **Control plane** | *API server* (the only door, `kubectl` talks to it), *etcd* (the memory), *scheduler* (which node gets the new pod?), *controllers* (is everything as ordered?) | The office |
+| **Worker node** | *kubelet* (takes the orders), a *container runtime* (starts the containers) | The workshop |
+
+If the office is closed for an hour, the machines in the workshop go on running. Only nobody takes new orders.
+
 They must not overlap, neither with each other nor with your company. You choose the ranges **at the installation**. Later it is very hard. With k3s:
 
 ```bash
@@ -210,11 +219,15 @@ web-56f56c6cc9-6mhlg   1/1     Running   0          96m   app=web,pod-template-h
 
 **The readiness probe** asks each container: "can you work?" Here: `GET /` on port 8080, every 3 seconds. Without a good answer, the pod keeps running, but it is **not ready** and gets no requests.
 
+**Errors at every update, some seconds long?** An old pod is told to stop (**SIGTERM**), and in the same moment its removal from the list of the Service begins. But the news needs a moment to reach all nodes, so requests still arrive. Cure: let the pod wait some seconds before it stops (`preStop` with a short `sleep`), let the program finish its open requests within `terminationGracePeriodSeconds`, and start the new pod before the old one goes (`maxUnavailable: 0`).
+
 ### Rule 1: every pod has an own address
 
 A **pod** is the smallest unit: one or more containers that share **one** network namespace. They reach each other through `localhost` and cannot both use the same port.
 
 The basic rule of Kubernetes: **every pod can reach every other pod directly, without NAT**, no matter on which node.
+
+**And to the world outside?** There, the pod usually appears with the address of its **node** (source NAT). So a firewall outside cannot tell two pods apart, and tomorrow the pod runs on another node with another address. If the partner wants one fixed address: an **egress gateway** (one exit with a fixed address), or own nodes for this program, or a rule for all nodes outside and a NetworkPolicy inside.
 
 ```console
 $ kubectl -n shop get pods -o wide
@@ -265,6 +278,15 @@ $ ip -d link show flannel.1
 (Shortened.) VNI 1, own address, UDP port **8472** (not 4789!), and it does not learn by itself, because Flannel writes the entries. **If UDP 8472 is blocked between the nodes, pods on the same node reach each other, and pods on different nodes do not.** This is a classic.
 
 If the plugin is missing or broken, new pods hang in `ContainerCreating`, and the node is `NotReady`. `kubectl describe pod NAME` shows the reason at the bottom under Events.
+
+**Read the state of a pod like a sentence:**
+
+| `kubectl get pods` shows | Meaning | Next step |
+| --- | --- | --- |
+| `Pending` | No node has room (CPU, memory, disk) | `kubectl describe pod NAME` |
+| `ContainerCreating` for long | Network or volume is missing | `kubectl describe pod NAME` |
+| `ImagePullBackOff` | The image cannot be fetched: name, version, login | Name in the YAML file |
+| `CrashLoopBackOff` | The program starts and ends, again and again | `kubectl logs NAME --previous`: the last words of the one before |
 
 ### Service: a rule, not a device
 
@@ -351,6 +373,8 @@ Other modes: IPVS (being phased out), nftables (the modern successor), or eBPF w
 | **ExternalName** | A CNAME to outside | |
 | **Headless** (`clusterIP: None`) | DNS gives **all** pod addresses, no balancing | Databases, where each one is different |
 
+**MetalLB** has two ways. *Layer 2*: one node answers ARP for the address, so all traffic goes through this one, and another takes over if it dies. *BGP*: your routers learn the address from several nodes and spread the connections. If you put an own balancer in front instead, it needs a health check to the NodePort of each node.
+
 With a **StatefulSet** (a Deployment for databases) and a headless Service, each pod also gets a fixed name: `db-0.db.shop.svc.cluster.local`. So you can speak to exactly this one, for example the main database.
 
 `externalTrafficPolicy: Local`: a node gives requests only to its own pods. Advantage: the application sees the real address of the client. With `Cluster` (default), it often sees the address of a node. The price: a node **without** such a pod does not answer at all (the load balancer must notice this with its health check), and the load is less even.
@@ -394,6 +418,8 @@ spec:
 ```
 
 "At the gateway `main-gateway`, send requests for this host and path to the Service `web`."
+
+Several paths fit? The **longest** wins: `/api` before `/`. Nothing fits at all? Then a *default backend* answers, usually with 404. So a 404 can also mean: "the host name in your rule is wrong".
 
 The whole way from outside: DNS, load balancer, node, gateway pod, pod of the application. (Good controllers go directly to the pods, without the rule of the Service.)
 

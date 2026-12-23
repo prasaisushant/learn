@@ -143,7 +143,7 @@ flowchart TB
 
 This explains two strange observations: a router can answer your `ping` slowly and still forward traffic at full speed (answering is control plane work). And when the control plane crashes, traffic may continue to flow for a while with the last tables.
 
-**Protect the processor (CoPP).** Everything that is addressed to the router itself goes to the control plane: ping, SSH, routing protocols. A flood of it can kill the router, and an access list only says yes or no. **Control plane policing** limits *how many packets per second* may reach the processor, by class: routing protocols protected, SSH and SNMP moderate, ping and the rest very little.
+**Protect the processor (CoPP).** Everything that is addressed to the router itself goes to the control plane: ping, SSH, routing protocols. A flood of it can kill the router, and an access list only says yes or no. **Control plane policing** limits *how many packets per second* may reach the processor, by class: routing protocols protected, SSH and SNMP (the protocol for monitoring devices, [page 24](/networking/24-monitoring/)) moderate, ping and the rest very little.
 
 **When the control plane restarts:** normally the neighbours notice the silence and remove all routes through this router. With **graceful restart**, they are told: "I will be back soon." They keep the routes for a while, and the data plane goes on forwarding.
 
@@ -182,6 +182,7 @@ Three habits make you fast:
 
 - **`?`** shows what may come next. `show ip ?` lists all words that fit. Use it instead of learning everything by heart.
 - **Tab** completes a word.
+- **`--More--`** at the bottom: the text is longer than the screen. **Space** = next page, **Enter** = next line, **q** = stop. `terminal length 0` switches these stops off for this session. Useful when a script or your terminal program should record a whole configuration.
 - **Abbreviations** are allowed if they are unique: `conf t`, `sh ip int br`, `int g0/1`.
 
 **`no`** in front of a command removes it: `no shutdown`, `no ip route ...`. There is no other "delete".
@@ -354,7 +355,7 @@ a>b "I am sw1, port 24"
 - **LLDP** (Link Layer Discovery Protocol, 802.1AB) is the standard for all makers.
 - **CDP** (Cisco Discovery Protocol) is from Cisco, does the same, and is on by default. It sends every 60 seconds and remembers for 180.
 
-**LLDP-MED** is the extension for telephones: the switch tells the phone its voice VLAN and QoS values, and both agree on power. Phones of other makers do not understand CDP. If only CDP runs, they land in the network of the PCs. On Cisco, `lldp run` switches LLDP on.
+**LLDP-MED** is the extension for telephones: the switch tells the phone its voice VLAN and QoS values, and both agree on power. Many phones of other makers do not understand CDP. If only CDP runs, they land in the network of the PCs. On Cisco, `lldp run` switches LLDP on.
 
 In the lab, a program `lldpd` runs on both routers:
 
@@ -414,7 +415,7 @@ The system of a device is one big file, the **image**. It is in the flash memory
 1. Read the release notes. Is there enough space, and is this version right for the model?
 2. **Save the configuration to another machine.**
 3. Copy the new image to the device. Use **SFTP** or **SCP** (encrypted, over SSH). **TFTP** (UDP 69) has no password and no encryption, and is only for a closed network. FTP sends the password in clear text.
-4. **Compare the checksum** with that on the page of the maker. This shows two things: whether the file was damaged on the way, and whether it is really the original of the maker.
+4. **Compare the checksum** with that on the page of the maker. It proves one thing: your file is the same as the one described there, so nothing was damaged on the way. It does **not** prove who made it. Whoever can change the file on a page can change the checksum beside it, too. The proof of the maker is a **digital signature**, checked with the public key of the maker ([page 27](/networking/27-tls/)). Newer devices do this themselves: signed images and *secure boot*.
 5. Set the new image as the first, keep the old one as the second.
 6. Restart in the maintenance window, with somebody near the device or with out-of-band access.
 7. Check: version, ports, neighbours, routes. Write it down.
@@ -471,12 +472,14 @@ R1# copy running-config startup-config
 | `exec-timeout 10 0` | Log out after 10 minutes and 0 seconds without a key. `0 0` means never: nice in a lab, dangerous in production |
 | `logging synchronous` | Messages do not tear apart the line that you type |
 
+And level **0**? Almost nothing: `enable`, `disable`, `exit`, `help`, `logout`.
+
 **More protection for the login:**
 
 | Command | Effect |
 | --- | --- |
 | `security passwords min-length 12` | New passwords need at least 12 characters |
-| `login block-for 120 attempts 3 within 60` | Three wrong logins within 60 seconds: nobody can log in for 120 seconds. Stops guessing |
+| `login block-for 120 attempts 3 within 60` | Three wrong logins within 60 seconds: nobody can log in over the network for 120 seconds (the console still works). Slows guessing down. So that an attacker cannot lock **you** out on purpose: `login quiet-mode access-class NAME` lets your management network in, also in this time |
 | `show users`, `clear line vty 2` | Who is logged in? End session 2 |
 
 **All lines busy?** A device has only a limited number of `vty` lines. Use a shorter `exec-timeout`, configure more lines, and reserve the last one with a strict access list for emergencies.
@@ -499,6 +502,8 @@ SW1(config-if)# no shutdown
 SW1(config-if)# exit
 SW1(config)# ip default-gateway 10.10.1.1
 ```
+
+**Only a pure layer 2 switch uses this line.** As soon as `ip routing` is switched on, the switch is a router and ignores `ip default-gateway`. Then it needs a default route: `ip route 0.0.0.0 0.0.0.0 10.10.1.1`.
 
 The check that you will use most:
 
@@ -543,6 +548,8 @@ R1(config)# aaa accounting commands 15 default start-stop group tacacs+
 | `start-stop` | A record at the beginning and at the end |
 | `default` | The list for all lines. A list with an own name, such as `MAIN`, counts only where a line says `login authentication MAIN` |
 
+The console does not check this level, unless you also type the global command `aaa authorization console`.
+
 **`local` at the end** is asked only if the server does **not answer**. If it answers "no", it remains no.
 
 **The same with RADIUS:**
@@ -561,6 +568,8 @@ R1(config)# aaa authorization exec default group RAD-GROUP local
 R1(config)# line vty 0 4
 R1(config-line)# login authentication VTY-LOGIN
 ```
+
+**How do you change this secret without an outage?** With two servers, one after the other: change it for server 2 on both sides, test, then server 1. In the meantime, the other server lets people in. Take a different long random secret for each device or site, and change it regularly, not only when somebody leaves.
 
 `auth-port` is for login, `acct-port` for the records. The group joins several servers. `VTY-LOGIN` is a list with an own name, and the last line uses it for SSH.
 
@@ -589,7 +598,7 @@ The words after `default` are tried in order: first TACACS+. `local` is used onl
 
 **The filters behind `|`:** `section ospf` shows the whole block, `include WORD` only lines with the word, `exclude WORD` only lines **without** it (`show ip interface brief | exclude unassigned`), and `begin WORD` everything from the first hit on.
 
-**Newer devices with IOS XE** have two ways to start. **Bundle mode:** one `.bin` file, as above. **Install mode** (recommended): the image is unpacked into packages, and the device starts from `packages.conf`. One command does everything: `install add file flash:NAME.bin activate commit` (unpack, restart with it, make it permanent). If you `activate` without `commit`, the device goes back to the old version by itself after some hours (normally 6): a safety net. After the commit, `install rollback` helps, as long as the old files are there.
+**Newer devices with IOS XE** have two ways to start. **Bundle mode:** one `.bin` file, as above. **Install mode** (recommended): the image is unpacked into packages, and the device starts from `packages.conf`. One command does everything: `install add file flash:NAME.bin activate commit` (unpack, restart with it, make it permanent). If you `activate` without `commit`, the device goes back to the old version by itself when a timer runs out: a safety net. How long? Cisco writes 120 minutes for its Catalyst 8000 routers, other platforms use other times. `show install summary` shows the timer. So always commit after your test. After the commit, `install rollback` helps, as long as the old files are there.
 
 `show cdp neighbors`:
 

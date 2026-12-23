@@ -197,11 +197,13 @@ A frame on the trunk of our lab, recorded with `tcpdump -e`:
 
 `ethertype 802.1Q (0x8100)` is the TPID, `vlan 10` the number, `p 0` the priority. Then follows the real type, IPv4. The length is 102 instead of 98: four bytes more. The biggest frame therefore grows from 1518 to **1522 bytes**. All modern switches allow this, very old ones throw such frames away.
 
+**What do simple devices do with a tag?** An **unmanaged switch** normally passes the frame on by its MAC address and leaves the tag alone. A **PC** without VLAN settings ignores the frame, or its driver takes the tag off.
+
 ### Access, trunk, native
 
 | Kind of port | Belongs to | Frames on the cable | For |
 | --- | --- | --- | --- |
-| **Access** | One VLAN | Without tag | PCs, printers, cameras |
+| **Access** | One VLAN | Without tag. A frame that arrives *with* a tag is normally dropped | PCs, printers, cameras |
 | **Trunk** | Many VLANs | With tag | Switch to switch, switch to router, access point, server with virtual machines |
 
 What does a trunk do with a frame that arrives **without** a tag? It belongs to the **native VLAN** of this port. On Cisco, this is VLAN 1 if you change nothing. In the other direction, frames of the native VLAN leave without a tag. A new Cisco switch has **all** ports in VLAN 1, the **default VLAN**. It cannot be deleted or renamed.
@@ -319,11 +321,14 @@ The second line is easily forgotten. The bridge itself must be a member of the V
 | Switch, router, firewall | Trunk with only the necessary VLANs |
 | Unused port | Switched off, access in an empty VLAN |
 
+**Remember what is inside the phone:** a small switch with three ports. One goes to the wall, one to the PC, one to the phone itself. So the data of the PC go **through** the phone. If the phone restarts or loses its power, the PC loses the network, too.
+
 **Why an own VLAN for voice?** Phone and PC share one cable, but calls need **priority** (QoS), an own range of addresses, and own security rules: nobody at a PC should be able to listen to calls.
 
 Two more words:
 
 - **Private VLAN:** devices in the same subnet that may not see each other, only the gateway. Used by hotels and providers. (**Isolated** ports talk only to the **promiscuous** port. **Community** ports also talk to their group.)
+- **Protected port** (`switchport protected`): the small version, on **one** switch. Protected ports cannot talk to each other, only to normal ports such as the uplink. Over several switches, you need private VLANs.
 - **QinQ (802.1ad):** two tags. The provider puts its own tag around that of the customer. TPID `0x88a8` outside. So the customer can use all 4094 numbers.
 
 4094 VLANs are too few for a cloud. There, one uses **VXLAN** with 16 million numbers: [Tunnels and overlays](/networking/35-tunnels-and-overlays/).
@@ -373,6 +378,8 @@ If you do not fix the mode, DTP decides:
 | **dynamic desirable** | trunk | trunk | trunk | access |
 | **trunk** | trunk | trunk | trunk | trouble |
 
+DTP messages also carry the VTP domain name (VTP follows below). If the names differ, DTP makes no trunk, and the log says `%DTP-5-DOMAINMISMATCH`. Cure: set both ends by hand, `switchport mode trunk` and `switchport nonegotiate`.
+
 (auto = "only if you want", desirable = "I want".)
 
 **Look:**
@@ -402,13 +409,17 @@ Gi0/24      10,20
 
 `on` in the column Mode: set by hand (`switchport mode trunk`). `auto` and `desirable`: negotiated by DTP. **Pruned:** VTP took a VLAN away from this trunk, because nobody behind it needs it.
 
+Pruning and the allowed list are not the same. **Pruning** is automatic: the switches tell each other which VLANs they need, and a VLAN comes back by itself when a port needs it. The **allowed list** (`switchport trunk allowed vlan`) is fixed: a VLAN that is not on it stays blocked until you add it.
+
 `show vlan brief` shows only **access** ports. A trunk does not appear there, and that is normal. `show interfaces trunk` has four parts. A VLAN must appear in all of them: configured as allowed, **existing** on this switch (30 is missing, because nobody typed `vlan 30`), and not blocked by [spanning tree](/networking/12-loops-and-bundles/).
 
 **What happens with a VLAN that does not exist?**
 
 - `switchport access vlan 50`, and there is no VLAN 50: the switch creates it and says `% Access VLAN does not exist. Creating vlan 50`. Its name is `VLAN0050`. So a typing error gives a new, empty VLAN.
 - `no vlan 40`, and ports are still in it: the ports do **not** go back to VLAN 1. They become inactive, nothing passes, and they disappear from `show vlan brief`. Cure: create VLAN 40 again, or give the ports another VLAN.
-- **1002 to 1005** are reserved for very old techniques (FDDI, Token Ring) and cannot be deleted. You see them in every `show vlan brief`.
+- **`show vlan brief` shows a strange status.** `active` is good. `act/lshut`: the VLAN is switched off on this switch. Cure: `vlan 20`, `no shutdown`. `suspended`: it is paused. Cure: `vlan 30`, `state active`. In both, no frame of this VLAN passes.
+- **Start again with one port:** `default interface g1/0/9` in the global configuration sets this port back to the state from the factory.
+- **1002 to 1005** are reserved for very old techniques (FDDI, Token Ring) and cannot be deleted. You see them in every `show vlan brief` with the status `act/unsup` (we left them out above).
 
 `show interfaces g0/1 switchport` shows everything about one port. The VLANs are in the file `vlan.dat` in the flash, not in the running configuration (in the VTP modes "server" and "client"). **So `write erase` does not delete them.** To empty a switch completely: `write erase`, `delete flash:vlan.dat`, `reload`.
 

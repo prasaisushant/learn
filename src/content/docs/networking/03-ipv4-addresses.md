@@ -336,6 +336,8 @@ A home router has both: a private one inside, a public one outside. It replaces 
 - A **directed broadcast** goes to the last address of a *foreign* network, for example 192.168.7.255. Routers could carry it there, and all hosts would answer at once. Attackers used this (the smurf attack), so routers today drop it at the last step (Cisco: `no ip directed-broadcast`, the normal setting).
 - In clouds, every server finds data about itself at `169.254.169.254`. This range is good for it because it is **never routed**: the same address works in every network and cannot collide with addresses of customers.
 
+**The Smurf attack** used exactly this. The attacker sends a ping to the broadcast address of a foreign network and writes the address of the **victim** as the sender. Hundreds of hosts answer, and all answers go to the victim, who never asked. One small packet becomes a flood. That is why routers do not carry directed broadcasts any more.
+
 ### The old classes
 
 Before 1993, the first number of the address said how large the network was. (Masks came in 1985, but only to divide such a class network inside a company.) This is history, but you will meet the words, and exams ask for them:
@@ -395,6 +397,8 @@ sudo ip addr del 192.168.50.10/24 dev eth0        # remove it
 sudo ip route replace default via 192.168.50.1    # set the gateway
 ```
 
+**Never forget the `/24`.** `sudo ip addr add 192.168.50.10 dev eth0` without it is no error, but Linux then takes **/32**: a network with one single address. The computer sees no neighbours, and the next command, the default route, fails with `Error: Nexthop has invalid gateway.` In words: "I do not know how to reach this router". Cure: delete the address, add it again with the right length.
+
 `dev` means device, `via` the next router. `replace` sets the route, whether there was one or not. For permanent settings, Ubuntu uses Netplan: see [Permanent configuration](/linux/11-networking/#permanent-configuration-on-ubuntu).
 
 A complete small Netplan file, `/etc/netplan/50-static.yaml`, for a fixed address:
@@ -434,6 +438,7 @@ The first line has **no `via`**: direct. The second says `via 192.168.50.1`: to 
 | --- | --- |
 | Short overview | `ipconfig` |
 | Everything, with MAC address, DHCP and DNS server | `ipconfig /all` |
+| Only the MAC addresses, as a short list | `getmac` |
 | Give the DHCP address back, get a new one | `ipconfig /release`, then `ipconfig /renew` |
 | Routing table | `route print` |
 | Set a fixed address | `New-NetIPAddress -InterfaceAlias "Ethernet" -IPAddress 192.168.50.10 -PrefixLength 24 -DefaultGateway 192.168.50.1` |
@@ -475,14 +480,26 @@ Ethernet adapter Ethernet:
 
 **A small case.** The user can print on the printer beside them, but no web page opens. `ipconfig /all` shows `DHCP Enabled: No` and an empty line at `Default Gateway`. Somebody has set the address by hand and forgotten the gateway. Cure: "IP assignment: Automatic (DHCP)".
 
+**Going back from a fixed address to DHCP?** Windows keeps two separate switches: one for the IP address, one for the DNS server. Set **both** to automatic. Otherwise the PC gets a new address, but still asks the old DNS server.
+
+**Read the message of the adapter, it already names the layer:**
+
+| Windows shows | Meaning | Next step |
+| --- | --- | --- |
+| **Network cable unplugged** | The adapter is switched on, but there is no link (layer 1) | Plug, other cable, other socket, switch port. Then test the card with a loopback plug |
+| **Disabled** | Somebody switched the adapter off | Right click, *Enable* |
+| **Unidentified network**, address 169.254... | Link is there, but no DHCP answer | DHCP server, VLAN |
+
 **Four kinds of connections in Windows,** and what you need for each (Settings, Network & internet):
 
 | Connection | Where | What you need |
 | --- | --- | --- |
 | **Wired** | Ethernet | Only the cable. In companies often 802.1X: "Authentication settings", with a certificate or a user name ([page 31](/networking/31-local-attacks/)) |
 | **Wireless** (WLAN) | Wi-Fi, Show available networks | Name (SSID), kind of security, password. For a hidden network: "Add network" |
-| **VPN** | VPN, Add VPN | Name or address of the server, type (IKEv2, L2TP/IPsec, SSTP), user name. A VPN is a protected tunnel through the internet ([page 33](/networking/33-wireguard/)) |
+| **VPN** | VPN, Add VPN | Name or address of the server, type (IKEv2, L2TP/IPsec or SSTP: different VPN protocols. The administrator tells you which one, [page 34](/networking/34-ipsec-and-openvpn/)), user name. A VPN is a protected tunnel through the internet ([page 33](/networking/33-wireguard/)) |
 | **WWAN** (mobile network) | Cellular | SIM or eSIM, sometimes a PIN and the **APN** (the name of the access point of the provider). Mark it as a **metered connection** if the data volume is limited |
+
+**A laptop that travels between DHCP and a fixed network:** in the properties of IPv4 there is a second tab, **Alternate Configuration**. The adapter stays on DHCP. Only if **no** DHCP server answers, Windows takes the fixed values from this tab instead of an address from 169.254.0.0/16 (APIPA).
 
 ### Look and set: macOS
 
@@ -494,6 +511,8 @@ Ethernet adapter Ethernet:
 | Names of the network services | `networksetup -listallnetworkservices` |
 | Fixed address | `networksetup -setmanual "Wi-Fi" 192.168.50.10 255.255.255.0 192.168.50.1` |
 | Back to DHCP | `networksetup -setdhcp "Wi-Fi"` |
+
+**Cable and Wi-Fi at the same time on a Mac:** macOS uses the first *working* connection in its **service order**. If the Mac takes the slow Wi-Fi although the cable is in, put Ethernet at the top: *System Settings*, *Network*, the button with the three dots, *Set Service Order*. In the terminal, `networksetup -listnetworkserviceorder` shows the list and `networksetup -ordernetworkservices` followed by all names in the new order changes it. (Not run by us.)
 
 With the mouse: System Settings, Network, your connection, Details, TCP/IP.
 

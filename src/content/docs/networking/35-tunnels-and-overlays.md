@@ -178,7 +178,7 @@ At Cisco, it is one more line on the tunnel interface: `tunnel protection ipsec 
 
 The hub needs no new line for a new branch, and changing public addresses do no harm.
 
-**QoS and tunnels:** routers on the way see only the outer header. GRE and IPsec copy the priority mark (DSCP) from inside to outside, so classes by **DSCP** work. Rules by port or inner address do not. So mark the packets where they enter, in the LAN. Or on the router that builds the tunnel: `qos pre-classify`.
+**QoS and tunnels:** routers on the way see only the outer header. IPsec, and GRE on Cisco, copy the priority mark (DSCP) from inside to outside, so classes by **DSCP** work. (GRE on Linux copies it only if you add `tos inherit` when you make the tunnel.) Rules by port or inner address do not. So mark the packets where they enter, in the LAN. Or on the router that builds the tunnel: `qos pre-classify`.
 
 A traceroute sees the tunnel as **one** step, no matter how many routers are underneath:
 
@@ -274,6 +274,10 @@ The VTEP has learned: MAC `:0b` (red2) lives behind 198.51.100.1. It is the same
 
 With 200 VTEPs, every ARP question would be copied 200 times. **EVPN** (Ethernet VPN) uses **BGP** to spread the knowledge: "MAC `:0b` is at me." So nobody has to flood in order to learn.
 
+**And broadcasts?** Two ways to bring them to all VTEPs. **Ingress replication:** the first VTEP sends one copy to **each** other one. Simple, good for small and middle networks. **Multicast below:** it sends one packet, and the network copies it ([page 39](/networking/39-qos-and-multicast/)). With EVPN, ARP needs neither: the VTEP knows the answer and gives it itself (**ARP suppression**).
+
+**VXLAN is not a lock.** It encrypts nothing and does not ask who sends. Whoever stands in the network below can read frames, or push his own frames into the network of a customer. So let UDP 4789 through only between the VTEPs, and between two places encrypt the line, with IPsec or **MACsec** (encryption directly at layer 2).
+
 ```console
 r1# show bgp l2vpn evpn
  *>  [2]:[0]:[48]:[02:00:00:00:00:09]
@@ -329,6 +333,8 @@ In addition, the script switches off the learning at the VXLAN port (`nolearning
 
 Connecting two data centres in this way is called **DCI** (data center interconnect). Think twice before you stretch **one VLAN** over two places. If the line between them breaks, both halves think that they are alone, and both sides become active (**split brain**). A broadcast storm hits both places. And the traffic of place B goes to the gateway in place A and back. Better: own networks in each place, routing between them, and the application, DNS or a load balancer changes the place in a fault.
 
+**If you must, then how?** A simple trunk makes one single spanning tree out of both places: a loop here is a loop there, and the second line is blocked. VXLAN with EVPN runs over normal routed lines. It uses all of them at once, each place keeps its own spanning tree, and less is flooded.
+
 ### VRF: many routers in one
 
 A **VRF** (virtual routing and forwarding) is an own routing table for a group of interfaces. So one router can serve customer A and customer B, both with 10.0.0.0/24. It is for layer 3 what a VLAN is for layer 2.
@@ -340,7 +346,7 @@ $ sudo ip link set eth1 master red
 $ ip route show vrf red
 ```
 
-On Cisco: `vrf definition RED`, and below it **`address-family ipv4`** (without this line, the interface refuses an IPv4 address), on the interface `vrf forwarding RED` (**this deletes its IP address, enter it again**), `show ip route vrf RED`, `ping vrf RED 10.0.0.1`. Often management has an own VRF. Used only on one device without MPLS, it is called VRF-lite.
+On Cisco: `vrf definition RED`, and below it **`address-family ipv4`** (without this line, the interface refuses an IPv4 address), on the interface `vrf forwarding RED` (**this deletes its IP address, enter it again**), `show ip route vrf RED`, `ping vrf RED 10.0.0.1`. Often management has an own VRF. VRFs **without** MPLS are called **VRF-lite**. This also works over several routers. But then each line between them needs one subinterface (one VLAN) for **each** VRF, and each VRF its own routing. With 3 customers fine, with 300 no longer. For that, there is MPLS.
 
 **A common server for all?** RED and BLUE stay separate, but both need the printer in SHARED. Then you let single routes over (**route leaking**): RED knows the network of SHARED, SHARED knows the one of RED, the same with BLUE, but **nothing** between RED and BLUE. If RED and BLUE use the same addresses, SHARED does not know where to answer. Then NAT is needed.
 
@@ -370,6 +376,11 @@ Internet providers offer companies an "MPLS network" between branches. **MPLS** 
 | **LSP** (label switched path) | The way that the labels make |
 | **push**, **swap**, **pop** | Put a label on, exchange it, take it off. Often the **last but one** router takes it off (*penultimate hop popping*), so that the last one has less work |
 | **L3VPN** | MPLS + VRF + BGP: each customer separate |
+
+The labels are given out by a small protocol, **LDP**: one label for each route in the table. The way must lead without a gap to exactly the `/32` loopback of the last PE. If somebody summarises these loopbacks in the middle, the way ends too early, at a router that does not know the inner label. So **never summarise the loopbacks of the PE routers**.
+| **L2VPN** | The provider carries only Ethernet frames, like a very long cable or a switch. **You** do the routing between your routers |
+
+**L3VPN or L2VPN?** With L3, your router tells its networks to the PE of the provider, and he does the rest. Good for many places and little own work. With L2, you keep everything in your hand, and you also have all the work.
 
 **How does L3VPN keep customers apart**, when all use 10.0.0.0/8?
 
@@ -465,7 +476,7 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`.
 **Apply**
 
 4. Which inner MTU has GRE over a line with 1492 (PPPoE)?
-5. Add a third customer "green" with VNI 300 on r1. Write the four commands.
+5. Add a third customer "green" with VNI 300 on r1. Its port is called `green`. Write the commands.
 6. In type 2 of EVPN: what stands in the brackets, and what in the line below?
 
 **Troubleshoot**

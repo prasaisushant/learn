@@ -165,6 +165,16 @@ host   domain     TLD    root (the empty name at the end)
 - **Subdomain, host:** what you create yourself, as many as you want.
 - **FQDN** (fully qualified domain name): the complete name, `www.shop.example.` with the dot at the end. **With** the dot, it is final. **Without** it, some programs add your own domain and try `www.shop.example.corp.example`.
 
+**Three companies stand behind one name,** and people mix them up all the time:
+
+| Who | Does what | Like |
+| --- | --- | --- |
+| **Registry** | Runs one top-level domain, for example `.com`, with its database and its name servers | The land registry of the city |
+| **Registrar** | Sells you the name, renews it, and tells the registry which name servers you have (NS and DS entries) | The agent who sells the house |
+| **DNS provider** | Runs the name servers with your records | The receptionist who tells everybody the room |
+
+One company can be both registrar and DNS provider. But when something breaks, you must know which **role** is broken.
+
 The responsibility for a part of the tree is a **zone**. The owner of `example.` does not know your hosts. He only knows: "For shop.example, ask ns1 and ns2." This passing on is called **delegation**.
 
 Names may contain letters, digits and `-`. Upper and lower case make no difference. At most 63 characters between two dots, 253 in total.
@@ -184,6 +194,8 @@ book | The authoritative server knows | It has the **original** for a few names,
 | Examples | Your router, 1.1.1.1, 8.8.8.8, 9.9.9.9, unbound | ns1.shop.example, Route 53, Cloudflare DNS, BIND |
 | Flag in the answer | `ra` (recursion available) | `aa` (authoritative answer) |
 | Whom may it answer? | Only your own network! | Everybody |
+
+**In a company,** the PCs ask **only** the internal DNS servers. These know the internal names. For everything else, they ask a resolver outside: this one is called their **forwarder**. Never write 8.8.8.8 as a second server on a company PC "for safety". The PC would sometimes ask it for internal names, and get the answer "does not exist".
 
 Your question to the resolver is **recursive**: "Find it completely. I want only the end result." The questions of the resolver to the others are **iterative**: "Tell me what you know, or who knows more."
 
@@ -328,7 +340,11 @@ Some rules around them:
 - **SRV** `10 60 389 web1`: priority (smaller first), weight (share among equal ones), port, host. Active Directory and phones find their servers with it.
 - **A star** `*.shop.example` answers for every name that does not exist (wildcard).
 
+**A forgotten CNAME is an open door.** `shop-old.shop.example` still points to a cloud service that you deleted last year. The name there is free again. An attacker registers exactly this name in the cloud, and now **your** name shows **his** page, even with a valid certificate. This is called **subdomain takeover**. So delete the DNS record **before** the service, and look through your CNAMEs regularly.
+
 **Reverse lookup:** the address is written backwards, because in DNS the biggest part stands at the right: 10.0.0.80 becomes `80.0.0.10.in-addr.arpa`. For IPv6, `ip6.arpa` with every single hex digit. This zone belongs to the owner of the **addresses**, usually the provider, not to the owner of the domain. Mail servers need a correct PTR, or their mails are refused. If a company owns less than a /24, the provider points each address of its reverse zone with a CNAME into a small own zone of the customer (RFC 2317).
+
+**When a provider gives you only 32 addresses,** the reverse zone (which ends at a dot) does not fit. RFC 2317 helps with a trick. The provider writes one CNAME for each address, `65 CNAME 65.64/27.113.0.203.in-addr.arpa.`, and gives the small zone to your servers: `64/27 NS ns1.customer.example.` Then you write the PTR records yourself.
 
 **Two servers, one zone.** You change a zone only on the **primary** server. The **secondary** compares the serial number: is the one of the primary larger? Then it copies the whole zone (**zone transfer**). The primary can also call at once: "there is something new" (**NOTIFY**). And a list on the primary, `allow-transfer`, says who may copy. So if you forget to raise the serial number, the secondary goes on giving old answers. ([More](/networking/22-dns-advanced/))
 
@@ -593,10 +609,12 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
+- **Windows networks** write their DNS themselves: the PC or the DHCP server enters A and PTR records (*dynamic updates*). Old entries stay behind when an address goes to another PC, and then a name leads to the wrong machine. Two cures: **scavenging** (the server deletes entries that nobody has renewed), and the DHCP server deletes its entries at the end of the lease.
+
 - **Kubernetes** has its own DNS (CoreDNS). Every service gets a name `service.namespace.svc.cluster.local`. A long search list there makes many useless questions.
 - **Clouds** offer DNS as a service with health checks: Route 53 (AWS), Azure DNS, Cloud DNS. The private resolver in an AWS network has the second address of the network (10.0.0.2 in 10.0.0.0/16).
 - **DNS as a switch:** answers depending on the country, the load or the health of the server.
-- **An expired domain** is a total outage. Set automatic renewal and an alarm.
+- **An expired domain** is a total outage. Set automatic renewal and an alarm. `whois example.com` shows the registrar, the end date and the status. After the end, the registrar usually lets the name point to a parking page. For some weeks (*grace period*) you can still renew it, then anybody can buy it.
 
 ## Oral questions
 

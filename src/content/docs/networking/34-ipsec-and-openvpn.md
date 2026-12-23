@@ -286,7 +286,7 @@ office: #1, ESTABLISHED, IKEv2, 783df136ebcda3ba_i* a06f7608aa7e080a_r
 
 In the kernel, where the work is done: `ip xfrm state` (the SAs, **with the keys**: never paste this in a ticket) and `ip xfrm policy` (which networks go into the tunnel).
 
-> A surprise: here there is **no interface**, and `ip route` does not show the tunnel. The policy catches the packets. (This is called **policy-based**. There is also a **route-based** way with an interface, `ip link add ... type xfrm`, on Cisco: VTI. It is easier to understand and can carry OSPF.)
+> A surprise: here there is **no interface**, and `ip route` does not show the tunnel. The policy catches the packets. (This is called **policy-based**. There is also a **route-based** way with an interface, `ip link add ... type xfrm`, on Cisco: **VTI**, virtual tunnel interface. It is easier to understand and can carry OSPF.)
 
 So where is it? The kernel has a list of policies:
 
@@ -336,11 +336,13 @@ $ sudo ip netns exec gw1 ip route show table 220
 203.0.113.1 > 198.51.100.1: ESP(spi=0xc2c2f82d,seq=0x1), length 120
 ```
 
-First the start on port 500 (`isakmp` is the old name of IKE). `ikev2_init` = the first exchange, `ikev2_auth` = the proof. `[I]` = from the one who started, `[R]` = from the one who answers. `msgid` = number of the question. `child_sa` in the second line: this one exchange also builds the first child SA. Then ESP: only SPI, a sequence number, and length. Networks, ports and content are invisible.
+First the start on port 500 (`isakmp` is the old name of IKE). `ikev2_init` = the first exchange, `ikev2_auth` = the proof; it also builds the first child SA. `[I]` = from the one who started, `[R]` = from the one who answers. `msgid` = number of the question. (`parent_sa` and `child_sa` do not help much: tcpdump writes `child_sa` for every exchange after the first one.) Then ESP: only SPI, a sequence number, and length. Networks, ports and content are invisible.
 
 **Why 4500 without any NAT here?** strongSwan always moves there after the first exchange, just in case. `NONESP-encap` is a mark on this port: "this is IKE and not data". The data themselves stay plain ESP, as long as there is no NAT.
 
 **The sequence number** protects against repeating (**anti-replay**): the receiver accepts only numbers in a window, at Cisco normally the last 64. A side effect: if QoS **after** the encryption lets voice go first, the big packets arrive so late that they fall out of the window and are thrown away. Then make the window larger: `crypto ipsec security-association replay window-size 1024`.
+
+A second cure for this: put the packets in order (QoS) **before** they are encrypted, on the tunnel interface. Then they leave in the order of their numbers. Switching the protection off is only the last way.
 
 ### NAT traversal
 
@@ -435,12 +437,12 @@ ip route 10.2.0.0 255.255.255.0 Tunnel0
 
 Read it in blocks: methods for phase 1; when to use them; the secret; who the other side is and how to prove; **transform set** = methods for phase 2; both together in a profile; the tunnel interface uses it; and a normal route into the tunnel.
 
-**Where are the networks?** This is the route-based way. With a tunnel interface, the traffic selector is "everything to everything" (0.0.0.0/0), and the **route** decides what goes in. The other side must also be route-based. With a partner such as our strongSwan example, with fixed networks, you would need a crypto map or fitting selectors, otherwise: `TS_UNACCEPTABLE`.
+**Where are the networks?** This is the route-based way. With a tunnel interface, the traffic selector is "everything to everything" (0.0.0.0/0), and the **route** decides what goes in. The other side must also be route-based. With a partner such as our strongSwan example, with fixed networks, you would need fitting selectors or a **crypto map** (the older, policy-based way of Cisco: an access list says which networks go into the tunnel), otherwise: `TS_UNACCEPTABLE`.
 
 | Command | Shows |
 | --- | --- |
 | `show crypto ikev2 sa` | Phase 1. Good: `READY` |
-| `show crypto isakmp sa` | Phase 1 for IKEv1. Good: `QM_IDLE` (quick mode idle: phase 1 is ready and waits) |
+| `show crypto isakmp sa` | Phase 1 for IKEv1. Good: `QM_IDLE` (quick mode idle: phase 1 is ready and waits). `MM_NO_STATE`: nothing agreed: neighbour not reachable, UDP 500 blocked, or methods do not fit. `MM_KEY_EXCH`: keys exchanged, but the login fails, usually a **wrong pre-shared key** |
 | `show crypto ipsec sa` | Phase 2. Look at `#pkts encaps` (packed) and `#pkts decaps` (unpacked) |
 
 `encaps` grows and `decaps` does not: your packets go out, nothing comes back.
@@ -490,6 +492,8 @@ keepalive 10 60
 
 The client has `client`, `remote 203.0.113.1 1194`, `nobind` (no fixed own port), and very important: `remote-cert-tls server` and `verify-x509-name vpn.shop.example name`. Without these, any other client with a valid certificate could play the server.
 
+**Two people are thrown out in turns, every minute?** They use the **same** certificate. OpenVPN knows a client by the name inside it (CN), and the second one pushes out the first. The option `duplicate-cn` allows it, but then you can neither tell them apart nor lock only one. Give each device its own certificate.
+
 The last line of the log at success:
 
 ```text
@@ -506,7 +510,7 @@ default via 192.0.2.254 dev eth0
 192.0.2.0/24 dev eth0 proto kernel scope link src 192.0.2.10
 ```
 
-**TCP only in an emergency.** TCP in TCP: when a packet is lost, both repeat at the same time, and the connection crawls.
+**TCP only in an emergency.** TCP in TCP: two layers want to repair the same loss. The outer TCP holds back everything until the lost packet is there. In the meantime, the clock of the inner TCP runs out, and it sends everything again, into a line that is already in trouble. The connection crawls.
 
 **Other names** for exams: **PPTP** (old, broken, never use), **L2TP/IPsec** (L2TP does not encrypt, IPsec does it), **SSTP** (Microsoft, over TLS), **always-on VPN** (the computer connects by itself, even before the login, and can do nothing without the tunnel).
 

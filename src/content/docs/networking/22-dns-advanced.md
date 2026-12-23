@@ -297,6 +297,16 @@ mail.shop.example.	60	IN	NSEC	ns1.shop.example. A RRSIG NSEC
 
 If a signature is wrong, a checking resolver gives **no** answer: SERVFAIL. A resolver that does not check notices nothing. That is why it works for some people and for others not.
 
+**Three possible results, not two:**
+
+| Result | When | What you see |
+| --- | --- | --- |
+| **Secure** | The chain is complete, all signatures fit | Answer with the flag `ad` |
+| **Insecure** | The parent has no DS record for this zone. So nobody promised signatures. Also when the zone has some! | Normal answer, without `ad` |
+| **Bogus** | A DS record promises signatures, but they are missing or wrong | **SERVFAIL** |
+
+So a half finished zone (signed, but no DS yet) is not dangerous. The DS record is the switch that makes it serious.
+
 | Reason | |
 | --- | --- |
 | **Signature has ended** | The automatic signing stopped, or the clock is wrong |
@@ -404,6 +414,8 @@ Link 8 (wg0)
 The settings disappear with the interface. In a file for WireGuard or networkd, you write them permanently.
 
 A typical fault: the VPN works, `ping 10.1.0.80` works, but `wiki.corp.example` does not. Then `resolvectl status` shows no `~corp.example` for the VPN line. Compare with `resolvectl query wiki.corp.example`: at the end stands which link was used.
+
+**"The PC sees no printer, and the phone finds no screen."** mDNS (Apple calls it *Bonjour*; AirPrint and casting use it) asks the group 224.0.0.251 at UDP port 5353. This group **never** passes a router. So a phone in the VLAN of the staff does not see a printer in the VLAN of the devices. Three cures: an **mDNS gateway** (also called reflector) on the router, the switch or the Wi-Fi controller, which carries only chosen services across; a print server; or simply enter the printer by its address or DNS name.
 
 ### An own resolver with unbound
 

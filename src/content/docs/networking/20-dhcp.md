@@ -281,6 +281,8 @@ A **scope** is the configuration for one network. It contains the **range** (poo
 
 **Phones with changing MAC addresses.** For the DHCP server, a new MAC is a new client. So the pool runs empty faster, and reservations, MAC filters and logs no longer fit. Cures: short leases or a larger pool for Wi-Fi, switch the changing off for the company network (device management), and recognize persons by 802.1X, not by MAC.
 
+**The name leads to the wrong PC.** DHCP gave 10.1.0.57 to another PC, but DNS still says "anna-pc is 10.1.0.57". Prove it: compare `nslookup anna-pc` with `ipconfig` on her PC. Cure: let the PC or the DHCP server write the names into DNS by itself (**dynamic updates**; on Windows, `ipconfig /registerdns` does it at once), and let the DNS server throw away old entries (**scavenging**). For a device that must always be found, make a reservation.
+
 **Never type an address by hand that lies in the pool.** Sooner or later, the server gives it to somebody else, and you have a [double address](/networking/06-ethernet-and-arp/).
 
 ### A server on Linux
@@ -428,6 +430,8 @@ R1(config-if)# ip helper-address 10.9.0.10
 
 `ip helper-address` passes on **eight** kinds of UDP broadcasts: time (37), TACACS (49), DNS (53), DHCP (67, 68), TFTP (69) and NetBIOS (137, 138). Switch off what you do not need: `no ip forward-protocol udp 137`.
 
+Why switch them off? Each such broadcast goes to your DHCP server, which can do nothing with it. Useless work, and old broadcasts leave their network where nobody expects them.
+
 **As client** (router at the provider): `ip address dhcp` on the interface. The router then makes a default route by itself from the gateway in the lease, with the distance **254**: `S* 0.0.0.0/0 [254/0]`. So any other default route wins. With `import all` in its own pool, the router passes on the DNS servers that it got from the provider. If this lease is missing, the PCs have an address but no DNS server.
 
 | Check | Shows |
@@ -527,12 +531,12 @@ flowchart LR
 6. **The side of the server:** `on dhcp tcpdump -n -v -i eth0 port 67`, ask again. Look at source, target and Gateway-IP.
 7. **The log:** `journalctl -u netlab-dhcp -o cat | tail -40`: every message with all options.
 8. **The leases:** `cat /run/netlab/leases`.
-9. **Without the relay:** `sudo systemctl stop netlab-relay`, `on pc ip addr flush dev eth0`, `sudo ./get-address pc`: `no lease, failing`. **Start the relay again** before you go on: `sudo ./20-dhcp/setup.sh` builds the lab new.
+9. **Without the relay:** `sudo systemctl stop netlab-relay`, `on pc ip addr flush dev eth0`, `sudo ./get-address pc`: `no lease, failing`. **Start the relay again** before you go on: `sudo ./20-dhcp/teardown.sh`, then `sudo ./20-dhcp/setup.sh` builds the lab new.
 10. **After a change in the configuration** (`/run/netlab/dhcp.conf`), stop the server and start it again:
 
-   ```text
-   sudo systemctl stop netlab-dhcp
-   sudo systemd-run --quiet --collect --unit=netlab-dhcp ip netns exec dhcp dnsmasq --keep-in-foreground --log-facility=- --conf-file=/run/netlab/dhcp.conf --dhcp-leasefile=/run/netlab/leases
+    ```text
+    sudo systemctl stop netlab-dhcp
+    sudo systemd-run --quiet --collect --unit=netlab-dhcp ip netns exec dhcp dnsmasq --keep-in-foreground --log-facility=- --conf-file=/run/netlab/dhcp.conf --dhcp-leasefile=/run/netlab/leases
     ```
 
 11. `sudo ./20-dhcp/teardown.sh`

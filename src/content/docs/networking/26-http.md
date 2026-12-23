@@ -238,6 +238,7 @@ The first digit says who is responsible:
 | **401** | Unauthorized | **Who are you?** Login missing |
 | **403** | Forbidden | I know you (or not), but **you may not**. Often: rights of the file |
 | **404** | Not Found | Path wrong |
+| 407 | Proxy Authentication Required | The **proxy** wants a login, not the web server |
 | 405 | Method Not Allowed | For example POST where only GET works |
 | 409 | Conflict | Exists already |
 | **413** | Content Too Large | Limit of the web server |
@@ -345,7 +346,7 @@ The fastest request is the one that is not made.
 | `public`, `private` | Everybody may store it (also a CDN) / only the browser |
 | `immutable` | Never changes. For files with a version in the name |
 
-**The age of a copy:** an answer from a cache has the header `Age: 3000`: it has lain there for 3000 seconds. With `max-age=300, s-maxage=3600`, the shared cache (CDN) uses the **second** number: 3600 - 3000 = still good for 600 seconds. The browser uses the first: for it, this copy is already too old.
+**The age of a copy:** an answer from a cache has the header `Age: 3000`: it has lain there for 3000 seconds. `s-maxage` is the same as `max-age`, but only for shared caches (CDN, proxy), and there it wins. With `max-age=300, s-maxage=3600`, the shared cache (CDN) uses the **second** number: 3600 - 3000 = still good for 600 seconds. The browser uses the first: for it, this copy is already too old.
 
 **"I have changed the page, but nobody sees it"** is almost always a cache. The usual solution: files get their version in the name (`app.3f2a.js`), and may be stored forever. The HTML page itself gets `no-cache`.
 
@@ -431,6 +432,17 @@ A **transparent proxy** is a forward proxy without configuration at the client. 
 - **Linux:** the variables `http_proxy`, `https_proxy` and `no_proxy` in the shell. curl and many programs read them.
 - Windows services use another setting: `netsh winhttp show proxy`, and `netsh winhttp reset proxy` removes it.
 
+**What stands in such a setup script (PAC file)?** One small function that gets each address and answers with a way:
+
+```text
+function FindProxyForURL(url, host) {
+  if (dnsDomainIs(host, ".shop.example")) return "DIRECT";
+  return "PROXY proxy.shop.example:3128; DIRECT";
+}
+```
+
+`DIRECT` = without a proxy. Several ways stand in order, with a semicolon: the second one only if the first does not answer. **If the file itself cannot be loaded,** browsers wait and then try to go direct, which the firewall may block. Test it: does the name of the server exist, does the PAC address open in the browser, does it work with the proxy typed in by hand?
+
 **The typical fault:** ping and DNS work, other programs too, but **the browser has no internet** ("cannot connect to the proxy server"). Then a proxy is set that does not exist here: from the company network, or from **malware** that wants to read along. Look at the setting, switch it off. If it comes back by itself, search for malware. In a company, ask first: it may be right.
 
 Our nginx is a reverse proxy:
@@ -500,7 +512,7 @@ Other styles: **gRPC** (binary, over HTTP/2, fast, between services), **GraphQL*
 
 **CORS:** JavaScript of `shop.example` may not read answers from `bank.example`, unless this one allows it with `Access-Control-Allow-Origin`. This is a rule of the **browser**. That is why "it works with curl, but not in the browser". 
 
-**The question before (preflight):** for a simple GET, the browser asks and only holds back the answer. For everything that can change something (PUT, DELETE, JSON data, the header `Authorization`), it first sends an own request with the method **OPTIONS**: "May shop.example do a DELETE here?" The server must answer with `Access-Control-Allow-Origin`, `Access-Control-Allow-Methods` and `Access-Control-Allow-Headers`. If one does not fit, the real request is **never sent**. So in the log of the server, you see only OPTIONS.
+**The question before (preflight):** for a simple GET, and also for a POST that looks like a normal web form, the browser sends the request at once and only holds back the answer. (So CORS does **not** stop such a POST from changing something. The server must protect itself.) For PUT, DELETE, JSON data or the header `Authorization`, it first sends an own request with the method **OPTIONS**: "May shop.example do a DELETE here?" The server must answer with `Access-Control-Allow-Origin`, `Access-Control-Allow-Methods` and `Access-Control-Allow-Headers`. If one does not fit, the real request is **never sent**. So in the log of the server, you see only OPTIONS.
 
 ### Security headers
 

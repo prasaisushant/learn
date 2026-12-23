@@ -161,6 +161,17 @@ Programs need data in a fixed form.
   | **object** | `{"rack": 3}` |
 - A comma **between** the entries, **none after the last one**. No comments.
 
+**How does a program take one value out?** By names and numbers, from outside to inside. If the text above is stored in `d` (in Python: `d = json.loads(text)`):
+
+| You write | You get | Why |
+| --- | --- | --- |
+| `d["name"]` | `r1` | An object: the key in quotes |
+| `d["vlans"][0]` | `10` | An array: count from **0** |
+| `d["vlans"][1]` | `20` | So 1 is the **second** one |
+| `d["location"]["rack"]` | `3` | An object inside an object |
+
+And a loop over a list: `for v in d["vlans"]: print(v)` writes 10, then 20.
+
 **YAML** says the same with indentation, easier for people:
 
 ```yaml
@@ -249,6 +260,8 @@ Content-Length: 58
 All of them can be read on the way. So **only over HTTPS**.
 
 **Codes:** 400 = your data are wrong, 401 = who are you, 403 = you may not, 404 = does not exist, 429 = too fast, 5xx = the server is at fault.
+
+**The quiet trap: pages.** You ask for all devices, get 100, and there are 340. No error! Many APIs give only one **page** per request (**pagination**). In the answer, there is often a field `next` with the address of the next page, or you ask with `?limit=100&offset=100`. Go on until nothing more comes, and compare the number with `count` in the answer.
 
 ### Ansible
 
@@ -369,7 +382,7 @@ switches:
     ansible_user: netadmin
 ```
 
-`network_cli` = talk with a command line. `ansible_network_os` = which kind, so that Ansible knows the prompts. The modules come with `ansible-galaxy collection install cisco.ios`.
+`network_cli` = talk with a command line. `ansible_network_os` = which kind, so that Ansible knows the prompts. The modules come in a **collection** (a package of modules from the internet). Install it once, on the management computer: `ansible-galaxy collection install cisco.ios`.
 
 **Only look** (`ios_command`) and **change** (`ios_config`):
 
@@ -394,7 +407,7 @@ switches:
         save_when: modified
 ```
 
-`debug` prints a variable. `lines`: these lines must be there; if they already are, nothing happens. `save_when: modified`: write to the startup configuration, but only after a change. (Not run by us.)
+`debug` prints a variable. `answer.stdout` is the list of outputs, one for each command (`stdout[0]` = the first), and `stdout_lines` is the same cut into lines. `lines`: these lines must be there; if they already are, nothing happens. `save_when: modified`: write to the startup configuration, but only after a change. (Not run by us.)
 
 **One command without a playbook** (ad hoc). Form: `ansible GROUP -m MODULE -a "ARGUMENTS"`:
 
@@ -426,7 +439,7 @@ The device, what happened (`CHANGED` only means: a command was run), `rc=0` = no
     cisco.ios.ios_command:
       commands: show running-config | section line vty
     register: vty
-    failed_when: "'telnet' in vty.stdout[0]"
+    failed_when: "'telnet' in vty.stdout[0] or 'transport input all' in vty.stdout[0]"
   ```
 
   `failed_when`: this counts as an error. The list of errors is your report for the audit.
@@ -473,6 +486,14 @@ changed: [r2]
 (Shortened.) `--check` changes nothing. `--diff` shows the difference: `-` is on the device and would disappear, `+` would come. Here somebody has worked by hand on r2. **This is drift**, and this command, run every night, finds it.
 
 **A trap from our own lab:** after the real run, the **file** was right, but `show running-config` still had `ip ospf cost 5000`. Why? `vtysh -b` reads the file and only **adds**. A line that is missing in the file is not deleted from the running state. This is the difference between **merge** (add) and **replace** (make it exactly like this). Good tools for network devices can do both: `state: merged` or `state: replaced` in the Cisco modules of Ansible, `configure replace` on IOS, `frr-reload.py` for FRR. Know which one you are using.
+
+**Three words that can cost you a night.** The switch has the VLANs 10, 20 and 30. Your list contains only 10, with a new name:
+
+| `state:` | VLAN 10 | VLAN 20 and 30 |
+| --- | --- | --- |
+| `merged` | Gets the new name | Stay |
+| `replaced` | Becomes exactly like the list | Stay |
+| `overridden` | Becomes exactly like the list | **Deleted!** |
 
 ### Source of truth and dynamic inventory
 
@@ -635,9 +656,15 @@ An **assistant** answers one question. An **agent** goes on by itself until the 
 | **Output format** | | "Only the commands, with a remark above each line. Then a table with three tests." |
 | **Data classification** | The complete running-config with passwords | **Only what may leave the company.** Replace addresses, names and keys by examples |
 
-**Data classification** is the most important one. Public, internal, confidential, secret: what class is the text that you paste, and may this service see it? Passwords, keys, customer data: never.
+**Data classification** is the most important one. Public, internal, confidential, restricted (secret): what class is the text that you paste, and may this service see it? Passwords, keys, customer data: never.
+
+The class decides much more than this: who may see the data, where they may be stored and sent, whether they must be encrypted, how long you keep them and how you destroy them.
 
 **And always check.** Language models invent commands that look right (**hallucination**). They do not know your network. So: read every line, try it in the lab, `--check`, a second person. **You** are responsible, not the tool.
+
+**Better than memory: let it look things up.** With **RAG** (retrieval-augmented generation), the AI first searches your own current documents, answers from them, and names the source. So it knows your network better. What stays: old documents, wrong reading, people who see answers from documents that they may not open, and **prompt injection** (a text in a document that gives the AI orders).
+
+**Is such a tool worth its price?** Try it on real old cases. People count: how many answers right, wrong, missed? How many false alarms? Is the time until repair (MTTR) shorter than before? Which dangerous proposals came? "Number of closed tickets" says nothing.
 
 ## Worked example
 
@@ -648,7 +675,7 @@ An **assistant** answers one question. An **agent** goes on by itself until the 
 3. **Merge or replace?** The module only adds. The old one would stay. So `state: replaced`.
 4. `--check --diff` on one switch: one line gone, one new. Good.
 5. **One** switch for real, then `show ntp associations`: it takes minutes until `*` appears. The first look says "not synchronized": wait, do not panic.
-6. `serial: "10%"` and `max_fail_percentage: 0`: if a single one fails, stop. (Switches that are known to be off are left out with `--limit`. Otherwise they stop the run, too.)
+6. `serial: "10%"` and `max_fail_percentage: 0`: if a task fails on a single one, stop. (Switches that cannot be reached do **not** count as failed here. Ansible leaves them out and goes on, unless the whole group is unreachable. So always look at `unreachable` at the end. If one of these should stop the run, too: `any_errors_fatal: true`.)
 7. The check at the end: `synchronized` on 78. Two were unreachable: they are written down, not forgotten.
 
 ## Demo lab
@@ -813,6 +840,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **GitOps** (Argo CD, Flux): a program in the cluster compares Git and reality all the time, and corrects.
 - **Python** with Netmiko, NAPALM or Nornir, if a playbook becomes too complicated.
 - **Zero-touch provisioning:** a new switch gets its address and the place of its script by DHCP.
+  What must work for this, in this order: the link and the right VLAN; address and gateway by DHCP; the place of the controller (a DHCP option, a DNS name, or the cloud of the maker); a free way through the firewall by HTTPS; the serial number, registered at the controller. If it does not start, go through this list from the top. One more cause: an **old configuration** is still on the switch, so it does not even ask.
 - **Tests for networks:** Batfish calculates from the configurations whether A reaches B, without any device.
 - **Telemetry** instead of SNMP polling: the devices send, every second.
 

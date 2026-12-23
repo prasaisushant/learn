@@ -258,7 +258,15 @@ openssl x509 -req -in www.csr -CA inter.pem -CAkey inter.key -days 90 -extfile w
 - `genpkey`: make a key. `EC` with the curve `prime256v1`.
 - `req -x509`: a certificate directly, instead of an application. `-subj` the name. `-addext` additional fields.
 - `req -new`: the application. It contains the public key and is signed with the private one. **The private key never leaves the server.**
-- `x509 -req`: sign an application. `-CA`, `-CAkey` with what. `-extfile`: a text file with the fields, for example `subjectAltName=DNS:www.shop.example`.
+- `x509 -req`: sign an application. `-CA`, `-CAkey` with what. `-extfile`: a text file with the fields, for example `subjectAltName=DNS:www.shop.example`. `keyCertSign`: this key may sign certificates, `cRLSign`: and lists of locked ones. `serverAuth`: for web servers, shown as `TLS Web Server Authentication` (`clientAuth` for users).
+
+**Key and application in one command**, as many guides show it:
+
+```bash
+openssl req -new -newkey rsa:2048 -noenc -keyout /tmp/app.key -out /tmp/app.csr -subj "/CN=app.shop.example" -addext "subjectAltName=DNS:app.shop.example,DNS:app2.shop.example"
+```
+
+`-newkey rsa:2048` makes a new RSA key of 2048 bits, `-noenc` saves it without a password (older guides write `-nodes`), `-keyout` and `-out` are the two files.
 
 Then every computer must trust the root. On Ubuntu:
 
@@ -271,11 +279,11 @@ sudo update-ca-certificates
 
 **Whoever has the root key can pretend to be every page in the world for these computers.** So: root key offline, the intermediate for daily work. Better than own scripts: `step-ca`, HashiCorp Vault, or the service of your cloud.
 
-**Why not sign directly with the root?** If the key of the **intermediate** is stolen, the root locks it and signs a new one. The clients notice nothing. If the key of the **root** is stolen, you must go to every single computer and exchange the trust there.
+**Why not sign directly with the root?** If the key of the **intermediate** is stolen, the root locks it and signs a new one, and you issue the server certificates again. The trust on the clients stays as it is. (But the lock works only for clients that read the list of the root. The others believe the stolen one until it expires. So do not make it valid for too long.) If the key of the **root** is stolen, you must go to every single computer and exchange the trust there.
 
 **Every link must be valid today.** A server certificate that is valid longer than its CA dies together with the CA. So renew the CA early, and never sign beyond its end.
 
-**In a company:** how does a certificate come to 2000 laptops? In a Windows domain, by group policy (*auto-enrolment* with AD CS). For phones and laptops everywhere, by the management system (**MDM**, for example Intune) with **SCEP** or **EST**. For servers, with ACME. In all cases, the private key is made **on the device** and never leaves it. The key of the CA itself lies in an **HSM**, a box from which nobody can copy a key.
+**In a company:** how does a certificate come to 2000 laptops? In a Windows domain, by group policy (*auto-enrolment* with AD CS, Active Directory Certificate Services, the CA of Windows). For phones and laptops everywhere, by the management system (**MDM**, mobile device management, for example Intune) with **SCEP** (Simple Certificate Enrollment Protocol) or its newer successor **EST** (Enrollment over Secure Transport): with both, a device asks the CA for its certificate by itself. For servers, with ACME. In all cases, the private key is made **on the device** and never leaves it. The key of the CA itself lies in an **HSM** (hardware security module), a box from which nobody can copy a key.
 
 ### ACME: certificates without humans
 
@@ -315,7 +323,7 @@ These files will be updated when the certificate renews.
 Certbot has set up a scheduled task to automatically renew this certificate in the background.
 ```
 
-`--agree-tos`: I accept the terms of the CA. The dots stand for `--email` with your address, for warnings. Without these two, certbot asks you.
+`--agree-tos`: I accept the terms of the CA. The dots stand for `--email` with your address, as a contact. Without these two, certbot asks you. **Let's Encrypt has sent no warnings before the end since June 2025.** So you need your own monitoring.
 
 `certonly`: only get it, do not change the web server. `-w`: the folder of the page. `-d`: the name (several `-d` are possible). (In our test, we used other folders with `--config-dir` and the test server with `--server`. Normally, the files are in `/etc/letsencrypt/live/NAME/`.)
 
@@ -450,6 +458,8 @@ default_crl_days = 30
 `database` is a plain text file with the list of locked numbers (at the beginning empty: `touch index.txt`). `-revoke FILE` puts the number of this certificate in. That alone changes nothing for others. `-gencrl` makes the **signed list** from it, valid for 30 days. The server must get this list.
 
 (Shortened.) After `nginx` has loaded the new list, Ben gets 400, and the log says `client SSL certificate verify error: (23:certificate revoked)`. **Careful:** a CRL also has an end (Next Update). If you forget to renew it, **all** users are locked out.
+
+**Where do the clients find the list?** In a real own authority, you publish it at a web address, and each certificate carries this address inside (*CRL Distribution Point*). All who check must always reach it: the VPN gateway, the RADIUS server, the web servers. If the server with the list is down or the list is too old, strict clients refuse **everybody**.
 
 ## Worked example
 

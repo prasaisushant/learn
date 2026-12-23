@@ -267,7 +267,7 @@ S>* 10.10.2.0/24 [1/0] via 10.10.12.2, wan, weight 1, 00:00:02
 - **`via 10.10.12.2, wan`**: next hop and port. **`weight 1`**: share, if there are several ways.
 - **`00:00:02`**: age. A dynamic route that is always only seconds old is **flapping**.
 
-Two words appear here. The **RIB** (routing information base) is the big list with all candidates: `show ip route`. The **FIB** (forwarding information base) contains only the winners, prepared for speed. Cisco calls its FIB **CEF**: `show ip cef`. Beside it stands the **adjacency table** with the ready Ethernet header (MAC addresses) for each next hop, made from ARP: `show adjacency detail`. So for each packet, the hardware needs only two looks.
+Two words appear here. The **RIB** (routing information base) is the routing table in software: `show ip route`. It has the best route for each network, chosen from all protocols. (FRR also shows the losers there and marks the winner with `>`. Cisco shows only the winners. The losers stay in the lists of their protocols, for example `show ip ospf database` or `show ip bgp`, and a waiting static route only in the configuration.) The **FIB** (forwarding information base) is a copy of the winners, prepared for speed. Cisco calls its FIB **CEF**: `show ip cef`. Beside it stands the **adjacency table** with the ready Ethernet header (MAC addresses) for each next hop, made from ARP: `show adjacency detail`. So for each packet, the hardware needs only two looks.
 
 In hardware, the FIB is in a special memory, **TCAM**. It compares with three values: 0, 1 and "does not matter", in all lines at the same time. This is perfect for prefixes and access lists. The simpler **CAM** compares only exactly, for the MAC table. TCAM is expensive and small: if it is full, there is no room for more routes or access list lines.
 
@@ -472,7 +472,7 @@ The answers come from **ICMP**, the messenger service of IP:
 | 5 | Redirect | "There is a better router in your own network" |
 | 11 | Time exceeded | TTL is 0: traceroute, or a loop |
 
-**Redirect** comes when a packet leaves the router through the same port through which it came in: the sender could have asked the other router directly. An attacker can send false ones and lead traffic to himself. So it is often switched off: Cisco `no ip redirects`, Linux `net.ipv4.conf.all.accept_redirects=0`.
+**Redirect** comes when a packet leaves the router through the same port through which it came in: the sender could have asked the other router directly. An attacker can send false ones and lead traffic to himself. So it is often switched off, on two sides. The **router** no longer sends them: Cisco `no ip redirects` at the port, Linux `send_redirects=0`. The **computer** no longer believes them: Linux `net.ipv4.conf.all.accept_redirects=0` **and** the same for each card, for example `net.ipv4.conf.eth0.accept_redirects=0`. On a computer that is not a router, `all` alone is not enough.
 
 ### Loops and different ways back
 

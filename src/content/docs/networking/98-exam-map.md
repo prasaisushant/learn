@@ -101,7 +101,7 @@ Version 2.0 is examined from 3 February 2027, version 1.1 until 2 February 2027.
 | Subject of the exam | Page |
 | --- | --- |
 | OSI model | [Layers: OSI and TCP/IP](/networking/02-layers/) |
-| Devices, applications and functions: router, IDS/IPS, load balancer, proxy, NAS, SAN, CDN, VPN, QoS, TTL | [Switches and routers](/networking/10-network-devices/), [Network defence](/networking/32-network-defence/), [Load balancing](/networking/29-load-balancing/), [Mail, files and other services](/networking/25-mail-and-files/), [QoS and multicast](/networking/39-qos-and-multicast/) |
+| Devices, applications and functions: router, IDS/IPS, load balancer, proxy, NAS, SAN, CDN, VPN, QoS, TTL | [Switches and routers](/networking/10-network-devices/), [Network defence](/networking/32-network-defence/), [Load balancing](/networking/29-load-balancing/), [Mail, files and other services](/networking/25-mail-and-files/), [VPN and WireGuard](/networking/33-wireguard/), [QoS and multicast](/networking/39-qos-and-multicast/), [Layers: OSI and TCP/IP](/networking/02-layers/) |
 | Cloud: NFV, VPC, gateways, models, elasticity | [Cloud networking](/networking/38-cloud-networking/), [Containers and VMs](/networking/36-container-networking/) |
 | Ports and protocols, ICMP, GRE, IPsec, kinds of traffic | [Mail, files and other services](/networking/25-mail-and-files/), [TCP and UDP](/networking/18-tcp-and-udp/), [Tunnels and overlays](/networking/35-tunnels-and-overlays/), [IPsec and OpenVPN](/networking/34-ipsec-and-openvpn/), [What is a network?](/networking/01-what-is-a-network/) |
 | Cables, connectors, transceivers | [Cables and ports](/networking/05-cables-and-ports/) |

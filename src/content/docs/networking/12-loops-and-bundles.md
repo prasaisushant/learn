@@ -233,7 +233,7 @@ A BPDU on the wire:
 
 | Field | Meaning |
 | --- | --- |
-| `01:80:c2:00:00:00` | The multicast address for spanning tree. Switches do not pass it on |
+| `01:80:c2:00:00:00` | The multicast address for spanning tree. Switches that know spanning tree do not pass it on |
 | `LLC, dsap STP` | An old way to say "the content is STP" |
 | `Config` | The normal message. The other type is **TCN**, "something has changed" |
 | `Flags [Topology change]` | "Forget old MAC addresses quickly" |
@@ -242,6 +242,10 @@ A BPDU on the wire:
 | `hello-time` | A message every ... (normally 2 s) |
 | `forwarding-delay` | Waiting time in listening and in learning (normally 15 s, lab 4) |
 | `root-id`, `root-pathcost` | Who the root is, and how far away. 0: the sender is the root itself |
+
+**Whose times count?** Only those of the **root**. It writes hello, max age and forward delay into its messages, and all others use these values, no matter what is configured on them. So if you change times, do it on the root and on the replacement root.
+
+**And a cheap switch without spanning tree?** It does not understand these messages and floods them like any other group frame. Sometimes this saves you: connect a managed switch with **two** cables to such a small switch, and it receives its own message at the second port. It understands "this is a circle through me" and blocks one of the two (a *backup port*).
 
 `length`, `LLC`, `Individual`, `Command` and `ctrl 0x03` are parts of the old LLC header ([sublayers of layer 2](/networking/02-layers/)) and not important for spanning tree.
 
@@ -271,13 +275,15 @@ How can this be safe? The switch above says "I would like to forward" (**proposa
 | Roles | Root, designated, blocked | Root, designated, **alternate** (the second way to the root, ready at once), **backup** (a second port on the same segment, rare) |
 | BPDU | Only the root makes them. The others pass them on, with their own ID and the added cost | Every switch, every 2 s. Three missing ones = neighbour is dead |
 | Ports to PCs | Wait 30 s | **Edge port:** forwards at once |
-| What counts as a change | Any port up or down | Only a port to another switch that starts to **forward**. The addresses are then deleted at once |
+| What counts as a change | Any port up or down | Only a port to another switch that starts to **forward**. The addresses are then deleted at once, at all ports except edge ports and the port from which the news came |
 | Mixed with old switches | - | Works, but the port to the old switch speaks old STP, with the slow times |
 
 **One tree or many?** With one tree, a blocked cable is unused. With VLANs one can do better:
 
 - **PVST+ / Rapid PVST+** (Cisco): an own tree for **each VLAN**. sw1 is root for VLAN 10, sw2 for VLAN 20. So both cables work. If two switches have two parallel cables, you can also divide the VLANs between them: `spanning-tree vlan 20 port-priority 64` on the port of the switch **nearer to the root**, or `spanning-tree vlan 20 cost 10` on the lower one. With a switch of another maker, only the tree of VLAN 1 is common. And each tree costs processor time: VLANs × trunk ports. Too many can overload a switch, so allow only the necessary VLANs on trunks, or use MSTP.
+  **With a switch of another maker?** That one has only one tree. Cisco sends the messages of VLAN 1 also in the standard form, and they take part in the one tree. The messages of all other VLANs go to a Cisco address (`01:00:0c:cc:cc:cd`), and the other switch only passes them on like normal data. So it works, but through this switch, you cannot share the load by VLAN.
 - **MSTP** (802.1s, standard): groups of VLANs share a tree. For networks with hundreds of VLANs. All switches of a **region** must have exactly the same **name**, **revision number**, and table of VLANs to groups (*instances*). One difference makes another region, and between regions only instance 0 counts.
+  **The trap:** the tree blocks a port for the **whole group** and does not look at the allowed lists. If VLAN 20 is allowed only on the cable that is blocked, VLAN 20 is dead. So allow all VLANs of one group on all trunks.
 
 With one tree per VLAN, the number of the VLAN is part of the priority (**extended system ID**): priority 32768 in VLAN 10 is shown as 32778.
 
@@ -302,7 +308,7 @@ With one tree per VLAN, the number of the VLAN is part of the priority (**extend
 | BPDU guard | `err-disabled` | Only with `shutdown`, `no shutdown`, or errdisable recovery |
 | Root guard | `BKN*`, `*ROOT_Inc` (root-inconsistent) | **By itself**, when the better BPDUs stop. So correct the priority of the foreign switch |
 | Loop guard | `BKN*`, `*LOOP_Inc` (loop-inconsistent) | **By itself**, when BPDUs arrive again |
-| UDLD (aggressive) | `err-disabled` | Like BPDU guard |
+| UDLD in *aggressive* mode (switches off also when the neighbour suddenly becomes silent; the *normal* mode does not) | `err-disabled` | Like BPDU guard |
 
 `show spanning-tree inconsistentports` lists the ports of root guard and loop guard. Both exclude each other on one port: root guard is for ports that must stay *designated*, loop guard for ports that *receive* BPDUs.
 
@@ -322,6 +328,8 @@ Spanning tree lets the second cable rest. That is a pity. A **bundle** makes sev
 Names for the same thing: **EtherChannel**, **port channel** (Cisco), **LAG** (link aggregation group), **trunk** (HPE, careful!), **bond** (Linux), **NIC teaming** (Windows, VMware).
 
 The protocol for it is **LACP** (802.3ad, now 802.1AX). Both sides tell each other "I am the same device, this cable belongs to the bundle". If a cable is wrongly connected, it does not join. (Cisco also has the old **PAgP**. **Static**, without a protocol, is risky: nobody notices a mistake, and you may get a loop.) A Cisco switch can notice one form of this mistake: `spanning-tree etherchannel guard misconfig` switches the ports off (`err-disabled`) if this side has a bundle and the other single ports.
+
+**How does a Cisco switch notice a half bundle?** You typed `mode on` here, but the neighbour still has two single ports. Then spanning tree messages arrive in one bundle from two different port numbers of the neighbour. **EtherChannel guard** sees this and closes the ports. Without this guard, the neighbour sends each broadcast back over the second cable: a loop, and addresses that jump.
 
 **One connection does not get faster.** Frames of one connection must arrive in order. So the switch calculates a number (**hash**) from the addresses and ports, and each connection always takes the same cable. Two cables of 1 Gbit/s are like a road with two lanes: more cars per hour, but no car is faster.
 
@@ -426,6 +434,8 @@ details partner lacp pdu:
 | `details actor`, `details partner` | The last LACP message of this side and the other one: priority, address, key, port |
 | `port state: 63` | Six yes-or-no answers as a number. 63 = all yes: active, fast, can join, in sync, receives, sends. The port works |
 
+**When is a cable thrown out of the bundle?** After three missing messages. With `fast`, this is 3 seconds, with `slow` 90 seconds. A bundle without a protocol (`mode on`) notices nothing, as long as the link light is on.
+
 Modes of the Linux bonding driver:
 
 | Mode | Name | Needs help from the switch? | Use |
@@ -520,6 +530,8 @@ SW1(config-if)# switchport trunk allowed vlan 10,20
 | `on` | Static | Only `on`. Needed for older Cisco Wi-Fi controllers (AireOS): they speak neither LACP nor PAgP |
 
 All cables of a bundle must be equal: speed, duplex, mode, native VLAN, allowed VLANs. Always configure the **port channel**, not the single ports.
+
+Two more rules: the **number** of the bundle is only a local name. `channel-group 1` here and `channel-group 5` at the neighbour is fine. And one bundle speaks **one** protocol: `active` or `passive` (LACP) together with `desirable` or `auto` (PAgP, the old one of Cisco) is refused.
 
 **A layer 3 bundle** between two switches, complete. `no switchport` comes **before** `channel-group`, otherwise the port channel becomes layer 2, and both do not fit together:
 

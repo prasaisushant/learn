@@ -175,6 +175,8 @@ The unit is important: with HTTP/2 and gRPC, one connection carries thousands of
 | **NAT** | The balancer changes the target address | The answers must go back through the balancer: it is the default gateway |
 | **DSR** (direct server return) | The server answers directly to the client | Very fast for video, complicated to set up |
 
+**The PROXY protocol in one picture:** the balancer writes one short line at the very start of the TCP connection, before the data: "the real sender is 203.0.113.9, port 51000". So it works also for things that are not HTTP. Two rules: both sides must have it switched on (otherwise the server takes this line for broken data), and the server believes it **only** from the balancer. Otherwise, anybody can invent a sender.
+
 **How DSR works:** the balancer changes only the **MAC address** and gives the packet to a server. The packet still has the address of the balancer (VIP) as its target. So each server must have the VIP, too, on its loopback, otherwise it throws the packet away. But it must **never answer ARP** for it. Otherwise, the router sends everything directly to one server.
 
 In the lab, both ways of seeing the client:
@@ -232,6 +234,8 @@ frontend shop
 - `option forwardfor`: writes the address of the client into `X-Forwarded-For`.
 - `use_backend api if { path_beg /api/ }`: if the path begins with `/api/`, take the group `api`. The condition stands in curly brackets. `{ hdr(host) -i blog.shop.example }` would ask for the name (`-i`: large and small letters are the same).
 - `default_backend web`: everything else.
+
+**Rare errors without a reason, some per thousand?** Look at the idle times. A connection is kept open and used again. The balancer closes it after 60 silent seconds, and in the **same moment**, the client sends a new request into it. Answer: a reset. The rule: **who sends the requests must give up first.** So the client has the shortest idle time, the balancer a longer one, the server behind it the longest. For example 50, 60 and 75 seconds.
 
 `listen` is a third word: door and group in one block, handy for simple TCP services.
 
@@ -378,6 +382,10 @@ It is now the single point of failure. So two of them:
 | **DNS** (GSLB) | The name server answers with the nearest healthy place | Caches: the change is slow |
 | **Anycast** | One address in many places, [BGP](/networking/17-bgp/#anycast) leads to the nearest | Needs own addresses and AS |
 | **CDN** (content delivery network) | A company with hundreds of places. Stores copies near the users, ends TLS there, catches attacks | You must control the cache; another company sees your data |
+
+**DNS does not see the user.** It sees the resolver that asks for him. If an office in Nairobi uses a resolver in Frankfurt, it gets the servers in Frankfurt. Cures: a resolver near the users, or one that sends a part of the user's address along (**EDNS Client Subnet**: a better choice, but less privacy, and the cache helps less), or a CDN with anycast.
+
+**Why is nearly nothing in the cache?** The CDN stores each copy under a name, the **cache key**: normally host, path and the whole text behind the `?`. So `/shoes?utm_source=mail` and `/shoes?utm_source=ad` are two different things, and each is fetched again, although the page is the same. Tell the CDN to ignore such words.
 
 **When a CDN does not help much:** a shopping basket, an account page, a live price. These are different for each user, so they cannot be stored.
 

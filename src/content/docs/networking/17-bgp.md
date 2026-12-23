@@ -159,7 +159,7 @@ For a company with one web shop, the first or the second is usually enough.
 ### What makes BGP different
 
 - **Neighbours are typed by hand.** BGP does not search. "My neighbour is 10.0.10.2, AS 65010."
-- **It runs on TCP, port 179.** So lost messages are repeated.
+- **It runs on TCP, port 179.** So lost messages are repeated. **Both** neighbours try to open this connection, and either may be first. So a firewall between them must allow target port 179 in both directions.
 - **Path vector:** not distances, but whole paths.
 - **Rules before shortness.** Every AS decides itself what it accepts, prefers and passes on.
 - **Slow on purpose.** It must be stable with a million routes.
@@ -177,7 +177,9 @@ For a company with one web shop, the first or the second is usually enough.
 
 The last line is the protection against circles inside an AS, where the path does not grow. The consequence: every iBGP router needs a session to every other one (**full mesh**). With many routers, you use a **route reflector**, which may pass them on.
 
-How many sessions is a full mesh? n × (n − 1) ÷ 2: with 10 routers 45, with 100 routers 4950. The **rules of a route reflector:** what comes from a *client* goes to all, what comes from a *non-client* goes only to clients. Against circles it adds two marks (`Originator ID`, `Cluster List`). Another way is a **confederation**: divide the AS into small inner ones.
+**One company, one AS number, many places.** The offices are joined by a provider and all use AS 65010. Now each office throws away the routes of the others, because it sees its own number in the path: the protection against circles hits the wrong one. Three cures: the customer allows it (`neighbor X allowas-in`), the provider replaces the number (`as-override`), or each office gets its own private AS.
+
+How many sessions is a full mesh? n × (n − 1) ÷ 2: with 10 routers 45, with 100 routers 4950. The **rules of a route reflector:** what comes from a *client* goes to all, what comes from a *non-client* goes to clients (and to eBGP neighbours), but not to other non-clients. What comes from eBGP goes to all. Against circles it adds two marks (`Originator ID`, `Cluster List`). Another way is a **confederation**: divide the AS into small inner ones.
 
 Why iBGP at all, if there is OSPF? OSPF brings you to the exit of your own network. iBGP tells all your routers **which** exit is the right one for each of a million routes. OSPF could not carry so many.
 
@@ -335,6 +337,8 @@ But if somebody has set a local preference there, your long path has no effect: 
 - **Communities:** marks on a route, written like `65010:80`. Many providers offer a list: "With this mark, we set the local preference to 80." `no-export` = "Do not pass it on outside your AS." `no-advertise` = "Do not pass it on to anybody." **Blackhole** (`65535:666`): in an attack, you announce the one attacked address (/32) with this mark, and the provider throws all traffic to it away **before** your line. The price: this address is offline. But the rest of your network lives.
 - **MED:** "Please use this of my two doors." Only for two connections to the **same** neighbour.
 
+On Cisco, two lines are needed: `set community 64500:80` in the route map, and `neighbor X send-community`. **Without the second one, the router keeps the marks for itself** and tells you nothing. (Not run by us.)
+
 **If one provider dies:** in our test, we cut the line between isp2 and web. After one second, r1 used isp1. Between big networks, it can take minutes until everybody has noticed.
 
 ### Filters: do not break the internet
@@ -355,6 +359,8 @@ router bgp 65001
 New versions of FRR and Cisco IOS XR refuse all routes of eBGP neighbours until you configure a rule (RFC 8212). Our lab switches this off with `no bgp ebgp-requires-policy`, to keep it short. **In real life, leave it on.**
 
 Good habits for the internet: filter in both directions; accept no private addresses (**bogons**) and no own ones from outside; set a **maximum number of routes** per neighbour (`maximum-prefix`); a password on the session (TCP MD5 or TCP-AO); **TTL security** (GTSM), so that only direct neighbours can talk to you.
+
+**The maximum on Cisco:** `neighbor X maximum-prefix 100`. If more come, the session is closed, and `show ip bgp summary` says `Idle (PfxCt)`. When the neighbour has repaired his filter: `clear ip bgp X`. Or add `restart 30`: try again by yourself after 30 minutes.
 
 ### Hijack and RPKI
 
@@ -388,6 +394,8 @@ The protection is **RPKI**: the owner of the addresses signs a small document, a
 | **Valid** | Fits a ROA | Accept |
 | **Invalid** | Wrong AS or too long | **Throw away** |
 | **Not found** | No ROA exists | Accept |
+
+Before RPKI there was, and still is, the **IRR** (internet routing registry): public lists where networks write down "this range, from this AS" as a `route` object. Many providers build their filters from it. It is older and less strict: not every entry is checked. So make **both**, the ROA and the `route` object.
 
 RPKI checks only the **origin**, not the whole path. Newer ideas (ASPA) check the path too. If you own addresses: make a ROA. It takes ten minutes on the page of your RIR.
 
@@ -427,10 +435,12 @@ R1(config-router-af)# neighbor 10.0.10.2 prefix-list OURS out
 | `neighbor ... remote-as 65010` | The address and AS of the neighbour. **Another** AS than mine: eBGP. The same: iBGP |
 | `address-family ipv4` | From here on: rules for IPv4 routes. IPv6 has an own part |
 | `network ... mask ...` | Announce this network |
-| `neighbor ... activate` | Exchange routes of this family with this neighbour. **Without it, the session stands, but carries no routes** |
+| `neighbor ... activate` | Exchange routes of this family with this neighbour. For IPv4, Cisco does this by itself (unless `no bgp default ipv4-unicast` is configured). **For IPv6, you must type it: without it, the session stands, but carries no IPv6 routes** |
 | `prefix-list OURS out` | Filter for what goes out |
 
 **`network` works only if exactly this route, with this mask, is in the routing table.** Often one adds `ip route 198.51.100.0 255.255.255.0 Null0` so that it is always there.
+
+**Several networks as one:** `aggregate-address 203.0.112.0 255.255.252.0 summary-only` announces one summary, and `summary-only` hides the parts. It lives only as long as at least one part is in the BGP table. The `network` line with a route to Null0 lives always.
 
 | Task | Command |
 | --- | --- |

@@ -205,6 +205,8 @@ C sees only the first frame. That is why listening to others on a switch does no
 
 An entry disappears after **300 seconds** without a frame from this device. When a device moves to another port, its first frame corrects the table.
 
+And when a port goes **down**, the switch deletes all addresses of this port at once. Frames for this device are then sent to all ports, until it speaks again from its new place.
+
 **What happens when the table is full?** Cheap switches have room for 8000 addresses. Then everything unknown is flooded, and the switch behaves like a hub. Attackers use this: see [Attacks on the local network](/networking/31-local-attacks/).
 
 Two old words for how a switch passes a frame on:
@@ -297,7 +299,7 @@ $ on pc1 ip neigh
 | `STALE` | Known, but old. It is still used, and checked at the next packet. **Normal** |
 | `DELAY`, `PROBE` | Being checked at this moment |
 | `INCOMPLETE` | Asked, and no answer yet |
-| `FAILED` | **Nobody answered.** The host is off, in another VLAN, or the address is wrong |
+| `FAILED` | **Nobody answered.** The host is off, in another VLAN, or the address is wrong. If both hosts work otherwise: something keeps them apart on purpose, for example a private VLAN ([page 11](/networking/11-vlans/)), client isolation in the Wi-Fi, or a filter of the cloud |
 | `PERMANENT` | Written by hand. It is never checked |
 
 | Task | Linux | Windows, macOS | Cisco |
@@ -305,6 +307,17 @@ $ on pc1 ip neigh
 | Show the table | `ip neigh` | `arp -a` | `show ip arp` |
 | Delete it | `sudo ip neigh flush all` | Windows: `arp -d *` (as administrator). macOS: `sudo arp -a -d` | `clear arp-cache` |
 | Fixed entry | `sudo ip neigh replace IP lladdr MAC dev eth0 nud permanent` | `arp -s IP MAC` | `arp IP MAC arpa` |
+
+**How to read `show ip arp`** (typical form of Cisco, example values, not run by us):
+
+```console
+Protocol  Address          Age (min)  Hardware Addr   Type   Interface
+Internet  10.1.10.1               -   0011.2233.4401  ARPA   Vlan10
+Internet  10.1.10.20              7   0011.2233.4455  ARPA   Vlan10
+Internet  10.1.10.99              0   Incomplete      ARPA
+```
+
+`Age` with a **minus**: an address of the router **itself**, it never gets old. A **number**: minutes since it was learned. **`Incomplete`**: the router asked, and nobody answered. `ARPA` = normal Ethernet.
 
 `nud` is the state that the entry gets ("neighbour unreachability detection").
 
@@ -370,7 +383,7 @@ Vlan    Mac Address       Type        Ports
 
 `Vlan` is the network, `Type` says whether it was learned (`DYNAMIC`) or written by hand (`STATIC`), and `Ports` is the socket. Many MAC addresses behind one port mean: there is another switch or an access point.
 
-`Gi1/0/1` is a port: `Gi` is short for GigabitEthernet, then **switch in the stack / module / port**. On routers there are often only two numbers: module / port.
+`Gi1/0/1` is a port: `Gi` is short for GigabitEthernet, then **switch in the stack / module / port** (a stack is several switches that are joined and work as one; a single switch is number 1). On routers there are often only two numbers: module / port.
 
 More commands (Cisco, not run by us):
 

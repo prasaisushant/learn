@@ -156,6 +156,9 @@ flowchart TB
 | **IaaS** (infrastructure) | Machines, networks, disks | System, updates, program, data | EC2, Azure VM |
 | **PaaS** (platform) | A place for your program | Program, data | App Engine, Azure App Service |
 | **SaaS** (software) | A finished program | Users, data | Microsoft 365, Gmail |
+| **FaaS** (functions, *serverless*) | A place for one single function | Only the code | AWS Lambda, Azure Functions |
+
+**Serverless** does not mean "without servers". You only never see one. The provider starts your code when something happens (a picture was uploaded), and you pay per call. Good for rare jobs. The price: the first call after a pause is slow (*cold start*), each call has a time limit, and moving to another provider is hard.
 
 > **In plain words:** IaaS is a rented kitchen, PaaS a restaurant kitchen with staff to which you bring your recipe, SaaS the finished meal.
 
@@ -248,6 +251,8 @@ The best trick: the source of a rule may be **another security group**.
 
 No addresses. A new application machine gets `sg-app` and is allowed at once. In Azure, NSGs have rules with priorities, allow and deny, and are stateful, too.
 
+**Why is the group better than an address range?** "Allow 10.0.2.0/24" also lets in every other machine in this subnet, also the forgotten one from last year. "Allow `sg-app`" lets in only machines that carry this group.
+
 ### Connect networks
 
 ```scene
@@ -275,7 +280,7 @@ d -- h
 
 How many peerings for 10 VPCs with each other? 10 × 9 / 2 = 45. That is why there is the transit gateway.
 
-**Endpoints save money:** without them, private machines load their data from the storage S3 through the NAT gateway, and pay for each GB. A **gateway endpoint** for S3 is free. It is only an entry in the route table, and exists for S3 and DynamoDB. The **private endpoint** from the table above (*interface endpoint*) is a real interface with an address in your subnet, exists for nearly all services, and costs per hour and per GB.
+**Endpoints save money:** without them, private machines load their data from the storage S3 through the NAT gateway, and pay for each GB. A **gateway endpoint** for S3 is free. It is only an entry in the route table, and exists only for S3 and DynamoDB (a database service of AWS). The **private endpoint** from the table above (*interface endpoint*) is a real interface with an address in your subnet, exists for nearly all services, and costs per hour and per GB.
 
 ### Load balancers
 
@@ -284,6 +289,8 @@ How many peerings for 10 VPCs with each other? 10 × 9 / 2 = 45. That is why the
 | **ALB** | 7 | HTTP, by host and path, gRPC, WAF |
 | **NLB** | 4 | TCP, UDP, fixed addresses, very fast |
 | **GWLB** | 3 | Traffic through firewalls (with Geneve) |
+
+**The two-firewall trap:** the question goes through firewall A, the answer through firewall B, and B knows nothing and drops it. In the cloud, two cures: a service that always sends both directions through the same firewall (GWLB; at the Transit Gateway of AWS, *appliance mode*), or the firewall writes its own address as the sender (source NAT), so that the answer must come back to it.
 
 The health check comes from the balancer: its security group or address must be allowed at the machine. **"Target unhealthy"** is mostly just this, or the wrong path.
 
@@ -401,7 +408,7 @@ Without an account, you can build the logic of a VPC with the tools of this modu
 **With an account:** this costs nothing or some cents if you delete it at once. First set a budget alarm.
 
 1. Install Terraform (or OpenTofu, then the command is `tofu`) by the instructions on its web page.
-2. Give it access: install the AWS command line and run `aws configure` with an access key of a **test** user. Never write keys into the file.
+2. Give it access: in the console under *IAM* (users and rights), make a **test** user and an **access key** for it (an ID and a secret: name and password for programs). Install the AWS command line, run `aws configure`, and enter both. Never write keys into the file. (The budget alarm: in the console under *Billing*, *Budgets*. You get a mail when the costs pass your limit.)
 3. Make an empty folder, and in it a file `main.tf`. At its top:
 
    ```hcl
@@ -567,6 +574,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Forgetting the association of the route table.**
 - **Looking for the public address in `ip addr`.**
 - **Forgotten resources** that cost money: NAT gateways, addresses, load balancers.
+- **"But I switched it off!"** A stopped machine costs no computing time (in Azure, only if it says *deallocated*). But its disk goes on costing, and often its public address, too.
 
 ## In production
 

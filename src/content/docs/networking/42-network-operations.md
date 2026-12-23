@@ -151,6 +151,8 @@ flowchart LR
 
 **IPAM** (IP address management): in the beginning a table is enough: network, VLAN, name, gateway, DHCP range, who, since when. Later a program such as NetBox, which other programs can ask through an API. It is then the **source of truth**: not the network says how it should be, but this list.
 
+What can such a program do that a table cannot? It is connected with DHCP **and** DNS. So it sees which addresses are really used, never gives one twice, warns before a range is full, and still knows who had 10.1.0.57 last Tuesday.
+
 ### The rooms
 
 - **MDF** (main distribution frame): the main room. Here the lines of the provider arrive (**demarcation point**: up to here it is his responsibility).
@@ -158,6 +160,8 @@ flowchart LR
 - Between them: fibre. From the IDF to the sockets: copper, at most **90 m** fixed plus 10 m of patch cables.
 - **Copper ends at the patch panel, fibre at the fibre distribution panel.** The cable between the buildings has perhaps 24 fibres, each thinner than a hair. In a flat drawer of the rack, each one is melted (**spliced**) to a short piece with a plug. In front, there are couplings for **LC** or **SC** plugs. There you plug in the patch cable to the switch. So nobody ever touches the thin fibres. Caps on unused couplings: dust is the most frequent fault.
 - **NOC** (network operations centre): the room, or the team, that watches the network day and night and takes the first alarms. The same for security is called **SOC**.
+
+**Two ways to join two fibres:** the **fusion splice** melts them together with an electric arc. Best quality, but the device is expensive. The **mechanical splice** holds the two ends against each other in a small clamp. Quick, but more light is lost.
 
 ### The rack
 
@@ -167,6 +171,8 @@ flowchart LR
 - Close empty units with **blanking panels**, so that hot air does not come back.
 - **Cable management:** cable guides, Velcro instead of cable ties, colours by purpose, a **label at both ends**.
 - **Lock** the rack.
+
+**The door of the room, and a power cut:** electric locks come in two kinds. **Fail-safe** opens without power: needed on escape routes, so that nobody is locked in during a fire. **Fail-secure** stays closed. If your locks get their power by PoE, think: what does the door do when the switch restarts? The fire rules decide first.
 
 ### Power, climate, fire
 
@@ -187,6 +193,8 @@ flowchart LR
 - VA = W / factor: for 2400 W, you need 2400 / 0.9 = 2667 VA at least.
 
 Devices with 2400 W on this UPS: 2400 / 2700 = 89 % load, almost full. How long it lasts depends on this and is in its table. **Never above 80 %.** Here: 2400 / 0.8 = 3000 W, so 3000 / 0.9 = 3333 VA. Buy the next bigger one.
+
+**How long will it last?** Energy of the battery, times efficiency, divided by the load. A battery with 1000 Wh (watt-hours), 90 % efficiency, a load of 650 W: 1000 × 0.9 ÷ 650 = **1.38 hours**, about 83 minutes. Need more time? Lower the load, for example switch off PoE at less important ports during a power cut, or start a generator. Old batteries hold less, so test them.
 
 **Heat:** all power becomes heat. The cooling must carry it away. In American plans: W × 3.41 = BTU per hour.
 
@@ -266,7 +274,7 @@ R1# copy running-config scp://backup@10.9.0.50/r1.cfg
 R1# show archive config differences nvram:startup-config system:running-config
 ```
 
-Save; copy to a server (SCP is encrypted, TFTP is not); show differences: `+` new, `-` missing.. In the last line, `nvram:` is the memory that survives without power (startup), `system:` is what is active now (running). First the old one, then the new one.
+Save; copy to a server (SCP is encrypted, TFTP is not); show differences: `+` new, `-` missing. In the last line, `nvram:` is the memory that survives without power (startup), `system:` is what is active now (running). First comes the old file, then the new one.
 
 The simplest system for all devices: every night a program gets all configurations and stores them in **Git**. The next morning you see: "SW7, line 214, changed yesterday at 16:40". Oxidized and RANCID do this. In the lab below, you do it yourself.
 
@@ -329,6 +337,16 @@ Availability = MTBF / (MTBF + MTTR). With 1000 h and 1 h: 99.9 %.
 
 **3-2-1:** three copies, two different kinds of storage, one in another place (and one that nobody can delete over the network).
 
+**What does each backup contain?** Picture it: full backup on Sunday, crash on Thursday morning.
+
+| Kind | Saves | On Thursday you need |
+| --- | --- | --- |
+| **Full** | Everything | The last full one. Big and slow to make |
+| **Incremental** | Changes since the **last backup of any kind**. Small and quick | Sunday **and** Monday **and** Tuesday **and** Wednesday, in order. One is broken: everything after it is lost |
+| **Differential** | Changes since the **last full** one. Grows every day | Sunday and Wednesday. Only two |
+
+A **synthetic full** backup is put together on the backup server from the full one and the small ones, so the real servers are not disturbed.
+
 **Replication** is not a backup. It keeps a second system equal all the time, for a small RPO:
 
 - **Synchronous:** a write counts only when **both** have it. Nothing is lost. But each write waits for the way there and back, so only over short distances (some milliseconds).
@@ -337,6 +355,17 @@ Availability = MTBF / (MTBF + MTTR). With 1000 h and 1 h: 99.9 %.
 The network needs enough bandwidth, and a way to send the users to the other place (DNS, BGP, load balancer). And it copies **every mistake**: a deleted table and encrypted files are gone in both places. So you still need backups.
 
 **Exercises:** in a **tabletop exercise**, everybody sits at a table and plays it through: "It is Monday, 9 o'clock, all is encrypted. What do you do? Who calls whom? Where is the phone list, if the server is dead?" In a **validation test**, you really switch over. **A backup that was never restored is only a hope.**
+
+**In which order do you switch everything on again?** Each thing needs the one above it:
+
+1. Power, network, firewall.
+2. The way to your backups.
+3. Directory with DNS and time (without them, nobody can log in), DHCP.
+4. Databases.
+5. Applications.
+6. At last, public DNS leads the customers back.
+
+Keep this plan, the phone numbers, the passwords and the **keys of the backup** also offline. A password list on the dead server helps nobody.
 
 ## Worked example
 
