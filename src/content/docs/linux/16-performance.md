@@ -19,7 +19,7 @@ at typing. They had a method.
 After this page you can:
 
 - apply the USE method to CPU, memory, disk and network
-- read `uptime`, `vmstat`, `iostat` and pressure files and say what they prove
+- read every column of `vmstat`, `mpstat`, `pidstat`, `iostat`, `sar` and `free`, and say what it proves
 - tell a CPU shortage from a storage wait
 - find load caused by processes that live for only a few milliseconds
 - profile where a process spends its CPU time
@@ -58,78 +58,291 @@ users feel.
 
 ## In depth
 
-### The first minute
+### Where to begin
+
+A computer has four things that can run out: **CPU, memory, disk and network**. Nearly each "it is slow" is one of them, or it is waiting for another machine.
+
+In plain words, think of a restaurant kitchen. The cooks are the CPUs, the worktop is the memory, the cellar is the disk, and the street is the network. If the food is late, are there too few cooks? Is the worktop full, so that they run to the cellar all the time? Or do the cooks stand around because the delivery has not arrived? Hiring more cooks helps only in the first case.
+
+These commands answer it in about a minute:
 
 | Command | Question |
 | --- | --- |
 | `uptime` | Is the load rising or falling? |
-| `sudo dmesg -T \| tail` | OOM kills, disk or network errors? |
-| `vmstat 1 5` | CPU, memory, swap and wait at a glance |
+| `sudo dmesg -T \| tail` | Were programs killed for memory? Are there disk or network errors? |
+| `vmstat 1 5` | CPU, memory, swap and disk at a glance |
 | `mpstat -P ALL 1 3` | Is one CPU full while others are idle? |
-| `pidstat 1 3` | Which processes use CPU over time? |
+| `pidstat 1 3` | Which processes use the CPU? |
 | `iostat -xz 1 3` | Which disk is busy, and how slow is it? |
 | `free -m` | Is `available` low? |
 | `sar -n DEV 1 3` | How much network traffic? |
 | `ss -s` | How many connections? |
 
-The first report of `vmstat` and `iostat` is an average since boot. Ignore it.
+**The two numbers at the end** are the same in most of these tools: the pause in seconds, and how many reports. `vmstat 1 5` means "every second, five times". Without the second number, it runs until Ctrl+C. The **first** report of `vmstat` and `iostat` is the average since the start of the machine, so ignore it.
 
-### CPU
+`mpstat`, `pidstat`, `iostat` and `sar` are in the package `sysstat`.
 
-A machine with 2 CPUs under heavy load (first data line removed):
+### vmstat: every column
+
+A machine with 2 CPUs under heavy load:
 
 ```console
 $ vmstat 1 4
 procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
  r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
-10  0      0 1377416  47920 1283324    0    0     0     0 2086 1204 71 29  0  0  0  0
-15  0      0 1377416  47920 1283300    0    0     0   252 2074 1398 63 37  0  0  0  0
-20  0      0 1376424  47920 1283296    0    0     0     0 2046 1746 69 31  0  0  0  0
+ 4  0      0 2502368  15168 300656    0    0  1332    99 1787    5 47 31 20  2  0  0
+ 4  0      0 2502368  15168 300696    0    0     0     0 2079 1089 99  1  0  0  0  0
+ 4  0      0 2502368  15168 300696    0    0     0     0 2079 1067 100  0  0  0  0  0
+ 4  0      0 2502368  15168 300696    0    0     0     0 2080 1075 99  1  0  0  0  0
 ```
 
-- `r`: tasks running or waiting for a CPU. More than the number of CPUs, over time, means saturation.
-- `us`, `sy`: time in programs and in the kernel. `id` is idle.
-- `st`: time taken by the hypervisor. A high value means that the host of your VM is overloaded.
-- `cs`: context switches each second.
+The names above the columns are groups:
 
-High `sy` means many system calls, much network traffic, or many new processes.
+| Group | Column | Meaning | Worry when |
+| --- | --- | --- | --- |
+| `procs` | `r` | Tasks that run or wait for a CPU **now** | It stays above the number of CPUs |
+| | `b` | Tasks in state D, blocked, usually by a disk | It is not 0 for a long time |
+| `memory` (KB) | `swpd` | Memory that was moved to swap | It grows |
+| | `free` | Completely unused memory | Do not worry. A small number is normal |
+| | `buff` | Copies of filesystem structures | |
+| | `cache` | Copies of files. The kernel gives them back when programs need memory | |
+| `swap` (KB/s) | `si` | Read back from swap ("swap in") | Both are above 0 again and again: too little memory |
+| | `so` | Written to swap ("swap out") | |
+| `io` (KB/s) | `bi` | Read from disks ("blocks in") | Compare with the normal value |
+| | `bo` | Written to disks ("blocks out") | |
+| `system` | `in` | Interrupts per second. Hardware asked for attention, or the clock ticked | A sudden jump |
+| | `cs` | Context switches per second: how often a CPU changed to another task | Many times higher than normal |
+| `cpu` (%) | `us` | Time in programs | |
+| | `sy` | Time in the kernel | Above about 20 to 30: many system calls, network packets or new processes |
+| | `id` | Idle | |
+| | `wa` | Idle, while a task waited for a disk | High: look at the disk |
+| | `st` | Stolen by the host of the virtual machine | Above a few percent |
+| | `gu` | Time for virtual machines that run **on** this machine | |
 
-### Disk
+The six CPU numbers together are 100. They are an average over **all** CPUs, so one full CPU of eight shows only as 12%.
+
+**Read this example:** `r` is 4, and the machine has 2 CPUs, so two tasks always wait. `us` is 99 and `id` 0: programs use everything. No swap, no disk. So the CPU is the bottleneck, and nothing else.
+
+`vmstat -w` makes the columns wider, `-S M` shows megabytes, and `-t` adds the time.
+
+### CPU: which one, and who?
+
+**mpstat shows each CPU.**
 
 ```console
-$ vmstat 1 4
- r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
- 2  0      0 1182100  48412 1493952    0    0     0     0 2084  437 41 60  0  0  0  0
- 4  0      0 1369292  48420 1301800    0    0     0 204800 1413  634 39 56  1  4  0  0
+$ mpstat -P ALL 1 1
+02:07:40     CPU    %usr   %nice    %sys %iowait    %irq   %soft  %steal  %guest  %gnice   %idle
+02:07:41     all    7.25    0.00    7.25    0.00    0.00    0.00    0.00    0.00    0.00   85.49
+02:07:41       0    7.22    0.00    6.19    0.00    0.00    0.00    0.00    0.00    0.00   86.60
+02:07:41       1    7.29    0.00    8.33    0.00    0.00    0.00    0.00    0.00    0.00   84.38
 ```
 
-- `bi`, `bo`: KB read from and written to disks each second. 200 MB were written in the second line.
+| Column | Meaning |
+| --- | --- |
+| `CPU` | `all` is the average, then one line for each |
+| `%usr`, `%nice` | Programs with normal priority, and with low priority |
+| `%sys` | Kernel |
+| `%iowait` | `wa` in vmstat |
+| `%irq`, `%soft` | Hardware interrupts, and the work that follows them. High `%soft` on **one** CPU: all network packets land on it |
+| `%steal` | `st` |
+| `%guest`, `%gnice` | Virtual machines on this host |
+| `%idle` | |
 
-- `b`: tasks blocked, usually on a disk.
-- `wa`: the CPU was idle **while** something waited for a disk. It is a kind of idle time, so a busy CPU can hide it.
+If one CPU is at 100% and the others sleep, a program uses only one thread. More CPUs do not help. A faster CPU, or a program that can split its work, does.
+
+**pidstat shows the processes.** `top` shows them too, but pidstat prints lines that you can keep:
+
+```console
+$ pidstat 1 1
+02:07:41      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+02:07:42        0       644    0.88    0.00    0.00    0.00    0.88     1  multipathd
+02:07:42     1000      2213    1.77    3.54    0.00    0.00    5.31     1  pidstat
+02:07:42     1000      2215    6.19    2.65    0.00    0.00    8.85     0  sleep
+```
+
+| Column | Meaning |
+| --- | --- |
+| `%usr`, `%system`, `%guest` | Where it used the CPU |
+| `%wait` | Time that it **wanted** to run, but had to queue for a CPU. High: the CPU is short. This has nothing to do with disks |
+| `%CPU` | The sum of its use. 100 is one CPU |
+| `CPU` | On which CPU it ran last |
+
+**Is one process short of CPU?** Here is a program that calculates all the time, on a machine that has enough CPU:
+
+```console
+$ pidstat -p 6292 1 2
+02:35:04      UID       PID    %usr %system  %guest   %wait    %CPU   CPU  Command
+02:35:05     1000      6292   99.02    0.98    0.00    0.00  100.00     0  python3
+02:35:06     1000      6292  100.00    0.00    0.00    1.00  100.00     1  python3
+```
+
+100% on one CPU, and `%wait` is near 0. So it gets all that it can use, and it uses only one thread.
+
+More reports: `-d` for the disk, `-r` for memory, `-w` for context switches, `-t` for threads, and `-p PID` for one process.
+
+### Disk: iostat
+
+`vmstat` tells you that the disk is involved. `iostat` tells you which one, and how slow it is. In this test, a program writes small blocks and waits for each one:
 
 ```console
 $ iostat -xz 1 2
-Device            r/s     rkB/s   r_await     w/s     wkB/s   w_await wareq-sz
-vda              0.00      0.00      0.00   49.50 202772.28     10.70  4096.00
+Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB/s   wrqm/s  %wrqm w_await wareq-sz     d/s     dkB/s   drqm/s  %drqm d_await dareq-sz     f/s f_await  aqu-sz  %util
+vda              0.00      0.00     0.00   0.00    0.00     0.00  513.00   4796.00   687.00  57.25    1.03     9.35    1.00      4.00     0.00   0.00    1.00     4.00  341.00    0.83    0.81  54.50
 ```
 
-This output is shortened. The real one has more columns, among them `aqu-sz` and `%util`.
+`-x` shows all columns, and `-z` leaves out disks without work. It looks frightening, but it is the same five columns three times:
 
-- `r/s`, `w/s`: operations per second.
-- `r_await`, `w_await`: average milliseconds for each operation, with waiting time. This is the number to compare: about 0.1 to 1 ms for local flash storage, a few ms for network disks, and more for spinning disks.
-- `aqu-sz`: average number of operations in flight.
-- `%util`: time with at least one operation in progress. For flash storage and arrays that work in parallel, 100% does **not** mean that the device is full.
+| First letter | Kind of operation |
+| --- | --- |
+| `r` | Read |
+| `w` | Write |
+| `d` | Discard: the filesystem tells an SSD that blocks are free |
+| `f` | Flush: "write everything really to the disk now" |
 
-`sudo pidstat -d 1` shows which process reads and writes.
+| Column | Meaning |
+| --- | --- |
+| `r/s`, `w/s`, `d/s`, `f/s` | Operations per second (IOPS) |
+| `rkB/s`, `wkB/s` | KB per second (throughput) |
+| `rrqm/s`, `%rrqm`, `wrqm/s`, `%wrqm` | Neighbouring requests that the kernel joined into one |
+| **`r_await`, `w_await`, `f_await`** | **Average milliseconds for one operation, with the time in the queue. This is the most important value** |
+| `rareq-sz`, `wareq-sz` | Average size of one operation in KB. 4 is small and random, and 512 or more is a long file |
+| `aqu-sz` | Average number of operations that are waiting or in progress |
+| `%util` | Part of the time in which at least one operation was in progress |
+
+**Read this example:** 513 writes and 341 flushes per second, but only 4796 kB/s, so about 5 MB/s. Many tiny writes with a flush each. One write takes 1.03 ms. The disk is not full (`aqu-sz` 0.81), but the program can never be faster than one block at a time.
+
+**What is a good `await`?**
+
+| Disk | Normal |
+| --- | --- |
+| Local NVMe | 0.02 to 0.2 ms |
+| Local SSD (SATA) | 0.1 to 1 ms |
+| Cloud network disk | 0.5 to 5 ms |
+| Spinning disk | 5 to 15 ms |
+
+These are rough values. Your own value from last week is better.
+
+**The trap `%util`.** A till with one cashier is full at 100%. But an SSD is like a shop with 64 tills. "At least one till is busy" says nothing about whether the shop is full. So 100% is a problem only on a single spinning disk. On an SSD, look at `await` and `aqu-sz`.
+
+**Two limits, and you can reach either.** Every disk and every cloud volume has a limit for operations per second **and** for MB per second. 3000 writes of 4 KB are only 12 MB/s, but a small cloud volume is already full.
+
+**Who does it?**
+
+```console
+$ sudo pidstat -d 1 2
+02:34:27      UID       PID   kB_rd/s   kB_wr/s kB_ccwr/s iodelay  Command
+02:34:28     1000      6278      0.00    692.86      0.00       0  dd
+02:34:29     1000      6278      0.00    728.00      0.00       0  dd
+```
+
+| Column | Meaning |
+| --- | --- |
+| `kB_rd/s`, `kB_wr/s` | Read and written |
+| `kB_ccwr/s` | Writes that were cancelled, because the file was deleted before they reached the disk |
+| `iodelay` | How long the process waited for the disk, in clock ticks (usually 1/100 of a second) |
+
+**Why some programs write so slowly.** Normally a write goes to memory first, and the kernel stores it
+later. A program can demand that each write is on the disk before it continues, for example
+`dd oflag=dsync`, or a database after each transaction. Then a thousand small writes mean a thousand waits.
 
 ### Memory
 
-A shortage appears as swapping (`si`, `so` in `vmstat`), as constant reclaim, and
-finally as OOM kills. Low `free` alone means nothing. See
-[Control groups and memory](/linux/15-cgroups/).
+In plain words: the kernel uses all free memory as a cache for files. Free memory is wasted memory. So a small number at `free` is no problem. The problem begins when programs need more than there is.
+
+```console
+$ free -m
+               total        used        free      shared  buff/cache   available
+Mem:            2966         425        1854           5         865        2540
+Swap:              0           0           0
+```
+
+| Column | Meaning |
+| --- | --- |
+| `total` | All memory |
+| `used` | Used by programs and the kernel |
+| `free` | Not used for anything |
+| `shared` | Files in memory, for example in `/dev/shm` |
+| `buff/cache` | Copies of files |
+| **`available`** | **What programs can still get without swapping. Look at this one** |
+
+The signs of a real shortage, from early to late:
+
+1. `available` is below about 10%.
+2. `si` and `so` in `vmstat` are above 0 all the time. The machine moves memory between RAM and disk, and everything becomes slow.
+3. `/proc/pressure/memory` rises.
+4. The kernel kills a process: `sudo dmesg -T | grep -i 'killed process'`.
+
+The pages [Memory](/linux/23-memory/) and [Control groups](/linux/15-cgroups/) go deeper.
+
+### Network
+
+**How much traffic?**
+
+```console
+$ sar -n DEV 1 1
+02:07:45        IFACE   rxpck/s   txpck/s    rxkB/s    txkB/s   rxcmp/s   txcmp/s  rxmcst/s   %ifutil
+02:07:46           lo      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+02:07:46         ens3      0.00      0.00      0.00      0.00      0.00      0.00      0.00      0.00
+```
+
+| Column | Meaning |
+| --- | --- |
+| `IFACE` | Interface |
+| `rxpck/s`, `txpck/s` | Packets received and sent per second |
+| `rxkB/s`, `txkB/s` | KB per second. **Times 8 is kilobits:** 125,000 kB/s is 1 Gbit/s |
+| `rxcmp/s`, `txcmp/s` | Compressed packets. Nearly always 0 |
+| `rxmcst/s` | Multicast packets |
+| `%ifutil` | Part of the speed of the card that is used. 0 if the speed is not known |
+
+**How many connections?**
+
+```console
+$ ss -s
+Total: 229
+TCP:   20 (estab 2, closed 0, orphaned 0, timewait 0)
+
+Transport Total     IP        IPv6
+RAW	  1         0         1
+UDP	  18        11        7
+TCP	  20        12        8
+INET	  39        23        16
+FRAG	  0         0         0
+```
+
+`Total` counts all sockets, also local ones. In the `TCP` line, `estab` is open connections, `closed` finished ones, `orphaned` connections without a program, and `timewait` connections that ended a short time ago. The table counts by type and by IPv4 and IPv6. `INET` is the sum, and `FRAG` counts packets that are put together from pieces.
+
+**Are packets lost?** A lost packet must be sent again, and this costs much time:
+
+```console
+$ nstat -az TcpRetransSegs
+#kernel
+TcpRetransSegs                  0                  0.0
+```
+
+The name, how many since the last call of `nstat`, and the rate per second. `-a` shows the total since the start of the machine, and `-z` also shows zeros. More than about 1% of all sent segments (`TcpOutSegs`) is bad.
+
+`ss -ti` shows the same for each connection:
+
+```console
+$ ss -tino state established
+0      0          10.0.2.15:22       10.0.2.2:58822 timer:(keepalive,118min,0)
+	 cubic rto:205 rtt:4.015/3.264 mss:1460 cwnd:10 bytes_sent:4082 bytes_acked:4082 ...
+```
+
+| Field | Meaning |
+| --- | --- |
+| The first two numbers | `Recv-Q` and `Send-Q`: bytes that wait. A big `Recv-Q`: **our** program is too slow. A big `Send-Q`: the network or the other side is |
+| `rtt:4.015/3.264` | Time for the way there and back in ms, and how much it varies |
+| `rto` | After so many ms without an answer, send again |
+| `mss` | Largest piece in bytes |
+| `cwnd` | How many pieces may be on the way at once. After a loss it becomes smaller |
+| `retrans:0/5` | Repeated now / in total. The field is missing if there were none |
+
+`ip -s link` shows `errors` and `dropped` of a card. They should not grow.
 
 ### Pressure: one number for "someone waits"
+
+All the tools above show how **busy** something is. Users feel only how long they **wait**. The kernel measures this directly:
 
 ```console
 $ cat /proc/pressure/cpu
@@ -137,16 +350,26 @@ some avg10=82.80 avg60=50.54 avg300=35.71 total=658911780
 full avg10=0.00 avg60=0.00 avg300=0.00 total=0
 ```
 
-`some` is the share of time in which at least one task waited for the resource.
-`full` is the share in which all of them waited at once. The averages cover 10, 60
-and 300 seconds, in percent. Each cgroup has the same files, so you can ask which
-**service** suffers. Pressure is a better alarm signal than utilisation.
+| Part | Meaning |
+| --- | --- |
+| `some` | Part of the time in which **at least one** task had to wait |
+| `full` | Part of the time in which **all** active tasks waited at the same time. Nothing useful was done |
+| `avg10`, `avg60`, `avg300` | In percent, over the last 10, 60 and 300 seconds |
+| `total` | All waiting time since the start, in microseconds |
 
-### Network
+There are three files: `cpu`, `io` and `memory`. Here, in the last 10 seconds a task waited for the CPU during 82.8% of the time.
 
-- `ss -ti` shows retransmissions, round-trip time and window for each connection.
-- `nstat -az TcpRetransSegs` counts retransmitted segments.
-- `ip -s link` shows drops and errors on an interface.
+Each service has its own files. So you can ask who suffers most. `sort -t '=' -k2 -rn` cuts the lines at `=` and sorts by the second part, the 10-second average:
+
+```bash
+grep -H some /sys/fs/cgroup/system.slice/*/io.pressure | sort -t '=' -k2 -rn | head
+```
+
+Pressure is a better alarm than "CPU above 90%".
+
+### Load average
+
+The load counts tasks that run, wait for a CPU, or hang in state D. How it is calculated, how to read it, and how to find the reason step by step is on the page [Processes](/linux/05-processes/#load-average-what-it-is). In short: high load with a busy CPU means too much work, and high load with an idle CPU means that tasks hang, usually on storage.
 
 ### Work that you cannot see in top
 
@@ -158,6 +381,11 @@ busy CPU without a guilty process, high `sy`, and PIDs that grow fast:
 $ grep '^processes' /proc/stat; sleep 5; grep '^processes' /proc/stat
 processes 11305
 processes 11361
+```
+
+This number counts all processes ever started. Here 56 new ones came in 5 seconds. Who starts them?
+
+```console
 $ sudo bpftrace -e 'tracepoint:sched:sched_process_exec
     { @[comm, curtask->real_parent->comm] = count(); } interval:s:4 { exit(); }'
 @[apt-config, update-motd-upd]: 2
@@ -165,57 +393,49 @@ $ sudo bpftrace -e 'tracepoint:sched:sched_process_exec
 @[true, lab-poll]: 37
 ```
 
-The test machine is a slow emulated one. On normal hardware the same loop starts
-hundreds or thousands of processes each second.
+bpftrace runs a small program at an event in the kernel. Read the line like this:
 
-bpftrace attaches to a kernel event and counts it. Here it shows what is executed,
-and by which program.
+1. `tracepoint:sched:sched_process_exec`: each time a program is started,
+2. `@[comm, curtask->real_parent->comm] = count()`: count, separately for each pair of name and name of the parent,
+3. `interval:s:4 { exit(); }`: stop after 4 seconds and print the counters.
 
-### Where is the CPU time spent?
+So `lab-poll` started `true` 37 times. The test machine is slow. On normal hardware, the same loop starts thousands of processes each second. The page [Tracing](/linux/17-tracing/) explains bpftrace.
 
-`perf` samples the running code many times a second:
+### Where is the CPU time spent? perf
 
-```bash
-sudo perf top                                   # live, whole system
-sudo perf record -F 99 -g -p PID -- sleep 30    # sample one process
-sudo perf report                                # read the result
+You know which program uses the CPU. **What** does it do there? `perf` stops 99 times a second for a moment and notes which function is running. A function that is in half of the notes uses half of the time.
+
+In plain words: you look through the kitchen door 99 times a second and write down what the cook is doing.
+
+```console
+$ sudo perf record -F 99 -g -p PID -- sleep 6
+$ sudo perf report --stdio --no-children -g none
+# Samples: 599  of event 'task-clock:ppp'
+# Overhead  Command  Shared Object      Symbol
+    65.44%  python3  python3.14         [.] _PyEval_EvalFrameDefault
+     4.84%  python3  python3.14         [.] _Py_Dealloc
+     3.51%  python3  python3.14         [.] 0x000000000022a200
+     1.67%  python3  python3.14         [.] PyFloat_FromDouble
+     1.34%  python3  libc.so.6          [.] __errno_location
 ```
 
-`-F 99` samples 99 times a second and `-g` records call chains. In a virtual machine
-the hardware counters may be missing, and perf then uses a timer. A flame graph
-draws the same data as a picture.
+| Option | Meaning |
+| --- | --- |
+| `-F 99` | Look 99 times a second. An odd number, so that it does not run in step with things that happen 100 times a second |
+| `-g` | Also note who called the function |
+| `-p PID` | Only this process. `-a` is the whole machine |
+| `-- sleep 6` | For 6 seconds |
 
-### Compare with a baseline
+| Column | Meaning |
+| --- | --- |
+| `Overhead` | Part of the samples, so of the CPU time |
+| `Command` | Process |
+| `Shared Object` | The program or library with this function. `[kernel.kallsyms]` is the kernel |
+| `Symbol` | The function. `[.]` is in a program, `[k]` in the kernel |
 
-A number means little alone. Is 8 ms of write latency bad? It is if it was 0.5 ms
-last week. Record normal values with monitoring, or with `sar`, which sysstat can
-collect in the background.
+599 samples in 6 seconds at 99 per second: the process was busy the whole time. 65% of them are in `_PyEval_EvalFrameDefault`. This function of Python runs Python code. So the time is in the script itself, and not in the kernel or a library.
 
-### From a slow disk to the service
-
-`pidstat` shows one process or all, again and again. The last two numbers are the pause in seconds and
-the number of reports:
-
-```bash
-pidstat -p PID 1 10       # the CPU use of one process, 10 times
-sudo pidstat -d 1 3       # who reads and writes the disk
-systemctl status PID      # the service that a process belongs to
-```
-
-Which service waits most for the disk? Every group has its own pressure file. `sort -t '=' -k2 -rn` cuts
-the lines at `=` and sorts by the second part, the 10-second average:
-
-```bash
-grep -H some /sys/fs/cgroup/system.slice/*/io.pressure | sort -t '=' -k2 -rn | head
-```
-
-**Why some programs write so slowly.** Normally a write goes to memory first, and the kernel stores it
-later. A program can demand that each write is on the disk before it continues, for example
-`dd oflag=dsync`. Then a thousand small writes mean a thousand waits.
-
-**A load test that you can trust:** use realistic requests, create the load from another machine, warm
-the service up, change one thing at a time, and repeat. Look at percentiles. "99% of requests are faster
-than 200 ms" says more than an average, because an average hides the slow ones.
+`sudo perf top` shows it live. Hexadecimal numbers in place of names mean that the program has no symbols. A **flame graph** draws the same data as a picture: the wider a box, the more time. In virtual machines the hardware counters may be missing, and perf then uses a timer.
 
 ### Waiting is invisible in a CPU profile
 
@@ -229,13 +449,40 @@ the CPU is idle, and the profile shows nothing special.
 | Which system call takes long? | `sudo strace -f -T -p PID`. `-T` prints the time of each call |
 | How long do the calls take in total? | `sudo strace -c -f -p PID`, stop with Ctrl+C |
 
+```console
+$ sudo timeout 5 strace -c -f -p 1142
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ----------------
+ 45.91    0.038420        1239        31           clock_nanosleep
+ 30.34    0.025391       12695         2           pselect6
+ 18.86    0.015785         686        23           ppoll
+  4.88    0.004082         177        23        23 read
+```
+
+| Column | Meaning |
+| --- | --- |
+| `% time`, `seconds` | Time of the CPU in this call, as a part of all calls and in seconds. `-w` counts the real time with the waiting |
+| `usecs/call` | Microseconds for one call |
+| `calls` | How often |
+| `errors` | How many of them failed. Here each `read` failed, because there was nothing to read yet |
+| `syscall` | The name |
+
+This program (fail2ban) sleeps and waits. It has no performance problem.
+
 `futex` means that it waits for a lock of another thread, `epoll_wait` for the next request, and `read` or `recvfrom` on a socket for
 the answer of another service.
 
+strace makes a program much slower. On a busy production server, use it only for a few seconds.
+
 ### Latency, throughput and the queue
 
-Three numbers describe each part of a system: how long one job takes, how many jobs per second it does, and how busy it is. They are
-connected. Near 100% use, the waiting time grows very fast:
+Three numbers describe each part of a system:
+
+- **Latency:** how long one job takes.
+- **Throughput:** how many jobs are done per second.
+- **Utilisation:** how busy it is.
+
+They are connected. Near 100% use, the waiting time grows very fast. You know this from a motorway: with 50% traffic everybody drives freely. With 95%, one car that brakes stops everybody.
 
 | Busy | Waiting time compared with the work itself |
 | --- | --- |
@@ -244,25 +491,49 @@ connected. Near 100% use, the waiting time grows very fast:
 | 90% | about 9 × |
 | 95% | about 19 × |
 
-This is a simple model with one queue, and random arrival of jobs. But the form of the curve is real. So a server with 90% use is not "well used". It has no
-reserve, and a small peak makes it slow. Also look at the slowest requests (the 99th percentile), and not at the average. An average of 50 ms can hide
-that one of 100 users waits for 5 seconds.
+The formula is busy ÷ (1 − busy), for example 0.8 ÷ 0.2 = 4. This is a simple model with one queue, and random arrival of jobs. But the form of the curve is real. So a server with 90% use is not "well used". It has no
+reserve, and a small peak makes it slow.
 
-More about memory, the page cache and NUMA is on the page [Memory](/linux/23-memory/).
+**Percentiles.** Sort 100 requests by their time. The 50th is p50, the 99th is p99. "p99 is 200 ms" means that 99 of 100 are faster than 200 ms. An average hides the slow ones: 99 requests with 10 ms and one with 5 seconds have an average of 60 ms, which nobody ever saw.
+
+### Compare with normal
+
+A number means little alone. Is 8 ms of write latency bad? It is if it was 0.5 ms
+last week. `sar` can collect values in the background and show them later:
+
+```bash
+sudo systemctl enable --now sysstat          # collect every 10 minutes
+sar -u                                       # CPU of today
+sar -q -f /var/log/sysstat/sa22              # load on the 22nd
+sar -d -s 02:00:00 -e 04:00:00               # disks between 2 and 4 o'clock
+```
+
+`-u` is CPU, `-r` memory, `-q` load and queue, `-d` disks, `-n DEV` network, `-W` swap. `-s` and `-e` are start and end.
+
+### A load test that you can trust
+
+1. Use requests like the real ones, with real sizes and a mix.
+2. Create the load from another machine. Otherwise the test itself uses the CPU.
+3. Warm up the service first. An empty cache is slow.
+4. Change only one thing between two tests.
+5. Repeat each test at least three times.
+6. Report percentiles and errors, not only the average.
 
 ## Worked example
 
 **Problem:** an API answers in 900 ms. It normally takes 50 ms.
 
 1. **Scope.** All requests or one endpoint? One server or all? Since when? Say it is one server, since 14:00.
-2. **CPU.** `vmstat 1 5`: `r` is 1, `id` is 60 and `wa` is 35. The CPU is not short, but something waits for a disk.
-3. **Disk.** `iostat -xz 1 3`: `w_await` is 45 ms with 200 small writes a second. The disk answers slowly.
+2. **Overview.** `vmstat 1 5`: `r` is 1, `b` is 3, `id` is 60 and `wa` is 35. The CPU is not short, but something waits for a disk.
+3. **Disk.** `iostat -xz 1 3`: `w_await` is 45 ms, and normal is 1 ms. `wkB/s` is 180,000. The disk answers slowly, because it has very much to write.
 4. **Who?** `sudo pidstat -d 1 3`: a backup process writes 180 MB/s.
 5. **Prove it.** Pause the backup with `kill -STOP PID`. If the latency returns to normal, the cause is proven and not only likely. Continue it with `kill -CONT`.
-6. **Fix.** Give the backup less I/O weight (`IOWeight=10`), or move it to another time or disk.
+6. **Fix.** Limit the backup (`IOReadBandwidthMax=` and `IOWriteBandwidthMax=` in its unit), or move it to another time or disk.
 
 Write down: "Writes took 45 ms because the backup used all disk throughput. With the
 backup paused, API latency was 52 ms."
+
+*(The numbers in this example are invented to show the method.)*
 
 ## Demo lab
 
@@ -371,11 +642,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 + Not necessarily
 ! It only means that at least one operation was always in progress. SSDs work on many at once.
 
-? Which file shows that tasks lose time because memory is short?
-- `/proc/meminfo`
-+ `/proc/pressure/memory`
-- `/proc/swaps`
-! Pressure measures waiting and not use.
+? What do the two numbers in `vmstat 2 5` mean?
+- 2 CPUs, 5 columns
++ Every 2 seconds, 5 reports
+- Start at report 2 and end at report 5
+! The first report is an average since the start of the machine.
 
 ? The CPU is busy, but no process in `top` explains it. What is a likely cause?
 - `top` is broken
@@ -417,11 +688,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *A server is slow. What do you do in the first five minutes?* Strong answer: scope, recent changes, errors, then each resource with a named command, and evidence before action.
-2. *Load is high. CPU problem?* Strong answer: load counts D states, compare `r` and `b`, then pressure files.
-3. *How do you find a disk bottleneck?* Strong answer: latency against a baseline, queue, process, cloud limits, and the limits of `%util`.
-4. *Explain a performance problem that you solved.* Strong answer: symptom in numbers, hypothesis, test, result in numbers.
-5. *What is the difference between utilisation and saturation?* Strong answer: busy against waiting, with an example of each.
+1. *A server is slow. What do you do in the first five minutes?* Strong answer: scope, recent changes, errors, then each resource with a named command, and evidence before action. ([Where to begin](#where-to-begin))
+2. *Load is high. CPU problem?* Strong answer: load counts D states, compare with the number of CPUs, look at `r` and `id`, then at state D. ([The load is high](/linux/05-processes/#the-load-is-high-find-the-reason))
+3. *How do you find a disk bottleneck?* Strong answer: latency against a baseline, queue, process, cloud limits, and the limits of `%util`. ([Disk: iostat](#disk-iostat))
+4. *Explain a performance problem that you solved.* Strong answer: symptom in numbers, hypothesis, test, result in numbers. ([Worked example](#worked-example))
+5. *What is the difference between utilisation and saturation?* Strong answer: busy against waiting, with an example of each. ([Latency, throughput and the queue](#latency-throughput-and-the-queue))
 
 ## Cheat sheet
 
