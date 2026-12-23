@@ -297,7 +297,7 @@ function renderRoute(source) {
     stages
       .map(
         ({ head: [name, title, text, extra], pages }, i) =>
-          `<details${i === 0 ? ' open' : ''}${extra ? ' data-extra' : ''}><summary>${icon(name)}<span><strong>${inline(title)}</strong><small>${inline(text)}</small></span><em class="viz-count">${pages.length} pages</em></summary>` +
+          `<details${i === 0 ? ' open' : ''}${extra ? ' data-extra' : ''}><summary>${icon(name)}<span><strong>${inline(title)}</strong><small>${inline(text)}</small></span><em class="viz-count">${pages.length} ${pages.length === 1 ? 'page' : 'pages'}</em></summary>` +
           `<ol>${pages.map(([href, label, q]) => `<li><a href="${esc(href)}"><strong>${inline(label)}</strong><small>${inline(q)}</small></a></li>`).join('')}</ol></details>`,
       )
       .join('') +

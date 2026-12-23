@@ -7,6 +7,57 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, systemd 259.*
 
+```story
+3:20 in the morning. The phone. "The shop is down."
+A year ago, you would have restarted everything and prayed. Now you sit up, switch on the light, and take a pen. Not a keyboard. **A pen.**
+You know that beans does something every night at 3:14. You know that this is six minutes ago. And you know that this is exactly the moment when most people make their biggest mistake: they **believe** that they already know it.
+```
+
+```guess
+? What do good people do first in an outage?
+- Restart everything
+- Look for the most frequent cause
++ Ask what exactly is broken, and since when
+! It sounds too slow for an emergency. But whoever begins with the wrong assumption runs very fast in the wrong direction. The first five minutes with a pen save the next five hours.
+```
+
+## The basics first
+
+You remember "higher or lower"? Somebody thinks of a number between 1 and 100. Nobody asks "Is it 37?". You ask "Is it above 50?". Each answer cuts the rest in half. You search for a fault in exactly the same way:
+
+```scene
+title Always cut in the middle
+u laptop 0,0.6 "Customer"
+n internet 25,0.6 "Network"
+w server 50,0.6 "nginx"
+a gear 75,0.6 "Shop"
+d db 100,0.6 "Database"
+step Somewhere in this chain, it is broken. There are five places. You do not begin at the left, and not at the right. | | hi u,n,w,a,d
+step You ask in the **middle**: does nginx answer? It does, with "502". So everything on the left is healthy. | w>u "502" green | hi w
+step Now the middle of the rest: does the shop run? It does. But its log says: "database: no answer". | w>a "ok" green ; a>d "no answer" red | hi a
+step Two questions, and only **one** place is left. | | hi d
+```
+
+The whole method fits on a note that you can stick to your screen:
+
+```boxes
+title Seven steps
+row Understand
+seg 1 Symptom | what exactly? | blue
+seg 2 Change | what is new? | blue
+seg 3 Facts | look, do not touch | blue
+row Test
+seg 4 Idea | one sentence | orange
+seg 5 Test | one cheap one | orange
+row Finish
+seg 6 Repair | the cause | green
+seg 7 Check | as the user | green
+```
+
+:::tip[First visit?]
+This page has little to learn by heart, but much to practise. Read as far as [the paths](#paths-for-the-most-common-reports), then do the lab. The paths themselves are for looking up, when it happens.
+:::
+
 ## Why this matters
 
 Two engineers get the same outage. The first tries things: restarts, permission
@@ -84,6 +135,12 @@ These commands change nothing. Run them in this order and read each result befor
 
 ### 2. What changed?
 
+```story
+You write down: "Symptom: every order ends with 502. Since 3:18."
+What is new? The history of `apt`: nothing. The restarts: none. `journalctl --since 03:10` shows two lines. 03:14:00, cron starts the backup. 03:18:41, the database: `No space left on device`.
+Four minutes lie between these two lines. You look at them, and you feel how your hands become calm.
+```
+
 Most faults follow a change.
 
 ```bash
@@ -109,6 +166,14 @@ journalctl --since '2 hours ago' -p warning           # new warnings
 | Is a firewall involved? | `sudo nft list ruleset` |
 
 ### 4 and 5. One hypothesis, one cheap test
+
+```guess
+? Your idea was wrong. The test shows it clearly. How good is this result?
+- Bad, you have lost time
++ Very good, you have crossed out half of the possibilities
+- It means nothing
+! Whoever only looks for proof of their own idea finds some, always. So choose a test that could **prove you wrong**. If it cannot do so, you have something that you can rely on.
+```
 
 Say it as a sentence that can be wrong: "The service cannot write, because the
 filesystem is full." Then choose a test that would prove it wrong. `df -h` takes a
@@ -290,6 +355,14 @@ The line names the place: memory controller 0, channel 1, module (DIMM) 0. So pl
 
 ### 6. Fix, workaround, or cover-up?
 
+```story
+`df -h`: `/` is 100% full. `findmnt /mnt/backup`: nothing. The backup disk is not there. **Again.**
+You remember. In the back room lies the cable, beside a vacuum cleaner. Last time, you plugged the disk in again and were content. That was a workaround. The cause was still there: a script that never asks whether its disk exists, and a `nofail` that says nothing.
+This time, you do three things. You delete tonight's wrong copy, and the shop is back at 3:41. You plug the disk in. And you write **one line** at the top of the script:
+`mountpoint -q /mnt/backup || { echo "backup disk missing" >&2; exit 1; }`
+`mountpoint -q` asks without a word: "Is something mounted here?" If not, the script stops, and says so. This was the repair.
+```
+
 - **Workaround:** restores service, and the cause remains. Good in an outage, if you record it.
 - **Fix:** removes the cause.
 - **Cover-up:** hides the symptom and removes protection, such as `chmod 777`, `setenforce 0`, or a restart every hour from cron.
@@ -299,6 +372,15 @@ In an outage, restore service first. But save the evidence: copy logs, `ps`, `ss
 
 ### 7. Verify
 
+```scene
+title "The service is running" is not a proof
+s gear 0,0.6 "Service" "active"
+p phone 50,0.6 "Port" "answers"
+u person 100,0.6 "User" "can order"
+s>p "not enough" red
+p>u "not enough" orange
+```
+
 Use the command from step 1, from the user's side. "The service is running" is not a verification. "The user can order" is one. Then ask four questions:
 
 1. Does it survive a restart of the service?
@@ -307,6 +389,21 @@ Use the command from step 1, from the user's side. "The service is running" is n
 4. Did I take back all temporary changes: debug logs, open firewall rules, `setenforce 0`?
 
 ### 8. A five-line incident review
+
+```story
+You write it at breakfast.
+Five lines, and no name of a guilty person. Here they are:
+```
+
+```text
+Impact:      The shop refused all orders for 23 minutes, at night.
+Cause:       The backup disk was not mounted. The backup filled the system disk instead.
+Detection:   A customer called. No alert fired.
+Fix:         Deleted the wrong copy. Connected the disk.
+Prevention:  The script checks the mount and fails loudly. Alert at 80% disk use.
+```
+
+Not one word about the person with the vacuum cleaner. A cable that one can pull out by accident **will** be pulled out. The fault is a system that says nothing about it.
 
 ```text
 Impact:      Orders failed for 24 minutes for all users.
@@ -586,3 +683,18 @@ journalctl --list-boots | tail -3
 - `man 1 journalctl`, `man 1 systemctl`, `man 8 ss`, `man 8 lsof`, `man 1 find`
 - [Google SRE Book: Effective Troubleshooting](https://sre.google/sre-book/effective-troubleshooting/)
 - [Google SRE Book: Postmortem Culture](https://sre.google/sre-book/postmortem-culture/)
+
+```story
+A postcard lies in the letter box. A beach, and on the back a handwriting that you know.
+"Dear unknown successor! Mira writes that beans is still alive. I am glad. You surely want to know why **3:14**. Two reasons.
+The serious one: at 3:00, everybody starts their jobs, all over the world. At 3:14, it is quiet. And in a long log, you find such an odd minute at once.
+The true one: 3.14. **Pi.** I found it funny.
+PS: Have you ever switched it off? Tom"
+You laugh so loudly that Mira comes out of the kitchen. Then you take the old yellow note from the server. You turn it over, and write the first line of real documentation that beans has ever had.
+```
+
+```next
+You no longer look after a grey box. You understand it, from the button up to the postcard. Now prove it: do the final lab without looking anything up.
+Beans is healthy. But beans is not alone in the world. How does a tap on a phone in the café find one computer among billions, and come back in half a second?
+/networking/ | Networking
+```

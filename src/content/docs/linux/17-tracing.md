@@ -7,6 +7,55 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, strace, bpftrace.*
 
+```story
+The program says nothing. So you listen at the wall.
+`order-sync` has been hanging since eight o'clock. No message, no log. The supplier: "Works here."
+You type one short command. A single line appears, and stays: it is trying to reach an address, again and again, that begins with 192.168. That is no server of the supplier. That is an address in **Tom's old living room**. He had tested it there two years ago and forgotten one line.
+```
+
+```guess
+? A program says only: "startup failed". What is the quickest way to the real reason?
+- Install it again
+- Read the source code
++ Listen to what it asks the kernel just before
+! It wants to open a file, and the kernel says no. The programmer has only not passed this on to you. Between the program and the kernel, however, **nothing can be hidden**. There you read: which file, and why not.
+```
+
+## The basics first
+
+You know: a program must ask the kernel for everything. `strace` stands beside it and writes down every question and every answer:
+
+```scene
+title strace stands at the counter and listens
+p gear 0,0 "Program" "says nothing"
+k shield 100,0 "Kernel"
+s eye 50,1.2 "strace" "writes along"
+step The program asks: "Open the file app.conf, please." | p>k "open app.conf" blue | hi p
+step The kernel answers: "You may not." | k>p "no: EACCES" red | hi k
+step The program says to you only: "startup failed". Thank you very much. | | hi p
+step But strace has heard both, and writes it down. **The answer is in the last lines.** | p>s "question" gray ; k>s "answer" gray | hi s
+```
+
+You need only three ways to use it:
+
+```bash
+strace -f ./program             # start it and listen
+sudo strace -f -p 1234          # listen to a program that is running (PID 1234)
+strace -Z ./program             # show only what fails
+```
+
+And three answers explain most of the cases:
+
+```cards
+file | ENOENT | It does not exist. Wrong path?
+lock | EACCES | It exists, but you may not
+phone | ECONNREFUSED | The machine is there, but nobody is at this port
+```
+
+:::tip[First visit?]
+Read [your first trace](#strace-read-your-first-trace) and [A process that hangs](#a-process-that-hangs). With these two, you solve cases on which others give up. bpftrace and kernel modules are the top floor.
+:::
+
 ## Why this matters
 
 A closed-source agent prints "startup failed" and exits. The vendor's support needs
@@ -64,6 +113,14 @@ If a guest leaves the restaurant angry and says only "it was bad", you do not kn
 **What does a call cost?** The CPU must change from the program to the kernel and back, and the kernel checks each request. One simple call needs well under a microsecond. That is nothing for one call, but a program that reads a file byte by byte makes a million calls for one megabyte. This is why good programs read large pieces at once. A call that must wait for a disk or a network takes much longer, because of the waiting and not because of the change. [How Linux fits together](/linux/21-how-linux-works/) explains the two modes of the CPU.
 
 ### strace: read your first trace
+
+```boxes
+title Read a line backwards: first the answer, then the question
+row
+seg openat | 3 the question | blue
+seg "/etc/app.conf" | 2 which file | orange | 1.4
+seg = -1 EACCES | 1 the answer | red | 1.4
+```
 
 The smallest useful example is `cat` with one short file. `strace` prints 148 lines, and these are the last ones:
 
@@ -228,6 +285,17 @@ $ strace -c ls /etc > /dev/null
 
 ### A process that hangs
 
+```scene
+title "It hangs" nearly always means: it is waiting for somebody
+p sleep 0,0.9 "Program" "asleep"
+n server 100,0 "Another server" "connect, read"
+l lock 100,0.95 "A lock" "futex, flock"
+d disk 100,1.9 "A disk" "state D"
+step It waits for an answer from the network. `ss -tnp` tells you from whom. | p>n "hello?" blue | hi n
+step It waits for a lock that another program is holding. | p>l "please" orange | hi l
+step It waits for a disk that does not answer. Not even `kill -9` helps here. | p>d "data?" red | hi d
+```
+
 It uses no CPU, prints nothing, and does not end. It waits for something. For what?
 
 ```bash
@@ -309,6 +377,14 @@ sleep   1669 student   2w  FIFO   0,16      0t0  16653 pipe
 `sudo lsof FILE` asks the other way round: who has this file open? `sudo lsof -i :443` does the same for a port, and `sudo lsof +L1` finds deleted files that are still open.
 
 ### bpftrace: watch the whole system
+
+```boxes
+title One line of bpftrace is one sentence
+row
+seg event | whenever this happens ... | blue
+seg /filter/ | ... and this is true ... | orange
+seg { action } | ... do that | green
+```
 
 `strace` watches one program and slows it down. **eBPF** is another way: you give the kernel a tiny program, and it runs at a certain event, for all processes. Before it starts, the kernel checks that it is safe: it cannot crash, and it ends. This is why it can be used on a busy server. `bpftrace` is a short language for it.
 
@@ -400,6 +476,14 @@ A histogram shows what an average hides: most reads need 64 to 512 microseconds,
 If a container or a cloud machine refuses with `Operation not permitted`, it lacks the capability `CAP_BPF`.
 
 ### Open file limits
+
+```guess
+? A web server works perfectly. On the day of the big sale, it suddenly says: `Too many open files`. But it has only ten files. What else does it count?
+- Deleted files
++ Every visitor
+- The files of all other programs
+! For Linux, a connection is a file, too. 1024 is a common soft limit, so with a bit more than 1000 visitors, it is over. This is a fault that you **never** see in a test, and always on the best day of the year.
+```
 
 Why are there limits? A program with a bug that opens files and never closes them would use up a table that everybody needs. So each process has a maximum.
 
@@ -510,6 +594,16 @@ After a **kernel panic**, `dmesg` is empty, because it starts new with each boot
 `coredumpctl list` shows stored crashes, and `coredumpctl info` the last one with its stack.
 
 ### Kernel modules
+
+```scene
+title The kernel fetches a tool only when it needs it
+d disk 0,0.6 "USB stick" "plugged in"
+k shield 50,0.6 "Kernel" "I do not know this"
+m tool 100,0.6 "Module" "usb-storage"
+step A new device: "Hello, I am a USB stick." | d>k "hello" blue | hi d
+step The kernel looks in the tool cupboard and fetches the right module. | k>m "fetch" orange ; m>k "loaded" green | hi m
+step Now both understand each other. | k>d "welcome" green | hi k
+```
 
 **In plain words:** the kernel is a workshop. It does not keep every tool on the table. A **module** is a tool from the cupboard: the kernel loads it when it is needed, and it can be put back. Most modules are drivers. `lsmod` shows what is loaded:
 
@@ -854,3 +948,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Kernel documentation: sysctl](https://docs.kernel.org/admin-guide/sysctl/index.html) and [Yama](https://docs.kernel.org/admin-guide/LSM/Yama.html)
 - [bpftrace documentation](https://github.com/bpftrace/bpftrace/tree/master/docs)
 - [`getrlimit(2)`](https://man7.org/linux/man-pages/man2/getrlimit.2.html), `man 5 sysctl.d`
+
+```next
+You can hear what a program does not say. You will not need the sentence "no idea, there is nothing in the log" any more.
+You know the parts, the tools and the traps. Only one thing is missing, and it is what really makes a professional: knowing **what to do first** when everybody is looking at you. The phone rings. It is 3:20 in the morning.
+/linux/18-troubleshooting/ | Troubleshooting method
+```

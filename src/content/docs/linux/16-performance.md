@@ -7,6 +7,58 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, procps-ng 4.0.4, sysstat. Numbers in the examples come from a small test machine and will differ on yours.*
 
+```story
+Four seconds. Count them slowly: one, two, three, four.
+That is how long each payment takes, and there are thirty people in the queue. The CPU is at 12%. "We need a faster computer," says Mira. That would cost 2,000, and it would not change **anything**.
+You ask three questions. After 60 seconds, you know who it is. It is somebody in this room, and that person has no idea.
+```
+
+```guess
+? The CPU is at 12%, and everything is slow. What is the most likely reason?
+- The CPU is too weak
++ The programs are **waiting** for something else
+- The display is wrong
+! A cook who is waiting for the oven is not working. And still your meal does not come. A low CPU with a slow program does not say "everything is fine". It says: "Look for what they are waiting for."
+```
+
+## The basics first
+
+A server is a kitchen. Four things can hold it up:
+
+```cards
+gear | CPU | The cooks: too few hands
+chip | Memory | The worktop: no space to put things down
+disk | Disk | The store room: everybody runs there
+cable | Network | The waiters: the food is ready, and nobody takes it out
+```
+
+For each of them, you ask the same three questions. This is the whole method of the professionals, and it is called **USE**:
+
+```scene
+title Three questions, in this order
+a clock 0,0.6 "1 Busy?" "how much"
+b person 50,0.6 "2 Queue?" "who is waiting"
+c bad 100,0.6 "3 Errors?" "what fails"
+step Is the resource busy? **Busy alone is not bad.** A full café is a good café. | | hi a
+step Is somebody waiting? This is what your users feel. | a>b "and then" orange | hi b
+step Does something fail? Errors are quick to find, and they are often the whole answer. | b>c "and then" red | hi c
+```
+
+One command answers half of it. Remember only four of its columns:
+
+```boxes
+title vmstat 1 5: where to look first
+row
+seg r | waits for the CPU | blue
+seg b | waits for the disk | orange
+seg si so | memory is short | red
+seg wa | idle, waits for the disk | orange
+```
+
+:::tip[First visit?]
+Read [Where to begin](#where-to-begin) and [vmstat](#vmstat-every-column). Then you will find the reason in most cases. perf, percentiles and flame graphs are for later.
+:::
+
 ## Why this matters
 
 "The server is slow." One engineer restarts services. Another adds memory. A third
@@ -187,6 +239,12 @@ $ pidstat -p 6292 1 2
 More reports: `-d` for the disk, `-r` for memory, `-w` for context switches, `-t` for threads, and `-p PID` for one process.
 
 ### Disk: iostat
+
+```story
+`b` is 6. Six programs are waiting for the disk. `iostat` says: 180 ms per write. Normal are 2.
+`pidstat -d 1` gives you the name: `rsync`, user `lena`.
+Every Saturday at 3 pm, Lena copies the photos of the week onto beans. 40 GB, exactly when the queue is longest. She goes pale. You type one line, `ionice -c3`, and move the job to the evening. Payment: **0.3 seconds**. Cost: nothing.
+```
 
 `vmstat` tells you that the disk is involved. `iostat` tells you which one, and how slow it is. In this test, a program writes small blocks and waits for each one:
 
@@ -419,6 +477,14 @@ $ ss -tino state established
 
 ### Pressure: one number for "someone waits"
 
+```bars
+title Two servers, both with 95% CPU. Only one of them has a problem
+Server A: CPU busy | 95 | 95% | blue
+Server A: somebody waits | 2 | 2% | green
+Server B: CPU busy | 95 | 95% | blue
+Server B: somebody waits | 60 | 60% | red
+```
+
 All the tools above show how **busy** something is. Users feel only how long they **wait**. The kernel measures this directly:
 
 ```console
@@ -451,6 +517,14 @@ Pressure is a better alarm than "CPU above 90%".
 The load counts tasks that run, wait for a CPU, or hang in state D. How it is calculated, how to read it, and how to find the reason step by step is on the page [Processes](/linux/05-processes/#load-average-what-it-is). In short: high load with a busy CPU means too much work, and high load with an idle CPU means that tasks hang, usually on storage.
 
 ### Work that you cannot see in top
+
+```guess
+? `top` shows no guilty program, but the CPU is at 90%. How can this be?
+- top is broken
++ Thousands of very short programs, each gone before top looks
+- The kernel hides it from you
+! `top` takes a photo every few seconds. Whoever runs through the picture in between is on no photo. You need a film, not a photo: `execsnoop` or `bpftrace` writes down **every** start.
+```
 
 `top` takes a picture every few seconds. A script that starts a short program in a
 loop never shows up, because each one is gone before the next picture. Signs are a
@@ -599,6 +673,19 @@ the answer of another service.
 strace makes a program much slower. On a busy production server, use it only for a few seconds.
 
 ### Latency, throughput and the queue
+
+```bars
+title How long you wait when the till gets fuller (in job lengths)
+50% busy | 5 | 1 | green
+80% busy | 21 | 4 | orange
+90% busy | 47 | 9 | orange
+95% busy | 100 | 19 | red
+```
+
+```fact
+From 90% to 95% sounds like nothing. The waiting time **doubles**.
+This is why your supermarket opens a second till although the first one "still has some air". And it is why nobody runs an important server at 95%.
+```
 
 Three numbers describe each part of a system:
 
@@ -843,3 +930,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Kernel documentation: pressure stall information](https://docs.kernel.org/accounting/psi.html)
 - [`vmstat(8)`](https://man7.org/linux/man-pages/man8/vmstat.8.html), [`iostat(1)`](https://man7.org/linux/man-pages/man1/iostat.1.html), [`pidstat(1)`](https://man7.org/linux/man-pages/man1/pidstat.1.html)
 - [bpftrace documentation](https://github.com/bpftrace/bpftrace/tree/master/docs)
+
+```next
+You have saved 2,000 with one line, because you asked who is **waiting**, and not who is working.
+On Monday, a program hangs that sends the orders to the supplier. No error. No log. No CPU. It just sits there. The supplier says: "Works here." There is a tool with which you can hear what a program is whispering.
+/linux/17-tracing/ | Tracing and kernel tuning
+```

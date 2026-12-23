@@ -8,6 +8,62 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0. No Docker is needed.*
 
+```story
+A container does not exist.
+Not in the kernel, at least: Linux has no part with this name. The supplier sends you "a container". Lena looks for the small computer inside it. She will not find one.
+On this page, you build one yourself, with nothing but commands that you already know. When it is finished, you will ask: "**That is all?**" Yes. That is all. And nobody can tell you fairy tales about containers any more.
+```
+
+```guess
+? A container runs on beans. You type `ps aux` on beans itself. Do you see the program that is in the container?
+- No, it is in another machine
++ Yes, like every other process
+- Only as a file
+! It **is** a normal process of beans. Only its view is limited, not yours. It sits in a room without windows, and you are standing outside with the master key.
+```
+
+## The basics first
+
+A container is a normal process that Linux deceives a little, in three ways:
+
+```cards
+eye | What it sees | **Namespaces**: it believes that it is alone on the machine
+lock | How much it gets | **Control groups**: you know them from the last page
+folder | Which files it has | **An image**: its own `/`, brought with it like luggage
+```
+
+```scene
+title One kernel, two views
+p gear 0,0 "Program" "in the container"
+q person 0,1.5 "You" "on the host"
+k shield 52,0.75 "Kernel" "only one"
+a list 100,0 "The answer" "1 process"
+b list 100,1.5 "The answer" "214 processes"
+step The program asks: "Which processes are there?" | p>k "ps" blue | hi p
+step The kernel looks at which room the question comes from, and says: "Only you. You are number 1." | k>a "just you" orange | hi a
+step You ask the same from outside. | q>k "ps" blue | hi q
+step You see everything, also the one in the room. It has a completely normal number there, for example 6359. | k>b "all" green | hi b
+```
+
+And what is the difference from a virtual machine?
+
+```boxes
+title Hotel room or own house
+row Containers: rooms in one hotel
+seg App | room 1 | blue
+seg App | room 2 | blue
+seg App | room 3 | blue
+row  
+seg One kernel for all | starts in less than a second | green
+row Virtual machines: own houses
+seg App + own kernel | house 1 | orange
+seg App + own kernel | house 2 | orange
+```
+
+:::tip[First visit?]
+Read [Containers in plain words](#containers-in-plain-words) and [Namespaces](#namespaces-what-a-process-can-see). Then do [Build a container by hand](#build-a-container-by-hand), even if you do not understand every line. It is the best moment of this page.
+:::
+
 ## Why this matters
 
 A container cannot reach its database. It has no shell, no `ping` and no `ss`. The usual tools do not
@@ -182,6 +238,18 @@ docker stop web && docker rm web                     # end it and delete it
 
 ### Layers: which files it has
 
+```scene
+title The transparent sheet on the printed form
+u file 0,0 "Your sheet" "writable"
+i file 0,1.4 "Image" "never changes"
+m eye 52,0.7 "What you see" "both together"
+p gear 100,0.7 "Program"
+step The program reads a file. Your sheet is empty, so it sees the image shining through. | i>m>p "read" blue | hi i
+step It changes the file. The kernel first makes a copy on your sheet, and changes only the copy. | p>m>u "write" orange | hi u
+step From now on, your copy covers the old one. **The image has not changed.** | u>m>p "read" green | hi u
+step The container is deleted: the sheet goes into the bin. Everything that was only on it is gone. | u>m "gone" red | hi u
+```
+
 An image is a stack of read-only directories. The container gets one writable directory on top. The kernel
 joins them with **overlayfs**:
 
@@ -233,6 +301,14 @@ Three facts about containers follow from this:
 - When you delete a container, its upper layer is deleted. Data must be in a volume.
 - When you delete a file in a later step of an image, it is only hidden. The image does not get smaller, and a **secret that you deleted is still there**.
 
+```guess
+? Step 3 of a Dockerfile copies a password file. Step 4 deletes it. Is the password in the finished image?
++ Yes
+- No, it was deleted
+- Only for root
+! Each step is a sheet on top. "Deleted" only means: on the upper sheet it says "please do not look". Whoever lifts the sheet reads the password. This has already become expensive for many companies.
+```
+
 **How do images stay small?** Each step of a Dockerfile makes a layer, and a layer never forgets. This image contains the 500 MB, although the last step deletes them:
 
 ```text
@@ -281,6 +357,15 @@ Between `containerd` and your program stays a small process, `containerd-shim`, 
 **OCI** is the standard behind this. It says how an image looks and how it is started. So an image that was built with Docker also runs with Podman or in Kubernetes.
 
 ### Build a container by hand
+
+```boxes
+title Your building plan: four steps, no magic
+row
+seg 1 Files | image + sheet | blue
+seg 2 Limits | a cgroup | orange
+seg 3 View | unshare | green
+seg 4 Network | a cable | purple
+```
 
 The lab contains the script [`lab-box`](https://github.com/prasaisushant/learn/blob/main/labs/linux/24-containers/lab-box). This is its core, without the checks for errors. `$base/image` contains a tiny system with only **busybox**: one program that contains small versions of `sh`, `ls`, `ps` and a hundred more.
 
@@ -368,6 +453,12 @@ root rights can get out. After `pivot_root` and the `umount`, there is nothing t
 
 ### Look into a container from the host
 
+```story
+The container of the shop cannot reach the database. You want to look: no `ping`, no `ss`, no shell. Nothing is in there.
+"Then we need a new image with tools," says the supplier. "In two days."
+You need no image. You take **your own** tools and go through the wall: `nsenter`. Two minutes later, you write to the supplier which line in their configuration is wrong.
+```
+
 `nsenter` starts a program of the host in the namespaces of another process. You choose which ones:
 
 ```console
@@ -443,6 +534,16 @@ Solutions: let the program handle `SIGTERM`. Start it with `exec`, so that no sh
 such as `tini` (`docker run --init`).
 
 ### Root inside, root outside?
+
+```scene
+title The number is what counts, not the name
+a crown 0,0 "root inside" "uid 0"
+b crown 100,0 "root outside" "uid 0"
+c crown 0,1.5 "root inside" "uid 0"
+d person 100,1.5 "nobody outside" "uid 100000"
+step Normally, it is the **same** root. If it finds a hole in the wall, it is root on the whole machine. | a>b "breaks out" red | hi b
+step With user namespaces, the kernel translates the number. Inside a king, outside a nobody. | c>d "breaks out" orange | hi d
+```
 
 In our container, `id` shows `uid=0`. **It is the same root as on the host**, only with a smaller view. If it
 finds a way out, it is root there. Several parts reduce the risk:
@@ -574,6 +675,17 @@ part of the kernel that attackers can reach. If a rootless tool that you install
 needs a profile. Do not turn the setting off for the whole machine.
 
 ### How containers reach the network
+
+```scene
+title The way of a visitor into the container
+i internet 0,0.6 "Visitor" "port 8080"
+h server 36,0.6 "beans" "a NAT rule"
+b switch 70,0.6 "Bridge" "docker0"
+c box 100,0.6 "Container" "port 80"
+i>h "8080" blue
+h>b "80" green
+b>c
+```
 
 ```mermaid
 flowchart LR
@@ -915,3 +1027,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - `man 1 unshare`, `man 1 nsenter`, `man 2 pivot_root`
 - [Linux kernel: overlay filesystem](https://docs.kernel.org/filesystems/overlayfs.html)
 - [OCI runtime specification](https://github.com/opencontainers/runtime-spec)
+
+```next
+You have built a container out of nothing. From now on, the word is not magic for you, but four commands.
+Saturday, 3 pm. The queue goes to the door. Every payment takes **four seconds**. Lena checks the CPU: 12%. "The server is bored," she says. "So why is everything so slow?"
+/linux/16-performance/ | Performance
+```

@@ -174,7 +174,7 @@
   border-radius: 0.5rem;
   background: var(--viz-paper);
 }
-.viz-cards strong { color: var(--sl-color-white); }
+.viz-cards strong { color: var(--sl-color-white); overflow-wrap: anywhere; }
 .viz-cards p { margin: 0.25rem 0 0; font-size: var(--sl-text-sm); }
 .viz-icon { flex: none; width: 2.75rem; height: 2.75rem; }
 

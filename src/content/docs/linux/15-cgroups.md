@@ -7,6 +7,54 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, systemd 259, cgroup v2.*
 
+```story
+The guilty one is alive. The innocent one is dead.
+Lena's report ate 5 GB. When beans had no memory left, the kernel had to choose somebody. It chose the largest program that it could find at that moment: the database with all the orders.
+"That is unfair," says Lena. It is. The kernel had only one second and no idea what is important to you. **Nobody had told it.** On this page, you tell it.
+```
+
+```guess
+? You double the memory limit of a program that keeps being killed. What often happens?
+- The problem is solved
++ It is killed again, only later
+- The program becomes twice as fast
+! If a program forgets to give memory back, it fills every size. A larger glass only takes longer to run over. First you must know: does it **need** so much, or does it **lose** it?
+```
+
+## The basics first
+
+Without limits, all programs live in one flat with one fridge. Whoever is quickest eats everything. Linux can put a wall around each group:
+
+```scene
+title Without walls, and with them
+r chart 0,1 "Report" "always hungry"
+d db 0,2.1 "Database" "important"
+g lock 48,0 "Limit" "2 GB"
+m chip 100,1 "Memory" "8 GB"
+step No limits: the report takes and takes. | r>m "5 GB" red | hi r
+step Now the database wants a little. Nothing is left. The kernel must end somebody, and it takes the largest one. | d>m "1 page" blue ; m>d "no: killed" red | hi d
+step With a limit: the report has 2 GB, and not one byte more. | r>g>m "2 GB" orange | hi g
+step If it wants more, **it** is ended, and nobody else. The database notices nothing. | g>r "stop" red ; d>m "fine" green | hi g,d
+```
+
+Such a group with limits is called a **control group**, or **cgroup**. systemd makes one for each service without asking you. You only have to write down the numbers:
+
+```ini
+[Service]
+MemoryMax=2G
+CPUQuota=50%
+```
+
+```cards
+chip | MemoryMax | More is impossible. Whoever goes over it is ended
+gear | CPUQuota | Slower, but nobody is ended
+run | TasksMax | At most so many processes
+```
+
+:::tip[First visit?]
+Two numbers are enough for the beginning: `MemoryMax` and `CPUQuota`. Read [The OOM killer](#the-oom-killer), because one day you will meet it. The files below `/sys/fs/cgroup` can wait.
+:::
+
 ## Why this matters
 
 A Java service in a container is killed every few hours. The application log ends
@@ -61,6 +109,18 @@ You already use them. systemd puts each service, and each login, into its own gr
 
 
 ### Finding the group
+
+```tree
+title The groups of beans, as directories
+folder / | the whole machine
+  folder system.slice | all services
+    gear postgresql.service | the database
+    gear nginx.service | the website
+  folder user.slice | all people who are logged in
+    person user-1000.slice | Lena
+  folder batch.slice | work that can wait
+    chart report.service | at most 2 GB
+```
 
 The kernel shows the groups as directories below `/sys/fs/cgroup`. A directory is a group, and the files in it are meters and valves. Ubuntu 26.04 supports only cgroup v2, one tree for all resources.
 
@@ -237,6 +297,25 @@ If `max` grows and `oom_kill` does not, the service lives at its limit. It works
 
 ### CPU: weight and quota
 
+```boxes
+title Weight: only important when everybody is hungry
+row Both are working: 100 to 50
+seg A | two thirds | blue | 2
+seg B | one third | orange | 1
+row Only B is working
+seg B | everything. Nobody else wants it | orange
+```
+
+```scene
+title Quota: 20 of 100 milliseconds, then stand still
+a run 0,0.6 "Work" "20 ms"
+b sleep 50,0.6 "Wait" "80 ms"
+c run 100,0.6 "Work" "20 ms"
+step The program may work. It uses up its 20 milliseconds. | | hi a
+step The rest of the time, it stands still, **even if the machine is completely idle**. To the user this looks like "slow", and `top` shows nothing. | a>b "used up" red | hi b
+step A new period begins, and it goes on. | b>c "new period" green | hi c
+```
+
 **Weight** is a share of the cake when all are hungry. **Quota** is a fixed portion, even if the rest of the cake is thrown away.
 
 An example with weight: A has 100, and B has 50. Both want all of the CPU. Then A gets two thirds and B one third. If B sleeps, A gets everything. So weight never wastes CPU.
@@ -276,6 +355,14 @@ threads of the group wait for the next period. Now calculate for a web server wi
 
 ### Memory: what counts
 
+```guess
+? A container is at 95% of its memory limit, all day. Must you act?
+- Yes, at once
++ Not necessarily. You must look at **what** is in it
+- No, never
+! Copies of files count, too. They fill the space up to the limit, and they go away at once if somebody needs it. Only memory that cannot be given back is dangerous. `memory.stat` separates the two.
+```
+
 A group is charged for the memory its processes allocate (`anon`), the files it has
 read or written that are still cached (`file`), and some kernel memory. The kernel
 can drop clean cache at any time. It cannot drop `anon` memory without swap.
@@ -310,6 +397,18 @@ Swap:              0           0           0
 In a container, `free` shows the numbers of the **host**, not your limit. The [Memory page](/linux/23-memory/) explains each number in depth.
 
 ### The OOM killer
+
+```scene
+title One second in the life of the kernel
+k shield 45,0 "Kernel" "no memory left"
+a gear 0,1.2 "sshd" "9 MB"
+b db 45,1.2 "postgres" "2.1 GB"
+c chart 100,1.2 "report" "1.9 GB"
+step Somebody needs a page. Nothing is free, and nothing can be thrown away. | | hi k
+step The kernel gives points to all: mostly by size. | k>a "few" gray ; k>b "most" red ; k>c "many" orange | hi b
+step It takes the one with the most points. No question, no goodbye: SIGKILL. | k>b "killed" red | hi b
+step With `OOMScoreAdjust=-500` in the unit of the database, the report would have had the most points. | k>c "killed" red | hi c
+```
 
 Linux promises more memory than it has, because programs rarely use all they ask
 for. When memory really runs out, the kernel chooses a process with a high
@@ -631,3 +730,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`systemd.resource-control(5)`](https://www.freedesktop.org/software/systemd/man/latest/systemd.resource-control.html)
 - [`proc_pid_oom_score_adj(5)`](https://man7.org/linux/man-pages/man5/proc_pid_oom_score_adj.5.html), [`free(1)`](https://man7.org/linux/man-pages/man1/free.1.html)
 - [Kubernetes: resource management for pods and containers](https://kubernetes.io/docs/concepts/configuration/manage-resources-containers/)
+
+```next
+Since today, the report has its own wall. It may eat as much as it wants, from its **own** plate.
+The supplier of the shop writes: "We now deliver the new version as a **container**." Mira imagines a ship. Lena says: "That is a small computer in the computer." You smile, because you already know better: you have just seen half of it. Only one trick is missing.
+/linux/24-containers/ | Containers from the inside
+```
