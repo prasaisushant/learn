@@ -472,7 +472,7 @@ Files are in
 2. Weight divides CPU under competition. Quota is a ceiling at all times.
 3. `available`
 4. `sudo systemctl set-property NAME CPUQuota=150%`
-5. `systemd-cgtop -m`, or `systemctl show '*.service' -p Id,MemoryCurrent` sorted.
+5. `systemd-cgtop -m`, or for services only: `for u in $(systemctl list-units --type=service --state=running --plain --no-legend | awk '{print $1}'); do echo "$(systemctl show "$u" -p MemoryCurrent --value) $u"; done | sort -rn | head`.
 6. `sudo systemd-run -p CPUWeight=10 -p IOWeight=10 -p MemoryMax=500M /usr/local/bin/backup`
 7. A parent slice has a lower limit. Read `memory.max` at each level.
 8. `nr_throttled` and `throttled_usec` in `cpu.stat`, and `cpu.pressure`.

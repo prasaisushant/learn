@@ -61,6 +61,8 @@ A program is like a guest in a restaurant. The guest may think and talk at the t
 If a guest leaves the restaurant angry and says only "it was bad", you do not know why. But if you had listened to all orders, you would know. **`strace` listens to the orders.**
 
 
+**What does a call cost?** The CPU must change from the program to the kernel and back, and the kernel checks each request. One simple call needs well under a microsecond. That is nothing for one call, but a program that reads a file byte by byte makes a million calls for one megabyte. This is why good programs read large pieces at once. A call that must wait for a disk or a network takes much longer, because of the waiting and not because of the change. [How Linux fits together](/linux/21-how-linux-works/) explains the two modes of the CPU.
+
 ### strace: read your first trace
 
 The smallest useful example is `cat` with one short file. `strace` prints 148 lines, and these are the last ones:
