@@ -145,6 +145,8 @@ flowchart LR
 | **Runbooks** | Step by step: "Internet line down" |
 | **Contacts and contracts** | Provider, contract number, who may order something |
 
+**Compare the list with reality.** Let a discovery program run regularly, and look in both directions. A device is in the network, but not in the list? Find out what it is (MAC address, DHCP, LLDP, which port). Then write it down with an owner, or close the port. It is in the list, but not in the network? Go and search for it.
+
 **SLA** (service level agreement): what the provider promises: availability, reaction time, money back. Know **before** the failure which number to call.
 
 **A document that is wrong is worse than none.** So: change the document in the same step as the network, or better, create it from the network (LLDP, API).
@@ -152,6 +154,8 @@ flowchart LR
 **IPAM** (IP address management): in the beginning a table is enough: network, VLAN, name, gateway, DHCP range, who, since when. Later a program such as NetBox, which other programs can ask through an API. It is then the **source of truth**: not the network says how it should be, but this list.
 
 What can such a program do that a table cannot? It is connected with DHCP **and** DNS: you enter a device once, and it makes the reservation and the name. So it sees which addresses are really used, never gives one twice, warns before a range is full, and still knows who had 10.1.0.57 last Tuesday.
+
+In one sentence for the exam: an IPAM program never gives one address twice, warns before a range is full, and still knows next year who had an address.
 
 ### The rooms
 
@@ -182,6 +186,8 @@ What can such a program do that a table cannot? It is connected with DHCP **and*
 | **Generator** | For hours and days. Test monthly, with load |
 | **PDU** (power distribution unit) | The power strip in the rack, better ones measure and switch |
 | **A and B feed** | Two separate circuits. Each device with two power supplies uses both |
+
+**The UPS can speak.** With a network card, it sends a message (SNMP trap) "on battery" and later "battery low". Then the servers switch themselves off in the right order. But the **switch** between them must hang on the UPS, too, otherwise nobody hears the message.
 
 **Volt, ampere, watt:** voltage (V) × current (A) = power (**W**). In Europe, a socket has **230 V**. In the USA **120 V**, in data centres there 208 or 240 V. Most power supplies take 100 to 240 V, but read the label, and look at the plug of the PDU.
 
@@ -224,6 +230,16 @@ Most failures are made by ourselves: during changes. So a process, no matter how
 9. **Document.**
 
 **Emergency change:** first repair, then write it down, at the latest the next day.
+
+**The three kinds of changes:**
+
+| Kind | Example | Who says yes? |
+| --- | --- | --- |
+| **Standard** | A new PC port, done a hundred times | Allowed once for always |
+| **Normal** | New firewall rule set | Assessed and approved by the CAB (the group that decides about changes) |
+| **Emergency** | The firewall is down | Repair first, papers afterwards |
+
+**One calendar for all changes.** Tonight, one team updates the login server, and another one the firewall. Tomorrow, nobody can log in. Which of the two was it? With a common calendar, you see this before. Do one after the other, with a test between.
 
 The most important trick on devices far away: **an automatic way back.** On Cisco:
 
@@ -276,6 +292,8 @@ R1# show archive config differences nvram:startup-config system:running-config
 
 Save; copy to a server (SCP is encrypted, TFTP is not); show differences: `+` new, `-` missing. In the last line, `nvram:` is the memory that survives without power (startup), `system:` is what is active now (running). First comes the old file, then the new one.
 
+**Who was it?** The log says `%SYS-5-CONFIG_I: Configured from console by maria on vty0 (10.1.50.23)`. So Maria left the configuration mode, at this time and from this address. **What** she typed does not stand there. For this, switch the command log on: `archive`, then `log config`, then `logging enable`. `show archive log config all` shows each command with its user.
+
 The simplest system for all devices: every night a program gets all configurations and stores them in **Git**. (Git is a diary for text files. It keeps every version and says who changed what, and when. More on the page [Network automation](/networking/40-automation/).) The next morning you see: "SW7, line 214, changed yesterday at 16:40". Oxidized and RANCID do this. In the lab below, you do it yourself.
 
 **Never store passwords in clear text** in this collection, and protect it: it is the map for a burglar.
@@ -306,6 +324,8 @@ Upgrade of an IOS device: check space (`show flash:`), copy the image with SCP, 
 - **Console:** cable directly at the device, 9600 baud, 8 data bits, no parity, 1 stop bit (8N1). Works without any address. A **console server** makes many consoles reachable over the network.
 - **Jump box:** the only computer from which devices can be managed. With MFA and logs.
 - **SSH, HTTPS, API** yes. Telnet and HTTP no.
+
+**A small computer inside the server: BMC** (baseboard management controller; the makers call it iDRAC or iLO, and the old protocol is IPMI). It has its own network port and lives even if the server is switched off. You see the screen, press the power button and start from a file, as if you stood in front of it. So whoever gets in there owns the server. It belongs only into the management network behind the jump box. Change the default password, install its updates, and switch IPMI over the network off.
 
 ### When the building burns: recovery
 
@@ -382,6 +402,7 @@ Keep this plan, the phone numbers, the passwords and the **keys of the backup** 
 | Test | List from inside, and from outside with a mobile phone |
 | **Way back** | The two lines in reverse. **Decision at 20:30**, no discussion |
 | After | Save, plan and IPAM changed, monitoring adapted, old line cancelled only after two weeks |
+| New public addresses? | A and AAAA records (lower the TTL days before), SPF, PTR at the **new** provider, port forwarding and access lists, the VPN partners at the other end, partners who allow only your old address, monitoring |
 
 At 20:12 the telephone does not work: the new firewall blocks SIP. At 20:30 it is still not found. **Way back.** The next Thursday, with the right rule, it takes six minutes. This was **not** a failure: it was a good change.
 

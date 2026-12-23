@@ -280,9 +280,11 @@ How can this be safe? The switch above says "I would like to forward" (**proposa
 | What counts as a change | Any port up or down | Only a port to another switch that starts to **forward**. The addresses are then deleted at once, at all ports except edge ports and the port from which the news came |
 | Mixed with old switches | - | Works, but the port to the old switch speaks old STP, with the slow times |
 
+**Five states became three.** In RSTP, `discarding` replaces the three old states **disabled**, **blocking** and **listening**. All three had the same effect: no data pass, no addresses are learned.
+
 **One tree or many?** With one tree, a blocked cable is unused. With VLANs one can do better:
 
-- **PVST+ / Rapid PVST+** (Cisco): an own tree for **each VLAN**. sw1 is root for VLAN 10, sw2 for VLAN 20. So both cables work. If two switches have two parallel cables, you can also divide the VLANs between them: `spanning-tree vlan 20 port-priority 64` on the port of the switch **nearer to the root**, or `spanning-tree vlan 20 cost 10` on the lower one. With a switch of another maker, only the tree of VLAN 1 is common. And each tree costs processor time: VLANs × trunk ports. Too many can overload a switch, so allow only the necessary VLANs on trunks, or use MSTP.
+- **PVST+ / Rapid PVST+** (Cisco): an own tree for **each VLAN**. sw1 is root for VLAN 10, sw2 for VLAN 20. So both cables work. If two switches have two parallel cables, you can also divide the VLANs between them: `spanning-tree vlan 20 port-priority 64` on the port of the switch **nearer to the root**, or, on the lower one, a cost for VLAN 20 that is **smaller** than that of the other cable (a cable with 1 Gbit/s has the cost 4 in the short table, so `spanning-tree vlan 20 cost 3`). With a switch of another maker, only the tree of VLAN 1 is common. And each tree costs processor time: VLANs × trunk ports. Too many can overload a switch, so allow only the necessary VLANs on trunks, or use MSTP.
   **With a switch of another maker?** That one has only one tree. Cisco sends the messages of VLAN 1 also in the standard form, and they take part in the one tree. The messages of all other VLANs go to a Cisco address (`01:00:0c:cc:cc:cd`), and the other switch only passes them on like normal data. So it works, but through this switch, you cannot share the load by VLAN.
 - **MSTP** (802.1s, standard): groups of VLANs share a tree. For networks with hundreds of VLANs. All switches of a **region** must have exactly the same **name**, **revision number**, and table of VLANs to groups (*instances*). One difference makes another region, and between regions only instance 0 counts.
   **The trap:** the tree blocks a port for the **whole group** and does not look at the allowed lists. If VLAN 20 is allowed only on the cable that is blocked, VLAN 20 is dead. So allow all VLANs of one group on all trunks.
@@ -302,6 +304,8 @@ With one tree per VLAN, the number of the VLAN is part of the priority (**extend
 | **UDLD** | Fibre | Detects a fibre that works in only one direction |
 | **BPDU filter** | Almost never | Does not send or read BPDUs. This switches the protection off. Dangerous |
 | **Storm control** | Everywhere | Limits broadcasts to a percentage. The last safety net |
+
+**A PC can be a switch, too.** On Windows, "Bridge connections" joins cable and Wi-Fi into a small switch. If both lead to the same VLAN, that is a loop. The PC also sends or passes on BPDUs, so BPDU guard closes the port. The cure: delete the bridge on the PC.
 
 **What do you see, and how does the port come back?**
 
@@ -335,6 +339,16 @@ The protocol for it is **LACP** (802.3ad, now 802.1AX). Both sides tell each oth
 
 **One connection does not get faster.** Frames of one connection must arrive in order. So the switch calculates a number (**hash**) from the addresses and ports, and each connection always takes the same cable. Two cables of 1 Gbit/s are like a road with two lanes: more cars per hour, but no car is faster.
 
+**Two, four or eight cables share best.** On many Cisco switches, the calculation has only **8 possible results**, and these are divided among the cables:
+
+| Cables | Results per cable | Share |
+| --- | --- | --- |
+| 2 | 4, 4 | 50 % each |
+| 3 | 3, 3, 2 | 37.5 %, 37.5 %, 25 % |
+| 4 | 2, 2, 2, 2 | 25 % each |
+
+With 3, 5, 6 or 7 cables, some always get more than others.
+
 | Hash from | Good for |
 | --- | --- |
 | MAC addresses (layer 2) | Many devices. Bad towards a router: always the same MAC |
@@ -344,6 +358,8 @@ The protocol for it is **LACP** (802.3ad, now 802.1AX). Both sides tell each oth
 **How many cables?** With LACP, up to **8** are active. Up to 8 more can wait as a reserve (**hot standby**, `H`). The switch with the lower *system priority* decides which ones: those with the lowest *port priority*, then the lowest number.
 
 **If one of two cables fails,** the bundle stays up with half of the speed. That is good, but watch it: the rest may be overloaded, and OSPF may change its cost and send traffic another way.
+
+**Better no bundle than half a bundle?** Sometimes there is a second way with full speed. Then `port-channel min-links 2` on the port channel says: with fewer than 2 working cables, switch the **whole** bundle off. Spanning tree or routing then takes the other way.
 
 **How to build it on Linux** (this is what the setup of the lab does. The bundle is called `bond0`, and the two cable ends at sw3 are called `lag1` and `lag2`):
 
@@ -456,6 +472,8 @@ Modes of the Linux bonding driver:
 | Update | Often all at once | One after the other |
 | A software fault | Can hit all | Hits one |
 
+**A spare switch for the stack** needs the same software version. `V-Mismatch` in `show switch` means: it has another one. Let the active switch update it, then restart it. Before you add it, compare model and licence, and set its number and priority. The configuration of the ports stays in the active switch, under this number.
+
 MLAG needs two connections between the switches: the **peer link** (compares tables, carries some data) and the **keepalive** (a heartbeat). If the peer link breaks but the heartbeat lives, the second switch closes its ports, so that both do not work against each other (split brain). A device with a cable to only one of them is an **orphan**, and may lose its connection then.
 
 ### On Cisco devices
@@ -480,6 +498,8 @@ SW1(config-if)# spanning-tree guard loop
 `interface range g0/1 - 20` configures ports 1 to 20 at once. The prompt becomes `config-if-range`.
 
 `root primary` sets the priority to 24576 (or lower, if necessary), `root secondary` to 28672. For all edge ports at once: `spanning-tree portfast default` and `spanning-tree portfast bpduguard default`. On a trunk to a server: `spanning-tree portfast trunk`. (Plain `spanning-tree portfast` has no effect on a trunk.) Root guard and loop guard: `spanning-tree guard root`, `spanning-tree guard loop` at the interface.
+
+**`root primary` runs only once.** It is a small helper that looks at the network **now** and writes a fixed number into the configuration. If the present root has more than 24576, it writes 24576. If the present root is already at 24576 or lower, it writes 4096 less than that root (root has 16384: it writes 12288). If somebody later adds a switch with a lower number, nothing reacts, and the root moves. Against this, use **root guard**.
 
 ```text
 SW3# show spanning-tree vlan 10

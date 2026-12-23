@@ -178,6 +178,8 @@ sudo tcpdump -i eth0 -nn -c 100 -w /tmp/web.pcap 'port 80'
 | `'tcp[tcpflags] & tcp-rst != 0'` | Hard ends |
 | `greater 1000`, `less 100` | Length of the packet |
 
+**Why does `host 10.1.0.5` find nothing on a trunk?** The filter looks for the address at a fixed place in the frame. The VLAN tag moves everything after it 4 bytes back, so the filter looks at the wrong place. `vlan 10 and host 10.1.0.5` tells tcpdump to look 4 bytes further.
+
 **Trap:** in a capture filter, `and` and `or` have the same rank and are read from left to right. `host A or host B and port 80` means "(A or B) and port 80". Always write brackets when you mix them.
 
 If you work over SSH, always add `and not port 22`. Otherwise every line on your screen creates new packets, which create new lines.
@@ -396,6 +398,12 @@ On a switch, each port gets only its own traffic. If you cannot capture on the c
 | **Mirror port** (SPAN) | The switch copies all frames of one port to another one, where your laptop listens | Free, no interruption | If there is too much traffic, copies are lost |
 | **Network tap** | A box in the cable copies everything | Complete, also broken frames | You must unplug the cable once |
 
+**Three limits of a mirror port:**
+
+- **Too much for one cable.** A port with 1 Gbit/s can receive 1 Gbit/s and send 1 Gbit/s at the same time. Both together are 2 Gbit/s, and your laptop port takes only 1. Copy only one direction, use a filter or a faster port, or take a TAP.
+- **No damaged frames.** The switch throws away frames with a bad checksum before it copies.
+- **Not everything is original.** VLAN tags and control frames of the switches may be missing, and the times are not exact.
+
 On a Cisco switch, this copies port 1 to port 24 (in both directions):
 
 ```text
@@ -404,6 +412,8 @@ monitor session 1 destination interface GigabitEthernet1/0/24
 ```
 
 `show monitor session 1` checks it. `RSPAN` sends the copy through a VLAN to another switch, and `ERSPAN` through a tunnel across routers.
+
+**The VLAN tags are missing in the copy?** A Catalyst switch normally removes them. This keeps them: `monitor session 1 destination interface GigabitEthernet1/0/24 encapsulation replicate`.
 
 A router or switch with IOS XE can also record by itself (**embedded packet capture**, not run by us):
 
@@ -430,6 +440,8 @@ Then read the two files like two witnesses:
 | The packet never arrives | The way there |
 | The packet arrives, and no confirmation (ACK) leaves, or very late | **The computer itself**: card, firewall, program. The network is innocent |
 | The confirmation leaves, but the sender never gets it | The way back |
+
+Say the last row in a full sentence, because it is the proof that the network team needs: "The question arrived at the server at 10:00:01, and the server sent nothing back. So the fault is **in the server**, not in the network."
 
 ### Is it allowed?
 

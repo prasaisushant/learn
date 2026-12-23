@@ -183,6 +183,8 @@ The first one is only a warning: an MX must not point to a CNAME. The second one
 
 You need at least two name servers. You change only the **primary**. The **secondary** copies.
 
+**The real primary can be hidden.** You edit the zone on a server that does **not** stand in the NS records. The world knows only the secondaries, for example those of a DNS provider. After a change, the hidden primary says "something is new" (NOTIFY), and they fetch it (AXFR, IXFR). Its port 53 is open only for them. So nobody attacks it, and it has no load.
+
 ```mermaid
 sequenceDiagram
   participant P as ns1 (primary)
@@ -231,6 +233,8 @@ DNSSEC gives every group of records a **signature**. The owner signs with a **pr
 | **NSEC, NSEC3** | A signed "between these two names, there is nothing" |
 
 There are usually two keys. The **ZSK** (zone signing key) signs the records. The **KSK** (key signing key) signs only the keys. The DS in the parent zone points to the KSK. So you can change the ZSK often, without asking the parent.
+
+**Exchange the ZSK without a break:** (1) publish the new key beside the old one. (2) Wait as long as the TTL of the keys. (3) Sign with the new key. (4) Wait as long as the longest TTL in the zone. (5) Remove the old key. At each moment, everybody has a key that fits the signatures.
 
 ```console
 $ sudo ip netns exec client dig +dnssec www.shop.example
@@ -335,6 +339,8 @@ For public zones, the pages dnsviz.net and dnssec-analyzer.verisignlabs.com draw
 
 **Changing a provider with DNSSEC, the safe way:** remove the DS at the registrar. Wait until its TTL has ended (often one day). Then move the zone. Then turn DNSSEC on at the new provider, and enter the new DS.
 
+**And the move itself has an order, too.** Before you change the NS records, copy **all** records to the new provider and ask its servers directly: `dig @NEW_SERVER www.example.com`. Only when all answers are right, change the NS. Let the old servers run until the TTL of the NS records has ended (up to 48 hours), because many resolvers still ask there.
+
 Today, nobody signs by hand. In BIND, one line does everything, with new signatures in time:
 
 ```text
@@ -390,6 +396,8 @@ Many companies have two worlds: `www.corp.example` for everybody, `wiki.corp.exa
 1. **Split horizon** (views): the same server gives different answers, depending on who asks. Inside, `www` is 10.1.0.80, outside, 203.0.113.80. Practical, but confusing when you search faults. Always say from where you asked.
 2. **Conditional forwarding**: the resolver sends the questions for one domain to a special server, everything else to the normal one.
 
+**The classic fault of the split:** the internal domain has the same name as the public one, `example.com`. The internal server says "I am responsible for this zone", so it asks nobody outside. If `www` is missing in its list, the people in the office get "this name does not exist" for their own web page. Add `www` with the public address to the internal zone, too. Or give the inside a name of its own from the start, such as `ad.example.com`.
+
 You need the second one with a **VPN**. You work at home, with your DNS server at home. Only `corp.example` should be asked through the tunnel. With systemd-resolved, these are two commands. Here, `wg0` is the interface of the VPN:
 
 ```console
@@ -431,6 +439,8 @@ forward-zone:
 ```
 
 `access-control`: only my own network may ask, so it is no open resolver. `forward-zone`: conditional forwarding for one domain. For everything else, unbound goes the way from the root itself and checks DNSSEC. For internal zones without signatures, you also need `domain-insecure: "corp.example"`.
+
+**An internal zone below a signed public one:** `corp.example.com` exists only inside and is not signed. But `example.com` proves with signatures that `corp` does not exist. So the resolver says **bogus**. Tell unbound to make an exception: `domain-insecure: "corp.example.com"` (a **negative trust anchor**). Or enter the zone really in the public one.
 
 Resolvers can filter too: `local-zone: "bad.example." always_nxdomain`. Pi-hole and similar tools do this with long lists against advertising and malware.
 

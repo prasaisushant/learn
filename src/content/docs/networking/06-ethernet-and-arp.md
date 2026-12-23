@@ -157,6 +157,8 @@ A MAC address has 48 bits, written as six pairs of hexadecimal digits: `52:54:00
 
 Phones today use a **random** MAC address for each Wi-Fi network, so that shops cannot follow people. So a MAC address is a poor proof of who somebody is. It can also be changed with one command.
 
+**What breaks with random addresses:** everything that knows a device by its MAC address. DHCP reservations, MAC filters, the login pages of hotels, parental control. They also use up addresses at the DHCP server. The cure for your own network: in the Wi-Fi settings of the device, switch the private address off **for this one network name**.
+
 ### The Ethernet frame
 
 ```text
@@ -172,6 +174,8 @@ Phones today use a **random** MAC address for each Wi-Fi network, so that shops 
 | **Type** | What is inside: `0x0800` IPv4, `0x0806` ARP, `0x86dd` IPv6, `0x8100` a VLAN tag |
 | **Payload** | The IP packet. At least 46 bytes; shorter content is filled up (**padding**) |
 | **FCS** | Frame check sequence: a checksum (**CRC**) over the whole frame. If it is wrong, the frame is thrown away silently. Ethernet never repeats. TCP does |
+
+**Type or length?** The same two bytes can have two meanings. A value of 1536 (`0x0600`) or more is a **type**, as in the table. A value of 1500 or less is the **length** of the content. This is the older form of 802.3, and spanning tree and CDP still use it.
 
 So a frame has between **64 and 1518 bytes**. Smaller ones are **runts**, larger ones **giants**. (With a VLAN tag, 1522 are allowed.) tcpdump does not see the preamble and the FCS, because the card removes them.
 
@@ -319,9 +323,23 @@ Internet  10.1.10.99              0   Incomplete      ARPA
 
 `Age` with a **minus**: an address of the router **itself**, it never gets old. A **number**: minutes since it was learned. **`Incomplete`**: the router asked, and nobody answered. `ARPA` = normal Ethernet.
 
+**Why is the first ping often lost?** On a Cisco device, the first ping to a new neighbour typically looks like this (typical form, not run by us):
+
+```text
+R1# ping 10.0.10.7
+.!!!!
+Success rate is 80 percent (4/5)
+```
+
+`.` = no answer, `!` = answer. The router had no ARP entry yet. It threw the first packet away while it asked for the MAC address. This is **normal**. Ping again, and you see `!!!!!`. The same happens if a layer 3 switch must first ask for a device in another VLAN.
+
+**Strange fixed entries on Windows:** `arp -a` also shows `ff-ff-ff-ff-ff-ff` (broadcast) and addresses that begin with `01-00-5e` (multicast) as `static`. Windows writes them itself. They are no attack.
+
 `nud` is the state that the entry gets ("neighbour unreachability detection").
 
 The times are different everywhere. Linux checks after about 30 seconds. A Cisco router keeps an entry for **four hours**. So when you exchange a device but keep its IP address, a router may send packets to the old MAC address for hours. For this case there is the next section.
+
+**Two memories, two times:** the ARP table of the router keeps an entry for four hours, but the MAC table of the switch only 300 seconds. So a router can still know the MAC address when the switch has already forgotten the port. The switch then sends the frame to all ports, and the traffic goes on.
 
 ### Gratuitous ARP
 
@@ -334,6 +352,8 @@ A host can also announce itself without being asked: "10.6.0.2 is at 02:00:00:00
 `arping -U -c 3 -I eth0 10.6.0.2` sends three of them by hand.
 
 **Proxy ARP:** a router can answer for others: "10.6.0.50? Give it to me." This helps hosts with a wrong mask, and also hides the mistake. Many administrators switch it off.
+
+**A question that gets no answer:** a router ignores an ARP question if the sender's address does not belong to the subnet of this port. So a PC with a wrong address, or in the wrong VLAN, asks for the gateway again and again and hears nothing.
 
 ### Two devices with one address
 
@@ -364,6 +384,8 @@ ARPING 10.6.0.2
 
 `-c 2` sends two questions, and `-I eth0` chooses the card. Two questions, **four** answers, two different MAC addresses. Each line has the size, the MAC address of the sender, the number of the answer and the time. (`usec` are microseconds.)
 
+**A Cisco device reports it by itself** if somebody else uses its address: `%IP-4-DUPADDR: Duplicate address 10.0.10.1 on Vlan10, sourced by 0200.0000.0005`. The MAC address at the end belongs to the other device. Look for it in the MAC table, and you have the port.
+
 There are two explanations:
 
 - **Innocent:** somebody typed the same address twice, or a copied virtual machine kept its settings.
@@ -384,6 +406,16 @@ Vlan    Mac Address       Type        Ports
 `Vlan` is the network, `Type` says whether it was learned (`DYNAMIC`) or written by hand (`STATIC`), and `Ports` is the socket. Many MAC addresses behind one port mean: there is another switch or an access point.
 
 `Gi1/0/1` is a port: `Gi` is short for GigabitEthernet, then **switch in the stack / module / port** (a stack is several switches that are joined and work as one; a single switch is number 1). On routers there are often only two numbers: module / port.
+
+**The name of a Cisco port tells its highest speed:**
+
+| Name | Short | Speed |
+| --- | --- | --- |
+| `FastEthernet` | `Fa` | 100 Mbit/s |
+| `GigabitEthernet` | `Gi` | 1 Gbit/s |
+| `TenGigabitEthernet` | `Te` | 10 Gbit/s |
+
+The real speed can be lower, if the other side cannot do more.
 
 More commands (Cisco, not run by us):
 

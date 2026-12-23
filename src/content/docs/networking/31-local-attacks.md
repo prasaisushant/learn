@@ -148,6 +148,8 @@ flowchart LR
 
 ARP asks: "Who has 10.1.0.80?" Everybody may answer, and even without a question. So the attacker simply says to the pc again and again: "10.1.0.80 is **me**."
 
+**The word spoofing** means: to fake who you are. You can fake a MAC address, an IP address, an ARP answer, a DNS answer, the sender of a mail, the number of a phone call, or the name of a Wi-Fi.
+
 Before and after, in the lab:
 
 ```console
@@ -231,6 +233,12 @@ Get from VLAN 10 to VLAN 20, although no router allows it:
 - **Evil twin:** a false AP with the **same name** as yours. The phones connect to the stronger signal. Protection: WPA3 or 802.1X with a check of the certificate, and wireless systems that search for foreign senders (WIDS).
 - **Deauthentication:** throw people out with false "goodbye" frames. Protection: protected management frames (802.11w).
 
+**Wardriving:** somebody drives through the streets with a laptop or phone and maps all wireless networks. It is only looking, but it finds the weak ones.
+
+**The controller can throw clients off a foreign access point** (**containment**). Be very careful: it can hit the legal network of a neighbour, and in many countries it is forbidden. First find the box, then remove it or report it.
+
+**A hotspot on the company laptop** is a rogue access point, too. Private phones come in behind a port that 802.1X has opened, and the switch sees only the MAC address of the laptop. Forbid connection sharing by a policy, and offer a guest Wi-Fi, so that nobody needs it.
+
 ### Attacks on people
 
 The cheapest attack needs no technology. Exams ask for the names:
@@ -238,6 +246,7 @@ The cheapest attack needs no technology. Exams ask for the names:
 | Name | What happens |
 | --- | --- |
 | **Phishing** | False mail with a link. **Spear phishing**: made for one person. **Vishing**: by phone. **Smishing**: by SMS. **Whaling**: aimed at the bosses ("big fish") |
+| **Watering hole** | The attacker does not come to you. He infects a web site that you visit anyway, for example that of your trade association, and waits there |
 | **QR code phishing** (*quishing*) | A QR code on a poster, in a mail or glued over the real one leads to a false login page. The code **hides the address**. So look at the address that the phone shows, do not log in there, open the known page by hand, and report it |
 | **Shoulder surfing** | Look over the shoulder at the password |
 | **Dumpster diving** | Search the rubbish for papers |
@@ -337,6 +346,10 @@ MAC, address, rest of the lease in seconds, how learned, VLAN, port.
 
 **The classic error:** the `trust` at the uplink is missing. Then nobody gets an address. Another one: the switch adds "option 82" (at which port the client is), and a DHCP server on a Cisco router refuses it: `no ip dhcp snooping information option`. Why does the router refuse it? A packet with option 82 should come from a relay, and then the field "address of the relay" (giaddr) is filled. Here it is still 0.0.0.0, and that looks forged. Two repairs: the line above **on the switch**, or on the router `ip dhcp relay information trust-all`.
 
+**Look at the settings and not only at the book:** `show ip dhcp snooping` (without `binding`) lists the VLANs and which ports are trusted.
+
+**The uplink became a bundle, and DHCP is dead?** `trust` must now stand at `interface Port-channel1`, and not at the single ports. The same goes for `ip arp inspection trust`.
+
 ### DAI: dynamic ARP inspection
 
 Every ARP packet from an untrusted port is compared with the book. "10.1.0.80 is at `:07`"? The book says something else: away with it.
@@ -359,6 +372,8 @@ ip arp inspection filter STATIC vlan 10
 
 **IP source guard** (`ip verify source` on the port) does the same for all IP packets: only the address from the book may send.
 
+**`deny-all` in `show ip verify source`** means: no entry in the book for this port, so everything except DHCP is dropped. For a device with a fixed address, write the entry by hand: `ip source binding 0200.0000.0007 vlan 10 10.1.10.7 interface Gi1/0/9`.
+
 ### RA guard, storm control and the rest
 
 ```text
@@ -371,6 +386,8 @@ interface GigabitEthernet0/5
 ```
 
 `device-role host`: there is a computer here, so no router advertisements. **Storm control:** if broadcasts take more than 5 % of the bandwidth, the switch blocks **all** broadcasts at this port, until there are fewer again. With `action shutdown` it closes the port instead. With two numbers, `storm-control broadcast level 5.00 3.00`: block above 5 %, let them in again below 3 %. Other traffic goes on.
+
+**Each kind has its own line.** `storm-control broadcast level 5` does not limit multicast or unknown unicast. For these, add `storm-control multicast level 5` and `storm-control unicast level 5`. And remember: this only makes the storm smaller. The loop is still there.
 
 **RA guard has a brother.** A false **DHCPv6** server can give your PCs a false DNS server, and RA guard does not stop this. **DHCPv6 guard** does: server messages come in only at the port of the real server. It is the same idea as the trusted port of DHCP snooping.
 
@@ -428,9 +445,21 @@ sequenceDiagram
 | **Authenticator** | Switch, access point | The doorman. Does not decide anything himself, only passes it on. Until then, only **EAPOL** (EAP over LAN) goes through the port: directly in Ethernet frames, because the pc has no IP address yet |
 | **Authentication server** | RADIUS server | Decides, and can give a VLAN or an access list |
 
+**The four messages of RADIUS:** **Access-Request** (may this person come in?), **Access-Accept** (yes), **Access-Reject** (no), and **Access-Challenge** (I need one more answer, for example a code).
+
+**A limit of 802.1X:** the doorman looks only at the login. Afterwards, the port accepts every frame with this MAC address. A small box between PC and wall can use this. **MACsec** closes the gap: it takes keys from the login and then signs and encrypts every single frame. Signs of such a box: the link was down for a moment, or this "PC" suddenly scans the network.
+
 **EAP** (Extensible Authentication Protocol) is an envelope for different proofs: **EAP-TLS** (certificates on both sides, the best), **PEAP** and **EAP-TTLS** (password in a TLS tunnel). With PEAP, the client **must** check the certificate of the server, otherwise the evil twin collects the passwords.
 
+**A new user cannot log in at a laptop with 802.1X.** Before the login, the port is closed. So Windows cannot ask the domain controller whether the password is right. Somebody who was there before gets in, because the laptop remembers him. The cure: the **computer** logs in first with its own certificate (machine authentication), and the user afterwards.
+
+**EAP-TLS stops, but PEAP works?** EAP-TLS sends whole certificates. So the RADIUS packets become larger than the MTU and are cut into pieces, and on the way, often in a VPN, pieces are lost. Cures: smaller pieces (`Framed-MTU` 1300 or less at the RADIUS server), let fragments pass, or **RadSec** (RADIUS over TLS on TCP).
+
 Devices that cannot do it (printers) come in by **MAB**: MAC authentication bypass, only by MAC address, in a poor VLAN. How: the switch sends the MAC address to the RADIUS server **as user name and password**. The server has a list of the known printers and answers with the VLAN. Because everybody can copy a MAC address, this VLAN may reach only the print server.
+
+**Why does the printer need a minute and a half?** The switch first tries 802.1X. It asks "who are you?", waits 30 seconds, and repeats it twice: 3 × 30 = **90 seconds**. Only then does it try MAB. Until then, DHCP is blocked, too, and the printer gives up. Cures: wait less (`dot1x timeout tx-period 10`), or try MAB first (`authentication order mab dot1x`, together with `authentication priority dot1x mab`, so that a real login still wins).
+
+**And the access point itself?** If all sockets need a login, it needs one, too: with its own name or certificate, or by MAB into the VLAN for access points.
 
 **How many devices may stand behind one port?** The switch must know this:
 
@@ -460,7 +489,21 @@ Switch on AAA; describe the server with address, two ports and shared secret; as
 
 `auto` is the important word. The normal value of a port is **`force-authorized`**: open for everybody, without a login! And `force-unauthorized` = always closed.
 
+**Who is logged in at which port?** (typical form, not run by us)
+
+```text
+SW1# show authentication sessions
+Interface   MAC Address     Method   Domain   Status
+Gi1/0/5     0200.0000.0005  dot1x    DATA     Auth
+Gi1/0/6     0200.0000.0006  mab      DATA     Auth
+Gi1/0/7     0200.0000.0007  dot1x    DATA     Unauth
+```
+
+`Method`: `dot1x` = real login, `mab` = only by MAC address. `Domain`: `DATA` for a PC, `VOICE` for a phone. `Status`: `Auth` = may come in, `Unauth` = refused or not finished.
+
 **"RADIUS server is not responding", but ping works.** The server is there, but it throws the question away **without an answer**. Causes: the shared secret is not the same on both sides; the server does not know this switch (or it comes with another source address, then `ip radius source-interface`); other ports (old: 1645, 1646); a firewall; the service is stopped. The log of the server tells you which.
+
+**A login with a tap on the phone** needs time. The RADIUS server answers only after the user has tapped "yes". But many gateways wait only 5 seconds and then ask again. So the user gets three questions, and the login fails. Set the timeout at the gateway to 30 to 60 seconds, with few repeats. The VPN program itself must wait even longer.
 
 **All servers dead?** Those who are already inside stay in until the next check. New ones do not get in. Decide **before**: *fail closed* = nobody gets in, safe, but nobody works. *Fail open* = into a poor emergency VLAN (Cisco: *critical authentication*).
 
@@ -473,6 +516,14 @@ Switch on AAA; describe the server with address, two ports and shared secret; as
 | **Critical VLAN** | **No server** answers | The most necessary things |
 
 **NAC** (network access control) goes further. It looks at the **condition** of the device (**posture assessment**): are the updates installed, is the virus scanner current, is the firewall on, is the disk encrypted, is there forbidden software? If not, it comes into a **quarantine network**, where it reaches only the update server. After the repair (*remediation*), it is checked again and let in.
+
+**Three ways to look at the condition:**
+
+| Way | How | For |
+| --- | --- | --- |
+| **Permanent agent** | A program that is installed and always checks | The laptops of the company |
+| **Dissolvable agent** | A small program that runs once at the login and deletes itself | The own laptop of a visitor or consultant |
+| **Agentless** | Judge from outside: MAC address, DHCP, a scan | Printers, cameras |
 
 **How does the NAC throw somebody out who is already in?** Normally, the switch asks and the server answers. For this, the direction must turn: the server sends the switch a **CoA** (change of authorization): "put this port into another VLAN", or "let him log in again". The switch must expect it (`aaa server radius dynamic-author`, with address and shared secret of the server), and a firewall in between must let it through to the **switch**: UDP 3799 in the standard, 1700 at Cisco.
 
@@ -527,6 +578,14 @@ aaa authorization exec default group tacacs+ local
 | Network admin | Change switches |
 
 Anna moves from sales to accounting: change **one** role, and no old right is left over. And in a check, you read ten roles, not 5000 single rights.
+
+**Other ways to give rights:**
+
+- **ABAC** (attribute based): not only the role decides, but several facts together. "Accounting, **and** a healthy company laptop, **and** in working hours."
+- **DAC** (discretionary): the owner of a file decides who may read it.
+- **MAC** (here: mandatory access control): fixed classes such as "secret", and nobody can give them away.
+
+**Rights that pile up** have a name: **privilege creep**. Somebody changes the department three times and keeps all keys. Two things help: when a person moves, take the old role away on the **same day**, and let every manager check the lists of rights regularly.
 
 **LDAP as a login:** the application takes your name and password and tries to log in at the directory with them (this is called a *bind*). It works: you are in. The disadvantage: the application **sees your password**.
 
@@ -731,6 +790,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Switching on DAI without DHCP snooping.** All ARP is dropped, everything stands still.
 - **Forgetting devices with static addresses.**
 - **`sticky` and then a new pc:** the port closes. Delete the old address: `clear port-security sticky interface ...`.
+- **The PC moves to another desk, and the new port closes.** Its MAC address is still fixed at the **old** port. One address may not be secured at two ports of the same VLAN. Delete it at the old port.
 - **Repairing err-disabled without looking for the cause.** In a minute it is closed again.
 - **"We are inside, so no encryption needed."** This page shows why that is wrong.
 - **RADIUS server dead and no plan for it.** Two servers, and a decision what happens then.

@@ -314,7 +314,9 @@ There are only about 4.3 billion IPv4 addresses, and there are more devices than
 
 Notice the middle one: `172.16` to `172.31`. So `172.32.0.1` is **not** private.
 
-**Private** addresses are like room numbers in a hotel: there is a room 101 in thousands of hotels. This is no problem, as long as nobody writes "room 101" on a letter from outside. Routers on the internet throw away packets with private addresses.
+**Private** addresses are like room numbers in a hotel: there is a room 101 in thousands of hotels. This is no problem, as long as nobody writes "room 101" on a letter from outside. On the internet, no router has a route **to** a private address, so such a packet is thrown away.
+
+**And a private address as the sender?** A router on the way looks only at the destination. So a packet **from** 10.0.0.1 can travel some way, if nobody filters it. You see this in [traceroute](/networking/14-routing/): some routers inside a provider answer with a private address. Good networks filter such senders at their border.
 
 **Public** addresses exist only once in the world. They are given out by five regional registries (for example RIPE in Europe and APNIC in Asia), and you get yours from your provider.
 
@@ -478,6 +480,8 @@ Ethernet adapter Ethernet:
 
 `Media State . . : Media disconnected` instead of all this means: no cable, or Wi-Fi off.
 
+**A strange extra card:** `Ethernet adapter vEthernet (Default Switch)`. This is a virtual card. Windows makes it for its own virtual machines (Hyper-V, WSL). It has no gateway, and other computers cannot reach this address. If somebody asks "what is your IP address?", take the adapter that has a **default gateway**.
+
 **A small case.** The user can print on the printer beside them, but no web page opens. `ipconfig /all` shows `DHCP Enabled: No` and an empty line at `Default Gateway`. Somebody has set the address by hand and forgotten the gateway. Cure: "IP assignment: Automatic (DHCP)".
 
 **Going back from a fixed address to DHCP?** Windows keeps two separate switches: one for the IP address, one for the DNS server. Set **both** to automatic. Otherwise the PC gets a new address, but still asks the old DNS server.
@@ -489,6 +493,8 @@ Ethernet adapter Ethernet:
 | **Network cable unplugged** | The adapter is switched on, but there is no link (layer 1) | Plug, other cable, other socket, switch port. Then test the card with a loopback plug |
 | **Disabled** | Somebody switched the adapter off | Right click, *Enable* |
 | **Unidentified network**, address 169.254... | Link is there, but no DHCP answer | DHCP server, VLAN |
+
+**A laptop without a network socket?** An adapter from USB (or USB-C) to Ethernet helps, or a dock with a network port. Such an adapter is a network card of its own. So it has its own MAC address and gets its own IP address.
 
 **Four kinds of connections in Windows,** and what you need for each (Settings, Network & internet):
 
@@ -754,6 +760,15 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Renew DHCP | `sudo networkctl renew eth0` | `ipconfig /renew` | `sudo ipconfig set en0 DHCP` |
 
 `networkctl` works where the service systemd-networkd controls the card, as on Ubuntu Server. On an Ubuntu desktop, NetworkManager does it: `nmcli connection up NAME`, and `nmcli connection show` lists the names.
+
+**A fixed address with NetworkManager,** stored so that it survives a restart:
+
+```bash
+sudo nmcli connection modify NAME ipv4.method manual ipv4.addresses 10.1.1.20/24 ipv4.gateway 10.1.1.1 ipv4.dns 10.1.1.5
+sudo nmcli connection up NAME
+```
+
+`NAME` is the name of the connection (`nmcli connection show` lists them). `modify` only stores the values: `ipv4.method manual` means "no DHCP", then come address with prefix, gateway and DNS server. `up` applies them.
 
 ## Primary sources
 

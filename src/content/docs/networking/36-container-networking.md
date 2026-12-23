@@ -169,6 +169,8 @@ flowchart BT
 
 **Hypervisor type 1** runs directly on the hardware: VMware ESXi, Hyper-V, Xen, KVM. For servers in real work: fast, nothing unnecessary in between. **Type 2** is a program on a normal system: VirtualBox, VMware Workstation. For tests and learning. The computer is the **host**, the virtual one the **guest**.
 
+**What does a company win with virtual servers?** Ten servers that each do nothing for 95 % of the time can share **one** machine (**consolidation**). This saves power, space, cooling and hardware. Still, each one is separate: if one crashes, the others go on. A new server is ready in minutes. And you can move a running one to another host, repair the first, and nobody notices.
+
 **Why virtual servers?** Before, one server did one thing and used 5 % of its power. Now 20 virtual ones share one machine. Each is separate: if one crashes, the others go on. A running one can move to another host. And before an update, you make a **snapshot** (the saved state) and can go back in one minute.
 
 **What do people use virtual machines for?**
@@ -192,7 +194,13 @@ flowchart BT
 | **Network** | Bridged, NAT or host-only, see the next part | |
 | **Security** | Each guest needs its **own** updates and firewall, like a real computer. Update the hypervisor, too | **VM escape**: malware breaks out of the guest into the host. **VM sprawl**: forgotten machines that nobody updates |
 
+**The guest must fit the processor.** A hypervisor lets the guest work **directly** on the real processor. So a system for x86 does not run on a computer with an ARM processor. Three ways: take the ARM version of the system. Or **emulation** (QEMU): software translates each command, which works, but slowly. Or use a far x86 machine over the network.
+
+**A disk that promises more than there is: thin provisioning.** Each of 20 machines gets a "100 GB" disk, but takes space only for what it really writes. So 20 fit on 1 TB, for a while. If the real disk is full, **all** machines stop at once. So set alarms at 75 and 85 %, delete old snapshots, and add space in time. **Thick** means: all the space is reserved at the beginning.
+
 **Copied one machine, and now both behave strangely?** A copy is a twin with the same papers: same name, same fixed address, same MAC, same SSH host keys, and the same **machine-id** (a long number in `/etc/machine-id`, from which Linux also makes its name for DHCP). So two copies fight for one lease. The right way: a clean **template**. Empty `/etc/machine-id`, delete the host keys, let the hypervisor give a new MAC, and let **cloud-init** (a program that sets up a new machine at its first start) do the rest. On Windows, this cleaning is called **sysprep**.
+
+**How do you notice two machines with one address?** An ARP test shows two different MAC addresses for one IP address, see [Ethernet and ARP](/networking/06-ethernet-and-arp/).
 
 **VDI:** on the desk stands only a small **thin client**. It shows the picture and sends keyboard and mouse. The desktop itself runs in your own data centre (*on-premises*) or in the cloud (**DaaS**, desktop as a service). Good: no data on a stolen laptop, a new desktop in minutes, access from everywhere. The price: **without a network, nobody works**, and high latency makes every click tough.
 
@@ -211,6 +219,8 @@ A **virtual switch** connects the guests and the real network card (called **upl
 | **Bridged** | Gets an address in the real network, like a real computer | Yes |
 | **NAT** | Private address, goes out through the host | Only with port forwarding |
 | **Host-only** | Talks only with the host and other guests | No |
+
+**Who gives the guest its address?** With **bridged**, the normal DHCP server of your network, because the guest is a member like all others. With **NAT** and **host-only**, a small DHCP server inside the hypervisor, from a private range of its own.
 
 If guests are in different VLANs, the cable from the switch to the host is a **trunk**, and the virtual switch sets the tag (in VMware: port group with VLAN ID). The usual fault: "the VM has no network", and the VLAN is missing in the trunk of the real switch. And two machines on the **same** host in the same VLAN talk only inside the virtual switch. Your real switch, firewall and mirror port never see that.
 
@@ -326,6 +336,8 @@ If you have never used Docker: `docker run IMAGE` starts a container. The parts 
 
 `docker ps` lists the running ones, `docker exec NAME COMMAND` runs a command inside, `docker logs NAME` shows the output, `docker rm -f NAME` stops and deletes it. More: [containers on Linux](/linux/24-containers/).
 
+**A container is missing in the list?** `docker ps` shows only running ones. `docker ps -a` also shows the stopped ones, with their **exit code**: `Exited (0)` = finished normally, another number = an error. Then read `docker logs NAME`.
+
 ```console
 $ docker network create shop
 $ docker run -d --name web --network shop -p 8080:80 nginx:alpine
@@ -360,6 +372,8 @@ $ docker network inspect shop
 ```
 
 `connect` plugs a second cable into a running container. `inspect` shows subnet, gateway and members. Docker Compose makes an own network for each project automatically.
+
+**The database is started, but not ready.** With `depends_on`, Compose only waits until the other container has **started**. A database then still needs some seconds, and your program crashes. The right way: a test in the database container (`healthcheck`, for PostgreSQL the command `pg_isready`), and at your program `condition: service_healthy`. Also let the program try again, and set `restart: unless-stopped`.
 
 ### Published ports, and the trap
 
@@ -645,6 +659,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Kubernetes** goes another way: every pod has an address that is valid in the whole cluster, without NAT between pods. See [the next page](/networking/37-kubernetes-networking/).
 - **Podman without root** uses `pasta` or `slirp4netns`: a network in user space, because a normal user may not create bridges.
 - **Virtual machines in the data centre:** virtual switches over many hosts (VMware vDS, Open vSwitch), with several uplinks. Two ways, and both sides must fit: either each machine is tied to **one** uplink (*virtual port ID*, the normal way at VMware), then the ports of the real switch are **independent** trunks. Or a real bundle, then the switch needs an EtherChannel **and** the host *IP hash* or LACP. A mix loses packets.
+  Why does a mix lose packets? The switch believes in a bundle and sends the answers over **either** cable. But the virtual switch expects the packets of a machine only on the one cable that this machine uses, and may drop the others. So some connections work and others do not.
 - **SR-IOV:** a network card divides itself into many virtual ones, and the VM uses one directly. Very fast. Why is that needed? Forwarding costs computing time **per packet**, not per byte. 10 Gbit/s of big packets is easy, but of the smallest ones it is 14.9 million per second, too much for one core. The price: the virtual switch is bypassed, with its rules and counters, and moving a running VM becomes difficult.
 
 ## Oral questions

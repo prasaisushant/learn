@@ -174,6 +174,8 @@ Glass fibre | 100 | 1000 Mbit/s and more | green
 - *Down*, all houses get the same light, and each ONT takes only what is addressed to it (it is encrypted).
 - *Up*, all houses share one colour, so each may speak only in its own **time slot**. One broken ONT that speaks all the time disturbs all neighbours.
 
+**No power, no telephone.** With fibre, the phone at home needs the ONT and the router, and both need a socket. In a power cut, even an emergency call does not work. A small battery (**UPS**) keeps both alive. The second way is a mobile phone.
+
 **Internet by TV cable that drops out:** each TV splitter in the flat divides the signal. A two-way splitter takes about 3.5 dB, so more than half. And a loose **F connector** (the screw plug) lets noise in. Connect the modem to the first socket or the first splitter, remove splitters that nobody needs, tighten the plugs, and look at the signal page of the modem.
 
 **Asymmetric** means that the download is faster than the upload (the A in ADSL). For video calls, backups and own servers, the **upload** decides.
@@ -190,6 +192,8 @@ Glass fibre | 100 | 1000 Mbit/s and more | green
 | **DHCP** (dynamic) | Nothing | TV cable, fibre |
 | **PPPoE** | User name and password, sometimes also a VLAN number | DSL, some fibre lines |
 | **Static** | Address, mask, gateway and DNS servers, all from the provider | Company lines |
+
+**New router, and no address from the provider?** Some modems and providers remember the MAC address of the **first** router and refuse others. Three ways: switch the modem off for a few minutes and on again, let the provider register the new router, or type the old MAC address into the new router (**MAC cloning**).
 
 Often both are in one box. If you put your **own** router behind the box of the provider, there are two routers, and both do address translation: **double NAT**. Web pages work, but port forwarding, some games and VPNs do not. Two ways out:
 
@@ -210,7 +214,11 @@ How do you find a double NAT? Look at the outside address (**WAN**) of your own 
 | **Routing and NAT** | The way out, with address translation | `ping 9.9.9.9` | Inside everything is fine, outside nothing |
 | **Firewall** | Lets answers in, but no new connections | A test from outside | You notice nothing. That is the dangerous case |
 
+**Restart in the right order.** First the **modem** or ONT, and wait until it is online. Then the **router**, because it gets its address through the modem. Then the **PCs**, because they get theirs from the router. In the other order, each device asks somebody who is not ready yet.
+
 **All devices land on wrong pages, although the names are right?** Perhaps somebody changed the DNS server **in the router**. Then: disconnect the line, reset the router to factory settings, update its firmware, set a new administrator password, switch administration from outside off, enter a DNS server that you trust, empty the DNS caches, and change all passwords that you typed in the meantime.
+
+**The reset button.** It is a small button in a hole, so that nobody presses it by mistake. Hold it with a paper clip for about 10 seconds, and the router has its **factory settings**. Use it if you forgot the administrator password, or before you give the router away. Afterwards **everything** is gone: enter the data of the provider, the network name, the passphrase and a new administrator password again. A short press often only restarts the device.
 
 This is the same in our lab router. When the laptop asks for an address, it gets these four things:
 
@@ -243,6 +251,8 @@ Do these steps in this order, before anybody uses the network:
 8. **Smart devices** (lamps, cameras, TV) go into the guest network or an own one. They get updates rarely and are broken into first.
 9. **Switch off what you do not need:** administration from the internet, UPnP, Telnet.
 10. **Save the configuration** into a file, and write down what you did.
+
+**A firmware update without tears:** (1) save the configuration into a file. (2) Take the file for **exactly** this model, only from the maker. (3) Never cut the power during the update. A half written firmware can make the device useless.
 
 Place the router in the middle of the flat and high up, not in the cupboard with the electricity meter.
 

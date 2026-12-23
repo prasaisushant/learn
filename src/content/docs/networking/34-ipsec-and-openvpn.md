@@ -186,6 +186,8 @@ Together, this is a **proposal**. If the lists of both sides have nothing in com
 
 IKEv1 (old) has six messages in "main mode" or three in the unsafe "aggressive mode". IKEv2 needs four in all. Take v2. In IKEv1, phase 2 is called "quick mode".
 
+**Why is aggressive mode unsafe?** The name of the group goes out in clear text. With it goes a hash that was made with the shared password, and all this before the other side has proved who it is. An attacker records it and then tries passwords at home, millions per second, without anybody noticing.
+
 ### Phase 2: the child SA
 
 Here it is about the data: the method for ESP, and above all the **traffic selectors**: from which network to which network? In old words: "interesting traffic", "crypto ACL", "proxy IDs".
@@ -342,6 +344,8 @@ First the start on port 500 (`isakmp` is the old name of IKE). `ikev2_init` = th
 
 **The sequence number** protects against repeating (**anti-replay**): the receiver accepts only numbers in a window, at Cisco normally the last 64. A side effect: if QoS **after** the encryption lets voice go first, the big packets arrive so late that they fall out of the window and are thrown away. Then make the window larger: `crypto ipsec security-association replay window-size 1024`.
 
+**Encryption costs processor time.** Each router has a second, smaller number for VPN in its data sheet. If the CPU is at 99 % during a speed test through the tunnel, you have found the limit. Cures: a device with special hardware for it, AES-GCM if the hardware supports it, or less traffic in the tunnel.
+
 A second cure for this: put the packets in order (QoS) **before** they are encrypted, on the tunnel interface. Then they are numbered in the order in which they leave. Or give each class its own SA, so that each has its own numbers. Switching the protection off is only the last way.
 
 ### NAT traversal
@@ -449,6 +453,15 @@ Read it in blocks: methods for phase 1; when to use them; the secret; who the ot
 
 Older configurations use a **crypto map** on the interface with an access list for the networks. Remote access from Cisco is called Secure Client (earlier AnyConnect), mostly over TLS. **GRE over IPsec** and **DMVPN** (many branches build direct tunnels among each other) carry routing protocols; see [tunnels and overlays](/networking/35-tunnels-and-overlays/).
 
+**The crypto map is written, and nothing happens?** It must also be put on the **outer** interface:
+
+```text
+R1(config)# interface GigabitEthernet0/0/0
+R1(config-if)# crypto map VPNMAP
+```
+
+At its end, `show crypto map` lists the interfaces that use it. An empty list means: it hangs nowhere.
+
 ## OpenVPN
 
 OpenVPN uses **TLS**, as in the browser, and runs as a normal program.
@@ -494,6 +507,15 @@ The client has `client`, `remote 203.0.113.1 1194`, `nobind` (no fixed own port)
 
 **Two people are thrown out in turns, every minute?** They use the **same** certificate. OpenVPN knows a client by the name inside it (CN), and the second one pushes out the first. The option `duplicate-cn` allows it, but then you can neither tell them apart nor lock only one. Give each device its own certificate.
 
+**A laptop is stolen.** Its certificate is still valid. Revoke it (with easy-rsa: `./easyrsa revoke anna`, then `./easyrsa gen-crl`). But the server looks at this list only if its configuration says so: `crl-verify crl.pem`. Without this line, the thief still gets in.
+
+**A whole network behind an OpenVPN client** needs two lines at the server, because two parts must know the way:
+
+- `route 192.168.70.0 255.255.255.0` in the server configuration: the **kernel** sends packets for this network to OpenVPN.
+- `iroute 192.168.70.0 255.255.255.0` in the file of this client (in the folder of `client-config-dir`): **OpenVPN** knows which client has this network.
+
+If `iroute` is missing, the log says `bad source address from client`, and the packets are dropped.
+
 The last line of the log at success:
 
 ```text
@@ -513,6 +535,8 @@ default via 192.0.2.254 dev eth0
 **TCP only in an emergency.** TCP in TCP: two layers want to repair the same loss. The outer TCP holds back everything until the lost packet is there. In the meantime, the clock of the inner TCP runs out, and it sends everything again, into a line that is already in trouble. The connection crawls.
 
 **Other names** for exams: **PPTP** (old, broken, never use), **L2TP/IPsec** (L2TP does not encrypt, IPsec does it), **SSTP** (Microsoft, over TLS), **always-on VPN** (the computer connects by itself, even before the login, and can do nothing without the tunnel).
+
+**Kill switch:** a function in many VPN programs. If the tunnel breaks, it blocks **all** traffic. So nothing leaves the computer unprotected in the minute before the tunnel is back.
 
 ## Worked example
 

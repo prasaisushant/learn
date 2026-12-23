@@ -263,6 +263,8 @@ All of them can be read on the way. So **only over HTTPS**.
 
 **The quiet trap: pages.** You ask for all devices, get 100, and there are 340. No error! Many APIs give only one **page** per request (**pagination**). In the answer, there is often a field `next` with the address of the next page, or you ask with `?limit=100&offset=100`. Go on until nothing more comes, and compare the number with `count` in the answer.
 
+**Do not ask, let them call you: webhook.** **Polling** is the child on the back seat: "Are we there yet?" every minute. Most answers are empty, news comes late, and too many questions give error 429. A **webhook** turns it around. You give the other system a URL. When something happens, it sends an HTTPS POST to this URL at once. So your side must be reachable from there (allow HTTPS from this sender), and it must check that the message is genuine, for example by a signature.
+
 ### Ansible
 
 Ansible needs **no program on the devices** (agentless), only SSH. (Puppet and Chef have an agent on each device that fetches the configuration itself: **pull** instead of **push**.)
@@ -286,6 +288,8 @@ routers:
 ```
 
 `routers` = a group. `ansible_host` = where Ansible connects to. `loopback` and `links` are our own variables. What is the same for all is in `group_vars/routers.yml`.
+
+**The same variable in three places: who wins?** The more exact one. `host_vars` (this one device) beats the group. The group beats `group_vars/all`. So write what is normal into `all`, and only the exceptions into the group or device.
 
 How does Ansible find this file, and how does it log in? In the same folder lies `ansible.cfg`. Ansible reads it from the folder **in which you stand**:
 
@@ -534,6 +538,8 @@ o>n green
 | **Commit** | One saved step, with author, time and a message | `git add FILE`, then `git commit -m "NTP moved"` |
 | **Branch** | Your own copy to work on, without disturbing others | `git switch -c ntp-change` |
 | **Push** | Send your branch to the common server | `git push -u origin ntp-change` |
+| **Pull** | Fetch the newest changes of the others from the common server and merge them into your copy | `git pull` |
+| **Diff** | Show line by line what you have changed and not yet committed | `git diff` |
 | **Merge** | Bring the branch back into the main version | Button in the pull request |
 | **Revert** | A **new** commit that undoes an old one. The history stays | `git revert NUMBER` |
 | **CI/CD**, pipeline | A server that runs your checks at **every** change, and then rolls out | A file in the repository |
@@ -557,6 +563,8 @@ The whole way of one change:
 
 **Passwords never into Git.** Use `ansible-vault`, a secret store, or variables of the pipeline.
 
+**With Ansible Vault,** the encrypted file may lie in Git. Ansible opens it at the start: `--ask-vault-pass` asks you, `--vault-password-file FILE` reads the password from a file. **This** password must never lie in the same repository. Otherwise the key hangs beside the door.
+
 ### Ansible or Terraform?
 
 | | **Ansible** | **Terraform**, OpenTofu |
@@ -566,6 +574,8 @@ The whole way of one change:
 | Memory | None | **State file**: what have I created? |
 | Language | YAML | HCL |
 | Test run | `--check --diff` | `terraform plan` |
+
+**Two people and one state file.** If each has his own copy, Terraform builds things twice, or deletes what the other has just built. So the state lies in **one** shared place (**remote backend**) with a **lock**: only one `apply` at a time. And encrypt it, because it contains passwords in clear text.
 
 Often both: Terraform builds, Ansible sets up.
 
@@ -598,6 +608,20 @@ curl -s -u admin:PASSWORD -H 'Accept: application/yang-data+json' \
 
 Behind `/restconf/data/` stands the **name of the YANG model**, a colon, and then the way to the data. The answer is JSON with name, description, addresses.
 
+**Who may log in there?** RESTCONF needs a user with full rights: `username admin privilege 15 secret ...`, and `ip http authentication local`, so that the device looks into its own list. A user without level 15 is refused.
+
+**Change something: PATCH, the whole request** (typical form, not run by us):
+
+```text
+curl -X PATCH -u admin -H "Content-Type: application/yang-data+json" \
+  https://10.9.0.20/restconf/data/ietf-interfaces:interfaces/interface=GigabitEthernet2 \
+  -d '{"ietf-interfaces:interface": {"name": "GigabitEthernet2", "description": "LINK TO R2"}}'
+```
+
+`-X PATCH` is the method, `-u admin` the user (curl asks for the password), `-H` says in which format we send, and `-d` is the content. The answer `204 No Content` means: done, nothing more to say.
+
+**PATCH or PUT?** PATCH changes only what stands there. PUT **replaces** the whole interface. If you send only the description with PUT, the IP address is gone.
+
 ### Ways of managing a network
 
 | | How | Good for |
@@ -620,6 +644,8 @@ Three kinds, and exams ask for the difference:
 | Output | A number, a class, an alarm | A text | A changed state, a ticket |
 | Example | "This load is unusual for a Tuesday." "The line is full in March." "This device is a camera." | Explains an output, writes a playbook, sums up 2000 log lines | "Find out why SW7 is slow": runs `show` commands, finds errors at port 12, opens a ticket |
 | Typical error | Has never seen this case | **Invents** commands that look right (hallucination) | Does the wrong thing, **quickly and everywhere** |
+
+**The network changes, the model does not.** It learned what is normal half a year ago. Since then, 200 people have moved, and backups run at another time. So it reports false alarms and misses real ones. This is **model drift**. Train it again with new data, tell it which alarms were false, and check regularly how often it is right.
 
 **How does an agent work?** In a circle:
 
@@ -655,6 +681,8 @@ An **assistant** answers one question. An **agent** goes on by itself until the 
 | **Instructions and context** | "ACL for web" | "Write a named extended ACL. 10.1.5.0/24 may reach 10.2.0.80 only on TCP 443. Log everything else. It is bound inbound on Gi0/1." |
 | **Output format** | | "Only the commands, with a remark above each line. Then a table with three tests." |
 | **Data classification** | The complete running-config with passwords | **Only what may leave the company.** Replace addresses, names and keys by examples |
+
+**Show, do not describe.** Put two or three finished examples into your request: "Input ... output ...". The model copies the form much better than from any description. This is called **few-shot prompting**.
 
 **Data classification** is the most important one. Public, internal, confidential, restricted (secret): what class is the text that you paste, and may this service see it? Passwords, keys, customer data: never.
 

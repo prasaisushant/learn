@@ -326,6 +326,8 @@ R1(config)# ip route 0.0.0.0 0.0.0.0 198.51.100.1 200
 
 Line by line: (1) the test target 192.0.2.10 is always reached **over provider A**. Without this line, the test would go over provider B after the change, succeed, and the route would jump back and forth. (2 to 4) Test number 1: a ping every 5 seconds. (5) Start now, and never end. (6) The **track object** 1 is "up" as long as the test succeeds. (7) The default route to A exists only while track 1 is up. (8) The floating route to B, with distance 200, takes over. Check: `show ip sla statistics`, `show track`, `show ip route`.
 
+**An SLA test can also measure voice quality:** `udp-jitter 10.2.0.1 5000` in place of `icmp-echo` gives delay, jitter and loss. The other router must help: `ip sla responder` there. The results: `show ip sla statistics`.
+
 ### Routes to nowhere
 
 | Route | The sender gets | Use |
@@ -334,6 +336,8 @@ Line by line: (1) the test target 192.0.2.10 is always reached **over provider A
 | `unreachable 10.4.0.0/16` | "Destination Host Unreachable" | Be polite and fast |
 | `prohibit 10.5.0.0/16` | "Packet filtered" | "Forbidden" |
 | No route at all | "Destination Net Unreachable" | |
+
+**A second use: no company data without encryption.** The route to a branch goes into a VPN tunnel. If the tunnel port goes down, its route disappears, and the packets follow the **default route**, unencrypted to the internet. A floating route to nowhere stops this: `ip route 10.66.0.0 255.255.0.0 Null0 250`. Its distance of 250 is so bad that it sleeps while the tunnel route is there.
 
 A useful blackhole: a company owns 10.8.0.0/16 and uses only a part. Packets to unused parts would go to the provider over the default route, come back, go out again, until the TTL is 0. A blackhole for the whole /16 on the own router stops this. The used parts are more exact, so they still win.
 
@@ -350,6 +354,8 @@ $ on r1 ip route show 10.2.0.0/24
 ```
 
 As with bundles of cables, a **hash** decides, so that one connection stays on one way. Linux normally looks only at the two IP addresses. In our test, six connections between the same two computers all took r3. With `on r1 sysctl -w net.ipv4.fib_multipath_hash_policy=1` (inside the router of the lab, not on your own computer), the ports count too, and the connections spread. Test: `on r1 tcpdump -nn -i to-r2 'tcp[tcpflags] & tcp-syn != 0'` in a second terminal, and the same for `to-r3`, while the pc calls the server six times: `for i in 1 2 3 4 5 6; do on pc curl -s http://10.2.0.10/ >/dev/null; done`.
+
+**How many ways at most?** Cisco OSPF uses up to 4 equal ways if you say nothing. `maximum-paths 6` below `router ospf 1` allows more.
 
 This explains a classic riddle: "One of eight connections hangs, the others are fine." One of the equal ways is broken, and only some hashes meet it. In large networks with several layers of routers there is one more: if all layers use the **same** hash, the second layer gets only connections with the same result, and some lines stay empty (**hash polarization**). Cure: another start value (seed) for each device.
 
@@ -382,6 +388,8 @@ $ on r1 ip route get 10.2.0.10 ipproto tcp dport 22
 ```
 
 A frequent use: a server with two providers must answer over the line through which the question came. VPN programs work with rules, too. So with strange behaviour, look at `ip rule`, and not only at `ip route`.
+
+**Private addresses in the middle of a traceroute** (10.x, 172.16 to 172.31, 192.168.x) are normal. The routers forward your packet by its **public** destination. The private address is only the sender of the answer "time exceeded".
 
 **On Cisco devices** it is called **PBR** (policy-based routing). A **route map** is a list "if this, then that":
 
@@ -474,6 +482,8 @@ The answers come from **ICMP**, the messenger service of IP:
 | 5 | Redirect | "There is a better router in your own network" |
 | 11 | Time exceeded | TTL is 0: traceroute, or a loop |
 
+**How does the sender know which packet is meant?** Every ICMP error carries a piece of the packet that caused it: its IP header and at least the next 8 bytes. In these 8 bytes are the port numbers. So the computer, a NAT router and a firewall can find the right connection.
+
 **Redirect** comes when a packet leaves the router through the same port through which it came in: the sender could have asked the other router directly. An attacker can send false ones and lead traffic to himself. So it is often switched off, on two sides. The **router** no longer sends them: Cisco `no ip redirects` at the port, Linux `send_redirects=0`. The **computer** no longer believes them: Linux `net.ipv4.conf.all.accept_redirects=0` **and** the same for each card, for example `net.ipv4.conf.eth0.accept_redirects=0`. On a computer that is not a router, `all` alone is not enough.
 
 ### Loops and different ways back
@@ -492,7 +502,13 @@ The same two addresses in turn: this is always a loop. `ping` says "Time to live
 
 **Asymmetric routing:** there over A, back over B. For routers, this is normal and fine. On the internet, it is the usual case. But a **stateful firewall** that sees only one direction blocks the connection, because for it, the answer belongs to nothing.
 
+**Ping works, but TCP does not?** This can still be asymmetric routing. Many firewalls let ping pass with a simple rule, but throw away a SYN-ACK if they have never seen the SYN.
+
+**It can also fill a whole VLAN.** Two routers, R1 and R2, serve one VLAN. The PCs send only to R1, but the answers come back over R2. The switch at R2 never sees a frame **from** the PC, so after 300 seconds it forgets the port. R2 itself remembers the MAC address for four hours. So R2 sends, the switch does not know the port, and every answer goes to **all** ports (**unicast flooding**). The cure: on R2, `arp timeout 300` on the interface, so that both forget at the same time. Or lead both directions over the same router.
+
 **Reverse path filter:** a router may check: "Would I send answers to this sender through the same port?" If not, the packet is thrown away as forged (`net.ipv4.conf.all.rp_filter`: 1 = strict, 2 = loose, the sender must be reachable somehow, 0 = off). Ubuntu uses 2. In our first version of this lab, step 3 in `traceroute` was a `*`, because r1 had no route to 10.0.24.0/30, the network from which r4 answered. With the filter, r1 threw these answers away.
+
+**The name of this check is uRPF** (unicast reverse path forwarding). At Cisco, on the interface: `ip verify unicast source reachable-via rx` is **strict** (the way back must lead through this port), `... reachable-via any` is **loose** (any way back is enough). Strict breaks networks with two providers, because there the way back is often the other line.
 
 ### A Linux machine as a router
 
@@ -575,6 +591,8 @@ O        10.7.0.0/16 [110/20] via 10.0.13.2, 00:01:12, GigabitEthernet0/2
 | **Extended ping** | Type only `ping`. The router asks: protocol, target address, repeat count, size, timeout, then `Extended commands [n]: y` for source address and DF bit. Example on the page [Troubleshooting](/networking/43-troubleshooting/) |
 | Trace | `traceroute 10.2.0.10` (stop with Ctrl+Shift+6) |
 | Settings of the protocols | `show ip protocols` |
+
+**Look for all routes inside a range:** `show ip route 10.0.0.0 255.0.0.0 longer-prefixes` lists 10.0.0.0/8 and every smaller network in it. `show ip route summary` only counts the routes, per source.
 
 The signs in a Cisco ping: `!` answer, `.` no answer in time, `U` unreachable, `M` could not fragment, `&` TTL exceeded, `Q` "send more slowly" (an old message, source quench). `!A` or `A` (administratively prohibited, an access list) appears in `traceroute`. The first sign is often a `.`, because ARP needed time.
 

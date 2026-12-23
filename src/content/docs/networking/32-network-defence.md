@@ -166,7 +166,13 @@ flowchart LR
 | **Zero-day** | A weak point without a repair yet | |
 | **CVE** | The public number of a weak point, with **CVSS** points from 0 to 10 | |
 
+**Is a protection worth its price?** One damage costs 20,000 (**SLE**, single loss expectancy). It happens every fourth year, so 0.25 times per year (**ARO**, annual rate of occurrence). So on average: 20,000 × 0.25 = 5,000 per year (**ALE**, annual loss expectancy). A protection for 2,000 per year is worth it, one for 9,000 is not.
+
+**CVSS says how bad the hole is, not how bad it is for you.** Ask three more questions. Can people reach the system from the internet? Is the hole already used in attacks (the list **KEV** of the US authority CISA tells you)? And how valuable is the system? A 7 at your web shop can be more urgent than a 9 at a printer without network.
+
 What to do with a risk: **avoid** it (switch the thing off), **reduce** it, **transfer** it (insurance), or **accept** it, in writing.
+
+**Who may accept a risk?** Not the technician. The person who is responsible for this part of the company must know it and sign it. It stands in a list (**risk register**) and is checked again regularly.
 
 **The danger from inside** has a name: **insider threat**. Somebody who may be there does damage. On purpose: an angry employee copies the customer list. Or by mistake: the salary list goes to the wrong address. A firewall at the edge sees neither. What helps: only the necessary rights, two people for dangerous steps (*separation of duties*), logs, locking accounts on the last day, and training.
 
@@ -186,7 +192,24 @@ Three words that are often mixed up. A **patch** removes the hole. A **workaroun
 
 Signs in the network: many DNS questions for strange names, connections at regular intervals to the same foreign address, one pc that contacts all others on port 445, uploads at night.
 
+**What is a botnet used for?** DDoS attacks, spam, trying passwords, calculating cryptocurrency, and spreading more malware. The C2 server gives the orders.
+
+**Why is a rootkit so hard to remove?** It sits deep, in the kernel or even before the start of the system, and has the highest rights. It decides what the system shows. The virus scanner asks "which files are there?", and the rootkit answers "nothing special". So do not trust the tools of the infected computer. Start from a clean USB stick and scan from there, or better, install everything new.
+
+**The harm can come from a friend: supply chain attack.** Nobody breaks into your network. The attacker goes to your **supplier**: a manipulated update, a hidden door in a program library, a counterfeit switch. You install it yourself, because you trust it. Protection: buy from official sellers. Check the signature or hash of each file. Keep a list of what you use. Give the tools of suppliers few rights and an own segment, and watch where they connect to.
+
 **DNS tunnel:** why many strange names? The firewall blocks everything from inside except DNS. So malware packs stolen data **into the names**: `4d7a90bf2c...e1.bad.example`. Your own resolver obediently passes the question on, to the name server of `bad.example`, and that one belongs to the attacker. Commands come back in TXT answers. You see it by very many, very long, always different names under **one** domain. What to do: take the computer off the network, block the domain. Prevention: only your own resolver may ask outside on port 53, and it filters and keeps a log.
+
+**A tunnel in ping.** Data can also hide in the content of ICMP packets. A normal ping has a small, always equal content (Linux 56 bytes, Windows 32), and the answer brings back exactly the same. Large and changing contents are suspicious. So allow ping to the outside only from the computers of the administrators, or limit its size and number.
+
+**Two attacks on web pages that exams like to compare:**
+
+| | **XSS** (cross-site scripting) | **SQL injection** |
+| --- | --- | --- |
+| What does the attacker enter? | A script, for example in a comment | A piece of a database command, for example in a login field |
+| Where does it run? | In the **browser** of every other visitor | In the **database** of the server |
+| What can he do? | Steal the session of the visitor, act in his name | Read, change or delete the data |
+| The main cure | Show input only as text (**escaping**), and check it | **Prepared statements**: the command is fixed, the input is only a value |
 
 ### Attack surface: what is open?
 
@@ -232,6 +255,8 @@ A **vulnerability scanner** (Nessus, OpenVAS) goes further and compares versions
 
 **Hardening** is the answer: switch off services, change default passwords, install updates, listen only where needed, old protocols off (Telnet, FTP, SNMPv2, SMBv1).
 
+**The web page of a router** needs two commands: `no ip http server` switches off the unencrypted one, `no ip http secure-server` the one with HTTPS.
+
 **Do not forget the printer.** A big office printer is a computer with a disk. On it lie copies of what was printed and scanned, the address book, and often the password with which it puts scans into a folder. So: change its password, update it, give it an own VLAN, switch on the encryption of the disk. And **before it is sold or goes back to the leasing company, delete the disk.**
 
 ### DoS and DDoS
@@ -260,6 +285,8 @@ n>s "real guests only" green
 | **Volume** | Fill the line | UDP flood; **amplification** | Only before your line: provider, CDN, scrubbing centre |
 | **Protocol** | Fill the tables | **SYN flood** | SYN cookies, limits |
 | **Application** | Expensive requests | Search for "a" 5000 times per second | Rate limit, cache, WAF |
+
+**An attack that is slow on purpose: Slowloris.** The attacker opens hundreds of connections and sends the header of his request one letter at a time. He never finishes. All places of the web server are taken, and there is nearly no traffic to see. Protection: a time limit for the **whole** header, a limit of connections per sender, and a reverse proxy or CDN in front, which passes on only complete requests.
 
 A **scrubbing centre** is a big network of a provider. During the attack, all your traffic goes there, the bad packets are thrown away, and only the good ones come to you.
 
@@ -333,6 +360,8 @@ chain forward {
 - `meter persource`: an own counter for **each** source address. More than 20 new connections per second (short: 40 at once) are dropped.
 - Last line: who touches another port than 80 gets on the list. Real visitors never do that, a port scan always does.
 
+**Fill the list by hand:** `sudo nft 'add element inet filter blocked { 203.0.113.77 }'` puts an address in, `delete element` takes it out. The rules stay untouched. And a set is fast: one look finds the address, whether it has 1 or 3000 entries. 3000 single rules would be read one after the other.
+
 After a scan:
 
 ```console
@@ -353,6 +382,8 @@ The attacker cannot open the web page any more, the friend can.
 | If it is wrong | An unnecessary alarm | A blocked customer |
 | If it fails | Nobody notices | Decide: line closed (fail closed) or open (fail open) |
 
+**Open or closed when it fails?** Ask what is worse. An emergency exit must open, because life comes first (**fail open**). A firewall normally closes, because nothing unchecked may pass (**fail closed**).
+
 Ways to recognize: **signature** (known pattern; does not know new attacks) and **anomaly** (different from usual; more false alarms). **False positive:** alarm without an attack. **False negative:** attack without an alarm, the worse one. Programs: Suricata, Snort, Zeek. With encrypted traffic, they see only names, sizes and times. A rule of Suricata or Snort, for example:
 
 ```text
@@ -364,6 +395,16 @@ Action (`alert` or `drop`), protocol, from where (address, port), to where (addr
 - **EDR:** the watcher on the computer itself. It sees programs, not only packets.
 - **SIEM:** collects all logs in one place and connects them: "Login at 3 o'clock **and** then 5 GB upload".
 - **Honeypot:** a trap. A computer without any real task. Whoever contacts it is suspicious. **Honeynet**: a whole network of them.
+  A honeypot can become a danger itself: whoever has taken it over stands in your network. So: an own segment, no way from there to the inside, nearly none to the outside, no real data, and its logs on another machine.
+
+**The four cases:**
+
+| | There **is** an attack | There is **none** |
+| --- | --- | --- |
+| **Alarm** | **True positive**: right | **False positive**: false alarm |
+| **No alarm** | **False negative**: missed, the worst case | **True negative**: right, silence |
+
+**On the network or on the computer?** A **NIDS** watches the traffic of a network. A **HIDS** watches **one** computer: its files, logs and programs. If the traffic is encrypted, the NIDS sees little. The HIDS still notices that a system file has changed.
 
 ### Filters for the way out
 
@@ -384,6 +425,10 @@ Divide the network so that a problem stays small. The way from one computer to t
 | Servers, database | Only from the application |
 | **Management** | Switches, hypervisors: only for administrators through a **jump box** (one well-guarded computer through which everybody must go) |
 | Payment | Rules of the card companies |
+
+**What is most important there?** In the office, often secrecy. In a power plant or a factory: that people are **safe** and that it **keeps running**. **ICS** (industrial control system) is the general word for the control of machines. **SCADA** (supervisory control and data acquisition) watches plants that are spread over a large area, such as pipelines, from one centre.
+
+**The office wants numbers from the factory?** Put a server between the two (**industrial DMZ**). The factory pushes its data there. The office reads only there. Nobody from the office reaches a machine.
 
 **Microsegmentation:** rules between single machines, even in the same VLAN: security groups, NetworkPolicy.
 
@@ -413,6 +458,10 @@ The two parts have names. The **policy decision point** thinks: who, which devic
 
 **SASE** (secure access service edge) = network (SD-WAN) and security together, as a service from the cloud. The security half alone is called **SSE** (security service edge). It contains: **SWG** (secure web gateway: filter for the web), **CASB** (watches cloud services), **ZTNA**, and a firewall as a service. **For whom?** For companies with many branches, people at home, and applications in the cloud. Without it, all traffic goes to the firewall in the head office first and from there to the cloud: a long detour. With it, everybody goes to the nearest place of the provider, and the same rules count everywhere.
 
+**Shadow IT:** people use services that the IT department does not know, for example a private cloud storage for company files. A **CASB** (cloud access security broker) finds out which cloud services are used, and enforces rules. A ban alone does not help, because the need is real. So offer a good, allowed service.
+
+**A side effect of SSE:** web sites now see the address of the provider, and not yours. So pages appear in the wrong language, and a partner who allows only your address refuses you. Ask the provider for an own fixed address, or let this traffic go out directly.
+
 ### Passwords and proofs
 
 **How are passwords attacked?**
@@ -441,6 +490,8 @@ At the login page, a lock or a growing pause after some errors stops the first t
 | **Management** | A **password manager** makes and stores a different one for each page | You remember only one |
 | **Alternatives** | MFA, certificates, biometrics, passkeys | See below |
 
+**Locked again and again after a new password?** A device still tries the old one: mail on the phone, a network drive, a scheduled task, an old session. In the security log of the domain controller, the message about the lock names the **computer** that asked. Repair the password there first, and only then unlock.
+
 On Cisco devices: `security passwords min-length 12` and `login block-for 120 attempts 3 within 60` ([Switches and routers](/networking/10-network-devices/)).
 
 **MFA:** two **different** kinds of: something you **know** (password), you **have** (phone, key), you **are** (biometrics). Password plus PIN is not MFA: both are "know". From weak to strong:
@@ -451,6 +502,8 @@ On Cisco devices: `security passwords min-length 12` and `login block-for 120 at
 | **Push**: "Was that you? Yes / No" | He sends 50 questions at night, until you tap yes (**MFA fatigue**). Better: type a number that you see on the screen |
 | **Code of an app (TOTP)** | You can still type it into a false page |
 | **Passkey, FIDO2 key** | The best. See below |
+
+**Two more kinds** that some exams name: **where** you are (location), and **how** you do something (for example, how you type).
 
 **If a push comes that you did not start:** somebody already **has your password**. Tap no, report it, change the password.
 
@@ -468,9 +521,19 @@ On Cisco devices: `security passwords min-length 12` and `login block-for 120 at
 - **Administrators** (*privileged access management*): two accounts each, one for mails and one for admin work. Admin rights only for some hours. One emergency password in a safe, with an alarm when it is used. Sessions are recorded.
 - **Programs** need an own account, too: a **service account**, with only the rights for this job, a long secret, and no login at a screen. Never use the account of a person: when Anna changes her password or leaves, the backup stops, and the log says "Anna" for everything.
 
+**The same local password on all PCs is a master key.** Windows logins with the old method NTLM do not need the password: its **hash** is enough. An attacker who has one PC takes the hash of the local administrator and opens all the others (**pass-the-hash**). The cures: a different random password on each PC (**Windows LAPS** does it by itself), no SMB and RDP between PCs, and domain administrators never log in at a normal PC.
+
+**Impossible travel, and still harmless:** the table that turns addresses into places is wrong. Or the mobile provider has its exit in another country. Or a cloud service fetches the mails for the user. If it is real: end all sessions, new password, check the devices for the second proof, and look at what was opened.
+
 ### Physical security
 
 Whoever stands in front of the switch has won: password reset by the console takes minutes. So: locked rooms and racks, badge readers, biometrics, cameras (they do not prevent, they prove), an **access control vestibule** (mantrap: two doors, only one opens), visitors with company, sensors for opening. And **awareness training** for everybody: people are the most used way in.
+
+**What does an electric door do without power?** **Fail-safe**: it opens. You need this on escape routes. **Fail-secure**: it stays locked. Ask this question before a door lock hangs on PoE, because then a dead switch decides.
+
+**Old badges can be copied** by somebody who stands beside you. Use modern encrypted cards, or a second proof at the door, such as a PIN.
+
+**Charging sockets in public** can also carry data (**juice jacking**). Use your own charger in a normal power socket, or a cable that can only charge.
 
 Every protection belongs to one of four **kinds**:
 
@@ -493,6 +556,8 @@ Every protection belongs to one of four **kinds**:
 
 **In transit** (on the way): TLS, IPsec, SSH, MACsec on the cable. **At rest** (stored): encrypted disks, so that a stolen one is worthless. **Key management:** who has the keys, where are they, when are they changed? A key beside the lock protects nothing.
 
+**Where does the key of an encrypted disk stay?** In the **TPM** (trusted platform module), a small chip on the board of the computer that keeps keys. **BitLocker** of Windows uses it. The chip gives the key out only if the computer starts unchanged. Take the disk out and put it into another PC, and it stays locked. For repairs, there is a long **recovery key**. Store it somewhere else than on this PC.
+
 ### Laws and standards
 
 | Name | About |
@@ -503,6 +568,17 @@ Every protection belongs to one of four **kinds**:
 | **ISO 27001**, **NIST CSF** | How to organize security |
 | **AUP** (acceptable use policy) | The house rules: what may employees do with devices and network of the company? Private use, no illegal downloads, no shared passwords, "we record this and that". Everybody signs, so that nobody can say "I did not know" |
 | **CIS Benchmarks** | Lists for hardening single systems |
+
+**Four kinds of papers:**
+
+| Paper | Says | Example |
+| --- | --- | --- |
+| **Policy** | What must be | "Every remote access needs two proofs" |
+| **Standard** | Exact values | "TLS 1.2 or newer, 12 characters" |
+| **Procedure** (SOP) | How, step by step | "1. Open the console. 2. ..." |
+| **Guideline** | What we recommend | "Better take a passphrase" |
+
+**A shop without card data:** the customer types the card number on the page of the payment company. So the numbers never touch your network, and very few PCI rules remain for you. But protect the page that leads there, because an attacker could change the link.
 
 **Not all data need the same lock.** So companies sort them into classes (**data classification**):
 
@@ -517,6 +593,8 @@ The class decides who gets in, where the data may be stored and sent, how long t
 
 **The simple rules behind data protection:** collect only what you need. Say what for. Keep it only for a fixed time, then delete it. Let only the right people see it. Example guest Wi-Fi: nobody needs the birthday of the guest, and the log of connections is deleted after the fixed time.
 
+**"Delete my data", and what about the backups?** Usually, you cannot take one person out of a backup. So the backup is deleted as a whole after its fixed time. Until then, keep a list of deletions and repeat them if you ever restore it. Security logs may be kept, but for a named purpose, for a limited time, and only for few people. "For ever" has no good reason.
+
 An **audit** compares: is it done as written?
 
 ### When it happens: incident response
@@ -527,6 +605,8 @@ An **audit** compares: is it done as written?
 4. **Eradicate:** remove the cause. In doubt, install new.
 5. **Recover:** bring back, watch.
 6. **Lessons learned:** without blame.
+
+**What do you search for?** For **indicators of compromise** (**IOC**): traces of a known attack. The hash of a file, an IP address, a domain name. Others publish them, and you search for them in your logs and on your computers.
 
 **If it may go to court,** the evidence must be beyond doubt. Then a **chain of custody** is needed: a list without gaps of who had the disk, when, and why. Seal the original. Make a copy bit by bit, with a **write blocker** between them (a device that lets you read but never write). Compare the hash of both, and work only with the copy.
 

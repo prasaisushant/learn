@@ -186,6 +186,8 @@ seg 1 Physical | bits as electricity, light or radio | green
 | 2 | **Data link** | Which device on this cable? | Ethernet, Wi-Fi, VLAN, ARP | Switch, access point |
 | 1 | **Physical** | How does a bit become a signal? | Copper, fibre, radio, connectors | Hub, repeater, cable |
 
+**ARP does not fit neatly into one layer.** It travels directly in a frame (type `0x0806`), not inside an IP packet, and no router passes it on. That is layer 2. But its job is about IP addresses, and that is layer 3. So some people call it "layer 2.5". In an exam, take layer 2 if you must choose one.
+
 Four devices of this table in short: a **proxy** fetches pages for others. A **web firewall** reads what is asked of a web server. A **load balancer** divides the work between several servers. A **repeater** says the signal again, louder.
 
 A sentence to remember the order from 1 to 7: "**P**lease **D**o **N**ot **T**hrow **S**ausage **P**izza **A**way" (Physical, Data link, Network, Transport, Session, Presentation, Application).
@@ -202,6 +204,8 @@ Now slowly, one after the other, with the page `http://10.2.0.2/` as an example:
 7. **Application:** `GET / HTTP/1.1`, "please give me the page". Problems here: a wrong URL, an error 500 from the server.
 
 **Where does TLS belong?** In books, encryption is layer 6. In practice, TLS lies between TCP (4) and HTTP (7). If somebody asks, say exactly this. In an exam, encryption and data formats are layer 6.
+
+**Why do books disagree about it?** TLS does the work of several OSI layers at once. It encrypts (presentation, 6). It opens and resumes sessions with a handshake (session, 5). And it gives programs a secure transport, as its name "Transport Layer Security" says. So it does not map to exactly one layer.
 
 ### The TCP/IP model
 

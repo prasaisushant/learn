@@ -324,6 +324,8 @@ If the summary contains more than you have, for example only 16, 17 and 18, then
 5. **The DHCP server:** the scope with the new mask, and the new addresses.
 6. **Devices with a fixed address by hand:** printers, servers, cameras. Change the mask on each one.
 
+**A quick help when a network is full:** a Cisco router can have two subnets on one port: `ip address 10.1.2.1 255.255.255.0 secondary`, below the normal address. This also helps while you change the addresses step by step. But it stays a help for a short time. Both subnets share one broadcast domain, and traffic between them goes into the router and out again through the same port.
+
 What happens if you forget a printer? It still believes in `/24`, so for it, a PC at 10.1.5.20 is far away. It sends the answer to the gateway, and the gateway passes it on. It works, by a detour. But the other direction may confuse you in every later search for a fault.
 
 ### Wildcard masks

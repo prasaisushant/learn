@@ -174,6 +174,8 @@ ESMTP = SMTP with extensions. `EHLO` is its greeting, and the answer lists what 
 - A line with only a dot: end.
 - **250 Queued**: "I have it. Now I am responsible."
 
+**Why is a file of 20 MB too large, although 25 are allowed?** Mail can carry only text. So an attachment is rewritten as text (**Base64**), and grows by about a third: 20 MB become about 27. The limit counts the rewritten mail.
+
 The first digit of the answer:
 
 | Code | Meaning | What the sending server does |
@@ -279,6 +281,8 @@ $ dig +short TXT _dmarc.shop.example
 
 `p=` is the rule: `none` only watch, `quarantine` into the spam folder, `reject` refuse. `rua=` where to send the daily reports. A mail passes if SPF **or** DKIM is good **and** the domain is the same as in the visible `From`.
 
+`pct=` says for how many of the bad mails the rule counts. `pct=20`: only for 20 %, to start carefully. 100 is normal.
+
 **What they do not protect against:** a mail from `anna@sh0p.example` (with a zero) passes all three, because the attacker really owns this domain. So does a mail from a **hacked real mailbox**. The typical fraud: "I am the boss, please pay this today", or "our bank account has changed" (**business email compromise**, BEC). The protection is a rule for people: check new bank accounts by telephone, with the number that you already know.
 
 Such look-alike names have an own word: **typosquatting** (`sh0p`, `shopp`, `shop-support`). What helps: buy the nearest variants yourself, watch new names and new certificates that look like yours, and mark mail from outside with a clear line at the top.
@@ -288,6 +292,10 @@ Such look-alike names have an own word: **typosquatting** (`sh0p`, `shopp`, `sho
 And also needed: a **PTR record** for the address of the mail server, and a name in EHLO that fits it.
 
 **A spam gateway** is a server before the real one. It checks these three, looks into lists of bad addresses (**DNSBL**), searches for malware, and puts suspicious mails into quarantine.
+
+**The back door past the gateway.** The MX record names the gateway. But a sender can ignore it and go directly to port 25 of the real mail server. Attackers find it by port scans, old DNS records and the headers of your mails. So the firewall lets port 25 in **only from the addresses of the gateway**.
+
+**Suddenly nobody accepts your mails: your address is on a blocklist.** Often, one infected PC sends spam directly to port 25 of the world, with the same public address as your mail server. Look in the firewall log or in the flows: which PC uses port 25? The rule for the future: only the mail server may go out to TCP port 25. For all others: deny and log.
 
 ### Read the header of a mail
 
@@ -383,6 +391,8 @@ IP 10.5.0.10.57505 > 10.5.0.21.34150: UDP, length 4
 
 RRQ is a read request: file, `octet` (as it is, byte by byte), and wishes: size of the file, 512 bytes per block, repeat after 6 seconds. **The answer comes from another port** (34150), not from 69. Then one block, one confirmation, one block... So it is slow over long ways: one block per round trip. The sizes: 33 bytes are not data, but the answer to the wishes (`tsize`, `blksize`, `timeout` accepted). `tsize 0` in the question means: tell me the size. 4 bytes are a confirmation. 30 bytes are the first and last block: 4 bytes head and our file with 26 bytes.
 
+**Why is TFTP so slow over a long line?** It sends one block and waits for the answer. With 512 bytes per round trip and 50 ms, that is only 10 KB per second. Larger blocks help. On a Cisco device: `ip tftp blocksize 1468`.
+
 ### Files in the office: SMB and NFS
 
 With FTP you copy files. With these two, you work with them **as if they were on your own disk**.
@@ -399,6 +409,8 @@ With FTP you copy files. With these two, you work with them **as if they were on
 **Signed SMB:** with *SMB signing*, each message carries a proof. So nobody can change it on the way, or take your login and use it at another server (**NTLM relay**; NTLM is the older Windows login method, used where Kerberos does not work). Switch off the very old version **SMBv1**. It has holes through which a program from outside can take over the computer: the worm **WannaCry** spread around the world in this way, over port 445. And it cannot encrypt. But first look for old scanners, printers and disk boxes that know nothing newer.
 
 **Who is allowed, with NFS?** Version 3 believes the client. The client says "I am user number 1001", and the server checks only the address of the computer. So number 1001 on two computers is the same owner, even if they are different people. `root_squash` (the normal setting) turns the root user of the client into a user without rights. Real proof needs Kerberos (`sec=krb5`).
+
+**The NFS server is away, and programs hang, for ever.** This is the normal setting (**hard** mount): the client repeats until the server is back. So nothing is lost, but you cannot even stop the program. With **soft**, there is an error after some time, but half written data may be damaged. Better: mount only when needed (automount), or a server with a replacement. `sudo umount -l` takes a dead mount away (`-l` = lazy: remove the name now, clean up later).
 
 #### Windows: share a folder and use it
 
@@ -430,6 +442,8 @@ net use Z: /delete
 
 `/persistent:yes`: also after the next login. `net use` alone lists all. `/delete` takes it away.
 
+**Two commands that look alike:** `net use` shows the folders of **others** that you use. `net share` shows the folders that **this PC** gives to others.
+
 **Share a printer:** *Settings*, *Printers*, choose it, *Printer properties*, *Sharing*, "Share this printer". Others open `\\pc5` and double click on it. The computer with the printer must be on.
 
 **"The printer is offline", but it prints.** Windows asks network printers by SNMP how they feel, with the community `public`. If the printer no longer answers that, Windows shows it as offline. *Printer properties*, *Ports*, *Configure Port*: clear **SNMP Status Enabled**, or enter the right community.
@@ -438,6 +452,9 @@ net use Z: /delete
 | --- | --- |
 | "Network path not found" (53) | Name, network or TCP 445. Try `\\` with the address |
 | "Access is denied" (5) | Path is right, one of the two permissions is missing |
+| Error 1326 | Wrong user name or password. Often an old one is stored: look in the Credential Manager |
+| "Locked for editing by Dana" | Dana has the file open. Open it read-only, or ask Dana. If Dana's PC has crashed, the administrator closes the file on the server (*Computer Management*, *Shared Folders*, *Open Files*) |
+| Many small files are very slow over a far line | Each file needs several questions and answers, so the latency counts. Pack them into one zip file, or work with remote desktop near the data |
 | "Multiple connections ... with different user names" (1219) | You are already connected to this server as somebody else: `net use * /delete` |
 | Drive has a red cross in the morning | The network was not ready at login, for example Wi-Fi or VPN. Click on it |
 
@@ -451,6 +468,10 @@ net use Z: /delete
 | Size | At home, small offices, up to about 10 to 20 computers | Companies |
 | Needs | Nothing | A server, DNS that points to the domain controller, right time |
 
+**No domain controller, but the login works?** Windows remembers the last logins (**cached credentials**). So a laptop works in a hotel. But a user who has **never** logged in at this laptop cannot do it there. The first time, it needs the office, or a VPN that starts before the login. And if you changed the password somewhere else, this laptop knows only the **old** one until it reaches a domain controller.
+
+**The account is locked again and again after a new password?** Some place still tries the old one: the Credential Manager, a network drive, a scheduled task or service, a forgotten RDP session, or the mail and Wi-Fi of the phone.
+
 **Which ports must be open between a PC and the domain controller?** If a firewall stands between them, a missing one gives strange half faults ("login works, but no drive letters"):
 
 | Port | For |
@@ -463,7 +484,11 @@ net use Z: /delete
 | 445 TCP | SMB: group policies, drives |
 | 3268, 3269 (encrypted) | Global catalog: search in all domains of the company |
 
+**How does the PC find a domain controller?** It asks the DNS for a special record. You can ask the same: `nslookup -type=srv _ldap._tcp.dc._msdcs.example.com` (with the name of your domain). No answer means: the PC uses the wrong DNS server, for example the home router or a public one. Only the DNS of the company knows this name.
+
 Look: *Settings*, *System*, *About*, or `systeminfo` (line "Domain"; `WORKGROUP` is the normal name of a workgroup). Change: *Settings*, *Accounts*, *Access work or school*, or `sysdm.cpl`, button *Change*. Joining a domain needs an account with this right, and a restart. Windows **Home** cannot join.
+
+**Why does a PC in Oslo use a server in Sydney?** The Active Directory knows **sites**, and each subnet belongs to one. The PC takes the nearest server by its subnet. If you make a new subnet, enter it in *Active Directory Sites and Services*, too. Otherwise the PC does not know where it is.
 
 For whole disks over the network (block storage), there are **iSCSI** (TCP 3260) and **Fibre Channel**. This kind of network is called a **SAN**. A **NAS** is a box with SMB and NFS.
 
@@ -497,7 +522,13 @@ Read it like an address, from right to left: domain corp.example, department Sal
 | **SPICE** | Often TCP 5900 and up | Screen of a **virtual machine**, given by the host, also before the system starts | The host decides. With TLS, only in the admin network |
 | **VPN** | See [VPN](/networking/34-ipsec-and-openvpn/) | Not a remote control, but the safe way **to** one | A stolen laptop is inside. Second factor, only the needed targets |
 
+**On a very slow line,** take SSH. Text needs only a few bytes. RDP, VNC and web pages send pictures.
+
 **How do keys work?** `ssh-keygen` makes a pair. The **public** key goes to the server, into the file `~/.ssh/authorized_keys` (`ssh-copy-id USER@SERVER` puts it there). The **private** key stays with you. The risk: a stolen private key opens the door and never runs out by itself. So protect it with a passphrase, and delete the keys of people who left. After a change in `/etc/ssh/sshd_config`, `sudo sshd -t` checks the file for typing errors **before** you reload.
+
+**`Permission denied (publickey)`:** the server is there, but does not accept your key. Check in this order: the right user name? The right private key (`ssh -i FILE`)? Does the public key stand in `authorized_keys`? And its rights: the server ignores the file if others may write to it. So `chmod 700 ~/.ssh` (only the owner may enter) and `chmod 600 ~/.ssh/authorized_keys` (only the owner may read and write).
+
+**SSH needs 20 seconds until the password, and then it is fast?** The server looks up the name of your address, and its DNS server does not answer. Repair the DNS setting of the server, or write `UseDNS no` into its `sshd_config`.
 
 **Only keys, no passwords: the safe order.** Many people have locked themselves out here. So:
 
@@ -508,6 +539,12 @@ Read it like an address, from right to left: domain corp.example, department Sal
 5. Leave the old window open and test in a new one. If something is wrong, you are still inside.
 
 **RDP or VNC?** VNC shows the **living screen**: the person in front of it sees everything and can move the mouse, too. With RDP you get a session, and on Windows 10 and 11 the screen there is **locked**. Only **Pro** and **Enterprise** can be reached by RDP, **Home** cannot. And on Pro you must switch it on (*Settings*, *System*, *Remote Desktop*) and the firewall must allow it. For helping somebody, or for Home, there is **Quick Assist**.
+
+**Start it by keyboard:** `Win`+`R`, then **`mstsc`** opens the Remote Desktop client of Windows. `mstsc /v:pc7` connects directly to pc7.
+
+**RDP opens a door for files, too.** It can bring the drives, the clipboard and the printers of your PC into the session. That is comfortable. But data can leave the company this way, and malware can come in. So companies switch it off by a policy.
+
+**"Too many users are logged in":** a Windows server allows **two** RDP sessions for administrators. A session that you only closed with the X still counts. So sign out. For many users, the server needs the role *Remote Desktop Services*, with licences.
 
 **Programs of other makers** work without an open port: both sides call a server on the internet, and it connects them.
 
@@ -530,6 +567,8 @@ ssh -L 5432:10.0.5.20:5432 anna@jump.example.com
 ```
 
 `-L` own port : target : port of the target. The target is seen **from the server** `jump`. Now your database program connects to `localhost:5432`, and it comes out at 10.0.5.20. For a service that listens only on the server itself, write `-L 3306:127.0.0.1:3306`.
+
+**The other direction: `-R`, a tunnel backwards.** A small box stands behind NAT at a customer, and nobody can reach it. So the box itself opens the connection: `ssh -N -R 2222:localhost:22 user@server`. `-N` = only the tunnel, no command. Now port 2222 **on the server** leads back to port 22 of the box. You log in at the server and type `ssh -p 2222 boxuser@localhost`. NAT does not mind, because the connection started inside.
 
 **Two more switches that you should know:**
 
@@ -571,7 +610,13 @@ The answers that you meet most often:
 | `488` | No common codec |
 | `503` | The server is overloaded or down |
 
+**After a fault, all phones come at once.** 5000 phones want to register in the same second, the server answers 503, and all try again together (**registration storm**). For now: let the sites back one after the other. For later: phones that wait a random time, and a server with reserve.
+
+**488 has two cures:** switch on a codec that both sides know, or let a gateway in the middle translate (**transcoding**).
+
 Inside INVITE and 200 OK there is a small text (**SDP**): `c=IN IP4 10.1.20.5` is the address, `m=audio 16384 RTP/AVP 0 8 101` is the port and the possible codecs (0 = G.711 µ-law, 8 = G.711 A-law, 101 = keys pressed). Behind NAT there is the **private** address: then nobody hears you.
+
+**An INVITE can be too big for one packet,** if it lists many codecs. Over UDP, it is cut into fragments, and NAT or a firewall often loses them. Then small messages work and calls do not start. Use SIP over TCP or TLS, or offer fewer codecs.
 
 **"Press 1 for sales", and nothing happens.** The key tones (**DTMF**) were sent as normal sound, and a codec that compresses strongly, such as G.729, damaged them. Let the phone send them as separate events in the RTP stream (`telephone-event`, the `101` above), and set the same on both sides.
 
@@ -590,6 +635,10 @@ Even with both, a recording still shows **who** talks with whom, when and how lo
 
 "It rings, but nobody hears anything", or only one hears: SIP works, RTP is blocked, often because of [NAT](/networking/23-nat/#what-nat-breaks). Other words: a **PBX** is the phone system of the company, H.323 (1720) is an older standard. An **SBC** (session border controller) stands at the edge, like a firewall for calls, and repairs such addresses.
 
+**What must the firewall allow for voice?** Port 5060 alone is not enough: the phone rings, and there is silence. The voice itself (RTP) uses a range of UDP ports. The provider or the telephone system tells you which one, for example 10000 to 20000. Allow this range **only** between the addresses of the provider and your telephone system or SBC. Or use a firewall that reads SIP and opens the right ports by itself.
+
+**Only one direction is silent?** This can also be plain **routing**: a route or gateway is missing on one side, so the voice arrives but nothing comes back. Ping in both directions, and capture RTP at both ends.
+
 **How do old phones and the outside world get in?**
 
 - **SIP trunk:** the line of the phone system to the public telephone network, over IP, from a provider. It replaces the old ISDN and analog lines.
@@ -600,6 +649,10 @@ Even with both, a recording still shows **who** talks with whom, when and how lo
 **Toll fraud:** if a phone system is open to the internet, attackers try passwords all night. Then they call their own expensive numbers, for thousands on one weekend. Protection: SIP only from your provider or through an SBC, long passwords with a lock after some errors, forbid foreign and expensive numbers, a cost limit with an alarm.
 
 What makes calls bad? Latency above 150 ms, jitter above 30 ms, loss above 1 %. The remedy comes in [QoS](/networking/39-qos-and-multicast/). Against jitter, the phone has a **jitter buffer**: it collects packets for a moment and plays them evenly. Too small: late packets are thrown away, the voice is choppy. Too large: the delay grows, and both speak at the same time.
+
+**A number for the quality: MOS** (Mean Opinion Score), from 1 (bad) to 5 (excellent). From about 4 on, people are satisfied.
+
+**You hear yourself?** An echo comes from the **other** end: from the loudspeaker into the microphone there, or from the place where the old analogue line begins. A long delay makes it noticeable. Check the headset of the other person, and the echo canceller in the gateway.
 
 ### Other servers that exams ask about
 

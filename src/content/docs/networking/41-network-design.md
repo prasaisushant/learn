@@ -176,6 +176,8 @@ flowchart TB
 
 **Layer 2 or layer 3 to the access?** Traditionally, VLANs go up to the distribution, and spanning tree blocks half of the cables. The modern way: **routing already at the access switch**. No spanning tree between the switches, all cables are used, faults stay on one floor. The price: a VLAN cannot be stretched over several floors.
 
+**What does routing at the access cost?** Every access switch must be able to route, sometimes with a more expensive licence. And you need more subnets. You win: all cables are used (ECMP), a fast change after a fault, and no HSRP for the PCs.
+
 **The boundary of the VLANs** should be small: one or two VLANs per floor, not one VLAN over the whole house.
 
 ### Spine and leaf: the data centre
@@ -204,11 +206,15 @@ flowchart TB
 
 **Oversubscription:** a leaf with 48 × 25 Gbit/s down (1200) and 6 × 100 up (600) has 2:1. In offices 20:1 is normal, for storage 1:1.
 
+**Read the data sheet of a switch:** the **switching capacity** should be the sum of all ports × 2, because each port sends and receives. The **forwarding rate** should be 1.488 million packets per second for each Gbit/s. Example with 48 × 1 and 4 × 10 Gbit/s: 88 Gbit/s of ports, so 176 Gbit/s and 131 million packets. If both numbers are reached, the switch is **non-blocking**: all ports can work at full speed at the same time.
+
 ### Small office, home office (SOHO)
 
 One box is everything: router, switch, access point, firewall, DHCP. Good enough for 10 people. From about 20 on: separate devices, guests in an own VLAN, a second internet line (LTE as a reserve).
 
 **Cloud-managed** (Meraki and others): the devices get their configuration from the internet, new ones are only plugged in (**zero-touch provisioning**). In **on-premises** designs, everything is in your own house, and works without the internet, but you must look after it.
+
+**The internet is gone. Are the cloud switches dead?** No. They go on working with their last configuration. Only changing and watching from the cloud is impossible until the line is back.
 
 ### WAN: between the places
 
@@ -234,6 +240,8 @@ Connection to the provider:
 | **Dual multihomed** | 2 each | 2 or more |
 
 **Check that the two lines really are independent.** Two providers often share the same duct in the street. One excavator, and both are gone.
+
+**What do you demand in writing?** Maps of both ways. Different ducts, different entries into your house, different exchanges. Ask also: does provider B only rent the line of provider A? Put it into the contract, not only into a mail.
 
 ### SD-WAN
 
@@ -265,6 +273,10 @@ Cisco Catalyst SD-WAN has the parts: **Manager** (operation), **Controller** (co
 - **Active-passive:** the second one waits. Simple, half of the money sleeps.
 - **Active-active:** both work. More power, but: **if one fails, the other must carry everything.** So never load both over 50 %.
 - **Redundancy that was never tested is not redundancy.** Pull the plug, once a year, on purpose.
+
+**Failure domain** means: who is hit if this **one** thing fails? If an access switch dies, its 40 users. If one VLAN stretches over 30 switches and gets a loop, **all 30**. So make these areas small. A router between them is a border that a loop cannot cross.
+
+**The circle that shows itself only after a power cut.** DNS, DHCP and the login server are virtual machines on **one** host. But the host needs DNS and the login server before you can manage it. So nothing starts. Prepare: a second server on other hardware, a local emergency user, the most important IP addresses on paper, a way in without the network, and a written order for the start.
 
 ### Design from the questions
 

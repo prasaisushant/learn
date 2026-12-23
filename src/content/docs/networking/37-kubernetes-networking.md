@@ -147,6 +147,8 @@ The first line loads the installation script and runs it as root. Look at such s
 
 `kubectl` is the command line. In the examples, we write only `kubectl`; with k3s, type `sudo k3s kubectl`. `-n shop` = in the namespace `shop`. (**A Kubernetes namespace is only a folder for names. It is not a network namespace, and it separates nothing in the network.**)
 
+A namespace is good for more than names: you can give rights per namespace (**RBAC**: "team A may change only its own things") and limits (**quota**: "not more than 8 processors").
+
 ### The three networks
 
 | Network | In k3s | Who has an address there |
@@ -161,6 +163,8 @@ The first line loads the installation script and runs it as root. Look at such s
 | --- | --- | --- |
 | **Control plane** | *API server* (the only door, `kubectl` talks to it), *etcd* (the memory), *scheduler* (which node gets the new pod?), *controllers* (is everything as ordered?) | The office |
 | **Worker node** | *kubelet* (takes the orders), a *container runtime* (starts the containers) | The workshop |
+
+**Which ports lie between them?** The kubelet reports to the API server on TCP **6443**. If the reports stop, the node becomes `NotReady` after about 40 seconds. In the other direction, `kubectl logs` and `kubectl exec` go through the API server to the kubelet on TCP **10250**. So if everything runs, but `logs` hangs, look at 10250 in the firewall.
 
 If the office is closed for an hour, the machines in the workshop go on running. Only nobody takes new orders.
 
@@ -264,6 +268,15 @@ Kubernetes itself does not lay cables. It calls a plugin, over the interface **C
 | **Calico** | BGP without a tunnel, or IPIP/VXLAN. Strong policies |
 | **Cilium** | eBPF: programs directly in the kernel. Can replace kube-proxy, sees layer 7 |
 | Clouds | Pods get real addresses of the VPC (AWS VPC CNI) |
+
+**With a tunnel or without?**
+
+| | Tunnel (VXLAN) | Routed (BGP) |
+| --- | --- | --- |
+| What must the normal network know? | Only the addresses of the nodes | The networks of the pods, too: the routers must learn them by BGP, or all nodes lie in one layer 2 network |
+| MTU | 50 bytes smaller | Full |
+| In a capture | Packets in packets | The real addresses of the pods |
+| Good for | Networks that you cannot change | Your own data centre |
 
 With Flannel, on each node:
 
@@ -398,6 +411,8 @@ The server is **CoreDNS**, itself pods behind a Service. The full name: `SERVICE
 
 **`ndots:5`** means: a name with fewer than five dots is first tried with all `search` endings. `api.example.com` has two dots, so three useless questions are asked before the right one. With much traffic, this overloads CoreDNS. A dot at the end (`api.example.com.`) avoids it.
 
+You can lower the number for one pod: `dnsConfig` with `options: [{ name: ndots, value: "2" }]`.
+
 ### From outside: Ingress and Gateway API
 
 An own LoadBalancer for each of 40 services is expensive. So: **one** entrance on layer 7 that decides by host name and path.
@@ -418,6 +433,8 @@ spec:
 ```
 
 "At the gateway `main-gateway`, send requests for this host and path to the Service `web`."
+
+**The page shows a strange certificate called "Fake Certificate"?** The Ingress did not find its own. A Secret counts only in **its own** namespace, so it must lie in the same one as the Ingress: `kubectl create secret tls shop-tls -n shop --cert=shop.crt --key=shop.key`.
 
 Several paths fit? The **longest** wins: `/api` before `/`. Nothing fits at all? Then a *default backend* answers, usually with 404. So a 404 can also mean: "the host name in your rule is wrong".
 

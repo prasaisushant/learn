@@ -179,11 +179,15 @@ flowchart TB
 - **Metered:** you pay what you use. Two words on the bill: **ingress** = traffic **into** the cloud, usually free. **Egress** = traffic **out of** it, usually paid.
 - **File synchronization** (OneDrive, Google Drive, Dropbox): the same files on the laptop, the phone and in the cloud. A change here is a change everywhere. If two people change the same file without a network, there is a **conflict** and two versions. **It is not a backup:** a deleted file is deleted everywhere, and files encrypted by ransomware are carefully copied to all devices. A backup keeps **older versions, separately**.
 
+**The cloud is not endless.** Each account has limits per region (**quota**), for example 32 processors. If the automatic growth stops with `limit exceeded`, nothing is broken. You must ask for more. Do it before the big sale, because the answer can take days.
+
 ### Region and zone
 
 - **Region:** a place such as Frankfurt. The choice decides latency, price and **data locality**.
 - **Availability zone (AZ):** one or more data centres within a region, with their own power. Between zones: about 1 ms.
 - The rule: **everything important in at least two zones.**
+
+**What do two zones not protect against?** Against the loss of the whole **region**, and against your own wrong setting, which is copied into both. For that, you need a copy in a second region, and a way to send the users there (DNS). And the load balancer must stand in both zones, too. Otherwise it is the one thing that can die.
 
 ### VPC: your own network
 
@@ -231,6 +235,8 @@ A subnet is not public because of its name. It is public because of its **route 
 
 Plus the firewall in the machine itself, and a program that listens.
 
+**The public address has changed overnight.** An automatic address belongs to you only as long as the machine runs. Stop it, and the address goes back and later belongs to **another customer**. For a name in the DNS, use a reserved address (Elastic IP) or the name of the load balancer. And delete old DNS records, otherwise your name leads to a stranger.
+
 ### Security group and network ACL
 
 | | **Security group** | **Network ACL** |
@@ -276,6 +282,8 @@ d -- h
 | **Direct Connect** and similar | Own line to the provider | Weeks to months, constant latency. **Not encrypted by itself.** A VPN as a reserve |
 | **Private endpoint** (PrivateLink) | A service gets a private address in your subnet | Reach storage or databases without the internet |
 
+**The tunnel is up, BGP is up, and no answer comes back.** Look at the **route table of the subnet** in the cloud. It needs a line "office network: VPN gateway". You can write it by hand, or switch on **route propagation**, so that the routes from BGP appear there. Without it, the answers follow `0.0.0.0/0` to the NAT gateway.
+
 **Same addresses on both sides?** After buying another company, both have 10.0.0.0/16. For now: NAT on both sides (each sees the other one under a different range), or only single services over a private endpoint. In the long run: give one side new addresses.
 
 How many peerings for 10 VPCs with each other? 10 × 9 / 2 = 45. That is why there is the transit gateway.
@@ -301,6 +309,10 @@ The health check comes from the balancer: its security group or address must be 
 - **Flow logs:** who talked to whom, allowed or not. The first tool for faults.
 - **Metadata address `169.254.169.254`:** each machine asks here for its own data and access keys. Attackers love it: they make **your web server** fetch this internal address and show the answer (**SSRF**, server-side request forgery). Use only version 2 (IMDSv2) with a token.
 - **DNS:** the resolver is at the second address of the VPC (`10.20.0.2`) or `169.254.169.253`. **Private hosted zones** answer only inside.
+
+**Is it perhaps the provider?** Before you search for hours, look at the status page of the provider and at the health messages in your own account, for your region and zone.
+
+**No keys in the program.** Somebody writes the access key into the code, the code lands on GitHub, and an hour later strangers calculate on your bill. Give the machine a **role** instead (instance role, managed identity), with only the rights that it needs. The program then gets short-lived keys by itself. If a key is already public: revoke it at once.
 
 Read a flow log:
 
@@ -362,11 +374,24 @@ resource "aws_security_group" "web" {
 
 A `resource` has a type and a name, by which the others refer to it (`aws_vpc.shop.id`). First the network, then a subnet in one zone, the door, a route table with a default route to the door, **the connection of table and subnet** (often forgotten), and a security group: 443 in, everything out (`-1` = every protocol). `terraform plan` shows what would change, `terraform apply` does it. More on [automation](/networking/40-automation/).
 
+**Read the plan before you say yes.** `terraform plan` marks each line:
+
+| Sign | Means |
+| --- | --- |
+| `+` | New |
+| `~` | Changed, stays alive |
+| `-` | Deleted |
+| `-/+` | **Deleted and built anew** (`forces replacement`). An outage! |
+
+Example: you make a subnet larger, and the plan says `-/+`. Then build a second, larger subnet, move the machines, and delete the old one last.
+
 `enable_dns_hostnames`: machines with a public address also get a public DNS name. `from_port` and `to_port`: first and last port of a range. 0 together with protocol `-1` means all.
 
 ### What it costs
 
 Traffic **in** is usually free. **Out to the internet, between regions and between zones costs money.** NAT gateways cost per hour and per GB. Public IPv4 addresses cost, too. A chatty application over three zones can have a surprising bill.
+
+**Whose machine is this?** Give each thing **tags** (labels): `owner=web-team`, `env=test`. Then you can divide the bill, find the person, and say to a program "switch off everything with `env=test` at 8 in the evening".
 
 ## Worked example
 

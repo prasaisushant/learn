@@ -169,11 +169,21 @@ Always make this table first. The rules are then only a translation. The most im
 | **UTM** (unified threat management) | One box with everything for small companies: firewall, virus filter, spam filter, VPN | |
 | **Host firewall** | On the computer itself | ufw, Windows Defender Firewall |
 
+**Two attacks that a WAF should know.** SQL injection you have just seen. **XSS** (cross-site scripting): somebody hides a script in a page, for example in a comment, and it runs in the browser of each visitor. But the real repair is **in the program**: check all input, and never glue it into a database command (**parameterised queries**). The WAF is only a second net.
+
+**What does a firewall do with fragments?** Only the first piece of a cut packet has the port numbers. A stateful firewall puts the pieces together, or remembers which ones belong together, and decides about the **whole** packet. A simple filter cannot judge the later pieces.
+
 **Why look at the program?** Nearly everything today runs over port 443: the bank, video calls, file sharing, malware. So the port says nothing any more. An NGFW recognises the **application** itself and can say: Teams yes, foreign file sharing no.
+
+**An NGFW needs a moment.** From the first SYN, it cannot see which program this is. So it must let the TCP handshake and the first data through, and decides then. In its log you see `incomplete` or `unknown` until that point. So write both into the rule: the application **and** its usual ports. Then a SYN to a strange port is dropped at once.
+
+**Rules for people, and one address for all:** the firewall learns "Anna is at 10.1.20.7" from the login. On a server where 30 people work by remote desktop, all have the **same** address, and the last login counts for everybody. An agent on this server helps: it gives each person an own range of source ports.
 
 **Look into TLS:** for this, the firewall opens the encryption with an own certificate (**TLS inspection**). Make exceptions: banks and health pages (private life, law), and apps with [pinning](/networking/28-certificates/), which stop working.
 
 **UTM, the other side:** one box for everything is one point of failure. And if you switch on all functions, it becomes much slower than on the data sheet.
+
+**Read the right line of the data sheet.** "Firewall throughput 20 Gbit/s" is for simple filtering. For IPsec, there is another, much smaller number, because encryption is work. If the box is for VPN, choose it by the VPN number.
 
 **Routed or transparent?** Normally a firewall is a router: it has an address in each network. A **transparent** firewall works like a switch (layer 2): the same network on both sides, no change of addresses, nobody sees it. It must be the **only** way between the two sides. A second cable past it bypasses the protection and makes a loop.
 
@@ -202,6 +212,8 @@ Change it: *Settings*, *Network & internet*, your network, *Private* or *Public*
    ```
 
    First line: is it on, for each profile? Second: the new rule: incoming, TCP, own port 5500, only in these profiles, only from this network, allow. Third: switch the rule off again without deleting it.
+
+**An allow rule and a block rule fit both?** On Windows, **block wins**. The order in which you made the rules does not matter. So a forgotten block rule beats every new allow rule.
 
 **Never switch the whole firewall off** "because the program does not work". Then every service of the computer is open. If you must know whether the firewall is the cause, switch it off for **one minute** with `Set-NetFirewallProfile -Profile Private -Enabled False`, test, and back with `True`. (Windows parts: not run by us.)
 
@@ -294,6 +306,7 @@ The memory has consequences:
 - **The way there and the way back must go through the same firewall.** If the answer takes another way (asymmetric routing), the second firewall sees an answer without a question: `invalid`, drop.
 - **A new rule does not end old connections.** They still have their entry. For this: `conntrack -D -s ADDRESS`.
 - **Quiet connections** are forgotten after a while. Then the database connection "hangs" in the morning. Keepalives help.
+  Other cures: a longer time limit for exactly this rule. Or the program tests its stored connections before it uses them. Or the firewall sends an RST when it forgets, so that both sides notice it.
 - The table can be full: `nf_conntrack: table full, dropping packet`.
 
 ### Order
@@ -371,6 +384,8 @@ Why the place? A standard list knows only the source. Near the source, it would 
 
 **Wildcard mask:** the opposite of the subnet mask. `0` = must be equal, `255` = does not matter. Calculate: 255.255.255.255 minus the mask.
 
+**Really, the mask is read bit by bit.** A bit 0 = must be equal. A bit 1 = does not matter. So there may be gaps. Example: `10.0.1.0 0.0.254.255`. 254 is `11111110`, so in the third number only the **last** bit is checked. In 1, this bit is 1. So the line fits all **odd** networks: 10.0.1.x, 10.0.3.x, 10.0.5.x.
+
 | Network | Wildcard |
 | --- | --- |
 | `/24` | `0.0.0.255` |
@@ -417,8 +432,13 @@ interface GigabitEthernet0/1
 | `permit tcp SOURCE [port] DESTINATION [port]` | **Source first.** The port stands behind the address it belongs to |
 | `eq 5432` | Equal. Also `gt` (greater), `lt` (less), `neq` (not), `range 8000 8100` |
 | `established` | Only packets with ACK or RST: an approximation of "answer". Not a real memory |
+| `fragments` | Only the later pieces of cut packets. They have no ports, so a line with `eq` does not see them, and a following `permit ip any any` lets them through. `deny ip any host 10.1.1.5 fragments` stops them |
 | `log` | Report matches |
 | `in` / `out` | **Seen from the router:** in = the packet comes from the cable into the router |
+
+**Do not forget DHCP.** An access list `in` at a network with PCs says `permit ip 10.1.30.0 0.0.0.255 any`. A new PC has no address yet and sends from **0.0.0.0**. The line does not fit, and the invisible `deny` at the end throws the Discover away. So write before it: `permit udp any eq bootpc any eq bootps` (from port 68 to port 67).
+
+**Be careful with `log`.** For each match, the device writes a message with sender, target, port and number. The processor must do this work. On a busy `permit` line, it makes the device slow and buries the important messages. Use it at `deny` lines, or only for a short time.
 
 **No free number between two lines?** `ip access-list resequence HR 10 10` gives new numbers to list HR: start at 10, in steps of 10.
 

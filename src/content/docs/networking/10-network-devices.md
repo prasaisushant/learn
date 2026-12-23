@@ -145,6 +145,15 @@ This explains two strange observations: a router can answer your `ping` slowly a
 
 **Protect the processor (CoPP).** Everything that is addressed to the router itself goes to the control plane: ping, SSH, routing protocols. A flood of it can kill the router, and an access list only says yes or no. **Control plane policing** limits *how many packets per second* may reach the processor, by class: routing protocols protected, SSH and SNMP (the protocol for monitoring devices, [Time, logs and monitoring](/networking/24-monitoring/)) moderate, ping and the rest very little.
 
+**How much can a router or firewall really do?** Its limit is not bits but **packets per second** (pps), because every packet costs the same work: read the header, look up the way, remember the connection. Compare one line of 1 Gbit/s:
+
+| Packets | Per second |
+| --- | --- |
+| As small as possible (84 bytes on the cable) | 1,488,000 |
+| Large (1500 bytes, 1538 on the cable) | 81,000 |
+
+The data sheet is measured with large packets. Voice, DNS and attacks use small ones. So a "10 Gbit/s" firewall can be full at a small part of this, above all when it also inspects the content.
+
 **When the control plane restarts:** normally the neighbours notice the silence and remove all routes through this router. With **graceful restart**, they are told: "I will be back soon." They keep the routes for a while, and the data plane goes on forwarding.
 
 ## In depth
@@ -159,6 +168,8 @@ This explains two strange observations: a router can answer your `ping` slowly a
 | **Web page** | HTTPS | Small devices, wireless controllers |
 | **API** | NETCONF, RESTCONF: programs instead of people | [Automation](/networking/40-automation/) |
 | **Controller, cloud** | One page for all devices. The devices fetch their configuration | Many devices |
+
+**The web page of a Cisco device:** switch the unencrypted one off with `no ip http server`. If you need a web page at all: `ip http secure-server` (HTTPS), and `ip http authentication local` (users from the local list).
 
 **"9600 8N1" in plain words:** 9600 signals per second (**baud**), 8 bits per character, no check bit (**parity**), and a pause of one bit after each character (**stop bit**). Both sides must agree, otherwise you see strange characters. A program for it: PuTTY on Windows (choose "Serial" and the COM port), `screen /dev/ttyUSB0 9600` on Linux, and on macOS the same with another device name.
 
@@ -472,6 +483,16 @@ R1# copy running-config startup-config
 | `exec-timeout 10 0` | Log out after 10 minutes and 0 seconds without a key. `0 0` means never: nice in a lab, dangerous in production |
 | `logging synchronous` | Messages do not tear apart the line that you type |
 
+**`password` alone does nothing.** On a line, you need two commands: `password X` sets the password, and **`login`** makes the device ask for it:
+
+```text
+R1(config)# line console 0
+R1(config-line)# password Kaffee-77
+R1(config-line)# login
+```
+
+`login local` in place of `login` asks for a **user name and password** from the local list, which is better, because then you see who was there.
+
 And level **0**? Almost nothing: `enable`, `disable`, `exit`, `help`, `logout`.
 
 **More protection for the login:**
@@ -481,6 +502,8 @@ And level **0**? Almost nothing: `enable`, `disable`, `exit`, `help`, `logout`.
 | `security passwords min-length 12` | New passwords need at least 12 characters |
 | `login block-for 120 attempts 3 within 60` | Three wrong logins within 60 seconds: nobody can log in over the network for 120 seconds (the console still works). Slows guessing down. So that an attacker cannot lock **you** out on purpose: `login quiet-mode access-class NAME` lets your management network in, also in this time |
 | `show users`, `clear line vty 2` | Who is logged in? End session 2 |
+
+**`show users` shows two numbers.** For example `3 vty 1`: the first is the number among **all** lines, the second the number among the vty lines. To end this session, type `clear line vty 1` **or** `clear line 3`. Mix them up, and you throw out somebody else.
 
 **All lines busy?** A device has only a limited number of `vty` lines. Use a shorter `exec-timeout`, configure more lines, and reserve the last one with a strict access list for emergencies.
 
@@ -579,6 +602,8 @@ R1(config-line)# login authentication VTY-LOGIN
 - `show aaa servers`: is the server `UP`? How many requests, answers and **timeouts**? Only timeouts: address, port, key or firewall.
 - `debug aaa authentication` shows each step. Only for a short time.
 
+**The first AAA server is dead, and everything becomes slow.** The device asks it each time, waits until the timeout ends, and only then asks the second one. With TACACS+, this can happen at **every command**. Cures: a shorter timeout, a **dead time** (leave a dead server out for some minutes), or change the order until it is repaired.
+
 The words after `default` are tried in order: first TACACS+. `local` is used only if **no server answers**, not if the server says no. For RADIUS: `radius server NAME`, `address ipv4 10.0.99.10 auth-port 1812 acct-port 1813`, `group radius`.
 
 | Task | Command |
@@ -595,6 +620,10 @@ The words after `default` are tried in order: first TACACS+. `local` is used onl
 | Messages on an SSH line | `terminal monitor` |
 | Configuration from another mode | `do show ip route` |
 | Delete the saved configuration | `write erase`, on switches also `delete flash:vlan.dat` (the VLANs are stored there, and an old switch would bring them into your network). Then `reload`, and do not save when it asks |
+
+**Why did it restart?** `show version` has the line `Last reload reason`. `PowerOn`: the power was gone and came back. `Reload Command`: somebody did it. A text with an error or crash: the software. If the uptime is short, the device itself was away, and not only the line. Then look at the plug, the UPS and the uptime of the neighbours.
+
+**Several lines with `boot system`** are tried from top to bottom. If the first file is missing, the next one is taken. If none fits, the device takes the first image that it finds in the flash. Check with `show boot` **before** the restart.
 
 **The filters behind `|`:** `section ospf` shows the whole block, `include WORD` only lines with the word, `exclude WORD` only lines **without** it (`show ip interface brief | exclude unassigned`), and `begin WORD` everything from the first hit on.
 
@@ -648,6 +677,8 @@ Junos works differently in one point: you change a **candidate**, compare it (`s
 5. Log in to the neighbours and repeat steps 2 to 4, until no new device appears.
 6. `show running-config`: descriptions, and strange things. You find `transport input telnet` and a user `test`. Both go on your list.
 7. Compare running and startup configuration. On one router there is a difference that nobody can explain. **Do not save and do not restart** before you know why.
+
+**For the maker, you need the serial number.** `show inventory` lists it with the product number, for the chassis, the power supplies and the modules. Without it, you get no spare part from a support contract.
 
 Result: a plan, a list of versions, and three risks, without touching a cable.
 

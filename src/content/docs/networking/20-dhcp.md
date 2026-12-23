@@ -235,6 +235,8 @@ The address is only borrowed. The three times, here for one hour:
 
 A consequence: if the DHCP server dies, **nobody notices at first**. Computers with a lease go on working for at least half of the lease time. Only new ones and restarted ones have a problem. This is the reason why "it works for ten, but not for twenty".
 
+**The port gets another VLAN, but the PC keeps the old address.** The link never went down, so the PC noticed nothing. It keeps the lease of the old network, and nothing works. Switch the port off and on (`shutdown`, `no shutdown`), pull the cable for a moment, or type `ipconfig /release` and `/renew`.
+
 **How long should a lease be?** Office with fixed computers: 8 days. Guests, cafés, meetings: 1 hour.
 
 **Before you change the network,** set the lease to a few minutes, and do it **early enough**: a client hears of the new time only when it asks again, after half of the **old** lease. With 8 days, this is at least 4 days before, better 8. Then all computers get the new values quickly.
@@ -258,9 +260,12 @@ If the client gets no answer at all, Windows and macOS give themselves an addres
 | 54 | Which server |
 | 60 | Kind of client |
 | **66, 67** | Server and file for starting from the network (PXE) |
+| **150** | Address of the TFTP server for Cisco phones (a list is possible). 66 does the same with one name |
 | 82 | Added by a switch or relay: **on which port** the client sits |
 | 121 | More static routes |
 | **150** | TFTP server for Cisco phones |
+
+**What an IP phone does after you plug it in:** (1) power by PoE. (2) The number of the voice VLAN, by CDP or LLDP-MED. (3) Address and gateway by DHCP, in the voice VLAN. (4) Option 150 or 66: where is the TFTP server? (5) Load the configuration file there. (6) Register at the telephone server. If it stops, the last step on its display tells you where to look.
 
 **Option 43 for Cisco access points** is written in hexadecimal: `f1` (kind), length in bytes, then the addresses of the controllers. For 192.168.10.5: `f1 04 c0a80a05`, so `option 43 hex f104.c0a8.0a05`. For two controllers the length is `08`.
 
@@ -280,6 +285,8 @@ A **scope** is the configuration for one network. It contains the **range** (poo
 **Reservation or typing the address into the device?** A reservation is better: all addresses are in one place, you see them all, and you can change them all. Type fixed addresses only into devices that must work without DHCP: routers, switches, the DHCP server itself, DNS servers.
 
 **Phones with changing MAC addresses.** For the DHCP server, a new MAC is a new client. So the pool runs empty faster, and reservations, MAC filters and logs no longer fit. Cures: short leases or a larger pool for Wi-Fi, switch the changing off for the company network (device management), and recognize persons by 802.1X, not by MAC.
+
+**A dock has its own MAC address.** A laptop at a USB-C dock appears with the address of the **dock**. So the reservation belongs to the desk and not to the laptop, and port security sees the dock. Some laptops can lend their own address to the dock (**MAC address pass-through**, a setting in the BIOS). Better for access rules: 802.1X in place of lists of MAC addresses.
 
 **The name leads to the wrong PC.** DHCP gave 10.1.0.57 to another PC, but DNS still says "anna-pc is 10.1.0.57". Prove it: compare `nslookup anna-pc` (it asks DNS for the address of this name, more on the next page) with `ipconfig` on her PC. Cure: let the PC or the DHCP server write the names into DNS by itself (**dynamic updates**; on Windows, `ipconfig /registerdns` does it at once), and let the DNS server throw away old entries (**scavenging**). For a device that must always be found, make a reservation.
 
@@ -341,6 +348,8 @@ A broadcast ends at the router. So without help, you would need a DHCP server in
 3. The server looks at giaddr: "10.1.0.1. So the client sits in 10.1.0.0/24." It picks an address from **this** scope.
 4. The server answers to the relay, and the relay gives it to the client.
 
+**What must the firewall allow between relay and server?** For the relay: UDP from its address, port 67, to the server, port 67, and back. For the renewals later, the PCs talk to the server directly: UDP from the client networks, port 68, to the server, port 67, and back. If the second rule is missing, everything works at first and fails after half of the lease time.
+
 On the side of the server, the same Discover looks like this:
 
 ```text
@@ -348,6 +357,10 @@ On the side of the server, the same Discover looks like this:
 ```
 
 **giaddr is the key.** One server can serve 500 VLANs, because this field says which one asks. If the server has no scope for this network, it stays silent. The server also needs a **route back** to the network of the relay.
+
+**Two subnets on one interface:** the relay always writes the **primary** address into giaddr. So the server never uses the scope for the second subnet. Cures: `ip dhcp smart-relay` on the Cisco device (after some tries without an answer, it takes the second address), or join both scopes on the server (**superscope** on Windows, **shared network** elsewhere). Best is one larger subnet or a new VLAN.
+
+**Two gateways with HSRP or VRRP:** put `ip helper-address` on **both**. Both hear the broadcast, and both pass it on with their own real address. So the server sees each Discover twice. This is normal. It recognises the client and offers one address. As gateway, the scope gives the **virtual** address.
 
 ### Two servers
 
@@ -389,8 +402,12 @@ From [IPv6](/networking/13-ipv6/) you know: a computer can build its address its
 | --- | --- | --- |
 | Windows | `ipconfig /all` (lines "DHCP Enabled", "DHCP Server", "Lease Obtained") | `ipconfig /release`, `ipconfig /renew` |
 | Linux with networkd | `networkctl status eth0`, `ip addr` (`dynamic`, `valid_lft` = remaining seconds) | `sudo networkctl renew eth0` |
-| Linux with NetworkManager | `nmcli device show eth0` | `sudo nmcli device reapply eth0` |
+| Linux with NetworkManager | `nmcli device show eth0` | `sudo nmcli connection up NAME` |
 | macOS | `ipconfig getpacket en0` | `sudo ipconfig set en0 DHCP` |
+
+`NAME` is the name of the connection, from `nmcli connection show`. `up` starts it again completely, with a new DHCP request, and works over SSH, too. `nmcli device reapply` is **not** enough: it takes over changed settings, but does not ask the DHCP server again.
+
+The classic program `dhclient`, where it is still installed: `sudo dhclient -r eth0` gives the address back, and `sudo dhclient eth0` asks for a new one.
 
 ### On Cisco devices
 
@@ -422,6 +439,8 @@ R1(dhcp-config)# default-router 10.1.0.1
 `client-identifier` is `01` (Ethernet) and then the MAC address 0050.56ab.cdef, shifted by the `01`. For devices that send no identifier: `hardware-address 0050.56ab.cdef`.
 
 **As relay:** on the interface **where the clients are**, not on the one to the server.
+
+**`no service dhcp` switches off more than you think:** the DHCP server of the device **and** the relay. Then `ip helper-address` stands in the configuration and does nothing. `service dhcp` (normally on) brings both back.
 
 ```text
 R1(config)# interface vlan 10

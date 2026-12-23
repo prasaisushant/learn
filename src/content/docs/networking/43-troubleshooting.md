@@ -272,6 +272,8 @@ curl -v https://www.example.com
 | `certificate has expired`, `no alternative certificate subject name` | TLS | Certificate, clock |
 | `502`, `503`, `504` | The proxy is alive, the server behind it is not | Backend |
 
+**`(DUP!)` in the answer of ping** means: more than one answer came to the same question. Causes: a loop or a faulty bundle, two devices with the same IP address, or you have pinged a broadcast or multicast address.
+
 ### The commands on every system
 
 | Task | Linux | Windows | macOS |
@@ -311,6 +313,14 @@ Three traps in this table. On Windows, the number of pings is **`-n`**; on Linux
 - **Network reset** in the settings: throws all network settings away. Last resort.
 - **Network profile:** Windows sorts each network as **public**, **private** or **domain**. This chooses the rules of the [firewall](/networking/30-firewalls-and-acls/), and whether others can see your computer. **Wrongly public:** the internet works, but shares and printers do not, and nobody can ping this computer. Change it: *Settings*, *Network & internet*, click on the connection, *Private network*. In PowerShell: `Get-NetConnectionProfile`.
 - **Metered connection** (same place): Windows holds back big downloads, such as updates and cloud copies. Right for a phone hotspot. Set by mistake at home, updates never come.
+
+**More for Windows:**
+
+- **"No internet", but web pages open?** Windows decides this with its own small test (**NCSI**): it asks for the name `www.msftconnecttest.com` and fetches a small file there by HTTP. If a firewall or proxy blocks this one page, the symbol is wrong. Allow the name in DNS and HTTP.
+- **A short name works in the office, but not at home?** Windows adds an ending to short names: `printer` becomes `printer.example.com`. The ending comes from the domain membership or by DHCP (option 15). `ipconfig /all` shows it in the lines `Primary Dns Suffix` and `DNS Suffix Search List`.
+- **Before a network reset, write things down.** It removes all network adapters, installs them again and restarts the PC. Wi-Fi passwords, fixed addresses, proxy and VPN settings are gone afterwards.
+
+**On Linux, prefer one of two connections** for ever: `sudo nmcli connection modify NAME ipv4.route-metric 50`, then `sudo nmcli connection up NAME`. The smaller number wins. In a Netplan file, it is `dhcp4-overrides:` with `route-metric: 50` below it.
 
 ### The commands on Cisco
 
@@ -417,6 +427,8 @@ Stop a running command: **Ctrl+Shift+6**.
 | Problems beside the lift or lamps | Electromagnetic interference (EMI) | Shielded cable, other way, fibre |
 | Cable in the ceiling melts or smokes in a fire test | Not **plenum** rated | Plenum cable in air spaces |
 
+**Large packets are lost more often than small ones, but none always?** That is a bad cable, fibre or optic. A long frame has more bits that can break. An MTU fault looks different: everything up to a certain size passes, and everything above it **never**.
+
 **The laptop loses its network after each pause?** On Windows, open the *Device Manager*, your network card, tab *Power Management*, and clear "Allow the computer to turn off this device to save power". In the tab *Driver*, you can update the driver, or go back to the old one if the trouble began after an update.
 
 **How is it on Linux?** `ip -s link show eth0` shows errors and drops, `sudo ethtool eth0` speed and duplex, `sudo ethtool -S eth0` all counters of the card, `sudo ethtool -m eth0` the light level of a transceiver. Counters count since the start. So look **twice**: does it rise **now**?
@@ -426,6 +438,7 @@ Stop a running command: **Ctrl+Shift+6**.
 | Symptom | Probable cause | Cure |
 | --- | --- | --- |
 | Slow in one room | Weak signal (worse than -70 dBm), walls | Another access point |
+| **No** networks in the list at all | Airplane mode, the wireless key or switch, a disabled adapter, a missing driver | Check them in **this** order. Airplane mode (aeroplane symbol) switches all radios off, and it is the most frequent cause |
 | Slow for everybody in the evening | Channel overcrowded, neighbours | 5 or 6 GHz; on 2.4 GHz only 1, 6, 11 |
 | Connection breaks when walking | Roaming: too little or too much overlap, different SSID or password | 15 to 20% overlap, same settings |
 | Stays with a far access point ("sticky client") | Transmit power too high | Lower the power |

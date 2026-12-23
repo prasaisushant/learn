@@ -335,6 +335,7 @@ One riddle: to reach ns1.shop.example, you need its address. But for this addres
 Some rules around them:
 
 - **MX: the smaller number wins.** 10 before 20. The one with 20 is the **backup**: it is used only if the first one cannot be reached. Two with the same number share the mails. The MX must point to a **name** with an A record, not to an address and not to a CNAME.
+  How exactly? The sender takes one of the two at random. If it does not answer, he tries the other one.
 - **A CNAME stands alone.** Beside a CNAME, no other record with the same name may exist. The top of the zone (`shop.example` itself, written `@`) always has NS and SOA. So **no CNAME at the top**. Many providers have their own trick for it (ALIAS, ANAME, "CNAME flattening").
 - **Several A records** for one name: all are given out, in changing order (**round robin**). A simple spreading of the load. But DNS does not notice when one of them is dead.
 - **SRV** `10 60 389 web1`: priority (smaller first), weight (share among equal ones), port, host. Active Directory and phones find their servers with it.

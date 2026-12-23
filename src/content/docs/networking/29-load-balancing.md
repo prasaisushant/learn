@@ -202,6 +202,8 @@ Port 80 is layer 7, and HAProxy writes the header `X-Forwarded-For` (`option for
 | Least response time | Who answers the fastest? | Careful: a broken server answers errors **very** fast |
 | Random of two | Take two at random, choose the better | Very many balancers |
 
+**A fresh server and "least connections" is a dangerous pair.** The server has just started and has 0 connections. So it gets **all** new ones at once and falls over. **Slow start** (warm-up) gives it its share only step by step, for example over 60 seconds.
+
 If a hash is used and a server disappears, a simple calculation would move almost all clients. **Consistent hashing** moves only those of the missing server. In numbers: from 4 to 5 servers, `hash modulo` gives about 80 % of the clients another server, and all caches begin cold. With consistent hashing, it is about 20 %.
 
 ### Health checks: the heart of it
@@ -260,6 +262,18 @@ Server web/web2 is DOWN, reason: Layer7 wrong status, code: 500, info: "Internal
 ```
 
 Name of the backend and of the server, reason, code, duration, how many are left, and what happened to the running requests.
+
+**nginx can do this, too** (typical form, not run by us):
+
+```text
+upstream web {
+    server 10.3.0.11 weight=2;
+    server 10.3.0.12 max_fails=3 fail_timeout=30s;
+    server 10.3.0.13 backup;
+}
+```
+
+`weight=2`: twice as many requests. `max_fails=3 fail_timeout=30s`: after three failed tries within 30 seconds, leave this server out for 30 seconds. `backup`: use it only when all the others are down. Below, in the `location`, stands `proxy_pass http://web;`.
 
 **What should `/health` test?** This is a question for experts.
 
@@ -386,6 +400,12 @@ It is now the single point of failure. So two of them:
 **DNS does not see the user.** It sees the resolver that asks for him. If an office in Nairobi uses a resolver in Frankfurt, it gets the servers in Frankfurt. Cures: a resolver near the users, or one that sends a part of the user's address along (**EDNS Client Subnet**: a better choice, but less privacy, and the cache helps less), or a CDN with anycast.
 
 **Why is nearly nothing in the cache?** The CDN stores each copy under a name, the **cache key**: normally host, path and the whole text behind the `?`. So `/shoes?utm_source=mail` and `/shoes?utm_source=ad` are two different things, and each is fetched again, although the page is the same. Tell the CDN to ignore such words.
+
+**How good is the cache?** The **hit ratio** is the share of requests that the CDN answers itself. Your own server gets the rest: requests × (1 − hit ratio). Now look closely: the ratio falls from 94 % to 88 %. This sounds like little. But the rest grows from 6 % to 12 %, so your server has **twice** the work.
+
+**The page is changed, but people see the old one.** Delete the stored copy at all places at once (**purge** or invalidate). The next request fetches the new page.
+
+**One address, two languages:** the header `Vary: Accept-Language` in the answer tells the cache: "keep one copy for **each** value of this request header". Without it, a visitor from Spain gets the German page that somebody else asked for before.
 
 **When a CDN does not help much:** a shopping basket, an account page, a live price. These are different for each user, so they cannot be stored.
 

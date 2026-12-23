@@ -149,6 +149,8 @@ flowchart LR
 | **Jitter** | How much the latency varies | ms |
 | **Loss** | Share of packets that never arrive | % |
 
+**The slowest line decides.** The way from you to the server has five lines: 1000, 10000, 100, 10000 and 1000 Mbit/s. You never get more than **100**. A faster line at another place does not help. The narrow place is called the **bottleneck**.
+
 **Bits and bytes:** lines are sold in **bits** per second (Mbit/s, small b). Files and `curl` count **bytes** (MB/s, big B). Divide by 8: 100 Mbit/s = 12.5 MB/s. Many "slow" lines are only this mistake.
 
 From 100 Mbit/s, about 94 to 95 Mbit/s arrive for your data. The rest is the Ethernet frame, IP and TCP headers.
@@ -410,11 +412,15 @@ Three remedies, the best first:
    In words: `table ip m` is a container with the name m. `chain ... hook forward` is a list of rules for traffic that passes **through** this router, and `priority mangle` means: early, before the normal filters. (More on the page [Firewalls and access lists](/networking/30-firewalls-and-acls/).) The rule: in packets with SYN, set the option "maximum segment size" to what fits the MTU of the route.
 3. Set a smaller MTU on the computers themselves.
 
+**Quick help at a Linux server:** `sudo sysctl -w net.ipv4.tcp_mtu_probing=1`. If large segments are lost again and again, TCP itself tries smaller ones and watches whether they are confirmed. So it needs no ICMP message.
+
 **Why not simply cut the packets?** (Fragmentation) Each piece gets an own header of 20 bytes. A packet of 4000 bytes over MTU 1500 becomes 1500, 1500 and 1040 bytes ([the fields](/networking/02-layers/)). Disadvantages:
 
 - One lost piece makes the **whole** packet useless.
 - Only the **first** piece contains the port numbers. Firewalls, NAT and load balancers do not know what to do with the others, and many drop them.
 - Cutting and joining costs time and memory.
+
+Say it in one sentence, because exams ask it: **only the first fragment has the TCP or UDP header**, so a filter for ports can judge only the first one.
 
 On Cisco: `ip tcp adjust-mss 1360` on the interface.
 

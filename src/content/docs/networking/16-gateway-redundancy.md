@@ -159,6 +159,8 @@ Real routers do it more cleverly: they use a **virtual MAC address** that moves 
 | HSRP version 2 | `00:00:0c:9f:fX:XX` | `00:00:0c:9f:f0:0a` |
 | GLBP | `00:07:b4:00:XX:YY` | YY: the number of the router in the group |
 
+**Traceroute shows another address than the gateway?** Your PC has 10.1.0.1 as gateway, but the first line shows 10.1.0.2. This is normal. A router sends "time exceeded" from its **own real** address. So you even see which of the two is active.
+
 If you see such an address in an ARP table, you know: here is a virtual gateway.
 
 ### Preemption: should the old one come back?
@@ -207,6 +209,8 @@ $ on pc arping -c 2 -I eth0 10.1.0.1
 
 Often everything still works "somehow", because both routers know the way. It becomes ugly with firewalls: each one knows only half of the connections.
 
+**For two firewalls, one heartbeat cable is not enough.** If this one cable breaks, both believe that the other is dead. Take two independent ones, or a second heartbeat over another interface. Some products also use a **witness**: a third place that both can ask.
+
 ### The three protocols
 
 | | VRRP | HSRP | GLBP |
@@ -224,6 +228,8 @@ Often everything still works "somehow", because both routers know the way. It be
 **Why not take 200 ms everywhere?** The change gets fast, but also nervous. If the processor is busy or a few Hellos are lost, the replacement believes "he is dead" and takes over, and a moment later gives back. 1 s and 3 s are a good middle. For more speed, take [BFD](/networking/15-ospf/).
 
 **Use both routers:** in VLAN 10, r1 is active, in VLAN 20, r2. Each is the replacement for the other. Remember [spanning tree](/networking/12-loops-and-bundles/): the root of a VLAN should be the active gateway of this VLAN, or traffic takes a detour. (Two switches that act as one with MLAG or vPC are an exception: both forward packets for the virtual MAC, active or not. So nothing has to cross the line between them.)
+
+**A trap with two gateways: the flooded VLAN.** The PCs send to r1, but the answers from outside come back over r2. The switch at r2 never sees a frame from the PC, so its MAC table forgets the port after 300 seconds. The ARP table of r2 remembers the MAC address for 4 hours. So each answer goes out to **all** ports of the VLAN. You notice it as high load at ports that should be quiet. Cures: `arp timeout 300` on the VLAN interface of both routers, or keep MAC addresses longer (`mac address-table aging-time 14400`), or let both directions go over the same router.
 
 **IPv6:** VRRP version 3 and HSRP version 2 can do it. Without them, IPv6 can also use several router advertisements with different preference, but the change is slower. With HSRP, the virtual address is link-local (`standby version 2`, `standby 1 ipv6 autoconfig`), and the active router announces it in its router advertisements.
 

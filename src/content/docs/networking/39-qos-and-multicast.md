@@ -188,6 +188,10 @@ In the IP header, there are 6 bits for the class: **DSCP**, values 0 to 63.
 | **CS0** / best effort | **0** | Everything else |
 | LE, earlier CS1 | 1, 8 | Backup: only if there is space |
 
+**Why is the signalling not in the queue for voice?** SIP messages are few. They may wait some milliseconds, but they must **arrive**. So a small guaranteed share is enough. If you forget them, something strange happens on a full line: running calls sound perfect, but new ones start late or not at all, and phones lose their registration.
+
+**The last class** (CS1 or LE) is often called **scavenger**: it eats only what the others leave. For updates, large copies and file sharing.
+
 **AFxy:** x = class (4 is best), y = how early it is dropped (3 first). Value = 8x + 2y. AF41 = 8·4 + 2·1 = 34.
 
 At layer 2, there are 3 bits in the VLAN tag: **CoS** (802.1p), 0 to 7, voice 5. In wireless: **WMM** with four classes. From best to worst: **voice, video, best effort, background**. The access point chooses the class from the DSCP mark. If this translation is wrong, voice flies as normal data.
@@ -238,6 +242,10 @@ What if the queue is full? **Tail drop:** everything new is thrown away. **WRED:
 | Typical | You, towards the provider | The provider, towards you |
 
 **A policer with three colours:** up to the agreed speed (**CIR**): green, goes through. Up to the peak (**PIR**): yellow, goes through with a lower mark, for example AF32 in place of AF31, and is dropped first in the next jam. Above that: red, dropped.
+
+**You pay for 100 Mbit/s and get 30.** The policer may be too strict with short bursts. Think of a **bucket with tokens**. Each byte costs one token. The bucket fills with the agreed speed (CIR), and holds at most the burst size (Bc). TCP sends in bursts at the full speed of the cable. A small bucket is empty at once, the rest of the burst is dropped, and TCP slows down. On a long line, it needs long to recover.
+
+How long does the bucket last? Bc × 8 / (speed of the cable − CIR). Example: 100,000 bytes, cable 1000 Mbit/s, CIR 100: 800,000 / 900,000,000 = less than **1 millisecond**. The cures: ask for a larger burst (about speed × round trip time), or **shape** on your side, so that no bursts arrive there.
 
 **How does a shaper make 10 Mbit/s on a port with 100?** It cannot send slower, only **in portions**: 0.4 ms at full speed, then 3.6 ms silence. One portion is called **Bc**, one round **Tc**: Tc = Bc / CIR, here 40,000 bits / 10,000,000 = 4 ms. Smaller portions are better for voice, because it waits shorter.
 
@@ -364,6 +372,8 @@ interface GigabitEthernet0/0
 
 `show policy-map interface GigabitEthernet0/0`: per class packets, bytes, drops, queue. Other words: `bandwidth percent 30` (guaranteed), `police 10000000` (hard limit), `random-detect` (WRED), `set dscp ef` (mark). On switches with IP phones: `auto qos voip cisco-phone` on the port, it makes everything at once. Or only `trust device cisco-phone` (Catalyst 9000; on very old switches `mls qos trust device cisco-phone`).
 
+**Percent of what?** `bandwidth percent 30` means 30 % of the whole line. `bandwidth remaining percent 50` means half of what is **left** after the priority class. Example: 100 Mbit/s, 20 % priority. 80 are left, and half of it is **40 Mbit/s**.
+
 **Marking looks like this.** It is done early, where the packets come in:
 
 ```text
@@ -433,6 +443,8 @@ $ ip maddr show dev eth0
 | **IGMPv2** | Plus **"I leave"**. The router then asks: "Does anybody else want it?" Only if nobody answers does it stop the stream |
 | **IGMPv3** | Plus "only from **this sender**". Needed for SSM. (IPv6: MLDv2) |
 
+**Where does the question go?** "Who wants something?" goes to 224.0.0.1, to all devices in the network.
+
 **IGMP snooping:** a switch would send multicast out of all ports, like a broadcast. With snooping, it listens to the IGMP messages and sends only where somebody has joined:
 
 ```console
@@ -442,10 +454,18 @@ dev br0 port port3 grp 239.1.1.1 temp
 
 At bridge `br0`, only `port3` (tv1) gets this group. `temp` = learned, expires. Snooping needs somebody who asks regularly "does anybody still want it?": the **querier**, usually the router. **Without a querier, the entries expire after some minutes, and the picture stops.** A famous fault: "it always works for exactly four minutes."
 
+**A port without a viewer is in the list, too.** The switch also sends each group to the port where the multicast router or querier is (**mrouter port**, usually the uplink). The router must hear everything. This is no fault.
+
+No multicast router in this VLAN? Then the switch itself can ask. On Cisco: `ip igmp snooping querier`.
+
 **PIM** is the routing for multicast: routers ask each other for groups. Two kinds:
 
 - **Dense mode:** first send everywhere, then whoever does not want it says no (*prune*). Only for small networks.
 - **Sparse mode:** nobody gets anything who has not asked. How do sender and receiver find each other? At a meeting point, the **RP** (rendezvous point). First the stream goes over the RP (**shared tree**, written `(*, G)`: any sender, group G). As soon as the last router sees the address of the sender, it asks for the **direct** way (**shortest path tree**, `(S, G)`), and the RP is no longer needed for this stream.
+
+**If the RP dies,** running streams go on, because they already use the direct way. But nobody new finds a sender. Two cures: two RPs with the **same** address (**Anycast RP**), or let the routers choose one of several candidates (**BSR**, or Auto-RP from Cisco).
+
+**PIM is no TCP and no UDP.** It has its own protocol number, **103**. The first router beside the sender packs the stream into **Register** messages and sends them directly to the RP. If a firewall stands between them, it must allow protocol 103. Otherwise the RP never learns about the sender.
 
 Routers check with **RPF** (reverse path forwarding): does the packet come from the interface through which I would reach the **sender**? If not: drop, to avoid loops. (At Cisco: `show ip rpf 10.1.0.10` shows the expected interface. `ip mroute 10.1.0.0 255.255.255.0 10.0.12.1` changes only this check, not the normal routing.)
 
@@ -459,6 +479,18 @@ $ ip mroute
 (Sender, group), in through `lan`, out through `wan`. One in, many out is possible.
 
 On Cisco: `ip multicast-routing`, on the interfaces `ip pim sparse-mode`, `ip pim rp-address 10.0.0.1`. Look: `show ip igmp groups`, `show ip mroute`, on switches `show ip igmp snooping groups`.
+
+**Read `show ip igmp groups`** (typical form, not run by us):
+
+```text
+R1# show ip igmp groups
+Group Address    Interface    Uptime    Expires   Last Reporter
+239.1.1.5        Gi0/1        00:12:41  00:02:17  10.1.20.7
+```
+
+`Uptime`: since when somebody wants it. `Expires`: forgotten after this time, if nobody asks again. `Last Reporter`: who asked **last**. So the table proves only that at least one viewer is there. It does not list all of them, and it does not say whether the picture arrives.
+
+**Read `show ip mroute`:** a line with `(*, 239.1.1.5)` is the shared way over the RP, "from anybody". A line with `(10.3.0.9, 239.1.1.5)` is the direct way from this sender. Flags: `S` = sparse mode, `T` = the direct way is really used. `Incoming interface` is where the stream comes in, `RPF nbr` the neighbour toward the sender, and the `Outgoing interface list` says where it goes. An empty list means: nobody behind this router wants it.
 
 **TTL:** most programs send multicast with TTL **1**: it does not leave the own network. The internet does not route multicast. Video on the internet is unicast with CDNs.
 
@@ -474,6 +506,8 @@ On Cisco: `ip multicast-routing`, on the interfaces `ip pim sparse-mode`, `ip pi
 4. Capture on the voice VLAN: `tos 0x0`. The phones do not mark, or the switch deletes the mark. Port configuration: the trust for phones was forgotten when the switch was changed.
 5. After the correction: `tos 0xb8`, the class counts, the calls are clean.
 6. Additional: mark the backup as class LE, so that it takes only what remains.
+
+**A fault with a rhythm** has a cause with the same rhythm. The voice breaks every 60 seconds? Look for something that happens every 60 seconds: a laptop that searches for other access points, a monitoring program, a script that loads the processor, a route that goes up and down. Look at the **longest** gap and not at the average loss.
 
 ## Demo lab
 
@@ -627,6 +661,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Ten classes.** Three or four are enough, and somebody can still understand them.
 - **Not checking the counters.** A class with 0 packets is a wrong filter.
 - **Multicast in wireless:** it is sent slowly, for the weakest device. Convert it to unicast in the access point. In wireless, multicast is not confirmed and never sent again, so a lost packet stays lost. Two more measures: switch off the lowest speeds, and IGMP snooping in the access point.
+
+**In big Wi-Fi networks, IPv6 itself makes multicast:** the questions of Neighbor Discovery and the router advertisements. Cures: let the access point or controller answer for the clients (**ND proxy**), send the advertisements less often or as unicast, smaller VLANs, and client isolation.
 
 ## In production
 

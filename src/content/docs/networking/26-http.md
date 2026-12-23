@@ -156,6 +156,8 @@ scheme       host       port     path         parameters      fragment
 - **Parameters:** behind `?`, separated by `&`.
 - **Fragment:** behind `#`. A place on the page. **It is never sent to the server.**
 
+**Large and small letters:** in the host name, they do not matter. In the **path**, they can: on a Linux web server, `/Menu.html` and `/menu.html` are two different files.
+
 ### Request and answer
 
 ```console
@@ -196,6 +198,8 @@ $ curl -v http://www.shop.example/
 - `Last-Modified`, `ETag`, `Cache-Control`: for the cache, see below.
 - `Connection: keep-alive`: the TCP connection stays open for the next request. If the server does not know the length in advance, it sends `Transfer-Encoding: chunked` in place of Content-Length: pieces, each with its own size before it (hexadecimal), and a piece of size 0 at the end.
 - `Accept-Ranges: bytes`: you may ask for only a part of the file. So interrupted downloads can go on.
+
+**How does a download go on after a break?** The browser already has 3 GB. It asks: `Range: bytes=3000000000-` ("from this byte to the end"). The server answers `206 Partial Content`, and `Content-Range` says which part this is. With `If-Range` and the old `ETag`, the browser adds: "but if the file has changed, send me all of it" (then `200`).
 
 ### Methods
 
@@ -245,6 +249,7 @@ The first digit says who is responsible:
 | **429** | Too Many Requests | Rate limit. See `Retry-After` |
 | **500** | Internal Server Error | The program crashed. **Read its log** |
 | **502** | Bad Gateway | The web server reaches the program, but gets **no or a nonsense answer**. Usually: the program is off, or the port is wrong |
+| **415** | Unsupported Media Type | The server does not accept the format of what you sent. Often `Content-Type` is wrong or missing |
 | **503** | Service Unavailable | Overloaded, maintenance, no healthy server |
 | **504** | Gateway Timeout | The program does not answer **in time** |
 
@@ -271,6 +276,8 @@ upstream timed out (110: Connection timed out) while reading response header fro
 ```
 
 **Upstream** is the server behind. Here stands everything: what happened, who asked, for what, and which address behind was tried.
+
+**A report that needs five minutes** should not keep a request open. After the 504, the program usually goes on calculating for nobody, and if the user presses "reload", it starts a second time. Better: the server starts the work, answers at once with **`202 Accepted`** and a job number, and the browser asks later for the result.
 
 ### Redirects
 
@@ -311,6 +318,8 @@ $ curl -s -b /tmp/jar http://www.shop.example/api/me
 Our lab uses a simple number, so that you can see it. A real session number must be long and random.
 
 The other way, without a memory at the server: a **token** (JWT) in the header `Authorization: Bearer ...`. It contains who you are, signed by the server.
+
+**A private window (incognito)** only means: when you close it, history and cookies are gone **on this computer**. It does not hide you. The proxy and firewall of the company, the DNS log, the provider and the web site see the same as always.
 
 ### Caching
 
@@ -425,12 +434,16 @@ r -- s
 
 A **transparent proxy** is a forward proxy without configuration at the client. For encrypted pages, a company proxy must open the TLS and make its own certificates (**TLS inspection**). Many of them can do this only over TCP. HTTP/3 runs over UDP (QUIC) and would go past the check. So companies often block UDP 443. The browser then takes HTTP/2 over TCP, and the proxy can look inside again.
 
+**How does HTTPS pass a proxy?** The browser says `CONNECT www.example.com:443`. The proxy opens a TCP connection to this place and from then on only passes bytes in both directions. The TLS runs between browser and server, **through** the proxy. So the proxy sees the name, the port, the time and the amount of data. It does not see the path and the content.
+
 **Where do you set a proxy on the client?**
 
 - **Windows 11:** *Settings*, *Network & internet*, *Proxy*. Three ways: *Automatically detect settings* (WPAD: the network says where), *Use setup script* (the address of a **PAC file**, a small script that decides for each address: proxy or direct), or *Manual* (address and port, and a list of exceptions).
 - **macOS:** *System Settings*, *Network*, *Details*, *Proxies*. **Firefox** has its own setting under *Network Settings*. Chrome and Edge use the one of the system.
 - **Linux:** the variables `http_proxy`, `https_proxy` and `no_proxy` in the shell. curl and many programs read them.
 - Windows services use another setting: `netsh winhttp show proxy`, and `netsh winhttp reset proxy` removes it.
+
+**Is a proxy set?** `env | grep -i proxy` shows it. `unset http_proxy https_proxy` removes it for this window. If it comes back at the next login, it stands in `~/.bashrc`, `/etc/environment` or, only for curl, `~/.curlrc`.
 
 **What stands in such a setup script (PAC file)?** One small function that gets each address and answers with a way:
 
@@ -470,6 +483,8 @@ $ curl -s http://www.shop.example/api/headers
 ```
 
 A client can send this header itself and lie. So **believe it only from your own proxy**.
+
+**The program behind nginx shows the wrong site?** By default, nginx sends the name from `proxy_pass` as `Host`, and not the one that the user typed. The program does not know this name and shows its default page. Add `proxy_set_header Host $host;`.
 
 ### APIs: REST and JSON
 

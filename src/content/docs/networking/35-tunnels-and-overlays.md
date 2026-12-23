@@ -227,6 +227,8 @@ GRE carries IP packets. **VXLAN** (Virtual Extensible LAN) carries whole **Ether
 | **VTEP** (VXLAN tunnel end point) | The device that packs and unpacks: a switch, or the kernel of a server |
 | **UDP 4789** | The port |
 
+**From VLAN to VNI.** Each switch has a small table: "my VLAN 10 is VNI 10050". The VLAN number counts only on this one switch. In the network between, only the VNI counts. So VLAN 10 on leaf 1 and VLAN 77 on leaf 2 can be **the same** network, if both belong to VNI 10050.
+
 ```console
 IP 192.0.2.1.34518 > 198.51.100.1.4789: VXLAN, flags [I] (0x08), vni 100
 ARP, Request who-has 172.16.0.2 tell 172.16.0.1, length 28
@@ -311,6 +313,10 @@ MAC               Type   Flags Intf/Remote ES/VTEP            VLAN  Seq #'s
 
 One MAC is at my own port `red`, one is remote. `Seq` counts how often a MAC has moved: when a virtual machine moves to another server, the higher number wins. `ES` (Ethernet segment) is only used if a device hangs on two VTEPs. `0/0`: own and foreign sequence number.
 
+**A packet goes from VNI 100 to VNI 200: who routes it?** In the usual form (**symmetric IRB**), the first leaf routes, and the last one routes again. Between them, the packet carries a third number, the **L3 VNI**, which stands for the whole VRF. So a leaf needs only the VLANs of its own computers, and not all of the data centre.
+
+**The same MAC address jumps back and forth?** After too many moves in a short time, the switch believes that two devices have the same address, and freezes the entry (**duplicate address detection**). Then look for the twin or for a loop.
+
 **The configuration** is short. This is r1 in the lab (`evpn.sh`):
 
 ```text
@@ -348,6 +354,16 @@ $ ip route show vrf red
 
 On Cisco: `vrf definition RED`, and below it **`address-family ipv4`** (without this line, the interface refuses an IPv4 address), on the interface `vrf forwarding RED` (**this deletes its IP address, enter it again**), `show ip route vrf RED`, `ping vrf RED 10.0.0.1`. Often management has an own VRF. VRFs **without** MPLS are called **VRF-lite**. This also works over several routers. But then each line between them needs one subinterface (one VLAN) for **each** VRF, and each VRF its own routing. With 3 customers fine, with 300 no longer. For that, there is MPLS.
 
+**The management port is often in a VRF of its own.** On many Catalyst switches, `Gi0/0` is in `Mgmt-vrf` from the factory. Then everything needs this name, because the normal routing table does not know the way:
+
+```text
+ip route vrf Mgmt-vrf 0.0.0.0 0.0.0.0 10.1.50.1
+logging host 10.1.50.10 vrf Mgmt-vrf
+ntp server vrf Mgmt-vrf 10.1.50.10
+```
+
+For TACACS+, the line `ip vrf forwarding Mgmt-vrf` stands in the server group. The typical symptom of a forgotten name: ping with the VRF works, but no log and no time arrive.
+
 **A common server for all?** RED and BLUE stay separate, but both need the printer in SHARED. Then you let single routes over (**route leaking**): RED knows the network of SHARED, SHARED knows the one of RED, the same with BLUE, but **nothing** between RED and BLUE. If RED and BLUE use the same addresses, SHARED does not know where to answer. Then NAT is needed.
 
 ### MPLS: labels instead of addresses
@@ -378,7 +394,13 @@ Internet providers offer companies an "MPLS network" between branches. **MPLS** 
 | **L3VPN** | MPLS + VRF + BGP: each customer separate |
 | **L2VPN** | The provider carries only Ethernet frames, like a very long cable or a switch. **You** do the routing between your routers |
 
+**Traceroute through such a network shows one big jump.** The provider can decide not to copy the TTL of your packet into the label. Then the routers in the middle never say "time exceeded", and the whole core looks like **one** hop. The delay of all hidden lines appears at the exit. If something is lost inside, only the provider can find the place.
+
+**Your voice class inside MPLS:** the label has only 3 bits for the class (**Traffic Class**, earlier EXP), so 8 values. The first router of the provider translates your DSCP into it. So agree in the contract: which of your classes becomes which of theirs, and how much of each may you send?
+
 The labels are given out by a small protocol, **LDP**: one label for each route in the table. The way must lead without a gap to exactly the `/32` loopback of the last PE. If somebody summarises these loopbacks in the middle, the way ends too early, at a router that does not know the inner label. So **never summarise the loopbacks of the PE routers**.
+
+**A trap after a repair:** OSPF has the cable back at once, but LDP needs some seconds longer for the labels. In this gap, VPN traffic would fall into a hole. **LDP-IGP synchronisation** helps: OSPF gives the cable the highest cost until the labels are there.
 
 **L3VPN or L2VPN?** With L3, your router tells its networks to the PE of the provider, and he does the rest. Good for many places and little own work. With L2, you keep everything in your hand, and you also have all the work.
 
@@ -416,6 +438,8 @@ flowchart TB
 - **Cisco SD-Access:** a **fabric** from an underlay (IS-IS) and an overlay with VXLAN, plus LISP as the control plane (a directory that answers: "behind which switch is this address now?").
 
 If the controller fails: in most products, the devices have their own tables and go on with the last state. Only changes are not possible. In the pure OpenFlow model, a switch **asks** the controller about each new conversation: old ones go on, new ones do not.
+
+**How many controllers?** Several work together and decide by **majority** (**quorum**). Of 3, two must live. Of 4, three. Of 5, three. So a fourth one brings nothing: both 3 and 4 survive only **one** loss. Take an odd number. Without a majority, no change is accepted.
 
 ## On Cisco devices
 

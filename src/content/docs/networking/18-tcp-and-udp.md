@@ -169,6 +169,8 @@ A port is a number from 0 to 65535 (16 bits). There are three areas:
 
 The client also needs a port, so that the answer finds the right program. The kernel takes any free one. Linux uses its own area for this, 32768 to 60999 (`sysctl net.ipv4.ip_local_port_range`).
 
+**Your own service uses a port from this area?** Then some day the kernel gives this port to a client, and your service cannot start. Reserve it: `sudo sysctl -w net.ipv4.ip_local_reserved_ports=45000`. The kernel then never gives it away by itself, but a program that asks for exactly this port still gets it.
+
 TCP ports and UDP ports are **separate**. TCP 53 and UDP 53 are two different doors.
 
 A **socket** is one end of a connection in a program: address + port + protocol. A connection is unique by **five values** together, the **5-tuple**:

@@ -160,6 +160,8 @@ sequenceDiagram
 
 **1. Symmetric encryption: one key for both.** The same key locks and unlocks. Very fast. Today: **AES** (128 or 256 bits) and **ChaCha20**. Old and broken: DES, 3DES, RC4. The problem: how do both get the key?
 
+**Which of the two is faster?** AES is very fast if the processor has special commands for it (**AES-NI**). Without them, for example on cheap phones, ChaCha20 is faster. So a good server lets the client choose between ciphers that are equally strong.
+
 **2. Asymmetric encryption: a pair of keys.** What one key does, only the other one can undo. The **private** key stays secret. The **public** key may be known to everybody. Slow, so only for small things. **RSA** (2048 bits or more), **ECDSA**, **Ed25519** (elliptic curves: much shorter keys with the same strength).
 
 **How long must a key be?** You cannot compare the numbers of different methods. A key of 256 bits with elliptic curves is about as strong as RSA with 3072 bits, or AES with 128. That is why ECDSA certificates are so small and quick.
@@ -454,6 +456,8 @@ add_header Strict-Transport-Security "max-age=31536000" always;
 - `fullchain`: certificate **and** intermediate. The key file: readable only for root.
 - **HSTS:** "For one year, come only with https." After the first visit by https, the browser itself turns every `http://` into `https://`, before anything leaves the computer. What is it for? Without it, an attacker in the café catches the first readable `http://` request, before the redirect comes, and keeps the user on http the whole time (**SSL stripping**). Its limits: the **very first** visit is not protected, except if the domain is on the *preload list* that is built into the browsers. And if TLS breaks, the users cannot get around it. With `includeSubDomains`, this also counts for every internal page below, that perhaps has no TLS.
 - For the ciphers, use the generator of Mozilla, and do not collect them from old blog posts. Test public pages with SSL Labs.
+
+**The lock is missing although the page has HTTPS: mixed content.** The page itself comes by `https`, but it loads a script or picture by `http://`. Somebody on the way could change the script. So the browser blocks it, and the page looks broken. Find these links with the developer tools of the browser (F12, *Console*), change them to `https://`, and serve the files by HTTPS, too.
 
 ### How long does it take?
 

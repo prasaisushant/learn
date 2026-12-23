@@ -152,6 +152,8 @@ It does **not** give: protection against viruses, anonymity (the operator of the
 | Good | The company filter also protects at home; safe in the café | Fast, saves the line of the company |
 | Bad | Slow; video conferences go twice through the office | The laptop is in two networks at the same time |
 
+**Everything into the tunnel, except one thing.** The encrypted packets themselves must still go to the VPN server over the normal line. So one route stays outside: only for the public address of the server (`/32`), over the old gateway. Without it, the tunnel would try to go through itself.
+
 ### Keys
 
 Each side has a pair: the **private key** stays on the device, the **public key** goes to the others. There are no users, no passwords and no certificates.
@@ -240,6 +242,8 @@ Consequences:
 - On the gateway, each laptop gets **only its own address**, `/32`.
 - On the laptop, `AllowedIPs` decides about split and full: the company networks, or `0.0.0.0/0, ::/0` for everything.
 
+**The leak that many forget: IPv6.** A tunnel with only `0.0.0.0/0` takes only IPv4. If you have IPv6 at home, all those pages still go out **beside** the tunnel, with your home address. Two cures: give the tunnel an IPv6 address and `::/0`, too. Or let the VPN program block IPv6 while it is connected.
+
 **Everything into the tunnel, but how do the encrypted packets get out?** They would go into the tunnel, too, and turn in a circle. `wg-quick` solves it with a second routing table: it puts the new default route into table **51820**, and gives its own encrypted packets a mark, so that they use the normal table. So `ip route` still shows the **old** default route, and you think the tunnel does not work. Look with `ip rule` and `ip route get 1.1.1.1`: there you see `dev wg0`.
 
 Other VPN programs solve the same problem more simply: they add one route for exactly the public address of the VPN server (`/32`) over the normal router. The longest prefix wins, so only these packets stay outside.
@@ -302,6 +306,8 @@ WireGuard does not answer a packet that is not signed with a known key. No "wron
 
 - **Roaming:** if a **valid** packet comes from a new address, the endpoint is simply changed. In our lab, the home router got a new public address in the middle: the next `curl` went through, and `endpoint` on the gateway showed the new one. So you can change from wireless to mobile, and the SSH session stays.
 - **NAT forgets:** the home router deletes a quiet UDP connection, often after 30 to 120 seconds. Then the laptop can still reach the office, but the office cannot reach the laptop. `PersistentKeepalive = 25` on the side **behind the NAT** keeps the way open. Only there: phones save battery without it.
+
+**A name as endpoint is looked up only once,** when the tunnel starts. If the server at home has a changing address and a dynamic DNS name, the tunnel is dead after the change, and WireGuard does not ask again. Let a timer do it: the WireGuard tools bring the script `reresolve-dns.sh` for this. By hand: `sudo wg set wg0 peer KEY endpoint home.example.com:51820`, or restart the tunnel.
 
 ### MTU
 

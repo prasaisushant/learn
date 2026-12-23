@@ -202,6 +202,8 @@ With PAT, what if pc1 and pc2 use the same source port? Then the router also cha
 
 One public address has 65535 ports **per target** (address + port). So one address can serve thousands of people. But not without a limit, as we will see.
 
+**A block of public addresses can come in two ways.** **On the link:** all addresses lie in the network between provider and you. The router of the provider asks for each one by ARP, and your firewall must answer. **Routed:** the provider sends the whole block to your one outside address, without ARP. Then you can use it behind the firewall, for example in a DMZ. The second way is more comfortable.
+
 ### NAT on Linux with nftables
 
 These are the rules of the lab:
@@ -347,6 +349,8 @@ With two books on the way, port forwarding on **your** router is not enough. The
 
 Many providers have no more public addresses for each customer. They do a second NAT in their own network. The customer gets an address from **100.64.0.0/10**, or a private one. This is **CGNAT**. Why an own range? At home, customers already use 10.x, 172.16.x and 192.168.x. An address from these between router and provider could collide.
 
+**How does the provider know later who it was?** Many give each customer a fixed **block of ports** of a shared address, for example 1008 ports. So 64 customers fit on one address. The provider writes one log line per block, and not one per connection. A customer who needs more ports at once gets no new connections.
+
 How to recognise it: the address on the WAN side of your router is different from the one that a web page shows you. The consequence: **port forwarding on your own router has no effect**, because the router of the provider in front knows nothing of it. Ways out: IPv6, a public address for extra money, or a tunnel to a server outside ([WireGuard](/networking/33-wireguard/)).
 
 ### IPv6: NAT64 and DNS64
@@ -389,6 +393,10 @@ R1(config)# ip nat inside source list 1 interface g0/1 overload
 
 `overload` makes it PAT. **Without this word**, and with the one address of an interface, only one device at a time can go out.
 
+**This access list is only a selection, not a filter.** A computer that it does not permit is **not blocked**. It is sent on with its private address, and then gets no answer from the internet.
+
+**Not this command:** `ip nat outside source ...` sounds similar, but translates the address of the **other** side. For internet access, you need `inside source`.
+
 **With a pool of addresses:**
 
 ```text
@@ -398,6 +406,8 @@ R1(config)# ip nat inside source list 1 pool PUBLIC overload
 
 **Dynamic NAT** is the same **without** `overload`: `ip nat inside source list 1 pool PUBLIC`. Each device gets an own public address from the pool, first come, first served. A pool from 203.0.113.52 to .60 has 9 addresses. The tenth device gets nothing until one becomes free (24 hours is the normal time). So PAT is used nearly everywhere. And leave addresses with a static entry (see below) out of the pool.
 
+**Who answers for the addresses of the pool?** The router itself. If the pool lies in the outside network, it answers ARP questions for **every** address in it. So the pool may contain only free addresses. If the gateway of the provider is in it, two devices claim one address, and everything stops.
+
 **Static 1:1, and one port:**
 
 ```text
@@ -406,6 +416,14 @@ R1(config)# ip nat inside source static tcp 192.168.1.80 80 203.0.113.50 80
 ```
 
 If the provider changes your public address, name the **interface** in place of the address: `ip nat inside source static tcp 192.168.1.80 443 interface g0/1 8443`. From outside it is port 8443, inside 443.
+
+**The new public address does not work from outside, but surfing does.** 203.0.113.51 stands on no interface. Somebody must answer the question of the provider "who has 203.0.113.51?". The Cisco router does it by itself (**proxy ARP**). On some firewalls, you must switch it on or add the address. The other way: the provider routes the address to you. In the capture outside, the fault looks like this: `who-has`, again and again, without an answer.
+
+**One port is not the whole server.** A static entry for only port 25 works for mails that **come in**. When the mail server itself sends, it uses another port, no entry fits, and it leaves with the shared address of all PCs. Other mail servers then refuse it. So give the mail server a full 1:1 entry, or write the shared address into the [SPF record](/networking/25-mail-and-files/).
+
+**A whole network in one line:** `ip nat inside source static network 10.1.5.0 198.51.100.0 /24`. The front part is exchanged, the last part stays: 10.1.5.77 becomes 198.51.100.77.
+
+**Two networks with the same private range,** for example after a company was bought: both have 10.1.0.0/16. For a short time, translate **both** sides into ranges that nobody uses, 1:1 as above. A sees B as 10.201.0.0/16, and B sees A as 10.202.0.0/16. The DNS must give the translated addresses. In the long run, one side gets new addresses.
 
 ```text
 R1# show ip nat translations
@@ -423,9 +441,13 @@ The first line is a dynamic entry of PAT, with ports. The second one is static: 
 | `clear ip nat translation *` | Empty it. Needed before you change a rule |
 | `debug ip nat` | Live. Careful |
 
+**`%Dynamic mapping in use, cannot remove`:** somebody is using the rule just now. Empty the table and remove the rule at once after it. This cuts the running connections of the users, so choose the time well.
+
 **Typical exam faults:** inside and outside exchanged; `overload` missing; the access list does not contain the network; the provider has no route to the pool addresses; no default route.
 
 **Access list and NAT, the order at Cisco:** for packets from **outside**, the access list at the outer interface is checked **before** NAT. So it must allow the **public** address: `permit tcp any host 203.0.113.50 eq 80`. (With Linux it is the other way round: the forward chain sees the new, private address.) For packets from inside, the list at the inner interface sees the private address.
+
+**And from inside to outside?** The order is: (1) look up the **route**, (2) translate, (3) check the outgoing access list at the outer interface. Two things follow. If the router has no route (no default route), it never reaches step 2, and the NAT table stays **empty**. So an empty table can be a routing fault. And an access list with `out` at the outer interface already sees the **public** sender. If it permits only the private network, nothing gets out.
 
 **Two providers:** one rule for each exit, with a route map that looks at the outgoing interface:
 

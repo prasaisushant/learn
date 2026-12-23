@@ -144,6 +144,10 @@ flowchart LR
 | **Multihoming** | One company with two or more providers |
 | **PI, PA addresses** | Provider independent: they belong to you. Provider aggregatable: borrowed from the provider, gone when you change |
 
+**The route server at an exchange point:** in place of 300 sessions with 300 members, you build **one** session with the route server, and it tells you the routes of many. The data do not go through it. It leaves the next hop unchanged, so your packets go directly to the other member, over the big switch. The price: you have less control for each partner. And the session can be up although the way to one member is broken.
+
+**A customer with a private AS number:** this number must not appear in the internet, and many networks refuse such paths. `neighbor 192.0.2.1 remove-private-as` toward the provider takes it out of the path.
+
 The full table of the internet has about a million IPv4 routes and more than 200 000 for IPv6. The smallest pieces that are accepted worldwide are **/24** (IPv4) and **/48** (IPv6).
 
 **Do you need all of it?** With two providers, you can ask each one for:
@@ -186,6 +190,10 @@ Why iBGP at all, if there is OSPF? OSPF brings you to the exit of your own netwo
 ### The messages and states
 
 Four messages: **Open** (introduction: AS, router ID, hold time), **Update** (new and removed routes), **Keepalive** (I am alive, every 60 s, hold time 180 s), **Notification** (an error, and the session ends). (The lab uses 3 and 9 seconds, so that you do not have to wait so long.)
+
+**Different timers are no problem.** In OSPF, they prevent the neighbourship. In BGP, both take the **smaller** hold time: 180 and 30 gives 30 seconds, and a keepalive every 10.
+
+**Established, and every three minutes it breaks?** Think of the MTU. Open and Keepalive are small and pass. Then comes the first full Update of 1500 bytes and is lost. TCP repeats it, in vain. All later Keepalives stand **behind** it in the same TCP stream, so they never arrive. After 180 seconds, the hold time ends, and everything starts again. Test it with `ping PEER size 1500 df-bit`. The cure: the right MTU, or smaller segments with `ip tcp adjust-mss 1360`.
 
 | State | Meaning | If it hangs here |
 | --- | --- | --- |
@@ -248,6 +256,10 @@ From the many codes at the top, one more is worth knowing: **`r`, RIB-failure**.
 - **Metric:** the MED (see below). **LocPrf:** local preference, empty = 100. **Weight:** only on this router; own routes have 32768.
 - **Path:** read from left to right: next AS first, origin last. `65010 65030`: over 65010 to 65030.
 - The **`i`** at the end is the origin: somebody typed `network`. `?` means: came from another protocol by redistribution.
+
+**Is a route with `r` still told to others?** Yes, normally. It is still the best way for BGP. If you wanted the other source (for example a static route), the `r` is harmless.
+
+**Only the best path is passed on.** A BGP router may know five ways to a network, but it tells its neighbours only **one**: the one with `>`. So a neighbour never sees everything that you see.
 
 ### Which path wins?
 
@@ -341,6 +353,8 @@ On Cisco, two lines are needed: `set community 64500:80` in the route map, and `
 
 **If one provider dies:** in our test, we cut the line between isp2 and web. After one second, r1 used isp1. Between big networks, it can take minutes until everybody has noticed.
 
+**Why does a router with the full table need so long?** After the fault, it must write hundreds of thousands of entries anew, one by one. Two ways to be faster: take fewer routes (only a default route, or a part), or **BGP PIC** (prefix independent convergence): the second way is already prepared, and the router only switches over.
+
 ### Filters: do not break the internet
 
 A company with two providers must never pass on the routes of provider 1 to provider 2. Otherwise it offers itself as a bridge between two giants, and their traffic goes through its small line. This is called a **route leak**, and it happens again and again.
@@ -356,9 +370,24 @@ router bgp 65001
 
 "To this neighbour, send **only** our own network." A **prefix list** compares network and length exactly. `permit 198.51.0.0/16` does **not** fit 198.51.100.0/24. With `le 24` (less or equal), it would: `permit 198.51.0.0/16 le 24`. At the end stands an invisible "deny all". The opposite is `ge` (greater or equal): `permit 10.0.0.0/8 ge 24 le 28` fits all parts of 10.0.0.0/8 with a length from 24 to 28. And `permit 0.0.0.0/0` is exactly the default route, but `permit 0.0.0.0/0 le 32` is everything.
 
+**Filters for the path** compare the list of AS numbers as text (`ip as-path access-list 1 permit ...`):
+
+| Pattern | Fits |
+| --- | --- |
+| `^$` | An empty path: only my own routes. The classic filter outwards, so that you are not a way through |
+| `^64500$` | Routes that the neighbour AS 64500 itself has started |
+| `_64999_` | AS 64999 is anywhere in the path |
+| `_64999$` | AS 64999 is the origin |
+
+`^` is the beginning, `$` the end, and `_` the gap between two numbers.
+
 New versions of FRR and Cisco IOS XR refuse all routes of eBGP neighbours until you configure a rule (RFC 8212). Our lab switches this off with `no bgp ebgp-requires-policy`, to keep it short. **In real life, leave it on.**
 
 Good habits for the internet: filter in both directions; accept no private addresses (**bogons**) and no own ones from outside; set a **maximum number of routes** per neighbour (`maximum-prefix`); a password on the session (TCP MD5 or TCP-AO); **TTL security** (GTSM), so that only direct neighbours can talk to you.
+
+**The bogon list,** to refuse from outside: `0.0.0.0/8`, `10.0.0.0/8`, `100.64.0.0/10`, `127.0.0.0/8`, `169.254.0.0/16`, `172.16.0.0/12`, `192.168.0.0/16`, the three networks for examples (`192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24`), `224.0.0.0/4`, `240.0.0.0/4`, and **your own** network.
+
+**A password for the session:** `neighbor 192.0.2.1 password Kx7`, the same on both sides. The log tells you what is wrong. `No MD5 digest`: the other side has no password. `Invalid MD5 digest`: the passwords differ.
 
 **The maximum on Cisco:** `neighbor X maximum-prefix 100`. If more come, the session is closed, and `show ip bgp summary` says `Idle (PfxCt)`. When the neighbour has repaired his filter: `clear ip bgp X`. Or add `restart 30`: try again by yourself after 30 minutes.
 
@@ -415,6 +444,10 @@ w>c green
 ```
 
 The same address is announced from **many** places in the world. The BGP of each user leads to the nearest one. The DNS server 9.9.9.9 and big CDNs work like this. If one place dies, it stops announcing, and the users land at the next. It also spreads attacks over all places. The weak point: if the ways change in the middle of a TCP connection, its packets arrive at another place, which does not know the connection and ends it (RST). For DNS and short requests, this does not matter. For long downloads it can.
+
+**The machine lives, but the service is dead.** Then the site still announces the address, and all users near it fall into a hole. So a small program must test the **service** every few seconds, and take the BGP route back if it does not answer.
+
+**Long downloads and anycast do not fit well.** If the way changes in the middle, the packets arrive at another site that does not know the connection. So use anycast for DNS or only for the first request, and then send the user to a normal address of one site. Before you stop a site, let it become empty slowly.
 
 ### On Cisco devices
 

@@ -67,6 +67,8 @@ Cat 6a | 100 | 10 Gbit/s | green
 
 For the Blue Cup, Cat 6 is a good choice.
 
+**And very old telephone cable (Cat 3)?** It is made for signals up to 16 MHz. For Ethernet, it is good for only **10 Mbit/s** (10BASE-T). If more is needed, lay Cat 6, or use another way: Wi-Fi, or MoCA over the TV cable.
+
 ### The two lamps
 
 At nearly every socket for a network cable are one or two small lamps. They are the first thing that you look at:
@@ -164,6 +166,8 @@ The normal network cable has eight thin wires, twisted in four pairs. Why twiste
 
 **The weakest part decides.** Cable, socket, **patch panel** (the strip in the cabinet where the cables from the rooms end) and **patch cord** (the short cable from there to the switch) make one chain. A fine Cat 6A cable on an old Cat 5e panel is a Cat 5e line. So buy and check **all** parts in the same category.
 
+**Do not lengthen a cable in the wall with a coupler** (a small box with two RJ45 sockets). It adds contacts that become loose or corrode, the pairs are untwisted there, and after two years nobody remembers where it is. Lay one unbroken cable from the panel to the socket.
+
 | Word | Meaning |
 | --- | --- |
 | **UTP** | Unshielded twisted pair. Cheap, light, normal in offices |
@@ -171,6 +175,7 @@ The normal network cable has eight thin wires, twisted in four pairs. Why twiste
 | **Plenum** | The jacket gives little and less poisonous smoke in a fire. Required in the space above ceilings and under floors where air for the building flows. Normal cable (PVC, "non-plenum") is forbidden there in many countries |
 | **Riser** (CMR) | A jacket that stops a fire from climbing from floor to floor. The minimum for vertical shafts without moving air. The order from strict to normal: plenum (CMP), riser (CMR), general purpose (CM). The stricter one may always replace the other, never the opposite |
 | **Direct burial** | With a jacket against water, for the ground outside |
+| **LSZH** or **LSOH** (low smoke, zero halogen) | In a fire, the jacket gives little smoke and no poisonous halogen gas. For trains, tunnels, ships and public buildings |
 | **Solid / stranded** | Solid: one thick wire per core. Less loss, so for long fixed cables in the wall. Stranded: many thin ones, flexible, but more loss, so only for short patch cables |
 | **Crosstalk** | One pair disturbs its neighbour. Typical cause: too much of the twist was opened at the plug |
 | **Alien crosstalk** | Two neighbouring *cables* disturb each other. It limits 10 Gbit/s over copper. Cat 6A keeps more distance or has a shield, and bundles should not be tied too tightly |
@@ -178,6 +183,10 @@ The normal network cable has eight thin wires, twisted in four pairs. Why twiste
 **Why does alien crosstalk hurt 10 Gbit/s and hardly 1 Gbit/s?** 10 Gbit/s uses much higher frequencies (a Cat 6A cable is tested up to 500 MHz, 1 Gbit/s stays under about 100 MHz), and the signal has little reserve. The chip in the card can calculate away the disturbance of its **own** four pairs, because it knows what it sends there. It knows nothing about the neighbour cable.
 
 **Lay it gently.** Do not bend a copper cable tighter than about **4 times** its thickness, and fibre not tighter than about 10 times. A sharp bend moves the pairs apart: loss and reflections. Keep away from power cables, and if you must cross one, cross at a right angle.
+
+**Leave some spare cable:** a wide, loose loop (**service loop**) behind the panel and at the socket. Then a broken plug can be made again, or a socket moved, without a new cable. Never roll it up tightly.
+
+**Cables across the floor** make people fall. Use a cable cover, a ramp or tape, or lead them overhead.
 
 ### The plug: RJ45, T568A and T568B
 
@@ -232,6 +241,8 @@ They look difficult, but they are built like this: `1000BASE-T` = speed in Mbit/
 
 `T` is twisted pair. `S` is short, and `L` is long.
 
+**The letters for fibre are about the light, not about metres.** The `S` in SX and SR stands for **short wavelength** (850 nm). The `L` in LX and LR stands for **long wavelength** (1310 nm). Long wavelength on single-mode fibre also reaches further, 5 to 10 km with 1000BASE-LX. So "short" and "long" fit both, but the name means the light.
+
 ### Fibre: light in glass
 
 ```fact
@@ -247,6 +258,8 @@ A fibre is a glass thread, thinner than a hair in its core. A laser or a lamp se
 | Much more speed | More expensive devices, special tools |
 | No electric disturbance, no lightning, safe between buildings. (Two buildings can have a different electric ground. Then a current flows through a copper cable) | Dust on the plug stops the light |
 | Hard to listen to secretly | No power for a phone through it |
+
+**If copper must go outside,** lightning nearby can send a high voltage through the cable into the switch. Put a **surge protector** for Ethernet where the cable enters the building, and connect it to the ground of the building. Fibre does not have this problem.
 
 There are two kinds, and **they do not fit together**:
 
@@ -264,6 +277,15 @@ There are two kinds, and **they do not fit together**:
 **In plain words:** multimode is a wide corridor. Many people walk through it at the same time and bump into the walls, so they arrive a bit one after the other. After some hundred metres, the groups mix. Single-mode is a corridor so narrow that everybody must walk straight in one line. This is called **modal dispersion**. Faster bits are shorter, so their groups mix after a shorter way: the higher the speed, the shorter multimode can be.
 
 10 Gbit/s reaches about 300 m with OM3 and 400 m with OM4.
+
+**The same optic, other fibre, other distance:**
+
+| | OM1 | OM2 | OM3 | OM4 |
+| --- | --- | --- | --- | --- |
+| 10 Gbit/s (10GBASE-SR) | 33 m | 82 m | 300 m | 400 m |
+| 25 Gbit/s (25GBASE-SR) | - | - | 70 m | 100 m |
+
+So old OM1 fibre in a building usually stays at 1 Gbit/s until new fibre is laid. And 25 Gbit/s needs shorter ways than 10.
 
 Most fibre links use **two** fibres: one to send (TX) and one to receive (RX). They must be crossed: TX of one side to RX of the other. If there is no light, exchange the two plugs first. This is the most frequent mistake.
 
@@ -379,6 +401,8 @@ The giver, the switch or injector, is called **PSE** (power sourcing equipment).
 
 The rest becomes heat in the cable, because copper has a resistance. The longer or thinner the wire, the more is lost. The standard calculates with 100 metres. So use thick copper (23 AWG, a *smaller* number is thicker) and no large tight bundles. Cables of **copper-clad aluminium** (CCA) are cheap, have more resistance and do not meet the standards.
 
+**Calculate the loss.** Two formulas are enough: lost voltage = current × resistance, and lost power = current × current × resistance. Example: 0.6 A flow through a cable with 12.5 ohms. Lost voltage: 0.6 × 12.5 = **7.5 V**. Lost power: 0.6 × 0.6 × 12.5 = **4.5 W**. The switch sends 30 W, and 25.5 W arrive.
+
 Data and power use the same wires without disturbing each other: the power is equal on both wires of a pair, and data is the *difference* between them. **Mode A** uses the pairs 1-2 and 3-6 (the data pairs of 10 and 100 Mbit/s), **Mode B** the pairs 4-5 and 7-8, and 802.3bt all four.
 
 **The power budget.** A switch with 24 PoE+ ports often cannot give 30 W to all of them. Its power supply may have only 370 W. Calculate: 370 ÷ 30 = 12 access points. The 13th stays dark, although its port is fine. On Cisco, `show power inline` shows the budget, what is used, and each port.
@@ -392,6 +416,7 @@ Data and power use the same wires without disturbing each other: the power is eq
 | `power inline auto` | Normal setting: give power if the device asks |
 | `power inline auto max 15400` | The same, but at most 15.4 W (the number is in milliwatts) |
 | `power inline static` | Reserve the power **before** a device is connected, for important ports |
+| `power inline port priority critical` | Who keeps power if there is not enough for all? `critical` before `high` before `low`. `low` is cut first |
 | `power inline never` | No power here |
 
 `shutdown` and `no shutdown` at the port also take the power away and give it back. So they restart a hanging camera, too. The data link goes down at the same time.
@@ -415,11 +440,14 @@ Gi1/0/13  auto   power-deny 0.0     Ieee PD             4     30.0
 - `on`: the device has power. `off`: no device that asks for power.
 - **`power-deny`**: the device asked, but the budget is empty. 10 W are left, it needs 30.
 - `faulty`: something is wrong with the device or cable. `err-disabled`: the port was switched off because of an error.
+- The log line `Tstart error`: a fault while the power was switched on. Usually a short circuit in the cable or device, or it takes too much current at the start. It does not mean that the budget is empty.
 - **Power**: what is reserved now. **Class**: 0 to 8. **Max**: the most that this port gives.
 
 If the switch has no PoE, a **PoE injector** between switch and device adds the power.
 
 **An injector has two sockets.** `Data in` (or `LAN`) goes to the switch. `Data + power out` (or `PoE`) goes to the device. Swap them, and the device stays dark. A **splitter** does the opposite and sits at the end: it takes PoE from the cable and gives normal data plus a small power plug (5, 9 or 12 volts), for a device that knows no PoE.
+
+**An injector behind a switch with PoE?** Harmless. The `Data in` socket does not show the resistor of 25 kilohms that a PoE switch looks for. So the switch sends no power to it.
 
 | | Where | What it does |
 | --- | --- | --- |
@@ -509,12 +537,15 @@ Settings for enp0s3:
 | `Current message level` | How much the driver writes into the log |
 | **`Link detected`** | Is there a signal? |
 
+**Why is flow control not simply good?** A device sends PAUSE (802.3x) when its waiting room for received frames is nearly full. But PAUSE stops **everything** on this link, also the voice calls that did nothing wrong. Then the neighbour's waiting room fills, too, and the jam spreads backwards. **Priority flow control** (802.1Qbb) is finer: it stops only one class, for example storage.
+
 **What is this error correction?** **FEC** (forward error correction) sends a little extra data. With it, the receiver can repair wrong bits itself. From 25 Gbit/s on, both ends must use the **same kind** (`RS`, `BaseR` or none). If not, the link stays down although light, speed and modules are good. Look with `sudo ethtool --show-fec eth0`, set with `sudo ethtool --set-fec eth0 encoding rs`. (Not run by us, our lab has no such card.)
 
 **Wake-on-LAN: how do you wake a sleeping PC?** The card stays a little awake. It waits for a **magic packet**: a broadcast that contains its own MAC address 16 times. Three things follow:
 
 - It must be allowed in the settings of the computer (BIOS/UEFI) and of the card.
 - Broadcasts do not pass a router. So a computer in the **same** network must send it.
+- From another subnet, it works if you allow it at the router: `ip directed-broadcast 110` on the interface of the target VLAN. The router then passes on a broadcast to this subnet. The access list `110` must allow only your management server, because attackers can misuse this. The other way: a small sender in the same VLAN.
 - A sleeping PC keeps the link at 10 or 100 Mbit/s to save power. So a low speed at night, with one "down, up" each evening and each morning, is **no** cable fault.
 
 ```bash
@@ -645,6 +676,8 @@ The first line has two parts: `is up` is layer 1, and `line protocol is up` is l
 
 **Drops at a low average?** The average over five minutes hides **microbursts**: two ports send into a third one for some milliseconds at full speed, and its short waiting line overflows.
 
+**When many answer one:** a computer asks 40 servers at once, and all answers arrive in the same instant at its one port. The waiting room of the port overflows. This is called **TCP incast**. If the last piece of an answer is lost, the sender waits at least 200 ms before it repeats, which is very long in a data centre. Cures: a faster port, a switch with more buffer, ECN (the switch marks packets in place of throwing them away), or fewer questions at once.
+
 **`clear counters`** (or with the name of one interface) sets the numbers to zero. The traffic is not disturbed. So you see after ten minutes whether errors are **new**.
 
 **`show interfaces status`**, typical form with example values:
@@ -671,6 +704,8 @@ Te1/1/1     -19.4 --            2.5         0.5       -14.4      -18.4
 
 The receiver gets -19.4 dBm. This is below the warning (-14.4) and even below the alarm (-18.4), marked with `--`. Too little light arrives: dirty plug, bad bend, too long. Next, look at the **sending** power at the *other* end: if that is good, the fault is in the cable. `show inventory` lists which modules are plugged in.
 
+**Watch the light over months.** Put the received power (Rx) into your monitoring. A slow fall from the usual value tells you about a dirty plug or an ageing laser **before** the limit is reached.
+
 **Test a copper cable from the switch:** `test cable-diagnostics tdr interface gi1/0/8`, then after some seconds `show cable-diagnostics tdr interface gi1/0/8`. It shows for each pair the length and `Normal`, `Open` or `Short`. The link can be interrupted for a moment.
 
 ### Tools
@@ -690,6 +725,8 @@ The receiver gets -19.4 dBm. This is below the warning (-14.4) and even below th
 
 **Read the curve of an OTDR:** the slope is the loss of the fibre per kilometre. A small step down without a peak is a splice or a tight bend. A peak with a step is a plug. A large peak, and then only noise: the end, or a break.
 
+**The metres on the OTDR are metres of fibre, not metres on the map.** The fibre is twisted inside the cable, and spare loops lie in the manholes. So the fault is nearer on the map than the number says. Measure from both ends, or compare with the splices in the papers from the day when the cable was accepted.
+
 In the building, cables from the rooms end on a **patch panel** in a cabinet. A short **patch cable** leads from there to the switch. So you can change a connection without touching the cable in the wall. Label both ends.
 
 ## Worked example
@@ -702,6 +739,8 @@ In the building, cables from the rooms end on a **patch panel** in a cabinet. A 
 4. The port of the switch is a gigabit port. So it is the cable. 100 Mbit/s needs two pairs, and 1000 needs four. One of the wires 4, 5, 7 or 8 is broken.
 5. A new patch cable at the desk: no change. A new one in the cabinet: `Speed: 1000Mb/s`.
 6. Throw the bad cable away **at once**. Otherwise a kind colleague puts it back into the box with the good ones.
+
+**Another cause of a sudden 100 Mbit/s:** somebody put a device between PC and wall, for example an old IP phone or a small switch with ports of only 100 Mbit/s. So look at what stands on the desk before you change cables.
 
 ## Demo lab
 

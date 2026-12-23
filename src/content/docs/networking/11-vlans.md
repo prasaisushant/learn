@@ -215,6 +215,8 @@ Two dangers come from it:
 
 So: use an **unused number** (such as 999) as the native VLAN on all trunks, on both sides, and leave VLAN 1 empty.
 
+**Do the switches still understand each other then?** Yes. Control messages such as CDP, LLDP, LACP and spanning tree still pass on a trunk, even if the native VLAN is not in the allowed list. Only the frames of users in this VLAN are dropped.
+
 More reasons against VLAN 1: every forgotten port lies in it, it is on all trunks and so reaches through the whole network, and control protocols such as CDP and VTP use it. (There is also the global command `vlan dot1q tag native`: then even the native VLAN gets a tag, and frames without a tag are dropped. It stops double tagging, but cuts off devices that need the untagged VLAN, for example access points.)
 
 Other makers say **untagged** and **tagged** instead of access and native. "Port 5: untagged 10, tagged 20, 30" means: trunk with native VLAN 10, and 20 and 30 with a tag. The number for incoming frames without a tag is called **PVID**, port VLAN ID.
@@ -323,7 +325,13 @@ The second line is easily forgotten. The bridge itself must be a member of the V
 | Switch, router, firewall | Trunk with only the necessary VLANs |
 | Unused port | Switched off, access in an empty VLAN |
 
+**The phone starts in steps.** It may first get an address in the data VLAN. Then it learns the number of the voice VLAN (by CDP or LLDP-MED), gives the address back, tags its frames and asks again, now in the right VLAN.
+
+**Is this port a trunk?** No. It stays an **access port**, and `show interfaces trunk` does not list it. Check it with `show interfaces g0/5 switchport`: `Operational Mode: static access` and the line `Voice VLAN`. It accepts only two things: frames without a tag (PC) and frames with the tag of the voice VLAN (phone).
+
 **Remember what is inside the phone:** a small switch with three ports. One goes to the wall, one to the PC, one to the phone itself. So the data of the PC go **through** the phone. If the phone restarts or loses its power, the PC loses the network, too.
+
+**The PC behind the phone is slow?** Many simple phones have ports with only 100 Mbit/s. Then the PC gets no more, even if the switch can do 1 Gbit/s.
 
 **Why an own VLAN for voice?** Phone and PC share one cable, but calls need **priority** (QoS), an own range of addresses, and own security rules: nobody at a PC should be able to listen to calls.
 
@@ -332,6 +340,10 @@ Two more words:
 - **Private VLAN:** devices in the same subnet that may not see each other, only the gateway. Used by hotels and providers. (**Isolated** ports talk only to the **promiscuous** port. **Community** ports also talk to their group.)
 - **Protected port** (`switchport protected`): the small version, on **one** switch. Protected ports cannot talk to each other, only to normal ports such as the uplink. Over several switches, you need private VLANs.
 - **QinQ (802.1ad):** two tags. The provider puts its own tag around that of the customer. TPID `0x88a8` outside. So the customer can use all 4094 numbers.
+
+**The hole in a private VLAN:** it separates only on layer 2. A can still send a packet for B to the MAC address of the **gateway**. The router reads the IP address and sends the packet back into the same network, to B. The cure is an access list at the gateway: first deny "from this subnet to this subnet", then permit the rest.
+
+**The second tag needs space.** It is 4 bytes long, so a full frame with tag grows from 1522 to 1526 bytes. The switches of the provider need an MTU of at least 1504. If they do not have it, small pings work and full packets disappear. Then the customer must lower his MTU to 1496.
 
 4094 VLANs are too few for a cloud. There, one uses **VXLAN** with 16 million numbers: [Tunnels and overlays](/networking/35-tunnels-and-overlays/).
 
@@ -371,6 +383,8 @@ SW1(config-if)# switchport trunk allowed vlan 10,20,30
 | `switchport trunk encapsulation dot1q` | Only on models that also know the old Cisco format **ISL**. Others reject the line |
 | `switchport nonegotiate` | Switches off **DTP**, the protocol with which Cisco ports agree on trunks by themselves. An attacker can use it |
 | `switchport trunk allowed vlan 10,20,30` | Only these. **Adding one later needs the word `add`:** `switchport trunk allowed vlan add 40`. Without `add`, the list is replaced, and all others are offline. This is the most famous mistake with VLANs |
+
+**All words after `switchport trunk allowed vlan`:** a list (`10,20`), `add 40`, `remove 40`, `except 100-199` (all but these), `all`, `none`.
 
 If you do not fix the mode, DTP decides:
 
@@ -415,6 +429,8 @@ Pruning and the allowed list are not the same. **Pruning** is automatic: the swi
 
 `show vlan brief` shows only **access** ports. A trunk does not appear there, and that is normal. `show interfaces trunk` has four parts. A VLAN must appear in all of them: configured as allowed, **existing** on this switch (30 is missing, because nobody typed `vlan 30`), and not blocked by [spanning tree](/networking/12-loops-and-bundles/).
 
+**All ports of one VLAN, the trunks included:** `show vlan id 40`.
+
 **What happens with a VLAN that does not exist?**
 
 - `switchport access vlan 50`, and there is no VLAN 50: the switch creates it and says `% Access VLAN does not exist. Creating vlan 50`. Its name is `VLAN0050`. So a typing error gives a new, empty VLAN.
@@ -439,6 +455,8 @@ R1(config-subif)# ip address 10.0.20.1 255.255.255.0
 ```
 
 The number after the point is only a name. `encapsulation dot1Q 10` counts. For the native VLAN: `encapsulation dot1Q 999 native`.
+
+**All subinterfaces show `administratively down`?** The physical port is `shutdown`. One `no shutdown` on the **physical** port brings all back.
 
 **Layer 3 switch:**
 

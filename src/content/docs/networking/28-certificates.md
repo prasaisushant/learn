@@ -200,6 +200,12 @@ A **wildcard** `*.shop.example` is valid for `www.shop.example`, but **not** for
 
 How much was checked? **DV** (domain validated): only that you control the domain. Automatic, free. **OV, EV**: the company too. Browsers do not show a difference any more.
 
+**All three encrypt equally strongly.** DV, OV and EV differ only in the question "who was checked?".
+
+**So an attacker can have a real certificate, too.** DV proves only control over a **name**. Whoever can change what the name shows (its web page or its DNS) gets a valid certificate. And for his own name `bank-login-secure.example`, he gets one anyway. The lock means "encrypted to this name", not "honest".
+
+**Certificates for programs** (**code signing**): the maker signs the program. The user sees who made it, and that nobody has changed it. Without this, Windows warns: "Unknown publisher".
+
 ### The files
 
 | Ending, text inside | Content |
@@ -216,6 +222,8 @@ Several certificates can stand one after the other in a PEM file. First the one 
 ### The chain, and the most frequent fault
 
 The client has only the **roots** (Ubuntu: more than 100 in `/etc/ssl/certs`, package `ca-certificates`). It gets the certificate of the server. Who signed it? "Lab Intermediate CA". The client does not know this one. **So the server must send the intermediate too.**
+
+**A new authority, and old devices do not know it.** Then an older, known root also signs the new one (**cross-signing**). Now there are two chains, and an old phone can use the one with the old root.
 
 ```console
 $ openssl verify -CAfile root.pem www.pem
@@ -276,6 +284,8 @@ sudo update-ca-certificates
 ```
 
 (The ending must be `.crt`.) On Windows: group policy. Firefox and Java have their own lists.
+
+**"In the browser it works, but not in the program."** Many programs have a list of their own and do not look at that of the system. Java: `keytool -importcert -cacerts -file root.pem -alias company` puts your root into its list `cacerts`. Python with the library requests: `REQUESTS_CA_BUNDLE=/path/root.pem` before the start. Containers bring their own list, too, so the root must go **into the image**.
 
 **Whoever has the root key can pretend to be every page in the world for these computers.** So: root key offline, the intermediate for daily work. Better than own scripts: `step-ca`, HashiCorp Vault, or the service of your cloud.
 

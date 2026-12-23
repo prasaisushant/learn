@@ -197,6 +197,8 @@ The most important lines: **Reference ID** (whom do I follow), **Stratum 4** (on
 
 **How does NTP correct a clock?** A small error: the clock runs a little faster or slower until it fits (**slew**). A large one: it jumps (**step**). A jump **back** is ugly: the same minute comes twice, logs and databases get a wrong order. **A very large difference:** a classic NTP program refuses to jump more than 1000 seconds (about 17 minutes): it believes that something is wrong, and stops. Then set the clock roughly by hand first (at Cisco `clock set 14:30:00 23 December 2026`). chrony also changes only slowly after the start, except when you tell it to jump: `sudo chronyc makestep`.
 
+**A virtual machine wakes up in the past.** After a pause or an old snapshot, its clock shows the old time. Kerberos and certificates fail, and NTP may refuse the big jump. Set the time once by force (with chrony: `sudo chronyc makestep`). And use only **one** time source for it: the host or NTP, not both.
+
 **In a Windows domain.** In many companies, all Windows PCs belong together: a central server, the **domain controller**, knows all users and computers ([Mail, files and other services](/networking/25-mail-and-files/)). This is another meaning of "domain" than in DNS. The PCs take the time from a domain controller, and all domain controllers follow one of them, the one with the role **PDC emulator**. So give good servers from outside to **this** one. `w32tm /query /source` shows from where a computer takes its time, `w32tm /resync` asks again. And why does it matter so much? With more than 5 minutes of difference, Kerberos, the login of the domain, refuses.
 
 | | NTP | **PTP** (IEEE 1588) | **NTS** |
@@ -207,6 +209,8 @@ The most important lines: **Reference ID** (whom do I follow), **Stratum 4** (on
 | Port | UDP 123 | UDP 319, 320 | TCP 4460 for the keys, then UDP 123 |
 
 **How NTS proves the server:** first the client opens a TLS connection to TCP 4460 and checks the certificate, as with a web page. There it gets keys. After that, each NTP packet carries a proof made with these keys. A hen and egg problem: to check a certificate you need the right date. A device without a battery clock starts in 1970. So it saves the last known time, or begins once with normal NTP.
+
+**A circle that nobody sees until the power cut:** the only time server is behind a VPN, and the VPN uses certificates. After a power cut, the clock of the router is wrong. The certificate is "not yet valid", so there is no tunnel. Without the tunnel, there is no time. So give the router a time source **outside** the tunnel.
 
 **PTP and the switches:** an ordinary switch lets a packet wait now longer, now shorter, and nobody measures it. A PTP switch helps in one of two ways. A **boundary clock** takes the time from above and is itself the clock for the devices below. A **transparent clock** writes into the packet how long it waited inside.
 
@@ -238,6 +242,10 @@ s>m "running for 42 days" green
 | **Trap** | The device sends a message by itself, to **UDP 162**. Without confirmation |
 | **Inform** | A trap **with** confirmation: the device repeats it until the answer comes. This costs memory. From version 2c on |
 
+**Why does an OID end with `.0`?** If there is only **one** such value on the device (its name, its uptime), you ask for it with `.0` at the end. In a table, for example of the interfaces, the last number says **which row**. Forget it, and the answer is `No Such Instance`.
+
+**Only long numbers in your monitoring?** The MIB files of the maker are missing. Load them into the program, and the numbers become names. Everything below `1.3.6.1.4.1` belongs to companies (*private enterprises*), and `.9` behind it is Cisco.
+
 ```console
 $ snmpget -v 2c -c lab-read 10.9.0.1 1.3.6.1.2.1.1.5.0
 iso.3.6.1.2.1.1.5.0 = STRING: "r1"
@@ -264,9 +272,12 @@ The most useful numbers:
 | --- | --- |
 | 1.3.6.1.2.1.2.2.1.2 | Names of the interfaces |
 | 1.3.6.1.2.1.2.2.1.8 | State of the interfaces: 1 = up, 2 = down |
+| 1.3.6.1.2.1.2.2.1.7 | What the administrator **wants** (`ifAdminStatus`): 1 = up, 2 = down |
 | 1.3.6.1.2.1.2.2.1.14 | Errors when receiving |
 | 1.3.6.1.2.1.31.1.1.1.6 | Received bytes, 64 bits |
 | 1.3.6.1.2.1.31.1.1.1.10 | Sent bytes, 64 bits |
+
+**Compare the two states.** The one that ends with `.8` is `ifOperStatus`, the real state. Wanted up and really down: perhaps a **fault**, so an alarm. Wanted down: somebody switched it off on purpose, so no alarm.
 
 The last part of the number is the interface. In our lab, `.3` is the line to the server:
 
@@ -284,6 +295,8 @@ After a download of 3 MB, the same command says 3011471. **A counter only grows.
 ```
 
 Every monitoring program calculates exactly this. The old counters with 32 bits (`Counter32`) are full after 4 GB and start at 0 again. At 1 Gbit/s, this happens every 34 seconds. So use the 64-bit ones.
+
+**The speed of the port has the same problem.** `ifSpeed` counts in bit/s with 32 bits and ends at about 4.29 Gbit/s. For a port with 10 Gbit/s, ask for `ifHighSpeed` (1.3.6.1.2.1.31.1.1.1.15). It counts in Mbit/s. With the wrong one, your "load in percent" is wrong.
 
 **The versions:**
 
@@ -306,6 +319,8 @@ The password stands there in clear text. With version 3, tcpdump shows only `[!s
 | noAuthNoPriv | Only the name | No |
 | authNoPriv | Yes (SHA) | No |
 | **authPriv** | Yes | Yes (AES) |
+
+**Somebody asks with a wrong password.** The device can report this with the trap `authenticationFailure`. Many of them from one PC mean: somebody is searching your network.
 
 ```console
 $ snmpget -v 3 -l authPriv -u monitor -a SHA-256 -A auth-password -x AES -X priv-password 10.9.0.1 1.3.6.1.2.1.1.5.0
@@ -342,6 +357,8 @@ title The eight levels of the diary. A small number is a large problem
 
 Every device writes messages: "interface down", "login failed". On the device, they disappear with the next restart. So send them to a central server: **syslog**, classic UDP **514**, better TCP with TLS on **6514**.
 
+**The log server is a witness, so protect it.** An intruder first deletes his traces. So other people manage the log server than the servers that send to it. Devices may only add lines, and nobody can delete (**write-once** storage).
+
 Every message has a **severity**. You must know this list by heart, for every exam:
 
 | No. | Name | Example | Memory help |
@@ -360,6 +377,8 @@ At Cisco one cable fault gives **two** messages: `LINK-3-UPDOWN` for the interfa
 **Small number = bad.** If you set "level 4", you get 0 to 4: this level and everything worse.
 
 The second part is the **facility**: where from? 0 kernel, 2 mail, 3 system services, 4 login, 16 to 23 `local0` to `local7` for own use. Cisco devices use `local7`.
+
+**Two things with the name facility.** `logging facility local5` on a Cisco device sets the number **inside the packet**, and the server uses it to sort messages into files. In the text `%OSPF-5-ADJCHG`, the word `OSPF` is also called facility. But it only names the part of the Cisco software.
 
 Both together become the **priority** (PRI) at the beginning of the packet: **facility × 8 + severity**. local4 (20), warning (4): 20 × 8 + 4 = 164. In the packet stands `<164>`.
 
@@ -385,6 +404,10 @@ Dec 23 08:55:19 10.9.0.1 local4.warning myapp disk 91 percent full
 (The two outputs are from two runs. So the time here is a second earlier.)
 
 UDP means: **in a jam, messages get lost, just when you need them**. And anybody can send false ones. Therefore TCP with TLS for important things. If the server is off, a good sender keeps the messages in a **queue on its disk** and sends them later, or uses a second server. TLS alone does not do this. And note: classic syslog is **readable** on the line.
+
+**On Linux (rsyslog),** one line sends everything on: `*.* @10.1.50.10:514` with **one** `@` uses UDP, and `*.* @@10.1.50.10:514` with **two** uses TCP. The first star means all facilities, the second all severities.
+
+**One mad device can fill the disk of the log server.** So: an own partition for logs, a limit per sender, delete old files automatically (`logrotate`), and an alarm at 80 % full.
 
 A message of a Cisco device:
 
@@ -461,6 +484,8 @@ There are different kinds of monitoring:
 
 **95th percentile:** many providers bill like this. They take a value every 5 minutes, sort all of the month, throw away the highest 5 %, and the highest one left is the bill. So 36 hours of peaks per month cost nothing.
 
+**Percentiles for answer times.** "p99 = 2.8 s" means: 99 of 100 requests are faster than 2.8 seconds, and **one** takes that long or longer. The average may be 0.2 s and look perfect. But with 100 requests per person per day, everybody waits once a day.
+
 Why does the provider agree to this? He must keep enough capacity for your **lasting** high use, and exactly this is what you pay. A short peak costs him little.
 
 **What do you watch?** For each device: reachable, CPU, memory, temperature. For each interface: state, load in both directions, **errors and drops**. For the way: latency, jitter, loss. For services: do DNS, DHCP and the web page answer correctly?
@@ -472,6 +497,8 @@ Why does the provider agree to this? He must keep enough capacity for your **las
 - They have two limits, one for on and one for off (**hysteresis**): alarm at 80 %, all clear only below 70 %. Otherwise, a value that swings around 80 gives a hundred mails, "alarm, good, alarm, good".
 - They know dependencies: if the router is dead, not 200 alarms for everything behind it.
 - They say what to do: a link to the instructions.
+
+**Who watches the watcher?** If the internet line is dead, the mail with the alarm does not go out. So alarms need a way that does not depend on your network: an SMS over a mobile modem, or a service outside. And if the monitoring server itself dies, there is silence, and silence looks like "all good". So something **outside** must watch your site and this server. The simplest form is a **dead man's switch**: the monitoring sends a sign of life every minute, and the system outside gives the alarm when it **stops**.
 
 **SIEM** (Security Information and Event Management): collects logs from everywhere and connects them. "20 failed logins, then one success, then a new admin account": each line alone is harmless. It brings all logs into **one form**, connects them (**correlation**), and gives an alarm **by itself**.
 
@@ -543,6 +570,16 @@ R1(config)# snmp-server enable traps
 
   Switch it on, give key number 5, **trust** this number, and use it for this server. Without `trusted-key`, the device does not accept it.
 
+**All devices of a branch have one address?** Behind NAT, the log server sees only the address of the router. Let each device write its name into the message: `logging origin-id hostname`.
+
+**Times like `3w2d` in the log** are not a date. They say how long the device had been running: 3 weeks and 2 days. You cannot compare them between two devices. The line `service timestamps log datetime msec` from above, together with NTP, gives real times.
+
+**Did a message get lost?** `service sequence-numbers` numbers the lines. If 118 comes after 115, two are missing. Read them on the device itself with `show logging`.
+
+**May this group change something?** Without a write view, no. A group in SNMPv3 can only read, if you do not name a view after the word `write`.
+
+**What `ntp master` is good for, and what not:** the router gives out its **own** clock. In a network without a way outside, all devices then agree with each other. But they drift away from the true time together. Take a large number such as `ntp master 8`, so that a real source, if there is one, wins.
+
 | Check | Shows |
 | --- | --- |
 | `show ntp status` | "Clock is synchronized, stratum 4" |
@@ -550,6 +587,8 @@ R1(config)# snmp-server enable traps
 | `show clock detail` | Time and source |
 | `show logging` | All log settings and the last messages |
 | `show snmp` | Counters of the agent |
+
+**`.INIT.` as reference, stratum 16 and reach 0:** this server has **never** answered. Check the route, UDP port 123 in the firewall, and whether the service runs there.
 
 **SPAN:**
 
@@ -559,6 +598,8 @@ SW1(config)# monitor session 1 destination interface g0/24
 ```
 
 `show monitor` shows it. The destination port works only for listening from then on.
+
+In place of `both`, you can write `rx` (only what the port receives) or `tx` (only what it sends).
 
 **RSPAN**, over two switches:
 
@@ -717,6 +758,8 @@ Time limit: 15 minutes. Run `setup.sh`, then `sudo ./24-monitoring/break.sh`.
 Two different places with the same symptom "silence". The capture at both ends showed for each one where to look. (tcpdump sees packets **before** the firewall.) And for the future: monitor the monitoring. An alarm "no log line for 15 minutes" would have told you.
 
 </details>
+
+**How much disk does this need?** Devices × messages per second × size of a message × 86,400 seconds × days. Example: 200 devices × 2 × 200 bytes × 86,400 × 180 days = about 1.24 TB. Compression makes it smaller. An index for searching, a second copy, and storms during a fault make it larger.
 
 ## Quiz
 
