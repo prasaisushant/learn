@@ -12,9 +12,11 @@ sidebar:
 
 ```bash
 uptime; free -m; df -h; df -i
+vmstat 1 5
 systemctl --failed
-journalctl -p err --since '1 hour ago' --no-pager | tail -30
 sudo ss -tlnp
+sudo dmesg -T | tail -20
+journalctl -p err --since '1 hour ago' --no-pager | tail -30
 journalctl --list-boots | tail -3
 ```
 
@@ -203,7 +205,7 @@ journalctl --list-boots | tail -3
 | SELinux state, denials | `sestatus`, `sudo ausearch -m AVC -ts recent` |
 | Correct labels | `sudo restorecon -Rv PATH` |
 
-## [Memory](/linux/15-cgroups/), [performance](/linux/16-performance/), [tracing](/linux/17-tracing/)
+## [Control groups](/linux/15-cgroups/), [performance](/linux/16-performance/), [tracing](/linux/17-tracing/)
 
 | Task | Command |
 | --- | --- |
@@ -215,6 +217,11 @@ journalctl --list-boots | tail -3
 | Who waits? | `cat /proc/pressure/{cpu,io,memory}` |
 | Only failed system calls | `strace -f -Z CMD` |
 | Limits of a process | `cat /proc/PID/limits` |
+| Which function uses the CPU? | `sudo perf record -F 99 -g -p PID -- sleep 10`, then `sudo perf report` |
+| Slow or lost connections | `ss -tino`, `nstat -az TcpRetransSegs` |
+| Load all kernel settings again | `sudo sysctl --system` |
+| Kernel modules | `lsmod`, `modinfo NAME`, `sudo modprobe NAME` |
+| Drivers from outside the kernel | `dkms status` |
 
 ## [Memory](/linux/23-memory/) and [containers](/linux/24-containers/)
 

@@ -71,8 +71,8 @@ or the content of a file, so you can copy them whole.
 | --- | --- |
 | [Storage](/linux/09-storage/) | Partitions, filesystems, fstab, LVM |
 | [Advanced storage](/linux/25-storage-advanced/) | RAID, snapshots, encryption, repair, quotas, NFS |
-| [Boot and recovery](/linux/10-boot/) | Firmware, GRUB, initramfs, targets, rescue |
-| [Networking](/linux/11-networking/) | Addresses, routes, DNS, TCP states, bridges, VLANs |
+| [Boot and recovery](/linux/10-boot/) | Firmware, GRUB, initramfs, targets, repair from a rescue system |
+| [Networking](/linux/11-networking/) | Addresses, routes, DNS, TCP states, bridges, VLANs, IPv6, certificates |
 | [SSH](/linux/12-ssh/) | The protocol, keys, configuration files, tunnels, hardening |
 
 ### Security
@@ -89,9 +89,9 @@ or the content of a file, so you can copy them whole.
 | --- | --- |
 | [Memory](/linux/23-memory/) | Virtual memory, page cache, swap, huge pages, NUMA |
 | [Control groups and memory](/linux/15-cgroups/) | Limits, the OOM killer, memory accounting |
-| [Containers from the inside](/linux/24-containers/) | Namespaces, overlay, debugging from the host |
+| [Containers from the inside](/linux/24-containers/) | Namespaces, overlay, debugging from the host, virtual machines with KVM |
 | [Performance](/linux/16-performance/) | CPU, disk, memory and network bottlenecks |
-| [Tracing and kernel tuning](/linux/17-tracing/) | strace, bpftrace, limits, sysctl |
+| [Tracing and kernel tuning](/linux/17-tracing/) | strace, bpftrace, limits, sysctl, kernel modules |
 | [Troubleshooting method](/linux/18-troubleshooting/) | A repeatable method and a final lab |
 
 The [Linux cheat sheet](/linux/99-cheat-sheet/) collects the most useful commands from all pages.

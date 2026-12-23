@@ -90,6 +90,8 @@ $ journalctl -b -o short-monotonic | grep -E "Linux version|Running in initrd|Mo
 ...
 ```
 
+(The names `initrd` and `initramfs` mean the same thing here. `initrd` is the older name, and many files and messages still use it.)
+
 1. `Linux version`: the kernel runs. (It has its first message at 15 seconds only because the journal was started then.)
 2. `Running in initrd`: systemd runs for the first time, **inside the initramfs**.
 3. `initrd-root-device.target`: the disk with the root filesystem has appeared.
@@ -126,6 +128,14 @@ shimx64.efi
 **Secure Boot** is a chain of signatures, so that nobody can put a wrong program into the start. The firmware checks `shim`, which Microsoft has signed. `shim` checks GRUB, and GRUB
 checks the kernel. The kernel then also refuses modules without a correct signature. This is why a driver that was built on your machine sometimes does not load: `Key was rejected by service`.
 `mokutil --sb-state` shows whether Secure Boot is on.
+
+What can you do about a rejected driver?
+
+1. **Take a signed one.** The drivers from Ubuntu's own packages are signed. This is the best answer when such a package exists.
+2. **Sign it with your own key, and tell the firmware about the key.** This key is called **MOK** (Machine Owner Key). On Ubuntu, DKMS, the tool that builds extra drivers, creates a key and signs with it. You register the key once: `sudo mokutil --import /var/lib/shim-signed/mok/MOK.der`. It asks for a new password that you need only one time. Restart. A blue screen, "MOK management", appears **before** the system starts. Choose "Enroll MOK" and type that password. You need the console for this.
+3. **Switch Secure Boot off** in the settings of the firmware. It works, but you lose the protection.
+
+(Our test machine has no UEFI, so the registration follows the manual. The building and signing itself is shown on the [tracing page](/linux/17-tracing/#kernel-modules).)
 
 `sudo efibootmgr` lists the entries in the memory of the firmware. On a BIOS machine, such as our test machine, it says `EFI variables are not supported on this system.`
 
@@ -164,6 +174,16 @@ file in `/etc/default/grub.d/`, then run `sudo update-grub`.
 | `GRUB_TERMINAL="console serial"` | Show the menu on the serial console too |
 
 Files in `grub.d` are read after `/etc/default/grub` and win. On a cloud image, `50-cloudimg-settings.cfg` sets `GRUB_TIMEOUT=0`. If your change in `/etc/default/grub` does nothing, this file is the reason.
+
+On **Red Hat** systems, the same things have other names. (We did not test these.)
+
+| Task | Ubuntu | Red Hat |
+| --- | --- | --- |
+| Add a kernel parameter | Edit the file, then `update-grub` | `sudo grubby --update-kernel=ALL --args="NAME=VALUE"` |
+| Remove one | The same | `sudo grubby --update-kernel=ALL --remove-args="NAME"` |
+| Show the entries | Read `grub.cfg` | `sudo grubby --info=ALL` |
+| Build `grub.cfg` again | `sudo update-grub` | `sudo grub2-mkconfig -o /boot/grub2/grub.cfg` |
+| Install GRUB on a BIOS disk | `sudo grub-install /dev/sda` | `sudo grub2-install /dev/sda` |
 
 GRUB shows its menu when you press Esc, or hold Shift on BIOS machines. With a timeout of 0, there is no time to press anything. Set a few seconds on servers that you
 may have to repair.
@@ -206,6 +226,21 @@ Nothing is saved. So this is a safe way to try something.
 | `console=ttyS0,115200` | Messages on the serial console, needed on many cloud machines |
 | `quiet splash` | Hides messages. Remove both when you debug |
 
+**From a running system,** you do not need GRUB to change the target or to restart:
+
+| Command | What it does |
+| --- | --- |
+| `sudo systemctl isolate rescue.target` | Switch to this target now, and stop everything that does not belong to it. **SSH stops too**, so use it only on the console |
+| `sudo systemctl isolate multi-user.target` | Back to normal |
+| `sudo systemctl reboot`, `sudo systemctl poweroff` | Restart, or switch off |
+| `sudo shutdown -r +10 'Kernel update'` | Restart in 10 minutes, and show the text to everybody who is logged in. `-h` instead of `-r` switches off, and `now` or `23:30` can stand instead of `+10` |
+| `sudo shutdown -c` | Cancel it |
+
+```console
+$ sudo shutdown -r +10 'Kernel update'
+Reboot scheduled for Wed 2026-12-23 04:23:32 UTC, use 'shutdown -c' to cancel.
+```
+
 ### The initramfs
 
 The kernel must mount the root filesystem, but the driver or tools for it, such as
@@ -238,6 +273,18 @@ sudo dracut --force --kver 7.0.0-48-generic    # rebuild for another one
 ```
 
 When do you need to rebuild it? After you changed something that the early boot needs: `/etc/crypttab`, `mdadm.conf`, a storage driver, or a file in `/etc/modprobe.d/` for such a driver. A kernel update does it for you.
+
+Files in `/etc/modprobe.d/` tell the kernel how to load its modules, for example with which option, or that a module must not be loaded. A copy of them is in the image, because the early boot loads modules too.
+
+**A driver is missing in the image.** Add it, and check the result before you restart:
+
+```bash
+sudo dracut --force --add-drivers "megaraid_sas"       # this one time
+echo 'add_drivers+=" megaraid_sas "' | sudo tee /etc/dracut.conf.d/storage.conf   # for every later build
+sudo lsinitrd | grep megaraid_sas                      # is it in there now?
+```
+
+`megaraid_sas` is only an example. It is the driver of a common RAID card. If `modinfo NAME` shows `(builtin)`, the driver is a fixed part of the kernel, and you do not need to add it. The spaces inside the quotes in the second line are needed. `lsinitrd` without a file name looks into the image of the running kernel.
 
 If the image lacks a storage driver, the boot ends in a dracut shell with a message
 that the root device does not exist. There, `lsblk` or `ls /dev` shows whether the disk is there, and `cat /run/initramfs/rdsosreport.txt` is the report. If the disk is missing, a driver is missing. If the disk is there, the UUID in `root=` is wrong.
@@ -329,6 +376,31 @@ IDX BOOT ID                          FIRST ENTRY                 LAST ENTRY
 | Normal messages, and then nothing | Power loss, a crash, or a hard reset from outside |
 | `Out of memory`, `panic`, `I/O error` | There is your reason |
 
+**A kernel panic** is the "blue screen" of Linux: the kernel itself has found an error after which it cannot continue. We started a kernel with a wrong `root=` and without an initramfs. This is the end of its output, shortened:
+
+```text
+[    3.168717] VFS: Cannot open root device "LABEL=wrong" or unknown-block(0,0): error -19
+[    3.169155] Please append a correct "root=" boot option; here are the available partitions:
+[    3.170450] Kernel panic - not syncing: VFS: Unable to mount root fs on unknown-block(0,0)
+[    3.171105] CPU: 0 UID: 0 PID: 1 Comm: swapper/0 Not tainted 7.0.0-48-generic #48-Ubuntu
+[    3.171694] Call Trace:
+[    3.173153]  panic+0x67/0x70
+[    3.173194]  mount_root_generic+0x1ca/0x280
+[    3.173253]  mount_root+0x86/0xa0
+[    3.175090] Rebooting in 1 seconds..
+```
+
+| Part | Meaning |
+| --- | --- |
+| The lines **before** `Kernel panic` | Often the most useful ones. Here they name the wrong `root=` |
+| `Kernel panic - not syncing: ...` | The reason. "Not syncing" means that it no longer writes data to the disk, because that could destroy more |
+| `Comm:`, `PID:` | The program that was running at this moment |
+| `Not tainted` | Only original modules are loaded. `Tainted` with letters means for example a foreign driver, and such a driver is the first suspect |
+| `Call Trace` | Which function of the kernel called which. The last call is on top. Search the internet for the reason and the top names |
+| `Rebooting in 1 seconds` | Because we started with `panic=1`. The same setting is `kernel.panic` in sysctl. With 0, the default, the machine stands still |
+
+A panic is usually **not** in the journal, because nothing can write it any more. To keep it, look at the serial console of the machine, or install **kdump** (package `linux-crashdump`): a small second kernel waits in reserved memory, starts after a panic, and saves the memory of the first one into `/var/crash`.
+
 If the fault came before the journal was written to disk, or if this boot is not in the list, only the console has it. Make
 sure that you have console access **before** you need it.
 
@@ -361,8 +433,65 @@ options for Ubuntu" when a new one does not start.
 
 **Two messages and what they mean:**
 
-- A `grub>` prompt: GRUB itself runs, but it did not find its configuration. Check that the `/boot` partition is there and that its UUID did not change.
+- A `grub>` prompt: GRUB itself runs, but it did not find its configuration. You can start the system by hand from there. The next section shows it.
 - `VFS: Unable to mount root fs`: the kernel runs, but it cannot reach the root filesystem. The `root=` value is wrong, or the initramfs is missing or lacks the storage driver.
+
+### Start by hand from the `grub>` prompt
+
+**In plain words:** GRUB is a driver who has lost the note with the address, but can still drive. So you tell the way: which disk, which kernel, which initramfs. We deleted `grub.cfg` on a test machine and typed this. You need the console.
+
+**1. Which disks are there?**
+
+```text
+grub> ls
+(hd0) (hd0,gpt15) (hd0,gpt14) (hd0,gpt13) (hd0,gpt1) (fd0)
+```
+
+GRUB has its own names. `hd0` is the first disk, counted from 0. `gpt13` is partition 13 in a GPT table, counted from 1. An old table shows `msdos1`.
+
+**2. Which partition has the kernel?** Look into them. The slash at the end is needed.
+
+```text
+grub> ls (hd0,gpt13)/
+... grub/ initrd.img vmlinuz ...
+grub> ls (hd0,gpt1)/
+bin boot/ dev/ etc/ ...
+```
+
+So partition 13 is `/boot`, and partition 1 is the root filesystem. `search --label cloudimg-rootfs` finds a partition by its label and answers `hd0,gpt1`.
+
+**3. Is the configuration still there?** If you see `grub.cfg` in `ls (hd0,gpt13)/grub/`, load it, and the normal menu appears:
+
+```text
+grub> configfile (hd0,gpt13)/grub/grub.cfg
+```
+
+**4. If not, start the kernel yourself:**
+
+```text
+grub> set root=(hd0,gpt13)
+grub> linux /vmlinuz root=LABEL=cloudimg-rootfs ro
+grub> initrd /initrd.img
+grub> boot
+```
+
+| Line | Meaning |
+| --- | --- |
+| `set root=` | Where **GRUB** looks for the files in the next two lines. This has nothing to do with the root filesystem of Linux |
+| `linux FILE root=... ro` | Load this kernel. What follows are its parameters, as in `/proc/cmdline`. `root=` is the root filesystem of Linux. `root=/dev/vda1` works too |
+| `initrd FILE` | Load the initramfs that belongs to this kernel |
+| `boot` | Go |
+
+If `/boot` is not a partition of its own, the paths begin with `/boot`: `linux /boot/vmlinuz ...`. The Tab key completes file names.
+
+**5. Repair it permanently,** or the next start ends at the same prompt:
+
+```bash
+sudo update-grub                 # writes grub.cfg again
+sudo grub-install /dev/vda       # BIOS: writes GRUB itself again. Name the disk, not a partition
+```
+
+A prompt `grub rescue>` is worse: GRUB did not even find its own modules. If you can find the partition with `ls`, type `set prefix=(hd0,gpt13)/grub`, `insmod normal` and `normal`. Otherwise, use a [rescue system](#repair-from-a-rescue-system).
 
 **A service that needs its data disk.** With `nofail`, the machine boots without the disk and stays
 reachable. But then the service must not start on an empty directory. This line in its unit makes it
@@ -430,11 +559,64 @@ and a lost password can also keep you out. Then use GRUB:
 4. Edit `/etc/fstab`, or set a password with `passwd USER`.
 5. Write everything to disk and restart: `sync`, then `echo b > /proc/sysrq-trigger`. `systemctl reboot` cannot work here, because there is no systemd.
 
-Anyone who can reach the console can do this. Protect it with a GRUB password and
-disk encryption where that matters.
+`/proc/sysrq-trigger` is a direct line to the kernel. You write one letter, and the kernel does it at once: `b` restarts, without stopping programs and without saving anything. This is why `sync` must come first. Never use it on a healthy system.
 
-A cloud machine may have no useful console. Then stop it, attach its disk to a
-healthy machine, fix the file there, and move the disk back.
+Anyone who can reach the console can do this. Disk encryption is the real protection, because then the disk cannot be read without its password. A **GRUB password** closes only this one way (these steps come from the manual):
+
+1. `grub-mkpasswd-pbkdf2` asks for a password and prints a long hash that begins with `grub.pbkdf2.sha512`.
+2. Add two lines at the end of `/etc/grub.d/40_custom`: `set superusers="admin"` and `password_pbkdf2 admin grub.pbkdf2.sha512...`.
+3. Now GRUB asks for the password for **every** start. If you want it only for `e` and the prompt, add `--unrestricted` to the line `CLASS=` in `/etc/grub.d/10_linux`.
+4. Run `sudo update-grub`, and test it while you still have a way back.
+
+### Repair from a rescue system
+
+**In plain words:** the car does not start, so you cannot drive it to the workshop. You bring a second car with tools. The second car is a healthy Linux that can see the broken disk:
+
+- **A cloud machine:** stop it, attach its disk to a healthy machine as a second disk, repair it, and move it back.
+- **A real server or a normal VM:** start from the Ubuntu installation image (USB stick or ISO file), and open a shell from its help menu.
+
+If only a file is wrong, such as `/etc/fstab`, mount the disk and edit it. That is all. If GRUB or the initramfs must be built again, the tools have to run **inside** the broken system. For this, there is **`chroot`** ("change root"): it starts a program for which another directory is `/`.
+
+We took a disk whose `grub.cfg` was deleted and attached it to a healthy machine. There, it was `/dev/vdb`:
+
+```bash
+lsblk -f                                   # which disk is the broken one? Look twice
+sudo mkdir -p /mnt/b
+sudo mount /dev/vdb1  /mnt/b               # its root filesystem
+sudo mount /dev/vdb13 /mnt/b/boot          # its /boot, if this is a separate partition
+for d in dev proc sys run; do sudo mount --bind /$d /mnt/b/$d; done
+```
+
+Why the last line? The tools inside need the disks (`/dev`) and answers from the kernel (`/proc`, `/sys`). These directories are empty on a disk that is not running. `mount --bind` shows an existing directory at a second place. On a UEFI machine, mount the small EFI partition at `/mnt/b/boot/efi` too. With LVM or encryption, open them first, as on the [storage page](/linux/09-storage/#lvm-a-pool-of-space).
+
+Now run the repair inside:
+
+```console
+$ sudo chroot /mnt/b update-grub
+Generating grub configuration file ...
+Found linux image: /boot/vmlinuz-7.0.0-48-generic
+Found initrd image: /boot/initrd.img-7.0.0-48-generic
+...
+$ sudo chroot /mnt/b grub-install /dev/vdb
+Installing for i386-pc platform.
+Installation finished. No error reported.
+```
+
+`sudo chroot /mnt/b` alone gives you a shell inside. Then you can also set a password (`passwd USER`), remove a bad package, or build the initramfs again: `dracut --force --kver 7.0.0-48-generic`. You must name the version here. Without it, dracut would take the version of the running helper.
+
+Leave, and take everything off again:
+
+```bash
+sudo umount -R /mnt/b      # -R: also everything that is mounted below it
+```
+
+We started the repaired disk alone, and its GRUB menu was back.
+
+Two traps:
+
+- `update-grub` may also find the helper machine (`Found Ubuntu 26.04.1 LTS (26.04) on /dev/vda1`) and write an entry for it. Run `sudo update-grub` once more when the machine runs alone again.
+- If both disks were made from the same image, they have the **same UUIDs and labels**. Then the helper may mount the wrong one at its next boot. Use a helper from another image, and use device names such as `/dev/vdb1` here.
+
 
 ## Demo lab
 
@@ -444,7 +626,7 @@ Take a snapshot of the VM first, and open its **console**, not SSH. Files are in
 1. `sudo ./setup.sh`. It shows the GRUB menu for 15 seconds at each boot, on the screen and on the serial console.
 2. Run `cat /proc/cmdline`, `systemctl get-default` and `systemd-analyze`. Write the values down.
 3. Look inside the initramfs: `sudo lsinitrd | grep '\.ko' | head`. Expected: kernel modules.
-4. Reboot, press `e`, and add `rw init=/bin/bash` to the `linux` line. Run `ps -e | head`. Expected: Bash is PID 1. Restart with `echo b > /proc/sysrq-trigger`.
+4. Reboot, press `e`, and add `rw init=/bin/bash` to the `linux` line. Run `ps -e | head`. Expected: Bash is PID 1. Restart with `sync`, then `echo b > /proc/sysrq-trigger`.
 5. Continue with the break-fix scenario. At the end, `sudo ./teardown.sh` restores everything.
 
 ## Exercises

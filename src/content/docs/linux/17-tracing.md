@@ -118,6 +118,12 @@ ls: cannot access '/nope': No such file or directory
 +++ exited with 2 +++
 ```
 
+Three things in this output look strange:
+
+- `ioctl ... ENOTTY` is harmless. `ls` asks "is my output a terminal, and how wide is it?" The answer was "not a terminal", because we sent the output to a file. You will see this in most traces.
+- `AT_FDCWD` stands for "start from the current directory".
+- The other words in capital letters, such as `AT_STATX_SYNC_AS_STAT`, are options with a name, and `0x7ffc...` is a place in memory. You do not need them. Read the file name and the result.
+
 | Option | Effect |
 | --- | --- |
 | `-f` | Follow child processes. Almost always needed |
@@ -167,7 +173,7 @@ failures before the program gives up.
 | `ETIMEDOUT` | No answer | Firewall or routing |
 | `EPIPE` | Nobody reads any more | The other end of the pipe has closed |
 | `EINTR` | Interrupted by a signal | Normal, the program tries again |
-| `EAGAIN` | Try again | Normal for non-blocking I/O, or a limit for `fork` |
+| `EAGAIN` | Try again | There is no data yet, and the program did not want to wait for it (**non-blocking I/O**: the program does other work and asks again later). Normal. For `fork`, it means that a limit was reached |
 
 Attaching to another process needs root, or the same user and permission from Yama
 (`kernel.yama.ptrace_scope`, 1 on Ubuntu: only your own children).
@@ -231,7 +237,7 @@ sudo cat /proc/PID/stack        # where in the kernel, for state D
 | strace shows only | It waits for | Next step |
 | --- | --- | --- |
 | `read(7, ` | Data from descriptor 7 | `ls -l /proc/PID/fd/7`: a file, a pipe, or a socket? |
-| `read(0, ` | **Your keyboard** | It asks a question that you do not see. Common in scripts: add `-y` or `< /dev/null` |
+| `read(0, ` | **Your keyboard** | It asks a question that you do not see. Common in scripts. Use the option of **that program** that answers "yes", such as `apt install -y`, or give it an empty input with `< /dev/null` |
 | `connect(5, {... sin_port=htons(5432) ...` | An answer of a server | Firewall, routing |
 | `futex(` | A lock inside the program | A deadlock. This is for the developers |
 | `wait4(` | Its child | Look at the child: `pstree -p PID` |
@@ -316,6 +322,8 @@ Attached 2 probes
 @[sleep]: 44
 ```
 
+A **probe** is a place in the kernel or in a program where you attach your own small program. "Attached 2 probes" means that both parts of our line, the event and the timer, are active.
+
 | Part | Meaning |
 | --- | --- |
 | `tracepoint:syscalls:sys_enter_openat` | The event: any process calls `openat` |
@@ -339,7 +347,12 @@ Attached 2 probes
 
 `printf` prints a line: `%d` is a number, `%s` a text, and `\n` a new line. `args.filename` is a value of this event, and `str()` turns an address into text.
 
-How long do reads take? This one measures the time between start and end of each call:
+How long do reads take? This one measures the time between start and end of each call. It is one long line, so read it in four parts first:
+
+1. **When a `read` starts:** `@s[tid] = nsecs` writes down the time, in a list with one place for each thread (`tid`).
+2. **When a `read` ends:** if there is a start time for this thread, take the time now minus the start time, divide by 1000 to get microseconds, and put it into the histogram `@us`. Then delete the start time.
+3. **After 3 seconds:** `exit()`.
+4. **At the very end** (`END`): `clear(@s)` empties the list of start times, so that it is not printed.
 
 ```console
 $ sudo bpftrace -e 'tracepoint:syscalls:sys_enter_read { @s[tid] = nsecs; } tracepoint:syscalls:sys_exit_read /@s[tid]/ { @us = hist((nsecs-@s[tid])/1000); delete(@s, tid); } interval:s:3 { exit(); } END { clear(@s); }'
@@ -365,11 +378,22 @@ Attached 4 probes
 | `@s[tid] = nsecs` | At the start, note the time for this thread |
 | `/@s[tid]/` | A filter: only if we have seen the start |
 | `hist(...)` | A histogram. Each line is a range, and each `@` stands for calls |
-| `[64, 128)` | From 64 up to, but not including, 128 microseconds. `K` is 1000 |
+| `[64, 128)` | From 64 up to, but not including, 128 microseconds. `K` is 1024 here, because each range is twice as large as the one before |
 
 A histogram shows what an average hides: most reads need 64 to 512 microseconds, and one needed more than 32 milliseconds. It had to wait for something.
 
 `sudo bpftrace -l 'tracepoint:syscalls:*open*'` lists events. `sudo bpftrace -lv EVENT` shows its `args`. The package `bpfcc-tools` contains finished tools: `sudo execsnoop-bpfcc` (new programs), `opensnoop-bpfcc` (opened files), `tcpconnect-bpfcc` (outgoing connections), `biolatency-bpfcc` (times of the disk).
+
+**Kinds of probes.** So far we used tracepoints and a timer. There are more:
+
+| Probe | Where it sits | Use it when |
+| --- | --- | --- |
+| `tracepoint:...` | A place that the kernel developers have prepared | First choice, because it stays the same in new kernels |
+| `kprobe:FUNCTION`, `kretprobe:FUNCTION` | The start or the end of any function inside the kernel | There is no tracepoint. It can break with a new kernel |
+| `uprobe:PROGRAM:FUNCTION` | The start of a function in a normal program or library | You want to look into an application |
+| `profile:hz:99` | 99 times each second on each CPU | Where is CPU time spent? |
+
+`kstack` and `ustack` are the list of functions that led to this place, in the kernel or in the program. `@[kstack] = count()` therefore answers "who calls this so often?".
 
 If a container or a cloud machine refuses with `Operation not permitted`, it lacks the capability `CAP_BPF`.
 
@@ -414,11 +438,17 @@ file locks                          (-x) unlimited
 | `core file size` | Size of a core dump, the memory of a crashed program as a file. 0 means none |
 | `data seg size`, `virtual memory` | Memory of one process |
 | `file size` | The largest file that it can write |
-| `max locked memory` | Memory that may not be swapped |
+| `max locked memory` | Memory that the program may lock, so that it is never swapped |
 | **`open files`** | File descriptors, also sockets and pipes |
 | `stack size` | Memory for function calls. Endless recursion ends here |
 | `cpu time` | Seconds of CPU time, then it is killed |
 | **`max user processes`** | Processes and threads **of this user**, not of this shell. When reached: `fork: Resource temporarily unavailable` |
+| `scheduling priority`, `real-time priority` | How far a normal user may raise the priority. 0 means not at all |
+| `pending signals` | Signals that wait for delivery, for this user |
+| `max memory size` | Has no effect on Linux today. Limit memory with a [control group](/linux/15-cgroups/) |
+| `pipe size` | Not a limit that you can change here, only information |
+| `POSIX message queues` | Memory for one kind of message between programs. Rarely used |
+| `file locks` | Has no effect on Linux today |
 
 The letter in the brackets is the option: `ulimit -u` shows only that one. In `/proc/PID/limits`, you see the limits that really apply to a running process, with a column for the soft and one for the hard limit.
 
@@ -446,7 +476,7 @@ prints which file sets what.
 | `vm.swappiness` | How readily the kernel swaps | Databases, after measuring |
 | `vm.max_map_count` | Memory areas in one process | Elasticsearch asks for it |
 | `fs.inotify.max_user_watches` | File watches for each user | `ENOSPC` from a tool that watches files |
-| `kernel.panic` | Restart after a panic, in seconds | Servers without anybody nearby |
+| `kernel.panic` | Restart after a [kernel panic](/linux/10-boot/), in seconds. 0 means to stand still | Servers without anybody nearby |
 
 **Rules for tuning.** Measure first. Change one value. Measure again. Write down the
 reason next to the setting. Remove it if nothing improved. The defaults of a current
@@ -462,9 +492,24 @@ A message such as this one is written when a program crashes:
 app[4211]: segfault at 0 ip 00005581c0f2a13b sp 00007ffd2e0c1f40 error 4 in app[5581c0f2a000+1000]
 ```
 
-`at 0` is the address that it wanted to use (0 is typical for a missing check), `ip` is the place in the code, and `in app[...]` tells you whether it happened in the program itself or in a library. `coredumpctl list` shows stored crashes, and `coredumpctl info` the last one with its stack.
+| Part | Meaning |
+| --- | --- |
+| `app[4211]` | The program and its PID |
+| `segfault at 0` | It wanted to use the address 0. A very small address is typical when a pointer was never set |
+| `ip 0000...` | "Instruction pointer": where in the code it happened |
+| `sp 0000...` | "Stack pointer": where its stack was. Only for developers |
+| `error 4` | How it wanted to use the address. 4: reading, 6: writing (both from a normal program). 20 or 21: it tried to run something that is not code |
+| `in app[START+SIZE]` | The file with the code. A library here, such as `libssl.so.3`, does not mean that the library is guilty. It may have received a wrong value |
 
-A **module** is a part of the kernel that is loaded when it is needed, mostly drivers:
+`ip` minus `START` is the place inside this part of the file. Developers can turn it into a line of the source code.
+
+After a **kernel panic**, `dmesg` is empty, because it starts new with each boot. Some machines keep the last messages in a small memory of the firmware. systemd copies them to `/var/lib/systemd/pstore/` at the next boot. For more, there is kdump. See the [boot page](/linux/10-boot/).
+
+`coredumpctl list` shows stored crashes, and `coredumpctl info` the last one with its stack.
+
+### Kernel modules
+
+**In plain words:** the kernel is a workshop. It does not keep every tool on the table. A **module** is a tool from the cupboard: the kernel loads it when it is needed, and it can be put back. Most modules are drivers. `lsmod` shows what is loaded:
 
 ```console
 $ lsmod
@@ -494,6 +539,62 @@ vermagic:       7.0.0-48-generic SMP preempt mod_unload modversions
 - `/etc/modules-load.d/*.conf` loads modules at boot. `/etc/modprobe.d/*.conf` sets options and blocks modules: `blacklist NAME`.
 - `lspci -k` shows for each device which driver it uses.
 
+**Settings of a module.** `modinfo -p` lists them with an explanation, and the values in use are files:
+
+```console
+$ modinfo -p loop
+max_loop:Maximum number of loop devices
+max_part:Maximum number of partitions per loop device (int)
+hw_queue_depth:Queue depth for each hardware queue. Default: 128
+$ cat /sys/module/loop/parameters/max_loop
+8
+```
+
+To change one for good, write `options loop max_loop=16` into a file `/etc/modprobe.d/loop.conf`. It counts the next time the module is loaded. If the module is needed early in the boot, build the initramfs again.
+
+**A driver that is not part of the kernel.** A module fits only one kernel version (`vermagic`). After a kernel update, a driver that you built yourself would be missing, and with it perhaps your network card. **DKMS** solves this: it keeps the source code and builds the module again for each new kernel. Packages whose name ends in `-dkms` use it.
+
+We built a very small module this way. It needs two files in `/usr/src/labmod-1.0/`, besides the code itself: a `Makefile`, and this `dkms.conf`:
+
+```text
+PACKAGE_NAME="labmod"
+PACKAGE_VERSION="1.0"
+BUILT_MODULE_NAME[0]="labmod"
+DEST_MODULE_LOCATION[0]="/updates/dkms"
+AUTOINSTALL="yes"
+```
+
+`AUTOINSTALL="yes"` means: build it again for each new kernel.
+
+```console
+$ sudo dkms add labmod/1.0
+$ sudo dkms install labmod/1.0
+...
+Signing key: /var/lib/shim-signed/mok/MOK.priv
+Public certificate (MOK): /var/lib/shim-signed/mok/MOK.der
+...
+Building module(s)............................. done.
+Signing module /var/lib/dkms/labmod/1.0/build/labmod.ko
+Installing /lib/modules/7.0.0-48-generic/updates/dkms/labmod.ko.zst
+Running depmod......................... done.
+$ dkms status
+labmod/1.0, 7.0.0-48-generic, x86_64: installed
+$ sudo modprobe labmod
+$ sudo dmesg | tail -3
+[ 2646.851274] labmod: loading out-of-tree module taints kernel.
+[ 2646.853777] labmod: module verification failed: signature and/or required key missing - tainting kernel
+[ 2646.870642] labmod: hello
+```
+
+What happened?
+
+1. `add` registers the source code, and `install` builds, signs and installs the module. `depmod` updates the list of modules for `modprobe`.
+2. Ubuntu created a key and signed the module with it. The kernel does not know this key, so it wrote `verification failed`. Our machine has no Secure Boot, so the module was loaded anyway.
+3. With Secure Boot, the same module is **refused**: `Key was rejected by service`. Then the firmware must learn the key with `mokutil --import`. The steps are on the [boot page](/linux/10-boot/).
+4. The kernel is now **tainted**. This is only a mark: "something foreign is in here". `cat /proc/sys/kernel/tainted` shows a number, and 0 means clean. Support teams ask for it.
+
+`modinfo labmod` shows who signed it (`signer:`). When a driver is missing after an update, look at `dkms status` first. If the new kernel is not in the list, the build failed, often because the package `linux-headers-generic` is not installed. The log is `/var/lib/dkms/NAME/VERSION/build/make.log`. `sudo dkms remove labmod/1.0 --all` removes everything.
+
 ### Limits come from three places
 
 | How the program was started | Who sets its open file limit |
@@ -503,6 +604,16 @@ vermagic:       7.0.0-48-generic SMP preempt mod_unload modversions
 | From a script | The script can lower it with `ulimit -n 256` |
 
 What counts in the end is the running process: `grep 'open files' /proc/PID/limits`.
+
+**The format of `limits.conf`.** Each line has four columns: who, which kind, what, how much.
+
+```text
+# /etc/security/limits.d/90-app.conf
+app       soft    nofile    4096
+app       hard    nofile    65536
+```
+
+`app` is a user, `@app` would be a group, and `*` is everybody except root. `soft` is the value that counts now, and the user may raise it up to `hard`. `nofile` is the number of open files, and `nproc` the number of processes. It counts from the next login. Test it with `ulimit -Sn` and `ulimit -Hn`.
 
 **Reading an address in strace.** A line such as
 `connect(5, {sa_family=AF_INET, sin_port=htons(5432), ...}` means: connect descriptor 5 to port 5432.

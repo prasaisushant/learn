@@ -63,7 +63,7 @@ A **program** is a file, like a recipe in a book. A **process** is the program w
 Each process has its own:
 
 - number, the **PID**
-- memory. No other process can read it
+- memory. Another process cannot touch it by accident. Root, and a debugger of the same user, can read it, and two processes can agree to share a part
 - list of open files
 - user, group and current directory
 - parent, the process that started it (**PPID**)
@@ -108,6 +108,17 @@ root           2  0.0  0.0      0     0 ?        S    02:00   0:00 [kthreadd]
 ```
 
 `a` means all users, `u` this list of columns, and `x` also processes without a terminal.
+
+**What is a kernel thread?** The names in square brackets are not programs. They are work that the kernel does for itself, and it lets this work take turns like normal processes. `kworker` does small jobs that were put off, `migration` moves tasks between CPUs. PID 2, `kthreadd`, starts them all. They have no memory of their own (`VSZ` and `RSS` are 0), no command line, and no program file:
+
+```console
+$ sudo ls -l /proc/2/exe
+ls: cannot access '/proc/2/exe': No such file or directory
+$ ps --ppid 2 -o user= | sort | uniq -c
+    104 root
+```
+
+The second command counts the owners of all children of PID 2: every one runs as **root**. So a "kernel thread" that belongs to `www-data`, has another parent, or has a program file is not one. It is a program with a false name.
 
 | Column | Meaning |
 | --- | --- |
@@ -199,9 +210,9 @@ $ sudo cat /proc/3933/stack
 
 `awk '$2 ~ /^D/'` prints lines whose second column begins with D. The kernel stack shows where it waits. Read it from bottom to top: it wanted to open a file, therefore it "wants to write to the mount", and there it waits for a lock. The names are functions of the kernel. The numbers after `+` are the position in the function, and you can ignore them.
 
-When the wait ends, the process handles the waiting signal and disappears. Some waits in the kernel allow deadly signals, so `kill -9` sometimes works on a process that `ps` shows as `D`.
+When the wait ends, the process handles the waiting signal and disappears. Some waits allow deadly signals. Many waits for a network filesystem are like this. So try `kill -9` **once**. If the process stays, stop trying and repair what it waits for.
 
-**What you do:** not kill the process, but repair what it waits for: the disk, the NFS server, the iSCSI connection.
+**What you do:** not kill the process, but repair what it waits for: the disk, the NFS server (a directory that another server lends over the network), or the iSCSI connection (a disk of another server, used over the network).
 
 ### Zombies
 
@@ -336,6 +347,15 @@ $ uptime
  02:33:12 up 33 min,  1 user,  load average: 5.63, 3.23, 2.29
 ```
 
+We need only four of these columns now:
+
+| Column | Meaning |
+| --- | --- |
+| `r` | Tasks that run or want to run now. More than your CPUs, for a long time: the CPU is short |
+| `b` | Tasks that wait for a disk operation |
+| `us`, `sy`, `id`, `wa`, `st` | CPU time in percent: programs, kernel, idle, idle while a disk works, taken away by the host |
+| The rest | `swpd` to `cache`: memory in KB. `si`, `so`: swap in and out, where swap is a part of the disk that helps out when memory is short. `bi`, `bo`: blocks from and to disks. `in`, `cs`: interrupts and context switches per second. `gu`: time for guests of this machine. [Performance](/linux/16-performance/) explains them |
+
 `vmstat 1 4` prints one line per second, four times. The first line is the average since the start of the machine, so ignore it. You need these columns now, and the [Performance page](/linux/16-performance/) explains all of them:
 
 - `r`: tasks that want a CPU (state R)
@@ -350,7 +370,7 @@ $ uptime
 | `id` high, no D states, `r` small | The load is falling and it is over, or many short processes come and go | `uptime` again, `pidstat 1` |
 | `st` high | The host of the virtual machine gives you too little CPU | The cloud provider |
 
-The machine above is the trap from the beginning of this page: **the load is 5.63 on 2 CPUs, and the CPU is 98% idle.** Seven processes wait for a frozen filesystem. More CPUs would not help.
+The machine above is the trap from the beginning of this page: **the load is 5.63 on 2 CPUs, and the CPU is 98% idle.** Several processes wait for a frozen filesystem (the list in step 4 is shortened). More CPUs would not help.
 
 Look closely: even `b` and `wa` are 0. The kernel counts a task there only if it waits for a real disk operation. Our tasks wait for a lock, and tasks that wait for a dead NFS server are often not counted either. So `vmstat` alone can miss it. **Always check with `ps`** (step 4).
 
@@ -386,7 +406,16 @@ sudo ps -eo pid,stat,wchan:30,cmd | awk 'NR==1 || $2 ~ /^D/'
 | `rwsem`, `mutex` | A lock that another task holds |
 | `jbd2`, `ext4`, `xfs` | The journal of a filesystem |
 
-Next, look at the storage: `iostat -xz 1` for slow disks, `sudo dmesg -T | tail` for disk errors, and `findmnt -t nfs,nfs4` for network mounts. `sudo cat /proc/PID/stack` shows the exact place.
+Next, look at the storage:
+
+| Command | Look for |
+| --- | --- |
+| `iostat -xz 1 3` | A slow disk. `-x` shows all columns, `-z` leaves out disks without work, `1 3` means every second, three times. Ignore the first report |
+| `sudo dmesg -T \| tail` | Disk errors. `-T` prints a readable time |
+| `findmnt -t nfs,nfs4` | Network mounts. `-t` selects the type of the filesystem |
+| `sudo cat /proc/PID/stack` | The exact place in the kernel |
+
+`iostat` is in the package `sysstat`. In its long line, three columns decide: `r_await` and `w_await` are the milliseconds for one read or write (an SSD needs about 1, a hard disk about 10), `aqu-sz` is how many operations wait in the queue, and `%util` is how much of the time the disk was busy. [Performance](/linux/16-performance/#disk-iostat) explains the rest.
 
 **Step 5: confirm with pressure.** The kernel also measures directly how much time tasks lose by waiting:
 
@@ -399,7 +428,7 @@ some avg10=0.01 avg60=2.57 avg300=1.64 total=36943910
 full avg10=0.01 avg60=2.47 avg300=1.57 total=22238038
 ```
 
-`some avg10=0.72` means that in the last 10 seconds, at least one task had to wait for a CPU during 0.72% of the time. So the CPU is not the problem, whatever the load says. `avg300=30.27` still shows our CPU test from a few minutes ago. `full` means that **all** active tasks waited at the same time. These numbers are often better than the load, because they are in percent and they separate CPU, disk (`io`) and memory. A frozen filesystem as in our lab does not count as `io` pressure, because the tasks wait for a lock and not for a disk.
+`avg10`, `avg60` and `avg300` are averages over 10, 60 and 300 seconds, and `total` is all waiting time since the start in microseconds. `some avg10=0.72` means that in the last 10 seconds, at least one task had to wait for a CPU during 0.72% of the time. So the CPU is not the problem, whatever the load says. `avg300=30.27` still shows our CPU test from a few minutes ago. `full` means that **all** active tasks waited at the same time. These numbers are often better than the load, because they are in percent and they separate CPU, disk (`io`) and memory. A frozen filesystem as in our lab does not count as `io` pressure, because the tasks wait for a lock and not for a disk.
 
 ### top: a film instead of a photo
 
@@ -462,7 +491,13 @@ Here each loop gets about 50%, because four of them share 2 CPUs. A process at 5
 | `W` | Save the settings |
 | `h`, `q` | Help, quit |
 
-For scripts and tickets: `top -bn2 -d 2 | tail -n +1`. `-b` prints plain text, and `-n2` takes two pictures. **Use the second one.** The first shows averages since the start.
+For scripts and tickets, `top` can print plain text:
+
+```bash
+top -bn2 -d 2 | awk '/^top -/{n++} n==2' | head -20
+```
+
+`-b` prints plain text, `-n2` takes two pictures, and `-d 2` waits 2 seconds between them. **Use only the second one.** The first shows averages since the start. The `awk` part counts the lines that begin with `top -`, and prints from the second one on.
 
 ### htop
 
@@ -492,7 +527,7 @@ For scripts and tickets: `top -bn2 -d 2 | tail -n +1`. `-b` prints plain text, a
 | `[Main] [I/O]` | Two views. The Tab key changes to the disk view |
 | `▽` | The list is sorted by this column |
 
-The columns are the same as in `top`. Keys: F3 searches, F4 filters, F5 shows the tree, F6 selects the column to sort by, F9 sends a signal, F7 and F8 change the nice value, `t` is the tree, `H` hides the threads, and Space marks several processes. htop lists **threads as separate lines** at first. Look at `multipathd` above: 8 lines with the same 9616 KB. This is one process with 8 threads, and it uses the memory only once. Press `H`.
+The columns are the same as in `top`. Keys: F3 searches, F4 filters, F5 shows the tree, F6 selects the column to sort by, F9 sends a signal, F7 and F8 change the nice value, `t` is the tree, `H` hides the threads, and Space marks several processes. htop lists **threads as separate lines** at first. Look at `multipathd` above: in the full list there are 8 lines with the same 9616 KB (here shortened). This is one process with 8 threads, and it uses the memory only once. Press `H`.
 
 ### Priority: nice
 
@@ -524,6 +559,11 @@ You have 2 CPUs and 200 processes. How does it look as if all of them run?
 2. Then it stores the registers of this process and loads those of the next one. This is a **context switch**.
 3. A process that waits (for a disk, the network, a key) is not in the queue at all. Most processes wait most of the time.
 
+**Who is next?** Think of a referee with a notebook. For each task, it writes down how much CPU time the task has had. The task that got **less than its fair share** goes next. The nice value changes how fast the time is counted: for a task with a high nice value, one real second counts as several, so its turn comes less often. The scheduler that does this is called **EEVDF** (before kernel 6.6 it was CFS). Two consequences:
+
+- A task that wakes up after a long wait has had little time, so it goes soon. This is why your shell answers quickly, even next to an endless loop.
+- With enough free CPUs, nobody waits, and nice changes nothing.
+
 There are two kinds of switches, and they tell you something:
 
 ```console
@@ -550,8 +590,27 @@ $ taskset -cp $$
 pid 7781's current affinity list: 0,1
 ```
 
-`$$` is the PID of your shell. `chrt -p PID` shows the scheduling class. Nearly everything is `SCHED_OTHER`. A real-time class such as `SCHED_FIFO` always
-goes first. A real-time program with an endless loop can block a CPU, so use it only when you know why.
+`$$` is the PID of your shell.
+
+**Scheduling classes.** The fair referee is only for normal tasks. The column `CLS` shows the class:
+
+```console
+$ sudo chrt -r 10 sleep 5 &
+$ ps -o pid,cls,rtprio,ni,cmd -C sleep
+    PID CLS RTPRIO  NI CMD
+  10826  RR     10   - sleep 5
+```
+
+| `CLS` | Name | Meaning | Start with |
+| --- | --- | --- | --- |
+| `TS` | `SCHED_OTHER` | Normal. The nice value counts. Nearly everything | |
+| `B` | `SCHED_BATCH` | Normal, for long calculations that nobody watches | `chrt -b 0 COMMAND` |
+| `IDL` | `SCHED_IDLE` | Only when nobody else wants the CPU | `chrt -i 0 COMMAND` |
+| `FF` | `SCHED_FIFO` | Real time: goes before all normal tasks and runs until it waits | `sudo chrt -f 10 COMMAND` |
+| `RR` | `SCHED_RR` | Real time, but tasks with the same priority take turns | `sudo chrt -r 10 COMMAND` |
+| `DLN` | `SCHED_DEADLINE` | "I need so much time in each period" | |
+
+`RTPRIO` is the real-time priority, 1 to 99, and higher wins. `chrt -p PID` shows the class of a running process. A real-time program with an endless loop can block a CPU, so use it only when you know why.
 
 ### Threads
 
@@ -569,6 +628,16 @@ $ ps -L -p "$(pidof rsyslogd)" -o pid,tid,nlwp,comm
 `-L` prints one line for each thread, and `-p` selects the process. `PID` is the process and is the same in all lines. `TID` is the number of the thread, and `NLWP` how many threads the process has: 4. The first thread always has the same number as the process. A program can give each thread its own name, which you see in the last column. Here `in:` marks threads that receive messages, and `rs:` one that writes them.
 
 `ps -eLf` lists the threads of all processes. There the number of the thread is called `LWP`. `/proc/PID/task` has one directory for each. For the kernel, threads and processes are the same kind of thing, a **task**. So threads count in the load and in task limits.
+
+**What do threads share, and what is their own?**
+
+| Shared by all threads | Own for each thread |
+| --- | --- |
+| Memory, program code | The **stack**: the list of functions that it is in, with their variables |
+| Open files, current directory | The registers of the CPU, so also the place in the program where it is now |
+| User and rights, signal handlers | Which signals it blocks, its number (`TID`), its nice value |
+
+Why does one bad thread end all? An error such as a segmentation fault sends a signal, and the default action of the signal ends the **process**, not the thread. This makes sense: the memory is shared, so nobody knows what the broken thread has destroyed for the others.
 
 ### /proc/PID: everything about one process
 
@@ -617,11 +686,13 @@ page [systemd](/linux/07-systemd/) explains services.
 "fork: Resource temporarily unavailable" means that no new process is allowed. There are
 three places to look:
 
-| Limit | Where to see it |
-| --- | --- |
-| Per user | `ulimit -u` in a shell of that user |
-| Per service | `systemctl show NAME -p TasksMax` |
-| Whole system | `sysctl kernel.pid_max kernel.threads-max` |
+| Limit | Where to see it | How to raise it |
+| --- | --- | --- |
+| Per user | `ulimit -u` in a shell of that user | A line `mia soft nproc 20000` in `/etc/security/limits.conf` ([the format](/linux/17-tracing/#limits-come-from-three-places)), then log in again |
+| Per service | `systemctl show NAME -p TasksMax` | `TasksMax=8000` in the unit |
+| Whole system | `sysctl kernel.pid_max kernel.threads-max` | `sudo sysctl -w kernel.pid_max=4194304`. To keep it, a line in a file in `/etc/sysctl.d/` |
+
+`ps -L -u mia | wc -l` counts the tasks of a user, threads included. Before you raise a limit, find out **who** makes so many. Often a program is broken, and a higher limit only delays the problem.
 
 Zombies count too, because each one keeps its PID. Missing memory can cause the same message.
 
@@ -630,14 +701,15 @@ Zombies count too, because each one keeps its PID. Missing memory can cause the 
 A program that reads memory which does not belong to it gets the signal `SIGSEGV`. The kernel ends it, and can save its
 memory in a file, the **core dump**. It is like a photo of the kitchen at the moment of the accident. On Ubuntu 26.04, systemd collects these files:
 
+(To see it, we send this signal to a harmless `sleep` by hand.)
+
 ```console
-$ ./crash
-Segmentation fault         (core dumped) ./crash
+$ sleep 100 & kill -SEGV $!; wait $!
+Segmentation fault         (core dumped) sleep 100
 $ echo $?
 139
-$ coredumpctl list
-TIME                         PID  UID  GID SIG     COREFILE EXE                                  SIZE
-Tue 2026-12-22 14:31:43 UTC 5802 1000 1000 SIGSEGV present  /usr/lib/cargo/bin/coreutils/sleep 607.5K
+$ coredumpctl list | tail -1
+Wed 2026-12-23 03:57:06 UTC 10865 1000 1000 SIGSEGV present  /usr/lib/cargo/bin/coreutils/sleep 564.9K
 ```
 
 1. `139` is 128 + 11, and signal 11 is `SIGSEGV`.
@@ -732,7 +804,7 @@ Files are in
 4. `ps -eo pid,rss,cmd --sort=-rss | head -6`
 5. `tr '\0' ' ' < /proc/PID/cmdline; readlink /proc/PID/cwd`
 6. `nice -n 19 command`
-7. `ps -eo pid,stat,wchan:30,cmd | awk '$2 ~ /^D/'`, then the stack of one of them, then `iostat -x 1`, mounts and `dmesg` for storage errors.
+7. `sudo ps -eo pid,stat,wchan:30,cmd | awk '$2 ~ /^D/'`, then the stack of one of them, then `iostat -x 1`, mounts and `dmesg` for storage errors.
 8. The user's process limit (`ulimit -u`), the service's `TasksMax`, or the system limits `pid_max` and `threads-max`. Zombies may have used them.
 9. `sudo readlink /proc/PID/exe`, and `/proc/PID/cgroup` for the service.
 10. Call `wait` for every child or handle SIGCHLD. In a container, run a small init as PID 1.
@@ -801,7 +873,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - The program that uses the most CPU
 + Processes in state D, and what they wait for
 - The nice values
-! An idle CPU cannot be the reason. `ps -eo pid,stat,wchan:30,cmd` shows the D states.
+! An idle CPU cannot be the reason. `sudo ps -eo pid,stat,wchan:30,cmd` shows the D states.
 
 ? Type the path that shows the real program file of process 812.
 = /proc/812/exe
@@ -843,7 +915,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 1. *What happens when you run a command in a shell?* Strong answer: fork, set up redirection, exec, wait, exit status. ([fork, exec, wait](#starting-a-program-fork-exec-wait))
 2. *Load is 50 and CPU is idle. Explain.* Strong answer: D state, how to list it, kernel stack, storage as the first suspect. ([The load is high](#the-load-is-high-find-the-reason))
 3. *What is a zombie and is it a problem?* Strong answer: uncollected status, harmless in small numbers, PID or task limits, fix the parent. ([Zombies](#zombies))
-4. *Why can't some processes be killed?* Strong answer: D state delays signals, zombies are already dead, PID 1 is protected. ([State D](#state-d-and-why-kill--9-does-not-help))
+4. *Why can't some processes be killed?* Strong answer: D state delays signals, zombies are already dead, PID 1 is protected. ([State D](#state-d-and-why-kill--9-does-not-help), [PID 1](/linux/06-signals/#pid-1-is-special))
 5. *Process or thread?* Strong answer: what is shared, isolation, scheduling, cost. ([Threads](#threads))
 
 ## Cheat sheet
@@ -855,7 +927,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Load and number of CPUs | `uptime; nproc` |
 | Is the CPU busy? | `vmstat 1 4`, columns `r` and `id` |
 | Two pictures of top for a ticket | `top -bn2 -d 2` |
-| Processes in D | `ps -eo pid,stat,wchan:30,cmd \| awk '$2 ~ /^D/'` |
+| Processes in D | `sudo ps -eo pid,stat,wchan:30,cmd \| awk '$2 ~ /^D/'` |
 | Zombies by parent | `ps -eo ppid=,stat= \| awk '$2 ~ /Z/ {print $1}' \| sort \| uniq -c` |
 | Find by name | `pgrep -af NAME` |
 | Which service owns a PID | `systemctl status PID` |

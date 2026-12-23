@@ -137,6 +137,8 @@ The calculation of PSS: a page that only you use counts 4 KB. A page that four p
 | `Pss_Anon`, `Pss_File`, `Pss_Shmem` | The share by kind: own data, files, shared memory |
 | `Shared_Clean` | Used by others too, and unchanged: libraries |
 | `Private_Dirty` | Only this process, and changed |
+| `Private_Clean` | Only this process, and unchanged. `Private_Clean` + `Private_Dirty` is everything that belongs to it alone |
+| `Shared_Dirty` | Used by others too, and changed. Typical after `fork`, when the children still use the data of the parent |
 
 You can add PSS values. `Private_Dirty` is roughly what you get back when this one program ends.
 
@@ -212,7 +214,7 @@ Hugepagesize:       2048 kB
 | `CommitLimit`, `Committed_AS` | See [Overcommit](#overcommit-more-promises-than-memory) |
 | `HugePages_Total`, `Hugepagesize` | See [Huge pages](#huge-pages) |
 
-**Check the sum.** Where are the 3037 MB?
+**Check the sum.** Where are the 3037 MB? (Here we divide the KB by 1000. `free -m` divides by 1024 and shows 2966 for the same memory. Use one way for the whole sum, or some MB seem to be missing.)
 
 - Free: 1762 MB
 - File cache: `Buffers` + `Cached` = 923 MB
@@ -250,6 +252,8 @@ $ free -m
                total        used        free      shared  buff/cache   available
 Mem:            2966         443        2315           4         358        2522
 ```
+
+The number 3 means "throw away everything that can be read again": 1 is only the page cache, 2 the names and inodes of files, and 3 both. `sync` comes first, because changed data cannot be thrown away before it is on the disk. Do this only for tests. It makes the machine slower, not faster. `time -p` prints the times in a short form.
 
 1. The first read came from the disk.
 2. The second read came from memory and was eight times faster.
@@ -334,7 +338,19 @@ How much swap? There is no exact rule. 2 to 4 GB are enough on most servers. It 
 
 For the next boot, add `/swapfile none swap sw 0 0` to `/etc/fstab`.
 
-- Swap that is **used** is no problem. Swap that is **moving** is one: look at `si` and `so` in `vmstat 1`.
+- Swap that is **used** is no problem. Swap that is **moving** is one: look at `si` and `so` in `vmstat 1`. `si` ("swap in") is how many KB per second come back from swap into memory, and `so` ("swap out") how many KB go out. We gave a program less memory than it needs:
+
+  ```console
+  $ vmstat 1 4
+  procs -----------memory---------- ---swap-- -----io---- -system-- -------cpu-------
+   r  b   swpd   free   buff  cache   si   so    bi    bo   in   cs us sy id wa st gu
+   1  0 156696 646140  42544 1982312    5   27   883  1043 1742    4 49 28 23  0  0  0
+   1  0 156696 647084  42544 1982312 17664 17128 17664 17128 4918 1458 10 48 39  3  0  0
+   1  0 156696 647084  42544 1982312 13696 14080 13696 14080 4455 1108  4 46 48  2  0  0
+   1  0 156696 647084  42544 1982312 15264 14604 15264 14604 4683 1250  4 43 49  4  0  0
+  ```
+
+  `swpd` says that 156 MB are in swap. That alone would be fine. But 13 to 17 MB per second go in **and** out, in every line. The machine carries the same pages back and forth all the time. (Ignore the first line. It is the average since the start.)
 - `vm.swappiness` (0 to 200, default 60) says how readily the kernel swaps programs rather than dropping file data. It is not a percentage of memory.
 - **zram** and **zswap** compress pages in memory before they go to a disk. This is much faster than a disk.
 
@@ -354,11 +370,19 @@ We tried mode 2 on our test machine. 2.4 GB were available, and a program asked 
 
 ```console
 $ sudo sysctl vm.overcommit_memory=2
+vm.overcommit_memory = 2
+$ python3 -c 'import mmap; mmap.mmap(-1, 2*1024**3)' 2>&1 | tail -1
 OSError: [Errno 12] Cannot allocate memory
 $ grep Commit /proc/meminfo
 CommitLimit:     1518808 kB
 Committed_AS:     413336 kB
+$ sudo sysctl vm.overcommit_memory=0
+vm.overcommit_memory = 0
 ```
+
+The Python line asks for 2 GB (`2*1024**3` bytes) and does nothing with them. The last command goes back to the default. Do not forget it after a test.
+
+Where does the limit of 1518 MB come from? `vm.overcommit_ratio` is 50 by default. So `CommitLimit` is all swap (none here) plus 50% of the 3037 MB.
 
 `Committed_AS` is the sum of all promises. The request would have passed `CommitLimit`, so the kernel refused it
 although the memory was free. Some database guides recommend this mode. Use it only after a test with your real programs.
@@ -378,6 +402,30 @@ Reserved huge pages are gone for all other programs, even when nobody uses them.
 typical reason for "missing" memory. Some databases recommend turning transparent huge pages off, because
 building them can cause short pauses. Follow the documentation of the program.
 
+**Reserve huge pages,** step by step. PostgreSQL shall have 2 GB of them:
+
+1. Calculate: 2 GB are 2048 MB, and one page has 2 MB. So you need 1024 pages, and some more for safety.
+2. Set it: `sudo sysctl -w vm.nr_hugepages=1050`. For every boot, write the line into a file in `/etc/sysctl.d/`. Early at boot is best, because later the kernel may not find enough free areas of 2 MB.
+3. Check what you got. We asked for 64 on our machine:
+
+```console
+$ grep -E '^HugePages|^Hugepagesize' /proc/meminfo
+HugePages_Total:      64
+HugePages_Free:       64
+HugePages_Rsvd:        0
+HugePages_Surp:        0
+Hugepagesize:       2048 kB
+```
+
+| Line | Meaning |
+| --- | --- |
+| `HugePages_Total` | How many exist. Fewer than you asked for means that there was no room |
+| `HugePages_Free` | How many nobody uses at the moment |
+| `HugePages_Rsvd` | Promised to a program, but not used yet. They are still counted as free |
+| `HugePages_Surp` | Extra pages above your number, if this is allowed |
+
+Here `Free` equals `Total`: nobody uses them, and 128 MB are lost for all others. If it looks like this on your server while the database runs, the database does not use them.
+
 ### NUMA: near and far memory
 
 Servers with two processors have two memory banks. Each processor reaches its own bank quickly and the other
@@ -392,6 +440,27 @@ numactl --cpunodebind=0 --membind=0 COMMAND    # keep a program on one node
 If a program has its threads on one node and its memory on the other, it runs slower, and no usual tool
 shows why. It can also run out of memory on one node while the other one has much free.
 
+How to read `numactl -H` (package `numactl`). Our test machine has only one node, so this example of a machine with two nodes is **made up** to show the form:
+
+```text
+available: 2 nodes (0-1)
+node 0 cpus: 0 1 2 3
+node 0 size: 64000 MB
+node 0 free: 1200 MB
+node 1 cpus: 4 5 6 7
+node 1 size: 64000 MB
+node 1 free: 48000 MB
+node distances:
+node   0   1
+  0:  10  21
+  1:  21  10
+```
+
+- Each node has its own CPUs and its own memory. Node 0 is almost full, and node 1 is almost empty. `free -m` would show 49 GB free and hide the problem.
+- The table of distances says how far it is. 10 is "at home". 21 means about 2.1 times as slow.
+
+`numastat -p PID` shows one column for each node, with the MB of this process. If its memory is mainly in the column `Node 1`, but `ps -o psr -p PID` shows that it runs on CPU 2 (node 0), then each access takes the long way.
+
 ### Is this server short of memory?
 
 Do not answer with one number. Ask in this order:
@@ -401,8 +470,18 @@ Do not answer with one number. Ask in this order:
 | How much can new programs get? | `free -m`, `available` | Less than about 10%, and falling |
 | Do programs wait for memory? | `cat /proc/pressure/memory` | `some avg60` is not near 0 |
 | Is swap moving? | `vmstat 1`, `si` and `so` | Not 0 for a long time |
-| Is the kernel reading back what it threw away? | `sar -B 1`, `majflt/s` | High, with a busy disk |
+| Is the kernel reading back what it threw away? | `sar -B 1`, column `majflt/s` | High, with a busy disk |
 | Was something killed? | `sudo journalctl -k -g oom` | Any line |
+
+`sar` is in the package `sysstat`. `-B` shows the work with pages, each second. `majflt/s` counts **major faults**: a program needed a page that had to be read from the disk. On a machine with enough memory, it is 0 most of the time:
+
+```console
+$ sar -B 1 2
+04:52:44     pgpgin/s pgpgout/s   fault/s  majflt/s  pgfree/s pgscank/s pgscand/s ...
+04:52:45         0.00      0.00   1082.18      0.00    463.37      0.00      0.00 ...
+```
+
+`pgpgin/s` and `pgpgout/s` are KB read from and written to the disk, `fault/s` counts all faults (most are harmless), and `pgscank/s` and `pgscand/s` count pages that the kernel looks at because it needs memory. If these two are above 0 all the time, memory is short.
 
 **Reading `/proc/pressure/memory`:**
 
@@ -428,7 +507,19 @@ A **major** page fault means that the page had to come from a disk. A **minor** 
 5. **Limit the damage today:** set `MemoryHigh=` and `MemoryMax=` in the unit, so that the service is restarted before it hurts the others. See [Control groups](/linux/15-cgroups/).
 6. **Give the developers evidence:** the graph, the version in which it began, and a memory profile from the tools of that language.
 
-`pmap -x PID | sort -k3 -rn | head` shows the largest areas of a process. Many areas marked `[ anon ]` that
+`pmap -x PID | sort -k3 -rn | head` shows the largest areas of a process:
+
+```console
+$ pmap -x 35584 | head -2; pmap -x 35584 | sort -k3 -rn | head -4
+35584:   bash /tmp/gp.sh
+Address           Kbytes     RSS   Dirty Mode  Mapping
+total kB            7948    3800     296
+0000719e76c28000    1632    1248       0 r-x-- libc.so.6
+000064cf957ae000    1036     840       0 r-x-- bash
+0000719e76dc0000     312     248       0 r---- libc.so.6
+```
+
+`Kbytes` is the reserved size, `RSS` the part that is really in memory (column 3, so we sort by it), and `Dirty` the part that was changed. `Mode` are the rights: read, write, execute. `Mapping` is the file, or `[ anon ]` for the program's own data. Many areas marked `[ anon ]` that
 grow support the idea of a leak.
 
 ## Demo lab
@@ -483,7 +574,7 @@ Files are in
 8. The writes went to the page cache. Then `vm.dirty_ratio` was reached, and every program that writes must wait for the disk.
 9. `vm.overcommit_memory` and `CommitLimit`, a limit of the cgroup, `ulimit -v`, and on NUMA machines the free memory of each node.
 10. A small one, with a low `vm.swappiness`. It takes pages that are never used and gives you time to react. It must not become a place for active data, so alert when swap is moving.
-11. Add the PSS of the 20 workers. The private part grows with the number of workers, and the shared part does not. Estimate `40 × private + shared`, and then test.
+11. Split the memory into a private and a shared part. In `sudo cat /proc/PID/smaps_rollup`, `Private_Clean` + `Private_Dirty` is the private part of **one** worker. The shared part is: the sum of `Pss` of all 20 workers, minus 20 × private. Then 40 workers need `40 × private + shared`. We tried it with 3 workers of 57 MB `RSS`: each had 10.4 MB private, and the three `Pss` were 21.7 MB each, 65 MB together. So shared is 65 − 31 = 34 MB. Forty of these workers would need about 450 MB, and not 40 × 57 = 2280 MB. Then test it.
 12. Pressure (`some avg60`), low `available` for some minutes, and every OOM kill. Not "used memory over 90%".
 
 </details>

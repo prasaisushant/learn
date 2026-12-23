@@ -104,9 +104,22 @@ sudo systemctl start clock
 | `[Unit]` | About the unit itself: a description, and what it needs. All types of units have this part |
 | `Description=` | The text for people. You see it in `status` and in the log |
 | `[Service]` | How to run the program. Only `.service` files have this part |
-| `ExecStart=` | The command. Use the full path. There is no shell, so `>`, `\|` and `&&` do not work here |
+| `ExecStart=` | The command. Use the full path. There is no shell, so `>`, `\|`, `&&`, `*`, `~` and `$(...)` do not work here. Only variables from `Environment=` and `EnvironmentFile=` are filled in, by systemd itself: `${NAME}`. Write `%%` for a real `%`, and `$$` for a real `$` |
 | `[Install]` | What `enable` should do. `start` does not read it |
 | `WantedBy=multi-user.target` | "Start me when the machine starts normally" |
+
+**Targets** are names for groups of units, like stations on the way up. The common ones, in the order of the start:
+
+| Target | Reached when |
+| --- | --- |
+| `sysinit.target` | Disks are mounted, devices are there, the journal runs |
+| `sockets.target`, `timers.target` | All sockets listen, all timers run |
+| `basic.target` | The base is ready. Normal services start now |
+| `network-online.target` | The network has an address. Only reached if a unit asks for it |
+| `multi-user.target` | A normal server is ready |
+| `graphical.target` | The same, plus a desktop |
+
+[Boot](/linux/10-boot/) shows how to change the target.
 
 `daemon-reload` tells systemd to read the files again. The name `clock` is short for `clock.service`.
 
@@ -177,6 +190,8 @@ TriggeredBy: ● ssh.socket
      CGroup: /system.slice/ssh.service
              └─1207 "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups"
 ```
+
+The text after the program in the last line was written by `sshd` itself: `0 of 10-100 startups` means that nobody is in the middle of a login now. From 10 such unfinished logins on, it refuses some, and from 100 on all.
 
 | Line | Meaning |
 | --- | --- |
@@ -325,6 +340,26 @@ terminal are not there. "It works when I start it by hand" has nearly always one
 directory, another environment, or a sandbox setting. Do not put passwords into `Environment=`, because every user can read
 them with `systemctl show`. Use a file with mode `600`, or `LoadCredential=`.
 
+**A secret with `LoadCredential=`.** systemd reads the file as root and gives the service a private copy. The service itself needs no right to read the original:
+
+```ini
+[Service]
+User=app
+LoadCredential=dbpass:/etc/app/dbpass
+ExecStart=/usr/local/bin/app
+```
+
+The program finds the copy in the directory `$CREDENTIALS_DIRECTORY`. We tried it with a file that only root may read:
+
+```console
+$ sudo systemd-run --wait --pipe -q -p DynamicUser=yes -p LoadCredential=dbpass:/etc/lab-dbpass \
+    bash -c 'cat $CREDENTIALS_DIRECTORY/dbpass; cat /etc/lab-dbpass'
+s3cret
+cat: /etc/lab-dbpass: Permission denied
+```
+
+The copy could be read, and the original not. The copy disappears when the service stops.
+
 **Do you need a shell?** Write it down: `ExecStart=/bin/bash -c 'a | b'`. Better, put the lines into a script.
 
 ### Restart: which ends count?
@@ -334,6 +369,8 @@ them with `systemctl show`. Use a file with mode `600`, or `LoadCredential=`.
 | `no` (default) | no | no | no |
 | `on-failure` | no | yes | yes |
 | `always` | yes | yes | yes |
+
+Rare values are `on-success` (only after a clean end), `on-abnormal` (signals and timeouts, but not exit codes), `on-abort` (only a crash) and `on-watchdog`. Two settings change what counts: `SuccessExitStatus=143` says that 143 is also a clean end, which many Java programs need after a normal stop. `RestartPreventExitStatus=2` says "after code 2, do not try again", for example for a wrong configuration.
 
 There are two exceptions. `systemctl stop` is a decision of a person, so systemd does not restart after it. And SIGTERM, SIGINT, SIGHUP and SIGPIPE
 count as a clean end. So after a plain `kill PID`, `on-failure` does nothing.
@@ -347,10 +384,15 @@ NRestarts=0
 ```
 
 ```console
-$ sudo systemctl kill -s KILL clock; sleep 4; systemctl show clock -p NRestarts -p ActiveState
+$ sudo systemctl kill -s KILL clock; sleep 1; systemctl show clock -p NRestarts -p ActiveState
 ActiveState=activating
+NRestarts=0
+$ sleep 6; systemctl show clock -p NRestarts -p ActiveState
+ActiveState=active
 NRestarts=1
 ```
+
+One second after the kill, the unit is still in its pause of 2 seconds (`RestartSec=2`), and this state is called `activating`. A few seconds later, it is `active` again. If you see `activating` **each time** you look, the service crashes again and again.
 
 `NRestarts` is the number of automatic restarts. A service that looks healthy but has `NRestarts=348` is not healthy. Put this
 value into your monitoring.
@@ -369,6 +411,42 @@ way, a database process exists long before it can answer. `Type=` tells systemd 
 | `forking` | The first process exits and leaves a child | Old programs that go to the background |
 
 This explains our first test: `Type=simple` was the default, so `systemctl start clock` printed no error although the file could not run.
+
+**How does a program say "I am ready"?** It sends the text `READY=1` to systemd. In a script, `systemd-notify` does it:
+
+```bash
+#!/usr/bin/env bash
+# /usr/local/bin/lab-notify
+echo "loading"; sleep 3
+systemd-notify --ready --status="serving"
+while true; do
+  systemd-notify WATCHDOG=1       # "I am still alive"
+  sleep 5
+done
+```
+
+```ini
+[Service]
+Type=notify
+NotifyAccess=all
+WatchdogSec=20
+ExecStart=/usr/local/bin/lab-notify
+```
+
+`systemctl start` now waits until the script has loaded, and only then returns. `systemctl status` shows the text: `Status: "serving"`. `NotifyAccess=all` allows the message also from a child process, here the tool `systemd-notify`.
+
+**The watchdog** finds a program that still runs but hangs. With `WatchdogSec=20`, the program must send `WATCHDOG=1` at least every 20 seconds. We froze the script to test it:
+
+```console
+$ journalctl -u lab-notify -o cat
+...
+lab-notify.service: Watchdog timeout (limit 20s)!
+lab-notify.service: Killing process 11057 (bash) with signal SIGABRT.
+...
+lab-notify.service: Failed with result 'watchdog'.
+```
+
+systemd ended it with `SIGABRT`. Together with `Restart=on-failure`, the service comes back by itself.
 
 A unit ordered after a `simple` service can start before that service is ready to
 answer. Use `notify` when the program supports it.
@@ -528,7 +606,24 @@ A program with an error in its configuration fails at once. With `Restart=`, it 
 
 > More than 5 starts (`StartLimitBurst`) within 10 seconds (`StartLimitIntervalSec`): stop trying.
 
-Then the unit stays `failed` with `start-limit-hit`, and also your own `systemctl start` is refused. After you have repaired the cause,
+Both settings belong into **`[Unit]`**, not into `[Service]`:
+
+```ini
+[Unit]
+StartLimitIntervalSec=5min
+StartLimitBurst=10
+
+[Service]
+Restart=on-failure
+```
+
+This allows 10 starts in 5 minutes. `StartLimitIntervalSec=0` turns the brake off. In the wrong part, the line is ignored, and only `systemd-analyze verify` or the log tells you:
+
+```text
+/etc/systemd/system/lab-l.service:3: Unknown key 'StartLimitIntervalSec' in section [Service], ignoring.
+```
+
+When the limit is reached, the unit stays `failed` with `start-limit-hit`, and also your own `systemctl start` is refused. After you have repaired the cause,
 `sudo systemctl reset-failed NAME` clears the counter.
 
 For a service that waits for something else, use a longer pause:
@@ -578,7 +673,7 @@ CapabilityBoundingSet=
 | `PrivateTmp=yes` | Its own `/tmp`. **If you look for its files in `/tmp`, you will not find them.** They are in `/tmp/systemd-private-...` |
 | `PrivateDevices=yes` | No disks, only `/dev/null` and similar |
 | `CapabilityBoundingSet=` | Empty: none of the [special rights of root](/linux/03-permissions/#root-and-capabilities) |
-| `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX` | Only normal network connections |
+| `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX` | Only IPv4, IPv6, and connections inside the same machine |
 | `SystemCallFilter=@system-service` | Only the kernel functions that a normal service needs |
 
 `systemd-analyze security NAME` checks a unit. Each line is one possible protection:
@@ -611,21 +706,56 @@ sudo systemctl set-property NAME MemoryMax=256M
 `set-property` changes a limit of a running service at once and writes a drop-in for you, so it is
 still there after a restart. With `--runtime`, it lasts only until the next reboot.
 
-**Socket activation.** Normally a program opens its port itself. With a `.socket` unit, systemd opens
-the port and starts the service when the first connection arrives:
+**Socket activation.** Normally a program opens its port itself. With a `.socket` unit, systemd opens the port and waits. When the first connection arrives, it starts the service with the same name. In plain words: systemd is the doorman. He sits at the door, and calls the expert only when a visitor comes.
+
+A complete example that you can try. Two files, connected by the name `lab-hello`:
 
 ```ini
-# hello.socket
+# /etc/systemd/system/lab-hello.socket
 [Socket]
-ListenStream=80
+ListenStream=7777
+Accept=yes
 
 [Install]
 WantedBy=sockets.target
 ```
 
-This gives you three things: rarely used services use no memory until somebody needs them, new
-connections wait during a restart instead of failing, and the program can use a low port without
-root. The program must support it, because it receives an open socket.
+```ini
+# /etc/systemd/system/lab-hello@.service
+[Service]
+ExecStart=/bin/echo hello from systemd
+StandardOutput=socket
+```
+
+```console
+$ sudo systemctl daemon-reload
+$ sudo systemctl start lab-hello.socket
+$ sudo ss -tlnp 'sport = :7777'
+State  Recv-Q Send-Q Local Address:Port Peer Address:PortProcess
+LISTEN 0      4096               *:7777            *:*    users:(("systemd",pid=1,fd=90))
+$ nc -w 3 127.0.0.1 7777
+hello from systemd
+```
+
+You start the **socket**, not the service. `ss` shows that `systemd` (PID 1) holds the port. With `Accept=yes`, systemd accepts each connection itself and starts one copy of the service for it, so the name needs the `@`. This works with any program that reads and writes text. With `Accept=no`, the default, there is one `lab-hello.service` for all connections. It gets the open socket as file descriptor 3, and the program must be written for that. nginx, Docker and sshd can do it.
+
+This gives you three things: rarely used services use no memory until somebody needs them, new connections wait during a restart instead of failing, and the program can use a low port without root.@@ 08 a 91
+**Who was logged in?** On Ubuntu 26.04, the old commands `last` and `lastb` are not installed. The same questions, answered with what you have:
+
+| Question | Command |
+| --- | --- |
+| Who is logged in now? | `loginctl`, or `who` |
+| Who logged in over SSH, and from where? | `sudo journalctl _COMM=sshd-session -g Accepted --since yesterday` |
+| Which logins failed? | `sudo journalctl _COMM=sshd-session -g 'Failed\|Invalid' --since yesterday` |
+| When did sessions begin and end? | `sudo journalctl -u systemd-logind` |
+| When did one user last log in? | `lslogins mia` |
+
+```console
+$ sudo journalctl _COMM=sshd-session -g Accepted -n 1
+Dec 23 04:03:47 lab sshd-session[15325]: Accepted publickey for student from 10.0.2.2 port 44452 ssh2: ED25519 SHA256:n/nmwOMH...
+```
+
+You see the user, the address, the method and the fingerprint of the key. `-g` searches in the text of the messages, and `-n 1` shows only the newest. On older systems and on Red Hat, `last` lists logins and reboots, and `sudo lastb` failed logins.
 
 ### Templates: one file, many services
 
@@ -753,7 +883,7 @@ Files are in
 
 1. `sudo ./setup.sh`, then `curl http://localhost:8080/`. Expected: `hello from lab-web`.
 2. `systemctl status lab-web`. Find the main PID, the memory use and the cgroup.
-3. Kill it: `sudo kill -9 $(systemctl show -p MainPID --value lab-web)`. Wait 3 seconds and run
+3. Kill it: `sudo kill -9 $(systemctl show -p MainPID --value lab-web)`. (`--value` prints only the value, without `MainPID=`.) Wait 3 seconds and run
    `systemctl show lab-web -p NRestarts,ActiveState`. Expected: `NRestarts=1`, `active`.
 4. Run `sudo systemctl edit lab-web` and set port 9090 with a drop-in. Restart and test.
 5. Stop the dependency: `sudo systemctl stop lab-prepare`. Expected: `lab-web` stops too, because of `Requires=`.

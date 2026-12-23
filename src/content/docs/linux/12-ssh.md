@@ -351,7 +351,7 @@ Host *
 
 1. `Host` begins a block. It holds for the names **that you type**, and `*` stands for any text.
 2. `ssh app-1` matches three blocks: `app-*`, `app-1` and `*`. All of them apply.
-3. If two blocks set the same thing, **the first one wins**. So write special blocks first and `Host *` last. This is the opposite of what most people expect.
+3. If two blocks set the same thing, **the first one wins**. So write special blocks first and `Host *` last. This is the opposite of what most people expect. One important exception is `IdentityFile`: the keys of **all** fitting blocks are collected and tried one after the other. With `IdentitiesOnly yes`, ssh offers only these and not everything from the agent. `ssh -G app-1` shows what remains in the end.
 
 | Setting | Meaning |
 | --- | --- |
@@ -411,13 +411,13 @@ X11Forwarding no
 | `PasswordAuthentication` | `yes`, but `no` in cloud images | Switch it off when all users have keys |
 | `KbdInteractiveAuthentication` | `no` | The second way to ask for a password. Needed for codes from a phone |
 | `PubkeyAuthentication` | `yes` | |
-| `AuthenticationMethods` | `any` | Ask for several: `publickey,keyboard-interactive` needs a key **and** a code |
+| `AuthenticationMethods` | `any` | Ask for several: `publickey,keyboard-interactive` needs a key **and** a code. See [the steps](#a-key-and-a-code-from-the-phone) |
 | `AllowUsers`, `AllowGroups` | Everybody | Only these. Then nobody else can log in |
 | `DenyUsers`, `DenyGroups` | Nobody | They are checked first |
 | `AuthorizedKeysFile` | `.ssh/authorized_keys` | Where the keys are |
 | `TrustedUserCAKeys`, `RevokedKeys` | None | For certificates, see below |
 | `StrictModes` | `yes` | Refuse key files that others could change |
-| `UsePAM` | `yes` | Use PAM, the login system of Linux, for accounts and sessions |
+| `UsePAM` | `yes` | Use PAM for accounts and sessions. PAM is the part of Linux that checks passwords and opens sessions for all programs. The [hardening page](/linux/26-hardening/) explains it |
 
 **Limits against attackers and dead connections:**
 
@@ -578,7 +578,7 @@ A **certificate** is like a visitor badge with an end time, signed by the recept
 
 1. You create one more key pair, the **certificate authority** (CA).
 2. The CA signs a person's public key, with the allowed user name and an end time.
-3. Each server trusts the CA with one line: `TrustedUserCAKeys /etc/ssh/ca.pub`.
+3. Each server trusts the CA with one line in its configuration. Then it lets in everybody who shows a valid badge.
 
 ```console
 $ ssh-keygen -t ed25519 -f ca
@@ -612,7 +612,89 @@ $ ssh-keygen -L -f k-cert.pub
 | `Critical Options` | Limits such as `force-command` or `source-address` |
 | `Extensions` | What is allowed after the login |
 
-To block a certificate earlier, write it into a file and name that file in `RevokedKeys`. Servers can have certificates too (`ssh-keygen -h`). Then the question about the unknown fingerprint disappears.
+**Now use it.** On each server, copy the **public** key of the CA (never the private one), and name it in the configuration:
+
+```bash
+sudo cp ca.pub /etc/ssh/user_ca.pub
+echo 'TrustedUserCAKeys /etc/ssh/user_ca.pub' | sudo tee /etc/ssh/sshd_config.d/60-ca.conf
+sudo sshd -t && sudo systemctl reload ssh
+```
+
+On your own machine, `k-cert.pub` must lie beside the private key `k`. ssh finds it by its name: the name of the key plus `-cert.pub`. We logged in to a server that had never seen this key, and its log says:
+
+```console
+$ ssh -i k student@localhost 'echo logged in'
+logged in
+$ sudo journalctl _COMM=sshd-session -g 'Accepted.*CERT' -n 1 -o cat
+Accepted publickey for student from 127.0.0.1 port 60348 ssh2: ED25519-CERT SHA256:hwTZXS9Wk0lN... ID mia (serial 1) CA ED25519 SHA256:up2SfK4kIsEx...
+```
+
+`ID mia` is the name that you gave with `-I`. (`serial 1` is there because we added `-z 1` when we signed.) So the log shows **who** it was, although many people use the same account. This also shows why the ID should be the name of a person.
+
+**Block a certificate before its end,** for example because a laptop was stolen. The server needs a file with blocked certificates, a **KRL** (key revocation list):
+
+```bash
+sudo ssh-keygen -k -f /etc/ssh/revoked -s ca.pub k-cert.pub       # create the list with this certificate
+echo 'RevokedKeys /etc/ssh/revoked' | sudo tee -a /etc/ssh/sshd_config.d/60-ca.conf
+sudo sshd -t && sudo systemctl reload ssh
+```
+
+`-k` writes such a list, and `-u` in addition adds to an existing one. `-s ca.pub` names the CA of the certificate. Now the login fails with `Permission denied (publickey)`, and the log of the server says `Authentication key ED25519-CERT ... revoked by file /etc/ssh/revoked`. Test a file with `sudo ssh-keygen -Q -f /etc/ssh/revoked k-cert.pub`. It answers `REVOKED`.
+
+:::caution
+If the file in `RevokedKeys` does not exist or cannot be read, sshd refuses **all** keys. So create the file first.
+:::
+
+**Certificates for servers.** The same trick works in the other direction. The CA signs the host key of each server, and the client trusts the CA. Then nobody has to answer the question about an unknown fingerprint again:
+
+```bash
+# with the CA: -h means a host certificate, -n are the names of the server
+ssh-keygen -s ca -h -I web1 -n web1.example.com -V +52w ssh_host_ed25519_key.pub
+# on the server: put the new file beside the host key, and name it
+echo 'HostCertificate /etc/ssh/ssh_host_ed25519_key-cert.pub' | sudo tee /etc/ssh/sshd_config.d/61-hostcert.conf
+# on each client: one line in ~/.ssh/known_hosts or /etc/ssh/ssh_known_hosts
+@cert-authority *.example.com ssh-ed25519 AAAAC3Nza...
+```
+
+The last line contains `@cert-authority`, the names for which this CA counts, and the content of `ca.pub`. `ssh -v` then says `Host 'web1.example.com' is known and matches the ED25519-CERT host certificate`. Use a separate CA for servers and for people, so that a stolen one does less harm.
+
+### A key and a code from the phone
+
+A stolen laptop with a key is not enough if the server also asks for a code. An app on your phone shows a new code every 30 seconds. The phone and the server know the same secret and the time, so both can calculate the code. No network is needed for this. (Any app for "TOTP" works.) We set it up like this:
+
+**1. Install the module, and create the secret** as the user who will log in, without `sudo`:
+
+```bash
+sudo apt install libpam-google-authenticator
+google-authenticator -t -d -f -r 3 -R 30 -w 3
+```
+
+It shows a square picture (QR code). Scan it with the app. It also prints some **emergency codes**. Each works once. Write them down on paper. `-t` means codes by time, `-d` that no code works twice, `-f` writes the file `~/.google_authenticator` without a question, `-r 3 -R 30` allows 3 attempts in 30 seconds, and `-w 3` accepts the code before and after the current one, in case a clock is a little wrong.
+
+**2. Let PAM ask for the code.** In `/etc/pam.d/sshd`, put a `#` before `@include common-auth`, and add one line. Without the `#`, it would ask for the password as well:
+
+```text
+#@include common-auth
+auth required pam_google_authenticator.so
+```
+
+**3. Tell sshd to ask for both:**
+
+```text
+# /etc/ssh/sshd_config.d/10-2fa.conf
+KbdInteractiveAuthentication yes
+AuthenticationMethods publickey,keyboard-interactive
+```
+
+**4. Test it in a second window.** Keep the first session open, or you may lock yourself out. `sudo sshd -t && sudo systemctl reload ssh`, then log in with `-v`:
+
+```text
+Authenticated using "publickey" with partial success.
+(student@127.0.0.1) Verification code:
+Authenticated to 127.0.0.1 ([127.0.0.1]:22) using "keyboard-interactive".
+```
+
+"Partial success" means: the key was right, but this is only the first half. Users without the file `~/.google_authenticator` can no longer log in, so every user must do step 1 first. Programs such as backups cannot type a code. Give them an exception with a `Match User backup` block and `AuthenticationMethods publickey`.
 
 ### One connection for many commands
 
@@ -653,6 +735,33 @@ Match Group sftp-only
 The directory `/srv/sftp/NAME` and all directories above it must belong to root, and nobody else may write there. Otherwise, the
 login ends at once, and the log says `bad ownership or modes for chroot directory`. Create a directory below it, for example
 `upload`, that belongs to the user.
+
+**All steps in order,** for a user `partner`. They worked like this on our machine:
+
+```bash
+sudo groupadd sftp-only
+sudo useradd -m -G sftp-only -s /usr/sbin/nologin partner
+sudo install -d -o root    -g root    -m 755 /srv/sftp/partner          # the locked directory
+sudo install -d -o partner -g partner -m 750 /srv/sftp/partner/upload   # the place to write
+sudo install -d -o partner -g partner -m 700 /home/partner/.ssh
+sudo install -o partner -g partner -m 600 partner.pub /home/partner/.ssh/authorized_keys
+sudo sshd -t && sudo systemctl reload ssh
+```
+
+`install -d` creates a directory with owner, group and mode in one step. Without `-d`, it copies a file in the same way. The key stays in the normal home directory, because sshd reads it **before** it locks the user in.
+
+Test both sides, what must work and what must not:
+
+```console
+$ ssh partner@localhost id
+This service allows sftp connections only.
+$ sftp partner@localhost
+sftp> put /etc/hostname upload/x
+sftp> ls /
+/upload
+```
+
+The partner sees `/upload` directly below `/`. The rest of the server does not exist for this user.
 
 ### A session that hangs
 
@@ -810,7 +919,7 @@ again is at the end of `setup.sh`.
 <details>
 <summary>Solution</summary>
 
-1. The log says that user deploy is not allowed because it is not listed in `AllowUsers`. The configuration ends with `AllowUsers admin`. Add `deploy` or remove the line, check with `sudo sshd -t -f /etc/ssh/lab_sshd_config`, and restart `lab-sshd`.
+1. The log says that user deploy is not allowed because it is not listed in `AllowUsers`. The configuration ends with `AllowUsers admin`. Add `deploy` or remove the line, check with `sudo sshd -t -f /etc/ssh/lab_sshd_config`, and start the server again with `sudo systemctl restart lab-sshd`.
 2. The next attempt logs `bad ownership or modes for directory /home/deploy`. The home directory is group-writable (775). Fix it with `sudo chmod 750 /home/deploy`. sshd reads this at each login, so no restart is needed.
 
 </details>

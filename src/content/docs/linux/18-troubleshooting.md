@@ -66,7 +66,7 @@ These commands change nothing. Run them in this order and read each result befor
 | `systemctl --failed` | Did something fail? | Any line |
 | `df -h`, `df -i` | Is a disk full? | 100% |
 | `free -m` | Is there memory? | `available` near 0 |
-| `vmstat 1 5` | Who works: CPU, disk, swap? | `wa`, `si`, `so` not 0 |
+| `vmstat 1 5` | Who works: CPU, disk, swap? | High `wa`, or `si` and `so` above 0 in every line. Ignore the first line |
 | `sudo ss -tlnp` | What does this machine do at all? | The expected port is missing |
 | `sudo dmesg -T \| tail` | Does the kernel complain? | `I/O error`, `oom`, `link is down` |
 | `journalctl -p err --since '1 hour ago'` | What do the services say? | A message that repeats |
@@ -139,7 +139,7 @@ Each path starts with the report, and every question divides the causes. Follow 
 2. `curl -v https://NAME/` from outside. **Refused:** the machine lives, the service does not listen there. **Timeout:** the way or a firewall. **An HTTP code:** the way is fine, go to step 5. **Certificate error:** see below.
 3. On the server: `sudo ss -tlnp`. Does it listen, and on which address? `127.0.0.1` is not reachable from outside.
 4. On the server: `curl http://127.0.0.1/`. If this works, the fault is between the client and the server: firewall, security group, load balancer.
-5. **502 or 504** come from the proxy: the application **behind** it is away or too slow. **500** comes from the application: read its log. **403**: permissions. **404**: the wrong path or virtual host.
+5. **502 or 504** come from the proxy: the application **behind** it is away or too slow. **500** comes from the application: read its log. **403**: permissions. **404**: the wrong path, or the wrong **virtual host** (one web server can have several websites, and it chooses by the name in the request).
 
 **"A service does not start."**
 
@@ -153,7 +153,7 @@ Each path starts with the report, and every question divides the causes. Follow 
 
 1. For all, or only for one program? Since when?
 2. `vmstat 1 5`. `r` above the number of CPUs: CPU. `wa` or `b`: disk. `si`/`so`: memory. `st`: the host of the virtual machine takes time away.
-3. CPU: `top`, then `perf top`. Disk: `iostat -xz 1`, then `sudo iotop`. Memory: `ps aux --sort=-rss | head`.
+3. CPU: `top`, then `perf top`. Disk: `iostat -xz 1`, then `sudo pidstat -d 1` for the process. Memory: `ps aux --sort=-rss | head`.
 4. Nothing of that? Then the program **waits**: for a database, for DNS, for a lock. `strace -p PID`, `ss -tnp`.
 
 All details are on the [Performance page](/linux/16-performance/).
@@ -183,13 +183,42 @@ Something did change. Ask these questions:
 4. Did something **fill up**? A disk, inodes, a table, a queue.
 5. Did something change **elsewhere**? DNS, a firewall, the other side.
 
-**Certificate errors.** This prints the dates and the name in the certificate of a server:
+**Certificate errors.** This asks a server for its certificate, and prints the important parts:
 
 ```bash
-echo | openssl s_client -connect HOST:443 -servername HOST 2>/dev/null | openssl x509 -noout -dates -subject -issuer
+echo | openssl s_client -connect HOST:443 -servername HOST 2>/dev/null \
+  | openssl x509 -noout -subject -issuer -dates -ext subjectAltName
 ```
 
-`notAfter` is the end. If it is in the past, the certificate has expired. If it looks correct, check the clock of the client with `date`: a wrong clock makes every certificate invalid.
+| Part | Meaning |
+| --- | --- |
+| `echo \|` | Send an empty line, so that the first command ends and does not wait for your keyboard |
+| `s_client` | A test client for encrypted connections |
+| `-connect HOST:443` | Where to connect |
+| `-servername HOST` | Which website you want. One address can serve many names, each with its own certificate |
+| `2>/dev/null` | Throw messages about the connection away |
+| `x509 -noout` | Read the certificate, and do not print it in its encoded form |
+| `-subject`, `-issuer` | For whom it is, and who signed it |
+| `-dates` | First and last day |
+| `-ext subjectAltName` | The list of names for which it is valid |
+
+```text
+subject=CN=www.lab.test
+issuer=CN=Lab Intermediate CA
+notBefore=Dec 23 03:49:13 2026 GMT
+notAfter=Mar 23 03:49:13 2027 GMT
+X509v3 Subject Alternative Name:
+    DNS:www.lab.test
+```
+
+Now go through the possible causes:
+
+1. **Expired?** `notAfter` is in the past.
+2. **Wrong name?** The name that you called must be in the list `Subject Alternative Name`. Do not look at `subject`: programs ignore it.
+3. **Unknown issuer, or a missing intermediate certificate?** Run `s_client` again without the second command, and read the line `Verify return code`. `0 (ok)` is good. `21 (unable to verify the first certificate)` means that the server sends an incomplete chain. Browsers often hide this, and scripts fail.
+4. **Wrong clock?** Everything looks correct, but the client says "expired" or "not yet valid". Run `date` on the client.
+
+The repair for each case is on the [networking page](/linux/11-networking/#certificates-who-is-on-the-other-side).
 
 ### Faults that come and go
 
@@ -205,9 +234,11 @@ These are the hardest, because you look and everything is fine. Do not wait for 
    done >> /tmp/watch.log
    ```
 
+In `date`, `%F` is the date (2026-12-23), and `%T` the time (04:39:50). `%s` is the number of seconds since 1970, which is useful in file names.
+
 3. **Use the history** that is already there: `sar -q -f /var/log/sysstat/sa23`, the journal, the monitoring.
 4. **One of several servers?** If about every third request fails, one of three machines behind the load balancer is broken. Ask each one directly.
-5. **DNS with several addresses** behaves the same way: `dig +short NAME`, and test each address with `curl --resolve NAME:443:ADDRESS https://NAME/`.
+5. **DNS with several addresses** behaves the same way: `dig +short NAME`, and test each address with `curl --resolve NAME:443:ADDRESS https://NAME/`. This means: for this name and this port, use this address, and do not ask DNS. The name stays the same, so the certificate still fits.
 
 ### Errors and their first suspects
 
@@ -287,8 +318,18 @@ process. `--no-pager` prints the log directly.
 differences are your suspects:
 
 ```bash
-diff good/packages.txt bad/packages.txt
+mkdir -p good bad
+for h in good bad; do
+  server=web1; [ "$h" = bad ] && server=web7
+  ssh "$server" 'dpkg -l'                        > "$h/packages.txt"
+  ssh "$server" 'sudo sysctl -a'                 > "$h/sysctl.txt"
+  ssh "$server" 'systemctl list-unit-files'      > "$h/units.txt"
+  ssh "$server" 'uname -r; cat /proc/cmdline; ip route; df -h' > "$h/system.txt"
+done
+diff -r good bad
 ```
+
+`web1` works and `web7` does not. Each line writes the answer of one server into a file on your own machine. `diff -r` compares all files of the two directories. Lines with `<` are from the good one, and lines with `>` from the bad one.
 
 **Give a file to a service.** If a service runs as its own user, it must be able to read its files.
 `chown USER:GROUP FILE` changes the owner, and `chgrp GROUP FILE` only the group. Mode 640 with the
@@ -350,7 +391,7 @@ Files are in
 2. Logs, process list with states, open files and sockets, memory and disk use, kernel log.
 3. It is specific, can be proven wrong, and leads to a cheap test.
 4. `sudo find /etc -type f -newermt "$(date +%F)"`
-5. For example `{ date; uptime; ps -eo pid,ppid,stat,pcpu,rss,cmd; ss -tunap; df -h; df -i; free -m; journalctl -p err -n 100 --no-pager; } > "/tmp/state-$(date +%s).txt" 2>&1`, run as root.
+5. For example `{ date; uptime; ps -eo pid,ppid,stat,pcpu,rss,cmd; ss -tunap; df -h; df -i; free -m; journalctl -p err -n 100 --no-pager; } > "/tmp/state-$(date +%s).txt" 2>&1`, run as root. (`%s` gives the seconds since 1970, so each file has another name.)
 6. Sending or receiving? For whom? Since when? How many seconds, against how many normally? For all messages, or only large ones?
 7. Something grows: memory, open files, connections, disk use or a certificate age. Record these values over time and compare them with the moment of failure.
 8. Compare a good and a bad one: packages, configuration (`diff`), kernel, load, network path. The difference is your list of suspects.

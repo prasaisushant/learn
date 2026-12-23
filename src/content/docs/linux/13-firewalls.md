@@ -143,6 +143,7 @@ iptables -A INPUT -i lo -j ACCEPT
 iptables -A INPUT -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
 iptables -A INPUT -m conntrack --ctstate INVALID -j DROP
 iptables -A INPUT -p icmp --icmp-type echo-request -j ACCEPT
+iptables -A INPUT -p tcp --dport 22 -m conntrack --ctstate NEW -j ACCEPT
 iptables -A INPUT -p tcp --dport 80 -m conntrack --ctstate NEW -j ACCEPT
 iptables -P INPUT DROP
 ```
@@ -153,8 +154,9 @@ In words, line by line:
 2. Everything that belongs to a known connection is allowed.
 3. Packets that fit nowhere are dropped.
 4. Ping is allowed.
-5. New connections to port 80 are allowed.
-6. All others are dropped.
+5. New connections to port 22 are allowed: this is SSH. **Without this line, you can never log in again.** Your open session would go on because of rule 2, so you would notice it only at the next login. Better still, allow only your own network: add `-s 192.0.2.0/24`.
+6. New connections to port 80 are allowed.
+7. All others are dropped.
 
 | Option | Meaning |
 | --- | --- |
@@ -166,6 +168,7 @@ In words, line by line:
 | `-m conntrack --ctstate` | Match the connection state. `-m` loads an extra matcher |
 | `!` | Not: `! -s 192.0.2.0/24` |
 | `-j` | Target: `ACCEPT`, `DROP`, `REJECT`, `LOG`, or another chain |
+| `--reject-with` | Only with `REJECT`: how to say no. Without it, an ICMP error is sent. `tcp-reset` answers a TCP connection as if the port were closed |
 | `-P` | Chain policy |
 | `-F` | Delete all rules of a chain. **The policy stays.** With policy `DROP`, `-F` locks you out |
 | `-N NAME` | Create your own chain. `-j NAME` jumps into it, and comes back at its end |
@@ -181,18 +184,19 @@ Read the rules with counters:
 
 ```console
 $ iptables -L INPUT -n -v --line-numbers
-Chain INPUT (policy DROP 3 packets, 180 bytes)
+Chain INPUT (policy DROP 2 packets, 120 bytes)
 num   pkts bytes target     prot opt in     out     source               destination
-1        0     0 ACCEPT     all  --  lo     *       0.0.0.0/0            0.0.0.0/0
-2        5   333 ACCEPT     all  --  *      *       0.0.0.0/0            0.0.0.0/0            ctstate RELATED,ESTABLISHED
+1       16  1184 ACCEPT     all  --  lo     *       0.0.0.0/0            0.0.0.0/0
+2       10   673 ACCEPT     all  --  *      *       0.0.0.0/0            0.0.0.0/0            ctstate RELATED,ESTABLISHED
 3        0     0 DROP       all  --  *      *       0.0.0.0/0            0.0.0.0/0            ctstate INVALID
-4        0     0 ACCEPT     icmp --  *      *       0.0.0.0/0            0.0.0.0/0            icmptype 8
-5        1    60 ACCEPT     tcp  --  *      *       0.0.0.0/0            0.0.0.0/0            tcp dpt:80 ctstate NEW
+4        1    84 ACCEPT     icmp --  *      *       0.0.0.0/0            0.0.0.0/0            icmptype 8
+5        1    60 ACCEPT     tcp  --  *      *       0.0.0.0/0            0.0.0.0/0            tcp dpt:22 ctstate NEW
+6        1    60 ACCEPT     tcp  --  *      *       0.0.0.0/0            0.0.0.0/0            tcp dpt:80 ctstate NEW
 ```
 
 | Column | Meaning |
 | --- | --- |
-| `policy DROP 3 packets, 180 bytes` | What met **no** rule |
+| `policy DROP 2 packets, 120 bytes` | What met **no** rule |
 | `num` | The number for `-D INPUT 5` |
 | `pkts`, `bytes` | How many packets this rule has caught since it was created. `-Z` sets it to 0 |
 | `target` | What happens |
@@ -236,8 +240,24 @@ iptables -t nat -A POSTROUTING -s 10.0.0.0/24 -o ens3 -j MASQUERADE
 ```
 
 DNAT happens in prerouting, before the filter rules, so input and forward rules
-must match the **new** address and port. For the last two, forwarding must be on:
-`sysctl net.ipv4.ip_forward` must print 1.
+must match the **new** address and port. For the last two, two more things are needed.
+
+**1. Forwarding must be on.** `sysctl net.ipv4.ip_forward` must print 1. Switch it on now, and for every boot:
+
+```bash
+sudo sysctl -w net.ipv4.ip_forward=1
+echo 'net.ipv4.ip_forward = 1' | sudo tee /etc/sysctl.d/60-router.conf
+```
+
+**2. The `FORWARD` chain must allow the traffic,** if its policy is `DROP`:
+
+```bash
+iptables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
+iptables -A FORWARD -p tcp -d 10.0.0.5 --dport 443 -m conntrack --ctstate NEW -j ACCEPT
+iptables -A FORWARD -s 10.0.0.0/24 -o ens3 -m conntrack --ctstate NEW -j ACCEPT
+```
+
+The first rule allows the answers. The second allows the port forward: note the **inner** address 10.0.0.5. The third allows the private network to go out. We tried it: with the DNAT rule alone, the client got a timeout. With the first two rules here, it got the page.
 
 Three traps:
 
@@ -291,6 +311,49 @@ table inet filter {
 | `ip saddr @admin_nets` | The sender is in the list. `@` means a set |
 | `log prefix "fw-drop: "` | Write a line to the kernel log, and go on |
 | `counter` | Count packets here. nftables counts only where you ask for it |
+
+**NAT with nftables.** The ideas are the same as with iptables. We tested this file on a small router. `g0` is the card to the outside:
+
+```text
+table ip lab_nat {
+  chain prerouting {
+    type nat hook prerouting priority dstnat; policy accept;
+    iifname "g0" tcp dport 443 dnat to 10.0.0.5:443
+  }
+  chain postrouting {
+    type nat hook postrouting priority srcnat; policy accept;
+    ip saddr 10.0.0.0/24 oifname "g0" masquerade
+  }
+}
+table inet lab_filter {
+  chain forward {
+    type filter hook forward priority filter; policy drop;
+    ct state established,related accept
+    ip daddr 10.0.0.5 tcp dport 443 ct state new accept
+    ip saddr 10.0.0.0/24 oifname "g0" ct state new accept
+  }
+}
+```
+
+`type` says what a chain is for:
+
+| Type | For |
+| --- | --- |
+| `filter` | Allow and refuse. Works at every hook |
+| `nat` | Change addresses. Only the first packet of a connection comes here |
+| `route` | Choose a new route after a change of the packet. Rarely needed |
+
+The names after `priority` stand for numbers. A lower number comes first:
+
+| Name | Number | Typical use |
+| --- | --- | --- |
+| `raw` | -300 | Before connection tracking, which has -200 |
+| `mangle` | -150 | Change packets |
+| `dstnat` | -100 | DNAT, before the filter |
+| `filter` | 0 | Allow and refuse |
+| `srcnat` | 100 | Masquerade, at the very end |
+
+`iif` compares the number of the interface and is fast. `iifname` compares the name and also works when the interface is created later, such as a VPN.
 
 `nft -c -f FILE` checks a file without loading it. On Ubuntu,
 `/etc/nftables.conf` is loaded at boot when `nftables.service` is enabled.
@@ -403,7 +466,7 @@ sudo ufw insert 1 deny from 203.0.113.7
 `sudo ufw status numbered` shows the numbers, and `sudo ufw delete 2` deletes by number. After a delete, all following numbers change, so list them again before the next one.
 
 `sudo ufw limit OpenSSH` refuses an address after 6 new connections in 30 seconds. Rules
-that ufw cannot express go into `/etc/ufw/before.rules`. By default ufw accepts replies, ping, and everything on `lo`.
+that ufw cannot express go into `/etc/ufw/before.rules`. This file has the format of `iptables-save`. A line of your own goes **above** the line `COMMIT` at the end, for example `-A ufw-before-input -p tcp --dport 8443 -m connlimit --connlimit-above 20 -j DROP` (at most 20 connections from one address). Make a copy of the file first, then run `sudo ufw reload`. If the file has a mistake, the reload fails and says so. By default ufw accepts replies, ping, and everything on `lo`.
 
 **Read a refused packet:**
 
@@ -425,7 +488,13 @@ So: "10.77.0.2 wanted to open port 9999, and we refused." This format is the sam
 
 **Docker and ufw:** Docker's published ports are translated and then forwarded, so
 they never reach ufw's input rules. Publish on `127.0.0.1:5432:5432` when only the
-host needs the port, or put restrictions in Docker's `DOCKER-USER` chain.
+host needs the port, or put restrictions in Docker's `DOCKER-USER` chain. Docker looks into this chain first and never changes it. This rule lets only one network reach the published port 5432:
+
+```bash
+sudo iptables -I DOCKER-USER -i ens3 -p tcp -m conntrack --ctorigdstport 5432 ! -s 192.0.2.0/24 -j DROP
+```
+
+Read it from the left: what comes in on `ens3`, was sent **originally** to port 5432, and does **not** come from 192.0.2.0/24, is dropped. Why not simply `--dport 5432`? Docker's DNAT has already changed the packet at this point. With `-p 5432:80`, the port is now 80. `--ctorigdstport` asks the connection table for the port that the client used. (We checked that this rule loads, but we did not test it with Docker.) Like all iptables rules, it is gone after a reboot, so load it from a script or a systemd service.
 
 ### firewalld on Red Hat systems
 
@@ -454,38 +523,99 @@ Use one tool to write rules on a host, and `nft list ruleset` to check the resul
 
 ### Save rules, and do not lock yourself out
 
-iptables rules live in memory and are gone after a reboot. Save and load them like this:
+iptables rules live in memory and are gone after a reboot. The package `iptables-persistent` loads them at boot, from exactly two files:
 
 ```bash
-sudo iptables-save > rules.v4
-sudo iptables-restore < rules.v4
+sudo apt install iptables-persistent
+sudo iptables-save  | sudo tee /etc/iptables/rules.v4 >/dev/null     # IPv4
+sudo ip6tables-save | sudo tee /etc/iptables/rules.v6 >/dev/null     # IPv6
 ```
 
-The package `iptables-persistent` loads them at boot. For nftables, write the output of
-`sudo nft list ruleset` into `/etc/nftables.conf`.
+`sudo netfilter-persistent save` writes both files too. Restart the machine once and look at `sudo iptables -S`. Only this proves it. To load a file by hand, use `sudo iptables-restore FILE`.
 
-**Before you change a remote firewall, prepare the way back:**
+Why `tee` and not `>`? Your shell opens the file behind `>`, and it is not root. See [the shell page](/linux/01-shell/).
+
+**For nftables,** the file is `/etc/nftables.conf`, and `sudo systemctl enable nftables` loads it at boot. Write this file by hand, as in the example above, and keep it in Git. That is better than a copy of the running rules. If you want the copy:
 
 ```bash
-sudo systemd-run --on-active=5min --unit=fw-rollback nft flush ruleset
+(echo 'flush ruleset'; sudo nft list ruleset) | sudo tee /etc/nftables.conf >/dev/null
 ```
 
-1. This removes all rules in 5 minutes, whatever happens.
+The line `flush ruleset` must be at the top. Without it, each loading **adds** all rules again.
+
+:::caution[With Docker or ufw]
+Then the list also contains **their** rules, and they do not belong into your file. Save only your own table, and replace only this one. Start the file with these two lines, and then your table:
+
+```text
+table inet filter
+delete table inet filter
+```
+
+The first line creates the table if it does not exist, so that `delete` never fails.
+:::
+
+**Before you change a remote firewall, prepare the way back.** Save the rules that work now, and let the machine load them again by itself in 5 minutes:
+
+```bash
+# if you use iptables (also with ufw or Docker)
+sudo iptables-save | sudo tee /root/fw-old.v4 >/dev/null
+sudo systemd-run --on-active=5min --unit=fw-rollback iptables-restore /root/fw-old.v4
+
+# if you use only nftables
+(echo 'flush ruleset'; sudo nft list ruleset) | sudo tee /root/fw-old.nft >/dev/null
+sudo systemd-run --on-active=5min --unit=fw-rollback nft -f /root/fw-old.nft
+```
+
+1. The old rules come back in 5 minutes, whatever happens.
 2. Load the new rules, and test with a **new** login. An old session proves nothing, because it is already established.
 3. If it works, cancel the rollback: `sudo systemctl stop fw-rollback.timer`.
 
-If you locked yourself out, wait 5 minutes. The rollback removes all rules, so the policy is open again until you load a correct file.
+If you locked yourself out, wait 5 minutes and log in again. In old guides, the rollback is `nft flush ruleset`. Do not use it: it leaves the server without any firewall, and it also deletes the rules of Docker, so that all containers lose their network.
 
-**Entries that expire.** An nftables set with `flags timeout` forgets an address after a time:
+**Entries that expire.** An nftables set with `flags timeout` forgets an address after a time. You need the set, and a rule that uses it, near the top of the chain:
 
-```bash
-sudo nft add element inet filter blocked '{ 203.0.113.7 timeout 1h }'
+```text
+table inet filter {
+  set blocked {
+    type ipv4_addr
+    flags timeout
+  }
+  chain input {
+    type filter hook input priority filter; policy accept;
+    ip saddr @blocked drop
+  }
+}
 ```
+
+```console
+$ sudo nft add element inet filter blocked '{ 203.0.113.2 timeout 1h }'
+$ sudo nft list set inet filter blocked
+table inet filter {
+	set blocked {
+		type ipv4_addr
+		flags timeout
+		elements = { 203.0.113.2 timeout 1h expires 59m59s405ms }
+	}
+}
+```
+
+After an hour, the address is gone without any work. `expires` shows the time that is left. The quotes keep the shell away from the braces. They are never wrong here.
 
 **The connection table can be full.** The kernel remembers every connection, up to
 `net.netfilter.nf_conntrack_max`. When it is full, new connections are dropped, and `dmesg` says
 `nf_conntrack: table full, dropping packet`. Compare it with `net.netfilter.nf_conntrack_count`. Both exist only after a rule has
 used connection tracking.
+
+What to do when it is full:
+
+1. **Find out who fills it.** `sudo apt install conntrack`, then count the entries for each sender. The first `src=` in each line is the one who opened the connection:
+
+   ```bash
+   sudo conntrack -L 2>/dev/null | awk '{ for (i=1;i<=NF;i++) if ($i ~ /^src=/) { print $i; break } }' | sort | uniq -c | sort -rn | head
+   ```
+
+   One address with thousands of entries is an attack, or a program that opens a new connection for every request.
+2. **Raise the limit,** if the traffic is real: `sudo sysctl -w net.netfilter.nf_conntrack_max=262144`. To keep it, write the line into a file in `/etc/sysctl.d/`. Each entry needs about 300 bytes of memory.
 
 **Remove one rule or table.** `iptables -D INPUT 2` deletes rule 2, as numbered by
 `--line-numbers`. `nft delete table inet NAME` removes a whole nftables table.
@@ -510,8 +640,21 @@ used connection tracking.
    trace id 45ba9a5f inet filter input rule counter packets 3 bytes 180 drop (verdict drop)
    ```
 
-   Each line names the table, chain and rule that the packet meets, and the final verdict.
-5. Remove the trace rule: `nft -a list chain inet filter input` prints handles, then `nft delete rule inet filter input handle N`.
+   Each line names the table, chain and rule that the packet meets, and the final verdict. The names `inet filter input` must fit your own table.
+
+   **Is the trace empty?** Then the packet died **before** it came to this rule: in another chain, or at an earlier hook. So mark it at the very first place. This small table has a very low priority, so it comes before all others:
+
+   ```text
+   table inet lab_trace {
+     chain first {
+       type filter hook prerouting priority -350; policy accept;
+       ip saddr 10.20.0.2 meta nftrace set 1
+     }
+   }
+   ```
+
+   Load it with `sudo nft -f FILE` and watch with `sudo nft monitor trace`. In our test, the second-last step of the packet was `inet lab_trace first policy accept`, and the last one `inet filter input rule ip saddr @blocked drop (verdict drop)`. If you still see nothing, the packet does not arrive at this machine at all.
+5. Remove the trace again: `sudo nft delete table inet lab_trace`. For a single rule, `nft -a list chain inet filter input` prints handles, then `nft delete rule inet filter input handle N`.
 
 ## Demo lab
 
@@ -521,7 +664,7 @@ It uses two namespaces, so your own firewall stays untouched.
 
 1. `sudo ./setup.sh`, then define `C="sudo ip netns exec client"` and `S="sudo ip netns exec server"`.
 2. `$C curl -s http://10.20.0.1/`. Expected: `hello through the firewall`.
-3. Enter the six iptables rules above, each with `$S` in front.
+3. Enter the seven iptables commands above, each with `$S` in front.
 4. Port 80 still works. `$C curl -m 3 http://10.20.0.1:8080/`. Expected: a timeout.
 5. Append a reject rule and try again: `$S iptables -A INPUT -p tcp -j REJECT --reject-with tcp-reset`. Expected: an immediate failure.
 6. `$S nft list ruleset`. Expected: your iptables rules in nft syntax, which proves that both use one engine.
@@ -558,16 +701,16 @@ It uses two namespaces, so your own firewall stays untouched.
 <summary>Solutions</summary>
 
 1. forward
-2. DROP is silent. REJECT sends an error or a reset.
+2. DROP is silent. REJECT sends an ICMP error, or a TCP reset with `--reject-with tcp-reset`.
 3. New flows tied to an existing one, for example ICMP "destination unreachable" for a connection you made.
 4. `iptables -A INPUT -s 192.0.2.0/24 -p tcp --dport 22 -j ACCEPT`; `ip saddr 192.0.2.0/24 tcp dport 22 accept`; `ufw allow from 192.0.2.0/24 to any port 22 proto tcp`. Each needs a default that drops the rest.
-5. `iptables-save > rules.v4` and `iptables-restore < rules.v4`. The `iptables-persistent` package loads them at boot.
-6. The set needs `flags timeout`. Then `nft add element inet filter blocked { 203.0.113.7 timeout 1h }`.
+5. `sudo iptables-save | sudo tee /etc/iptables/rules.v4`, and `sudo iptables-restore /etc/iptables/rules.v4`. The `iptables-persistent` package loads this file at boot, and `rules.v6` for IPv6.
+6. The set needs `flags timeout`, and a rule `ip saddr @blocked drop` must use it. Then `nft add element inet filter blocked '{ 203.0.113.7 timeout 1h }'`.
 7. The rule that accepts established and related traffic. Replies are dropped.
 8. `nft list ruleset`, for other tables, and `ip6tables -S`. A cloud firewall is another place.
 9. An earlier rule already decided. Insert it higher with `-I INPUT N`.
-10. Keep a session open, schedule a rollback (`echo 'nft flush ruleset' | sudo at now + 5 minutes`, or `systemd-run --on-active=5min`), load the rules atomically, test with a new login, then cancel the rollback.
-11. Input drop, with accept for loopback, established and related, 80 and 443 from anywhere, 22 from the admin network, the exporter port from the monitoring host, and ICMP with a limit. Log drops at a limited rate.
+10. Keep a session open, save the rules that work, and schedule a rollback that loads them again (`systemd-run --on-active=5min ... iptables-restore /root/fw-old.v4`), load the rules atomically, test with a new login, then cancel the rollback.
+11. Input drop, with accept for loopback, established and related, 80 and 443 from anywhere, 22 from the admin network, the port of the monitoring agent from the monitoring host, and ICMP with a limit. Log drops at a limited rate.
 12. Both. The cloud rule stops traffic before it reaches the host. The host rule still protects against neighbours and mistakes in the cloud configuration.
 
 </details>
@@ -669,7 +812,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## Common mistakes
 
 - **Setting the DROP policy before the SSH rule.**
-- **Blocking all ICMP.** It breaks path MTU discovery and IPv6.
+- **Blocking all ICMP.** It breaks IPv6 completely. It also breaks **path MTU discovery**: when a packet is too large for a router on the way, the router says so with an ICMP message, and the sender makes smaller packets. Without the message, large transfers hang.
 - **Forgetting IPv6.**
 - **Rules that exist only in memory.** Test a reboot.
 - **Mixing tools on one host** without looking at the full rule set.

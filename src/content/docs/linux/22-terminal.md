@@ -109,6 +109,12 @@ export EDITOR=vim
 export HISTSIZE=10000 HISTTIMEFORMAT='%F %T '
 ```
 
+| Line | Means |
+| --- | --- |
+| `alias ll=...` | `ll` is now a short name for the long command. `-F` adds a sign to each name: `/` for a directory, `*` for a program, `@` for a link |
+| `export EDITOR=vim` | Other programs open vim when they need an editor. `export` passes the variable on to the programs that you start ([The shell](/linux/01-shell/#environment-variables-export)) |
+| `HISTSIZE`, `HISTTIMEFORMAT` | Remember 10000 commands, and show the date (`%F`) and time (`%T`) of each |
+
 Load it again with `source ~/.bashrc`. A mistake in this file affects every new shell, so keep the old
 one open until a new one works.
 
@@ -117,6 +123,37 @@ one open until a new one works.
 | `/etc/profile`, `~/.profile` | A login shell, for example over SSH |
 | `~/.bashrc` | Every other interactive shell. On Ubuntu, `~/.profile` loads it too |
 | Neither | Scripts and cron. That is why an alias does not work there |
+
+#### Where to set an environment variable
+
+| For whom | Where | Form |
+| --- | --- | --- |
+| One command | In front of it | `LANG=C ls` |
+| Your interactive shells | `~/.bashrc` | `export NAME=value` |
+| All users, at login | A file `/etc/profile.d/NAME.sh`. `/etc/profile` runs all of them | `export NAME=value` |
+| All users, for each login session, also without a shell | `/etc/environment`. PAM, the login system, reads it | `NAME="value"`, without `export` and without `$` |
+| A systemd service | `Environment=` or `EnvironmentFile=` [in its unit](/linux/07-systemd/) | |
+
+The last line is important: **a service sees none of the others.** It does not start from a login, so a variable in `~/.bashrc` or `/etc/environment` never reaches it. "It works in my shell, but not as a service" is often exactly this. After a change in these files, log in again.
+
+#### Language: `LANG` and `LC_ALL`
+
+These variables decide the language of messages, the form of dates and numbers, and the **order of letters**:
+
+- `LANG` is the general setting, such as `en_US.UTF-8`.
+- `LC_TIME`, `LC_COLLATE` (order) and others change one part.
+- `LC_ALL` wins over all of them. Set it only for one command, to test or in a script.
+
+The order is a real trap. The same four lines, sorted twice:
+
+```console
+$ printf 'b\nA\na\nB\n' | LC_ALL=C sort | tr '\n' ' '
+A B a b
+$ printf 'b\nA\na\nB\n' | LC_ALL=en_US.UTF-8 sort | tr '\n' ' '
+a A b B
+```
+
+`C` is the plain language of the machine: it compares the numbers of the characters, and all capital letters come first. A real language sorts as a person does. So a script can give another result on another server. `LC_ALL=C sort` is the same everywhere and also faster. `locale` shows your settings, and `locale -a` the installed languages.
 
 ### Edit a file with nano
 
@@ -179,7 +216,7 @@ When you know these, learn some more:
 
 **Two messages that you will see:**
 
-- **"Found a swap file"**: somebody has this file open, or vim crashed while it was open. Check with `ps aux | grep vim`. If nobody edits it, choose `R` to recover the text, save it, and delete the `.swp` file.
+- **"Found a swap file"**: somebody has this file open, or vim crashed while it was open. Check with `ps aux | grep vim`: `ps aux` lists all processes, and `grep` keeps the lines with `vim`. If nobody edits it, choose `R` to recover the text, save it, and delete the `.swp` file.
 - **"readonly option is set"**: you opened a file of root without `sudo`. Close it with `:q!` and use `sudoedit FILE`.
 
 `sudoedit` is safer than `sudo vim`. It copies the file, opens your editor **without** root rights, and
@@ -232,12 +269,17 @@ it does not answer. `ps` shows it in state `T`.
 `jobs` shows only the jobs of this terminal. To look for a program that somebody started in **another** one, search all
 processes:
 
-```bash
-pgrep -af http.server            # number and full command of each match
-ps -o pid,stat,cmd -C python3    # state of all processes with the name python3
+```console
+$ pgrep -af http.server
+1821 python3 -m http.server 8099
+$ ps -o pid,stat,cmd -C python3
+    PID STAT CMD
+   1821 S    python3 -m http.server 8099
 ```
 
-In the column `STAT`, `T` means paused, `S` means waiting, and `R` means running.
+`pgrep` searches processes. `-f` looks in the whole command, not only in the name, and `-a` prints the whole command after the number. `ps -C python3` selects by the name of the program, and `-o` says which columns you want.
+
+`STAT` is the state. For now, only the first letter counts: `T` means paused, `S` means waiting, and `R` means running. Letters after it, as in `Ss+`, are details that [Processes](/linux/05-processes/) explains.
 
 ### Keep work alive without the connection
 
@@ -245,7 +287,7 @@ In the column `STAT`, `T` means paused, `S` means waiting, and `R` means running
 
 1. `tmux new -s update` creates a session with the name `update`.
 2. Start your long command in it.
-3. Press **Ctrl+B**, let go, and press **D**. You leave the session. It continues.
+3. Press **Ctrl+B**, let go, and press **d** (small, without Shift). You leave the session. It continues.
 4. Later, from any computer: `tmux ls` lists the sessions, and `tmux attach -t update` brings you back.
 
 If the connection breaks, step 3 happens by itself.

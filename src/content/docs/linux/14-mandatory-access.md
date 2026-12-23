@@ -110,7 +110,16 @@ rsyslogd (enforce)                 1299 ?        00:00:06 rsyslogd
 
 ### A profile
 
-Profiles are text files in `/etc/apparmor.d/`.
+Profiles are text files in `/etc/apparmor.d/`. Our example limits this small script, `/usr/local/bin/lab-report`. It prints a file, and writes the time into a log:
+
+```bash
+#!/bin/bash
+# Usage: lab-report FILE. Prints a file and records the time.
+while IFS= read -r line; do echo "$line"; done < "$1"
+echo "report $(printf '%(%F %T)T')" >> /var/log/lab-report.log
+```
+
+So what must it be allowed to do? Run Bash, read its own file, read the reports in `/srv/lab-report`, and write one log. The profile says exactly this:
 
 ```text
 abi <abi/4.0>,
@@ -151,6 +160,8 @@ And the rules:
 
 Every rule ends with a comma. What is not listed is refused.
 
+Two letters are not obvious. **`m`** is needed for libraries (`.so` files), because a program maps them into its memory as code. **`k`** is needed by programs that lock a file so that nobody else changes it, such as databases. If one is missing, the log shows `requested_mask="m"` or `"k"`.
+
 `w` also covers creating and deleting. In a denial, `requested_mask="c"` means "create", and
 `operation="mknod"` is the creation of a file. Both need `w`. With `a`, a program can add to its log but
 not erase it: `/var/log/myapp.log a,`.
@@ -183,6 +194,8 @@ comm="lab-report" requested_mask="r" denied_mask="r" fsuid=0 ouid=0
 :::note[No line in the journal?]
 If `auditd` is installed, it takes these messages, and `journalctl -k` stays empty. We ran into this ourselves. Then search there:
 `sudo grep 'apparmor="DENIED"' /var/log/audit/audit.log`, or `sudo ausearch --input-logs -m AVC -ts recent`.
+
+`auditd` is a service that records what is important for security. `ausearch` searches in its log. `-m AVC` picks the kind of message: a refusal by AppArmor or SELinux. `-ts` is the start time: `recent` means the last **10 minutes**, `today` since midnight, `boot` since the start, or you write a time such as `-ts 12/23/26 04:00`. So a refusal from an hour ago is not in `recent`. `-c nginx` picks the program. The [hardening page](/linux/26-hardening/) has more.
 :::
 
 Read it like a sentence: **profile** `lab-report`, running **comm** `lab-report`,
@@ -201,13 +214,44 @@ Nobody writes a profile from memory. You let the program run, look at what it ne
    ```
 
 3. **Use the program completely:** start, reload, rotate its logs, all functions. What you do not try now will be missing later.
-4. **Read the log:** `sudo aa-logprof` goes through the messages and suggests a rule for each. Read each
+4. **Read the log:** `sudo aa-logprof` goes through the messages and suggests a rule for each. This is one question:
+
+   ```text
+   Profile:  lab-report
+   Path:     /etc/hostname
+   New Mode: owner r
+   Severity: unknown
+
+    [1 - owner /etc/hostname r,]
+   (A)llow / [(D)eny] / (I)gnore / (G)lob / Glob with (E)xtension / (N)ew / Audi(t) / (O)wner permissions off / Abo(r)t / (F)inish
+   ```
+
+   You answer with the letter in the brackets:
+
+   | Key | Meaning |
+   | --- | --- |
+   | `A` | Allow: add this rule to the profile |
+   | `D` | Deny: add a rule that forbids it, and do not log it again |
+   | `I` | Ignore: do nothing this time |
+   | `G` | Glob: make the path more general, `/etc/hostname` becomes `/etc/*` |
+   | `N` | New: write the path yourself |
+   | `F` | Finish: no more questions |
+
+   If there are several suggestions, press the number first. At the end, it asks about saving, and `S` saves the profile and loads it. `aa-genprof` asks the same questions. Read each
    suggestion before you accept it. It may suggest one exact file where you want `/var/lib/app/**`, or access to something that the program should not have.
 5. **Load it again** after each change by hand: `sudo apparmor_parser -r /etc/apparmor.d/lab-report`.
 6. **Switch it on:** `sudo aa-enforce /etc/apparmor.d/lab-report`, and watch the log for some days.
 
-The tools come from the package `apparmor-utils`. For profiles from a package, put your additions in `/etc/apparmor.d/local/NAME`,
-which updates do not overwrite. `sudo aa-disable /etc/apparmor.d/NAME` switches one profile off. This is better than switching off AppArmor.
+The tools come from the package `apparmor-utils`.
+
+**Additions to a profile from a package.** An update would overwrite your changes in the profile itself. For this reason, such profiles contain a line `include if exists <local/NAME>`. Your file there contains **only rules**, without `profile` and without braces. For example, chrony shall also read a key from another place:
+
+```bash
+echo '/srv/keys/chrony.keys r,' | sudo tee -a /etc/apparmor.d/local/usr.sbin.chronyd
+sudo apparmor_parser -r /etc/apparmor.d/usr.sbin.chronyd      # load the MAIN profile again
+```
+
+`sudo aa-disable /etc/apparmor.d/NAME` switches one profile off. This is better than switching off AppArmor.
 
 ### Ubuntu and user namespaces
 
@@ -259,6 +303,8 @@ unconfined_u:unconfined_r:unconfined_t:s0-s0:c0.c1023
 
 nginx runs in `httpd_t`, the domain for all web servers. A user's shell is unconfined.
 
+The long end of `id -Z` is a range: from `s0`, the level without a category, up to `s0:c0.c1023`, the level with all categories from 0 to 1023. The dash means "from ... to", and the dot means "all between". So this user may use everything. A container has only two single categories, such as `s0:c12,c98`, and can therefore not read the files of another container.
+
 ### Modes
 
 | Command | Purpose |
@@ -268,9 +314,22 @@ nginx runs in `httpd_t`, the domain for all web servers. A user's shell is uncon
 | `sudo setenforce 0` | Permissive until the next boot: allow and log |
 | `/etc/selinux/config` | The mode at boot |
 
-Do not set `disabled`. New files then get no labels, and turning SELinux back on
-needs a full relabel. To test one service, make only its domain permissive:
-`sudo semanage permissive -a httpd_t`.
+Do not set `disabled`. New files then get no labels, and most services fail when you turn SELinux on again. If this has already happened, all files need new labels first:
+
+```bash
+sudo touch /.autorelabel      # an empty file: "relabel everything at the next boot"
+sudo reboot                   # takes minutes, and restarts a second time by itself
+```
+
+Start with `SELINUX=permissive` in `/etc/selinux/config` until the log has no refusals, and then change it to `enforcing`.
+
+To test one service, make only its domain permissive, and put it back afterwards:
+
+```bash
+sudo semanage permissive -a httpd_t      # -a: add to the list
+sudo semanage permissive -l              # who is in the list?
+sudo semanage permissive -d httpd_t      # -d: delete. Do not forget this one
+```
 
 ```console
 $ sestatus
@@ -336,6 +395,8 @@ Why two commands? `semanage` writes into the book of rules which label belongs t
 `chcon` changes a label directly, but the next relabel undoes it. Use it only for
 tests.
 
+**Where does a wrong label come from?** A new directory directly below `/`, for example `/shop`, has no rule in the book. Its files get the type `default_t`. This type means "nobody has said what this is", and services may not read it. So `default_t` in a refusal always means: write a rule with `semanage fcontext`.
+
 **2. A service uses an unusual port.**
 
 ```console
@@ -365,6 +426,29 @@ sudo ausearch -m AVC -ts recent | audit2allow -M myapp
 cat myapp.te
 sudo semodule -i myapp.pp
 ```
+
+`-M myapp` makes two files. `myapp.te` is the text for you, and `myapp.pp` the compiled module for the kernel. The text looks like this:
+
+```text
+module myapp 1.0;
+
+require {
+	type httpd_t;
+	type var_t;
+	class file { open read };
+}
+
+#============= httpd_t ==============
+allow httpd_t var_t:file { open read };
+```
+
+| Part | Meaning |
+| --- | --- |
+| `module myapp 1.0;` | Name and version |
+| `require { ... }` | The words that are used below |
+| `allow httpd_t var_t:file { open read };` | The rule: the type `httpd_t` may open and read objects of the class `file` with the type `var_t` |
+
+Read the `allow` line as a sentence. "Web servers may read **every** file of type `var_t`" is much more than this one file. Here, a correct label for the file is the better repair (problem 1). `semodule -i` installs the module, `sudo semodule -l | grep myapp` shows it, and `sudo semodule -r myapp` removes it.
 
 `audit2allow` allows whatever happened, including things that should be refused. If it
 suggests access to `shadow_t` or a wide type such as `default_t`, the label is

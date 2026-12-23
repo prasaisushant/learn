@@ -153,7 +153,7 @@ A **transaction** is all of this together. Either the whole list is accepted, or
 **The service does not start by itself.** This is a big difference to Ubuntu. After `sudo dnf install nginx`, you must say it:
 
 ```bash
-sudo systemctl enable --now nginx
+sudo systemctl enable --now nginx    # enable: start at each boot. --now: also start it now
 ```
 
 And often two more things are in the way: firewalld, which blocks the port ([Firewalls](/linux/13-firewalls/)), and SELinux ([SELinux and AppArmor](/linux/14-mandatory-access/)).

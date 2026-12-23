@@ -101,10 +101,10 @@ sudo less /var/log/unattended-upgrades/unattended-upgrades.log
 cat /var/run/reboot-required
 ```
 
-For machines that must not restart often, **Livepatch** (part of Ubuntu Pro) and `kpatch` on Red Hat repair some holes in the running kernel. They move the restart to a better day, but they do not replace it.
-
-The last file exists only when a restart is needed. An updated library also helps only after the programs
+The file `/var/run/reboot-required` exists only when a restart is needed. An updated library also helps only after the programs
 that use it have been restarted. `sudo needrestart` shows them.
+
+For machines that must not restart often, **Livepatch** (part of Ubuntu Pro) and `kpatch` on Red Hat repair some holes in the running kernel. They move the restart to a better day, but they do not replace it.
 
 ### 3. Accounts and passwords
 
@@ -117,12 +117,13 @@ mia:$y$j9T$...:20809:0:90:7:::
 | Field | Here | Meaning |
 | --- | --- | --- |
 | 1 | `mia` | Name |
-| 2 | `$y$...` | Hash of the password. `$y$` is yescrypt, the default. `!` or `*` means that no password works |
+| 2 | `$y$...` | **Hash** of the password: a number that was calculated from it. Nobody can calculate the way back. `$y$` is yescrypt, the default, and it is slow on purpose. Behind it stands a random **salt**, which goes into the calculation. So two people with the same password have different hashes, and an attacker cannot use a ready list of hashes. `!` or `*` at the beginning means that no password works. An SSH key still works |
 | 3 | `20809` | Day of the last change, counted from 1970-01-01 |
 | 4 | `0` | Days before it may be changed again |
 | 5 | `90` | Days until it must be changed |
 | 6 | `7` | Days of warning before that |
 | 7, 8 | empty | Days until the account is locked after that, and the day on which the account ends |
+| 9 | empty | Reserved. Not used until today |
 
 Normally you do not edit these files by hand. If a line is broken and you must, use `sudo vipw` for
 `/etc/passwd` and `sudo vipw -s` for `/etc/shadow`. They lock the file, so that no other program changes it at the
@@ -138,7 +139,7 @@ $ sudo passwd -S mia
 mia L 2026-12-22 0 90 7 -1
 ```
 
-`L` means locked, `P` a usable password, and `NP` no password. For somebody who stays until a certain day, use
+After the name: `L` means locked, `P` a usable password, and `NP` no password. Then come the date of the last change, and the fields 4 to 7. `-1` means "not set". For somebody who stays until a certain day, use
 `sudo chage -E 2027-06-30 mia`.
 
 **A locked password does not lock an SSH key.** To really stop an account, use both:
@@ -148,13 +149,20 @@ sudo usermod --lock --expiredate 1 mia
 sudo loginctl terminate-user mia
 ```
 
-An expired account cannot log in at all, also not with a key. The second command ends the open sessions.
+`--expiredate 1` means "day 1 after 1970-01-01". That is long ago, so the account has expired. An expired account cannot log in at all, also not with a key. The second command ends the open sessions.
 
 Regular forced password changes are no longer recommended by NIST and others, because people then choose
 `Summer26!` after `Spring26!`. Better: long passwords, a second factor, and a change after an incident. Some
 rules in companies still ask for it. Then use `chage`.
 
+**A second factor** means: something that you know or have, **and** a second thing. For SSH, there are two good ways:
+
+1. **A hardware key** (such as a YubiKey). `ssh-keygen -t ed25519-sk` creates a key that works only while the device is plugged in and you touch it. The server needs no change at all. (We have no such device, so this is from the manual.)
+2. **A code from a phone**, a new one every 30 seconds. On the server, this needs a PAM module and three settings. The steps are on the [SSH page](/linux/12-ssh/#a-key-and-a-code-from-the-phone).
+
 **Many servers, one list of people.** With 100 servers, nobody wants to create each user 100 times, and nobody finds all accounts of a person who leaves. Companies keep users in a central directory (**LDAP**, Active Directory). On each server, **SSSD** asks this directory, and `getent passwd NAME` finds the user although no line is in `/etc/passwd`. If such a user cannot log in, look at `systemctl status sssd` and at the clock, because Kerberos refuses a difference of more than 5 minutes. *(An overview. Not tested here.)*
+
+**Kerberos** often belongs to such a directory. You type your password once, and a central server gives you a **ticket** with a time stamp. You show this ticket to all other servers, so the password never travels to them. This is why the clocks must agree: with a difference of more than 5 minutes, every ticket looks old or false.
 
 ### 4. PAM: who asks for the password?
 
@@ -204,7 +212,15 @@ password	requisite			pam_pwquality.so retry=3
 
 The rules are in `/etc/security/pwquality.conf`. Set `minlen = 14`. Length helps more than special characters.
 
-**Lock after wrong passwords.** `pam_faillock` is installed, but not active. On Ubuntu, you do not edit
+**Lock after wrong passwords.** `pam_faillock` is installed, but not active. In plain words: it is a doorkeeper with a list. For each wrong password, the name gets a mark. After three marks, nobody with this name comes in for ten minutes, not even with the right password. The module has three jobs, so its name appears three times:
+
+| Word | Job |
+| --- | --- |
+| `preauth` | **Before** the password: are there already too many marks? Then refuse |
+| `authfail` | **After a wrong** password: make a mark |
+| `authsucc` | After a right password: delete the marks. On Ubuntu, the `account` line does this job, as you will see |
+
+On Ubuntu, you do not edit
 the `common-*` files. You describe the module in two files, and `pam-auth-update` builds the rest:
 
 ```text
@@ -228,12 +244,23 @@ Auth-Type: Primary
 Auth:
 	[default=die] pam_faillock.so authfail
 	sufficient pam_faillock.so authsucc
-Account-Type: Primary
+Account-Type: Additional
 Account:
 	required pam_faillock.so
 ```
 
-The lines below `Auth:` start with a tab. Now switch it on and look at the result:
+The lines below `Auth:` start with a tab. What the words mean:
+
+| Field | Meaning |
+| --- | --- |
+| `Name` | The text in the menu of `pam-auth-update` |
+| `Default: no` | Do not switch it on by itself |
+| `Priority` | The order. A higher number comes first: 1000 puts `preauth` before the password check (`pam_unix` has 256), and 0 puts the others behind it |
+| `Auth-Type: Primary` | Put it into the block of modules that can decide. `pam-auth-update` then calculates the numbers in `success=` |
+| `Auth-Initial:` | The lines to use if this module stands first in the file. `Auth:` is for every other place |
+| `Account-Type: Additional` | Put it **behind** the block, so that it always runs |
+
+Now switch it on and look at the result:
 
 ```console
 $ sudo pam-auth-update --enable faillock faillock_notify
@@ -246,6 +273,22 @@ auth	requisite			pam_deny.so
 auth	required			pam_permit.so
 auth	optional			pam_cap.so
 ```
+
+New words in this file: `try_first_pass` means "use the password that was already typed, and do not ask again". `default=ignore` means "any other answer decides nothing, go to the next line". `default=die` means "no, and stop at once". Go through it twice:
+
+**With a wrong password:**
+
+1. `preauth` looks at the list. Less than three marks: go on.
+2. `pam_unix` says no. `default=ignore`: go to the next line.
+3. `authfail` makes a mark in the list and stops. The answer is no.
+
+**With the right password:**
+
+1. `preauth` looks at the list and goes on.
+2. `pam_unix` says yes. `success=3` **skips three lines** and lands on `pam_permit`. The answer is yes. The line `authsucc` is one of the skipped ones, so it does nothing here.
+3. The program then asks the `account` lines. There, `pam_faillock` runs as the last line of `common-account`, and **deletes the marks**.
+
+Step 3 works only with `Account-Type: Additional`. We first had `Primary`, as in several guides. Then the line stands inside the block, and `pam_unix` jumps over it. The marks stayed after a good login, so three typing mistakes within 15 minutes would have locked the account, although good logins were between them. So **test this too:** one wrong password, one right one, and then `faillock` must show an empty list.
 
 We tried a wrong password three times, and then the right one:
 
@@ -264,7 +307,18 @@ When                Type  Source                                           Valid
 $ sudo faillock --user lab-t --reset
 ```
 
-`deny` and `unlock_time` are in `/etc/security/faillock.conf`. Do not lock forever. Otherwise, anybody who
+The columns: `When` is the time, `Type` where it came from (`TTY` a terminal, `RHOST` another machine, `SVC` a service), and `Source` the terminal or the address. `V` means that the mark is **v**alid and counts. `I` means that it is too old.
+
+The settings are in `/etc/security/faillock.conf`. The defaults:
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `deny` | 3 | So many wrong passwords lock the account |
+| `fail_interval` | 900 | Only wrong passwords within 900 seconds (15 minutes) count together |
+| `unlock_time` | 600 | Locked for 600 seconds. `0` means until somebody runs `--reset` |
+| `even_deny_root` | Off | Root is not locked. Leave it like this |
+
+Do not lock forever. Otherwise, anybody who
 knows a user name can lock that person out. To undo everything: `sudo pam-auth-update --disable faillock
 faillock_notify`.
 
@@ -304,6 +358,22 @@ What each line prevents:
 | `MaxAuthTries 3` | Fewer attempts for each connection |
 | `AllowGroups ssh-users` | A new account cannot log in until somebody decides it |
 
+**fail2ban** blocks addresses. Install it with `sudo apt install fail2ban`. Do not change `/etc/fail2ban/jail.conf`, because updates overwrite it. Write your own settings into `jail.local`:
+
+```ini
+# /etc/fail2ban/jail.local
+[DEFAULT]
+ignoreip = 127.0.0.1/8 192.0.2.0/24
+bantime  = 1h
+findtime = 10m
+maxretry = 5
+
+[sshd]
+enabled = true
+```
+
+`maxretry` failures within `findtime` block an address for `bantime`. **`ignoreip` is never blocked.** Put your own network there first, or you may lock yourself out. A name in brackets is a jail, and `[DEFAULT]` counts for all. Check and restart: `sudo fail2ban-client -t && sudo systemctl restart fail2ban`.
+
 `fail2ban` reads the log and blocks addresses with many failures. With password logins turned off, it mainly keeps
 the log short:
 
@@ -319,6 +389,15 @@ Status for the jail: sshd
 ```
 
 A **jail** is one rule for one service. `Currently failed` are addresses with some failures that are still counted, `Total failed` all since the start, and `Currently banned` the addresses that are blocked now. `sudo fail2ban-client set sshd unbanip ADDRESS` lets one in again, for example your own.
+
+`Journal matches` shows in which messages of the journal it searches: those of `ssh.service`, or of a program named `sshd`. To test the way back, block an address by hand and free it again:
+
+```console
+$ sudo fail2ban-client set sshd banip 203.0.113.9
+$ sudo fail2ban-client status sshd | tail -1
+   `- Banned IP list:	203.0.113.9
+$ sudo fail2ban-client set sshd unbanip 203.0.113.9
+```
 
 ### 6. From user to root: the usual ways
 
@@ -368,8 +447,16 @@ kernel.randomize_va_space = 2
 | `fs.protected_symlinks`, `protected_hardlinks` | Stop tricks with links in `/tmp` |
 | `net.ipv4.conf.all.accept_redirects` | Was 1 in our test. Set it to 0 on a server |
 
+A **redirect** is an ICMP message in which a router says: "there is a shorter way, use that one". On a normal server, nobody needs it, and an attacker in the same network can use it to lead your traffic through their machine. To keep the setting after a restart:
+
+```bash
+printf '%s\n' 'net.ipv4.conf.all.accept_redirects = 0' 'net.ipv6.conf.all.accept_redirects = 0' \
+  | sudo tee /etc/sysctl.d/60-hardening.conf
+sudo sysctl --system        # load all files now
+```
+
 Mount options help for places where everybody can write. `nosuid` ignores set-UID, `nodev` ignores device files,
-and `noexec` does not start programs from there. `findmnt /tmp /dev/shm` shows that Ubuntu uses `nosuid,nodev`.
+and `noexec` does not start programs from there. `findmnt /tmp /dev/shm` shows that Ubuntu uses `nosuid,nodev`. `noexec` is only a small obstacle: `bash /tmp/script.sh` still works, because Bash starts from `/usr/bin` and only reads the file.
 `noexec` on `/tmp` breaks some installers.
 
 A web service does not need your whole system. The [systemd page](/linux/07-systemd/) shows `ProtectSystem=`,
@@ -447,7 +534,26 @@ Here you can also see how `useradd` works: it writes a new file `/etc/passwd+` a
 So `uid=root auid=student` means: student did this as root. `-i` translates numbers into names. In a script or
 a cron job, add `--input-logs`, because `ausearch` otherwise reads from standard input.
 
-Be careful with rules for very frequent calls. They make the system slower and hide what matters.
+**Record every command that runs as root.** This closes the gap of `sudo bash`:
+
+```text
+# /etc/audit/rules.d/60-rootcmd.rules
+-a always,exit -F arch=b64 -S execve -F euid=0 -F auid>=1000 -F auid!=unset -F key=rootcmd
+```
+
+- `-S execve`: only this system call. It starts a program.
+- `euid=0`: the program runs as root.
+- `auid>=1000`: the person who logged in is a normal user, not a service.
+- `auid!=unset`: leave out services that nobody logged in for. For them, `auid` is not set, and the kernel stores this as a very large number.
+
+```console
+$ sudo ausearch -k rootcmd -ts recent --format text | tail -1
+At 04:42:19 12/23/26 student, acting as root, successfully executed /usr/bin/cp
+```
+
+`--format text` writes one sentence for each event. With `-i`, the line `EXECVE` shows the program with all its arguments (`a0`, `a1`, ...). Passwords on the command line are recorded too, so protect these logs. It does **not** record what somebody types inside an editor or in Python.
+
+Be careful with rules for very frequent calls. One package update or one build starts thousands of programs, and each one makes about five lines. Such rules make the system slower and hide what matters. Try it on one machine for a day, and look at the size of `/var/log/audit/`.
 
 **Send logs to another machine.** An attacker with root can delete all local logs. The
 [logs page](/linux/08-logs/) shows how.
@@ -460,8 +566,16 @@ For files of packages, the package knows the checksum:
 sudo dpkg --verify
 ```
 
-No output is good. A `5` in the result means that the content is different. For configuration files (marked
-with `c`), this is normal.
+No output is good. This is a changed file:
+
+```console
+$ sudo dpkg --verify fail2ban
+??5?????? c /etc/fail2ban/fail2ban.conf
+```
+
+Nine places stand for nine tests. `dpkg` really does only one of them, the checksum, at place 3: `5` means that the content is different, `.` that it is the same, and `?` that it was not tested. The `c` marks a configuration file. There, a change is normal. A file that is gone shows the word `missing`. A `5` for a file in `/usr/bin` is an alarm.
+
+**The limit:** the checksums are stored on the same machine, in `/var/lib/dpkg/info/`. Somebody with root can change them too. So a good result after a break-in proves nothing.
 
 For everything else, **AIDE** (`sudo apt install aide`) stores a database of checksums and compares it later:
 
@@ -470,9 +584,40 @@ sudo aideinit                                            # build the database, t
 sudo aide --check --config=/etc/aide/aide.conf           # compare
 ```
 
-In our test, it reported a new file as `f++++++++++++++++` under "Added entries", and a changed one under "Changed
-entries". Two things decide if this is useful: the database must be stored **outside** the server, and
-somebody must update it after each planned change. Otherwise, everyone ignores the report after a week.
+We tested it with a small directory: one new file, and one changed file:
+
+```text
+Added entries:
+f++++++++++++++++++: /tmp/ad/w/new
+
+Changed entries:
+d > ... mc.. .. .  : /tmp/ad/w
+f > ... mc..H.. .  : /tmp/ad/w/f
+
+File: /tmp/ad/w/f
+ Size      : 2                                | 4
+ Mtime     : 2026-12-23 04:42:41 +0000        | 2026-12-23 04:42:42 +0000
+ SHA3-256  : vlIVq/cjM6c7mS2v30q1mIS5SEUuABXP | 0QaP6IdHSP6bRYcVVSftwu9xY+jjYk+6
+```
+
+| Sign | Meaning |
+| --- | --- |
+| `f`, `d` | File, directory |
+| `+++` | New. `---` means deleted |
+| `>` or `<` | Larger or smaller than before |
+| `m`, `c` | The time of the last change (mtime), and of the last change of the inode (ctime) |
+| `H` | The checksum is different, so the content has changed |
+
+Below that, the report shows the old value on the left and the new one on the right.
+
+**After a planned change,** such as an update, make a new database. Otherwise, everyone ignores the report after a week:
+
+```bash
+sudo aide --update --config=/etc/aide/aide.conf      # compare, and write a new database
+sudo mv /var/lib/aide/aide.db.new /var/lib/aide/aide.db
+```
+
+Read the report of `--update` before the second command. The database must also be stored **outside** the server, because an attacker with root would simply update it. Copy `aide.db` to another machine. To check, bring it back and compare.
 
 ### 10. Standards
 
@@ -485,14 +630,15 @@ Ansible or an image, so that the next server has it from the start.
 
 ### 11. When it has already happened
 
-1. **Do not switch it off, and do not clean up.** Memory and open connections are evidence.
-2. **Isolate it:** block the network with the firewall in front of it, or with the security group.
-3. **Tell the others**, as your company plans it. There are legal deadlines for personal data.
-4. **Copy evidence:** a snapshot of the disk. Then `ss -tanp`, `ps auxf`, `ls -l /proc/*/exe`, and the logs from the other machine. Do not trust the tools on the server.
-5. **Look for ways back in:** new accounts, `authorized_keys`, cron, timers, systemd units, set-UID files.
-6. **Change every secret** that was on the machine: keys, tokens, passwords of databases.
-7. **Build a new server.** You can never be sure that a machine with a foreign root is clean.
-8. Find the first door, and close it everywhere.
+1. **Do not switch it off, and do not clean up.** Memory and open connections are evidence, and they are gone after a restart.
+2. **Save what disappears first.** For a virtual machine, take a snapshot **with memory**, from the outside. This keeps everything: processes, connections, and even programs that were deleted from the disk.
+3. **Isolate it:** block the network with the firewall in front of it, or with the security group. This closes the open connections, so it comes after step 2. If data is leaving right now, isolate first.
+4. **Tell the others**, as your company plans it. There are legal deadlines for personal data.
+5. **Copy the rest:** a snapshot of the disk, and the logs from the **other** machine. If you had no snapshot with memory, collect from the inside: `ss -tanp`, `ps auxf`, `ls -l /proc/*/exe`. But an attacker with root may have changed exactly these programs, so that they hide something. Bring your own: a USB stick or a disk that is mounted read-only, with a static `busybox` (one file that needs no libraries of the server). Send the output to another machine (`... | ssh evidence 'cat > web1-ss.txt'`), and treat it as a hint, not as proof. Examine the copy of the disk on another, clean machine.
+6. **Look for ways back in:** new accounts, `authorized_keys`, cron, timers, systemd units, set-UID files.
+7. **Change every secret** that was on the machine: keys, tokens, passwords of databases.
+8. **Build a new server.** You can never be sure that a machine with a foreign root is clean.
+9. Find the first door, and close it everywhere.
 
 ## Worked example
 

@@ -60,8 +60,17 @@ sudo losetup -f --show /var/tmp/disk1.img
 ```
 
 `-f` takes the first free loop device, and `--show` prints its name, for example `/dev/loop3`.
-`sudo losetup -d /dev/loop3` removes it. In the examples below, `/dev/loop31` to `/dev/loop34` are such
-practice disks.
+`sudo losetup -d /dev/loop3` removes it. Make four such disks of 200 MB. In the examples below they are called `/dev/loop31` to `/dev/loop34`. **Yours will have other numbers, so replace them.** Look at `losetup -l` if you are not sure.
+
+One command that you will see often:
+
+```bash
+sudo dd if=/dev/zero of=FILE bs=1M count=100 status=progress
+```
+
+`dd` copies blocks. `if=` is the input file, and `/dev/zero` gives endless zeros. `of=` is the output file, `bs=` the size of one block, `count=` how many blocks, and `status=progress` shows how far it is (`status=none` shows nothing). It asks no questions. **With a disk in `of=`, everything on this disk is gone.** So read `of=` twice.
+
+The tools: `sudo apt install mdadm lvm2 cryptsetup quota`.
 
 ### RAID in plain words
 
@@ -147,7 +156,7 @@ md0 : active raid1 loop33[2] loop31[0]
 On a real server, also do this:
 
 - **Before you pull a disk, be sure which one it is.** `ls -l /dev/disk/by-id/` shows the serial numbers, which are also printed on the disks. Pulling the healthy one ends the array.
-- Create the same partitions on the new disk first. If you boot from the mirror, install the boot loader on it too.
+- Create the same partitions on the new disk first. If you boot from the mirror, install the boot loader on it too: on a BIOS machine `sudo grub-install /dev/sdc`, the whole disk and not a partition. On a UEFI machine, the second disk needs its own EFI partition with a copy of the files ([Boot](/linux/10-boot/#repair-from-a-rescue-system)). Test it: start the machine once with the first disk unplugged.
 - Save the array: `sudo mdadm --detail --scan | sudo tee -a /etc/mdadm/mdadm.conf`, and then `sudo update-initramfs -u`.
 - Set `MAILADDR` in `mdadm.conf`, or watch `/proc/mdstat` with your monitoring.
 - Let the monthly check run. It reads all blocks and finds bad ones **before** you need them.
@@ -216,7 +225,7 @@ $ sudo lvs
   snap vgx swi-aos---  20.00m      data   0.08
 ```
 
-How to read `lvs` now: the first letter of `Attr` is `o` for the **origin** (the original volume) and `s` for the **snapshot**. `Origin` says of which volume it is a snapshot.
+How to read `lvs` now: the first letter of `Attr` is `o` for the **origin** (the original volume) and `s` for the **snapshot**. `Origin` says of which volume it is a snapshot. The `s` in place 7 says that the kernel uses its snapshot code for this volume.
 **`Data%` shows how full the space for changes is.** At 100% there is no place for the next old block, and the snapshot becomes useless. We tried it: a snapshot of 20 MB, and then 30 MB of new data:
 
 ```console
@@ -244,6 +253,20 @@ $ sudo mount /dev/vgx/data /mnt/r
 $ cat /mnt/r/f
 v1
 ```
+
+**And the root filesystem?** It cannot be unmounted while the system runs. LVM then postpones the work:
+
+```console
+$ sudo lvconvert --merge zg/before
+  Delaying merge since origin is open.
+  Merging of snapshot zg/before will occur on next activation of zg/root.
+$ sudo lvs -a zg
+  LV       VG Attr       LSize   Pool Origin Data%  Meta%  Move Log Cpy%Sync Convert
+  [before] zg Swi-a-s---  52.00m      root   12.09
+  root     zg Owi-aos--- 100.00m
+```
+
+The capital letters `S` and `O` mean "will be merged". The next activation is the next start of the machine, so: `sudo reboot`. After it, the old state is there, and the snapshot is gone. We tested this with a normal volume by switching it off and on. Two warnings for the root filesystem: **everything** that was written after the snapshot is lost, also logs and data. And `/boot` is often a separate partition outside of LVM. After a kernel update, the old root then has no modules for the new kernel, so choose the old kernel in GRUB.
 
 If you want to **keep** the change instead, delete the snapshot with `sudo lvremove /dev/vgx/snap`.
 A forgotten snapshot makes each write slower. For a database, a snapshot has the state "as after a power
@@ -285,7 +308,37 @@ $ sudo cryptsetup status safe
 
 `cipher` is the method: AES in the mode for disks. `keysize` is 512 because this mode uses two keys of 256 bits. `offset` is where the data starts, after the 16 MB header. `size` is the usable part.
 
-In the output of `luksDump`, look at `Keyslots`: each number is one passphrase or key. `PBKDF: argon2id` is a slow and memory-hungry calculation on purpose. For you, one attempt takes a second. For an attacker who tries millions, this is very expensive.
+How many keys can open it, and which? `luksDump` shows the header (shortened):
+
+```console
+$ sudo cryptsetup luksDump /dev/loop34
+...
+Data segments:
+  0: crypt
+	offset: 16777216 [bytes]
+	cipher: aes-xts-plain64
+...
+Keyslots:
+  0: luks2
+	Key:        512 bits
+	PBKDF:      argon2id
+	Time cost:  4
+	Memory:     65536
+	Salt:       7c 09 e7 3b 6c 60 cf 6a ...
+  1: luks2
+	Key:        512 bits
+	PBKDF:      argon2id
+...
+```
+
+| Line | Meaning |
+| --- | --- |
+| `Keyslots`: `0`, `1` | Each number is one passphrase or key file. Two people can have two different ones |
+| `PBKDF: argon2id` | A slow calculation that needs much memory, on purpose. For you, one attempt takes a second. For an attacker who tries millions, this is very expensive |
+| `Time cost`, `Memory` | How slow, and how many KB it needs |
+| `Salt` | A random value that is mixed in, so that the same passphrase gives another result on each disk |
+
+When somebody leaves the team, remove their key: `sudo cryptsetup luksKillSlot /dev/loop34 1` deletes slot 1 and asks for a passphrase that stays. `luksRemoveKey` does the same, but asks for the passphrase that should go. **If you delete the last one, nobody can open the disk again.**
 
 ```bash
 sudo cryptsetup status safe                                   # is it open, and with which cipher?
@@ -303,9 +356,18 @@ header in a safe place.
 | A stolen server or laptop that is off | An attacker on the running system |
 | Data on a disk that you send back or throw away | `rm`, ransomware, a stolen backup |
 
-For a mount at boot, add a line to `/etc/crypttab` (`name UUID=... none luks`) and one to `fstab`. The server
-then waits for the passphrase at each boot. `systemd-cryptenroll` can store a key in the TPM chip, and
-`clevis` can ask a server in your network. *(These boot settings come from the manuals. They were not tested here.)*
+**Open it at boot.** Two files work together:
+
+```text
+# /etc/crypttab
+# name   device                                      key    options
+safe     UUID=574a5d0a-0bde-450f-b44d-5e7ef77140b2   none   luks
+
+# /etc/fstab
+/dev/mapper/safe  /srv/safe  ext4  defaults,nofail  0 2
+```
+
+`name` is the name after opening, so it appears as `/dev/mapper/safe`. `device` is the encrypted partition. `none` means "ask for the passphrase"; a path there is a key file. The server then waits for a person at each boot. There are two ways around this. A **TPM** is a chip on the mainboard that keeps a key and gives it only to this machine in an unchanged state: `systemd-cryptenroll` stores a key in it. `clevis` can ask a server in your network. *(These boot settings come from the manuals. They were not tested here.)*
 
 ### Repair a filesystem
 
@@ -381,6 +443,16 @@ student   +-  10240K   5120K  10240K  7days       1     0     0
 
 In `repquota`, `used` is what the user has now, `soft` and `hard` are the limits, and `grace` is the time that is left. The same four columns follow for the number of files.
 
+**On a filesystem that already has data.** `-O quota` when formatting switches on the counting, and `usrquota` at the mount switches on the limits for users. For an existing ext4 filesystem, unmount it and add the counting later:
+
+```bash
+sudo umount /srv/data
+sudo tune2fs -O quota /dev/vg0/data
+sudo mount -o usrquota,grpquota /dev/vg0/data /srv/data
+```
+
+Then write `usrquota,grpquota` into the options in `fstab`. `grpquota` counts for groups: `sudo setquota -g dev 5G 6G 0 0 /srv/data` and `sudo repquota -g -s /srv/data`. XFS has quotas built in, and needs only the mount options `uquota` and `gquota`.
+
 The four numbers of `setquota` are: soft and hard limit for space, then soft and hard limit for the number
 of files. `0` means no limit.
 
@@ -404,6 +476,13 @@ echo '/srv/nfs 192.0.2.0/24(rw,sync,no_subtree_check)' | sudo tee /etc/exports.d
 sudo exportfs -ra
 sudo exportfs -v
 ```
+
+```console
+$ sudo exportfs -v
+/srv/nt       	127.0.0.1(sync,wdelay,hide,no_subtree_check,sec=sys,rw,secure,root_squash,no_all_squash)
+```
+
+`exportfs -ra` reads the files again, and `-v` shows what is really shared, with all default values. The normal file is `/etc/exports`. Files in `/etc/exports.d/` that end with `.exports` are read as well.
 
 | Part of the line | Meaning |
 | --- | --- |
@@ -450,11 +529,36 @@ server.example.com:/srv/nfs /mnt/nfs nfs _netdev,nofail,x-systemd.automount 0 0
 
 `x-systemd.automount` mounts it at the first access.
 
+**When a mount fails.** Look at the words of the error:
+
+```console
+$ sudo mount -t nfs 127.0.0.1:/srv/nope /mnt/n
+mount.nfs: access denied by server while mounting 127.0.0.1:/srv/nope
+```
+
+| Message | Usual reason |
+| --- | --- |
+| `access denied by server` | The path is not shared, or not for your address. Compare with `exportfs -v` on the server |
+| It hangs, then `Connection timed out` | A firewall. NFS version 4 needs only **TCP port 2049** |
+| `Connection refused` | The service does not run: `systemctl status nfs-server` |
+
+`showmount -e SERVER` asks a server for its list. It uses the older version 3, which needs more ports, so it can fail while the mount works. `nfsstat -m` shows the options that are really in use, such as `vers=4.2` and `hard`.
+
 ### Backups: the copy that saves you
 
 RAID protects against a dead disk. A snapshot protects against your own mistake of the last hour. Neither helps when the machine burns, when an attacker encrypts everything, or when you notice after three weeks that a file is missing. For this you need a **backup**: a separate copy with a history.
 
 The rule is **3-2-1**: three copies, on two kinds of storage, one of them in another place. Today, many add: one copy that cannot be changed or deleted, not even with your own password, because attackers look for the backups first.
+
+**Full, incremental, differential.** Three ways to save a week:
+
+| Kind | Saves | To restore, you need |
+| --- | --- | --- |
+| **Full** | Everything, each time | Only the last full backup. Simple, but slow and large |
+| **Incremental** | What changed since the **last backup of any kind** | The last full one and **all** incrementals after it. Small, but one bad link breaks the chain |
+| **Differential** | What changed since the **last full** backup | The last full one and the last differential. It grows every day until the next full one |
+
+An example: full on Sunday, and the disk dies on Thursday. With incrementals you restore Sunday, Monday, Tuesday and Wednesday, in this order. With differentials, only Sunday and Wednesday. Modern tools such as restic avoid the choice: they cut files into pieces and store each piece once. Each run is as small as an incremental, and each snapshot can be restored like a full one.
 
 Two numbers decide everything else. Ask the owner of the data, not a colleague in IT:
 
@@ -467,10 +571,15 @@ Two numbers decide everything else. Ask the owner of the data, not a colleague i
 
 ```bash
 sudo apt install restic
+sudo -i                                             # the backup must read everything, so be root
+mkdir -p /mnt/backup/server1
+( umask 077; openssl rand -base64 32 > /root/restic-password )
 export RESTIC_REPOSITORY=/mnt/backup/server1
 export RESTIC_PASSWORD_FILE=/root/restic-password
 restic init
 ```
+
+`/mnt/backup` must be another disk or a network mount. On the same disk, it would be no backup. `openssl rand` writes a random password, and `umask 077` makes the file readable only for root. For another machine over SSH, write `RESTIC_REPOSITORY=sftp:backup@backup.example.com:/srv/server1`.
 
 restic warns you here: without the password, the data is lost forever. Keep it outside of this server.
 
@@ -517,17 +626,65 @@ v1
 
 1. **Nobody has ever restored it.** Put a restore test into the calendar, four times a year, and measure the time. A backup without a test is only a hope.
 2. **Databases.** If you copy the files of a running database, the copy is often useless. First use its own tool, `pg_dump` or `mysqldump`, and put the result into the backup.
-3. **Nobody notices when it stops.** Send an alert when the newest backup is older than one day.
+3. **Nobody starts it, and nobody notices when it stops.** Let systemd run it each night, with a [service and a timer](/linux/08-logs/#systemd-timers):
+
+   ```ini
+   # /etc/systemd/system/backup.service
+   [Service]
+   Type=oneshot
+   Environment=RESTIC_REPOSITORY=/mnt/backup/server1 RESTIC_PASSWORD_FILE=/root/restic-password
+   ExecStart=/usr/bin/restic backup /etc /srv
+   ExecStart=/usr/bin/restic forget --keep-daily 7 --keep-weekly 4 --prune
+   ```
+
+   Send an alert when the newest backup is older than one day.
 4. **What to save?** Your data, `/etc`, the list of packages (`dpkg --get-selections`), and the secrets. You do not need `/usr`, `/proc`, `/sys` or caches.
 5. **The server can delete its own backups.** Then an attacker on it can do this too. Use a target that only accepts new data.
 
 ### Other kinds of storage
 
-*(An overview from the documentation. Not tested here.)*
+**LVM thin: promise more than you have.** A normal volume takes its space at once. A thin volume takes it only when data is written, like an airline that sells more seats than there are:
 
-- **iSCSI and Fibre Channel** give you a block device from the network. You create the filesystem yourself. Never mount a normal filesystem on two machines at the same time: both would destroy it. **Multipath** (`multipath -ll`) joins several cables to the same disk into one device.
-- **Btrfs and ZFS** contain RAID, volumes, snapshots and checksums in one system. Checksums find data that a disk returned wrong without an error.
-- **LVM thin** volumes promise more space than there is. Watch the pool. When it is full, all its volumes stop.
+```console
+$ sudo lvcreate --type thin-pool -L 200M -n pool prac
+$ sudo lvcreate -V 1G --thinpool pool -n t1 prac
+  WARNING: Sum of all thin volume sizes (1.00 GiB) exceeds the size of thin pool prac/pool and the size of whole volume group (1016.00 MiB).
+...
+$ sudo mkfs.ext4 -q /dev/prac/t1
+$ sudo mount /dev/prac/t1 /mnt/prac
+$ sudo dd if=/dev/zero of=/mnt/prac/f bs=1M count=120 status=none
+$ sudo lvs prac
+  LV   VG   Attr       LSize   Pool Origin Data%  Meta%  Move Log Cpy%Sync Convert
+  pool prac twi-aotz-- 200.00m             78.62  12.30
+  t1   prac Vwi-aotz--   1.00g pool        15.36
+$ df -h /mnt/prac
+Filesystem           Size  Used Avail Use% Mounted on
+/dev/mapper/prac-t1  974M  121M  786M  14% /mnt/prac
+```
+
+`-V` is the promised (virtual) size. See the trap: `df` says that 786 MB are free, but the pool is at **78%** of 200 MB (`Data%`). Only `lvs` knows it. When the pool is full, all its volumes stop with errors. `Meta%` is the pool's own list, and it must not become full either. So watch both values, and let the pool grow by itself: `thin_pool_autoextend_threshold = 80` in `/etc/lvm/lvm.conf`.
+
+**Btrfs and ZFS: everything in one system.** They contain volumes, snapshots, RAID and checksums. A checksum finds data that a disk returned wrong without an error. A short look at Btrfs:
+
+```console
+$ sudo mkfs.btrfs -q /dev/loop0 && sudo mount /dev/loop0 /mnt/z
+$ sudo btrfs subvolume create /mnt/z/data
+Create subvolume '/mnt/z/data'
+$ sudo btrfs subvolume snapshot -r /mnt/z/data /mnt/z/data-before
+Create readonly snapshot of '/mnt/z/data' in '/mnt/z/data-before'
+$ sudo btrfs scrub start -B /mnt/z
+...
+Status:           finished
+Error summary:    no errors found
+```
+
+A **subvolume** is like a directory that can have snapshots. The snapshot is made at once and needs no space until something changes. `scrub` reads everything and compares the checksums. For the real free space, use `sudo btrfs filesystem usage /mnt/z`, because `df` can be wrong here.
+
+**Object storage** is no disk and no filesystem. You send a whole file (an **object**) with a name to a service over HTTP, and get it back in the same way. Amazon S3 is the best known. You cannot mount it like a disk or change a part of a file. In return, there is no size limit in practice, many servers can use it at the same time, and the provider keeps several copies. Good for uploads, pictures and backups, wrong for a database.
+
+*The rest is an overview from the documentation, not tested here:*
+
+- **iSCSI and Fibre Channel** give you a block device from the network. You create the filesystem yourself. Never mount a normal filesystem on two machines at the same time: both would destroy it. **Multipath** joins several cables to the same disk into one device, so that one cable may fail. `sudo multipath -ll` lists each path with its state: `active ready` is good, `failed faulty` is a dead cable.
 - **SSDs** want to know which blocks are free. Ubuntu runs `fstrim` every week with `fstrim.timer`.
 
 ## Worked example
@@ -592,7 +749,7 @@ You need `sudo apt install mdadm quota`. Files are in
 5. `sudo lvcreate -s -L 5G -n before-upgrade /dev/vg0/root`
 6. A line `/srv/media 198.51.100.0/24(ro,sync,no_subtree_check)` in a file in `/etc/exports.d/`, then `sudo exportfs -ra`.
 7. No. When the space for changes was full, the old blocks could no longer be kept, and the snapshot became invalid. Remove it.
-8. An NFS server does not answer, and the mount is `hard`. `df -l` shows only local filesystems. Check the server and the network.
+8. An NFS server does not answer, and the mount is `hard`. `df -l` (local) leaves out network filesystems, so it answers. Check the server and the network.
 9. NFS uses the numbers of users. The same number belongs to another name on this machine.
 10. RAID 6: any two disks can fail, also during the long rebuild, and 6 of 8 disks are usable. RAID 10 is faster, but only half is usable.
 11. Yes. It helps against people who get the disk or a copy of it at the provider. It does not help against an attacker on the running server. Ask who holds the key.

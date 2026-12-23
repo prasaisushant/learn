@@ -82,13 +82,15 @@ Take the line of `/etc/hostname`:
 | Part | Here | Meaning |
 | --- | --- | --- |
 | First character | `-` | The type of the file. See the next table |
-| Nine characters | `rw-r--r--` | Permissions: three for the owner, three for the group, three for all others |
+| Nine characters | `rw-r--r--` | Permissions: three for the owner, three for the group, three for all others. `r` is read, `w` is write, `x` is run a program or enter a directory. [The next page](/linux/03-permissions/) explains them, and also the short form as a number, such as `644` or `777` (everybody may do everything) |
 | Number | `1` | How many names (hard links) this file has |
 | First name | `root` | Owner |
 | Second name | `root` | Group |
 | Size | `4` | Bytes. For a device there are two numbers in this place: major 1 is the driver, and minor 3 the device of this driver |
 | Date | `2026-12-22 06:56` | Last change of the content |
 | Name | `/etc/hostname` | For a link, `-> target` follows |
+
+`-a` also shows hidden files, and `--time-style=long-iso` prints the date as year-month-day. Without it, `ls` writes `Dec 22 06:56`.
 
 A `+` after the permissions means that there is an ACL, and a `.` that there is a label of SELinux. The line `total 1000` at the top of a directory is the space used by its files, in KB.
 
@@ -327,7 +329,7 @@ Filesystem      Inodes  IUsed   IFree IUse% Mounted on
 ```
 
 The columns are the same as before, but they count inodes. At `IUse%` 100, no new file is possible.
-`sudo du --inodes -d 3 /var | sort -n | tail -3` shows which directories hold the most files. Typical places are old sessions, mail queues and caches. XFS
+`sudo du --inodes -d 3 /var | sort -n | tail -3` shows which directories hold the most files. `--inodes` counts files, not bytes, and `-d 3` is short for `--max-depth=3`. Typical places are old sessions, mail queues and caches. XFS
 creates inodes when it needs them, so it has this problem much less.
 
 A **disk quota** can also stop you. It is a limit for one user or group, and writing fails for that
@@ -445,6 +447,8 @@ $ sudo du -sh /mnt/lab-files
 48K	/mnt/lab-files
 ```
 
+(`/dev/loop0` is a **loop device**: a normal file that the kernel shows as a disk. The lab uses it as a practice disk.)
+
 The missing 40 MB is not reachable by name. The usual reason is a deleted file
 that is still open. `lsof +L1` lists open files with a link count below 1:
 
@@ -453,6 +457,8 @@ $ sudo lsof -a +L1 /mnt/lab-files
 COMMAND  PID USER  FD   TYPE DEVICE SIZE/OFF NLINK NODE NAME
 python3 2442 root   3w   REG    7,0 41943040     0   16 /mnt/lab-files/app/log/app.log (deleted)
 ```
+
+`+L1` means "fewer than 1 name left", and the column `NLINK` shows it: 0. `-a` means "and": **all** conditions must be true. Without it, `lsof` shows files that fulfil one **or** the other. `3w` is descriptor 3, open for writing.
 
 Process 2442 holds it as descriptor 3. Restarting the service closes it. If you
 cannot restart it, you can empty the file through `/proc`, which frees the blocks
@@ -663,7 +669,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Biggest directories | `du -xh --max-depth=1 DIR \| sort -rh \| head` |
 | Inodes by directory | `du --inodes -d 2 DIR \| sort -n` |
 | Deleted but open files | `lsof +L1` |
-| Who uses this mount? | `lsof /mnt/x` or `fuser -vm /mnt/x` |
+| Who uses this mount? | `sudo lsof /mnt/x` |
 | Inode details | `stat FILE`, `ls -li` |
 | Same inode | `find / -xdev -samefile FILE` |
 

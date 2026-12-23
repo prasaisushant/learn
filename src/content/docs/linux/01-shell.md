@@ -48,14 +48,15 @@ You typed `$name/*.log`, but `echo` received `logs/access.log`. The shell did th
 2. It replaced `logs/*.log` with the names of matching files.
 3. It started `echo` with the result.
 
-Most surprises in the shell come from this rewriting. These are all the steps, in order:
+Most surprises in the shell come from this rewriting. These are the steps, in order. Each is explained on this page:
 
 ```mermaid
 flowchart TD
   A[Read the line] --> B[Split it into words and operators]
-  B --> C[Expand variables and command substitutions]
+  B --> B2["Braces: {a,b}"]
+  B2 --> C["~, variables, $( ) and $(( ))"]
   C --> D[Split unquoted results on spaces]
-  D --> E[Expand wildcards into file names]
+  D --> E["Wildcards into file names: *"]
   E --> F[Set up redirections]
   F --> G{What is the first word?}
   G -->|builtin or function| H[Run inside the shell]
@@ -121,6 +122,9 @@ The commands you need every day:
 | `less file` | Shows a file page by page. `/word` searches, `q` quits |
 | `head -n 5 file` | First 5 lines |
 | `tail -n 5 file` | Last 5 lines. `tail -f file` keeps showing new lines |
+| `cat file` | Shows a whole short file. `cat a b` shows two files, one after the other |
+| `mkdir dir` | Creates a directory. `-p` also creates the ones above it, and does not complain if it exists |
+| `touch file` | Creates an empty file |
 
 ### How a command is found
 
@@ -233,12 +237,13 @@ can contain spaces too. Quotes tell the shell which spaces belong to a name.
 
 #### Spaces separate arguments
 
-To see what a program receives, define a small helper. It prints each argument in its own
-brackets:
+To see what a program receives, define a small helper:
 
 ```bash
 show() { printf '[%s]\n' "$@"; }
 ```
+
+This is a **function**: your own command, with a name. What stands between `{` and `}` runs when you type `show`. `"$@"` means "all arguments that I got, each one unchanged". `printf` prints with a pattern: `%s` is the place for a text, and `\n` starts a new line. It repeats the pattern for each argument, so each argument gets its own brackets.
 
 ```console
 $ show old report.txt
@@ -279,6 +284,27 @@ This is not only about looks. `rm $file` would try to delete two files, `old` an
 
 **The rule:** put double quotes around every variable: `"$file"`. Use single quotes when
 you want the text exactly as you typed it.
+
+**One character: the backslash.** `\` takes the special meaning from the next character only:
+
+```console
+$ touch a\ b; ls
+a b
+$ echo "cost \$5"
+cost $5
+```
+
+`a\ b` is one name with a space. When you press Tab to complete such a name, the shell writes it this way. In double quotes, `\$` is a real dollar sign, and `\"` a real quote.
+
+At the **end of a line**, a backslash means "the command goes on in the next line". Guides use it for long commands:
+
+```bash
+sudo apt-get install \
+  curl \
+  jq
+```
+
+After this backslash there must be no space.
 
 #### Loops over files
 
@@ -342,6 +368,40 @@ $ echo "$today"
 1. **Set** it without spaces around `=` and without `$`. `name = mia` would try to run a command called `name`.
 2. **Read** it with `$`, in double quotes.
 3. Put **braces** around the name if more text follows. `"$name_backup"` looks for a variable called `name_backup`, finds none, and prints an empty line.
+
+#### Environment variables: `export`
+
+A variable belongs to your shell. A program that you start does **not** see it, unless you export it. In plain words: a normal variable is a note in your pocket, and `export` puts a copy of the note into the bag of everybody that you send away.
+
+```console
+$ x=1
+$ bash -c 'echo "[$x]"'
+[]
+$ export x
+$ bash -c 'echo "[$x]"'
+[1]
+```
+
+`bash -c '...'` starts a second shell. The first time it got nothing. After `export`, it got a copy. It is only a copy: if the second shell changes `x`, yours stays the same.
+
+| You write | Does |
+| --- | --- |
+| `export NAME=value` | Set and export in one step |
+| `NAME=value COMMAND` | Give the variable to this one command only, such as `LANG=C ls` |
+| `env` | List all exported variables |
+| `unset NAME` | Remove it |
+
+You already have some: `HOME` is your home directory, `USER` your name, `PWD` the current directory, `PATH` the list for commands, and `EDITOR` the editor that other programs open for you.
+
+**Add a directory to your `PATH` for good.** Write this at the end of `~/.bashrc`, and open a new shell:
+
+```bash
+export PATH="$PATH:$HOME/tools"
+```
+
+`$PATH:` keeps the old list. Without it, the shell finds no command any more. If that happens, `/usr/bin/nano ~/.bashrc` still works, because it has a full path.
+
+This is only for your shell. [Terminal](/linux/22-terminal/#where-to-set-an-environment-variable) shows where to set a variable for all users or for a service.
 
 `$( )` runs a command and gives you its output, so `today` now holds the date.
 
@@ -442,6 +502,8 @@ file1.log
 file2.log
 file3.log
 ```
+
+`touch` creates an empty file, or sets the date of an existing one to now.
 
 There are two kinds of helpers here, and they work differently.
 
@@ -544,6 +606,8 @@ spaces around `[` and `]` are required.
 | `[ "$a" = "$b" ]` | The two texts are equal |
 | `[ "$a" -gt "$b" ]` | The number is greater. Also `-lt`, `-eq`, `-ge`, `-le`, `-ne` |
 
+Bash also has `[[ ... ]]`. It is safer, because it does not split variables, and it knows patterns: `[[ $name == web* ]]` is true for every name that starts with `web`. It works only in Bash, not in the simple shell `sh`.
+
 #### Read a file line by line
 
 `for` works with a list of words or names. For the lines of a file, use `while read`. The file `t` has two lines with three words each:
@@ -558,9 +622,39 @@ database2 is down
 2. It returns 0 as long as there is a line, so the loop goes on.
 3. `< t` gives the file to the whole loop. `-r` leaves `\` alone. Always use it.
 
+#### Your first script
+
+A script is a text file with commands. You need three steps.
+
+1. **Write the file.** Type `nano hello.sh`, enter the two lines below, then save with Ctrl+O and Enter, and leave with Ctrl+X:
+
+   ```bash
+   #!/usr/bin/env bash
+   echo "Hello $1"
+   ```
+
+   The first line begins with `#!` and says which program reads the file. `env` looks for `bash` in the `PATH`, so it works even where `bash` is in another directory.
+
+2. **Make it executable.** A new file is only text, and the system refuses to run it:
+
+   ```console
+   $ ./hello.sh Mia
+   ./hello.sh: Permission denied
+   $ chmod +x hello.sh
+   ```
+
+3. **Run it:**
+
+   ```console
+   $ ./hello.sh Mia
+   Hello Mia
+   ```
+
+`bash hello.sh Mia` works without step 2, because then you start `bash`, and it only reads the file.
+
 #### Arguments of a script
 
-`$1` is the first argument, `$2` the second, and `$#` is how many there are:
+`$1` is the first argument, `$2` the second, and `$#` is how many there are. `"$@"` is all of them, each one unchanged. In the example, `[ $# -ne 1 ]` means "not exactly one":
 
 ```bash
 #!/usr/bin/env bash
@@ -578,6 +672,27 @@ $ ./greet.sh "Mia Lee"
 Hello Mia Lee
 ```
 
+More special variables that the shell fills in for you:
+
+| Variable | Holds |
+| --- | --- |
+| `$?` | The [exit code](#exit-codes) of the last command |
+| `$$` | The number (PID) of this shell itself |
+| `$!` | The number (PID) of the last program that you started in the background with `&` |
+| `$0` | The name of the script |
+
+`$!` is useful to talk to a background program later:
+
+```console
+$ sleep 300 &
+[1] 1818
+$ echo $!
+1818
+$ kill $!
+```
+
+`sleep 300 &` starts a program that waits, and you can go on typing. The shell prints the number of the job, `[1]`, and the PID. `$!` remembers its number, and `kill $!` ends exactly this one.
+
 ### Streams, redirection and pipes
 
 #### Every program has three streams
@@ -592,6 +707,8 @@ A stream is a channel for text. Each one has a number:
 
 Results and errors both appear on the screen, so they look like one stream. They are not,
 and you can send them to different places.
+
+The number of a stream is called a **file descriptor**. When a program opens more files, they get the next numbers: 3, 4, and so on.
 
 #### Send output to a file
 
@@ -833,6 +950,8 @@ grep: /nope: No such file or directory
 2
 ```
 
+(`grep PATTERN FILE` prints the lines that contain the pattern. The [next pages](/linux/19-text-tools/) teach it.)
+
 For `grep`, 0 means "found", 1 means "searched, but found nothing", and 2 means "could not
 search". So 1 is not always a fault. The manual explains the numbers: `man grep`, section
 EXIT STATUS.
@@ -1066,6 +1185,29 @@ The manual has numbered sections, because one name can mean two things. `man pas
 explains the command (section 1), and `man 5 passwd` explains the file `/etc/passwd`. Section 1
 is commands, 2 is system calls, 5 is file formats, 7 is overviews, and 8 is
 administration.
+
+**How to read a manual page.** All pages have the same parts:
+
+```console
+$ man wc
+NAME
+       wc  -  Print  newline,  word, and byte counts for each FILE, and a total
+       line if more than one FILE is specified.
+
+SYNOPSIS
+       wc    [-c|--bytes]     [-m|--chars]     [--files0-from]     [-l|--lines]
+       [-L|--max-line-length] [--total] [-w|--words] [-h|--help] [-V|--version]
+       [files]
+```
+
+| In the synopsis | Means |
+| --- | --- |
+| `[ ]` | You can leave it out |
+| `a\|b` | One or the other. Here the short and the long form of the same option |
+| `...` | You can repeat it |
+| CAPITALS or underlined, such as `FILE` | Replace it with your own value |
+
+So `wc -l notes.txt` fits: one option, one file. After it come `DESCRIPTION` with each option, often `EXIT STATUS` with the numbers that it returns, `EXAMPLES`, and `SEE ALSO` with related pages. Beginners should jump to the examples: type `/EXAMPLES` and Enter.
 
 ## Worked example
 

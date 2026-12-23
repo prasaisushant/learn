@@ -26,6 +26,8 @@ After this page you can:
 - look into any running container from the host, even without a shell in it
 - say how a container differs from a virtual machine, and what follows for security
 
+- explain what KVM, QEMU and libvirt do, and manage a virtual machine with `virsh`
+
 ## Prerequisites
 
 - [Processes](/linux/05-processes/), [Networking tools](/linux/11-networking/) and [Control groups](/linux/15-cgroups/)
@@ -143,6 +145,41 @@ $ sudo unshare --pid --fork --mount-proc bash
 `--fork` is needed because only **children** enter the new PID namespace. `--mount-proc` mounts a new `/proc`,
 because `ps` reads from there. Without it, `ps` would still show all processes of the host.
 
+### Words around containers
+
+If you have never used a container tool, you need these words:
+
+| Word | Meaning |
+| --- | --- |
+| **Image** | A package with all files that a program needs, down to `/bin` and the libraries. It is only read |
+| **Container** | A running process that sees the files of an image. From one image, you can start many |
+| **Dockerfile** | The recipe for an image, a text file |
+| **Build** | Follow the recipe and create the image |
+| **Registry** | A server with images, such as Docker Hub. `push` uploads and `pull` downloads |
+| **Tag** | The part after the colon: `nginx:1.28`. A label for a version. `latest` is only a normal word, not a promise |
+| **Volume** | A directory of the host that is mounted into the container. The data in it survives |
+
+A small Dockerfile:
+
+```text
+FROM python:3.14-slim
+COPY app.py /app/
+CMD ["python3", "/app/app.py"]
+```
+
+`FROM` is the image to start with. `COPY` puts a file into it. Each such step makes a new layer. `CMD` is the program that will be PID 1. And the most important commands:
+
+```bash
+docker build -t myapp:1.0 .                          # build from the Dockerfile in this directory
+docker run -d --name web -p 8080:80 -v /srv/data:/data myapp:1.0
+docker ps                                            # what runs? -a: also what has ended
+docker logs web                                      # what has it printed?
+docker exec -it web sh                               # a shell inside
+docker stop web && docker rm web                     # end it and delete it
+```
+
+`-d` means in the background. `-p 8080:80` leads port 8080 of the host to port 80 inside. `-v` mounts the directory `/srv/data` of the host as `/data`. `-it` gives you a terminal. Podman has the same commands. (Docker is not used in the lab of this page. We build the container by hand, so that you see what these commands do inside.)
+
 ### Layers: which files it has
 
 An image is a stack of read-only directories. The container gets one writable directory on top. The kernel
@@ -157,8 +194,13 @@ flowchart TB
   L --> M
 ```
 
+Try it. First make a small "image" and the empty directories:
+
 ```bash
+mkdir -p image/etc upper work root
+echo 'from the image' > image/etc/motd
 sudo mount -t overlay overlay -o lowerdir=image,upperdir=upper,workdir=work root
+echo changed | sudo tee root/etc/motd       # change the file through the container's view
 ```
 
 | Option | Meaning |
@@ -193,14 +235,63 @@ Three facts about containers follow from this:
 
 ### Build a container by hand
 
-The lab contains the script [`lab-box`](https://github.com/prasaisushant/learn/blob/main/labs/linux/24-containers/lab-box)
-with about 60 lines. It does this:
+The lab contains the script [`lab-box`](https://github.com/prasaisushant/learn/blob/main/labs/linux/24-containers/lab-box). This is its core, without the checks for errors. `$base/image` contains a tiny system with only **busybox**: one program that contains small versions of `sh`, `ls`, `ps` and a hundred more.
 
-1. **Files:** mount the overlay from the image and an empty upper directory.
-2. **Limits:** create a control group with 50 MB of memory and at most 20 processes.
-3. **View:** start a shell with `unshare --mount --uts --ipc --net --pid --fork` in this group.
-4. **New root:** `pivot_root . old` makes the overlay the new `/`. Then `umount -l /old` removes the old one. Now the files of the host cannot be reached any more.
-5. **Network:** create a virtual cable, called a **veth pair**. One end stays on the host, and the other one goes into the network namespace.
+**1. Files:** the image below, a writable layer above.
+
+```bash
+mount -t overlay overlay -o "lowerdir=$base/image,upperdir=$base/upper,workdir=$base/work" "$root"
+```
+
+**2. Limits:** a new directory is a new control group.
+
+```bash
+mkdir -p /sys/fs/cgroup/lab-box
+echo 50M > /sys/fs/cgroup/lab-box/memory.max
+echo 20  > /sys/fs/cgroup/lab-box/pids.max
+```
+
+**3. View and new root:** a helper shell joins the group first. Everything that it starts afterwards is in the group too.
+
+```bash
+sh -c 'echo $$ > /sys/fs/cgroup/lab-box/cgroup.procs; exec "$@"' _ \
+  unshare --mount --uts --ipc --net --pid --fork --propagation private \
+  sh -c '
+    hostname box
+    mount --bind "$1" "$1"
+    cd "$1"
+    mkdir -p old
+    pivot_root . old
+    exec /bin/sh -c "mount -t proc proc /proc; umount -l /old; exec sleep 1000000"
+  ' _ "$root" &
+```
+
+| Line | Why |
+| --- | --- |
+| `echo $$ > .../cgroup.procs` | `$$` is the PID of this shell. Writing it here moves the shell into the group |
+| `exec "$@"` | Become the command that follows, without a new process |
+| `unshare --mount ... --fork` | New namespaces, and a child in them |
+| `--propagation private` | Our mounts must not appear on the host |
+| `hostname box` | Changes only the name in the new UTS namespace |
+| `mount --bind "$1" "$1"` | `pivot_root` demands that the new root is a mount of its own. This makes sure |
+| `pivot_root . old` | This directory becomes `/`, and the old `/` is now at `/old` |
+| `mount -t proc proc /proc` | A fresh `/proc` for the new PID namespace, so that `ps` works |
+| `umount -l /old` | Take the files of the host away. Now they cannot be reached any more. `-l` does it even if something still uses them |
+| `exec sleep 1000000` | The main program. It becomes PID 1 |
+
+**4. Network:** a virtual cable, called a **veth pair**. One end stays on the host, and the other one goes into the network namespace.
+
+```bash
+ip link add labbox0 type veth peer name eth0 netns "$pid"
+ip addr add 10.77.0.1/24 dev labbox0
+ip link set labbox0 up
+nsenter -t "$pid" -n ip addr add 10.77.0.2/24 dev eth0
+nsenter -t "$pid" -n ip link set eth0 up
+```
+
+`$pid` is the number of `sleep` on the host. `nsenter -t PID -n` runs a command in the network namespace of this process.
+
+That is a container. Let us use it:
 
 ```console
 $ sudo lab-box start
@@ -222,6 +313,8 @@ PING 10.77.0.1 (10.77.0.1): 56 data bytes
 
 It has its own name, its own processes, its own files and its own network. On the host, it is simply the
 process 6359, `sleep 1000000`.
+
+Two details of the output: `ps` of busybox prints other columns than the normal one, and `{ps}` means that the process is called `ps`, although its command line still shows the shell that started it. And `old` is still in the list of `ls /`, but it is only the empty directory where the old root was. `ls /old` shows nothing.
 
 Why not the older `chroot`? It only changes where `/` begins. The old files are still mounted, and a process with
 root rights can get out. After `pivot_root` and the `umount`, there is nothing to go back to.
@@ -265,6 +358,8 @@ $ sudo lsns
 4026532382 net         2  6353 root unshare --mount --uts --ipc ...
 ```
 
+The columns are: `NS` the number of the namespace, `TYPE` its kind, `NPROCS` how many processes are in it, `PID` the first one of them, `USER` its owner, and `COMMAND` what it is. A line with a small `NPROCS` is often a container.
+
 ### What a container does not hide
 
 ```console
@@ -272,8 +367,6 @@ $ sudo lab-box exec free -m
               total        used        free      shared  buff/cache   available
 Mem:           2966         247        1277           5        1443        2547
 ```
-
-The columns in `lsns` are: `NS` the number of the namespace, `TYPE` its kind, `NPROCS` how many processes are in it, `PID` the first one of them, and `COMMAND` what it is. A line with a small `NPROCS` is often a container.
 
 The container may use 50 MB, but `free` shows the 2966 MB of the host. Reason: `/proc/meminfo` has no
 namespace. A program that decides from it, for example "use half of the memory", uses too much and is killed.
@@ -329,15 +422,67 @@ $ capsh --decode=00000000a80425fb
 
 If you see `000001ffffffffff` instead, it has all capabilities: a privileged container.
 
-`Seccomp: 2` means that a filter is active. `NSpid` shows the number of the process outside and inside.
+What do these names allow? This is the default set of Docker:
+
+| Capability | Allows the process to |
+| --- | --- |
+| `cap_chown`, `cap_fowner` | Give files to another user, and change files as if it were their owner |
+| `cap_dac_override` | Ignore the modes of files. DAC is the name for the normal permissions |
+| `cap_fsetid` | Keep the set-UID mark when a file is changed |
+| `cap_kill` | Send signals to processes of other users |
+| `cap_setuid`, `cap_setgid` | Become another user or group. Servers use it to give up root |
+| `cap_setpcap`, `cap_setfcap` | Pass capabilities on, and write them onto files |
+| `cap_net_bind_service` | Use ports below 1024 |
+| `cap_net_raw` | Build packets by hand, as `ping` does. Also useful for attacks inside the network |
+| `cap_sys_chroot` | Call `chroot` |
+| `cap_mknod` | Create device files |
+| `cap_audit_write` | Write to the audit log |
+
+All of them act only on what the container can see. A web application needs almost none. So the strict way is to take everything away and give back what is needed: `docker run --cap-drop ALL --cap-add NET_BIND_SERVICE ...`. The really dangerous ones are not in the list: `cap_sys_admin` (mount and much more), `cap_sys_ptrace` (look into other processes), `cap_sys_module` (load kernel modules) and `cap_net_admin`.
+
+The other lines of the first command. First a normal process on the host, and then one in its own PID namespace:
+
+```console
+$ grep -E 'Seccomp:|NoNewPrivs|NSpid' /proc/self/status
+NSpid:	41337
+NoNewPrivs:	0
+Seccomp:	0
+$ sudo grep NSpid /proc/41342/status
+NSpid:	41342	1
+```
+
+| Line | Values |
+| --- | --- |
+| `Seccomp` | `0`: no filter. `2`: a filter is active, normal for containers. `1`: an old strict mode, rare |
+| `NoNewPrivs` | `1`: set-UID programs such as `sudo` give no more rights to this process |
+| `NSpid` | Two numbers for a process in a container: first the PID on the host, then the PID inside |
 
 If a program needs one more right, give it exactly this one: `docker run --cap-add NET_ADMIN`. For kernel settings of the
 container's own network, `--sysctl NAME=VALUE` is enough.
 
-A privileged container (`--privileged`) switches nearly all of this off. A container with the Docker socket
-or with `/` of the host as a volume has the host.
+A privileged container (`--privileged`) switches nearly all of this off.
 
-On Ubuntu, a normal user cannot simply create a user namespace:
+**The Docker socket is a key to the whole host.** `/var/run/docker.sock` is the file through which the command `docker` talks to the Docker service. The service runs as root and does what it is told. So whoever can write to this file can say: "start a container that sees `/` of the host and is root". For the same reason, a user in the group `docker` is as good as root. Never mount the socket or `/` of the host into a container that is not fully trusted.
+
+**User namespaces: root inside, nobody outside.** A user namespace has a table that translates user numbers. `--user` creates one, and `--map-root-user` writes one line into the table: "0 inside is me outside". Look at it in `/proc/PID/uid_map`:
+
+```console
+$ unshare --user --map-root-user bash
+# id
+uid=0(root) gid=0(root) groups=0(root),65534(nogroup)
+# cat /proc/self/uid_map
+         0       1000          1
+# touch /tmp/uu
+# exit
+$ ls -ln /tmp/uu
+-rw-rw-r-- 1 1000 1000 0 Dec 23 04:47 /tmp/uu
+```
+
+The three columns are: the first number **inside**, the first number **outside**, and **how many** numbers in a row. So user 0 inside is user 1000 outside. The process thinks that it is root, but the file that it creates belongs to the normal user.
+
+One number is not enough for a container with several users. For this, each user of the host has a range of numbers of their own, in `/etc/subuid` and `/etc/subgid`: `student:100000:65536` means 65536 numbers from 100000 on. Then user 0 inside is 1000 outside, user 1 is 100000, and so on. Rootless Podman uses this.
+
+On Ubuntu, a normal user cannot simply create a user namespace. For the example above, we had to allow it on our test machine first:
 
 ```console
 $ unshare --user --map-root-user id
@@ -372,6 +517,112 @@ flowchart LR
 In Kubernetes, all containers of a **Pod** share one network namespace. That is why they reach each other with
 `localhost`, and why two of them cannot use the same port.
 
+### Virtual machines on Linux: KVM, QEMU and libvirt
+
+**In plain words:** containers are rooms in one house. They share the walls and the heating, which is the kernel. A **virtual machine** is a separate house on the same ground: it has its own kernel, and even its own (simulated) hardware. It needs more room and more time to start, but a fire in one house does not reach the other.
+
+Most clouds and many company servers run on Linux as the **host** of virtual machines. A system inside is called a **guest**. Three parts work together:
+
+| Part | Job |
+| --- | --- |
+| **KVM** | A module of the kernel. It uses special functions of the CPU, so that a guest runs at nearly full speed. Its door is the file `/dev/kvm` |
+| **QEMU** | A normal program. It plays the hardware: disks, network cards, screen. **One virtual machine is one QEMU process** |
+| **libvirt** | A service that manages all of this: it stores the settings of each machine, and starts and stops them. Its command is `virsh` |
+
+**Can this machine be a host?**
+
+```console
+$ grep -cE 'vmx|svm' /proc/cpuinfo
+2
+$ sudo kvm-ok
+INFO: /dev/kvm exists
+KVM acceleration can be used
+```
+
+The first command counts the CPUs with these functions: `vmx` is Intel, and `svm` is AMD. 0 means no, or that it is switched off in the firmware. `kvm-ok` is in the package `cpu-checker`. Without KVM, QEMU still works, but it must imitate every single instruction and is very slow.
+
+**And is this machine itself a guest?**
+
+```console
+$ systemd-detect-virt
+qemu
+$ systemd-detect-virt -c
+none
+```
+
+Without an option, it names the kind of virtual machine (`kvm`, `vmware`, `microsoft`, `amazon`), or `none` on real hardware. `-c` asks only for containers. This is useful when numbers look strange: in a guest, `st` in `top` shows CPU time that the host gave to others.
+
+**Create one.** We did this on our test machine, with an empty disk and no system on it, only to see the parts:
+
+```bash
+sudo apt install qemu-system-x86 qemu-utils libvirt-daemon-system virtinst
+sudo qemu-img create -f qcow2 /var/lib/libvirt/images/lab1.qcow2 5G
+sudo virt-install --name lab1 --memory 256 --vcpus 1 \
+  --disk /var/lib/libvirt/images/lab1.qcow2 --import \
+  --osinfo generic --network network=default --graphics none --noautoconsole
+```
+
+| Part | Meaning |
+| --- | --- |
+| `qemu-img create -f qcow2 FILE 5G` | A disk as a file. `qcow2` grows only when the guest writes. Ours had 5 GB for the guest and used 196 KB on the host |
+| `--memory 256`, `--vcpus 1` | Memory in MB, and the number of CPUs |
+| `--import` | Do not install anything. Start from this disk. For a new system, write `--cdrom ubuntu.iso` instead |
+| `--osinfo generic` | Which system it will be, so that libvirt chooses fitting hardware. `virt-install --osinfo list` shows the names |
+| `--network network=default` | The ready network of libvirt: a bridge `virbr0` with masquerade, as with Docker. The guest can go out, and nobody can come in |
+
+**The commands for every day:**
+
+```console
+$ sudo virsh list --all
+ Id   Name   State
+----------------------
+ 1    lab1   running
+$ sudo virsh domblklist lab1
+ Target   Source
+----------------------------------------------
+ hda      /var/lib/libvirt/images/lab1.qcow2
+$ sudo virsh snapshot-create-as lab1 before-update
+Domain snapshot before-update created
+```
+
+| Command | What it does |
+| --- | --- |
+| `virsh list --all` | All machines. Without `--all`, only the running ones |
+| `virsh start NAME`, `virsh shutdown NAME` | Start it, or **ask** the system inside to stop |
+| `virsh destroy NAME` | Pull the plug. It sounds terrible, but it deletes nothing. The guest loses only what was not written yet |
+| `virsh autostart NAME` | Start it together with the host |
+| `virsh console NAME` | The serial console. Ctrl+] leaves it |
+| `virsh dominfo NAME`, `virsh dumpxml NAME` | A summary, and all settings. `virsh edit NAME` changes them |
+| `virsh snapshot-create-as NAME TEXT`, `snapshot-list`, `snapshot-revert` | Remember a state, list them, and go back. A snapshot lies on the same disk, so it is **not a backup** |
+| `virsh undefine NAME --remove-all-storage` | **This** one deletes the machine and its disk |
+
+**Look from the host.** Everything that you know about processes works here too:
+
+```console
+$ ps -C qemu-system-x86_64 -o pid,user:15,rss,args
+    PID USER              RSS COMMAND
+  45601 libvirt-qemu    39500 /usr/bin/qemu-system-x86_64 -name guest=lab1,debug-threads=on ...
+$ systemd-cgls /machine.slice
+CGroup /machine.slice:
+└─machine-qemu\x2d2\x2dlab1.scope
+  └─libvirt
+    ├─45715 /usr/bin/qemu-system-x86_64 -name guest=lab1,debug-threads=on ...
+    ├─vcpu0
+    └─emulator
+```
+
+It runs as the user `libvirt-qemu`, in its own control group below `machine.slice`, and with its own AppArmor profile. So `top`, `MemoryMax=` and the OOM killer treat it like any other process. If a virtual machine "suddenly switched off", look for `oom` in the kernel log of the **host**. The messages of QEMU are in `/var/log/libvirt/qemu/NAME.log`, and the settings in `/etc/libvirt/qemu/NAME.xml`.
+
+**Inside a guest,** the disks are often called `/dev/vda` and the modules begin with `virtio`. This is hardware that exists only in software and was made for guests, so it is much faster than an imitated real card. The **guest agent** (`qemu-guest-agent`) lets the host ask the guest, for example to write everything to disk before a snapshot.
+
+| | Container | Virtual machine |
+| --- | --- | --- |
+| Kernel | Shared with the host | Its own |
+| Starts in | Less than a second | Seconds to minutes |
+| Separation | Good, but one bug in the kernel is enough | Strong |
+| Other systems, own modules | No | Yes |
+| Typical use | Many copies of one application | Different customers, other systems, a whole server |
+
 ## Worked example
 
 **Problem:** the container `api` returns errors. Its log says "connection refused" for `db:5432`. The image
@@ -395,7 +646,7 @@ new thing was `nsenter`.
 You need `sudo apt install busybox-static`. Files are in
 [`labs/linux/24-containers`](https://github.com/prasaisushant/learn/tree/main/labs/linux/24-containers).
 
-1. `sudo ./setup.sh`, then read `lab-box`. Find the five steps from above in it.
+1. `sudo ./setup.sh`, then read `lab-box`. Find the four steps from above in it.
 2. `sudo lab-box start`. Expected: `Started. PID on the host: ...`.
 3. `sudo lab-box exec sh`. In it, run `ps`, `hostname`, `ls /` and `free -m`. Expected: PID 1 is `sleep 1000000`. Leave with `exit`.
 4. On the host: `sudo ls -l /proc/$(cat /run/lab-box.pid)/ns` and `sudo ls -l /proc/self/ns`. Expected: `mnt`, `net`, `pid`, `uts` and `ipc` have other numbers, and `user` has the same.
@@ -442,7 +693,7 @@ You need `sudo apt install busybox-static`. Files are in
 7. The program is PID 1 and does not handle `SIGTERM`, or a shell in front of it does not pass it on. Handle the signal, use `exec`, or start with `--init`.
 8. It calculates its heap from the memory of the host. Set the heap, or use a version that reads the limit of the control group.
 9. The earlier layer still contains it. The later one only hides it. Change the password, and use build secrets.
-10. Not alone. They share the kernel, and one bug is enough. Use virtual machines or small ones per customer, such as Firecracker or Kata, or gVisor.
+10. Not alone. They share the kernel, and one bug is enough. Give each customer a kernel of their own: a virtual machine, or a very small one that starts in a fraction of a second (Firecracker, Kata Containers). gVisor is another way: a program answers the system calls instead of the real kernel.
 11. Only the needed capability, `--cap-add NET_ADMIN`. Better: do the change on the host, or with an allowed `--sysctl`.
 12. Data in a volume or a database outside. Logs to standard output, where the runtime collects them. Configuration from the environment or mounted files, and secrets as secrets, not in the image.
 
@@ -565,6 +816,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | PID with Docker | `docker inspect -f '{{.State.Pid}}' NAME` |
 | Its control group | `cat /proc/PID/cgroup` |
 | Its rights | `grep -E 'CapEff\|Seccomp\|NoNewPrivs' /proc/PID/status` |
+| Can this machine run virtual machines? | `sudo kvm-ok` |
+| Virtual machines | `sudo virsh list --all`, `sudo virsh start NAME` |
 
 ## Primary sources
 

@@ -90,6 +90,8 @@ loop0       7:0    0  300M  0 loop
 └─loop0p1 259:0    0  199M  0 part
 ```
 
+Two units appear on this page. `MiB` counts in steps of 1024, and `MB` in steps of 1000. So a disk of 12 GiB is also 12.9 GB. `lsblk` and `df -h` count in 1024 and write only `M` and `G`. `parted` prints in 1000. If two tools show different sizes for the same disk, this is usually the reason.
+
 - `-s` (script) asks no questions.
 - `mklabel gpt` writes a new, empty partition table. **An old table is gone.**
 - `mkpart data ext4 1MiB 200MiB` creates a partition with the name `data` from 1 MiB to 200 MiB. The first MiB stays free, so that the partition starts at a good position for all disks. `ext4` here is only a note. It creates no filesystem.
@@ -132,12 +134,13 @@ Filesystem     Type  Size  Used Avail Use% Mounted on
 The partition has 199 MB, but `Size` says 171 MB. The rest is the catalogue: the inodes and the journal. And `Avail` is less than `Size` minus `Used`, because
 ext4 keeps 5% for root. The meaning of all `df` columns is in [Files](/linux/02-files/#is-the-disk-full-df-and-du).
 
-The new directory `/srv/data` belongs to root. For an application, change it **after** the mount: `sudo chown app: /srv/data`.
+The new directory `/srv/data` belongs to root. For an application, change it **after** the mount: `sudo chown app: /srv/data`. (`app:` means the user `app` and its main group.)
 
 **What about files that were in the directory before?** The mount covers them, like a carpet over a stain. They are not deleted:
 
 ```console
-$ sudo touch /srv/data/hidden        # nothing is mounted now
+$ sudo umount /srv/data              # the disk goes, the directory stays
+$ sudo touch /srv/data/hidden        # now this is on the root disk
 $ sudo mount /dev/loop0p1 /srv/data
 $ ls /srv/data
 lost+found
@@ -263,14 +266,29 @@ Device       Start    End Sectors  Size Type
 `Start 2048` is 2048 × 512 bytes = 1 MiB. `fdisk` without `-l` is a program with menus: `p` print, `n` new, `d` delete, `w` write and quit, `q` quit
 without changes. **Nothing is written before `w`.** So if you are unsure, press `q`.
 
-**Make a partition larger.** `growpart` moves the end of a partition into the free space behind it. Note the space before the number:
+**Make a partition larger.** We make our practice disk larger, as an administrator does with the disk of a virtual machine. The program `growpart` (package `cloud-guest-utils`) moves the end of a partition into the free space behind it:
 
 ```console
-$ sudo growpart /dev/loop3 1
-CHANGED: partition=1 start=2048 old: size=202752 end=204799 new: size=407519 end=409566
+$ truncate -s 400M /var/tmp/g.img
+$ sudo losetup -c /dev/loop0
+$ lsblk /dev/loop0
+NAME      MAJ:MIN RM  SIZE RO TYPE MOUNTPOINTS
+loop0       7:0    0  400M  0 loop
+└─loop0p1 259:0    0  199M  0 part /mnt/g
+$ sudo growpart /dev/loop0 1
+CHANGED: partition=1 start=2048 old: size=407519 end=409566 new: size=817119 end=819166
+$ sudo resize2fs /dev/loop0p1
+...
+The filesystem on /dev/loop0p1 is now 102139 (4k) blocks long.
+$ df -h /mnt/g
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/loop0p1    358M  152K  340M   1% /mnt/g
 ```
 
-The start stays the same, so the data stays where it is. Only the size in the list changes, here from 202752 to 407519 sectors, or from 99 MB to 199 MB. `NOCHANGE` means that there is no free space behind it.
+1. `truncate` made the file behind the disk larger, and `losetup -c` told the kernel to look at the size again. On a real virtual machine, you do this step in the hypervisor.
+2. `lsblk` shows the state between: the disk has 400M, but the partition still 199M.
+3. `growpart /dev/loop0 1`: note the **space** before the number. The start stays 2048, so the data stays where it is. Only the size in the list changes, here in sectors of 512 bytes. `NOCHANGE` means that there is no free space behind the partition.
+4. `resize2fs` grew the filesystem, and all this happened while it was mounted.
 
 If the kernel does not notice a changed table, run `sudo partprobe /dev/sdb`.
 
@@ -328,12 +346,12 @@ UUID=57a381aa-c720-445b-af59-1ac2b6efcc8b  /srv/data    ext4  defaults,nofail  0
 
 | Option | Effect |
 | --- | --- |
-| `defaults` | `rw,suid,dev,exec,auto,nouser,async` |
+| `defaults` | The normal values: `rw` read and write, `suid` set-UID works, `dev` device files work, `exec` programs can run, `auto` mount at boot, `nouser` only root may mount it, `async` collect writes in memory first |
 | `ro`, `rw` | Read-only, or read and write |
 | `nofail` | Boot continues if the device is missing |
 | `x-systemd.device-timeout=10s` | Wait 10 seconds for the device, not 90 |
 | `noauto` | Do not mount at boot, only by hand |
-| `noexec` | No program on it can run |
+| `noexec` | Programs on it cannot be started directly. It is no complete barrier: `bash FILE` and `python3 FILE` still work, because then the program is `bash`, and the file is only read |
 | `nosuid`, `nodev` | Set-UID and device files have no effect. Good for directories where strangers write |
 | `relatime` (default), `noatime` | How often the [access time](/linux/02-files/) of files is written. `noatime`: never. It saves writes |
 | `_netdev` | Needs the network first |
@@ -354,6 +372,9 @@ touch: cannot touch '/srv/data/n': Read-only file system
 Remember the first message. A script with the correct mode `rwxr-xr-x` that gives `Permission denied` is often on a filesystem with `noexec`. Check with `findmnt -T /srv/data/x.sh`.
 
 **A missing device without `nofail` stops the boot.** Check every change before
+
+In emergency mode you get a shell for root on the console, and almost nothing else runs. SSH does not work. [Boot](/linux/10-boot/#worked-example) shows how to repair it.
+
 you reboot. A correct file looks like this:
 
 ```console
@@ -407,30 +428,45 @@ into one bank account, and from it you fill several envelopes. When one envelope
 | **VG**, volume group | The account | `vg` |
 | **LV**, logical volume | An envelope. This is what you format and mount | `lv` |
 
+**Practice disks.** Use new ones. `pvcreate` destroys what is on a disk, so never take one that is mounted:
+
 ```console
-$ sudo pvcreate /dev/loop0
-$ sudo vgcreate lab /dev/loop0
-$ sudo lvcreate -L 200M -n data lab
-$ sudo mkfs.ext4 /dev/lab/data
-$ sudo mount /dev/lab/data /mnt/lab-data
+$ truncate -s 512M /var/tmp/p1.img
+$ sudo losetup -f --show /var/tmp/p1.img
+/dev/loop0
 ```
 
-`-L` is the size and `-n` the name. `-l 100%FREE` uses all free space. The device has two names for the same thing: `/dev/lab/data` and `/dev/mapper/lab-data`. LVM hands
-out space in extents of 4 MB, so 512 MB of disk gives 508 MB of usable space.
+Do the same for `p2.img` and `p3.img`. We got `/dev/loop0`, `/dev/loop1` and `/dev/loop2`. If you get other names, use yours. Then from bottom to top:
+
+```console
+$ sudo pvcreate /dev/loop0
+  Physical volume "/dev/loop0" successfully created.
+$ sudo vgcreate prac /dev/loop0
+  Volume group "prac" successfully created
+$ sudo lvcreate -L 200M -n data prac
+  Logical volume "data" created.
+$ sudo mkfs.ext4 -q /dev/prac/data
+$ sudo mkdir -p /mnt/prac
+$ sudo mount /dev/prac/data /mnt/prac
+```
+
+`prac` is the name of our pool, and `data` of the volume. `-L` is the size and `-n` the name. `-l 100%FREE` uses all free space. The device has two names for the same thing: `/dev/prac/data` and `/dev/mapper/prac-data`.
 
 **Look at it.** There is one command for each level:
 
 ```console
 $ sudo pvs
   PV         VG   Fmt  Attr PSize   PFree
-  /dev/loop0 labx lvm2 a--  296.00m 196.00m
+  /dev/loop0 prac lvm2 a--  508.00m 308.00m
 $ sudo vgs
   VG   #PV #LV #SN Attr   VSize   VFree
-  labx   1   1   0 wz--n- 296.00m 196.00m
+  prac   1   1   0 wz--n- 508.00m 308.00m
 $ sudo lvs
   LV   VG   Attr       LSize   Pool Origin Data%  Meta%  Move Log Cpy%Sync Convert
-  d    labx -wi-a----- 100.00m
+  data prac -wi-ao---- 200.00m
 ```
+
+The disk has 512 MB, but only 508 MB are usable: LVM hands out space in pieces of 4 MB, and one piece holds its own notes. 508 − 200 = 308 MB are free.
 
 | Column | Meaning |
 | --- | --- |
@@ -466,19 +502,61 @@ A `PE` (physical extent) is one piece of 4 MB. 25 pieces are used, and 49 are fr
 **Grow a volume while it is mounted.** Add a disk to the pool, and then enlarge the volume:
 
 ```console
-$ sudo vgextend lab /dev/loop1
-$ sudo lvextend -L 700M /dev/lab/data
-$ df -h /mnt/lab-data
-/dev/mapper/lab-data  172M  152K  158M   1% /mnt/lab-data
-$ sudo resize2fs /dev/lab/data
-$ df -h /mnt/lab-data
-/dev/mapper/lab-data  647M  152K  619M   1% /mnt/lab-data
+$ sudo vgextend prac /dev/loop1
+  Physical volume "/dev/loop1" successfully created.
+  Volume group "prac" successfully extended
+$ sudo lvextend -r -L 700M /dev/prac/data
+...
+  Size of logical volume prac/data changed from 200.00 MiB (50 extents) to 700.00 MiB (175 extents).
+...
+  Extended file system ext4 on prac/data.
+$ df -h /mnt/prac
+Filesystem             Size  Used Avail Use% Mounted on
+/dev/mapper/prac-data  647M  152K  619M   1% /mnt/prac
+$ sudo vgs prac
+  VG   #PV #LV #SN Attr   VSize    VFree
+  prac   2   1   0 wz--n- 1016.00m 316.00m
 ```
 
-`lvextend` alone changes nothing that a user can see: the shelf is longer, but the catalogue does not know it. `lvextend -r` grows the
-filesystem in the same step. `-L 700M` means "to 700 MB", and `-L +700M` means "700 MB more". Look twice at the plus sign.
+There are two steps in this one command: the volume, and then the filesystem on it. **`-r` does the second one.** Without it, nothing changes for the user: the shelf is longer, but the catalogue does not know it, and `df` shows the old size. Then `sudo resize2fs /dev/prac/data` (ext4) or `sudo xfs_growfs /mnt/prac` (XFS) repairs it. `-L 700M` means "to 700 MB", and `-L +700M` means "700 MB more". Look twice at the plus sign.
 
-**Replace an old disk without stopping anything:** `vgextend` the new disk, `sudo pvmove /dev/OLD` moves all data away from the old one while programs work, and `sudo vgreduce lab /dev/OLD` takes it out of the pool.
+**Replace an old disk without stopping anything.** The new disk joins the pool, all data moves to it while programs work, and the old disk leaves:
+
+```console
+$ sudo vgextend prac /dev/loop2
+$ sudo pvmove /dev/loop0
+  /dev/loop0: Moved: 33.86%
+  /dev/loop0: Moved: 72.44%
+  /dev/loop0: Moved: 100.00%
+$ sudo pvs -o pv_name,vg_name,pv_size,pv_free,pv_used
+  PV         VG   PSize   PFree   Used
+  /dev/loop0 prac 508.00m 508.00m      0
+  /dev/loop1 prac 508.00m 316.00m 192.00m
+  /dev/loop2 prac 508.00m      0  508.00m
+$ sudo vgreduce prac /dev/loop0
+  Removed "/dev/loop0" from volume group "prac"
+$ sudo pvremove /dev/loop0
+  Labels on physical volume "/dev/loop0" successfully wiped.
+```
+
+`-o` chooses the columns. **Before you take the disk out, `Used` must be 0** in its line. `vgreduce` removes it from the pool, and `pvremove` wipes the mark of LVM.
+
+**Make a volume smaller.** This is the dangerous direction. The order is reversed: first the **filesystem** must become smaller, and then the volume. If you cut the volume first, the end of the filesystem is gone, and your data with it. `lvreduce -r` does it in the right order, checks before, and needs the filesystem unmounted:
+
+```console
+$ sudo umount /mnt/prac
+$ sudo lvreduce -r -L 200M /dev/prac/data
+...
+  File system fsck will be run before reduce.
+  Reducing file system ext4 to 200.00 MiB (209715200 bytes) on prac/data...
+...
+  Size of logical volume prac/data changed from 700.00 MiB (175 extents) to 200.00 MiB (50 extents).
+  Logical volume prac/data successfully resized.
+```
+
+Have a backup first. XFS cannot do this: there you make a new, smaller volume and copy. Without `-r`, new versions of `lvreduce` refuse when they see a filesystem that is larger than the new size. Old versions only ask, and one wrong "y" destroys the data.
+
+At the end of the exercise, clean up: `sudo vgremove prac`, then `sudo losetup -d` for each disk, and delete the files.
 
 **Do not fill the pool completely.** Leave some free space in the VG. You need it for snapshots and for the volume that is full on Sunday night.
 
@@ -517,10 +595,15 @@ Do not just mount it as writable again. The disk may be failing. First read `dme
 `umount` says "target is busy" when a process has an open file there, or has its current directory
 there. Often it is your own shell. Find it, and then stop the process or leave with `cd`:
 
-```bash
-sudo fuser -vm /mnt/x        # processes that use this filesystem
-sudo lsof /mnt/x             # the same with the names of the files
+```console
+$ sudo fuser -vm /mnt/g
+                     USER        PID ACCESS COMMAND
+/mnt/g:              root     kernel mount /mnt/g
+                     student   15718 ..c.. sleep
+                     root      15727 f.... tail
 ```
+
+The letters in `ACCESS`: `c` means that this is the **current directory** of the process, `f` an open file, `F` a file open for writing, `e` a program that runs from there, and `m` a mapped library. The line with `kernel mount` is the mount itself, and it is always there. So here a `sleep` stands in the directory, and `tail` has a file open. `sudo lsof /mnt/g` shows the same with the names of the files.
 
 `-m` means "the whole filesystem", and `-v` shows user and command. `umount -l` only hides the mount
 until the process ends. It does not solve the cause.
@@ -544,7 +627,7 @@ A backup counts only when you have tested the restore.
 
 Check each layer from the bottom:
 
-1. `lsblk`: does the disk show 40G? If not, the kernel has not seen the change yet. Virtio and NVMe disks normally update by themselves.
+1. `lsblk`: does the disk show 40G? If not, the kernel has not seen the change yet. Virtio and NVMe disks normally update by themselves. A SCSI disk, as in VMware (`/dev/sda`), often does not. Tell the kernel to look again: `echo 1 | sudo tee /sys/class/block/sda/device/rescan`. For a **new** SCSI disk that does not appear, scan the adapter: `echo '- - -' | sudo tee /sys/class/scsi_host/host0/scan` (the three signs mean "any channel, any target, any number"). *(Our test machine has virtio disks, so these two were not tested.)*
 2. Is the partition still 20G? Run `sudo growpart /dev/vda 1`.
 3. Is there LVM? Run `sudo pvresize /dev/vda1`, then `sudo lvextend -l +100%FREE /dev/vg/lv`.
 4. Filesystem: `sudo resize2fs /dev/vda1`, or the LVM path. For XFS, `sudo xfs_growfs /`.
@@ -572,7 +655,7 @@ The lab uses files as disks, through loop devices.
      data lab -wi-ao---- 700.00m
    ```
 
-6. Add an fstab line with the UUID from `sudo blkid /dev/lab/data`, then run `sudo findmnt --verify`.
+6. Add an fstab line with the UUID from `sudo blkid /dev/lab/data`, then run `sudo systemctl daemon-reload` and `sudo findmnt --verify`.
    Expected: `Success, no errors or warnings detected`.
 7. `sudo ./teardown.sh`.
 
@@ -630,7 +713,7 @@ The lab uses files as disks, through loop devices.
 <summary>Solutions</summary>
 
 1. Probably it is a new disk. But first check `sudo blkid /dev/sdb` and `sudo parted /dev/sdb print`, compare the size and the serial number, and ask.
-2. Add a disk to the group with `vgextend`, or take space from another volume. ext4 can only shrink unmounted, and XFS not at all.
+2. Add a disk to the group with `vgextend`, or [make another volume smaller](#lvm-a-pool-of-space). ext4 can only shrink unmounted, and XFS not at all.
 3. In the inodes, the journal and other structures of the filesystem. In addition, 5% of the space is reserved for root and missing in `Avail`.
 
 </details>
@@ -651,7 +734,7 @@ It must also still work after a reboot. Do not reboot to test. Use `findmnt`.
 
 1. `findmnt /mnt/lab-data` shows `ro`. `sudo dmesg` shows no disk error, so look at the configuration: `/etc/fstab` has `defaults,ro,nofail`. Remove `ro`, run `sudo systemctl daemon-reload`, then `sudo mount -o remount,rw /mnt/lab-data`.
 2. The write fails with "No space left on device". `sudo lvs` shows 700M but `df -h` shows about 170M. The filesystem was never grown: `sudo resize2fs /dev/lab/data`.
-3. Prove it: `sudo dd if=/dev/zero of=/mnt/lab-data/new bs=1M count=300`, and `sudo findmnt --verify` for the next boot.
+3. Prove it: `sudo dd if=/dev/zero of=/mnt/lab-data/new bs=1M count=300`, and `sudo findmnt --verify` for the next boot. (`dd` copies blocks: `if=` is the input, here endless zeros, `of=` the output, `bs=` the size of one block, `count=` how many.)
 
 A plain `mount -o remount /mnt/lab-data` also reads fstab. Fixing only the running
 mount would bring the fault back at the next boot.

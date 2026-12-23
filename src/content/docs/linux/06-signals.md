@@ -230,7 +230,7 @@ y
 ```
 
 `PIPESTATUS` holds the exit code of each part of the pipeline. With `set -o pipefail`, such a line makes a script fail,
-and this surprises many people.
+and this surprises many people. Two ways out: let the first program stop by itself (`head -1 FILE` in place of `cat FILE | head -1`), or accept 141 as good: `yes | head -1 || [ $? -eq 141 ]`.
 
 A program that **handles** `SIGTERM` and then ends itself normally has code 0, not 143. So 0 after a stop is a good sign.
 
@@ -269,6 +269,20 @@ $ wait 2850; echo $?
 So if a paused process does not end with `kill`, send `kill -CONT` too. `kill -9` works at once, also on a paused process.
 
 **A mailbox with one place per signal.** What if the same signal comes three times while it is blocked? We sent `SIGUSR1` and `SIGRTMIN` three times each:
+
+```python
+# count.py
+import os, signal
+S = {signal.SIGUSR1, signal.SIGRTMIN}
+signal.pthread_sigmask(signal.SIG_BLOCK, S)        # block both
+for i in range(3):
+    os.kill(os.getpid(), signal.SIGUSR1)           # send them to myself
+    os.kill(os.getpid(), signal.SIGRTMIN)
+while True:
+    s = signal.sigtimedwait(S, 1)                  # take the next waiting signal
+    if s is None: break                            # nothing is left
+    print("received", signal.Signals(s.si_signo).name)
+```
 
 ```console
 $ python3 count.py
@@ -316,9 +330,12 @@ switches. Do it in three steps with `4006`:
 
 So this process ignores 2 (`INT`), 3 (`QUIT`) and 15 (`TERM`). You do not have to do this by hand. This line prints all numbers in a mask:
 
-```bash
-python3 -c 'm=int("4006",16); print([n for n in range(1,65) if m>>(n-1)&1])'
+```console
+$ python3 -c 'm=int("4006",16); print([n for n in range(1,65) if m>>(n-1)&1])'
+[2, 3, 15]
 ```
+
+Replace `4006` by your own value, without the zeros in front.
 
 | Value | Signal |
 | --- | --- |
@@ -343,6 +360,8 @@ while true; do
   wait $!
 done
 ```
+
+`sleep 1 &` starts the pause in the background, and `$!` is the PID of the program that was **last started with `&`**. `wait $!` waits for exactly this one.
 
 ```console
 $ ./worker.sh &
@@ -436,10 +455,24 @@ When a program starts another one, two things happen (see [Processes](/linux/05-
 
 The surprising line is the first one. If a script says `trap '' TERM`, every program that it starts also ignores `TERM`:
 
-```console
-$ bash -c 'trap "" TERM; exec bash -c "grep SigIgn /proc/\$\$/status"'
-SigIgn:	0000000000004000
+```bash
+#!/usr/bin/env bash
+# ignore.sh
+trap '' TERM        # '' means: ignore
+sleep 30
 ```
+
+```console
+$ ./ignore.sh &
+$ grep SigIgn /proc/$(pgrep -nx sleep)/status
+SigIgn:	0000000000004007
+$ kill $(pgrep -nx sleep)
+$ ps -o pid,stat,cmd -C sleep
+    PID STAT CMD
+  11153 S    sleep 30
+```
+
+`pgrep -nx sleep` finds the newest process with exactly this name. The `4` in `4007` is signal 15, `TERM`. We never told `sleep` to ignore anything, but it inherited it, and `kill` has no effect. (The `7` at the end stands for signals 1, 2 and 3. Our test had no terminal, and there the shell also ignores these for background jobs.)
 
 **`nohup`** uses exactly this. It sets `SIGHUP` to "ignore" and then starts your command. That is why the command survives when the terminal closes:
 
@@ -507,12 +540,22 @@ Bash thinks that the program had a reason and continues with the next file. Hold
 
 ### What `systemctl stop` does
 
+You need three words from the [next page](/linux/07-systemd/). A **service** is a program that systemd starts and watches. Its settings are in a **unit file**, in a part that begins with `[Service]`. To change one, type `sudo systemctl edit NAME`, write `[Service]` and the setting below it, save, and run `sudo systemctl restart NAME`. If this is new for you, read this section now for the idea, and do exercises 6 and 11 after the next page.
 1. systemd runs `ExecStop=`, if the unit has one.
 2. It sends `SIGTERM`. With the default `KillMode=control-group`, **every** process of the service gets it.
 3. It waits up to `TimeoutStopSec`, 90 seconds by default.
 4. It sends `SIGKILL` to all that are left.
 
-`systemctl show NAME -p KillMode,KillSignal,TimeoutStopUSec` prints the real values of a service.
+The real values of a service:
+
+```console
+$ systemctl show ssh -p KillMode,KillSignal,TimeoutStopUSec
+TimeoutStopUSec=1min 30s
+KillMode=process
+KillSignal=15
+```
+
+`show` uses the name `TimeoutStopUSec` for the setting `TimeoutStopSec`. SSH has `KillMode=process`: only its main process gets the signal, so your session survives a restart of the service.
 
 | Setting | Effect |
 | --- | --- |
@@ -574,7 +617,9 @@ wait "$child"      # wait again, until the program has really ended
 The first process of a machine, and of every container, has the number 1. If it ended, everything would end with it. So the kernel protects it from
 accidents: **a signal without a handler does nothing to PID 1**, not even the default action.
 
-We tried it in a new PID namespace, in which Bash had number 1:
+We tried it in a new **PID namespace**. In plain words: each house in a street can have its own apartment number 1. A namespace is such a house. The processes in it have their own numbers, beginning with 1, and at the same time a normal number on the machine. Containers are built like this ([Containers](/linux/24-containers/)).
+
+`unshare` starts a program in a new namespace. `--pid` makes new process numbers, `--fork` starts the command as a child, which then gets number 1, and `--mount-proc` gives it a fitting `/proc`:
 
 ```console
 $ sudo unshare --pid --fork --mount-proc bash -c 'kill -TERM 1; echo "still here"; kill -KILL 1; echo "still here too"'
@@ -589,6 +634,7 @@ This explains a well-known problem. A program without a `SIGTERM` handler stops 
 
 ### What Kubernetes does when it stops a pod
 
+This is only for readers who know Kubernetes or want a first look. A **pod** is a group of containers that start and stop together. A **Service** is the one address in front of several equal pods. A **readiness** check is the question "may I send you requests?", and a **`preStop` hook** is a command that runs before the stop.
 1. The pod is marked as terminating. At the same time, its address is removed from the Services. This takes a moment, so requests can still arrive.
 2. The `preStop` hook runs, if there is one.
 3. PID 1 of each container gets `SIGTERM`.
@@ -606,6 +652,8 @@ $ sudo strace -e trace=signal -p 3143
 +++ killed by SIGUSR1 +++
 ```
 
+`-p` attaches `strace` to a running process, and `-e trace=signal` shows only what has to do with signals. The process becomes slow while you watch. Ctrl+C leaves `strace`, and the process goes on.
+
 | Part | Meaning |
 | --- | --- |
 | `si_signo` | The signal |
@@ -615,10 +663,20 @@ $ sudo strace -e trace=signal -p 3143
 So `strace` also answers "who stops my program?". For `SIGKILL`, use the kernel tool `bpftrace`, because the program itself never sees it. This prints every signal 9 on the machine, with
 its sender:
 
-```bash
-sudo bpftrace -e 'tracepoint:signal:signal_generate /args.sig == 9/
+```console
+$ sudo bpftrace -e 'tracepoint:signal:signal_generate /args.sig == 9/
   { printf("%s (%d) killed %s (%d)\n", comm, pid, args.comm, args.pid); }'
+Attached 1 probe
+bash (14942) killed sleep (14931)
 ```
+
+Read the program like this:
+
+1. `tracepoint:signal:signal_generate` is the event: the kernel creates a signal.
+2. `/args.sig == 9/` is a filter: only if the signal is number 9.
+3. `{ printf(...) }` is what to do: print a line. `comm` and `pid` are the name and number of the **sender**, `args.comm` and `args.pid` of the receiver.
+
+Install it with `sudo apt install bpftrace`. [Tracing](/linux/17-tracing/) teaches the language.
 
 If the sender is the kernel, look for the out-of-memory killer with `sudo journalctl -k -g oom`.
 
@@ -632,7 +690,7 @@ If the sender is the kernel, look for the out-of-memory killer with `sudo journa
 | Is the signal ignored or blocked? | `SigIgn`, `SigBlk` | Use another signal, and repair the program |
 | Is there a handler that hangs? | `SigCgt`, then `strace -p PID` | Look what it waits for |
 | Is it a wrapper, and the real program is a child? | `pstree -p PID` | `exec`, or send to the group |
-| Is it PID 1 in a container? | `grep NSpid /proc/PID/status` | Handler or `--init` |
+| Is it PID 1 in a container? | `grep NSpid /proc/PID/status`. Two numbers, such as `11128 1`, mean: 11128 on the machine, 1 in the container | Handler or `--init` |
 | Does something start it again? | `systemctl status PID` | Stop the **service** |
 
 ## Worked example
@@ -643,7 +701,7 @@ If the sender is the kernel, look for the out-of-memory killer with `sudo journa
 2. **Confirm it in the log:** `journalctl -u app -n 20` shows `State 'stop-sigterm' timed out. Killing.`
 3. **Which processes are there?** `systemd-cgls -u app.service` shows only one, `python3 app.py`. So there is no wrapper.
 4. **What does it do with 15?** `grep -E 'SigIgn|SigCgt' /proc/PID/status` shows `SigCgt: ...4002`. Bit value 4000 is signal 15. So a handler exists.
-5. **Then the handler hangs.** `sudo strace -f -p PID` during the next stop ends with `connect(5, {sa_family=AF_INET, sin_port=htons(5432), ...`. It tries to reach a database.
+5. **Then the handler hangs.** `sudo strace -f -p PID` during the next stop ends with `connect(5, {sa_family=AF_INET, sin_port=htons(5432), ...`. `connect` opens a network connection, `AF_INET` means IPv4, and 5432 is the port. This is the usual port of the database PostgreSQL.
 6. **Cause:** the handler saves its state in the database, and the database was stopped first.
 7. **Repair:** the unit needs `After=postgresql.service`. systemd stops services in the reverse order, so the database now stops last. The handler also gets a time limit for the connection.
 

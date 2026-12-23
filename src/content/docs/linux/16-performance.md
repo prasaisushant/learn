@@ -80,7 +80,13 @@ These commands answer it in about a minute:
 
 **The two numbers at the end** are the same in most of these tools: the pause in seconds, and how many reports. `vmstat 1 5` means "every second, five times". Without the second number, it runs until Ctrl+C. The **first** report of `vmstat` and `iostat` is the average since the start of the machine, so ignore it.
 
-`mpstat`, `pidstat`, `iostat` and `sar` are in the package `sysstat`.
+Install the tools **before** you need them. On a server with a problem, you may not be able to:
+
+| Tools | Ubuntu | Red Hat |
+| --- | --- | --- |
+| `mpstat`, `pidstat`, `iostat`, `sar` | `sysstat` | `sysstat` |
+| `perf` | `linux-perf` | `perf` |
+| `bpftrace` | `bpftrace` | `bpftrace` |
 
 ### vmstat: every column
 
@@ -190,7 +196,7 @@ Device            r/s     rkB/s   rrqm/s  %rrqm r_await rareq-sz     w/s     wkB
 vda              0.00      0.00     0.00   0.00    0.00     0.00  513.00   4796.00   687.00  57.25    1.03     9.35    1.00      4.00     0.00   0.00    1.00     4.00  341.00    0.83    0.81  54.50
 ```
 
-`-x` shows all columns, and `-z` leaves out disks without work. It looks frightening, but it is the same five columns three times:
+`-x` shows all columns, and `-z` leaves out disks without work. It looks frightening, but it is the same six columns three times (read, write, discard), and two columns for flush:
 
 | First letter | Kind of operation |
 | --- | --- |
@@ -319,9 +325,17 @@ $ nstat -az TcpRetransSegs
 TcpRetransSegs                  0                  0.0
 ```
 
-The name, how many since the last call of `nstat`, and the rate per second. `-a` shows the total since the start of the machine, and `-z` also shows zeros. More than about 1% of all sent segments (`TcpOutSegs`) is bad.
+The columns are the name, the number, and the rate per second. With `-a`, the number is the total **since the start of the machine**. Without `-a`, it is only what was added since you last called `nstat`. `-z` also shows zeros.
 
-`ss -ti` shows the same for each connection:
+How bad is a number? Compare it with everything that was sent:
+
+```bash
+nstat -az TcpRetransSegs TcpOutSegs
+```
+
+Divide the first by the second. 200 repeated out of 100,000 sent are 0.2%, and this is fine. More than about 1% is bad. If the problem is happening now, do not use `-a`: call `nstat` once, wait 10 seconds, and call it again.
+
+`ss -ti` shows the same for each connection. `-i` adds the internal values of TCP, `-o` the timers, and `-n` prints numbers:
 
 ```console
 $ ss -tino state established
@@ -336,6 +350,9 @@ $ ss -tino state established
 | `rto` | After so many ms without an answer, send again |
 | `mss` | Largest piece in bytes |
 | `cwnd` | How many pieces may be on the way at once. After a loss it becomes smaller |
+| `timer:(keepalive,118min,0)` | A clock is running: its kind, the time left, and how often it has already ended without an answer. `keepalive` asks "are you still there?" on a quiet connection. `on` waits for a confirmation, and it is a bad sign if its last number grows |
+| `cubic` | The method that decides how fast to send. `cubic` is the default, and `bbr` is another one |
+| `bytes_sent`, `bytes_acked` | Sent, and confirmed by the other side. The difference is still on the way |
 | `retrans:0/5` | Repeated now / in total. The field is missing if there were none |
 
 `ip -s link` shows `errors` and `dropped` of a card. They should not grow.
@@ -364,6 +381,8 @@ Each service has its own files. So you can ask who suffers most. `sort -t '=' -k
 ```bash
 grep -H some /sys/fs/cgroup/system.slice/*/io.pressure | sort -t '=' -k2 -rn | head
 ```
+
+`-H` prints the name of the file before each line. Without it, you would not see which service a number belongs to.
 
 Pressure is a better alarm than "CPU above 90%".
 
@@ -425,6 +444,11 @@ $ sudo perf report --stdio --no-children -g none
 | `-g` | Also note who called the function |
 | `-p PID` | Only this process. `-a` is the whole machine |
 | `-- sleep 6` | For 6 seconds |
+| `report --stdio` | Print text. Without it, an interactive screen opens |
+| `--no-children` | Count only the time in the function **itself**. Without it, a function also gets the time of all functions that it called |
+| `-g none` | Do not print who called whom |
+
+The line `Samples: 599 of event 'task-clock:ppp'` says how many times `perf` looked, and which clock woke it up.
 
 | Column | Meaning |
 | --- | --- |
@@ -435,7 +459,45 @@ $ sudo perf report --stdio --no-children -g none
 
 599 samples in 6 seconds at 99 per second: the process was busy the whole time. 65% of them are in `_PyEval_EvalFrameDefault`. This function of Python runs Python code. So the time is in the script itself, and not in the kernel or a library.
 
-`sudo perf top` shows it live. Hexadecimal numbers in place of names mean that the program has no symbols. A **flame graph** draws the same data as a picture: the wider a box, the more time. In virtual machines the hardware counters may be missing, and perf then uses a timer.
+`sudo perf top` shows it live. Hexadecimal numbers in place of names mean that the program has no symbols. In virtual machines the hardware counters of the CPU may be missing. Then `perf` uses a timer, as here.
+
+**Who calls the busy function?** This is what `-g` recorded. We ran a small Python program in which `outer()` calls `inner()` many times, and printed the report with the callers:
+
+```console
+$ sudo perf record -F 99 -g -- python3 -X perf /tmp/pp.py
+$ sudo perf report --stdio --no-children -g caller
+    61.59%  python3  python3.14            [.] _PyEval_EvalFrameDefault
+            |
+            ---_start
+               __libc_start_main
+               ...
+                --61.36%--Py_RunMain
+                          ...
+                          py::<module>:/tmp/pp.py
+                          ...
+                          py::outer:/tmp/pp.py
+                          ...
+                          py::inner:/tmp/pp.py
+                          _PyEval_EvalFrameDefault
+                          |
+                          |--54.33%--0x6e50c9
+                          |          |--53.63%--py::inner.<locals>.<genexpr>:/tmp/pp.py
+                          ...
+```
+
+The first line is the busy function, as before. Below it stands the way that led there, from the start of the program (`_start`) to the busy place. `-g caller` chooses this direction. A number such as `53.63%` is the share of the samples that took this way.
+
+Leave out everything that belongs to Python itself, and read only the lines with `py::`: the file `pp.py` called `outer`, this one called `inner`, and the time is spent in the calculation inside `inner` (`<genexpr>`). Now you know which line of **your** code to look at. `python3 -X perf` tells Python to show these names. Compiled programs need symbols for it, which are often in packages with `-dbgsym` in the name.
+
+**A flame graph** draws the same data as a picture. Each box is a function, and the box below it is its caller. **The wider a box, the more CPU time.** Look for wide boxes at the top. The scripts for it are free:
+
+```bash
+git clone https://github.com/brendangregg/FlameGraph
+sudo perf record -F 99 -a -g -- sleep 30
+sudo perf script | ./FlameGraph/stackcollapse-perf.pl | ./FlameGraph/flamegraph.pl > cpu.svg
+```
+
+`perf script` prints every sample as text. The first script counts equal ones, and the second draws the picture. Open `cpu.svg` in a browser and click on a box to enlarge it.
 
 ### Waiting is invisible in a CPU profile
 
@@ -447,7 +509,7 @@ the CPU is idle, and the profile shows nothing special.
 | Does the process use the CPU or wait? | `pidstat -p PID 1`. Low `%CPU` with slow answers means that it waits |
 | What does each thread wait for? | `sudo cat /proc/PID/task/*/wchan`, or `ps -Lo tid,stat,wchan:30 -p PID` |
 | Which system call takes long? | `sudo strace -f -T -p PID`. `-T` prints the time of each call |
-| How long do the calls take in total? | `sudo strace -c -f -p PID`, stop with Ctrl+C |
+| How long do the calls take in total, with waiting? | `sudo strace -c -w -f -p PID`, stop with Ctrl+C |
 
 ```console
 $ sudo timeout 5 strace -c -f -p 1142
@@ -528,7 +590,7 @@ sar -d -s 02:00:00 -e 04:00:00               # disks between 2 and 4 o'clock
 3. **Disk.** `iostat -xz 1 3`: `w_await` is 45 ms, and normal is 1 ms. `wkB/s` is 180,000. The disk answers slowly, because it has very much to write.
 4. **Who?** `sudo pidstat -d 1 3`: a backup process writes 180 MB/s.
 5. **Prove it.** Pause the backup with `kill -STOP PID`. If the latency returns to normal, the cause is proven and not only likely. Continue it with `kill -CONT`.
-6. **Fix.** Limit the backup (`IOReadBandwidthMax=` and `IOWriteBandwidthMax=` in its unit), or move it to another time or disk.
+6. **Fix.** Limit the backup, or move it to another time or disk. For a limit, write `IOWriteBandwidthMax=/dev/vda 20M` below `[Service]` in its unit. You must name the device and the limit. The kernel then shows it in the file `io.max` of the [control group](/linux/15-cgroups/). Measure again afterwards, because writes through the page cache are not always slowed down. `IOWeight=10` is another way.
 
 Write down: "Writes took 45 ms because the backup used all disk throughput. With the
 backup paused, API latency was 52 ms."

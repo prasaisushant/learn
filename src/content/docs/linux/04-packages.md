@@ -45,7 +45,7 @@ flowchart LR
   K --> DB[(dpkg database)]
 ```
 
-`apt update` refreshes the lists and installs nothing. `apt upgrade` installs.
+`apt update` refreshes the lists and installs nothing. `apt upgrade` installs the newest versions **inside the same Ubuntu release**. To move to the next release, for example from 24.04 to 26.04, there is another command: `sudo do-release-upgrade`. Make a backup or a snapshot first.
 
 ## In depth
 
@@ -78,6 +78,48 @@ In plain words, `apt` is like an app store for the whole system. It knows a cata
 | Search, show details | `apt search WORD`, `apt show NAME` |
 | What could be upgraded? | `apt list --upgradable` |
 | Only show what would happen | `apt-get -s upgrade` |
+
+**What `apt update` prints.** One line for each catalogue:
+
+```console
+$ sudo apt-get update
+Get:10 http://archive.ubuntu.com/ubuntu resolute-updates/universe amd64 Components [209 kB]
+Get:11 http://archive.ubuntu.com/ubuntu resolute-backports/universe amd64 Components [1060 B]
+Fetched 2746 kB in 11s (250 kB/s)
+Reading package lists...
+```
+
+| Word | Meaning |
+| --- | --- |
+| `Get` | There is a new catalogue, and it was loaded |
+| `Hit` | Nothing new since the last time |
+| `Ign` | Not there, but not needed |
+| `Err` | Failed. **Read this line.** The list of this source is now old |
+
+**What `apt install` prints** (shortened):
+
+```console
+$ sudo apt install -y tree
+Fetched 53.5 kB in 1s (68.1 kB/s)
+Selecting previously unselected package tree.
+Preparing to unpack .../tree_2.3.1-1_amd64.deb ...
+Unpacking tree (2.3.1-1) ...
+Setting up tree (2.3.1-1) ...
+Processing triggers for man-db (2.13.1-1build1) ...
+...
+No services need to be restarted.
+```
+
+`Unpacking` copies the files, and `Setting up` runs the configuration. If an installation breaks, look which of the two words was last. **Triggers** are work for other packages, here the list of manual pages. The end says whether a running service still uses old files and should be restarted. A summary such as `0 upgraded, 0 newly installed, 0 to remove and 9 not upgraded` tells you what changes: read the number before **to remove** each time, before you say yes.
+
+**How does `autoremove` know that nobody needs a package?** apt marks each package. What you install by name is **manual**. What came only as a dependency is **automatic**. When no manual package needs an automatic one any more, it may go.
+
+```console
+$ apt-mark showmanual tree
+tree
+```
+
+`apt-mark showmanual` lists all manual packages. If `autoremove` wants to delete something that you need, protect it: `sudo apt-mark manual NAME`.
 
 **`update` and `upgrade` are different.** `update` only loads the new catalogue and changes no program. `upgrade` installs. If you forget `update`, apt works with an old catalogue, and you get "404 Not Found", because the old file is no longer on the server.
 
@@ -114,7 +156,13 @@ Signed-By: /etc/apt/keyrings/example.asc
 
 Older files (`sources.list`) write the same in one line: `deb [signed-by=/etc/apt/keyrings/example.asc] https://packages.example.com/apt stable main`.
 
-**Why you can trust a download.** It is a chain:
+**Why you can trust a download.** Three words first:
+
+- A **checksum** is a short code that is calculated from a file. If one byte of the file changes, the code is different.
+- A **signature** is made with a **private key**, which only the maker has. Everybody can check it with the matching **public key**.
+- A **fingerprint** is a short form of a key, so that people can compare two keys.
+
+Together they make a chain:
 
 1. The maker signs the file `Release` with a private key. You have the public key.
 2. `Release` contains checksums of the catalogues.
@@ -189,6 +237,8 @@ $ ls /etc/hello-lab*
 /etc/hello-lab.conf.dpkg-dist
 ```
 
+`-o` sets one option of apt for this run only. `Dpkg::Options::=...` means "give this on to dpkg".
+
 `--force-confold` keeps the old one, and `--force-confnew` takes the new one. Your file stays here, and the new one is saved for you to compare: `diff -u /etc/hello-lab.conf /etc/hello-lab.conf.dpkg-dist`. After a large upgrade, search for such files, because they may contain new settings that you need:
 
 ```bash
@@ -229,7 +279,7 @@ The candidate has the highest priority. Between equal priorities, the highest ve
 | 100 | The installed version, and sources such as `backports` |
 | Below 0 | Never install |
 | 990 | A source that you prefer with `APT::Default-Release` |
-| Above 1000 | Install it even if it is **older** than what you have |
+| 1000 or more | Install it even if it is **older** than what you have |
 
 **Hold and pin:**
 
@@ -245,6 +295,13 @@ Package: nginx*
 Pin: origin packages.example.com
 Pin-Priority: 900
 ```
+
+Read it as two rules. Each one has three lines: `Package` says which packages, where `*` means any text. `Pin: origin` says from which server. `Pin-Priority` gives the number.
+
+1. All packages from this source get 100. Ubuntu's own packages have 500, so Ubuntu wins.
+2. Packages whose name begins with `nginx` get 900 from this source. That is more than 500, so here the source wins.
+
+Any number between the ones in the table works as well: only which one is **higher** counts, and whether it is below 0 or at least 1000.
 
 ### Go back to an older version
 
@@ -295,6 +352,7 @@ End-Date: 2026-12-22  06:07:28
 
 ```console
 $ tail -3 /var/log/dpkg.log
+2026-12-23 03:15:54 trigproc man-db:amd64 2.13.1-1build1 <none>
 2026-12-23 03:15:54 status half-configured man-db:amd64 2.13.1-1build1
 2026-12-23 03:16:03 status installed man-db:amd64 2.13.1-1build1
 ```
@@ -396,8 +454,16 @@ Reverse Depends:
 
 ### Shared libraries
 
-Most programs use code from separate files, the **shared libraries**. `ldd` shows which ones a program needs:
+Most programs use code from separate files, the **shared libraries**. `ldd` shows which ones a program needs, and where they were found:
 
+```console
+$ ldd /usr/bin/curl | head -3
+	linux-vdso.so.1 (0x00007a66a9ccc000)
+	libcurl.so.4 => /usr/lib/x86_64-linux-gnu/libcurl.so.4 (0x00007a66a9b76000)
+	libz.so.1 => /usr/lib/x86_64-linux-gnu/libz.so.1 (0x00007a66a9b58000)
+```
+
+If one is missing, the line says `not found`. The other direction: `ldconfig -p` prints the list of all libraries that the system knows:
 ```console
 $ ldconfig -p | grep libcurl
 	libcurl.so.4 (libc6,x86-64) => /usr/lib/x86_64-linux-gnu/libcurl.so.4
@@ -426,13 +492,48 @@ apt-cache policy NAME
 2. The third step writes the text from [Sources](#sources-where-packages-come-from), with `Signed-By`.
 3. `apt-cache policy` shows from which source the package comes. This is important when Ubuntu has a package with the same name.
 
-Old guides use `apt-key add`. Such a key was trusted for **all** sources. The command does not exist any more.
+**Why `Signed-By`, and not a key for everything?** Old guides use `apt-key add`, or copy the key into `/etc/apt/trusted.gpg.d/`. A key there is trusted for **all** sources. The owner of that key, or a thief, could then sign a false `openssl`, and your machine would accept it as if it came from Ubuntu. With `Signed-By`, the key is good only for its own source. `apt-key` does not exist any more, but the directory still does.
+
+**What a signature does not protect against.** It proves who made the package and that nobody changed it on the way. It does not prove that the package is good. If the vendor itself is attacked, or makes a mistake, the signature is still correct. And the scripts in a package run as root. So add only sources that you really need.
 
 ### Programs that are not from a package
 
 - Software that you build or copy yourself belongs in `/usr/local` or `/opt`. `/usr/bin` belongs to the packages. `/usr/local/bin` comes first in the `PATH`.
 - `update-alternatives` decides between several programs for the same job. `update-alternatives --display editor` shows the choice, and `sudo update-alternatives --config editor` changes it.
 - For Python, use a virtual environment (`python3 -m venv DIR`). `pip` refuses to change the system Python with "externally-managed-environment", because Ubuntu's own tools need it.
+
+#### Build a program from its source
+
+Sometimes there is no package. Then you get the source, the text that programmers write, and turn it into a program. For the classic kind of project, there are three commands. In plain words: `configure` looks which tools and ingredients are in your kitchen and writes the recipe, `make` cooks, and `make install` carries the food to the table.
+
+First the tools: `sudo apt install build-essential` brings the compiler `gcc` and `make`. We take the small program `hello`:
+
+```console
+$ curl -fsSO http://archive.ubuntu.com/ubuntu/pool/main/h/hello/hello_2.10.orig.tar.gz
+$ tar -xzf hello_2.10.orig.tar.gz
+$ cd hello-2.10
+$ ./configure
+...
+config.status: creating po/Makefile
+$ make
+$ ./hello
+Hello, world!
+$ sudo make install
+$ type -a hello
+hello is /usr/local/bin/hello
+$ dpkg -S /usr/local/bin/hello
+dpkg-query: no path found matching pattern /usr/local/bin/hello
+```
+
+| Step | What it does |
+| --- | --- |
+| `./configure` | A script in the source. It checks your system: is there a compiler, are the needed libraries there? Then it writes the file `Makefile`. If something is missing, it stops and names it. Often you need the `-dev` package of a library |
+| `make` | Reads the `Makefile` and compiles. The result is still only in this directory. No root needed |
+| `sudo make install` | Copies the files to their places. The default is `/usr/local`: programs in `/usr/local/bin`, manual pages and data in `/usr/local/share`. `./configure --prefix=/opt/hello` chooses another place |
+
+**What you lose.** The last command shows it: `dpkg` does not know this file. So `apt` never updates the program, and no security fix arrives by itself. There is no list of its files. Some projects have `sudo make uninstall`, but you need the same source directory for it. So keep the source, write down the version and the options, and use a package whenever there is one. `--prefix=/opt/NAME` helps: everything is in one directory, and you can delete it.
+
+Other projects use `cmake` or `meson` in place of `configure`. The three ideas are the same. Read `README` or `INSTALL` first, and never run `configure` or `make` as root.
 
 ### Red Hat systems
 
@@ -443,7 +544,7 @@ RHEL, AlmaLinux, Rocky, Fedora and Amazon Linux use `.rpm` files and the command
 **Problem:** `curl` behaves strangely on one server. Was it changed?
 
 1. Which file runs? `type -a curl`. An extra copy in `/usr/local/bin` comes first in `PATH` and does not belong to a package.
-2. Who owns it? `dpkg -S "$(command -v curl)"`. "No path found" means that apt did not install it.
+2. Who owns it? `dpkg -S "$(command -v curl)"`. (`command -v` prints the path of the program that would run.) "No path found" means that apt did not install it.
 3. Is the packaged file intact? `dpkg -V curl`. No output means yes.
 4. What changed recently? `grep -A4 curl /var/log/apt/history.log`.
 
@@ -564,8 +665,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - 100
 - 500
 - 990
-+ Above 1000
-! Lower priorities never replace an installed newer version.
++ 1000
+! From 1000 on, the pinned version is installed even if it is older. Lower priorities never replace an installed newer version.
 
 ? What is left after `apt remove nginx`?
 - Nothing

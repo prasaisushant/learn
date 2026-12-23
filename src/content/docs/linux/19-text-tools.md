@@ -96,6 +96,18 @@ $ find . -name '*.conf' -o -name '*.csv'
 ./data/servers.csv
 ```
 
+**A trap with "or".** `-exec` and `-delete` belong only to the condition directly before them:
+
+```console
+$ find . -name '*.tmp' -o -name '*.bak' -print
+./b.bak
+$ find . \( -name '*.tmp' -o -name '*.bak' \) -print
+./b.bak
+./a.tmp
+```
+
+The first command reads as "`.tmp`, or (`.bak` and print)", so it prints one file only. Brackets keep the two names together. The shell also uses brackets, so write a backslash before each, and spaces around them. With `-delete`, the first form would leave files behind.
+
 #### Do something with each file
 
 `-exec` runs a command. `{}` stands for the file name, and `+` marks the end:
@@ -128,7 +140,7 @@ right.
 | `-newer FILE` | Changed later than this file |
 | `-path ./cache -prune -o -type f -print` | Does not go into `./cache`. Read it as "if it is `./cache`, cut it off, or else print files" |
 | `-xdev` | Stays on this filesystem |
-| `-printf '%s %TY-%Tm-%Td %p\n'` | Prints size, date and path, and nothing else |
+| `-printf '%s %TY-%Tm-%Td %p\n'` | Prints only what you ask for: `%s` size in bytes, `%TY` `%Tm` `%Td` year, month and day of the last change, `%p` path, `\n` new line |
 
 The biggest files of a disk: `sudo find / -xdev -type f -printf '%s %p\n' | sort -rn | head`.
 
@@ -161,6 +173,7 @@ $ grep -i error logs/app.log
 | `-l` | Prints only the names of files that match |
 | `-w` | Whole words only: `port`, but not `db_port` |
 | `-o` | Prints only the matching part |
+| `-m 20` | Stops after 20 matches |
 | `-A 3`, `-B 3`, `-C 3` | Also 3 lines after, before, or around the match |
 | `-F` | The pattern is plain text, without special characters |
 | `-E` | Extended patterns, see below |
@@ -328,6 +341,8 @@ $ awk -F, 'NR > 1 {sum += $3} END {print sum}' data/servers.csv
 46
 ```
 
+`sum += $3` means `sum = sum + $3`: add column 3 to what you have. In the same way, `n++` adds one.
+
 **Sums for each name.** This is the most useful awk program. The file `c` has names and numbers:
 
 ```console
@@ -384,7 +399,18 @@ web1,web,4,berlin
 web2,web,8,paris
 ```
 
-`-t,` sets the separator, and `-k3` sorts by column 3.
+`-t,` sets the separator, and `-n` compares numbers. `-k3` means "from column 3 **to the end of the line**". For column 3 only, write `-k3,3`. You need this form to sort by two columns:
+
+```console
+$ sort -t, -k2,2 -k3,3n s.csv
+cache2,cache,2
+cache1,cache,8
+db1,db,16
+web2,web,2
+web1,web,4
+```
+
+First by column 2 as text, and inside each group by column 3 as a number (`n`).
 
 | Command | What it does |
 | --- | --- |
@@ -539,6 +565,8 @@ sent 93 bytes  received 30 bytes  82.00 bytes/sec
 total size is 4  speedup is 0.03 (DRY RUN)
 ```
 
+`-a` keeps permissions, times and links, `-v` prints each file, `-i` adds the code in front, and `-n` only pretends. `sending incremental file list` just says that the work begins. The last lines count the bytes that went over the network.
+
 | Part | Meaning |
 | --- | --- |
 | `*deleting` | This file would be deleted in the target |
@@ -550,14 +578,14 @@ total size is 4  speedup is 0.03 (DRY RUN)
 
 `-a` stands for "archive": with subdirectories, links, permissions, times, owner and group. `-z` compresses on the way, `-P` shows the progress and continues a broken transfer, and `--exclude '*.tmp'` leaves files out.
 
-**curl** requests a web address:
+**curl** requests a web address. You need four words for it. A **client** (curl or a browser) asks, and a **server** answers. In `http://127.0.0.1:8077/t`, `127.0.0.1` is the machine, `8077` is the **port**, the number of one service on this machine, and `/t` is the path of what you want. **Headers** are lines `Name: value` that come before the content, for example its type and size.
 
 | Command | What it does |
 | --- | --- |
 | `curl URL` | Prints the content |
 | `curl -I URL` | Prints only the headers |
 | `curl -v URL` | Shows the connection in detail |
-| `curl -fsSL -o FILE URL` | Downloads to a file, follows redirects, and fails on an HTTP error |
+| `curl -fsSL -o FILE URL` | Downloads to a file. `-f` fails on an HTTP error, `-s` shows no progress, `-S` still shows errors, `-L` follows a redirect, `-o` names the file |
 
 `curl -v` shows the whole conversation (shortened):
 
@@ -595,7 +623,17 @@ database2 10.0.0.22 down
 
 More options: `-X POST -d 'a=1'` sends data, `-H 'Name: value'` adds a header, `-u USER` logs in, and `-k` ignores a wrong certificate. Use `-k` only for a test.
 
-**jq** reads JSON, which most APIs return:
+**jq** reads JSON, a text form for data that most APIs (programs that answer other programs) return. `[ ]` is a list, `{ }` is an object, and an object has fields with a name and a value:
+
+```json
+[
+  {"name": "mia", "role": "admin", "active": true},
+  {"name": "leo", "role": "user", "active": false},
+  {"name": "sam", "role": "user", "active": true}
+]
+```
+
+This is `data/users.json`: a list with three objects.
 
 ```console
 $ jq -r '.[].name' data/users.json
@@ -607,8 +645,13 @@ mia
 sam
 ```
 
-`.[]` means each item in the list, `.name` is a field, and `-r` prints plain text without
-quotes. Install it with `sudo apt install jq` if it is missing.
+Read the second one from left to right. The `|` inside the quotes is a pipe of `jq`, not of the shell:
+
+1. `.[]` takes each object out of the list, one after the other.
+2. `select(.active)` lets only those through whose field `active` is `true`.
+3. `.name` prints this field of what is left.
+
+`-r` prints plain text without quotes. `jq length FILE` counts the items in a list, here `3`. `jq .` prints any JSON nicely. Install it with `sudo apt install jq` if it is missing.
 
 ## Worked example
 

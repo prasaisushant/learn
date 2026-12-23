@@ -27,8 +27,17 @@ After this page you can:
 
 ## Prerequisites
 
-None. If a command is new to you, copy it and read the explanation below it. The page
-[The shell](/linux/01-shell/) teaches the commands themselves.
+None. Read this page for the ideas. It uses some commands that the next page, [The shell](/linux/01-shell/), teaches in depth. If you are new, read only the text now, and come back for the lab and the exercises after that page. You need these words:
+
+| You see | It means |
+| --- | --- |
+| **root** | The administrator account. It may do almost everything |
+| `sudo COMMAND` | Run this one command as root |
+| `A \| B` | Give the output of A to B as input |
+| `> FILE` | Write the output into a file. `/dev/null` is a file that throws everything away |
+| `2>&1` | Treat error messages like normal output |
+| `head -4 FILE` | Show the first 4 lines |
+| `cat FILE` | Show a file |
 
 ## Mental model
 
@@ -85,14 +94,13 @@ VERSION_ID="26.04"
 VERSION="26.04.1 LTS (Resolute Raccoon)"
 ```
 
-The first command shows the kernel. The second shows the operating system around it.
+The first command shows the kernel. `-s` prints its name, `-r` its release (`7.0.0-48-generic`), and `-m` the type of the CPU (`x86_64`, also called amd64; ARM servers show `aarch64`). The second command shows the operating system around it.
 
 The CPU has two modes. In **kernel mode**, every instruction is allowed. In **user mode**, a program
 cannot touch the hardware or the memory of another program. If it tries, the CPU stops it and tells the
 kernel. That is why a crashing program does not take the whole machine with it.
 
-Root is **not** kernel mode. A program of root still runs in user mode and still has to ask. The kernel
-only says "yes" more often.
+**root**, the administrator account, is **not** kernel mode. A program of root still runs in user mode and still has to ask. The kernel only says "yes" more often.
 
 ### Watch a program ask
 
@@ -119,6 +127,30 @@ $ strace -c ls / 2>&1 >/dev/null | head -6
  15.41    0.005198         324        16           read
   9.64    0.003250         270        12         1 openat
 ```
+
+`strace` writes its report as error output, so that it does not mix with the output of `ls`. The part `2>&1 >/dev/null` sends the report on to `head` and throws the list of files away.
+
+| Column | Meaning |
+| --- | --- |
+| `% time`, `seconds` | The share and the amount of time that the kernel worked for this call |
+| `usecs/call` | The average for one call, in microseconds |
+| `calls` | How often it was called |
+| `errors` | How many of these calls failed. Empty means none |
+| `syscall` | The name of the call |
+
+One failed `openat` is normal. The program looked for an optional file, such as a translation, and it was not there.
+
+To see only one kind of call, name it with `-e trace=`:
+
+```console
+$ strace -e trace=openat cat /etc/hostname
+...
+openat(AT_FDCWD, "/usr/share/coreutils/locales/cat/en-US.ftl", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory)
+openat(AT_FDCWD, "/etc/hostname", O_RDONLY|O_CLOEXEC) = 3
+lab
+```
+
+The first line is such an optional file. In the second, the kernel opened the file and gave it the number 3.
 
 These calls are the ones to know:
 
@@ -149,6 +181,8 @@ $ ldd /usr/bin/ls
 	/lib64/ld-linux-x86-64.so.2 (0x00007c209782d000)
 ```
 
+The number in brackets is the place in memory where the library was put. It changes at each start. Two lines are special: `linux-vdso.so.1` has no path, because the kernel itself provides it, and `ld-linux-x86-64.so.2` is the loader, which finds all the others.
+
 (Some lines are left out.) Read a line as "I need the name on the left, and it was found at the path on
 the right". Do not run `ldd` on a program that you do not trust, because it can start parts of it.
 
@@ -164,9 +198,10 @@ flowchart LR
 
 The loader searches these places, in this order:
 
-1. A path that was written into the program when it was built (`RUNPATH`). Before that comes `LD_LIBRARY_PATH`, a variable that you can set for a test.
-2. The cache `/etc/ld.so.cache`. The command `ldconfig` builds it from the directories in `/etc/ld.so.conf.d/`.
-3. The standard directories `/lib` and `/usr/lib`.
+1. `LD_LIBRARY_PATH`, a variable that you can set for a test. It is normally empty.
+2. A path that was written into the program when it was built (`RUNPATH`).
+3. The cache `/etc/ld.so.cache`. The command `ldconfig` builds it from the directories in `/etc/ld.so.conf.d/`.
+4. The standard directories `/lib` and `/usr/lib`.
 
 **When a library is missing**, the program stops before its first line:
 
@@ -278,6 +313,22 @@ answer at that moment.
 | `/proc/sys/` | Settings of the kernel. `sysctl` reads and changes them |
 | `/sys/block/`, `/sys/class/net/` | Disks and network cards, with their settings |
 
+**Both are not on any disk.** In plain words: `/proc` and `/sys` are like the display of a car. The speed is not stored anywhere. It is measured when you look.
+
+```console
+$ ls -l /proc/meminfo
+-r--r--r-- 1 root root 0 Dec 23 03:39 /proc/meminfo
+$ wc -c /proc/meminfo
+1674 /proc/meminfo
+```
+
+`ls` says size 0, and still there are 1674 bytes to read. When a program opens the file, the kernel writes the text at that moment, from its own memory.
+
+The two have different jobs:
+
+- **`/proc`** is about **processes**, and about the state and settings of the kernel.
+- **`/sys`** is about **devices**: one directory for each device, driver and bus, and one file for each value. `cat /sys/class/net/lo/mtu` prints `65536`, and nothing else. Some files can be written, and this changes the device at once.
+
 `free`, `ps`, `top` and `lscpu` only read these files and print them nicely. If a tool is missing in a
 container, read the file yourself:
 
@@ -297,16 +348,71 @@ What happens when a disk is attached?
 3. The kernel creates `/dev/vdb` and reports the event.
 4. **udev**, a program in user space, applies rules. It sets the owner and creates links with stable names in `/dev/disk/by-id/` and `/dev/disk/by-uuid/`.
 
+See which driver a device uses:
+
+```console
+$ lspci -k
+...
+00:03.0 Ethernet controller: Red Hat, Inc. Virtio network device
+	Subsystem: Red Hat, Inc. Device 0001
+	Kernel driver in use: virtio-pci
+	Kernel modules: virtio_pci
+```
+
+`00:03.0` is the place on the bus. `-k` adds the lines about the kernel: the driver that works now, and the modules that could do it. If `Kernel driver in use` is missing, nobody drives this device.
+
+```console
+$ lsmod | head -3
+Module                  Size  Used by
+ppdev                  24576  0
+qrtr                   53248  2
+```
+
+`lsmod` lists the loaded modules: name, size in bytes, and how many users it has. [Kernel modules](/linux/17-tracing/#kernel-modules) are explained later.
+
+Three commands watch the moment when a device comes:
+
 ```bash
-lsmod                               # loaded modules
-lspci -k                            # devices with the driver that they use
-udevadm info -q property /dev/vda   # what udev knows about a device
-sudo udevadm monitor                # watch events, then attach a device
-sudo dmesg -w                       # what the kernel says at the same moment
+sudo udevadm monitor                # events: KERNEL when the kernel reports, UDEV after the rules ran
+sudo dmesg -w                       # what the kernel says. -w waits for new lines
+udevadm info -q property /dev/vda   # what udev knows about a device. -q property prints NAME=value lines
 ```
 
 If a device does not appear, find the step that failed. Does `dmesg` show nothing? Then the kernel does
 not see it. Does `lspci -k` show no driver? Then a module is missing.
+
+#### Write your own udev rule
+
+Why? A name such as `/dev/sdb` can change at the next boot. A program that needs one certain device, such as a USB serial adapter or a backup disk, wants a name that never changes. You may also want to give a group access to a device.
+
+1. **Find something that identifies the device.** `udevadm info -a` (attribute walk) prints the attributes in the form that a rule needs:
+
+   ```console
+   $ udevadm info -a /dev/vda
+     looking at device '/devices/pci0000:00/0000:00:04.0/virtio1/block/vda':
+       KERNEL=="vda"
+       SUBSYSTEM=="block"
+       ATTR{cache_type}=="write back"
+   ...
+   ```
+
+2. **Write the rule** in `/etc/udev/rules.d/`, on one line:
+
+   ```text
+   # /etc/udev/rules.d/99-lab.rules
+   SUBSYSTEM=="block", KERNEL=="vda", SYMLINK+="lab-disk"
+   ```
+
+3. **Load the rules and run them** for the devices that are already there:
+
+   ```console
+   $ sudo udevadm control --reload
+   $ sudo udevadm trigger --name-match=/dev/vda
+   $ ls -l /dev/lab-disk
+   lrwxrwxrwx 1 root root 3 Dec 23 03:48 /dev/lab-disk -> vda
+   ```
+
+`==` compares: the rule applies only if all comparisons fit. `=` and `+=` do something: `SYMLINK+=` adds a link, `GROUP="dialout"` and `MODE="0660"` set the rights. For a real device, compare the serial number (`ATTRS{serial}=="..."`), because `KERNEL` is just the name that can change. Files are read in the order of their names, so `99-` comes late.
 
 ### What machine is this?
 
@@ -344,6 +450,8 @@ Socket(s):                               1
 L3 cache:                                32 MiB (2 instances)
 NUMA node(s):                            1
 ```
+
+The **cache** is very fast memory inside the CPU, and L3 is its largest and slowest level. `(2 instances)` means that there are two such caches with 32 MiB together. **NUMA** nodes are groups of CPUs with their own near memory. A normal machine has one. [Memory](/linux/23-memory/) explains more.
 
 (Shortened.) A **socket** is a chip that you can hold in your hand. It contains several **cores**, and each core really calculates. With two **threads** per core (hyper-threading), one core pretends to be two, but it has only about 20 to 30% more power. `CPU(s)` is the product: sockets × cores × threads. This is the number to compare the [load](/linux/05-processes/) with.
 

@@ -102,15 +102,17 @@ student:x:1000:1000::/home/student:/bin/bash
 
 **`/etc/group`** has four fields: name, password (`x`), number, and the extra members: `dev:x:1002:mia,ben`.
 
-**`/etc/shadow`** holds the password hashes, and only root can read it. A `!` or `*` there means that no password works. The login with an SSH key can still work.
+**`/etc/shadow`** holds the password hashes, and only root can read it. A **hash** is a code that is calculated from the password. It cannot be calculated back. At login, the system calculates it again from what you type and compares. A `!` or `*` there means that no password works. The login with an SSH key can still work.
 
 | Task | Command |
 | --- | --- |
 | Show IDs and groups | `id mia` |
 | Look up a user or group, also from a company directory | `getent passwd mia`, `getent group dev` |
-| Create a user with a home | `sudo useradd -m -s /bin/bash mia` |
-| Add to a group, keeping others | `sudo usermod -aG dev mia` |
-| Lock the password | `sudo passwd -l mia` |
+| Create a user | `sudo useradd -m -s /bin/bash mia`. `-m` makes the home directory, `-s` sets the shell |
+| Create a user for a service | `sudo useradd -r -s /usr/sbin/nologin app`. `-r` means system user: low number, no home, no login |
+| Create, delete a group | `sudo groupadd dev`, `sudo groupdel dev` |
+| Add to a group, keeping others | `sudo usermod -aG dev mia`. `-G` names the groups, `-a` means add |
+| Lock the password | `sudo passwd -l mia`. `-u` unlocks it |
 
 **Two traps.** Without `-a`, `usermod -G` **replaces** all extra groups. If this removes you from `sudo`, you cannot repair it. And groups are read at login: a running session does not see a new group. Log out and in, also from tmux.
 
@@ -182,6 +184,8 @@ $ chmod a=r run.sh; stat -c '%a %A' run.sh
 444 -r--r--r--
 ```
 
+`stat -c` prints only what you ask for: `%a` the mode as a number, `%A` in letters, `%n` the name, `%U` the owner, `%G` the group.
+
 1. `u+x`: the owner also gets `x`. The rest stays.
 2. `g-r,o=`: the group loses `r`, and others get nothing.
 3. `a=r`: everybody has exactly `r`.
@@ -226,6 +230,19 @@ $ ls -l /usr/bin/passwd
 $ stat -c '%a %n' /tmp
 1777 /tmp
 ```
+
+**How can `passwd` know who you are, if it runs as root?** Each process has two user numbers:
+
+- The **real** user is the person who started it.
+- The **effective** user is the one whose rights count.
+
+```console
+$ ps -o ruser,euser,cmd -C passwd
+RUSER    EUSER    CMD
+student  root     passwd
+```
+
+Normally both are the same. A set-UID program changes only the effective one. `passwd` works with the rights of root (`EUSER`), but it looks at `RUSER` to decide whose password may be changed.
 
 - **set-UID:** you want to change your password. It is in `/etc/shadow`, which only root may write. So `passwd` belongs to root and has set-UID. You start it, and it runs as root, but it only lets you change your own password. Every such program is a possible way to root, so keep the list short. Linux ignores set-UID on scripts.
 - **set-GID on a directory:** a team shares `/srv/team`. Without it, each new file gets the main group of its author, and the others cannot change it.
@@ -383,7 +400,13 @@ The first `2` is set-GID, so new files get the group `dev`. `setfacl -d` sets th
 new files in the directory start with this entry, whatever the umask of the person is.
 
 **Find programs with special rights.** `find -perm -4000` finds files with the set-UID bit, and
-`-2000` those with set-GID:
+`-2000` those with set-GID. The sign in front matters:
+
+| You write | Finds |
+| --- | --- |
+| `-perm 4000` | Files with **exactly** this mode, and no `r`, `w`, `x` at all. This is nearly never what you want |
+| `-perm -4000` | Files that have **all** these bits, and maybe others |
+| `-perm /6000` | Files that have **any** of these bits: set-UID or set-GID |
 
 ```bash
 sudo find / -xdev -perm -4000 -type f
@@ -434,6 +457,10 @@ mia      ALL=(postgres)       /usr/bin/psql
 
 `%` is a group. The second line lets mia run `sudo -u postgres psql`.
 
+- **`ALL=`** at the "where" place is the name of the machine. It is useful only if many servers share one file. With one file per server, write `ALL`.
+- **`(ALL:ALL)`** is user and group: "as any user and with any group". This is the line that gives a person full rights.
+- The rules are read from top to bottom, and **the last one that fits wins**.
+
 | Command | Does |
 | --- | --- |
 | `sudo -u postgres psql` | Runs a command as another user |
@@ -451,16 +478,16 @@ mia      ALL=(postgres)       /usr/bin/psql
 **Problem:** alice is in group `dev`, the file is `640 root:dev`, and she still
 gets "Permission denied".
 
-`namei -l` prints the owner and mode of every part of a path. Run as alice, or
-any user with the same access, it stops where the path breaks:
+`namei -l` prints the owner and mode of every part of a path. Run as alice, it stops where the path breaks:
 
 ```console
-$ namei -l /srv/lab-app/releases/v2/app.conf
+$ sudo -u alice namei -l /srv/lab-app/releases/v2/app.conf
 f: /srv/lab-app/releases/v2/app.conf
 drwxr-xr-x root root /
 drwxr-xr-x root root srv
 drwxr-x--- root dev  lab-app
-                      releases - Permission denied
+drwxr----- root dev  releases
+                      v2 - Permission denied
 ```
 
 Each line is one part of the path, from `/` down to the file. The columns are the same as in `ls -l`: type and permissions, owner, group, name. To reach the file, alice needs `x` on **every** directory line.
@@ -471,10 +498,10 @@ Run it with sudo to see the rest:
 $ sudo namei -l /srv/lab-app/releases/v2/app.conf
 drwxr----- root dev  releases
 drwxr-s--- root dev  v2
--rw------- root dev  app.conf
+-rw-r----- root dev  app.conf
 ```
 
-`releases` gives the group `r` but not `x`, so she cannot pass through it.
+alice can see `releases` in the list, because she may read `lab-app`. But she cannot look **into** it, so `v2` fails. The fault is in the last line that was still printed: `releases` gives the group `r` but not `x`.
 Fixing the file's own mode would not help. The smallest fix is
 `sudo chmod g+x /srv/lab-app/releases`. Then test as her:
 

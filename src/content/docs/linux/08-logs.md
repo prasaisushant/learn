@@ -270,7 +270,25 @@ Dec 23 02:10:38 lab deploy[2773]: release 42 failed
 | `-s` | Also print it on the terminal |
 | `-f FILE` | Send the lines of a file |
 
-The categories `local0` to `local7` are free for your own programs. rsyslog can sort by them.
+**Sort into an own file.** Every message has a category, the **facility**: `auth` and `authpriv` (logins), `cron`, `daemon` (services), `kern`, `mail`, `user`, and `local0` to `local7`, which are free for your own programs. rsyslog sorts by facility and level. Its rules are in `/etc/rsyslog.d/`, and `50-default.conf` there creates the usual files:
+
+```text
+auth,authpriv.*			/var/log/auth.log
+*.*;auth,authpriv.none		-/var/log/syslog
+kern.*				-/var/log/kern.log
+```
+
+On the left is `FACILITY.LEVEL`, on the right the file. The second line means "everything, but not the logins". The `-` before a file means "do not force each line to the disk at once". Your own rule needs one line:
+
+```console
+$ echo 'local0.*    /var/log/deploy.log' | sudo tee /etc/rsyslog.d/30-deploy.conf
+$ sudo systemctl restart rsyslog
+$ logger -p local0.info -t deploy "version 7 is live"
+$ sudo cat /var/log/deploy.log
+2026-12-23T04:03:38.806322+00:00 lab deploy: version 7 is live
+```
+
+Such a file grows forever, so also give it a [rotation](#rotate-text-files).
 
 **All output of a command: `systemd-cat`.** It is useful for scripts that systemd does not start:
 
@@ -450,8 +468,23 @@ A line for rsyslog:
 ```
 
 1. `*.*` is the filter `FACILITY.LEVEL`: all categories, all levels. `authpriv.*` would be only logins, and `*.err` only errors and worse.
-2. `@@` means TCP. One `@` means UDP, which loses messages when the network is busy.
+2. `@@` means TCP: the receiver confirms what arrived. One `@` means UDP: send and hope. It loses messages when the network is busy. `514` is the port, the number of the service on the other machine. [Networking](/linux/11-networking/) explains these words.
 3. `sudo rsyslogd -N1` checks the file. Then `sudo systemctl restart rsyslog`.
+
+**What if the central server is down?** With this short form, messages can get lost. The long form keeps them in a queue, on disk if necessary:
+
+```text
+*.* action(type="omfwd" target="logs.example.com" port="514" protocol="tcp"
+           queue.type="LinkedList" queue.filename="fwd" queue.maxDiskSpace="1g"
+           queue.saveOnShutdown="on" action.resumeRetryCount="-1")
+```
+
+`queue.filename` allows files in `/var/spool/rsyslog`, `queue.maxDiskSpace` limits them to 1 GB, and `resumeRetryCount="-1"` means "try again forever". The **receiver** needs two lines to listen:
+
+```text
+module(load="imtcp")
+input(type="imtcp" port="514")
+```
 
 This sends plain text. Use TLS outside of a trusted network. *(The syntax was checked with `rsyslogd -N1`. We did not run a second server.)*
 
@@ -501,9 +534,29 @@ MS Name/IP address         Stratum Poll Reach LastRx Last sample
 | `LastRx` | Seconds since the last answer |
 | `Last sample` | Difference to our clock, and the possible error after `+/-` |
 
-`^?` and `Reach` 0: no answer at all. Our lab machine cannot reach UDP port 123. On a healthy machine, one line begins with `^*`. `chronyc tracking` then shows in `System time` how far away your clock is.
+`^?` and `Reach` 0: no answer at all. Our lab machine cannot reach the time servers. On a healthy machine, one line begins with `^*`. `chronyc tracking` then shows in `System time` how far away your clock is, and in `Leap status` the word `Normal`. Ours says `Not synchronised`.
 
-Keep servers in UTC. Then no hour is missing or doubled when the clocks change: `sudo timedatectl set-timezone Etc/UTC`. Ubuntu 26.04 uses chrony. Older versions used `systemd-timesyncd`.
+**How it works.** **NTP** is the protocol for asking a time server. It uses UDP port 123. `chrony` asks several servers, throws away the ones that do not fit, and corrects the clock. Older versions of Ubuntu used `systemd-timesyncd`.
+
+**Repair it.** The servers are in files in `/etc/chrony/sources.d/`. Write your own:
+
+```bash
+echo 'server time.example.com iburst' | sudo tee /etc/chrony/sources.d/company.sources
+sudo systemctl restart chrony
+chronyc sources                 # wait a minute. Does a line begin with ^* ?
+sudo chronyc makestep           # correct a large difference now
+```
+
+`iburst` asks a few times quickly at the start. If `Reach` stays 0, a firewall blocks UDP port 123. (Ubuntu's own servers use NTS, the signed form, which also needs TCP port 4460.)
+
+**Slew or step?** There are two ways to correct a clock:
+
+- **Slew:** let the clock run a little faster or slower until it is right. In plain words: you walk faster, and you do not jump. Time never goes backwards.
+- **Step:** set it to the right time at once.
+
+A step is dangerous for running programs. If the clock jumps back 5 minutes, log lines get times in the wrong order, `make` thinks that files come from the future, databases and clusters mix up what was first, and a job can run twice. So chrony normally slews. It steps only at the start: `makestep 1 3` in `/etc/chrony/chrony.conf` means "if the difference is more than 1 second, step, but only in the first 3 corrections".
+
+Keep servers in UTC. Then no hour is missing or doubled when the clocks change: `sudo timedatectl set-timezone Etc/UTC`.
 
 ### Rotate text files
 
@@ -606,7 +659,7 @@ Enable the **timer** and not the service. The service would otherwise also run a
 | --- | --- |
 | `OnCalendar=` | At these times |
 | `OnBootSec=15min` | 15 minutes after the start of the machine |
-| `OnUnitActiveSec=1h` | One hour after the last run |
+| `OnUnitActiveSec=1h` | One hour after the last run. After a reboot there was no last run, so **write it together with `OnBootSec=`**, which starts the first one |
 | `Persistent=true` | If the machine was off at that time, run it soon after the start |
 | `RandomizedDelaySec=10min` | Wait a random time up to 10 minutes, so that 100 servers do not start at the same second |
 | `AccuracySec=1s` | How exact. The default is one minute, which saves energy |
@@ -657,6 +710,30 @@ Wed 2026-12-23 02:28:41 UTC    20min Tue 2026-12-22 14:29:59 UTC            - fw
 **If the job still runs when the timer fires again**, nothing happens. A unit can run only once at a time. If the job fails, the service is "failed", and `systemctl --failed` shows it. `OnFailure=notify.service` in the `[Unit]` part can then start another unit that
 tells you.
 
+**Report success, not only failure.** `OnFailure=` in the `[Unit]` part of the service starts another unit when the job fails:
+
+```ini
+# backup.service
+[Unit]
+OnFailure=notify@%n.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/backup.sh
+ExecStartPost=/usr/bin/curl -fsS https://monitor.example.com/ping/backup
+```
+
+```ini
+# notify@.service
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/send-alarm "%i has failed"
+```
+
+`%n` is the name of the unit, and `%i` is what stands after the `@`. (`send-alarm` stands for your own script, for example a mail or a chat message.)
+
+But `OnFailure=` has a hole: if the timer is disabled or the machine is off, nothing fails, and nobody hears anything. So the better way is the other one. `ExecStartPost=` runs only after success and reports to a monitor. The **monitor** raises the alarm when the report does **not** arrive in time.
+
 ### cron
 
 cron is older and exists on every Unix system. One line is one job:
@@ -692,7 +769,7 @@ cron is older and exists on every Unix system. One line is one job:
 
 1. **`PATH` is short.** cron does not read your `~/.bashrc`. Use full paths, or set `PATH=` in the first line of the crontab.
 2. **The current directory** is your home. Use full paths for files as well.
-3. **`%` is special.** It means "new line". Write `\%`, for example in `date +\%F`.
+3. **`%` is special.** The command ends at the first `%`, and the text after it becomes the input of the command. Write `\%`, for example in `date +\%F`.
 4. **The output goes nowhere.** cron sends it by e-mail, and most servers have no mail. Redirect it, or use `| logger -t backup`.
 5. **`sh` runs it, not Bash.** `[[ ]]` and arrays fail. Set `SHELL=/bin/bash`, or put the command into a script.
 
@@ -714,12 +791,36 @@ If day of the month **and** day of the week are both set, the job runs when **ei
 | --- | --- | --- |
 | Setup | One line | Two files |
 | Log | You must redirect it | In the journal |
-| Overlapping runs | Possible. Use `flock -n /run/lock/job COMMAND` | Not possible |
-| Missed runs | Skipped | `Persistent=true` |
+| Overlapping runs | Possible. Use `flock`, see below | Not possible |
+| Missed runs | Skipped, except for `/etc/cron.daily` with anacron | `Persistent=true` |
 | Limits, dependencies | No | Yes |
 | Seconds, time zones | No | Yes |
 
-For one single run in the future, use `systemd-run --on-active=30min COMMAND`, or `at` if it is installed.
+**Only one run at a time: `flock`.** It takes a lock on a file while the command runs. A second run sees the lock:
+
+```console
+$ flock -n /tmp/job.lock sleep 5 &
+$ flock -n /tmp/job.lock echo second; echo $?
+1
+```
+
+`-n` means "do not wait". The second command did not run, and `flock` ended with code 1. Without `-n`, it would wait. The lock disappears by itself when the command ends, also after a crash. In a crontab:
+
+```text
+*/5 * * * * flock -n /tmp/sync.lock /usr/local/bin/sync.sh
+```
+
+**The daily, weekly and monthly directories.** Scripts in `/etc/cron.daily`, `cron.weekly` and `cron.monthly` are started from `/etc/crontab`:
+
+```text
+25 6	* * *	root	test -x /usr/sbin/anacron || { cd / && run-parts --report /etc/cron.daily; }
+```
+
+At 6:25, `run-parts` starts every script in the directory. If the program **anacron** is installed, cron leaves this work to it, because anacron also catches up on days when the machine was off.
+
+**For other users.** `sudo crontab -u mia -l` shows the crontab of mia, and `-e` edits it. If the file `/etc/cron.allow` exists, only the names in it may use `crontab`. If not, all may, except the names in `/etc/cron.deny`.
+
+**One single run in the future:** `systemd-run --on-active=30min COMMAND`. Or install `at`: `echo '/usr/local/bin/x.sh' | at now + 5 minutes`. `atq` lists what waits, and `atrm NUMBER` deletes it.
 
 ## Worked example
 
@@ -760,7 +861,7 @@ Files are in
 
 1. `sudo ./setup.sh`. It starts an application and a timer that fires every minute.
 2. `journalctl -u lab-app -p warning -n 3`. Expected: "slow request" lines only.
-3. Rotate and check that both files make sense:
+3. Rotate and check that both files make sense. (The lab rule has `size 1k`: it rotates as soon as the file is larger than 1 KB. With `daily`, you would need `-f`.)
 
    ```console
    $ sudo logrotate /etc/logrotate.d/lab-app; sudo ls -l /var/log/lab-app

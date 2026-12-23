@@ -25,6 +25,8 @@ After this page you can:
 - follow a name lookup through `systemd-resolved`
 - capture and read a TCP handshake
 
+- check a certificate, find out why a client refuses it, and add your own certificate authority
+
 ## Prerequisites
 
 - [Processes](/linux/05-processes/)
@@ -94,12 +96,22 @@ belong to the street.**
 
 The first address is the name of the network and the last one is the **broadcast** address ("to all"). So two are not usable.
 
-**Calculate it:** a prefix `/N` has 2 to the power of (32 − N) addresses. `/26` has 2⁶ = 64. So the blocks start at 0, 64, 128 and 192. In which one is 192.168.1.130? 130 lies between 128 and 191. The network is `192.168.1.128/26`, and the broadcast address is `192.168.1.191`. Let the machine check it:
+**Calculate it:** a prefix `/N` has 2 to the power of (32 − N) addresses. `/26` has 2⁶ = 64. So the blocks start at 0, 64, 128 and 192. In which one is 192.168.1.130? 130 lies between 128 and 191. The network is `192.168.1.128/26`, and the broadcast address is `192.168.1.191`. Let the machine check it (`sudo apt install ipcalc`):
 
 ```console
-$ python3 -c "import ipaddress as i; n=i.ip_network('192.168.1.130/26',strict=False); print(n, n.netmask, n.broadcast_address, n.num_addresses)"
-192.168.1.128/26 255.255.255.192 192.168.1.191 64
+$ ipcalc -n -b 192.168.1.130/26
+Address:   192.168.1.130
+Netmask:   255.255.255.192 = 26
+Wildcard:  0.0.0.63
+=>
+Network:   192.168.1.128/26
+HostMin:   192.168.1.129
+HostMax:   192.168.1.190
+Broadcast: 192.168.1.191
+Hosts/Net: 62                    Class C, Private Internet
 ```
+
+`-n` switches the colours off, and `-b` leaves out the binary numbers. `HostMin` and `HostMax` are the first and the last address for a machine. `Wildcard` is the netmask turned around; some routers want it. `Class C` is an old way to sort networks, and you can ignore it.
 
 Why does this matter? If the prefix of a machine is wrong, it takes neighbours for strangers or strangers for neighbours. Then some machines are reachable and others are not.
 
@@ -127,6 +139,8 @@ $ ip addr show ens3
     inet6 fe80::5054:ff:fe12:3456/64 scope link proto kernel_ll
        valid_lft forever preferred_lft forever
 ```
+
+The lines with `inet6` are IPv6 addresses. How to read them is explained in [DHCP and IPv6](#dhcp-and-ipv6). `proto kernel_ll` means that the kernel made this address by itself.
 
 | Part | Meaning |
 | --- | --- |
@@ -293,7 +307,17 @@ $ networkctl status ens3
 
 (Some lines are left out.) `routable (configured)` is the good state. `no-carrier`: no cable. `degraded`: only an `fe80::` address, so DHCP did not answer. `configuring`: still waiting. `Address` says where the address came from. `Required For Online: yes` means that the boot waits for this card.
 
-Red Hat uses NetworkManager everywhere: `nmcli device status`, `nmcli connection show`, and `nmcli connection modify NAME ipv4.addresses 192.0.2.10/24`. *(These come from the manual. They were not tested here.)*
+**Red Hat** uses NetworkManager everywhere, with the command `nmcli`. A *connection* is a saved set of settings for a card. *(These commands come from the manual. They were not tested here.)*
+
+```bash
+nmcli device status                          # each card, its state, and its connection
+nmcli connection show                        # the saved connections
+sudo nmcli connection modify ens3 ipv4.method manual \
+  ipv4.addresses 192.0.2.10/24 ipv4.gateway 192.0.2.1 ipv4.dns 192.0.2.53
+sudo nmcli connection up ens3                # use the new settings now
+```
+
+`modify` only changes the saved settings. Nothing happens until `up`. `ens3` is here the name of the connection, and it can differ from the name of the card. `ipv4.method manual` means a fixed address, and `auto` means DHCP. The files are in `/etc/NetworkManager/system-connections/`. As with Netplan, you can lock yourself out over SSH.
 
 ### What the error tells you
 
@@ -401,6 +425,8 @@ TcpExtListenOverflows           0                  0.0
 ```
 
 The first number is the count. `TcpRetransSegs` counts packets that had to be sent again, because no confirmation came. A few are normal. The second number can be ignored.
+
+`-a` shows the count since the boot. Without it, `nstat` shows only what is new since you called it last. `-z` also shows counters that are 0.
 
 Why can the port be in use although you stopped the service? Two programs cannot listen on the same address and port: `Address already in use`. Find the other one with `sudo ss -tlnp 'sport = :80'`.
 
@@ -585,7 +611,23 @@ ping: connect: Network is unreachable
 `ip netns exec demo COMMAND` runs a command inside the namespace. It is completely empty: it does not even have a working loopback. `sudo ip -n demo link set lo up` switches it on. For a connection to the outside, it needs a virtual cable, which the [section on bridges](#bridges-a-switch-in-software) builds. `sudo ip netns del demo` removes it.
 
 A Linux host forwards packets between interfaces only if
-`net.ipv4.ip_forward` is 1.
+`net.ipv4.ip_forward` is 1. This is a setting of the kernel (a **sysctl**). Read it, and change it:
+
+```console
+$ sysctl net.ipv4.ip_forward
+net.ipv4.ip_forward = 0
+$ sudo sysctl -w net.ipv4.ip_forward=1
+net.ipv4.ip_forward = 1
+```
+
+`-w` means "write". The change is gone after a restart. To keep it, write the line into a file and load all files:
+
+```bash
+echo 'net.ipv4.ip_forward = 1' | sudo tee /etc/sysctl.d/60-router.conf
+sudo sysctl --system
+```
+
+Each network namespace has its own value: `sudo ip netns exec NAME sysctl -w net.ipv4.ip_forward=1`.
 
 ### More tests you will need
 
@@ -625,6 +667,21 @@ tracepath HOST               # finds the largest size on the path
 
 `-M do` forbids cutting the packet into pieces. If 1472 fails and 1400 works, the MTU is the cause.
 
+**How to repair it.** There are three ways:
+
+1. Let the message through: allow the ICMP type "fragmentation needed" in the firewall that drops it. This is the clean way.
+2. Make the MTU of the tunnel smaller, so that everything fits: `sudo ip link set dev wg0 mtu 1380`. In Netplan, the key is `mtu: 1380`.
+3. On the router, tell both sides of each TCP connection to send smaller pieces. This is called **MSS clamping**. The MSS is the largest amount of data in one TCP packet, and both sides agree on it in the first two packets. The [firewall page](/linux/13-firewalls/) explains the words in this rule:
+
+```text
+table ip mss {
+  chain forward {
+    type filter hook forward priority filter; policy accept;
+    tcp flags syn tcp option maxseg size set rt mtu
+  }
+}
+```
+
 #### Two network cards
 
 A request comes in through card B, but the reply follows the **default route** and leaves through card
@@ -637,6 +694,51 @@ sudo ip rule add from 10.2.0.10 table 100
 ```
 
 Now everything sent from the address 10.2.0.10 uses table 100, and leaves through `eth1`.
+
+**How do the tables work together?** The number 100 is only a name for a second routing table. You may use any free number up to 252. Look at the result:
+
+```console
+$ ip rule
+0:	from all lookup local
+32765:	from 10.2.0.10 lookup 100
+32766:	from all lookup main
+32767:	from all lookup default
+$ ip route show table 100
+default via 10.2.0.1 dev eth1
+$ ip route get 8.8.8.8 from 10.2.0.10
+8.8.8.8 from 10.2.0.10 via 10.2.0.1 dev eth1 table 100 uid 0
+```
+
+The kernel goes through the rules from the smallest number to the largest, until one table has a fitting route:
+
+- `local`: the addresses of this machine itself.
+- Our new rule: only for packets **from** 10.2.0.10.
+- `main`: the normal table, which `ip route` shows.
+- `default`: empty on most machines.
+
+`ip route get ... from` is the check. The answer must name `table 100` and the right card. `sudo ip rule del from 10.2.0.10` removes the rule. Without a file, all of this is gone after a restart. In Netplan, it looks like this, below the card:
+
+```yaml
+    eth1:
+      addresses: [10.2.0.10/24]
+      routes:
+        - to: default
+          via: 10.2.0.1
+          table: 100
+      routing-policy:
+        - from: 10.2.0.10
+          table: 100
+```
+
+**The reverse path filter.** The kernel can also throw away a packet because of the way back. It asks: "If I wanted to answer this sender, would I use this card?" If not, the sender address may be forged. The setting is `net.ipv4.conf.CARD.rp_filter`:
+
+| Value | Meaning |
+| --- | --- |
+| `0` | No check |
+| `1` | Strict: the answer must leave through the same card. With two cards, this drops good packets |
+| `2` | Loose: it is enough that **some** card knows a way to the sender. This is what our test machine had |
+
+There is also a value for `all`. The larger of the two counts. `sysctl net.ipv4.conf.all.rp_filter` reads it. Dropped packets are counted: `nstat -az TcpExtIPReversePathFilter`.
 
 **Run a service by hand for a test.** `sudo systemd-run --unit=NAME --collect COMMAND` starts a command
 as a temporary service. `sudo systemctl stop NAME` ends it, and `--collect` removes it afterwards.
@@ -687,6 +789,8 @@ $ curl -so /dev/null -w 'dns %{time_namelookup} connect %{time_connect} first by
 dns 0.062414 connect 0.071022 first byte 0.353778 total 0.359098
 ```
 
+`-s` shows no progress, `-o /dev/null` throws the page away, and `-w` prints this text at the end. The names in `%{...}` are values that curl has measured.
+
 All values count from the start. So subtract:
 
 1. DNS needed 62 ms.
@@ -696,10 +800,65 @@ All values count from the start. So subtract:
 
 The network is fine here. The server is slow to answer.
 
-**How fast is the line?** Start `iperf3 -s` on one machine and `iperf3 -c HOST` on the other (package `iperf3`). It prints the real speed in both directions, without the influence of disks and programs. The path itself:
+**How fast is the line?** Start `iperf3 -s` on one machine (the server) and `iperf3 -c HOST` on the other (package `iperf3`). It measures only the network, without the influence of disks and programs:
 
-`traceroute HOST` or `tracepath HOST` prints each router once. `mtr -rwc 20 HOST` shows each router on the way, with loss and time. Loss in the middle that does not continue to the last line is
-harmless: this router only answers slowly. To test how a program behaves on a slow network, add a delay on a test machine:
+```console
+$ iperf3 -c 10.3.0.2 -t 3
+[ ID] Interval           Transfer     Bitrate         Retr  Cwnd
+[  5]   0.00-1.00   sec  45.8 MBytes   383 Mbits/sec    0    526 KBytes
+[  5]   1.00-2.00   sec  57.4 MBytes   481 Mbits/sec    0   1.20 MBytes
+[  5]   2.00-3.03   sec  34.5 MBytes   280 Mbits/sec    0   1.20 MBytes
+- - - - - - - - - - - - - - - - - - - - - - - - -
+[ ID] Interval           Transfer     Bitrate         Retr
+[  5]   0.00-3.03   sec   138 MBytes   382 Mbits/sec    0            sender
+[  5]   0.00-3.04   sec   138 MBytes   382 Mbits/sec                  receiver
+$ iperf3 -c 10.3.0.2 -t 3 -R | tail -5
+[ ID] Interval           Transfer     Bitrate         Retr
+[  5]   0.00-3.01   sec   198 MBytes   553 Mbits/sec    0            sender
+[  5]   0.00-3.00   sec   198 MBytes   552 Mbits/sec                  receiver
+```
+
+| Part | Meaning |
+| --- | --- |
+| `-t 3` | Measure for 3 seconds |
+| `Transfer`, `Bitrate` | The amount of data, and the speed. The line with `receiver` is what really arrived |
+| `Retr` | Packets that had to be sent again. A number that grows means loss |
+| `Cwnd` | How much TCP dares to send before it needs a confirmation. It gets smaller after loss |
+
+Without an option, data goes in **one direction only**: from the client to the server. `-R` ("reverse") tests the other one, and `--bidir` both at once. Always test both, because one direction can be bad alone. The port is 5201.
+
+**Where on the path is the problem?** `traceroute`, `tracepath` and `mtr` use a trick with the TTL. Each router lowers the TTL of a packet by 1. The router that reaches 0 throws the packet away and reports it. So the tool sends a packet with TTL 1, then with 2, then with 3, and each time the next router reveals its address.
+
+`mtr -rwn -c 20 HOST` does this 20 times and counts:
+
+```console
+$ mtr -rwn -c 20 10.3.0.2
+HOST: lab      Loss%   Snt   Last   Avg  Best  Wrst StDev
+  1.|-- 10.1.0.1 45.0%    20    1.9   1.5   0.7   3.4   0.7
+  2.|-- 10.2.0.2  0.0%    20    1.8   3.4   1.0  33.0   7.0
+  3.|-- 10.3.0.2  0.0%    20    1.7   1.8   0.9   6.9   1.3
+```
+
+| Part | Meaning |
+| --- | --- |
+| `-r` | Print a report at the end, instead of a screen that changes |
+| `-w` | Wide: do not cut long names |
+| `-n` | Numbers, no names. `-c 20` is the number of tests |
+| `Loss%`, `Snt` | The share of missing answers, and how many tests were sent |
+| `Last`, `Avg`, `Best`, `Wrst` | Times in milliseconds: the last, the average, the shortest and the longest |
+| `StDev` | How much the times differ. A large number means an unsteady line |
+
+Is this line broken? **No.** Router 1 lost 45%, but everything behind it lost nothing, and all those packets went through router 1. It only answers rarely, because answering is unimportant work for a router. Now the same path with a real fault:
+
+```console
+  1.|-- 10.1.0.1  0.0%    20    1.1   1.7   0.9   5.4   0.9
+  2.|-- 10.2.0.2  0.0%    20    2.2   1.6   1.1   2.3   0.4
+  3.|-- 10.3.0.2 45.0%    20    1.9   1.6   1.0   2.2   0.4
+```
+
+**Only loss that continues to the last line is real.** The fault begins at the first line from which it stays. Lines with `???` or `* * *` are routers that never answer. That alone is normal.
+
+To test how a program behaves on a slow network, add a delay on a test machine:
 
 ```console
 $ sudo tc qdisc add dev lo root netem delay 100ms
@@ -764,6 +923,13 @@ ce:05:99:eb:70:ed dev va master br0
 da:f1:36:42:12:8f dev vb master br0
 ```
 
+| Part | Meaning |
+| --- | --- |
+| `va@ens3` | The cable `va`. After the `@` stands the **other end**. Here it is misleading: the kernel knows only that the other end has number 2, and `ip` looks up number 2 on this machine, which is `ens3`. But the other end lies in another namespace and is number 2 there. Such a cable has nothing to do with `ens3` |
+| `master br0` | It is plugged into this switch |
+| `state forwarding` | The port works and passes packets on. `disabled` means that the cable is down |
+| `priority 32`, `cost 2` | Only used by STP, a method that switches use to find loops. You can ignore them |
+
 The second list is what the switch has learned: which MAC address is behind which port. Clean up with `sudo ip netns del a`, `sudo ip
 netns del b` and `sudo ip link del br0`.
 
@@ -786,15 +952,237 @@ which card is active:
 | `active-backup` | One card works, and the others wait | No |
 | `802.3ad` (LACP) | All cards work together. One connection still uses only one card | Yes |
 
-Both are normally written into the Netplan file, under `vlans:` and `bonds:`.
+**With Netplan.** The commands above are gone after a restart. This file makes a bond of two cards, and a VLAN on top of it:
+
+```yaml
+network:
+  version: 2
+  ethernets:
+    eth0: {}
+    eth1: {}
+  bonds:
+    bond0:
+      interfaces: [eth0, eth1]
+      parameters:
+        mode: active-backup
+        mii-monitor-interval: 100
+      addresses: [192.0.2.10/24]
+  vlans:
+    bond0.20:
+      id: 20
+      link: bond0
+      addresses: [10.20.0.10/24]
+```
+
+| Key | Meaning |
+| --- | --- |
+| `eth0: {}` | The card exists, but it has no settings of its own. The address belongs to the bond |
+| `interfaces:` | The cards in the bond |
+| `mii-monitor-interval: 100` | Check the cable every 100 milliseconds. Without it, a dead cable is not noticed |
+| `id: 20`, `link: bond0` | The number of the VLAN, and the interface on which it runs |
+
+A bridge works the same way: `bridges:`, then `br0:` with `interfaces:`. Check the file with `sudo netplan generate`, and use `sudo netplan try` over SSH.
+
+**Is the bond healthy?** We cut the cable of the first card, `n0`, and looked:
+
+```console
+$ grep -E 'Active|MII|Interface' /proc/net/bonding/bond0
+Currently Active Slave: n1
+MII Status: up
+MII Polling Interval (ms): 100
+Slave Interface: n0
+MII Status: down
+Slave Interface: n1
+MII Status: up
+```
+
+The bond itself is `up`, because `n1` has taken over. One card is `down`. **Nobody notices this,** since everything still works, so your monitoring must look at this file. If the second cable also fails, you are offline.
 
 ### DHCP and IPv6
 
 - **DHCP** gives a machine its address, gateway and DNS servers. `networkctl status ens3` shows `Address: 10.0.2.15 (DHCPv4 via 10.0.2.2)`. An address from `169.254.0.0/16` on a normal card usually means that no DHCP server answered.
-- **IPv6** works beside IPv4. Every interface has an address that starts with `fe80::`. It is valid only on this cable, so you must name the interface: `ping fe80::1%ens3`.
-- IPv6 has no broadcast and no ARP. **Neighbour discovery** uses ICMPv6 instead. A firewall that drops all ICMPv6 therefore breaks IPv6 completely.
-- Routers announce themselves. `ip -6 route` shows such a route with `proto ra`.
+**IPv6 in plain words.** IPv4 has about 4 billion addresses, and they are used up. IPv6 addresses are four times as long, so there are enough for everything.
+
+An address has 128 bits. It is written as eight groups of four hexadecimal digits (0 to 9 and a to f), with colons between them. Two rules make it shorter:
+
+1. Zeros at the start of a group can go: `0db8` becomes `db8`.
+2. **One** row of groups that are only zeros becomes `::`. So `2001:0db8:0000:0000:0000:0000:0000:0010` is `2001:db8::10`. Only one, because otherwise nobody could know how many zeros are missing where.
+
+In a URL, the address needs brackets, because the port also uses a colon: `http://[2001:db8::10]:80/`.
+
+| Address | Kind |
+| --- | --- |
+| Starts with `2` or `3` | **Global**: valid on the whole internet |
+| `fe80::...` | **Link-local**: only on this cable. Every interface has one. You must name the interface: `ping fe80::1%ens3` |
+| `fd...` | Private, like 10.0.0.0/8 in IPv4 |
+| `::1` | This machine, like 127.0.0.1 |
+| `ff02::1` | All machines on this cable (multicast) |
+| `::` | "Any address", like 0.0.0.0. `::/0` is the default route |
+
+A normal network is a **`/64`**: the first four groups name the network, and the other four the machine. You do not need to count hosts, because there is always enough room.
+
+**How does a machine get its address?** Often without DHCP. The router announces "this network is `2001:db8:1:2::/64`, and I am the way out". The machine takes this first half and makes the second half by itself. This is called SLAAC. On our test machine:
+
+```console
+$ ip -6 addr show ens3
+2: ens3: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 qdisc pfifo_fast state UP group default qlen 1000
+    inet6 fec0::5054:ff:fe12:3456/64 scope site dynamic mngtmpaddr noprefixroute
+       valid_lft 86186sec preferred_lft 14186sec
+    inet6 fe80::5054:ff:fe12:3456/64 scope link proto kernel_ll
+       valid_lft forever preferred_lft forever
+$ ip -6 route
+fe80::/64 dev ens3 proto kernel metric 256 pref medium
+fec0::/64 dev ens3 proto ra metric 100 expires 86185sec pref medium
+default nhid 2829603871 via fe80::2 dev ens3 proto ra metric 100 expires 1585sec pref medium
+```
+
+- `dynamic`: the first half came from a router. It is valid for 86186 seconds (`valid_lft`) and is renewed before that. (`fec0::` is an old private range that QEMU still uses. On a real network, you see an address that starts with `2`.)
+- `5054:ff:fe12:3456` was made from the MAC address `52:54:00:12:34:56`. Desktops use random numbers instead, so that nobody can follow them.
+- `proto ra` means that the route came from an announcement of the router (Router Advertisement). The gateway has an `fe80::` address, and this is normal.
+- `pref medium` is the priority that the router gave itself.
+
+Three things to remember:
+
+- IPv6 has no broadcast and no ARP. **Neighbour discovery** uses ICMPv6 instead: `ip -6 neigh`. A firewall that drops all ICMPv6 therefore breaks IPv6 completely.
+- A second set of firewall rules is needed. A server that is closed on IPv4 can be open on IPv6.
 - When a name has both kinds of address, programs normally try IPv6 first. If IPv6 is broken, the start is slow. Compare `curl -4` and `curl -6`.
+
+### Certificates: who is on the other side?
+
+**In plain words:** encryption alone does not help if you talk to a thief. A certificate is an **identity card** for a server. It says "I am `www.example.com`", and an office that everybody trusts has signed it. Your program checks four things, as a guard does with an identity card:
+
+1. **Is it real?** Does the signature come from an office that I trust? Such an office is a **CA** (certificate authority).
+2. **Is it for this person?** Does the name in it fit the name that I called?
+3. **Is it still valid?** Is today between the first and the last day?
+4. **Does it belong to the one who shows it?** The server must prove that it has the **private key** that fits the certificate.
+
+Usually, two offices are involved. The **root CA** is known to every computer and is locked away. It signs an **intermediate CA**, and this one signs the servers. This is a **chain**: server, intermediate, root. Your computer knows only the root. So the server must send its own certificate **and** the intermediate one. This is the most frequent mistake, as you will see.
+
+| File | What it is | Secret? |
+| --- | --- | --- |
+| `www.key` | The private key | **Yes.** Mode 600, never in Git |
+| `www.csr` | The request: name and public key, for the CA | No |
+| `www.crt` | The certificate that the CA gives back | No |
+| `fullchain.pem` | The certificate, and below it the intermediate one | No |
+
+**Get a certificate.** First make a key and a request:
+
+```bash
+openssl req -new -newkey rsa:2048 -nodes -keyout www.key -out www.csr \
+  -subj '/CN=www.lab.test' -addext 'subjectAltName=DNS:www.lab.test'
+```
+
+| Option | Meaning |
+| --- | --- |
+| `req -new` | Make a request |
+| `-newkey rsa:2048` | Make a new key too: type RSA with 2048 bits |
+| `-nodes` | Do not protect the key file with a password. Otherwise, the web server would ask for it at each start |
+| `-keyout`, `-out` | The file for the key, and the file for the request |
+| `-subj '/CN=...'` | The subject. `CN` is the "common name" |
+| `-addext 'subjectAltName=...'` | **The names that count.** Programs today read only this list and ignore `CN`. Several: `DNS:a.example,DNS:b.example` |
+
+You send `www.csr` to the CA of your company, and you get `www.crt` back. For public websites, **Let's Encrypt** gives certificates for free, for 90 days or less, and a program such as `certbot` gets and renews them by itself. (We did not run `certbot`, because it needs a public name.)
+
+**Read a certificate:**
+
+```console
+$ openssl x509 -in www.crt -noout -subject -issuer -dates -ext subjectAltName
+subject=CN=www.lab.test
+issuer=CN=Lab Intermediate CA
+notBefore=Dec 23 03:49:13 2026 GMT
+notAfter=Mar 23 03:49:13 2027 GMT
+X509v3 Subject Alternative Name:
+    DNS:www.lab.test
+```
+
+`x509` works with certificates, and `-noout` does not print the encoded block. `subject` is who it is for, `issuer` who signed it, and `notAfter` is the last moment. `-text` shows everything.
+
+**Do the key and the certificate belong together?** After a renewal, people often mix up files, and the web server refuses to start with `key values mismatch`. Both contain the same public key, so compare it:
+
+```console
+$ openssl x509 -in www.crt -noout -pubkey | sha256sum
+dbc74023acda7d092f30e77cefc96b1e7203924f2cbbe8562444cecf65c64ba3  -
+$ openssl pkey -in www.key -pubout | sha256sum
+dbc74023acda7d092f30e77cefc96b1e7203924f2cbbe8562444cecf65c64ba3  -
+```
+
+The same number twice: they fit.
+
+**What does a server really send?** Ask it. `s_client` is a test client for TLS:
+
+```bash
+echo | openssl s_client -connect www.lab.test:443 -servername www.lab.test -showcerts
+```
+
+`echo |` closes the connection at once. `-connect` is the address. `-servername` is the name that you want, because one server can have many certificates (this is called SNI). `-showcerts` prints all certificates that arrive. Look at two places in the long output. Our server first had a mistake:
+
+```text
+Certificate chain
+ 0 s:CN=www.lab.test
+   i:CN=Lab Intermediate CA
+...
+Verify return code: 21 (unable to verify the first certificate)
+```
+
+`s:` is the subject and `i:` the issuer. There is only number 0, the server itself. The client knows the root, but nobody told it about the intermediate CA. After the repair:
+
+```text
+Certificate chain
+ 0 s:CN=www.lab.test
+   i:CN=Lab Intermediate CA
+ 1 s:CN=Lab Intermediate CA
+   i:CN=Lab Root CA
+...
+Verify return code: 0 (ok)
+```
+
+Now each issuer is the subject of the next line, up to the root. The repair: put both certificates into one file, **the server first**: `cat www.crt intermediate.crt > fullchain.pem`. In nginx, `ssl_certificate` names this file and `ssl_certificate_key` the private key. Then reload the service. A renewed file helps only after this reload.
+
+Why did nobody notice? **Browsers hide this mistake.** They remember intermediate certificates from other websites, or fetch them. `curl`, Python and Java do not. So "it works in my browser, but the script fails" nearly always means a missing intermediate certificate.
+
+**The messages, and what they mean:**
+
+| Message of curl | Cause | Repair |
+| --- | --- | --- |
+| `unable to get local issuer certificate (20)` | The root is not known here, **or** the server did not send the intermediate one | Look at the chain with `s_client`. Then add the CA on the client, or repair the server |
+| `no alternative certificate subject name matches target hostname 'other.lab.test'` | The name is not in the certificate | Use the right name, or get a certificate with this name |
+| `certificate has expired` | After `notAfter` | Renew it. Also find out why the automatic renewal failed |
+| `certificate is not yet valid` | Before `notBefore`. Nearly always the clock of the client is wrong | `timedatectl` |
+
+`curl -k` switches the check off. It is allowed as a test that separates "the network works" from "the certificate is wrong". It is **not** a repair, because then you may be talking to anybody.
+
+**Trust the CA of your company.** The list of trusted CAs belongs to each machine. On Ubuntu:
+
+```console
+$ sudo cp root.crt /usr/local/share/ca-certificates/lab-root.crt
+$ sudo update-ca-certificates
+...
+1 added, 0 removed; done.
+```
+
+The file name must end in `.crt`. After this, `curl` worked without an error. On Red Hat, copy the file to `/etc/pki/ca-trust/source/anchors/` and run `sudo update-ca-trust`. Add the **root**, not the certificate of the single server.
+
+Some programs have a list **of their own**, and still fail after this:
+
+| Program | Its list | How to change it |
+| --- | --- | --- |
+| Python in a virtual environment, with `requests` | The package `certifi` | `export REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt` |
+| Java | A file named `cacerts` | `keytool -importcert` |
+| Node.js | Built in | `export NODE_EXTRA_CA_CERTS=/path/root.crt` |
+| Containers | The files **inside** the image, not of the host | Add the CA when you build the image |
+
+**Watch the end date.** Expired certificates stop large websites every year. This command is made for monitoring:
+
+```console
+$ openssl x509 -in www.crt -noout -checkend 2592000
+Certificate will not expire
+```
+
+2592000 seconds are 30 days. If the certificate ends within this time, it prints `Certificate will expire`, and the exit code is 1. 
+
+**What if the private key was stolen?** The certificate would still be valid until its end date. The CA can **revoke** it, which means: put it on a list of blocked certificates. Many clients check this only partly or not at all, and `curl` does not do it by default. This is one reason why certificates today live only for weeks or months. After a theft: make a new key, get a new certificate, and have the old one revoked.
+
+How a CA works inside, and TLS itself, belong to the security subject.
 
 ## Worked example
 
@@ -821,8 +1209,8 @@ client 10.10.1.2 ---- 10.10.1.1 router 10.10.2.1 ---- 10.10.2.2 server
 
 1. `sudo ./setup.sh`. Define a shortcut: `C="sudo ip netns exec client"`.
 2. `$C ping -c 2 10.10.2.2`. Expected: replies with `ttl=63`, because one router reduced it from 64.
-3. `$C curl -s http://10.10.2.2/`. Expected: `hello from server`.
-4. `$C curl -m 3 http://10.10.2.2:81/`. Expected: a fast "Could not connect to server".
+3. `$C curl -s http://10.10.2.2/`. Expected: `hello from server`. (`-s` shows no progress, and `-m 3` in the next steps gives up after 3 seconds.)
+4. `$C curl -m 3 http://10.10.2.2:81/`. Expected: a fast "Could not connect to server". This is how curl says `Connection refused`. `$C nc -vz 10.10.2.2 81` shows the usual words, and `echo $?` after curl shows 7.
 5. `$C curl -m 3 http://10.10.2.99/`. Expected: a failure after about 3 seconds, because no such host exists.
 6. In a second terminal, run `sudo ip netns exec router tcpdump -nn -i r1 tcp port 80` and repeat step 3. Find the three handshake packets.
 7. `sudo ./teardown.sh`.
@@ -901,7 +1289,7 @@ server.
 <details>
 <summary>Solution</summary>
 
-1. **Router does not forward.** `ip netns exec router sysctl net.ipv4.ip_forward` shows 0. Set it to 1.
+1. **Router does not forward.** `ip netns exec router sysctl net.ipv4.ip_forward` shows 0. Set it to 1: `sudo ip netns exec router sysctl -w net.ipv4.ip_forward=1`.
 2. **Server has the wrong gateway.** With forwarding on, `tcpdump -i r2` on the router shows the echo request going out, then ARP questions for 10.10.2.254 from the server. `ip netns exec server ip route` shows `default via 10.10.2.254`. Fix: `ip netns exec server ip route replace default via 10.10.2.1`.
 3. **Service listens on localhost.** Ping works now, but curl is refused. `ip netns exec server ss -tlnp` shows `127.0.0.1:80`. Start it again without `--bind 127.0.0.1`:
 

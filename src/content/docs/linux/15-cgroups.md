@@ -108,6 +108,37 @@ CGroup /:
 | `machine.slice` | Virtual machines and some containers |
 | `init.scope` | systemd itself |
 
+**A slice is a group for groups.** All services in it share its limits. You make one yourself with a small unit file, and then put services into it:
+
+```ini
+# /etc/systemd/system/batch.slice
+[Slice]
+MemoryMax=300M
+CPUQuota=50%
+```
+
+```ini
+# in the unit file of each service that belongs there
+[Service]
+Slice=batch.slice
+```
+
+After `sudo systemctl daemon-reload`, the slice starts together with its first service. For one command, `sudo systemd-run --slice=batch.slice COMMAND` does the same:
+
+```console
+$ systemctl status batch.slice
+● batch.slice - Slice /batch
+     Loaded: loaded (/etc/systemd/system/batch.slice; static)
+     Active: active since Wed 2026-12-23 04:39:50 UTC; 1s ago
+      Tasks: 1
+     Memory: 1.3M (max: 300M, available: 298.6M, peak: 1.7M)
+     CGroup: /batch.slice
+             └─job1.service
+               └─34640 /usr/bin/sleep 60
+```
+
+All services in `batch.slice` **together** get 300 MB and half a CPU. A dash in the name means a level: `lab-batch.slice` lies inside `lab.slice`.
+
 ### Files that matter
 
 | File | Content |
@@ -137,6 +168,31 @@ Our four limits are now four numbers in files:
 
 Change limits through systemd, not by writing to these files. systemd would write its own values again.
 
+**How do limits get from the top to the bottom?** A directory only has the files, such as `memory.max`, that its **parent** allows. The parent's list is in the file `cgroup.subtree_control`. If `memory.max` or `io.stat` is missing in a group, the word `memory` or `io` is missing in this list one level higher. systemd adds it when a unit needs it, so set a limit in the unit and the file appears.
+
+**More limits that you may need:**
+
+| In the unit | In the kernel | Meaning |
+| --- | --- | --- |
+| `IOWeight=50` | `io.weight` | A smaller share of the disk, only when others want it too |
+| `IOWriteBandwidthMax=/dev/vda 20M` | `io.max` | Never write more than 20 MB per second. You must name the **device and** the limit. Also `IOReadBandwidthMax=`, and `IOWriteIOPSMax=` for the number of operations |
+| `AllowedCPUs=0-3` | `cpuset.cpus` | Run only on these CPUs |
+| `MemoryLow=2G` | `memory.low` | Protection: take memory from others first. The kernel breaks it only if nothing else is left |
+| `MemoryMin=1G` | `memory.min` | Hard protection: never take this away, even if the OOM killer must run |
+
+`MemoryLow=` and `MemoryMin=` do not limit a service. They **reserve** memory for it, for example for your database. A protection counts only as far as the parent has one too, so set the same value on its slice. The page cache of the service is protected as well.
+
+With a write limit of 1 MB per second, the file of a group shows:
+
+```console
+$ cat /sys/fs/cgroup/system.slice/NAME.service/io.max
+253:0 rbps=max wbps=1000000 riops=max wiops=max
+```
+
+`253:0` is the number of the disk, as in `lsblk`. `rbps` and `wbps` are bytes per second for reading and writing, and `riops` and `wiops` operations per second.
+
+**Test such a limit with your own program.** With a limit of 5 MB per second, we wrote 20 MB twice. Written directly to the disk, as databases do, it took 4.2 seconds, as expected. Written the normal way, through the page cache, it took 0.3 seconds: the limit had no effect on our machine. `io.stat` in the same directory shows how many bytes were counted for the group (`wbytes`). If the number does not grow while the program writes, the limit does not work for it.
+
 **`memory.stat`: what is the memory?**
 
 ```console
@@ -148,11 +204,13 @@ kernel 208896
 
 | Line | Meaning |
 | --- | --- |
-| `anon` | Data of the programs. **This is what counts for a limit** |
-| `file` | Cached files. Can be given back |
+| `anon` | Data of the programs. Cannot be given back without swap. **This usually decides about a kill** |
+| `file` | Cached files, **and** files in tmpfs. Only the cached files can be given back |
 | `kernel` | What the kernel needs for this group, including `kernel_stack` and `pagetables` |
 | `sock` | Network buffers |
-| `shmem` | Shared memory and tmpfs files that this group has written |
+| `shmem` | Shared memory and tmpfs files that this group has written. This number is also contained in `file`, and it **cannot** be given back |
+
+All of these count for the limit. What can be given back in an emergency is about `file` minus `shmem`.
 
 **`memory.events`: did something happen?**
 
@@ -173,6 +231,7 @@ oom_group_kill 0
 | `max` | It reached `memory.max`, and the kernel had to clean up |
 | `oom` | Cleaning up was not enough |
 | `oom_kill` | So many processes were killed |
+| `oom_group_kill` | The whole group was killed together, because `OOMPolicy=kill` or `memory.oom.group` asks for it |
 
 If `max` grows and `oom_kill` does not, the service lives at its limit. It works, but it is slow, because the kernel throws its cache away all the time.
 
@@ -209,10 +268,9 @@ throttled_usec 5548811
 When the quota is used up, **all**
 threads of the group wait for the next period. Now calculate for a web server with 8 threads and a quota of 100% (one CPU):
 
-1. A request arrives, and 8 threads work at the same time.
-2. Together they use 100 ms of CPU time in 12.5 ms.
-3. The quota is empty. All stand still for 87.5 ms.
-4. The user waits 100 ms for something that needed 12.5 ms. And the graph says "CPU 40%", because the average over a minute is low.
+2. Together they need 120 ms of CPU time for it. After 12.5 ms, they have used 8 × 12.5 = 100 ms, and the quota is empty.
+3. All stand still for 87.5 ms, until the next period begins.
+4. Then they need 2.5 ms more. The user waits 102.5 ms for something that needs 15 ms without a quota. And the graph says "CPU 40%", because the average over a minute is low.
 
 `nr_throttled` in `cpu.stat` shows it. A percentage of `nr_throttled` / `nr_periods` above about 5% is worth a look. The solution is a higher quota, fewer threads, or only a weight.
 
@@ -222,7 +280,7 @@ A group is charged for the memory its processes allocate (`anon`), the files it 
 read or written that are still cached (`file`), and some kernel memory. The kernel
 can drop clean cache at any time. It cannot drop `anon` memory without swap.
 
-This explains a frequent worry: "The container is at 95% of its limit!" If most of it is `file`, the program has only read files. When it needs memory, the cache goes. Look at `anon` in `memory.stat`, or at the *working set* in Kubernetes, which leaves out the old part of the cache.
+This explains a frequent worry: "The container is at 95% of its limit!" If most of it is `file`, and `shmem` is small, the program has only read files. When it needs memory, the cache goes. But if `shmem` is large, the program has filled a tmpfs such as `/dev/shm`, and it **will** be killed at the limit. Look at `anon` and `shmem` in `memory.stat`, or at the *working set* in Kubernetes, which leaves out the old part of the cache.
 
 There are two limits, like the yellow and the red light:
 
@@ -288,6 +346,28 @@ kernel: Memory cgroup out of memory: Killed process 9914 (python3) total-vm:1215
 - Result `oom-kill`: systemd saw that the kernel did it. The service log also says "The kernel OOM killer killed some processes in this unit."
 - `constraint=CONSTRAINT_MEMCG`: a cgroup limit was reached. `CONSTRAINT_NONE` means that the whole machine ran out.
 
+**Complete example.** The numbers in the message are easier with a real one. A program wanted 200 MB in a group with 30 MB:
+
+```text
+python3 invoked oom-killer: ...
+...
+Tasks state (memory values in pages):
+[  pid  ]   uid  tgid total_vm      rss rss_anon rss_file rss_shmem pgtables_bytes swapents oom_score_adj name
+[  42824]     0 42824    55965     9366     7638     1728         0   139264        0             0 python3
+oom-kill:constraint=CONSTRAINT_MEMCG,...,oom_memcg=/system.slice/lab-eat.service,task_memcg=/system.slice/lab-eat.service,task=python3,pid=42824,uid=0
+Memory cgroup out of memory: Killed process 42824 (python3) total-vm:223860kB, anon-rss:30552kB, file-rss:6912kB, shmem-rss:0kB, UID:0 pgtables:136kB oom_score_adj:0
+```
+
+The table under `Tasks state` has one line for each process in the group. `rss` is counted in pages of 4 KB: `rss_anon` is 7638 pages, and 7638 × 4 = 30552 KB. This is exactly the `anon-rss` in the last line, and just above our limit of 30 MB (30720 KB with the memory that the kernel needs for the group). `total_vm` is the reserved size, also in pages. `swapents` is what is in swap, and `name` is the program. With several processes, look for the largest `rss_anon`: this one used the memory.
+
+**A killer in user space.** The kernel acts only at the very last moment, when everything is already slow. **systemd-oomd** acts earlier. It watches the memory pressure and the swap of whole groups, and kills a **whole group**. Ubuntu Desktop uses it. On our server, it is not installed (package `systemd-oomd`).
+
+- It touches only groups that ask for it: `ManagedOOMMemoryPressure=kill` or `ManagedOOMSwap=kill` in the unit or slice.
+- `systemctl status systemd-oomd` shows if it runs, and `oomctl` shows what it watches.
+- Its kills are **not** in the kernel log. Search with `journalctl -u systemd-oomd`, where a line says that a group was killed because of memory pressure or swap. So if a service died with SIGKILL and `journalctl -k -g oom` is empty, look there.
+
+(We did not run it. This part follows its manual.)
+
 ### Swap
 
 Swap lets the kernel move rarely used `anon` memory to disk. A small amount helps to
@@ -302,6 +382,18 @@ sudo systemctl set-property --runtime NAME MemoryMax=400M   # only until the nex
 systemd-cgtop -m                                        # groups sorted by memory
 systemctl show NAME -p MemoryCurrent                    # one value
 ```
+
+`systemd-cgtop` is like `top` for groups. `-m` sorts by memory, `-c` by CPU. `q` ends it. `-b -n 1` prints it once, for a script:
+
+```console
+$ systemd-cgtop -m -b -n 1 | head -4
+user.slice                                      21      -     1.6G        -        -
+user.slice/user-1000.slice                      21      -     1.4G        -        -
+/                                              202      -     566M        -        -
+system.slice                                    65      -   290.3M        -        -
+```
+
+The columns are the name of the group, the number of processes and threads, the CPU in percent, the memory, and what it reads and writes per second. `/` is everything. A `-` means that this is not measured.
 
 For a single command, `systemd-run` creates a temporary service with limits. `-p` sets a property:
 
@@ -344,7 +436,7 @@ Files are in
    Expected: it stops at about "using 80 MB" or "using 90 MB", with result `oom-kill`. Python itself needs the rest.
 4. `sudo journalctl -k -g oom-kill -n 1`. Expected: `CONSTRAINT_MEMCG`. Then `sudo systemctl reset-failed lab-mem`.
 5. Limit CPU: `sudo systemd-run --unit=lab-cpu -p CPUQuota=20% python3 /opt/lab-cg/spin.py`.
-   Expected: `top` shows about 20%, and `nr_throttled` in its `cpu.stat` rises.
+   Expected: `top` shows about 20%, and `nr_throttled` in its `cpu.stat` rises. The program never ends, so stop it: `sudo systemctl stop lab-cpu`.
 6. `./teardown.sh`.
 
 ## Exercises
@@ -512,7 +604,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *What is a container, in terms of the kernel?* Strong answer: namespaces for the view, cgroups for the limits, plus capabilities and seccomp, and no separate kernel. ([In plain words](#control-groups-in-plain-words))
+1. *What is a container, in terms of the kernel?* Strong answer: a normal process with limits (cgroups) and an own view of the system (namespaces), and no separate kernel. The [containers page](/linux/24-containers/) adds the rest. ([In plain words](#control-groups-in-plain-words))
 2. *A pod is OOMKilled. How do you investigate?* Strong answer: limit against use over time, anon against cache, leak or size, runtime settings, node or cgroup. ([The OOM killer](#the-oom-killer))
 3. *Why can a CPU limit make a service slow while CPU is free?* Strong answer: quota per period, many threads, throttling counters. ([Weight and quota](#cpu-weight-and-quota))
 4. *How does Linux decide what to kill?* Strong answer: overcommit, `oom_score`, adjustment, cgroup against global. ([The OOM killer](#the-oom-killer))
@@ -530,6 +622,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Kernel OOM messages | `sudo journalctl -k -g 'oom-kill'` |
 | Change now | `sudo systemctl set-property NAME MemoryMax=512M` |
 | Temporary unit | `sudo systemd-run -p MemoryMax=100M COMMAND` |
+
+`CPUQuotaPerSecUSec` is how `systemctl show` writes `CPUQuota=`: the CPU time for each second. `200ms` is 20%, and `infinity` means no limit.
 
 ## Primary sources
 
