@@ -24,6 +24,7 @@ After this page you can:
 - diagnose "No space left on device" when there is free space
 - find which process holds a file open
 - describe the main directories of a Linux system
+- read every column of `ls -l`, `stat`, `df` and `lsof`
 
 ## Prerequisites
 
@@ -55,6 +56,45 @@ points to it.
 
 ## In depth
 
+### Everything is one tree
+
+On Windows, each disk has a letter. On Linux there is only **one tree**, and it begins at `/`. A second disk, a USB stick or a server in the network is hung into this tree at some directory. This is called **mounting**.
+
+In plain words: the tree is a house. `/` is the front door. A new disk is not a new house, but a new room behind one of the doors. You walk through the door and do not notice that you are now on another disk.
+
+Two kinds of path lead to a file:
+
+- An **absolute** path begins with `/`, for example `/var/log/syslog`. It works from everywhere.
+- A **relative** path begins at your current directory, for example `log/syslog`. `.` is this directory, `..` the one above, and `~` your home.
+
+### Read every column of ls -l
+
+```console
+$ ls -la --time-style=long-iso /etc/hostname /usr/bin/passwd /dev/vda /dev/null
+crw-rw-rw- 1 root root   1, 3 2026-12-23 02:01 /dev/null
+brw-rw---- 1 root disk 253, 0 2026-12-23 02:23 /dev/vda
+-rw-r--r-- 1 root root      4 2026-12-22 06:56 /etc/hostname
+-rwsr-xr-x 1 root root  93064 2026-12-16 18:33 /usr/bin/passwd
+```
+
+Take the line of `/etc/hostname`:
+
+| Part | Here | Meaning |
+| --- | --- | --- |
+| First character | `-` | The type of the file. See the next table |
+| Nine characters | `rw-r--r--` | Permissions: three for the owner, three for the group, three for all others |
+| Number | `1` | How many names (hard links) this file has |
+| First name | `root` | Owner |
+| Second name | `root` | Group |
+| Size | `4` | Bytes. For a device there are two numbers in this place: major 1 is the driver, and minor 3 the device of this driver |
+| Date | `2026-12-22 06:56` | Last change of the content |
+| Name | `/etc/hostname` | For a link, `-> target` follows |
+
+A `+` after the permissions means that there is an ACL, and a `.` that there is a label of SELinux. The line `total 1000` at the top of a directory is the space used by its files, in KB.
+
+Options that you will need: `-a` shows names that begin with a dot (hidden files), `-h` readable sizes, `-t` newest first, `-S` biggest first, `-r` reverse, `-d` the directory itself and not its content, `-i` the inode number, and `-R` everything below.
+
+
 ### File types
 
 The first character of `ls -l` shows the type.
@@ -68,7 +108,17 @@ The first character of `ls -l` shows the type.
 | `s` | Unix socket | `/run/systemd/notify` |
 | `p` | Named pipe | made with `mkfifo` |
 
-### What the inode stores
+### What an inode is
+
+Think of a library. The **catalogue card** says where the book stands, how thick it is, who may read it. The **title** in the index only points to the card. Linux works the same way:
+
+- A **directory** is a list with two columns: a name and a number.
+- The number leads to the **inode**. This is the card: size, owner, permissions, times, and where the data is.
+- The **data blocks** hold the content.
+
+**The name is not in the inode.** This single fact explains most of this page: why a file can have two names, why renaming a 50 GB file takes no time, and why a deleted file can still use space.
+
+`stat` prints the card:
 
 ```console
 $ stat a
@@ -82,10 +132,18 @@ Change: 2026-12-22 06:03:45.865960698 +0000
  Birth: 2026-12-22 06:03:45.658960711 +0000
 ```
 
-- `Blocks` counts 512-byte units, so this 6-byte file uses 4096 bytes on disk.
-- `Links: 2` means two names point to this inode.
-- `Modify` (mtime) changes when the content changes. `Change` (ctime) changes when the inode changes, for example after `chmod`. You cannot set ctime with `touch`.
-- The name is not there. It lives in the directory.
+| Field | Meaning |
+| --- | --- |
+| `Size` | Length of the content in bytes |
+| `Blocks` | Space on the disk, in units of 512 bytes. 8 × 512 = 4096 bytes, although the file has only 6. A filesystem gives out whole blocks |
+| `IO Block` | A good size for reading and writing at once |
+| The type | `regular file`, `directory`, `symbolic link`, ... |
+| `Device` | On which disk it is, as major and minor number |
+| `Inode` | The number of the card. It is unique only on this filesystem |
+| `Links` | How many names point to it |
+| `Access: (0664/...)` | Permissions as number and as letters |
+| `Uid`, `Gid` | Owner and group, as number and name |
+| Four times | See [Four times, not one](#four-times-not-one) |
 
 ### Hard links and symbolic links
 
@@ -119,6 +177,23 @@ To find all names of one file, let `find` compare the inode. `-samefile a` means
 ```bash
 sudo find / -xdev -samefile a
 ```
+
+### What cp, mv and rm really do
+
+With names and inodes, you can predict each command:
+
+| Command | What happens to the inode |
+| --- | --- |
+| `cp a b` | `b` is a new file with a **new inode**, if it did not exist. If it existed, its inode stays, and only the content is replaced |
+| `mv a b` on the same filesystem | Only the name changes. The **same inode**, the same data. It takes no time, whatever the size is |
+| `mv a /other-disk/b` | Copy, and then delete. A new inode, and it takes long |
+| `ln a b` | A second name for the same inode |
+| `ln -s a b` | A new small file that contains the text `a` |
+| `rm a` | One name less |
+| `echo x > a` | The content is emptied and written again. The inode stays |
+| `sed -i ... a`, most editors | They write a new file and rename it. So the inode is **new**, and a hard link still points to the old content |
+
+`cp` does not copy everything: the new file belongs to you, and gets the time of now. `cp -a` keeps owner, mode, times and links (the owner only as root). `cp -r` copies directories.
 
 ### Replace a file safely
 
@@ -155,13 +230,25 @@ releases/2
 `readlink` prints where a link points. Without `-T`, `mv` would follow `current` and put `new`
 **inside** the directory `releases/1`.
 
-### Deleting
+### Deleting, and why the space does not come back
 
-`rm` calls `unlink`, which removes a name. That needs write permission on the
-**directory**, not on the file. If a process still has the file open, the data
-stays until the process closes it.
+`rm` does not delete data. It removes a **name**. The system call has an honest name: `unlink`. The kernel frees the data only when two things are true:
+
+1. No name points to the inode any more (`Links: 0`).
+2. No process has the file open.
+
+So if a program is still writing to a log file, and you delete it, the file has no name but still exists, and it still grows. The disk stays full. This is the most common surprise with full disks. Restart the program, or tell it to open its log again.
+
+Two more consequences:
+
+- To delete, you need write permission on the **directory**, because you change its list. The permissions of the file do not matter.
+- `rm` is not a safe way to destroy secrets. The data stays on the disk until something else uses the blocks. Encrypt the disk instead.
+
+There is no trash on the command line. `rm -i` asks before each file. `rm -rf DIR` never asks, so look with `ls` first, and be careful with variables: `rm -rf "$DIR/"*` with an empty `DIR` begins at `/`.
 
 ### Size against space used
+
+A program can jump forward in a file and write there. The gap needs no space on the disk. The filesystem only notes: "here are zeros". This is a **sparse** file:
 
 ```console
 $ truncate -s 20M sparse
@@ -170,22 +257,47 @@ $ ls -lh sparse; du -h sparse
 0	sparse
 ```
 
-A sparse file has a size but few or no blocks. `ls` shows the size and `du`
-shows the space used. Virtual machine images often look like this.
+`truncate -s 20M` sets the size and writes nothing. `ls` shows the size, and `du` shows the space that is really used, here 0. Images of virtual machines are often sparse. Copy them
+with `cp --sparse=always` or `rsync -S`, or the copy becomes full size.
 
-### `df` and `du` measure different things
+The other direction exists too: many tiny files use more space than their size, because each one needs at least one block of 4 KB.
 
-- `df` asks the filesystem how many blocks are free.
-- `du` walks the directory tree and adds up the files it can see.
+### Is the disk full? df and du
 
-They disagree when a deleted file is still open, when a directory is hidden under
-a mount point, or when `du` lacks permission to read something. ext4 also
-reserves 5% of blocks for root by default, so ordinary users reach 100% earlier.
+```console
+$ df -hT / /boot
+Filesystem     Type  Size  Used Avail Use% Mounted on
+/dev/vda1      ext4   11G  3.2G  7.4G  31% /
+/dev/vda13     ext4  989M  109M  814M  12% /boot
+```
 
-The first two cases have their own commands:
+| Column | Meaning |
+| --- | --- |
+| `Filesystem` | The device, or a name such as `tmpfs` for a filesystem in memory |
+| `Type` | Kind of filesystem (only with `-T`) |
+| `Size`, `Used`, `Avail` | Total, used, and what a normal user can still write |
+| `Use%` | Used as a part of used + available |
+| `Mounted on` | The door into the tree |
 
-- **Deleted but still open:** `sudo lsof +L1` lists open files that have no name left. Restart the program that holds the file, and the space comes back.
-- **Hidden under a mount point:** if `/data` had files before a disk was mounted there, they still use space, but you cannot see them. Show the root filesystem a second time in another place, without the disks mounted on it:
+`-h` prints sizes for people, with powers of 1024. You can name any file, and `df` shows the filesystem on which it lies: `df -h .` is "the disk where I am now".
+
+`Used` and `Avail` together are often less than `Size`. ext4 keeps some blocks for root (5% by default when it is created with `mkfs.ext4`), so that root can still work when users have filled the disk.
+
+**The two tools ask different questions:**
+
+- `df` asks the filesystem: how many blocks are used? The answer is immediate.
+- `du` walks through the directories and adds up the files that it can see. This can take minutes.
+
+They disagree in these cases:
+
+| Case | How to find it |
+| --- | --- |
+| A deleted file is still open | `sudo lsof +L1` lists open files without a name. Restart the program |
+| Files are hidden under a mount point | See below |
+| `du` may not read something | Run it with `sudo` |
+| Sparse files | `du` shows less than `ls`. See [Size against space used](#size-against-space-used) |
+
+**Hidden under a mount point:** `/data` had files before a disk was mounted there. They still use space on the old disk, but the new room is now in front of them. Show the root filesystem a second time in another place, without the disks mounted on it:
 
 ```bash
 sudo mkdir -p /mnt/root
@@ -194,21 +306,28 @@ sudo du -sh /mnt/root/data
 sudo umount /mnt/root
 ```
 
-To see which directory is big, let `du` stop one level down and sort by size:
+**Which directory is big?** Let `du` stop one level down, and sort by size:
 
 ```bash
 sudo du -xh --max-depth=1 /var | sort -rh | head
 ```
 
-`-x` stays on one filesystem, `-h` prints sizes such as `2.1G`, and `sort -rh` understands these
-sizes and puts the biggest first.
+`-x` stays on one filesystem, `-h` prints sizes such as `2.1G`, `-s` shows only the sum, and `sort -rh` understands these
+sizes and puts the biggest first. Take the biggest directory and repeat the command there, until you find it.
 
 #### "No space left", but there is space
 
-A filesystem can run out of two things: blocks for data, and inodes. Each file needs one inode, and
-ext4 fixes their number when the filesystem is created. Millions of tiny files use up all inodes
-while many blocks are still free. `df -h` shows the blocks, and `df -i` shows the inodes.
-`sudo du --inodes -d 3 /var | sort -n | tail -3` shows which directories hold the most files. XFS
+A filesystem can run out of two things: blocks for data, and inodes. In the library: there is still space on the shelves, but no empty cards in the catalogue. Each file needs one inode, and
+ext4 fixes their number when the filesystem is created. Millions of tiny files use up all inodes:
+
+```console
+$ df -i /
+Filesystem      Inodes  IUsed   IFree IUse% Mounted on
+/dev/vda1      1379840 105146 1274694    8% /
+```
+
+The columns are the same as before, but they count inodes. At `IUse%` 100, no new file is possible.
+`sudo du --inodes -d 3 /var | sort -n | tail -3` shows which directories hold the most files. Typical places are old sessions, mail queues and caches. XFS
 creates inodes when it needs them, so it has this problem much less.
 
 A **disk quota** can also stop you. It is a limit for one user or group, and writing fails for that
@@ -221,17 +340,23 @@ database on another filesystem keeps working.
 
 ### Main directories
 
+You do not need to learn this table by heart. But if you know the idea behind it, you can guess where something is: settings in `/etc`, programs in `/usr`, and everything that changes in `/var`.
+
 | Path | Contents |
 | --- | --- |
-| `/etc` | System configuration |
-| `/usr` | Installed programs and libraries. `/bin`, `/sbin` and `/lib` are links into it |
-| `/var` | Data that grows: logs, caches, databases |
-| `/home`, `/root` | Home directories |
-| `/run` | Runtime state in memory, gone after a reboot |
-| `/tmp` | Temporary files. In memory (tmpfs) on Ubuntu 26.04 |
-| `/proc`, `/sys` | Kernel information shown as files |
-| `/dev` | Devices |
-| `/srv`, `/opt` | Served data, and software from outside the distribution |
+| `/etc` | Settings of the system and of services. Text files. Back it up |
+| `/usr` | Installed programs and libraries. Only the package manager writes here. `/bin`, `/sbin` and `/lib` are links into it |
+| `/usr/local` | Programs that you installed yourself. The package manager does not touch it |
+| `/var` | Data that changes: logs (`/var/log`), caches (`/var/cache`), databases and state (`/var/lib`) |
+| `/home`, `/root` | Home directories of the users, and of root |
+| `/run` | State since the start, in memory: sockets, PID files. Gone after a restart |
+| `/tmp` | Temporary files. In memory (tmpfs) on Ubuntu 26.04, and gone after a restart |
+| `/var/tmp` | Temporary files that survive a restart |
+| `/proc`, `/sys` | No real files. The kernel shows its state here. See [How Linux fits together](/linux/21-how-linux-works/) |
+| `/dev` | Devices. `/dev/null` throws everything away, `/dev/zero` gives endless zeros, and `/dev/vda` is a disk |
+| `/boot` | Kernel, initramfs and boot loader |
+| `/mnt`, `/media` | Places to mount something for a short time, and removable disks |
+| `/srv`, `/opt` | Data that the server offers, and large software from outside the distribution |
 
 ### How the kernel finds a file
 
@@ -248,7 +373,46 @@ shows owner and mode of each part. Use it for every "Permission denied" that you
 If a part is a mount point, the kernel continues in the other filesystem. If it is a symbolic link, the kernel
 continues with the text in the link.
 
+### Which process uses a file? lsof
+
+`lsof` means "list open files". On Linux nearly everything is a file, also network connections:
+
+```console
+$ sudo lsof -p 1 | head -6
+COMMAND PID USER  FD      TYPE             DEVICE SIZE/OFF       NODE NAME
+systemd   1 root cwd       DIR              253,1     4096          2 /
+systemd   1 root rtd       DIR              253,1     4096          2 /
+systemd   1 root txt       REG              253,1   141776       5002 /usr/lib/systemd/systemd
+systemd   1 root mem       REG              253,1  6390624       5417 /usr/lib/x86_64-linux-gnu/libcrypto.so.3
+```
+
+| Column | Meaning |
+| --- | --- |
+| `COMMAND`, `PID`, `USER` | Who has it open |
+| `FD` | How it is used. `cwd` is the current directory, `rtd` the root directory, `txt` the program itself, `mem` a library in memory. A number is a file descriptor, with `r` (read), `w` (write) or `u` (both) |
+| `TYPE` | `REG` normal file, `DIR` directory, `CHR` device, `FIFO` pipe, `IPv4`, `unix` sockets |
+| `DEVICE` | Major and minor number of the disk |
+| `SIZE/OFF` | Size, or the position in the file (`0t...`) |
+| `NODE` | Inode number |
+| `NAME` | Path, or the connection. `(deleted)` after it: the name is gone |
+
+| Command | Question |
+| --- | --- |
+| `sudo lsof /var/log/syslog` | Who has this file open? |
+| `sudo lsof +D /srv/data` | Who uses something below this directory? |
+| `sudo lsof -p PID` | What does this process have open? |
+| `sudo lsof -u mia` | All open files of this user |
+| `sudo lsof -nP -i :22` | Who uses port 22? `-n` and `-P` keep numbers instead of names |
+| `sudo lsof +L1` | Deleted files that are still open |
+
 ### Four times, not one
+
+| Time | Name | Changes when |
+| --- | --- | --- |
+| `Access` | atime | The file is read. With the mount option `relatime` (default), at most about once a day, because writing this time for each reading would be slow |
+| `Modify` | mtime | The **content** changes. `ls -l` shows this one |
+| `Change` | ctime | The content or the **inode** changes: mode, owner, name, links |
+| `Birth` | btime | The file was created. No normal tool can change it |
 
 ```console
 $ stat /etc/hostname | tail -4
@@ -258,24 +422,16 @@ Change: 2026-12-22 06:56:54.510990581 +0000
  Birth: 2026-12-12 16:27:56.968827214 +0000
 ```
 
-| Time | Changes when |
-| --- | --- |
-| Access (atime) | The file is read. With the mount option `relatime` (default), at most about once a day |
-| Modify (mtime) | The **content** changes. `ls -l` shows this one |
-| Change (ctime) | The content or the **inode** changes: mode, owner, name, links |
-| Birth | The file was created. No normal tool can change it |
+Date, time with nanoseconds, and the distance to UTC. This file was created with the image of the system on 12 December, and somebody wrote into it ten days later.
 
-`touch -d` can set mtime to any value, but not ctime. So if mtime is much older than ctime, somebody set the time,
+`touch -d '2020-01-01' FILE` can set mtime to any value, but not ctime. So if mtime is much older than ctime, somebody set the time,
 changed the mode, or unpacked an archive. This helps after a break-in.
 
-### Sparse files, and what `write` promises
+### What write promises
 
-A program can jump forward in a file and write there. The gap needs no space on the disk. This is a **sparse**
-file. `ls -l` shows the full size, and `du` shows the real use. Images of virtual machines are often sparse. Copy them
-with `cp --sparse=always` or `rsync -S`, or the copy becomes full size.
+After a program writes and gets the answer "success", the data is normally only in **memory**. The kernel writes it to the disk some seconds later, because this is much faster. In plain words: the post office has accepted the letter, but the van has not left yet.
 
-And after `write` says "success", the data is normally only in memory. [Memory](/linux/23-memory/#what-happens-when-you-write)
-shows when it reaches the disk, and what `fsync` does.
+If the power fails in these seconds, the data is gone. A program that must be sure calls `fsync`, and then the kernel answers only when the disk has it. Databases do this. `sync` does it for everything. This is also why you must unmount a USB stick before you pull it out. [Memory](/linux/23-memory/#what-happens-when-you-write) explains the details.
 
 ## Worked example
 
@@ -480,11 +636,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *What happens when I run `rm`?* Strong answer: unlink, link count, open descriptors, and when blocks are freed.
-2. *`df` is full and `du` is not. Go.* Strong answer: deleted open files, hidden mounts, reserved blocks, with the command for each.
-3. *Hard or symbolic link for a release switch?* Strong answer: symbolic, because it can point to a directory and be replaced atomically.
-4. *What is an inode?* Strong answer: metadata and block pointers, no name, one per file, limited in number on ext4.
-5. *How do you replace a file safely?* Strong answer: temporary file on the same filesystem, sync if it must survive a crash, then rename.
+1. *What happens when I run `rm`?* Strong answer: unlink, link count, open descriptors, and when blocks are freed. ([Deleting](#deleting-and-why-the-space-does-not-come-back))
+2. *`df` is full and `du` is not. Go.* Strong answer: deleted open files, hidden mounts, reserved blocks, with the command for each. ([df and du](#is-the-disk-full-df-and-du))
+3. *Hard or symbolic link for a release switch?* Strong answer: symbolic, because it can point to a directory and be replaced atomically. ([Replace a file safely](#replace-a-file-safely))
+4. *What is an inode?* Strong answer: metadata and block pointers, no name, one per file, limited in number on ext4. ([What an inode is](#what-an-inode-is))
+5. *How do you replace a file safely?* Strong answer: temporary file on the same filesystem, sync if it must survive a crash, then rename. ([Replace a file safely](#replace-a-file-safely))
 
 ## Cheat sheet
 

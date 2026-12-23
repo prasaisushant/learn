@@ -23,6 +23,7 @@ After this page you can:
 - calculate the result of a umask
 - use set-GID directories and the sticky bit for shared work
 - read an ACL and explain its mask
+- read `/etc/passwd`, `id` and `sudo -l`
 - explain what root can do, and how capabilities split that power
 
 ## Prerequisites
@@ -50,7 +51,37 @@ the mode checks, a security module such as AppArmor or SELinux can still refuse.
 
 ## In depth
 
-### Accounts
+### How Linux decides, in plain words
+
+Think of a house with three kinds of keys. The **owner** has one key, the **group** (the family) has another, and **others** (everybody else) have a third. For each file, Linux looks at who you are and uses **exactly one** of the three:
+
+1. Are you root? Then nearly everything is allowed.
+2. Are you the owner? Then only the first three letters count.
+3. If not: are you in the group? Then only the second three letters count.
+4. If not: the last three letters count.
+
+Linux stops at the first match. So if the owner has fewer rights than the group, the owner really has fewer rights:
+
+```console
+$ ls -l note
+----r--r-- 1 student student 6 Dec 23 02:38 note
+$ cat note
+cat: note: Permission denied
+```
+
+`student` is the owner, so `---` counts. The owner cannot read the file, although everybody else can.
+
+
+### Accounts: names are for people, numbers are for the kernel
+
+```console
+$ id
+uid=1000(student) gid=1000(student) groups=1000(student),4(adm)
+```
+
+`uid` is your user number, `gid` your main group (new files get this group), and `groups` all your groups. The kernel knows only these numbers. The names come from two text files.
+
+**`/etc/passwd`**, one line for each account:
 
 ```console
 $ grep -E '^(root|student|sshd)' /etc/passwd
@@ -59,158 +90,75 @@ sshd:x:986:65534:sshd user:/run/sshd:/usr/sbin/nologin
 student:x:1000:1000::/home/student:/bin/bash
 ```
 
-The fields are name, password placeholder, user ID, main group ID, comment, home
-and shell. Password hashes are in `/etc/shadow`, readable only by root. A `!` or
-`*` there means that no password works. The kernel uses only the numbers: any
-account with user ID 0 is root.
+| Field | `student` | Meaning |
+| --- | --- | --- |
+| 1 | `student` | Name |
+| 2 | `x` | The password is in `/etc/shadow` |
+| 3 | `1000` | User ID. **0 is root, whatever the name is.** 1 to 999 are services, and people begin at 1000 |
+| 4 | `1000` | Main group |
+| 5 | (empty) | Comment, usually the full name |
+| 6 | `/home/student` | Home directory |
+| 7 | `/bin/bash` | The program at login. `/usr/sbin/nologin` refuses the login. Services have it |
+
+**`/etc/group`** has four fields: name, password (`x`), number, and the extra members: `dev:x:1002:mia,ben`.
+
+**`/etc/shadow`** holds the password hashes, and only root can read it. A `!` or `*` there means that no password works. The login with an SSH key can still work.
 
 | Task | Command |
 | --- | --- |
-| Show IDs and groups | `id alice` |
-| Create a user with a home | `useradd -m -s /bin/bash alice` |
-| Add to a group, keeping others | `usermod -aG dev alice` |
-| Lock a password | `passwd -l alice` |
+| Show IDs and groups | `id mia` |
+| Look up a user or group, also from a company directory | `getent passwd mia`, `getent group dev` |
+| Create a user with a home | `sudo useradd -m -s /bin/bash mia` |
+| Add to a group, keeping others | `sudo usermod -aG dev mia` |
+| Lock the password | `sudo passwd -l mia` |
 
-Without `-a`, `usermod -G` replaces every extra group. Group membership is read
-at login, so a running session does not see a new group.
+**Two traps.** Without `-a`, `usermod -G` **replaces** all extra groups. If this removes you from `sudo`, you cannot repair it. And groups are read at login: a running session does not see a new group. Log out and in, also from tmux.
 
-### Mode bits
+### Mode bits: r, w, x
+
+Every file and directory has nine bits. The letters mean different things for files and for directories, and this is the part that most people get wrong:
 
 | Bit | On a file | On a directory |
 | --- | --- | --- |
-| `r` (4) | Read the content | List the names |
-| `w` (2) | Change the content | Add, rename and delete names, with `x` |
-| `x` (1) | Run it | Enter it and reach what is inside |
+| `r` (4) | Read the content | List the **names** in it |
+| `w` (2) | Change the content | Add, rename and delete names (needs `x` too) |
+| `x` (1) | Run it as a program | **Walk through it** to what is inside |
 
-`rwxr-x---` is 7, 5, 0. A directory with `r` but no `x` shows names but refuses
-access to them. A directory with `x` but no `r` lets you open a name you already
-know.
+In plain words, a directory is a corridor with doors. `r` lets you read the list on the wall. `x` lets you walk in. `w` lets you put up and take down name plates.
 
-Deleting a file depends on the directory. You can delete a file that you cannot
-read, if you can write to its directory.
+**From letters to numbers.** For each group of three, add the numbers: `r` is 4, `w` is 2, `x` is 1.
 
-### Special bits
-
-| Bit | Octal | Effect |
+| Letters | Calculation | Number |
 | --- | --- | --- |
-| set-UID | 4000 | A program runs with the file owner's user ID |
-| set-GID | 2000 | A program runs with the file's group. In a directory, new files inherit its group |
-| sticky | 1000 | In a directory, only the owner of a file, the owner of the directory, or root may delete it |
+| `rwx` | 4 + 2 + 1 | 7 |
+| `rw-` | 4 + 2 + 0 | 6 |
+| `r-x` | 4 + 0 + 1 | 5 |
+| `r--` | 4 + 0 + 0 | 4 |
+| `---` | 0 | 0 |
 
-```console
-$ ls -l /usr/bin/passwd
--rwsr-xr-x 1 root root 93640 Dec  4 14:47 /usr/bin/passwd
-$ stat -c '%a %n' /tmp
-1777 /tmp
-```
+So `rwxr-x---` is 750. The usual values:
 
-`passwd` needs root rights to change `/etc/shadow`. Every set-UID program is a
-possible path to root, so keep the list short. Linux ignores set-UID on scripts.
+| Mode | Letters | For |
+| --- | --- | --- |
+| 644 | `rw-r--r--` | Normal files |
+| 600 | `rw-------` | Secrets, private keys |
+| 640 | `rw-r-----` | Settings that a service group may read |
+| 755 | `rwxr-xr-x` | Programs and public directories |
+| 750 | `rwxr-x---` | Directories for a group |
+| 700 | `rwx------` | `~/.ssh` |
+| 777 | `rwxrwxrwx` | Almost never right. Everybody can change it |
 
-### umask
+**Combinations on a directory:**
 
-Programs ask for a mode, normally 666 for files and 777 for directories. The
-umask removes bits from it.
+| Bits | Result |
+| --- | --- |
+| `r--` | You see names, but you cannot open anything. `ls -l` prints `-????????? ? ? ? ?  ? f` |
+| `--x` | You cannot list, but you can open a file if you know its name |
+| `r-x` | The normal case for reading |
+| `-wx` | You can put files in and not see what is there, like a letter box |
 
-```console
-$ umask 027
-$ touch f1; mkdir d1; stat -c '%a %n' f1 d1
-640 f1
-750 d1
-```
-
-It clears bits and does not subtract: `666` with umask `027` gives `640`.
-New files never get `x` from `touch`, because it was not requested.
-
-### Access control lists
-
-An ACL gives access to extra users or groups. A `+` after the mode shows that one
-exists.
-
-```console
-$ sudo setfacl -m u:bob:r config.yml
-$ sudo chmod 600 config.yml
-$ getfacl config.yml
-# file: config.yml
-# owner: root
-# group: dev
-user::rw-
-user:bob:r--	#effective:---
-group::r--	#effective:---
-mask::---
-other::---
-```
-
-The mask limits every named user, every named group and the owning group. When an
-ACL exists, the group bits that `ls -l` shows are the **mask**, so `chmod 600`
-switched off everybody's ACL entry. Look for `#effective`.
-
-### Root and capabilities
-
-Root's power is split into capabilities. A program can hold one without the rest:
-
-```console
-$ getcap /usr/bin/ping
-/usr/bin/ping cap_net_raw=ep
-```
-
-`ping` may open raw sockets and nothing more. Useful names are
-`CAP_NET_BIND_SERVICE` (ports below 1024), `CAP_NET_ADMIN` (network
-configuration), `CAP_DAC_OVERRIDE` (ignore mode bits) and `CAP_SYS_ADMIN` (very
-broad, close to root).
-
-Root can still be stopped by a read-only mount, a security module, or the
-immutable attribute:
-
-```console
-$ sudo chattr +i config.yml; sudo rm config.yml
-rm: cannot remove 'config.yml': Operation not permitted
-```
-
-`lsattr` shows it and `chattr -i` clears it.
-
-### sudo
-
-Ubuntu 26.04 uses `sudo-rs`, a Rust version of sudo. `sudo -l` lists what you may
-run. Always edit rules with `visudo`, which checks the syntax before saving.
-
-```text
-# /etc/sudoers.d/deploy: members of deploy may restart one service
-%deploy ALL=(root) /usr/bin/systemctl restart app.service
-```
-
-A rule for an editor, a shell or a program that can start one gives full root.
-
-### Shared directories and special files
-
-Three jobs that you will meet often:
-
-**Create a directory with owner and mode in one step.** `install -d` is `mkdir`, `chown` and `chmod`
-together:
-
-```bash
-sudo install -d -g dev -m 2770 /srv/team
-sudo setfacl -d -m g:dev:rwx /srv/team
-```
-
-The first `2` is set-GID, so new files get the group `dev`. `setfacl -d` sets the **default** ACL:
-new files in the directory start with this entry, whatever the umask of the person is.
-
-**Find programs with special rights.** `find -perm -4000` finds files with the set-UID bit, and
-`-2000` those with set-GID:
-
-```bash
-sudo find / -xdev -perm -4000 -type f
-```
-
-**Let a service use a low port without root.** Ports below 1024 need a capability. In a
-[systemd unit](/linux/07-systemd/), one line gives the service only this one:
-
-```ini
-[Service]
-User=web
-AmbientCapabilities=CAP_NET_BIND_SERVICE
-```
+**Deleting depends on the directory, not on the file.** You can delete a file that you cannot even
+read, if you can write to its directory.
 
 ### Change modes and owners
 
@@ -261,6 +209,194 @@ chmod --reference=a.txt b.txt         # copy the mode of a.txt
 
 Only root can give a file to somebody else. You can change the group of your own file to a group that you are in.
 Check the path twice before `chown -R` as root. `chown -R mia /` cannot be undone in a simple way.
+
+### Special bits
+
+There are three more bits. They stand in front as a fourth number.
+
+| Bit | Number | Seen as | Effect |
+| --- | --- | --- | --- |
+| set-UID | 4000 | `s` in place of the owner's `x` | The program runs with the rights of the file's **owner**, not of the person who starts it |
+| set-GID | 2000 | `s` in place of the group's `x` | A program runs with the file's group. In a **directory**, new files get the group of the directory |
+| sticky | 1000 | `t` at the end | In a directory, only the owner of a file (or of the directory, or root) may delete or rename it |
+
+```console
+$ ls -l /usr/bin/passwd
+-rwsr-xr-x 1 root root 93064 Dec 16 18:33 /usr/bin/passwd
+$ stat -c '%a %n' /tmp
+1777 /tmp
+```
+
+- **set-UID:** you want to change your password. It is in `/etc/shadow`, which only root may write. So `passwd` belongs to root and has set-UID. You start it, and it runs as root, but it only lets you change your own password. Every such program is a possible way to root, so keep the list short. Linux ignores set-UID on scripts.
+- **set-GID on a directory:** a team shares `/srv/team`. Without it, each new file gets the main group of its author, and the others cannot change it.
+- **sticky:** everybody may write to `/tmp`. Without the bit, everybody could delete the files of everybody.
+
+A capital `S` or `T` means that the special bit is set, but the `x` below it is missing. This is usually a mistake.
+
+### umask: the mode of new files
+
+Why does a new file get 644 or 664, although you said nothing? Two things decide:
+
+1. The program **asks** for a mode. Nearly all ask for 666 for files and 777 for directories.
+2. The **umask** takes bits away.
+
+In plain words: the umask is a stencil. Where it covers, nothing can be painted.
+
+```console
+$ umask
+0002
+$ umask 027
+$ touch f1; mkdir d1; stat -c '%a %n' f1 d1
+640 f1
+750 d1
+```
+
+`027` covers: nothing for the owner (0), `w` for the group (2), and everything for others (7). So 666 becomes 640, and 777 becomes 750.
+
+- It clears bits and does not subtract. 666 with umask 027 is 640, not 639.
+- New files never get `x` from `touch`, because the program did not ask for it.
+- The umask belongs to the shell and its children. For good, put `umask 027` into `~/.profile`. For a service, use `UMask=0027` in its unit.
+
+### Access control lists
+
+Owner, group, others: three keys. What if the file belongs to `root:dev`, and **one more** person must read it? Do not make it readable for all. An **ACL** adds entries for further users and groups:
+
+```console
+$ sudo setfacl -m u:bob:r config.yml
+$ getfacl config.yml
+```
+
+| Command | Effect |
+| --- | --- |
+| `setfacl -m u:bob:r FILE` | Add or change (`-m`) an entry: user bob, read |
+| `setfacl -m g:ops:rx DIR` | The same for a group |
+| `setfacl -d -m g:dev:rwx DIR` | A **default** entry: new files in this directory start with it |
+| `setfacl -x u:bob FILE` | Remove one entry |
+| `setfacl -b FILE` | Remove all |
+| `setfacl -R ...` | For a whole tree |
+
+`ls -l` shows a `+` after the mode when there is an ACL.
+
+**The mask, the usual trap.** After an ACL was set, somebody runs `chmod 600`:
+
+```console
+$ sudo chmod 600 config.yml
+$ getfacl config.yml
+# file: config.yml
+# owner: root
+# group: dev
+user::rw-
+user:bob:r--	#effective:---
+group::r--	#effective:---
+mask::---
+other::---
+```
+
+| Line | Meaning |
+| --- | --- |
+| `user::rw-` | The owner. The empty place between the colons means "the owner" |
+| `user:bob:r--` | The entry for bob |
+| `#effective:---` | What bob **really** gets: nothing |
+| `group::r--` | The group of the file |
+| `mask::---` | The most that all named users, named groups and the group can get |
+| `other::---` | Everybody else |
+
+Each right must be in the entry **and** in the mask. When an ACL exists, the middle three letters of `ls -l` are the **mask**, so `chmod 600` set the mask to nothing and switched off everybody. Look for `#effective`. Repair it with `sudo setfacl -m m::r config.yml`.
+
+### Root and capabilities
+
+Root may do everything. For a program that only needs one special thing, this is far too much. So the kernel divides the power of root into about 40 pieces, the **capabilities**. In plain words: not the master key, but one key for one door.
+
+```console
+$ getcap /usr/bin/ping
+/usr/bin/ping cap_net_raw=ep
+```
+
+`cap_net_raw` is the right to send raw network packets. The letters after `=` say how the program gets it:
+
+| Letter | Name | Meaning |
+| --- | --- | --- |
+| `e` | effective | It is switched on from the start |
+| `p` | permitted | The program may have it |
+| `i` | inheritable | It can be passed on to programs that it starts |
+
+So any user can run `ping`, and it can do nothing else that is special.
+
+| Capability | Allows |
+| --- | --- |
+| `CAP_NET_BIND_SERVICE` | Ports below 1024 |
+| `CAP_NET_ADMIN` | Change addresses, routes and firewalls |
+| `CAP_NET_RAW` | Raw packets, `ping` and `tcpdump` |
+| `CAP_DAC_OVERRIDE` | Ignore the mode bits of files |
+| `CAP_CHOWN`, `CAP_KILL`, `CAP_SYS_TIME` | Change owners, send signals to all, set the clock |
+| `CAP_SYS_ADMIN` | Very much, for example mounting. Nearly the same as root |
+
+`sudo setcap cap_net_bind_service=+ep /path/program` gives one, and `sudo setcap -r /path/program` removes it. An update of the package replaces the file, and the capability is gone. For a service, the systemd setting `AmbientCapabilities=` is better.
+
+**Root can be stopped too:** by a read-only filesystem, by SELinux or AppArmor, by missing capabilities in a container, or by the attribute "immutable":
+
+```console
+$ sudo chattr +i config.yml; sudo rm config.yml
+rm: cannot remove 'config.yml': Operation not permitted
+$ lsattr config.yml
+----i----------------- config.yml
+```
+
+`chattr -i` removes it. In `lsattr`, `i` is immutable, `a` is "only append", and `e` is normal on ext4 (it tells how the blocks are stored). **"Permission denied" and "Operation not permitted"** are different messages: the first is about mode bits, and the second usually means that a special right is missing.
+
+### sudo
+
+`sudo` lets you run one command as root, with your own password, and writes it into the log. This is better than a shared root password: you see who did what, and you can take the right away from one person.
+
+```console
+$ sudo -l
+User student may run the following commands on lab:
+    (ALL) NOPASSWD: ALL
+```
+
+`sudo -l` lists what you may do. Here: as any user (`ALL`), without a password (`NOPASSWD`), all commands. On Ubuntu, members of the group `sudo` have this right with a password. On Red Hat the group is `wheel`.
+
+The rules are in `/etc/sudoers` and `/etc/sudoers.d/`. **Always edit with `visudo`.** It checks the syntax before it saves. A mistake in this file can lock everybody out of sudo.
+
+```text
+# /etc/sudoers.d/deploy: members of deploy may restart one service
+%deploy ALL=(root) /usr/bin/systemctl restart app.service
+```
+
+**A rule can give more than you think.** If someone may run `vim`, `less`, `find` or `tar` as root, they can start a shell from inside it, for example with `:!bash` in vim. Then they have everything. Allow only commands that cannot start others, with full path and exact arguments.
+
+Ubuntu 26.04 uses `sudo-rs`, a new version of sudo written in Rust. The normal rules are the same, and a few rare options are missing.
+
+### Shared directories and special files
+
+Three jobs that you will meet often:
+
+**Create a directory with owner and mode in one step.** `install -d` is `mkdir`, `chown` and `chmod`
+together:
+
+```bash
+sudo install -d -g dev -m 2770 /srv/team
+sudo setfacl -d -m g:dev:rwx /srv/team
+```
+
+The first `2` is set-GID, so new files get the group `dev`. `setfacl -d` sets the **default** ACL:
+new files in the directory start with this entry, whatever the umask of the person is.
+
+**Find programs with special rights.** `find -perm -4000` finds files with the set-UID bit, and
+`-2000` those with set-GID:
+
+```bash
+sudo find / -xdev -perm -4000 -type f
+```
+
+**Let a service use a low port without root.** Ports below 1024 need a capability. In a
+[systemd unit](/linux/07-systemd/), one line gives the service only this one:
+
+```ini
+[Service]
+User=web
+AmbientCapabilities=CAP_NET_BIND_SERVICE
+```
 
 ### More about accounts
 
@@ -514,11 +650,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *A user cannot read a file. Walk me through it.* Strong answer: identity, every directory, class choice, ACL mask, security module, then test as that user.
-2. *Why is set-UID risky?* Strong answer: runs with the owner's rights on input controlled by the caller, so any bug can give root.
-3. *What are capabilities for?* Strong answer: splitting root's power, with an example and the danger of `CAP_SYS_ADMIN`.
-4. *Why can I delete a file that I can't read?* Strong answer: deletion changes the directory.
-5. *How do you give a team shared write access?* Strong answer: group, set-GID, default ACL or umask, and why not 777.
+1. *A user cannot read a file. Walk me through it.* Strong answer: identity, every directory, class choice, ACL mask, security module, then test as that user. ([Worked example](#worked-example))
+2. *Why is set-UID risky?* Strong answer: runs with the owner's rights on input controlled by the caller, so any bug can give root. ([Special bits](#special-bits))
+3. *What are capabilities for?* Strong answer: splitting root's power, with an example and the danger of `CAP_SYS_ADMIN`. ([Root and capabilities](#root-and-capabilities))
+4. *Why can I delete a file that I can't read?* Strong answer: deletion changes the directory. ([Mode bits](#mode-bits-r-w-x))
+5. *How do you give a team shared write access?* Strong answer: group, set-GID, default ACL or umask, and why not 777. ([Shared directories](#shared-directories-and-special-files))
 
 ## Cheat sheet
 

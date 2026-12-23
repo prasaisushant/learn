@@ -22,6 +22,7 @@ After this page you can:
 - explain which version apt will choose, and why
 - hold, pin and downgrade a package on purpose
 - repair a broken source or an interrupted install
+- go back to an older version, and keep it
 
 ## Prerequisites
 
@@ -48,24 +49,52 @@ flowchart LR
 
 ## In depth
 
+### What a package manager does for you
+
+Without packages, you would download a program from a website, search for the ten libraries that it needs, copy everything to the right places, and do it again for each update.
+
+In plain words, `apt` is like an app store for the whole system. It knows a catalogue, fetches the program and all that it needs, checks that nobody changed it on the way, and can remove it again. There are two layers:
+
+| Tool | Job |
+| --- | --- |
+| `apt` (and `apt-get`, `apt-cache`) | Catalogue, dependencies, downloads |
+| `dpkg` | Unpacks one single `.deb` file, and remembers which file belongs to which package |
+
+`apt` calls `dpkg` in the end. If you install a file with `dpkg -i app.deb`, nobody fetches the dependencies. Use `sudo apt install ./app.deb` instead (the `./` is important).
+
+
 ### Everyday commands
 
 | Task | Command |
 | --- | --- |
-| Refresh lists | `sudo apt update` |
+| Load the newest catalogue | `sudo apt update` |
+| Install | `sudo apt install NAME` |
 | Upgrade installed packages | `sudo apt upgrade` |
-| Allow removals to complete an upgrade | `sudo apt full-upgrade` |
-| Install a version | `sudo apt install name=1.0` |
-| Remove, keep configuration | `sudo apt remove name` |
-| Remove with configuration | `sudo apt purge name` |
-| Remove unused dependencies | `sudo apt autoremove` |
+| The same, and also remove packages if needed | `sudo apt full-upgrade` |
+| Install a certain version | `sudo apt install NAME=1.0` |
+| Remove, keep configuration | `sudo apt remove NAME` |
+| Remove with configuration | `sudo apt purge NAME` |
+| Remove dependencies that nobody needs | `sudo apt autoremove` |
+| Search, show details | `apt search WORD`, `apt show NAME` |
+| What could be upgraded? | `apt list --upgradable` |
+| Only show what would happen | `apt-get -s upgrade` |
 
-In scripts use `apt-get` and `apt-cache`. `apt` warns that its output may change.
+**`update` and `upgrade` are different.** `update` only loads the new catalogue and changes no program. `upgrade` installs. If you forget `update`, apt works with an old catalogue, and you get "404 Not Found", because the old file is no longer on the server.
 
-### Sources
+```console
+$ apt list --upgradable
+Listing...
+bpftool/resolute-updates 7.7.0+7.0.0-56.56 amd64 [upgradable from: 7.7.0+7.0.0-48.48]
+liberror-perl/resolute-updates,resolute-security 0.17030-1ubuntu0.26.04.1 all [upgradable from: 0.17030-1]
+```
 
-Ubuntu stores its sources in deb822 format in
-`/etc/apt/sources.list.d/ubuntu.sources`. A third-party source looks like this:
+Name, then where the new version comes from, the new version, the architecture, and the installed version. `resolute` is the code name of Ubuntu 26.04. `resolute-security` in the second line means that it is a security update.
+
+In scripts use `apt-get` and `apt-cache`. `apt` warns that its output may change. For a script without questions: `sudo DEBIAN_FRONTEND=noninteractive apt-get install -y NAME`.
+
+### Sources: where packages come from
+
+Ubuntu's own sources are in `/etc/apt/sources.list.d/ubuntu.sources`. Each other source has its own file there:
 
 ```text
 Types: deb
@@ -75,31 +104,69 @@ Components: main
 Signed-By: /etc/apt/keyrings/example.asc
 ```
 
-`Signed-By` limits that key to this source. Repositories are trusted through
-signatures on their index, and the index holds a checksum for each package.
+| Line | Meaning |
+| --- | --- |
+| `Types` | `deb` for finished packages, `deb-src` for source code |
+| `URIs` | The address |
+| `Suites` | Which version. Ubuntu uses `resolute`, `resolute-updates`, `resolute-security` |
+| `Components` | Ubuntu: `main` (supported by Canonical), `universe` (by the community), `restricted` (drivers), `multiverse` (not free) |
+| `Signed-By` | The key for **this** source. No other key is accepted here, and this key is not accepted for other sources |
+
+Older files (`sources.list`) write the same in one line: `deb [signed-by=/etc/apt/keyrings/example.asc] https://packages.example.com/apt stable main`.
+
+**Why you can trust a download.** It is a chain:
+
+1. The maker signs the file `Release` with a private key. You have the public key.
+2. `Release` contains checksums of the catalogues.
+3. The catalogue contains the checksum of each package.
+
+If somebody changes one byte on the way, one step does not fit, and apt refuses. This is why "The following signatures couldn't be verified" is a serious message. Find the right key, and do not switch the check off.
 
 ### Asking dpkg
+
+| Command | Question |
+| --- | --- |
+| `dpkg -l` | What is installed? |
+| `dpkg -L NAME` | Which files belong to this package? |
+| `dpkg -S /path/file` | Which package does this file belong to? |
+| `dpkg -s NAME` | Status and description |
+| `dpkg -V NAME` | Were files of the package changed? |
+
+```console
+$ dpkg -l curl openssh-server
++-- Desired=Unknown/Install/Remove/Purge/Hold
+|+- Status=Not/Inst/Conf-files/Unpacked/halF-conf/Half-inst/trig-aWait/Trig-pend
+||+ Err?=(none)/Reinst-required (Status,Err: uppercase=bad)
+||| Name           Version             Architecture Description
++++-==============-===================-============-=================================
+ii  curl           8.18.0-1ubuntu2.9   amd64        command line tool for transferring data with URL syntax
+ii  openssh-server 1:10.2p1-2ubuntu3.8 amd64        secure shell (SSH) server, for secure access
+```
+
+The first three lines are a legend. Each one draws a line down to one letter at the beginning of the packages, and the big letters in the words are the short forms. The **first** letter is what you want, the **second** what it is, and a third one appears only for errors:
+
+| Letters | Meaning |
+| --- | --- |
+| `ii` | You want it installed, and it is. Everything is fine |
+| `rc` | Removed, but the configuration files are still there. `purge` removes them |
+| `hi` | Installed, and held at this version |
+| `iU` | Unpacked, but not configured. The installation was interrupted |
+| `iF` | The configuration failed. The post-installation script had an error |
+| `un` | Not installed |
+
+To find all packages that are not fine: `dpkg -l | grep -vE '^(ii|rc|hi)'`, or shorter `sudo dpkg --audit`.
+
+**A version number** such as `1:10.2p1-2ubuntu3.8` has parts: `1:` is the epoch, which wins over everything after it. `10.2p1` is the version of the program. `2` is how often Debian packed it, and `ubuntu3.8` how often Ubuntu did. Ubuntu puts security fixes into the **old** version and only changes the last part. So a scanner that says "10.2 is unsafe" can be wrong.
 
 ```console
 $ dpkg -S /usr/bin/ssh
 openssh-client: /usr/bin/ssh
-$ dpkg -L hello-lab
-/.
-/etc
-/etc/hello-lab.conf
-/usr
-/usr/bin
-/usr/bin/hello-lab
 $ sudo dpkg -V hello-lab
 ??5?????? c /etc/hello-lab.conf
 ```
 
-`-S` finds the owner of a file, `-L` lists a package's files, and `-V` compares
-files with recorded checksums. `5` means the checksum differs and `c` marks a
-configuration file. No output means that nothing changed.
-
-In `dpkg -l`, the first letters are the wanted and the actual state. `ii` is
-installed. `rc` is removed with its configuration left behind.
+`-V` prints nothing if all files are as they came. In a line, there is one position for each test. dpkg knows only the content, so only the third position is used: `5` means that the checksum is different, and `?` that this was not tested. `c` marks a
+configuration file, where a change is normal.
 
 ### Configuration files
 
@@ -117,31 +184,80 @@ Your file stays, and the new one is saved as `.dpkg-dist` for you to compare.
 
 ### Which version wins
 
+Several sources can have the same package. `apt-cache policy` shows them, and what apt would choose:
+
 ```console
-$ apt-cache policy hello-lab
-hello-lab:
-  Installed: (none)
-  Candidate: 2.0
+$ apt-cache policy curl
+curl:
+  Installed: 8.18.0-1ubuntu2.9
+  Candidate: 8.18.0-1ubuntu2.9
   Version table:
-     2.0 500
-        500 file:/srv/lab-repo ./ Packages
-     1.0 500
-        500 file:/srv/lab-repo ./ Packages
+ *** 8.18.0-1ubuntu2.9 500
+        500 http://archive.ubuntu.com/ubuntu resolute-updates/main amd64 Packages
+        500 http://security.ubuntu.com/ubuntu resolute-security/main amd64 Packages
+        100 /var/lib/dpkg/status
+     8.18.0-1ubuntu2 500
+        500 http://archive.ubuntu.com/ubuntu resolute/main amd64 Packages
 ```
 
-The candidate has the highest priority. Between equal priorities, the highest
-version wins. 500 is the default and 100 is the installed version. A pin above
-1000 allows a downgrade.
+| Part | Meaning |
+| --- | --- |
+| `Installed` | What you have, or `(none)` |
+| `Candidate` | What `apt install` would take |
+| `***` | The installed version |
+| `500` after a version | Its priority |
+| The lines below | Where this version exists, each with its own priority. `/var/lib/dpkg/status` is your own machine |
 
-- **Hold:** `apt-mark hold name` stops any change to the package. List holds with `apt-mark showhold`.
-- **Pin:** a file in `/etc/apt/preferences.d/` changes priorities.
+The candidate has the highest priority. Between equal priorities, the highest version wins.
+
+| Priority | Meaning |
+| --- | --- |
+| 500 | A normal source |
+| 100 | The installed version, and sources such as `backports` |
+| Below 0 | Never install |
+| 990 | A source that you prefer with `APT::Default-Release` |
+| Above 1000 | Install it even if it is **older** than what you have |
+
+**Hold and pin:**
+
+- `sudo apt-mark hold NAME` stops any change to the package. `apt-mark showhold` lists the holds, and `sudo apt-mark unhold NAME` releases it.
+- A **pin** is a file in `/etc/apt/preferences.d/` that changes priorities. This takes only packages of nginx from the nginx source, and nothing else:
+
+```text
+Package: *
+Pin: origin packages.example.com
+Pin-Priority: 100
+
+Package: nginx*
+Pin: origin packages.example.com
+Pin-Priority: 900
+```
+
+### Go back to an older version
+
+An update made things worse. Unlike `dnf`, apt has no undo, so you do it by hand:
+
+1. **What changed?** `tail -20 /var/log/apt/history.log` shows the old and the new version: `Upgrade: hello-lab:amd64 (1.0, 2.0)`.
+2. **Is the old version still available?** `apt-cache policy NAME` lists all versions. The archive normally keeps the first version of the release and the newest one. The ones between are only in `/var/cache/apt/archives/`, if you did not clean it.
+3. **Install it:** `sudo apt install NAME=1.0`. apt says that this is a downgrade, and asks.
+4. **Hold it:** `sudo apt-mark hold NAME`, or tonight's automatic update brings the new version back.
+
+The program is old again, but its **data and configuration** are not. A new version may have changed the format of its database. Makers do not test downgrades. So before a risky update, take a snapshot of the machine and a backup.
 
 ### Automatic updates and restarts
 
-`unattended-upgrades` installs security updates. A process that is already
-running keeps using the old library until it restarts. On Ubuntu Server,
-`needrestart` reports those services, and `/var/run/reboot-required` appears when a
-reboot is needed.
+`unattended-upgrades` installs security updates every day by itself. Its settings are in `/etc/apt/apt.conf.d/50unattended-upgrades`, and its log is in `/var/log/unattended-upgrades/`. Two timers start the work: `apt-daily.timer` loads the catalogue, and `apt-daily-upgrade.timer` installs.
+
+**An update is not finished when the files are new.** A program that is already running keeps the old library in memory, with the old hole, until it restarts.
+
+| Question | Answer |
+| --- | --- |
+| Which services need a restart? | `sudo needrestart -r l` lists them, or prints `No services need to be restarted.` On Ubuntu Server, it also runs after each `apt` |
+| Must the machine restart? | The file `/var/run/reboot-required` exists. A new kernel always needs this |
+| Which processes still use deleted files? | `sudo lsof +L1` |
+
+
+**"The following upgrades have been deferred due to phasing".** Ubuntu gives a new version first to a small part of all machines, and to more of them each day. If many report errors, it stops. So your machine waits some days for its turn. This is no error. Security updates are not phased.
 
 ### History
 
@@ -267,7 +383,7 @@ apt-cache policy NAME
 ```
 
 1. The key comes over HTTPS from the vendor. Compare its fingerprint with the one in their documentation: `gpg --show-keys --with-fingerprint FILE`.
-2. The third step writes the text from [Sources](#sources), with `Signed-By`.
+2. The third step writes the text from [Sources](#sources-where-packages-come-from), with `Signed-By`.
 3. `apt-cache policy` shows from which source the package comes. This is important when Ubuntu has a package with the same name.
 
 Old guides use `apt-key add`. Such a key was trusted for **all** sources. The command does not exist any more.
@@ -458,11 +574,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *apt or dpkg: who does what?* Strong answer: repository, solver and download against unpack, configure and record.
-2. *Why did this package not upgrade?* Strong answer: hold, pin, phased update, missing dependency or stale list, with the command for each.
-3. *How does apt know a package is genuine?* Strong answer: signed index, checksums, limited keys.
-4. *How do you roll back?* Strong answer: an exact version if it is still available, data and configuration changes, and why a snapshot or image is safer.
-5. *How do you patch a library used by many services?* Strong answer: update, find processes that use the old file, restart in order.
+1. *apt or dpkg: who does what?* Strong answer: repository, solver and download against unpack, configure and record. ([What a package manager does](#what-a-package-manager-does-for-you))
+2. *Why did this package not upgrade?* Strong answer: hold, pin, phased update, missing dependency or stale list, with the command for each. ([Which version wins](#which-version-wins))
+3. *How does apt know a package is genuine?* Strong answer: signed index, checksums, limited keys. ([Sources](#sources-where-packages-come-from))
+4. *How do you roll back?* Strong answer: an exact version if it is still available, data and configuration changes, and why a snapshot or image is safer. ([Go back](#go-back-to-an-older-version))
+5. *How do you patch a library used by many services?* Strong answer: update, find processes that use the old file, restart in order. ([Updates and restarts](#automatic-updates-and-restarts))
 
 ## Cheat sheet
 
