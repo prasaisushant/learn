@@ -388,6 +388,8 @@ The number after `.so.` changes when the library is no longer compatible. `.so.1
 
 **Not for special programs.** For set-UID programs **and** for programs with capabilities, the loader ignores `LD_LIBRARY_PATH` and `LD_PRELOAD`. Otherwise everybody could slip them foreign code.
 
+**A directory that can move.** A program brings its own libraries: `app/bin/tool` and `app/lib/libx.so`. In its RUNPATH it does not say `/opt/app/lib`, but `$ORIGIN/../lib`. `$ORIGIN` means "the directory of the program itself". So the whole tree can be moved to another place. `readelf -d FILE | grep RUNPATH` shows the value.
+
 ### Almost everything is a file
 
 Linux shows many things as files, so that the same calls (`open`, `read`, `write`) work for all of them.
@@ -514,6 +516,8 @@ Programs cannot look into each other's memory. If they want to work together, th
 
 But this has a price. If two people write on the same whiteboard at the same time, nobody can read it. So the programs also need a **lock** or a **semaphore**: a sign that says "I am writing now, please wait". With pipes and sockets, the kernel takes care of the order. `ipcs -m` and `ls /dev/shm` show shared memory, and `ss -x` shows Unix sockets.
 
+**Shared memory that nobody uses.** `ipcs -m` shows the old kind of shared memory (*System V*). The column `nattch` (*number attached*) says how many processes use the piece now. Such a piece stays even when its program has ended. If `nattch` is 0 and the program is really gone, `sudo ipcrm -m ID` removes it. The ID is in the column `shmid`.
+
 #### /proc and /sys
 
 These two directories use no space on the disk. When you read a file there, the kernel writes the
@@ -618,6 +622,24 @@ not see it. Does `lspci -k` show no driver? Then a module is missing.
 
 **`Direct firmware load for ... failed with error -2`.** Many devices need a small program of their own, the **firmware**. The driver loads it from `/lib/firmware` into the device. Error -2 means "file not found". Install or update `linux-firmware`, and restart.
 
+**How does the right driver find its device?** The chain has four steps:
+
+1. The kernel finds a new device and calls out its description. It is the **MODALIAS**, a text that is built from the numbers of the maker and the product.
+2. `udev` hears it and calls `modprobe` with this text.
+3. `modprobe` looks into a list, `/lib/modules/VERSION/modules.alias`. There is written which module fits which text.
+4. The module is loaded. The list was made by `depmod`, when the kernel or the module was installed.
+
+You can ask the same question by hand. This is the network card of our machine:
+
+```console
+$ cat /sys/bus/pci/devices/0000:00:03.0/modalias
+pci:v00001AF4d00001000sv00001AF4sd00000001bc02sc00i00
+$ modprobe -R "$(cat /sys/bus/pci/devices/0000:00:03.0/modalias)"
+virtio_pci
+```
+
+`v` is the maker (*vendor*), and `d` the device. `-R` only prints the name of the module and loads nothing. If a device has no driver after an update, this shows whether any module knows it.
+
 #### Write your own udev rule
 
 Why? A name such as `/dev/sdb` can change at the next boot. A program that needs one certain device, such as a USB serial adapter or a backup disk, wants a name that never changes. You may also want to give a group access to a device.
@@ -660,6 +682,8 @@ Why? A name such as `/dev/sdb` can change at the next boot. A program that needs
 ```text
 ACTION=="add", ENV{ID_FS_LABEL}=="backup", TAG+="systemd", ENV{SYSTEMD_WANTS}+="backup.service"
 ```
+
+**Two directories, one order.** The rules of the packages are in `/usr/lib/udev/rules.d`, and yours in `/etc/udev/rules.d`. udev mixes both and reads all files in the order of their **names**. So `99-my.rules` comes late, wherever it is. If a file has the same name in both places, only the one in `/etc` counts. In this way you replace a rule of a package without changing its file.
 
 ### What machine is this?
 

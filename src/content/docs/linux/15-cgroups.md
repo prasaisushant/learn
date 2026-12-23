@@ -207,6 +207,18 @@ echo +memory | sudo tee /sys/fs/cgroup/mygroup/cgroup.subtree_control
 
 If this says `Device or resource busy`, there are processes in the group itself. The rule is: a group either has processes, **or** it hands controllers to its children. Move the processes into a child first. A box holds either things or smaller boxes, not both.
 
+**A limit for each user, also for those who come later.** The group of each user is called `user-1000.slice`, with their number. A file for `user-.slice` (without a number) counts for all of them:
+
+```ini
+# /etc/systemd/system/user-.slice.d/50-limits.conf
+[Slice]
+MemoryMax=8G
+CPUQuota=400%
+TasksMax=2000
+```
+
+After `sudo systemctl daemon-reload`, `systemctl show user-1000.slice -p MemoryMax -p TasksMax` shows the values. `400%` means four full CPUs. Now one user can no longer stop the machine for the others.
+
 ### Files that matter
 
 | File | Content |
@@ -302,6 +314,20 @@ oom_group_kill 0
 | `oom_group_kill` | The whole group was killed together, because `OOMPolicy=kill` or `memory.oom.group` asks for it |
 
 If `max` grows and `oom_kill` does not, the service lives at its limit. It works, but it is slow, because the kernel throws its cache away all the time.
+
+**May a normal user set limits?** Yes, inside of their own part. systemd gives this part of the tree to the user's own systemd (`user@1000.service`). This is **delegation**. But only for the controllers that were handed over. A rootless container with a CPU limit then fails, because `cpu` is missing. Look first. On our Ubuntu machine, the answer was `cpu memory pids`. Then add what is missing:
+
+```bash
+cat /sys/fs/cgroup/user.slice/user-1000.slice/user@1000.service/cgroup.controllers
+sudo systemctl edit user@.service
+```
+
+```ini
+[Service]
+Delegate=cpu cpuset io memory pids
+```
+
+Then `sudo systemctl daemon-reload`, log out completely, and log in again.
 
 ### CPU: weight and quota
 

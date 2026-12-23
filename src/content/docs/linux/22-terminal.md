@@ -131,6 +131,8 @@ Why are the devices called `/dev/pts/0`? `pts` means pseudo terminal: a terminal
 It was connected by a telephone line. That is why the signal for a lost connection is still called "hang up" today.
 ```
 
+**Write on the terminal of somebody else?** Each terminal window is a file, for example `/dev/pts/3`. `echo hello > /dev/pts/3` only makes the text **appear** there. Nothing is run. The file belongs to the user who is logged in there, with the group `tty` and usually mode 620. So other normal users may not write to it.
+
 ### Type less
 
 These keys work in Bash, in Python, in `mysql`, and in many other programs:
@@ -149,6 +151,8 @@ These keys work in Bash, in Python, in `mysql`, and in many other programs:
 
 **A useful habit:** you typed a long, dangerous command and are not sure. Press Ctrl+A, type `#`, and
 press Enter. The line is now a comment. Nothing happens, but it is in your history.
+
+**Tab knows even more.** The package `bash-completion` teaches Tab the parts, options and names that belong to a command. Then `systemctl restart ng` and Tab completes the name of the service. Without the package, Tab completes only commands, files and variables.
 
 ### Find an old command
 
@@ -235,6 +239,19 @@ PS1='\[\e[31m\]\u@\h\[\e[0m\]:\w\$ '
 
 So if you create a new `~/.bash_profile` on Ubuntu, `~/.profile` is no longer read, and with it your `~/.bashrc` is lost at login. On Red Hat, `~/.bash_profile` is the normal file.
 
+**A new program is "not found" until tomorrow.** `~/.profile` of Ubuntu adds `~/bin` and `~/.local/bin` to `PATH`, but only if the directory exists **when you log in**. If `pip` or `pipx` creates it now, your `PATH` does not know it yet. Log in again, or type `source ~/.profile`.
+
+**A shell without your settings.** Is the fault in your own configuration? `bash --noprofile --norc` starts a Bash that reads none of your files. `env -i bash --noprofile --norc` also gives it an empty environment.
+
+**Log out by itself.** `TMOUT=900` ends a Bash in which nothing was typed for 900 seconds. For all users, write this into a file in `/etc/profile.d/`, for example `timeout.sh`:
+
+```bash
+readonly TMOUT=900
+export TMOUT
+```
+
+`readonly` stops users from changing it in this shell.
+
 #### Where to set an environment variable
 
 | For whom | Where | Form |
@@ -296,6 +313,10 @@ a A b B
 **Go to a line.** An error message says "line 87"? `nano +87 file` opens the file there. `nano -l` or Alt+N shows line numbers, and Ctrl+_ jumps to a line. In vim it is `vim +87 file` and `:set number`.
 
 **After a crash.** If nano is killed or loses its terminal, it saves your unsaved text as `file.save`. Compare it with `diff file file.save`, take what you need, and delete it.
+
+**Leave without saving.** Ctrl+X asks `Save modified buffer?` if you have changed something. `Y` saves, `N` throws your changes away, and Ctrl+C brings you back to the text. After `Y`, nano shows the file name. Enter accepts it. If you type another name, a new file is written, and the old one stays as it was.
+
+**Search and replace.** Press Ctrl+\\ (or Alt+R). Type the old word, Enter, the new word, Enter. Then `Y` replaces one, and `A` replaces all.
 
 ### Edit a file with vim
 
@@ -392,6 +413,28 @@ copies the result back. A shell that you start from the editor is then not a roo
 - `(STILL RUNNING)` stands behind the process ID: somebody has the file open right now, perhaps you in another window. Quit, or open it read-only.
 - It does not: vim crashed earlier. Choose *Recover*, compare the text, save it, and delete the `.swp` file.
 
+**Six ways to begin typing:**
+
+| Key | You type |
+| --- | --- |
+| `i`, `a` | Before the cursor, after the cursor |
+| `I`, `A` | At the beginning of the line, at its end |
+| `o`, `O` | In a new line below, in a new line above |
+
+**Work on many lines at once.** A range of lines stands in front of the command:
+
+| Command | Effect |
+| --- | --- |
+| `:10,25d` | Delete lines 10 to 25 |
+| `:10,25s/a/b/` | Replace only in these lines, the first match in each |
+| `:g/DEBUG/d` | Delete all lines that contain `DEBUG` |
+| `:v/ERROR/d` | Delete all lines that do **not** contain `ERROR` |
+| `:1,50!sort` | Send lines 1 to 50 through the program `sort` |
+
+**Only look.** `view FILE` (or `vim -R FILE`) opens a file read-only.
+
+**Compare two files.** `vimdiff A B` shows them side by side. `]c` jumps to the next difference and `[c` back to the previous one. `do` takes the text from the other side, and `dp` puts yours there. `:qa` closes both.
+
 ### Jobs: foreground and background
 
 Only one program can have your keyboard, just as only one guest can stand at the counter. The others may sit at the tables and go on eating:
@@ -475,6 +518,8 @@ $ ps -o pid,stat,cmd -C python3
 
 `STAT` is the state. For now, only the first letter counts: `T` means paused, `S` means waiting, and `R` means running. Letters after it, as in `Ss+`, are details that [Processes](/linux/05-processes/) explains.
 
+**`There are stopped jobs.`** You typed `exit`, but a job is waiting after Ctrl+Z. The shell warns you once. If you type `exit` a second time, it leaves, and the stopped jobs are ended. So look at `jobs` first.
+
 ### Keep work alive without the connection
 
 **The best way: `tmux`.** It is a terminal that lives on the server.
@@ -532,6 +577,16 @@ For the last case, it is easier to give one of them another key: `set -g prefix 
 
 **Record everything.** `script today.log` writes down all that appears on the terminal, until you type `exit`. `script -a` adds to an old file.
 
+**More for tmux:**
+
+| You want | Do this |
+| --- | --- |
+| End a session with all its programs | `tmux kill-session -t work` |
+| Only watch, without typing by mistake | `tmux attach -r -t work` |
+| Use the mouse | `set -g mouse on` in `~/.tmux.conf` |
+| Keep more lines to scroll back | `set -g history-limit 50000` in the same file. It counts for new panes |
+| Load this file without a restart | `tmux source-file ~/.tmux.conf` |
+
 ### When the terminal behaves strangely
 
 | What you see | Cause | Solution |
@@ -552,6 +607,8 @@ infocmp -x | ssh web1 tic -x -      # lasting: run this on your OWN computer. It
 The package `ncurses-term` also brings many more names.
 
 **The whole desktop hangs.** Ctrl+Alt+F3 opens a text console with a login (F1 to F6 are possible). Log in there and end the program that hangs. Or restart the desktop with `sudo systemctl restart gdm`; this closes everything that is open. Ctrl+Alt+F1 or F2 brings you back.
+
+**Copy and paste in a terminal window.** Ctrl+C already has a job: it ends the program. So in most terminal windows on Linux, Ctrl+**Shift**+C copies and Ctrl+Shift+V pastes. Or select text with the mouse and paste it with the middle button.
 
 ### Look at long output
 

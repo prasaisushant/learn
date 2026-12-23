@@ -331,6 +331,23 @@ $ sudo slabtop -o
 `dentry` are names of files, and `..._inode_cache` are inodes. They are large after a
 program has looked at millions of files. This is normal, and they can be given back.
 
+**The memory map of one process.** `/proc/PID/maps` lists the pieces of its memory:
+
+```console
+$ head -2 /proc/self/maps
+572de3d5d000-572de3e51000 r--p 00000000 fd:01 4421    /usr/lib/cargo/bin/coreutils/head
+572de3e51000-572de4321000 r-xp 000f4000 fd:01 4421    /usr/lib/cargo/bin/coreutils/head
+```
+
+| Column | Meaning |
+| --- | --- |
+| `572de3d5d000-...` | From which address to which |
+| `r-xp` | May be read, written, executed. The last letter: `p` is private, so a change is seen only by this process. `s` is shared |
+| `000f4000` | From which place in the file |
+| `fd:01` | The device with the file |
+| `4421` | The inode of the file. 0 means that there is no file |
+| The rest | The file, or a word such as `[heap]` and `[stack]` |
+
 ### The page cache
 
 When a program reads a file, the kernel keeps the data in free memory. The next read comes from there. We
@@ -379,6 +396,17 @@ Now compare. If `real` is much bigger than `user` + `sys`, the program was **wai
 **The memory for names.** The kernel also remembers names of files and inodes. `vm.vfs_cache_pressure` (100 by default) says how willingly it gives this memory back. A higher number means sooner.
 
 **Databases go around the cache.** They often have a cache of their own. To avoid keeping everything twice, they read with `O_DIRECT`, past the page cache. Then you must set the size of their cache yourself, for example `innodb_buffer_pool_size` for MySQL. The kernel does not do it for you.
+
+**Reading ahead.** If a program reads a file from the beginning to the end, the kernel notices this. It loads the next pieces before anybody asks. This is **readahead**. It is good for backups and films. For a database that jumps here and there, it loads things that nobody wants.
+
+```console
+$ cat /sys/block/vda/queue/read_ahead_kb
+8192
+$ sudo blockdev --getra /dev/vda
+16384
+```
+
+Both numbers say the same: 8,192 KiB are 16,384 sectors of 512 bytes. `vda` is the disk of our virtual machine. `sudo blockdev --setra 256 /dev/vda` changes the value until the next restart. Many systems have 128 KiB as the default. Measure before and after a change.
 
 ### What happens when you write
 
@@ -569,6 +597,17 @@ NAME       ALGORITHM DISKSIZE DATA COMPR TOTAL STREAMS MOUNTPOINT
 
 `DATA` divided by `TOTAL` tells you whether it is worth it. To have it at every start, use `systemd-zram-generator` with the file `/etc/systemd/zram-generator.conf`. In a power cut, you lose nothing more than with swap on a disk: swap is worthless after a restart anyway. Only hibernation is impossible.
 
+**`kswapd0` needs a lot of CPU.** It is a thread of the kernel. When little memory is free, it makes room in the background: it throws away cache and moves pages to the swap. If it works for minutes, the memory is too small for what is running. It cannot be killed, and it is not the culprit. It only cleans up. Look for the program that takes the memory.
+
+**Sleep or hibernate?** With **suspend**, everything is off except the memory. The machine is awake in a second. But if the power fails, the content is lost. With **hibernate**, the memory is written to the swap, and the machine is really off. This takes longer, and the swap must be large enough.
+
+**The boot waits: `Gave up waiting for suspend/resume device`.** The initramfs looks for the swap of the last hibernation, and this partition no longer exists. The old UUID can be in two places. Correct both, then build the initramfs again (`sudo update-initramfs -u`):
+
+- `RESUME=` in `/etc/initramfs-tools/conf.d/resume` (on systems with initramfs-tools). `RESUME=none` switches it off.
+- `resume=` in the line of the kernel, in `/etc/default/grub`. After that, run `sudo update-grub`.
+
+**Which method for zram?** `lz4` is faster. `zstd` usually makes the data smaller. If memory is very short, take `zstd`, and if the CPU is weak, `lz4`.
+
 ### Overcommit: more promises than memory
 
 ```fact
@@ -616,6 +655,8 @@ Where does the limit of 1518 MB come from? `vm.overcommit_ratio` is 50 by defaul
 `Committed_AS` is the sum of all promises. The request would have passed `CommitLimit`, so the kernel refused it
 although the memory was free. Some database guides recommend this mode. Use it only after a test with your real programs.
 
+**An exact limit.** `vm.overcommit_ratio` is a percentage. On a very large server, one percent is already a lot. `vm.overcommit_kbytes` sets the same part as an exact number in KiB. 240 GiB are `251658240`. If one of the two is set, the other one becomes 0.
+
 ### Huge pages
 
 With 4 KB pages, a database with 64 GB needs 16 million table entries. The CPU keeps only a few thousand of
@@ -658,6 +699,23 @@ Here `Free` equals `Total`: nobody uses them, and 128 MB are lost for all others
 **`HugePages_Total` stays below what you asked for.** Huge pages need a big free area in one piece. On a machine that has been running for a long time, the memory is full of small pieces. `echo 1 | sudo tee /proc/sys/vm/compact_memory` pushes them together. Then set the number again. The safe way is `hugepages=512` on the line of the kernel, because at the start everything is still free.
 
 Reserved huge pages never go into the swap.
+
+**A program sometimes stops for a moment.** With transparent huge pages, the kernel must find 2 MiB in one piece. If there is none, it must move other pages away. Who waits for this? The file `/sys/kernel/mm/transparent_hugepage/defrag` says it. The active value is in brackets:
+
+```console
+$ cat /sys/kernel/mm/transparent_hugepage/defrag
+always defer defer+madvise [madvise] never
+```
+
+| Value | Who waits? |
+| --- | --- |
+| `always` | Each program that could get a huge page. This gives small stops |
+| `defer` | Nobody. The kernel does it in the background |
+| `madvise` | Only programs that have asked for huge pages |
+| `defer+madvise` | Programs that have asked wait. For the others, it is done in the background |
+| `never` | Nobody, and it is not done |
+
+**PostgreSQL and huge pages.** `huge_pages = try` takes normal pages if the reserved pool is too small, and you only notice it if you look. `huge_pages = on` refuses to start then. For a planned database server, `on` is more honest.
 
 ### NUMA: near and far memory
 
@@ -716,6 +774,8 @@ High numbers in the last two mean long ways.
 
 **The kernel tries to help.** With `kernel.numa_balancing = 1`, it watches which node uses a page and moves the page or the task. How does it watch? From time to time, it takes some pages out of the page table. The next access then causes a page fault, and the kernel sees which CPU came. These extra faults and the moving are the price. For programs that you have already pinned, this is only extra work. Switch it off there.
 
+**Free memory far away, or empty the cache here?** `vm.zone_reclaim_mode` decides it. With `0`, the usual value, a program takes free memory from another node. With `1`, the kernel first empties the cache of its own node. For a file server or a database, `1` is bad, because the cache is what makes them fast.
+
 ### Is this server short of memory?
 
 Do not answer with one number. Ask in this order:
@@ -752,6 +812,10 @@ This is better than any percentage of used memory, because it measures the pain 
 A **major** page fault means that the page had to come from a disk. A **minor** one does not, and is normal.
 
 **A virtual machine never gives memory back?** The host sees only "this page was touched once". It cannot see that the guest has freed it, or uses it only as a cache. So the process of the machine grows up to its full size. A helper in the guest, the **balloon** driver, can return memory to the host.
+
+**`page allocation failure: order:4`.** The kernel itself needed several pages **in one piece** and did not find them. The order is a power of two: 2⁴ = 16 pages, so 64 KiB. There may be enough free memory, but only in small pieces. `cat /proc/buddyinfo` shows it: the first column counts free pieces of 1 page, the next 2 pages, then 4, and so on. Zeros on the right side mean that there are no large pieces.
+
+`GFP_ATOMIC` in the message means that the request could not wait, for example from a network driver. A single message is often harmless: a packet was lost and is sent again. If it comes often, let the kernel keep more memory free, with a higher `vm.min_free_kbytes` (45056 on our machine), or look for a newer driver.
 
 ## Worked example
 

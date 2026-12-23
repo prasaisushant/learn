@@ -239,6 +239,10 @@ All of the 500 fastest supercomputers in the world have run on Linux since 2017.
 
 It is like a recipe that you may cook and sell. But if you improve it, your customers may see the improved recipe too.
 
+**Why do basic commands work on a Mac, too?** There is a common standard, **POSIX**. It says which commands, options and system calls a system of this family should have. Linux follows it, but contains no code of the old Unix. We say it is *Unix-like*. macOS is a certified Unix with a kernel of its own. So `ls`, `cd` and `grep` feel the same on both, and the details can differ.
+
+**Upstream and downstream.** The people who write a program are **upstream**, like the spring of a river. A distribution that packs it is **downstream**. If somebody says "this is an upstream bug", then the original project must repair it. After that, the repair flows down to your distribution as an update.
+
 ### Distributions
 
 A **distribution** takes the Linux kernel, adds thousands of programs, tests that they work together, and sends you corrections for years. There are hundreds of them, but most belong to a few families:
@@ -272,6 +276,8 @@ d -- u
 r -- c
 a -- x
 ```
+
+**How Debian makes a release.** A new package first goes to **unstable** (its nickname is always *sid*). After some time without serious faults, it moves to **testing**. At some point, testing is frozen, repaired, and becomes the next **stable**. Servers use stable. Ubuntu takes most of its packages from Debian unstable and makes its own releases from them.
 
 ### Which version? LTS and interim
 

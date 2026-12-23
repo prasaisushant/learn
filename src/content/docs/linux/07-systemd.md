@@ -126,6 +126,10 @@ It is the first process (PID 1). The kernel starts it, and it starts all others.
 
 The things that it looks after are mostly **daemons**. A daemon is a program that runs in the background and waits for work, such as `sshd` or `cron`. It has no terminal: nobody types into it, and closing a window does not end it. A program that you start in your shell belongs to your terminal, and usually ends with it. Many daemons have a `d` at the end of the name. In systemd, the word for this is **service**. In `ps`, a daemon has a `?` in the column `TTY`.
 
+**What was there before?** Until about 2015, most systems used **SysV init**. Each service had a shell script in `/etc/init.d`. They were started one after the other, and the process ID was written into a file. If a service died, nobody noticed. systemd starts many things at once, watches them, and starts them again.
+
+Not everybody loves it. The critics say: it is very big and does too many different things. Its logs are not simple text files. And it exists only for Linux. It is good to know both sides. On nearly all servers that you meet, it is the standard.
+
 ### Your first service, step by step
 
 Here is a program that never ends. It writes the time every five seconds:
@@ -298,6 +302,8 @@ The text after the program in the last line was written by `sshd` itself: `0 of 
 | `start-limit-hit` | Too many restarts in a short time | The **first** error in the log, not the last one |
 | `resources` | systemd could not even prepare it, for example a missing `EnvironmentFile` | The log |
 
+**PostgreSQL says `active (exited)`.** On Debian and Ubuntu, `postgresql.service` is only an umbrella for all databases. It starts `/bin/true` and is done. The real one is called, for example, `postgresql@16-main.service`. `pg_lsclusters` lists them, and `pg_isready` asks whether the database answers.
+
 ### Lists: what runs, what is installed
 
 ```console
@@ -332,6 +338,19 @@ This list has the **files**, also of units that never ran. `STATE` answers "does
 
 `systemctl --failed` shows only what failed. It should print `0 loaded units listed`. This is a good first command on any
 machine with a problem.
+
+**Is the whole system fine?** One word is the answer:
+
+```console
+$ systemctl is-system-running
+running
+```
+
+| Word | Meaning |
+| --- | --- |
+| `running` | All fine |
+| `starting` | The boot is not finished yet |
+| `degraded` | The boot is finished, but at least one unit has failed. `systemctl --failed` lists them |
 
 
 ### Unit types
@@ -399,7 +418,7 @@ The settings that you need most, by question:
 | | `RuntimeDirectory=app` | Creates `/run/app`, and deletes it when the service stops |
 | | `LogsDirectory=`, `CacheDirectory=` | The same in `/var/log` and `/var/cache` |
 | If it ends? | `Restart=`, `RestartSec=` | See below |
-| How long to wait? | `TimeoutStartSec=`, `TimeoutStopSec=` | 90 seconds by default. After the stop time, it gets SIGKILL |
+| How long to wait? | `TimeoutStartSec=`, `TimeoutStopSec=` | 90 seconds by default. After the stop time, it gets SIGKILL. With `Type=oneshot`, there is **no** limit for the start |
 | How much may it use? | `MemoryMax=500M`, `CPUQuota=50%`, `TasksMax=100` | See [Control groups](/linux/15-cgroups/) |
 
 **The environment is almost empty.** Your service does not read your `.bashrc`. `PATH` is short, and variables from your
@@ -443,6 +462,31 @@ ExecReload=/bin/kill -HUP $MAINPID
 ```
 
 The other way is `Type=notify-reload`. There, the program itself reports when it is ready.
+
+**Values with spaces.** `Environment=` can hold several values in one line, separated by spaces. If one value contains a space, put quotes around the **whole** thing:
+
+```ini
+Environment="JAVA_OPTS=-Xms512m -Xmx2g" MODE=prod
+```
+
+In `ExecStart=`, there are two ways to use it, and they differ. We tried both with a variable `O` that holds `-a -b`:
+
+| Written | The program gets |
+| --- | --- |
+| `$O` | Two arguments: `-a` and `-b` |
+| `${O}` | One argument: `-a -b` |
+
+If a variable is in `Environment=` **and** in the file of `EnvironmentFile=`, the file wins.
+
+**One more group.** `SupplementaryGroups=adm` gives the service an extra group, for example to read logs. Its user stays the same.
+
+**One command as root.** The service runs as `User=shop`, but before the start, something must be done with the rights of root. A plus sign does it, for this line only:
+
+```ini
+ExecStartPre=+/usr/bin/chown shop /run/shop
+```
+
+**Several commands.** Only `Type=oneshot` may have several `ExecStart=` lines. They run one after the other. If one fails, the rest is skipped, and the unit is `failed`. With a `-` in front, a failure does not count.
 
 ### Restart: which ends count?
 
@@ -552,6 +596,8 @@ if it had ended at once.
 
 - `Type=oneshot` does not accept `Restart=always` and `Restart=on-success`: a job that ends well should not start again at once. `on-failure` is allowed. For a job that repeats, use a [timer](/linux/08-logs/#systemd-timers).
 - `Type=forking` should have `PIDFile=` with the right path. Such a program starts a child and leaves. Without the file, systemd can only guess which process is the main one. With a wrong path, it watches the wrong one or none.
+
+**A job that hangs forever.** For `Type=oneshot`, there is no time limit at the start (`TimeoutStartSec=infinity`). If such a job hangs, it stays `activating`, and its timer never starts it again. Nobody gets an error. So set a limit yourself, for example `TimeoutStartSec=1h`. (`RuntimeMaxSec=` does not work for this type.)
 
 ### Dependencies and order are separate
 
@@ -680,6 +726,21 @@ Failed to mask unit: File '/etc/systemd/system/clock.service' already exists
 
 `systemctl is-active NAME` and `is-enabled NAME` print one word and set the exit code. They are made for scripts.
 
+**Undo a mask.** `sudo systemctl unmask NAME` removes the link to `/dev/null`:
+
+```console
+$ sudo systemctl mask uuidd.service
+Created symlink '/etc/systemd/system/uuidd.service' → '/dev/null'.
+Masking 'uuidd.service', but its triggering units are still active:
+uuidd.socket
+$ sudo systemctl unmask uuidd.service
+Removed '/etc/systemd/system/uuidd.service'.
+```
+
+(The two lines in the middle are a hint: a socket that would start this service is still active.) After the `unmask`, the service is allowed again, but it does not run yet. Start it, and enable it if you want it at every boot.
+
+**Old guides say `service nginx restart`.** Before systemd, each service had a script in `/etc/init.d`. This command still works, but today you write `systemctl restart nginx`.
+
 ### Changing units: the three directories
 
 ```scene
@@ -741,6 +802,8 @@ If you forget the first one, `status` warns you: `The unit file, source configur
 **Which small file wins?** systemd puts the drop-ins from all three directories into **one** list and sorts it by **file name**. The directory does not count here. For a single value, the last one wins. So `50-vendor.conf` from `/usr/lib` beats your `10-local.conf` from `/etc`. Call yours `90-local.conf`. Or use exactly the same name in `/etc`: then it replaces the file of the vendor.
 
 `systemd-delta` without an option shows everything that differs from the original: extended units, units that are replaced completely by a copy in `/etc`, and masked ones.
+
+**`daemon-reload` or `daemon-reexec`?** The first one reads the unit files again. The second one starts the program systemd **itself** again, for example after an update of its libraries. The services keep running in both cases.
 
 ### Restarts and limits
 
@@ -874,6 +937,26 @@ If it says `Read-only file system` or `Permission denied`, it needs one more `Re
 
 **A user only for the time of the run.** With `DynamicUser=yes`, systemd invents a user at the start. The number can be another one each time. If you also write `StateDirectory=shop`, the data is in `/var/lib/private/shop`, and systemd gives it to the new number at each start.
 
+**Three ways to close a directory:**
+
+| Setting | The service may |
+| --- | --- |
+| `InaccessiblePaths=/srv/private` | Not see anything in it |
+| `ReadOnlyPaths=/srv/data` | Read, but not write |
+| `NoExecPaths=/srv/upload` | Read and write, but not start programs from it |
+
+**The settings of the kernel.** `ProtectKernelTunables=yes` makes `/proc/sys` and `/sys` read-only for the service, even if it is root. `sysctl -w` then says `Read-only file system`.
+
+**Allowed list or forbidden list?** `SystemCallFilter=@system-service` allows only this group of calls. If the first word begins with `~`, it is the other way round: `SystemCallFilter=~@mount @reboot` forbids only these. The allowed list is safer. The forbidden list breaks fewer programs.
+
+**Only one device.** `PrivateDevices=yes` takes away all real devices. If the service needs one, use `DevicePolicy=closed` with `DeviceAllow=/dev/sdb r`.
+
+**Look around in the cage.** `systemd-run --pty` opens a shell with the same settings. So you can try what the service may do:
+
+```bash
+sudo systemd-run --pty -p ProtectSystem=strict -p PrivateTmp=yes bash
+```
+
 ### More systemctl commands
 
 ```bash
@@ -1003,6 +1086,18 @@ uses this for SSH (`ssh.socket`). So on Ubuntu, a changed `Port` in `sshd_config
 | `PathChanged=` | Somebody has written to the file **and closed it** |
 | `PathModified=` | At every single write |
 
+**A socket without a port.** A service that is used only on this machine can listen on a file:
+
+```ini
+[Socket]
+ListenStream=/run/api.sock
+SocketUser=api
+SocketGroup=www-data
+SocketMode=0660
+```
+
+The three last lines say who may connect: here `api` and the group `www-data`. Do not forget them. The default mode is 0666, so everybody on the machine could connect.
+
 ### Units for one user, and one-time timers
 
 You can have your own services without root. Put the file into `~/.config/systemd/user/` and add `--user` to each command:
@@ -1034,6 +1129,8 @@ Timers can be up to one minute late. If you need more precision, add `--timer-pr
 sudo systemctl --user -M app@ status shop.service
 sudo loginctl enable-linger app      # the systemd of app runs also without a login
 ```
+
+**One user unit for everybody.** Put it into `/etc/systemd/user`. (Packages use `/usr/lib/systemd/user`.) `sudo systemctl --global enable NAME` switches it on for all users, from their next login.
 
 ### Directories that must exist: `/run` and systemd-tmpfiles
 
@@ -1085,6 +1182,14 @@ q /var/tmp 1777 root root 30d
 After 10 days without use, a file in `/tmp` disappears, and in `/var/tmp` after 30. (`q` is like `d`, and makes a subvolume on Btrfs.) Do not keep work there.
 
 **Protect something from the cleaning.** A line `x /tmp/keep` tells it to leave this directory and everything in it alone. With a big `X`, only the directory itself is protected, not its contents.
+
+**Write one value at the boot.** The type `w` writes the text of the last column into a file that exists:
+
+```text
+w /sys/kernel/mm/transparent_hugepage/enabled - - - - madvise
+```
+
+The four `-` are mode, user, group and age. They are not needed here.
 
 ### Check a unit before you use it
 

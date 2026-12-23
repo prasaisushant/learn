@@ -515,6 +515,8 @@ Host oldswitch
 
 `+` means "in addition to the normal list". The second line is only for an old key of your own.
 
+**Which user name?** If you type only `ssh app-1`, `ssh` takes the name that you have on **your own** machine. You are `anna` at home, and the server knows only `deploy`? Then you get `Permission denied`, although the key is right. There are three ways to say another name: `ssh deploy@app-1`, `ssh -l deploy app-1`, or `User deploy` in `~/.ssh/config`. `ssh -G app-1 | grep '^user '` shows which one it would use.
+
 ### The server configuration
 
 The server reads `/etc/ssh/sshd_config`. On Ubuntu its first active line is `Include /etc/ssh/sshd_config.d/*.conf`. Here, too, **the first value wins**. So your own files win over the main file, and among your files the one with the lowest name wins.
@@ -666,6 +668,18 @@ Now connect with `ssh -p 2222`. The server prints every step, serves this one co
 
 **Windows of a remote program: X11.** If the server has `X11Forwarding yes`, `ssh -X HOST` shows the window of a graphical program on your own screen.
 
+**The lines with `#` are not useless.** In the original `sshd_config` you find lines such as:
+
+```text
+#Port 22
+#PermitRootLogin prohibit-password
+#PasswordAuthentication yes
+```
+
+They show the **built-in** values. These are in force as long as nobody sets something else. Remove the `#` only when you want to change the value. A file in `sshd_config.d` may already have set it, so ask `sudo sshd -T`.
+
+**A text before or after the login?** `Banner /etc/issue.net` shows a text **before** the user has proved who they are. Here you put the legal notice. The *message of the day* (motd) comes **after** a good login.
+
 ### Limit a single key
 
 In `authorized_keys`, options can stand in front of a key:
@@ -783,6 +797,10 @@ For `rsync`: `-a` keeps modes, times and links, `-v` prints names, `-n` only sho
 **`rsync` with another port or key** gets its SSH options as one text: `rsync -a -e 'ssh -p 2222 -i /root/.ssh/bk_key' /srv/data/ bk@backup1:/srv/data/`.
 
 **`ssh` in a loop** eats the list that the loop reads. Use `ssh -n`: [here is why](/linux/01-shell/#read-a-file-line-by-line).
+
+**A colon in the file name.** `scp report-10:30.txt host:` thinks that `report-10` is a machine. Everything before the first colon is a host name for `scp`. Put a slash before it: `scp ./report-10:30.txt host:`.
+
+**And the old FTP?** FTP and SFTP have only the letters in common. Classic FTP sends the password and the data as readable text. It uses port 21, and more connections for the data. SFTP runs inside SSH, over port 22, and everything is encrypted.
 
 ### Certificates for many people and servers
 
@@ -990,6 +1008,8 @@ sftp> ls /
 ```
 
 The partner sees `/upload` directly below `/`. The rest of the server does not exist for this user.
+
+**Why must root own the jail?** In the `chroot`, the directory looks like `/`. If the user could write there, they could create their own `etc` and `lib` in it. A program with more rights could then trust these files, and the user would be out. So sshd refuses the login if anybody except root may write to the top directory.
 
 ### A session that hangs
 

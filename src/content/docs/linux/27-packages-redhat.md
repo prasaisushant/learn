@@ -148,7 +148,20 @@ flowchart LR
 
 **CentOS Linux is history.** CentOS Linux 8 ended at the end of 2021, and CentOS Linux 7 on 30 June 2024. They get no more repairs. Only **CentOS Stream** goes on, and it is something else: a preview of the next RHEL. Move old machines to AlmaLinux, Rocky or RHEL.
 
-**You cannot stay on 9.4.** When 9.5 comes out, 9.4 normally gets no more repairs. "We stay on 9.4" therefore means "we take no security updates". `dnf upgrade` moves you along; inside version 9 this is safe, because the programs stay compatible. If a machine must stay, Red Hat sells longer support for some of these versions (**EUS**, Extended Update Support).
+**Do not simply stay on 9.4.** When 9.5 comes out, 9.4 normally gets no more repairs. "We stay on 9.4" therefore means "we take no security updates". `dnf upgrade` moves you along; inside version 9 this is safe, because the programs stay compatible. If a machine must stay, Red Hat sells longer support for some of these versions (**EUS**, Extended Update Support). This command then holds the machine at the version, so that `dnf upgrade` does not move it:
+
+```bash
+sudo subscription-manager release --set=9.4     # --show: which one? --unset: let go
+sudo dnf clean all
+```
+
+**From 9 to 10** is a bigger step, and Red Hat has a tool for it, **Leapp**. Make a backup first. Then:
+
+1. `sudo leapp preupgrade` only looks. Read its report, `/var/log/leapp/leapp-report.txt`.
+2. Remove everything that it calls an *inhibitor*. That is something that forbids the upgrade.
+3. `sudo leapp upgrade`, then restart. The real work happens during this restart.
+
+*We did not run the commands of this part.*
 
 ### The name of a package
 
@@ -173,6 +186,8 @@ seg x86_64 | CPU | purple
 | Architecture | `x86_64` | The CPU. `noarch` works on all, `aarch64` is ARM |
 
 **A trap in security reports:** RHEL keeps the old version number and puts only the fix into it. This is called a **backport**. So `openssl-3.0.7-28.el9` can be safe, although a scanner says "3.0.7 has a hole". Look at the release number and the security notice, not only at the version.
+
+In names such as `el9_5`, the number behind the `_` is the small release: built for 9.5.
 
 ### Install a package, and read the output
 
@@ -303,6 +318,21 @@ nginx.x86_64                1:1.30.8-1.amzn2023.0.1                 amazonlinux
 (Older lines are left out.) An `@` means "installed from this repository". `@System` means that dnf does not know the repository.
 
 **Back to the official versions.** You had a foreign repository, and some packages came from it. After you removed it, these versions are too new for your system. `sudo dnf distro-sync` brings **every** package to the version in the enabled repositories. If necessary, it goes down to an older one.
+
+**Packages for a machine without a network.** Load them on another machine with the same release:
+
+```bash
+dnf download --resolve --alldeps nginx
+```
+
+| Command | What you get |
+| --- | --- |
+| `dnf download NAME` | Only this one package |
+| `... --resolve` | Also what is **missing on this machine** |
+| `... --resolve --alldeps` | Everything it needs, also what is already installed here. The other machine may not have it |
+| `sudo dnf install --downloadonly --downloaddir=DIR NAME` | Like `--resolve`: only what is missing here |
+
+*We did not run these four.*
 
 ### Ask rpm about what is installed
 

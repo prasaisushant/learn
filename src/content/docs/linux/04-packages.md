@@ -217,6 +217,26 @@ Compare the fingerprint of the key with the one on the website of the maker. A s
 
 **Who repairs what?** The free security updates cover the part `main` of the archive completely. The big part `universe` is cared for by the community. Many repairs for it come only through **Ubuntu Pro** (`esm-apps`), which is free for a few private machines. That is the meaning of the message `Get more security updates through Ubuntu Pro with 'esm-apps' enabled`. `pro security-status --esm-apps` lists the packages. You can sign up (`sudo pro attach`), remove the package, or accept the risk knowingly.
 
+**Which release is this?** Package sources use the nickname of the release, for example `noble`:
+
+```console
+$ lsb_release -cs
+resolute
+```
+
+`resolute` is 26.04, `noble` is 24.04, and `jammy` is 22.04. The same name is in `/etc/os-release` as `VERSION_CODENAME`.
+
+**No direct way to the internet: a proxy for apt.** Create a file such as `/etc/apt/apt.conf.d/80proxy`:
+
+```text
+Acquire::http::Proxy "http://proxy.lan:3128";
+Acquire::https::Proxy "http://proxy.lan:3128";
+```
+
+This counts always, also for the automatic updates. A variable in your shell does not.
+
+**`NO_PUBKEY`, although the key is there.** apt loads the lists and checks them as a user without rights, `_apt`. If the key file has mode 600, this user cannot read it. Give it mode 644, and the directory 755.
+
 ### Sources: where packages come from
 
 Ubuntu's own sources are in `/etc/apt/sources.list.d/ubuntu.sources`. Each other source has its own file there:
@@ -349,6 +369,10 @@ sudo find /etc -name '*.dpkg-*' -o -name '*.ucf-*'
 ```bash
 sudo apt install --reinstall -o Dpkg::Options::="--force-confmiss" nginx-common
 ```
+
+**Answer the questions again.** Some packages ask you something during the installation. `sudo dpkg-reconfigure tzdata` asks again, here for the time zone, and uses the new answers.
+
+**The database of dpkg is damaged.** All that dpkg knows is in `/var/lib/dpkg/status`. The copy before the last change is `/var/lib/dpkg/status-old`. Older ones are in `/var/backups`, with names such as `dpkg.status.0`. First save the broken file, then copy a good one to its place.
 
 ### Which version wins
 
@@ -510,6 +534,19 @@ APT::Periodic::Unattended-Upgrade "1";
 
 **The step to the next release.** `sudo do-release-upgrade` goes from one LTS to the next. It says `No new release found` until the first point release is out: from 24.04 to 26.04 only when 26.04.1 exists. `/etc/update-manager/release-upgrades` with `Prompt=lts` means that only LTS versions are offered. `-d` forces the early step. Use it only on a test machine. A release after its end of life moves to `old-releases.ubuntu.com`; write this address into the sources before you upgrade.
 
+**How to write a source in `Allowed-Origins`.** The form is `"ORIGIN:ARCHIVE";`. Both words are in the output of `apt policy`:
+
+```console
+$ apt policy | grep o=
+     release v=26.04,o=Ubuntu,a=resolute-security,n=resolute,l=Ubuntu,c=multiverse,b=amd64
+```
+
+`o=` is the origin, and `a=` the archive. So this source is `"Ubuntu:resolute-security";`. For the packages of another maker, add a line of the same kind, for example `"Docker:${distro_codename}";`.
+
+**The name of a kernel.** In `7.0.0-48-generic`, `7.0.0` is the version of the kernel, `48` is the number of Ubuntu's own build, and `generic` is the kind. Others are `aws` or `lowlatency`.
+
+**After an upgrade of the release**, sources of other makers are switched off: `Enabled: no` in a `.sources` file, or a `#` in front of the line in a `.list` file. Look whether the maker supports the new release. Then write the new nickname, switch the source on, and run `sudo apt update`.
+
 ### History: what was installed, when, and by whom?
 
 This is the first place to look when something is broken "since this morning".
@@ -559,6 +596,8 @@ Three differences matter in daily work. Snaps update themselves, several times p
 **What may a snap do?** A normal snap lives in a cage. It reaches only what its **interfaces** allow, like doors in a wall. `snap connections firefox` lists them. `sudo snap connect NAME:removable-media` opens one, here to USB disks. A snap that was installed with `--classic` has no cage. It can do everything that a normal program can.
 
 **Why is something 100% full?** Each snap is one read-only file that is mounted under `/snap`. A read-only filesystem is always exactly full. This is normal. Leave it out with `df -h -x squashfs`, and in your monitoring too.
+
+**When may it update?** By default, snaps look for updates four times a day. This allows it only on Sunday morning: `sudo snap set system refresh.timer=sun,04:00-06:00`.
 
 ### When apt is stuck
 
@@ -750,6 +789,32 @@ Other projects use `cmake` or `meson` in place of `configure`. The three ideas a
 **`missing separator`.** In a `Makefile`, every command line must begin with a **tab**. An editor that writes spaces instead breaks it.
 
 **Install to another place first.** `make install DESTDIR=/tmp/stage` puts all files below `/tmp/stage`, as if this were the root of the system. The program itself still believes in its real paths. You can look at everything before it touches your system. The builders of packages work this way.
+
+**The source of a package.** `apt source NAME` loads and unpacks the source of a package. You need no root for this. `sudo apt build-dep NAME` installs all that is necessary to build it. Both need `deb-src` in the line `Types: deb deb-src` of the package source.
+
+**Why is the second `make` so fast?** `make` compares the times of the files. It builds only what is older than its source:
+
+```console
+$ make
+cp in out
+$ make
+make: 'out' is up to date.
+$ touch in
+$ make
+cp in out
+```
+
+`make clean` usually deletes the results. `make -j8` does up to 8 jobs at the same time.
+
+**With `cmake`**, everything that is built goes into its own directory. If something goes wrong, delete `build` and begin again:
+
+```bash
+cmake -S . -B build -DCMAKE_INSTALL_PREFIX=/opt/app
+cmake --build build
+sudo cmake --install build
+```
+
+`-S` is the directory with the source, and `-B` the one for the results. *We did not run `cmake`.*
 
 ### Red Hat systems
 

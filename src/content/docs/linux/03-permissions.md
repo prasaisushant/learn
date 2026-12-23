@@ -173,7 +173,7 @@ seg /bin/bash | first program | purple
 
 **`/etc/group`** has four fields: name, password (`x`), number, and the extra members: `dev:x:1002:mia,ben`.
 
-**`/etc/shadow`** holds the password hashes, and only root can read it. A **hash** is a code that is calculated from the password. It cannot be calculated back. At login, the system calculates it again from what you type and compares. A `!` or `*` there means that no password works. The login with an SSH key can still work.
+**`/etc/shadow`** holds the password hashes. Only root and, on Debian and Ubuntu, the group `shadow` can read it. A **hash** is a code that is calculated from the password. It cannot be calculated back. At login, the system calculates it again from what you type and compares. A `!` or `*` there means that no password works. The login with an SSH key can still work.
 
 | Task | Command |
 | --- | --- |
@@ -375,6 +375,18 @@ step And it changes only her own line, nothing else. | p>f "one line" green | hi
 
 If such a program has a hole, everybody gets root through it. This is why every one of them is on a list that good administrators check.
 
+**First `chown`, then `chmod`.** When a program file gets a new owner or group, the kernel takes the set-UID bit away:
+
+```console
+$ stat -c %a tool
+4755
+$ sudo chown leo2 tool
+$ stat -c %a tool
+755
+```
+
+Think why: a program that runs as `mia` would suddenly run as `leo2`, and nobody has decided that. So set the owner first and the special bit after it.
+
 ### umask: the mode of new files
 
 ```boxes
@@ -480,6 +492,8 @@ So `user:bob:---` locks out Bob, even if his group may read. With several groups
 | `rsync -A` (often as `-aAX`) | `rsync -a` |
 | `tar --acls`, at both ends | plain `tar` |
 
+**Remove only the default part.** `setfacl -k DIR` deletes the default ACL, so new files no longer inherit it. The normal entries of the directory stay. (`-b` deletes everything.)
+
 ### Root and capabilities
 
 ```boxes
@@ -520,7 +534,7 @@ So any user can run `ping`, and it can do nothing else that is special.
 | `CAP_NET_BIND_SERVICE` | Ports below 1024 |
 | `CAP_NET_ADMIN` | Change addresses, routes and firewalls |
 | `CAP_NET_RAW` | Raw packets, `ping` and `tcpdump` |
-| `CAP_DAC_OVERRIDE` | Ignore the mode bits of files: read, write and execute |
+| `CAP_DAC_OVERRIDE` | Ignore the mode bits of files for reading and writing. A file can be **executed** only if at least one `x` is set, for the owner, the group or others |
 | `CAP_DAC_READ_SEARCH` | Read every file and enter every directory, but not write |
 | `CAP_CHOWN`, `CAP_KILL`, `CAP_SYS_TIME` | Change owners, send signals to all, set the clock |
 | `CAP_SYS_ADMIN` | Very much, for example mounting. Nearly the same as root |
@@ -581,6 +595,16 @@ The word before the dot says who the note is for:
 | `trusted.` | Only for root |
 
 The flags of `chattr` (such as `i`, immutable) are **not** extended attributes. No copy tool takes them along. List them with `lsattr -R`, and set them again after a restore.
+
+**Another way for ports below 1024.** One setting changes the border for the whole machine, for every user:
+
+```text
+net.ipv4.ip_unprivileged_port_start = 80
+```
+
+Put it into a file in `/etc/sysctl.d/`. Then every user may open port 80 and all above. A capability is more exact, because it helps only one program.
+
+**Why can everybody use `ping`?** In old systems, `ping` was a set-UID program. Today there are two gentler ways: the capability `cap_net_raw`, or the setting `net.ipv4.ping_group_range`. It names the groups that may send such packets without any special right. On our machine it is `0 2147483647`, so all groups.
 
 ### sudo
 
@@ -647,7 +671,7 @@ AmbientCapabilities=CAP_NET_BIND_SERVICE
 | File | Contains |
 | --- | --- |
 | `/etc/passwd` | Name, numbers, home, shell. Everybody can read it |
-| `/etc/shadow` | Password hashes and dates. Only root. The fields are explained in [Hardening](/linux/26-hardening/#3-accounts-and-passwords) |
+| `/etc/shadow` | Password hashes and dates. Normal users may not read it. On Debian and Ubuntu it belongs to `root:shadow` with mode 640, so programs with the group `shadow` can read it. On Red Hat it belongs to `root:root` with mode 000. The fields are explained in [Hardening](/linux/26-hardening/#3-accounts-and-passwords) |
 | `/etc/group` | Groups and their extra members |
 | `/etc/login.defs` | Default values, for example `UID_MIN 1000` and `HOME_MODE 0750` |
 | `/etc/skel/` | Files that `useradd -m` copies into each new home |
@@ -703,6 +727,18 @@ sudo chage -d 0 anna                    # must choose a new one at the first log
 ```
 
 **`newgrp web`** starts a new shell in which `web` is your main group. New files then belong to `web`. `exit` brings you back.
+
+**Another main group.** `sudo usermod -g web leo` changes the **main** group (small `g`). In the home directory, files of the old main group get the new one. Files in other places keep the old number. Find them with `sudo find / -xdev -gid 1004`, and change them with `chgrp`.
+
+**Another login name.** Someone marries, and `leo1` becomes `leo2`. The user must not be logged in. Three things have the old name, and each needs its own command:
+
+```console
+$ sudo usermod -l leo2 leo1                 # 1. the login name: new name first
+$ sudo usermod -d /home/leo2 -m leo2        # 2. the home directory
+$ sudo groupmod -n leo2 leo1                # 3. the group with the same name
+```
+
+The number (UID) stays the same. So all files still belong to the same person.
 
 ### More about sudo
 
@@ -770,6 +806,18 @@ WEBTEAM ALL = WEB
 **Which option belongs to whom?** In `sudo -u postgres psql -l`, the `-u postgres` belongs to `sudo`, and `-l` to `psql`. The rule is the same for all commands that start another one (`xargs`, `env`, `nice`, `timeout`, `nohup`, `ssh`): before the name of the inner command, everything belongs to the outer one. From the name on, all belongs to the inner one.
 
 **Why does Ubuntu have a new sudo?** `sudo-rs` is written in a language (Rust) that rules out a whole class of memory errors. For a program that runs as root for everybody, this is a good idea. The classic one is still there as `sudo.ws`. If you need a function that the new one lacks, `sudo update-alternatives --config sudo` switches.
+
+**`sudo -i` or `sudo -s`?** Both open a shell as root. `sudo -i` is like a login: you are in `/root`, with the settings of root. `sudo -s` stays in your current directory and does not read the login files.
+
+**Why does it not ask every time?** After the password, sudo trusts you for some minutes: 15 on Ubuntu, 5 by default elsewhere. With `Defaults timestamp_timeout=0`, it asks every time. `sudo -k` forgets it at once.
+
+**The other gatekeeper: polkit.** Type `systemctl restart cron` without `sudo`. On a normal terminal, you are asked for a password. This is not sudo. The service systemd already has the rights of root. It asks **polkit**: "May this user do this **one** action?" sudo runs a complete command as somebody else. polkit only says yes or no to one action of a service. In a script there is nobody to type a password, and you get:
+
+```text
+Failed to restart cron.service: Access denied as the requested operation requires interactive authentication.
+```
+
+(Other versions say `Interactive authentication required`.) In a script, use `sudo` with a fitting rule.
 
 ## Worked example
 

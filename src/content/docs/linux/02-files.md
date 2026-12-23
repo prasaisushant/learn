@@ -276,6 +276,17 @@ $ readlink -f /usr/bin/editor
 
 `realpath` does the same.
 
+**What happens to the target?** Many commands go **through** a symbolic link:
+
+| Command | Works on |
+| --- | --- |
+| `chown anna link` | The target. `chown -h` changes the link itself |
+| `chmod 600 link` | The target. The link itself always shows `rwxrwxrwx`, and this means nothing |
+| `find link` | The link. `find` does **not** go in, not even at the start |
+| `find link/` or `find -H link` | The directory behind it |
+
+`find -L` follows **every** link in the tree. Be careful: it can leave your tree, or meet the same file twice.
+
 ### What cp, mv and rm really do
 
 ```guess
@@ -354,6 +365,13 @@ step Whoever reads now gets the complete new file. Nobody ever saw something in 
 
 **The same trap with `ln`.** If the link leads to a **directory**, `ln -sf NEW LINK` goes through the link and creates a new link inside that directory. The old link stays as it was. Use `ln -sfn NEW LINK`. `-n` means: treat the link itself as the target.
 
+**And if the power fails in this second?** Then the order counts. The complete recipe has four steps:
+
+1. Write the new file.
+2. Bring its content to the disk: `sync new.conf`. Without this, the file can be **empty** after a power cut.
+3. Rename it with `mv`.
+4. Bring the directory to the disk, too: `sync .`. The new name is an entry in the directory, and this entry also waits in the memory at first.
+
 ### Deleting, and why the space does not come back
 
 ```scene
@@ -420,6 +438,16 @@ The other direction exists too: many tiny files use more space than their size, 
 **The opposite of a hole: `fallocate`.** `truncate -s 1G f` only writes down a size. Nothing is reserved, so a later write can fail because the disk is full. `fallocate -l 1G f` really reserves the blocks, at once, without writing them. The file reads as zeros in both cases.
 
 **Copy sparse files.** `tar -S` and `rsync -S` keep the holes. `tar` asks the filesystem where the holes are and skips them, so it is fast. `rsync` must read the full size, with all the zeros. So the copy is small, but the job still takes long.
+
+**See both numbers.** `du -h FILE` shows the space that is really used. `du -h --apparent-size FILE` shows the length:
+
+```console
+$ truncate -s 100M sp
+$ du -h --apparent-size sp
+100M    sp
+$ du -h sp
+0       sp
+```
 
 ### Is the disk full? df and du
 
@@ -614,7 +642,7 @@ systemd   1 root mem       REG              253,1  6390624       5417 /usr/lib/x
 
 | Time | Name | Changes when |
 | --- | --- | --- |
-| `Access` | atime | The file is read. With the mount option `relatime` (default), at most about once a day, because writing this time for each reading would be slow |
+| `Access` | atime | The file is read. With the mount option `relatime` (default), it is written only at the first reading after a change of the file, or if the old time is more than a day old. Writing it for each reading would be slow |
 | `Modify` | mtime | The **content** changes. `ls -l` shows this one |
 | `Change` | ctime | The content or the **inode** changes: mode, owner, name, links |
 | `Birth` | btime | The file was created. No normal tool can change it |
@@ -641,6 +669,8 @@ If the power fails in these seconds, the data is gone. A program that must be su
 **When `fsync` fails.** Then a program must not simply try again. The kernel may already have marked the pages as clean, and the second `fsync` says "all fine", although the data never reached the disk. A good database treats the first error as final: it stops and repairs itself from its log.
 
 **`Argument list too long`.** This one comes from the kernel as well. When a program starts, its arguments and its environment together may only have a limited size (`getconf ARG_MAX` shows it, here 2097152 bytes). In `rm *` with a million files, the shell writes a million names, and `rm` never starts. `find . -maxdepth 1 -type f ! -name '.*' -delete` needs no list (without `! -name '.*'` it would delete the hidden files too, which `rm *` does not), and `xargs` cuts the list into pieces. Builtins of the shell such as `echo *` start no program, so they have no limit.
+
+**Only one filesystem.** Plain `sync` waits for **all** filesystems. If a network server is dead, it can wait forever. `sync -f /data` writes back only the filesystem that contains `/data`.
 
 ## Worked example
 

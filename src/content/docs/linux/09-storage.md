@@ -389,7 +389,9 @@ sudo sfdisk -d /dev/sda > sda.table      # -d: dump, as text
 sudo sfdisk /dev/sda < sda.table         # put it back
 ```
 
-The file holds only the layout: where each partition begins and how long it is. It holds no data.
+The file holds the layout: where each partition begins, how long it is, its type and its name. It also holds the numbers (IDs) of the disk and of each partition. It holds no data.
+
+**Do you use the file for a second disk?** Then both disks have the same IDs, and `PARTUUID=` in `/etc/fstab` can mean either of them. Give the new disk new ones: `sudo sgdisk -G /dev/sdb` (`-G` for new GUIDs, package `gdisk`).
 
 **You deleted the table, and the machine still runs?** Do not restart. The kernel still knows the old layout. Read the beginning and the length of each partition, in sectors:
 
@@ -409,6 +411,43 @@ Create the same kind of table (GPT or MBR) and the partitions again with **exact
 2. `sudo resize2fs /dev/sdb1 18G` makes the filesystem **smaller** than you want in the end.
 3. Shrink the partition to 20G.
 4. `sudo resize2fs /dev/sdb1` without a size fills the partition exactly.
+
+**Make a partition of a certain size.** We want 100 MB for LVM on an **empty** practice disk. This is the talk with `fdisk`. What you type is behind the colon:
+
+```text
+$ sudo fdisk /dev/loop0
+Command (m for help): g
+Created a new GPT disklabel (GUID: CC443DD3-D421-4870-A457-25781C1C4592).
+
+Command (m for help): n
+Partition number (1-128, default 1):
+First sector (2048-614366, default 2048):
+Last sector, +/-sectors or +/-size{K,M,G,T,P} (2048-614366, default 612351): +100M
+
+Created a new partition 1 of type 'Linux filesystem' and of size 100 MiB.
+
+Command (m for help): t
+Selected partition 1
+Partition type or alias (type L to list all): lvm
+Changed type of partition 'Linux filesystem' to 'Linux LVM'.
+
+Command (m for help): p
+...
+Device       Start    End Sectors  Size Type
+/dev/loop0p1  2048 206847  204800  100M Linux LVM
+
+Command (m for help): w
+The partition table has been altered.
+```
+
+1. `g` makes a new, empty GPT table. **Only for an empty disk!** On a disk with data, leave this step out.
+2. `n` makes a new partition. For the number and the first sector, press only Enter.
+3. **`+100M`** at `Last sector` is the size. With `+20G`, you get 20 GiB. Only Enter takes all the free space.
+4. `t` changes the type. `L` lists all types, and `lvm` is a short name for one of them. For a normal filesystem, you do not need this step.
+5. `p` shows the result. Read it before you go on.
+6. `w` writes it. Until here, `q` would have changed nothing.
+
+**An old mark that protects.** A disk with GPT has an MBR in its first sector, too. It contains only one entry, of the type `ee`, and this covers the whole disk. It is called the **protective MBR**. Old programs know nothing about GPT. They see this entry, think "full", and leave the disk alone.
 
 ### Filesystems: ext4 and XFS
 
@@ -494,6 +533,12 @@ log      =internal log           bsize=4096   blocks=16384, version=2
 **Will it be checked by itself?** `tune2fs -l` shows `Maximum mount count: -1` and `Check interval: 0`. Both mean: no regular check. `tune2fs -c 30` would check after 30 mounts. `Errors behavior: Continue` means that it goes on writing after an error.
 
 **A new XFS on an old system.** A new `mkfs.xfs` switches on functions that an old kernel does not know. The mount then fails with `wrong fs type`, and `dmesg` names the function. Create the filesystem on the **older** machine.
+
+**The new disk is busy, and nobody uses it.** After the first mount of a big new ext4, a kernel thread named `ext4lazyinit` works in the background. `mkfs` was so fast because it left some work for later. This is harmless and ends by itself. Do not measure the speed of the disk before that. With `mkfs.ext4 -E lazy_itable_init=0,lazy_journal_init=0`, everything is done at once, and `mkfs` takes longer.
+
+**Must I defragment?** Normally not. ext4 and XFS look for a large free piece before they write, so files rarely fall into many parts. On an SSD, it helps almost nothing and wears out the disk. `sudo filefrag FILE` counts the pieces of one file. For the rare exception, there are `e4defrag` (ext4) and `xfs_fsr` (XFS).
+
+**Make an XFS near its final size.** XFS divides the disk into large blocks, the *allocation groups*. Their size is fixed by `mkfs`. When the filesystem grows, it gets **more** groups, not bigger ones. An image of 2 GB that grows to 20 TB then has thousands of tiny groups, and this is slow.
 
 ### Mounting and fstab
 
@@ -630,6 +675,24 @@ $ sudo fuser -vm /mnt/x
 ```
 
 The big `F` means: open for writing. Here it is the process 2674.
+
+**A space in the path.** In `/etc/fstab`, spaces separate the columns. Quotes do not help. Write `\040` for a space:
+
+```text
+UUID=...  /srv/Team\040Files  ext4  defaults,nofail  0  2
+```
+
+(040 is the number of the space, written in octal.)
+
+**A USB stick, and `chown` fails.** FAT and exFAT come from the world of Windows and store no Linux owner and no mode. So even root cannot change them. We tried it on a FAT disk: `chown` says `Operation not permitted`, and `chmod` can do nothing at all without telling you. Instead, say at the mount whom **all** files shall belong to:
+
+```bash
+sudo mount -o uid=anna,gid=anna,umask=022 /dev/sdc1 /mnt/usb
+```
+
+`umask=022` takes the right to write away from the group and the others.
+
+**An ISO image** is a file that contains a whole CD or DVD. Its format, `iso9660`, can only be read. So it is always mounted read-only: `sudo mount -o loop,ro FILE.iso /mnt`. `loop` makes the file look like a disk.
 
 ### LVM: a pool of space
 
@@ -819,6 +882,25 @@ sudo vgreduce --removemissing vg0                           # take the lost disk
 
 With `--force`, the last command also deletes the volumes that are damaged. Save the others first.
 
+**Two hyphens in a name.** You see `/dev/mapper/vg--t-web--logs`. One hyphen separates the group from the volume. A hyphen **inside** a name is written twice. So this is the volume `web-logs` in the group `vg-t`.
+
+**One after the other, or side by side?** A logical volume is normally *linear*: LVM fills one disk, and then the next. `sudo lvcreate -i 2 -L 100G -n fast vg0` makes it *striped* over 2 disks (`-i 2`). Every file is spread over both, so it is faster. The price: each disk needs enough free space, and if **one** dies, all is lost.
+
+**A mirror with LVM alone.** For this you need no `mdadm`. It works while the volume is in use:
+
+```console
+$ sudo lvconvert --type raid1 -m 1 vg-t/web-logs
+  Logical volume vg-t/web-logs successfully converted.
+$ sudo lvs -o lv_name,segtype,copy_percent vg-t
+  LV       Type    Cpy%Sync
+  st       striped
+  web-logs raid1   100.00
+```
+
+`-m 1` means one additional copy, on another disk of the group. You are protected only when `Cpy%Sync` shows 100. If a disk dies later, `sudo lvconvert --repair vg-t/web-logs` builds the copy again on a free disk. (We did not run the repair.)
+
+**The power failed during `pvmove`.** Nothing is lost. `pvmove` copies piece by piece and notes how far it is. After the restart, `sudo pvmove` without a name goes on. `sudo pvmove --abort` gives up.
+
 ### RAID in one table
 
 **RAID** joins several disks so that they work like one. There are two reasons: one disk may die without a stop, or many disks together are faster. The **level** says how the data is spread. Level 0 only makes it fast and large: if one disk dies, everything is gone, so take it only for data that you can lose. The [next page](/linux/25-storage-advanced/#raid-a-disk-dies) builds a RAID and lets a disk die.
@@ -835,6 +917,8 @@ RAID protects against disk failure. It does not protect against deletion or
 corruption.
 
 **Why is RAID 0 fast?** It cuts the data into pieces and lays them on the disks in turn: piece 1 on the first, piece 2 on the second. This is called **striping**. Two disks then work on one file at the same time. If one of them dies, every second piece is missing, and everything is lost.
+
+**The smallest number of disks:** 2 for level 0 and level 1, 3 for level 5, 4 for level 6 and level 10.
 
 ### Read-only filesystems
 
@@ -870,6 +954,18 @@ The letters in `ACCESS`: `c` means that this is the **current directory** of the
 
 `-m` means "the whole filesystem", and `-v` shows user and command. `umount -l` only hides the mount
 until the process ends. It does not solve the cause.
+
+**`target is busy`, but no process uses it.** Then the kernel itself holds it. Ask the five usual suspects:
+
+| Question | Command |
+| --- | --- |
+| Is another filesystem mounted below it? | `findmnt -R /srv/data` |
+| Is there a swap file on it? | `swapon --show` |
+| Is one of its files used as a disk? | `losetup -a` |
+| Is it shared with NFS? | `sudo exportfs -v` |
+| Does a container or a service with its own view still see it? | `sudo grep -l /srv/data /proc/*/mountinfo` |
+
+The numbers in the last output are process IDs.
 
 ### Snapshot, replica, backup
 

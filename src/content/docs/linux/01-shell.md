@@ -146,6 +146,8 @@ hello
 If you paste the `$` too, you see `$: command not found`. Blocks without a `$` contain only commands
 or the content of a file, so you can copy them whole.
 
+**When you copy from a website**, signs can change without a visible difference. A minus becomes a long dash, and then `–l` is no option any more. Straight quotes become curly ones, `“` and `”`, and the shell does not know them. A space can be a special space. If a command looks right and still fails, delete these signs and type them again.
+
 ### Getting around
 
 You are always **in** one directory, the current directory. `pwd` prints it, and `cd`
@@ -210,6 +212,12 @@ A trap: with only **one** source, `cp a.txt backup` works even without the direc
 | --- | --- |
 | `cp -i`, `mv -i` | Ask before a file is overwritten (*interactive*) |
 | `cp -n`, `mv -n` | Never overwrite (*no clobber*) |
+
+**Follow a link, and then go up.** `/srv/app` may be a symbolic link to `/data/app-2`. After `cd /srv/app`, the shell remembers the way that you came. `pwd` prints `/srv/app`, and `cd ..` leads to `/srv`. But `ls ..` asks the system, and there the real parent is `/data`. `pwd -P` shows the real path (*physical*), and `cd -P` goes by it.
+
+**The last directory** is in the variable `OLDPWD`. `cd -` uses it to bring you back.
+
+**Show what you do.** `-v` (*verbose*) lets `cp`, `mv`, `rm` and `mkdir` print the name of each file that they handle.
 
 ### How a command is found
 
@@ -385,6 +393,8 @@ $ show "old report.txt"
 
 Without quotes there are two arguments. With quotes there is one. The quotes themselves
 are not passed on. They are only a message to the shell.
+
+**Quotes that do not exist.** In a terminal, `ls` prints `'my file'` with quotes. They are not part of the name. `ls` only shows how you would have to type it. `ls -N` leaves them out.
 
 #### The same happens with variables
 
@@ -1506,6 +1516,10 @@ So `wc -l notes.txt` fits: one option, one file. After it come `DESCRIPTION` wit
 **You do not know the name?** `apropos WORD` does the same as `man -k WORD`: it searches the short descriptions. On a new system it may say `nothing appropriate`, because its index is missing. `sudo mandb` builds it.
 
 **No manual pages at all?** Small images for clouds and containers leave them out. Ubuntu calls such a system *minimized*. `sudo unminimize` brings them back. Until then, use `--help` or the manual pages on the web.
+
+**Help for a part of a command.** Big commands have parts, and each has its own help: `ip address help`, `nmcli connection help`, `docker run --help`. Their manual pages are often joined with a hyphen: `man ip-address`, `man docker-run`.
+
+**Which files does it use?** Look for the heading `FILES` near the end of a manual page. It lists the configuration files.
 
 ## Worked example
 

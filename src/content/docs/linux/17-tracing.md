@@ -405,6 +405,8 @@ If `rchar` is huge and `read_bytes` is small, the cache does good work.
 
 **In `lslocks`**, `WRITE` is an exclusive lock and `READ` a shared one. A star, `WRITE*`, means: this process is still **waiting** for it.
 
+**Read `maps`.** The columns are explained on the [memory page](/linux/23-memory/#every-line-of-procmeminfo-that-you-need). One pattern is worth knowing: `rwxp` **without** a file. This is memory that can be written and executed. Attackers like it. But programs that build code while they run, such as Java or a browser, need it too.
+
 ### bpftrace: watch the whole system
 
 ```boxes
@@ -506,6 +508,14 @@ A histogram shows what an average hides: most reads need 64 to 512 microseconds,
 
 If a container or a cloud machine refuses with `Operation not permitted`, it lacks the capability `CAP_BPF`.
 
+**Who writes how much?** At the end of a system call, `args.ret` is its result. For `write`, this is the number of bytes, or a negative error:
+
+```bash
+sudo bpftrace -e 'tracepoint:syscalls:sys_exit_write /args.ret > 0/ { @[comm] = sum(args.ret); }'
+```
+
+`/args.ret > 0/` is a filter: only calls that worked. `sum()` adds up the bytes for each program name (`comm`). Stop it with Ctrl+C, and it prints the list.
+
 ### Open file limits
 
 *For services and logins, the limit comes from another place than your shell: see [Limits come from three places](#limits-come-from-three-places).*
@@ -584,6 +594,10 @@ The first number is what is open now, and the last is the limit. The middle one 
 
 **Locked memory.** Some programs (databases, Elasticsearch, Vault) want to forbid that their memory goes into the swap. The limit for this is `LimitMEMLOCK=` in the unit.
 
+**Who reads `/etc/security/limits.conf`?** The PAM module `pam_limits.so`, in a `session` line. This is why the file counts only for logins, and not for services of systemd.
+
+**The stack of a service.** Each thread has a stack for its function calls. The limit is usually 8 MiB. If a program calls itself too deep, it ends with `SIGSEGV`. For a service, set `LimitSTACK=16M` in the unit.
+
 ### sysctl: settings of the kernel
 
 The kernel has more than 1000 settings. Each one is a file below `/proc/sys`, and `sysctl` is a comfortable way to read and write them. A point in the name is a directory: `vm.swappiness` is `/proc/sys/vm/swappiness`.
@@ -628,6 +642,10 @@ So if you wrote a file into `/etc/sysctl.d`, `sysctl -p` does not see it. Use `-
 
 **Who changed this file?** `inotifywait -m DIR` (package `inotify-tools`) reports at once **what** happens in a directory. It never says **who** did it. For that, use an [audit rule](/linux/26-hardening/#8-record-what-happens) or bpftrace.
 
+**The file is ignored, without a message.** In `/etc/sysctl.d`, only names that end in `.conf` are read. A file `90-tuning` does nothing. The same is true for `/etc/modules-load.d` and `/etc/modprobe.d`.
+
+**Panic instead of the OOM killer.** With `vm.panic_on_oom = 1`, the kernel does not choose a victim when the whole machine has no memory left. It panics. With `kernel.panic = 10`, it restarts after 10 seconds. This is useful in a cluster, where another server takes over at once. If only one group reaches its limit (`MemoryMax=`), nothing panics.
+
 ### Kernel log and modules
 
 `sudo dmesg -T` shows kernel messages with readable times. `journalctl -k` shows the same and keeps older boots. Search it for the words `error`, `fail`, `I/O`, `segfault`, `oom` and `link`.
@@ -652,6 +670,8 @@ app[4211]: segfault at 0 ip 00005581c0f2a13b sp 00007ffd2e0c1f40 error 4 in app[
 After a **kernel panic**, `dmesg` is empty, because it starts new with each boot. Some machines keep the last messages in a small memory of the firmware. systemd copies them to `/var/lib/systemd/pstore/` at the next boot. For more, there is kdump. See the [boot page](/linux/10-boot/).
 
 `coredumpctl list` shows stored crashes, and `coredumpctl info` the last one with its stack.
+
+**Old messages are missing in `dmesg`.** The kernel keeps its messages in a ring of a fixed size. When it is full, the newest overwrites the oldest. The journal copies them in time: `journalctl -k -b` shows all since the boot.
 
 ### Kernel modules
 
@@ -764,12 +784,24 @@ What happened?
 
 1. `add` registers the source code, and `install` builds, signs and installs the module. `depmod` updates the list of modules for `modprobe`.
 2. Ubuntu created a key and signed the module with it. The kernel does not know this key, so it wrote `verification failed`. Our machine has no Secure Boot, so the module was loaded anyway.
-3. With Secure Boot, the same module is **refused**: `Key was rejected by service`. Then the firmware must learn the key with `mokutil --import`. The steps are on the [boot page](/linux/10-boot/).
+3. With Secure Boot, the same module is **refused**: `Key was rejected by service`. Then the machine must learn the key with `mokutil --import`. (Not the firmware itself keeps this key, but `shim`, the first small program of the boot.) The steps are on the [boot page](/linux/10-boot/).
 4. The kernel is now **tainted**. This is only a mark: "something foreign is in here". `cat /proc/sys/kernel/tainted` shows a number, and 0 means clean. Support teams ask for it.
 
 `modinfo labmod` shows who signed it (`signer:`). When a driver is missing after an update, look at `dkms status` first. If the new kernel is not in the list, the build failed, often because the package `linux-headers-generic` is not installed. The log is `/var/lib/dkms/NAME/VERSION/build/make.log`. `sudo dkms remove labmod/1.0 --all` removes everything.
 
 **Never use force.** `Invalid module format` means that the module was built for another kernel. `modprobe --force` loads it anyway. But inside the kernel, everything can change from version to version. A module that puts its hand in the wrong place can crash the machine or destroy data. Build it again for this kernel.
+
+**A user can load modules.** Not directly. But if a program opens a connection of a rare kind, for example `sctp` or `rds`, the kernel loads the module for it by itself. Hardly anybody uses this code, so faults in it stay hidden for a long time, and some of them made a user root. So block what you do not need, in a file in `/etc/modprobe.d/`:
+
+```text
+install rds /bin/false
+```
+
+"To load `rds`, run `/bin/false`." This always fails.
+
+**An option for a driver that is built in.** Some drivers are not modules but a part of the kernel. For them, `/etc/modprobe.d` does nothing. Write the option on the line of the kernel, with the name in front: `nvme_core.io_timeout=60`.
+
+**`Module ... not found` on Red Hat.** Rare modules are in a package of their own: `sudo dnf install kernel-modules-extra`.
 
 ### Limits come from three places
 

@@ -297,6 +297,47 @@ Do not edit the files by hand: you will forget one of them. New kernels take ove
 3. `sudo grub-reboot 'Advanced options for Ubuntu>Ubuntu, with Linux VERSION'`, for one time only. The `>` goes from the menu into the submenu.
 4. Restart.
 
+**Boot from the network: PXE.** A computer does not even need a disk to start. The firmware asks over the network card: "Who am I, and what shall I load?" The DHCP server answers with an address and the name of a boot file. The firmware loads this file with TFTP (a very simple way to copy files) or HTTP. In this way, a hundred new servers are installed in one night. It is also used for rescue systems and for machines without a disk.
+
+**Why can I not change the rights in `/boot/efi`?** It is a FAT filesystem, and FAT stores no owner and no mode. The kernel shows the same ones for all files. They come from `umask=`, `uid=` and `gid=` in the line of `/etc/fstab`. So `chmod` has no effect there. Change the line.
+
+**An old rescue stick no longer boots: `Security Violation`.** Secure Boot has not only a list of good signatures. It also has a list of **withdrawn** ones, the *dbx*, and shim checks a similar list (*SBAT*). An old GRUB with a known hole has a correct signature and is still refused:
+
+```text
+Verification failed: (0x1A) Security Violation
+```
+
+The remedy is a current medium. Do not switch off Secure Boot forever.
+
+**`Setup Mode`.** If `mokutil --sb-state` or the firmware says *Setup Mode*, the main key of the owner (*Platform Key*) is missing, and the firmware checks nothing. Load the factory keys in the menu of the firmware, and then switch on Secure Boot. After a change of the mainboard, your own keys (MOK) are gone, too. Enrol them again.
+
+**A menu entry with two numbers.** `GRUB_DEFAULT="1>2"` counts from 0: take the second line of the menu, which is a submenu, and in it the third line. With the next kernel, all positions move, and another one starts. It is better to use `GRUB_DEFAULT=saved`, or the title of the entry.
+
+**The menu on the serial line** needs one more line in `/etc/default/grub`. `console=` counts only for the kernel, not for GRUB:
+
+```bash
+GRUB_TERMINAL="console serial"
+GRUB_SERIAL_COMMAND="serial --unit=0 --speed=115200"
+```
+
+`--unit=0` is the first serial port (`ttyS0`), and `--speed` must be the same on both sides.
+
+**Red Hat with UEFI: no `grub2-install`.** That command is for BIOS machines. With UEFI, it would write a GRUB without a signature, and Secure Boot refuses it. Install the signed files again. `/boot/efi` must be mounted:
+
+```bash
+sudo dnf reinstall shim-x64 grub2-efi-x64
+```
+
+**New firmware without a USB stick.** Many makers publish updates that Linux can install:
+
+```bash
+fwupdmgr refresh           # load the list
+fwupdmgr get-updates       # is there something for this machine?
+sudo fwupdmgr update       # install. Updates of the UEFI are written at the next restart
+```
+
+*We ran only `fwupdmgr get-devices`, which lists the devices. Our virtual machine has no firmware to update.*
+
 ### Kernel parameters
 
 ```boxes
@@ -356,6 +397,15 @@ Reboot scheduled for Wed 2026-12-23 04:23:32 UTC, use 'shutdown -c' to cancel.
 | `console=ttyS0,115200n8` | Also write to the serial line: 115200 is the speed, `n` no parity bit, `8` data bits. `tty0` is the screen. With several, all get the messages. The **last** one becomes `/dev/console`, where the emergency shell appears |
 
 **Words that should make you suspicious.** If one of these is in `/proc/cmdline` and nobody knows why, ask: `apparmor=0` (no AppArmor), `audit=0` (no audit), `mitigations=off` (no protection against faults in the CPU).
+
+**Half of the CPUs are off.** `lscpu` shows `Off-line CPU(s) list`, and `Thread(s) per core: 1`. Often this is a decision, not a fault. A modern core can work as two CPUs (**SMT**, or hyper-threading). Some people switch this off for security. Look here:
+
+```bash
+cat /sys/devices/system/cpu/smt/control      # on, off, forceoff, or notsupported
+grep -oE 'nosmt[^ ]*|mitigations=[^ ]*' /proc/cmdline
+```
+
+`nosmt` or `mitigations=auto,nosmt` in the kernel line is the reason.
 
 ### The initramfs
 
@@ -421,6 +471,8 @@ sudo dracut --force --kver VERSION --add-drivers "virtio_blk virtio_scsi"
 
 The two `virtio` drivers are for the disks of virtual machines. `--no-hostonly` takes all drivers.
 
+**Only the newest one.** `sudo update-initramfs -u` builds the initramfs of the newest kernel. The older kernels in the menu keep the old one. If your change must also be there when you boot an older kernel, use `sudo update-initramfs -u -k all`. On Red Hat, this is `sudo dracut --regenerate-all --force`. But first test the change with one kernel. As long as an old image is untouched, you have a way back.
+
 ### systemd takes over
 
 ```tree
@@ -474,6 +526,17 @@ These commands are gone in new versions: since systemd 258, so also on Ubuntu 26
 **`System is booting up. Unprivileged users are not permitted to log in yet.`** While the file `/run/nologin` (or `/etc/nologin`) exists, only root may log in. systemd removes `/run/nologin` near the end of the boot. If the message does not go away, a unit hangs. `systemctl list-jobs` shows which one.
 
 **Not now, please.** `sudo systemd-inhibit --what=shutdown ./long-backup.sh` blocks a shutdown while the command runs. `systemd-inhibit --list` shows who blocks.
+
+**Four ways to stop:**
+
+| Command | What happens |
+| --- | --- |
+| `systemctl poweroff` | Stops everything and switches the power off |
+| `systemctl halt` | Stops everything, but the power can stay **on**. Somebody must press the button |
+| `systemctl reboot --force` | Does not stop the services in order. It kills the processes, unmounts the filesystems, and restarts |
+| `systemctl reboot --force --force` | Restarts at once. Nothing is stopped, nothing is unmounted. **Data can be lost.** Only if nothing else works. Run `sync` before |
+
+**Tell the others first.** `wall 'Restart in 10 minutes'` writes to the terminals of all users who are logged in. `write mia` writes to one person (if the command is installed). `logger` is something else: it writes only into the log, and nobody sees it on the screen.
 
 ### Measuring: why does the boot take so long?
 
@@ -637,6 +700,23 @@ echo c | sudo tee /proc/sysrq-trigger     # crashes the machine AT ONCE
 
 After the restart, there must be a dump in `/var/crash`.
 
+**Who is in the way?** At a hanging boot, `systemctl list-jobs` shows a column `STATE`. `running` is being done at this moment, and `waiting` stands in the queue behind another one. So look for the culprit among the `running` ones.
+
+**A frozen server, and you want a dump.** If the kernel does not react at all, nobody can write a dump. But the small management computer in a server (the **BMC**) can send it a knock that cannot be ignored, an **NMI**. Prepare this **before**, because the kernel only panics if you have allowed it:
+
+| Setting | Effect |
+| --- | --- |
+| `kernel.unknown_nmi_panic = 1` | An NMI from outside causes a panic, and kdump writes the dump |
+| `kernel.hardlockup_panic = 1` | The kernel notices by itself that a CPU is stuck, and panics |
+
+`ipmitool chassis power diag` then sends the NMI.
+
+**Why is the dump so small?** `makedumpfile` leaves out what does not help: free pages, empty pages, the cache, and the memory of normal programs. It compresses the rest. So a server with 256 GB of memory usually gives a file of only a few gigabytes.
+
+**`crash` needs the names.** For reading a dump, you need the same kernel with all names inside (`vmlinux`): package `kernel-debuginfo` on Red Hat, `linux-image-VERSION-dbgsym` on Ubuntu. The version must be the one that crashed.
+
+*We did not run this part.*
+
 ### Change what the machine starts
 
 `default.target` decides how far a normal boot goes. `multi-user.target` is a server without graphics,
@@ -737,6 +817,8 @@ RequiresMountsFor=/data
 **A lost root password.** You can change it from the GRUB menu, before any login. The steps are in
 [When you get no shell that way](#when-you-get-no-shell-that-way). On a system with SELinux, also run `touch /.autorelabel`
 before the restart, because the changed `/etc/shadow` has lost its label.
+
+**`symbol ... not found` after an update.** GRUB has two parts. The core is at the beginning of the boot disk, and the modules are in `/boot/grub`. Here, their versions do not fit. The usual reason on BIOS machines with two disks: the update wrote the core to `sda`, but the firmware boots from `sdb`. Start with a rescue system, and run `grub-install` for **every** boot disk. Then run `sudo dpkg-reconfigure grub-pc` and choose all of them, so that the next update knows it.
 
 ## Worked example
 
@@ -860,6 +942,14 @@ update-grub
 ```
 
 **`Exec format error` at the `chroot`.** The rescue system was made for another kind of CPU. A rescue stick for `amd64` cannot start programs for `arm64`. `file /mnt/b/usr/bin/bash` shows what you need.
+
+**The rescue of Red Hat.** Boot from the installation medium. Choose *Troubleshooting*, then *Rescue a Red Hat Enterprise Linux system*, and then *Continue*. It looks for your system and mounts it at `/mnt/sysroot` (in older versions at `/mnt/sysimage`). Then:
+
+```bash
+chroot /mnt/sysroot
+```
+
+*We did not run this.*
 
 
 ## Demo lab

@@ -253,6 +253,15 @@ Changes made with `ip` are gone after a reboot. This makes them good for tests.
 
 **`netstat` in old guides.** `ss` has replaced it: `netstat -tlnp` is `ss -tlnp` today. The old tools `ifconfig`, `route`, `arp` and `netstat` are often not installed any more (package `net-tools`).
 
+**Quick questions.** `hostname -I` prints only the addresses of the machine, and `hostname -f` its full name:
+
+```console
+$ hostname -I
+10.0.2.15 192.168.122.1 fec0::5054:ff:fe12:3456
+```
+
+**The letters in a card's name.** `eno1` is the card with the number 1 on the mainboard (`o` for *on-board*). `enp4s0` is in bus 4 (`p`), slot 0 (`s`).
+
 ### Your routes: `ip route`
 
 ```scene
@@ -452,6 +461,55 @@ network:
 
 After that, `sudo nmcli connection up ens3`. The files are in `/etc/NetworkManager/system-connections`. They must belong to root with mode 600, or they are ignored. After you have edited one by hand, run `sudo nmcli connection reload`.
 
+**What is really in use?** The YAML file says what you want. `netplan status --all` shows what is there now, for each card. It does not matter which program has set it:
+
+```console
+$ netplan status --all
+...
+●  2: ens3 ethernet UP (networkd: ens3)
+      MAC Address: 52:54:00:12:34:56 (Red Hat, Inc.)
+        Addresses: 10.0.2.15/24 (dynamic, dhcp)
+    DNS Addresses: 10.0.2.3
+           Routes: default via 10.0.2.2 from 10.0.2.15 metric 100 (dhcp)
+```
+
+(We left out some lines.) In the brackets you see who takes care of the card, here `networkd`, and where a value comes from, here `dhcp`.
+
+**A new connection with `nmcli`.** `modify` changes one that exists. `add` makes a new one:
+
+```bash
+sudo nmcli connection add type ethernet con-name lan ifname ens4 \
+  ipv4.method manual ipv4.addresses 10.0.8.15/24 ipv4.gateway 10.0.8.1
+sudo nmcli connection up lan
+```
+
+| Word | Meaning |
+| --- | --- |
+| `type ethernet` | The kind: a card with a cable |
+| `con-name lan` | The name of the connection. You choose it |
+| `ifname ens4` | The card that it belongs to |
+| `ipv4.method manual` | A fixed address, as before |
+
+`nmcli con add` is the short form.
+
+**After the restart, the network is gone.** Perhaps the connection is not allowed to start by itself. Look, and switch it on:
+
+```bash
+nmcli -g connection.autoconnect connection show lan          # yes or no
+sudo nmcli connection modify lan connection.autoconnect yes
+```
+
+**Two cards, and the wrong one shows the way to the internet.** Then both have set a default route. The second one should serve only its own network:
+
+```bash
+sudo nmcli connection modify lan ipv4.never-default yes
+sudo nmcli connection up lan
+```
+
+**Old guides name `ifcfg` files** in `/etc/sysconfig/network-scripts`. RHEL 10 does not read them any more. Today the files are `/etc/NetworkManager/system-connections/NAME.nmconnection`.
+
+*We did not run the `nmcli` commands.*
+
 ### What the error tells you
 
 ```scene
@@ -600,6 +658,10 @@ The first number is the count. `TcpRetransSegs` counts packets that had to be se
 
 Why can the port be in use although you stopped the service? Two programs cannot listen on the same address and port: `Address already in use`. Find the other one with `sudo ss -tlnp 'sport = :80'`.
 
+**A name instead of a port number.** Without `-n`, `ss` prints `http-alt` instead of 8080. It only looks into the list `/etc/services`. This list says what a port is **usually** used for. It does not prove which program is really there. Only `-p` shows the program.
+
+**`@` in front of a name.** In `ss -xl` you find entries such as `@/org/kernel/linux/storage/multipathd`. This is an *abstract* socket. It is only a name in the kernel and not a file. So there are no file rights: every process in the same network namespace may try to connect.
+
 ### Name resolution: from a name to an address
 
 ```scene
@@ -723,6 +785,35 @@ options timeout:1 attempts:2 rotate
 
 Wait only one second, try twice, and take turns.
 
+**How to write a line in `/etc/hosts`.** First the address, then one or more names:
+
+```text
+10.0.0.5    app.test    www.app.test
+```
+
+After that, `app.test` leads to `10.0.0.5`, but only on **this** machine. It works at once, without a restart. A port (`10.0.0.5:8080`) or an address with `http://` is not allowed here. The file only translates names.
+
+A pattern such as `*.app.test` does not work either. Write each name, or use a small DNS server such as `dnsmasq` with `address=/app.test/10.0.0.5`.
+
+**Two name servers in the list.** The second one is asked only if the first gives **no usable** answer. "This name does not exist" (`NXDOMAIN`) is a complete answer, and the search ends there. So you cannot write "company server first, internet second" and hope that they add up. Every server in the list must know all names.
+
+**Different servers for different names (split DNS).** This is how you solve it with `systemd-resolved`. In a VPN, for example, only the names of the company go to the server of the company:
+
+```bash
+sudo resolvectl dns tun0 10.8.0.1
+sudo resolvectl domain tun0 '~corp.example'
+```
+
+| Domain | Meaning |
+| --- | --- |
+| `~corp.example` | Only chooses the server: names that end in this go over this card |
+| `corp.example` | The same, and it is also added to short names: `wiki` becomes `wiki.corp.example` |
+| `~.` | Everything that nobody else has claimed goes here |
+
+These two commands last until the card goes down. *We did not run them.*
+
+**Do not call your network `.local`.** This ending is reserved for another way, *multicast DNS*, in which machines in the same room ask each other. So `systemd-resolved` does not send such names to your DNS server, unless the domain is configured for it. Use another name, for example `home.arpa`, or a part of your own domain.
+
 ### Reading packets with tcpdump
 
 ```story
@@ -799,6 +890,29 @@ server and no reply leaves, suspect the server's firewall or routing. So a captu
 
 **`cksum ... (incorrect -> ...)` on packets that you send.** This is normal. The network card calculates the checksum, and tcpdump looks before that. Only on packets that **arrive** it is a real sign.
 
+**A capture that runs for days.** A fault appears once in a night. Then the file must not fill the disk:
+
+```bash
+sudo tcpdump -nn -i ens3 -s 128 -C 100 -W 50 -w /var/tmp/ring.pcap port 443
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-C 100` | Begin a new file after 100 million bytes |
+| `-W 50` | At most 50 files. Then the oldest is overwritten: a ring |
+| `-s 128` | Keep only the first 128 bytes of each packet. The header is there, the data is not |
+| `-G 3600` | Another way: a new file each hour (then put the time into the name, `-w /var/tmp/%H.pcap`) |
+
+(On Ubuntu, tcpdump gives up its root rights for writing, so choose a directory where it may write.)
+
+**`and` and `or` in one filter.** Both have the same rank and are read from left to right. So use brackets, and put quotes around everything, because the shell knows brackets, too:
+
+```bash
+sudo tcpdump -nn -i ens3 'host 10.0.0.5 and (port 80 or port 443)'
+```
+
+**You talk to your own address, and `tcpdump` sees nothing.** You test `curl http://10.0.2.15` on the machine that **has** this address. The kernel does not send such packets to the card. They go over `lo`. Capture with `-i lo` or `-i any`.
+
 ### Network namespaces
 
 ```scene
@@ -847,6 +961,14 @@ Each network namespace has its own value: `sudo ip netns exec NAME sysctl -w net
 
 **Names in a namespace.** `127.0.0.53`, the usual name server of Ubuntu, does not exist in there: each namespace has its own empty `lo`. If the file `/etc/netns/NAME/resolv.conf` exists, `ip netns exec NAME` uses it instead of the normal one. Write a real name server into it.
 
+**Moving a card clears it.** If you move a card into a namespace, it loses its addresses and routes, and it is switched off. Configure it again inside. The way back:
+
+```bash
+sudo ip netns exec lab ip link set eth1 netns 1       # 1: the namespace of process 1, so the host
+```
+
+Then it needs its addresses again.
+
 ### More tests you will need
 
 **UDP and one port.** `ss -t` shows TCP, and `ss -u` shows UDP. A filter in quotes picks a port:
@@ -879,6 +1001,8 @@ timeout 3 bash -c '</dev/tcp/HOST/PORT' && echo open
 - DNS
 ! A tunnel makes the pipe a little narrower. Small letters fit through, and large parcels get stuck. If nobody reports this, both sides wait. It is one of the most beautiful faults of all, because everything "works".
 ```
+
+**`martian source` in the kernel log.** A "Martian" is a packet with an address that cannot be real here, for example one that comes from the network and says it is from `127.0.0.1`. Either a route is wrong, or somebody is lying. `net.ipv4.conf.all.log_martians = 1` writes such packets into the log.
 
 #### Small requests work, large ones hang
 
@@ -1126,6 +1250,22 @@ $ ip -s link show ens3
 
 **The card drops packets when it is busy.** It has a small waiting room, the **ring**. `ethtool -g eth0` shows its size, and `sudo ethtool -G eth0 rx 4096` makes it bigger. If one CPU does all the work of the network, spread it: with more queues of the card (`ethtool -L`) or with the service `irqbalance`.
 
+**Which driver, which firmware?** Support teams ask for it:
+
+```console
+$ ethtool -i ens3
+driver: virtio_net
+version: 1.0.0
+firmware-version:
+expansion-rom-version:
+bus-info: 0000:00:03.0
+...
+```
+
+Our card is a virtual one, so it has no firmware. `bus-info` is the place on the PCI bus. You use it with `lspci -s 00:03.0`.
+
+**A fast card in a slow slot.** `sudo lspci -vv -s 00:03.0` shows two lines on a real server. `LnkCap` is what the card **can** do, and `LnkSta` is what card and slot have agreed on. `(downgraded)` means that they use less than possible. Then look at the slot, at the seat of the card, and at the settings in the firmware.
+
 ### Bridges: a switch in software
 
 ```scene
@@ -1244,6 +1384,8 @@ MII Status: up
 ```
 
 The bond itself is `up`, because `n1` has taken over. One card is `down`. **Nobody notices this,** since everything still works, so your monitoring must look at this file. If the second cable also fails, you are offline.
+
+**The port of the switch must fit.** A switch can send frames with a tag (*tagged*, a trunk) or without one (*untagged*, an access port). A normal card without a VLAN interface throws tagged frames away. Everything looks connected, and nothing arrives. There are two ways: ask for an untagged port, or put the address on a VLAN interface such as `ens3.20`.
 
 ### DHCP and IPv6
 

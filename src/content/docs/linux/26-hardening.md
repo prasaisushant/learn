@@ -278,6 +278,41 @@ Password inactive                                       : password must be chang
 
 **Is the list in order?** `sudo pwck -r` checks `/etc/passwd` and `/etc/shadow` and changes nothing: do all lines have the right number of fields, do the home directories and shells exist? `grpck` does the same for groups.
 
+**What kind of hash is it?** The beginning of field 2 says it:
+
+| Beginning | Method |
+| --- | --- |
+| `$1$` | MD5. Very old. A computer tries billions of words per second. Change such passwords |
+| `$5$`, `$6$` | SHA-256 and SHA-512, used many times over. Still acceptable |
+| `$y$` | yescrypt, today's default. It is slow and needs memory, and this disturbs attackers |
+
+If field 2 is **empty**, no password is needed at all. SSH refuses such an account anyway, because `PermitEmptyPasswords no` is the default of sshd. But at the console, anybody can come in.
+
+**`Your account has expired`, and the person has come back.** `-1` removes a date:
+
+```console
+$ sudo chage -E -1 -M -1 zoe
+$ sudo chage -l zoe
+Last password change                                    : Dec 23, 2026
+Password expires                                        : never
+Password inactive                                       : never
+Account expires                                         : never
+Minimum number of days between password change          : 0
+Maximum number of days between password change          : -1
+Number of days of warning before password expires       : 7
+```
+
+`-E -1` removes the end of the account. `-M -1` switches off the ageing of the password. Do this for accounts of programs, because nobody is there to choose a new password. An expired password also stops their logins with an SSH key and their cron jobs.
+
+**The user of the directory has no home.** On a new server, SSSD knows the user, but nobody has created `/home/lena`. PAM can do it at the first login:
+
+| System | Command |
+| --- | --- |
+| Ubuntu | `sudo pam-auth-update --enable mkhomedir` |
+| Red Hat | `sudo authselect enable-feature with-mkhomedir`, and `sudo systemctl enable --now oddjobd` |
+
+**The password is right, and the login is refused.** The log says `pam_sss(sshd:account): Access denied for user lena`. The first question ("is it really Lena?") was answered with yes. The second ("may Lena come in **here**?") was answered with no. The rule is `access_provider` in `/etc/sssd/sssd.conf`. For example, `simple` together with `simple_allow_groups = ops` lets in only the group `ops`. For Active Directory, `sudo realm permit -g ops` writes such a rule. *We did not run this and the table above.*
+
 ### 4. PAM: who asks for the password?
 
 ```scene
@@ -494,6 +529,32 @@ The group `ops` may come from the internal network, root may work at the console
 
 **The lock survives a restart, or not.** `faillock` keeps its notes in `/run`, so they are gone after a restart. `dir = /var/lib/faillock` in `/etc/security/faillock.conf` keeps them.
 
+**Root may choose a bad password.** If root sets a password for somebody, `pam_pwquality` only complains, and takes it:
+
+```text
+BAD PASSWORD: The password fails the dictionary check
+```
+
+A normal user would be refused. With the line `enforce_for_root` in `/etc/security/pwquality.conf`, the rules also count for root.
+
+**A program without its own file.** If there is no file for a program in `/etc/pam.d`, PAM takes `/etc/pam.d/other`. Look at yours. On Ubuntu, it includes the same common files as the others, so a password works there. A strict server says no and writes a warning instead:
+
+```text
+auth      required  pam_warn.so
+auth      required  pam_deny.so
+account   required  pam_deny.so
+password  required  pam_deny.so
+session   required  pam_deny.so
+```
+
+**Start a script at each login.** `pam_exec` does it, for example to send a message. In `/etc/pam.d/sshd`:
+
+```text
+session  optional  pam_exec.so  /usr/local/sbin/notify-login
+```
+
+The script finds the user in `PAM_USER`, the other machine in `PAM_RHOST`, and in `PAM_TYPE` whether a session begins (`open_session`) or ends (`close_session`). `optional` is important: a fault in the script must not lock you out.
+
 ### 5. SSH
 
 Ask the server for its real settings, because several files can change them:
@@ -603,6 +664,10 @@ failregex = ^login failed for user \S+ from <HOST>$
 
 `<HOST>` marks the place of the address. Write the pattern exactly, with `^` at the beginning and `$` at the end. An attacker chooses the user name, and it could be `x from 10.0.0.1`. A loose pattern would then ban an innocent address. Test it with `fail2ban-regex LOGFILE FILTERFILE`.
 
+**Restart fail2ban, and all bans are gone?** Only for a moment. When it stops, it removes its rules from the firewall. But it remembers the bans in a small database, `/var/lib/fail2ban/fail2ban.sqlite3`. At the start, it sets those again whose time is not over.
+
+**No date in the `failregex`.** fail2ban finds the time in a line by itself and cuts it out. Your pattern sees only the rest. So `^` is the place after the time.
+
 ### 6. From user to root: the usual ways
 
 ```guess
@@ -668,6 +733,16 @@ offer a shell:
 | `/usr/local/bin/deploy` | This command with **any** arguments |
 | `/usr/local/bin/deploy ""` | Only without arguments |
 | `/usr/local/bin/deploy --status` | Only exactly this |
+
+**Your `chmod` is gone after an update.** You have taken the set-UID bit from a program that nobody needs. The next version of the package brings it back. Tell `dpkg` that you want it so:
+
+```console
+$ sudo dpkg-statoverride --update --add root root 0755 /usr/bin/chfn
+$ dpkg-statoverride --list /usr/bin/chfn
+root root 755 /usr/bin/chfn
+```
+
+The words are owner, group, mode and file. `--update` also changes the file now, not only at the next update. `sudo dpkg-statoverride --remove /usr/bin/chfn` forgets the wish. Then give back the old mode yourself, here `sudo chmod 4755 /usr/bin/chfn`. Before you do this, ask: does a normal user or a service need this program?
 
 ### 7. The kernel and mounts
 
@@ -757,6 +832,19 @@ $ grep . /sys/devices/system/cpu/vulnerabilities/*
 ```
 
 You want to see `Not affected` or `Mitigation: ...`, but not `Vulnerable`. The protection costs some speed. `mitigations=off` on the line of the kernel removes it. That is dangerous wherever foreign code runs or several customers share a machine.
+
+**Data is not code: the NX bit.** The CPU can mark a piece of memory as "not executable". Linux does this for the stack and the heap. If an attacker brings their own code in through an overflow, it lies there, but the CPU refuses to run it, and the program crashes. (NX stands for *no execute*.) So attackers use code that is already there. And this is what ASLR makes hard.
+
+**ASLR has a gap.** It can move the code of a program only if the program was built for it (**PIE**, position-independent executable). `file` tells you:
+
+```console
+$ file /usr/bin/ssh
+/usr/bin/ssh: ELF 64-bit LSB pie executable, x86-64, ...
+```
+
+A program without `pie` always has its own code at the same addresses. Today's distributions build nearly everything as PIE. If you compile yourself, the options are `-fPIE -pie`.
+
+**Microcode in a virtual machine.** The repairs for faults in the CPU come partly as *microcode*, a small update for the CPU itself. A guest cannot load it. The owner of the host must do it, so for a cloud server it is the provider.
 
 ### 8. Record what happens
 
@@ -888,6 +976,18 @@ The possible answers: `ROTATE` throws away the oldest entries. `SUSPEND` records
 
 **Are entries lost?** `sudo auditctl -s` shows `lost`. If it grows, events come faster than they can be written. Make the rules narrower, or make the queue longer with `-b 8192` in the rules.
 
+**There are no rules, and the log is still full.** `sudo auditctl -l` says `No rules`, but `audit.log` contains `USER_LOGIN`, `USER_AUTH` and `USER_CMD`. Trusted programs such as sshd, PAM, sudo and systemd send these messages themselves. You need rules only for files and for calls to the kernel.
+
+**Record only what was refused.** Who tries to open files that are forbidden?
+
+```text
+# /etc/audit/rules.d/70-denied.rules
+-a always,exit -F arch=b64 -S open,openat -F exit=-EACCES -F auid>=1000 -F auid!=unset -F key=denied
+-a always,exit -F arch=b64 -S open,openat -F exit=-EPERM -F auid>=1000 -F auid!=unset -F key=denied
+```
+
+`exit=` compares the result of the call. `-EACCES` is `Permission denied`, and `-EPERM` is `Operation not permitted`. Two lines are necessary, because all conditions in one line must be true at the same time.
+
 ### 9. Has a file changed?
 
 For files of packages, the package knows the checksum:
@@ -966,6 +1066,15 @@ Software that hides an attacker who is already root is called a **rootkit**:
 | Module in the **kernel** | The kernel | Static programs get the wrong answer too, because they ask the same kernel. Nothing on this machine can be trusted. Examine the disk on another machine, or an image of the memory, and compare with what the network saw |
 
 We tried this with a small library that answers the question "who am I?" always with 4242: a normal program believed it, and a static one ignored it. The next page, [How Linux fits together](/linux/21-how-linux-works/#libraries-code-that-programs-share), shows the experiment with the normal program. A library in this file that belongs to no package (`dpkg -S PATH`) is an attack until the opposite is proven. Go to [section 11](#11-when-it-has-already-happened).
+
+**What does AIDE look at?** Its configuration says it. There are two kinds of lines that matter most:
+
+```text
+/etc   NORMAL
+!/etc/mtab
+```
+
+The first one: check everything that begins with `/etc`, with the set of tests named `NORMAL`. The second one, with `!`, excludes. Be careful: `!/usr` takes away everything that **begins** with it, also `/usr/bin`. There, an attacker would be happy. Exclude only small places that change all the time. (The names of the sets differ. They are defined in the same configuration.)
 
 ### 10. Standards
 

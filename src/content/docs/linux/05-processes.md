@@ -175,6 +175,8 @@ Between fork and exec, the shell can prepare things for the child. This is how `
 | The parent | The process ID of the child |
 | The parent, if it failed | -1. There are too many processes, or no memory |
 
+**What do the two share?** Under `fork` there is a more general system call, `clone`. Its flags say what parent and child have in common: `CLONE_VM` the memory, `CLONE_FILES` the open files, and `CLONE_THREAD` "you belong to the same process". With all of them (and one or two more), the child is a **thread**. A plain fork shares none of these. In `strace` you often see the newest form, `clone3`.
+
 ### ps: a photo of the processes
 
 `ps` alone shows only the processes of your terminal. There are two common ways to see all. They come from two old Unix families, so one has a dash and the other does not.
@@ -252,7 +254,8 @@ To find a process by name, use `pgrep -af nginx`. `-a` shows the command line, a
 | `R` | **Running**, or ready and waiting for a free CPU | Normal. Many of them for a long time: too little CPU |
 | `S` | **Sleeping** until something happens: data, a timer, a key | Normal. Nearly all processes are here |
 | `D` | **Disk sleep**: waits inside the kernel and cannot be disturbed | Normal for milliseconds. If it stays, look at the disk or network storage |
-| `T` | **Stopped** by a signal, for example Ctrl+Z. `t` is stopped by a debugger | `kill -CONT` |
+| `T` | **Stopped** by a signal, for example Ctrl+Z. | `kill -CONT` |
+| `t` | Stopped by a debugger or by strace | `kill -CONT` does not help. `TracerPid` in `/proc/PID/status` names the process that holds it. End that one |
 | `Z` | **Zombie**: finished, but the parent has not collected the status | Fix the parent |
 | `I` | Idle kernel thread | Ignore |
 
@@ -631,6 +634,8 @@ top -bn2 -d 2 | awk '/^top -/{n++} n==2' | head -20
 
 `-b` prints plain text, `-n2` takes two pictures, and `-d 2` waits 2 seconds between them. **Use only the second one.** The first shows averages since the start. The `awk` part counts the lines that begin with `top -`, and prints from the second one on.
 
+`top -u mia` starts with the processes of one user, and `top -p 2031` with only this one.
+
 ### htop
 
 `htop` (`sudo apt install htop`) shows the same with colours, and you can scroll and use the mouse:
@@ -691,6 +696,14 @@ A normal user can only make a process nicer. Going below 0, or back down, needs 
 `nice COMMAND` without a number starts it with the nice value **10**.
 
 **The same for services.** For the CPU there is `Nice=10` in the unit. For the disk, `IOSchedulingClass=idle` does the same as `ionice -c 3`: the service gets the disk only when nobody else wants it. `IOSchedulingPriority=` is the number inside a class.
+
+**Not allowed, but it runs.** Only root may ask for a number below 0. If a normal user tries, there is a warning, and the command still starts, with the normal value:
+
+```console
+$ nice -n -5 echo ran
+nice: warning: setpriority: Permission denied
+ran
+```
 
 ### How the kernel shares the CPU
 
@@ -779,6 +792,8 @@ A program that asks for `nproc` starts the right number of threads.
 **The mask.** Without `-c`, `taskset` shows a number in which each bit is one CPU. Bit 0 is CPU 0, with the value 1. Bit 1 is CPU 1, with the value 2. Bit 2 is CPU 2, with the value 4. So a mask of `5` is 4 + 1: CPU 2 and CPU 0.
 
 **A safety rope for real-time tasks.** A real-time task that never ends could block the whole machine. So by default, all of them together get at most 0.95 of each second: `kernel.sched_rt_runtime_us = 950000`. In the rest, you can log in and stop it.
+
+**Why is a change of tasks expensive?** A system call is only a short visit in the kernel, and the same process goes on. At a **context switch**, another process comes. Its registers and its memory table must be loaded. Then the caches of the CPU are full of data that the new one does not need. It works slowly until they are filled again.
 
 ### Threads
 
@@ -926,6 +941,10 @@ A `|` at the beginning means: hand the dump to this program. The signs with `%` 
 **A dump of a living process.** `sudo gcore 2031` (package `gdb`) writes the memory of a running program to a file. The program stands still during this time and then goes on. Check the free space first. And protect the file: everything in the memory is in it, also passwords.
 
 **Programs with special rights.** A set-UID program holds secrets that its user must not see. `fs.suid_dumpable` says what happens to its dumps: `0` means none is written. `2` means only root can read it. systemd-coredump sets it to `2`.
+
+**Write your own pattern.** With `kernel.core_pattern = /var/crash/core.%e.%p.%t`, the name contains the program (`%e`), the process ID (`%p`) and the time in seconds (`%t`). The kernel does not create the directory. And the user of the crashed program must be allowed to write there.
+
+**In a container**, such a path means a file **inside** the container. When the container is deleted, the dump is gone. With a `|`, the dump goes to a program of the host.
 
 ## Worked example
 

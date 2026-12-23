@@ -166,6 +166,16 @@ journalctl --since '2 hours ago' -p warning           # new warnings
 | Is a security module involved? | `journalctl -k -g DENIED` |
 | Is a firewall involved? | `sudo nft list ruleset` |
 
+**Ask the internet, but ask well.** You have an error message:
+
+```text
+Dec 23 16:01:07 web1 myapp[4711]: user anna: SSL routines::wrong version number (10.0.5.7)
+```
+
+Search only for the part that is the same for everybody, in quotes, together with the program: `"wrong version number" openssl curl`. Leave out the time, the process ID, the host, the user and the address. They exist only at your place, so nobody else has them. And they are nobody's business.
+
+Then look at the results in this order: the official documentation, the list of known faults of the project, and only then forums. Compare the version and the date. An answer from 2014 can be wrong today. Never run a command that you do not understand.
+
 ### 4 and 5. One hypothesis, one cheap test
 
 ```guess
@@ -348,6 +358,8 @@ The line names the place: memory controller 0, channel 1, module (DIMM) 0. So pl
 The first one works too much, and the second one cannot work at all.
 
 **Too hot?** `sensors` (package `lm-sensors`) shows temperatures and fans. On a server, `sudo ipmitool sensor` asks the BMC. If a CPU is too hot, it slows itself down. This is called **throttling**.
+
+**`soft lockup - CPU#3 stuck for 22s! [name:1234]`.** This is only a warning. The program in brackets was on this CPU and did not let go of it for a long time. The kernel does not kill it. If it happens once in a virtual machine, the host was often overloaded. If it comes again and again with the same name, look at this program or its driver.
 
 ### Errors and their first suspects
 

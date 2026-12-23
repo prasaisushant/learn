@@ -335,6 +335,8 @@ alias /var/lib/mysql/ -> /srv/mysql/,
 
 Then load the profile again. A bind mount to the old place works too.
 
+**The word `owner`.** In a profile you find rules such as `owner /tmp/.X[0-9]*-lock wl,`. `owner` makes the rule smaller: it counts only for files that belong to the user of the process. The files of others stay closed.
+
 ### Ubuntu and user namespaces
 
 A **user namespace** lets a normal user be "root" inside a small closed world ([Containers](/linux/24-containers/#root-inside-root-outside) shows it). Browsers use this to lock up web pages: a **sandbox**. But it also gives attackers more ways into the kernel.
@@ -533,7 +535,7 @@ $ sudo semanage port -a -t http_port_t -p tcp 8099
 **The same with SSH.** On port 2222, `sshd` fails with `Permission denied` when it opens the port. Its type is `ssh_port_t`:
 
 ```bash
-sudo semanage port -a -t ssh_port_t -p tcp 2222     # -a add, -t type, -p protocol
+sudo semanage port -a -t ssh_port_t -p tcp 2222     # -a: add, -t: type, -p: protocol
 sudo semanage port -l | grep ssh_port_t             # is it in the list?
 sudo firewall-cmd --permanent --add-port=2222/tcp && sudo firewall-cmd --reload
 ```
@@ -615,6 +617,20 @@ Home directories in another place need this as well, or SSH keys stop working, b
 
 **After a restore, everything has the wrong label.** Labels are extended attributes, and plain `tar` and `rsync -a` forget them. Use `tar --selinux`, `rsync -aX`, or simply `restorecon -R` afterwards.
 
+**`Port ... already defined`.** You want to add a port, but it already has another type. Then `-a` (add) fails. Change it with `-m` (modify):
+
+```bash
+sudo semanage port -m -t http_port_t -p tcp 8081
+```
+
+`sudo semanage port -l | grep 8081` shows the types that contain the number.
+
+**Look first, then change.** `sudo restorecon -Rv -n /srv/www` changes nothing. It prints each file whose label differs from the rule, and the label that it would get. Without `-n`, it does it.
+
+**Only the database.** A web server that may connect to nothing needs a switch. `httpd_can_network_connect_db` opens only the ports of databases. `httpd_can_network_connect` opens **all** ports. Take the smaller one if it is enough.
+
+**Samba and home directories** also need a switch: `sudo setsebool -P samba_enable_home_dirs on`.
+
 ## Worked example
 
 **Problem:** nginx on a Red Hat system returns 403 for files in `/srv/www`. The modes
@@ -678,6 +694,8 @@ sudo mount -o context="system_u:object_r:httpd_sys_content_t:s0" nas1:/web /srv/
 
 **One directory for several services.** If the web server, FTP and Samba should all read the same files, use the type `public_content_t`. `public_content_rw_t` is for writing.
 
+**Virtual machines get the same protection.** All guests run as the same Linux user. So this user could read all disk images. libvirt therefore gives each guest its own pair of numbers, for example `c57,c301`, and the same pair to its image (this is called **sVirt**). A guest that has broken out reads only its own image.
+
 ### SELinux lab
 
 Use a **separate** VM, because this replaces AppArmor on the whole machine. Fedora,
@@ -701,6 +719,8 @@ AlmaLinux and Rocky Linux have SELinux on by default, so skip steps 1 and 2 ther
 5. Fix the label with `semanage fcontext` and `restorecon`. Expected: `shop page`.
 6. Change the port to 8099 in `shop.conf` and restart nginx. Expected: it fails. Find the `name_bind` denial, and allow the port with `semanage port`.
 7. Finish with `getenforce`. Expected: `Enforcing`. Delete the VM.
+
+**Your own modules.** `sudo semodule -lfull` lists all modules with a priority in front. 100 came with the system, and 400 was installed by an administrator. You have inherited a server, and there is a `400 mypolicy`? `sudo semodule --cil -E mypolicy` writes it into a file, so you can read its rules. `sudo semodule -d mypolicy` switches it off for a test, and `-e` switches it on again.
 
 ## Exercises
 

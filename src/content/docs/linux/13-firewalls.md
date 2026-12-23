@@ -302,6 +302,10 @@ sudo iptables -I OUTPUT -p tcp -m multiport --dports 25,465,587 -m owner --uid-o
 
 In nftables, this is `meta skuid "www-data" tcp dport { 25, 465, 587 } reject`.
 
+**Clean up in the right order.** `sudo iptables -F` deletes the rules in all chains of the table `filter`. But three things stay: your own chains, the policies, and the other tables, such as `nat`. `sudo iptables -X` then deletes your own chains, if they are empty.
+
+**Look at the policy first.** If `INPUT` has the policy `DROP` and you delete the rules, then nothing is allowed any more, and your SSH connection hangs. Set `sudo iptables -P INPUT ACCEPT` before you use `-F`.
+
 ### Address translation (NAT)
 
 ```scene
@@ -533,6 +537,14 @@ So a packet needs an accept from every base chain. An example: ufw allows port 8
 `iptables -L` shows only the
 iptables part. `nft list ruleset` shows all of it. Search in it for all lines with `hook input`: each one is a guard.
 
+**Two virtual machines on one bridge cannot talk, since Docker is there.** Packets on a bridge normally do not pass the firewall for forwarding. The module `br_netfilter` changes this. With `net.bridge.bridge-nf-call-iptables = 1`, they go through the chain `FORWARD` as well, and Docker sets the policy of this chain to `DROP`. Allow your bridge in the chain that Docker keeps free for you:
+
+```bash
+sudo iptables -I DOCKER-USER -i br0 -o br0 -j ACCEPT
+```
+
+Or set the value to 0, if nothing on this machine needs it. (Kubernetes often needs it.) *We did not run this.*
+
 ### ufw
 
 ```story
@@ -630,6 +642,18 @@ sudo ufw route allow in on eth1 out on eth0
 
 The default is `DEFAULT_FORWARD_POLICY` in `/etc/default/ufw`.
 
+**TCP, UDP, or both?** `sudo ufw allow 53` opens the port for TCP **and** UDP. `sudo ufw allow 53/udp` opens it only for UDP.
+
+**Many ports at once.** A range is written with a colon, and here the protocol is a must:
+
+```console
+$ sudo ufw allow 6000:6010
+ERROR: Must specify 'tcp' or 'udp' with multiple ports
+$ sudo ufw allow 6000:6010/tcp
+```
+
+**`disable` or `reset`?** `sudo ufw disable` switches the firewall off and keeps all rules. After `sudo ufw enable`, they are back. `sudo ufw reset` also **deletes** the rules. It saves a copy in `/etc/ufw` first.
+
 ### firewalld on Red Hat systems
 
 Red Hat, Fedora and their relatives use **firewalld**. Its idea is the **zone**: each interface belongs to a zone such as `public`, `internal` or `trusted`, and each zone has its own list of allowed services.
@@ -670,6 +694,28 @@ A **rich rule** is a rule as a sentence: for this family, from this source, this
 | A whole network | `sudo firewall-cmd --permanent --zone=internal --add-source=10.30.0.0/16` |
 
 If both fit, the **source** wins over the card. After `--permanent`, always `--reload`. *We did not run firewalld.*
+
+**Zones that are already there:**
+
+| Zone | What happens to something that is not allowed? |
+| --- | --- |
+| `drop` | It disappears without an answer |
+| `block` | It is refused with an answer |
+| `public` | Refused. Only the services in the list are open. This is the default zone |
+| `trusted` | Nothing is refused. **Everything** is open |
+
+**Open for half an hour.** `sudo firewall-cmd --add-port=8443/tcp --timeout=30m` closes the port by itself. This does not work together with `--permanent`, and that makes sense: something cannot be for ever and for 30 minutes.
+
+**A service of your own.** Your program needs two ports. Give them one name:
+
+```bash
+sudo firewall-cmd --permanent --new-service=myapp
+sudo firewall-cmd --permanent --service=myapp --add-port=8443/tcp --add-port=8444/udp
+sudo firewall-cmd --permanent --add-service=myapp
+sudo firewall-cmd --reload
+```
+
+The first two lines describe the service. Only the third one opens it.
 
 ### Which tool should I use?
 
@@ -794,6 +840,25 @@ What to do when it is full:
 **Never write names into the rules.** `-s office.example.com` is looked up only **once**, when the rule is loaded. Later changes are not seen. And at the start of the machine there may be no name server yet. Then this one line fails, and `iptables-restore` loads the whole table **or nothing**. The machine stands there without rules. Write addresses.
 
 **First the firewall, then the network.** The units of the firewall have `Before=network-pre.target`. So the rules are ready before the first card is switched on, and there is no open second in between. Keep this if you write your own unit.
+
+**Read the output of `iptables-save`:**
+
+```text
+*filter
+:INPUT DROP [12:840]
+:FORWARD ACCEPT [0:0]
+-A INPUT -i lo -j ACCEPT
+COMMIT
+```
+
+| Line | Meaning |
+| --- | --- |
+| `*filter` | A table begins |
+| `:INPUT DROP [12:840]` | A chain, its policy, and two counters: 12 packets with 840 bytes met the policy |
+| `-A ...` | A rule, as you would type it after `iptables` |
+| `COMMIT` | The end of the table. Only now is it switched on, all at once |
+
+An own chain has a `-` in the place of the policy.
 
 ## Worked example
 
@@ -1017,7 +1082,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Check an nft file | `sudo nft -c -f FILE` |
 | Trace packets | `sudo nft monitor trace` |
 | ufw rules | `sudo ufw status numbered` |
-| Reset ufw | `sudo ufw reset` |
+| Switch ufw off, keep the rules | `sudo ufw disable` |
+| Reset ufw, delete all rules | `sudo ufw reset` |
 
 Order for an input chain: loopback, established and related, invalid, ICMP, services, log, drop.
 

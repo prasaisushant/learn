@@ -248,6 +248,17 @@ $ journalctl -u ssh -n 1 -o json-pretty
 **The underscore matters.** Fields with one `_` in front were added by journald and cannot be faked by the program. Fields without it come from the program itself. An attacker can write
 `SYSLOG_IDENTIFIER=sshd`, but not `_EXE`.
 
+**Who is here now?** The log shows logins of the past. `w` shows who is logged in at this moment, and what each person is doing:
+
+```console
+$ w
+ 16:13:22 up 11 min,  1 user,  load average: 1.55, 2.83, 2.26
+USER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU  WHAT
+student  pts/0    10.0.2.2         16:13    4:10   0.66s  0.02s vim notes.txt
+```
+
+(We wrote the last line by hand, so that each column has a value.) `FROM` is the other machine, and `IDLE` the time since the last key. `JCPU` is the CPU time of all processes on this terminal, `PCPU` that of the current command, and `WHAT` is this command. `who` is the short list without the command.
+
 ### Priorities: how serious is it?
 
 ```bars
@@ -668,6 +679,8 @@ A **template** is a pattern for a name. `%HOSTNAME%` is replaced for each messag
 
 **Can TCP lose messages?** Yes, a few. When the connection breaks, everything that was on its way is gone. The protocol **RELP** (modules `omrelp` and `imrelp`) confirms each message, and it sends again what was not confirmed.
 
+**A message on all screens.** `*.emerg  :omusrmsg:*` is a line in many configurations of rsyslog. It writes messages of the highest level to the terminals of all users who are logged in. (`om` stands for *output module*, `usrmsg` for *user message*, and `*` for everybody.)
+
 ### Is the clock right?
 
 ```scene
@@ -804,6 +817,24 @@ local stratum 10
 **Signed time: NTS.** Normal time packets can be forged. NTS signs them, with keys from a connection over TCP port 4460. A small trap: certificates have dates. If your clock is wrong by years, the certificate looks invalid, and the clock cannot be corrected.
 
 **Virtual machines that sleep.** After a pause, their clock is far behind. `makestep 1 -1` allows chrony to jump at any time if the error is more than one second. `-1` means "without a limit on how often". By default, it jumps only during the first corrections.
+
+**`server` or `pool`?** `server NAME` uses one single clock. `pool NAME maxsources 4` takes up to four clocks behind one name, and replaces one that dies. Use `server` for the clocks of your own company, and `pool` for public names such as `2.pool.ntp.org`.
+
+**Is a lower stratum better?** Not always. The number only counts the steps to an exact clock. A stratum 3 in your own building can be more exact than a stratum 1 on another continent, because the way there takes long and changes.
+
+**`systemd-timesyncd` or chrony?** `systemd-timesyncd` is a small client. It asks one server at a time and cannot give the time to others. This is enough for a laptop or a simple virtual machine. chrony compares several clocks, finds a wrong one, and can also be the time server for others.
+
+**A service that needs the right time from the start.** Write this into its unit:
+
+```ini
+[Unit]
+Wants=time-sync.target
+After=time-sync.target
+```
+
+This alone does not wait for anything. Something must hold the target back until the clock is right. For chrony, this is `chrony-wait.service`, and on Ubuntu it is switched off at first: `sudo systemctl enable chrony-wait.service`. For timesyncd, it is `systemd-time-wait-sync.service`. The price: if no time server answers, your service starts late.
+
+**Two that fight for one clock.** In a virtual machine, the tools of the hypervisor (for example VMware Tools) can also set the time. If chrony runs too, they pull in different directions. You see it in the log of chrony: `System clock wrong by ... seconds` with the same large number, again and again. Let only one of them do it. Usually you switch off the regular time setting of the guest tools.
 
 ### Rotate text files
 
@@ -1192,6 +1223,53 @@ atq                                           # what is waiting?
 | `-s` | A **shared** lock: many may have it at the same time |
 
 It is like a room. Many people can sit and read in it (`-s`). But if somebody wants to paint the walls (`-x`), they must wait until **all** readers are gone, and then nobody else may come in.
+
+**`crontab FILE` replaces everything.** With a file name, `crontab` does not add to your table. It throws the old table away and takes the file instead:
+
+```console
+$ crontab -l
+5 4 * * * /bin/true
+$ cat c
+6 4 * * * /bin/false
+$ crontab c
+$ crontab -l
+6 4 * * * /bin/false
+```
+
+The job at 4:05 is gone, and there was no question. To add a job from a script, save the table, add to the copy, and give the copy back:
+
+```bash
+crontab -l > cron.bak                                # the old table. Keep it
+cp cron.bak cron.new
+echo '6 4 * * * /usr/local/bin/report.sh' >> cron.new
+crontab cron.new
+```
+
+By hand, `crontab -e` is easier. Never edit the files in `/var/spool/cron` directly. `crontab` checks the lines, sets the owner and the mode, and tells cron about the change.
+
+**On Red Hat, the names are different.** The service is `crond`, not `cron`: `journalctl -u crond`. And its log file is `/var/log/cron`.
+
+**A file in `/etc/cron.d` is ignored.** Jobs there can run as root. So cron accepts such a file only if it belongs to root and if nobody else may write to it. Otherwise you find this in the log, and no job runs:
+
+```text
+cron[3490]: (*system*bad1) INSECURE MODE (group/other writable) (/etc/cron.d/bad1)
+```
+
+The repair: `sudo chown root:root FILE` and `sudo chmod 644 FILE`.
+
+**All jobs of one user have stopped.** Before each job, cron asks whether the account is still valid. If the **password** of the user has expired, the answer is no, although nobody types a password here. Look with `sudo chage -l app`. For an account that belongs to a program, switch off the ageing: `sudo chage -M -1 app`.
+
+**A lock inside the script.** Then nobody can forget `flock` in the crontab:
+
+```bash
+#!/bin/bash
+exec 9>/run/lock/report.lock      # open the file with the number 9, until the script ends
+flock -n 9 || exit 1              # take the lock on number 9. Somebody else has it? Then stop
+```
+
+0, 1 and 2 are the usual three channels, so we take a free number. When the script ends, the file is closed, and the lock is free again.
+
+**"Do it when the machine is not busy."** The package `at` also has the command `batch`. `at 22:00` starts a job once at a fixed time. `batch` starts it as soon as the load falls below a limit.
 
 ## Worked example
 

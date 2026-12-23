@@ -221,6 +221,8 @@ TERM
 
 The numbers are for x86 and ARM. A few differ on other machines, so scripts should use names.
 
+**Threads of a Java program.** `kill -3 PID` or `jstack PID` prints what each thread is doing. In this list, `nid=0x1fbb` is the number of the thread in hexadecimal. `top -H -p PID` shows it as a normal number. `printf '%x\n' 8123` translates: `1fbb`.
+
 ### Send signals
 
 | Command | Sends |

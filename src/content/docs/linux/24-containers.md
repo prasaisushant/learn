@@ -234,7 +234,7 @@ docker exec -it web sh                               # a shell inside
 docker stop web && docker rm web                     # end it and delete it
 ```
 
-`-d` means in the background. `-p 8080:80` leads port 8080 of the host to port 80 inside. `-v` mounts the directory `/srv/data` of the host as `/data`. With `:ro` at the end (`-v /srv/data:/data:ro`), the container can only read it. `-it` gives you a terminal. Podman has the same commands. (Docker is not used in the lab of this page. We build the container by hand, so that you see what these commands do inside.)
+`-d` means in the background. `-p 8080:80` leads port 8080 of the host to port 80 inside. `-v` mounts the directory `/srv/data` of the host as `/data`. With `:ro` at the end (`-v /srv/data:/data:ro`), the container can only read it. `-it` gives you a terminal. To delete an image, use `docker rmi myapp:1.0`. Podman has the same commands. (Docker is not used in the lab of this page. We build the container by hand, so that you see what these commands do inside.)
 
 #### More words and options
 
@@ -273,6 +273,77 @@ CMD ["-c", "3", "localhost"]
 **Docker or Podman?** With Docker, you talk to a service that runs all the time as root, `dockerd`. Podman has no such service: it starts the container directly, as a child of **you**. The commands are almost the same.
 
 **Practise Linux in a container?** For commands and packages, yes. But images are small: often there are no manual pages, no `ping`, and no systemd. The only first process is the command you started, so `systemctl` fails. For services, boot, kernel and disks, take a virtual machine.
+
+**Read the name of an image.** `registry.example.com:5000/shop/web:2.1` has four parts:
+
+| Part | If it is missing |
+| --- | --- |
+| `registry.example.com:5000`: the server | `docker.io`, the Docker Hub |
+| `shop`: the owner or project | `library`, the official images |
+| `web`: the name | Must be there |
+| `2.1`: the tag | `latest`. This is only a word. It does not mean "the newest" |
+
+So `nginx` is really `docker.io/library/nginx:latest`.
+
+**To a server without internet.** Pack the image into a file, copy the file, and unpack it:
+
+```bash
+docker save -o app.tar app:2.1
+docker load -i app.tar          # on the other server
+```
+
+`docker export` is something else. It writes the files of a **container** into one flat archive. The layers and the settings (`ENTRYPOINT`, `ENV`, `USER`) are lost.
+
+**What must not get into the image.** `COPY . .` takes everything, also `.git` and your `.env` with passwords. Write such names into the file `.dockerignore`, one in each line:
+
+```text
+.git
+node_modules
+.env
+*.key
+```
+
+They are not even sent to the build. This also makes it faster.
+
+**`run`, `start`, `exec`, `cp`:**
+
+| Command | Works with | Does |
+| --- | --- | --- |
+| `docker run IMAGE` | An image | Makes a **new** container each time |
+| `docker start NAME` | A container that has ended | Starts the same one again |
+| `docker exec NAME CMD` | A container that is **running** | One more command inside |
+| `docker cp NAME:/out/report.csv .` | Both | Copies files out, or in |
+| `docker pause NAME` | A running one | Freezes all its processes. They keep their memory and get no CPU. `unpause` lets them go on |
+| `docker diff NAME` | Both | What has changed compared with the image? `A` added, `C` changed, `D` deleted |
+
+`The container name "/web" is already in use`: an old container with this name still exists. Use `docker start web`, or remove it first with `docker rm web`.
+
+**The container ends at once.** Ask in this order:
+
+1. `docker logs web`: what did it say?
+2. `docker inspect web`: in the part `State` you find `ExitCode`, `OOMKilled` and `Error`.
+3. `docker run -it --rm --entrypoint sh myapp:1.0`: a shell in the same image, instead of its program. Look around and start the program by hand.
+
+**The exit code of `docker run`:**
+
+| Code | Who failed? |
+| --- | --- |
+| 125 | Docker itself, for example a wrong option, or the name is in use |
+| 126 | The command was found but cannot be executed |
+| 127 | The command was not found in the image |
+| Others | This is the code of your program |
+
+**`HEALTHCHECK`.** "It runs" does not mean "it works". A line in the Dockerfile tests it regularly:
+
+```dockerfile
+HEALTHCHECK --interval=30s CMD curl -f http://localhost/health || exit 1
+```
+
+(The image must contain `curl` for this line.) `docker ps` then shows `(healthy)` or `(unhealthy)`. But Docker alone only **shows** it. The restart rule reacts only when the main process ends.
+
+**A database dies with `Bus error`.** `/dev/shm` is memory that processes share, and Docker gives only 64 MB. `docker run --shm-size=2g` gives more.
+
+*We did not run the Docker commands of this part.*
 
 ### Layers: which files it has
 
@@ -753,6 +824,12 @@ needs a profile. Do not turn the setting off for the whole machine.
 
 **`dmesg: Operation not permitted`.** Reading the log of the kernel needs the capability `CAP_SYSLOG`, if `kernel.dmesg_restrict` is 1.
 
+**The Docker socket with `:ro` is not safe.** `-v /var/run/docker.sock:/var/run/docker.sock:ro` protects only the file entry. The container can still **send requests** through the socket, for example "start a container with the whole disk of the host". Whoever reaches the socket is root on the host. Safer: no socket at all, or a small proxy that lets only reading requests through, or rootless Docker.
+
+**What can "root" in a user namespace do?** Its rights count only for things that belong to its own namespace. So it may create more namespaces, set up its own network, and mount things inside. It may not mount a disk of the host. This is how a container without real root is built.
+
+**Quadlet for the whole system.** The file, for example `web.container`, is in `/etc/containers/systemd/`. After `sudo systemctl daemon-reload`, there is a `web.service`. `systemctl enable` fails, because the unit is generated. You do not need it: the part `[Install]` with `WantedBy=multi-user.target` in your file makes it start at the boot. *We did not run this.*
+
 ### How containers reach the network
 
 ```scene
@@ -970,6 +1047,35 @@ This takes a second and almost no space. But `base.qcow2` must **never** be chan
 **Move a running machine.** At a **live migration**, the memory is copied while the guest works. What changed in between is copied again, and again. At the end there is a very short pause for the rest. If the guest changes its memory faster than the network can copy, this never ends.
 
 **A snapshot into a new file.** All new writes go into a second file, and the old one stays as it is. To keep the changes, melt both together: `virsh blockcommit NAME vda --active --pivot`. To throw them away, go back to the old file and delete the new one.
+
+**`virsh shutdown`, and nothing happens.** The command only presses the power button of the guest (a signal called ACPI). The guest must hear it and react. It does not if it is still booting, if no program listens for the button, or if a service hangs while it stops. Look at its console: `virsh console web1`. `virsh destroy web1` pulls the plug.
+
+**What happens to the guests when the host restarts?** The service `libvirt-guests` shuts them down first, or saves them. The settings are `ON_SHUTDOWN` and `ON_BOOT` in `/etc/default/libvirt-guests` (Red Hat: `/etc/sysconfig/libvirt-guests`). Without this service, it is like a power failure for them. Whether a guest starts together with the host is decided by `virsh autostart web1`.
+
+**Freeze a guest for later.** `virsh managedsave web1` writes the memory of the guest to the disk and ends it. The next `virsh start web1` goes on at exactly the same place.
+
+**You changed it with `virsh edit`, and the guest does not notice.** The command changes only the stored settings. They count when the guest is started new: `virsh shutdown`, wait, `virsh start`. A `reboot` **inside** the guest is not enough, because the same QEMU process goes on.
+
+**One more disk for a running guest:**
+
+```bash
+sudo virsh attach-disk web1 /var/lib/libvirt/images/data.qcow2 vdb --subdriver qcow2 --persistent
+```
+
+`vdb` is the name in the guest. Without `--subdriver qcow2`, the file is treated as raw, and the guest sees a strange, small disk. Without `--persistent`, the disk is gone after the next power-off.
+
+**A guest does not boot, and only one line in its `/etc/fstab` is wrong.** Switch the guest off, and repair the file from the host, with the package `libguestfs-tools`:
+
+```bash
+sudo virt-cat -d web1 /etc/fstab        # read
+sudo virt-edit -d web1 /etc/fstab       # change
+```
+
+Never do this while the guest is running. Two systems that write to one disk destroy it.
+
+**Virtual machines in a virtual machine.** This is *nested virtualization*. The outer host must allow it: the module option `nested=1` of `kvm_intel` or `kvm_amd`, and for the guest a CPU mode that shows the needed flag, such as `host-passthrough`. Then `/proc/cpuinfo` in the guest contains `vmx` or `svm`.
+
+*We did not run the commands of this part.*
 
 ## Worked example
 
