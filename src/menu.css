@@ -1,0 +1,17 @@
+/* Left menu: three levels that look different.
+   1. Subject (Linux, Networking): large and bold, from the theme.
+   2. Topic group inside a subject: smaller, medium weight, accent colour.
+   3. Page inside a group: smaller again, normal weight, grey from the theme. */
+.sidebar-content ul ul summary .large {
+  font-size: var(--sl-text-base);
+  font-weight: 500;
+  color: var(--sl-color-text-accent);
+}
+@media (min-width: 50rem) {
+  .sidebar-content ul ul summary .large {
+    font-size: var(--sl-text-sm);
+  }
+  .sidebar-content ul ul ul a {
+    font-size: 0.8125rem;
+  }
+}

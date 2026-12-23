@@ -25,7 +25,7 @@ export default defineConfig({
       title: 'Infrastructure Notes',
       description:
         'Practical notes on Linux, networking, security, Kubernetes, DevOps and cloud.',
-      customCss: ['./src/quiz/quiz.css', './src/visuals/visuals.css'],
+      customCss: ['./src/quiz/quiz.css', './src/visuals/visuals.css', './src/menu.css'],
       social: [
         { icon: 'github', label: 'GitHub', href: 'https://github.com/prasaisushant/learn' },
       ],
