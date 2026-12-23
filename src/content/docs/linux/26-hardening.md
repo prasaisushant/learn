@@ -101,6 +101,8 @@ sudo less /var/log/unattended-upgrades/unattended-upgrades.log
 cat /var/run/reboot-required
 ```
 
+For machines that must not restart often, **Livepatch** (part of Ubuntu Pro) and `kpatch` on Red Hat repair some holes in the running kernel. They move the restart to a better day, but they do not replace it.
+
 The last file exists only when a restart is needed. An updated library also helps only after the programs
 that use it have been restarted. `sudo needrestart` shows them.
 
@@ -151,6 +153,8 @@ An expired account cannot log in at all, also not with a key. The second command
 Regular forced password changes are no longer recommended by NIST and others, because people then choose
 `Summer26!` after `Spring26!`. Better: long passwords, a second factor, and a change after an incident. Some
 rules in companies still ask for it. Then use `chage`.
+
+**Many servers, one list of people.** With 100 servers, nobody wants to create each user 100 times, and nobody finds all accounts of a person who leaves. Companies keep users in a central directory (**LDAP**, Active Directory). On each server, **SSSD** asks this directory, and `getent passwd NAME` finds the user although no line is in `/etc/passwd`. If such a user cannot log in, look at `systemctl status sssd` and at the clock, because Kerberos refuses a difference of more than 5 minutes. *(An overview. Not tested here.)*
 
 ### 4. PAM: who asks for the password?
 

@@ -450,6 +450,77 @@ server.example.com:/srv/nfs /mnt/nfs nfs _netdev,nofail,x-systemd.automount 0 0
 
 `x-systemd.automount` mounts it at the first access.
 
+### Backups: the copy that saves you
+
+RAID protects against a dead disk. A snapshot protects against your own mistake of the last hour. Neither helps when the machine burns, when an attacker encrypts everything, or when you notice after three weeks that a file is missing. For this you need a **backup**: a separate copy with a history.
+
+The rule is **3-2-1**: three copies, on two kinds of storage, one of them in another place. Today, many add: one copy that cannot be changed or deleted, not even with your own password, because attackers look for the backups first.
+
+Two numbers decide everything else. Ask the owner of the data, not a colleague in IT:
+
+| Term | Question | Example |
+| --- | --- | --- |
+| **RPO** | How much work may be lost? | One hour: then you need a backup every hour |
+| **RTO** | How long may it take until everything runs again? | Four hours: then a download of two days is no solution |
+
+**A backup with restic.** `restic` encrypts, stores only what changed, and keeps many versions. It writes to a directory, to another machine over SSH, or to cloud storage. First tell it where, and with which password:
+
+```bash
+sudo apt install restic
+export RESTIC_REPOSITORY=/mnt/backup/server1
+export RESTIC_PASSWORD_FILE=/root/restic-password
+restic init
+```
+
+restic warns you here: without the password, the data is lost forever. Keep it outside of this server.
+
+```console
+$ restic backup data
+no parent snapshot found, will read all files
+
+Files:           1 new,     0 changed,     0 unmodified
+Dirs:            1 new,     0 changed,     0 unmodified
+Added to the repository: 714 B (664 B stored)
+
+processed 1 files, 3 B in 0:01
+snapshot 2ff85421 saved
+```
+
+`no parent snapshot` is normal for the first time. `Added` is new data, and in the brackets is its size after compression. We change the file and make another backup. Then:
+
+```console
+$ restic snapshots
+ID        Time                 Host        Tags        Paths      Size
+----------------------------------------------------------------------
+2ff85421  2026-12-23 03:18:37  lab                     /tmp/data  3 B
+f1feeff1  2026-12-23 03:18:39  lab                     /tmp/data  3 B
+----------------------------------------------------------------------
+2 snapshots
+```
+
+Each line is a complete state of the directory, although only the difference was stored. Now bring back the **old** version, into another directory, so that nothing is overwritten:
+
+```console
+$ restic restore 2ff85421 --target rs
+Summary: Restored 2 files/dirs (3 B) in 0:00
+$ find rs -type f | xargs cat
+v1
+```
+
+| Command | Does |
+| --- | --- |
+| `restic forget --keep-daily 7 --keep-weekly 4 --prune` | Keeps the last 7 days and 4 weeks, and frees the space of the rest |
+| `restic check` | Tests whether the repository is complete. It should end with `no errors were found` |
+| `restic restore latest --target DIR` | The newest state |
+
+**What people forget:**
+
+1. **Nobody has ever restored it.** Put a restore test into the calendar, four times a year, and measure the time. A backup without a test is only a hope.
+2. **Databases.** If you copy the files of a running database, the copy is often useless. First use its own tool, `pg_dump` or `mysqldump`, and put the result into the backup.
+3. **Nobody notices when it stops.** Send an alert when the newest backup is older than one day.
+4. **What to save?** Your data, `/etc`, the list of packages (`dpkg --get-selections`), and the secrets. You do not need `/usr`, `/proc`, `/sys` or caches.
+5. **The server can delete its own backups.** Then an attacker on it can do this too. Use a target that only accepts new data.
+
 ### Other kinds of storage
 
 *(An overview from the documentation. Not tested here.)*

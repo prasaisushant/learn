@@ -688,7 +688,9 @@ All values count from the start. So subtract:
 
 The network is fine here. The server is slow to answer.
 
-`mtr -rwc 20 HOST` shows each router on the way, with loss and time. Loss in the middle that does not continue to the last line is
+**How fast is the line?** Start `iperf3 -s` on one machine and `iperf3 -c HOST` on the other (package `iperf3`). It prints the real speed in both directions, without the influence of disks and programs. The path itself:
+
+`traceroute HOST` or `tracepath HOST` prints each router once. `mtr -rwc 20 HOST` shows each router on the way, with loss and time. Loss in the middle that does not continue to the last line is
 harmless: this router only answers slowly. To test how a program behaves on a slow network, add a delay on a test machine:
 
 ```console

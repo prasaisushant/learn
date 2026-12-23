@@ -120,6 +120,18 @@ find . -name '*.tmp' -mtime +7 -delete    # delete
 `-delete` must be last. At the front, it deletes everything, because `find` works from left to
 right.
 
+**More conditions and other output:**
+
+| You write | Does |
+| --- | --- |
+| `-perm -0002` | Files that everybody can write |
+| `-newer FILE` | Changed later than this file |
+| `-path ./cache -prune -o -type f -print` | Does not go into `./cache`. Read it as "if it is `./cache`, cut it off, or else print files" |
+| `-xdev` | Stays on this filesystem |
+| `-printf '%s %TY-%Tm-%Td %p\n'` | Prints size, date and path, and nothing else |
+
+The biggest files of a disk: `sudo find / -xdev -type f -printf '%s %p\n' | sort -rn | head`.
+
 ### grep: which lines?
 
 `grep PATTERN FILE` prints each line that contains the pattern:
@@ -200,6 +212,33 @@ real settings are left.
 repeats the sign before it. "Any text" in a pattern is `.*`.
 :::
 
+#### Extended patterns: repeat and group
+
+With `-E`, you get more signs. They are the same in `grep -E`, `sed -E`, `awk` and most programming languages:
+
+| Sign | Means | Example |
+| --- | --- | --- |
+| `+` | The sign before it, once or more | `[0-9]+` is a number |
+| `?` | Once or not at all | `https?` finds `http` and `https` |
+| `{2}`, `{1,3}` | Exactly 2 times, 1 to 3 times | `[0-9]{1,3}` |
+| `( )` | A group. Signs after it count for all of it | `(ab)+` |
+| `\` | The next sign has no special meaning | `\.` is a real point |
+
+```console
+$ cat lg
+id=42 time=350ms
+id=7 time=1200ms
+$ grep -oE 'time=[0-9]+' lg
+time=350
+time=1200
+$ grep -E '^id=[0-9]{2} ' lg
+id=42 time=350ms
+```
+
+Read `^id=[0-9]{2} ` from left to right: at the start of the line, `id=`, then exactly two digits, then a space.
+
+**Build a pattern slowly.** Begin with a part that surely matches, look at the result, and add one sign at a time. `10.0.0.1` as a pattern also finds `10x0y0z1`, because a point means any character. Write `10\.0\.0\.1`, or use `grep -F`.
+
 ### sed: change text
 
 `sed 's/OLD/NEW/'` replaces the first `OLD` in each line. `g` at the end replaces all:
@@ -244,6 +283,16 @@ $ echo '/var/log/app' | sed 's|/var/log|/srv/logs|'
 Two more uses: `sed -n '2,3p' FILE` prints lines 2 to 3, and `sed '/^#/d' FILE` leaves out
 the comment lines.
 
+**Groups can be used again.** What the first pair of brackets found is `\1`, and the second is `\2`:
+
+```console
+$ sed -E 's/id=([0-9]+) time=([0-9]+)ms/\2 \1/' lg
+350 42
+1200 7
+```
+
+We took the two numbers out of each line and turned their order around. This is how you make a table from a log.
+
 ### awk: columns and sums
 
 `awk` splits each line into columns. `$1` is the first, `$2` the second, `$NF` the last, and
@@ -278,6 +327,32 @@ Read it as **condition, then action**:
 $ awk -F, 'NR > 1 {sum += $3} END {print sum}' data/servers.csv
 46
 ```
+
+**Sums for each name.** This is the most useful awk program. The file `c` has names and numbers:
+
+```console
+$ cat c
+web 10
+db 5
+web 7
+$ awk '{sum[$1] += $2} END {for (k in sum) print k, sum[k]}' c
+web 17
+db 5
+```
+
+1. `sum` is a table. `sum[$1]` is the entry with the name from column 1.
+2. For each line, column 2 is added to this entry.
+3. At the end, `for (k in sum)` goes through all names. The order is random, so add `| sort` if it matters.
+
+You can answer real questions with it: bytes per address from a web log, or memory per user from `ps`:
+`ps -eo user,rss | awk 'NR>1 {s[$1]+=$2} END {for (u in s) print s[u], u}' | sort -rn`.
+
+| More | Does |
+| --- | --- |
+| `awk '/web/ {n++} END {print n}'` | Counts lines that match a pattern |
+| `awk '$3 ~ /^10\./'` | Column 3 begins with `10.` |
+| `awk '{printf "%-6s %5d\n", $1, $2}'` | Output in columns. `%-6s` is text with 6 places from the left, and `%5d` a number with 5 places from the right |
+| `awk 'NR==5'`, `awk 'NF==0'` | Line 5, empty lines |
 
 ### sort, uniq, cut, tr, wc
 
@@ -350,15 +425,71 @@ find . -name '*.txt' -print0 | xargs -0 -r ls -l
 `-r` runs nothing when the list is empty. Without it, `xargs` runs the command once without
 names, and `ls` then lists the current directory.
 
+### column, comm, paste, split, xxd
+
+Five small tools that save time:
+
+**column** makes a table from words of different length:
+
+```console
+$ column -t t
+web1       10.0.0.1   up
+database2  10.0.0.22  down
+```
+
+**comm** compares two **sorted** lists. `l1` contains a, b, c, and `l2` contains b, c, d:
+
+```console
+$ comm l1 l2
+a
+		b
+		c
+	d
+```
+
+Column 1 is only in the first file, column 2 only in the second, and column 3 in both. An option hides columns: `comm -23` leaves only column 1. So "which servers are in the inventory, but not in the monitoring?" is
+`comm -23 <(sort inventory) <(sort monitoring)`. The form `<( )` gives the output of a command as if it were a file.
+
+**paste** puts files next to each other, and `paste -sd, l1` makes one line `a,b,c` from many.
+
+**split** cuts a large file into pieces: `split -l 1000 big.txt part.` makes `part.aa`, `part.ab` and so on with 1000 lines each. `cat part.* > big.txt` puts them together again.
+
+**xxd** shows the real bytes. Use it when a file looks correct and a program still complains:
+
+```console
+$ echo hi | xxd
+00000000: 6869 0a                                  hi.
+```
+
+On the left is the position, then the bytes in hexadecimal, then the text. `0a` is the end of the line. `0d0a` would be a Windows line ending.
+
 ### diff, tar, rsync, curl, jq
 
-**diff** shows what changed between two files. Lines with `-` were removed, and lines with `+`
-were added:
+**diff** shows what changed between two files:
 
-```bash
-diff -u old.conf new.conf
-diff -r dir1 dir2        # whole directories
+```console
+$ diff -u o1 o2
+--- o1	2026-12-23 03:15:20.205023606 +0000
++++ o2	2026-12-23 03:15:20.205023606 +0000
+@@ -1,3 +1,4 @@
+-port = 80
++port = 8080
+ host = a
+ user = x
++mode = b
 ```
+
+| Part | Meaning |
+| --- | --- |
+| `--- o1`, `+++ o2` | The old and the new file |
+| `@@ -1,3 +1,4 @@` | This part begins in line 1 and has 3 lines in the old file, and 4 lines in the new one |
+| `-` | Only in the old file: removed |
+| `+` | Only in the new file: added |
+| A space | The same in both, shown so that you find the place |
+
+A changed line appears as one removed and one added line. `git diff` uses the same format. `diff -r dir1 dir2` compares whole directories.
+
+Without `-u`, you see an older format: `1c1` means that line 1 was **c**hanged into line 1, `3a4` that after line 3 a line was **a**dded, and `5d4` that line 5 was **d**eleted. `<` is the old file, and `>` the new one.
 
 **tar** packs a directory into one file:
 
@@ -380,6 +511,8 @@ etc
 `c` creates, `t` lists, `x` extracts, `z` is gzip, and `f` names the file. `-C` sets the
 target directory. List an unknown archive before you extract it.
 
+With `-v`, tar prints details as in `ls -l`: mode, owner, size, date and name. Other kinds of compression: `-j` is bzip2, `-J` is xz (small and slow), and `--zstd` is fast and good. When you extract, `tar -xf` finds out by itself.
+
 **rsync** copies only what is different, on one machine or over SSH:
 
 ```bash
@@ -391,6 +524,30 @@ rsync -a etc/ user@host:/backup/   # to another machine
 The `/` at the end of the source matters. `etc/` copies the **contents**. `etc` copies the
 directory itself, so you get `copy/etc`.
 
+`--delete` also removes files from the target that are not in the source. So **always test with `-n` first**. `-i` shows the reason for each file:
+
+```console
+$ rsync -avin --delete src/ dst/
+sending incremental file list
+*deleting   z
+>f+++++++++ a
+>f+++++++++ b
+
+sent 93 bytes  received 30 bytes  82.00 bytes/sec
+total size is 4  speedup is 0.03 (DRY RUN)
+```
+
+| Part | Meaning |
+| --- | --- |
+| `*deleting` | This file would be deleted in the target |
+| `>f` | A file goes to the target. `cd` is a directory that is created |
+| `+++++++++` | It is new. For a changed file, letters show what differs: `s` size, `t` time, `p` permissions, `o` owner, `g` group |
+| `sent`, `received` | Bytes over the network |
+| `speedup` | Total size divided by what was sent. A high number means that rsync saved much |
+| `DRY RUN` | Nothing was changed |
+
+`-a` stands for "archive": with subdirectories, links, permissions, times, owner and group. `-z` compresses on the way, `-P` shows the progress and continues a broken transfer, and `--exclude '*.tmp'` leaves files out.
+
 **curl** requests a web address:
 
 | Command | What it does |
@@ -399,6 +556,42 @@ directory itself, so you get `copy/etc`.
 | `curl -I URL` | Prints only the headers |
 | `curl -v URL` | Shows the connection in detail |
 | `curl -fsSL -o FILE URL` | Downloads to a file, follows redirects, and fails on an HTTP error |
+
+`curl -v` shows the whole conversation (shortened):
+
+```console
+$ curl -v http://127.0.0.1:8077/t
+*   Trying 127.0.0.1:8077...
+* Established connection to 127.0.0.1 (127.0.0.1 port 8077) from 127.0.0.1 port 43882
+> GET /t HTTP/1.1
+> Host: 127.0.0.1:8077
+> User-Agent: curl/8.18.0
+> Accept: */*
+>
+< HTTP/1.0 200 OK
+< Server: SimpleHTTP/0.6 Python/3.14.4
+< Content-type: application/octet-stream
+< Content-Length: 42
+< Last-Modified: Wed, 23 Dec 2026 03:15:17 GMT
+<
+web1 10.0.0.1 up
+database2 10.0.0.22 down
+```
+
+| Sign | Meaning |
+| --- | --- |
+| `*` | What curl does itself: name, connection, certificate |
+| `>` | What it sends: the method (`GET`), the path, and headers |
+| `<` | What comes back: the **status code**, headers, then an empty line and the content |
+
+| Code | Meaning |
+| --- | --- |
+| 200 | OK |
+| 301, 302 | Go to another address, in the header `Location` |
+| 400, 401, 403, 404 | Your mistake: bad request, not logged in, not allowed, not found |
+| 500, 502, 503, 504 | A fault of the server: error in the program, bad answer from behind, not available, no answer in time |
+
+More options: `-X POST -d 'a=1'` sends data, `-H 'Name: value'` adds a header, `-u USER` logs in, and `-k` ignores a wrong certificate. Use `-k` only for a test.
 
 **jq** reads JSON, which most APIs return:
 

@@ -49,6 +49,19 @@ device disappears. The programs that belong to it get the signal SIGHUP ("hang u
 
 ## In depth
 
+### The terminal in plain words
+
+Three words are often mixed up:
+
+- The **terminal** is the window. It shows letters and sends your keys. It understands no commands.
+- The **shell** (Bash) is the program that reads your line and starts programs.
+- The **command** is the program that you started.
+
+It is like a phone call: the phone (terminal), the person at the other end (shell), and the colleague whom this person calls for you (command). If the phone breaks, the person notices that nobody is there and hangs up. That is what happens to your programs when the SSH connection is lost. `tmux` is an answering service that stays on the line for you.
+
+Why are the devices called `/dev/pts/0`? `pts` means pseudo terminal: a terminal without hardware. `tty` prints the name of yours, and `who` shows who uses which one.
+
+
 ### Type less
 
 These keys work in Bash, in Python, in `mysql`, and in many other programs:

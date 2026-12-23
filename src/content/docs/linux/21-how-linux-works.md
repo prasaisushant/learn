@@ -52,6 +52,22 @@ error.
 
 ## In depth
 
+### Linux in plain words
+
+Think of a large hotel:
+
+| In the hotel | In Linux |
+| --- | --- |
+| The building with water and electricity | **Hardware** |
+| The staff behind the doors "no entry" | The **kernel** |
+| The reception desk | **System calls**: the only place where guests can ask for something |
+| The guests in their rooms | **Programs**, each in its own memory |
+| The interpreter who knows how to ask at the desk | A **library** such as libc |
+| You, talking with one guest | You, typing in the **shell** |
+
+A guest cannot open the main water valve or walk into the room of another guest. If a guest breaks a chair in the own room, the hotel goes on. But if the staff makes a mistake behind the doors, the whole house may be dark. This is the difference between a crash of a program and a **kernel panic**.
+
+
 ### Kernel and user space
 
 The word "Linux" has two meanings.
@@ -291,6 +307,67 @@ sudo dmesg -w                       # what the kernel says at the same moment
 
 If a device does not appear, find the step that failed. Does `dmesg` show nothing? Then the kernel does
 not see it. Does `lspci -k` show no driver? Then a module is missing.
+
+### What machine is this?
+
+You log in to an unknown server. Three commands answer most questions:
+
+```console
+$ hostnamectl
+ Static hostname: lab
+         Chassis: vm
+      Machine ID: e2daff338d414105aa3d3447a2b4be71
+         Boot ID: 2248d6eef0734ea382eef30aaea6319a
+  Virtualization: qemu
+Operating System: Ubuntu 26.04.1 LTS
+          Kernel: Linux 7.0.0-48-generic
+    Architecture: x86-64
+ Hardware Vendor: QEMU
+```
+
+| Line | Meaning |
+| --- | --- |
+| `Static hostname` | The name from `/etc/hostname`. `sudo hostnamectl set-hostname NAME` changes it. Change it in `/etc/hosts` too |
+| `Chassis` | `vm`, `server`, `laptop`, `container` |
+| `Machine ID` | A unique number of this installation. **Two cloned machines with the same number** get the same address from DHCP and mix their logs. Before you clone, empty `/etc/machine-id` |
+| `Boot ID` | New at each start. `journalctl` uses it |
+| `Virtualization` | Which hypervisor or container. This line is missing on real hardware |
+
+```console
+$ lscpu
+Architecture:                            x86_64
+CPU(s):                                  2
+Model name:                              QEMU TCG CPU version 2.5+
+Thread(s) per core:                      1
+Core(s) per socket:                      2
+Socket(s):                               1
+L3 cache:                                32 MiB (2 instances)
+NUMA node(s):                            1
+```
+
+(Shortened.) A **socket** is a chip that you can hold in your hand. It contains several **cores**, and each core really calculates. With two **threads** per core (hyper-threading), one core pretends to be two, but it has only about 20 to 30% more power. `CPU(s)` is the product: sockets × cores × threads. This is the number to compare the [load](/linux/05-processes/) with.
+
+| Command | Shows |
+| --- | --- |
+| `free -h`, `lsblk` | Memory, disks |
+| `lspci`, `lsusb` | Cards in the machine, USB devices |
+| `sudo dmidecode -t system` | Maker, model and serial number. You need them for a support call |
+| `sudo dmidecode -t memory` | Each memory module and the free places |
+| `cat /etc/os-release` | The distribution, also in a container where `hostnamectl` does not work |
+
+`locale` shows language and character set. `LANG=C.UTF-8` means English messages in a neutral form. Scripts that read the output of commands should set `LC_ALL=C`, because a German system writes `1,5` and not `1.5`, and sorts differently.
+
+### Sharing the CPU: who runs now?
+
+A machine has 2 CPUs and 200 processes. How can all of them run? They take turns, very fast. The part of the kernel that decides is the **scheduler**.
+
+1. A process runs for some milliseconds.
+2. A timer interrupts it. The kernel saves its position, exactly as you put a bookmark into a book.
+3. The kernel takes the next one that waits, and opens its book at the bookmark. This change is a **context switch**.
+
+Most of the 200 processes do not even want to run. They wait for a key, a packet or a disk. When the packet arrives, the network card sends an **interrupt**: "I have something". The CPU stops its work for a moment, the kernel takes the packet, and wakes the process that waits for it.
+
+So a CPU with 5% use is not slow, and a machine with 200 processes is not full. It is full when more processes **want** to run than there are CPUs. This is what the [load average](/linux/05-processes/) counts. In `vmstat`, `in` counts interrupts and `cs` context switches.
 
 ### Distributions
 

@@ -428,6 +428,61 @@ HELLO hello
 The last two make scripts safer. `port="${PORT:-8080}"` gives a default value, and
 `"${dir:?is not set}"` stops the script before it works with an empty path.
 
+### Wildcards and braces: many names at once
+
+You want to work with 50 files and do not want to type 50 names. The shell can write them for you. We make some empty files first:
+
+```console
+$ touch {a,b,c}.txt file{1..3}.log
+$ ls
+a.txt
+b.txt
+c.txt
+file1.log
+file2.log
+file3.log
+```
+
+There are two kinds of helpers here, and they work differently.
+
+**Wildcards ask: which files exist?** The shell looks into the directory and writes the matching names into the command.
+
+| You write | Means | Example |
+| --- | --- | --- |
+| `*` | Any text, also nothing | `*.log` |
+| `?` | Exactly one character | `ls ?.txt` finds `a.txt`, but not `file1.txt` |
+| `[12]` | One of these characters | `ls file[12].log` finds `file1.log` and `file2.log` |
+| `[a-c]`, `[!a-c]` | One from this range, or one that is not in it | |
+
+**Braces write a list.** They do not look at any file. That is why `touch {a,b,c}.txt` could create new ones:
+
+| You write | Becomes |
+| --- | --- |
+| `{a,b,c}.txt` | `a.txt b.txt c.txt` |
+| `file{1..3}.log` | `file1.log file2.log file3.log` |
+| `{a,b}{1,2}` | `a1 a2 b1 b2` |
+| `cp app.conf{,.bak}` | `cp app.conf app.conf.bak`, a quick copy |
+
+If a wildcard finds nothing, Bash leaves it as it is. The program then gets the star itself:
+
+```console
+$ ls *.png
+ls: cannot access '*.png': No such file or directory
+```
+
+Wildcards do not find hidden files. Use `.*` for them. And before `rm` with a wildcard, run the same line with `echo` or `ls` first. `rm * .log`, with a space by mistake, deletes everything.
+
+### Calculate
+
+`$(( ))` calculates with whole numbers:
+
+```console
+$ echo $((7*6)) $((17/5)) $((17%5))
+42 3 2
+```
+
+17 divided by 5 is 3, and the rest is 2. `%` gives the rest. In `$(( ))`, you need no `$` in front of variables: `n=$((n+1))` adds one.
+
 ### Loops and conditions
 
 A `for` loop runs the same commands for each item in a list:
@@ -488,6 +543,20 @@ spaces around `[` and `]` are required.
 | `[ -z "$x" ]`, `[ -n "$x" ]` | The value is empty, is not empty |
 | `[ "$a" = "$b" ]` | The two texts are equal |
 | `[ "$a" -gt "$b" ]` | The number is greater. Also `-lt`, `-eq`, `-ge`, `-le`, `-ne` |
+
+#### Read a file line by line
+
+`for` works with a list of words or names. For the lines of a file, use `while read`. The file `t` has two lines with three words each:
+
+```console
+$ while read -r name ip state; do echo "$name is $state"; done < t
+web1 is up
+database2 is down
+```
+
+1. `read` takes one line, and puts the first word into `name`, the second into `ip`, and the rest into `state`.
+2. It returns 0 as long as there is a line, so the loop goes on.
+3. `< t` gives the file to the whole loop. `-r` leaves `\` alone. Always use it.
 
 #### Arguments of a script
 
@@ -658,6 +727,41 @@ $ wc -c f
 
 The file is now empty. The shell empties the target of `>` **before** it starts `sort`, so
 `sort` finds nothing to read. Write to a new file and rename it: `sort f > f.new && mv f.new f`.
+
+#### Text directly in the command: here-documents
+
+You often need to give several lines to a command, for example to create a configuration file. Many guides, and also these pages, use this form:
+
+```bash
+name=mia
+cat <<EOT
+Hello $name
+today is $(date +%A)
+EOT
+```
+
+```text
+Hello mia
+today is Wednesday
+```
+
+1. `<<EOT` says: "Take the following lines as input, until a line that contains only `EOT`."
+2. `EOT` is a free choice. Many people write `EOF`.
+3. The shell replaces variables in the text.
+
+If you do **not** want that, for example because the text is itself a script, put the word in quotes: `cat <<'EOT'`. Then `$name` stays as it is.
+
+To write a file of root, combine it with `tee`:
+
+```bash
+sudo tee /etc/sysctl.d/90-local.conf > /dev/null <<'EOT'
+vm.swappiness = 10
+EOT
+```
+
+`tee FILE` writes its input into the file **and** to the screen. `> /dev/null` hides the second one. `tee -a` adds to the end and does not overwrite. This is useful on its own: `make 2>&1 | tee build.log` shows the output and keeps it.
+
+For one short text, there is `<<<`: `grep mia <<< "ben and mia"`.
 
 ### Exit codes
 
