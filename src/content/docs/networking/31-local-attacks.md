@@ -8,6 +8,101 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with dsniff 2.5 and nftables. The Cisco parts come from the documentation of Cisco. We did not run them.*
 
+```story
+The guest at table five closes the laptop. He is a friend of yours, and you asked him to test the café. "In five minutes, I had everything that ran through here," he says. "I did not break into anything. I only **lied** a little."
+"To whom?" asks Mira. "To the laptops. And they are so trusting."
+```
+
+```guess
+? A device calls into the network: "The address of the router belongs to me!" Who checks whether this is true?
+- The switch
+- The router
++ Nobody
+! ARP comes from 1982. In those days, everybody in a network knew everybody else. There is no proof in it, only trust.
+```
+
+## The basics first
+
+### The lie
+
+You remember ARP: "Who has this address?", and the owner answers. But nobody checks whether the answer is **true**. And a device even believes answers to questions that it never asked.
+
+```scene
+title ARP spoofing: the man in the middle
+v laptop 0,0.4 "Victim"
+s switch 45,0.4 "Switch"
+r router 100,0.4 "Router"
+x bad 45,1.6 "Liar"
+v -- s
+s -- r
+s -- x
+step The liar tells the victim: "The router? That is me!" | x>s>v "I am the router" red | hi v
+step He tells the router: "The laptop of the victim? That is me!" | x>s>r "I am the laptop" red | hi r
+step The victim sends its data to the "router". It goes to the liar. | v>s>x "for the internet" | hi x
+step He reads it and passes it on. Everything works, only a little slower. **Nobody notices anything.** | x>s>r "for the internet" orange | hi r
+```
+
+Such a position is called **man in the middle**, or more modern, **on-path attack**. If the traffic is encrypted with TLS, he sees only envelopes. This is one more reason for the lock in the browser.
+
+### The second lie
+
+A new laptop shouts: "Can somebody give me an address?" The liar answers faster than the real reception: "Of course! And your gateway is... me." This is a **rogue DHCP server**.
+
+Both lies have the same root: **in the own street, everybody believes everybody.**
+
+### The switch becomes a caretaker
+
+Who sees every message in the street? The switch. A good switch can do more than pass on. It can **think along**:
+
+```cards
+book | DHCP snooping | Only the socket of the real reception may give out addresses. And the switch writes down: who got which address, at which socket?
+passport | DAI | Someone says "I am 192.168.1.1"? The switch looks into this book. If it is a lie, the message is thrown away.
+lock | Port security | At this socket, only one device (or two). If suddenly 5000 appear, the socket is closed.
+person | 802.1X | Before the socket opens at all: who are you? Name and password, or a certificate.
+```
+
+```scene
+title The same lie, with an attentive switch
+v laptop 0,0.4 "Victim"
+s switch 45,0.4 "Switch" "with a book"
+r router 100,0.4 "Router"
+x bad 45,1.6 "Liar"
+v -- s
+s -- r
+s -- x
+step "I am the router!" | x>s "I am the router" red | hi s
+step The switch looks into its book: "The router is at socket 1. You are at socket 7." It throws the message away and writes it into the diary. | | hi s
+step The victim never hears the lie. | v>s>r "for the internet" green | hi r
+```
+
+```guess
+? Which of these protections needs the book of DHCP snooping?
++ DAI, the check of the ARP answers
+- Port security
+! DAI compares each claim with the book. So without snooping, DAI has nothing to compare with. And devices with a fixed address do not stand in the book. For them, you must write a line by hand.
+```
+
+### Before you open the door: 802.1X
+
+In many companies, the network socket in the meeting room is **dead** until you say who you are:
+
+```scene
+title Three players at the door
+l laptop 0,0.5 "Laptop" "wants to come in"
+s switch 50,0.5 "Switch" "the door"
+r book 100,0.5 "RADIUS server" "has the list"
+l -- s
+s -- r
+step You plug in. The door is closed. The switch asks only: "Who are you?" | s>l "who are you?" orange | hi s
+step You answer. The switch does not know the names itself. It passes the answer on. | l>s>r "Asha + proof" | hi r
+step The server knows Asha: "Yes, let her in. And put her into VLAN 20." | r>s "yes, VLAN 20" green | hi r
+step The door opens. | s>l "welcome" green | hi l
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Network defence](/networking/32-network-defence/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 The firewall to the internet is expensive and good. Then a visitor plugs a small computer into the socket of the meeting room. He is **inside**. No firewall sees him. The basics of the local network (ARP, DHCP, Ethernet) are from a time when everybody trusted everybody: each answer is believed, no matter who sends it.
@@ -124,6 +219,13 @@ Get from VLAN 10 to VLAN 20, although no router allows it:
 2. **Double tagging:** he packs **two** VLAN tags around the frame. The first switch takes the outer one away, because it is the native VLAN, and sends the rest over the trunk. The next switch sees the inner tag: VLAN 20. The condition: the attacker sits in the VLAN that is the **native VLAN** of the trunk. And only **one direction** works: the victim answers with a normal frame in VLAN 20, nobody puts two tags on it, so the answer never comes back to him. He can send, but not receive. Protection: a native VLAN that nobody uses.
 
 ### Attacks on wireless
+
+```guess
+? In the list on your phone appear two networks with the name "BlueCup". What could the second one be?
+- A mistake of the phone
++ The access point of a thief who waits until you connect to it
+! Anybody may choose any name. This is called an **evil twin**. So in foreign Wi-Fi: never click away a certificate warning.
+```
 
 - **Rogue access point:** a foreign or forbidden AP hangs in your network. An employee wanted better reception.
 - **Evil twin:** a false AP with the **same name** as yours. The phones connect to the stronger signal. Protection: WPA3 or 802.1X with a check of the certificate, and wireless systems that search for foreign senders (WIDS).
@@ -639,3 +741,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 826: ARP](https://www.rfc-editor.org/rfc/rfc826), [RFC 2865: RADIUS](https://www.rfc-editor.org/rfc/rfc2865), [RFC 8907: TACACS+](https://www.rfc-editor.org/rfc/rfc8907), [RFC 6105: RA guard](https://www.rfc-editor.org/rfc/rfc6105)
 - [IEEE 802.1X](https://1.ieee802.org/security/802-1x/)
 - `man arpspoof`, `man arping`, [nftables: bridge filtering](https://wiki.nftables.org/wiki-nftables/index.php/Bridge_filtering)
+
+```next
+You know the small lies in the own network, and how a switch unmasks them.
+Your friend from table five has one last sentence for Mira: "Do not ask **whether** somebody gets in. Ask what he finds then, how quickly you notice it, and what you do in the first hour." Mira becomes very quiet.
+/networking/32-network-defence/ | Network defence
+```

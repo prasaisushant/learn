@@ -8,6 +8,62 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0. You need no networking knowledge before this page.*
 
+```story
+Opening day. At 10:14, the phone rings.
+"The internet is down!" says Mira. Behind her, you hear guests and the espresso machine. One website does not open on her laptop. The card reader works.
+Is it the laptop, the Wi-Fi, the provider, or the website itself? Guess, and then find out how to **know** it.
+```
+
+```guess
+? One website does not open, but the card reader still gets its payments through. What can you already rule out?
++ The router and the line to the provider
+- The website
+- The laptop
+! The card reader uses the same router and the same line. If its payments arrive, both must work. You have just excluded half of the world without touching anything.
+```
+
+## The basics first
+
+You met these ideas on the [first pages](/networking/00-1-first-look/). Here they are once more in one picture. If one of the words is new for you, go back there first. It takes only a few minutes.
+
+```scene
+title The four stations between a guest and a website
+a laptop 0,0.5 "Laptop" "1: has an address?"
+b router 34,0.5 "Router" "2: answers?"
+c internet 67,0.5 "Provider" "3: answers?"
+d server 100,0.5 "Website" "4: answers?"
+a -- b
+b -- c
+c -- d
+step **Station 1, the laptop.** Does it have an address? If not, look at the cable or the Wi-Fi. | | hi a
+step **Station 2, the router.** Does it answer? If not, the problem is inside the café. | a>b "are you there?" | hi b
+step **Station 3, the world outside.** Does any computer on the internet answer? If not, call the provider. | a>b>c "are you there?" | hi c
+step **Station 4, the website.** Does it answer? If only this one is silent, the fault is not yours. Drink a coffee. | a>b>c>d "the page, please" | hi d
+```
+
+**Go from near to far, and stop at the first "no".** That is the whole method. The rest of this page gives you more exact words for each station, and a small network of your own to try it on.
+
+Three pairs are easily confused. Take a minute for each:
+
+```cards
+switch | Switch or router? | The switch connects devices **in one place**. The router connects **different places**.
+key | MAC or IP address? | MAC says **who** the card is. IP says **where** the device is.
+house | IP address or port? | The IP address finds the **computer**. The port finds the **program** on it.
+clock | Bandwidth or latency? | Bandwidth: how **much** per second. Latency: how **long** one message needs.
+```
+
+```guess
+? A colleague says: "I connected two offices in different cities with a switch." What is missing for sure?
++ A router
+- A printer
+- A faster cable
+! Different places are different networks. Between them stands a router.
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Layers](/networking/02-layers/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 A colleague calls: "The internet is down." You look, and one website does not open. Everything else works. Is it the laptop, the Wi-Fi, the company network, the provider, or the website itself?
@@ -213,6 +269,19 @@ An **intranet** is a private web inside a company. An **extranet** is a part of 
 
 The difference between LAN and WAN is not only the length. A LAN **belongs to you**: you buy the cables, and they are fast and cheap. For a WAN, you **rent** lines from a provider.
 
+```scene
+title From small to large: each one contains the one before
+p phone 5,0 "PAN" "your headset"
+l cafe 28,0 "LAN" "one building"
+c office 51,0 "CAN" "some buildings"
+m tower 74,0 "MAN" "a city"
+w internet 97,0 "WAN" "the world"
+p -- l
+l -- c
+c -- m
+m -- w
+```
+
 ### Shapes of networks: topologies
 
 A **topology** is the shape of the connections.
@@ -257,7 +326,31 @@ Be careful with two words: the **physical** topology is how the cables run. The 
 
 A broadcast stops at the router. It never leaves your street. Otherwise, the whole internet would hear every shout.
 
+```scene
+title Press Next and see who hears the message
+s laptop 5,1 "Sender"
+sw switch 45,1 "Switch"
+a phone 95,0 "A"
+b phone 95,1 "B"
+c phone 95,2 "C"
+s -- sw
+sw -- a
+sw -- b
+sw -- c
+step **Unicast:** one letter for B. A and C hear nothing. | s>sw>b | hi b
+step **Broadcast:** the loudspeaker. Everybody in this network hears it. | s>sw red ; sw>a red ; sw>b red ; sw>c red | hi a,b,c
+step **Multicast:** only those who asked for it. A and C have subscribed. | s>sw purple ; sw>a purple ; sw>c purple | hi a,c
+```
+
 ### Fast is not equal to fast: bandwidth and latency
+
+```guess
+? A van full of hard disks drives from one city to another. Compared with an internet line, how is it?
+- Slow in every way
++ It carries much more per hour, but the first byte needs hours
+- Faster in every way
+! Large companies really send disks by truck when they move enormous amounts of data. High bandwidth and terrible latency are possible at the same time.
+```
 
 Imagine a road:
 
@@ -283,6 +376,15 @@ So nobody is cheating when the download shows "12 MB/s" on a "100 Mbit" line. Lo
 **Why is latency never zero?** Light in glass fibre travels about 200 000 km per second. From Europe to the US east coast are about 6000 km, so there and back needs at least 60 ms. No money in the world buys less.
 
 **The direction** also has names. A line can be **half duplex** (one side talks at a time, like a walkie-talkie) or **full duplex** (both at the same time, like a telephone). Cables with a switch are full duplex. Wi-Fi is half duplex.
+
+```bars
+title How long a signal needs there and back. The distance decides, not the price
+Inside the café | 1 | under 1 ms | green
+Same city | 4 | about 5 ms | green
+Same continent | 15 | about 30 ms | blue
+Europe and US east coast | 42 | about 85 ms | orange
+Europe and Australia | 100 | about 250 ms | red
+```
 
 ### Your own computer: where are you now?
 
@@ -613,3 +715,9 @@ Facts: 8 bits are 1 byte. Switch: MAC address, one network. Router: IP address, 
 - [IANA: Service Name and Port Number Registry](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml)
 - [`ip(8)`](https://man7.org/linux/man-pages/man8/ip.8.html), [`ping(8)`](https://man7.org/linux/man-pages/man8/ping.8.html), [`network_namespaces(7)`](https://man7.org/linux/man-pages/man7/network_namespaces.7.html)
 - `Test-NetConnection` and `tracert`: [Microsoft Learn](https://learn.microsoft.com/en-us/powershell/module/nettcpip/test-netconnection). The Windows and macOS commands were not run by us.
+
+```next
+You can test a connection station by station and say where it breaks.
+You say "the internet works, but the name does not". Your colleague asks: "Which layer?" That one word, layer, makes professionals understand each other in seconds. What do they mean?
+/networking/02-layers/ | Layers
+```

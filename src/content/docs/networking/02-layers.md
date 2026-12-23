@@ -8,6 +8,101 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, tcpdump.*
 
+```story
+Mira called two people about a broken line. The electrician says: "The cable is fine." The programmer says: "The website is fine." And still, nothing works.
+Both are right. Each one looked only at **his** part. To find the gap between them, you need a map of all the parts. This map has seven floors.
+```
+
+```guess
+? You change from Wi-Fi to a cable. Why does your browser not need an update for that?
+- The browser knows all kinds of cables
++ The browser never knows how the data travels. Somebody else does that job
+- It gets a secret update
+! Every part does one job and trusts the part below it. This idea is called **layers**, and it is the reason why the internet could grow for fifty years without being rebuilt.
+```
+
+## The basics first
+
+### A letter to grandmother
+
+Forget computers for a moment. You write a letter to your grandmother in another city.
+
+```scene
+title Who does what, when a letter travels
+you person 0,0 "You" "write the text"
+env letter 25,0 "Envelope" "name and city"
+bag parcel 50,0 "Post bag" "next town"
+tr cable 75,0 "Truck" "drives the road"
+g person 100,0 "Grandmother" "reads the text"
+you>env
+env>bag
+bag>tr
+tr>g
+```
+
+- **You** care about the text. You do not care which truck drives.
+- **The post office** cares about the city on the envelope. It does not read your text.
+- **The driver** cares about the road. He does not know your grandmother.
+
+Everybody does **one** job. If the post buys new trucks, you do not have to learn a new way of writing. This is a system of layers.
+
+### The same in a computer
+
+You send "Hello" to a friend. Four helpers in your computer work on it, one after the other. Each one puts it into **one more envelope** and writes on it only what **his** colleague on the other side needs:
+
+```boxes
+title Your "Hello" gets one envelope after the other
+row The program writes the text
+seg Hello | the message | orange
+row The port helper adds: which program?
+seg port 443 | which program | purple | 1
+seg Hello | | orange | 3
+row The address helper adds: which computer in the world?
+seg 203.0.113.10 | which computer | blue | 1
+seg 443 | | purple | 0.6
+seg Hello | | orange | 2.4
+row The cable helper adds: which card on this cable?
+seg MAC of the router | which card | green | 1
+seg 203.0.113.10 | | blue | 1
+seg 443 | | purple | 0.5
+seg Hello | | orange | 1.5
+```
+
+On the other side, everything is unpacked in the reverse order: first the outer envelope, then the next, until only "Hello" is left.
+
+**These helpers are the layers.** "Layer" means: one floor in the building, with one job.
+
+### The floors have numbers
+
+People gave the floors numbers, from the cable at the bottom to the program at the top. You need these four now:
+
+```cards
+cable | Layer 1 and 2: the cable | Bits, plugs, Wi-Fi, MAC addresses. The **switch** works here.
+router | Layer 3: the way | IP addresses. The **router** works here.
+gear | Layer 4: the program | Ports, and "did everything arrive?"
+laptop | Layer 7: the content | Web pages, mail, names.
+```
+
+And where are 5 and 6? They exist in the books, and you will meet them below. In daily work, hardly anybody uses them.
+
+```guess
+? A guest says: "The page says error 404, page not found." On which layer is the fault?
+- Layer 1, the cable
+- Layer 3, the way
++ Layer 7, the content
+! The answer "not found" came from the web server. So the cable, the way and the ports must all work. Otherwise, you would not see any answer at all.
+```
+
+### Why this helps you
+
+When a network is broken, you **climb the stairs**. Layer 1: is the cable in? Layer 3: does the router answer? Layer 4: is the port open? Layer 7: what does the server say?
+
+And if a high floor works, all floors below it work, too. That saves you half of the questions.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Cables and ports](/networking/05-cables-and-ports/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 In an incident call, somebody says: "It's a layer 1 problem." Another one says: "No, layer 3 is fine, we should look at layer 7." Half of the people nod and have no idea what was said.
@@ -61,6 +156,24 @@ Layers avoid this. A layer offers a **service** to the one above, and uses the o
 
 ### The seven layers of the OSI model
 
+```boxes
+title The seven floors. Read them from the bottom, like a house
+row
+seg 7 Application | what do we say? HTTP, DNS, mail | orange
+row
+seg 6 Presentation | in which form? encryption, formats | orange
+row
+seg 5 Session | who talks with whom, how long? | orange
+row
+seg 4 Transport | which program? did all arrive? TCP, UDP | purple
+row
+seg 3 Network | which way through the world? IP, router | blue
+row
+seg 2 Data link | which card on this cable? MAC, switch | green
+row
+seg 1 Physical | bits as electricity, light or radio | green
+```
+
 **OSI** means Open Systems Interconnection. It is a model from 1984. Nobody built exactly these seven layers, but everybody uses the **numbers** to talk.
 
 | No | Layer | Question that it answers | Examples | Device |
@@ -102,6 +215,22 @@ The internet was built with a simpler model of four layers. This is what really 
 In daily work, people say the OSI **numbers** and mean the TCP/IP **protocols**: "a layer 4 load balancer" is one that looks at TCP ports and not at the content. "Layer 7" means everything above TCP. "Layer 8" is a joke: the human in front of the screen.
 
 ### Encapsulation: envelopes in envelopes
+
+```scene
+title Watch the envelopes: packing on the left, unpacking on the right
+a laptop 0,0.5 "Laptop"
+s switch 34,0.5 "Switch"
+r router 67,0.5 "Router"
+w server 100,0.5 "Server"
+a -- s
+s -- r
+r -- w
+step The laptop packs: text, port, IP address, MAC address. The outer envelope is for the **router**, because the server is in another network. | | hi a
+step The switch reads only the outer envelope, the MAC address. It opens nothing. | a>s>r "frame" green | hi s
+step The router takes the outer envelope **off**, reads the IP address, and puts a **new** outer envelope on for the next cable. | | hi r
+step On the new cable, the MAC addresses are different. The IP addresses inside are still the same. | r>w "new frame" green | hi w
+step The server unpacks everything: MAC, IP, port. Inside is the text. | | hi w
+```
 
 Each layer puts its own label in front of the data. The label is called a **header**. The whole thing, header and content, is only "content" for the next layer below. This is **encapsulation**. The receiver removes the headers one by one: **decapsulation**.
 
@@ -191,6 +320,14 @@ packet
 **How does the receiver know what to unwrap next?** Every header names the next one: the EtherType says "IPv4 is inside", the protocol number says "TCP is inside", and the port says "this is for the web server".
 
 ### What changes on the way, and what stays?
+
+```guess
+? A packet passes five routers. How often is the outer envelope with the MAC addresses replaced?
+- Never
+- Once
++ At every router
+! MAC addresses count only on one cable. The IP address inside stays the same from the beginning to the end (as long as nobody uses NAT, a trick that you will meet later).
+```
 
 This question is asked in nearly every interview. A client sends a ping through two routers to a server. We looked at three places. `tcpdump` shows packets, and `-e` also shows the MAC addresses. This is the request each time:
 
@@ -532,3 +669,9 @@ Numbers: EtherType IPv4 `0x0800`, ARP `0x0806`, IPv6 `0x86dd`. Protocol ICMP 1, 
 - ITU-T X.200: the OSI reference model
 - [IANA: protocol numbers](https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml), [IEEE 802 numbers (EtherTypes)](https://www.iana.org/assignments/ieee-802-numbers/ieee-802-numbers.xhtml)
 - [`tcpdump(8)`](https://www.tcpdump.org/manpages/tcpdump.1.html)
+
+```next
+You can say on which layer a fault lies, and you know why a router replaces the outer envelope.
+Everything begins on layer 1. And there waits a nasty surprise: a cable can look perfect, light up green, and still be the reason why a whole office is slow.
+/networking/05-cables-and-ports/ | Cables and ports
+```

@@ -3,10 +3,96 @@ title: Cables, connectors and ports
 description: Copper and fibre, plugs and transceivers, Power over Ethernet, speed and duplex, and how to find a bad cable from the counters.
 sidebar:
   label: Cables and ports
-  order: 5
+  order: 3
 ---
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, ethtool. Cables, plugs and measuring tools cannot be tested in a virtual machine. These parts come from the standards and from the documentation of the makers.*
+
+```story
+The new computer in Mira's office is "so slow". She has already paid somebody to install Windows again. No change.
+You look at the back of the computer. The little lamp at the cable socket is orange instead of green. You exchange one cable for two euros, and the computer is ten times faster.
+How could a cable be **half** broken?
+```
+
+```guess
+? A network cable has eight thin wires. One of them breaks. What happens?
+- Nothing works any more
++ Often it still works, but only with a tenth of the speed
+- The computer catches fire
+! For 100 Mbit/s, four wires are enough. For 1000 Mbit/s, all eight are needed. If one breaks, the two sides silently agree on the lower speed. Nobody gets an error message.
+```
+
+## The basics first
+
+### What is inside a cable?
+
+Take an old network cable and cut it open. (Really, do it once.) You will find eight thin wires in four colours: orange, green, blue, brown. Each colour comes as a **pair**, and the two wires of a pair are **twisted** around each other.
+
+```scene
+title One cable, four pairs, eight wires
+c cable 0,0.7 "Cable"
+o cable 60,0 "Orange pair" "" orange
+g cable 60,0.55 "Green pair" "" green
+b cable 60,1.1 "Blue pair" "" blue
+w cable 60,1.65 "Brown pair" "" gray
+c -- o
+c -- g
+c -- b
+c -- w
+```
+
+The plug at the end has eight small gold contacts, one for each wire. It is called **RJ45**. It looks like a telephone plug, only wider.
+
+### Three kinds of ways
+
+```cards
+cable | Copper | Electricity in wires. Cheap and simple. Up to **100 metres**. This is the cable at your desk.
+fibre | Fibre | Light in glass. **Kilometres**, and very fast. For connections between buildings and cities.
+ap | Radio | Wi-Fi. No cable at all. It has [its own page](/networking/08-wifi/).
+```
+
+**The 100 metres are important.** Behind that, the signal in copper is too weak. If the storage room is 140 metres away, a longer copper cable is not the solution. Fibre is.
+
+### How fast is it?
+
+On each cable is printed a name such as **Cat 5e** or **Cat 6**. "Cat" means category, and a higher number means "good for higher speed":
+
+```bars
+title The highest speed over 100 metres
+Cat 5 (old) | 3 | 0.1 Gbit/s | red
+Cat 5e | 12 | 1 Gbit/s | orange
+Cat 6 | 12 | 1 Gbit/s (10 over 55 m) | blue
+Cat 6a | 100 | 10 Gbit/s | green
+```
+
+For the Blue Cup, Cat 6 is a good choice.
+
+### The two lamps
+
+At nearly every socket for a network cable are one or two small lamps. They are the first thing that you look at:
+
+| Lamp | Meaning |
+| --- | --- |
+| Off | No connection. Cable, plug or the other device |
+| On | The two sides hear each other. This is called **link** |
+| Blinks | Data is moving |
+| Another colour (often orange instead of green) | A lower speed. It depends on the maker |
+
+```guess
+? The lamp is off. You exchange the cable, and it is still off. What do you try next?
+- Restart the website
++ Plug the cable into another socket of the switch
+- Change the IP address
+! One change at a time: first the cable, then the socket, then the device. An IP address cannot switch on a lamp, because it lives two floors higher.
+```
+
+### Both sides must agree
+
+When you plug in a cable, the two devices talk for a moment: "I can do 1000." "I can do 1000 too." "Good, then 1000." This is called **auto-negotiation**. You do not have to do anything. It becomes a problem only when somebody sets one side by hand. The details are below.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [IPv4 addresses](/networking/03-ipv4-addresses/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -46,6 +132,17 @@ flowchart TD
 ## In depth
 
 ### Copper: twisted pair
+
+```scene
+title Why the wires are twisted: a lamp next to the cable disturbs both wires equally
+m gear 50,0 "Motor or lamp" "disturbance" red
+a laptop 5,0.9 "Sender"
+b switch 95,0.9 "Receiver"
+a -- b
+m>a "+1" red
+m>b "+1" red
+note 50,1.7 "The receiver looks only at the difference. +1 and +1 cancel out."
+```
 
 The normal network cable has eight thin wires, twisted in four pairs. Why twisted? A motor or a lamp next to the cable disturbs the signal. Each bit is sent as a **difference** between the two wires of a pair. Because they are twisted, both wires pick up the **same** disturbance, so the difference stays the same. The four pairs are also twisted with **different** lengths of twist, so that two neighbouring pairs never lie in step. This reduces the crosstalk between them. The better the twist, the higher the possible speed.
 
@@ -125,6 +222,11 @@ They look difficult, but they are built like this: `1000BASE-T` = speed in Mbit/
 
 ### Fibre: light in glass
 
+```fact
+A fibre has a core that is thinner than a hair, and it carries the calls of a whole city.
+Never look into the end of a fibre. The light is invisible, and it can still damage your eye.
+```
+
 A fibre is a glass thread, thinner than a hair in its core. A laser or a lamp sends light into it. Compared with copper:
 
 | Better | Worse |
@@ -184,6 +286,16 @@ The **power budget** of a pair of modules is the weakest sending power minus the
 
 **Cleaning, in this order:** look with a fibre microscope, clean, look again, connect. A grain of dust can be larger than the core (9 micrometres) and scratches both ends for ever.
 
+```boxes
+title Which one do I take?
+row Under 100 m, one building
+seg Copper | cheap, can also carry power | green
+row Up to about 300 m, one building or data centre
+seg Multimode fibre | wide core, cheap lamps | blue
+row Kilometres, between buildings
+seg Single-mode fibre | thin core, laser | orange
+```
+
 ### Coaxial cable and short copper
 
 - **Coaxial cable**, from inside to outside: a **centre conductor** (one thick wire), an **insulator**, a **shield** of foil and braided wire, and the **jacket**. It brings TV and internet over the TV network into the house. The normal type for this is **RG-6**. The older, thinner **RG-59** is only for short video cables. Connectors: **F-type** (screwed, TV and cable modem), **BNC** (turned, cameras and old Ethernet).
@@ -212,6 +324,14 @@ Both ends need the same speed and the same wavelength, and both must fit the fib
 **Fibre Channel** is not Ethernet. It is another network, for storage (SAN), with its own switches and its own modules that look like SFP.
 
 ### Power over Ethernet
+
+```scene
+title One cable, two jobs: data and electricity
+s switch 5,0.3 "Switch" "with PoE"
+c camera 95,0.3 "Camera" "no power socket needed"
+s == c "electricity in the same wires"
+s>c "data" blue
+```
 
 Phones, cameras and access points hang on walls and ceilings where no socket is. **PoE** sends the power through the network cable. More advantages: no electrician for each device, one battery (UPS) at the switch keeps all phones alive, and you can restart a hanging camera from your desk by switching the power of its port off and on.
 
@@ -364,6 +484,13 @@ sudo ethtool -p eth0 10                                  # let the light blink f
 `-s` sets values, `-m` reads the module, and `-p` helps to find the port in the rack. (A virtual card has no module and no light, so we could not run the last two.)
 
 ### Read the counters
+
+```guess
+? A cable carried 10 million packets. The counter for damaged ones says 3. An hour later it says 3 again. Is this cable bad?
++ Probably not. The number does not grow
+- Yes, 3 errors are 3 too many
+! A single number says little. Look twice. Only a counter that **grows** tells you that something is wrong now.
+```
 
 ```console
 $ on pc1 ip -s link show eth0
@@ -709,3 +836,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`ethtool(8)`](https://man7.org/linux/man-pages/man8/ethtool.8.html), [`tc-netem(8)`](https://man7.org/linux/man-pages/man8/tc-netem.8.html)
 - [Linux kernel: interface statistics](https://docs.kernel.org/networking/statistics.html)
 - [Cisco: troubleshoot switch port and interface problems](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-6500-series-switches/12027-53.html)
+
+```next
+You can judge a cable, choose between copper and fibre, and read the small lamps.
+The cable carries bits. But when Mira's laptop calls into the network, how does the other side know whether it lives in the same street? Four numbers and a small `/24` decide it. And one wrong digit there makes the strangest faults of all.
+/networking/03-ipv4-addresses/ | IPv4 addresses
+```

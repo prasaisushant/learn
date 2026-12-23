@@ -8,6 +8,100 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with curl 8.18, nginx 1.28.3 and nghttp2 1.68.*
 
+```story
+The web shop goes online. The first customer writes: "I get a 502." The second one: "I get a 404." The third one: "I was logged out."
+Mira looks at you: "So the shop is broken in three ways?" You shake your head: "Three small sentences. And each one tells us exactly where to look."
+```
+
+```guess
+? What does a browser really send when you open a web page?
+- A secret code that only machines understand
++ A few lines of readable text
+- A picture of the page
+! For example: `GET /menu HTTP/1.1`. "Get me the page /menu, please." You can type it yourself.
+```
+
+## The basics first
+
+### A question and an answer
+
+The language between browser and web server is **HTTP**. It has only two kinds of messages: the **request** and the **response**.
+
+```scene
+title Like in the café: one order, one plate
+b laptop 5,0.5 "Browser"
+s server 95,0.5 "Web server"
+b -- s
+step The browser orders: "The page /menu, please. I speak English." | b>s "GET /menu" | hi b
+step The server brings a number, and the page. **200** means: here you are. | s>b "200 + the page" green | hi s
+step The page needs a picture. The browser orders again. | b>s "GET /cake.jpg" | hi b
+step There is no such picture. **404** means: we do not have this. | s>b "404" red | hi s
+```
+
+One page can need a hundred such orders: texts, pictures, fonts, programs.
+
+### Read a web address
+
+```boxes
+title https://shop.bluecup.example/menu?size=large
+row
+seg https | which language | green | 1
+seg shop.bluecup.example | which server | orange | 2.4
+seg /menu | which page | blue | 1
+seg ?size=large | extra wishes | purple | 1.4
+```
+
+You know all the parts. `https` also decides the port: 443. The name is first looked up in DNS. Then the browser sends the name and the rest to the web server.
+
+### The first digit tells you who is guilty
+
+Each answer has a number with three digits. You need only the **first** one:
+
+```cards
+yes | 2xx: good | 200: here you are
+router | 3xx: go over there | 301: we have moved
+person | 4xx: **you** made a mistake | 404: this page does not exist. 401: first tell me who you are. 403: I know you, but you may not
+no | 5xx: the **server** has a problem | 500: my program crashed. 502: the helper behind me does not answer correctly
+```
+
+```guess
+? A customer gets a 503. Should the customer check the computer, the Wi-Fi or the browser?
++ No. It begins with 5, so the problem is on our side
+- Yes, first the Wi-Fi
+! And there is more in it: because an answer came at all, the customer's network must be fine. One digit saves the customer half an hour.
+```
+
+### The web has no memory
+
+A web server **forgets you after each answer**. For the next page, you are a stranger again. How can it know that you are logged in, and what is in your basket?
+
+It gives you a small note, and your browser shows the note at every visit. This note is the **cookie**:
+
+```scene
+title The cookie is a cloakroom ticket
+b laptop 5,0.5 "Browser"
+s server 95,0.5 "Shop"
+b -- s
+step You log in with name and password. | b>s "I am Asha, password ..." | hi b
+step The shop gives you a ticket with a number. | s>b "keep this: ticket 8317" green | hi s
+step From now on, the browser shows the ticket each time. | b>s "my basket, ticket 8317" | hi b
+step The shop looks: "8317 is Asha." | s>b "your basket" green | hi s
+```
+
+Do you see the danger? **Whoever has your ticket is you.** That is why it must never travel over an unencrypted line.
+
+### See it yourself
+
+`curl` is a browser for the terminal. `-v` shows the whole conversation. The lines with `>` go out, and the lines with `<` come in:
+
+```bash
+curl -v http://example.com
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [TLS](/networking/27-tls/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 "The page shows 502." "The page shows 504." "The page shows 403." For the user, it is always "broken". For you, each number is a signpost: 502 means that the program behind the web server is not running. 504: it runs, but is too slow. 403: it runs, but you may not. Whoever knows these numbers repairs in minutes. Whoever does not restarts servers and hopes.
@@ -219,6 +313,18 @@ The other way, without a memory at the server: a **token** (JWT) in the header `
 
 ### Caching
 
+```scene
+title The fastest answer is the one that nobody has to ask for
+b laptop 0,0.5 "Browser"
+c box 50,0.5 "Cache" "copies"
+s server 100,0.5 "Server"
+b -- c
+c -- s
+step The first visitor asks for the logo. The cache does not have it yet and fetches it. | b>c>s "logo?" | hi c
+step It keeps a copy for the next ones. | s>c>b "logo" green | hi c
+step The next thousand visitors get the copy. The server hears nothing of it. | c>b "logo (copy)" green | hi c
+```
+
 The fastest request is the one that is not made.
 
 1. The server says: `Cache-Control: max-age=60`: "You may use this for 60 seconds without asking."
@@ -294,6 +400,20 @@ The number in brackets is the time in seconds since the start. `flags` are switc
 How does the browser know that HTTP/3 exists? The server says in an answer: `Alt-Svc: h3=":443"`, or DNS says it (record type HTTPS). If the firewall blocks UDP 443, the browser quietly uses HTTP/2.
 
 ### Forward proxy and reverse proxy
+
+```scene
+title The same box, at two different ends
+u person 0,0 "Staff"
+f gear 33,0 "Forward proxy" "speaks for the user"
+i internet 67,0 "Internet"
+v person 33,1.4 "Customers"
+r gear 67,1.4 "Reverse proxy" "speaks for the server"
+s server 100,1.4 "Shop server"
+u -- f
+f -- i
+v -- r
+r -- s
+```
 
 | | **Forward proxy** | **Reverse proxy** |
 | --- | --- | --- |
@@ -604,3 +724,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - [RFC 9110: HTTP](https://www.rfc-editor.org/rfc/rfc9110), [RFC 9111: caching](https://www.rfc-editor.org/rfc/rfc9111), [RFC 9113: HTTP/2](https://www.rfc-editor.org/rfc/rfc9113), [RFC 9114: HTTP/3](https://www.rfc-editor.org/rfc/rfc9114), [RFC 9000: QUIC](https://www.rfc-editor.org/rfc/rfc9000)
 - [MDN: HTTP](https://developer.mozilla.org/en-US/docs/Web/HTTP), [nginx: proxy module](https://nginx.org/en/docs/http/ngx_http_proxy_module.html), [curl manual](https://curl.se/docs/manpage.html)
+
+```next
+You can read the language of the web, and one digit tells you who is guilty.
+But did you notice something? **Everything** was readable: the page, the ticket, the password. For everybody on the way, also for the guest at table five. How can two strangers agree on a secret while everybody is listening?
+/networking/27-tls/ | TLS
+```

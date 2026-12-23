@@ -8,6 +8,65 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with keepalived 2.3.4. The parts "On Cisco devices" come from the documentation of Cisco. We did not run them.*
 
+```story
+You bought a second router for the head office, for 2000 euros. "Now nothing can happen to us," says Mira. She smiles and pulls the plug of the first router.
+Everything is offline. The second router is running, healthy, and completely useless.
+```
+
+```guess
+? Why does the PC not simply use the second router?
+- It is too slow for that
++ In its settings stands only one gateway address, and this address is dead
+- The second router needs a licence
+! A PC is simple. It sends everything to the one address that it knows. So we need a trick on the side of the **routers**.
+```
+
+## The basics first
+
+### The trick: an address that belongs to nobody
+
+If you call your doctor at night, you dial one number. Sometimes Doctor A answers, sometimes Doctor B. You do not care. The **number** is always the same, and somebody behind it has duty.
+
+We do the same with the gateway. We invent an address that belongs to **neither** router, and the PCs get this one:
+
+```scene
+title Two routers share one address
+p laptop 0,0.9 "PC" "gateway: 10.1.0.1"
+s switch 33,0.9 "Switch"
+a router 72,0 "Router A" "10.1.0.2"
+b router 72,1.8 "Router B" "10.1.0.3"
+i internet 100,0.9 "Internet"
+p -- s
+s -- a
+s -- b
+a -- i
+b -- i
+step Router A has duty. It answers for the common address **10.1.0.1**. | p>s>a>i "to the internet" | hi a
+step Every second, A tells B: "I am here." B only listens. | a>b "I am here" green | hi b
+step The power of router A fails. B hears nothing any more. Three seconds. | | hi b
+step B decides: "Now I have duty." It takes over the address 10.1.0.1 **and** tells the switch about it. | b>s "10.1.0.1 is here now" orange | hi b
+step The PC sends to 10.1.0.1, as always. It has noticed nothing. | p>s>b>i "to the internet" green | hi p
+```
+
+- The common address is the **virtual IP address**, or VIP.
+- The router with duty is called **master** or **active**. The other one is **backup** or **standby**.
+- The best-known protocols for it are **VRRP** (open standard) and **HSRP** (Cisco). The idea is the same.
+
+### Who has duty first?
+
+Each router gets a number, the **priority**. The higher one wins. So you decide which of them does the work on normal days.
+
+```guess
+? Router A is alive, but its line to the internet is cut. B is healthy. What happens without further settings?
+- B takes over at once
++ Nothing. A still says "I am here", keeps the duty, and all PCs are offline
+! A doctor who picks up the phone but has no car does not help you. So a good setup also watches the line **behind** the router. This is called **tracking**, and you will find it below.
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [BGP and the internet](/networking/17-bgp/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 You buy a second router, so that the office survives when the first one dies. One night it dies. And in the morning, nobody can work, although the second router runs perfectly.
@@ -120,6 +179,13 @@ With **tracking**, the router watches something else: a port, a route, or a ping
 In our lab, the two sides (`lan` and `wan`) are in a **sync group**: if one side loses, the other side gives up too. Otherwise requests could go over r1 and answers over r2.
 
 ### Split brain: both think they are the master
+
+```scene
+title Both are healthy, but they cannot hear each other
+a router 5,0.5 "Router A" "I have duty!" red
+b router 95,0.5 "Router B" "I have duty!" red
+a -x b "messages are blocked"
+```
 
 If the routers **do not hear** each other, both become master. Now two devices have the same address. Reasons:
 
@@ -468,3 +534,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 9568: VRRP version 3](https://www.rfc-editor.org/rfc/rfc9568), [RFC 2281: HSRP](https://www.rfc-editor.org/rfc/rfc2281)
 - [keepalived documentation](https://www.keepalived.org/documentation/), [`keepalived.conf(5)`](https://www.keepalived.org/manpage.html)
 - [Cisco: HSRP features](https://www.cisco.com/c/en/us/support/docs/ip/hot-standby-router-protocol-hsrp/9234-hsrpguidetoc.html)
+
+```next
+You can make a gateway that survives the death of a router.
+Your own network is solid now, from the PC to the last branch. But behind the last router begins a place where nobody obeys you: 80 000 foreign networks that trust each other only a little. How do they agree on a way? With money, contracts, and a protocol that has a famous weakness.
+/networking/17-bgp/ | BGP and the internet
+```

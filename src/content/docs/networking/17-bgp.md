@@ -8,6 +8,87 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with FRRouting 10.5.1. The parts "On Cisco devices" come from the documentation of Cisco. We did not run them.*
 
+```story
+4 October 2021. For about six hours, Facebook, Instagram and WhatsApp disappear from the internet. The servers run. The buildings stand. But no router in the world knows the way there any more.
+Employees could not even open some doors in the office, because the door system needed the network. One wrong command had withdrawn the signs to Facebook from the whole world.
+```
+
+```guess
+? Who tells all the routers of the world that Facebook lives "over there"?
+- A central office in the USA
++ Facebook itself. And all others believe it and pass it on
+- Google
+! There is no central office. Each network calls out its own addresses, and the neighbours spread the news. This works surprisingly well, and sometimes terribly badly.
+```
+
+## The basics first
+
+### Countries and borders
+
+You know how routers **inside** a company find their way: OSPF, a common map, the lowest cost. That works because all routers belong to the same owner.
+
+The internet has about 80 000 owners. Each one runs its own network, its own "country". Such a country is called an **autonomous system**, or AS, and it has a number:
+
+```scene
+title Each cloud is a country with its own government
+a cafe 0,0.8 "Blue Cup" "AS 65001"
+b cloud 38,0 "Provider 1" "AS 65010"
+c cloud 38,1.6 "Provider 2" "AS 65020" green
+d cloud 70,0.8 "Large network" "AS 65030" purple
+e server 100,0.8 "Website"
+a -- b
+a -- c
+b -- d
+c -- d
+d -- e
+```
+
+No country shows its whole map to the others. It only says at the border: "**You can reach these addresses through me.**" The language that they speak at the border is **BGP**, border gateway protocol.
+
+### Good news travels, stamp by stamp
+
+```scene
+title How the world learns where a network lives
+s server 0,0.6 "AS 65030" "203.0.113.0/24"
+p cloud 50,0.6 "AS 65010"
+b cafe 100,0.6 "AS 65001"
+s -- p
+p -- b
+step AS 65030 calls to its neighbour: "203.0.113.0/24 lives with me." It puts its own stamp on the message. | s>p "way: 65030" | hi s
+step The neighbour passes it on and adds **its** stamp. | p>b "way: 65010, 65030" green | hi p
+step Now AS 65001 knows two things: the network exists, and the way there goes through 65010, and then 65030. | | hi b
+step The packets travel in the other direction. | b>p>s "packets" orange | hi s
+```
+
+This list of stamps is called the **AS path**. It does two jobs:
+
+1. **It shows the length.** Two stamps are normally better than five.
+2. **It protects against circles.** If I find my own stamp in a message, it has already been with me. I throw it away.
+
+### Not the shortest way, but the wanted one
+
+Inside your company, you want the fastest way. Between companies, the question is: **who pays?** If you have a cheap and an expensive provider, you want to send as much as possible through the cheap one, even if the way is longer.
+
+So BGP is a language of **wishes and rules**. You can say: "I prefer provider 1." And: "To provider 2, I tell only my own addresses."
+
+```guess
+? You have two providers. You tell provider 2 by mistake: "I know the way to everything that provider 1 knows." What can happen?
+- Nothing
++ Strangers suddenly send their traffic through your small line
+- Your internet gets faster
+! You have offered yourself as a transit country. This is a **route leak**. It really happens, and it has already slowed down large parts of the internet.
+```
+
+### The weakness
+
+Did you notice the word "believe"? A network calls "these addresses live with me", and the neighbours normally believe it. What if somebody **lies**, or makes a typing mistake? Then the world sends its packets to the wrong place. This is a **hijack**. Today, there is a kind of ID card for addresses that helps against it: **RPKI**. It is explained below.
+
+When do you need BGP yourself? With two providers, in large data centres, and for some cloud connections. A single café with one line does not need it. But everything you do on the internet depends on it.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [TCP and UDP](/networking/18-tcp-and-udp/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 On 4 October 2021, Facebook, WhatsApp and Instagram disappeared from the internet for about six hours. The servers were running. But a wrong command had cut the backbone of the company, and its routers took back the message "Facebook is here". For the rest of the world, the addresses did not exist any more. Even the door locks of the offices failed.
@@ -277,6 +358,20 @@ Good habits for the internet: filter in both directions; accept no private addre
 
 ### Hijack and RPKI
 
+```scene
+title Somebody claims addresses that do not belong to them
+v server 0,0 "Real owner" "AS 65030"
+x bad 0,1.4 "Liar" "AS 65666"
+m cloud 50,0.7 "Provider"
+u person 100,0.7 "Users"
+v -- m
+x -- m
+m -- u
+step Both call: "203.0.113.0/24 lives with me!" Without a check, the provider may believe the liar. | v>m "mine!" green ; x>m "mine!" red | hi m
+step The users' packets go to the liar. | u>m>x "password" red | hi x
+step With RPKI, the provider looks into a signed list: these addresses belong to AS 65030. The liar is ignored. | u>m>v "password" green | hi v
+```
+
 BGP believes everything. In the lab, isp2 announces half of our network, 198.51.100.0/25:
 
 ```console
@@ -297,6 +392,19 @@ The protection is **RPKI**: the owner of the addresses signs a small document, a
 RPKI checks only the **origin**, not the whole path. Newer ideas (ASPA) check the path too. If you own addresses: make a ROA. It takes ten minutes on the page of your RIR.
 
 ### Anycast
+
+```scene
+title The same address in many cities. Everybody lands at the nearest one
+a server 0,0 "Server Tokyo" "192.0.2.53"
+b server 50,0 "Server Paris" "192.0.2.53"
+c server 100,0 "Server Lima" "192.0.2.53"
+u person 0,1.4 "User in Osaka"
+v person 50,1.4 "User in Rome"
+w person 100,1.4 "User in Quito"
+u>a green
+v>b green
+w>c green
+```
 
 The same address is announced from **many** places in the world. The BGP of each user leads to the nearest one. The DNS server 9.9.9.9 and big CDNs work like this. If one place dies, it stops announcing, and the users land at the next. It also spreads attacks over all places. The weak point: if the ways change in the middle of a TCP connection, its packets arrive at another place, which does not know the connection and ends it (RST). For DNS and short requests, this does not matter. For long downloads it can.
 
@@ -558,3 +666,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [FRRouting: BGP](https://docs.frrouting.org/en/latest/bgp.html)
 - [RPKI documentation](https://rpki.readthedocs.io/), [MANRS: good habits for networks](https://www.manrs.org/)
 - [Meta: the outage of 4 October 2021](https://engineering.fb.com/2021/10/05/networking-traffic/outage-details/)
+
+```next
+You know how 80 000 networks find each other, and why one wrong command can make a giant disappear.
+Now the way is there, from the café to the other side of the world. But the way is unreliable. Packets get lost, overtake each other, arrive twice. And still, not one letter is missing in the web page that you read now. Who takes care of that?
+/networking/18-tcp-and-udp/ | TCP and UDP
+```

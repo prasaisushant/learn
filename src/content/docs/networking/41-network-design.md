@@ -3,10 +3,106 @@ title: Network design
 description: Topologies, three-tier and collapsed core, spine and leaf, WAN types, SD-WAN, availability numbers, redundancy, and a design from requirement to address plan.
 sidebar:
   label: Network design
-  order: 41
+  order: 40
 ---
 
 *The calculations were checked by hand. The Cisco parts come from the documentation of Cisco. We did not run them.*
+
+```story
+The new building has everything twice: two lines to the internet, two routers, two switches. "Nothing can happen to us," says the architect.
+You follow the two lines with your finger on the plan. They come into the house through **the same hole** in the wall. One excavator is enough.
+```
+
+```guess
+? Which question comes **first** when you plan a network?
+- Which switch is the best one?
++ What must it be able to do, and what may a failure cost?
+- How many cables?
+! Beginners begin with devices. Professionals begin with questions. The devices come at the end, nearly by themselves.
+```
+
+## The basics first
+
+### A network looks like a city
+
+In a city, there are small streets in front of the houses, larger roads that collect the traffic, and a motorway. Nobody builds a garage directly at the motorway.
+
+```scene
+title Three levels
+c router 50,0 "Core" "the motorway" orange
+d1 switch 18,1.1 "Distribution" "main road"
+d2 switch 82,1.1 "Distribution" "main road"
+a1 switch 0,2.3 "Access"
+a2 switch 33,2.3 "Access"
+a3 switch 67,2.3 "Access"
+a4 switch 100,2.3 "Access"
+c -- d1
+c -- d2
+d1 -- a1
+d1 -- a2
+d2 -- a3
+d2 -- a4
+```
+
+- **Access:** here the PCs, phones and access points are plugged in. One on each floor.
+- **Distribution:** collects the floors. Here live the rules: who may talk with whom?
+- **Core:** connects everything, as fast as possible, without thinking much.
+
+In a small house, distribution and core are the same device. This is called a **collapsed core**.
+
+### Look for the one thing
+
+> What happens if exactly **this** thing fails?
+
+Put your finger on every device and every cable of the plan, and ask this question. If the answer is "everything stops", you have found a **single point of failure**.
+
+```scene
+title Find the single point of failure
+i1 internet 0,0 "Line 1"
+i2 internet 0,1.4 "Line 2"
+r1 router 38,0 "Router 1"
+r2 router 38,1.4 "Router 2"
+s switch 72,0.7 "One switch" "here!" red
+p laptop 100,0.7 "All PCs"
+i1 -- r1
+i2 -- r2
+r1 -- s
+r2 -- s
+s -- p
+```
+
+Two lines, two routers, and in the middle one single switch. The money for the rest was spent for nothing.
+
+And do not forget what is not on the plan: the same power socket, the same hole in the wall, the same person who knows the password.
+
+### What does "always" cost?
+
+"It must always work" is not a plan. Always is infinitely expensive. So we count in **nines**:
+
+```bars
+title How long may it be down in a year?
+99 % | 100 | 3.7 days | red
+99.9 % | 24 | 8.8 hours | orange
+99.99 % | 4 | 53 minutes | blue
+99.999 % | 1 | 5 minutes | green
+```
+
+Each further nine costs about ten times as much. So ask Mira: "What does an hour without the shop cost?" With this number, everything else can be decided.
+
+```guess
+? The café with three tables: does it need two of everything?
+- Yes, safety first
++ No. A spare router in the cupboard and a mobile phone as a second line are enough
+! Good design is not the most expensive one. It fits the damage that a failure would cause.
+```
+
+### Leave room
+
+A city plans free plots. You should, too: 20 to 50% free sockets, one empty pipe in the wall, and address blocks with space between them. In concrete, "later" is very expensive.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Network operations](/networking/42-network-operations/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -83,6 +179,21 @@ flowchart TB
 **The boundary of the VLANs** should be small: one or two VLANs per floor, not one VLAN over the whole house.
 
 ### Spine and leaf: the data centre
+
+```scene
+title Each leaf knows each spine. So every way is equally long
+s1 switch 28,0 "Spine 1" "" orange
+s2 switch 72,0 "Spine 2" "" orange
+l1 switch 0,1.4 "Leaf 1"
+l2 switch 50,1.4 "Leaf 2"
+l3 switch 100,1.4 "Leaf 3"
+s1 -- l1
+s1 -- l2
+s1 -- l3
+s2 -- l1
+s2 -- l2
+s2 -- l3
+```
 
 In an office, traffic goes up and down (**north-south**). In a data centre, servers talk mostly to each other (**east-west**). For this, there is **spine-leaf**: Why has this grown so much? One web page today is made by twenty small services on twenty virtual machines, and they all ask each other.
 
@@ -397,3 +508,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Cisco: campus LAN and wireless design guide](https://www.cisco.com/c/en/us/td/docs/solutions/CVD/Campus/cisco-campus-lan-wlan-design-guide.html)
 - [RFC 7938: BGP in large data centres](https://www.rfc-editor.org/rfc/rfc7938)
 - [Google SRE book: availability table](https://sre.google/sre-book/availability-table/)
+
+```next
+You can look at a plan and find the one thing that would stop everything.
+The building stands, everything runs, everybody claps. And now the longest part begins: the next ten years. In them, somebody will ask: "Which cable is this?" And the only person who knew it left the company last spring.
+/networking/42-network-operations/ | Network operations
+```

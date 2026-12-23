@@ -3,10 +3,91 @@ title: NAT
 description: Source NAT, port address translation, port forwarding, the connection table, hairpin NAT, carrier-grade NAT, NAT64, and NAT on Linux and Cisco devices.
 sidebar:
   label: NAT
-  order: 23
+  order: 21
 ---
 
 *Tested on Ubuntu 26.04.1 LTS with nftables 1.1.6 and conntrack-tools 1.4.9. The parts "On Cisco devices" come from the documentation of Cisco. We did not run them.*
+
+```story
+Two guests open the same website at the same second. Both phones have private addresses that do not exist on the internet. For the website, both guests look **exactly the same**: one sender, one address, the Blue Cup.
+And still, each of them gets his own page. The router must know something that the website does not.
+```
+
+```guess
+? What does your router do with a letter from your phone before it goes out?
+- Nothing
++ It crosses out the sender and writes its own address
+- It makes a copy
+! Really. It changes the sender on every single packet. Without this trick, the old addresses would have run out in the 1990s.
+```
+
+## The basics first
+
+### The problem
+
+Your phone has the address `192.168.1.11`. This address is **private**: it exists in millions of homes. So nobody on the internet can send an answer to it. To which of the millions?
+
+Your router has a second address, on the outside, for example `203.0.113.7`. This one exists only once in the world.
+
+### The trick with the book
+
+```scene
+title Two phones, one address outside, and a book in between
+a phone 0,0 "Phone A" "192.168.1.11"
+b phone 0,1.5 "Phone B" "192.168.1.12"
+r router 50,0.75 "Router" "203.0.113.7"
+w server 100,0.75 "Website"
+a -- r
+b -- r
+r -- w
+step Phone A sends: "from 192.168.1.11, port 5000". | a>r "from .11, port 5000" | hi a
+step The router crosses out the sender. It writes: "from **203.0.113.7**, port **40001**". And it notes in its book: "40001 is phone A, port 5000." | r>w "from .7, port 40001" orange | hi r
+step Phone B sends, too. It gets another number: 40002. | b>r>w "from .7, port 40002" purple | hi r
+step An answer comes for port 40001. The router looks into the book: "This is for phone A." | w>r "to .7, port 40001" green ; r>a green | hi a
+step The answer for 40002 goes to phone B. The website has no idea that there are two phones. | w>r "to .7, port 40002" purple ; r>b purple | hi b
+```
+
+This trick is called **NAT**, network address translation. "Translation" is a friendly word for "crossing out and writing something else".
+
+The secret is the **port**. The address outside is the same for everybody, but each conversation gets its own number. So one address is enough for thousands of conversations.
+
+### The book
+
+```boxes
+title The book of the router
+row
+seg inside 192.168.1.11 : 5000 | phone A | blue | 2
+seg outside port 40001 | | orange | 1.2
+row
+seg inside 192.168.1.12 : 5000 | phone B | purple | 2
+seg outside port 40002 | | orange | 1.2
+```
+
+If nobody speaks for a while, the router deletes the line. This is why some programs lose their connection when you do nothing for ten minutes.
+
+### From outside, nobody gets in
+
+A stranger sends something to `203.0.113.7`, port 8443. The router looks into the book. There is no line for it. For whom could it be? It throws it away.
+
+If you **want** that somebody gets in, you write a line into the book by hand, and it stays: "Port 8443 always goes to the camera." You know this from [Home and small office](/networking/09-home-and-office/): **port forwarding**.
+
+```guess
+? Is NAT the same as a firewall?
+- Yes, it keeps strangers out
++ No. It only does not know where strangers' letters belong
+! It is a side effect, not a guard. A guard decides on purpose. So you need a real firewall in addition. In practice, both are in the same box.
+```
+
+### Two directions, two names
+
+```cards
+person | From inside to outside | The **sender** is changed. Source NAT, SNAT. If many share one address: **PAT** or masquerade.
+house | From outside to inside | The **receiver** is changed. Destination NAT, DNAT. This is port forwarding.
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [TCP speed](/networking/19-tcp-performance/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -154,6 +235,13 @@ And two things that everybody forgets: the router must route (`net.ipv4.ip_forwa
 
 ### Hairpin: reachable from outside, but not from inside
 
+```guess
+? The shop page works from everywhere in the world. Only in the café itself, it does not open. The server stands in the café. What is the reason?
+- The café has bad Wi-Fi
++ Inside, people use the outside address, and the answer takes a shortcut that the browser does not expect
+! You write to the company, and Anna answers you directly from the next room, under her own name. You think: "I did not write to any Anna." So you throw the answer away. The picture of the solution is below.
+```
+
 The web server is reachable at 203.0.113.50 from the internet. pc1, in the same network, tries the same address:
 
 ```console
@@ -237,6 +325,19 @@ After that, the "reference number" is unknown. Your open SSH session hangs. That
 **NAT is not a firewall.** It hides, but it does not check. What a program inside has opened is open. In IPv6, there is normally no NAT, and the protection comes from a real firewall that allows nothing from outside.
 
 ### Carrier-grade NAT
+
+```scene
+title Some providers do the trick a second time
+h phone 0,0.5 "Phone" "192.168.1.11"
+r router 34,0.5 "Your router" "100.64.3.9"
+p router 70,0.5 "Provider" "203.0.113.7"
+i internet 100,0.5 "Internet"
+h -- r
+r -- p
+p -- i
+```
+
+With two books on the way, port forwarding on **your** router is not enough. The letter from outside already ends at the provider.
 
 Many providers have no more public addresses for each customer. They do a second NAT in their own network. The customer gets an address from **100.64.0.0/10**, or a private one. This is **CGNAT**. Why an own range? At home, customers already use 10.x, 172.16.x and 192.168.x. An address from these between router and provider could collide.
 
@@ -545,3 +646,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 3022: traditional NAT](https://www.rfc-editor.org/rfc/rfc3022), [RFC 6598: 100.64.0.0/10](https://www.rfc-editor.org/rfc/rfc6598), [RFC 6146: NAT64](https://www.rfc-editor.org/rfc/rfc6146), [RFC 6147: DNS64](https://www.rfc-editor.org/rfc/rfc6147)
 - [nftables wiki: NAT](https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_(NAT)), [Kernel: conntrack sysctls](https://docs.kernel.org/networking/nf_conntrack-sysctl.html)
 - [Cisco: NAT configuration guide](https://www.cisco.com/c/en/us/support/docs/ip/network-address-translation-nat/13772-12.html)
+
+```next
+You know the biggest trick of the internet, and why a stranger cannot simply knock at your camera.
+You can now build a network that works. But "it works" is not "it is fast". Mira pays for a line ten times as fast, and her backup needs exactly as long as before. The provider is not guilty. Who is?
+/networking/19-tcp-performance/ | TCP speed
+```

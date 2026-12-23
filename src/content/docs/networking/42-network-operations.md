@@ -3,10 +3,94 @@ title: Network operations
 description: Documentation and IPAM, server rooms, racks, power and cooling, change and configuration management, life cycle, backups, RPO and RTO, recovery sites and exercises.
 sidebar:
   label: Network operations
-  order: 42
+  order: 41
 ---
 
 *Tested on Ubuntu 26.04.1 LTS where commands are shown. The Cisco parts come from the documentation of Cisco. We did not run them.*
+
+```story
+Friday, 16:45. "It is only a very small change," says a colleague.
+Friday, 16:46. Nobody is laughing any more. "What did you change?" "Only a little." "What was there before?" Silence.
+```
+
+```guess
+? Why do experienced people change nothing on Friday afternoons?
+- Because they want to go home
++ Because nobody is there on Saturday to repair it
+- It is a superstition
+! It is not laziness. It is a question of **who** can help **when** something goes wrong. This page is full of such boring and very valuable habits.
+```
+
+## The basics first
+
+### The aeroplane
+
+Flying is one of the safest ways to travel. Not because pilots are heroes, but because they use **lists**. Even with 20 000 hours of experience, they read the list aloud before each take-off.
+
+A network that runs well is **boring**. That is the highest praise.
+
+### Four habits
+
+```cards
+book | Write it down | Which cable goes where? Who has which address? Which password lies in which safe?
+list | Change with a plan | What, why, when, and **how do I get back**?
+db | Save and practise | Not only make backups. Restore one, from time to time.
+clock | Replace before it breaks | Devices grow old. After some years, there are no more updates.
+```
+
+### How to make a change without fear
+
+```scene
+title The five steps of a calm change
+p list 0,0.5 "Plan" "the way back"
+o person 25,0.5 "Second look" "by others"
+s db 50,0.5 "Save" "the old state"
+c gear 75,0.5 "Change" "and test"
+w book 100,0.5 "Write down" "what is new"
+p -- o
+o -- s
+s -- c
+c -- w
+step Write down what you will do, **and how you get back**. If there is no way back, you are not ready. | | hi p
+step Let somebody else read it. Four eyes see more, and explaining alone finds mistakes. | p>o green | hi o
+step Save the present state. | o>s green | hi s
+step Change **one** thing. Test it. If it does not work within the planned time: go back, without discussion. | s>c orange | hi c
+step Write down what is different now. Otherwise, the drawing lies from today on. | c>w green | hi w
+```
+
+### The drawing on the wall
+
+You need two different drawings, and people always mix them up:
+
+```cards
+cable | Physical | Which cable goes from which socket to which socket? For the person with the screwdriver.
+router | Logical | Which networks exist, and which router connects them? For the person who thinks.
+```
+
+```guess
+? In the cabinet hang 200 cables without labels. How long does it take to find the right one?
+- One minute
++ Longer than it would have taken to label all of them on the day they were installed
+! And always at night, and always when it is urgent. A label costs ten seconds.
+```
+
+### Two numbers for the emergency
+
+If the building burns, Mira must have answered two questions **before**:
+
+```boxes
+title Two questions, two abbreviations
+row
+seg How much data may be lost? | RPO: one day? one hour? | orange
+seg :: disaster :: | | red | 0.8
+seg How long may we be closed? | RTO: one week? four hours? | blue
+```
+
+If only one day of data may be lost, one backup per week is not enough. It is as simple as that.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Automation](/networking/40-automation/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -111,6 +195,13 @@ Devices with 2400 W on this UPS: 2400 / 2700 = 89 % load, almost full. How long 
 - **Water sensor** on the floor. Never under a kitchen or a bathroom.
 
 ### Change management
+
+```guess
+? A change is planned from 22:00 to 23:00. At 22:50, it still does not work, "but I nearly have it". What do you do?
+- Go on, it is nearly finished
++ Go back to the old state
+! "Nearly" is the most expensive word in our job. If going back takes ten minutes, then 22:50 is the last moment. This was decided in the plan, while everybody was awake.
+```
 
 Most failures are made by ourselves: during changes. So a process, no matter how small:
 
@@ -505,3 +596,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Cisco: configuration replace and rollback](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/config-mgmt/configuration/xe-16/config-mgmt-xe-16-book.html)
 - [NetBox documentation](https://netboxlabs.com/docs/netbox/), [Oxidized](https://github.com/ytti/oxidized)
 - [Google SRE book: post-mortem culture](https://sre.google/sre-book/postmortem-culture/)
+
+```next
+You know the boring habits that make a network wonderfully boring.
+But they need time. 80 switches, on each one the same three lines, tonight. You begin with number 1. At number 34, you make a typing mistake, and you do not notice it. There must be a better way.
+/networking/40-automation/ | Automation
+```

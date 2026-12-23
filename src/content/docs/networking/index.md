@@ -6,19 +6,108 @@ sidebar:
   order: 0
 ---
 
-Almost every fault in modern systems passes through a network: a page that does not open, a database that is "slow", a container that cannot find its neighbour. These notes explain how the pieces work, how to look at them, and how to repair them.
+You tap on a phone, and a page from the other side of the world appears. How?
+
+These notes answer this question from the very beginning. You need no knowledge. At the end, you can build, protect and repair the network of a whole company.
+
+```story
+Your friend Mira opens a small café, the Blue Cup. The card reader has no connection, and she calls you.
+You learn together with her. The café gets a second floor, then branches, a web shop, enemies, and a place in the cloud. Every page solves one of her problems.
+```
+
+## Your route
+
+Open a stage and look at the questions. If one of them makes you curious, you are in the right place. When you finish a page, press **Mark this page as done** at its end. Your ticks then appear here. They stay in your own browser and are sent to nobody.
+
+```route
+stage phone | Start from zero | You need no knowledge at all. Six short pages, many pictures
+page /networking/00-1-first-look/ | What happens when you tap? | How does a tap on your phone find one computer among billions?
+page /networking/00-2-bits-and-numbers/ | Everything is a number | A cable knows only on and off. How does a photo fit through it?
+page /networking/00-3-addresses/ | Two addresses for one device | Why is one address not enough?
+page /networking/00-4-how-a-message-travels/ | The journey of one message | What happens in the second after you press Enter?
+page /networking/00-5-first-commands/ | See it with your own eyes | Can you turn your computer into a web server in three seconds?
+page /networking/00-6-words/ | The words, on one page | What do all these abbreviations mean?
+stage cafe | Stage 1: The café opens | One room, one box, the first faults
+page /networking/01-what-is-a-network/ | What is a network? | "The internet is down!" Is it really?
+page /networking/02-layers/ | Layers | Why does your browser not care whether you use a cable or Wi-Fi?
+page /networking/05-cables-and-ports/ | Cables and ports | How can a cable be half broken?
+page /networking/03-ipv4-addresses/ | IPv4 addresses | Why can the laptop print, and the tablet cannot?
+page /networking/06-ethernet-and-arp/ | Ethernet, switches and ARP | Who told the switch which device is where?
+page /networking/07-packet-capture/ | Reading packets | Two companies blame each other. Who is right?
+page /networking/08-wifi/ | Wi-Fi | All bars are full. Why is it so slow?
+page /networking/09-home-and-office/ | Home and small office | Why can nobody look at the camera from outside?
+stage switch | Stage 2: A second floor | Guests, cash desks and office must not meet
+page /networking/04-subnetting/ | Subnetting | How do you cut one network into four, in your head?
+page /networking/10-network-devices/ | Switches and routers | How do you talk to a box that has no screen?
+page /networking/11-vlans/ | VLANs | Can one switch behave like ten?
+page /networking/12-loops-and-bundles/ | Loops and bundles | How can one extra cable kill a whole network?
+page /networking/13-ipv6/ | IPv6 | What do you do when the addresses of the world run out?
+stage router | Stage 3: More branches | Ways through the city, and through the world
+page /networking/14-routing/ | Routing | The question arrives. Why does no answer come back?
+page /networking/15-ospf/ | OSPF | How do routers find a detour in one second?
+page /networking/16-gateway-redundancy/ | Gateway redundancy | Why did the second router not help at all?
+page /networking/17-bgp/ | BGP and the internet | How did Facebook disappear from the internet?
+stage book | Stage 4: The services that everybody needs | Names, addresses, time, mail
+page /networking/18-tcp-and-udp/ | TCP and UDP | Why does a call break up, but a photo never does?
+page /networking/20-dhcp/ | DHCP | How do you ask for an address if you have no address?
+page /networking/21-dns/ | DNS | Who has the list with all names of the internet?
+page /networking/23-nat/ | NAT | How can millions of homes have the same address?
+page /networking/19-tcp-performance/ | TCP speed | Ten times more line, and not one second faster. Why?
+page /networking/22-dns-advanced/ | DNS, own zones and DNSSEC | What if the phone book lies?
+page /networking/24-monitoring/ | Time, logs and monitoring | How does a network call you before the guests do?
+page /networking/25-mail-and-files/ | Mail, files and other services | How could a stranger write a mail in Mira's name?
+stage internet | Stage 5: The web shop | Customers from everywhere
+page /networking/26-http/ | HTTP | What does your browser really say?
+page /networking/27-tls/ | TLS | How do you agree on a secret while everybody listens?
+page /networking/28-certificates/ | Certificates | Why does a shop die on a Sunday at midnight?
+page /networking/29-load-balancing/ | Load balancing | How do you update a server in the middle of the rush?
+stage lock | Stage 6: Locks and guards | The Blue Cup gets enemies
+page /networking/30-firewalls-and-acls/ | Firewalls and ACLs | Why does the order of two lines decide everything?
+page /networking/31-local-attacks/ | Local attacks and 802.1X | What can the guest at table five do?
+page /networking/32-network-defence/ | Network defence | One wrong click: three weeks closed, or one afternoon?
+page /networking/33-wireguard/ | VPN and WireGuard | How do you work safely in a hostile Wi-Fi?
+page /networking/34-ipsec-and-openvpn/ | IPsec and OpenVPN | 14 fields, two companies. Where is the mistake?
+stage cloud | Stage 7: Networks made of software | Containers, clusters, the cloud
+page /networking/35-tunnels-and-overlays/ | Tunnels and overlays | Can you lay a cable that does not exist?
+page /networking/36-container-networking/ | Container networks | "But it runs!" So why can nobody see it?
+page /networking/37-kubernetes-networking/ | Kubernetes networks | How do you find something that moves every hour?
+page /networking/38-cloud-networking/ | Cloud networks | Why does your new server reach nothing?
+stage star | Stage 8: Work like a professional | Plan, run, repair
+page /networking/39-qos-and-multicast/ | QoS and multicast | How do you rescue a call without a faster line?
+page /networking/41-network-design/ | Network design | Where is the one thing that stops everything?
+page /networking/42-network-operations/ | Network operations | Why does nobody change anything on Friday?
+page /networking/40-automation/ | Automation | 80 switches, one coffee. How?
+page /networking/43-troubleshooting/ | Troubleshooting | How do you find any fault with a few questions?
+page /networking/44-one-request/ | One request, packet by packet | Can you tell the whole story now?
+stage list | Exams and reference | Find out how good you are | extra
+page /networking/90-practice-ccna/ | Practice exam: CCNA | 60 questions in six parts
+page /networking/91-practice-network-plus/ | Practice exam: Network+ | 50 questions in five parts
+page /networking/92-practice-a-plus/ | Practice exam: A+ networking | 40 questions on the networking parts
+page /networking/93-practice-subnetting/ | Practice: subnetting | 40 short tasks
+page /networking/98-exam-map/ | Exam map | Which page teaches which subject of the exams?
+page /networking/99-cheat-sheet/ | Cheat sheet | The whole module on one page
+```
 
 ## How to use these notes
 
-The pages go from beginner to expert. **If you have never learned anything about networks, begin with [What is a network?](/networking/01-what-is-a-network/) and read in order.** You need nothing before it. For the labs, you need a small Linux machine. The Linux notes show how to [get a machine for practice](/linux/28-what-is-linux/#get-a-machine-for-practice).
+**If networks are new for you, begin with [What happens when you tap?](/networking/00-1-first-look/) and go on in order.** You need nothing before it. For the labs, you need a small Linux machine. The Linux notes show how to [get a machine for practice](/linux/28-what-is-linux/#get-a-machine-for-practice).
 
-Each page has the same parts:
+Every lesson goes from easy to deep:
 
-1. A comparison from everyday life and a picture.
-2. The details, with real output and an explanation of every field.
-3. A worked example and a lab. The labs build whole networks, with switches and routers, inside one Linux machine.
-4. Exercises and a broken network to repair. The solutions are hidden until you open them.
-5. A quiz that checks your answers, and questions as in a job interview.
+```boxes
+title Every lesson is built like a staircase
+row
+seg Story and puzzle | why do I need this? | orange
+seg The basics first | slowly, with pictures | green
+seg In depth | every detail | blue
+seg Lab | build it, break it | purple
+seg Quiz | did it stay? | gray
+```
+
+- **First visit:** read the story and "The basics first", then go on to the next page if you like. You will be able to follow the whole route.
+- **Second visit:** read "In depth", and build the lab. This part makes you an expert, and it covers the exams.
+- **Guess before you open an answer.** A wrong guess is good: you remember the right answer much better afterwards.
+- **Stop when it is exciting.** Then you will want to come back tomorrow.
 
 Never run a script with the name `break.sh` on a machine that matters. It breaks something on purpose.
 
@@ -40,85 +129,3 @@ Find the lowest layer that is broken, repair it, and then go up.
 | Name | Does the name give the right address? | `dig`, `resolvectl query` |
 | Encryption | Is the certificate valid for this name? | `openssl s_client` |
 | Application | What does the service answer? | `curl -v` |
-
-## Topics
-
-### Basics
-
-| Page | What it covers |
-| --- | --- |
-| [What is a network?](/networking/01-what-is-a-network/) | Start here: devices, addresses, ports, client and server, bandwidth and latency, first commands |
-| [Layers](/networking/02-layers/) | OSI and TCP/IP, how a message is packed and unpacked |
-| [IPv4 addresses](/networking/03-ipv4-addresses/) | Binary numbers, masks, private and special addresses, settings on all systems |
-| [Subnetting](/networking/04-subnetting/) | Dividing networks, a method for the head, planning, summaries, wildcard masks |
-| [Cables and ports](/networking/05-cables-and-ports/) | Copper, fibre, plugs, modules, PoE, duplex, error counters, tools |
-| [Ethernet and ARP](/networking/06-ethernet-and-arp/) | Frames, MAC addresses, how a switch learns, ARP |
-| [Reading packets](/networking/07-packet-capture/) | tcpdump, Wireshark, tshark, filters |
-| [Wi-Fi](/networking/08-wifi/) | Channels, standards, security, roaming, controllers, faults |
-| [Home and small office](/networking/09-home-and-office/) | Ways to the internet, the router box, safe setup, port forwarding, server roles |
-
-### Switching and routing
-
-| Page | What it covers |
-| --- | --- |
-| [Switches and routers](/networking/10-network-devices/) | The command line of network devices, saving, users, AAA, updates, LLDP and CDP |
-| [VLANs](/networking/11-vlans/) | Several networks on one switch, trunks, native VLAN, routing between VLANs |
-| [Loops and bundles](/networking/12-loops-and-bundles/) | Broadcast storms, spanning tree and its protections, LACP |
-| [IPv6](/networking/13-ipv6/) | Addresses, neighbour discovery, SLAAC, DHCPv6, living with IPv4 |
-| [Routing](/networking/14-routing/) | Routing tables, static and floating routes, policy routing, VRF, traceroute |
-| [OSPF](/networking/15-ospf/) | Link state, neighbours, costs, areas, and RIP and EIGRP in short |
-| [Gateway redundancy](/networking/16-gateway-redundancy/) | VRRP, HSRP, tracking, split brain |
-| [BGP and the internet](/networking/17-bgp/) | Autonomous systems, choice of the path, steering, filters, RPKI |
-
-### Transport and services
-
-| Page | What it covers |
-| --- | --- |
-| [TCP and UDP](/networking/18-tcp-and-udp/) | Ports, handshake, repeats, states, refused and timeout, `ss` |
-| [TCP speed](/networking/19-tcp-performance/) | Windows, bandwidth and delay, congestion, bufferbloat, MTU black holes |
-| [DHCP](/networking/20-dhcp/) | The four messages, leases, options, relay, reservations |
-| [DNS](/networking/21-dns/) | Resolvers and authoritative servers, record types, `dig` line by line |
-| [DNS, own zones and DNSSEC](/networking/22-dns-advanced/) | Zone files, transfers, signatures, DoT and DoH, split DNS |
-| [NAT](/networking/23-nat/) | Source and destination NAT, PAT, connection table, hairpin, CGNAT, NAT64 |
-| [Time, logs and monitoring](/networking/24-monitoring/) | NTP, SNMP, syslog, flow data, port mirroring, alarms |
-| [Mail, files and other services](/networking/25-mail-and-files/) | SMTP, SPF, DKIM, DMARC, FTP, TFTP, SMB, LDAP, SIP, the port table |
-
-### Web, security and VPN
-
-| Page | What it covers |
-| --- | --- |
-| [HTTP](/networking/26-http/) | Requests, status codes, headers, caches, HTTP/2 and HTTP/3, reverse proxies, `curl` |
-| [TLS](/networking/27-tls/) | Encryption, the handshake, SNI, versions, finding faults with `openssl` |
-| [Certificates](/networking/28-certificates/) | CAs, chains, an own CA, Let's Encrypt, mTLS, revocation |
-| [Load balancing](/networking/29-load-balancing/) | Layer 4 and 7, algorithms, health checks, sessions, draining, CDN |
-| [Firewalls and ACLs](/networking/30-firewalls-and-acls/) | Zones, screened subnet, nftables on a router, Cisco access lists, wildcard masks |
-| [Local attacks and 802.1X](/networking/31-local-attacks/) | ARP spoofing, port security, DHCP snooping, DAI, RADIUS, TACACS+ |
-| [Network defence](/networking/32-network-defence/) | Risk, scans, DDoS, IDS and IPS, segmentation, zero trust, SASE, laws |
-| [VPN and WireGuard](/networking/33-wireguard/) | Remote access, site-to-site, keys, AllowedIPs, silent faults |
-| [IPsec and OpenVPN](/networking/34-ipsec-and-openvpn/) | IKEv2, ESP, phases, traffic selectors, strongSwan, Cisco, OpenVPN |
-
-### Virtual networks, cloud and operations
-
-| Page | What it covers |
-| --- | --- |
-| [Tunnels and overlays](/networking/35-tunnels-and-overlays/) | GRE, VXLAN, EVPN, MPLS, SD-WAN, MTU in tunnels |
-| [Container networks](/networking/36-container-networking/) | Namespaces, veth, bridges, Docker networks, ports and names |
-| [Kubernetes networks](/networking/37-kubernetes-networking/) | Pods, Services, DNS, Ingress and Gateway, network policies |
-| [Cloud networks](/networking/38-cloud-networking/) | VPC, subnets, gateways, security groups, service models, connections to the company |
-| [QoS and multicast](/networking/39-qos-and-multicast/) | Queues, marking, shaping and policing, voice, IGMP, PIM |
-| [Automation](/networking/40-automation/) | APIs, JSON, YAML, SDN, Ansible, Terraform, Git, AI helpers |
-| [Network design](/networking/41-network-design/) | Topologies, tiers, spine and leaf, redundancy, planning an office |
-| [Network operations](/networking/42-network-operations/) | Documentation, racks, power, changes, life cycle, recovery |
-| [Troubleshooting](/networking/43-troubleshooting/) | The seven steps, tools on every system, symptom tables, a final lab with twelve faults |
-| [One request, packet by packet](/networking/44-one-request/) | Everything together: what happens when you open a website |
-
-### Exams and reference
-
-| Page | What it covers |
-| --- | --- |
-| [Practice exam: CCNA](/networking/90-practice-ccna/) | 60 questions in six parts |
-| [Practice exam: Network+](/networking/91-practice-network-plus/) | 50 questions in five parts |
-| [Practice exam: A+ networking](/networking/92-practice-a-plus/) | 40 questions on the networking parts |
-| [Practice: subnetting](/networking/93-practice-subnetting/) | 40 short tasks |
-| [Exam map](/networking/98-exam-map/) | Which page teaches which subject of the exams |
-| [Cheat sheet](/networking/99-cheat-sheet/) | The whole module on one page |

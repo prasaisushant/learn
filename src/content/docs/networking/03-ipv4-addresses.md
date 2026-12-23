@@ -3,10 +3,122 @@ title: IPv4 addresses
 description: What the numbers mean, how the mask divides them, which addresses are special, and how to set an address on Linux, Windows and macOS.
 sidebar:
   label: IPv4 addresses
-  order: 3
+  order: 4
 ---
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0. The Windows, macOS and Cisco commands come from the documentation of their makers and were not run by us.*
+
+```story
+Mira bought a second printer and typed the address in by hand. Now a strange thing happens: her laptop can print on it, and the tablet at the counter cannot. Same Wi-Fi, same printer, same café.
+She typed one number wrong. Not the address. The small number **behind** it.
+```
+
+```guess
+? Which of these can never be an IP address?
+- 10.0.0.1
+- 192.168.200.200
++ 192.168.1.300
+! Each part is one byte: eight switches, and all of them together are 255. There is no switch left for 300.
+```
+
+## The basics first
+
+### Read an address like a postal address
+
+You know this already from [Two addresses for one device](/networking/00-3-addresses/): an address has a **street** and a **house number**.
+
+```boxes
+title 192.168.1.11/24
+row
+seg 192 | street | orange
+seg 168 | street | orange
+seg 1 | street | orange
+seg 11 | house | purple
+```
+
+The number `/24` says how long the street part is. It counts **bits**. Each of the four numbers has 8 bits. So:
+
+```boxes
+title The three easy sizes. Learn only these today
+row /8: one number is the street
+seg 10 | street | orange
+seg 1 | house | purple
+seg 2 | house | purple
+seg 3 | house | purple
+row /16: two numbers are the street
+seg 172 | street | orange
+seg 16 | street | orange
+seg 5 | house | purple
+seg 9 | house | purple
+row /24: three numbers are the street
+seg 192 | street | orange
+seg 168 | street | orange
+seg 1 | street | orange
+seg 11 | house | purple
+```
+
+The shorter the street part, the **more houses** fit into the street. A `/24` has room for 254 devices, and a `/16` for more than 65 000.
+
+### The same thing in another dress: the mask
+
+Many settings do not ask for `/24`. They ask for a **subnet mask**. It is the same information, written as four numbers:
+
+| Short | Mask | In words |
+| --- | --- | --- |
+| `/8` | `255.0.0.0` | The first number is the street |
+| `/16` | `255.255.0.0` | The first two |
+| `/24` | `255.255.255.0` | The first three |
+
+Do you see the pattern? **255 stands above the street, and 0 stands above the house.** 255 means "all eight switches on", so "all eight bits belong to the street".
+
+### What you type into a device
+
+Every device in the world needs the same four values. Here is the laptop at the counter:
+
+```cards
+house | Address | `192.168.1.11` Each device has its own.
+cable | Mask | `255.255.255.0` The same for everybody in the street.
+router | Gateway | `192.168.1.1` The router. It must be **in the same street**.
+book | DNS server | `192.168.1.1` The phone book. At home, often the router does this, too.
+```
+
+```guess
+? Two devices got the same address by mistake. What happens?
+- Both work, only slower
++ Messages reach once the one and once the other. Both work badly
+- The router repairs it
+! Two houses with the same number: the postman cannot know which one is meant. This is called an **address conflict**.
+```
+
+### Two addresses that you must not give away
+
+In each street, two house numbers have a special meaning. In `192.168.1.0/24`:
+
+- The **first** one, `192.168.1.0`, is the name of the street itself.
+- The **last** one, `192.168.1.255`, means "to everybody in the street", the **broadcast** address.
+
+So 256 numbers exist, and 254 are free for devices: 1 to 254.
+
+### Now solve Mira's riddle
+
+```scene
+title The new printer has the address 192.168.1.200, but somebody typed the mask 255.255.255.128
+l laptop 5,0 "Laptop" "192.168.1.150"
+t tablet 5,1.3 "Tablet" "192.168.1.20"
+p printer 95,0.65 "New printer" "192.168.1.200"
+l -- p
+t -x p
+step The laptop and the tablet have the right mask. For them, the printer lives in their street. Both can send to it. | l>p ; t>p | hi l,t
+step But the printer must **answer**. With its wrong mask, it believes that its street has only the houses 129 to 254. | | hi p
+step The laptop is house 150. "This one is in my street." The answer arrives. | p>l "answer" green | hi l
+step The tablet is house 20. "Not in my street!" The printer looks for a gateway instead. The answer never arrives. | p>t "?" red | hi t
+```
+
+One wrong number, and the fault looks like magic: it works for some and not for others. Now you know that it is not magic. How a mask such as `255.255.255.128` cuts a street in the middle comes later, on the page about [subnetting](/networking/04-subnetting/).
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Ethernet, switches and ARP](/networking/06-ethernet-and-arp/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -58,6 +170,12 @@ An IPv4 address has 32 bits. Nobody can read 32 ones and zeros, so we cut them i
 Why does it end at 255? Because 8 bits have 2 × 2 × 2 × 2 × 2 × 2 × 2 × 2 = 256 combinations, and we begin with 0. So `192.168.1.300` cannot exist.
 
 ### Binary numbers, slowly
+
+Press the switches until it feels easy. This little tool gives you a new task each time:
+
+```try
+binary
+```
 
 You need this only for numbers from 0 to 255, and there is a simple table for it. In our normal system, the places are worth 100, 10, 1. In the binary system, each place is worth **double** the one to its right:
 
@@ -136,6 +254,12 @@ The rule: with `h` host bits, there are **2ʰ − 2** usable addresses. The page
 
 ### The most important decision: direct, or to the gateway?
 
+Try it first with your own numbers. Change the size from 24 to 16, and watch the second address suddenly become a neighbour:
+
+```try
+street
+```
+
 Before a host sends a packet, it asks: "Is the destination in my network?"
 
 ```mermaid
@@ -162,6 +286,21 @@ Look at the third box: the host uses **its own** mask for the foreign address. I
 **The gateway must be in your own network.** Otherwise the host would need a gateway to reach its gateway. Linux refuses such a setting with `Nexthop has invalid gateway`.
 
 ### Private and public addresses
+
+```scene
+title The same private addresses in a million homes
+a house 0,0 "Your home" "192.168.1.x"
+b cafe 0,1.2 "Blue Cup" "192.168.1.x"
+r1 router 40,0 "Router" "203.0.113.7"
+r2 router 40,1.2 "Router" "203.0.113.99"
+i internet 95,0.6 "Internet"
+a -- r1
+b -- r2
+r1 -- i
+r2 -- i
+```
+
+Inside, everybody may use the same private addresses. Outside, each router has an address that exists only once in the world.
 
 There are only about 4.3 billion IPv4 addresses, and there are more devices than that. So some ranges may be used by everybody **inside** their own network. They were defined in RFC 1918:
 
@@ -603,3 +742,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 1918: private addresses](https://www.rfc-editor.org/rfc/rfc1918), [RFC 3927: link-local](https://www.rfc-editor.org/rfc/rfc3927), [RFC 6598: 100.64.0.0/10](https://www.rfc-editor.org/rfc/rfc6598), [RFC 5737: documentation](https://www.rfc-editor.org/rfc/rfc5737)
 - [IANA: special-purpose addresses](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml)
 - Microsoft: [`ipconfig`](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ipconfig), [`New-NetIPAddress`](https://learn.microsoft.com/en-us/powershell/module/nettcpip/new-netipaddress)
+
+```next
+You can read an address, a mask and a gateway, and you solved a fault that looks like magic.
+The laptop knows now: "The printer is in my street." But the switch has never heard of IP addresses. It only knows MAC addresses. So who tells the laptop the MAC address of the printer? It does something surprising: it shouts through the whole network.
+/networking/06-ethernet-and-arp/ | Ethernet, switches and ARP
+```

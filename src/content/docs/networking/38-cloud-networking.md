@@ -8,6 +8,97 @@ sidebar:
 
 *The examples use the names of AWS, with those of Azure and Google beside them. They come from the documentation of the providers. We did not run them, because they need a paid account.*
 
+```story
+You press a button on a web page. Forty seconds later, a server runs, in a building that you have never seen. No cable, no screw, no cellar.
+It has an address. It has electricity. And it does not reach anything. "Is it broken?" asks Mira. "No," you say. "It is a room without a door. I have to **build** the door first."
+```
+
+```guess
+? A company stored a list with millions of customers in the cloud, and everybody in the world could read it. Whose mistake is it usually?
+- The cloud provider's
++ The company's own. It left the door open
+! The provider guards the building. **You** guard your doors. This is called **shared responsibility**, and forgetting it has cost many companies their good name.
+```
+
+## The basics first
+
+### A rented floor
+
+"The cloud" is somebody else's data centre. You rent a piece of it, and you pay for the time. Your piece is separated from all others. It is called a **VPC**, virtual private cloud: a network that belongs only to you.
+
+```scene
+title Everything in it is an old friend with a new name
+i internet 50,0 "Internet"
+g router 50,1 "Internet gateway" "the front door"
+a server 10,2 "Web server" "public subnet" green
+b db 90,2 "Database" "private subnet" red
+i -- g
+g -- a
+g -x b
+```
+
+| In the cloud | You know it as |
+| --- | --- |
+| VPC | Your own network |
+| Subnet | A piece of it, a street |
+| Internet gateway | The door to the internet |
+| Route table | The signs of the router |
+| Security group | The doorman, with memory |
+| NAT gateway | Out yes, in no: like your router at home |
+
+There is hardly anything new. **The whole module so far was the preparation for this.**
+
+### Public or private?
+
+There is no switch with the label "public". A subnet is public if there is **a sign to the internet gateway** in its route table. That is all.
+
+```scene
+title Three questions for "my server does not reach the internet"
+s server 0,0.6 "Server"
+r list 33,0.6 "Route table" "a sign to the door?"
+f firewall 67,0.6 "Security group" "allowed?"
+i internet 100,0.6 "Internet"
+s -- r
+r -- f
+f -- i
+step **1.** Is there a sign: "0.0.0.0/0 to the internet gateway"? | s>r "way out?" | hi r
+step **2.** Does the server have a public address? With a private one, nobody can answer. | | hi s
+step **3.** Does the security group allow it? | r>f "may I?" orange | hi f
+step Three times yes: it works. | f>i "hello, world" green | hi i
+```
+
+```guess
+? The database should fetch updates from the internet, but nobody may reach it from outside. What do you build?
+- An internet gateway and a public address
++ A NAT gateway
+! Out yes, in no. It is the same trick as at home, only rented.
+```
+
+### Two buildings, not one
+
+A data centre can burn down. So the provider has several buildings in each region, some kilometres apart. Such a building (or a small group of buildings) is an **availability zone**. If your shop stands in two of them, it survives a fire.
+
+```boxes
+title One region, two zones, your shop in both
+row Region
+seg Zone A: web 1, database | a building | blue
+seg Zone B: web 2, copy of the database | another building | green
+```
+
+### Who does what?
+
+```cards
+house | IaaS: rent a machine | You take care of the system, the updates and the program
+gear | PaaS: rent a platform | You bring only your program
+laptop | SaaS: rent the finished thing | You only use it, like web mail
+```
+
+The further to the right, the less work, and the less you can decide yourself.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [QoS and multicast](/networking/39-qos-and-multicast/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 In the cloud there are no cables, no switches and no racks for you. You click, and thirty seconds later there is a network. That is the good part. The bad part: one wrong click, and the database is public. Or the machine has internet, but nobody can reach it, and there is no cable that you could check.
@@ -159,6 +250,19 @@ No addresses. A new application machine gets `sg-app` and is allowed at once. In
 
 ### Connect networks
 
+```scene
+title With three networks, direct lines are fine. With thirty, you need a centre
+h router 50,0.8 "Transit gateway" "the crossing"
+a cloud 0,0 "VPC 1"
+b cloud 0,1.6 "VPC 2"
+c cloud 100,0 "VPC 3"
+d office 100,1.6 "Head office" "over VPN"
+a -- h
+b -- h
+c -- h
+d -- h
+```
+
 | Way | Is like | Remember |
 | --- | --- | --- |
 | **Peering** | A cable between two VPCs | **Not transitive:** A-B and B-C does not mean A-C. No overlapping ranges. Routes on both sides |
@@ -256,8 +360,6 @@ A `resource` has a type and a name, by which the others refer to it (`aws_vpc.sh
 ### What it costs
 
 Traffic **in** is usually free. **Out to the internet, between regions and between zones costs money.** NAT gateways cost per hour and per GB. Public IPv4 addresses cost, too. A chatty application over three zones can have a surprising bill.
-
-
 
 ## Worked example
 
@@ -499,3 +601,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [AWS: VPC user guide](https://docs.aws.amazon.com/vpc/latest/userguide/what-is-amazon-vpc.html), [flow log records](https://docs.aws.amazon.com/vpc/latest/userguide/flow-log-records.html)
 - [Azure: virtual network](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-overview), [Google Cloud: VPC](https://cloud.google.com/vpc/docs/vpc)
 - [NIST SP 800-145: definition of cloud computing](https://csrc.nist.gov/pubs/sp/800/145/final)
+
+```next
+You know that the cloud is made of old friends, and which three questions repair nearly everything.
+Saturday evening, everything runs: the shop, the backup, 60 guests on the Wi-Fi. And in the middle of it, an important phone call that sounds like a robot under water. The line is not even full. But the voice must stand in a queue, behind 4000 packets of the backup.
+/networking/39-qos-and-multicast/ | QoS and multicast
+```

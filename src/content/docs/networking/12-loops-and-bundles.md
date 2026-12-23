@@ -8,6 +8,101 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0 (bridge with classic spanning tree, bonding driver). The parts "On Cisco devices" come from the documentation of Cisco. We did not run them.*
 
+```story
+16:02. Mira plugs in a second cable between the two switches, "for safety".
+16:02 and twenty seconds. No phone, no cash desk, no Wi-Fi. All lamps of both switches blink at the same time, very fast.
+She pulls the cable out. Everything works again. What was that?
+```
+
+```guess
+? How many "Who has this address?" shouts are needed to bring down a network with a circle in it?
+- About a million
+- A thousand
++ One
+! One single shout runs in the circle for ever and is copied at every switch. After some seconds, millions of copies fill all cables.
+```
+
+## The basics first
+
+### Why a circle is deadly
+
+You remember two things about switches:
+
+1. A shout (broadcast) goes out of **all** sockets except the one where it came in.
+2. A switch does **not** remember which shouts it has already seen.
+
+Now build a circle:
+
+```scene
+title Follow one single shout
+p laptop 0,1.2 "Laptop"
+a switch 35,1.2 "Switch A"
+b switch 85,0.2 "Switch B"
+c switch 85,2.1 "Switch C"
+p -- a
+a -- b
+b -- c
+c -- a
+step The laptop shouts once: "Who has .20?" | p>a "who has .20?" | hi a
+step Switch A sends it out of all other sockets: to B **and** to C. | a>b orange ; a>c orange | hi b,c
+step B sends it to C. C sends it to B. Nobody notices that this is the same shout. | b>c red ; c>b red | hi b,c
+step Both arrive at A again. For A, these are two new shouts. It sends them out again, and also back to the laptop. | b>a red ; c>a red ; a>p red | hi a
+step This never ends. It is called a **broadcast storm**. The cables are full, the switches are busy, and no normal message gets through. | a>b red ; a>c red ; b>c red ; c>b red | hi a,b,c
+```
+
+With a packet that travels over routers, this cannot happen for ever. It carries a counter (TTL) that ends at 0. **A frame on layer 2 has no such counter.** It is immortal.
+
+### The solution: close one door
+
+You want the second cable, because it helps when the first one breaks. But as long as nothing is broken, it must **sleep**.
+
+```scene
+title Spanning tree: the circle is cut at one place, automatically
+a switch 5,0.9 "Switch A" "the boss (root)" orange
+b switch 85,0 "Switch B"
+c switch 85,1.8 "Switch C"
+a -- b
+a -- c
+b -x c "sleeps"
+step The switches talk to each other every two seconds. They choose a boss: the **root**. | a>b "hello" orange ; a>c "hello" orange | hi a
+step Each one looks for its best way to the root. The cable that nobody needs for this is put to sleep. The circle is open now. | | hi b,c
+step The cable from A to C breaks. The switches notice it and **wake up** the sleeping one. | a>b green ; b>c green | hi c
+```
+
+This is done by the **spanning tree protocol**, STP. "Tree", because a tree has branches and never a circle. On most managed switches, it is already switched on. On cheap ones without settings, it does not exist. There, one wrong cable is enough.
+
+```guess
+? With spanning tree, you have two cables of 1 Gbit/s between two switches. How much can you use?
+- 2 Gbit/s
++ 1 Gbit/s, the other one sleeps
+- 0.5 Gbit/s
+! It sleeps until it is needed. Safe, but a pity about the money. There is a way to use both.
+```
+
+### Use both cables: a bundle
+
+If two cables run between the **same two** switches, you can tie them together. For the switches, they are then **one** thick cable. One cable cannot form a circle with itself.
+
+```scene
+title Two cables become one: a bundle
+a switch 10,0.5 "Switch A"
+b switch 90,0.5 "Switch B"
+a == b "bundle: 2 x 1 Gbit/s"
+a>b "half of the talks" blue
+b>a "other half" green
+```
+
+- If one cable breaks, the other one carries on. Nobody notices.
+- Different conversations use different cables. But **one** conversation always stays on one cable. So a single download does not get faster. Ten people together do.
+
+There are many names for a bundle: **LAG**, port channel, EtherChannel, bond, team. The language in which both sides agree on it is **LACP**.
+
+**The important rule:** set up the bundle on **both** sides first, and then plug in the second cable. Not the other way round. Now you know what happened to Mira at 16:02.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [IPv6](/networking/13-ipv6/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 On a Friday, an intern finds a loose network cable under a desk. The intern is helpful and plugs it into the wall. Now both ends of the cable are in the wall. Ten seconds later, the whole company is offline: all phones, all PCs, all printers. All lamps on the switches blink at the same time.
@@ -68,6 +163,14 @@ From one frame came 32 891, on a slow virtual machine. Real switches make millio
 **Step by step in a larger network:** (1) Go to the switch with a **console cable**, because SSH no longer works. (2) `show interfaces`: which ports have a very high input rate, nearly all broadcasts? `show logging`: messages with `MACFLAP` name two ports between which an address jumps. (3) Follow these ports from switch to switch, and switch off one at a time. (4) When it is calm: connect one after the other again, and look at `show spanning-tree` after each one.
 
 ### How spanning tree decides
+
+```guess
+? Nobody has set up anything. Which switch becomes the boss?
+- The fastest one
++ The one with the smallest number, and that is often the **oldest** device
+- The newest one
+! If the priority is equal on all, the smallest MAC address wins. Old devices often have small ones. So the slowest box in the cellar can become the centre of the whole network, if nobody decides it.
+```
 
 The classic is **STP**, IEEE 802.1D. The switches send small messages every 2 seconds: **BPDU** (bridge protocol data unit). Each has a **bridge ID**: priority (2 bytes) plus MAC address. **Smaller is better**, everywhere.
 
@@ -665,3 +768,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [IEEE 802.1Q (contains RSTP and MSTP)](https://standards.ieee.org/ieee/802.1Q/10323/), [IEEE 802.1AX](https://standards.ieee.org/ieee/802.1AX/6768/)
 - [Linux bonding documentation](https://docs.kernel.org/networking/bonding.html), [`bridge(8)`](https://man7.org/linux/man-pages/man8/bridge.8.html)
 - [Cisco: understanding Rapid Spanning Tree](https://www.cisco.com/c/en/us/support/docs/lan-switching/spanning-tree-protocol/24062-146.html)
+
+```next
+You know why a circle kills a network, and how to have two cables without danger.
+Mira's network is solid now. But a letter from the provider lies on the table: "We give you a new address." It has letters in it and is as long as a phone number from space. Why? Because the world has run out of the old ones.
+/networking/13-ipv6/ | IPv6
+```

@@ -8,6 +8,103 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with iproute2 6.19, curl 8.18.0 and nginx 1.28.3. The parts for Windows, macOS and Cisco come from the documentation of the makers. We did not run them.*
 
+```story
+9:12. "Nothing works!" Three people stand around you. One says: "It is the firewall." The second one: "Restart everything!" The third one: "Yesterday, it was all right."
+You do not touch anything. You ask a question. And then another one. After four questions, you walk to a cabinet and plug in a cable.
+"How did you know that?" You did not know it. You **excluded** everything else.
+```
+
+```guess
+? I think of a number between 1 and 1000. You may ask only yes-or-no questions. How many do you need, at the very most?
+- About 500
+- 100
++ 10
+! "Is it larger than 500?" Each good question cuts the rest in half. Troubleshooting is the same game: do not guess the fault. **Halve the world.**
+```
+
+## The basics first
+
+### Not guessing, but halving
+
+A web page does not open. There are perhaps ten stations between the person and the server. A beginner tries one thing after the other. You ask in the **middle**:
+
+```scene
+title Halve the way
+a laptop 0,0.5 "PC"
+b switch 25,0.5 "Switch"
+c router 50,0.5 "Router"
+d internet 75,0.5 "Internet"
+e server 100,0.5 "Website"
+a -- b
+b -- c
+c -- d
+d -- e
+step First question, in the middle: does the **router** answer? | a>b>c "ping" | hi c
+step **Yes.** So the PC, the cable and the switch are fine. You never have to think about them again. | c>b>a "yes" green | hi a,b,c
+step Next question, in the middle of the **rest**: does something on the internet answer? | a>b>c>d "ping" | hi d
+step **No.** So the fault lies between the router and the internet. Two questions, and only one place is left. | c>d "here!" red | hi c
+```
+
+### The seven steps
+
+All professionals work in about the same order. The exams ask for it, too:
+
+```boxes
+title From the call to the diary
+row
+seg 1 Ask | what exactly? since when? who? | blue
+row
+seg 2 Suspect | what could it be? the simple things first | purple
+row
+seg 3 Test | am I right? if not: back to 2 | purple
+row
+seg 4 Plan | what do I change, and what could go wrong? | orange
+row
+seg 5 Do it | one change, not three | orange
+row
+seg 6 Check | does **everything** work again? | green
+row
+seg 7 Write down | for the next time | green
+```
+
+Beginners jump from 1 directly to 5. This is why they need three hours.
+
+### Five questions that are worth more than any tool
+
+1. **What exactly** do you see? ("Nothing works" is not an answer. Which program, which message?)
+2. **Since when?** 
+3. **What has changed** shortly before? (The answer is always "nothing". Ask again.)
+4. **Who else** has it? Only you, the floor, everybody?
+5. **What still works?**
+
+```guess
+? One person cannot print. Ten others in the same room can. What have you already excluded?
++ The printer, the switch and the network, at least for the most part
+- Nothing
+! If others can do it, everything that they share is fine. So look only at what this **one** person has alone: the PC, the cable, the settings.
+```
+
+### Let the answer point the way
+
+```cards
+question | Silence, timeout | Something swallows it: a firewall, a missing way, a dead device
+no | Refused | The computer is there, but the program is not
+book | Name not found | The phone book, DNS
+person | 403, 401 | You are at the right place, but you may not
+gear | 500, 502 | The server itself has a problem
+clock | Slow | Loss, distance, or a busy server
+```
+
+### The two rules
+
+> **1. Change only one thing at a time.** Otherwise, you do not know what helped.
+>
+> **2. If a change did not help, undo it.** Otherwise, you soon have two faults.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [One request, packet by packet](/networking/44-one-request/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 It is Monday, 9:05. "The internet is broken." One engineer restarts the router, changes the DNS server, unplugs a cable and reinstalls a driver. After an hour it works, and nobody knows why. On Tuesday it is broken again.
@@ -355,6 +452,13 @@ Without a **baseline** (how is it on a normal day?), you cannot say whether 40 m
 
 ### Read mtr correctly
 
+```guess
+? In the list of all routers on the way, number 4 shows 60% loss. All after it show 0%. Is router 4 broken?
+- Yes, clearly
++ No. The packets **pass** it without loss. It only does not like to answer itself
+! If it really lost 60%, all stations behind it would have to show it, too. This is one of the most frequent wrong conclusions in the whole subject.
+```
+
 ```console
 $ mtr -n -r -c 3 192.0.2.80
                       Loss%   Snt   Last   Avg  Best  Wrst StDev
@@ -634,3 +738,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Microsoft: Windows commands](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/windows-commands)
 - [Cisco: troubleshoot switch port and interface problems](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-6500-series-switches/12027-53.html)
 - `man mtr`, `man ping`, `man ethtool`, `man nc`
+
+```next
+You halve the world instead of guessing, and you know the seven steps.
+One last page. Do you remember the very first one? You tapped on a video, and it played. At that time, it was magic. Now go through this one second again, packet by packet. You will be surprised how much of it you **know**.
+/networking/44-one-request/ | One request, packet by packet
+```

@@ -8,6 +8,91 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with kernel 7.0 and wireguard-tools 1.0.20250521.*
 
+```story
+Mira sits at the pool, on the Wi-Fi called "FREE", and opens the bookkeeping. It lies on a server in the café, behind a router that lets nobody in.
+Somebody in the hotel watches the network. He sees that Mira sends **something** to **somewhere**. That is all he will ever learn.
+```
+
+```guess
+? What does a VPN do with your data?
+- It makes you invisible
++ It puts each packet into a locked box and sends it to a place that you trust
+- It makes the internet faster
+! There are many wrong advertisements about this. You will see exactly what a VPN can do, and what it cannot.
+```
+
+## The basics first
+
+### A tunnel through a hostile world
+
+**VPN** means virtual private network. You want to be in the café, but you are far away. So you build a tunnel. What goes in at one end comes out at the other end, and nobody in between can look in.
+
+```scene
+title A letter inside a locked box
+m laptop 0,0.6 "Mira" "hotel"
+h ap 28,0.6 "Hotel Wi-Fi" "hostile" red
+i internet 52,0.6 "Internet"
+r router 76,0.6 "Café router" "end of tunnel"
+s server 100,0.6 "Books" "10.5.0.10"
+m .. h
+h -- i
+i -- r
+r -- s
+step Mira's laptop writes a normal packet: "To 10.5.0.10". Such a private address would never arrive over the internet. | | hi m
+step So it puts the packet into a **locked box**. On the box stands: "To the router of the café". | | hi m
+step The hotel and the internet see only the box. They pass it on, like any other one. | m>h>i>r "locked box" purple | hi h,i
+step The router opens the box with its key. Inside is the normal packet. It passes it on. | r>s "to 10.5.0.10" green | hi r
+step The answer comes back the same way: into the box, through the tunnel, out of the box. | s>r>i>h>m "locked box" purple | hi m
+```
+
+### Two kinds
+
+```cards
+person | One person to a network | You at home or in a hotel, into the company. **Remote access.**
+office | Network to network | Two branches. The computers notice nothing. The routers build the tunnel. **Site-to-site.**
+```
+
+### Keys instead of passwords
+
+**WireGuard** is a modern VPN. It is so small that the whole configuration fits on a napkin. Each side has a pair of keys, as you know them from [TLS](/networking/27-tls/): one public and one private.
+
+```scene
+title Exchange the public halves. That is the whole registration
+a laptop 5,0.5 "Mira" "keeps her private key"
+b router 95,0.5 "Café" "keeps its private key"
+a -- b
+a>b "my public key" blue
+b>a "my public key" green
+```
+
+After that, both know each other. There is no user name, no password and no login page.
+
+### The most important line
+
+In the configuration of each side stands: "**These addresses live at the other end of the tunnel.**" In WireGuard, it is called `AllowedIPs`.
+
+On Mira's laptop stands: `10.5.0.0/24` lives in the café. So:
+
+- She opens the books at `10.5.0.10`. This belongs to it: **into the tunnel**.
+- She opens a news page. This does not belong to it: normally over the hotel Wi-Fi.
+
+```guess
+? Mira writes `0.0.0.0/0` in this line, so "all addresses". What happens to the news page?
+- It does not open any more
++ It goes through the tunnel, too, and leaves from the café
+! "Everything lives at the other end." For the news page, Mira now seems to be sitting in the café. This is a **full tunnel**. The other kind is a **split tunnel**.
+```
+
+### Strangely silent
+
+WireGuard has one property that confuses beginners. If something is wrong, for example a wrong key, it says **nothing at all**. No error, no "wrong password". This is on purpose: a thief who knocks shall not even learn that somebody lives here.
+
+For you, it means: do not wait for an error message. Look whether a **handshake** has taken place. If yes, the keys and the way are fine. You will find it below.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [IPsec and OpenVPN](/networking/34-ipsec-and-openvpn/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 You sit in a café and need a file from the office. The office uses private addresses, which nobody can reach from the internet. And the wireless of the café belongs to a stranger. A **VPN** solves both: it lays a private, encrypted cable through the public network.
@@ -131,6 +216,17 @@ PersistentKeepalive = 25
 Start and stop: `sudo wg-quick up wg0`, `sudo wg-quick down wg0`. At every boot: `sudo systemctl enable --now wg-quick@wg0`. Further useful lines: `DNS = 10.5.0.53` (use this DNS server while the tunnel is up), `MTU = 1380`, `PostUp = COMMAND`.
 
 ### AllowedIPs: one line, two jobs
+
+```scene
+title One line, two jobs
+o parcel 0,0.5 "Packet out" "to 10.5.0.10"
+w lock 50,0.5 "AllowedIPs" "10.5.0.0/24"
+t parcel 100,0.5 "Packet in" "from 10.5.0.10"
+o -- w
+w -- t
+o>w "into which tunnel?" blue
+t>w "may this sender?" orange
+```
 
 This is the most important line of WireGuard, and the name says only half of it.
 
@@ -472,3 +568,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - [WireGuard: quick start](https://www.wireguard.com/quickstart/), [protocol](https://www.wireguard.com/protocol/), [whitepaper](https://www.wireguard.com/papers/wireguard.pdf)
 - `man wg`, `man wg-quick`
+
+```next
+You can build a tunnel through any hostile network and say what really goes through it.
+Mira's largest supplier wants a connection, too. "Of course with IPsec," writes his administrator, and sends a table with 14 fields: DH group 14, PFS, ESP, lifetime... You swallow. After the next page, you will fill it in within five minutes.
+/networking/34-ipsec-and-openvpn/ | IPsec and OpenVPN
+```

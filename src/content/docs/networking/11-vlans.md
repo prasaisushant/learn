@@ -8,6 +8,95 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, iproute2. The parts "On Cisco devices" come from the documentation of Cisco. We did not run them.*
 
+```story
+A guest sits in the Blue Cup, opens his laptop and says: "Funny. I can see your cash desk in my network."
+Mira turns pale. Guests and cash desks hang on the same switch. "Do I need a second switch?" You shake your head and type six short lines.
+```
+
+```guess
+? Can one switch behave as if it were several switches that do not know each other?
++ Yes. Nearly every managed switch can do it
+- No, for each network you need a separate box
+! It is only a matter of settings. Not one cable has to be moved.
+```
+
+## The basics first
+
+### The problem: one switch, one street
+
+All devices on a normal switch live in one street. They hear each other's shouts, and everybody can knock at every door. For guests and cash desks, this is not what you want.
+
+You could buy a second switch. Then there are two separate streets. But for ten groups you would need ten switches, in every room.
+
+### The idea: paint the sockets
+
+Take **one** switch and paint its sockets in colours. The rule: **blue talks only with blue, and green only with green.**
+
+```scene
+title One switch, two colours. It behaves like two switches
+g1 laptop 0,0 "Guest" "" blue
+g2 phone 0,1.2 "Guest" "" blue
+s switch 50,0.6 "One switch"
+k1 box 100,0 "Cash desk" "" green
+k2 box 100,1.2 "Cash desk" "" green
+g1 -- s
+g2 -- s
+s -- k1
+s -- k2
+step A guest shouts: "Is anybody here?" The switch sends it only out of the **blue** sockets. | g1>s "hello?" blue ; s>g2 blue | hi g2
+step A cash desk shouts. Only the **green** sockets hear it. | k1>s "hello?" green ; s>k2 green | hi k2
+step What if a guest types in the address of a cash desk? The switch has no way from blue to green. Nothing arrives. | g1>s "cash desk?" red | hi s
+```
+
+Such a colour is a **VLAN**: virtual LAN. "Virtual" means: it behaves like an own network, without own boxes. Because a switch does not know colours, each VLAN has a **number**: 10 for guests, 20 for cash desks.
+
+### Two switches, one cable
+
+Now the Blue Cup has two floors, and a switch on each. Guests sit on both floors. Do you need one cable for blue and one for green between them?
+
+No. One cable is enough, if everything on it wears a **sticker** with its colour:
+
+```scene
+title The sticker is needed only on the cable between the switches
+a laptop 0,0.5 "Guest" "ground floor" blue
+s1 switch 33,0.5 "Switch 1"
+s2 switch 67,0.5 "Switch 2"
+b phone 100,0.5 "Guest" "first floor" blue
+a -- s1
+s1 == s2
+s2 -- b
+step The laptop sends a normal message. It knows nothing about colours. | a>s1 "hello" | hi a
+step Switch 1 knows: this socket is blue. Before the message goes onto the common cable, it gets a **sticker**: 10. | s1>s2 "[10] hello" purple | hi s1
+step Switch 2 reads the sticker, takes it off, and gives the message only to blue sockets. | s2>b "hello" | hi s2
+step The phone gets a normal message. It never sees the sticker. | | hi b
+```
+
+There are three words for this, and that is nearly the whole vocabulary of this page:
+
+```cards
+laptop | Access port | A socket with **one** colour, for a normal device. No stickers.
+cable | Trunk | The cable between two switches. It carries **all** colours, with stickers.
+list | Tag | The sticker: a number from 1 to 4094 on the message.
+```
+
+### And if two colours must talk?
+
+The office wants to look at the cameras. Office and cameras are different VLANs, so they are **different streets**. And who connects different streets? **The router.** It gets a foot in each street, and it can decide: office to cameras yes, guests to cameras no.
+
+```guess
+? Guests are in VLAN 10, and cash desks in VLAN 20. A guest and a cash desk want to exchange data. What does the message need to pass?
+- Only the switch
++ A router (or a switch that can route)
+- A longer cable
+! VLANs are separate networks, as if they were in two houses. This is exactly why they protect.
+```
+
+And one rule that makes everything tidy: **one VLAN is one street.** Each VLAN gets its own block of addresses, for example one of the four pieces that you cut on the page before.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Loops and bundles](/networking/12-loops-and-bundles/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 A hotel has one switch in the cellar. On it are the PCs of the reception, the cash desk, the cameras and the Wi-Fi of the guests. A guest starts a scanning program and finds the cash desk. Nobody attacked anything: in one switch, everybody sees everybody.
@@ -72,6 +161,16 @@ Each VLAN is an **own broadcast domain**. A switch with VLANs keeps the MAC tabl
 | No encryption | Whoever can read the trunk sees everything |
 
 ### The tag
+
+```boxes
+title Where the sticker sits: four more bytes in the frame
+row
+seg For (MAC) | 6 bytes | orange | 1.4
+seg From (MAC) | 6 bytes | green | 1.4
+seg Tag | 4 bytes, VLAN number | purple | 1.2
+seg Type | 2 | gray | 0.6
+seg Content | | gray | 2
+```
 
 The standard is **IEEE 802.1Q** ("dot one Q"). The sticker is four bytes in the Ethernet header, between the source address and the type:
 
@@ -149,6 +248,19 @@ sudo bridge -n sw1 vlan add vid 20 dev trunk
 `vlan_filtering 1` switches the function on. `vlan_default_pvid 0` means: new ports are in no VLAN at all (the normal value is 1). `vlan add` adds a VLAN to a port, `vlan del` removes it. `vid` is the number.
 
 ### Between VLANs: the router
+
+```scene
+title Router on a stick: one cable, one foot in each VLAN
+g laptop 0,0 "Guest" "VLAN 10" blue
+o laptop 0,1.2 "Office" "VLAN 20" green
+s switch 45,0.6 "Switch"
+r router 95,0.6 "Router" "10.1 and 20.1"
+g -- s
+o -- s
+s == r "trunk"
+step The message leaves the office with the sticker 20. | o>s>r "[20]" green | hi r
+step The router asks its rules: may the office talk with the guests? Then the **same cable** carries it back with the sticker 10. | r>s>g "[10]" blue | hi g
+```
 
 staff1 (10.0.10.11) wants to reach guest1 (10.0.20.11). These are two networks, so the packet goes to the **gateway**. Who is the gateway?
 
@@ -632,3 +744,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`bridge(8)`](https://man7.org/linux/man-pages/man8/bridge.8.html), [`ip-link(8)`](https://man7.org/linux/man-pages/man8/ip-link.8.html)
 - [Cisco: understanding and configuring VLANs](https://www.cisco.com/c/en/us/support/docs/lan-switching/vlan/10023-3.html)
 - [RFC 5517: private VLANs](https://www.rfc-editor.org/rfc/rfc5517)
+
+```next
+You can cut one switch into many networks and carry all of them over one cable.
+Mira is careful now. "One cable between the floors? If somebody pulls it out, the first floor is dead. I will plug in a second one." It sounds clever. Twenty seconds later, the whole company is offline.
+/networking/12-loops-and-bundles/ | Loops and bundles
+```

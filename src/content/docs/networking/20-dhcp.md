@@ -3,10 +3,90 @@ title: DHCP
 description: How computers get their address, the four messages, options, relays, reservations, several servers, faults, and DHCP on Cisco devices.
 sidebar:
   label: DHCP
-  order: 20
+  order: 19
 ---
 
 *Tested on Ubuntu 26.04.1 LTS with dnsmasq 2.92 and udhcpc 1.37.0. The parts "On Cisco devices" and "On Windows" come from the documentation of the makers. We did not run them.*
+
+```story
+Monday, 8:30. The first twenty people in the office work happily. Everybody who comes later has no network. "It is unfair," says the last one, "I only came five minutes late."
+You look at his laptop. The address begins with 169.254. You smile: "The hotel is full."
+```
+
+```guess
+? Your phone enters a new network. It has no address, and it does not know anybody. How does it ask for an address?
+- It cannot. You have to type one in
++ It shouts to everybody: "I am new, can anybody give me an address?"
+- It takes the address from home
+! A shout to everybody needs no address of a receiver. As the sender, it simply writes 0.0.0.0: "I do not have one yet."
+```
+
+## The basics first
+
+### Like at the reception of a hotel
+
+You come into a hotel. You do not choose any free room yourself. You go to the reception and ask. You get a room for a certain time, and somebody writes it down, so that nobody else gets the same room.
+
+The reception in a network is the **DHCP server**. At home, it lives in your router.
+
+```scene
+title Four short sentences, and the phone has everything it needs
+p phone 5,0.5 "Phone" "no address"
+s book 95,0.5 "DHCP server" "the reception"
+p -- s
+step **D**iscover: "Is there a reception here?" The phone shouts it to everybody. | p>s "I need an address!" orange | hi p
+step **O**ffer: "You can have 192.168.1.57." | s>p "how about .57?" green | hi s
+step **R**equest: "Yes, I would like .57." It shouts this, too, so that a second reception would know that it was not chosen. | p>s "I take .57" orange | hi p
+step **A**cknowledge: "It is yours for 24 hours. The gateway is .1, and the phone book is .1, too." | s>p ".57 for 24 h, gateway, DNS" green | hi s
+step Now the phone can do everything. You only saw "Connected". | | hi p
+```
+
+The first letters make a word: **DORA**. Everybody remembers it like this.
+
+### What is on the note
+
+The phone gets much more than an address. It gets the **four settings** that every device needs:
+
+```cards
+house | Address | 192.168.1.57
+cable | Mask | 255.255.255.0
+router | Gateway | 192.168.1.1
+book | DNS server | 192.168.1.1
+```
+
+This is why a single wrong entry on the DHCP server can break **all** devices at once. If it gives out a wrong gateway, everybody has a wrong gateway.
+
+### The room is only rented
+
+The address is not a gift. It is rented for some time, the **lease**. After half of the time, your phone asks politely: "May I stay longer?" Normally, the answer is yes, and you never notice it.
+
+If a guest leaves, the room becomes free when the time is over. So a café with many guests should use a **short** time, for example one or two hours. Otherwise, the rooms are "taken" by people who went home long ago.
+
+### Why the last ones had nothing
+
+```scene
+title The hotel has 20 rooms, and guest number 21 arrives
+p laptop 5,0.5 "Laptop 21"
+s book 95,0.5 "DHCP server" "0 rooms free"
+p -- s
+step "I need an address!" The reception is there, but all rooms are taken. | p>s "I need an address!" orange | hi s
+step No answer. The laptop asks again and again. | p>s "please?" orange | hi p
+step In the end, it gives itself an emergency address: **169.254.x.x**. With it, it cannot get out. | | hi p
+```
+
+> **If an address begins with 169.254, the device asked for an address and got no answer.** Remember this number. It saves you hours.
+
+```guess
+? The printer should always have the same address, so that everybody finds it. But you do not want to type settings into the printer. What do you do?
+- Give it an endless lease and hope
++ Tell the DHCP server: "This MAC address always gets .20"
+- Buy a second printer
+! This is a **reservation**. The regular guest always gets the same room. Everything is managed in one place.
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [DNS](/networking/21-dns/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -240,6 +320,18 @@ Bigger programs: **Kea** from ISC (follower of the old ISC DHCP, which is no lon
 
 ### The relay: DHCP over routers
 
+```scene
+title The shout ends at the router. So the router carries it on
+p laptop 0,0.5 "PC" "branch"
+r router 48,0.5 "Router" "relay"
+s book 100,0.5 "DHCP server" "head office"
+p -- r
+r -- s
+step The PC shouts. A router does not pass on shouts. Normally, it would end here. | p>r "I need an address!" orange | hi r
+step But as a **relay**, the router writes a normal letter to the server: "Somebody in the branch network needs an address." | r>s "one for 10.1.0.x" | hi s
+step The answer comes back the same way. | s>r>p "10.1.0.145" green | hi p
+```
+
 A broadcast ends at the router. So without help, you would need a DHCP server in every VLAN. The help is the **relay** on the router:
 
 1. It hears the Discover in its network.
@@ -268,6 +360,13 @@ One DHCP server is a single point of failure. The possibilities:
 In the relay, you enter both servers. The client takes the first offer.
 
 ### Rogue servers and DHCP starvation
+
+```guess
+? Somebody brings a small Wi-Fi router from home and plugs it into the company network, "for better reception". What can happen?
+- Nothing, it is only a router
++ It gives out addresses, too, and half of the office gets a wrong gateway
+! Two receptions in one hotel, and one belongs to a stranger. The faster one wins. This is one of the most frequent "mysterious" faults in offices.
+```
 
 DHCP has no password. The first answer wins. So **any** device can play DHCP server:
 
@@ -604,3 +703,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 2131: DHCP](https://www.rfc-editor.org/rfc/rfc2131), [RFC 2132: options](https://www.rfc-editor.org/rfc/rfc2132), [RFC 8415: DHCPv6](https://www.rfc-editor.org/rfc/rfc8415)
 - [dnsmasq manual](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html), [Kea documentation](https://kea.readthedocs.io/)
 - [Cisco: DHCP configuration guide](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/ipaddr_dhcp/configuration/15-mt/dhcp-15-mt-book.html)
+
+```next
+You know the four sentences of DHCP, and you recognise 169.254 at first sight.
+On the note of the reception stood also the address of the phone book. You use it hundreds of times a day. But who writes this book? It has hundreds of millions of names, and it is **not stored anywhere** as a whole. And still, every question is answered in a blink.
+/networking/21-dns/ | DNS
+```

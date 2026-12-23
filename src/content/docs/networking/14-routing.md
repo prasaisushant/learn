@@ -8,6 +8,108 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, iproute2, traceroute 2.1, mtr. The router table comes from FRRouting 10.5.1. The parts "On Cisco devices" come from the documentation of Cisco. We did not run them.*
 
+```story
+The second branch opens. The office must reach the cash desks over there. You connect the two routers with a line. You try a ping from the office. Nothing.
+On the other side, a colleague watches the packets. "They all arrive here," he says. "Every one of them." So why do you see no answer?
+```
+
+```guess
+? The question arrives, and the answer does not come back. What is the most frequent reason?
+- The cable works only in one direction
++ The other router does not know the way **back**
+- Ping is switched off
+! Everybody plans the way there. Many forget the way back. The other router got the question, wants to answer, and thinks: "Where is this address? I have no sign for it."
+```
+
+## The basics first
+
+### A router is a crossing with signs
+
+You drive to another city without a map. At each crossing, you look for a sign with the name of the city. You take that road. At the next crossing, you look again. You never know the whole way, and you arrive anyway.
+
+A packet travels like this. Each router has a list of signs, the **routing table**:
+
+```scene
+title The routing table of the router in the Blue Cup, as signs
+r router 50,0.8 "Router"
+a cafe 0,0.8 "Café" "192.168.1.0/24"
+b office 100,0 "Branch 2" "192.168.2.0/24"
+c internet 100,1.6 "Everything else" "default"
+r -- a "directly here"
+r -- b
+r -- c
+```
+
+Read it as sentences:
+
+- "To 192.168.1.x: this street is directly at my door."
+- "To 192.168.2.x: give it to the router of branch 2."
+- "**Everything else**: give it to the provider."
+
+"Everything else" is the **default route**. You know it already from your own computer. There, it was the default gateway. It is the same idea.
+
+### One sign has three parts
+
+```boxes
+title 192.168.2.0/24 via 10.0.0.2 dev wan
+row
+seg 192.168.2.0/24 | for which street? | orange | 2
+seg via 10.0.0.2 | to which next router? | blue | 1.5
+seg dev wan | through which socket? | green | 1
+```
+
+The router names only the **next** router, not the whole way. This next router is called the **next hop**.
+
+### If two signs fit
+
+A packet goes to `192.168.2.50`. Two signs fit: "192.168.2.0/24" and "everything else". Which one wins?
+
+**The more exact one.** If one sign says "Garden Street" and the other one "all other places", you follow Garden Street. In numbers: the **larger number after the `/`** wins, because it describes a smaller area.
+
+```guess
+? The signs are 10.0.0.0/8 (left), 10.1.0.0/16 (right) and default (straight on). A packet goes to 10.1.2.3. Which way?
+- Left
++ Right
+- Straight on
+! All three fit. /16 is the most exact one. This rule has the name **longest prefix match**, and every router in the world works like this.
+```
+
+### Now solve the riddle of the second branch
+
+```scene
+title The question arrives. The answer has no sign
+o laptop 0,0.6 "Office" "192.168.1.11"
+r1 router 34,0.6 "Router 1"
+r2 router 67,0.6 "Router 2"
+k box 100,0.6 "Cash desk" "192.168.2.20"
+o -- r1
+r1 -- r2
+r2 -- k
+step Router 1 has a sign for 192.168.2.0/24. The question finds its way. | o>r1>r2>k "are you there?" | hi k
+step The cash desk answers. Its street ends at router 2, so the answer goes there. | k>r2 "yes, I am" green | hi r2
+step Router 2 looks for a sign to 192.168.1.0/24. **There is none.** It throws the answer away. | | hi r2
+step You add the missing sign: "192.168.1.0/24: to router 1". | | hi r2
+step Now it works in both directions. | o>r1>r2>k "are you there?" ; k>r2>r1>o "yes, I am" green | hi o,k
+```
+
+> **Every conversation needs two ways: there and back.** Write this sentence on a piece of paper and hang it over your desk.
+
+### Who puts up the signs?
+
+```cards
+house | Nobody | Streets directly at the router. It knows them as soon as the socket has an address.
+person | You | You type them in: **static routes**. Good for a few signs.
+router | The routers themselves | They tell each other what they know: **dynamic routing**. Necessary for many signs. The next page is about this.
+```
+
+### See the way
+
+`traceroute` shows every crossing on the way, one line for each router. It uses a clever trick: it sends packets that may only live for one crossing, then two, then three. Each router at which a packet dies sends a message back, and so betrays itself.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [OSPF](/networking/15-ospf/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 A company has two lines to its branch office, "for safety". One day a digger cuts the first line. The router of the headquarters changes to the second one within a second. And still nothing works, for three hours. The packets **reach** the branch, but the router there sends the answers into the cut line.
@@ -92,6 +194,18 @@ $ on r1 ip route get 10.2.0.10
 "To 10.2.0.10 I would go over 10.0.12.2." `uid 0` is the user who asked, `cache` a leftover from old kernels. **This is the best command for all routing questions.**
 
 ### Which route wins?
+
+```boxes
+title A packet to 10.1.2.3. The longest one that fits wins
+row
+seg 10.1.2.0/24 | fits, most exact: this one | green
+row
+seg 10.1.0.0/16 | fits, too | gray
+row
+seg 10.0.0.0/8 | fits, too | gray
+row
+seg 0.0.0.0/0 (default) | always fits, last choice | gray
+```
 
 **Rule 1: the most exact one wins (longest prefix match).** Always, whatever the metric is.
 
@@ -294,6 +408,20 @@ sudo ip -n r1 link set to-r3 master red
 The port `to-r3` now belongs to the VRF `red`. Its route disappears from the normal table, and is in `ip route show vrf red`. Test inside with `ip vrf exec red ping ...`. The management network of a router is often in its own VRF. On Cisco: `vrf definition RED`, `address-family ipv4`, and on the port `vrf forwarding RED` (this **deletes the address of the port**, so type it again), then `show ip route vrf RED`, `ping vrf RED 10.0.0.1`. A static route inside: `ip route vrf RED 0.0.0.0 0.0.0.0 10.9.1.254`.
 
 ### Follow the way: traceroute and mtr
+
+```scene
+title How traceroute makes the routers betray themselves
+a laptop 0,0.5 "You"
+r1 router 34,0.5 "Router 1"
+r2 router 67,0.5 "Router 2"
+s server 100,0.5 "Server"
+a -- r1
+r1 -- r2
+r2 -- s
+step A packet with the life counter (TTL) **1**. Router 1 makes 0 of it, throws it away, and reports: "It died here." So you know router 1. | a>r1 "TTL 1" ; r1>a "died here" red | hi r1
+step The next one gets TTL **2**. It dies at router 2. | a>r1>r2 "TTL 2" ; r2>r1>a "died here" red | hi r2
+step With TTL **3**, it arrives at the server. Now you have the whole way. | a>r1>r2>s "TTL 3" ; s>r2>r1>a "arrived" green | hi s
+```
 
 `traceroute` uses the TTL as a trick. It sends a packet with TTL 1. The first router throws it away and complains: "time exceeded". So we know its address. Then TTL 2, and so on.
 
@@ -656,3 +784,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 1812: requirements for IPv4 routers](https://www.rfc-editor.org/rfc/rfc1812), [RFC 792: ICMP](https://www.rfc-editor.org/rfc/rfc792)
 - [Cisco: administrative distance](https://www.cisco.com/c/en/us/support/docs/ip/border-gateway-protocol-bgp/15986-admin-distance.html)
 - [`traceroute(8)`](https://man7.org/linux/man-pages/man8/traceroute.8.html), [`mtr(8)`](https://manpages.ubuntu.com/manpages/noble/man8/mtr.8.html)
+
+```next
+You can read a routing table, choose the right sign, and you never forget the way back.
+Three branches are easy. But with twenty branches and fifty lines, you would type hundreds of signs. And when an excavator cuts a line at night, who changes them all? The routers can do it themselves, in about a second. They only have to talk to each other.
+/networking/15-ospf/ | OSPF
+```

@@ -8,6 +8,80 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with chrony 4.8, Net-SNMP 5.9.4, rsyslog 8.2512, softflowd 1.1.1 and nfdump 1.7.6. The parts "On Cisco devices" come from the documentation of Cisco. We did not run them.*
 
+```story
+Mira: "Since when has it been slow?" You: "I do not know." Mira: "Was it like this last week?" You: "I do not know." Mira: "Who uses so much?" You: "..."
+On this day, you decide that the network must learn to speak.
+```
+
+```guess
+? Two servers write a diary. In one, the login happened at 14:03. In the other one, the theft happened at 13:58. Did the thief log in **after** the theft?
+- Yes, strange
++ Perhaps one of the clocks is wrong
+! Without the same time everywhere, every diary is worthless. This is why this page about monitoring begins with something boring: clocks.
+```
+
+## The basics first
+
+### Four ways to watch a network
+
+```cards
+clock | The same time | All clocks agree. Otherwise, you cannot compare anything. (NTP)
+chart | Values | "How full is the line?" Asked every minute, drawn as a curve. (SNMP)
+book | Diary | "14:52 port 7 lost its connection." One line for each event. (syslog)
+list | Visitor list | Who talked with whom, how long, how much? (flows)
+```
+
+Each one answers another question. A curve shows **that** something happened. The diary shows **what**. The visitor list shows **who**.
+
+```guess
+? The line has been full since 9 o'clock. You want to know **which computer** is guilty. Where do you look?
+- In the curve
+- In the diary
++ In the visitor list
+! The curve knows only the sum. The visitor list knows each conversation: from whom, to whom, how much.
+```
+
+### Asking, or being called
+
+```scene
+title Two ways to learn that something is wrong
+m chart 5,0.5 "Monitoring"
+s switch 95,0.5 "Switch"
+m -- s
+step **Asking.** Every minute: "How are you?" "Fine." Good for curves. | m>s "how are you?" ; s>m "fine, 40 % full" green | hi m
+step Between two questions, you know nothing. If something happens after one second, you learn it after a minute. | | hi m
+step **Being called.** The device calls by itself: "My fan has failed!" At once. This is a **trap**. | s>m "fan failed!" red | hi s
+step But: a device without electricity cannot call. So you need **both**. | m>s "how are you?" orange | hi s
+```
+
+### What is normal?
+
+A curve alone says little. Is 60% full bad? If it has been 60% for a year: no. If it was 5% yesterday: yes!
+
+So you must know the normal state. This is called the **baseline**. Record it **while everything is fine**. On the day of the fault, it is too late.
+
+```boxes
+title The same value, two meanings
+row Every day the same
+seg 60 % | 60 % | green
+seg 60 % | 60 % | green
+seg 60 % | today: normal | green
+row Suddenly different
+seg 5 % | 5 % | green
+seg 5 % | 5 % | green
+seg 60 % | today: look at it! | red
+```
+
+### The art of the alarm
+
+If your phone rings fifty times each night, you will switch it off. And then the one real alarm comes. So:
+
+> **An alarm is allowed to wake you only if you must do something now.** Everything else can wait in a list until the morning.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Mail, files and other services](/networking/25-mail-and-files/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 "The network was slow yesterday at three." Without monitoring, you can only shrug. With monitoring, you open a graph: from 14:55 to 15:20, the line to the provider was full. The flow data say: one computer uploaded 40 GB to a file service. The log says: at 14:52, somebody logged in there. All three fit together, **because all clocks show the same time**.
@@ -136,6 +210,15 @@ Set devices to **UTC** where possible. Otherwise, one hour appears twice in the 
 
 ### Values: SNMP
 
+```scene
+title SNMP: every value has a number, like a drawer in a huge cabinet
+m chart 5,0.5 "Monitoring"
+s router 95,0.5 "Router" "the agent"
+m -- s
+m>s "drawer 1.3.6.1.2.1.1.3?" blue
+s>m "running for 42 days" green
+```
+
 **SNMP** (Simple Network Management Protocol) asks a device for numbers: traffic, errors, temperature, CPU. Almost everything with a network port can do it, even printers and power supplies.
 
 | Word | Meaning |
@@ -240,6 +323,16 @@ Three pairs of number and value: running time, kind of the trap (…5.3 = linkDo
 New devices can do more: **streaming telemetry** (gNMI). The device sends values itself, every second. You also hear of **APIs** (REST): more in [Automation](/networking/40-automation/). Why is this better than asking often? With SNMP the server must ask for **each value**, and each question costs the device work. With telemetry, the device sends only what was ordered. And with an **API**, the monitoring can work with other systems: at an alarm, it calls the ticket system (**webhook**) and opens a ticket by itself.
 
 ### Messages: syslog
+
+```bars
+title The eight levels of the diary. A small number is a large problem
+0 emergency | 100 | unusable | red
+1 alert, 2 critical | 85 | act now | red
+3 error | 65 | broken | orange
+4 warning | 50 | soon | orange
+5 notice, 6 info | 30 | good to know | blue
+7 debug | 10 | for programmers | gray
+```
 
 Every device writes messages: "interface down", "login failed". On the device, they disappear with the next restart. So send them to a central server: **syslog**, classic UDP **514**, better TCP with TLS on **6514**.
 
@@ -715,3 +808,9 @@ Syslog: 0 emergency, 1 alert, 2 critical, 3 error, 4 warning, 5 notification, 6 
 - [RFC 5905: NTP](https://www.rfc-editor.org/rfc/rfc5905), [RFC 8915: NTS](https://www.rfc-editor.org/rfc/rfc8915), [RFC 5424: syslog](https://www.rfc-editor.org/rfc/rfc5424), [RFC 3411: SNMP](https://www.rfc-editor.org/rfc/rfc3411), [RFC 7011: IPFIX](https://www.rfc-editor.org/rfc/rfc7011)
 - [chrony documentation](https://chrony-project.org/documentation.html), [Net-SNMP](http://www.net-snmp.org/docs/man/), [nfdump](https://github.com/phaag/nfdump)
 - [Cisco: system message logging](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/esm/configuration/15-mt/esm-15-mt-book.html)
+
+```next
+Your network speaks now: with curves, with a diary, and with alarms that you can trust.
+On Monday, something else lies in Mira's mailbox: a mail from Mira. She never wrote it. It asks the bookkeeper to transfer 9000 euros. How can a stranger send mail **in her name**? It is frighteningly easy.
+/networking/25-mail-and-files/ | Mail, files and other services
+```

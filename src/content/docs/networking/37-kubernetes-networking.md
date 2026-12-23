@@ -8,6 +8,90 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with k3s v1.37.4 (Kubernetes 1.37), one node, Flannel and kube-proxy in iptables mode.*
 
+```story
+You delete a running part of the shop. On purpose. In the middle of the day. Mira screams.
+Three seconds later, a new one is there, on another server, with another address. No customer has noticed anything. "How do the others know where it lives now?" "They do not know it," you say. "They do not have to."
+```
+
+```guess
+? You call a company and dial "Sales". Do you need to know which employee is working today?
+- Yes, his name and his own number
++ No. The number of the department stays, and the people behind it change
+! This one sentence is the whole secret of Kubernetes networks. The rest is how it is built.
+```
+
+## The basics first
+
+### Who is who
+
+**Kubernetes** is a program that spreads containers over many servers and takes care of them. If one dies, it starts a new one.
+
+```cards
+server | Node | One of the servers
+box | Pod | The smallest unit: one container (sometimes a few that belong together) with **its own address**
+person | Service | A fixed address and a fixed name for a group of pods. The "department"
+router | Ingress, Gateway | The reception for visitors from outside
+```
+
+### Pods come and go, the Service stays
+
+```scene
+title The shop calls a name, and not a person
+s box 0,0.8 "Shop" "pod"
+v balancer 45,0.8 "Service database" "10.43.0.50, fixed" 
+a box 95,0 "Pod A" "10.42.1.7"
+b box 95,1.6 "Pod B" "10.42.2.9"
+s -- v
+v -- a
+v -- b
+step The shop asks for "database". The phone book of the cluster gives the address of the **Service**: 10.43.0.50. It never changes. | s>v "database, please" | hi v
+step The Service has a list of the living pods. It chooses one of them. | v>a green | hi a
+step Pod A dies. It disappears from the list. | | hi b
+step The next question goes to pod B. The shop noticed nothing. | s>v>b "database, please" green | hi b
+step A new pod with a **new** address appears. It joins the list by itself. | v>a green | hi a
+```
+
+Do you recognise it? It is a **load balancer** with a health check. Only that the list writes itself.
+
+### Three simple rules
+
+1. Every pod has its own address.
+2. Every pod can reach every other pod, on whatever server, **without NAT**.
+3. What you call is not the pod, but the Service.
+
+How do packets get from one server to another? Often in a box: a tunnel, like in [the page about overlays](/networking/35-tunnels-and-overlays/). You see, all your knowledge comes back here.
+
+### From outside to inside
+
+```scene
+title The way of a customer into the cluster
+u person 0,0.5 "Customer"
+g router 34,0.5 "Gateway" "reads the name"
+s balancer 67,0.5 "Service" "shop"
+p box 100,0.5 "Pod"
+u -- g
+g -- s
+s -- p
+step A customer opens shop.bluecup.example. | u>g "shop, please" | hi g
+step The reception reads the name and knows the right department. | g>s "for: shop" orange | hi s
+step The Service chooses a healthy pod. | s>p green | hi p
+```
+
+```guess
+? The Service exists, the pods are running, and still you get no answer. The list of the Service is **empty**. What is a likely reason?
+- The cable
++ The label on the pods does not fit to what the Service is looking for
+! A Service finds its people by a **label**, for example `app=shop`. One typing mistake, and the department has no employees. Look at this list first: it saves you half an hour.
+```
+
+### Everybody may talk with everybody?
+
+At the beginning, yes. This is practical and dangerous. With **network policies**, you write a list for the doorman between the pods: "Only the shop may talk to the database."
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Cloud networks](/networking/38-cloud-networking/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 In Kubernetes, containers come and go all the time. Every new one has a new address. A shop with 40 services would have to update its address book every minute. Kubernetes has an answer: a **Service**, a fixed name and a fixed address in front of changing containers.
@@ -315,6 +399,16 @@ The whole way from outside: DNS, load balancer, node, gateway pod, pod of the ap
 
 ### NetworkPolicy: the firewall between pods
 
+```scene
+title Only the shop may go to the database
+s box 0,0 "Shop" "app=shop" green
+x box 0,1.4 "Something else" "app=test" red
+d db 95,0.7 "Database"
+s -- d
+x -x d
+s>d "allowed" green
+```
+
 By default, **everybody may talk to everybody**, over all namespaces. A NetworkPolicy changes this:
 
 ```yaml
@@ -568,3 +662,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Kubernetes: Services](https://kubernetes.io/docs/concepts/services-networking/service/), [DNS](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/), [network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
 - [Debug Services](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/), [Gateway API](https://gateway-api.sigs.k8s.io/)
 - [k3s: networking](https://docs.k3s.io/networking), [Flannel](https://github.com/flannel-io/flannel)
+
+```next
+You know why a pod may die at any time without anybody noticing it.
+You look at the invoice for the twenty servers in the cellar: electricity, cooling, a broken disk each month. "What if we did not have to own any of this?" asks Mira. You can rent a whole data centre, by the minute. But the first question of every beginner there is: "Why can my server not reach the internet?"
+/networking/38-cloud-networking/ | Cloud networks
+```

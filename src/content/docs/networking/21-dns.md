@@ -3,10 +3,104 @@ title: DNS
 description: How names become addresses, the tree of name servers, resolvers and caches, record types, dig line by line, and finding faults.
 sidebar:
   label: DNS
-  order: 21
+  order: 20
 ---
 
 *Tested on Ubuntu 26.04.1 LTS with BIND 9.20.24 (dig, named) and unbound 1.24.2. The parts "On Cisco devices" and "On Windows" come from the documentation of the makers. We did not run them.*
+
+```story
+"The internet is broken," says Mira for the third time this month. You do not even stand up. "Type 1.1.1.1 into the browser," you say. A page appears.
+"So it is **not** broken?" No. Only the phone book is. In companies, there is a saying about this: "It cannot be DNS. There is no way that it is DNS. It was DNS."
+```
+
+```guess
+? There are hundreds of millions of names on the internet. Where is the list with all of them?
+- On a very large computer in the USA
+- In your router
++ Nowhere. Nobody has the whole list
+! Everybody has only a small part, and knows whom to ask for the rest. You will see how three questions are enough to find any name in the world.
+```
+
+## The basics first
+
+### Read a name from right to left
+
+We read `www.shop.com` from left to right. The computer reads it **from right to left**, like a postal address: first the country, then the city, then the person.
+
+```boxes
+title A name has parts, separated by dots. The most important one is on the right
+row
+seg www | the server | blue
+seg shop | the owner | green
+seg com | the big family | orange
+seg . | the root (invisible) | gray | 0.6
+```
+
+At the very end stands an invisible dot. It is the beginning of everything, the **root**.
+
+### Three questions find every name
+
+Your laptop does not search itself. It asks one helper, the **resolver**. At home, your provider usually has one. The resolver does the running:
+
+```scene
+title How the resolver finds www.shop.com
+l laptop 0,0.9 "Laptop"
+r person 38,0.9 "Resolver" "the helper"
+a book 95,0 "Root" "knows .com"
+b book 95,1 ".com" "knows shop.com"
+c book 95,2 "shop.com" "knows www"
+l -- r
+r -- a
+r -- b
+r -- c
+step The laptop asks the helper: "Number of www.shop.com?" | l>r "www.shop.com?" | hi r
+step The helper asks the **root**. "I do not know it. But I know who is responsible for **.com**." | r>a orange ; a>r "ask .com" green | hi a
+step It asks **.com**. "I do not know it. But I know who is responsible for **shop.com**." | r>b orange ; b>r "ask shop.com" green | hi b
+step It asks **shop.com**. "Yes! www is 203.0.113.10." | r>c orange ; c>r "203.0.113.10" green | hi c
+step The helper gives the answer to the laptop **and writes it down** for the next one who asks. | r>l "203.0.113.10" green | hi r
+```
+
+So nobody needs to know everything. Each one knows only the **next** one. Do you recognise it? The routers with their signs work in the same way.
+
+### The note and its date: TTL
+
+The helper keeps the answer on a note, so that it does not have to run again. This is the **cache**. On each note is written how long it is valid, for example 300 seconds. This time is called **TTL**, time to live.
+
+This explains a riddle that everybody meets once: you change the address of your website, and **some** people still see the old page for hours. They have an old note. Nothing is broken. You must wait until the note is too old.
+
+```guess
+? You will move your website to a new server on Friday. What do you do on Wednesday?
+- Nothing, DNS is fast
++ Make the TTL very short, for example 60 seconds
+- Switch off the old server
+! Then on Friday, all notes in the world are at most one minute old. A small preparation that makes a move silent.
+```
+
+### Different kinds of entries
+
+The book has different kinds of lines. These are enough for the beginning:
+
+| Kind | Says | Example |
+| --- | --- | --- |
+| **A** | name to IPv4 address | `www` is `203.0.113.10` |
+| **AAAA** | name to IPv6 address | `www` is `2001:db8::10` |
+| **CNAME** | "see over there": another name | `shop` is the same as `www` |
+| **MX** | who takes the **mail** | mail for shop.com goes to `mail` |
+| **TXT** | any text, often as a proof | "this domain belongs to me" |
+
+### Ask yourself
+
+`dig` is the tool for questions to the phone book. With `+short`, it gives only the answer:
+
+```bash
+dig +short www.example.com
+```
+
+If you get numbers, the phone book works. If there is nothing or an error, you have found the problem.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [NAT](/networking/23-nat/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -76,6 +170,11 @@ The responsibility for a part of the tree is a **zone**. The owner of `example.`
 Names may contain letters, digits and `-`. Upper and lower case make no difference. At most 63 characters between two dots, 253 in total.
 
 ### Two completely different kinds of DNS servers
+
+```cards
+person | The resolver runs | It knows nothing itself. It asks others for you and keeps notes. Examples: `1.1.1.1`, `8.8.8.8`, or the one of your provider.
+book | The authoritative server knows | It has the **original** for a few names, for example for shop.com. It never runs. It only answers for its own names.
+```
 
 | | **Recursive resolver** | **Authoritative server** |
 | --- | --- | --- |
@@ -251,6 +350,16 @@ ns1.shop.example. admin.shop.example. 2026122301 3600 600 1209600 60
 | 60 | How long "does not exist" may be remembered (negative cache) |
 
 ### TTL and moving house
+
+```boxes
+title How to move without anybody noticing
+row
+seg Wednesday | TTL down to 60 s | blue
+seg wait | old notes run out | gray
+seg Friday | change the address | orange
+seg 1 minute later | all have the new one | green
+seg Saturday | TTL up again | blue
+```
 
 Every record says how long it may stay in caches. **There is no way to delete the caches of the world.** You can only wait. "DNS propagation needs 48 hours" is not a law of nature. It is the TTL that you set yourself (and that of the NS records at the TLD).
 
@@ -520,3 +629,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 1034](https://www.rfc-editor.org/rfc/rfc1034) and [RFC 1035](https://www.rfc-editor.org/rfc/rfc1035): DNS, [RFC 9499: the words of DNS](https://www.rfc-editor.org/rfc/rfc9499)
 - [BIND 9 manual](https://bind9.readthedocs.io/), [dig(1)](https://bind9.readthedocs.io/en/latest/manpages.html#dig-dns-lookup-utility)
 - [IANA: record types](https://www.iana.org/assignments/dns-parameters/dns-parameters.xhtml), [Root servers](https://root-servers.org/)
+
+```next
+You can find out in ten seconds whether "the internet" or only the phone book is broken.
+Do you remember the strange fact from the beginning? Millions of homes have the **same** address, 192.168.1.1. How can the answers from the internet find the right home, and in it the right phone? The router tells a small lie, billions of times a day.
+/networking/23-nat/ | NAT
+```

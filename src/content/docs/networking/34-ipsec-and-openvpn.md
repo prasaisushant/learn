@@ -8,6 +8,90 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with strongSwan 6.0.4 and OpenVPN 2.7.0. The Cisco parts come from the documentation of Cisco. We did not run them.*
 
+```story
+Two administrators, two firewalls from different makers, one phone call. "I have entered everything exactly as you did," says the one. "Me too," says the other.
+The tunnel does not come up. After two hours, they find it: one chose group **14**, and the other one group **19**. One number. Two hours.
+```
+
+```guess
+? Two people want to talk in secret. What must they agree on **before** the first secret word?
+- Nothing
++ On the method, and on how they recognise each other
+- On the subject
+! And exactly this is all that IPsec configuration is about. The rest is only many names for it.
+```
+
+## The basics first
+
+### The same idea, only older and with more settings
+
+You know the tunnel from [WireGuard](/networking/33-wireguard/): the normal packet goes into a locked box. **IPsec** does the same. WireGuard has one fixed set of locks. With IPsec, you **choose** the locks, and both sides must choose the same.
+
+Why does anybody still use it? Because **every** firewall in the world knows it. If you connect with another company or with a cloud, it is nearly always IPsec.
+
+### Two steps
+
+```scene
+title First they meet, then they work
+a firewall 5,0.5 "Firewall A" "your side"
+b firewall 95,0.5 "Firewall B" "supplier"
+a -- b
+step **Step 1: the meeting.** "Which methods do you know?" "These." They agree. | a>b "AES, group 14?" ; b>a "yes" green | hi a,b
+step They mix paint, as in TLS, and so they have a common secret. | a>b purple ; b>a "paint" purple | hi a,b
+step Then they show their ID: the same secret word (**pre-shared key**) or a certificate. | a>b "it is me" orange ; b>a "me too" orange | hi a,b
+step **Step 2: the work.** "Which networks may talk with each other?" "Mine 10.1.0.0/16, yours 10.2.0.0/16." | a>b "10.1 to 10.2?" ; b>a "agreed" green | hi a,b
+step Now the locked boxes travel. | a>b "locked box" purple | hi b
+```
+
+The names for this:
+
+| In our story | The real word |
+| --- | --- |
+| The meeting | **IKE**, or phase 1 |
+| The work | **ESP**, or phase 2 |
+| What was agreed | **SA**, security association |
+| Which networks may talk | **Traffic selector**, also proxy ID or interesting traffic |
+
+### The one sentence that saves you two hours
+
+> Both sides must have **the same** methods and **mirrored** networks.
+
+Mirrored means: what is "mine" on one side is "yours" on the other:
+
+```boxes
+title The two forms side by side
+row Your side
+seg mine: 10.1.0.0/16 | | blue
+seg yours: 10.2.0.0/16 | | green
+seg AES-256, group 14 | same | gray
+row The supplier
+seg mine: 10.2.0.0/16 | | green
+seg yours: 10.1.0.0/16 | | blue
+seg AES-256, group 14 | same | gray
+```
+
+```guess
+? Step 1 works, step 2 fails. Where do you look **first**?
+- At the internet line
+- At the secret word
++ At the networks, and at the methods of step 2
+! If step 1 works, the line, the secret word and the first methods must be right. You have just excluded half of the 14 fields.
+```
+
+### And OpenVPN?
+
+A third VPN. It looks like a normal web connection from outside (it uses TLS and can use port 443). So it gets through nearly everywhere, even in hotels that block everything else. It is slower than the others, but for that, very patient.
+
+```cards
+star | WireGuard | Small, fast, modern. Good if both ends are yours.
+office | IPsec | Every firewall knows it. Good between companies.
+laptop | OpenVPN | Gets through nearly everywhere. Good for people who travel.
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Tunnels and overlays](/networking/35-tunnels-and-overlays/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 WireGuard is nice, but the partner company has a firewall of vendor A, you have one of vendor B, and the cloud has a "VPN gateway". They all speak one common language: **IPsec**. Almost every connection between two companies uses it.
@@ -263,6 +347,18 @@ First the start on port 500 (`isakmp` is the old name of IKE). `ikev2_init` = th
 ESP has no ports, so a NAT for many computers cannot tell them apart. (And AH protects even the addresses in the IP header. NAT changes them, so AH never gets through.) IKE notices a NAT on the way and packs ESP into **UDP 4500** (NAT-T). Therefore the firewall must let through: **UDP 500, UDP 4500, and protocol 50**.
 
 ### NAT exemption: the forgotten rule
+
+```scene
+title The packet must reach the tunnel with its real sender
+p laptop 0,0.5 "PC" "10.1.0.5"
+f firewall 50,0.5 "Firewall"
+t lock 100,0.5 "Tunnel" "only for 10.1 to 10.2"
+p -- f
+f -- t
+step The PC sends to the supplier. The firewall does what it always does: it changes the sender to the public address. | p>f "from 10.1.0.5" | hi f
+step Now the sender is not 10.1 any more. The tunnel says: "Not for me." The packet goes unprotected into the internet and dies. | f>t "from 203.0.113.7" red | hi t
+step You add an exception: "To 10.2: do **not** change the sender." Now it fits. | f>t "from 10.1.0.5" green | hi t
+```
 
 The gateway usually translates everything that goes to the internet to its public address. If it also translates the packets for the tunnel, their sender no longer fits the traffic selector, and they go unencrypted to the internet or nowhere. The rule for NAT needs an exception: "not for 10.2.0.0/24".
 
@@ -609,3 +705,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [strongSwan: swanctl.conf](https://docs.strongswan.org/docs/latest/swanctl/swanctlConf.html)
 - [NIST SP 800-77: guide to IPsec VPNs](https://csrc.nist.gov/pubs/sp/800/77/r1/final)
 - `man openvpn`, [OpenVPN: source code and documentation](https://github.com/OpenVPN/openvpn)
+
+```next
+You can read the table with 14 fields and say which ones belong to which step.
+A box in a box, you know this idea now. It has a strange continuation: if you can put a packet into another packet, can you also put a **whole cable** into it? So that two servers in two cities believe that they hang on the same switch?
+/networking/35-tunnels-and-overlays/ | Tunnels and overlays
+```

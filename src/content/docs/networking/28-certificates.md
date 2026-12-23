@@ -8,6 +8,88 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with OpenSSL 3.5.5, nginx 1.28.3 and certbot 4.0.0. We tested ACME against Pebble, the test authority of Let's Encrypt, inside our lab, not against the real one.*
 
+```story
+Sunday, 00:00:01. The web shop dies. Not a server fails, not a line. Every browser in the world shows a red page: "Your connection is not private."
+The shop runs perfectly behind it. What happened at midnight? A **date** passed. The passport of the shop is out of date.
+```
+
+```guess
+? Large companies such as Microsoft and Spotify have had outages because of this. Of what?
+- A computer virus
++ A certificate that nobody had renewed
+- A fire
+! It is one of the most embarrassing faults, because the date was known months before. At the end of this page, it cannot happen to you any more.
+```
+
+## The basics first
+
+### A passport for a server
+
+A stranger says: "I am Asha." Do you believe it? You ask for a passport. Why do you believe a **passport**? You do not know the stranger, but you know the **state** that made it.
+
+A **certificate** is exactly this, for a server:
+
+```boxes
+title What stands in a certificate
+row
+seg Name | shop.bluecup.example | blue
+seg Public key | the open padlock | orange
+row
+seg Valid until | the date! | red
+seg Signature | of the office that made it | green
+```
+
+The office that makes certificates is called a **CA**, certificate authority. Your browser and your operating system bring a list of about 100 to 150 such offices that they trust.
+
+### How the browser checks
+
+```scene
+title The browser as a border officer
+b laptop 5,0.5 "Browser"
+s server 95,0.5 "shop.bluecup.example"
+b -- s
+step "Your passport, please." | b>s "who are you?" | hi b
+step The server shows its certificate. It is not secret. | s>b "certificate" green | hi s
+step **Is the name right?** I wanted shop.bluecup.example, and this name stands in it. | | hi b
+step **Is the date right?** Not too early, and not out of date. | | hi b
+step **Is the signature from an office that I trust?** | | hi b
+step **Is it really yours?** The server must prove that it has the private key that fits. A stolen copy of the passport is not enough. | b>s "prove it" orange ; s>b "proof" green | hi s
+```
+
+If only one answer is "no", the red page appears.
+
+### The chain
+
+The large offices keep their stamp in a safe, because if it is stolen, everything is lost. So they do not sign passports themselves. They sign the stamp of a smaller office, and this one does the daily work:
+
+```scene
+title A chain of trust
+r lock 5,0.5 "Root CA" "known to the browser"
+i office 50,0.5 "Intermediate CA" "the daily office"
+s server 95,0.5 "Your server"
+r -- i
+i -- s
+r>i "I trust this office" green
+i>s "I trust this server" green
+```
+
+Your server must send **two** documents: its own passport **and** the paper of the small office. If the second one is missing, the browser cannot close the chain. This is the most frequent mistake, and it is a mean one: some browsers know the small office already and show no error. "It works for me!"
+
+```guess
+? The shop works in your browser. The app of a partner says: "unable to get local issuer certificate". What is probably missing?
++ The certificate of the intermediate CA, which the server should send along
+- The internet connection of the partner
+! Your browser had it from another visit. The app does not. You just diagnosed a fault that costs companies whole days.
+```
+
+### Free, and by itself
+
+You can get certificates for nothing, for example from **Let's Encrypt**. A program on your server asks for it, proves that the name belongs to you, and renews it again and again, without any human. This is the cure for the Sunday at midnight. And a second one: an alarm **two weeks** before the date, in case the program fails.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Load balancing](/networking/29-load-balancing/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 On 3 February 2020, Microsoft Teams was dead for about three hours, worldwide. The reason: a certificate had expired. It happened to Spotify, LinkedIn, Ericsson and to thousands of small companies too. Nobody attacks, nothing breaks. A date passes, and everything stops.
@@ -282,6 +364,15 @@ All public certificates stand in public logs. On crt.sh, you find every certific
 **Pinning:** a program accepts only **one** certain key, stored inside it, and not every trusted CA. Browsers tried this for web pages and gave it up: one lost key, and all visitors were locked out for months. **Apps on the phone** still do it, because the maker controls both sides. For you it means: such an app stops working behind a proxy with TLS inspection. Make an exception for it.
 
 ### Mutual TLS: the user has a certificate too
+
+```scene
+title Normally, only the server shows a passport. Here, both do
+a server 5,0.5 "Program A"
+b server 95,0.5 "Program B"
+a == b
+a>b "my passport" blue
+b>a "my passport" green
+```
 
 Normally, only the server shows an identity card. With **mTLS** (mutual TLS), the client must too. Instead of a password, a key. For programs among themselves, VPNs, devices.
 
@@ -571,3 +662,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 5280: certificates and CRLs](https://www.rfc-editor.org/rfc/rfc5280), [RFC 8555: ACME](https://www.rfc-editor.org/rfc/rfc8555), [RFC 8659: CAA](https://www.rfc-editor.org/rfc/rfc8659)
 - [Let's Encrypt documentation](https://letsencrypt.org/docs/), [certbot documentation](https://eff-certbot.readthedocs.io/), [Pebble](https://github.com/letsencrypt/pebble)
 - [nginx: ssl module](https://nginx.org/en/docs/http/ngx_http_ssl_module.html), [CA/Browser Forum: rules](https://cabforum.org/working-groups/server/baseline-requirements/documents/)
+
+```next
+You can read a certificate, close a broken chain, and nobody will call you at midnight.
+The shop is in the newspaper. Instead of 50 people, 5000 come at the same time, and the server gives up. You put a second one next to it. But the name points to **one** address. Who decides which of the two gets the next customer?
+/networking/29-load-balancing/ | Load balancing
+```

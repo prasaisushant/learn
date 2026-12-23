@@ -3,10 +3,104 @@ title: Home and small office networks
 description: Ways to the internet, what the router box really does, a safe setup step by step, port forwarding, and the servers of a small office.
 sidebar:
   label: Home and small office
-  order: 9
+  order: 8
 ---
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, dnsmasq, nftables. Access lines, provider devices and web pages of routers cannot be tested in a lab. These parts come from standards and documentation.*
+
+```story
+Mira wants to look at the camera of the café from her sofa at home. In the café, it works perfectly. From home: nothing.
+"The internet can go out of the café," she says, "but it seems that nobody can come in." Exactly. And that is good news. But why?
+```
+
+```guess
+? Your home router gets thousands of knocks from strangers every day. What does it normally do with them?
+- It asks you by e-mail
++ It throws them away silently
+- It lets them in and checks them
+! Programs search the whole internet for open doors, day and night. Your router drops everything that nobody inside has asked for.
+```
+
+## The basics first
+
+### The workers in one box
+
+```cards
+switch | The switch | Connects the devices with cables
+ap | The access point | Connects the devices by radio
+person | The address office (DHCP) | Gives every new device an address
+router | The router (with NAT) | Takes messages out and brings the answers in
+firewall | The guard (firewall) | Stops strangers from outside
+book | The phone book (DNS helper) | Finds numbers for names
+```
+
+When "the router is broken", usually only **one** of the workers has a problem. Each one leaves a different trace:
+
+| What you see | Which worker? |
+| --- | --- |
+| No device gets an address | The address office |
+| Cable works, Wi-Fi does not | The access point |
+| Inside, everything works. Outside, nothing does | The router, or the line behind it |
+| Numbers work, names do not | The phone book |
+
+### From the wall to the box
+
+How does the internet come into the house? There are different ways, and you see it at the socket in the wall:
+
+```scene
+title The line in the street needs a translator
+w cable 0,0.5 "Street" "phone, TV or fibre"
+m modem 34,0.5 "Modem or ONT" "translates"
+r router 67,0.5 "Router" "the five jobs"
+d laptop 100,0.5 "Devices"
+w -- m
+m -- r
+r -- d
+```
+
+The **modem** translates between the line in the street and your network cable. For glass fibre, this translator is called **ONT**. Often it is already inside the router box.
+
+### Why nobody can walk in
+
+A company has one address at the street, but fifty people inside. It is the same with your router: **one** public address outside, and many private ones inside.
+
+```scene
+title Out is easy. In is not
+c camera 0,1.2 "Camera" "192.168.1.20"
+l laptop 0,0 "Laptop" "192.168.1.11"
+r router 50,0.6 "Router" "203.0.113.50"
+i internet 100,0.6 "Internet"
+l -- r
+c -- r
+r -- i
+step The laptop asks for a web page. The router writes into its book: "Laptop has asked." | l>r>i "page, please" | hi r
+step The answer arrives. The router looks into the book: "This is for the laptop." In it goes. | i>r>l "the page" green | hi l
+step Now Mira calls from home: "Show me the camera!" The router looks into its book. Nobody inside has asked for this. | i>r "camera?" red | hi r
+step For whom is it? There is no note. So the router throws it away. | | hi r
+step With **port forwarding**, you write a fixed note: "Knocks at port 8443 go to the camera." Now it works, for Mira and for **every stranger**. | i>r>c "port 8443" orange | hi c
+```
+
+That last sentence is important. A door that you open is open for the whole world. For a camera, there is a better way: a **VPN**, a private tunnel into the café. You will build one [later](/networking/33-wireguard/).
+
+### Five minutes that make a new router safe
+
+1. Change the **password of the router** itself. (Not the Wi-Fi password. The other one, on the settings page.)
+2. Set a long **Wi-Fi password**, and choose WPA3 or WPA2.
+3. Install the **updates**, or switch on automatic updates.
+4. Switch off access to the settings page **from the internet**.
+5. Give guests their own **guest Wi-Fi**.
+
+```guess
+? Why should guests of the café not use the same Wi-Fi as the cash desk?
+- Because guests are slow
++ Because devices in one network can reach each other directly
+- Because the name would be too long
+! In one street, everybody can knock at every door. A guest with a virus on the laptop would be a neighbour of the cash desk. The guest Wi-Fi is another street, with a guard between them.
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Subnetting](/networking/04-subnetting/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -54,6 +148,14 @@ flowchart LR
 ## In depth
 
 ### Ways to the internet
+
+```bars
+title Typical download speeds of different lines (they vary a lot between countries and offers)
+DSL (phone line) | 10 | up to about 100 Mbit/s | orange
+Mobile 5G | 30 | about 100 to 500 Mbit/s | blue
+Cable TV line | 60 | up to about 1000 Mbit/s | blue
+Glass fibre | 100 | 1000 Mbit/s and more | green
+```
 
 | Kind | Medium | Typical speed (down / up) | Device at home | Good to know |
 | --- | --- | --- | --- | --- |
@@ -409,3 +511,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`dnsmasq(8)`](https://thekelleys.org.uk/dnsmasq/docs/dnsmasq-man.html), [nftables wiki: NAT](https://wiki.nftables.org/wiki-nftables/index.php/Performing_Network_Address_Translation_(NAT))
 - [NIST: security for consumer routers](https://csrc.nist.gov/pubs/ir/8425/a/final)
 - [CISA: securing home networks](https://www.cisa.gov/news-events/news/home-network-security)
+
+```next
+You know the workers in the box, and you know what "open a port" really means.
+The Blue Cup is doing well. Guests, cash desks, cameras and office should each get their own street now. But you have only one block of 256 addresses. Can you cut a street into pieces? You can, and there is a trick that you can do in your head.
+/networking/04-subnetting/ | Subnetting
+```

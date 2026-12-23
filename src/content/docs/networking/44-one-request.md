@@ -8,6 +8,80 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with curl 8.18.0 and nginx 1.28.3. All packets on this page come from one real run of the lab.*
 
+```story
+A year has passed. A new girl works in the café. She taps on her phone, and a page opens. "How does this really work?" she asks, more to herself.
+Mira points at you. You take a napkin and a pen. "Have you got ten minutes?" you ask. "It begins with a shout."
+```
+
+```guess
+? How many packets are needed to open one tiny web page with a few words?
+- 1
+- 5
++ More than 30
+! In our lab, it is 35. For each one, you know the reason. Let us count them together.
+```
+
+## The basics first
+
+### The whole story in one picture
+
+Everything that you have learned is in it. Press slowly, and before each step, ask yourself: "What must happen now?"
+
+```scene
+title One second in the life of a phone
+p laptop 0,0.6 "You"
+s switch 25,0.6 "Switch"
+r router 52,0.6 "Router"
+d book 52,1.8 "DNS"
+w server 100,0.6 "Website"
+p -- s
+s -- r
+r -- d
+r -- w
+step You press Enter. There is a name, but no number. **DNS** must help. But where is the DNS server? | | hi p
+step It is in another street. So: to the router. What is the MAC address of the router? The laptop **shouts** (ARP). | p>s>r "who has .1?" orange | hi p
+step The router answers. Now the question to the phone book can go out. | p>s>r>d "number of the page?" purple | hi d
+step The answer: 203.0.113.10. | d>r>s>p "203.0.113.10" purple | hi p
+step Now the greeting: **SYN**. On the way, the router changes the sender (**NAT**) and notes it in its book. | p>s>r>w "SYN" | hi r
+step **SYN, ACK** and **ACK**. The line stands. | w>r>s>p "SYN, ACK" green | hi w
+step Mix paint, look at the passport: **TLS**. From now on, nobody can read along. | p>s>r>w "hello, TLS" orange | hi p,w
+step And only now, after all this, the sentence that it is about: "**GET /**. The page, please." | p>s>r>w "GET /" | hi w
+step The page comes, in pieces, counted and confirmed. You see it. | w>r>s>p "200 + the page" green | hi p
+```
+
+### Can you say it without the picture?
+
+Close your eyes and tell the story in your own words. Try to use these nine words, in this order:
+
+```boxes
+title Nine words. Each one was a whole page
+row
+seg name | DNS | purple
+seg street | mask | orange
+seg shout | ARP | green
+seg door | gateway | orange
+seg lie | NAT | red
+row
+seg greeting | TCP | blue
+seg secret | TLS | purple
+seg wish | HTTP | blue
+seg goodbye | FIN | gray
+```
+
+If you can do this, you can answer the most famous question of all job interviews: "What happens when you type an address into the browser?" Most people answer it with two sentences. You can talk for an hour.
+
+```guess
+? And if it does not work? Which of the nine words do you test first?
+- The last one
+- All at the same time
++ One in the middle, for example the greeting (TCP)
+! Halve the world. If the greeting works, then name, street, shout, door and lie are fine, and you look only at the rest.
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Practice exam: CCNA](/networking/90-practice-ccna/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 "What happens when you type an address into the browser and press Enter?" It is the most famous question in job interviews for infrastructure. Weak answers have three sentences. Strong ones show in ten minutes that somebody has understood the whole network.
@@ -191,6 +265,15 @@ In real life, this is where the rest begins: load balancer, application, cache, 
 First TLS says goodbye (small packets of 24 bytes), then TCP with FIN from both sides. In the table of the router, the connection remains as `TIME_WAIT` for two minutes.
 
 ### Where does the time go?
+
+```boxes
+title Most of the time is not the page. It is the preparation
+row
+seg DNS | ask | purple
+seg TCP | greet | blue
+seg TLS | secret, passport | orange
+seg HTTP | the page | green
+```
 
 ```console
 $ curl -s -o /dev/null -w 'dns %{time_namelookup} connect %{time_connect} tls %{time_appconnect} first %{time_starttransfer} total %{time_total}\n' https://www.shop.example/
@@ -432,3 +515,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 1812: requirements for routers](https://www.rfc-editor.org/rfc/rfc1812), [RFC 9293: TCP](https://www.rfc-editor.org/rfc/rfc9293), [RFC 8446: TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446), [RFC 9113: HTTP/2](https://www.rfc-editor.org/rfc/rfc9113)
 - [What happens when: a collective long answer](https://github.com/alex/what-happens-when)
 - `man curl`, section `--write-out`
+
+```next
+You can tell the whole story, from the finger to the server and back. Look at the first page again: it is not magic any more.
+Now find out how good you really are. The first practice exam has 60 questions.
+/networking/90-practice-ccna/ | Practice exam: CCNA
+```

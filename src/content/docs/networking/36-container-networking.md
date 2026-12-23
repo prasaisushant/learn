@@ -8,6 +8,80 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with Docker 29.1.3.*
 
+```story
+"Start the new shop," says the programmer. "It is a container. `docker run`, finished."
+You do it. It runs. You look from inside the server: the page is there. You look from your laptop: nothing. "But it runs!" says the programmer. "Yes," you say, "in its own little world."
+```
+
+```guess
+? Two programs on the same computer both want port 80. Is that possible?
+- Never
++ Yes, if each of them gets its own network, with its own address
+- Only on weekends
+! One address has only one port 80. Two addresses have two. Containers use exactly this.
+```
+
+## The basics first
+
+### A house and a flat
+
+You want to run several programs on one server, without them disturbing each other. There are two ways:
+
+```cards
+house | Virtual machine | A whole computer that exists only as software. Own system, own everything. Heavy, like an own **house**.
+box | Container | Only a program with everything it needs. It shares the core of the system with the others. Light, like a **flat**.
+```
+
+A container starts in about a second, and a server can carry dozens of them.
+
+### Each flat has its own network
+
+You know the lab from these notes: with **namespaces**, you made five computers out of one. A container is exactly this. It gets its own small network with its own card and its own address. Inside, `localhost` means **the container**, and not the server!
+
+```scene
+title What Docker builds for you. You know every single part
+a box 0,0 "shop" "172.17.0.2"
+b box 0,1.4 "database" "172.17.0.3"
+s switch 40,0.7 "docker0" "a switch in software"
+h server 72,0.7 "The server" "NAT"
+i internet 100,0.7 "World"
+group "Inside one server" a,b,s,h
+a -- s
+b -- s
+s -- h
+h -- i
+step The two containers talk over a small switch that exists only in software, a **bridge**. | a>s>b "hello, database" green | hi b
+step The shop wants to get something from the internet. The server changes the sender, exactly like your router at home: **NAT**. | a>s>h>i "a download" | hi h
+step Somebody from outside wants to reach the shop. As at home: there is no line in the book. **No.** | i>h "the shop?" red | hi h
+step So you write a line: `-p 8080:80`. "Port 8080 on the server goes to port 80 of the shop." | i>h>s>a "port 8080" green | hi a
+```
+
+You see: **nothing here is new.** A switch, a router, NAT, port forwarding. Only small, and made of software.
+
+### Read `-p 8080:80`
+
+```boxes
+title Always the outside first, then the inside
+row
+seg 8080 | outside: the port on the server | orange
+seg : 80 | inside: the port in the container | blue
+```
+
+```guess
+? The programmer started the shop **without** `-p`. He sees the page on the server at the container's address, but nobody else sees it. Why?
+- The shop is broken
++ Nobody opened a door from outside to the container
+! Containers can always go out, but nobody comes in by himself. Now you can solve the case from the beginning.
+```
+
+### Names instead of addresses
+
+A container gets a new address when it is started again. So never write down the address. In an **own** Docker network, containers find each other **by name**: the shop simply calls `database`. Docker has a small phone book for this, a DNS of its own.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Kubernetes networks](/networking/37-kubernetes-networking/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 `docker run -p 8080:80 nginx`, and the web server is there. It looks like magic until it does not work: the container cannot reach the database, the name is not found, or worse: the database is suddenly open to the whole internet, although the firewall `ufw` says "deny".
@@ -50,6 +124,22 @@ flowchart LR
 ## In depth
 
 ### Virtual machine or container
+
+```boxes
+title What is shared, and what is not
+row Virtual machines
+seg program + system | VM 1 | blue
+seg program + system | VM 2 | green
+row
+seg the hypervisor | divides the hardware | gray
+row Containers
+seg program | 1 | blue
+seg program | 2 | green
+seg program | 3 | orange
+seg program | 4 | purple
+row
+seg one common system (kernel) | shared by all | gray
+```
 
 | | Virtual machine | Container |
 | --- | --- | --- |
@@ -570,3 +660,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - [Docker: networking](https://docs.docker.com/engine/network/), [packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)
 - `man ip-netns`, `man veth`, `man nsenter`, `man network_namespaces`
+
+```next
+You know that a container is a flat with a small switch in the cellar, and you can open its door.
+One server with forty containers is fun. But the Blue Cup has twenty servers now. Every minute, containers die, move and get new addresses. How does the shop find its database if it lives at a different place every hour?
+/networking/37-kubernetes-networking/ | Kubernetes networks
+```

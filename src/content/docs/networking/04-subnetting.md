@@ -3,10 +3,120 @@ title: Subnetting
 description: Divide a network into parts of the right size, calculate any prefix in your head, and plan addresses that you can summarize.
 sidebar:
   label: Subnetting
-  order: 4
+  order: 9
 ---
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0. All results on this page were checked with Python's `ipaddress` module.*
+
+```story
+The Blue Cup rents the floor above. Mira wants four separate networks: guests, cash desks, cameras, office. The provider's box knows only one: 192.168.1.0/24.
+"Then we need four times as many addresses?" No. You need a knife.
+```
+
+```guess
+? You have one cake and you may only cut pieces **in half**, again and again. Which number of equal pieces is impossible?
+- 4
++ 6
+- 8
+! 1, 2, 4, 8, 16. That is all of subnetting: you can only cut in the middle. If you need 6 pieces, you cut 8 and keep two.
+```
+
+## The basics first
+
+Many people are afraid of this page. They learned it with long rows of 0 and 1. You will do it with a cake.
+
+### Cut the street in the middle
+
+A `/24` is a street with 256 numbers, 0 to 255. Cut it in the middle:
+
+```boxes
+title The same 256 numbers, cut once, then twice
+row /24: one street
+seg 0 to 255 | 256 numbers | gray
+row /25: two streets
+seg 0 to 127 | 128 numbers | blue
+seg 128 to 255 | 128 numbers | green
+row /26: four streets
+seg 0 to 63 | 64 | blue
+seg 64 to 127 | 64 | green
+seg 128 to 191 | 64 | orange
+seg 192 to 255 | 64 | purple
+```
+
+Look at the number after the `/`. **Each cut makes it one larger, and the street half as large.** That is the only rule. A larger number is a smaller street. Beginners always expect the opposite.
+
+Why does it grow by one? You remember: `/24` counts the bits of the street part. With one more bit, you can say "left half" (0) or "right half" (1).
+
+### Play with it
+
+Move the slider from 24 to 25, 26, 27. Watch the numbers "Network" and "Broadcast". They are the first and the last number of the piece:
+
+```try
+subnet
+```
+
+### Four streets for Mira
+
+Now divide the 256 numbers for the Blue Cup. Four pieces of 64:
+
+```scene
+title One block, four streets, one router between them
+r router 50,0 "Router"
+g phone 2,1.2 "Guests" ".0 to .63" blue
+k box 34,1.2 "Cash desks" ".64 to .127" green
+c camera 66,1.2 "Cameras" ".128 to .191" orange
+o laptop 98,1.2 "Office" ".192 to .255" purple
+r -- g
+r -- k
+r -- c
+r -- o
+```
+
+They are now called:
+
+| For | Network | First device | Last device |
+| --- | --- | --- | --- |
+| Guests | `192.168.1.0/26` | `192.168.1.1` | `192.168.1.62` |
+| Cash desks | `192.168.1.64/26` | `192.168.1.65` | `192.168.1.126` |
+| Cameras | `192.168.1.128/26` | `192.168.1.129` | `192.168.1.190` |
+| Office | `192.168.1.192/26` | `192.168.1.193` | `192.168.1.254` |
+
+Do you miss two numbers in each street? The **first** number is the name of the street, and the **last** one is the loudspeaker for everybody (broadcast). So in a piece with 64 numbers, 62 devices have room.
+
+```guess
+? The office gets the 192.168.1.192/26. Can a laptop there have the address 192.168.1.200?
++ Yes, 200 lies between 193 and 254
+- No, it is too large
+! You do not calculate. You look between which two borders the number lies. This is the whole method.
+```
+
+### The question in every exam
+
+"In which network is `192.168.1.100/26`?" Do it like this:
+
+1. `/26` means pieces of 64.
+2. Write down the borders: 0, 64, 128, 192.
+3. 100 lies between 64 and 128. So the piece begins at **64**.
+4. It ends one before the next border: **127**.
+
+Finished. The network is `192.168.1.64`, and the broadcast address is `192.168.1.127`. No zeros and ones.
+
+You only need the size of the pieces:
+
+```bars
+title Numbers in one piece. Each step cuts it in half
+/24 | 100 | 256 | gray
+/25 | 50 | 128 | blue
+/26 | 25 | 64 | green
+/27 | 12.5 | 32 | orange
+/28 | 6.25 | 16 | purple
+```
+
+If this is clear, you know the most important part. Everything below only does the same with larger blocks and pieces of different sizes.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Switches and routers](/networking/10-network-devices/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -132,6 +242,15 @@ The formula: `n` borrowed bits give 2ⁿ subnets, and `h` remaining host bits gi
 
 ### Parts of different sizes: VLSM
 
+```boxes
+title Pieces may have different sizes. Cut the large ones first (not to scale)
+row
+seg Office | /25, 128 numbers | blue | 128
+seg Wi-Fi | /26, 64 | green | 64
+seg Servers | /28 | orange | 24
+seg free | | gray | 40
+```
+
 Equal parts waste addresses: a cable between two routers needs 2 addresses, not 30. **VLSM** (variable length subnet masking) means: every part gets its own prefix.
 
 **The rule: begin with the largest.** Then every next one automatically begins at a multiple of its own size.
@@ -163,6 +282,14 @@ What if you begin with the smallest? The line gets .0 to .3. Then the office wit
 **Overlap** is the worst mistake: `10.20.0.128/26` and `10.20.0.160/27` contain the same addresses. A router refuses this on two of its ports (`overlaps with ...` on Cisco), but on two different routers nobody notices, and some packets go to the wrong place. The check: the range of one part must end before the next one begins.
 
 ### The other direction: summaries
+
+```guess
+? Four neighbouring streets are 10.1.0.0/24, 10.1.1.0/24, 10.1.2.0/24 and 10.1.3.0/24. With which single line can a router describe all four?
+- 10.1.0.0/20
++ 10.1.0.0/22
+- 10.1.0.0/26
+! Cutting backwards: two /24 are one /23, and two /23 are one /22. The number gets smaller when the area gets larger.
+```
 
 You can also join. Four neighbours `10.1.0.0/24`, `10.1.1.0/24`, `10.1.2.0/24` and `10.1.3.0/24` are together exactly `10.1.0.0/22`. A router in another city needs one line instead of four. This is **route summarization** (also aggregation, or supernetting).
 
@@ -485,3 +612,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Python `ipaddress`](https://docs.python.org/3/library/ipaddress.html)
 - [`ipcalc`](https://manpages.ubuntu.com/manpages/resolute/en/man1/ipcalc.1.html)
 - [AWS: reserved addresses in a subnet](https://docs.aws.amazon.com/vpc/latest/userguide/subnet-sizing.html), [Azure: the same question](https://learn.microsoft.com/en-us/azure/virtual-network/virtual-networks-faq)
+
+```next
+You can cut a network into pieces and find the right piece for any address, in your head.
+Until now, all boxes worked without you. But four networks on one device need somebody who **tells** the device what to do. It has no screen, no mouse, and it speaks its own language. Time to log in.
+/networking/10-network-devices/ | Switches and routers
+```

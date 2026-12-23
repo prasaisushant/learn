@@ -8,6 +8,87 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with kernel 7.0 and FRR. The Cisco parts come from the documentation of Cisco. We did not run them.*
 
+```story
+Two servers must stand in the same network, says the maker of the software. "Same switch, please." One of them stands in the café. The other one stands in a data centre, 200 kilometres away.
+"Then we need a very long cable," says Mira. You: "We need no cable. We only have to make them **believe** it."
+```
+
+```guess
+? Cloud providers have millions of customers. Many of them use the same private addresses, such as 10.0.0.5. How do the packets not get mixed up?
+- They forbid it
++ Each customer's packets travel in boxes with a customer number
+- They use longer cables
+! The real network sees only boxes. Inside, each customer has his own world.
+```
+
+## The basics first
+
+### A road over the sea
+
+A car wants to an island. There is no road. So it drives onto a **ferry**. The ferry knows nothing about cars or roads, only harbours. On the other side, the car drives on. For the driver, it was simply a somewhat strange piece of road.
+
+```scene
+title The car is the packet, and the ferry is another packet
+a server 0,0.5 "Server A" "10.0.0.5"
+r1 router 33,0.5 "Harbour 1"
+r2 router 67,0.5 "Harbour 2"
+b server 100,0.5 "Server B" "10.0.0.6"
+a -- r1
+r1 == r2
+r2 -- b
+step Server A sends a normal message to server B. | a>r1 "for B" | hi a
+step Harbour 1 puts the complete message into a new packet: "from harbour 1 to harbour 2". | | hi r1
+step The network in between carries this packet. It has never heard of A and B. | r1>r2 "[ for B ]" purple | hi r1,r2
+step Harbour 2 unpacks it. B gets the original, as if A were next door. | r2>b "for B" green | hi b
+```
+
+Two words for this:
+
+```cards
+cable | Underlay | The real network: cables, routers. The sea.
+cloud | Overlay | The network that exists only in the boxes. The road that seems to lead across.
+```
+
+### Is a tunnel secret?
+
+**Not by itself!** This is the most frequent misunderstanding. A VPN is a tunnel **with a lock**. Many other tunnels have no lock. They only transport. Everybody on the way can look in.
+
+### Two famous ones
+
+| Name | What goes into the box | What for |
+| --- | --- | --- |
+| **GRE** | A packet (layer 3) | Connect two routers |
+| **VXLAN** | A complete frame (layer 2), with a customer number | Make distant servers believe that they hang on the same switch |
+
+The customer number in VXLAN is called **VNI**. There can be 16 million of them. Do you remember the VLAN number? There were only about 4000 of them. For a cloud, that is much too few.
+
+### The price: the box needs space
+
+An envelope has a maximum size: 1500 bytes. If you put a full envelope into another one, it does not fit any more!
+
+```boxes
+title The outer label takes space away from the content
+row Without a tunnel
+seg label | 40 | gray | 1
+seg content: 1460 | | green | 9
+row With a tunnel
+seg outer label | 50 | red | 1.6
+seg label | 40 | gray | 1
+seg content: only 1410 | | green | 7.4
+```
+
+```guess
+? Through a new tunnel, ping works and small pages open. Large downloads hang for ever. What do you suspect?
+- The password
++ Full-size packets do not fit through the tunnel
+- DNS
+! Small things fit, large ones do not. Whenever you hear "ping works, but large things hang", think of the size: the **MTU**. This knowledge alone will make you famous once in your life.
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Container networks](/networking/36-container-networking/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 You start two virtual machines in the cloud. They are in "the same network", with neighbouring addresses. In reality, they run in two buildings, 40 km apart, with a dozen routers between them. Other customers use the very same addresses at the same time, on the same cables. How can this work?
@@ -264,6 +345,20 @@ On Cisco: `vrf definition RED`, and below it **`address-family ipv4`** (without 
 **A common server for all?** RED and BLUE stay separate, but both need the printer in SHARED. Then you let single routes over (**route leaking**): RED knows the network of SHARED, SHARED knows the one of RED, the same with BLUE, but **nothing** between RED and BLUE. If RED and BLUE use the same addresses, SHARED does not know where to answer. Then NAT is needed.
 
 ### MPLS: labels instead of addresses
+
+```scene
+title The luggage at the airport: nobody reads your name, only the label
+p parcel 0,0.5 "Packet"
+a router 30,0.5 "Entrance" "sticks label 17"
+b router 65,0.5 "Middle" "17 becomes 24"
+c router 100,0.5 "Exit" "takes it off"
+p -- a
+a -- b
+b -- c
+p>a
+a>b "17" purple
+b>c "24" orange
+```
 
 Internet providers offer companies an "MPLS network" between branches. **MPLS** (multiprotocol label switching) puts a small **label** (a number) in front of the packet. The routers in the middle look only at the label: "number 24 in, number 31 out, through this port". They do not need to know the networks of the customers.
 
@@ -535,3 +630,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 7348: VXLAN](https://www.rfc-editor.org/rfc/rfc7348), [RFC 2784: GRE](https://www.rfc-editor.org/rfc/rfc2784), [RFC 7432: EVPN](https://www.rfc-editor.org/rfc/rfc7432), [RFC 3031: MPLS](https://www.rfc-editor.org/rfc/rfc3031)
 - [Linux kernel: VXLAN](https://docs.kernel.org/networking/vxlan.html), [VRF](https://docs.kernel.org/networking/vrf.html)
 - [FRR: EVPN](https://docs.frrouting.org/en/latest/evpn.html)
+
+```next
+You can lay a cable that does not exist, and you know why large packets get stuck in it.
+Now it gets really strange. On **one** single server, forty small programs run, and each one believes that it is alone on its own computer, with its own network card. And all of them want port 80. How does that fit?
+/networking/36-container-networking/ | Container networks
+```

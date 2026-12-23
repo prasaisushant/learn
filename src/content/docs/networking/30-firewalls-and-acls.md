@@ -8,6 +8,99 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with nftables. The Cisco parts come from the documentation of Cisco. We did not run them.*
 
+```story
+You write a rule on the firewall in the other city: "Block everything." Then you want to write the second rule: "...but let me in."
+The terminal does not answer any more. You have just locked yourself out, 300 kilometres away. Every administrator in the world has done this. Once.
+```
+
+```guess
+? A list has two lines. Line 1: "Everybody may come in." Line 2: "The thief may not come in." Does the thief come in?
++ Yes
+- No
+! The doorman reads from top to bottom, and stops at the **first** line that fits. The thief is somebody, so line 1 fits. The order is everything.
+```
+
+## The basics first
+
+### A doorman with a list
+
+A **firewall** stands between two networks and looks at each packet. Then it reads its list from top to bottom:
+
+```scene
+title The first line that fits decides
+p letter 0,0.7 "Packet" "to port 443"
+f firewall 45,0.7 "Firewall"
+s server 100,0.7 "Web server"
+p -- f
+f -- s
+step Line 1: "Port 22, only from the office: yes." Port 443 is not 22. It does not fit. Next line. | p>f "port 443" | hi f
+step Line 2: "Port 443, from everybody: **yes**." It fits! He stops reading. | | hi f
+step The packet may pass. | f>s "come in" green | hi s
+step Now a packet to port 3306 comes, the database. No line fits. At the end of the list stands: "**Everybody else: no.**" | p>f "port 3306" red | hi f
+```
+
+This last line is the most important idea of the whole page. It has the name **default deny**:
+
+> Do not write down what is **forbidden**. You will always forget something. Write down what is **allowed**, and forbid all the rest.
+
+### What can stand in a line?
+
+```boxes
+title One rule is one sentence
+row
+seg allow | what to do | green
+seg from the office | who | blue
+seg to the server | to whom | blue
+seg port 22 | which door | purple
+```
+
+### The doorman with a good memory
+
+You go out to smoke. Do you need to be on the list to come in again? It depends on the doorman:
+
+```cards
+no | Without memory (stateless) | He knows nobody. For every packet, he reads the list again. So you must write a second line for the **answers**.
+yes | With memory (stateful) | "He just went out, he may come in again." Answers to your own questions pass by themselves.
+```
+
+Nearly every modern firewall has a memory. Simple lists on routers (**ACL**, access control list) often have none. With them, the most frequent mistake is: "I allowed the question and forgot the answer."
+
+```guess
+? Your firewall has a memory. You allow your laptop to go to web servers on port 443. Do you need a second rule for the pages that come back?
+- Yes, a rule for port 443 to my laptop
++ No, the firewall remembers the question
+! And this is why your home network is safe and still useful: you can ask everybody, and nobody can begin with you.
+```
+
+### Three areas
+
+Where do you put the web server? If you put it into the office network and it is hacked, the thief sits among your PCs. If you put it completely outside, it has no protection. So there is a third area in between:
+
+```scene
+title The web server gets its own small island
+i internet 0,0.4 "Internet"
+f firewall 45,0.4 "Firewall"
+o laptop 100,0.4 "Office" "inside"
+w server 45,1.7 "Web server" "the island (DMZ)"
+i -- f
+f -- o
+f -- w
+step Everybody may visit the web server, but only port 443. | i>f>w "443" green | hi w
+step The office may go out. | o>f>i "out" | hi o
+step Nobody comes from the internet into the office. | i>f "to the office" red | hi f
+step And now the point: the web server may **not** go into the office either. If it is hacked, the thief sits on an island. | w>f "to the office" red | hi f
+```
+
+The old name of the island is **DMZ**, demilitarised zone. The new one is **screened subnet**.
+
+### How not to lock yourself out
+
+Before you change rules far away: make the device **undo it by itself** after some minutes. If you are still in, you stop the undo. If not, you wait and drink a coffee. You will see the commands below.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Local attacks and 802.1X](/networking/31-local-attacks/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 A database was open to the internet for eleven days. Nobody had wanted that: someone had set a rule "for a quick test" and placed it at the top. The opposite is even more frequent: a new service does not work, and three teams say "it is not the firewall". One of them is wrong.
@@ -204,6 +297,16 @@ The memory has consequences:
 - The table can be full: `nf_conntrack: table full, dropping packet`.
 
 ### Order
+
+```boxes
+title The same two lines, in two orders
+row Wrong: line 2 never has a chance
+seg 1. allow everybody | fits always | red
+seg 2. deny the thief | never read | gray
+row Right: the exception comes first
+seg 1. deny the thief | read first | green
+seg 2. allow everybody | the rest | green
+```
 
 The first match wins, so:
 
@@ -628,3 +731,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Netfilter: flow of packets](https://wiki.nftables.org/wiki-nftables/index.php/Netfilter_hooks)
 - [Cisco: IP access lists](https://www.cisco.com/c/en/us/support/docs/security/ios-firewall/23602-confaccesslists.html)
 - [NIST SP 800-41: guidelines on firewalls](https://csrc.nist.gov/pubs/sp/800/41/r1/final)
+
+```next
+You can write a list for the doorman, in the right order, and you will not lock yourself out.
+The street door is strong now. But who says that the thief comes from the street? He sits at table five, drinks a cappuccino, and tells the network: "Hello everybody, **I** am the router." And everybody believes it.
+/networking/31-local-attacks/ | Local attacks and 802.1X
+```

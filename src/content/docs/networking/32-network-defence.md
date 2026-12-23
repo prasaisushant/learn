@@ -8,6 +8,102 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with nmap 7.98, hping3 and nftables.*
 
+```story
+A company in the same street was closed for three weeks. All files locked, a note on every screen: "Pay, and you will get the key." It began with one mail and one click.
+"Could that happen to us?" asks Mira. "The click, yes," you say. "The three weeks, no."
+```
+
+```guess
+? What is the most frequent way in for criminals?
+- They break the encryption
+- They climb over the fence
++ They log in, with a password that somebody gave them or that was stolen elsewhere
+! Nobody attacks the strongest wall. They look for the open window. This page is about closing windows, and about what happens if one stays open.
+```
+
+## The basics first
+
+### Not one wall, but many
+
+A castle has a ditch, a wall, a gate, a second wall and a tower. Who swims through the ditch is not in the tower yet. This is called **defence in depth**. In a network:
+
+```boxes
+title Each layer stops something that the others let through
+row
+seg Mail filter | stops most of the false mails | blue
+row
+seg A trained person | does not click | blue
+row
+seg Updates | the trick does not work any more | green
+row
+seg Second proof at login | the stolen password is not enough | green
+row
+seg Separate networks | the thief gets only one room | orange
+row
+seg Backup | in the worst case, everything comes back | purple
+```
+
+No layer is perfect. **Together**, they turn a disaster into a boring Tuesday.
+
+### Four words that everybody mixes up
+
+```cards
+house | Vulnerability | The window is open
+bad | Threat | There are thieves in the area
+key | Exploit | The ladder with which one gets to the window
+bell | Risk | How probable is it, and how bad would it be?
+```
+
+An open window on the tenth floor is a weak point and a small risk. The same window on the ground floor is a large one. So you do not repair **everything** at once. You repair the largest risk first.
+
+### What is open at all?
+
+You can only close a window that you know. So look at your own network with the eyes of a thief: which addresses answer, and which ports are open? This is called a **scan**.
+
+> Scan only networks that belong to you, or for which you have a **written** permission. In many countries, everything else is a crime.
+
+### Separate rooms
+
+```scene
+title One click. How far does the fire get?
+a laptop 0,0 "Office PC" "clicked!" red
+b laptop 0,1.4 "Office PC"
+f firewall 40,0.7 "Firewall"
+c box 72,0 "Cash desks"
+d db 72,1.4 "Backup"
+a -- b
+a -- f
+b -- f
+f -- c
+f -- d
+step The malware spreads in its own network. The neighbours are in danger. | a>b "spreads" red | hi b
+step It wants to get to the cash desks. The firewall has no line for that: **no**. | a>f "cash desks?" red | hi f
+step It wants to get to the backup, to delete it. **No** again. | a>f "backup?" red | hi f
+step You clean two PCs and restore the files. By the evening, everything runs. | d>f>b "files" green | hi d
+```
+
+This is the difference between "three weeks" and "until the evening". Separating networks like this is called **segmentation**.
+
+### Trust nobody only because he is inside
+
+The old idea: outside is bad, inside is good. The new one: **zero trust**. Each access is checked, no matter from where: Who are you? Is your device healthy? May you do exactly **this**?
+
+```guess
+? Somebody knows the password of Mira. What stops this person most easily?
+- A longer password
++ A second proof, for example a code on Mira's phone
+- A faster firewall
+! A password can be known by two people at the same time. Mira's phone cannot be in two pockets. This is **MFA**, multi-factor authentication.
+```
+
+### The first hour
+
+If it happens in spite of everything, you do not want to think about it for the first time. Write a page **today**: Who is called? Who may pull the plug? Where is the backup? And: **do not switch off** the infected computer at once, but take it off the network. In its memory are the traces.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [VPN and WireGuard](/networking/33-wireguard/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 No single wall is enough. Attackers need **one** hole, defenders have to look after all of them. In most big break-ins, the thieves were in the network for weeks. The first computer was unimportant: a printer, a forgotten test server, the laptop of a trainee. From there they walked on, door by door, because nobody had put doors **inside**.
@@ -135,6 +231,23 @@ A **vulnerability scanner** (Nessus, OpenVAS) goes further and compares versions
 **Hardening** is the answer: switch off services, change default passwords, install updates, listen only where needed, old protocols off (Telnet, FTP, SNMPv2, SMBv1).
 
 ### DoS and DDoS
+
+```scene
+title Ten thousand people block the entrance, and none of them wants a coffee
+a bad 0,0 "Hacked camera"
+b bad 0,1 "Hacked router"
+c bad 0,2 "Hacked PC"
+n cloud 48,1 "Provider" "filters here"
+s cafe 100,1 "Your shop"
+a -- n
+b -- n
+c -- n
+n -- s
+a>n red
+b>n red
+c>n red
+n>s "real guests only" green
+```
 
 **DoS** (denial of service): make something unusable by overload. **DDoS**: from many places at once, usually a botnet.
 
@@ -313,7 +426,6 @@ At the login page, a lock or a growing pause after some errors stops the first t
 | **Alternatives** | MFA, certificates, biometrics, passkeys | See below |
 
 On Cisco devices: `security passwords min-length 12` and `login block-for 120 attempts 3 within 60` ([page 10](/networking/10-network-devices/)).
-
 
 **MFA:** two **different** kinds of: something you **know** (password), you **have** (phone, key), you **are** (biometrics). Password plus PIN is not MFA: both are "know". From weak to strong:
 
@@ -580,3 +692,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 4987: SYN flooding](https://www.rfc-editor.org/rfc/rfc4987), [BCP 38: ingress filtering](https://www.rfc-editor.org/info/bcp38)
 - [Nmap reference guide](https://nmap.org/book/man.html), [nftables: sets and meters](https://wiki.nftables.org/wiki-nftables/index.php/Meters)
 - [MITRE ATT&CK](https://attack.mitre.org/), [CIS Controls](https://www.cisecurity.org/controls)
+
+```next
+You know how to turn a catastrophe into a bad afternoon.
+Mira is on holiday, in a hotel with a Wi-Fi called "FREE". She has to look at the books, and they are on the server in the café. Two hostile worlds lie in between. You send her a tiny file with twelve lines. After that, it is as if she sat in her office.
+/networking/33-wireguard/ | VPN and WireGuard
+```

@@ -8,6 +8,82 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with swaks 20240103, curl 8.18, dnsmasq 2.92 and pyftpdlib 2.1.0. The mail server of the lab is a small program of our own, only for learning. The parts "On Cisco devices" come from the documentation of Cisco. We did not run them.*
 
+```story
+"Please transfer 9000 euros today. I am in a meeting, do not call. Mira."
+The sender is mira@bluecup.example. The bookkeeper has the money ready. By chance, Mira walks in. "Which transfer?"
+Nobody hacked anything. The stranger simply **wrote her name** on the envelope.
+```
+
+```guess
+? On a paper letter, you can write any sender you want. Who checks it?
+- The post office
++ Nobody. And with e-mail it was the same for decades
+! Mail was invented in a time when all users knew each other. The protection came later, in three pieces. You will put them together on this page.
+```
+
+## The basics first
+
+### The journey of a mail
+
+A mail does not go directly from you to your friend. It goes from **post office to post office**:
+
+```scene
+title Four stations
+a laptop 0,0.5 "You"
+b letter 33,0.5 "Your mail server" "post office 1"
+c letter 67,0.5 "Mail server" "post office 2"
+d phone 100,0.5 "Your friend"
+a -- b
+b -- c
+c -- d
+step You press "Send". The mail goes to **your** server. You must log in, so that not everybody can post there. | a>b "submit" | hi b
+step Your server asks DNS: "Who takes the mail for this name?" (Do you remember the entry **MX**?) Then it brings the mail there. | b>c "SMTP" orange | hi c
+step The mail lies in the mailbox. Your friend may be asleep. | | hi c
+step Later, the phone of your friend fetches it. | c>d "IMAP" green | hi d
+```
+
+There are three words for this:
+
+| Word | Job |
+| --- | --- |
+| **SMTP** | **Bringing** mail: from you to the server, and from server to server |
+| **IMAP** | **Reading** mail. It stays on the server, so all your devices see the same |
+| **POP3** | An old way of reading: fetch it and delete it on the server |
+
+### Three seals against false senders
+
+```cards
+list | SPF | A public list in DNS: "Only **these servers** may send mail for bluecup.example."
+passport | DKIM | A **signature** in each mail. It proves: from us, and not changed on the way.
+person | DMARC | The instruction: "If a mail fails the check, throw it away. And tell me about it."
+```
+
+With all three, the letter to the bookkeeper would never have arrived.
+
+### Other services in every company
+
+You will meet these names again and again. One sentence for each is enough now:
+
+```cards
+box | File share (SMB) | A directory on a server that looks like a drive on your own computer
+parcel | File transfer (FTP, SFTP) | Bring a file from A to B. Only SFTP and FTPS are encrypted
+person | Directory (LDAP) | The list of all employees and their groups. Many programs ask here: "Is the password right?"
+voip | Phone (SIP and RTP) | SIP lets it ring. RTP carries the voices
+laptop | Remote screen (RDP) | See and use the desktop of a computer that stands somewhere else
+key | Remote terminal (SSH) | The same with text only, always encrypted
+```
+
+```guess
+? On a phone call over the network, it rings on both sides. You pick up, and you hear nothing. What works, and what does not?
++ SIP works, the ringing. RTP does not, the voices
+- The phone is broken
+! Two different ways for one call. The firewall lets the ringing through and blocks the voices. Now you know what to say to the firewall team.
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [HTTP](/networking/26-http/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 The accountant gets a mail from the boss: "Please pay this bill today." Sender: the right address. She pays 48 000 euros. The boss has never written this mail. How is that possible? Because anybody may write any sender on a letter, and mail was built in 1982, when all users knew each other.
@@ -148,6 +224,21 @@ Microsoft Exchange and Outlook speak their own protocol over HTTPS (443). Webmai
 
 ### False senders: SPF, DKIM, DMARC
 
+```scene
+title What the other post office checks
+x bad 0,0.6 "Liar" "from: Mira"
+s letter 50,0.6 "Mail server" "of the receiver"
+d book 50,1.8 "DNS" "of bluecup.example"
+p person 100,0.6 "Bookkeeper"
+x -- s
+s -- d
+s -- p
+step A mail arrives. It says: "from mira@bluecup.example". | x>s "from: Mira" red | hi s
+step The server asks DNS: "Who may send for bluecup.example? Which signature do they use?" | s>d orange ; d>s green | hi d
+step The liar's server is **not on the list**, and the signature is missing. | | hi s
+step DMARC says: "reject". The bookkeeper never sees it. | s>x "rejected" red | hi x
+```
+
 In the lab, we write as the boss:
 
 ```console
@@ -217,6 +308,15 @@ Subject: test Wed, 23 Dec 2026 08:29:20 +0000
 - **X-Mailer**: with which program it was written. `swaks` is a test tool, not Outlook.
 
 ### Files: FTP and its two connections
+
+```scene
+title FTP is strange: one connection for talking, another one for the file
+c laptop 5,0.5 "Client"
+s server 95,0.5 "FTP server"
+c -- s
+c>s "port 21: please send menu.pdf" blue
+s>c "second connection: the file" orange
+```
 
 **FTP** (File Transfer Protocol) is from 1971. Name, password and data are readable. You should not use it any more. But every exam asks about it, and old machines still speak it.
 
@@ -763,3 +863,9 @@ SMTP answers: 2xx good, 3xx go on, 4xx later, 5xx never.
 - [RFC 5321: SMTP](https://www.rfc-editor.org/rfc/rfc5321), [RFC 9051: IMAP](https://www.rfc-editor.org/rfc/rfc9051), [RFC 7208: SPF](https://www.rfc-editor.org/rfc/rfc7208), [RFC 6376: DKIM](https://www.rfc-editor.org/rfc/rfc6376), [RFC 9989: DMARC](https://www.rfc-editor.org/rfc/rfc9989) (since May 2026, in place of RFC 7489)
 - [RFC 959: FTP](https://www.rfc-editor.org/rfc/rfc959), [RFC 1350: TFTP](https://www.rfc-editor.org/rfc/rfc1350), [RFC 3261: SIP](https://www.rfc-editor.org/rfc/rfc3261)
 - [swaks](https://jetmore.org/john/code/swaks/), [Microsoft: SMB overview](https://learn.microsoft.com/en-us/windows-server/storage/file-server/file-server-smb-overview)
+
+```next
+You know how mail travels, and which three seals would have stopped the false Mira.
+The Blue Cup is famous now. People from other cities want to order the coffee. Mira needs a web shop. You click on "Buy", and in this one second, your browser says about a hundred sentences. You can read them. It is nearly normal English.
+/networking/26-http/ | HTTP
+```

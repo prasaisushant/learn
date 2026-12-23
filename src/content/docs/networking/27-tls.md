@@ -8,6 +8,98 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with OpenSSL 3.5.5, curl 8.18, nginx 1.28.3 and tshark.*
 
+```story
+A guest at table five has a laptop, and on the screen run lines of text. You recognise them: it is the page that the woman at table two is reading.
+"Can he also read her password?" asks Mira quietly. You look at the small lock in the browser of table two. "No. And I will show you why."
+```
+
+```guess
+? You and a stranger shout across a full square. Everybody hears every word. Can you agree on a secret that nobody else knows?
+- Impossible
++ Yes, with a trick from mathematics
+! It sounds like magic, and it was discovered only in the 1970s. You will understand the trick with three pots of paint.
+```
+
+## The basics first
+
+### Three questions about every connection
+
+You want to log in at your bank. You need three things at the same time:
+
+```cards
+lock | Nobody can read along | **Encryption.** The letter lies in a locked box.
+list | Nobody can change anything | **Integrity.** If somebody breaks the seal, I notice it.
+passport | It really is my bank | **Identity.** Show me your passport.
+```
+
+**TLS** does all three. The lock in the browser and the `s` in `https` mean: TLS is on.
+
+The third question is forgotten most often. A perfectly encrypted line to a **thief** is worth nothing.
+
+### Two kinds of keys
+
+**One key for both.** You lock a box with a key, and your friend opens it with a copy of the same key. Simple and very fast. But how does the copy get to your friend, without anybody stealing it on the way?
+
+**A pair of keys.** Here is a stranger idea: a lock that anybody can snap shut, but only one key can open it.
+
+```scene
+title Give away the open lock, and keep the key
+y laptop 5,0.5 "You"
+b server 95,0.5 "Bank"
+y -- b
+step The bank sends an **open padlock** to everybody who wants one. It is not secret. This is the **public key**. | b>y "an open padlock" green | hi b
+step You put your message into a box and snap the lock shut. Now not even you can open it any more. | y>b "locked box" | hi y
+step Only the bank has the key for this lock: the **private key**. It never leaves the bank. | | hi b
+```
+
+The pair of keys is slow, and the single key is fast. So TLS uses both: with the help of the slow method, both sides agree on a common fast key, and then they use only this one.
+
+### The trick with the paint
+
+How do two people get the same secret if everybody listens? With paint:
+
+```scene
+title Everybody may see the mixed pots. Nobody can unmix them
+a person 5,0.6 "You" "secret: red" red
+x bad 50,1.6 "Listener"
+b server 95,0.6 "Bank" "secret: blue"
+a -- b
+step Both agree **aloud** on a common colour: yellow. The listener hears it. | a>b "we take yellow" orange | hi x
+step You mix yellow with your secret red. It becomes orange. You send the **mixture**. | a>b "orange pot" orange | hi a
+step The bank mixes yellow with its secret blue. It becomes green. It sends the mixture. | b>a "green pot" green | hi b
+step You add your red to the green pot. The bank adds its blue to the orange pot. **Both now have the same brown.** | | hi a,b
+step The listener has yellow, orange and green. But he cannot take the red out of the orange. He never gets the brown. | | hi x
+```
+
+The brown is the common secret key. In reality, the paint is made of very large numbers. This is the **Diffie-Hellman** key exchange.
+
+### The passport
+
+Now you have a secret with **somebody**. But is it the bank? So the server shows a passport, the **certificate**. In it stands its name, and it is signed by an office that your browser trusts. How this works is so important that it gets [its own page](/networking/28-certificates/).
+
+### All together
+
+```boxes
+title What happens in the few milliseconds before the lock appears
+row
+seg Hello | which methods can you use? | blue
+seg Mix paint | a common secret | purple
+seg Passport | who are you? | green
+seg Locked | now everything is encrypted | orange
+```
+
+```guess
+? What can the guest at table five still see, although everything is encrypted?
+- Nothing at all
++ With which server you talk, when, and how much. But not what
+- Your password
+! He sees the envelope: the addresses, and usually also the name of the website. He does not see the letter.
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Certificates](/networking/28-certificates/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 You sit in a café and log in at your bank over the free Wi-Fi. The owner of the café, the provider, and three routers in between carry every byte. Why can they not read your password? Why can they not pretend to be the bank?
@@ -321,6 +413,17 @@ If one fails, the connection ends. In `curl -v`, you see it all:
 
 ### Where does TLS end?
 
+```scene
+title The lock in the browser says nothing about the last part of the way
+b laptop 0,0.5 "Browser"
+p balancer 50,0.5 "Reverse proxy" "TLS ends here"
+s server 100,0.5 "Shop server"
+b == p "encrypted"
+p -- s "perhaps not"
+b>p "locked" green
+p>s "open?" red
+```
+
 | Model | Way | |
 | --- | --- | --- |
 | **Termination** (offloading) | Client = TLS = load balancer = readable = server | Simple, one place for certificates. Inside, everybody can read |
@@ -558,3 +661,9 @@ Good: TLS 1.3 and 1.2, ECDHE, AES-GCM, ChaCha20-Poly1305, SHA-256. Bad: SSL, TLS
 - [RFC 8446: TLS 1.3](https://www.rfc-editor.org/rfc/rfc8446), [RFC 5246: TLS 1.2](https://www.rfc-editor.org/rfc/rfc5246), [RFC 6066: SNI](https://www.rfc-editor.org/rfc/rfc6066), [RFC 7301: ALPN](https://www.rfc-editor.org/rfc/rfc7301)
 - [The illustrated TLS 1.3 connection](https://tls13.xargs.org/): every byte explained
 - [Mozilla: server configuration](https://wiki.mozilla.org/Security/Server_Side_TLS), [openssl-s_client(1)](https://docs.openssl.org/3.5/man1/openssl-s_client/)
+
+```next
+You can explain to anybody how strangers get a common secret in public.
+But the whole thing stands on one leg: the passport. If I can make a false passport, the best encryption is useless. Who gives out these passports, and why does your browser believe a company that you have never heard of?
+/networking/28-certificates/ | Certificates
+```

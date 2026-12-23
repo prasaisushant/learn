@@ -3,10 +3,98 @@ title: "Packet capture: tcpdump and Wireshark"
 description: Record what is really on the wire, filter it, read it line by line, and use it as proof.
 sidebar:
   label: Packet capture
-  order: 7
+  order: 6
 ---
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, tcpdump 4.99, tshark (Wireshark) 4.6.*
+
+```story
+"The card reader sends everything," says the bank. "Nothing arrives," says the payment company. Both are sure. Mira stands between them, and the queue at the counter grows.
+There is a way to end every such discussion in one minute: **look into the cable.**
+```
+
+```guess
+? Can you see what other programs on your own computer send through the network?
+- No, that is secret
++ Yes, every single packet
+- Only with expensive equipment
+! One free program is enough. You see every packet that passes your network card, with sender, receiver and time. If it is encrypted, you see the envelope but not the letter.
+```
+
+## The basics first
+
+### A camera at the door
+
+A program that shows the packets is called a **packet sniffer** or **packet capture** tool. There are two famous ones:
+
+```cards
+list | tcpdump | Works in the terminal. On nearly every server. One line for each packet.
+chart | Wireshark | Has windows, colours and a mouse. Good for reading slowly.
+```
+
+Both only **watch**. They change nothing, and the packets travel on as before.
+
+### Read one line
+
+Here is one line from tcpdump. It looks terrible. But it says only five things:
+
+```boxes
+title 10:14:03 IP 192.168.1.11.47336 > 203.0.113.10.443: Flags [S]
+row
+seg 10:14:03 | when | gray | 1
+seg 192.168.1.11 | who sends | blue | 1.4
+seg .47336 | from which port | purple | 1
+seg 203.0.113.10 | to whom | orange | 1.4
+seg .443 | to which port | purple | 0.7
+row
+seg Flags [S] | what: "Hello, can we talk?" | green
+```
+
+**The trap for beginners:** the port is glued to the address with a dot. `203.0.113.10.443` is not an address with five parts. It is the address `203.0.113.10` and the port `443`.
+
+The `>` is an arrow: from left to right.
+
+### The three pictures you will see most
+
+Before two programs exchange data with TCP, they greet each other. In the picture: `[S]` means "Hello?" (S for SYN), and `[S.]` means "Hello, I hear you". With only this, you can already read most faults:
+
+```scene
+title What the camera shows, and what it means
+a laptop 5,0.5 "Client"
+b server 95,0.5 "Server"
+a -- b
+step **Healthy.** "Hello?" and "Hello, I hear you." The way is good, and the program is there. | a>b "[S] Hello?" ; b>a "[S.] I hear you" green | hi a,b
+step **Silence.** "Hello?" "Hello?" "Hello?" No answer. Something on the way swallows the packets, often a firewall. | a>b "[S] Hello?" orange | hi a
+step **Refused.** "Hello?" "Go away!" The computer is there, but no program waits at this port. | a>b "[S] Hello?" ; b>a "[R.] Go away" red | hi b
+```
+
+```guess
+? You see "Hello?" three times and never an answer. What do you know for sure?
+- The server is switched off
++ The question left your side, and no answer came back to you
+- Your cable is broken
+! Do not say more than the camera shows. Perhaps the question never arrived. Perhaps the answer got lost on the way back. Only a **second camera** on the other side can decide it.
+```
+
+### Two cameras end every discussion
+
+This is the answer for Mira, the bank and the payment company:
+
+```boxes
+title Put one camera at each end
+row Camera 1 sees it leave, camera 2 does not see it arrive
+seg Lost on the way | ask the network people | red
+row Camera 2 sees it arrive, but no answer leaves
+seg The server is silent | ask the server people | orange
+row The answer arrives, but the user sees an error
+seg The program does not understand it | ask the programmer | purple
+```
+
+No more opinions. The packets are the proof.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Wi-Fi](/networking/08-wifi/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -294,6 +382,13 @@ Server: SimpleHTTP/0.6 Python/3.14.4
 
 ### Where do you put the camera?
 
+```guess
+? You sit on a switch and want to see the packets between two **other** computers. What do you see?
+- All of them
++ Nearly nothing, because the switch sends them directly to each other
+! You remember the switch: it sends only to the right socket. To see more, you need a special setting on the switch, or a camera on one of the two computers.
+```
+
 On a switch, each port gets only its own traffic. If you cannot capture on the client or the server, there are two ways:
 
 | Method | How | Good | Bad |
@@ -524,3 +619,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`tcpdump(1)`](https://www.tcpdump.org/manpages/tcpdump.1.html), [`pcap-filter(7)`](https://www.tcpdump.org/manpages/pcap-filter.7.html)
 - [Wireshark User's Guide](https://www.wireshark.org/docs/wsug_html_chunked/), [display filters](https://www.wireshark.org/docs/man-pages/wireshark-filter.html), [`tshark(1)`](https://www.wireshark.org/docs/man-pages/tshark.html)
 - [Cisco: SPAN](https://www.cisco.com/c/en/us/support/docs/switches/catalyst-6500-series-switches/10570-41.html)
+
+```next
+You can read a line of tcpdump, and you can tell "silence" from "refused".
+So far, everything ran through cables. In the café, thirty guests hang in the air. All of them use the same radio, and only **one** may speak at a time. How can that work at all?
+/networking/08-wifi/ | Wi-Fi
+```

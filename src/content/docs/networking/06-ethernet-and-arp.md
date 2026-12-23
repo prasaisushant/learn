@@ -3,10 +3,102 @@ title: Ethernet, switches and ARP
 description: What a frame looks like, how a switch learns, how a computer finds the MAC address of a neighbour, and what goes wrong there.
 sidebar:
   label: Ethernet, switches and ARP
-  order: 6
+  order: 5
 ---
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, iproute2, tcpdump, arping. Cisco commands come from the documentation and were not run by us.*
+
+```story
+Mira unpacks a new switch. No screen, no buttons, no settings. She plugs in ten cables, and everything works at once.
+"Who told this box which device is where?" she asks. Good question. Nobody did.
+```
+
+```guess
+? A brand-new switch gets its first packet, for a device that it does not know. What does it do?
+- It throws it away
++ It sends it out of all other sockets
+- It asks the router
+! And from the answer it learns where the device is. After a few seconds, it knows everybody. You will watch it learn in a minute.
+```
+
+## The basics first
+
+### One job: from socket to socket
+
+A **switch** has many sockets, called **ports**. (Careful: this is another meaning of the word. These ports are holes for cables. The ports of programs, such as 443, are only numbers.)
+
+Its job: a message comes in at one socket, and it must leave at the right one. The message carries a label with two MAC addresses: **for whom** and **from whom**.
+
+```boxes
+title What a switch reads on each message
+row
+seg For: 52:54:00:00:00:20 | the receiver | orange
+seg From: 52:54:00:00:00:11 | the sender | green
+seg the content | the switch does not look inside | gray
+```
+
+Such a message with a MAC label is called a **frame**.
+
+### How it learns
+
+Here is the clever part. The switch looks at the **sender** and at the socket through which the message came in. That is all it needs:
+
+```scene
+title A new switch learns where everybody is
+a laptop 0,0.9 "Laptop" "MAC ends in 11"
+s switch 45,0.9 "Switch"
+b printer 100,0 "Printer" "MAC ends in 20"
+c phone 100,1.6 "Phone" "MAC ends in 30"
+a -- s
+s -- b
+s -- c
+step The switch is new. Its list is empty. | | hi s
+step The laptop sends something to the printer. The switch reads the **sender**: "MAC 11 is at socket 1." It writes that down. | a>s "for 20, from 11" | hi s
+step But where is 20? It does not know. So it sends the message to **everybody**. This is called **flooding**. | s>b "for 20" orange ; s>c "for 20" orange | hi b,c
+step The phone sees: not for me. It throws the message away. The printer answers, and the switch learns again: "MAC 20 is at socket 2." | b>s "for 11, from 20" green | hi s
+step From now on, it sends directly. The phone hears nothing any more. | a>s>b "for 20" green | hi b
+```
+
+A switch is like a new teacher who learns the names of the class by listening. Nobody has to give a list to the teacher.
+
+### Who tells the laptop the MAC address?
+
+The laptop wants to print. It knows the **IP** address of the printer: `192.168.1.20`. But the switch needs a **MAC** address on the label. So the laptop must find it out. How do you find a person in a full room if you know only the name? You **shout**:
+
+```scene
+title ARP: a loud question and a quiet answer
+a laptop 0,0.8 "Laptop" "192.168.1.11"
+s switch 45,0.8 "Switch"
+b printer 100,0 "Printer" "192.168.1.20"
+c phone 100,1.6 "Phone" "192.168.1.30"
+a -- s
+s -- b
+s -- c
+step The laptop shouts to **everybody**: "Who has 192.168.1.20? Tell me your MAC address!" | a>s "Who has .20?" orange ; s>b orange ; s>c orange | hi a
+step The phone thinks: that is not me. It stays silent. | | hi c
+step The printer answers, and only to the laptop: "That is me. My MAC address ends in 20." | b>s>a "I have .20" green | hi b
+step The laptop notes it down for some minutes. Now it can put the right label on its message. | a>s>b "print this" | hi a
+```
+
+This question-and-answer game is called **ARP**, address resolution protocol. It happens all day in every network, and nobody notices it.
+
+You have seen its result already: the list that `ip neigh` showed you on [the page with the first commands](/networking/00-5-first-commands/).
+
+```guess
+? The laptop wants to reach a website in another country. For whose MAC address does it shout?
+- For the MAC address of the web server
++ For the MAC address of the router
+! The shout is heard only in the own street. And for another street, the message goes to the router anyway. So the laptop needs the MAC address of the **router**, and only that.
+```
+
+### Two words for later
+
+- **Broadcast:** a message for everybody in the network. The shout was one.
+- **Broadcast domain:** all devices that hear such a shout. It ends at the router. A router does not pass shouts on. If it did, you would hear the shouts of the whole world.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Reading packets](/networking/07-packet-capture/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -39,6 +131,13 @@ This is a switch. It needs no configuration. It learns from the **sender** of ea
 ## In depth
 
 ### The MAC address
+
+```boxes
+title Who made this network card? The first half tells you
+row
+seg 52:54:00 | the maker (OUI) | blue
+seg 12:34:56 | the number of the card | green
+```
 
 A MAC address has 48 bits, written as six pairs of hexadecimal digits: `52:54:00:12:34:56`. Windows writes `52-54-00-12-34-56`, and Cisco `5254.0012.3456`. All three are the same.
 
@@ -224,6 +323,20 @@ A host can also announce itself without being asked: "10.6.0.2 is at 02:00:00:00
 **Proxy ARP:** a router can answer for others: "10.6.0.50? Give it to me." This helps hosts with a wrong mask, and also hides the mistake. Many administrators switch it off.
 
 ### Two devices with one address
+
+```scene
+title Two devices claim the same address. The last answer wins
+a laptop 0,0.7 "Laptop"
+s switch 45,0.7 "Switch"
+b printer 100,0 "Printer" "192.168.1.20"
+c camera 100,1.4 "New camera" "192.168.1.20" red
+a -- s
+s -- b
+s -- c
+step "Who has .20?" | a>s "Who has .20?" orange ; s>b orange ; s>c orange | hi a
+step Both answer. The laptop believes one of them. | b>s green ; c>s red ; s>a "me!" | hi b,c
+step Sometimes it prints. Sometimes the job goes to a camera, which cannot print. | a>s>c "print this" red | hi c
+```
 
 ARP believes everybody. There is no password. If two devices have the same IP address, both answer, and the last answer wins. `arping` asks with ARP and shows every answer. We gave a second device the address 10.6.0.2:
 
@@ -467,3 +580,9 @@ Facts: frame 64 to 1518 bytes, payload 46 to 1500, header 14, FCS 4. Switch: lea
 - IEEE 802.3 (frames) and IEEE 802.1D / 802.1Q (bridges and switches)
 - [IEEE: list of makers (OUI)](https://standards-oui.ieee.org/)
 - [`ip-neighbour(8)`](https://man7.org/linux/man-pages/man8/ip-neighbour.8.html), [`bridge(8)`](https://man7.org/linux/man-pages/man8/bridge.8.html), [`arp(7)`](https://man7.org/linux/man-pages/man7/arp.7.html)
+
+```next
+You know how a switch learns, and how a device finds the MAC address that belongs to an IP address.
+You believed all of this because I drew it. But the shout really runs through your cable, at this moment. There is a tool that makes it visible, word by word. After it, no network can hide anything from you.
+/networking/07-packet-capture/ | Reading packets
+```

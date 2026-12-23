@@ -3,10 +3,89 @@ title: Network automation
 description: JSON and YAML, REST APIs with curl, Ansible with templates, idempotence and drift, NETCONF, RESTCONF and YANG, Terraform, controllers, and AI with good prompts.
 sidebar:
   label: Automation
-  order: 40
+  order: 42
 ---
 
 *Tested on Ubuntu 26.04.1 LTS with ansible-core 2.20.1, FRR 10.5.1, Python 3.14 and jq. The Cisco parts come from the documentation of Cisco. We did not run them.*
+
+```story
+80 switches. On each one, you must change the address of the time server. By hand: log in, three lines, save, log out. Four minutes. More than five hours. And at number 34, there will be a typing mistake.
+You write a file with twelve lines and press Enter. You get a coffee. When you come back, it is done, on all 80.
+```
+
+```guess
+? You run your program by mistake a **second** time. What should happen?
+- Everything is changed twice
++ Nothing at all, because everything is right already
+- An error message
+! A good program does not say "add this". It says "**this is how it should be**". If it is already so, there is nothing to do. This property has a complicated name, and you will love it.
+```
+
+## The basics first
+
+### The recipe instead of the cook
+
+By hand, you are the cook. Every plate is a little different, and if you are ill, nobody eats. With **automation**, you write the **recipe**. Then the kitchen cooks 80 plates, and all of them are the same.
+
+And if you want less salt? You change the recipe, not 80 plates.
+
+```scene
+title One recipe, many devices
+r book 0,0.9 "Recipe" "a text file"
+t gear 42,0.9 "Tool" "for example Ansible"
+a switch 95,0 "Switch 1"
+b switch 95,0.9 "Switch 2"
+c switch 95,1.8 "... 80"
+r -- t
+t -- a
+t -- b
+t -- c
+step You write into the recipe: "The time server should be 10.9.0.5." | r>t "should be 10.9.0.5" | hi r
+step The tool asks each device: "How is it now?" | t>a orange ; t>b orange ; t>c orange | hi t
+step Switch 2 is right already. The tool does not touch it. | b>t "already right" green | hi b
+step It changes only those that differ. | t>a "change" ; t>c "change" | hi a,c
+```
+
+### "Do" or "should be"?
+
+This is the big idea of the page:
+
+```cards
+person | Imperative: do this | "Go three steps forward, turn left." If you start at the wrong place, you land in the wall.
+house | Declarative: should be | "I want to be at the door." No matter where you start, you arrive.
+```
+
+Because of this, you may run the recipe as often as you like. The property is called **idempotent**. Now you know the complicated name.
+
+### How programs talk with devices
+
+Humans log in and read text. Programs need something more orderly. They ask over an **API**: a door for programs. It often looks like a web page, only without design:
+
+```boxes
+title A question to a device, over HTTP. You know the language already
+row
+seg GET | give me | green
+seg /devices/sw1 | which thing | blue
+row The answer, in a form that programs can read (JSON)
+seg "name": "sw1" | | orange
+seg "ports": 24 | | orange
+seg "up": true | | orange
+```
+
+### The recipe in a safe place
+
+The recipe is a text file. So you can keep it in **Git**, a diary for text files. Then you know for ever: who changed what, when, and why? And with one command, you go back to yesterday.
+
+```guess
+? A program with a mistake runs on 80 switches. What is the danger of automation?
+- None, programs make no mistakes
++ The mistake is on 80 switches in ten seconds
+! Speed works in both directions. So: first only look (test run), then on **one** switch, then on five, and then on all.
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Troubleshooting](/networking/43-troubleshooting/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -413,6 +492,19 @@ $ ansible-inventory -i inventory-api.py --graph
 
 ### Infrastructure as code: the whole way
 
+```scene
+title From the idea to the network, without touching a device
+y person 0,0.5 "You" "write a change"
+g book 25,0.5 "Git" "who, what, why"
+c list 50,0.5 "Check" "automatic"
+o person 75,0.5 "Colleague" "says yes"
+n switch 100,0.5 "Network"
+y>g
+g>c
+c>o
+o>n green
+```
+
 **Git in short.** Git keeps **every version** of your files.
 
 | Word | Meaning | Command |
@@ -507,7 +599,6 @@ Three kinds, and exams ask for the difference:
 | Output | A number, a class, an alarm | A text | A changed state, a ticket |
 | Example | "This load is unusual for a Tuesday." "The line is full in March." "This device is a camera." | Explains an output, writes a playbook, sums up 2000 log lines | "Find out why SW7 is slow": runs `show` commands, finds errors at port 12, opens a ticket |
 | Typical error | Has never seen this case | **Invents** commands that look right (hallucination) | Does the wrong thing, **quickly and everywhere** |
-
 
 **How does an agent work?** In a circle:
 
@@ -758,3 +849,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 8259: JSON](https://www.rfc-editor.org/rfc/rfc8259), [YAML 1.2](https://yaml.org/spec/1.2.2/), [jq manual](https://jqlang.org/manual/)
 - [RFC 6241: NETCONF](https://www.rfc-editor.org/rfc/rfc6241), [RFC 8040: RESTCONF](https://www.rfc-editor.org/rfc/rfc8040), [RFC 7950: YANG](https://www.rfc-editor.org/rfc/rfc7950)
 - [Cisco: programmability guide for IOS XE](https://www.cisco.com/c/en/us/support/ios-nx-os-software/ios-xe-17/products-installation-and-configuration-guides-list.html)
+
+```next
+You can explain why one recipe is better than 80 clever hands.
+You know everything now: cables, switches, routes, names, locks, clouds, recipes. One thing is still missing, and it is the thing that people pay for. The phone rings. Something is broken. Nobody knows what. Everybody looks at **you**.
+/networking/43-troubleshooting/ | Troubleshooting
+```

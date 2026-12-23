@@ -8,6 +8,96 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with kernel 7.0, iperf3 and SMCRoute. The Cisco parts come from the documentation of Cisco. We did not run them.*
 
+```story
+"Hel... ca... y... ear me?" Mira is on the phone with a large customer. At the same time, the backup runs.
+You type three lines. The next sentence is crystal clear. The backup still runs, only two minutes longer. The line did not get faster by one single bit.
+```
+
+```guess
+? An ambulance stands in a traffic jam. What helps it most quickly?
+- Build a wider road
++ Let it drive past the queue
+- A louder horn
+! The road is as narrow as before. Only the **order** changes. This is QoS.
+```
+
+## The basics first
+
+### A queue at every router
+
+If more packets come in than can go out, they must wait. Every router has a waiting room. Normally: first come, first served.
+
+```scene
+title The voice at the end of the queue
+p phone 0,0 "Phone call" "small, urgent"
+b db 0,1.4 "Backup" "huge, patient"
+r router 50,0.7 "Router" "the queue"
+i internet 100,0.7 "Line"
+p -- r
+b -- r
+r -- i
+step The backup throws in hundreds of large packets at once. | b>r "400 packets" orange | hi r
+step A small piece of voice arrives. It must go to the **end** of the queue. | p>r "one word" | hi r
+step 400 packets later, it is its turn. The word comes half a second too late. The phone throws it away: "Hel... ca..." | r>i "...too late" red | hi i
+step Now with a rule: **voice may overtake.** The word goes out at once. The backup waits a blink longer. | p>r>i "one word" green | hi i
+```
+
+This is **QoS**, quality of service: the router treats packets differently.
+
+### What different programs need
+
+| | Much data? | In a hurry? | Bad if something is lost? |
+| --- | --- | --- | --- |
+| Phone call | little | **very** | a little |
+| Video call | medium | **very** | a little |
+| Web page | medium | a bit | no, TCP repeats |
+| Backup | **enormous** | not at all | no, TCP repeats |
+
+So give the call the right of way. It needs so little space that nobody else notices it.
+
+### Three steps
+
+```boxes
+title How a router knows what is urgent
+row
+seg 1. Recognise | "this is voice" | blue
+seg 2. Mark | a small sticker: urgent | orange
+seg 3. Treat | the sticker may overtake | green
+```
+
+The sticker is a number in the label of the packet. It is called **DSCP**. For voice, it is usually 46.
+
+```guess
+? You set up QoS on a line that is never full. What changes?
+- Everything gets faster
++ Nothing
+! Without a queue, there is nobody to overtake. QoS is a rule for the traffic jam. It is no cure for a line that is always too small.
+```
+
+### Multicast: say it once
+
+50 screens show the same live video. With normal sending, the server sends it 50 times. With **multicast**, it sends it **once**, and the switches make the copies where the ways part:
+
+```scene
+title The radio station: one sends, and whoever tuned in hears it
+s server 0,0.8 "Video"
+w switch 45,0.8 "Switch"
+a tv 95,0 "TV 1" "tuned in" green
+b laptop 95,0.9 "Laptop" "not tuned in" gray
+c tv 95,1.8 "TV 2" "tuned in" green
+s -- w
+w -- a
+w -- b
+w -- c
+step The TVs say: "I want to hear station 239.1.1.1." | a>w "tune in" ; c>w "tune in" | hi a,c
+step The server sends the picture **once**. | s>w "picture" purple | hi s
+step The switch copies it, but only for those who have tuned in. | w>a "picture" purple ; w>c "picture" purple | hi a,c
+```
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Network design](/networking/41-network-design/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 Every evening at six, the backup starts. At the same time, the telephone calls in the call centre begin to crackle. The line is not broken, and it is not even too small: calls need very little. But the small voice packets stand **in the same queue** behind thousands of big backup packets.
@@ -97,6 +187,20 @@ In tcpdump you see the whole old byte `tos`. EF = 46 shifted by two bits = `0xb8
 **Trust boundary:** any pc can write "I am voice". So the first switch decides whom it believes: the IP phone yes, the pc behind it no. Everything else is set to 0. **The internet does not care about your marks.** QoS works only in your own network and with contracts. Why the phone? The company manages it, and the switch recognizes it by CDP or LLDP. On his own pc, a user can write any mark.
 
 ### The queue
+
+```boxes
+title Shaping and policing: two ways to say "too much"
+row Shaping: wait, please
+seg now | | green
+seg now | | green
+seg later | in the queue | orange
+seg later | in the queue | orange
+row Policing: too much is thrown away
+seg now | | green
+seg now | | green
+seg gone | dropped | red
+seg gone | dropped | red
+```
 
 When more comes in than goes out, the packets wait. What then?
 
@@ -531,3 +635,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - `man tc`, `man tc-htb`, `man tc-cake`
 - [RFC 3376: IGMPv3](https://www.rfc-editor.org/rfc/rfc3376), [RFC 7761: PIM sparse mode](https://www.rfc-editor.org/rfc/rfc7761)
 - [Cisco: QoS configuration guide](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/qos_mqc/configuration/xe-16/qos-mqc-xe-16-book.html)
+
+```next
+You can rescue a phone call without buying a faster line.
+The Blue Cup will move into its own building, with four floors. The architect asks: "Where do you need cables, how many, and where does the technical room go?" You have two weeks. A mistake now would be in the concrete.
+/networking/41-network-design/ | Network design
+```

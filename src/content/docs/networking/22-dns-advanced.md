@@ -3,10 +3,80 @@ title: "DNS: own zones, DNSSEC, encryption"
 description: Run a zone with two name servers, sign it with DNSSEC, encrypt questions with DoT and DoH, and send only some names to another server.
 sidebar:
   label: DNS, own zones and DNSSEC
-  order: 22
+  order: 23
 ---
 
 *Tested on Ubuntu 26.04.1 LTS with BIND 9.20.24, unbound 1.24.2 and systemd 259.*
+
+```story
+The Blue Cup gets its own name: bluecup.example. Mira is proud. Then she asks: "Who writes down that this name belongs to **our** server? And what if somebody else writes something wrong into the book?"
+In 2008, a researcher named Dan Kaminsky showed how easy that was. Half of the internet had to be repaired in a hurry, and in secret.
+```
+
+```guess
+? You ask DNS for the address of your bank. How do you know that the answer is real?
+- The answer is encrypted
++ Normally, you do not know it. You believe it
+- The router checks it
+! Classic DNS is a postcard without a signature. Anybody on the way could change it. This page shows the seal that was added later.
+```
+
+## The basics first
+
+### Your page in the phone book
+
+If you own a name, you also own the page behind it. This page is called a **zone**. It is only a list, one line for each entry:
+
+| Name | Kind | Value | In words |
+| --- | --- | --- | --- |
+| `www` | A | `203.0.113.10` | The website is there |
+| `mail` | A | `203.0.113.20` | The mail server is there |
+| `@` | MX | `mail` | Mail for us goes to `mail` |
+
+(`@` means "the name itself", here bluecup.example.)
+
+This list lies on **your** authoritative server, or on one of a company that does this for you. And the big book `.example` contains one line: "For bluecup, ask over there." This line is the **delegation**. Without it, nobody finds your page, even if it is perfect.
+
+### Two copies are better than one
+
+If the only server with your page fails, your name is gone, and with it website **and** mail. So there are always at least two:
+
+```scene
+title You change one, and the other one copies
+y person 0,0.5 "You"
+p book 45,0.5 "Primary" "the original"
+s book 100,0.5 "Secondary" "the copy"
+y -- p
+p -- s
+step You change a line, and you make the **serial number** larger: from 5 to 6. | y>p "www is new, number 6" orange | hi p
+step The primary tells the copy: "There is something new." | p>s "I have number 6" | hi s
+step The copy compares: "I have 5, and there is 6." It fetches the new page. | s>p "give me number 6" green | hi s
+```
+
+```guess
+? You changed a line, but forgot to increase the serial number. What happens?
+- An error message appears
++ The copy thinks that nothing has changed. Half of the world sees the old address
+! A classic. Two servers with different answers, and the fault seems to come and go by chance.
+```
+
+### The seal
+
+A normal DNS answer can be forged. **DNSSEC** adds a seal: a signature that only the owner can make, and everybody can check.
+
+```cards
+passport | DNSSEC: a seal | Everybody can read the letter, but nobody can change it without breaking the seal.
+letter | DoT and DoH: an envelope | Nobody on the way can read what you ask. It says nothing about whether the answer is true.
+person | Split DNS: two receptions | Staff get internal addresses, and guests get public ones. For the same name.
+```
+
+These three have nothing to do with each other. People mix them up all the time. You will not.
+
+**A warning:** a broken seal is worse than none. If the signature is too old, careful resolvers say: "I do not believe this", and your website is gone for all their users, although everything runs. So signatures must be renewed automatically.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Time, logs and monitoring](/networking/24-monitoring/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -218,6 +288,13 @@ mail.shop.example.	60	IN	NSEC	ns1.shop.example. A RRSIG NSEC
 
 ### When DNSSEC breaks
 
+```guess
+? Some users reach your website, and others get an error. Your server runs perfectly. What is a good first suspicion?
++ The DNSSEC signature is broken, and only some resolvers check it
+- The website is too slow
+! Resolvers that check refuse the answer. Resolvers that do not check never notice anything.
+```
+
 If a signature is wrong, a checking resolver gives **no** answer: SERVFAIL. A resolver that does not check notices nothing. That is why it works for some people and for others not.
 
 | Reason | |
@@ -283,6 +360,20 @@ Two things to think about:
 - **DoH in browsers goes around the company DNS.** Then internal names do not work, and filters have no effect. Companies switch it off by policy. Firefox asks for the name `use-application-dns.net`: if the company DNS answers NXDOMAIN, Firefox does not use DoH by itself.
 
 ### Split DNS
+
+```scene
+title One name, two answers
+s person 0,0 "Staff" "inside"
+g person 0,1.3 "Customer" "outside"
+d book 50,0.65 "DNS"
+i server 100,0 "10.0.0.80" "direct"
+o router 100,1.3 "203.0.113.7" "over the internet"
+s -- d
+g -- d
+s>d "shop?"
+d>i "for staff" green
+d>o "for customers" orange
+```
 
 Many companies have two worlds: `www.corp.example` for everybody, `wiki.corp.example` only inside. There are two ways:
 
@@ -557,3 +648,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 7858: DNS over TLS](https://www.rfc-editor.org/rfc/rfc7858), [RFC 8484: DNS over HTTPS](https://www.rfc-editor.org/rfc/rfc8484)
 - [BIND: DNSSEC guide](https://bind9.readthedocs.io/en/latest/dnssec-guide.html), [Unbound documentation](https://unbound.docs.nlnetlabs.nl/)
 - [resolvectl(1)](https://man7.org/linux/man-pages/man1/resolvectl.1.html)
+
+```next
+You can write your own page in the phone book, copy it, and seal it.
+Everything runs now. But at 3 in the morning, a disk is filling up, a line is getting slower, and nobody knows it. How can a network call **you** before the first guest complains?
+/networking/24-monitoring/ | Time, logs and monitoring
+```

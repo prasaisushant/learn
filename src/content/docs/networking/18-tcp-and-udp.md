@@ -8,6 +8,90 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with tcpdump 4.99.6, iproute2 6.19, curl 8.18 and nmap 7.98.*
 
+```story
+A guest watches a football match in the café and calls his brother at the same time. For a moment, the network stumbles. The picture on the phone breaks into squares, and the call says "...llo? ...ear me?" But the photo that he sends arrives **perfectly**, every single point of it.
+The same network, the same second. Why does one thing break and the other one not?
+```
+
+```guess
+? In a phone call, a piece of the voice is lost. Should the network send it again?
+- Yes, everything must arrive
++ No. When it arrives late, it only disturbs
+! A word from three seconds ago helps nobody. For a photo, it is different: there, one missing piece would spoil the whole file. So there are **two** ways of sending.
+```
+
+## The basics first
+
+### Two ways to send
+
+```cards
+letter | UDP: the postcard | Write, throw in, forget. Fast. Nobody checks if it arrives. For calls, games, live video, DNS questions.
+phone | TCP: the phone call | First greet, then speak, ask again if something was not clear, say goodbye. For web pages, mail, files.
+```
+
+Neither of them is "better". You choose the one that fits.
+
+### TCP begins with a greeting
+
+You do not start to talk before the other one has picked up the phone. TCP does the same, with three short messages:
+
+```scene
+title The greeting in three steps (three-way handshake)
+c laptop 5,0.5 "Client"
+s server 95,0.5 "Server"
+c -- s
+step "Hello, can you hear me?" This is called **SYN**. | c>s "SYN: hello?" | hi c
+step "Yes, I can hear you. Can you hear me?" This is called **SYN, ACK**. | s>c "SYN, ACK: yes, and you?" green | hi s
+step "Yes." This is called **ACK**. Now both know that both directions work. | c>s "ACK: yes" | hi c,s
+step Only now the real data flows. | c>s "the page, please" purple | hi s
+```
+
+You will see these three words everywhere. **SYN** means "let us begin", **ACK** means "I got it" (acknowledge).
+
+### Nothing gets lost: numbers and "I got it"
+
+How can TCP deliver everything over a network that loses packets? With a trick that a child could invent: **number everything, and wait for "I got it"**.
+
+```scene
+title One packet gets lost, and nobody notices it
+c server 5,0.5 "Sender"
+s laptop 95,0.5 "Receiver"
+c -- s
+step The sender sends piece 1. The receiver confirms. | c>s "piece 1" ; s>c "got 1" green | hi s
+step Piece 2 gets lost on the way. No confirmation comes. | c>s "piece 2 (lost)" red | hi c
+step The sender waits a moment. Then it sends piece 2 **again**. | c>s "piece 2 again" orange ; s>c "got 2" green | hi c
+step In the end, everything is there and in the right order. The program knows nothing about the trouble. It only was a little slower. | | hi s
+```
+
+This is an important insight for later: **with TCP, lost packets do not look like errors. They look like slowness.**
+
+(In reality, many pieces are on the way at once, and one "got it" can confirm several of them.)
+
+### Three answers when you knock
+
+You knock at a port. There are only three things that can happen. Learn to tell them apart, and you are already better than many professionals:
+
+```cards
+yes | It opens | "SYN, ACK". The computer is there, and a program is waiting.
+no | Refused, at once | The computer is there, but **nobody waits** at this port. The program is not running, or it runs on another port.
+question | Silence, then timeout | Nobody answers at all. A firewall swallows it, the computer is off, or a way is missing.
+```
+
+```guess
+? You start a program and get "Connection refused" after 2 milliseconds. Is it worth looking for a broken cable?
++ No. Somebody has answered, so the way works in both directions
+- Yes, first the cable
+! "Refused" is an **answer**. It proves that the cable, the addresses and the ways are fine. Look at the program on the server.
+```
+
+### Your side needs a port, too
+
+The web server waits at port 443. And your browser? It takes any free high number, for example 47336. The answer comes back to this number. If you open five windows, there are five different numbers. So the pages never get mixed up.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [DHCP](/networking/20-dhcp/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 "The application is not reachable." One user sees `Connection refused` at once. Another waits two minutes and sees `Connection timed out`. For most people, this is the same problem. For you, these are two completely different ones: in the first case, a computer **answered**. In the second, **nobody** did. After this page you know in five seconds whether you must look at the program or at a firewall.
@@ -61,6 +145,17 @@ sequenceDiagram
 ## In depth
 
 ### Ports and sockets
+
+```scene
+title Two windows, one server. The port on your side makes the difference
+a laptop 0,0 "Window 1" "port 47336"
+b laptop 0,1.2 "Window 2" "port 47338"
+s server 95,0.6 "Web server" "port 443"
+a -- s
+b -- s
+s>a "news page" green
+s>b "cat video" purple
+```
 
 A port is a number from 0 to 65535 (16 bits). There are three areas:
 
@@ -197,6 +292,17 @@ TCP does more with this machine:
 One important property: TCP is a **stream of bytes**, not of messages. If a program sends "hello" and "world", the other one may get "hellowor" and then "ld". The program itself must know where a message ends, for example by a line end or a length.
 
 ### The end
+
+```scene
+title Both sides say goodbye. Each one for its own direction
+c laptop 5,0.5 "Client"
+s server 95,0.5 "Server"
+c -- s
+step "I have nothing more to say." This is called **FIN**. | c>s "FIN" orange | hi c
+step "I got it. But I am not finished yet." The server may still send. | s>c "ACK" green | hi s
+step "Now I am finished, too." | s>c "FIN" orange | hi s
+step "I got it. Goodbye." | c>s "ACK" green | hi c
+```
 
 ```console
 IP 10.2.0.10.80 > 10.1.0.10.45886: Flags [F.], seq 204, ack 74, win 64, length 0
@@ -625,3 +731,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 9293: TCP](https://www.rfc-editor.org/rfc/rfc9293), [RFC 768: UDP](https://www.rfc-editor.org/rfc/rfc768), [RFC 6298: the timer for repeats](https://www.rfc-editor.org/rfc/rfc6298)
 - [IANA: list of ports](https://www.iana.org/assignments/service-names-port-numbers/service-names-port-numbers.xhtml)
 - [ss(8)](https://man7.org/linux/man-pages/man8/ss.8.html), [tcp(7)](https://man7.org/linux/man-pages/man7/tcp.7.html), [Kernel: IP sysctls](https://docs.kernel.org/networking/ip-sysctl.html)
+
+```next
+You can explain why a call breaks up and a photo does not, and you can read "refused" and "timeout" like an expert.
+Everything needs an address, but you never type one into your phone. There is a riddle in it: to ask for an address, the phone must send a message. But how can it send a message if it has no address yet?
+/networking/20-dhcp/ | DHCP
+```

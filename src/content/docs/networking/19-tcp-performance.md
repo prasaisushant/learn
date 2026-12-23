@@ -3,10 +3,96 @@ title: How fast is TCP?
 description: Bandwidth, delay, windows, congestion control, bufferbloat, MTU and MSS problems, and how to measure instead of guessing.
 sidebar:
   label: TCP speed
-  order: 19
+  order: 22
 ---
 
 *Tested on Ubuntu 26.04.1 LTS with iperf3 3.20, iproute2 6.19 and kernel 7.0.*
+
+```story
+Mira's backup runs to a data centre on another continent. She paid for a line ten times as fast. The backup needs exactly as long as before.
+The provider measures: "The line is perfect." And he is right.
+```
+
+```guess
+? You have a very fast line to a server far away. The sender may send one bucket of data and must then wait for "got it". What limits the speed?
+- The width of the line
++ The size of the bucket and the length of the way
+- The processor
+! While the bucket and the answer travel, the line is empty. A wider line only makes the empty time wider.
+```
+
+## The basics first
+
+### Waiting is the enemy
+
+You remember: TCP waits for "I got it". Now think of a kitchen and a restaurant, with one waiter between them.
+
+```scene
+title A waiter with one plate, and a waiter with a tray
+k cafe 5,0.5 "Kitchen"
+g person 95,0.5 "Guests"
+k -- g
+step The waiter carries **one** plate. | k>g "1 plate" orange | hi k
+step Then he walks back with empty hands. Most of the time, no plate is moving. | g>k "back" gray | hi g
+step Give him a tray with ten plates. The way is as long as before, but ten times as much food arrives. | k>g "10 plates" green | hi g
+```
+
+- The length of the way is the **latency**. You cannot change it: even light needs time.
+- The size of the tray is the **window**: how much TCP may send before it must wait for "got it".
+
+So for a **near** server, the window hardly matters. For one that is **far** away, it decides everything.
+
+### How large must the tray be?
+
+It must be so large that the line is never empty. That is: as much as fits **into the line** during one trip there and back.
+
+> **window = speed of the line × time there and back**
+
+An example with easy numbers. A line carries 100 megabits per second, so 12.5 megabytes per second. There and back takes 0.1 seconds. So 12.5 × 0.1 = **1.25 megabytes** must be on the way at any time.
+
+If the window is only 0.125 megabytes, a tenth of this, you get only a tenth of the speed. No matter what you pay for the line.
+
+```bars
+title A line of 100 Mbit/s, a small window of 125 kB. The distance eats the speed
+Next room (1 ms) | 100 | 100 Mbit/s | green
+Same country (20 ms) | 50 | 50 Mbit/s | blue
+Other continent (100 ms) | 10 | 10 Mbit/s | orange
+```
+
+### TCP feels its way
+
+How does a computer know how fast it may send? Nobody tells it. It **tries**:
+
+```boxes
+title Like driving in fog: faster and faster, until something happens
+row
+seg 1 | start slowly | green | 1
+seg 2 | goes well | green | 2
+seg 4 | goes well | green | 3
+seg 8 | goes well | green | 4
+seg lost! | brake | red | 1.5
+seg 4 | carefully again | orange | 2.5
+```
+
+A lost packet is a sign for TCP: "There is a traffic jam. Slow down." This is polite and saves the internet from collapsing. But it also means: **on a line that loses packets for another reason, TCP is slow without need.** A bad cable with 1% loss can make a fast line crawl.
+
+```guess
+? A colleague says: "Only 1 of 100 packets gets lost. That is nearly nothing!" What do you say?
+- He is right
++ For TCP over a long way, this is a disaster
+! TCP brakes at each loss. With 1% loss and a long way, only a small part of the line can be used. You will measure it in the lab.
+```
+
+### When everything is slow: ask in this order
+
+1. Is it far away? (Look at the time with `ping`.)
+2. Does something get lost?
+3. Is the window large enough?
+4. Or is the **server** slow, and not the network at all?
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [DNS, own zones and DNSSEC](/networking/22-dns-advanced/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -213,6 +299,13 @@ There is a rule of thumb for it (the **Mathis formula**): speed ≈ 1.22 × MSS 
 Choose it for one test with `iperf3 -C bbr`, for the whole computer with `sysctl -w net.ipv4.tcp_congestion_control=bbr`. Only the **sender** decides. Before you change it: a line with 0.5 % loss has a fault. Repair the line first.
 
 ### Bufferbloat: the queue as an enemy
+
+```guess
+? Somebody uploads a large video, and at the same moment all video calls in the house get terrible, although nothing is lost. Why?
++ The upload fills a long queue in the router, and each small voice packet must stand at its end
+- The video needs all processors
+! A queue that is too patient is worse than one that says no. The calls do not lose packets. The packets arrive seconds too late.
+```
 
 While the big transfer ran, we sent two pings:
 
@@ -571,3 +664,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 5681: TCP congestion control](https://www.rfc-editor.org/rfc/rfc5681), [RFC 9438: CUBIC](https://www.rfc-editor.org/rfc/rfc9438), [RFC 1191: Path MTU Discovery](https://www.rfc-editor.org/rfc/rfc1191), [RFC 2923: problems with it](https://www.rfc-editor.org/rfc/rfc2923)
 - [iperf3 documentation](https://software.es.net/iperf/), [tc-netem(8)](https://man7.org/linux/man-pages/man8/tc-netem.8.html)
 - [Kernel: IP sysctls](https://docs.kernel.org/networking/ip-sysctl.html), [Bufferbloat project](https://www.bufferbloat.net/)
+
+```next
+You know why a faster line often changes nothing, and which three numbers you must measure.
+Do you remember the phone book, DNS? You can ask it. But the Blue Cup wants to be **in** it, with its own page. And there is a nasty question: how do you know that the answer from the phone book is not a lie?
+/networking/22-dns-advanced/ | DNS, own zones and DNSSEC
+```

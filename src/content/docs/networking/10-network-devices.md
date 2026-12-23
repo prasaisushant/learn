@@ -8,6 +8,99 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with FRRouting 10.5.1 and lldpd. The parts "On Cisco devices" come from the documentation of Cisco. We did not run them.*
 
+```story
+You bought a real switch for the first floor. You plug in the power. Forty lamps blink. There is no screen, no keyboard, no "Next, Next, Finish".
+A sticker says: "Default password: admin". You feel a little nervous. How do you talk to this thing?
+```
+
+```guess
+? You changed the settings of a switch, and everything works. In the night, the power fails for a moment. In the morning, all your settings are gone. Why?
+- The switch is broken
++ You never saved them. They lived only in the working memory
+- Somebody deleted them
+! This happens to everybody exactly once. Network devices have **two** copies of their settings, and only one of them survives a restart.
+```
+
+## The basics first
+
+### Two kinds of switches
+
+```cards
+box | Unmanaged switch | Cheap. Plug in, finished. You cannot set anything. Good for four computers under a desk.
+gear | Managed switch | You can log in, divide it into networks, look at counters, and close sockets. Companies use these.
+```
+
+### Three doors into the device
+
+```scene
+title How you reach a device that has no screen
+p laptop 0,0.7 "Your laptop"
+c cable 45,0 "Console cable" "works always"
+s key 45,1.3 "SSH" "over the network"
+d switch 95,0.7 "Switch"
+p -- c
+c -- d
+p -- s
+s -- d
+```
+
+- **Console:** a special cable from your laptop directly into the device. It works even when the network is dead or the device is brand-new. This is the emergency key.
+- **SSH:** you log in over the network. This is the normal way, from any desk.
+- **Web page:** many devices have one, too. Nice for a quick look.
+
+After the login, you see a line that waits for text, as in the Linux terminal. This is called a **command line**, or CLI.
+
+### Look, then touch
+
+On most devices, there are different **levels**. You begin where you can only look. You must go up on purpose before you can change something:
+
+```boxes
+title Three levels, like three doors behind each other
+row The sign at the beginning of the line tells you where you are
+seg switch> | look a little | green
+seg switch# | look at everything, save, restart | orange
+seg switch(config)# | change things | red
+```
+
+This is a protection against yourself. If you do not see `(config)`, you can hardly break anything.
+
+### Two copies of the settings
+
+```scene
+title The most important habit with network devices
+y person 0,0.5 "You"
+r chip 50,0.5 "Running" "working now" orange
+s db 100,0.5 "Startup" "after a restart" green
+y -- r
+r -- s
+step You type a change. It works **at once**. But it exists only in the working memory. | y>r "change" orange | hi r
+step The power fails. The working memory is empty. The device starts and reads the **saved** copy, the old one. | s>r "old settings" red | hi s
+step So after every change that works: **save**. Now both copies are the same. | r>s "save" green | hi r,s
+```
+
+And there is a trick in it: if a change goes wrong and you have **not** saved it, a restart brings the old settings back.
+
+```guess
+? You work on a switch in another city over SSH. You type a command, and your connection breaks. You had not saved. What is the simplest rescue?
++ Somebody there switches the device off and on again
+- You must drive there with a new switch
+! The restart loads the old, saved settings. That is why experienced people save only **after** they have tested.
+```
+
+### Your first five questions to any device
+
+Each maker has different commands, but the questions are always the same. You will learn the commands below.
+
+1. Who are you, and which version runs on you?
+2. Which sockets are connected, and which are not?
+3. Which addresses do you have?
+4. Which devices have you learned, and at which sockets?
+5. Who are your neighbours?
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [VLANs](/networking/11-vlans/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 A technician changes a route on a router at 17:00. Everything works. Three weeks later the power fails for a second, the router starts again, and the branch office is offline. The change was made, but never **saved**.
@@ -245,6 +338,16 @@ The warning belongs to our lab, where a helper program of FRR (`watchfrr`) does 
 **The trick of careful people:** because the running configuration is lost at a restart, you have a safety net. Before a dangerous change on a far device, order a restart in 10 minutes (Cisco: `reload in 10`). If you lock yourself out, the device restarts with the old configuration. If everything is fine, `reload cancel` and save.
 
 ### Neighbours: LLDP and CDP
+
+```scene
+title Devices introduce themselves, so you can draw the map
+a switch 0,0.5 "sw1"
+b switch 50,0.5 "sw2"
+c router 100,0.5 "r1"
+a -- b "port 24 to port 1"
+b -- c "port 24 to lan"
+a>b "I am sw1, port 24"
+```
 
 "What is on the other end of this cable?" Devices tell it to each other. Every 30 seconds they send a small frame with their name and port. It goes only to the next device, never further.
 
@@ -746,3 +849,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Cisco IOS XE configuration fundamentals](https://www.cisco.com/c/en/us/support/ios-nx-os-software/ios-xe-17/products-installation-and-configuration-guides-list.html)
 - [RFC 2865: RADIUS](https://www.rfc-editor.org/rfc/rfc2865), [RFC 8907: TACACS+](https://www.rfc-editor.org/rfc/rfc8907)
 - [`lldpcli(8)`](https://lldpd.github.io/usage.html)
+
+```next
+You can get into a device, you know where you are, and you will never forget to save again.
+You have one switch now, and four groups of people who must not meet: guests, cash desks, cameras, office. Do you really have to buy four switches? No. You can cut one switch into four, and nobody can see the cuts from outside.
+/networking/11-vlans/ | VLANs
+```

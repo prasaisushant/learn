@@ -8,6 +8,90 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with HAProxy 3.2.*
 
+```story
+You update the shop server at 11 in the morning, during the largest rush of the week. You switch it off, install, switch it on again.
+Not one customer notices anything. Mira watches you with her mouth open. "How?" You grin. "There are three of them. And one very attentive lady at the entrance."
+```
+
+```guess
+? You have three servers. Each one fails 1% of the time. If one is enough to serve everybody, how often is the shop completely dead?
+- 3% of the time
+- 1% of the time
++ About one millionth of the time
+! 1% of 1% of 1%. That is, if they fail independently of each other. Not one better server gives you this, but three normal ones do.
+```
+
+## The basics first
+
+### The lady at the entrance
+
+A supermarket with one queue and several cash desks. At the front stands somebody who says: "Desk 2, please." This is a **load balancer**.
+
+```scene
+title Everybody knows only one address
+u person 0,0.9 "Customers"
+l balancer 40,0.9 "Load balancer" "203.0.113.10"
+a server 95,0 "Server 1"
+b server 95,1 "Server 2"
+c server 95,2 "Server 3"
+u -- l
+l -- a
+l -- b
+l -- c
+step The first customer comes. "Server 1, please." | u>l>a "customer 1" | hi a
+step The second one goes to server 2. | u>l>b "customer 2" green | hi b
+step The third one goes to server 3. And then it begins again with 1. This is called **round robin**. | u>l>c "customer 3" purple | hi c
+```
+
+The customers do not know that there are three servers. They know only the address of the entrance.
+
+### "Are you still there?"
+
+What if server 2 has died? A stupid entrance would go on sending every third customer into nothing. So it asks every few seconds:
+
+```scene
+title The health check
+l balancer 5,0.9 "Load balancer"
+a server 95,0 "Server 1"
+b server 95,1 "Server 2" "" red
+c server 95,2 "Server 3"
+l -- a
+l -x b
+l -- c
+step "Are you well?" Server 1 and 3 answer: "200, fine." Server 2 is silent. | a>l "200" green ; c>l "200" green | hi a,c
+step After three missing answers, server 2 is taken off the list. | | hi l
+step All customers go to the other two. Nobody sees an error. | l>a "customers" ; l>c "customers" | hi a,c
+step When server 2 answers again, it comes back by itself. | | hi b
+```
+
+**The question must be a good one.** "Is your power on?" is too easy. A better one: "Can you really open the shop page?" There are servers that answer politely and cannot do their work.
+
+```guess
+? The database is broken. All three servers say in the health check: "I am not well." What does a strict load balancer do?
+- It repairs the database
++ It takes **all** servers off the list, and the shop is completely gone
+! So think well about what the check asks. A page without the search function is better than no page.
+```
+
+### The basket problem
+
+Asha puts coffee into her basket. This was on server 1. With the next click, she lands on server 2. The basket is empty!
+
+Two solutions:
+
+```cards
+person | Always the same desk | The entrance remembers: "Asha goes to server 1." Quick, but if server 1 dies, the basket is gone. (**Sticky session**)
+db | The basket in the middle | All servers put the baskets into one common database. More work, but really good.
+```
+
+### Update without an interruption
+
+Now you can do the trick from the beginning: tell the entrance, "nobody new to server 1". Those who are there may finish. After some minutes, it is empty. Update it. Put it back. Then the next one. This is called **draining**.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Firewalls and ACLs](/networking/30-firewalls-and-acls/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 Your shop runs on one server. On Black Friday, ten times as many people come, and it dies. A bigger server? Expensive, and if **it** dies, everything is dead too. Better: five small ones, and somebody in front who divides the visitors. If one server fails, the other four go on, and nobody notices.
@@ -56,6 +140,20 @@ The users know only one address, the **VIP** (virtual IP).
 ## In depth
 
 ### Layer 4 or layer 7
+
+```boxes
+title How far does the lady look?
+row Layer 4: she sees only the envelope
+seg address | yes | green
+seg port | yes | green
+seg page | no | gray
+seg cookie | no | gray
+row Layer 7: she opens the letter
+seg address | yes | green
+seg port | yes | green
+seg page | /images to the picture servers | blue
+seg cookie | Asha to server 1 | blue
+```
 
 | | **Layer 4** (transport) | **Layer 7** (application) |
 | --- | --- | --- |
@@ -490,3 +588,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [HAProxy: configuration manual](https://docs.haproxy.org/3.2/configuration.html), [log format and end states](https://docs.haproxy.org/3.2/configuration.html#8.5)
 - [nginx: load balancing](https://nginx.org/en/docs/http/load_balancing.html)
 - [Google SRE book: load balancing](https://sre.google/sre-book/load-balancing-frontend/), [AWS: health checks](https://aws.amazon.com/builders-library/implementing-health-checks/)
+
+```next
+You can take a server away in the middle of the day, and nobody notices.
+But a famous shop has famous enemies. In last night's log are 40 000 login attempts for the user "admin", from all over the world. The doors are open to everybody. You need somebody with strong arms and a list.
+/networking/30-firewalls-and-acls/ | Firewalls and ACLs
+```

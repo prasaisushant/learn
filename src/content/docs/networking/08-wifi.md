@@ -3,10 +3,116 @@ title: Wi-Fi and other wireless networks
 description: Radio bands and channels, how a device joins, WPA2 and WPA3, access points and controllers, and how to find out why Wi-Fi is slow.
 sidebar:
   label: Wi-Fi
-  order: 8
+  order: 7
 ---
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, hostapd and wpa_supplicant 2.11, iw, with simulated radios. Signal and range cannot be simulated. These parts come from the standards and the documentation of the makers.*
+
+```story
+Saturday afternoon, the café is full. All bars on the phones are full, too. And still, every page needs ten seconds.
+Mira wants to buy a more expensive internet line. You say: "Wait. I bet that it does not help at all."
+```
+
+```guess
+? One guest sits far away in the garden, with a bad signal, and watches videos. Why does this make the Wi-Fi slow for **everybody**?
+- He uses up the data volume
++ He speaks so slowly that the others have to wait much longer for their turn
+- Bad signals disturb the electricity
+! In Wi-Fi, only one device speaks at a time on a channel. A weak device needs much more time for the same data. This time is missing for all others.
+```
+
+## The basics first
+
+### An invisible cable, shared by all
+
+With cables, every device has its own cable to the switch. With Wi-Fi, all devices share **one** thing: the air.
+
+```scene
+title Left: everybody has an own cable. Right: everybody shares the same air
+a laptop 0,1.1 "A"
+b laptop 22,1.1 "B"
+s switch 11,0 "Switch"
+a -- s
+b -- s
+ap ap 78,0 "Access point"
+c phone 56,1.1 "C"
+d phone 78,1.1 "D"
+e phone 100,1.1 "E"
+c .. ap
+d .. ap
+e .. ap
+```
+
+It is like a class with one teacher. Everybody hears everybody, so only one person can speak. Each device therefore **listens first**. If it is quiet, it speaks. If not, it waits a short random time.
+
+So the speed on the box, "up to 3000 Mbit/s", is for **all** together, under perfect conditions.
+
+### The words on your phone
+
+```cards
+ap | Access point | The box that sends and receives the radio waves
+list | SSID | The **name** of the Wi-Fi that you see in the list: "BlueCup"
+key | Password | Not only for getting in. It also makes the encryption possible, so that the neighbours cannot read along
+```
+
+### Three groups of radio waves
+
+Wi-Fi uses different radio bands. Think of a low and a high voice. A low voice goes through walls, and you still hear the bass of your neighbour's party. A high voice does not.
+
+```boxes
+title The three bands
+row
+seg 2.4 GHz | far and through walls, but slow and crowded | orange
+seg 5 GHz | fast, but walls weaken it | green
+seg 6 GHz | very fast and empty, for one room. Needs new devices | blue
+```
+
+**GHz** (gigahertz) says how fast the wave swings: 5 GHz is five billion times per second.
+
+The microwave oven in the kitchen works at 2.4 GHz, too. So if the Wi-Fi breaks down every day at lunchtime, you may smile.
+
+### Channels: several rooms
+
+Each band is divided into **channels**. A channel is like a room: people in different rooms do not disturb each other. In the 2.4 GHz band, there are only **three** rooms that do not overlap: channels 1, 6 and 11.
+
+```boxes
+title The 2.4 GHz band has room for only three neighbours
+row
+seg Channel 1 | the Blue Cup | blue
+seg Channel 6 | the hairdresser next door | green
+seg Channel 11 | the flat above | orange
+```
+
+If the flat above takes channel 1 as well, both must share the time. The signal is still **strong**, the bars are still full, and everything is slow. That is what full bars do not tell you.
+
+### Joining a Wi-Fi
+
+```scene
+title From "BlueCup" in the list to the first web page
+p phone 5,0.5 "Phone"
+a ap 50,0.5 "Access point"
+r router 95,0.5 "Router"
+p .. a
+a -- r
+step The access point calls about ten times per second: "Here is BlueCup!" So the name appears in your list. | a>p "Here is BlueCup" green | hi a
+step You tap on it. The phone asks to join. | p>a "May I join?" | hi p
+step Both prove that they know the password, **without saying it aloud**. From this, they make a secret key. | p>a "proof" purple ; a>p "proof" purple | hi p,a
+step Now the invisible cable is ready. Only now does the phone ask for an IP address, like every other device. | p>a>r "I need an address" orange | hi r
+```
+
+This order helps you with faults. "Wrong password" is step 3. "Connected, but no internet" is step 4 or later, and then it is not a Wi-Fi problem any more.
+
+### Mira's Saturday
+
+What helps in the full café? Not a faster internet line. The **air** is full. More helpful:
+
+1. A second access point, so that the guests are divided over two rooms (channels).
+2. Use 5 GHz instead of 2.4 GHz.
+3. Put the TV and the cash desk on a **cable**. Every device that leaves the air makes room for the others.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Home and small office](/networking/09-home-and-office/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
 
 ## Why this matters
 
@@ -298,6 +404,14 @@ If the user walks to an access point of **another controller** with another subn
 
 ### Signal: how much is enough?
 
+```bars
+title Signal strength in dBm. The numbers are negative: closer to 0 is better
+-50 dBm | 100 | excellent | green
+-65 dBm | 70 | good for calls | green
+-75 dBm | 45 | slow, breaks up | orange
+-85 dBm | 20 | hardly usable | red
+```
+
 The strength is measured in **dBm**, and the values are negative. Nearer to zero is better. 3 dB more is double the power.
 
 | Signal (RSSI) | Meaning |
@@ -345,6 +459,14 @@ Also: more than 4 or 5 names (SSIDs) on one access point cost a lot of time, bec
 | Connect | `nmcli device wifi connect NAME --ask` | Settings | Settings |
 
 ### Neighbours of Wi-Fi
+
+```guess
+? You pay with your phone at the counter. How far does this radio (NFC) reach?
+- 10 metres
+- 1 metre
++ About 4 centimetres
+! This is on purpose. Nobody should be able to charge your card from the next table.
+```
 
 | Technology | Range | Used for |
 | --- | --- | --- |
@@ -654,3 +776,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 5415: CAPWAP](https://www.rfc-editor.org/rfc/rfc5415), [RFC 8110: OWE](https://www.rfc-editor.org/rfc/rfc8110)
 - [hostapd and wpa_supplicant](https://w1.fi/), [`iw`](https://wireless.docs.kernel.org/en/latest/en/users/documentation/iw.html), [mac80211_hwsim](https://docs.kernel.org/networking/mac80211_hwsim/mac80211_hwsim.html)
 - [Microsoft: `netsh wlan`](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-wlan)
+
+```next
+You know why a full signal can be slow, and why the solution is often a cable.
+The box in the café is access point, switch, router and more at once. Five jobs in one small case. When something fails, which of the five was it? And why can the whole internet not simply walk in?
+/networking/09-home-and-office/ | Home and small office
+```

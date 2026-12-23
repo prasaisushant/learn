@@ -8,6 +8,88 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with FRRouting 10.5.1. The parts "On Cisco devices" and the part about EIGRP come from documentation. We did not run them.*
 
+```story
+The Blue Cup has eight branches now. At night, an excavator cuts the line between two of them.
+In the past, your phone would ring at three o'clock. This time, you read about it at breakfast in the log: "03:12:07 neighbour lost. 03:12:08 new way found." The routers repaired it themselves, in one second.
+```
+
+```guess
+? How can a router know a detour that nobody typed in?
+- It tries all cables by chance
++ All routers have the same map of the network and calculate the best way themselves
+- It asks the provider
+! They draw the map together. Each one tells the others only what it knows for sure: its own roads.
+```
+
+## The basics first
+
+### From signs to a map
+
+On the page before, **you** put up the signs. That is fine for three branches. With twenty, it is hopeless. So let the routers talk to each other. This is called **dynamic routing**, and the language they use is a **routing protocol**. The one that you will meet most inside companies is **OSPF**.
+
+The idea is simple, and children could play it:
+
+```scene
+title Four routers draw a map together
+a router 5,0.9 "A"
+b router 50,0 "B"
+c router 50,1.8 "C"
+d router 95,0.9 "D"
+a -- b "10"
+b -- d "10"
+a -- c "5"
+c -- d "50"
+step **1. Say hello.** Every ten seconds, each router says hello on its lines. So it knows its neighbours. | a>b "hello" green ; b>d "hello" green ; a>c "hello" green ; c>d "hello" green | hi a,b,c,d
+step **2. Write a card.** A writes only what it knows for sure: "I am A. My roads: B costs 10, C costs 5." | | hi a
+step **3. Give the card to everybody.** Each neighbour passes it on, until all have it. All others do the same with their cards. | a>b "card of A" ; a>c "card of A" ; b>d "card of A" ; c>d | hi b,c,d
+step **4. Put the cards together.** Now everybody has the same cards, and so the **same map**. | | hi a,b,c,d
+step **5. Find the best way.** A to D: over B it costs 10 + 10 = 20. Over C it costs 5 + 50 = 55. So A takes the way over B. | a>b>d "20" green | hi a,d
+```
+
+### What does a road cost?
+
+The numbers on the lines are called **cost**. A small cost is good. Normally, a fast line gets a small cost and a slow line a large one. The routers add up the costs and take the way with the **smallest sum**. Not the shortest way on the map, and not the one with the fewest routers.
+
+```guess
+? One way goes over 1 router and costs 100. Another one goes over 3 routers and costs 30. Which one does OSPF take?
+- The way over 1 router
++ The way over 3 routers
+! Three motorways can be faster than one field path. Only the sum of the costs counts.
+```
+
+### When a line breaks
+
+```scene
+title The line between B and D breaks
+a router 5,0.9 "A"
+b router 50,0 "B"
+c router 50,1.8 "C"
+d router 95,0.9 "D"
+a -- b
+b -x d
+a -- c
+c -- d
+step B notices it first. It writes a **new card**: "I am B. My roads: only A." | | hi b
+step The new card runs to everybody. | b>a "new card of B" orange ; a>c orange ; c>d orange | hi a,c,d
+step All routers change the map and calculate again. The way over B is gone. So now over C, although it costs more. | a>c>d "55" green | hi a,d
+```
+
+Nobody was woken up. **This is the whole purpose of OSPF.**
+
+### Three words for the start
+
+```cards
+person | Neighbour | A router that I hear on the same line. If it is silent for 40 seconds, it is dead for me.
+list | LSA | One of the cards. The letters mean link state advertisement: "a message about the state of my lines".
+book | LSDB | The pile with all cards: the link state database. In all routers of an area, it is the same.
+```
+
+If two routers do not become neighbours, one of a few simple things is usually different: the mask, the area number, the timers or the password. You will find the complete list below.
+
+:::tip[First visit?]
+You know the basics of this subject now. You may go on to [Gateway redundancy](/networking/16-gateway-redundancy/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
+:::
+
 ## Why this matters
 
 On the page before, a cable was cut, and the static routes on the other side did not notice it. With 40 routers and 60 cables, no human can keep static routes right.
@@ -257,6 +339,17 @@ If we set the line between r1 and r2 to `broadcast`, the neighbour is shown as `
 | Point-to-multipoint | No | 30 / 120 | Special radio and VPN networks |
 
 ### Areas
+
+```scene
+title Large networks are divided, so that nobody has to keep all cards
+z office 50,0 "Area 0" "the centre" orange
+a cafe 5,1.2 "Area 1" "city A"
+b cafe 50,1.2 "Area 2" "city B"
+c cafe 95,1.2 "Area 3" "city C"
+a -- z
+b -- z
+c -- z
+```
 
 With 500 routers, the pile is big, and each broken cable makes all of them calculate. So the network is divided into **areas**. Inside an area, everybody knows everything. From outside, one sees only summaries.
 
@@ -666,3 +759,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [FRRouting: OSPFv2](https://docs.frrouting.org/en/latest/ospfd.html), [OSPFv3](https://docs.frrouting.org/en/latest/ospf6d.html), [RIP](https://docs.frrouting.org/en/latest/ripd.html)
 - [Cisco: OSPF design guide](https://www.cisco.com/c/en/us/support/docs/ip/open-shortest-path-first-ospf/7039-1.html)
 - [RFC 7868: EIGRP](https://www.rfc-editor.org/rfc/rfc7868)
+
+```next
+You can explain how routers draw a map, and why they find a new way in a second.
+All ways between the branches are double now. But look at the PCs in the office. Each one knows exactly **one** gateway. If this router dies, all the clever detours behind it are worthless. The PC keeps talking to a dead box. Or does it?
+/networking/16-gateway-redundancy/ | Gateway redundancy
+```
