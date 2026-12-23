@@ -7,6 +7,58 @@ sidebar:
 
 *The commands ran in the official image of Amazon Linux 2023, with dnf 4.14 and rpm 4.16. It belongs to the Red Hat family and uses the same tools as RHEL, AlmaLinux, Rocky and CentOS Stream 9 and 10. Parts that we did not run are marked.*
 
+```story
+The second café has a finished system, and it speaks another dialect.
+`sudo apt update`. "command not found." For a moment, your heart sinks. Then you look at `/etc/os-release` and have to smile. It is only the other family.
+At 2:00 in the night, a new version stops the web server. On Ubuntu, you would now search for the old package by hand. Here, you type one line: `dnf history undo last`. And you go back to bed.
+```
+
+```guess
+? You install a web server with `dnf` on Red Hat. There is no error. Does it run?
+- Yes, as on Ubuntu
++ No. It is installed, but nobody has started it
+- Only after a restart
+! On Ubuntu, a service usually starts by itself after the installation. On Red Hat, you must say it. This is the first trap for everybody who changes sides.
+```
+
+## The basics first
+
+You know the ideas already from [Packages on Ubuntu](/linux/04-packages/): a catalogue, a warehouse, a fitter, a seal. Only the names are different:
+
+```boxes
+title The same jobs, other names
+row Ubuntu
+seg apt | orders | blue
+seg dpkg | installs | green
+seg .deb | the parcel | orange
+seg /etc/apt/ | the addresses | gray
+row Red Hat
+seg dnf | orders | blue
+seg rpm | installs | green
+seg .rpm | the parcel | orange
+seg /etc/yum.repos.d/ | the addresses | gray
+```
+
+What is really better here: dnf writes a diary of everything it does, with a number for each entry.
+
+```scene
+title Every change has a number, and you can go back
+a clock 0,0.6 "9" "install"
+b clock 33,0.6 "10" "small update"
+c clock 67,0.6 "11" "big update"
+d bad 100,0.6 "Fault" "2:00 at night"
+a -- b
+b -- c
+c -- d
+step `dnf history` shows the diary: 9, 10, 11. | a>b>c "time" blue | hi a,b,c
+step Since number 11, the web server does not start. | | hi d
+step `dnf history undo 11` does the opposite of number 11. What was updated goes back to the old version. | d>c>b "undo" green | hi b
+```
+
+:::tip[First visit?]
+If you never work with Red Hat, read only this part and [From apt to dnf](#from-apt-to-dnf), and go on to [Processes](/linux/05-processes/). You can come back on the day when `apt` is not found.
+:::
+
 ## Why this matters
 
 You know Ubuntu. Your new customer runs RHEL. At 02:00 a web server must go back to yesterday's version. `apt` does not exist. On Red Hat, this is a single command, `dnf history undo`, but only if you know it.
@@ -93,6 +145,16 @@ flowchart LR
 `/etc/os-release` exists on all systems, also on Ubuntu. Scripts read `ID` and `ID_LIKE` there.
 
 ### The name of a package
+
+```boxes
+title nginx-core-1:1.30.8-1.amzn2023.0.1.x86_64
+row
+seg nginx-core | name | blue | 1.3
+seg 1 | epoch | gray | 0.7
+seg 1.30.8 | version | green
+seg 1.amzn2023.0.1 | built how often, for whom | orange | 1.7
+seg x86_64 | CPU | purple
+```
 
 `nginx-core-1:1.30.8-1.amzn2023.0.1.x86_64` looks wild, but it has fixed parts:
 
@@ -273,6 +335,14 @@ error: Failed dependencies:
 
 ### Were files changed? rpm -V
 
+```guess
+? `rpm -V` prints nothing at all. What does this tell you?
+- The package is not installed
+- The check did not work
++ No file has been changed since the installation
+! Silence is good news again. If a letter `5` appears in front of a program in `/usr/bin`, its content was changed, and then you should be very curious.
+```
+
 rpm remembers size, checksum, mode and owner of each file. `rpm -V` (**v**erify) compares. No output means that nothing changed. We changed the configuration, the mode of the program, and deleted a file:
 
 ```console
@@ -391,6 +461,17 @@ htop-3.2.1-87.amzn2023.0.3.x86_64.rpm: digests signatures OK
 
 `digests` says that the file is complete, and `signatures` that it comes from a maker whose key you accepted.
 
+```scene
+title Where does a package come from?
+s server 0,1.1 "Your server"
+b shield 100,0 "BaseOS" "the core"
+a parcel 100,1.1 "AppStream" "applications"
+e person 100,2.2 "EPEL" "the community"
+b>s "10 years" green
+a>s
+e>s "extra" orange
+```
+
 ### Updates, and only security updates
 
 ```console
@@ -454,6 +535,11 @@ Deleting versionlock for: nginx-1:1.30.8-1.amzn2023.0.1.*
 `dnf-command(versionlock)` means "the package that adds this command". You do not need to know its name. The other way is `exclude=nginx*` in `/etc/dnf/dnf.conf`. Write down why you did it. A forgotten lock is a hole that nobody closes.
 
 ### History and undo
+
+```fact
+The diary also remembers people.
+dnf knows for each number **who** typed it, **when**, and **what** exactly. After the sentence "I have not changed anything", this list is worth gold.
+```
 
 This is the best part of dnf. Each transaction has a number:
 
@@ -776,3 +862,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [rpm documentation](https://rpm.org/docs/), `man rpm`
 - [Red Hat: managing software with DNF](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/managing_software_with_the_dnf_tool/index)
 - [EPEL](https://docs.fedoraproject.org/en-US/epel/)
+
+```next
+You speak both dialects. A server that knows no `apt` does not frighten you any more.
+Saturday, 11 o'clock, the café is full. The cash desk needs ten seconds for each coffee. You look at the CPU: it is doing **nothing**. And still, the machine reports a load of 9. How can a computer be overloaded and bored at the same time?
+/linux/05-processes/ | Processes
+```

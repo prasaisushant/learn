@@ -7,6 +7,53 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, ext4.*
 
+```story
+"No space left on device." The cash desk takes no more orders.
+You find the reason quickly: an old log file, 40 GB. You delete it and look at the disk again. **100% full.** You look for the file. It is gone. You look at the disk. Full.
+Mira has a hammer in her hand. "Shall I?" Wait. There is a ghost on this disk, and in half an hour you will be able to see it.
+```
+
+```guess
+? You delete a file of 40 GB, and not one byte becomes free. How can this be?
+- The file is in the recycle bin
++ A program still has it open
+- The disk is broken
+! `rm` takes away only the name. The data stays as long as somebody still uses it. How a file can live without a name is the most important idea of this page.
+```
+
+## The basics first
+
+Think of the cloakroom in a theatre. Your coat hangs on a hook with a **number**. You have a ticket with this number.
+
+```scene
+title A name is a ticket. The number leads to the file
+n letter 0,0 "report.txt" "a name"
+m letter 0,1.3 "copy.txt" "another name"
+i passport 50,0.65 "Inode 4711" "owner, size, rights"
+d disk 100,0.65 "Data" "the content"
+n -- i
+m -- i
+i -- d
+step The name `report.txt` is only a ticket. On it stands a number: 4711. | n>i "4711" blue | hi n
+step The number leads to the **inode**, the card of the file. It knows the owner, the size and the rights. But **not the name**. | | hi i
+step The card says where the data lies. | i>d "here" blue | hi d
+step A second ticket with the same number leads to the same coat. This is a **hard link**. | m>i "4711" green | hi m
+step You throw one ticket away with `rm`. The coat stays, because there is still another one. | | hi m,i
+```
+
+And if you throw away the **last** ticket? Then the coat goes, but only when nobody is wearing it. This is the ghost from the beginning: a program still wears the coat.
+
+### Two kinds of links
+
+```cards
+letter | Hard link | A second name for the same number. Both are equal. No name is "the original"
+file | Symbolic link | A piece of paper with the text "look over there". If the other one is gone, it points to nothing
+```
+
+:::tip[First visit?]
+Learn to read [every column of ls -l](#read-every-column-of-ls--l) and the part [Is the disk full?](#is-the-disk-full-df-and-du). You will need both for the rest of your life. The other parts explain the riddles.
+:::
+
 ## Why this matters
 
 A database stops with "No space left on device". An engineer deletes a 40 GB log
@@ -69,6 +116,18 @@ Two kinds of path lead to a file:
 
 ### Read every column of ls -l
 
+```boxes
+title One line of ls -l, piece by piece
+row
+seg - | a file | gray | 0.5
+seg rw- | owner | blue | 0.8
+seg r-- | group | green | 0.8
+seg r-- | others | orange | 0.8
+seg 1 | names | gray | 0.8
+seg root root | owner, group | purple | 1.3
+seg 4 | bytes | gray | 0.6
+```
+
 ```console
 $ ls -la --time-style=long-iso /etc/hostname /usr/bin/passwd /dev/vda /dev/null
 crw-rw-rw- 1 root root   1, 3 2026-12-23 02:01 /dev/null
@@ -119,6 +178,21 @@ Think of a library. The **catalogue card** says where the book stands, how thick
 - The **data blocks** hold the content.
 
 **The name is not in the inode.** This single fact explains most of this page: why a file can have two names, why renaming a 50 GB file takes no time, and why a deleted file can still use space.
+
+```boxes
+title What stands where?
+row Directory: only a list
+seg report.txt | 4711 | blue
+seg copy.txt | 4711 | blue
+seg photo.jpg | 5120 | blue
+row Inode 4711: the card
+seg owner | mia | orange
+seg rights | rw-r--r-- | orange
+seg size | 6 bytes | orange
+seg names | 2 | orange
+row Data blocks
+seg hello | the content | green
+```
 
 `stat` prints the card:
 
@@ -182,6 +256,14 @@ sudo find / -xdev -samefile a
 
 ### What cp, mv and rm really do
 
+```guess
+? You move a file of 500 GB with `mv` into another directory on the same disk. How long does it take?
+- Several minutes
+- About an hour
++ Less than a blink
+! `mv` writes a new line into one list and removes a line from another. The 500 GB do not move at all. Onto **another** disk, it takes the hour.
+```
+
 With names and inodes, you can predict each command:
 
 | Command | What happens to the inode |
@@ -232,7 +314,32 @@ releases/2
 `readlink` prints where a link points. Without `-T`, `mv` would follow `current` and put `new`
 **inside** the directory `releases/1`.
 
+```scene
+title Why programs never see a half-written file
+r person 0,0.65 "Web server" "reads app.conf"
+n letter 50,0.65 "app.conf" "the name"
+a file 100,0 "old version"
+b file 100,1.3 "new version" "app.conf.new"
+step The name `app.conf` points to the old file. | r>n>a "read" gray | hi a
+step You write the new version under **another name**. Nobody looks at it yet, so it may be half finished. | | hi b
+step `mv app.conf.new app.conf` turns the pointer around, in one single step. | n>b "now here" green | hi n,b
+step Whoever reads now gets the complete new file. Nobody ever saw something in between. | r>n>b "read" green | hi r
+```
+
 ### Deleting, and why the space does not come back
+
+```scene
+title The ghost on the disk
+p gear 0,1 "Program" "writes its log"
+n letter 55,0 "app.log" "the name"
+d disk 100,1 "40 GB" "the data"
+n -- d
+p -- d
+step A program writes into `app.log`. Name and program both hold on to the data. | p>d "write" blue | hi p,n
+step You run `rm app.log`. The name is gone. `ls` and `du` see nothing any more. | | hi n
+step But the program still holds the file and goes on writing. The space is not free. | p>d "still open" red | hi d
+step You restart the program. It lets go, and **now** the 40 GB are free. | | hi p
+```
 
 `rm` does not delete data. It removes a **name**. The system call, the request of `rm` to the kernel, has an honest name: `unlink`. The kernel frees the data only when two things are true:
 
@@ -265,6 +372,13 @@ with `cp --sparse=always` or `rsync -S`, or the copy becomes full size.
 The other direction exists too: many tiny files use more space than their size, because each one needs at least one block of 4 KB.
 
 ### Is the disk full? df and du
+
+```bars
+title The same disk, two questions, two answers
+df: how much is used? | 100 | 100 GB | red
+du: how much do I see? | 60 | 60 GB | green
+The difference: ghosts | 40 | 40 GB | orange
+```
 
 ```console
 $ df -hT / /boot
@@ -317,6 +431,12 @@ sudo du -xh --max-depth=1 /var | sort -rh | head
 `-x` stays on one filesystem, `-h` prints sizes such as `2.1G`, `-s` shows only the sum, and `sort -rh` understands these
 sizes and puts the biggest first. Take the biggest directory and repeat the command there, until you find it.
 
+```story
+On beans, you find something strange.
+The directory `/mnt/backup` holds 60 GB, and Tom's note says: "This is the backup disk." But when you ask with `df`, no disk is mounted there. So **on which disk** do all these backups lie?
+Keep this question. The answer is on the page about storage, and it will not please Mira.
+```
+
 #### "No space left", but there is space
 
 A filesystem can run out of two things: blocks for data, and inodes. In the library: there is still space on the shelves, but no empty cards in the catalogue. Each file needs one inode, and
@@ -341,6 +461,20 @@ When `/var/log` is its own filesystem, a log that grows without end can fill onl
 database on another filesystem keeps working.
 
 ### Main directories
+
+```tree
+title The house, room by room
+folder / | the front door
+  folder etc | the office: all settings
+  folder home | the bedrooms: one for each person
+  folder usr | the workshop: installed programs
+  folder var | the cellar: logs and databases. This is where disks get full
+  folder tmp | the notepad: empty after a restart
+  folder run | what is going on right now, in memory
+  folder proc | a window into the kernel, no real files
+  folder dev | the devices
+  folder boot | the ignition key: kernel and boot loader
+```
 
 You do not need to learn this table by heart. But if you know the idea behind it, you can guess where something is: settings in `/etc`, programs in `/usr`, and everything that changes in `/var`.
 
@@ -374,6 +508,19 @@ shows owner and mode of each part. Use it for every "Permission denied" that you
 
 If a part is a mount point, the kernel continues in the other filesystem. If it is a symbolic link, the kernel
 continues with the text in the link.
+
+```scene
+title The way to /var/log/syslog: one door after the other
+s person 0,0.5 "You"
+a folder 28,0.5 "/" "x?"
+b folder 52,0.5 "var" "x?"
+c folder 76,0.5 "log" "x?"
+f file 100,0.5 "syslog" "r?"
+s>a "go in" green
+a>b
+b>c
+c>f "read" blue
+```
 
 ### Which process uses a file? lsof
 
@@ -679,3 +826,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`hier(7)`](https://man7.org/linux/man-pages/man7/hier.7.html): directory layout
 - [Kernel documentation: ext4](https://docs.kernel.org/filesystems/ext4/index.html)
 - `man 8 lsof`, `man 8 tune2fs` (reserved blocks)
+
+```next
+You can find a ghost that eats 40 GB, and set the space free without a restart of the machine.
+The new waiter wants to change the menu on the website. "Permission denied." Tom's old way to solve this was the number 777. It works every time. Why would a professional never do it?
+/linux/03-permissions/ | Users and permissions
+```

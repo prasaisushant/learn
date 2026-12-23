@@ -226,5 +226,185 @@ const tools = {
     box.append(el('p', { textContent: 'Move the slider and watch how the network grows and shrinks.' }), el('div', { className: 'viz-fields' }, la, label), out);
     draw();
   },
+  chmod(box) {
+    const who = ['Owner', 'Group', 'Others'];
+    const what = [['read', 4, 'r'], ['write', 2, 'w'], ['execute', 1, 'x']];
+    const boxes = who.map((w) => what.map(([name]) => el('input', { type: 'checkbox', ariaLabel: `${w} may ${name}` })));
+    const table = el(
+      'table',
+      { className: 'viz-perms' },
+      el('thead', {}, el('tr', {}, el('th', { textContent: 'Who' }), ...what.map(([name, value, letter]) => el('th', { textContent: `${letter} = ${value}`, title: name })))),
+      el('tbody', {}, ...who.map((w, i) => el('tr', {}, el('th', { textContent: w, scope: 'row' }), ...boxes[i].map((b) => el('td', {}, el('label', {}, b)))))),
+    );
+    const [num, ln] = field('The number for chmod', '640', { inputMode: 'numeric', maxLength: 3 });
+    const out = el('p', { className: 'viz-out' });
+    out.setAttribute('role', 'status');
+    const fromNumber = () => {
+      if (!/^[0-7]{3}$/.test(num.value)) {
+        out.textContent = 'Type three digits, each from 0 to 7.';
+        return;
+      }
+      boxes.forEach((row, i) => row.forEach((b, k) => (b.checked = Boolean(Number(num.value[i]) & what[k][1]))));
+      draw();
+    };
+    const draw = () => {
+      const digits = boxes.map((row) => row.reduce((sum, b, k) => sum + (b.checked ? what[k][1] : 0), 0));
+      num.value = digits.join('');
+      const letters = boxes.map((row) => row.map((b, k) => (b.checked ? what[k][2] : '-')).join('')).join('');
+      out.replaceChildren('ls -l shows ', el('code', { textContent: `-${letters}` }), '. The command is ', el('code', { textContent: `chmod ${num.value} FILE` }), '. ');
+      const warn = digits[2] & 2 ? 'Careful: every user of the machine may change this file.' : digits[2] & 4 ? 'Every user of the machine may read this file.' : 'Users outside the group cannot read it.';
+      out.append(el('strong', { textContent: warn }));
+    };
+    num.addEventListener('input', fromNumber);
+    for (const b of boxes.flat()) b.addEventListener('change', draw);
+    box.append(el('p', { textContent: 'Tick the boxes, or type a number. The other side follows.' }), table, el('div', { className: 'viz-fields' }, ln), out);
+    fromNumber();
+  },
+  cron(box) {
+    const [line, ll] = field('Minute, hour, day of month, month, day of week', '14 3 * * *');
+    const out = el('p', { className: 'viz-out' });
+    out.setAttribute('role', 'status');
+    const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday'];
+    const months = ['', 'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December'];
+    const two = (x) => String(x).padStart(2, '0');
+    const part = (text, min, max, unit, name) => {
+      if (text === '*') return '';
+      let m = text.match(/^\*\/(\d+)$/);
+      if (m) {
+        if (Number(m[1]) < 1 || Number(m[1]) > max) throw new Error();
+        return `every ${m[1]} ${unit}s, counted from ${name(min)}`;
+      }
+      const list = text.split(',').map((p) => {
+        m = p.match(/^(\d+)(?:-(\d+))?$/);
+        const ends = m && [m[1], m[2] ?? m[1]].map(Number);
+        if (!m || ends[0] < min || ends[1] > max || ends[0] > ends[1]) throw new Error();
+        return m[2] ? `${name(ends[0])} to ${name(ends[1])}` : name(ends[0]);
+      });
+      return list.join(' and ');
+    };
+    const draw = () => {
+      const f = line.value.trim().split(/\s+/);
+      try {
+        if (f.length !== 5) throw new Error();
+        const plain = (x) => String(x);
+        const [mi, h, d, mo, w] = [part(f[0], 0, 59, 'minute', plain), part(f[1], 0, 23, 'hour', (x) => `${x}:00`), part(f[2], 1, 31, 'day', (x) => `day ${x}`), part(f[3], 1, 12, 'month', (x) => months[x]), part(f[4], 0, 7, 'weekday', (x) => days[x])];
+        const single = /^\d+$/;
+        const time =
+          single.test(f[0]) && single.test(f[1])
+            ? `at ${two(f[1])}:${two(f[0])}`
+            : `${mi ? (single.test(f[0]) ? `at minute ${mi}` : mi.startsWith('every') ? mi.replace(/, counted.*/, '') : `at the minutes ${mi}`) : 'every minute'}${h ? (h.startsWith('every') ? `, in every hour that fits "${f[1]}"` : `, in the hours ${h}`) : single.test(f[0]) ? ' of every hour' : ''}`;
+        const day = d && w ? `${d}, and also on every ${w}` : d ? `on ${d}` : w ? `on ${w}` : 'every day';
+        out.textContent = 'This job runs ';
+        out.append(el('strong', { textContent: `${time}, ${day}${mo ? `, only in ${mo}` : ''}.` }));
+        if (d && w) out.append(' (With both day fields set, one of them is enough.)');
+      } catch {
+        out.textContent = 'Type five fields with spaces between them: numbers, *, lists such as 1,15, ranges such as 1-5, or steps such as */10.';
+      }
+    };
+    line.addEventListener('input', draw);
+    const examples = ['*/10 * * * *', '0 9 * * 1-5', '30 2 1 * *', '0 0 13 * 5'].map((text) => {
+      const b = el('button', { type: 'button', textContent: text });
+      b.addEventListener('click', () => {
+        line.value = text;
+        draw();
+      });
+      return b;
+    });
+    box.append(el('div', { className: 'viz-fields' }, ll), el('div', { className: 'viz-choices' }, ...examples), out);
+    draw();
+  },
+  load(box) {
+    const inputs = [['1 minute', '9.20'], ['5 minutes', '6.10'], ['15 minutes', '2.40'], ['CPUs (nproc)', '4']].map(([l, v]) => field(l, v, { inputMode: 'decimal' }));
+    const out = el('p', { className: 'viz-out' });
+    out.setAttribute('role', 'status');
+    const draw = () => {
+      const [one, five, fifteen, cpus] = inputs.map(([i]) => Number(i.value));
+      if ([one, five, fifteen].some((x) => !(x >= 0)) || !(cpus >= 1)) {
+        out.textContent = 'Type three load numbers and at least 1 CPU.';
+        return;
+      }
+      const per = one / cpus;
+      out.textContent = `${one} ÷ ${cpus} CPUs = ${per.toFixed(2)} per CPU. `;
+      out.append(
+        el('strong', { textContent: per > 1 ? 'More work than the CPUs can do at once: something waits.' : per > 0.7 ? 'Busy, but still enough CPUs.' : 'No queue.' }),
+        ` The trend: ${one > fifteen * 1.2 ? 'it is rising. The cause is probably still running.' : one < fifteen * 0.8 ? 'it is falling. The worst is over.' : 'it is stable.'}`,
+        per > 1 ? ' Next question: does the work wait for the CPU, or for the disk?' : '',
+      );
+    };
+    for (const [i] of inputs) i.addEventListener('input', draw);
+    box.append(el('div', { className: 'viz-fields' }, ...inputs.map(([, l]) => l)), out);
+    draw();
+  },
+  exit(box) {
+    const [code, lc] = field('The number from echo $?', '137', { inputMode: 'numeric' });
+    const out = el('p', { className: 'viz-out' });
+    out.setAttribute('role', 'status');
+    const names = { 1: 'SIGHUP', 2: 'SIGINT (Ctrl+C)', 3: 'SIGQUIT', 6: 'SIGABRT', 7: 'SIGBUS', 8: 'SIGFPE', 9: 'SIGKILL', 11: 'SIGSEGV', 13: 'SIGPIPE', 14: 'SIGALRM', 15: 'SIGTERM' };
+    const known = {
+      0: 'Success.',
+      1: 'An error. The program decides what it means, so read its message. For grep, it only means "nothing found".',
+      2: 'Often: wrong use of the command, such as an unknown option. The program decides.',
+      126: 'The file was found, but could not be run. Often the x permission is missing.',
+      127: 'Command not found. A typing mistake, not installed, or not in PATH.',
+      255: 'Often used for "something went wrong", for example by ssh.',
+    };
+    const draw = () => {
+      const x = Number(code.value);
+      if (!/^\d{1,3}$/.test(code.value.trim()) || x > 255) out.textContent = 'Type a number from 0 to 255.';
+      else if (known[x]) out.textContent = known[x];
+      else if (x > 128 && x < 193) {
+        out.textContent = `${x} − 128 = ${x - 128}. `;
+        out.append(el('strong', { textContent: `Most likely ended by signal ${x - 128}${names[x - 128] ? `, ${names[x - 128]}` : ''}.` }), x === 137 ? ' Somebody used kill -9, or the kernel ran out of memory.' : '');
+      } else out.textContent = 'No general meaning. The manual page of the program explains it.';
+    };
+    code.addEventListener('input', draw);
+    box.append(el('div', { className: 'viz-fields' }, lc), out);
+    draw();
+  },
+  pipeline(box) {
+    const log = ['10:01 latte 4', '10:02 tea 3', '10:04 latte 4', '10:05 ERROR card', '10:07 cake 5', '10:08 latte 4', '10:09 ERROR card', '10:11 tea 3', '10:12 ERROR printer'];
+    const drinks = (rows) => rows.map((r) => r.split(' ')[1]);
+    const uniq = (rows) => {
+      const groups = [];
+      for (const r of rows) {
+        if (groups.at(-1)?.[1] === r) groups.at(-1)[0] += 1;
+        else groups.push([1, r]);
+      }
+      return groups.map(([k, r]) => `${String(k).padStart(7)} ${r}`);
+    };
+    const stages = [
+      ['cat sales.log', () => log, 'All nine lines, as they are in the file.'],
+      ['grep -v ERROR', (r) => r.filter((l) => !l.includes('ERROR')), '-v turns the search around: drop the lines with ERROR.'],
+      ["awk '{print $2}'", drinks, 'Only the second word of each line.'],
+      ['sort', (r) => [...r].sort(), 'Equal words now stand next to each other. uniq needs this.'],
+      ['uniq -c', uniq, 'Equal neighbours become one line, with a count in front.'],
+      ['sort -rn', (r) => [...r].sort((a, b) => parseInt(b) - parseInt(a) || (a < b ? 1 : -1)), 'By number (-n), the largest first (-r).'],
+      ['head -n 1', (r) => r.slice(0, 1), 'Only the first line: the drink of the day.'],
+    ];
+    let now = 1;
+    const pre = el('pre', { tabIndex: 0 });
+    const say = el('p', { className: 'viz-out' });
+    say.setAttribute('role', 'status');
+    const less = el('button', { type: 'button', textContent: 'Take one away' });
+    const more = el('button', { type: 'button', className: 'viz-main', textContent: 'Add the next command' });
+    const draw = () => {
+      let rows = [];
+      for (const [, run] of stages.slice(0, now)) rows = run(rows);
+      pre.replaceChildren(el('b', { textContent: `$ ${stages.slice(0, now).map(([c]) => c).join(' | ')}` }), `\n${rows.join('\n')}`);
+      say.textContent = stages[now - 1][2];
+      less.disabled = now === 1;
+      more.disabled = now === stages.length;
+    };
+    less.addEventListener('click', () => {
+      now -= 1;
+      draw();
+    });
+    more.addEventListener('click', () => {
+      now += 1;
+      draw();
+    });
+    box.append(el('p', { textContent: 'The question: what did the café sell most often? Add one command after the other, and watch the lines change.' }), pre, say, el('div', { className: 'viz-controls' }, less, more));
+    draw();
+  },
 };
 for (const box of document.querySelectorAll('.viz-try')) tools[box.dataset.try](box);

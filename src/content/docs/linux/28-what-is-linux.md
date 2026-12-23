@@ -8,6 +8,54 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0. You need no knowledge before this page.*
 
+```story
+In the back room of the café, behind the sacks of coffee, stands a grey box. It hums.
+The café is called the Blue Cup, and it belongs to your friend Mira. "This is **beans**," she says. "Our server. It does the cash desk, the orders, the website. Tom looked after it, but Tom has moved away."
+On the box sticks a yellow note, in Tom's handwriting: "Never switch it off. And do not worry about 3:14."
+"What happens at 3:14?" you ask. Mira shrugs. "I thought **you** know about computers."
+```
+
+```guess
+? You look for the screen of the server, for a mouse, for something to click on. What do you find?
+- They are in a drawer
+- Somebody has stolen them
++ There are none, and nobody misses them
+! Most servers in the world have no screen at all. You talk to them with words. After this page, you can do it too.
+```
+
+## The basics first
+
+A computer sounds complicated. But there are only four parts that matter, and you can find all of them in the kitchen of the Blue Cup:
+
+```cards
+chip | The CPU is the cook | Does all the work, one step after the other, very fast
+list | The memory is the table | What the cook needs **now**. Small, fast, and empty when the power goes off
+disk | The disk is the storage room | Large and slow. What lies there is still there tomorrow
+letter | The network card is the back door | Here, data comes in and goes out
+```
+
+Now imagine ten cooks in one kitchen, and nobody who decides who gets the stove. That is a computer without an operating system. Somebody must say who is next. This somebody is the **kernel**:
+
+```scene
+title A program never touches the disk itself. It always asks the kernel
+p person 0,0 "Program" "wants to save"
+k shield 50,0 "Kernel" "decides"
+d disk 100,0 "Disk" "holds the file"
+p -- k
+k -- d
+step The program says: "Please write `hello` into the file `note.txt`." | p>k "write, please" blue | hi p
+step The kernel checks: who is asking? May this user write here? Is there still space? | | hi k
+step Everything is fine. The kernel sends the data to the disk. | k>d "hello" green | hi k,d
+step The disk is ready, and the kernel tells the program: "Done." | d>k "written" green ; k>p "done" green | hi p
+step And if you are not allowed? Then the kernel stops it right here, and you read `Permission denied`. | k>p "no!" red | hi k
+```
+
+That is the whole idea of an operating system. Everything on the following pages is a detail of this picture.
+
+:::tip[First visit?]
+You do not have to remember everything on this page. Read it like a tour through a house. The rooms come one by one later, and each of them has its own page.
+:::
+
 ## Why this matters
 
 A colleague writes: "The server hangs. Is it the application, the operating system or the kernel?" You cannot answer, and you cannot even search for the answer, if these three words mean the same thing to you.
@@ -46,6 +94,14 @@ The **operating system** is everything between you and the hardware: the kernel,
 
 ### What is inside a computer?
 
+```guess
+? How much faster can a CPU get something from the memory than from a fast SSD disk?
+- About twice as fast
+- About ten times
++ About a thousand times
+! If the table in front of the cook were one second away, the storage room would be a trip of about a quarter of an hour. This is why Linux keeps files in memory whenever it can. You will meet this trick again on the page [Memory](/linux/23-memory/).
+```
+
 A laptop, a phone and a server in a data centre have the same four parts. Think of a kitchen:
 
 | Part | In the kitchen | What it does |
@@ -69,6 +125,17 @@ A **server** is a computer that works for other computers. It is often in a data
 One recipe can be cooked three times at the same time, and one program can run as three processes. If you open the same editor twice, you have one program and two processes.
 
 When you start a program, it is copied from the disk into memory, and the CPU begins with its first instruction. On our small test server, 172 processes were running, although nobody was working on it.
+
+```scene
+title One program on the disk, three processes in memory
+f file 0,1 "Program" "one file"
+a run 80,0 "Process 1" "Mira's editor"
+b run 80,1 "Process 2" "your editor"
+c run 80,2 "Process 3" "your second window"
+f>a "start"
+f>b "start"
+f>c "start"
+```
 
 ### What is an operating system?
 
@@ -122,6 +189,23 @@ The kernel has five main tasks:
 
 So the answer to the colleague from the beginning: a hanging **application** is one process, and you can restart it alone. A problem of the **operating system** may be a service that everybody needs, such as the network setup. A fault in the **kernel** stops everything.
 
+```boxes
+title Who may talk to whom? Each layer only speaks with its neighbour
+row You
+seg You | type, click, ask | blue
+row Programs
+seg Shell | your commands | green
+seg Web server | the website | green
+seg Cash desk | the sales | green
+row Kernel
+seg Linux kernel | the only one with a key to the hardware | orange
+row Hardware
+seg CPU | works | purple
+seg Memory | holds | purple
+seg Disk | keeps | purple
+seg Network | sends | purple
+```
+
 ### Linux, GNU and Ubuntu: what is what?
 
 People use the word "Linux" for two things. Think of a car:
@@ -142,6 +226,12 @@ An engine alone does not drive you to work. And you do not buy an engine. You bu
 
 Linux is **open source**: everybody can read the text of the programs and improve it. Thousands of people and many companies do. That is also why you can run it on as many servers as you like without paying for a license. Companies pay for **support**, not for the right to use it.
 
+```fact
+There may be a Linux kernel in your pocket right now.
+Android uses it, and so do many televisions, most Wi-Fi routers, and the small helicopter Ingenuity, which flew on Mars.
+All of the 500 fastest supercomputers in the world have run on Linux since 2017.
+```
+
 ### Distributions
 
 A **distribution** takes the Linux kernel, adds thousands of programs, tests that they work together, and sends you corrections for years. There are hundreds of them, but most belong to a few families:
@@ -158,6 +248,23 @@ What is the same everywhere: the kernel, the shell, and most of the commands on 
 Alpine is a special case. It uses other basic programs (BusyBox) and another C library (musl) to stay small. So a program that was built for Ubuntu often does not start there.
 
 These notes use **Ubuntu**, and say where Red Hat is different.
+
+```scene
+title Families of distributions. Relatives use the same tools
+k chip 50,0 "Linux kernel" "the same for all"
+d parcel 5,1.3 "Debian" "apt, .deb"
+r parcel 50,1.3 "Red Hat" "dnf, .rpm"
+a parcel 95,1.3 "Alpine" "apk"
+u laptop 5,2.5 "Ubuntu" "these notes"
+c server 50,2.5 "RHEL, Alma" "Amazon Linux"
+x box 95,2.5 "Containers" "very small"
+k -- d
+k -- r
+k -- a
+d -- u
+r -- c
+a -- x
+```
 
 ### Which version? LTS and interim
 
@@ -203,6 +310,12 @@ student@lab:~$
 | `$` | You are a normal user. `#` in this place means that you are the administrator |
 
 ### Your first commands
+
+```story
+A black screen, white letters, a blinking line.
+You have connected a keyboard and a screen to the box, only for today. Mira takes a step back. "It looks like in a film with hackers," she whispers.
+"It only waits," you say. "It waits for a word from us."
+```
 
 Type the word after the `$`, and press Enter. The `$` itself belongs to the prompt, so **do not type it**. The lines below it are the answer.
 
@@ -292,6 +405,14 @@ Print the current username.
 Usage: whoami
 ```
 
+```boxes
+title One line, three parts, with a space between them
+row
+seg ls | the command: what to do | blue
+seg -l | the option: how to do it | orange
+seg /etc | the argument: with what | green
+```
+
 ### Files and directories: one tree
 
 A **file** holds data: a text, a picture, a program. A **directory** (on Windows: folder) holds files and other directories.
@@ -307,6 +428,20 @@ flowchart TB
   E --> O["os-release"]
   H --> S["student"]
   S --> N["note.txt"]
+```
+
+The same tree, with a word for each branch:
+
+```tree
+title One tree. Everything hangs below /
+folder / | the root, the beginning of everything
+  folder etc | the settings of the machine
+    file os-release | which Linux is this?
+  folder home | the rooms of the people
+    folder student | your own room
+      file note.txt | your file: /home/student/note.txt
+  folder var | things that grow, such as logs
+  folder tmp | the notepad. It is emptied
 ```
 
 The way from the top to a file is its **path**. The names are separated by `/`: the file at the bottom right is `/home/student/note.txt`.
@@ -384,6 +519,19 @@ Get used to this: when you see `Permission denied`, do not write `sudo` at once.
 Two words sound the same: **root** is a user, and the **root directory** `/` is the top of the tree.
 :::
 
+```scene
+title The same request, without sudo and with it
+u person 0,0 "You" "a normal user"
+r crown 0,1.3 "root" "with sudo"
+k shield 50,0.65 "Kernel"
+f file 100,0.65 "/etc/shadow" "the passwords"
+k -- f
+step You ask for the file with the passwords. | u>k "cat shadow" blue | hi u
+step The kernel looks at your user name. The file belongs to root. | k>u "denied" red | hi k
+step Now with `sudo` in front. The command runs as **root**. | r>k "cat shadow" orange | hi r
+step For root, the kernel says yes to nearly everything. Also to mistakes. | f>k green ; k>r "here it is" green | hi f
+```
+
 ### Programs, packages and services
 
 - **Package:** a program with everything that belongs to it, ready to install. You do not look for a download on a website. You ask the distribution: `sudo apt install htop`. The package comes from a tested and signed source, and it gets updates together with the system.
@@ -421,6 +569,14 @@ It means the same. Do **not** install anything now. The hint shows that the comm
 | `Permission denied` | It exists, but you may not do this | Who does the file belong to? Should you do this at all? |
 
 Read messages from right to left: the end says **what** is wrong, the part before it says **with what**, and the beginning says **who** is speaking. In the second line: no such file (what), `/ect/os-release` (with what), `cat` (who). In the first line, the speaker is the shell.
+
+```guess
+? You type a long command, press Enter, and nothing appears. Only a new prompt. What happened?
+- The command did not work
+- The server is hanging
++ Most likely, it worked
+! On Linux, silence means success. Programs speak when something went wrong, or when you asked them a question. This feels cold on the first day, and you will love it on the hundredth.
+```
 
 ### Get a machine for practice
 
@@ -703,3 +859,8 @@ Answer aloud, in two minutes each, without notes.
 - [About the GNU operating system](https://www.gnu.org/gnu/about-gnu.html)
 - [Multipass: getting started](https://canonical.com/multipass/docs/stable/tutorial/getting-started/)
 
+```next
+You can say what a kernel is, find your way through the tree of directories, and read the three most common error messages.
+You have seen that `>` puts text into a file. But who does that, the program or somebody else? The answer explains why `sudo echo 1 > /etc/test` is refused, although you are root. And in Tom's home directory lies a file with the name `do-not-touch.sh`.
+/linux/01-shell/ | The shell
+```

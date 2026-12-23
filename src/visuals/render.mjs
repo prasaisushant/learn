@@ -216,6 +216,31 @@ function renderBars(source) {
   return `<figure class="viz not-content"><ul class="viz-bars">${rows.join('')}</ul><figcaption>${inline(title)}</figcaption></figure>`;
 }
 
+// icon label | text   (two spaces more: one level deeper)
+function renderTree(source) {
+  let title = '';
+  const root = { items: [] };
+  const open = [{ depth: -1, node: root }];
+  for (const line of source.split('\n').filter((l) => l.trim())) {
+    if (line.startsWith('title ')) {
+      title = line.slice(6);
+      continue;
+    }
+    const depth = line.search(/\S/) / 2;
+    const [head, text = ''] = cells(line);
+    const [, name, label] = head.match(/^(\w+) (.+)$/) ?? [];
+    if (!icons[name] || !Number.isInteger(depth)) bad('tree', line);
+    while (open.at(-1).depth >= depth) open.pop();
+    const node = { name, label, text, items: [] };
+    open.at(-1).node.items.push(node);
+    open.push({ depth, node });
+  }
+  if (!title) throw new Error('A tree needs a title');
+  const list = (items) =>
+    `<ul>${items.map((d) => `<li><div>${icon(d.name)}<span><b>${inline(d.label)}</b>${d.text ? ` <small>${inline(d.text)}</small>` : ''}</span></div>${d.items.length ? list(d.items) : ''}</li>`).join('')}</ul>`;
+  return `<figure class="viz not-content"><div class="viz-tree">${list(root.items)}</div><figcaption>${inline(title)}</figcaption></figure>`;
+}
+
 /* ---------- cards that make the reader think ---------- */
 
 function renderGuess(source) {
@@ -285,6 +310,11 @@ const TRY = {
   street: 'Same street or not?',
   download: 'How long does it take?',
   subnet: 'Subnet calculator',
+  chmod: 'Permissions: letters and numbers',
+  cron: 'Read a line of cron',
+  load: 'Is the load too high?',
+  exit: 'What does this exit code say?',
+  pipeline: 'Build a pipe, step by step',
 };
 function renderTry(source) {
   const name = source.trim();
@@ -297,6 +327,7 @@ export const blocks = {
   cards: renderCards,
   boxes: renderBoxes,
   bars: renderBars,
+  tree: renderTree,
   guess: renderGuess,
   story: card('cafe', 'orange', 'The Blue Cup'),
   fact: card('star', 'orange', 'Surprising, but true'),

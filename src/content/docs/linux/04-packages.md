@@ -7,6 +7,53 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with its default apt and dpkg.*
 
+```story
+214 packages can be updated. One of them cannot.
+Next to it stands the word `hold`. Tom did this one year ago, because of a small problem with the printer. The printer was thrown away long ago. The sign is still there.
+Since then, every update has walked past this one package. Without an error, and without a word that somebody would read.
+```
+
+```guess
+? You run `sudo apt update`. How many programs on your machine are new afterwards?
+- All of them
+- Only those with security holes
++ None
+! `update` only brings the new **catalogue**. The programs change with `upgrade`. More than one person has typed only the first command for years and felt safe.
+```
+
+## The basics first
+
+Installing software on Linux is like ordering from a catalogue. You never drive to a factory yourself:
+
+```scene
+title From the catalogue to the program
+y person 0,0.6 "You" "apt install htop"
+a list 36,0.6 "apt" "has the catalogue"
+r cloud 100,0 "Repository" "the warehouse"
+d parcel 100,1.4 "dpkg" "the fitter"
+y -- a
+a -- r
+a -- d
+step `apt update`: apt fetches the newest **catalogue** from the warehouse. Nothing is installed. | r>a "catalogue" blue | hi a
+step `apt install htop`: apt looks into the catalogue. What does `htop` need so that it works? | y>a "htop, please" blue | hi a
+step It orders `htop` and everything that belongs to it. | r>a "parcels" orange | hi r
+step It checks the **seal** on the parcels. Is it really from Ubuntu? | | hi a
+step `dpkg` unpacks them, puts each file into its place, and writes down where everything went. | a>d "install" green | hi d
+```
+
+You need four commands for the beginning:
+
+| You want | You type |
+| --- | --- |
+| Get the new catalogue | `sudo apt update` |
+| Bring all programs up to date | `sudo apt upgrade` |
+| Install something | `sudo apt install NAME` |
+| Get rid of it | `sudo apt remove NAME` |
+
+:::tip[First visit?]
+Read until [Sources](#sources-where-packages-come-from). Then you can work with packages. The rest helps you on the day when `apt` says no.
+:::
+
 ## Why this matters
 
 A security fix is released and the dashboard says that every server is updated.
@@ -134,6 +181,16 @@ Name, then where the new version comes from, the new version, the architecture, 
 
 In scripts use `apt-get` and `apt-cache`. `apt` warns that its output may change. For a script without questions: `sudo DEBIAN_FRONTEND=noninteractive apt-get install -y NAME`.
 
+```boxes
+title update and upgrade are two steps
+row sudo apt update
+seg the catalogue | is new | blue
+seg your programs | are still old | gray
+row sudo apt upgrade
+seg the catalogue | stays as it is | gray
+seg your programs | are new | green
+```
+
 ### Sources: where packages come from
 
 Ubuntu's own sources are in `/etc/apt/sources.list.d/ubuntu.sources`. Each other source has its own file there:
@@ -169,6 +226,22 @@ Together they make a chain:
 3. The catalogue contains the checksum of each package.
 
 If somebody changes one byte on the way, one step does not fit, and apt refuses. This is why "The following signatures couldn't be verified" is a serious message. Find the right key, and do not switch the check off.
+
+```scene
+title The chain of trust: each link checks the next one
+k key 0,0.6 "Key" "on your disk"
+r passport 34,0.6 "Release" "signed"
+c list 67,0.6 "Catalogue" "checksums"
+p parcel 100,0.6 "Package" "htop.deb"
+k>r "seal ok?" green
+r>c
+c>p
+```
+
+```fact
+The way of a package through the internet does not have to be safe.
+The seal is on the parcel, not on the road. If somebody changes one single byte on the way, the check fails and `apt` refuses.
+```
 
 ### Asking dpkg
 
@@ -247,6 +320,13 @@ sudo find /etc -name '*.dpkg-*' -o -name '*.ucf-*'
 
 ### Which version wins
 
+```bars
+title Who has the highest number? The source with the most points wins
+Ubuntu | 50 | 500 | blue
+A foreign source, pinned | 10 | 100 | gray
+nginx from its maker, pinned | 90 | 900 | green
+```
+
 Several sources can have the same package. `apt-cache policy` shows them, and what apt would choose:
 
 ```console
@@ -316,6 +396,14 @@ The program is old again, but its **data and configuration** are not. A new vers
 
 ### Automatic updates and restarts
 
+```guess
+? A hole in a library was closed last night by an automatic update. The web server uses this library and has been running for 90 days. Is the web server safe now?
+- Yes, the update was installed
++ No, not before it is restarted
+- Yes, after some minutes
+! The web server loaded the old library into memory 90 days ago, and it still works with this old copy. The new file lies on the disk and helps nobody. Do you recognise the ghost from the page [Files and links](/linux/02-files/)? It is the same one.
+```
+
 `unattended-upgrades` installs security updates every day by itself. Its settings are in `/etc/apt/apt.conf.d/50unattended-upgrades`, and its log is in `/var/log/unattended-upgrades/`. Two timers start the work: `apt-daily.timer` loads the catalogue, and `apt-daily-upgrade.timer` installs.
 
 **An update is not finished when the files are new.** A program that is already running keeps the old library in memory, with the old hole, until it restarts.
@@ -374,6 +462,12 @@ A **snap** is a different kind of package. It contains the program **and** all i
 Three differences matter in daily work. Snaps update themselves, several times per day if needed. `apt` does not know them. And their files are elsewhere: programs in `/snap/bin`, data in `/var/snap/NAME`. Some names in `apt`, such as `firefox`, only install the snap.
 
 ### When apt is stuck
+
+```story
+9:00 in the morning. "Could not get lock," says `apt`.
+In a forum, somebody writes: "Just delete the lock file!" 212 people thanked them for it.
+You do not do it. You ask first **who** is holding the lock. It is the automatic update, and in three minutes it is finished. Without a single broken package.
+```
 
 **"Could not get lock".** Only one program may change packages at a time, so apt locks the database.
 The message means that another one is working, often the automatic updates. See which, and wait:
@@ -453,6 +547,17 @@ Reverse Depends:
 `sudo apt-get -s remove NAME` (`-s` is simulate) shows what would happen, without doing it.
 
 ### Shared libraries
+
+```scene
+title One library, many programs. One update repairs them all
+l book 50,0 "libssl" "the shared code"
+a gear 0,1.3 "curl"
+b gear 50,1.3 "nginx"
+c gear 100,1.3 "ssh"
+a -- l
+b -- l
+c -- l
+```
 
 Most programs use code from separate files, the **shared libraries**. `ldd` shows which ones a program needs, and where they were found:
 
@@ -742,3 +847,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`apt_preferences(5)`](https://manpages.debian.org/apt_preferences.5): priorities and pins
 - [`sources.list(5)`](https://manpages.debian.org/sources.list.5): the deb822 format
 - [Ubuntu Server documentation: package management](https://documentation.ubuntu.com/server/how-to/software/package-management/)
+
+```next
+You know why "all updates are installed" and "we are safe" are two different sentences.
+The second café of Mira buys a finished system. You log in, type `sudo apt update` and read: `apt: command not found`. This is Linux too, but from another family. And it can do something that Ubuntu cannot: turn back time with one single command.
+/linux/27-packages-redhat/ | Packages on Red Hat
+```

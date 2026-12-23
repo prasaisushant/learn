@@ -7,6 +7,69 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, Bash 5.3.9, uutils coreutils 0.10.0.*
 
+```story
+In Tom's home directory lies a script: `do-not-touch.sh`.
+Of course, you want to look inside. `cat do-not-touch.sh` shows only a few lines. One of them makes you cold: `rm -r $OLD/*`.
+"Is that bad?" asks Mira. "Only on the day when `OLD` is empty," you say. "Then it reads: delete everything, starting at the top."
+How can a single missing word become a disaster? For this, you must know what the shell does with a line **before** it starts anything.
+```
+
+```guess
+? You type `rm *.log`. Who finds out which files end with `.log`?
+- The program rm
+- The kernel
++ The shell, before rm even starts
+! `rm` never sees the star. It gets a finished list of names. The shell rewrites your line first, and only then does it start a program. Nearly every riddle on this page has this same solution.
+```
+
+## The basics first
+
+The shell is a very obedient, very literal waiter. You say a sentence, and the waiter does three things, always in this order:
+
+```scene
+title What the shell does with your line
+y person 0,0 "You" "rm *.log"
+s terminal 48,0 "Shell" "the waiter"
+d folder 48,1.4 "Directory" "a.log b.log"
+p gear 100,0 "rm" "the program"
+y -- s
+s -- d
+s -- p
+step You type `rm *.log` and press Enter. | y>s "rm *.log" blue | hi y
+step **First, it cuts** the line at the spaces: `rm` and `*.log`. | | hi s
+step **Second, it replaces.** Which names fit the star? It looks into the directory. | s>d "*.log?" orange ; d>s "a.log b.log" green | hi d
+step **Third, it starts** the program and hands over the finished words. `rm` hears only "a.log, b.log". | s>p "a.log b.log" green | hi p
+```
+
+**Cut, replace, start.** If a command does something strange, ask yourself: what did the line look like after step two? You can even look at it. Put `echo` in front:
+
+```bash
+echo rm *.log
+```
+
+It prints the line that `rm` would get, and deletes nothing.
+
+### Three pipes on every program
+
+Every program is born with three connections, like a coffee machine with one pipe for water, one for coffee and one for waste:
+
+```scene
+title Every program has one entrance and two exits
+k tablet 0,0.6 "Keyboard" "0: input"
+p gear 45,0.6 "Program"
+s tv 100,0 "Results" "1: output"
+e bell 100,1.3 "Errors" "2: errors"
+k>p "0" blue
+p>s "1" green
+p>e "2" red
+```
+
+Normally, both exits end on your screen. The signs `>`, `2>` and `|` only change **where a pipe ends**. This is the whole secret of the longest command lines that you will ever see.
+
+:::tip[First visit?]
+Read [Getting around](#getting-around), [Quoting](#quoting) and [Streams](#streams-redirection-and-pipes). Then try the lab, and come back for the rest when you need it.
+:::
+
 ## Why this matters
 
 A cleanup job runs `cd $BUILD_DIR && rm -rf *` every night. One night the
@@ -201,6 +264,21 @@ The shell looks in these directories from left to right and runs the first match
 
 If no directory has the file, you see `command not found`.
 
+```scene
+title PATH: ask one door after the other, and stop at the first hit
+s terminal 0,0 "Shell" "looks for ls"
+a folder 36,0 "/usr/local/bin" "no ls here"
+b folder 72,0 "/usr/bin" "here it is"
+c folder 100,0 "/bin" "never asked"
+s -- a
+a -- b
+b -- c
+step You type `ls`. The shell opens its list `PATH` and goes to the first directory. | s>a "ls?" blue | hi a
+step Nothing. On to the second one. | a>b "ls?" blue | hi b
+step Found! It starts `/usr/bin/ls` and does not look any further. | b>s "run it" green | hi b
+step So if two directories have a program with the same name, **the first one in the list wins**. | | hi a,b
+```
+
 #### Why you type `./script.sh`
 
 The shell looks **only** in the directories in `PATH`. It does not look in the directory
@@ -236,6 +314,17 @@ ls (uutils coreutils) 0.10.0
 can contain spaces too. Quotes tell the shell which spaces belong to a name.
 
 #### Spaces separate arguments
+
+```boxes
+title Without quotes, the shell cuts at every space
+row rm old report.txt
+seg rm | program | blue
+seg old | first file! | red
+seg report.txt | second file! | red
+row rm "old report.txt"
+seg rm | program | blue
+seg old report.txt | one file | green | 2
+```
 
 To see what a program receives, define a small helper:
 
@@ -305,6 +394,14 @@ sudo apt-get install \
 ```
 
 After this backslash there must be no space.
+
+```guess
+? The variable `dir` is empty. What does `rm -r $dir/*` delete?
+- Nothing, because the variable is empty
+- The files in the current directory
++ Everything that it can reach, from the top of the tree on
+! The shell replaces `$dir` with nothing, and what remains is `rm -r /*`. This has really happened to companies. `"${dir:?}"` stops the line before it runs. You find this form in the part about [variables](#more-that-you-can-do-inside-the-braces).
+```
 
 #### Loops over files
 
@@ -404,6 +501,15 @@ export PATH="$PATH:$HOME/tools"
 This is only for your shell. [Terminal](/linux/22-terminal/#where-to-set-an-environment-variable) shows where to set a variable for all users or for a service.
 
 `$( )` runs a command and gives you its output, so `today` now holds the date.
+
+```scene
+title A normal variable stays at home. An exported one travels along
+s terminal 0,0.5 "Your shell" "x=1"
+a gear 95,0 "Program" "sees nothing"
+b gear 95,1.2 "Program" "has a copy of x"
+s>a "without export" gray
+s>b "with export: x=1" green
+```
 
 #### Cut off a part of a value
 
@@ -533,6 +639,16 @@ ls: cannot access '*.png': No such file or directory
 ```
 
 Wildcards do not find hidden files. Use `.*` for them. And before `rm` with a wildcard, run the same line with `echo` or `ls` first. `rm * .log`, with a space by mistake, deletes everything.
+
+```boxes
+title Wildcards look at the disk. Braces only write
+row You type
+seg *.txt | which files exist? | blue
+seg {a,b,c}.txt | write this list | orange
+row The program gets
+seg a.txt | exists | blue
+seg a.txt b.txt c.txt | whether they exist or not | orange
+```
 
 ### Calculate
 
@@ -722,6 +838,11 @@ $ kill $!
 
 `sleep 300 &` starts a program that waits, and you can go on typing. The shell prints the number of the job, `[1]`, and the PID. `$!` remembers its number, and `kill $!` ends exactly this one.
 
+```fact
+The first two characters of a script, `#!`, have their own name: "shebang".
+The kernel really reads them. If they are missing, it refuses to run the file, and your shell quietly helps out and runs the lines itself.
+```
+
 ### Streams, redirection and pipes
 
 #### Every program has three streams
@@ -812,7 +933,24 @@ result
 1. `2>&1` connects stream 2 to the place where stream 1 points now. That is still the screen.
 2. `> only.txt` moves stream 1 to the file. Stream 2 stays on the screen.
 
+```scene
+title The order decides: two > both.txt 2>&1
+p gear 0,0.6 "Program"
+f file 95,0 "both.txt"
+s tv 95,1.2 "Screen"
+step At the start, both exits end on the screen. | p>s "1 and 2" gray | hi s
+step `> both.txt` moves exit 1 to the file. | p>f "1" green ; p>s "2" red | hi f
+step `2>&1` says: exit 2 goes to the place where exit 1 ends **now**. That is the file. | p>f "1 and 2" green | hi f
+step Turned around, `2>&1` comes first. At that moment, exit 1 still ends on the screen, so exit 2 stays there. | p>f "1" green ; p>s "2" red | hi s
+```
+
 #### Pipes connect programs
+
+A pipe is a conveyor belt in a kitchen. Everybody does one small thing and pushes the plate on. Build one yourself:
+
+```try
+pipeline
+```
 
 `|` takes the results of the left program and gives them to the right one as input. The
 file `f` contains the lines `b`, `a`, `b`:
@@ -863,6 +1001,17 @@ $ echo 1 | sudo tee /etc/test
 `tee` reads its input, writes it to the file, and also prints it. Here `tee` runs as root and
 opens the file itself, so it works. `tee -a` adds to the end, like `>>`.
 
+```scene
+title Why sudo echo 1 > /etc/test is refused
+y terminal 0,0.6 "Your shell" "not root"
+f file 95,0 "/etc/test" "only for root"
+s crown 95,1.3 "sudo" "never started"
+step The shell sees the `>` and wants to open the file **itself**. | y>f "open" blue | hi y
+step It is a normal user. The kernel refuses. | f>y "denied" red | hi f
+step `sudo` stands in the line, but the shell never came that far. | | hi s
+step The way out: a program that runs as root opens the file. That is what `sudo tee /etc/test` does. | y>s>f "sudo tee" green | hi s,f
+```
+
 #### A trap: reading and writing the same file
 
 ```console
@@ -910,6 +1059,16 @@ EOT
 For one short text, there is `<<<`: `grep mia <<< "ben and mia"`.
 
 ### Exit codes
+
+```story
+You run a command, and it prints nothing. "Did it work?" asks Mira.
+You type `echo $?` and see a 0. "Yes."
+"You asked it with **a question mark**?" Yes. Every program says goodbye with a number, and hardly anybody ever looks at it.
+```
+
+```try
+exit
+```
 
 When a program ends, it returns a number that says how it went. **Zero means success.
 Anything else means failure.**
@@ -1488,3 +1647,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [POSIX Shell Command Language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html)
 - `man 1 bash`, `man 1 find`, `man 1 xargs`, `man 7 man-pages`
 - [Ubuntu 26.04 release notes](https://documentation.ubuntu.com/release-notes/26.04/): Rust core utilities
+
+```next
+You know what happens between Enter and the start of a program, and you can say why `sudo` does not help in front of a `>`.
+Imagine that you work on beans from your sofa. An update is running, 40 minutes long. At minute 25, your Wi-Fi drops. Is the update dead, or does it go on? It depends on one single word that you typed before.
+/linux/22-terminal/ | Terminal, editors and jobs
+```

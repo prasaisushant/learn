@@ -8,6 +8,71 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with Bash 5.3, vim 9.1, nano 8.7 and tmux.*
 
+```story
+Beans needs an update. You sit at home on the sofa.
+You are connected over SSH. It says: "about 40 minutes". At minute 25, the cat steps on the router.
+The next morning, Mira calls. "The cash desk says something about a **broken package**." The update died in the middle, exactly when your connection ended.
+But why does a program on a server in the café care about a cat in your living room?
+```
+
+```guess
+? Your connection breaks while a long command is running on the server. What happens to the command?
+- It goes on. The server does not need you
+- It waits until you come back
++ Normally, it is ended
+! It belongs to your terminal. When the terminal disappears, the programs in it get the signal "hang up". One word before the start would have saved you: `tmux`.
+```
+
+## The basics first
+
+Your window, your shell and your programs hang together like a chain. If you know the chain, you know what breaks when one link breaks:
+
+```scene
+title Without tmux, everything hangs on your connection
+l laptop 0,0.6 "Your laptop" "at home"
+t terminal 50,0.6 "Terminal" "on beans"
+u gear 100,0.6 "Update" "40 minutes"
+l -- t
+t -- u
+step You start the update. It belongs to the terminal of your connection. | l>t>u "start" blue | hi u
+step The cat steps on the router. The connection is gone. | | hi l
+step The terminal disappears, and the programs in it get the signal SIGHUP: "the line was hung up". | t>u "SIGHUP" red | hi t
+step The update ends in the middle of its work. | | hi u
+```
+
+`tmux` puts a second terminal in between, one that lives **on the server**:
+
+```scene
+title With tmux, only the outer link breaks
+l laptop 0,0.6 "Your laptop" "at home"
+t terminal 34,0.6 "Terminal" "may break"
+m shield 68,0.6 "tmux" "stays alive"
+u gear 100,0.6 "Update" "goes on"
+l -- t
+t -x m
+m -- u
+```
+
+You need only three things for it:
+
+| You want | You type |
+| --- | --- |
+| Begin a session | `tmux` |
+| Leave, and let everything run | Ctrl+B, then `d` |
+| Come back | `tmux attach` |
+
+And three keys that make you faster from today on:
+
+```cards
+bolt | Tab | Completes names. If nothing comes, you have a typing mistake
+clock | Ctrl+R | Searches in the commands that you typed before
+no | Ctrl+C | Stops what is running now
+```
+
+:::tip[First visit?]
+If you can do these things and [open and leave an editor](#edit-a-file-with-nano), you know enough to go on to [find, grep and text tools](/linux/19-text-tools/). The rest makes you fast.
+:::
+
 ## Why this matters
 
 You start a database update over SSH. It needs 40 minutes. After 25 minutes your train enters a tunnel,
@@ -61,6 +126,10 @@ It is like a phone call: the phone (terminal), the person at the other end (shel
 
 Why are the devices called `/dev/pts/0`? `pts` means pseudo terminal: a terminal without hardware. `tty` prints the name of yours, and `who` shows who uses which one.
 
+```fact
+"tty" stands for "teletypewriter": a real typing machine with paper.
+It was connected by a telephone line. That is why the signal for a lost connection is still called "hang up" today.
+```
 
 ### Type less
 
@@ -169,6 +238,14 @@ a A b B
 
 ### Edit a file with vim
 
+```guess
+? Which question about an editor have millions of people looked up on the website Stack Overflow?
+- How to print a file from Vim
++ How to get out of Vim
+- How to change the colours of Vim
+! Press Esc, type `:q!`, press Enter. Now you know what millions of people had to look up. Read on, and you will also know **why** they were trapped.
+```
+
 On many servers and in rescue systems, `vi` is the only editor. You need the basics, even if you prefer
 another one.
 
@@ -181,6 +258,18 @@ stateDiagram-v2
   Insert --> Normal: Esc
   Normal --> CommandLine: colon
   CommandLine --> Normal: Enter or Esc
+```
+
+```boxes
+title The same key, two meanings. It depends on the mode
+row Normal mode
+seg d d | deletes a line | red
+seg i | go to insert mode | green
+seg :wq | save and close | blue
+row Insert mode
+seg d d | writes the letters dd | gray
+seg i | writes an i | gray
+seg Esc | back to normal mode | green
 ```
 
 **The five steps that are always enough:**
@@ -230,6 +319,22 @@ How does the second one work? `:w !COMMAND` does not write to a file. It gives t
 copies the result back. A shell that you start from the editor is then not a root shell.
 
 ### Jobs: foreground and background
+
+Only one program can have your keyboard, just as only one guest can stand at the counter. The others may sit at the tables and go on eating:
+
+```scene
+title A job moves between the counter and the tables
+k tablet 0,0.65 "Keyboard"
+f run 45,0.65 "Foreground" "gets your keys"
+s sleep 100,0 "Stopped" "does nothing"
+b gear 100,1.3 "Background" "works without keys"
+k -- f
+step A program runs in the foreground. Your prompt is gone, because the program has your keys. | k>f "keys" blue | hi f
+step **Ctrl+Z**: the program freezes, and the prompt is back. | f>s "Ctrl+Z" orange | hi s
+step **bg**: it goes on, but at a table in the back. | s>b "bg" green | hi b
+step **fg**: back to the counter. | b>f "fg" green | hi f
+step If you forget the step `bg`, the program stays frozen. A website would answer nothing, and nobody would see an error. | | hi s
+```
 
 A job is a command that you started from this shell.
 
@@ -552,3 +657,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - `man 1 tmux`, `man 1 less`, `man 8 sudoedit`
 - `vimtutor`, a 30-minute course that is installed with vim
 - [GNU nano manual](https://www.nano-editor.org/dist/latest/nano.html)
+
+```next
+A broken connection cannot kill your work any more, and you can leave vim. That puts you ahead of a few million people.
+Now to the riddle of 3:14. Beans writes a diary, and it has 400,000 lines. Somewhere in it stands what happened last night at 3:14. Do you want to read all of them? One single command needs less than a second.
+/linux/19-text-tools/ | find, grep and text tools
+```

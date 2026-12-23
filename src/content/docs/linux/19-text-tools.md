@@ -9,6 +9,62 @@ sidebar:
 *Tested on Ubuntu 26.04.1 LTS: findutils 4.10, GNU grep 3.12, GNU sed 4.9, gawk, uutils
 coreutils 0.10, jq 1.8.1, rsync 3.5.2.*
 
+```story
+Beans keeps a diary: one file, 400,000 lines.
+You want to know what happened last night at 3:14. "I print it for you," offers Mira. That would be about 8,000 pages.
+Instead, you type one short command and press Enter. After less than a second, two lines remain. The second one says: `03:14:07 coffee: finished`. "Finished with **what**?" asks Mira.
+```
+
+```guess
+? How long does `grep` need on a normal computer to search a text of 400,000 lines?
+- About a minute
+- About ten seconds
++ Less than one second
+! And you only need to know one word of the line that you are looking for. This page is about asking the right question. The speed comes for free.
+```
+
+## The basics first
+
+All tools on this page do one of four things. If you know which of the four you need, you know the tool:
+
+```cards
+eye | Find | Which file? `find`. Which line? `grep`
+tool | Cut out | Which column? `awk` or `cut`
+gear | Change | Replace a word: `sed`
+chart | Count | Put in order and count: `sort`, `uniq -c`, `wc`
+```
+
+Most of them work on **lines**. Think of a table on paper. `grep` keeps some rows. `awk` keeps some columns:
+
+```boxes
+title grep chooses rows, awk chooses columns
+row The file
+seg 03:12 | web | gray
+seg 03:14 | coffee | gray
+seg 03:15 | web | gray
+row grep coffee
+seg 03:12 | gone | gray
+seg 03:14 | coffee, stays | green
+seg 03:15 | gone | gray
+```
+
+Each tool alone is small. The trick is to put them in a row. One gives its result to the next one:
+
+```scene
+title How often did each program write? Four small tools, one answer
+f file 0,0.6 "log" "400,000 lines"
+a tool 34,0.6 "awk" "one column"
+s list 67,0.6 "sort" "equal together"
+u chart 100,0.6 "uniq -c" "count"
+f>a
+a>s
+s>u
+```
+
+:::tip[First visit?]
+Learn `grep` well, then `find`, and the pipe `sort | uniq -c | sort -rn`. With these, you solve most daily questions. The rest of the page is there when a question becomes harder.
+:::
+
 ## Why this matters
 
 At 3 a.m. a disk is full and a service fails. You need to know which files are big, which
@@ -55,6 +111,16 @@ type along.
 
 ### find: which files?
 
+```boxes
+title A find command is a sentence: where, what, and then what to do
+row
+seg find | go and look | gray
+seg /var/log | where? | blue
+seg -name '*.log' | which name? | green | 1.4
+seg -mtime +7 | how old? | green
+seg -delete | and then? | red
+```
+
 The form is always the same: **where** to look, then **what** must be true.
 
 ```console
@@ -94,6 +160,14 @@ $ find . -type f -mtime +7
 $ find . -name '*.conf' -o -name '*.csv'
 ./etc/app.conf
 ./data/servers.csv
+```
+
+```guess
+? Somebody types `find . -delete -name '*.tmp'`. What is deleted?
+- Only the files that end with .tmp
+- Nothing. This is an error
++ Everything in this directory and below
+! `find` reads from left to right. It meets `-delete` first and does it, for every file. The question about the name comes too late. The order of the words is the order of the work.
 ```
 
 **A trap with "or".** `-exec` and `-delete` belong only to the condition directly before them:
@@ -192,6 +266,18 @@ $ grep -rl 9090 .
 
 #### Patterns
 
+A pattern is a description of a person whom you have never seen: "tall, red hat, starts with M". You describe the line, and `grep` finds everybody who fits:
+
+```boxes
+title Read a pattern one sign after the other: ^ERROR.*card$
+row
+seg ^ | the line begins | orange
+seg ERROR | exactly this | blue
+seg .* | then anything | gray
+seg card | exactly this | blue
+seg $ | the line ends | orange
+```
+
 A pattern can describe text. This is called a regular expression. Six signs are enough to start:
 
 | Sign | Means | Example |
@@ -277,6 +363,11 @@ $ grep -oP '".+?"' g
 
 `-o` prints only what matched, each on its own line. For only the first one, add `| head -1`.
 
+```fact
+The name `grep` was once a command in an old editor.
+There, `g/re/p` meant: "**g**lobally, look for the **r**egular **e**xpression, and **p**rint the lines." People used it so often that it became a program of its own, in 1973.
+```
+
 ### sed: change text
 
 `sed 's/OLD/NEW/'` replaces the first `OLD` in each line. `g` at the end replaces all:
@@ -316,6 +407,17 @@ If the text contains `/`, use another separator:
 ```console
 $ echo '/var/log/app' | sed 's|/var/log|/srv/logs|'
 /srv/logs/app
+```
+
+```scene
+title sed shows the change. Only -i writes it into the file
+f file 0,0.6 "app.conf" "port = 8080"
+s tool 50,0.6 "sed"
+t tv 100,0 "Screen" "port = 9000"
+b file 100,1.3 "app.conf.orig" "the old version"
+step Without `-i`, the new text only goes to the screen. The file has not changed. | f>s "read" blue ; s>t "9000" green | hi t
+step With `-i.orig`, the old version is kept under a new name first. | s>b "keep" orange | hi b
+step Then the new text takes the place of the file. If something is wrong, you still have the old one. | s>f "9000" green | hi f
 ```
 
 Two more uses: `sed -n '2,3p' FILE` prints lines 2 to 3, and `sed '/^#/d' FILE` leaves out
@@ -418,6 +520,14 @@ You can answer real questions with it: bytes per address from a web log, or memo
 
 ### sort, uniq, cut, tr, wc
 
+```guess
+? A list contains: tea, latte, tea. What does `uniq -c` print, if you forget `sort` before it?
+- 2 tea, 1 latte
++ 1 tea, 1 latte, 1 tea
+- An error
+! `uniq` compares each line only with the line directly before it. It has no memory for older ones. This is why `sort` nearly always stands in front of it.
+```
+
 **Count how often each value appears.** This pipeline is worth learning by heart:
 
 ```console
@@ -469,6 +579,15 @@ First by column 2 as text, and inside each group by column 3 as a number (`n`).
 | `tr -s ' '` | Turns several spaces into one |
 
 ### xargs: from a list to a command
+
+```scene
+title xargs turns lines into arguments
+f eye 0,0.6 "find" "prints names"
+x pipe 50,0.6 "xargs" "collects them"
+r gear 100,0.6 "rm a.tmp b.tmp" "gets arguments"
+f>x "a.tmp, b.tmp" blue
+x>r "in one line" green
+```
 
 Some commands, such as `rm` or `ls`, do not read a list from a pipe. They want names as
 arguments. `xargs` translates:
@@ -1016,3 +1135,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [GNU sed manual](https://www.gnu.org/software/sed/manual/sed.html) and [gawk manual](https://www.gnu.org/software/gawk/manual/gawk.html)
 - [jq manual](https://jqlang.org/manual/)
 - `man find`, `man grep`, `man xargs`, `man tar`, `man rsync`
+
+```next
+You can answer a question about 400,000 lines in one second. Few skills in this trade pay back so fast.
+On beans, the disk is 100% full. You delete the largest log file, 40 GB. You look again: still 100% full. The file is gone, but the space is not. Where is it?
+/linux/02-files/ | Files and links
+```

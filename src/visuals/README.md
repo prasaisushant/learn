@@ -4,9 +4,10 @@
 
 - `scene`: devices, links and arrows. With `step` lines, it becomes a story with a Next button.
 - `cards`, `boxes`, `bars`: icon cards, a divided row, simple bars.
+- `tree`: a tree with icons, for directories or processes. One line: `icon label | text`, two spaces more for each level.
 - `guess`, `story`, `fact`, `next`: a question before the answer, the running story, a surprising fact, the end of a page.
 - `route`: the overview of all pages with ticks. Ticks stay in the browser of the reader.
-- `try`: a small tool (`binary`, `street`, `download`, `subnet`).
+- `try`: a small tool (`binary`, `street`, `download`, `subnet`, `chmod`, `cron`, `load`, `exit`, `pipeline`).
 
 ```text
 title What the picture shows

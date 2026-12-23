@@ -7,6 +7,65 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, sudo-rs 0.2.13.*
 
+```story
+Lena is new in the café. She wants to correct a price on the website.
+"Permission denied." In Tom's notes stands the magic cure: `chmod 777`. You look around on beans, and you find it **everywhere**. Even the file with the prices.
+"So everybody could change our prices?" asks Mira. Everybody who gets into beans, even through a small hole in the website. "Since when?" You look at the date. For three years.
+```
+
+```guess
+? A file belongs to you, but the owner may do nothing with it: `---rw-rw-`. Can you read it?
+- Yes, everybody else can, so I can too
++ No
+- Yes, because it is mine
+! Linux looks for the first description that fits you. You are the owner, so the first three letters count, and there it stops. It never reaches the generous ones. A strange rule, and the key to this whole page.
+```
+
+## The basics first
+
+Three questions decide everything. Who owns the file? Which group does it belong to? What may each of them do?
+
+```cards
+person | Owner | One person. Usually the one who made the file
+house | Group | Several people with the same work, for example `kitchen`
+internet | Others | Everybody else on this machine, also the services
+```
+
+For each of the three, there are three permissions:
+
+```boxes
+title Nine letters are three times three
+row
+seg r w - | owner: read and write | blue
+seg r - - | group: only read | green
+seg - - - | others: nothing | orange
+```
+
+The kernel asks **who you are** first, and then it reads only **one** of the three parts:
+
+```scene
+title Only one of the three doors is yours
+u person 0,0.65 "Lena" "in group kitchen"
+o crown 60,0 "Owner?" "mira"
+g house 60,1.1 "Group?" "kitchen"
+t internet 60,2.2 "Others"
+f file 100,1.1 "prices.txt" "rw-r-----"
+step Lena wants to open `prices.txt`. | u>o "am I the owner?" blue | hi u
+step No, it belongs to `mira`. Next question. | u>g "in the group?" blue | hi o
+step Yes! So the middle three letters count: `r--`. She may read. | g>f "read" green | hi g
+step Writing is not among them. The kernel says no, and does **not** go on to look at "others". | f>u "write: denied" red | hi f
+```
+
+The numbers are only a short form. **r is 4, w is 2, x is 1.** Add them for each of the three. Play with it until it feels easy:
+
+```try
+chmod
+```
+
+:::tip[First visit?]
+Read [How Linux decides](#how-linux-decides-in-plain-words), [Mode bits](#mode-bits-r-w-x) and [Change modes and owners](#change-modes-and-owners). Special bits, ACLs and capabilities can wait until you meet them.
+:::
+
 ## Why this matters
 
 After a deploy, a web server returns 403 for every page. The files are readable,
@@ -100,6 +159,18 @@ student:x:1000:1000::/home/student:/bin/bash
 | 6 | `/home/student` | Home directory |
 | 7 | `/bin/bash` | The program at login. `/usr/sbin/nologin` refuses the login. Services have it |
 
+```boxes
+title One line of /etc/passwd
+row student:x:1000:1000:
+seg student | name | blue
+seg x | see shadow | gray
+seg 1000 | user number | orange
+seg 1000 | group number | orange
+row :/home/student:/bin/bash
+seg /home/student | home directory | green
+seg /bin/bash | first program | purple
+```
+
 **`/etc/group`** has four fields: name, password (`x`), number, and the extra members: `dev:x:1002:mia,ben`.
 
 **`/etc/shadow`** holds the password hashes, and only root can read it. A **hash** is a code that is calculated from the password. It cannot be calculated back. At login, the system calculates it again from what you type and compares. A `!` or `*` there means that no password works. The login with an SSH key can still work.
@@ -127,6 +198,17 @@ Every file and directory has nine bits. The letters mean different things for fi
 | `x` (1) | Run it as a program | **Walk through it** to what is inside |
 
 In plain words, a directory is a corridor with doors. `r` lets you read the list on the wall. `x` lets you walk in. `w` lets you put up and take down name plates.
+
+```scene
+title On a directory, the three letters mean something else
+p person 0,1.1 "You"
+r list 100,0 "r" "read the list of names"
+x folder 100,1.1 "x" "walk through the door"
+w tool 100,2.2 "w" "hang up, take down names"
+p -- r
+p -- x
+p -- w
+```
 
 **From letters to numbers.** For each group of three, add the numbers: `r` is 4, `w` is 2, `x` is 1.
 
@@ -158,6 +240,14 @@ So `rwxr-x---` is 750. The usual values:
 | `--x` | You cannot list, but you can open a file if you know its name |
 | `r-x` | The normal case for reading |
 | `-wx` | You can put files in and not see what is there, like a letter box |
+
+```guess
+? A file belongs to root, and you may not even read it. But it lies in your own home directory. Can you delete it?
++ Yes
+- No
+- Only with sudo
+! Deleting takes a name out of a list. The list is the directory, and the directory is yours. The rights of the file are not asked.
+```
 
 **Deleting depends on the directory, not on the file.** You can delete a file that you cannot even
 read, if you can write to its directory.
@@ -216,6 +306,12 @@ Check the path twice before `chown -R` as root. `chown -R mia /` cannot be undon
 
 ### Special bits
 
+```story
+"One thing I do not understand," says Lena.
+"Only root may write into the file with the passwords. But I have changed my own password. **So I wrote into it.** How?"
+A very good question. The answer is one letter, an `s`, and it is one of the most dangerous letters in Linux.
+```
+
 There are three more bits. They stand in front as a fourth number.
 
 | Bit | Number | Seen as | Effect |
@@ -250,7 +346,38 @@ Normally both are the same. A set-UID program changes only the effective one. `p
 
 A capital `S` or `T` means that the special bit is set, but the `x` below it is missing. This is usually a mistake.
 
+```scene
+title How passwd may write what you may not
+u person 0,0.6 "Lena" "real user"
+p key 50,0.6 "passwd" "belongs to root, s"
+f lock 100,0.6 "/etc/shadow" "only root writes"
+u -- p
+p -- f
+step Lena tries to write into the file herself. | u>p>f "write" red | hi u
+step That does not work. But she may **start** `passwd`, and this program has the `s`. | u>p "start" blue | hi p
+step So it runs with the rights of its **owner**, root. It asks for her old password. | p>u "old one?" orange | hi u
+step And it changes only her own line, nothing else. | p>f "one line" green | hi f
+```
+
+If such a program has a hole, everybody gets root through it. This is why every one of them is on a list that good administrators check.
+
 ### umask: the mode of new files
+
+```boxes
+title What the program asks for, minus what the umask covers
+row The program asks: 666
+seg rw- | owner | blue
+seg rw- | group | green
+seg rw- | others | orange
+row The umask covers: 027
+seg nothing | 0 | gray
+seg w | 2 | red
+seg r w x | 7 | red
+row The new file: 640
+seg rw- | owner | blue
+seg r-- | group | green
+seg --- | others | orange
+```
 
 Why does a new file get 644 or 664, although you said nothing? Two things decide:
 
@@ -321,6 +448,22 @@ other::---
 Each right must be in the entry **and** in the mask. When an ACL exists, the middle three letters of `ls -l` are the **mask**, so `chmod 600` set the mask to nothing and switched off everybody. Look for `#effective`. Repair it with `sudo setfacl -m m::r config.yml`.
 
 ### Root and capabilities
+
+```boxes
+title Do not give the whole ring of keys if one key is enough
+row root
+seg ports | | orange
+seg network | | orange
+seg disks | | orange
+seg clock | | orange
+seg all files | | orange
+row A web server with one capability
+seg ports | yes | green
+seg | no | gray
+seg | no | gray
+seg | no | gray
+seg | no | gray
+```
 
 Root may do everything. For a program that only needs one special thing, this is far too much. So the kernel divides the power of root into about 40 pieces, the **capabilities**. In plain words: not the master key, but one key for one door.
 
@@ -757,3 +900,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [`acl(5)`](https://man7.org/linux/man-pages/man5/acl.5.html): the access check and the mask
 - [`umask(2)`](https://man7.org/linux/man-pages/man2/umask.2.html), [`execve(2)`](https://man7.org/linux/man-pages/man2/execve.2.html)
 - `man 5 sudoers`, `man 1 namei`, `man 1 chattr`
+
+```next
+You can read nine letters like a word, and you never need 777 again.
+You look at beans once more: `apt` says that 214 packages can be updated. "Is that bad?" asks Mira. One of them has a hole that the whole world has known about for a year, and somebody has put a small sign on it: "do not touch".
+/linux/04-packages/ | Packages on Ubuntu
+```
