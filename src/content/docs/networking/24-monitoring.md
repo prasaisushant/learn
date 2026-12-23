@@ -48,7 +48,7 @@ flowchart LR
   r1 -->|"trap, UDP 162<br/>alarm"| mon
   r1 -->|"flows, UDP 2055<br/>who with whom"| mon
   mon -->|"SNMP get, UDP 161<br/>how are you?"| r1
-  mon -.->|"NTP, UDP 123<br/>what time is it?"| r1
+  r1 -.->|"NTP, UDP 123<br/>what time is it?"| mon
 ```
 
 ## In depth
@@ -59,7 +59,7 @@ Why is the clock so important?
 
 - **Logs** from ten devices can only be compared with the same time.
 - **Certificates** and [DNSSEC](/networking/22-dns-advanced/) have begin and end dates.
-- **Logins:** Kerberos (Windows domains) refuses more than 5 minutes difference. One-time codes on the phone also depend on the time.
+- **Logins:** Kerberos (Windows domains) refuses more than 5 minutes difference. One-time codes on the phone also depend on the time. The reason: a login ticket carries its time. So somebody who recorded one cannot use it again an hour later (**replay**).
 
 **NTP** (Network Time Protocol, UDP 123) asks other computers for the time. The distance to the exact source is the **stratum**:
 
@@ -82,6 +82,8 @@ MS Name/IP address         Stratum Poll Reach LastRx Last sample
 ^* 10.9.0.10                     3   6    17     2   +557ns[  -76us] +/-  141us
 ```
 
+`-n` shows addresses in place of names. The question goes to a **running** `chronyd` on this computer. In our lab the client only asks once (step 9), so for `sources` and `tracking` try your own Ubuntu computer: there chrony always runs.
+
 | Column | Meaning |
 | --- | --- |
 | `M` | `^` a server, `=` a partner, `#` a clock connected to this computer |
@@ -91,6 +93,8 @@ MS Name/IP address         Stratum Poll Reach LastRx Last sample
 | **Reach** | The last 8 questions as an **octal** number. `377` = all 8 were answered. `17` = 001 111 in binary = the last 4. `0` = none |
 | LastRx | Seconds since the last answer |
 | Last sample | Difference to our clock, `[ ]` as measured, `+/-` possible error |
+
+**Octal** means: only the digits 0 to 7, and each digit stands for **three bits**. 357 is 3 = 011, 5 = 101, 7 = 111, so 11 101 111. Each bit is one question, the newest is **on the right**. The one 0 says: one question, five questions ago, stayed without an answer. After that all was well.
 
 ```console
 $ chronyc -n tracking
@@ -111,7 +115,11 @@ Leap status     : Normal
 
 The most important lines: **Reference ID** (whom do I follow), **Stratum 4** (one more than the server), **System time** (how wrong am I now), **Leap status: Normal**. If there stands `Not synchronised`, the clock runs free. The others: the last and the average correction (Last, RMS offset), how fast the own clock goes wrong (Frequency: 32 millionths = 2.8 seconds per day) with its remaining error and uncertainty (Residual, Skew), the way to stratum 1 and its error (Root delay, Root dispersion), and the pause between corrections.
 
-**How many servers?** One: you must believe it. Two: if they differ, you do not know who is right. So **at least four**, or one own that asks four.
+**How many servers?** One: you must believe it. Two: if they differ, you do not know who is right. So **at least four**, or one own that asks four. Why four? With three, two can outvote a wrong one. The fourth keeps this majority if one fails.
+
+**In a company**, not every device asks the internet. Two to four own servers ask outside, and all others ask these. Only a few computers need UDP 123 through the firewall, all devices agree with each other, and the time goes on when the internet is down.
+
+**A very large difference:** a classic NTP program refuses to jump more than 1000 seconds (about 17 minutes): it believes that something is wrong, and stops. Then set the clock roughly by hand first (at Cisco `clock set 14:30:00 23 December 2026`). chrony also changes only slowly after the start, except when you tell it to jump: `sudo chronyc makestep`.
 
 | | NTP | **PTP** (IEEE 1588) | **NTS** |
 | --- | --- | --- | --- |
@@ -119,6 +127,10 @@ The most important lines: **Reference ID** (whom do I follow), **Stratum 4** (on
 | How | Software | The network card and the switches measure too | NTP **with proof** that the server is real |
 | For | Everybody | Mobile phone networks, stock exchanges, studios, factories | Everybody who asks over the internet |
 | Port | UDP 123 | UDP 319, 320 | TCP 4460 for the keys, then UDP 123 |
+
+**How NTS proves the server:** first the client opens a TLS connection to TCP 4460 and checks the certificate, as with a web page. There it gets keys. After that, each NTP packet carries a proof made with these keys. A hen and egg problem: to check a certificate you need the right date. A device without a battery clock starts in 1970. So it saves the last known time, or begins once with normal NTP.
+
+**PTP and the switches:** an ordinary switch lets a packet wait now longer, now shorter, and nobody measures it. A PTP switch helps in one of two ways. A **boundary clock** takes the time from above and is itself the clock for the devices below. A **transparent clock** writes into the packet how long it waited inside.
 
 Set devices to **UTC** where possible. Otherwise, one hour appears twice in the logs every autumn.
 
@@ -135,7 +147,7 @@ Set devices to **UTC** where possible. Otherwise, one hour appears twice in the 
 | **Get, GetNext, GetBulk, Walk** | One value, the next one, many at once, a whole branch |
 | **Set** | Change a value. Dangerous, mostly switched off |
 | **Trap** | The device sends a message by itself, to **UDP 162**. Without confirmation |
-| **Inform** | A trap **with** confirmation |
+| **Inform** | A trap **with** confirmation: the device repeats it until the answer comes. This costs memory. From version 2c on |
 
 ```console
 $ snmpget -v 2c -c lab-read 10.9.0.1 1.3.6.1.2.1.1.5.0
@@ -173,6 +185,8 @@ The last part of the number is the interface. In our lab, `.3` is the line to th
 $ snmpget -v 2c -c lab-read 10.9.0.1 1.3.6.1.2.1.31.1.1.1.6.3
 iso.3.6.1.2.1.31.1.1.1.6.3 = Counter64: 4088
 ```
+
+**Careful:** this number (*ifIndex*) can change after a restart or a new card. Then your graph suddenly shows another port. At Cisco `snmp-server ifindex persist` keeps it. Good tools find the port by its name each time.
 
 After a download of 3 MB, the same command says 3011471. **A counter only grows.** One value alone tells nothing. The speed comes from **two** values:
 
@@ -223,7 +237,7 @@ Three pairs of number and value: running time, kind of the trap (…5.3 = linkDo
 
 **Polling or traps?** Both. A trap is fast, but it can get lost, and a dead device sends none. Polling notices the silence.
 
-New devices can do more: **streaming telemetry** (gNMI). The device sends values itself, every second. You also hear of **APIs** (REST): more in [Automation](/networking/40-automation/).
+New devices can do more: **streaming telemetry** (gNMI). The device sends values itself, every second. You also hear of **APIs** (REST): more in [Automation](/networking/40-automation/). Why is this better than asking often? With SNMP the server must ask for **each value**, and each question costs the device work. With telemetry, the device sends only what was ordered. And with an **API**, the monitoring can work with other systems: at an alarm, it calls the ticket system (**webhook**) and opens a ticket by itself.
 
 ### Messages: syslog
 
@@ -236,11 +250,13 @@ Every message has a **severity**. You must know this list by heart, for every ex
 | 0 | **Emergency** | System unusable | **E**very |
 | 1 | **Alert** | Act now | **A**wesome |
 | 2 | **Critical** | Hardware fault | **C**isco |
-| 3 | **Error** | Interface down | **E**ngineer |
+| 3 | **Error** | An interface went down (`LINK-3-UPDOWN`) | **E**ngineer |
 | 4 | **Warning** | Configuration unusual | **W**ill |
 | 5 | **Notification** (notice) | Line up or down, normal but important | **N**eed |
 | 6 | **Informational** | Access list hit | **I**ce cream |
 | 7 | **Debugging** | Everything | **D**aily |
+
+At Cisco one cable fault gives **two** messages: `LINK-3-UPDOWN` for the interface itself (layer 1), and `LINEPROTO-5-UPDOWN` for the protocol on it (layer 2).
 
 **Small number = bad.** If you set "level 4", you get 0 to 4: this level and everything worse.
 
@@ -258,6 +274,8 @@ $ sudo ip netns exec r1 logger -n 10.9.0.10 -P 514 -d -p local4.warning -t myapp
 	Msg: 1 2026-12-23T08:55:20.642823+00:00 lab myapp - - [timeQuality tzKnown="1" isSynced="0"] disk 91 percent full
 ```
 
+`tzKnown="1"`: the time zone is known. `isSynced="0"`: **the clock of the sender is not synchronised**. So don't trust its time fully.
+
 `logger` writes messages: `-n` server, `-P` port, `-d` UDP, `-p` facility.severity, `-t` name of the program. In the message: version 1 of the format, time, name of the computer, program, two empty fields (process number, message type), additional data in square brackets, and the text. On the server:
 
 ```console
@@ -265,7 +283,9 @@ $ cat /run/netlab/log/network.log
 Dec 23 08:55:19 10.9.0.1 local4.warning myapp disk 91 percent full
 ```
 
-UDP means: **in a jam, messages get lost, just when you need them**. And anybody can send false ones. Therefore TCP with TLS for important things.
+(The two outputs are from two runs. So the time here is a second earlier.)
+
+UDP means: **in a jam, messages get lost, just when you need them**. And anybody can send false ones. Therefore TCP with TLS for important things. If the server is off, a good sender keeps the messages in a **queue on its disk** and sends them later, or uses a second server. TLS alone does not do this. And note: classic syslog is **readable** on the line.
 
 A message of a Cisco device:
 
@@ -282,12 +302,18 @@ A message of a Cisco device:
 
 SNMP says "the line is full". But who fills it? For this, there are **flow data**. The router notes every conversation: source, target, ports, protocol, bytes, packets, begin and end. **Not the content.** It sends the list to a collector.
 
+**What makes one flow?** Classic NetFlow takes seven things: source address, target address, source port, target port, protocol, the type of service (ToS), and the interface where it came in. If one is different, it is another flow.
+
+**When does the device send it?** After the end. Or when it was silent for some seconds (**inactive timeout**). Or when it has run very long (**active timeout**, often 30 minutes). So a two hour backup appears as a few high spikes at the wrong time. Set the active timeout to 60 seconds.
+
 ```console
 $ nfdump -r nfcapd.202612230855 -o line
 Date first seen         Duration         Proto      Src IP Addr:Port          Dst IP Addr:Port   Packets    Bytes Flows
 2026-12-23 08:55:18.628     00:00:00.176 TCP          10.1.0.10:58982 ->        10.9.0.10:80          67     3568     1
 2026-12-23 08:55:18.628     00:00:00.176 TCP          10.9.0.10:80    ->        10.1.0.10:58982      100    2.8 M     1
 ```
+
+`-r` reads **one** file. Its name holds the time when the collecting began: 2026-12-23, 08:55. `-o line` means one line for each flow. `-R` reads a whole directory, and `-n 3` shows only the first three.
 
 Two lines for one connection: one for each direction. 10.9.0.10 sent 2.8 MB to 10.1.0.10. The question "who uses the most?" (`-s ip/bytes`: statistics by address, sorted by bytes):
 
@@ -298,7 +324,7 @@ Date first seen             Duration     Proto           IP Addr    Flows(%)    
 2026-12-23 08:55:18.628     00:00:00.000 any           10.9.0.10        2(100.0)      167(100.0)    2.8 M(100.0)      948  125.7 M 16563
 ```
 
-pps packets per second, bps bits per second, bpp bytes per packet.
+pps packets per second, bps bits per second, bpp bytes per packet. Flows, Packets and Bytes stand with their share in %. (We show only the first line. The other partner, 10.1.0.10, has the same numbers, because it took part in the same flows.) 16563 bytes in one packet, although Ethernet carries only 1500? The card takes over the cutting, and the program sees the big piece ([offload](/networking/19-tcp-performance/)). `Duration` 0.000: both flows began in the same moment, so don't use this column here.
 
 | Name | |
 | --- | --- |
@@ -306,17 +332,35 @@ pps packets per second, bps bits per second, bpp bytes per packet.
 | **IPFIX** | The open standard, based on v9 |
 | **sFlow** | Takes only every n-th packet as a sample. For very fast switches |
 
-Flow data show attacks too: one computer talks to 5000 others (scan), or sends 40 GB out at night (data theft).
+With samples you multiply: 1 of 1000 packets counted, so times 1000. This is good for "who uses the most". But small flows can be missed. So it is no proof that something did **not** happen, and not good for bills.
+
+Flow data show attacks too: one computer talks to 5000 others (scan), or sends 40 GB out at night (data theft). Or small connections to the same strange address **every 60 seconds exactly**: malware asks its boss for orders (**beaconing**).
 
 ### Copy everything: port mirroring
 
 If you need the content, you need the packets. A switch sends a frame only to one port. So you tell it: "Copy everything from port 1 to port 24." This is **port mirroring**, at Cisco **SPAN**. **RSPAN** copies over a VLAN to another switch, **ERSPAN** through a tunnel over routers. At port 24 sits your computer with Wireshark, or an intrusion detection system.
 
+**The differences:** RSPAN needs an own VLAN on all switches and trunks between. ERSPAN packs the copies into GRE, so they go through routers, to anywhere. For both: the copies need space on the lines. A full copy of a busy port can fill the trunk. And ERSPAN copies travel **unencrypted**.
+
 A **TAP** is a small box in the cable that copies. It also copies damaged frames, and does not lose any under load.
 
 ### From data to alarms
 
+There are different kinds of monitoring:
+
+| Kind | Question | Source | Example |
+| --- | --- | --- | --- |
+| **Availability** | Is it there? | Ping, a test connection to the port | The web page answers with 200 |
+| **Performance** | How well does it work? | SNMP, telemetry, flows | Load, latency, errors |
+| **Configuration** | Did somebody change something? | Nightly copy, compared with yesterday | "SW7: VLAN 30 removed by anna" |
+| **Traffic** | Who talks with whom? | Flows, port mirroring | Top 10 |
+| **Logs** | What happened? | Syslog | Failed logins |
+
 **Baseline:** first you must know what is normal. "80 % load" at 3 at night is strange. At 10 in the morning, it may be normal. Collect for some weeks, then set limits.
+
+**The average lies.** The graph shows 20 % as an average of five minutes. But for half a second, the line was full, and just then the voice packets were thrown away. This is a **microburst**. You see it in the counter for **output drops**, not in the graph. Measure this port in short steps.
+
+**95th percentile:** many providers bill like this. They take a value every 5 minutes, sort all of the month, throw away the highest 5 %, and the highest one left is the bill. So 36 hours of peaks per month cost nothing.
 
 **What do you watch?** For each device: reachable, CPU, memory, temperature. For each interface: state, load in both directions, **errors and drops**. For the way: latency, jitter, loss. For services: do DNS, DHCP and the web page answer correctly?
 
@@ -327,9 +371,17 @@ A **TAP** is a small box in the cable that copies. It also copies damaged frames
 - They know dependencies: if the router is dead, not 200 alarms for everything behind it.
 - They say what to do: a link to the instructions.
 
-**SIEM** (Security Information and Event Management): collects logs from everywhere and connects them. "20 failed logins, then one success, then a new admin account": each line alone is harmless.
+**SIEM** (Security Information and Event Management): collects logs from everywhere and connects them. "20 failed logins, then one success, then a new admin account": each line alone is harmless. It brings all logs into **one form**, connects them (**correlation**), and gives an alarm **by itself**.
 
 **Discovery** programs find devices on their own (ping, SNMP, LLDP) and draw maps. Then you also see what should not be there.
+
+| | **Ad hoc** | **Scheduled** |
+| --- | --- | --- |
+| When | Once, now, by hand | Regularly by itself, for example every night |
+| For what | "What is in this network?" After taking over a site, or during a fault | Compare with yesterday: what is **new**, what is **missing**? Finds foreign devices |
+| Example | `nmap -sn 10.1.10.0/24` | A job in the monitoring, with an alarm for unknown MAC addresses |
+
+How it finds something: ping (who answers?), ARP and MAC tables of the switches (who is there but does not answer ping?), SNMP (which model?), LLDP or CDP (who is connected with whom? This gives the map).
 
 | Tools | For what |
 | --- | --- |
@@ -353,6 +405,10 @@ R1(config)# snmp-server host 10.9.0.10 version 2c lab-read
 R1(config)# snmp-server enable traps
 ```
 
+- `ntp server 10.9.0.10 prefer`: with several servers, this one is the first choice.
+- `logging source-interface Loopback0`: all messages leave with the **same** address, whichever way they take. Otherwise r1 appears in the log under several addresses. The same for traps: `snmp-server trap-source Loopback0`, and for time: `ntp source Loopback0`.
+- `snmp-server community lab-read RO 20`: the number at the end is an **access list**: only these managers may ask.
+
 - `logging trap LEVEL`: what goes to the **server**. It has nothing to do with SNMP traps. Default: informational (6).
 - `logging buffered`: how much stays in the memory of the device. `logging console` and `logging monitor`: what appears on the console, and on SSH (there you need `terminal monitor`).
 - `RO` read only, `RW` also write. **Never RW.**
@@ -363,7 +419,22 @@ R1(config)# snmp-server enable traps
   R1(config)# snmp-server user monitor MON v3 auth sha AUTHPASS priv aes 128 PRIVPASS
   ```
 
+  Word by word: `group MON v3 priv`: a group with the name MON that demands the highest level, authPriv (login **and** encryption). `user monitor MON v3`: the user "monitor" belongs to this group. `auth sha AUTHPASS`: password for the login, with the hash SHA. `priv aes 128 PRIVPASS`: password for the encryption, with AES. For traps: `snmp-server host 10.9.0.10 version 3 priv monitor`.
+
+  Two traps of another kind: IOS does **not** show SNMPv3 users in `show running-config` (use `show snmp user`), so they are missing in your backup. And the keys belong to the *engine ID* of this one device. After an exchange of the hardware, create the users again.
+
 - A router as a time server: `ntp master 3` (stratum 3).
+
+- NTP with a key, so that nobody gives you a false time:
+
+  ```text
+  R1(config)# ntp authenticate
+  R1(config)# ntp authentication-key 5 md5 SECRET
+  R1(config)# ntp trusted-key 5
+  R1(config)# ntp server 10.9.0.10 key 5
+  ```
+
+  Switch it on, give key number 5, **trust** this number, and use it for this server. Without `trusted-key`, the device does not accept it.
 
 | Check | Shows |
 | --- | --- |
@@ -381,6 +452,46 @@ SW1(config)# monitor session 1 destination interface g0/24
 ```
 
 `show monitor` shows it. The destination port works only for listening from then on.
+
+**RSPAN**, over two switches:
+
+```text
+SW1(config)# vlan 999
+SW1(config-vlan)# remote-span
+SW1(config)# monitor session 1 source interface g0/1
+SW1(config)# monitor session 1 destination remote vlan 999
+
+SW2(config)# vlan 999
+SW2(config-vlan)# remote-span
+SW2(config)# monitor session 1 source remote vlan 999
+SW2(config)# monitor session 1 destination interface g0/24
+```
+
+VLAN 999 must be allowed on the trunk, and nobody else may use it.
+
+**Flexible NetFlow** has three parts, and one line that switches it on:
+
+```text
+R1(config)# flow record REC
+R1(config-flow-record)# match ipv4 source address
+R1(config-flow-record)# match ipv4 destination address
+R1(config-flow-record)# match ipv4 protocol
+R1(config-flow-record)# match transport source-port
+R1(config-flow-record)# match transport destination-port
+R1(config-flow-record)# collect counter bytes
+R1(config-flow-record)# collect counter packets
+R1(config)# flow exporter EXP
+R1(config-flow-exporter)# destination 10.9.0.10
+R1(config-flow-exporter)# transport udp 2055
+R1(config)# flow monitor MON1
+R1(config-flow-monitor)# record REC
+R1(config-flow-monitor)# exporter EXP
+R1(config-flow-monitor)# cache timeout active 60
+R1(config)# interface g0/0
+R1(config-if)# ip flow monitor MON1 input
+```
+
+**Record:** which fields (`match` makes the flow, `collect` is counted). **Exporter:** where to. **Monitor:** joins both and holds the table. Without the last line on the interface, nothing is collected. Look: `show flow monitor MON1 cache`.
 
 ## Worked example
 
@@ -412,7 +523,7 @@ flowchart LR
 6. **Syslog:** the `logger` command from above, then `cat /run/netlab/log/network.log`. Send one with `-p local0.err`.
 7. **Trap:** second terminal `on mon tcpdump -n -i eth0 udp port 162`. Then: `on r1 snmptrap -v 2c -c lab-read 10.9.0.10 '' 1.3.6.1.6.3.1.1.5.3 1.3.6.1.2.1.2.2.1.1.2 i 2`. (`''`: use the real running time. Then the kind, and one value: number, `i` for integer, 2.)
 8. **Flows:** `on pc curl -s -o /dev/null http://10.9.0.10/big`, then force the export with `sudo softflowctl -c /run/netlab/softflowd.ctl expire-all`, wait 11 seconds, then `nfdump -R /run/netlab/flows -o line`.
-9. **Time:** `on r1 chronyd -Q -t 5 'server 10.9.0.10 iburst'`. It asks the server and changes nothing (`-Q`):
+9. **Time:** `on r1 chronyd -Q -t 5 'server 10.9.0.10 iburst'`. It asks the server and changes nothing (`-Q`): `-t 5`: stop after 5 seconds. `iburst`: ask several times quickly at the beginning.
 
    ```console
    2026-12-23T08:55:27Z System clock wrong by -0.000092 seconds (ignored)
@@ -432,7 +543,7 @@ flowchart LR
 
 4. A syslog packet begins with `<189>`. Which facility and severity is that?
 5. Two readings of a byte counter, 60 seconds apart: 1 000 000 000 and 1 450 000 000. How many Mbit/s?
-6. In the lab, write a small loop that shows the received Mbit/s on interface 3 every 5 seconds. (`-Oqv` lets `snmpget` print only the value.)
+6. In the lab, write a small loop (`while`, see [the shell](/linux/01-shell/)) that shows the received Mbit/s on interface 3 every 5 seconds. (`-Oqv` lets `snmpget` print only the value.)
 
 **Troubleshoot**
 
@@ -464,9 +575,9 @@ flowchart LR
    done
    ```
 
-   The first line is wrong, because there is no old value yet.
+   Line by line: `old` keeps the last value. `$( ... )` puts the output of the command into `new`. `$(( ... ))` calculates: the difference in bytes, times 8 for bits, divided by 5 seconds and by a million. The first number is nonsense, because there is no old value yet.
 7. Wrong community or version, the agent is not running, an access list on the device, a firewall (UDP 161), the device is off, wrong address.
-8. Can you ping the server? UDP 123 blocked? Is the server itself synchronised? Is the difference bigger than 1000 seconds? Wait: it takes some minutes.
+8. Can you ping the server? UDP 123 blocked? Is the server itself synchronised? Is the difference bigger than 1000 seconds? Then set the clock by hand first. Wait: it takes some minutes.
 9. `logging trap errors` (3) is configured there. Set it to `informational`.
 10. Time for all devices first, then a central syslog, then SNMPv3 with a program that finds devices, reachability and interfaces. Two weeks of baseline, then few alarms.
 11. Version 3 with authPriv, read only, only from the address of the monitoring server, over a management network.

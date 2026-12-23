@@ -106,17 +106,17 @@ The same row repeats in the other octets: `/17` to `/24` have the values 128 to 
 | /20 | 255.255.240.0 | 4096 | 16 × /24 |
 | /16 | 255.255.0.0 | 65 536 | 256 × /24 |
 
-**/31 and /32.** A cable between two routers needs two addresses, and no broadcast. RFC 3021 therefore allows `/31` for such lines: both addresses are usable. Without it, one takes `/30` and wastes two. `/32` is one single address, used for loopback addresses of routers and in firewall rules.
+**/31 and /32.** A cable between two routers needs two addresses, and no broadcast. RFC 3021 therefore allows `/31` for such lines: both addresses are usable. Without it, one takes `/30` and wastes two. `/32` is one single address, used for loopback addresses of routers and in firewall rules. (A router can have an extra card made of software, also called **loopback**, with a normal address. It never goes down with a cable, so other devices use this address to reach the router. It is not the same as 127.0.0.1.)
 
 ### From a number of hosts to a prefix
 
-**Question:** "This department has 50 devices. Which prefix?"
+**Question:** "This department has 50 devices, and the gateway is already counted. Which prefix?"
 
-1. Add 2, for the network and the broadcast address: 52.
+1. Count **devices and gateway**, then add 2 for the network and the broadcast address: 50 + 2 = 52.
 2. Take the next power of two that is large enough: 32 is too small, **64** fits.
 3. 64 addresses are a `/26`.
 
-Then think: will it grow? Do not forget the **gateway**: it needs an address too. With 62 devices and a gateway, a `/26` is already full. In real life, plan with twice of what you need today.
+Then think: will it grow? Did somebody count the **gateway**? It needs an address too. If a task speaks only of "devices" or "computers", add one. With 61 devices and a gateway, a `/26` is full. With 62 devices, it is too small. In real life, plan with twice of what you need today.
 
 Be careful at the limits: 30 devices and a gateway are 31 hosts. A `/27` has only 30. You need a `/26`.
 
@@ -136,7 +136,7 @@ Equal parts waste addresses: a cable between two routers needs 2 addresses, not 
 
 **The rule: begin with the largest.** Then every next one automatically begins at a multiple of its own size.
 
-**Task:** you have `10.20.0.0/24`. You need: office 100 hosts, Wi-Fi 50, servers 12, a line between two routers.
+**Task:** you have `10.20.0.0/24`. You need: office 100 hosts, Wi-Fi 50, servers 12, a line between two routers. The numbers already contain the gateways.
 
 | Order | Need | +2 | Prefix | Size | Network | Hosts | Broadcast |
 | --- | --- | --- | --- | --- | --- | --- | --- |
@@ -184,11 +184,11 @@ When does it work exactly?
                  6 equal bits, so 16 + 6 = /22:   10.1.16.0/22
 ```
 
-If the summary contains more than you have, for example only 16, 17 and 18, then packets for 19 come to you too. You must then throw them away, or they run in a circle between two routers.
+If the summary contains more than you have, for example only 16, 17 and 18, then packets for 19 come to you too. You must then throw them away, or they run in a circle between two routers. How does this circle come? Router A sends everything of the summary to B. B does not know 19, so it uses its default route, back to A. A sends it to B again, until the TTL is 0. The cure is a route on B that throws the summary away (`blackhole`, at Cisco `Null0`, see [Routes to nowhere](/networking/14-routing/#routes-to-nowhere)). Real networks are more exact and still win.
 
 ### Wildcard masks
 
-Cisco access lists and OSPF want the mask turned around: 0 means "must be equal", and 1 means "does not matter". This is the **wildcard mask**. Subtract every octet from 255:
+Cisco access lists (rules in a router: which packets may pass, [page 30](/networking/30-firewalls-and-acls/)) and OSPF (routers tell each other their networks, [page 15](/networking/15-ospf/)) want the mask turned around: 0 means "must be equal", and 1 means "does not matter". This is the **wildcard mask**. Subtract every octet from 255:
 
 ```text
   255.255.255.255
@@ -196,7 +196,7 @@ Cisco access lists and OSPF want the mask turned around: 0 means "must be equal"
 = 0  .0  .0  .31       wildcard
 ```
 
-`access-list 10 permit 192.168.1.32 0.0.0.31` fits for all addresses from .32 to .63. Two short forms: `host 192.168.1.5` is the wildcard 0.0.0.0, and `any` is 255.255.255.255.
+`access-list 10 permit 192.168.1.32 0.0.0.31` fits for all addresses from .32 to .63. (`10` is the number of the list, `permit` means "allow", then come address and wildcard mask.) Two short forms: `host 192.168.1.5` is the wildcard 0.0.0.0, and `any` is 255.255.255.255.
 
 ### Plan addresses for a company
 

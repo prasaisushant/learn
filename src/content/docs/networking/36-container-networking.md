@@ -54,14 +54,59 @@ flowchart LR
 | | Virtual machine | Container |
 | --- | --- | --- |
 | Has its own | **Kernel**, whole operating system | Only files, processes and **network** |
-| Separated by | **Hypervisor** | Functions of the Linux kernel: namespaces, cgroups |
+| Separated by | **Hypervisor** | Functions of the Linux kernel: namespaces (own view), cgroups (limit for CPU and memory) |
 | Starts in | A minute | Under a second |
 | Size | Gigabytes | Megabytes |
 | Separation | Strong | Weaker |
 
-**Hypervisor type 1** runs directly on the hardware: VMware ESXi, Hyper-V, Xen, KVM. **Type 2** is a program on a normal system: VirtualBox, VMware Workstation. The computer is the **host**, the virtual one the **guest**.
+**The hypervisor** divides one real computer between several virtual ones: processor cores (**vCPU**), memory, a file as a disk, a virtual network card (**vNIC**).
 
-**NFV** (network functions virtualization): routers, firewalls and load balancers as virtual machines or containers instead of boxes.
+```mermaid
+flowchart BT
+  subgraph T1["Type 1: in the data centre"]
+    direction BT
+    h1["Hardware"] --> hy1["Hypervisor"]
+    hy1 --> a1["VM 1"]
+    hy1 --> a2["VM 2"]
+  end
+  subgraph T2["Type 2: on your laptop"]
+    direction BT
+    h2["Hardware"] --> os["Windows, macOS, Linux"]
+    os --> hy2["Hypervisor program"]
+    hy2 --> b1["VM"]
+  end
+```
+
+**Hypervisor type 1** runs directly on the hardware: VMware ESXi, Hyper-V, Xen, KVM. For servers in real work: fast, nothing unnecessary in between. **Type 2** is a program on a normal system: VirtualBox, VMware Workstation. For tests and learning. The computer is the **host**, the virtual one the **guest**.
+
+**Why virtual servers?** Before, one server did one thing and used 5 % of its power. Now 20 virtual ones share one machine. Each is separate: if one crashes, the others go on. A running one can move to another host. And before an update, you make a **snapshot** (the saved state) and can go back in one minute.
+
+**What do people use virtual machines for?**
+
+| Purpose | Example |
+| --- | --- |
+| **Sandbox** | Open a suspicious file. Snapshot before, network card on *host-only* or unplugged, no shared folders, go back to the snapshot afterwards |
+| **Test and development** | Try an update first on a copy |
+| **Old software** | A program that only runs on Windows 7. Without a network, or in an own VLAN |
+| **Another system** | Linux on a Windows laptop |
+| **Application virtualization** | Not a whole computer: only **one program** runs in its own cover or on a server, and appears on your desktop as if it were installed |
+| **VDI** (virtual desktop infrastructure) | The **whole desktop** runs as a VM in the data centre. See below |
+
+**What does the host need?**
+
+| | Needed | Watch out |
+| --- | --- | --- |
+| **Processor** | Virtualization support: Intel **VT-x**, AMD **AMD-V** | Often switched **off in the BIOS/UEFI**. Error: "VT-x is not available" |
+| **Memory** | Sum of all guests plus the host. **Usually the first limit** | Too much given out: everything becomes slow |
+| **Storage** | Space for each disk file, and a fast SSD | Old snapshots grow and fill the disk |
+| **Network** | Bridged, NAT or host-only, see the next part | |
+| **Security** | Each guest needs its **own** updates and firewall, like a real computer. Update the hypervisor, too | **VM escape**: malware breaks out of the guest into the host. **VM sprawl**: forgotten machines that nobody updates |
+
+**VDI:** on the desk stands only a small **thin client**. It shows the picture and sends keyboard and mouse. The desktop itself runs in your own data centre (*on-premises*) or in the cloud (**DaaS**, desktop as a service). Good: no data on a stolen laptop, a new desktop in minutes, access from everywhere. The price: **without a network, nobody works**, and high latency makes every click tough.
+
+**A container** needs an **image**: a read-only template with the program and all that belongs to it. It lies in a **registry** (Docker Hub, or your own). A container is a running copy of it. From one image, you can start a hundred.
+
+**NFV** (network functions virtualization): routers, firewalls and load balancers as virtual machines or containers instead of boxes. Good: ready in minutes, copied and enlarged at once, no hardware to order. Bad: without special chips they are slower, and they share the host with others. If the host is overloaded, your firewall is slow.
 
 ### Networks of virtual machines
 
@@ -73,7 +118,7 @@ A **virtual switch** connects the guests and the real network card (called **upl
 | **NAT** | Private address, goes out through the host | Only with port forwarding |
 | **Host-only** | Talks only with the host and other guests | No |
 
-If guests are in different VLANs, the cable from the switch to the host is a **trunk**, and the virtual switch sets the tag (in VMware: port group with VLAN ID). The usual fault: "the VM has no network", and the VLAN is missing in the trunk of the real switch.
+If guests are in different VLANs, the cable from the switch to the host is a **trunk**, and the virtual switch sets the tag (in VMware: port group with VLAN ID). The usual fault: "the VM has no network", and the VLAN is missing in the trunk of the real switch. And two machines on the **same** host in the same VLAN talk only inside the virtual switch. Your real switch, firewall and mirror port never see that.
 
 The physical switch sees **many MAC addresses at one port**. Port security with `maximum 1` closes it.
 
@@ -98,8 +143,19 @@ $ sudo ip link add eth0 netns app type veth peer name veth-app
 ```console
 $ sudo ip link add cni0 type bridge
 $ sudo ip addr add 172.18.0.1/16 dev cni0
+$ sudo ip link set cni0 up
 $ sudo ip link set veth-app master cni0 up
 ```
+
+The bridge, its address, switch it on, and plug in our end of the cable. **Now the inside of the container:**
+
+```console
+$ sudo ip netns exec app ip addr add 172.18.0.2/16 dev eth0
+$ sudo ip netns exec app ip link set eth0 up
+$ sudo ip netns exec app ip route add default via 172.18.0.1
+```
+
+`ip netns exec app COMMAND` runs the command in the namespace. An address, switch on, and the bridge as the gateway.
 
 **4. NAT for the way out,** because nobody outside knows 172.18.0.0/16. **5. Destination NAT for the way in** (published port):
 
@@ -144,7 +200,37 @@ Number, name, kind, range (`local` = only this host). These three always exist.
 | **macvlan**, **ipvlan** | The container gets an address in the real network | Old programs that must be "real" |
 | **overlay** | VXLAN over several hosts (Swarm) | Cluster |
 
+**macvlan in detail.** An old program must have an own address in the company network, 10.1.0.0/24:
+
+```bash
+docker network create -d macvlan --subnet 10.1.0.0/24 --gateway 10.1.0.1 -o parent=eth0 lan
+docker run -d --name old1 --network lan --ip 10.1.0.77 busybox:stable sleep 9999
+```
+
+`-d` kind; `--subnet`, `--gateway`: those of the **real** network; `-o parent=eth0`: over this card of the host; `lan`: a name. `--ip`: a free address that your DHCP server does not give out.
+
+| | **macvlan** | **ipvlan** |
+| --- | --- | --- |
+| MAC address | Each container has its **own** | All share the one of the host |
+| Fails with | Port security, Wi-Fi, most clouds: they allow only one MAC | DHCP by MAC address |
+
+**The trap with both:** the **host itself** cannot reach these containers, and they cannot reach the host. All others in the network can. This is built in, not a fault.
+
 ### Always make your own network
+
+If you have never used Docker: `docker run IMAGE` starts a container. The parts of the commands below:
+
+| Part | Meaning |
+| --- | --- |
+| `-d` | In the background (detached) |
+| `--name web` | A name, otherwise Docker invents one |
+| `--network shop` | Plug it into this network |
+| `-p 8080:80` | Publish a port, see below |
+| `nginx:alpine` | Image `nginx` (a web server), version (**tag**) `alpine`, a small one. `busybox` is a tiny Linux with a few commands |
+| `sleep 9999` | The command inside, in place of the normal one. A container lives as long as its command |
+| `--rm`, `-it` | Delete it at the end; use your keyboard and screen. For short tests |
+
+`docker ps` lists the running ones, `docker exec NAME COMMAND` runs a command inside, `docker logs NAME` shows the output, `docker rm -f NAME` stops and deletes it. More: [containers on Linux](/linux/24-containers/).
 
 ```console
 $ docker network create shop
@@ -198,9 +284,9 @@ web       0.0.0.0:8080->80/tcp, [::]:8080->80/tcp
 | **`-p 8080:80`** | **Everywhere**: `0.0.0.0` and `[::]` = all addresses of the host |
 | **`-p 127.0.0.1:8080:80`** | Only from the host itself |
 | `-p 8080:80/udp` | UDP |
-| `-P` | All ports of the image, random numbers |
+| `-P` | All ports named with `EXPOSE` in the image, at random ports of the host |
 
-**Left the host, right the container.** `EXPOSE` in a Dockerfile opens nothing, it is only a note.
+**Left the host, right the container.** (`--format` chooses the columns: `{{.Names}}` is a field, `\t` a tabulator. Plain `docker ps` also shows number, image, command, age and state.) A **Dockerfile** is the recipe from which an image is made. The line `EXPOSE` in it opens nothing, it is only a note, which `-P` reads.
 
 **The trap: published ports go past ufw.** Docker writes a DNAT rule. It works **before** the filter, and the packet is then not for the host any more (`input`), but is passed on (`forward`). ufw protects mainly `input`. The rules of Docker:
 
@@ -213,13 +299,30 @@ $ sudo iptables -S DOCKER
 -A DOCKER ! -i br-69844836ea2f -o br-69844836ea2f -j DROP
 ```
 
-`-d` destination, `! -i` not in through this bridge, `-o` out through this bridge, `-j` what happens. The first two lines: published ports are allowed from everywhere. The last two: everything else from outside into the containers is dropped.
+`iptables` is the older command for the same firewall in the kernel that `nft` uses. `-S` prints the rules as commands. `-N DOCKER`: there is a chain with this name. `-A DOCKER`: a rule at its end.
+
+| Part | Meaning |
+| --- | --- |
+| `-d` | Destination address |
+| `! -i docker0` | **Not** in through this bridge (`!` = not) |
+| `-o docker0` | Out through this bridge |
+| `-p tcp -m tcp --dport 80` | Protocol TCP, test module for TCP, destination port 80 |
+| `-j ACCEPT`, `-j DROP` | What happens |
+
+The first two rules let packets to published ports pass. (172.17.0.3 is `priv`. That it is only reachable from 127.0.0.1 is not said here but in the DNAT rule before.) The last two: everything else from outside into the containers is dropped.
 
 What to do:
 
 1. **Do not publish** what nobody outside needs. A database never needs `-p`: `web` reaches it in the Docker network.
 2. If only you need it: `127.0.0.1:`.
-3. Own rules belong in the chain **`DOCKER-USER`**, which comes before those of Docker: `sudo iptables -I DOCKER-USER -i eth0 ! -s 198.51.100.0/24 -j DROP`.
+3. Own rules belong in the chain **`DOCKER-USER`**, which comes before those of Docker. "From outside, only 198.51.100.0/24" needs **two** rules:
+
+   ```bash
+   sudo iptables -I DOCKER-USER -i eth0 ! -s 198.51.100.0/24 -j DROP
+   sudo iptables -I DOCKER-USER -i eth0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
+   ```
+
+   `-I` puts a rule **at the top**, so the second one stands above the first. It lets in the **answers**. If you forget it, your containers cannot load anything from the internet any more, because the answers also come from outside. `eth0` is the outer card of your host. If you name a port here, it is the one **of the container** (80, not 8080), because the DNAT has already happened. These rules are gone after a restart: put them into a service or a tool such as `iptables-persistent`.
 
 ### Inside the container
 
@@ -258,7 +361,15 @@ $ sudo nsenter -t $pid -n tcpdump -ni eth0
 3. **The published port on the host:** `curl http://127.0.0.1:8080/`. `docker ps` shows the mapping.
 4. **From outside:** if only this fails: firewall of the host or cloud (security group).
 5. **From inside to outside:** `ping 1.1.1.1`, then a name. Address yes, name no: DNS.
-6. **Overlapping networks:** Docker takes 172.17.0.0/16, 172.18.0.0/16 and so on. If the company VPN uses the same, the host sends the packets into the bridge. Change `default-address-pools` in `/etc/docker/daemon.json`.
+6. **Overlapping networks:** Docker takes 172.17.0.0/16, 172.18.0.0/16 and so on. If the company VPN uses the same, the host sends the packets into the bridge. Choose other ones in `/etc/docker/daemon.json`:
+
+   ```json
+   {
+     "default-address-pools": [ { "base": "10.200.0.0/16", "size": 24 } ]
+   }
+   ```
+
+   From the big range `base`, each new network gets a piece of size /24. Then `sudo systemctl restart docker`. **Existing networks keep their old addresses**: delete them and make them again (`docker network rm`, `create`), also with Compose (`down`, `up`).
 7. **MTU:** the host is in a VPN or an overlay with 1450, Docker uses 1500: small works, big hangs. `docker network create -o com.docker.network.driver.mtu=1450 shop`.
 
 ## Worked example
@@ -425,14 +536,14 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Publishing the database** "for a moment".
 - **Using the default network** and wondering about missing names.
 - **`--network host` as the solution for everything.** It takes away the separation.
-- **`docker restart` after changes of the firewall** (`nft flush ruleset`) forgotten: this also deletes the rules of Docker. `sudo systemctl restart docker` writes them again.
+- **Emptying the firewall** (`nft flush ruleset`) also deletes the rules of Docker, and all published ports are dead. `sudo systemctl restart docker` (the service) writes them again. `docker restart NAME` restarts only one container and does not help.
 
 ## In production
 
 - **Kubernetes** goes another way: every pod has an address that is valid in the whole cluster, without NAT between pods. See [the next page](/networking/37-kubernetes-networking/).
 - **Podman without root** uses `pasta` or `slirp4netns`: a network in user space, because a normal user may not create bridges.
-- **Virtual machines in the data centre:** virtual switches over many hosts (VMware vDS, Open vSwitch), with several uplinks as a bundle.
-- **SR-IOV:** a network card divides itself into many virtual ones, and the VM uses one directly. Very fast.
+- **Virtual machines in the data centre:** virtual switches over many hosts (VMware vDS, Open vSwitch), with several uplinks. Two ways, and both sides must fit: either each machine is tied to **one** uplink (*virtual port ID*, the normal way at VMware), then the ports of the real switch are **independent** trunks. Or a real bundle, then the switch needs an EtherChannel **and** the host *IP hash* or LACP. A mix loses packets.
+- **SR-IOV:** a network card divides itself into many virtual ones, and the VM uses one directly. Very fast. Why is that needed? Forwarding costs computing time **per packet**, not per byte. 10 Gbit/s of big packets is easy, but of the smallest ones it is 14.9 million per second, too much for one core. The price: the virtual switch is bypassed, with its rules and counters, and moving a running VM becomes difficult.
 
 ## Oral questions
 

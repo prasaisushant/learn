@@ -65,6 +65,8 @@ From one frame came 32 891, on a slow virtual machine. Real switches make millio
 
 **How you recognize it:** all lamps blink in the same rhythm, everything is slow at once, you can hardly log in to the switches. **What you do:** unplug the connections between the switches one after the other, until it becomes calm. Then look for the double cable.
 
+**Step by step in a larger network:** (1) Go to the switch with a **console cable**, because SSH no longer works. (2) `show interfaces`: which ports have a very high input rate, nearly all broadcasts? `show logging`: messages with `MACFLAP` name two ports between which an address jumps. (3) Follow these ports from switch to switch, and switch off one at a time. (4) When it is calm: connect one after the other again, and look at `show spanning-tree` after each one.
+
 ### How spanning tree decides
 
 The classic is **STP**, IEEE 802.1D. The switches send small messages every 2 seconds: **BPDU** (bridge protocol data unit). Each has a **bridge ID**: priority (2 bytes) plus MAC address. **Smaller is better**, everywhere.
@@ -86,6 +88,8 @@ Three questions, always in this order:
 | 1 Gbit/s | 4 | 20 000 |
 | 10 Gbit/s | 2 | 2000 |
 | 100 Gbit/s | - | 200 |
+
+A bundle gets an own cost from the sum: 2 × 1 Gbit/s costs 3 in the short table. The short table cannot tell the very fast speeds apart (100 Gbit/s and more). So use the **same** method on all switches, best the long one: `spanning-tree pathcost method long`.
 
 Costs are added on the way, once for each port on which the message **comes in**.
 
@@ -136,6 +140,10 @@ A BPDU on the wire:
 | `forwarding-delay` | Waiting time in listening and in learning (normally 15 s, lab 4) |
 | `root-id`, `root-pathcost` | Who the root is, and how far away. 0: the sender is the root itself |
 
+`length`, `LLC`, `Individual`, `Command` and `ctrl 0x03` are parts of the old LLC header ([sublayers of layer 2](/networking/02-layers/)) and not important for spanning tree.
+
+**Topology change, step by step** (old STP): a port that goes up or down could mean that addresses are now somewhere else. The switch tells its root port "something has changed" (**TCN**), and this goes hop by hop up to the root. The root sets the flag in its BPDUs. All switches then forget MAC addresses after 15 seconds instead of 300. Until they have learned again, they **flood**, so the network is slower for a moment. That is why ports of PCs should have PortFast: they never cause a topology change.
+
 ### States, time, and the fast version
 
 With classic STP, a port goes through these states:
@@ -152,17 +160,21 @@ So a new cable needs **30 seconds**, and after a fault up to 50 (20 max age + 30
 
 **RSTP** (Rapid STP, 802.1w, today part of 802.1D and 802.1Q) does it in less than a second mostly. The neighbours agree directly with each other ("proposal", "agreement") instead of waiting.
 
+How can this be safe? The switch above says "I would like to forward" (**proposal**). The switch below first blocks its other ports to switches, so no loop is possible, and says "go ahead" (**agreement**). The cable works at once. Then the same happens one step further down. This needs a **point-to-point** cable (full duplex). On a half duplex line (`Shr`, shared), RSTP must wait as in the old times.
+
 | | STP | RSTP |
 | --- | --- | --- |
 | States | 5 | 3: **discarding**, learning, forwarding |
 | Roles | Root, designated, blocked | Root, designated, **alternate** (the second way to the root, ready at once), **backup** (a second port on the same segment, rare) |
-| BPDU | Only the root makes them | Every switch, every 2 s. Three missing ones = neighbour is dead |
+| BPDU | Only the root makes them. The others pass them on, with their own ID and the added cost | Every switch, every 2 s. Three missing ones = neighbour is dead |
 | Ports to PCs | Wait 30 s | **Edge port:** forwards at once |
+| What counts as a change | Any port up or down | Only a port to another switch that starts to **forward**. The addresses are then deleted at once |
+| Mixed with old switches | - | Works, but the port to the old switch speaks old STP, with the slow times |
 
 **One tree or many?** With one tree, a blocked cable is unused. With VLANs one can do better:
 
-- **PVST+ / Rapid PVST+** (Cisco): an own tree for **each VLAN**. sw1 is root for VLAN 10, sw2 for VLAN 20. So both cables work.
-- **MSTP** (802.1s, standard): groups of VLANs share a tree. For networks with hundreds of VLANs.
+- **PVST+ / Rapid PVST+** (Cisco): an own tree for **each VLAN**. sw1 is root for VLAN 10, sw2 for VLAN 20. So both cables work. If two switches have two parallel cables, you can also divide the VLANs between them: `spanning-tree vlan 20 port-priority 64` on the port of the switch **nearer to the root**, or `spanning-tree vlan 20 cost 10` on the lower one. With a switch of another maker, only the tree of VLAN 1 is common. And each tree costs processor time: VLANs × trunk ports. Too many can overload a switch, so allow only the necessary VLANs on trunks, or use MSTP.
+- **MSTP** (802.1s, standard): groups of VLANs share a tree. For networks with hundreds of VLANs. All switches of a **region** must have exactly the same **name**, **revision number**, and table of VLANs to groups (*instances*). One difference makes another region, and between regions only instance 0 counts.
 
 With one tree per VLAN, the number of the VLAN is part of the priority (**extended system ID**): priority 32768 in VLAN 10 is shown as 32778.
 
@@ -172,13 +184,31 @@ With one tree per VLAN, the number of the VLAN is part of the priority (**extend
 
 | Protection | Where | What it does |
 | --- | --- | --- |
-| **PortFast** (edge port) | Ports to PCs, printers, servers | Forwards at once. Without it, a PC may wait 30 seconds, and DHCP gives up |
+| **PortFast** (edge port) | Ports to PCs, printers, servers | Forwards at once. Without it, a PC may wait 30 seconds, and DHCP gives up. If a BPDU arrives, the port loses this right and does normal spanning tree. But a short loop is possible until then, so always combine it with BPDU guard |
 | **BPDU guard** | The same ports | If a BPDU arrives there, somebody has connected a switch. The port is switched off (**err-disabled**) |
 | **Root guard** | Ports to foreign or lower switches | If a **better** BPDU arrives, the port is blocked. Nobody can take over the role of the root |
 | **Loop guard** | Root and alternate ports | If BPDUs suddenly stop, the port does **not** open. Helps with a cable that works in only one direction |
 | **UDLD** | Fibre | Detects a fibre that works in only one direction |
 | **BPDU filter** | Almost never | Does not send or read BPDUs. This switches the protection off. Dangerous |
 | **Storm control** | Everywhere | Limits broadcasts to a percentage. The last safety net |
+
+**What do you see, and how does the port come back?**
+
+| Guard | The port shows | Comes back |
+| --- | --- | --- |
+| BPDU guard | `err-disabled` | Only with `shutdown`, `no shutdown`, or errdisable recovery |
+| Root guard | `BKN*`, `*ROOT_Inc` (root-inconsistent) | **By itself**, when the better BPDUs stop. So correct the priority of the foreign switch |
+| Loop guard | `BKN*`, `*LOOP_Inc` (loop-inconsistent) | **By itself**, when BPDUs arrive again |
+| UDLD (aggressive) | `err-disabled` | Like BPDU guard |
+
+`show spanning-tree inconsistentports` lists the ports of root guard and loop guard. Both exclude each other on one port: root guard is for ports that must stay *designated*, loop guard for ports that *receive* BPDUs.
+
+**How UDLD works:** each side sends small packets with its name, and expects to see its own name in the packets of the neighbour. If it does not: one direction is dead.
+
+**Two forms of the BPDU filter** (exams like the difference):
+
+- **Global:** `spanning-tree portfast bpdufilter default`. Counts only for PortFast ports. If a BPDU arrives, the port goes back to normal spanning tree. Relatively safe.
+- **At the interface:** `spanning-tree bpdufilter enable`. Sends and reads **no** BPDUs at all. A loop is never noticed. Dangerous.
 
 PortFast **and** BPDU guard together on every port to an end device: then the helpful intern causes one dead port, and not a dead company.
 
@@ -188,7 +218,7 @@ Spanning tree lets the second cable rest. That is a pity. A **bundle** makes sev
 
 Names for the same thing: **EtherChannel**, **port channel** (Cisco), **LAG** (link aggregation group), **trunk** (HPE, careful!), **bond** (Linux), **NIC teaming** (Windows, VMware).
 
-The protocol for it is **LACP** (802.3ad, now 802.1AX). Both sides tell each other "I am the same device, this cable belongs to the bundle". If a cable is wrongly connected, it does not join. (Cisco also has the old **PAgP**. **Static**, without a protocol, is risky: nobody notices a mistake, and you may get a loop.)
+The protocol for it is **LACP** (802.3ad, now 802.1AX). Both sides tell each other "I am the same device, this cable belongs to the bundle". If a cable is wrongly connected, it does not join. (Cisco also has the old **PAgP**. **Static**, without a protocol, is risky: nobody notices a mistake, and you may get a loop.) A Cisco switch can notice one form of this mistake: `spanning-tree etherchannel guard misconfig` switches the ports off (`err-disabled`) if this side has a bundle and the other single ports.
 
 **One connection does not get faster.** Frames of one connection must arrive in order. So the switch calculates a number (**hash**) from the addresses and ports, and each connection always takes the same cable. Two cables of 1 Gbit/s are like a road with two lanes: more cars per hour, but no car is faster.
 
@@ -197,6 +227,21 @@ The protocol for it is **LACP** (802.3ad, now 802.1AX). Both sides tell each oth
 | MAC addresses (layer 2) | Many devices. Bad towards a router: always the same MAC |
 | IP addresses (layer 2+3) | Traffic through routers |
 | IP addresses and ports (layer 3+4) | Few servers with many connections |
+
+**How many cables?** With LACP, up to **8** are active. Up to 8 more can wait as a reserve (**hot standby**, `H`). The switch with the lower *system priority* decides which ones: those with the lowest *port priority*, then the lowest number.
+
+**If one of two cables fails,** the bundle stays up with half of the speed. That is good, but watch it: the rest may be overloaded, and OSPF may change its cost and send traffic another way.
+
+**How to build it on Linux** (this is what the setup of the lab does. The bundle is called `bond0`, and the two cable ends at sw3 are called `lag1` and `lag2`):
+
+```bash
+sudo ip -n sw3 link add bond0 type bond mode 802.3ad miimon 100 lacp_rate fast xmit_hash_policy layer3+4
+sudo ip -n sw3 link set lag1 down
+sudo ip -n sw3 link set lag1 master bond0
+sudo ip -n sw3 link set lag1 up
+```
+
+`mode 802.3ad` is LACP. `miimon 100`: look every 100 ms whether the cable is alive. `lacp_rate fast`: LACP messages every second. `xmit_hash_policy`: the hash from the table above. A card must be **down** when it joins. `sudo ip -n sw3 -br link` then shows the word `SLAVE` in the list of a card that belongs to a bundle.
 
 The server in the lab has two cards in a bundle:
 
@@ -290,6 +335,14 @@ Modes of the Linux bonding driver:
 
 **Over two switches:** a normal bundle ends at one switch. If this switch dies, the bundle is dead. With **MLAG** (Cisco: **vPC**, or a **stack** of switches) two switches pretend to be one. The server puts one cable into each. This is the normal case for important servers.
 
+| | Stack | MLAG, vPC |
+| --- | --- | --- |
+| Works like | **One** switch with one configuration and one address | **Two** independent switches |
+| Update | Often all at once | One after the other |
+| A software fault | Can hit all | Hits one |
+
+MLAG needs two connections between the switches: the **peer link** (compares tables, carries some data) and the **keepalive** (a heartbeat). If the peer link breaks but the heartbeat lives, the second switch closes its ports, so that both do not work against each other (split brain). A device with a cable to only one of them is an **orphan**, and may lose its connection then.
+
 ### On Cisco devices
 
 Spanning tree:
@@ -309,7 +362,9 @@ SW1(config-if)# interface g0/23
 SW1(config-if)# spanning-tree guard loop
 ```
 
-`root primary` sets the priority to 24576 (or lower, if necessary), `root secondary` to 28672. For all edge ports at once: `spanning-tree portfast default` and `spanning-tree portfast bpduguard default`. On a trunk to a server: `spanning-tree portfast trunk`.
+`interface range g0/1 - 20` configures ports 1 to 20 at once. The prompt becomes `config-if-range`.
+
+`root primary` sets the priority to 24576 (or lower, if necessary), `root secondary` to 28672. For all edge ports at once: `spanning-tree portfast default` and `spanning-tree portfast bpduguard default`. On a trunk to a server: `spanning-tree portfast trunk`. (Plain `spanning-tree portfast` has no effect on a trunk.) Root guard and loop guard: `spanning-tree guard root`, `spanning-tree guard loop` at the interface.
 
 ```text
 SW3# show spanning-tree vlan 10
@@ -338,7 +393,10 @@ Gi0/5               Desg FWD 19        128.5    P2p Edge
 - **Role:** `Root`, `Desg` (designated), `Altn` (alternate), `Back` (backup). **Sts:** `FWD`, `BLK`, `LRN`.
 - **Prio.Nbr:** port priority and number. **Type:** `P2p` full duplex between two devices, `Shr` half duplex, `Edge` PortFast is active.
 
-A port is `err-disabled`: `show interfaces status err-disabled` tells the reason. Remove the cause, then `shutdown` and `no shutdown`. Automatically: `errdisable recovery cause bpduguard`.
+- `BKN*` with a remark such as `*PVID_Inc`: **broken**, blocked because of a contradiction. `PVID_Inc`: the native VLANs of both sides differ. It heals by itself when they are equal.
+- `Aging Time`: after so many seconds, the switch forgets a MAC address that it did not see. Shorter after a topology change.
+
+A port is `err-disabled`: `show interfaces status err-disabled` tells the reason. Remove the cause, then `shutdown` and `no shutdown`. Automatically: `errdisable recovery cause bpduguard`. `errdisable recovery interval 300` sets the time, and `show errdisable recovery` shows for which causes it is on. But while the cause exists, the port goes on and off for ever.
 
 A bundle, on both sides:
 
@@ -356,9 +414,23 @@ SW1(config-if)# switchport trunk allowed vlan 10,20
 | `active` | LACP, asks by itself | `active`, `passive` |
 | `passive` | LACP, only answers | `active`. (Two `passive` sides wait for ever) |
 | `desirable`, `auto` | PAgP | `desirable` with `desirable` or `auto` |
-| `on` | Static | Only `on` |
+| `on` | Static | Only `on`. Needed for older Cisco Wi-Fi controllers (AireOS): they speak neither LACP nor PAgP |
 
-All cables of a bundle must be equal: speed, duplex, mode, native VLAN, allowed VLANs. Always configure the **port channel**, not the single ports. For a layer 3 bundle: `no switchport` on the ports and on the port channel, then an address on `interface port-channel 1`.
+All cables of a bundle must be equal: speed, duplex, mode, native VLAN, allowed VLANs. Always configure the **port channel**, not the single ports.
+
+**A layer 3 bundle** between two switches, complete. `no switchport` comes **before** `channel-group`, otherwise the port channel becomes layer 2, and both do not fit together:
+
+```text
+SW1(config)# interface range g0/21 - 22
+SW1(config-if-range)# no switchport
+SW1(config-if-range)# channel-group 2 mode active
+SW1(config-if-range)# exit
+SW1(config)# interface port-channel 2
+SW1(config-if)# no switchport
+SW1(config-if)# ip address 10.0.12.1 255.255.255.252
+```
+
+On SW2 the same with 10.0.12.2. Check: `show etherchannel summary` must show `Po2(RU)`: R = layer 3, U = in use, and both ports with `(P)`. `show ip interface brief` shows the address at `Port-channel2`, not at the single ports. Then `ping 10.0.12.2`.
 
 ```text
 SW1# show etherchannel summary
@@ -368,6 +440,8 @@ Group  Port-channel  Protocol    Ports
 ```
 
 `Po1(SU)`: S = layer 2 (R = layer 3), U = in use (D = down). For the ports: **P** = in the bundle, good. **I** = stands alone, no LACP from the other side. **s** = suspended, the settings do not fit. **D** = down. Here, port 24 has a problem.
+
+**A server that starts over the network** does not speak LACP yet, and many switches then suspend the port (`s`). `no port-channel standalone-disable` at the port channel lets the port work alone until LACP begins. Other makers call this *LACP fallback*.
 
 `port-channel load-balance src-dst-ip` sets the hash, `show etherchannel load-balance` shows it.
 
@@ -555,7 +629,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Modern data centres** avoid spanning tree. They route between all switches (**spine-leaf**) and use all cables: [Network design](/networking/41-network-design/).
-- **Virtual switches** of hypervisors (VMware, Hyper-V) do not take part in spanning tree. So their ports need PortFast on the physical switch, and BPDU guard shows when a virtual machine builds a bridge.
+- **Virtual switches** of hypervisors (VMware, Hyper-V) do not take part in spanning tree. So their ports need PortFast on the physical switch, and BPDU guard shows when a virtual machine builds a bridge. Several cables to a VMware server normally need **no** bundle: its usual method ("route based on originating virtual port") gives each virtual machine one of the cables. The switch ports are then simply equal, independent trunks. A bundle is only for the method "IP hash" (static) or LACP.
 - **Kubernetes nodes** normally use an LACP bundle over two switches with MLAG.
 - **In the cloud** you never see any of this. The provider has solved it.
 

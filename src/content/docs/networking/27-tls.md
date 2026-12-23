@@ -68,7 +68,19 @@ sequenceDiagram
 
 **2. Asymmetric encryption: a pair of keys.** What one key does, only the other one can undo. The **private** key stays secret. The **public** key may be known to everybody. Slow, so only for small things. **RSA** (2048 bits or more), **ECDSA**, **Ed25519** (elliptic curves: much shorter keys with the same strength).
 
+**The colour trick with numbers** (Diffie-Hellman). Everybody knows p = 23 and g = 5. *mod 23* means: the rest after dividing by 23.
+
+| | Anna | Ben |
+| --- | --- | --- |
+| Secret | 6 | 15 |
+| Sends | 5⁶ mod 23 = **8** | 5¹⁵ mod 23 = **19** |
+| Calculates | 19⁶ mod 23 = **2** | 8¹⁵ mod 23 = **2** |
+
+Both have 2. The listener knows 23, 5, 8 and 19, but not 6 or 15. With real numbers of hundreds of digits, he cannot find them.
+
 **3. Hash: a fingerprint.** Any data becomes a short number of fixed length. A tiny change makes a completely different number. You cannot go back.
+
+**Hash and passwords:** a server must never store passwords, only something made from them. But SHA-256 is **too fast**: a thief of the database tries billions of words per second. So there are special **slow** functions: **bcrypt, scrypt, Argon2**. In addition, each user gets a random addition, the **salt**. Then two people with the same password have different entries, and ready-made tables (*rainbow tables*) are useless. Encrypting is no solution: whoever has the key reads all.
 
 ```console
 $ sha256sum m.txt
@@ -119,6 +131,8 @@ sequenceDiagram
 **One round trip**, then the data flow. With TCP before it, two in total.
 
 - **Client Hello:** "I can do these versions and ciphers. Here is already my half of the key (key share)."
+
+  If the server cannot use this kind of key share, it answers *Hello Retry Request*: "please again, with this group". That costs one more round trip.
 - **Server Hello:** "We take this one. Here is my half."
 - **Certificate:** "I am www.shop.example, and this authority confirms it."
 - **Certificate Verify:** why is this needed? A certificate is **public**. Everybody can copy it. The server must prove that it has the **private key** that belongs to it: it signs the conversation so far.
@@ -127,7 +141,7 @@ sequenceDiagram
 On the line, we see only this:
 
 ```console
-$ tshark -n -r tls13.pcap
+$ tshark -n -r - < tls13.pcap
     4   0.111666    10.1.0.10 -> 10.2.0.80    TLSv1.2 1643 Client Hello (SNI=blog.shop.example)
     6   0.215838    10.2.0.80 -> 10.1.0.10    TLSv1.3 2468 Server Hello, Change Cipher Spec, Application Data, Application Data, Application Data, Application Data
     8   0.329579    10.1.0.10 -> 10.2.0.80    TLSv1.3 146 Change Cipher Spec, Application Data
@@ -145,6 +159,21 @@ $ tshark -n -r tls13.pcap
     9   0.207977    10.2.0.80 -> 10.1.0.10    TLSv1.2 117 Change Cipher Spec, Encrypted Handshake Message
    13   0.230120    10.1.0.10 -> 10.2.0.80    TLSv1.2 201 Application Data
 ```
+
+(The first packet says TLSv1 only for old devices, the same trick as above. The version that counts is in the answer.) What happens, and why **two** round trips?
+
+| Packet | Message | Meaning |
+| --- | --- | --- |
+| 4 | Client Hello | "I can do these ciphers." **No** key share yet |
+| 6 | Server Hello, Certificate | "We take this one. This is me" |
+| 6 | **Server Key Exchange** | Only now the half of the server, signed with its private key |
+| 6 | Server Hello Done | "Your turn" |
+| 8 | **Client Key Exchange** | The half of the client |
+| 8 | Change Cipher Spec, Encrypted Handshake Message | "From now on encrypted", and the check value (Finished) |
+| 9 | The same from the server | Ready |
+| 13 | Application Data | Only now the first request |
+
+In 1.3, the client **guesses** and sends its half at once. That saves one round trip.
 
 | Version | Year | Today |
 | --- | --- | --- |
@@ -167,12 +196,41 @@ TLS 1.3:  TLS_AES_256_GCM_SHA384     group: X25519MLKEM768
 
 - **ECDHE:** key exchange by the colour trick with elliptic curves. **E = ephemeral**: new secret colours for every connection.
 - **ECDSA** or RSA: how the server signs, given by the kind of its certificate.
-- **AES256-GCM:** encryption with 256 bits. **GCM** encrypts and seals in one step (**AEAD**). The older CBC has weaknesses.
+- **AES256-GCM:** encryption with 256 bits. **GCM** encrypts and seals in one step (**AEAD**). The older CBC has weaknesses. With CBC, the seal was a separate step, and small mistakes in the order let attackers read data (*padding oracle*). GCM has one hard rule, too: for each packet a new number (**nonce**). The same nonce twice with the same key opens the content.
 - **SHA384:** hash for deriving the keys.
 - In TLS 1.3, exchange and signature are chosen separately, so the name is shorter.
 - **X25519MLKEM768:** a mixture of an elliptic curve and **ML-KEM**, a method that is also safe against **quantum computers**. Why today? An attacker could record now and decrypt in 15 years ("harvest now, decrypt later").
 
 **Forward secrecy** (perfect forward secrecy, PFS): the attacker records everything and steals the private key of the server next year. With ECDHE, he still cannot read the old recordings, because the secret colours were thrown away. In the old RSA key exchange, the key was sent encrypted with the public key. Then one stolen key opened everything. TLS 1.3 has **only** forward secrecy.
+
+### Decrypt your own test traffic
+
+If the private key of the server does not help, how do you look into your **own** traffic for a test? The client writes its secrets into a file. curl, Firefox and Chrome do this if the variable `SSLKEYLOGFILE` is set:
+
+```bash
+SSLKEYLOGFILE=/tmp/keys.log curl -s https://blog.shop.example/
+```
+
+```console
+$ cut -c1-60 /tmp/keys.log
+SERVER_HANDSHAKE_TRAFFIC_SECRET 5be48a72512a169bd79787022e5a
+EXPORTER_SECRET 5be48a72512a169bd79787022e5a9b826e823e8f24e4
+SERVER_TRAFFIC_SECRET_0 5be48a72512a169bd79787022e5a9b826e82
+CLIENT_HANDSHAKE_TRAFFIC_SECRET 5be48a72512a169bd79787022e5a
+CLIENT_TRAFFIC_SECRET_0 5be48a72512a169bd79787022e5a9b826e82
+```
+
+(We cut the lines after 60 characters.) First the kind of secret, then the number of this connection (the same in all lines), then the secret itself. One for each direction, for the handshake and for the data.
+
+With this file, `tshark` opens the recording of the same connection. `-o` sets an option, `-Y http2` shows only HTTP/2:
+
+```console
+$ tshark -n -o tls.keylog_file:/tmp/keys.log -Y http2 -r - < /tmp/k.pcap
+   15   0.443818    10.2.0.80 -> 10.1.0.10    HTTP2 252 SETTINGS[0], WINDOW_UPDATE[0], SETTINGS[0], HEADERS[1]: 200 OK
+   16   0.448184    10.2.0.80 -> 10.1.0.10    HTTP2 117 DATA[1] (text/html)
+```
+
+(Shortened.) Without the file, the same packets are only "Application Data". In Wireshark: *Edit*, *Preferences*, *Protocols*, *TLS*, *(Pre)-Master-Secret log filename*. **Whoever has this file can read everything.** Delete it after the test, and never set the variable permanently.
 
 ### SNI: many names on one address
 
@@ -193,6 +251,13 @@ Verification: OK
 Negotiated TLS1.3 group: X25519MLKEM768
 ```
 
+| Line | Meaning |
+| --- | --- |
+| Peer certificate | The name in the certificate that came |
+| Hash used, Signature type | How the server signed in *Certificate Verify*: with SHA256 and an elliptic curve key |
+| **Verification** | Do I trust it? `OK`, or the error |
+| Negotiated TLS1.3 group | The key exchange, see the last part |
+
 `-connect` where to go, `-servername` which name to send as SNI, `-brief` short output. **These are two different things**, and that is useful for tests: you can ask any address for any name.
 
 Without a name (`-noservername`), the server shows its **default** certificate, in our lab `CN=www.shop.example`. If a user gets a strange foreign certificate, this is often the reason: an old client without SNI, a program that connects by address, or the name is missing in the server configuration.
@@ -201,9 +266,11 @@ Without a name (`-noservername`), the server shows its **default** certificate, 
 
 ### ALPN and session resumption
 
-**ALPN:** in the Client Hello, the client also says which protocols it wants: `h2`, `http/1.1`. The server chooses. So no additional round trip is needed for HTTP/2.
+**ALPN:** in the Client Hello, the client also says which protocols it wants: `h2`, `http/1.1`. The server chooses. So no additional round trip is needed for HTTP/2. If somebody in the middle, for example an old TLS proxy, does not know ALPN, both fall back to HTTP/1.1.
 
 **Resumption:** at the end of the handshake, the server gives a **ticket**. At the next visit, the client shows it, and the certificate part is left out. TLS 1.3 can even send data in the first packet (**0-RTT**). Danger: an attacker can record this packet and send it again (**replay**). So only for harmless requests such as GET.
+
+**Behind a load balancer**, a ticket can only be opened by a server that has the same **ticket key**. If each of four servers has its own, only about one visit in four is short. So share this key between all (and change it regularly), or end TLS at the balancer.
 
 ### What the client checks
 
@@ -248,6 +315,8 @@ If one fails, the connection ends. In `curl -v`, you see it all:
 | `wrong version number` | On this port, somebody speaks **no TLS** | You spoke https to an http port, or a proxy in between |
 | `connection reset` during the handshake | Often a firewall that reads the SNI | |
 
+**Self-signed:** nobody else vouches for this certificate. The line **is** encrypted, but you don't know **with whom**. It could be an attacker. This is all right for a lab, or for an own device whose certificate you have looked at and installed yourself. Not for a public page: teaching users to click the warning away is the real damage.
+
 **Never "solve" it with `curl -k` or "verify = false".** Then the box is locked, but you do not know who has it. An attacker in the middle (**on-path attack**) can then read everything.
 
 ### Where does TLS end?
@@ -272,7 +341,7 @@ add_header Strict-Transport-Security "max-age=31536000" always;
 ```
 
 - `fullchain`: certificate **and** intermediate. The key file: readable only for root.
-- **HSTS:** "For one year, come only with https." It also protects the first click on `http://`. Danger: if TLS breaks, the users cannot get around it.
+- **HSTS:** "For one year, come only with https." After the first visit by https, the browser itself turns every `http://` into `https://`, before anything leaves the computer. What is it for? Without it, an attacker in the café catches the first readable `http://` request, before the redirect comes, and keeps the user on http the whole time (**SSL stripping**). Its limits: the **very first** visit is not protected, except if the domain is on the *preload list* that is built into the browsers. And if TLS breaks, the users cannot get around it. With `includeSubDomains`, this also counts for every internal page below, that perhaps has no TLS.
 - For the ciphers, use the generator of Mozilla, and do not collect them from old blog posts. Test public pages with SSL Labs.
 
 ### How long does it take?
@@ -309,10 +378,10 @@ The lab makes its own certificate authority. Only the node `client` trusts it.
 1. `sudo ./27-tls/setup.sh`
 2. `on client curl -v https://www.shop.example/`: find version, cipher, name, dates.
 3. **SNI:** `on client openssl s_client -connect www.shop.example:443 -servername blog.shop.example -brief </dev/null`, then with `-noservername` instead of `-servername ...`. (`</dev/null` closes the connection at once.)
-4. **What does a listener see?** Second terminal: `on client tcpdump -n -w /tmp/tls.pcap port 443`. Get the blog with curl, stop with Ctrl+C, and open the file with Wireshark or `tshark -n -r /tmp/tls.pcap` (you may need `sudo chmod 644 /tmp/tls.pcap`). Find the SNI.
+4. **What does a listener see?** Second terminal: `on client tcpdump -n -w /tmp/tls.pcap port 443`. Get the blog with curl, stop with Ctrl+C, and open the file with Wireshark or `tshark -n -r - < /tmp/tls.pcap` (with `<`, see the trap in [Wireshark](/networking/07-packet-capture/)). Find the SNI.
 5. **TLS 1.2:** the same with `curl --tls-max 1.2`. Which messages are readable now?
 6. **Too old:** `on client curl --tls-max 1.1 https://www.shop.example/`.
-7. **Not trusted:** the machine outside the lab does not know the CA: `on r1 curl --resolve www.shop.example:443:10.2.0.80 https://www.shop.example/`.
+7. **Not trusted:** `r1` does not trust the CA of the lab, only `client` does: `on r1 curl --resolve www.shop.example:443:10.2.0.80 https://www.shop.example/`.
 8. **Hash and signature:** repeat the example from above. You make the keys with:
 
    ```text
@@ -451,7 +520,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Switching the check off.**
 - **Only the certificate without the chain.** (Next page.)
-- **Testing by address:** `https://10.2.0.80/` can never match the name.
+- **Testing by address:** `https://10.2.0.80/` does not fit a certificate that contains only names. (An address works only if it stands in the SAN itself, as `IP:10.2.0.80`.)
 - **Private keys in Git, in mails, in container images.**
 - **HSTS for a year on the first day.** Start with 5 minutes.
 - **"Encrypted, so it is trustworthy."** Phishing pages have valid certificates too. The lock says only: you are really talking to this name.

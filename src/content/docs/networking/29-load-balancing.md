@@ -77,6 +77,8 @@ The unit is important: with HTTP/2 and gRPC, one connection carries thousands of
 | **NAT** | The balancer changes the target address | The answers must go back through the balancer: it is the default gateway |
 | **DSR** (direct server return) | The server answers directly to the client | Very fast for video, complicated to set up |
 
+**How DSR works:** the balancer changes only the **MAC address** and gives the packet to a server. The packet still has the address of the balancer (VIP) as its target. So each server must have the VIP, too, on its loopback, otherwise it throws the packet away. But it must **never answer ARP** for it. Otherwise, the router sends everything directly to one server.
+
 In the lab, both ways of seeing the client:
 
 ```console
@@ -100,7 +102,7 @@ Port 80 is layer 7, and HAProxy writes the header `X-Forwarded-For` (`option for
 | Least response time | Who answers the fastest? | Careful: a broken server answers errors **very** fast |
 | Random of two | Take two at random, choose the better | Very many balancers |
 
-If a hash is used and a server disappears, a simple calculation would move almost all clients. **Consistent hashing** moves only those of the missing server.
+If a hash is used and a server disappears, a simple calculation would move almost all clients. **Consistent hashing** moves only those of the missing server. In numbers: from 4 to 5 servers, `hash modulo` gives about 80 % of the clients another server, and all caches begin cold. With consistent hashing, it is about 20 %.
 
 ### Health checks: the heart of it
 
@@ -109,6 +111,31 @@ If a hash is used and a server disappears, a simple calculation would move almos
 | **Layer 4** | Does the TCP handshake work? | The program runs but answers only errors |
 | **Layer 7** | `GET /health` gives 200? | What `/health` does not test |
 | **Passive** | Watches the real requests: 5 errors in a row, out | Costs real users some errors |
+
+HAProxy has two sides: the **frontend** is the door for the clients, the **backend** the group of servers. Before that, settings for all:
+
+```text
+defaults
+  mode http
+  timeout connect 2s
+  timeout client 30s
+  timeout server 10s
+
+frontend shop
+  bind 10.1.0.80:80
+  option forwardfor
+  use_backend api if { path_beg /api/ }
+  default_backend web
+```
+
+- `mode http`: layer 7. `mode tcp` would be layer 4.
+- `timeout connect`: how long the TCP connection to a server may take. `timeout server`: how long a server may be silent. `timeout client`: the same for the client.
+- `bind`: on which address and port the door is.
+- `option forwardfor`: writes the address of the client into `X-Forwarded-For`.
+- `use_backend api if { path_beg /api/ }`: if the path begins with `/api/`, take the group `api`. The condition stands in curly brackets. `{ hdr(host) -i blog.shop.example }` would ask for the name (`-i`: large and small letters are the same).
+- `default_backend web`: everything else.
+
+`listen` is a third word: door and group in one block, handy for simple TCP services.
 
 ```text
 backend web
@@ -122,7 +149,7 @@ backend web
 
 - `option httpchk GET /health`: ask this address. Without this line, `check` does **only** the TCP handshake.
 - `inter 1s`: every second. `fall 2`: after 2 errors out. `rise 2`: after 2 good ones in again.
-- **Time until it is out:** interval × fall = 2 seconds, plus the time limit of the check. In this time, users see errors.
+- **Time until it is out:** a check begins every `inter`. If a server refuses at once, it is out after about interval × fall = 2 seconds. If it **hangs**, the last check also waits for its time limit: **interval × fall + time limit**. In this time, users see errors.
 
 When web2 gets sick:
 
@@ -178,12 +205,19 @@ One line of the log:
 
 The four letters are worth gold. The first says **who** ended it, the second **in which phase**:
 
+- **First letter, who?** `S` server, `C` client, `P` the proxy itself. **Large letter:** it broke off. **Small letter** (`s`, `c`): its time was over.
+- **Second letter, when?** `R` while reading the request, `Q` in the queue, `C` while connecting to the server, `H` waiting for the head of the answer, `D` in the data.
+- Letters 3 and 4 are about cookies.
+
+So `sH` = server, time over, waiting for the head. The most frequent:
+
 | Letters | Meaning |
 | --- | --- |
 | `SC` | The server did not accept the connection, or there is none |
 | `sH` | The server was too slow with the head of the answer (gives 504) |
 | `SD` | The server broke off in the middle of the data |
-| `cD`, `CD` | The client disappeared |
+| `cD` | The client was silent too long, in the middle of the data |
+| `CD` | The client broke off, for example closed the browser |
 | `PR` | The proxy itself refused |
 
 And if all servers are out:
@@ -247,6 +281,12 @@ It is now the single point of failure. So two of them:
 | **Anycast** | One address in many places, [BGP](/networking/17-bgp/#anycast) leads to the nearest | Needs own addresses and AS |
 | **CDN** (content delivery network) | A company with hundreds of places. Stores copies near the users, ends TLS there, catches attacks | You must control the cache; another company sees your data |
 
+**When a CDN does not help much:** a shopping basket, an account page, a live price. These are different for each user, so they cannot be stored.
+
+**Hide the real server.** The CDN catches attacks only if they go **through** it. Attackers search for the address of your real server (**origin**): in old DNS records, in other names of the domain, in mail headers, in certificate logs. So: a **new address** after moving to the CDN, and a firewall that lets in only the addresses of the CDN. Better still, a proof with a certificate (mTLS), or a tunnel from inside to outside.
+
+**The stampede:** the front page runs out in the cache, and in this second 5000 requests go to your server together. Remedies: only **one** request fetches it and the others wait (*request collapsing*). Or the old copy is still given while the new one comes (`stale-while-revalidate`). Or the lifetimes differ a little at random.
+
 ## Worked example
 
 **Problem:** "Every day at about 10, the shop is dead for three minutes. Then it works again. The servers have hardly any load."
@@ -283,7 +323,7 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. The pictur
 **Apply**
 
 4. Check every 5 s, `fall 3`, limit of a check 2 s. How long does a dead server get visitors at most?
-5. Write a rule for HAProxy: the host `blog.shop.example` goes to the backend `blog`. (Hint: `{ hdr(host) -i NAME }`, with the pattern of `use_backend` in the lab.)
+5. Write a rule for HAProxy: the host `blog.shop.example` goes to the backend `blog`. (Hint: `{ hdr(host) -i NAME }`, with the pattern of `use_backend` above.)
 6. In the lab, give web1 the weight 3. (`set server web/web1 weight 3` over the socket.) Ask ten times and count.
 
 **Troubleshoot**
@@ -304,7 +344,7 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. The pictur
 1. Decide by path, host, cookie, change headers, answer itself.
 2. Drain: running requests finish, only new ones go elsewhere. Switched off: they break.
 3. The proxy opens its own TCP connection. Its address is the source.
-4. About 3 × (5 + 2) = 21 seconds in the worst case.
+4. Checks begin at 5, 10 and 15 seconds after the last good one. The last one waits 2 seconds: 3 × 5 + 2 = 17 seconds in the worst case.
 5. `use_backend blog if { hdr(host) -i blog.shop.example }`.
 6. `echo "set server web/web1 weight 3" | sudo socat - /run/netlab/haproxy.sock`. Of ten requests, six go to web1.
 7. The session is in the memory of one server. Common store, or sticky for the time being.
@@ -330,6 +370,8 @@ Time limit: 15 minutes. Run `setup.sh`, then `sudo ./29-load-balancing/break.sh`
    ```text
    sudo systemctl kill -s USR2 --kill-whom=main netlab-haproxy
    ```
+
+   (HAProxy reads its file again at the signal USR2, not HUP. Only its main process understands it, therefore `--kill-whom=main`.)
 
    After 3 seconds, web3 is DOWN, and the users see no more errors. **Then** repair web3 itself (`sudo rm /run/netlab/sick-web3`).
 2. The log: `api/<NOSRV> ... 503 ... SC--`. All API servers are out. `journalctl -u netlab-haproxy -o cat | grep api`: `Server api/api1 is DOWN, reason: Layer7 wrong status, code: 404`. The servers are alive, but the check asks for a page that does not exist: `GET /healthz`. Correct it to `/health`, load again.

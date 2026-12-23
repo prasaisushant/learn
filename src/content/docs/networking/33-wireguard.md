@@ -143,6 +143,11 @@ Consequences:
 
 - On the gateway, each laptop gets **only its own address**, `/32`.
 - On the laptop, `AllowedIPs` decides about split and full: the company networks, or `0.0.0.0/0, ::/0` for everything.
+
+**Everything into the tunnel, but how do the encrypted packets get out?** They would go into the tunnel, too, and turn in a circle. `wg-quick` solves it with a second routing table: it puts the new default route into table **51820**, and gives its own encrypted packets a mark, so that they use the normal table. So `ip route` still shows the **old** default route, and you think the tunnel does not work. Look with `ip rule` and `ip route get 1.1.1.1`: there you see `dev wg0`.
+
+More consequences:
+
 - The same network may stand at only **one** peer. If you enter it at a second one, the first one loses it, without a message.
 - `wg-quick` also makes the **routes** of the system from this list:
 
@@ -184,7 +189,7 @@ peer: NsOhG7dxuuehFO04lU0nItJshMs+5xTeImMoyf22r38=
 | `public key` (interface) | **My** public key. The other side must have exactly this one |
 | `listening port` | My UDP port |
 | `endpoint` | Where his last valid packet came from. For the laptop: the public address of its home router, with the port that the NAT chose |
-| **`latest handshake`** | Last successful agreement of keys. **Under 2 minutes and with traffic: healthy. Missing: they never understood each other** |
+| **`latest handshake`** | Last successful agreement of keys. **Under 2 minutes and with traffic: healthy. No line at all: there was none yet. **WireGuard only makes one when there is something to send.** So send a ping first, then look. Still nothing: they don't understand each other** |
 | `transfer` | Received and sent. "0 B received" with a growing "sent": nobody answers |
 
 ### The handshake
@@ -202,15 +207,46 @@ WireGuard does not answer a packet that is not signed with a known key. No "wron
 
 ### MTU
 
-The envelope costs 60 bytes with IPv4 and 80 with IPv6. That is why `wg0` has the MTU **1420** (1500 minus 80). If the outer way is smaller (DSL with PPPoE, a tunnel in a tunnel), small things work and big ones hang: `ping` yes, web pages no. Set `MTU = 1380` or lower on both sides, or adjust the MSS on the gateway, as on the page [TCP performance](/networking/19-tcp-performance/).
+The envelope costs 60 bytes with IPv4 and 80 with IPv6. That is why `wg0` has the MTU **1420** (1500 minus 80). If the outer way is smaller (a tunnel in a tunnel, mobile networks, or DSL with PPPoE and an IPv6 endpoint: 1420 + 80 = 1500, but only 1492 fit), small things work and big ones hang: `ping` yes, web pages no. Set `MTU = 1380` or lower on both sides, or adjust the MSS on the gateway, as on the page [TCP performance](/networking/19-tcp-performance/).
 
 ### The gateway must pass on
 
 Three things are not done by WireGuard:
 
 1. `net.ipv4.ip_forward = 1` on the gateway.
-2. The firewall allows UDP 51820 inwards, and forwarding between `wg0` and `lan`.
+2. The firewall allows UDP 51820 inwards, and forwarding between `wg0` and `lan`:
+
+   ```text
+   chain input {
+     udp dport 51820 accept
+   }
+   chain forward {
+     ct state established,related accept
+     iifname "wg0" oifname "lan" accept
+     iifname "lan" oifname "wg0" ip daddr 10.6.0.0/24 accept
+   }
+   ```
+
+   (Only the lines for WireGuard.) From the tunnel into the office, and from the office into the branch.
 3. **The way back:** the servers in the office must know that `10.99.0.0/24` is behind the gateway. Easy if it is their default gateway. Otherwise: a static route, or NAT on the gateway (then the servers see only its address).
+
+### The other side: network to network
+
+This is the file of the branch router in the lab. Compare it with the one of the gateway:
+
+```ini
+[Interface]
+Address = 10.99.0.3/24
+ListenPort = 51820
+PrivateKey = (private key of the branch)
+
+[Peer]
+PublicKey = (public key of the gateway)
+AllowedIPs = 10.99.0.0/24, 10.5.0.0/24
+Endpoint = 203.0.113.50:51820
+```
+
+At the branch stand the networks of the **office**, at the office those of the **branch**. Both sides have a fixed public address, so both have `ListenPort` and `Endpoint`, and either can begin. The computers in the branch need nothing: the router is their gateway.
 
 ### Find the fault, in this order
 
@@ -241,6 +277,7 @@ The first line is from the laptop, the second one from the gateway: "somebody ca
 - **PresharedKey** in both `[Peer]` blocks: an additional secret, as a reserve against future quantum computers.
 - **Users and login:** WireGuard knows only keys. Products such as Tailscale, NetBird or Headscale add login, distribution of keys and direct ways through NAT.
 - **WireGuard uses only UDP.** In networks that allow only TCP 443, it does not work. Then OpenVPN over TCP or a TLS VPN is needed.
+- **Load a changed file without interruption:** `wg syncconf wg0 <(wg-quick strip wg0)`. `strip` prints the file without the lines that only `wg-quick` understands (Address, DNS, PostUp). `<(...)` gives the output of a command to another one as if it were a file. The tunnels stay up. But new **routes** are not made.
 
 ## Worked example
 
@@ -325,8 +362,8 @@ Time limit: 20 minutes. Run `setup.sh`, then `sudo ./33-wireguard/break.sh`.
    on gw wg set wg0 peer NEW_KEY allowed-ips 10.99.0.2/32
    ```
 
-   After a few seconds, `curl http://10.5.0.10/` works. (Remove the old peer: `wg set wg0 peer OLD_KEY remove`. And write it into `wg0.conf`, otherwise it is lost at the next start.)
-2. `on gw ip route get 10.6.0.10`: `via 203.0.113.49 dev wan`. Not into the tunnel! `on gw wg show wg0 allowed-ips`: at the branch, `10.6.0.0/24` is missing. Add it in `/etc/netns/gw/wireguard/wg0.conf` at the branch: `AllowedIPs = 10.99.0.3/32, 10.6.0.0/24`. Then `on gw wg-quick down wg0` and `on gw wg-quick up wg0`: this brings back the route, too. (Do this before the `wg set` of point 1, or write the new key into the file as well.)
+   After a few seconds, `curl http://10.5.0.10/` works. Remove the old peer: `on gw wg set wg0 peer OLD_KEY remove`. **And now at once** write the new key into `/etc/netns/gw/wireguard/wg0.conf`, at the peer with 10.99.0.2/32. Otherwise it is lost at the next start, and step 2 is such a start.
+2. `on gw ip route get 10.6.0.10`: `via 203.0.113.49 dev wan`. Not into the tunnel! `on gw wg show wg0 allowed-ips`: at the branch, `10.6.0.0/24` is missing. Add it in `/etc/netns/gw/wireguard/wg0.conf` at the branch: `AllowedIPs = 10.99.0.3/32, 10.6.0.0/24`. Then `on gw wg-quick down wg0` and `on gw wg-quick up wg0`: this brings back the route, too.
 
 </details>
 
@@ -347,11 +384,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - UDP 500
 ! The port can be chosen freely.
 
-? `wg show` does not show the line "latest handshake" at a peer. What does this mean?
+? You ping through the tunnel. After that, `wg show` still has no line "latest handshake" at this peer. What does this mean?
 + The two sides have never understood each other
-- The tunnel is healthy but quiet
+- The tunnel is healthy, there was only nothing to send
 - The MTU is wrong
-! Check way, port and keys.
+! Without traffic, a missing line would be normal. After a ping, it is a fault: check way, port and keys.
 
 ? Which side needs PersistentKeepalive?
 - The gateway with a public address

@@ -84,7 +84,7 @@ flowchart TB
 
 ### Spine and leaf: the data centre
 
-In an office, traffic goes up and down (**north-south**). In a data centre, servers talk mostly to each other (**east-west**). For this, there is **spine-leaf**:
+In an office, traffic goes up and down (**north-south**). In a data centre, servers talk mostly to each other (**east-west**). For this, there is **spine-leaf**: Why has this grown so much? One web page today is made by twenty small services on twenty virtual machines, and they all ask each other.
 
 ```mermaid
 flowchart TB
@@ -195,6 +195,8 @@ Cisco Catalyst SD-WAN has the parts: **Manager** (operation), **Controller** (co
 | 60 | Servers | 10.40.60.0/24 | | |
 | 99 | Management | 10.40.99.0/24 | | |
 
+*Why is the wireless the same on all floors*, when we said "one VLAN per floor"? People **walk** with their devices. In one VLAN, the address stays, and the call does not break. The price is a bigger network for broadcasts. Usual remedy: the access points send everything in a tunnel to the controller. Then the VLAN exists only there, and not on every switch.
+
 *Rules:* printers only from computers; guests only to the internet; management only from the jump box.
 
 *Internet:* fibre 1 Gbit/s, LTE as a reserve, two firewalls active-passive.
@@ -209,7 +211,7 @@ Cisco Catalyst SD-WAN has the parts: **Manager** (operation), **Controller** (co
 2. The timeline: 14:02 power failure in the server room. Both core switches off.
 3. Both had two power supplies. All four plugs were in **the same** power strip, at one fuse.
 4. The second finding: the DHCP server had also been there. The computers upstairs lost nothing, but whoever came new got no address.
-5. **Repair:** A and B feed, each with an own UPS; second DHCP server in another place.
+5. **Repair:** two separate power circuits (**A and B feed**), each with an own battery (**UPS**, bridges a power cut, see [the next page](/networking/42-network-operations/)); second DHCP server in another place.
 6. **Lesson:** draw a plan not only for the data but also for the power. And test: switch off one fuse on a Saturday.
 
 ## Demo lab
@@ -219,7 +221,7 @@ Take the lab of [gateway redundancy](/networking/16-gateway-redundancy/): it is 
 1. `sudo ./16-gateway-redundancy/setup.sh`
 2. Draw it: devices, interfaces, addresses. First the physical picture, then the logical one.
 3. Let a ping run from the client to the outside.
-4. Take away one part after the other with `sudo ip -n NODE link set IF down`, and bring it back: a cable to the switch, a router, the switch itself. Write a table: part, downtime in seconds, or "SPOF".
+4. Take away one part after the other with `sudo ip -n NODE link set IF down`, and bring it back: a cable to the switch, a router, the switch itself. The names: r1 and r2 have `lan` and `wan`, sw1 has `port1` to `port4`, sw2 `port1` to `port3`. For a whole router, take down both of its interfaces. For a whole switch: `sudo ip -n sw1 link set br0 down`. Write a table: part, downtime in seconds, or "SPOF".
 5. Which one has no replacement? What would it cost to double it?
 6. `sudo ./16-gateway-redundancy/teardown.sh`
 

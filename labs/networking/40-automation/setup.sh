@@ -33,5 +33,9 @@ C
     -o PermitRootLogin=prohibit-password -o PasswordAuthentication=no -o UsePAM=no -o PidFile=none
 done
 service mgmt api python3 "$here/api.py" 10.9.0.5 8000
-sleep 1
+# Wait until the API answers
+for _ in $(seq 20); do
+  ip netns exec mgmt curl -s -m 1 -o /dev/null http://10.9.0.5:8000/api/devices && break
+  sleep 0.5
+done
 echo "Ready. Try: on mgmt curl -s http://10.9.0.5:8000/api/devices | jq"

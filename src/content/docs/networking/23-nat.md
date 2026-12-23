@@ -117,7 +117,7 @@ And in the words of exams and Cisco:
 | **PAT** (Port Address Translation), **NAT overload**, masquerading | **All** share one address and are told apart by the port | Every home router |
 | **Port forwarding**, static PAT | One port outside = one port of a server inside | 203.0.113.50:80 to 192.168.1.80:80 |
 
-With PAT, what if pc1 and pc2 use the same source port? Then the router also changes the port of the second one, for example from 57814 to 57815. That is why it is called "port address translation".
+With PAT, what if pc1 and pc2 use the same source port? Then the router also changes the port of the second one, for example from 57814 to 57815. That is why it is called "port address translation". And a **ping**, which has no ports? There the router uses the number `id` of the ICMP message (the *query ID*) in the same way.
 
 One public address has 65535 ports **per target** (address + port). So one address can serve thousands of people. But not without a limit, as we will see.
 
@@ -139,6 +139,8 @@ table ip nat {
 	}
 }
 ```
+
+The first line of a chain, word by word: `type nat`: this chain changes addresses. `hook prerouting` or `postrouting`: the place on the way, before or after the routing decision. `priority dstnat` and `srcnat`: ready-made names for the right order. `policy accept`: what no rule touches passes unchanged.
 
 - A **table** is a folder for rules, a **chain** a list of rules at one place on the way of the packet. More about it in [Firewalls](/networking/30-firewalls-and-acls/).
 - **`prerouting`**: before the routing decision. **DNAT must happen here**, because the new target decides where the packet goes.
@@ -196,6 +198,8 @@ $ sudo ip netns exec nat conntrack -S
 cpu=0   	found=0 invalid=0 insert=0 insert_failed=3 drop=3 early_drop=0 error=0 search_restart=0 clash_resolve=0 chaintoolong=0
 ```
 
+`found`, `insert`, `search_restart`, `clash_resolve` and `chaintoolong` are inner counters of the table. You can ignore them.
+
 One line for each CPU. **`insert_failed`** and **`drop`**: new connections for which no entry was possible. The other counters show other problems: `invalid` packets that fit to nothing, `early_drop` old entries deleted because the table was full, `error` faulty packets.
 
 The second limit is the size of the table:
@@ -208,6 +212,8 @@ net.netfilter.nf_conntrack_count = 3
 If count reaches max, the kernel writes `nf_conntrack: table full, dropping packet` to the log, and **new** connections fail, while old ones go on working. It feels like "the network is broken a little".
 
 Remedies: keep connections open and use them again, more public addresses, shorter times, no NAT where it is not needed.
+
+And for a full **table** of connections: first find out who fills it (`conntrack -L | grep -o 'src=[^ ]*' | sort | uniq -c | sort -n`: often one single computer with malware or a scan). Then, if there is enough memory, a larger table: `sudo sysctl -w net.netfilter.nf_conntrack_max=524288`.
 
 ### Time limits
 
@@ -223,16 +229,16 @@ After that, the "reference number" is unknown. Your open SSH session hangs. That
 
 ### What NAT breaks
 
-- **Nobody can start from outside.** Good for protection by chance, bad for phone calls, games, own servers. Programs help themselves: **STUN** (ask a server outside: what do I look like?), **hole punching** (both sides send at the same time), **TURN** (a server in the middle passes everything on), **UPnP** (the program asks the router to open a port, comfortable and dangerous).
-- **Protocols with addresses inside the data:** FTP and SIP write their own address into the text. The router must read and change it (**ALG**, application layer gateway). Often it makes things worse, and one switches it off.
-- **IPsec:** changing the header breaks the checksum. So it hides itself in UDP 4500 (NAT traversal).
+- **Nobody can start from outside.** Good for protection by chance, bad for phone calls, games, own servers. Programs help themselves: **STUN** (ask a server outside: what do I look like?), **hole punching** (both sides send at the same time), **TURN** (a server in the middle passes everything on), **UPnP** (the program asks the router to open a port, comfortable and dangerous). STUN fails with **symmetric NAT**: there, the router takes another public port for **each target**, so the answer of the STUN server is not valid for the other side. Then only TURN helps.
+- **Protocols with addresses inside the data:** FTP and SIP write their own address into the text. The router must read and change it (**ALG**, application layer gateway). Often it makes things worse, and one switches it off. A sign of it: a call that always ends after about 32 seconds. A confirmation never arrived, and SIP gives up.
+- **IPsec:** its packets (ESP) have no ports, so PAT cannot tell two computers apart. So ESP is packed into UDP 4500 (**NAT traversal**). The variant AH also protects the addresses in the IP header, and does not work through NAT at all.
 - **Finding out who it was:** a complaint about 203.0.113.50 can mean 500 people. You need the time and the **port**, and a log.
 
 **NAT is not a firewall.** It hides, but it does not check. What a program inside has opened is open. In IPv6, there is normally no NAT, and the protection comes from a real firewall that allows nothing from outside.
 
 ### Carrier-grade NAT
 
-Many providers have no more public addresses for each customer. They do a second NAT in their own network. The customer gets an address from **100.64.0.0/10**, or a private one. This is **CGNAT**.
+Many providers have no more public addresses for each customer. They do a second NAT in their own network. The customer gets an address from **100.64.0.0/10**, or a private one. This is **CGNAT**. Why an own range? At home, customers already use 10.x, 172.16.x and 192.168.x. An address from these between router and provider could collide.
 
 How to recognise it: the address on the WAN side of your router is different from the one that a web page shows you. The consequence: **port forwarding on your own router has no effect**, because the router of the provider in front knows nothing of it. Ways out: IPv6, a public address for extra money, or a tunnel to a server outside ([WireGuard](/networking/33-wireguard/)).
 
@@ -272,7 +278,7 @@ R1(config)# access-list 1 permit 192.168.1.0 0.0.0.255
 R1(config)# ip nat inside source list 1 interface g0/1 overload
 ```
 
-`overload` makes it PAT. **Without this word**, only one device at a time can go out.
+`overload` makes it PAT. **Without this word**, and with the one address of an interface, only one device at a time can go out.
 
 **With a pool of addresses:**
 
@@ -281,12 +287,16 @@ R1(config)# ip nat pool PUBLIC 203.0.113.50 203.0.113.60 netmask 255.255.255.0
 R1(config)# ip nat inside source list 1 pool PUBLIC overload
 ```
 
+**Dynamic NAT** is the same **without** `overload`: `ip nat inside source list 1 pool PUBLIC`. Each device gets an own public address from the pool, first come, first served. Here there are 11. The twelfth device gets nothing until one becomes free (24 hours is the normal time). So PAT is used nearly everywhere.
+
 **Static 1:1, and one port:**
 
 ```text
 R1(config)# ip nat inside source static 192.168.1.12 203.0.113.51
 R1(config)# ip nat inside source static tcp 192.168.1.80 80 203.0.113.50 80
 ```
+
+If the provider changes your public address, name the **interface** in place of the address: `ip nat inside source static tcp 192.168.1.80 443 interface g0/1 8443`. From outside it is port 8443, inside 443.
 
 ```text
 R1# show ip nat translations
@@ -305,6 +315,23 @@ The first line is a dynamic entry of PAT, with ports. The second one is static: 
 | `debug ip nat` | Live. Careful |
 
 **Typical exam faults:** inside and outside exchanged; `overload` missing; the access list does not contain the network; the provider has no route to the pool addresses; no default route.
+
+**Access list and NAT, the order at Cisco:** for packets from **outside**, the access list at the outer interface is checked **before** NAT. So it must allow the **public** address: `permit tcp any host 203.0.113.50 eq 80`. (With Linux it is the other way round: the forward chain sees the new, private address.) For packets from inside, the list at the inner interface sees the private address.
+
+**Two providers:** one rule for each exit, with a route map that looks at the outgoing interface:
+
+```text
+route-map ISP1 permit 10
+ match ip address 1
+ match interface g0/1
+route-map ISP2 permit 10
+ match ip address 1
+ match interface g0/2
+ip nat inside source route-map ISP1 interface g0/1 overload
+ip nat inside source route-map ISP2 interface g0/2 overload
+```
+
+After a change of the line, delete the old entries: `clear ip nat translation *`. Otherwise a constant stream such as a telephone (UDP) keeps its old entry alive and stays broken.
 
 ## Worked example
 

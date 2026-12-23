@@ -95,7 +95,7 @@ An **open resolver** that answers the whole internet is dangerous: attackers sen
 Before the network is asked at all, the program goes through these places:
 
 1. The **cache of the program** (browsers have their own).
-2. The file **`/etc/hosts`** (Windows: `C:\Windows\System32\drivers\etc\hosts`): fixed names. An old line here causes strange faults.
+2. The file **`/etc/hosts`** (Windows: `C:\Windows\System32\drivers\etc\hosts`): fixed names. An old line here causes strange faults. **Malware uses this file, too:** a line for your bank with a false address leads you to a false page, on this one computer. If only **one** name goes to the wrong place, look here first. (macOS also uses `/etc/hosts`.)
 3. The **stub resolver** of the system. On Ubuntu, systemd-resolved on 127.0.0.53, with its own cache.
 4. The **DNS server from DHCP**.
 
@@ -107,9 +107,11 @@ nameserver 10.9.0.54
 search corp.example
 ```
 
+On Ubuntu, `/etc/resolv.conf` is a link to a file that the service systemd-resolved writes. **What you type there is lost.** Set the server in Netplan ([example](/networking/03-ipv4-addresses/#look-and-set-linux)), in NetworkManager, or in `/etc/systemd/resolved.conf`. The real servers are shown by `resolvectl status`.
+
 The second server is asked only if the first gives **no answer** (after 5 seconds), not if it answers "does not exist". `search`: this is added to short names. `ping mon` tries `mon.corp.example`.
 
-**Important for searching faults:** `dig` asks the server **directly** and ignores `/etc/hosts`. The program does not. Test the way of the program with `getent hosts www.shop.example`.
+**Important for searching faults:** `dig` asks the server **directly** and ignores `/etc/hosts`. The program does not. Test the way of the program with `getent hosts www.shop.example`. Another difference: `dig web1` asks exactly for `web1`, and does not add the search domain from `resolv.conf`. Use the full name, or `dig +search web1`. `ping web1` adds it.
 
 ### dig, line by line
 
@@ -136,6 +138,8 @@ shop.example.		300	IN	A	10.0.0.80
 ;; WHEN: Wed Dec 23 08:35:44 UTC 2026
 ;; MSG SIZE  rcvd: 75
 ```
+
+Two lines that you can skip: `opcode: QUERY` means a normal question (others are NOTIFY and UPDATE), and `global options: +cmd` are the settings of dig itself.
 
 - **status**: the most important word. See the table below.
 - **id**: a random number, so that question and answer fit together.
@@ -219,13 +223,15 @@ One riddle: to reach ns1.shop.example, you need its address. But for this addres
 
 Some rules around them:
 
-- **MX: the smaller number wins.** 10 before 20. The MX must point to a **name** with an A record, not to an address and not to a CNAME.
+- **MX: the smaller number wins.** 10 before 20. The one with 20 is the **backup**: it is used only if the first one cannot be reached. Two with the same number share the mails. The MX must point to a **name** with an A record, not to an address and not to a CNAME.
 - **A CNAME stands alone.** Beside a CNAME, no other record with the same name may exist. The top of the zone (`shop.example` itself, written `@`) always has NS and SOA. So **no CNAME at the top**. Many providers have their own trick for it (ALIAS, ANAME, "CNAME flattening").
 - **Several A records** for one name: all are given out, in changing order (**round robin**). A simple spreading of the load. But DNS does not notice when one of them is dead.
 - **SRV** `10 60 389 web1`: priority (smaller first), weight (share among equal ones), port, host. Active Directory and phones find their servers with it.
 - **A star** `*.shop.example` answers for every name that does not exist (wildcard).
 
-**Reverse lookup:** the address is written backwards, because in DNS the biggest part stands at the right: 10.0.0.80 becomes `80.0.0.10.in-addr.arpa`. For IPv6, `ip6.arpa` with every single hex digit. This zone belongs to the owner of the **addresses**, usually the provider, not to the owner of the domain. Mail servers need a correct PTR, or their mails are refused.
+**Reverse lookup:** the address is written backwards, because in DNS the biggest part stands at the right: 10.0.0.80 becomes `80.0.0.10.in-addr.arpa`. For IPv6, `ip6.arpa` with every single hex digit. This zone belongs to the owner of the **addresses**, usually the provider, not to the owner of the domain. Mail servers need a correct PTR, or their mails are refused. If a company owns less than a /24, the provider points each address of its reverse zone with a CNAME into a small own zone of the customer (RFC 2317).
+
+**Two servers, one zone.** You change a zone only on the **primary** server. The **secondary** compares the serial number: is the one of the primary larger? Then it copies the whole zone (**zone transfer**). The primary can also call at once: "there is something new" (**NOTIFY**). And a list on the primary, `allow-transfer`, says who may copy. So if you forget to raise the serial number, the secondary goes on giving old answers. ([More](/networking/22-dns-advanced/))
 
 The **SOA**:
 
@@ -291,7 +297,7 @@ Name:	shop.example
 Address: 10.0.0.80
 ```
 
-The first two lines: who answered. **Non-authoritative**: from a resolver, not from the responsible server. That is normal. `canonical name`: the target of the CNAME.
+The first two lines: who answered. **Non-authoritative**: from a resolver, not from the responsible server. That is normal. `canonical name`: the target of the CNAME. If the first line says `Server: UnKnown`, only the *DNS server itself* has no reverse name. The answers are fine.
 
 ### On Cisco devices
 
@@ -330,7 +336,7 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. The pictur
 5. **Types:** `on client dig +short MX shop.example`, also `TXT`, `NS`, `SOA`, `CAA`, `dig +short AAAA web1.shop.example`, `dig +short api.shop.example` (several times), `dig +short SRV _ldap._tcp.shop.example`.
 6. **Does not exist:** `on client dig nothing.shop.example` (NXDOMAIN) and `on client dig AAAA mail.shop.example` (NOERROR, ANSWER: 0). What is the difference?
 7. **Watch the resolver work:** second terminal: `on resolver tcpdump -n -i eth0 port 53`. First: `on client dig web1.shop.example`, then again. The second time, only two packets.
-8. **The zone file:** `cat /etc/netns/ns1/bind/db.shop.example`. Compare it with the answers.
+8. **The zone file:** `cat /etc/netns/ns1/bind/db.shop.example`. Compare it with the answers. To read it: `$TTL` is the normal lifetime, `;` begins a comment, the brackets let one record go over several lines, `@` is the zone itself, and a name **without a dot at the end** gets the zone added. ([Details](/networking/22-dns-advanced/#an-own-zone))
 9. **The page:** `on client curl http://www.shop.example/`
 10. `sudo ./21-dns/teardown.sh`
 

@@ -74,6 +74,15 @@ Where does latency come from?
 - **Technology:** Wi-Fi 1 to 10 ms, 4G 30 to 60 ms, satellite far out in space about 600 ms.
 - **The server** that calculates the answer. This is not the network, but users feel it the same way.
 
+Exams divide the delay into **four parts**:
+
+| Part | What | Less with |
+| --- | --- | --- |
+| **Processing** | The device reads the header and decides | Better device |
+| **Queuing** | Waiting in line | Less load, QoS |
+| **Serialization** | Putting the bits on the line: size ÷ speed. 1500 bytes at 10 Mbit/s: 1.2 ms, at 1 Gbit/s: 0.012 ms | A **faster** line |
+| **Propagation** | The way itself: 1000 km of fibre = 5 ms | Only a **shorter** way |
+
 ### The most important calculation
 
 How much must be on the way so that the line is full?
@@ -151,7 +160,7 @@ sudo sysctl -w net.ipv4.tcp_wmem="4096 16384 41943040"
 
 This lasts until the next restart. To keep it, write the line into a file in `/etc/sysctl.d/`.
 
-**Do not copy lists of "50 kernel settings for speed" from the internet.** Many are from 2008 and make it worse. If a program sets its own buffer size, autotuning is off for this connection, so an old program can be slow on a perfect system.
+**Do not copy lists of "50 kernel settings for speed" from the internet.** Many are from 2008 and make it worse. If a program sets its own buffer size, autotuning is off for this connection, so an old program can be slow on a perfect system. Buffers far above the BDP also cost memory for each connection, and more data waits in queues on the way.
 
 The window field has only 16 bits: 64 KB at most. The option **window scaling** multiplies it. It is negotiated only in the handshake. If an old firewall removes this option, the connection never gets faster than 64 KB per round trip. At 82 ms, that is 6 Mbit/s.
 
@@ -167,6 +176,8 @@ Nobody tells the sender how fast the network is. It must find out:
 1. **Slow start:** begin with 10 packets. For each ACK, one more. So it **doubles** every round trip: 10, 20, 40, 80... "Slow" is the start, not the growth.
 2. When packets get lost, or the queue grows, it goes down and continues more carefully (**congestion avoidance**).
 
+**Two kinds of loss.** If later packets arrive, the receiver complains, the sender repeats at once (*fast retransmit*), and the window falls only a little: cubic to about 70%. If **nothing** arrives any more, the sender must wait for its timer (**RTO**, retransmission timeout). Then the window falls to about **one** packet, and slow start begins again. That is why a timeout is so expensive.
+
 ```mermaid
 flowchart LR
   a["Slow start<br/>doubles every round trip"] --> b{"Loss?"}
@@ -178,7 +189,7 @@ flowchart LR
   b2 -- yes --> c
 ```
 
-A consequence for web pages: a page of 100 KB is finished **before** TCP is up to speed. With 10 packets (14 KB), then 20, then 40, it needs four round trips. For small things, **latency decides, not bandwidth**. This is why companies put servers near the users (CDN).
+A consequence for web pages: a page of 100 KB is finished **before** TCP is up to speed. It needs three round trips for the data: 10 packets (14 KB), then 20, then 40. With the handshake it is four. For small things, **latency decides, not bandwidth**. This is why companies put servers near the users (CDN).
 
 How to react to a loss is the job of the **congestion control algorithm**:
 
@@ -186,7 +197,7 @@ How to react to a loss is the job of the **congestion control algorithm**:
 | --- | --- | --- |
 | Reno | The old one: half the window at a loss, then one packet more per round trip | Exams |
 | **cubic** | Default on Linux, Windows, macOS. Loss = jam. Smaller, then quickly back to near the old value | Normal networks |
-| **BBR** (Google) | Measures bandwidth and smallest RTT, and sends exactly so fast. A single loss is not a jam | Lines with random losses, Wi-Fi, long ways |
+| **BBR** (Google) | Measures bandwidth and smallest RTT, and sends exactly so fast. A single loss is not a jam. Risk: it can take room away from cubic connections on the same line | Lines with random losses, Wi-Fi, long ways |
 
 We let the line lose 0.5 % of the packets at random:
 
@@ -196,6 +207,8 @@ We let the line lose 0.5 % of the packets at random:
 | Receiver, second run | 16.1 Mbit/s | 80.7 Mbit/s |
 
 **Half a percent of loss costs cubic 80 % of the speed** on this long line. On a short line with 1 ms, you would notice almost nothing. Remember: loss × distance = disaster.
+
+There is a rule of thumb for it (the **Mathis formula**): speed ≈ 1.22 × MSS ÷ (RTT × √loss). Example: 1460 bytes, 100 ms, 0.01% loss: 1.22 × 1460 × 8 ÷ (0.1 × 0.01) = about 14 Mbit/s, **no matter how fast the line is**.
 
 Choose it for one test with `iperf3 -C bbr`, for the whole computer with `sysctl -w net.ipv4.tcp_congestion_control=bbr`. Only the **sender** decides. Before you change it: a line with 0.5 % loss has a fault. Repair the line first.
 
@@ -225,6 +238,8 @@ ESTAB 0      2948128     10.1.0.10:53538    10.2.0.10:5201
 	 cubic wscale:10,10 rto:462 rtt:261.775/2.072 mss:1448 pmtu:1500 cwnd:2164 ssthresh:1608 bytes_sent:82674469 bytes_retrans:1448 bytes_acked:79724894 send 95760772bps delivery_rate 96975544bps busy:7263ms unacked:2036 retrans:0/1 minrtt:81.942 snd_wnd:7205888
 ```
 
+`bytes_sent` counts all bytes including repeats, `bytes_retrans` only the repeated ones. Here, of 82 megabytes, one single packet (1448 bytes) was repeated.
+
 (We shortened the line.) `dport = 5201` is a filter: only this target port.
 
 | Value | What it tells |
@@ -251,7 +266,7 @@ In this line, words may appear that tell you **who the brake is**:
 
 ### MTU, MSS and black holes
 
-The **MTU** is the largest IP packet on a line, usually 1500. The **MSS** is the data part: 1460. Every tunnel needs space for its own header, so its MTU is smaller: PPPoE (DSL) 1492, WireGuard 1420, VXLAN 1450.
+The **MTU** is the largest IP packet on a line, usually 1500. The **MSS** is the data part: 1460. Every tunnel needs space for its own header, so its MTU is smaller: PPPoE (DSL) 1492, WireGuard 1420, VXLAN 1450. (PPPoE needs 8 bytes for its header. On a Cisco router: `ip mtu 1492` and `ip tcp adjust-mss 1452` at the dialer interface, 1492 − 40.)
 
 What happens with a big packet in front of a small line?
 
@@ -267,7 +282,7 @@ $ sudo ip netns exec server ip route get 10.1.0.10
     cache expires 598sec mtu 1400
 ```
 
-`-M do` forbids cutting, `-s 1472` is the data size: 1472 + 8 (ICMP) + 20 (IP) = 1500. The second command shows what the server has learned: for 10 minutes, MTU 1400 for this target. In IPv6, routers never cut packets, so there the message ("Packet Too Big") is even more important.
+`-M do` forbids cutting, `-s 1472` is the data size: 1472 + 8 (ICMP) + 20 (IP) = 1500. The second command shows what the server has learned: for 10 minutes, MTU 1400 for this target. In IPv6, routers never cut packets, so there the message ("Packet Too Big") is even more important. (The *server* learned it from its own large packets, when it sent the file `/big`. Your ping taught the same to the *client*: `on client ip route get 10.2.0.10`.)
 
 **The black hole:** some administrators block all ICMP "for security". Then the message never arrives. The sender does not know why the ACK is missing, and repeats the same big packet forever. The symptoms are famous, because they are so strange:
 
@@ -292,19 +307,29 @@ Three remedies, the best first:
 2. **MSS clamping:** the router before the tunnel changes the number in the SYN packets, "send me at most 1360". Both sides then never send bigger packets. Only for TCP:
 
    ```bash
-   sudo nft add rule ip filter forward tcp flags syn tcp option maxseg size set rt mtu
+   sudo nft add table ip m
+   sudo nft add chain ip m f '{ type filter hook forward priority mangle; }'
+   sudo nft add rule ip m f tcp flags syn tcp option maxseg size set rt mtu
    ```
 
-   In words: in packets with SYN, set the option "maximum segment size" to what fits the MTU of the route.
+   In words: `table ip m` is a container with the name m. `chain ... hook forward` is a list of rules for traffic that passes **through** this router, and `priority mangle` means: early, before the normal filters. (More on [page 30](/networking/30-firewalls-and-acls/).) The rule: in packets with SYN, set the option "maximum segment size" to what fits the MTU of the route.
 3. Set a smaller MTU on the computers themselves.
+
+**Why not simply cut the packets?** (Fragmentation) Each piece gets an own header of 20 bytes. A packet of 4000 bytes over MTU 1500 becomes 1500, 1500 and 1040 bytes ([the fields](/networking/02-layers/)). Disadvantages:
+
+- One lost piece makes the **whole** packet useless.
+- Only the **first** piece contains the port numbers. Firewalls, NAT and load balancers do not know what to do with the others, and many drop them.
+- Cutting and joining costs time and memory.
 
 On Cisco: `ip tcp adjust-mss 1360` on the interface.
 
 **Jumbo frames** (MTU 9000) are for storage networks. Less headers, less work for the CPU. But **every** device in this layer 2 network must have it. One switch with 1500, and you have built a black hole yourself.
 
+**On Cisco switches** (not run by us): `system mtu 9198` for all ports (many older models need a `reload` after it), on newer ones also `mtu 9198` at one interface. Look: `show system mtu`, and `show interfaces g1/0/1` with `MTU 9198 bytes`. Test from end to end, without cutting: `ping 10.50.0.20 size 9000 df-bit`. For Cisco, `size` is the **whole** IP packet. On Linux it is `ping -M do -s 8972` (plus 28 bytes of headers). The switch may have a larger maximum than the devices, but never a smaller one.
+
 ### Offload: why tcpdump shows impossible packets
 
-In a capture you may see `length 14480` although the MTU is 1500. The kernel gives one big block to the network card, and the card cuts it into packets (**TSO**, segmentation offload). In the other direction, small packets are glued together (**GRO**). tcpdump looks before the cutting. This saves a lot of CPU time and is not a fault. Show the state with `ethtool -k eth0`. For the same reason, tcpdump often says `cksum incorrect` for outgoing packets: the card calculates it later.
+In a capture you may see `length 14480` although the MTU is 1500. The kernel gives one big block to the network card, and the card cuts it into packets (**TSO**, segmentation offload). In the other direction, small packets are glued together (**GRO**). tcpdump looks before the cutting. This saves a lot of CPU time and is not a fault. Show the state with `ethtool -k eth0`. For the same reason, tcpdump often says `cksum incorrect` for outgoing packets: the card calculates it later. A related function is **RSS** (receive side scaling): the card spreads the connections over several processors. On a Linux machine that routes, gluing **in the card** (LRO) must be off: `sudo ethtool -K eth0 lro off`.
 
 ### Is it the network at all?
 
@@ -333,7 +358,7 @@ speed 3030272
 2. **Calculate:** speed × RTT = 1.6 MB/s × 0.04 s = 64 KB. This number is a **sign**: 64 KB is the largest window without scaling.
 3. **Is it the line?** `iperf3` over the same way: 910 Mbit/s. So the line and the kernels are good.
 4. **Look at the connection of the backup:** `ss -tni`: `rwnd_limited:98.2%`, `snd_wnd:65535`. The receiver offers only 64 KB. The backup program sets its buffer itself to 64 KB. That switches autotuning off.
-5. **BDP:** 1 Gbit/s × 0.04 s = 5 MB. The setting in the program goes from 64 KB to 8 MB.
+5. **BDP:** 1 Gbit/s × 0.04 s = 5 MB. The program has a fixed buffer of 64 KB. Best repair: remove this setting, then Linux adjusts the buffer itself. If the program must set it: 8 MB, and before that raise the limits, because a program gets at most `net.core.rmem_max` (4 MB): `sudo sysctl -w net.core.rmem_max=8388608` at the receiver, `net.core.wmem_max` at the sender.
 6. **After:** 100 MB/s. The backup needs half an hour. Nobody had to buy a line.
 
 (The numbers in this example are calculated, not measured by us.)
@@ -423,7 +448,7 @@ Find the reason with commands on the **client** only. Then repair it twice: firs
 
 1. `on client curl -m 8 -o /dev/null http://10.2.0.10/big`: `Operation timed out after 8003 milliseconds with 0 out of 3000000 bytes received`. The connection exists, but no data comes. The small page works. Small yes, big no: think of the MTU.
 2. `on client ping -c1 -W1 -M do -s 1472 10.2.0.10`: no answer, **and no message**. With `-s 1372`, it works. So the path has 1400 bytes, and the ICMP messages are missing.
-3. For proof on the server: `on server ss -tni sport = 80` shows `backoff:6`, `cwnd:1`, `retrans:1/6`, `lost:12`. It repeats and waits longer each time.
+3. For proof on the server: `on server ss -tni sport = 80` shows `backoff:6`, `cwnd:1`, `retrans:1/6`, `lost:12`. It repeats and waits longer each time. `backoff:6`: the waiting time was doubled six times. `lost:12`: TCP believes that 12 packets are lost.
 4. **Quick repair, one router:** MSS clamping.
 
    ```text

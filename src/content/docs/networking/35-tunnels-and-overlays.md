@@ -78,7 +78,26 @@ IP 192.0.2.1 > 198.51.100.1: GREv0, length 64: IP 10.1.0.10.37078 > 10.2.0.10.80
 
 First the outer packet, then behind `GREv0` the inner one, with everything **readable**. **GRE does not encrypt.** For that, IPsec goes around it.
 
-And why GRE at all? It also carries **multicast**, and so OSPF, IPv6 and other protocols, which classic IPsec does not. **IPIP** (protocol 4) is even simpler: only IPv4 in IPv4. **DMVPN** at Cisco builds GRE tunnels between many branches automatically.
+And why GRE at all? It also carries **multicast**, and so OSPF, IPv6 and other protocols, which classic IPsec does not. So both are often combined, **GRE over IPsec**:
+
+```text
+[outer IP | ESP | GRE | inner IP | TCP | data]
+                  \______ encrypted ______/
+```
+
+At Cisco, it is one more line on the tunnel interface: `tunnel protection ipsec profile TUNNEL` (the profile is made as on [the IPsec page](/networking/34-ipsec-and-openvpn/)).
+
+**IPIP** (protocol 4) is even simpler: only IPv4 in IPv4.
+
+**DMVPN** at Cisco: 100 branches, and each wants to talk directly to each other. That would be thousands of tunnels typed by hand. DMVPN has three parts:
+
+1. **mGRE** (multipoint GRE): **one** tunnel interface for many partners.
+2. **NHRP** (Next Hop Resolution Protocol): a telephone book. Each branch (**spoke**) reports to the center (**hub**): "my tunnel address is 10.255.0.7, my public address **today** is 198.51.100.77". If branch 7 wants to go to branch 9, it asks the hub for the public address of 9 and builds a direct tunnel.
+3. **IPsec** around it.
+
+The hub needs no new line for a new branch, and changing public addresses do no harm.
+
+**QoS and tunnels:** routers on the way see only the outer header. GRE and IPsec copy the priority mark (DSCP) from inside to outside, so classes by **DSCP** work. Rules by port or inner address do not. So mark the packets where they enter, in the LAN. Or on the router that builds the tunnel: `qos pre-classify`.
 
 A traceroute sees the tunnel as **one** step, no matter how many routers are underneath:
 
@@ -140,11 +159,23 @@ The source port (34518) is calculated from the inner packet, so that routers wit
 
 **On Linux:**
 
+First we need a virtual switch, with the port of the customer in it:
+
+```bash
+sudo ip link add br-red type bridge
+sudo ip link set br-red up
+sudo ip link set red master br-red
+```
+
+A new bridge `br-red`; switch it on; plug in the interface `red`, where the customer's computer hangs. Now the VXLAN part:
+
 ```console
 $ sudo ip link add vxlan100 type vxlan id 100 local 192.0.2.1 dstport 4789
 $ sudo ip link set vxlan100 master br-red up
 $ sudo bridge fdb append 00:00:00:00:00:00 dev vxlan100 dst 198.51.100.1
 ```
+
+(If you leave out `dstport 4789`, Linux takes the old port 8472.)
 
 VNI, my address, port; then as one more port of the bridge `br-red`. The third line answers the most important question of VXLAN: **where do I send a frame whose receiver I do not know?** The MAC with only zeros means "all others": to this VTEP.
 
@@ -178,9 +209,11 @@ r1# show bgp l2vpn evpn
 
 | Type | Says |
 | --- | --- |
-| **2** | A MAC address (also with IP) lives at me. `[48]` = length of the MAC in bits, then the MAC |
-| **3** | I am a VTEP and take part in this network |
+| **2** | A MAC address (also with IP) lives at me. In the brackets: type 2; `[0]` = Ethernet tag, not used here; `[48]` = length of the MAC in bits; the MAC |
+| **3** | I am a VTEP and take part in this network. `[0]` tag, `[32]` = length of the address in bits, the address of the VTEP |
 | **5** | An IP network is behind me |
+
+**What is missing if one type is missing?** Without 2, the remote MAC addresses are unknown: flooding, or no connection. Without 3, nobody knows whom to send broadcasts: ARP does not work, and so nothing does. Without 5, the way to other IP networks and to the outside is missing.
 
 Next line: the VTEP. `RT:65000:100` (route target): belongs to VNI 100. `ET:8`: encapsulation 8 = VXLAN.
 
@@ -191,9 +224,29 @@ MAC               Type   Flags Intf/Remote ES/VTEP            VLAN  Seq #'s
 02:00:00:00:00:0b remote       198.51.100.1                         0/0
 ```
 
-One MAC is at my own port `red`, one is remote. `Seq` counts how often a MAC has moved: when a virtual machine moves to another server, the higher number wins.
+One MAC is at my own port `red`, one is remote. `Seq` counts how often a MAC has moved: when a virtual machine moves to another server, the higher number wins. `ES` (Ethernet segment) is only used if a device hangs on two VTEPs. `0/0`: own and foreign sequence number.
 
-Connecting two data centres in this way is called **DCI** (data center interconnect).
+**The configuration** is short. This is r1 in the lab (`evpn.sh`):
+
+```text
+router bgp 65000
+ bgp router-id 192.0.2.1
+ no bgp default ipv4-unicast
+ neighbor 198.51.100.1 remote-as 65000
+ neighbor 198.51.100.1 update-source 192.0.2.1
+ address-family l2vpn evpn
+  neighbor 198.51.100.1 activate
+  advertise-all-vni
+ exit-address-family
+```
+
+- `no bgp default ipv4-unicast`: we don't want to exchange normal networks here.
+- `address-family l2vpn evpn`: from here on, it is about MAC addresses. `activate`: exchange them with this neighbour.
+- `advertise-all-vni`: tell about all VXLAN networks that this computer has.
+
+In addition, the script switches off the learning at the VXLAN port (`nolearning`) and deletes the line with zeros: from now on, **only BGP** says who is where.
+
+Connecting two data centres in this way is called **DCI** (data center interconnect). Think twice before you stretch **one VLAN** over two places. If the line between them breaks, both halves think that they are alone, and both sides become active (**split brain**). A broadcast storm hits both places. And the traffic of place B goes to the gateway in place A and back. Better: own networks in each place, routing between them, and the application, DNS or a load balancer changes the place in a fault.
 
 ### VRF: many routers in one
 
@@ -206,7 +259,9 @@ $ sudo ip link set eth1 master red
 $ ip route show vrf red
 ```
 
-On Cisco: `vrf definition RED`, on the interface `vrf forwarding RED` (**this deletes its IP address, enter it again**), `show ip route vrf RED`, `ping vrf RED 10.0.0.1`. Often management has an own VRF. Used only on one device without MPLS, it is called VRF-lite.
+On Cisco: `vrf definition RED`, and below it **`address-family ipv4`** (without this line, the interface refuses an IPv4 address), on the interface `vrf forwarding RED` (**this deletes its IP address, enter it again**), `show ip route vrf RED`, `ping vrf RED 10.0.0.1`. Often management has an own VRF. Used only on one device without MPLS, it is called VRF-lite.
+
+**A common server for all?** RED and BLUE stay separate, but both need the printer in SHARED. Then you let single routes over (**route leaking**): RED knows the network of SHARED, SHARED knows the one of RED, the same with BLUE, but **nothing** between RED and BLUE. If RED and BLUE use the same addresses, SHARED does not know where to answer. Then NAT is needed.
 
 ### MPLS: labels instead of addresses
 
@@ -216,9 +271,16 @@ Internet providers offer companies an "MPLS network" between branches. **MPLS** 
 
 | Word | Meaning |
 | --- | --- |
-| **PE**, **P**, **CE** | Router at the edge of the provider, in its middle, at the customer |
-| **LSP** | The way of the labels |
+| **PE**, **P**, **CE** | Provider edge: router at the edge of the provider. Provider: in its middle. Customer edge: at the customer |
+| **LSP** (label switched path) | The way that the labels make |
+| **push**, **swap**, **pop** | Put a label on, exchange it, take it off. Often the **last but one** router takes it off (*penultimate hop popping*), so that the last one has less work |
 | **L3VPN** | MPLS + VRF + BGP: each customer separate |
+
+**How does L3VPN keep customers apart**, when all use 10.0.0.0/8?
+
+- **RD** (route distinguisher): a number in front of the network. `65000:1:10.0.0.0/24` and `65000:2:10.0.0.0/24` are now different entries in BGP.
+- **RT** (route target): a mark that says **into which VRF** a route may go. RED exports with 65000:1 and imports 65000:1.
+- **Two labels** on each packet: the outer one leads to the right exit router, the inner one tells it the customer.
 
 MPLS separates, but does **not encrypt**. It sits between layer 2 and 3 ("layer 2.5").
 
@@ -245,9 +307,9 @@ flowchart TB
 - **Northbound:** upwards, to programs and people. Mostly a REST interface.
 - **Southbound:** downwards, to the devices.
 - **Examples:** Cisco Catalyst Center (campus), ACI (data centre), Meraki (from the cloud), VMware NSX, wireless controllers.
-- **Cisco SD-Access:** a **fabric** from an underlay (IS-IS) and an overlay with VXLAN, plus LISP as the control plane.
+- **Cisco SD-Access:** a **fabric** from an underlay (IS-IS) and an overlay with VXLAN, plus LISP as the control plane (a directory that answers: "behind which switch is this address now?").
 
-If the controller fails, the devices usually go on with the last state. But changes are not possible.
+If the controller fails: in most products, the devices have their own tables and go on with the last state. Only changes are not possible. In the pure OpenFlow model, a switch **asks** the controller about each new conversation: old ones go on, new ones do not.
 
 ## On Cisco devices
 
@@ -272,7 +334,7 @@ GRE is the default mode. `ip mtu` and `adjust-mss` leave space, also for IPsec. 
 1. Small works, big does not: **MTU**.
 2. On red1: `ip link show eth0`: MTU 1500. The overlay costs 50: 1550 bytes would have to go through the underlay with 1500.
 3. Proof: `ping -M do -s 1472 172.16.0.2`: no answer. `-s 1422` (1450 minus 28): answer.
-4. Why does nobody report it? Between red1 and red2 there is **no router** for the inner packet, only a "switch". A switch cannot send an ICMP message. So path MTU discovery does not work here.
+4. Why does nobody report it? Between red1 and red2 there is **no router** for the inner packet, only a "switch". A normal switch cannot send an ICMP message, it throws the frame away in silence. (Linux helps out: its VXLAN interface sends a message in the name of the other side, see step 6 of the lab. Don't count on that with other devices.)
 5. **Two solutions:** 1450 on all machines (clouds give it by DHCP), or the underlay to at least 1550, better 9000, **on every router of the way**.
 
 ## Demo lab
@@ -284,7 +346,16 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`.
 3. **GRE:** `on a1 curl http://10.2.0.10/`, `on a1 traceroute -n 10.2.0.10`, `on a1 tracepath -n 10.2.0.10`.
 4. **VXLAN:** `on red1 curl http://172.16.0.2/` and `on blue1 curl http://172.16.0.2/`. The same address, different answers. Find both VNIs in tcpdump.
 5. `on r1 bridge fdb show dev vxlan100`
-6. **MTU:** `on red1 ping -c 1 -M do -s 1422 172.16.0.2`, then `-s 1423`.
+6. **MTU:** `on red1 ping -c 1 -M do -s 1422 172.16.0.2`: works (1422 + 28 = 1450). Then `-s 1423`: `Message too long`. red1 itself refuses, because our setup has already set its MTU to 1450.
+
+   Now make the fault: `on red1 ip link set eth0 mtu 1500`, the same with red2, and again `-s 1423`:
+
+   ```console
+   PING 172.16.0.2 (172.16.0.2) 1423(1451) bytes of data.
+   From 172.16.0.2 icmp_seq=1 Frag needed and DF set (mtu = 1450)
+   ```
+
+   red1 now thinks that 1500 is allowed. The message comes from the VXLAN interface of r1, although it pretends to be 172.16.0.2. A hardware switch would stay silent here.
 7. **EVPN:** `sudo ./35-tunnels-and-overlays/evpn.sh`. After ten seconds: `on red1 ping -c 2 172.16.0.2`, then `sudo ./cli r1 -c 'show bgp l2vpn evpn'` and `sudo ./cli r1 -c 'show evpn mac vni 100'`.
 8. `sudo ./35-tunnels-and-overlays/teardown.sh`
 
@@ -321,13 +392,13 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`.
 2. 4789; 47.
 3. Pack and unpack frames, and know which MAC is behind which other VTEP.
 4. 1492 - 24 = 1468.
-5. `ip link add br-green type bridge`, `ip link set br-green up`, `ip link add vxlan300 type vxlan id 300 local 192.0.2.1 dstport 4789`, `ip link set vxlan300 master br-green up` (and the entry with `bridge fdb append` for the other side).
+5. `ip link add br-green type bridge`, `ip link set br-green up`, `ip link set green master br-green` (the port of the customer), `ip link add vxlan300 type vxlan id 300 local 192.0.2.1 dstport 4789`, `ip link set vxlan300 master br-green up` (and the entry with `bridge fdb append` for the other side).
 6. Type, Ethernet tag, length and MAC; below: the VTEP where it lives.
 7. Without keepalive, it is up as soon as a route exists. On the way, protocol 47 can be blocked, or the other side is missing.
 8. The route to the tunnel destination is learned through the tunnel. A static route for it in the underlay.
 9. Different VNI, UDP 4789 blocked, missing entry for the other VTEP (or BGP down). Also MTU, if small packets work.
 10. GRE over IPsec, or a route-based tunnel (VTI). WireGuard also works, with the multicast address in AllowedIPs.
-11. For old clusters and for moving machines without a new address. Avoid: loops, broadcasts and faults spread over both.
+11. For old clusters and for moving machines without a new address. Avoid: loops, broadcasts and faults spread over both. And split brain, if the line between the two breaks.
 12. Is it encrypted? (No.) So encrypt yourself. Also: availability, bandwidth, who else is on it.
 
 </details>
@@ -429,7 +500,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Forgetting the MTU.** The most frequent fault of all tunnels.
 - **Two overlays inside each other** (Kubernetes with VXLAN on cloud machines with VXLAN): 1500 - 50 - 50.
 - **Believing that a tunnel is safe because it is a tunnel.**
-- **Port 8472 or 4789:** old Linux systems and some Kubernetes networks use 8472.
+- **Port 8472 or 4789:** Linux takes 8472 if you do not write `dstport 4789`, and some Kubernetes networks (Flannel) use it, too. Both sides must have the same.
 
 ## In production
 

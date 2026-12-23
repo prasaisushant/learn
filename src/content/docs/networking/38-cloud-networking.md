@@ -80,8 +80,10 @@ flowchart TB
 
 - **Scalability:** can grow. **Up** (vertical): bigger machine. **Out** (horizontal): more machines.
 - **Elasticity:** grows and **shrinks** automatically with the load.
-- **Multitenancy:** many customers on the same hardware, separated.
-- **Metered:** you pay what you use.
+- **Multitenancy:** many customers on the same hardware, separated. Usually nobody notices. Two dangers: a hole in the separation, and the **noisy neighbour** who takes your performance. Whoever may not share (law, secret data, licences by processor) books **dedicated** hardware, for much more money.
+- **Shared or dedicated resources:** shared = your machine shares the host with others, cheap, the normal case. Dedicated = the host is only for you.
+- **Metered:** you pay what you use. Two words on the bill: **ingress** = traffic **into** the cloud, usually free. **Egress** = traffic **out of** it, usually paid.
+- **File synchronization** (OneDrive, Google Drive, Dropbox): the same files on the laptop, the phone and in the cloud. A change here is a change everywhere. If two people change the same file without a network, there is a **conflict** and two versions. **It is not a backup:** a deleted file is deleted everywhere, and files encrypted by ransomware are carefully copied to all devices. A backup keeps **older versions, separately**.
 
 ### Region and zone
 
@@ -121,8 +123,10 @@ A subnet is not public because of its name. It is public because of its **route 
 
 - `local`: everything in the VPC reaches everything, always there.
 - **Internet gateway (IGW):** the door to the internet, in both directions. For machines **with a public address**. It translates 1:1. The machine itself sees only its private address (`ip addr` does not show the public one!).
-- **NAT gateway:** for machines **without** a public address: out yes, in no. It stands in the **public** subnet. One per zone, otherwise a failed zone takes the others with it.
+- **NAT gateway:** for machines **without** a public address: out yes, in no. The classic one stands in the **public** subnet. One per zone, otherwise a failed zone takes the others with it. (New at AWS since the end of 2025: a **regional** NAT gateway. It needs no public subnet and covers all zones.)
 - For IPv6: **egress-only internet gateway** = only outwards, without translation.
+
+**The main table:** every VPC has one route table that comes with it. A subnet without its own **association** uses this one, and in it stands only `local`. So a wonderful route table that is joined to no subnet does nothing.
 
 **Four things must be right for a machine to be reachable from the internet:**
 
@@ -141,7 +145,7 @@ Plus the firewall in the machine itself, and a program that listens.
 | **Stateful** | **Yes** | **No:** allow the answers too (ports 1024 to 65535) |
 | Rules | Only allow | Allow and deny |
 | Evaluation | All together | By number, the first match counts |
-| Default | In: nothing. Out: everything | Everything allowed |
+| Default | In: nothing. Out: everything | The one that comes with the VPC: everything allowed. **One that you make: everything denied** |
 
 The best trick: the source of a rule may be **another security group**.
 
@@ -163,9 +167,11 @@ No addresses. A new application machine gets `sg-app` and is allowed at once. In
 | **Direct Connect** and similar | Own line to the provider | Weeks to months, constant latency. **Not encrypted by itself.** A VPN as a reserve |
 | **Private endpoint** (PrivateLink) | A service gets a private address in your subnet | Reach storage or databases without the internet |
 
+**Same addresses on both sides?** After buying another company, both have 10.0.0.0/16. For now: NAT on both sides (each sees the other one under a different range), or only single services over a private endpoint. In the long run: give one side new addresses.
+
 How many peerings for 10 VPCs with each other? 10 × 9 / 2 = 45. That is why there is the transit gateway.
 
-**Endpoints save money:** without them, private machines load their data from the storage S3 through the NAT gateway, and pay for each GB. A **gateway endpoint** for S3 is free.
+**Endpoints save money:** without them, private machines load their data from the storage S3 through the NAT gateway, and pay for each GB. A **gateway endpoint** for S3 is free. It is only an entry in the route table, and exists for S3 and DynamoDB. The **private endpoint** from the table above (*interface endpoint*) is a real interface with an address in your subnet, exists for nearly all services, and costs per hour and per GB.
 
 ### Load balancers
 
@@ -182,7 +188,7 @@ The health check comes from the balancer: its security group or address must be 
 - **NFV and cloud gateways:** firewall, VPN and router as software.
 - **Bastion / jump box:** one machine in the public subnet through which administrators come in. Better today: without an open port, over the service of the provider (AWS Session Manager, Azure Bastion, Google IAP).
 - **Flow logs:** who talked to whom, allowed or not. The first tool for faults.
-- **Metadata address `169.254.169.254`:** each machine asks here for its own data and access keys. Attackers love it (SSRF). Use only version 2 (IMDSv2) with a token.
+- **Metadata address `169.254.169.254`:** each machine asks here for its own data and access keys. Attackers love it: they make **your web server** fetch this internal address and show the answer (**SSRF**, server-side request forgery). Use only version 2 (IMDSv2) with a token.
 - **DNS:** the resolver is at the second address of the VPC (`10.20.0.2`) or `169.254.169.253`. **Private hosted zones** answer only inside.
 
 Read a flow log:
@@ -245,17 +251,21 @@ resource "aws_security_group" "web" {
 
 A `resource` has a type and a name, by which the others refer to it (`aws_vpc.shop.id`). First the network, then a subnet in one zone, the door, a route table with a default route to the door, **the connection of table and subnet** (often forgotten), and a security group: 443 in, everything out (`-1` = every protocol). `terraform plan` shows what would change, `terraform apply` does it. More on [automation](/networking/40-automation/).
 
+`enable_dns_hostnames`: machines with a public address also get a public DNS name. `from_port` and `to_port`: first and last port of a range. 0 together with protocol `-1` means all.
+
 ### What it costs
 
 Traffic **in** is usually free. **Out to the internet, between regions and between zones costs money.** NAT gateways cost per hour and per GB. Public IPv4 addresses cost, too. A chatty application over three zones can have a surprising bill.
+
+
 
 ## Worked example
 
 **Problem:** "My new web server in the cloud cannot be reached. The browser waits and waits."
 
 1. **Waits** (timeout), not "refused": something drops, or there is no way.
-2. **Address:** `curl -4 https://checkip.amazonaws.com` on the machine shows 203.0.113.80. In the browser stands `10.20.0.15`? No, the public one. Good.
-3. **Route table of the subnet:** only `local`. The default route to the IGW is missing. Terraform had the table, but the association was forgotten, so the subnet uses the main table of the VPC.
+2. **Address:** the web page of the provider (console) shows the public address 203.0.113.80 for this machine. In the browser stands `10.20.0.15`? No, the public one. Good.
+3. **Route table of the subnet:** only `local`. The default route to the IGW is missing. Terraform had the table, but the association was forgotten, so the subnet uses the main table of the VPC. (A quick test on the machine: `curl -m 3 https://checkip.amazonaws.com`. It normally prints your public address. Here it also waits in vain: the machine cannot get out either.)
 4. After the repair: still timeout. **Flow log:** `... 443 6 ... REJECT`. The security group allows only 80.
 5. Now: "connection refused". **Progress!** The packet arrives, but nobody listens. `ss -tln`: nginx listens only on 80. The certificate had been missing.
 6. Order to remember: **address, route, group, ACL, own firewall, program.**
@@ -267,10 +277,57 @@ Without an account, you can build the logic of a VPC with the tools of this modu
 1. `sudo ./30-firewalls-and-acls/setup.sh`
 2. Say what each part is in the cloud: `fw` (IGW, NAT gateway and router together), `dmz` (public subnet), `inside` (private subnet), `203.0.113.50` (Elastic IP).
 3. **Private subnet without a NAT gateway:** `on fw nft flush table ip nat`. Now `on pc curl -m 2 http://203.0.113.1/` fails. Why does the packet go out, but no answer comes?
+
+   <details>
+   <summary>Answer</summary>
+
+   Without the translation, the sender stays 10.1.0.10. The question arrives, but the internet knows no way back to a private address.
+
+   </details>
+
 4. **Take away the route:** `on fw nft -f /run/netlab/rules.nft`, then `on web ip route del default`. What does `on internet curl -m 2 http://203.0.113.50/` say? This is the case of the worked example.
+
+   <details>
+   <summary>Answer</summary>
+
+   It waits and ends with a timeout. The request reaches web, but web has no route for the answer.
+
+   </details>
+
 5. `sudo ./30-firewalls-and-acls/teardown.sh`
 
-With an account: build the Terraform file above, look at it in the console, and at the end **`terraform destroy`**. Set a budget alarm before.
+**With an account:** this costs nothing or some cents if you delete it at once. First set a budget alarm.
+
+1. Install Terraform (or OpenTofu, then the command is `tofu`) by the instructions on its web page.
+2. Give it access: install the AWS command line and run `aws configure` with an access key of a **test** user. Never write keys into the file.
+3. Make an empty folder, and in it a file `main.tf`. At its top:
+
+   ```hcl
+   terraform {
+     required_providers {
+       aws = { source = "hashicorp/aws" }
+     }
+   }
+
+   provider "aws" {
+     region = "eu-central-1"
+   }
+   ```
+
+   It says: we need the plugin for AWS, and work in Frankfurt. Below it, the resources from above.
+4. In this folder:
+
+   ```bash
+   terraform init
+   terraform plan
+   terraform apply
+   terraform destroy
+   ```
+
+   `init` loads the plugin. `plan` only shows: "6 to add". `apply` shows it again and builds after your `yes`. `destroy` removes everything.
+5. Before `destroy`, look in the console under *VPC*: the subnet, its route table (is the IGW in it?), and *Subnet associations*. Delete the block `aws_route_table_association`, run `plan` and `apply`, and look again: the subnet has fallen back to the main table. That is the fault of the worked example.
+
+(The part with an account: not run by us.)
 
 ## Exercises
 
@@ -290,7 +347,7 @@ With an account: build the Terraform file above, look at it in the console, and 
 
 7. VPC A is connected with B, and B with C. From A to C nothing works. Why?
 8. A private machine cannot load updates. What are the four points that you check?
-9. You add a network ACL rule "allow 443 in", and the web page does not work. Why?
+9. You make a **new** network ACL with one rule, "allow 443 in", and join it to the subnet. The web page does not work. Why?
 
 **Design**
 

@@ -47,7 +47,7 @@ flowchart TD
 
 ### Copper: twisted pair
 
-The normal network cable has eight thin wires, twisted in four pairs. Why twisted? A motor or a lamp next to the cable disturbs the signal. Each bit is sent as a **difference** between the two wires of a pair. The disturbance hits both wires equally, so the difference stays the same. The better the twist, the higher the possible speed.
+The normal network cable has eight thin wires, twisted in four pairs. Why twisted? A motor or a lamp next to the cable disturbs the signal. Each bit is sent as a **difference** between the two wires of a pair. Because they are twisted, both wires pick up the **same** disturbance, so the difference stays the same. The four pairs are also twisted with **different** lengths of twist, so that two neighbouring pairs never lie in step. This reduces the crosstalk between them. The better the twist, the higher the possible speed.
 
 | Category | Highest speed | Distance | Remark |
 | --- | --- | --- | --- |
@@ -66,8 +66,9 @@ The normal network cable has eight thin wires, twisted in four pairs. Why twiste
 | **STP**, FTP | Shielded, with metal foil or mesh. For places with strong disturbance: factories, lifts, next to power cables. The shield must be earthed |
 | **Plenum** | The jacket gives little and less poisonous smoke in a fire. Required in the space above ceilings and under floors where air for the building flows. Normal cable (PVC, "non-plenum") is forbidden there in many countries |
 | **Direct burial** | With a jacket against water, for the ground outside |
-| **Solid / stranded** | One thick wire per core, for the wall. Many thin ones, flexible, for patch cables |
+| **Solid / stranded** | Solid: one thick wire per core. Less loss, so for long fixed cables in the wall. Stranded: many thin ones, flexible, but more loss, so only for short patch cables |
 | **Crosstalk** | One pair disturbs its neighbour. Typical cause: too much of the twist was opened at the plug |
+| **Alien crosstalk** | Two neighbouring *cables* disturb each other. It limits 10 Gbit/s over copper. Cat 6A keeps more distance or has a shield, and bundles should not be tied too tightly |
 
 ### The plug: RJ45, T568A and T568B
 
@@ -90,13 +91,23 @@ Only orange and green are exchanged. It does not matter which one you use, but *
 
 - Same order at both ends: a **straight-through** cable. The normal one.
 - A at one end and B at the other: a **crossover** cable. It connects the sending pins of one side with the receiving pins of the other. In the past, you needed it between two equal devices (switch to switch, PC to PC). Today, the ports do this themselves: **Auto-MDI-X**. With 1 Gbit/s it is part of the standard.
+
+  Which devices are "equal"? It depends on the pins on which they send:
+
+  | Sends on pins 1 and 2 | Sends on pins 3 and 6 |
+  | --- | --- |
+  | PC, server, router, access point | Switch, hub |
+
+  Two devices from the **same** column needed a **crossover** cable (PC to PC, switch to switch, router to router, and also PC to router). From **different** columns: a **straight-through** cable (PC to switch, router to switch).
 - **Rollover** cable: pins in reverse order (1 to 8). It is no network cable, but the **console cable** for the first setup of a switch or router. Newer devices have a USB console.
 
-10 and 100 Mbit/s use only the pairs on pins 1-2 and 3-6. **1 Gbit/s needs all four pairs.** So a cable with one broken wire on pins 4, 5, 7 or 8 still works, but only with 100 Mbit/s. This explains many "slow" computers.
+10 and 100 Mbit/s use only the pairs on pins 1-2 and 3-6. **1 Gbit/s needs all four pairs.** So a cable with one broken wire on pins 4, 5, 7 or 8 still works, but only with 100 Mbit/s. This explains many "slow" computers. With 1 Gbit/s, each pair even sends in both directions at the same time.
+
+**A nasty fault: the split pair.** All pins are connected one to one, but the pins 3 and 6 use wires from two *different* twisted pairs. A simple tester says "good", because the current flows. But the twist does not help, so there is much crosstalk. Only a **certifier** finds it. Follow the colours of T568A or B, and it does not happen.
 
 ### Names of Ethernet standards
 
-They look difficult, but they are built like this: `1000BASE-T` = speed in Mbit/s, "base band", and the medium.
+They look difficult, but they are built like this: `1000BASE-T` = speed in Mbit/s, "base band", and the medium. ("Base band" means that the signal uses the whole cable for itself. A `G` after the number means Gbit/s.)
 
 | Name | IEEE | Speed | Medium |
 | --- | --- | --- | --- |
@@ -104,9 +115,10 @@ They look difficult, but they are built like this: `1000BASE-T` = speed in Mbit/
 | 100BASE-TX | 802.3u | 100 Mbit/s, "Fast Ethernet" | Copper, 2 pairs |
 | 1000BASE-T | 802.3ab | 1 Gbit/s | Copper, 4 pairs |
 | 1000BASE-SX / LX | 802.3z | 1 Gbit/s | Fibre: short / long |
-| 2.5G / 5GBASE-T | 802.3bz | 2.5 and 5 Gbit/s | Copper from Cat 5e / Cat 6. Made for Wi-Fi access points |
+| 2.5G / 5GBASE-T | 802.3bz | 2.5 and 5 Gbit/s | Copper from Cat 5e / Cat 6. Made for Wi-Fi access points. Such ports take the highest speed that the cable allows, and fall back to 2.5 or 1 Gbit/s on a bad one |
 | 10GBASE-T | 802.3an | 10 Gbit/s | Copper Cat 6a |
-| 10GBASE-SR / LR | 802.3ae | 10 Gbit/s | Fibre: short range / long range |
+| 10GBASE-SR / LR | 802.3ae | 10 Gbit/s | Fibre: **SR** = short range, multimode, 850 nm, 300 to 400 m. **LR** = long range, single-mode, 1310 nm, 10 km |
+| 10GBASE-ER | 802.3ae | 10 Gbit/s | Extended range: single-mode, 1550 nm, 40 km |
 | 25, 40, 100, 400G | several | | Mostly fibre, several lanes in parallel |
 
 `T` is twisted pair. `S` is short, and `L` is long.
@@ -117,9 +129,9 @@ A fibre is a glass thread, thinner than a hair in its core. A laser or a lamp se
 
 | Better | Worse |
 | --- | --- |
-| Kilometres instead of 100 metres | Breaks when it is bent too sharply |
+| Kilometres instead of 100 metres | Breaks when it is bent too sharply. Even without a break, light leaks out in a tight bend, and the signal gets weaker |
 | Much more speed | More expensive devices, special tools |
-| No electric disturbance, no lightning, safe between buildings | Dust on the plug stops the light |
+| No electric disturbance, no lightning, safe between buildings. (Two buildings can have a different electric ground. Then a current flows through a copper cable) | Dust on the plug stops the light |
 | Hard to listen to secretly | No power for a phone through it |
 
 There are two kinds, and **they do not fit together**:
@@ -133,11 +145,15 @@ There are two kinds, and **they do not fit together**:
 | Class | OM1, OM2 (orange), **OM3, OM4** (aqua), OM5 (lime green) | OS1, **OS2** (yellow) |
 | Where | Inside one building or data centre | Between buildings and cities |
 
-**In plain words:** multimode is a wide corridor. Many people walk through it at the same time and bump into the walls, so they arrive a bit one after the other. After some hundred metres, the groups mix. Single-mode is a corridor so narrow that everybody must walk straight in one line.
+**nm** is the **wavelength**, the "colour" of the light, in nanometres (millionths of a millimetre). These colours are invisible, and a receiver is made for one of them. The colour of the *jacket* is only a habit: read the printing on the cable (OM or OS class) to be sure.
+
+**In plain words:** multimode is a wide corridor. Many people walk through it at the same time and bump into the walls, so they arrive a bit one after the other. After some hundred metres, the groups mix. Single-mode is a corridor so narrow that everybody must walk straight in one line. This is called **modal dispersion**. Faster bits are shorter, so their groups mix after a shorter way: the higher the speed, the shorter multimode can be.
 
 10 Gbit/s reaches about 300 m with OM3 and 400 m with OM4.
 
 Most fibre links use **two** fibres: one to send (TX) and one to receive (RX). They must be crossed: TX of one side to RX of the other. If there is no light, exchange the two plugs first. This is the most frequent mistake.
+
+There are also modules for **one** fibre (**BiDi**, bidirectional): they send and receive with two different colours, and save half of the fibres. You need a matching **pair**: one sends with 1310 and receives 1490 nm, the other the opposite.
 
 | Connector | Looks like | Where |
 | --- | --- | --- |
@@ -146,13 +162,31 @@ Most fibre links use **two** fibres: one to send (TX) and one to receive (RX). T
 | **ST** | Round, turn like a lamp | Old installations |
 | **MPO / MTP** | Wide, with 8, 12 or more fibres | 40, 100 and 400 Gbit/s |
 
-The end of a plug is polished: **UPC** (blue, straight) or **APC** (green, at an angle). Never connect green with blue.
+The end of a plug is polished: **UPC** (blue, straight) or **APC** (green, at an angle). Never connect green with blue. The angle is 8 degrees. If you mix them, an air gap remains: high loss, reflections, perhaps damage.
 
 **Signal level.** The power of the light is measured in **dBm**. 0 dBm is one milliwatt, and every 3 less is half of it. A typical receiver for 10 km works between about −1 and −14 dBm. −40 means "dark". Every plug costs about 0.3 to 0.5 dB, and every kilometre of single-mode about 0.2 to 0.4 dB. **Clean before you connect**, also a new cable.
 
+**dB or dBm?** dBm is a **level**: how strong the light is here. dB is a **loss** that you subtract. So you can calculate whether a line works:
+
+| Step | Value |
+| --- | --- |
+| The module sends with at least | -3 dBm |
+| 10 km fibre, 0.4 dB each | -4 dB |
+| 2 plugs, 0.5 dB each | -1 dB |
+| 2 splices (welded places), 0.1 dB each | -0.2 dB |
+| **Arrives** | **-8.2 dBm** |
+| The receiver needs at least | -14 dBm |
+| **Reserve** | **5.8 dB**, good. Plan with at least 3 dB |
+
+The **power budget** of a pair of modules is the weakest sending power minus the sensitivity of the receiver: here -3 - (-14) = 11 dB. Everything on the way must cost less.
+
+**Too much light is a fault, too.** A module for 40 or 80 km over a short cable blinds the receiver and can destroy it. Use a module for short ways, or an **attenuator** that takes light away.
+
+**Cleaning, in this order:** look with a fibre microscope, clean, look again, connect. A grain of dust can be larger than the core (9 micrometres) and scratches both ends for ever.
+
 ### Coaxial cable and short copper
 
-- **Coaxial cable** has one thick wire in the centre and a shield around it. It brings TV and internet over the TV network into the house. Connectors: **F-type** (screwed, TV and cable modem), **BNC** (turned, cameras and old Ethernet).
+- **Coaxial cable**, from inside to outside: a **centre conductor** (one thick wire), an **insulator**, a **shield** of foil and braided wire, and the **jacket**. It brings TV and internet over the TV network into the house. The normal type for this is **RG-6**. The older, thinner **RG-59** is only for short video cables. Connectors: **F-type** (screwed, TV and cable modem), **BNC** (turned, cameras and old Ethernet).
 - **DAC** (direct attach copper): a short **twinaxial** cable with fixed SFP plugs at both ends, up to about 5 m (7 m at 10 Gbit/s). Cheap and fast, for the connection from server to switch in the same rack.
 - **AOC** (active optical cable): the same idea with fibre inside, up to about 100 m.
 
@@ -160,22 +194,37 @@ The end of a plug is polished: **UPC** (blue, straight) or **APC** (green, at an
 
 A switch for fibre has empty slots. You put a small module into it, the **transceiver** (transmitter and receiver). So the same switch can use copper, short or long fibre.
 
+If the device has no slot, or the way is longer than 100 metres, a **media converter** helps: a small box that changes copper Ethernet into fibre and back, on layer 1. You normally need two, one at each end.
+
 | Form | Speed |
 | --- | --- |
 | **SFP** | 1 Gbit/s |
 | **SFP+** | 10 Gbit/s |
 | **SFP28** | 25 Gbit/s |
 | **QSFP+** | 40 Gbit/s (Q is "quad", four lanes) |
-| **QSFP28** | 100 Gbit/s |
+| **QSFP28** | 100 Gbit/s, 4 lanes with 25 Gbit/s |
 | **QSFP-DD**, **OSFP** | 400 Gbit/s and more |
 
-Both ends need the same speed and the same wavelength, and both must fit the fibre: `SR` for multimode, `LR` for single-mode. SFP and SFP+ look the same, so read the label. Some makers accept only their own modules. Then the port stays off with a message such as `unsupported transceiver`, and Cisco puts it into the state `err-disabled`.
+**Lanes and breakout.** SFP, SFP+ and SFP28 have one lane. QSFP+ (40 Gbit/s) is 4 × 10, and QSFP28 is 4 × 25. So one large port can be **split** with a **breakout cable** into four ports with 10 or 25 Gbit/s, for example for four servers. The switch must support it and be configured for it. A module such as LR4 cannot be split: it puts its four lanes as four colours into one pair of fibres.
+
+Both ends need the same speed and the same wavelength, and both must fit the fibre: `SR` for multimode, `LR` for single-mode. SFP and SFP+ look the same, so read the label. Some makers accept only their own modules. Then the port stays off with a message such as `unsupported transceiver`, and Cisco puts it into the state `err-disabled`. (Cisco has the hidden command `service unsupported-transceiver` for foreign modules. The maker may then refuse support, so it is not for production.)
 
 **Fibre Channel** is not Ethernet. It is another network, for storage (SAN), with its own switches and its own modules that look like SFP.
 
 ### Power over Ethernet
 
-Phones, cameras and access points hang on walls and ceilings where no socket is. **PoE** sends the power through the network cable. The switch first asks electrically whether the device wants power, so a normal laptop is not damaged.
+Phones, cameras and access points hang on walls and ceilings where no socket is. **PoE** sends the power through the network cable. More advantages: no electrician for each device, one battery (UPS) at the switch keeps all phones alive, and you can restart a hanging camera from your desk by switching the power of its port off and on.
+
+The giver, the switch or injector, is called **PSE** (power sourcing equipment). The taker is the **PD** (powered device).
+
+**How it starts:**
+
+1. **Detect.** The switch looks for a certain electric resistance (25 kilohm). A normal laptop does not have it, so it gets no power and is not damaged.
+2. **Classify.** The device shows its class (0 to 8): how much power it needs.
+3. **Power on**, about 48 volts.
+4. Then both can agree on exact watts with **LLDP or CDP** ([page 10](/networking/10-network-devices/)). Without this, an access point may run with some of its radios off.
+
+**Passive PoE** of cheap devices skips all this: the power is always on, and can destroy a device that is not made for it.
 
 | Standard | Name | Power at the switch | Arrives at the device | For |
 | --- | --- | --- | --- | --- |
@@ -184,16 +233,48 @@ Phones, cameras and access points hang on walls and ceilings where no socket is.
 | **802.3bt** | PoE++, type 3 | 60 W | 51 W | Fast access points, screens |
 | **802.3bt** | type 4 | 90 W (up to 100) | 71.3 W | Laptops, large displays |
 
-The rest becomes heat in the cable.
+The rest becomes heat in the cable, because copper has a resistance. The longer or thinner the wire, the more is lost. The standard calculates with 100 metres. So use thick copper (23 AWG, a *smaller* number is thicker) and no large tight bundles. Cables of **copper-clad aluminium** (CCA) are cheap, have more resistance and do not meet the standards.
+
+Data and power use the same wires without disturbing each other: the power is equal on both wires of a pair, and data is the *difference* between them. **Mode A** uses the pairs with data (1-2 and 3-6), **Mode B** the other two, and 802.3bt all four.
 
 **The power budget.** A switch with 24 PoE+ ports often cannot give 30 W to all of them. Its power supply may have only 370 W. Calculate: 370 ÷ 30 = 12 access points. The 13th stays dark, although its port is fine. On Cisco, `show power inline` shows the budget, what is used, and each port.
+
+**On Cisco devices** (from the documentation of Cisco, not run by us):
+
+| Command at the interface | Effect |
+| --- | --- |
+| `power inline auto` | Normal setting: give power if the device asks |
+| `power inline auto max 15400` | The same, but at most 15.4 W (the number is in milliwatts) |
+| `power inline static` | Reserve the power **before** a device is connected, for important ports |
+| `power inline never` | No power here |
+
+`show power inline`, typical form with example values:
+
+```text
+Available:370.0(w)  Used:360.0(w)  Remaining:10.0(w)
+
+Interface Admin  Oper       Power   Device              Class Max
+                            (Watts)
+--------- ------ ---------- ------- ------------------- ----- ----
+Gi1/0/1   auto   on         30.0    AIR-AP              4     30.0
+Gi1/0/2   auto   off        0.0     n/a                 n/a   30.0
+Gi1/0/3   off    off        0.0     n/a                 n/a   30.0
+Gi1/0/13  auto   power-deny 0.0     Ieee PD             4     30.0
+```
+
+- First line: what the power supply has for PoE, what is used, what is left.
+- **Admin**: what you configured (`auto`, `static`, `off`). **Oper**: what is really happening.
+- `on`: the device has power. `off`: no device that asks for power.
+- **`power-deny`**: the device asked, but the budget is empty. 10 W are left, it needs 30.
+- `faulty`: something is wrong with the device or cable. `err-disabled`: the port was switched off because of an error.
+- **Power**: what is reserved now. **Class**: 0 to 8. **Max**: the most that this port gives.
 
 If the switch has no PoE, a **PoE injector** between switch and device adds the power.
 
 ### Speed, duplex and auto-negotiation
 
-- **Half duplex:** only one side sends at a time. If both start together, the signals mix. This is a **collision**. Both wait a random time and try again. The method is called CSMA/CD.
-- **Full duplex:** both send at the same time, on different pairs. **There are no collisions.** This is normal with switches, and 1 Gbit/s practically always uses it.
+- **Half duplex:** only one side sends at a time. The method is called **CSMA/CD** (carrier sense multiple access with collision detection): listen whether the cable is free, send, notice if another signal mixes with yours (a **collision**), stop, wait a random time, try again. Wi-Fi uses a relative of it, **CSMA/CA** ([page 08](/networking/08-wifi/)).
+- **Full duplex:** both send at the same time. With 10 and 100 Mbit/s they use different pairs, and from 1 Gbit/s on, all four pairs work in both directions at once. **There are no collisions.** This is normal with switches, and 1 Gbit/s practically always uses it.
 
 When you plug in a cable, both sides tell each other what they can do, and choose the best common way: **auto-negotiation**. Leave it on, on both sides.
 
@@ -203,7 +284,17 @@ When you plug in a cable, both sides tell each other what they can do, and choos
 - The half side counts **collisions** and **late collisions**. The full side counts **CRC errors** and **runts** (frames that are too short).
 - Ping looks nearly normal, but large transfers are terribly slow.
 
-The rule: **both automatic, or both fixed to the same values.** Never mix.
+The rule: **both automatic, or both fixed to the same values.** Never mix. With 1 Gbit/s over copper, auto-negotiation is a **required** part of the standard: both sides use it also to agree on who gives the clock. So fix values only for old devices with 10 or 100 Mbit/s. Fibre with 1 Gbit/s negotiates too: if only one end has `speed nonegotiate`, one side comes up and the other stays down.
+
+**On Cisco devices** (not run by us):
+
+```text
+interface GigabitEthernet1/0/5
+ speed 100
+ duplex full
+```
+
+Back to automatic: `speed auto` and `duplex auto`. `show interfaces status` then shows `a-full` and `a-1000`; the `a-` means "negotiated". A mismatch looks like this: one switch shows `full` and `100`, the other `a-half` and `a-100`. With CDP, Cisco also writes `%CDP-4-DUPLEX_MISMATCH` into the log.
 
 ### Read the port on Linux
 
@@ -249,6 +340,7 @@ Settings for enp0s3:
 | `Supported ports: [ TP ]` | Twisted pair. Fibre would be `FIBRE` |
 | `Supported link modes` | What the card can do |
 | `Supported pause frame use` | Can it ask the other side to wait for a moment (flow control)? |
+| `Symmetric Receive-only` | Symmetric: both sides may ask for a pause. Receive-only: this card obeys such a request, but does not send one |
 | `Supports auto-negotiation` | Can it negotiate? |
 | `Supported FEC modes` | Error correction for very fast ports, from 25 Gbit/s |
 | `Advertised ...` | What the card offers to the other side. If a speed is missing here, it is never used |
@@ -302,7 +394,10 @@ This is the typical form of `show interfaces` (shortened, values as an example):
 
 ```text
 GigabitEthernet1/0/5 is up, line protocol is up (connected)
+  MTU 1500 bytes, BW 1000000 Kbit/sec, DLY 10 usec,
+     reliability 255/255, txload 12/255, rxload 1/255
   Full-duplex, 1000Mb/s, media type is 10/100/1000BaseTX
+  Input queue: 0/2000/0/0 (size/max/drops/flushes); Total output drops: 87
   5 minute input rate 2000 bits/sec, 3 packets/sec
      0 runts, 0 giants, 0 throttles
      1532 input errors, 1532 CRC, 0 frame, 0 overrun, 0 ignored
@@ -317,9 +412,15 @@ GigabitEthernet1/0/5 is up, line protocol is up (connected)
 | **Giants** | Frames that are too long | The other side sends jumbo frames, see [MTU](/networking/19-tcp-performance/) |
 | **Input errors** | The sum of all receiving errors | |
 | **Collisions** | Normal only with half duplex | |
-| **Late collision** | A collision after the first 64 bytes. **Never normal** | Duplex mismatch, cable too long |
+| **Late collision** | A collision after the first 64 bytes. **Never normal** | Duplex mismatch, cable too long. (In a correct network, after 64 bytes every station has heard the frame and waits) |
 | **Output drops** | No more room to wait: too much traffic for this port | A bottleneck, not a cable |
 | **Interface resets** | How often the port started again | A loose cable |
+| `frame` | The frame has a wrong checksum **and** a length that is not a whole number of bytes. Same causes as CRC |
+| `overrun` | The hardware of the port received faster than it could store |
+| `ignored` | No free memory in the port |
+| `throttles` | The device had to stop the port because the processor was overloaded |
+| `output errors` | The sum of errors while sending |
+| `deferred` | Had to wait before sending because the cable was busy. Only with half duplex |
 
 The first line has two parts: `is up` is layer 1, and `line protocol is up` is layer 2.
 
@@ -333,7 +434,50 @@ The first line has two parts: `is up` is layer 1, and `line protocol is up` is l
 
 `show interfaces status` is the short form for all ports: name, status, VLAN, duplex, speed. `a-full` and `a-1000` mean "negotiated automatically".
 
-**Port flapping** means that a port goes up and down again and again. It is nearly always a loose plug, a bad cable or module, or too little PoE.
+**Port flapping** means that a port goes up and down again and again. It is nearly always a loose plug, a bad cable or module, or too little PoE. It does not only disturb this one user: spanning tree reacts, switches forget addresses and flood, routers calculate their ways again, and the log fills.
+
+**The values at the top:**
+
+| Value | Meaning |
+| --- | --- |
+| `MTU` | The largest packet |
+| `BW` | Bandwidth in kbit/s. **Only a number for calculations**, for example the cost of OSPF. It does not limit the port |
+| `DLY` | Delay in microseconds, also only a number for calculations (EIGRP) |
+| `reliability 255/255` | Parts of 255. 255 = no errors on the line |
+| `txload`, `rxload` | Load for sending and receiving, in parts of 255. 12/255 is 5%. 242/255 is **95%**: full |
+| `5 minute input rate` | The average of the last five minutes |
+| `Input queue ... drops` | Packets for the **processor** of the device came faster than it could take them. A new cable does not help: look at `show processes cpu sorted`. In `97%/22%`, the second number is the part caused by packets (interrupts) |
+| `Total output drops` | The waiting line for sending was full |
+
+**Drops at a low average?** The average over five minutes hides **microbursts**: two ports send into a third one for some milliseconds at full speed, and its short waiting line overflows.
+
+**`clear counters`** (or with the name of one interface) sets the numbers to zero. The traffic is not disturbed. So you see after ten minutes whether errors are **new**.
+
+**`show interfaces status`**, typical form with example values:
+
+```text
+Port      Name       Status       Vlan  Duplex  Speed Type
+Gi1/0/1   PC-Anna    connected    10    a-full a-1000 10/100/1000BaseTX
+Gi1/0/2              notconnect   1       auto   auto 10/100/1000BaseTX
+Gi1/0/3   Printer    err-disabled 10      auto   auto 10/100/1000BaseTX
+Gi1/0/24  to-sw2     connected    trunk a-full a-1000 10/100/1000BaseTX
+```
+
+`Name` is the description that you gave. `connected`: a device is there. `notconnect`: no signal. `disabled`: switched off with `shutdown`. `Vlan` is the number of the separate network ([page 11](/networking/11-vlans/)), or `trunk` for a line with several. `show interfaces counters errors` shows the error counters of all ports in one table.
+
+**Light level of a fibre:** `show interfaces transceiver detail`, typical form:
+
+```text
+           Optical            High Alarm  High Warn  Low Warn   Low Alarm
+           Receive Power      Threshold   Threshold  Threshold  Threshold
+Port       (dBm)              (dBm)       (dBm)      (dBm)      (dBm)
+---------  -----------------  ----------  ---------  ---------  ---------
+Te1/1/1     -19.4 --            2.5         0.5       -14.4      -18.4
+```
+
+The receiver gets -19.4 dBm. This is below the warning (-14.4) and even below the alarm (-18.4), marked with `--`. Too little light arrives: dirty plug, bad bend, too long. Next, look at the **sending** power at the *other* end: if that is good, the fault is in the cable. `show inventory` lists which modules are plugged in.
+
+**Test a copper cable from the switch:** `test cable-diagnostics tdr interface gi1/0/8`, then after some seconds `show cable-diagnostics tdr interface gi1/0/8`. It shows for each pair the length and `Normal`, `Open` or `Short`. The link can be interrupted for a moment.
 
 ### Tools
 
@@ -341,7 +485,7 @@ The first line has two parts: `is up` is layer 1, and `line protocol is up` is l
 | --- | --- |
 | **Cable stripper** | Removes the jacket |
 | **Crimper** | Presses an RJ45 plug onto the cable |
-| **Punch-down tool** | Presses the wires into a patch panel or a wall socket |
+| **Punch-down tool** | Presses the wires into a patch panel or a wall socket. The strips into which the wires are pressed are **punch-down blocks**: type **110** for networks, type **66** in old telephone systems |
 | **Cable tester** | Checks all eight wires: connected, in the right order, no short. Better ones (certifiers) measure whether Cat 6a is reached |
 | **Toner and probe** | Puts a tone on a cable. The probe beeps next to the same cable at the other end of the building |
 | **Loopback plug** | Connects sending with receiving of the same port, to test the port alone |
@@ -349,6 +493,8 @@ The first line has two parts: `is up` is layer 1, and `line protocol is up` is l
 | **Visual fault locator** | A red laser. It shines out where the fibre is broken |
 | **Power meter** | Measures the light level in dBm |
 | **Network tap** | A box in the cable that copies all traffic for a capture |
+
+**Read the curve of an OTDR:** the slope is the loss of the fibre per kilometre. A small step down without a peak is a splice or a tight bend. A peak with a step is a plug. A large peak, and then only noise: the end, or a break.
 
 In the building, cables from the rooms end on a **patch panel** in a cabinet. A short **patch cable** leads from there to the switch. So you can change a connection without touching the cable in the wall. Label both ends.
 
@@ -388,8 +534,10 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`:
    on pc1 ping -q -i 0.2 -c 50 10.5.0.2
    ```
 
+   A **qdisc** (queueing discipline) is the rule for how packets wait and leave a card. `root` is the place for the main rule. `netem` is a rule that disturbs on purpose.
+
    (`-q` shows only the summary, and `-i 0.2` sends five per second.) Expected: a loss of about 10%, and all other times normal. The receiver throws a packet away when its checksum is wrong. It does not tell anybody.
-5. See what the receiver counted: `on pc2 nstat -az IcmpInCsumErrors` (`-a` shows the value since the start, `-z` also when it is 0). "Csum" is checksum.
+5. See what the receiver counted: `on pc2 nstat -az IcmpInCsumErrors` (`-a` shows the value since the start, `-z` also when it is 0). "Csum" is checksum. The output has a header line and then, for example, `IcmpInCsumErrors  2  0.0`: name, value, and the rate per second. The value can be lower than the number of lost pings: it counts only damage in the ICMP part. Damage in the Ethernet or IP header is not counted here.
 6. `on pc1 tc qdisc del dev eth0 root` repairs the cable.
 7. `sudo ./05-cables-and-ports/teardown.sh`
 

@@ -59,6 +59,8 @@ flowchart LR
 | **Jitter** | How different the delays are | Under **30 ms** |
 | **Loss** | How many are missing | Under **1 %** |
 
+The phone has a remedy against jitter: the **jitter buffer**. It collects packets for a moment and plays them evenly. This hides small differences, but adds delay, and a packet that comes too late is lost.
+
 | Traffic | Bandwidth | Delay, jitter | Loss |
 | --- | --- | --- | --- |
 | **Voice** | Little, constant | **Very sensitive** | Sensitive |
@@ -70,7 +72,7 @@ flowchart LR
 
 1. **Classify:** what is it? (Port, address, application.)
 2. **Mark:** write it on the packet, as early as possible, so that the others need not guess again.
-3. **Treat:** where there is a jam: which queue, how much, what is dropped?
+3. **Treat:** where there is a jam: which queue, how much, what is dropped? What **one** device does with a packet because of its mark is called **PHB** (per-hop behaviour). Per hop, because each router decides **for itself**. The mark is only a wish. The next company may ignore or overwrite it.
 
 ### Marking: DSCP
 
@@ -88,11 +90,11 @@ In the IP header, there are 6 bits for the class: **DSCP**, values 0 to 63.
 
 **AFxy:** x = class (4 is best), y = how early it is dropped (3 first). Value = 8x + 2y. AF41 = 8·4 + 2·1 = 34.
 
-At layer 2, there are 3 bits in the VLAN tag: **CoS** (802.1p), 0 to 7, voice 5. In wireless: **WMM** with four classes.
+At layer 2, there are 3 bits in the VLAN tag: **CoS** (802.1p), 0 to 7, voice 5. In wireless: **WMM** with four classes. From best to worst: **voice, video, best effort, background**. The access point chooses the class from the DSCP mark. If this translation is wrong, voice flies as normal data.
 
 In tcpdump you see the whole old byte `tos`. EF = 46 shifted by two bits = `0xb8`.
 
-**Trust boundary:** any pc can write "I am voice". So the first switch decides whom it believes: the IP phone yes, the pc behind it no. Everything else is set to 0. **The internet does not care about your marks.** QoS works only in your own network and with contracts.
+**Trust boundary:** any pc can write "I am voice". So the first switch decides whom it believes: the IP phone yes, the pc behind it no. Everything else is set to 0. **The internet does not care about your marks.** QoS works only in your own network and with contracts. Why the phone? The company manages it, and the switch recognizes it by CDP or LLDP. On his own pc, a user can write any mark.
 
 ### The queue
 
@@ -103,10 +105,12 @@ When more comes in than goes out, the packets wait. What then?
 | **FIFO** | One queue. Who comes first goes first. The default |
 | **Priority queue** | A fast lane that always goes first. **With a limit**, otherwise the others starve |
 | **WFQ, CBWFQ** | Several queues, each gets its share |
-| **LLQ** (low latency queuing) | CBWFQ **plus** one priority queue with a limit. The standard for voice |
+| **LLQ** (low latency queuing) | CBWFQ **plus** one priority queue with a limit. The standard for voice. During a jam, everything above the limit is **dropped**. Without a jam, it may pass |
 | **fq_codel, CAKE** | Every connection gets an own small queue, and long waiting is punished. No configuration. The default on Linux |
 
-What if the queue is full? **Tail drop:** everything new is thrown away. **WRED:** start to drop a few before it is full, so that TCP slows down in time.
+What if the queue is full? **Tail drop:** everything new is thrown away. **WRED:** start to drop a few before it is full, so that TCP slows down in time. Why is that better? When a full queue drops from **everybody** at the same moment, all TCP connections slow down together and then speed up together (**global synchronization**): the line swings between full and half empty. WRED takes a few at random, those with the lower mark first.
+
+**Say it instead of dropping: ECN.** The router sets a mark in the IP header ("jam here", CE). The receiver tells the sender (TCP flag ECE), the sender slows down and confirms (CWR). Nothing is lost. Both ends must agree on it when they connect, and the router must support it.
 
 **Shaping or policing?**
 
@@ -116,6 +120,10 @@ What if the queue is full? **Tail drop:** everything new is thrown away. **WRED:
 | Effect | Smooth, more delay | Hard edge, TCP jumps |
 | Direction | Out | In and out |
 | Typical | You, towards the provider | The provider, towards you |
+
+**A policer with three colours:** up to the agreed speed (**CIR**): green, goes through. Up to the peak (**PIR**): yellow, goes through with a lower mark, for example AF32 in place of AF31, and is dropped first in the next jam. Above that: red, dropped.
+
+**How does a shaper make 10 Mbit/s on a port with 100?** It cannot send slower, only **in portions**: 0.4 ms at full speed, then 3.6 ms silence. One portion is called **Bc**, one round **Tc**: Tc = Bc / CIR, here 40,000 bits / 10,000,000 = 4 ms. Smaller portions are better for voice, because it waits shorter.
 
 If you have a contract for 50 Mbit/s on a 1 Gbit/s port, **shape yourself to 48**. Otherwise the provider drops, and he does not know which packets are voice. This is the most important practical rule: **the jam must be where you have your queue.**
 
@@ -129,7 +137,7 @@ $ ping -c 10 -i 0.2 10.2.0.10
 rtt min/avg/max/mdev = 196.573/245.025/282.674/28.332 ms, pipe 2
 ```
 
-`-c 10` = ten times, `-i 0.2` = every 0.2 seconds. Smallest, average, biggest value and spread. 245 ms: a call is no longer possible.
+`-c 10` = ten times, `-i 0.2` = every 0.2 seconds. Smallest, average, biggest value and spread. 245 ms: a call is no longer possible. `pipe 2`: at times two pings were on the way together, because the answer takes longer than the pause. (In our lab, the phone marks **its ping as voice**, see below. So the ping shows what a voice packet experiences.)
 
 The queue on r1 shows why:
 
@@ -145,7 +153,7 @@ qdisc tbf 8006: root refcnt 4 rate 10Mbit burst 15Kb lat 295ms
 | `qdisc tbf 8006: root` | Queuing discipline: **token bucket filter**, a simple shaper; its number; it is the first at the interface. `refcnt` is internal |
 | `rate 10Mbit burst 15Kb lat 295ms` | Speed, how much at once, longest waiting time |
 | `Sent ... dropped 3, overlimits 3980` | Sent, dropped, how often it had to wait |
-| **`backlog 351248b`** | **Now waiting: 351 KB.** At 10 Mbit/s, this is 280 ms |
+| **`backlog 351248b`** | **Now waiting: 351 KB** in 70 packets (`70p`; big blocks, because the card cuts them only later, [offload](/networking/19-tcp-performance/)). `requeues`: how often one had to be put back. At 10 Mbit/s, this is 280 ms |
 
 Now with two classes (the script `qos.sh`):
 
@@ -179,7 +187,16 @@ tc filter add dev wan parent 1: protocol ip prio 1 u32 match ip dsfield 0xb8 0xf
 | 5, 6 | Queues: short and simple for voice, fair for the rest |
 | 7 | Filter: DSCP field equals `0xb8` (EF)? To class 10. `0xfc` = look only at the first 6 bits |
 
-And the packets are marked by the phone (or the router) with nftables: `udp dport 5004 ip dscp set ef`.
+The words: `parent` = where it hangs in the tree, `handle` or `classid` = its own number, `protocol ip` = only IPv4, `u32` = the kind of filter that compares bits in the header, `flowid 1:10` = to this class.
+
+And the packets are marked by the phone (or the router) with nftables. The two rules in our lab:
+
+```text
+udp dport 5004 ip dscp set ef
+icmp type echo-request ip dscp set ef
+```
+
+The first one marks the voice. The second one marks the ping of the phone, only so that we can **measure**.
 
 ```console
 $ tc -s class show dev wan
@@ -189,7 +206,7 @@ class htb 1:10 parent 1:1 leaf 10: prio 0 rate 1Mbit ceil 2Mbit burst 1600b cbur
  lended: 10 borrowed: 0 giants: 0
 ```
 
-Ten packets (our ping) in the voice class, nothing waits. `lended`: sent from its own share, `borrowed`: with borrowed one, `giants`: too big.
+Ten packets (our ping) in the voice class, nothing waits. `lended`: sent from its own share, `borrowed`: with borrowed one, `giants`: too big. `leaf 10:` = the queue that hangs in this class. `burst` and `cburst` = how many bytes may go out at once, at the speed of `rate` and of `ceil`.
 
 For a normal line at home, one line is often enough: `tc qdisc replace dev eth0 root cake bandwidth 48mbit`.
 
@@ -213,9 +230,21 @@ interface GigabitEthernet0/0
  service-policy output SHAPE-48M
 ```
 
-1. **class-map:** what belongs to it? 2. **policy-map:** what happens? `priority` = LLQ with a limit of 10 %. 3. **service-policy:** where? Here, a shaper contains the other policy.
+| Line | Meaning |
+| --- | --- |
+| `class-map match-any VOICE` | A class with this name. `match-any`: **one** of the lines must fit. `match-all`: all of them |
+| `match dscp ef` | What belongs to it |
+| `policy-map WAN-OUT` | What happens with the classes? |
+| `priority percent 10` | LLQ: goes first, at most 10 % during a jam. `priority 5000` = the same as a fixed number in kbit/s |
+| `class class-default` | A fixed name: **everything else** |
+| `fair-queue` | Each conversation gets its own small queue |
+| `shape average 48000000` | Send at 48 Mbit/s (the number is in **bit/s**), the rest waits |
+| `service-policy WAN-OUT` | A policy inside another one: first shape everything, and inside this speed, voice goes first |
+| `service-policy output SHAPE-48M` | Bind it to the interface, outgoing |
 
-`show policy-map interface GigabitEthernet0/0`: per class packets, bytes, drops, queue. Other words: `bandwidth percent 30` (guaranteed), `police 10000000` (hard limit), `random-detect` (WRED), `set dscp ef` (mark). On switches with IP phones: `mls qos trust device cisco-phone` or `auto qos`.
+**What if there are too many calls?** Ten calls fit into the priority class, the eleventh is accepted, too. Then packets of **all eleven** are dropped, and all sound bad. So the phone system must **refuse** the eleventh: *call admission control* (CAC).
+
+`show policy-map interface GigabitEthernet0/0`: per class packets, bytes, drops, queue. Other words: `bandwidth percent 30` (guaranteed), `police 10000000` (hard limit), `random-detect` (WRED), `set dscp ef` (mark). On switches with IP phones: `auto qos voip cisco-phone` on the port, it makes everything at once. Or only `trust device cisco-phone` (Catalyst 9000; on very old switches `mls qos trust device cisco-phone`).
 
 ### Multicast
 
@@ -233,11 +262,19 @@ A television picture with 8 Mbit/s for 500 rooms: unicast 4 Gbit/s, multicast 8 
 | Range | For |
 | --- | --- |
 | `224.0.0.0/24` | Only this network, never routed: .1 all devices, .2 all routers, .5 and .6 OSPF, .18 VRRP, .251 mDNS |
-| `232.0.0.0/8` | SSM: with a fixed sender |
+| `232.0.0.0/8` | SSM (source-specific multicast): the receiver also names the **sender**. Nobody else can send into it, and no meeting point is needed |
 | `239.0.0.0/8` | Private, for your own use |
 | `ff00::/8` | IPv6 |
 
-**The MAC address** is calculated: `01:00:5e` plus the last 23 bits of the group. In the lab, 239.1.1.1 becomes:
+**The MAC address** is calculated: `01:00:5e` plus the last 23 bits of the group. The calculation:
+
+1. The first number (239) falls away.
+2. The second: **if it is 128 or more, take away 128.** (Only 23 bits fit, so the first bit is lost.)
+3. Write the last three as hexadecimal.
+
+239.129.1.1: 129 - 128 = 1, so `01:00:5e:01:01:01`. And 239.1.1.1 gives **the same**. 32 groups always share one MAC address. So don't choose two groups in one network that differ only there.
+
+In the lab, 239.1.1.1 becomes:
 
 ```console
 02:00:00:00:00:09 > 01:00:5e:01:01:01, ethertype IPv4 (0x0800), length 52: 10.1.0.10.34505 > 239.1.1.1.5000: UDP, length 10
@@ -252,6 +289,14 @@ $ ip maddr show dev eth0
 	inet  224.0.0.1
 ```
 
+(The first is the MAC address, the second our group, the third the group "all devices", where everybody is.)
+
+| Version | Can do |
+| --- | --- |
+| IGMPv1 | Only "I want this group". Leaving = silence, until the time is over |
+| **IGMPv2** | Plus **"I leave"**. The router then asks: "Does anybody else want it?" Only if nobody answers does it stop the stream |
+| **IGMPv3** | Plus "only from **this sender**". Needed for SSM. (IPv6: MLDv2) |
+
 **IGMP snooping:** a switch would send multicast out of all ports, like a broadcast. With snooping, it listens to the IGMP messages and sends only where somebody has joined:
 
 ```console
@@ -261,7 +306,14 @@ dev br0 port port3 grp 239.1.1.1 temp
 
 At bridge `br0`, only `port3` (tv1) gets this group. `temp` = learned, expires. Snooping needs somebody who asks regularly "does anybody still want it?": the **querier**, usually the router. **Without a querier, the entries expire after some minutes, and the picture stops.** A famous fault: "it always works for exactly four minutes."
 
-**PIM** is the routing for multicast: routers ask each other for groups. **Sparse mode** uses a meeting point (**RP**, rendezvous point), where sender and receiver find each other. Routers check with **RPF** (reverse path forwarding): does the packet come from the interface through which I would reach the **sender**? If not: drop, to avoid loops.
+**PIM** is the routing for multicast: routers ask each other for groups. Two kinds:
+
+- **Dense mode:** first send everywhere, then whoever does not want it says no (*prune*). Only for small networks.
+- **Sparse mode:** nobody gets anything who has not asked. How do sender and receiver find each other? At a meeting point, the **RP** (rendezvous point). First the stream goes over the RP (**shared tree**, written `(*, G)`: any sender, group G). As soon as the last router sees the address of the sender, it asks for the **direct** way (**shortest path tree**, `(S, G)`), and the RP is no longer needed for this stream.
+
+Routers check with **RPF** (reverse path forwarding): does the packet come from the interface through which I would reach the **sender**? If not: drop, to avoid loops. (At Cisco: `show ip rpf 10.1.0.10` shows the expected interface. `ip mroute 10.1.0.0 255.255.255.0 10.0.12.1` changes only this check, not the normal routing.)
+
+In our lab there is **no PIM**. We write the entry by hand with the program SMCRoute, like a static route:
 
 ```console
 $ ip mroute
@@ -359,7 +411,13 @@ Time limit: 15 minutes. Run `setup.sh`, then `sudo ./39-qos-and-multicast/break.
 3. `on backup nft list ruleset`: `ip dscp set ef` for everything. Remove it: `on backup nft flush ruleset`.
 4. The delay falls, as soon as the queue is empty. The marks are gone: `on phone ping` shows about 1 ms.
 
-And the lasting repair: a trust boundary. r1 (or the switch) must not believe the computer `backup`, for example with a rule on r1 that sets everything that does not come from the phone to 0. If everybody is important, nobody is.
+And the lasting repair: a **trust boundary**. r1 (or the switch) must not believe the computer `backup`:
+
+```bash
+on r1 nft 'table ip trust { chain pre { type filter hook prerouting priority mangle; iifname "lan" ip saddr != 10.1.0.10 ip dscp set cs0; }; }'
+```
+
+A new table with one chain, for all packets on their way in. What comes from the LAN and is **not** from the phone (10.1.0.10) gets the mark 0 (`cs0`). Try it: put the fault back with `break.sh`, load this rule, and the calls stay good. If everybody is important, nobody is.
 
 </details>
 
@@ -432,7 +490,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Priority without a limit.** One faulty device stops everything else.
 - **Ten classes.** Three or four are enough, and somebody can still understand them.
 - **Not checking the counters.** A class with 0 packets is a wrong filter.
-- **Multicast in wireless:** it is sent slowly, for the weakest device. Convert it to unicast in the access point.
+- **Multicast in wireless:** it is sent slowly, for the weakest device. Convert it to unicast in the access point. In wireless, multicast is not confirmed and never sent again, so a lost packet stays lost. Two more measures: switch off the lowest speeds, and IGMP snooping in the access point.
 
 ## In production
 

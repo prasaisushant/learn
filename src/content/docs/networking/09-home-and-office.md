@@ -59,7 +59,7 @@ flowchart LR
 | --- | --- | --- | --- | --- |
 | **Fibre** (FTTH) | Glass | 100 Mbit/s to 10 Gbit/s, often the same in both directions | **ONT** (optical network terminal) | The best choice. Low latency |
 | **Cable** | Coaxial cable of the TV network | 100 to 1000 / 10 to 50 | **Cable modem** (standard DOCSIS) | Shared with the neighbours: slower in the evening |
-| **DSL** | Telephone wire | 10 to 250 / 1 to 40 | **DSL modem** | Falls with the distance to the exchange. A **filter** separates telephone and data |
+| **DSL** | Telephone wire | 10 to 250 / 1 to 40 | **DSL modem** | Falls with the distance to the building of the telephone company (the *exchange*). A **filter** separates telephone and data: one at **every telephone**, never in front of the modem. If one is missing: noise in calls, and the internet breaks when the phone rings |
 | **Cellular** (4G, 5G) | Radio | 20 to 1000, changes | Router with a SIM | Good as a second line. Often a limited volume, and CGNAT |
 | **Satellite** | Radio | 50 to 250 / 10 to 30 | Dish and modem | Works everywhere. High orbits have 600 ms latency, low ones 25 to 60 ms. Heavy rain disturbs |
 | **WISP** | Radio from a local tower | 10 to 1000 | Antenna on the roof | A provider for villages. Needs a free line of sight |
@@ -88,6 +88,8 @@ How do you find a double NAT? Look at the outside address (**WAN**) of your own 
 | **DNS** | Passes questions about names on to the provider and remembers answers | `dig www.example.com` | `ping 9.9.9.9` works, but names do not |
 | **Routing and NAT** | The way out, with address translation | `ping 9.9.9.9` | Inside everything is fine, outside nothing |
 | **Firewall** | Lets answers in, but no new connections | A test from outside | You notice nothing. That is the dangerous case |
+
+**All devices land on wrong pages, although the names are right?** Perhaps somebody changed the DNS server **in the router**. Then: disconnect the line, reset the router to factory settings, update its firmware, set a new administrator password, switch administration from outside off, enter a DNS server that you trust, empty the DNS caches, and change all passwords that you typed in the meantime.
 
 This is the same in our lab router. When the laptop asks for an address, it gets these four things:
 
@@ -123,6 +125,18 @@ Do these steps in this order, before anybody uses the network:
 
 Place the router in the middle of the flat and high up, not in the cupboard with the electricity meter.
 
+**Filters in the router.** Many home routers offer three kinds. Know what they can do, and what not:
+
+| Filter | Does | Limits |
+| --- | --- | --- |
+| **IP filtering** | Allows or blocks certain addresses or ports, for example "the camera 192.168.1.40 may not go to the internet" | Give the device a DHCP reservation first, otherwise its address changes. Large services use many changing addresses, so blocking a website this way hardly works |
+| **Content filter**, parental control | Blocks kinds of pages (gambling, violence), often per device and time of day | Works by names. Mobile data and VPN go around it |
+| **DNS filter** | The DNS server gives no address for dangerous names. You set, for example, the address of a filtering DNS service in the router | A device with its own DNS server or DNS over HTTPS goes around it |
+
+Test each filter: once with something forbidden, once with something allowed, and from a second device.
+
+**Metered connections in Windows.** With mobile data or a hotspot, every gigabyte may cost money. Settings, Network & internet, your connection, **Metered connection: On**. Then Windows downloads large updates later, and programs such as OneDrive stop synchronizing. If a PC "gets no updates", check whether somebody switched this on for the office network.
+
 ### In from outside: port forwarding
 
 Your devices have private addresses. Nobody on the internet can reach them. If you want to offer something, you tell the router: "What arrives at my port 8080 goes to 192.168.1.20, port 80."
@@ -145,16 +159,17 @@ Checklist when it does not work: Does the inner device have a fixed address or a
 | --- | --- | --- |
 | **UPnP** | Programs may open ports in the router themselves, without asking you | Malware can do it too. Switch it off |
 | **DMZ host** in home routers | **All** ports go to one inner device | Everything on it is open to the world. Do not use it. (A real DMZ is something else: [Firewalls](/networking/30-firewalls-and-acls/)) |
+| **Port triggering** | The router opens the port only for some time, **after** an inner device has sent something on a certain other port, and only to this device. You need no fixed inner address. For some games and old telephone programs |
 | **Dynamic DNS** (DDNS) | A name that always points to your changing address | Fine, but it makes you easy to find |
 
-**The better way: a VPN.** Open one single port for WireGuard, and reach the camera, the printer and the storage through it, as if you were at home. See [WireGuard](/networking/33-wireguard/).
+**The better way: a VPN** (virtual private network). It is an encrypted tunnel through the internet. A far device behaves as if it were plugged in at home. And without the right key, the port does not even answer, so strangers see nothing. Open one single port for WireGuard, and reach the camera, the printer and the storage through it, as if you were at home. See [WireGuard](/networking/33-wireguard/).
 
 ### Servers and other helpers in an office
 
 | Role | What it does | Protocols |
 | --- | --- | --- |
 | **File server**, NAS | Shared directories | SMB, NFS |
-| **Print server** | Collects print jobs and gives them to the printers | IPP, port 9100 |
+| **Print server** | Collects print jobs and gives them to the printers | IPP (TCP 631), RAW (TCP 9100) |
 | **Mail server** | Receives and sends mail. Today mostly in the cloud | SMTP, IMAP |
 | **Web server** | Pages and applications | HTTP, HTTPS |
 | **Database server** | Structured data for applications | MySQL 3306, PostgreSQL 5432, SQL Server 1433 |
@@ -166,6 +181,8 @@ Checklist when it does not work: Does the inner device have a fixed address or a
 | **Spam gateway** | Checks mail before the mail server sees it | SMTP |
 | **Load balancer** | Divides requests between several servers | |
 | **UTM** (unified threat management) | Firewall, virus scan, web filter and VPN in one box, for small companies | |
+
+**Print jobs hang in the queue of a Windows print server?** Restart the service **Print Spooler** and empty the queue. A PC that prints **directly** to the IP address of the printer does not need the server, but then drivers, rights and queues are no longer managed in one place.
 
 **IoT** means things with a network connection that are no computers: thermostats, locks, cameras. In factories, one speaks of **ICS** or **SCADA**: systems that control machines, pumps and power stations. They are often 20 years old and cannot be updated. So they get their own network, separated by a firewall.
 
@@ -215,10 +232,12 @@ flowchart LR
    ::ffff:203.0.113.50 - - [23/Dec/2026 07:24:55] "GET / HTTP/1.1" 200 -
    ```
 
+   One line of the web server's log: the address of the visitor, two unused fields (`- -`), the time, the request, `200` = everything fine, and `-` = size unknown.
+
    Not 192.168.1.163, but the **public address of the router**. (`::ffff:` in front is only the way in which this program writes IPv4 addresses.) This is NAT.
 6. **From outside:** `on internet curl -s http://203.0.113.50:8080/` shows `hello from camera`: the port forwarding. Port 81 fails, because there is no rule for it: `on internet curl -sS -m 3 http://203.0.113.50:81/`.
 7. **The leases:** `cat /run/netlab/leases`. Each line has: end of the lease (in seconds since 1970), MAC address, IP address, name (`*` if unknown), and the identification of the client.
-8. **The rules of the router:** `on home nft list ruleset`. Find `masquerade` (NAT for the way out), `dnat to 192.168.1.20:80` (port forwarding) and `policy drop` (everything else is refused). The page [Firewalls](/linux/13-firewalls/) explains the language.
+8. **The rules of the router:** `on home nft list ruleset`. Find `masquerade` (NAT for the way out), `dnat to 192.168.1.20:80` (port forwarding) and `policy drop` (everything else is thrown away **silently**). It stands in the chain `forward`, so it is only for traffic that passes **through** the router. In step 6, port 81 was addressed to the router **itself**. This rule does not see it. You got "refused" because no program listens there. The page [Firewalls](/linux/13-firewalls/) explains the language.
 9. `sudo ./09-home-and-office/teardown.sh`
 
 ## Exercises
@@ -245,7 +264,7 @@ flowchart LR
 
 10. A doctor's office: 5 PCs with patient data, a printer, Wi-Fi for patients, a heating control with internet access. Draw the networks.
 11. A shop loses 2000 per hour without internet. What do you propose?
-12. The owner wants to work on the PC in the office from home. Compare: port forwarding of RDP (3389), VPN, a remote support service.
+12. The owner wants to work on the PC in the office from home. Compare: port forwarding of RDP (Remote Desktop, the screen of a Windows PC over the network, port 3389), VPN, a remote support service.
 
 <details>
 <summary>Solutions</summary>

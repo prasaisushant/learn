@@ -12,7 +12,7 @@ These are **our own questions**, not questions from the real exam. Network+ (N10
 
 ## Part 1: Networking concepts
 
-Pages: [Layers](/networking/02-layers/), [Devices](/networking/10-network-devices/), [Ports](/networking/25-mail-and-files/), [Cloud](/networking/38-cloud-networking/), [Design](/networking/41-network-design/).
+Pages: [Layers](/networking/02-layers/), [Devices](/networking/10-network-devices/), [Ports](/networking/25-mail-and-files/), [Cloud](/networking/38-cloud-networking/), [Design](/networking/41-network-design/), [Kinds of traffic](/networking/01-what-is-a-network/), [Zero trust](/networking/32-network-defence/), [VXLAN](/networking/35-tunnels-and-overlays/), [NFV](/networking/36-container-networking/).
 
 ```quiz
 ? On which OSI layer does a router work? Type the number.

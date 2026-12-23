@@ -81,15 +81,26 @@ Both sides must agree on:
 
 | | Remember: **HAGLE** | In the lab |
 | --- | --- | --- |
-| **H** | Hash: against changes | `prfsha384` (included in GCM for the data) |
+| **H** | Hash: against changes | `prfsha384` |
 | **A** | Authentication: how do we prove who we are? | `psk` = pre-shared key. Better: certificates |
 | **G** | Group: Diffie-Hellman, how a common key is made | `ecp384` (= group 20) |
-| **L** | Lifetime | 4 hours |
+| **L** | Lifetime. (Only IKEv1 agrees on it. With **IKEv2**, each side decides for itself and renews by its own clock) | 4 hours, option `rekey_time` |
 | **E** | Encryption | `aes256gcm16` |
+
+**PRF** (pseudorandom function): makes the keys out of the common secret. And where is the hash for the data? AES-**GCM** already protects against changes. Only with older methods such as AES-CBC do you need a separate one: `aes256-sha256-ecp384`.
+
+The **group** has a number, and strongSwan has its own names:
+
+| Group | Name | |
+| --- | --- | --- |
+| 1, 2, 5 | modp768, modp1024, modp1536 | No longer |
+| 14 | modp2048 | Minimum |
+| 19, 20, 21 | ecp256, ecp384, ecp521 | Good, elliptic curves |
+| 31 | x25519 | Good and fast |
 
 Together, this is a **proposal**. If the lists of both sides have nothing in common, nothing works. Use today: AES-GCM or AES-256 with SHA-256 and more, group 14 (2048 bit) as the minimum, better 19, 20, 21 or 31. **No longer:** DES, 3DES, MD5, SHA-1, groups 1, 2, 5.
 
-IKEv1 (old) has six messages in "main mode" or three in the unsafe "aggressive mode". IKEv2 needs four in all. Take v2.
+IKEv1 (old) has six messages in "main mode" or three in the unsafe "aggressive mode". IKEv2 needs four in all. Take v2. In IKEv1, phase 2 is called "quick mode".
 
 ### Phase 2: the child SA
 
@@ -102,7 +113,7 @@ They must be **mirror images**:
 | local | 10.1.0.0/24 | **10.2.0.0/24** |
 | remote | 10.2.0.0/24 | **10.1.0.0/24** |
 
-**PFS** (perfect forward secrecy): a new Diffie-Hellman for each renewal. One side with, the other without: a famous fault, which appears only at the first renewal, an hour later.
+**PFS** (perfect forward secrecy): a new Diffie-Hellman for each renewal. One side with, the other without: a famous fault, which appears only at the first renewal, an hour later. Why this delay? In IKEv2, the first child SA uses the keys of phase 1, and only the renewal makes its own exchange. (In IKEv1, phase 2 fails at once.) PFS costs some computing time at each renewal.
 
 ### The configuration with strongSwan
 
@@ -155,7 +166,9 @@ secrets {
 | `children` | Phase 2 |
 | `local_ts`, `remote_ts` | Traffic selectors |
 | `start_action = trap` | Build the tunnel when the first packet for it comes. `start` = at once |
-| `secrets` | The common secret for these two IDs |
+| `esp_proposals = aes256gcm16-ecp384` | Methods for phase 2. **With a group at the end (`ecp384`), PFS is on, without it, off** |
+| `dpd_action = trap` | If the other side is dead: remove the tunnel and wait for the next packet, then build again |
+| `secrets`, `ike-office` | A secret for IKE. After `ike-`, any name. `id-1`, `id-2`: it counts for these two IDs |
 
 Load with `swanctl --load-all`.
 
@@ -189,7 +202,47 @@ office: #1, ESTABLISHED, IKEv2, 783df136ebcda3ba_i* a06f7608aa7e080a_r
 
 In the kernel, where the work is done: `ip xfrm state` (the SAs, **with the keys**: never paste this in a ticket) and `ip xfrm policy` (which networks go into the tunnel).
 
-> A surprise: with IPsec there is **no interface** and **no line in the routing table**. The policy catches the packets. Therefore, `ip route` does not show the tunnel. (There is also a route-based way with an interface, `ip link add ... type xfrm`, on Cisco: VTI. It is easier to understand and can carry OSPF.)
+> A surprise: here there is **no interface**, and `ip route` does not show the tunnel. The policy catches the packets. (This is called **policy-based**. There is also a **route-based** way with an interface, `ip link add ... type xfrm`, on Cisco: VTI. It is easier to understand and can carry OSPF.)
+
+So where is it? The kernel has a list of policies:
+
+```console
+$ sudo ip netns exec gw1 ip xfrm policy
+src 10.1.0.0/24 dst 10.2.0.0/24 
+	dir out priority 375423 
+	tmpl src 203.0.113.1 dst 198.51.100.1
+		proto esp spi 0xc168a1e9 reqid 1 mode tunnel
+src 10.2.0.0/24 dst 10.1.0.0/24 
+	dir fwd priority 375423 
+	tmpl src 198.51.100.1 dst 203.0.113.1
+		proto esp reqid 1 mode tunnel
+src 10.2.0.0/24 dst 10.1.0.0/24 
+	dir in priority 375423 
+	tmpl src 198.51.100.1 dst 203.0.113.1
+		proto esp reqid 1 mode tunnel
+```
+
+(Shortened: lines with `socket` belong to the VPN program itself.)
+
+| Part | Meaning |
+| --- | --- |
+| `src`, `dst` (first line) | The traffic selector: whom does this policy catch? |
+| `dir out` | Packets that go out: **encrypt** |
+| `dir in`, `dir fwd` | Packets that come in for the gateway itself, or that it passes on: they **must** have come encrypted, otherwise away with them |
+| `priority` | With several fitting policies, the smaller number counts |
+| `tmpl src ... dst ...` | How to pack: the new outer addresses |
+| `proto esp`, `mode tunnel` | Method and mode |
+| `spi` | The number of the agreement in use |
+| `reqid` | Joins this policy with its SA |
+
+And strongSwan puts a small helper into its own routing table:
+
+```console
+$ sudo ip netns exec gw1 ip route show table 220
+10.2.0.0/24 via 203.0.113.254 dev wan proto static src 10.1.0.1 
+```
+
+`src 10.1.0.1`: if the **gateway itself** sends something there, it takes its inner address as the sender. So it fits the selector.
 
 ### On the cable
 
@@ -199,15 +252,40 @@ In the kernel, where the work is done: `ip xfrm state` (the SAs, **with the keys
 203.0.113.1 > 198.51.100.1: ESP(spi=0xc2c2f82d,seq=0x1), length 120
 ```
 
-First the start on port 500 (`isakmp` is the old name of IKE). Then the proof on 4500. Then ESP: only SPI, a sequence number (against repeating old packets), and length. Networks, ports and content are invisible.
+First the start on port 500 (`isakmp` is the old name of IKE). `ikev2_init` = the first exchange, `ikev2_auth` = the proof. `[I]` = from the one who started, `[R]` = from the one who answers. `msgid` = number of the question. `child_sa` in the second line: this one exchange also builds the first child SA. Then ESP: only SPI, a sequence number, and length. Networks, ports and content are invisible.
+
+**Why 4500 without any NAT here?** strongSwan always moves there after the first exchange, just in case. `NONESP-encap` is a mark on this port: "this is IKE and not data". The data themselves stay plain ESP, as long as there is no NAT.
+
+**The sequence number** protects against repeating (**anti-replay**): the receiver accepts only numbers in a window, at Cisco normally the last 64. A side effect: if QoS **after** the encryption lets voice go first, the big packets arrive so late that they fall out of the window and are thrown away. Then make the window larger: `crypto ipsec security-association replay window-size 1024`.
 
 ### NAT traversal
 
-ESP has no ports, so a NAT for many computers cannot tell them apart. IKE notices a NAT on the way and packs ESP into **UDP 4500** (NAT-T). Therefore the firewall must let through: **UDP 500, UDP 4500, and protocol 50**.
+ESP has no ports, so a NAT for many computers cannot tell them apart. (And AH protects even the addresses in the IP header. NAT changes them, so AH never gets through.) IKE notices a NAT on the way and packs ESP into **UDP 4500** (NAT-T). Therefore the firewall must let through: **UDP 500, UDP 4500, and protocol 50**.
 
 ### NAT exemption: the forgotten rule
 
 The gateway usually translates everything that goes to the internet to its public address. If it also translates the packets for the tunnel, their sender no longer fits the traffic selector, and they go unencrypted to the internet or nowhere. The rule for NAT needs an exception: "not for 10.2.0.0/24".
+
+With nftables, the exception stands **before** the translation:
+
+```text
+chain postrouting {
+  type nat hook postrouting priority srcnat;
+  oifname "wan" ip daddr 10.2.0.0/24 accept
+  oifname "wan" masquerade
+}
+```
+
+`accept` here means: done, don't change anything. At Cisco, the access list of the NAT rule says who is translated. `deny` means "not this one":
+
+```text
+ip access-list extended NAT-LIST
+ 10 deny ip 10.1.0.0 0.0.0.255 10.2.0.0 0.0.0.255
+ 20 permit ip 10.1.0.0 0.0.0.255 any
+ip nat inside source list NAT-LIST interface GigabitEthernet0/0 overload
+```
+
+(Our lab has no NAT, so you do not meet this fault there.)
 
 ### Error messages
 
@@ -249,6 +327,7 @@ crypto ipsec transform-set ESP-SET esp-gcm 256
 crypto ipsec profile TUNNEL
  set transform-set ESP-SET
  set ikev2-profile IKE
+ set pfs group20
 interface Tunnel0
  ip address 10.255.0.1 255.255.255.252
  tunnel source GigabitEthernet0/0
@@ -260,10 +339,12 @@ ip route 10.2.0.0 255.255.255.0 Tunnel0
 
 Read it in blocks: methods for phase 1; when to use them; the secret; who the other side is and how to prove; **transform set** = methods for phase 2; both together in a profile; the tunnel interface uses it; and a normal route into the tunnel.
 
+**Where are the networks?** This is the route-based way. With a tunnel interface, the traffic selector is "everything to everything" (0.0.0.0/0), and the **route** decides what goes in. The other side must also be route-based. With a partner such as our strongSwan example, with fixed networks, you would need a crypto map or fitting selectors, otherwise: `TS_UNACCEPTABLE`.
+
 | Command | Shows |
 | --- | --- |
 | `show crypto ikev2 sa` | Phase 1. Good: `READY` |
-| `show crypto isakmp sa` | Phase 1 for IKEv1. Good: `QM_IDLE` |
+| `show crypto isakmp sa` | Phase 1 for IKEv1. Good: `QM_IDLE` (quick mode idle: phase 1 is ready and waits) |
 | `show crypto ipsec sa` | Phase 2. Look at `#pkts encaps` (packed) and `#pkts decaps` (unpacked) |
 
 `encaps` grows and `decaps` does not: your packets go out, nothing comes back.
@@ -278,7 +359,7 @@ OpenVPN uses **TLS**, as in the browser, and runs as a normal program.
 | --- | --- | --- | --- |
 | Way | UDP, one port | UDP 500, 4500, ESP | UDP **1194**, or **TCP 443** |
 | Proof | Keys | Secret, certificates, EAP | Certificates, user and password, MFA |
-| Speed | Very high | Very high (hardware) | Lower; since 2.7, much better with the kernel module DCO |
+| Speed | Very high | Very high (hardware) | Lower; since 2.6, much better with **DCO** (data channel offload: the kernel encrypts, not the program) |
 | Strength | Simple | Everybody speaks it, built into systems | Gets through almost every firewall, sends routes and DNS to the client |
 | Weakness | No users, only UDP | Complicated | Many options |
 
@@ -331,14 +412,14 @@ default via 192.0.2.254 dev eth0
 
 **TCP only in an emergency.** TCP in TCP: when a packet is lost, both repeat at the same time, and the connection crawls.
 
-**Other names** for exams: **PPTP** (old, broken, never use), **L2TP/IPsec** (L2TP does not encrypt, IPsec does it), **SSTP** (Microsoft, over TLS), **always-on VPN**.
+**Other names** for exams: **PPTP** (old, broken, never use), **L2TP/IPsec** (L2TP does not encrypt, IPsec does it), **SSTP** (Microsoft, over TLS), **always-on VPN** (the computer connects by itself, even before the login, and can do nothing without the tunnel).
 
 ## Worked example
 
 **Problem:** "The tunnel to the partner company is up, says the firewall. But their server 10.2.0.10 does not answer."
 
 1. `swanctl --list-sas`: phase 1 ESTABLISHED, `lan` INSTALLED. `out 8400 bytes, 100 packets`, `in 0 bytes`. We send, nothing comes back.
-2. Do our packets arrive? The partner looks at his side: `in 100 packets`, `out 0`. So the tunnel is **good in both directions**. The fault lies behind his gateway.
+2. Do our packets arrive? The partner looks at his side: `in 100 packets`, `out 0`. So the way **from us to him** is good. `out 0`: his gateway has got nothing to send back. The fault lies behind his gateway. (Or his policy or NAT exception does not catch the answers.) The way back is not tested yet.
 3. Is the server alive? Yes, from his own network.
 4. The way back: his server has another router as its default gateway, and that one does not know 10.1.0.0/24.
 5. A route there: `10.1.0.0/24` via the VPN gateway. It works.
@@ -393,7 +474,7 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. Needed: `s
 5. No, all three parts are out of date.
 6. `push "dhcp-option DNS 10.1.0.53"`.
 7. The ID: for example, behind a NAT, the private address is sent as the ID, but the public one is expected.
-8. The renewal fails: different PFS or lifetimes.
+8. The renewal fails: PFS is set differently on the two sides (one with a group, one without, or two different groups).
 9. You pack and send, nothing comes back: other side, firewall for ESP, way back there.
 10. (a) IPsec, (b) WireGuard, (c) OpenVPN over TCP 443.
 11. It can be guessed (long random ones are needed), and each partner can pretend to be another one.
@@ -485,13 +566,13 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Agreeing by phone.** Send each other a table: addresses, IDs, methods, groups, lifetimes, networks, PFS.
 - **Forgetting the NAT exemption.**
 - **Opening only UDP 500.** Then the handshake starts and stops at 4500.
-- **Testing from the gateway itself.** Its sender address is the public one and does not fit the selector. Test from a computer inside, or with `ping -I`.
+- **Testing from the gateway itself.** On many devices (Cisco with a crypto map), its sender address is the public one and does not fit the selector. strongSwan usually helps with the inner address. Safest: test from a computer inside, or with `ping -I INNER_ADDRESS`.
 - **Overlapping networks** on both sides.
-- **MTU:** ESP costs 50 to 80 bytes. Limit the MSS, on Cisco `ip tcp adjust-mss 1360`.
+- **MTU:** ESP costs 50 to 80 bytes. Limit the MSS, on Cisco `ip tcp adjust-mss 1360`. In detail, tunnel mode with AES-GCM: new IP header 20, ESP header 8, start value 8, filling and end at least 2, check value 16. Because of the filling, at most **1446** bytes of the inner packet fit into 1500, with NAT-T (8 more) 1438.
 
 ## In production
 
-- **Clouds:** VPN gateways of AWS, Azure and Google are IPsec with IKEv2 and BGP, always with **two** tunnels. Set up both.
+- **Clouds:** VPN gateways of AWS, Azure and Google are IPsec with IKEv2, and BGP if you want. AWS always gives you **two** tunnels, Google with HA VPN too, Azure only in *active-active* mode. Set up both: the provider repairs one of them now and then.
 - **Phones and Windows** have IKEv2 built in, no extra program needed.
 - **MACsec** (802.1AE) encrypts one cable at layer 2: between two switches or data centres.
 - **Monitoring:** not only "phase 1 up" but a ping through the tunnel.

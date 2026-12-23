@@ -67,7 +67,7 @@ Layers avoid this. A layer offers a **service** to the one above, and uses the o
 | --- | --- | --- | --- | --- |
 | 7 | **Application** | What do the programs say to each other? | HTTP, DNS, SMTP, SSH | Proxy, web firewall |
 | 6 | **Presentation** | In which form is the data? Encoding, compression, encryption | UTF-8, JPEG, (TLS) | |
-| 5 | **Session** | Who talks to whom, and when does the conversation begin and end? | Login sessions, RPC, NetBIOS | |
+| 5 | **Session** | Who talks to whom, and when does the conversation begin and end? | Login sessions, RPC (a program calls a function on another computer), NetBIOS (old Windows names and sessions) | |
 | 4 | **Transport** | Which program? Did everything arrive? | TCP, UDP | Firewall, load balancer |
 | 3 | **Network** | Which network, and which way? | IP, ICMP, OSPF | Router |
 | 2 | **Data link** | Which device on this cable? | Ethernet, Wi-Fi, VLAN, ARP | Switch, access point |
@@ -79,6 +79,8 @@ Now slowly, one after the other, with the page `http://10.2.0.2/` as an example:
 
 1. **Physical:** pulses of voltage or light. Problems here: a broken cable, the wrong plug, too much distance.
 2. **Data link:** the pulses form a **frame** with the MAC addresses of two devices **on the same cable**. Problems here: the wrong VLAN, a loop between switches.
+
+   (A **VLAN** divides one switch into several separate networks, [page 11](/networking/11-vlans/). In a **loop**, frames run in a circle for ever, [page 12](/networking/12-loops-and-bundles/). **ARP** asks everybody on the cable "who has this IP address?", and the owner answers with its MAC address, [page 06](/networking/06-ethernet-and-arp/).)
 3. **Network:** the IP addresses of the first sender and the last receiver, even if they are on different continents. Problems here: a wrong mask, a missing route.
 4. **Transport:** the port numbers, the counting of the bytes and the repeats. Problems here: a closed port, a firewall.
 5. **Session** and 6. **Presentation:** in the internet world, these are not separate parts. The application does them itself, or a library such as TLS.
@@ -125,6 +127,21 @@ In daily speech, people say "packet" for everything. That is fine, as long as no
 
 **What does it cost?** The headers need space: Ethernet 14 bytes and 4 bytes of checksum, IP 20 bytes, TCP at least 20 bytes. One Ethernet frame carries at most 1500 bytes of content. So 1500 − 20 − 20 = 1460 bytes are left for the application. Two names that you will meet again: the 1500 are the **MTU** (maximum transmission unit), and the 1460 the **MSS** (maximum segment size).
 
+**Two halves of layer 2.** The standards of the IEEE divide the data link layer into two **sublayers**, and exams ask for them:
+
+- **LLC** (logical link control, IEEE 802.2), the upper half: says which layer 3 protocol is inside, and is the common door to layer 3 for Ethernet and Wi-Fi.
+- **MAC** (media access control), the lower half: hardware addresses, building the frame, the checksum, and the question "who may send now?"
+
+:::note[Numbers with 0x: hexadecimal]
+Network tools often write bytes in **hexadecimal**, with 16 digits instead of 10: 0 to 9, then `a` = 10, `b` = 11, `c` = 12, `d` = 13, `e` = 14, `f` = 15. Each place is worth 16 times the next one. The sign `0x` marks such a number.
+
+- `0x40` = 4 × 16 + 0 = **64**
+- `0x7c` = 7 × 16 + 12 = **124**
+- `0xff` = 15 × 16 + 15 = **255**
+
+Two characters are exactly one byte. Check it: `printf '%d\n' 0x7c` prints 124.
+:::
+
 ### What is in the headers?
 
 You do not have to learn every field today. Look for the **addresses** on each layer.
@@ -166,6 +183,8 @@ packet
 | **Protocol** | What is inside? 1 is ICMP, 6 is TCP, 17 is UDP |
 | Header checksum | Protects this header against errors on the way |
 | **Source, destination** | The first sender and the last receiver |
+
+**Cutting, with numbers (fragmentation).** A packet with 3980 bytes of content must pass a cable with a limit of 1500 bytes. 20 bytes are the header, so 1480 remain for each piece: 1480, 1480 and 1020 bytes. The field *fragment offset* says where a piece belongs, in steps of **8 bytes**: 0, 185 (1480 ÷ 8), 370. The flag **MF** ("more fragments") is set on all pieces except the last. Because of the steps, every piece except the last must be a multiple of 8.
 
 **TCP**, layer 4, 20 bytes: source port, destination port, the number of the first byte, a confirmation number, flags such as SYN and FIN, the free space of the receiver, and a checksum. The page [TCP and UDP](/networking/18-tcp-and-udp/) explains each one.
 
@@ -230,6 +249,8 @@ If a layer works, **all layers below it work too**. A web page can only appear i
 | 3 | `ping GATEWAY`, `ping FAR_ADDRESS` | Answers, no loss |
 | 4 | `nc -vz HOST PORT` | `succeeded` |
 | 7 | `curl -v URL`, `dig NAME` | The answer that you expect |
+
+You will learn these commands on their own pages. What a good answer looks like, in short: `ip neigh` shows `192.168.1.1 dev eth0 lladdr 02:... REACHABLE` ([page 06](/networking/06-ethernet-and-arp/)), `dig NAME` shows `status: NOERROR` and an address ([page 21](/networking/21-dns/)), `curl -v URL` shows a line such as `HTTP/1.1 200 OK` ([page 26](/networking/26-http/)), and `openssl s_client` shows `Verify return code: 0 (ok)` ([page 27](/networking/27-tls/)).
 
 ## Worked example
 
@@ -309,6 +330,8 @@ The request leaves with `ttl 64`. The reply started with 64 on the server too, a
 on client tcpdump -nn -i eth0 -c 1 -XX 'tcp[13] & 8 != 0'
 ```
 
+The filter in detail: `tcp[13]` is byte 13 of the TCP header, counted from 0. In this byte are the **flags**, one bit each. The bit with the value 8 is **PSH** ("give this to the program now"), which is set on packets with data. `& 8` keeps only this bit, and `!= 0` means "it is set". A more readable form is `'tcp[tcpflags] & tcp-push != 0'`.
+
 ```console
 	0x0000:  0200 0000 0002 0200 0000 0001 0800 4500  ..............E.
 	0x0010:  007c d17c 4000 4006 54f9 0a01 0002 0a02  .|.|@.@.T.......
@@ -325,8 +348,10 @@ On the left is the position, in the middle the bytes in hexadecimal (two charact
 | `0200 0000 0002` | 2 | Destination MAC: `r1` |
 | `0200 0000 0001` | 2 | Source MAC: the client |
 | `0800` | 2 | IPv4 is inside |
-| `45` | 3 | Version 4, header of 5 × 4 = 20 bytes |
+| `45` | 3 | Version 4, header of 5 × 4 = 20 bytes (the length is counted in groups of 4 bytes) |
 | `007c` | 3 | Total length: 124 bytes |
+| `d17c` | 3 | Identification: the number of this packet |
+| `4000` | 3 | Flags and fragment offset. The 4 means DF, "do not cut". A 2 would mean MF, "more pieces follow" |
 | `40` before `06` | 3 | TTL: hexadecimal 40 is 64 |
 | `06` | 3 | TCP is inside |
 | `0a01 0002` | 3 | 10.1.0.2, because hexadecimal `0a` is 10 |
@@ -334,6 +359,9 @@ On the left is the position, in the middle the bytes in hexadecimal (two charact
 | `b8e8` | 4 | Source port 47336 |
 | `0050` | 4 | Destination port: hexadecimal 50 is 80 |
 | `4745 5420 2f20` | 7 | `GET / ` as letters |
+| `0d0a` | 7 | End of a line |
+
+We left out some bytes: `54f9` is the checksum of the IP header, and between the ports and the text are the numbers, flags and window of TCP ([page 18](/networking/18-tcp-and-udp/)). Here the TCP header has 32 bytes instead of 20, because it carries 12 bytes of **options** (a time stamp). That is why one says "at least 20". The output is also shortened: the packet has 124 bytes, and more lines follow on your screen.
 
 You have just read an Ethernet frame by hand. All the envelopes are there, one behind the other.
 

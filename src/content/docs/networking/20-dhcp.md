@@ -110,6 +110,8 @@ The **Offer**:
     Default-Gateway (3), length 4: 10.1.0.1
 ```
 
+How can the offer arrive at 10.1.0.145, if the client does not have this address yet and cannot answer ARP? The relay takes the MAC address from the DHCP message itself (`Client-Ethernet-Address`) and sends the frame there without asking. A client that cannot receive this sets the flag *Broadcast* in its question.
+
 - **Your-IP** (`yiaddr`): the offered address.
 - **Server-IP** (`siaddr`): the server for the next step, for example for starting from the network.
 - **Gateway-IP** (`giaddr`): the **relay**. Not your default gateway! That is option 3. `hops 1`: one relay was between.
@@ -137,7 +139,7 @@ There are eight types in total:
 | Request | Client | I take it / I want to keep it |
 | **ACK** | Server | It is yours |
 | **NAK** | Server | No. This address does not fit here. Start again |
-| Decline | Client | Somebody else already uses it |
+| Decline | Client | Somebody else already uses it. The server marks the address as a conflict and does not give it out any more |
 | Release | Client | I give it back |
 | Inform | Client | I have an address, only tell me the options |
 
@@ -153,7 +155,9 @@ The address is only borrowed. The three times, here for one hour:
 
 A consequence: if the DHCP server dies, **nobody notices at first**. Computers with a lease go on working for at least half of the lease time. Only new ones and restarted ones have a problem. This is the reason why "it works for ten, but not for twenty".
 
-**How long should a lease be?** Office with fixed computers: 8 days. Guests, cafés, meetings: 1 hour. Before you change the network: a day before, set it to a few minutes, so that all computers get the new values quickly.
+**How long should a lease be?** Office with fixed computers: 8 days. Guests, cafés, meetings: 1 hour.
+
+**Before you change the network,** set the lease to a few minutes, and do it **early enough**: a client hears of the new time only when it asks again, after half of the **old** lease. With 8 days, this is at least 4 days before, better 8. Then all computers get the new values quickly.
 
 If the client gets no answer at all, Windows and macOS give themselves an address from **169.254.0.0/16** (**APIPA**, link-local). See this address, and you know: DHCP did not answer. Linux often stays without an address.
 
@@ -178,6 +182,10 @@ If the client gets no answer at all, Windows and macOS give themselves an addres
 | 121 | More static routes |
 | **150** | TFTP server for Cisco phones |
 
+**Option 43 for Cisco access points** is written in hexadecimal: `f1` (kind), length in bytes, then the addresses of the controllers. For 192.168.10.5: `f1 04 c0a80a05`, so `option 43 hex f104.c0a8.0a05`. For two controllers the length is `08`.
+
+**Option 121 can be misused.** A foreign DHCP server can give very exact routes such as 0.0.0.0/1 and 128.0.0.0/1. They win against the default route of a VPN, and the traffic goes **around** the tunnel. (And a client that gets option 121 ignores option 3, so the default route must be in 121 too.)
+
 ### Scope, pool, exclusion, reservation
 
 A **scope** is the configuration for one network. It contains the **range** (pool), the options and the lease time.
@@ -190,6 +198,8 @@ A **scope** is the configuration for one network. It contains the **range** (poo
 | **Reservation**: always the same address for one MAC | Printer 02:00:00:00:00:05 gets .20 |
 
 **Reservation or typing the address into the device?** A reservation is better: all addresses are in one place, you see them all, and you can change them all. Type fixed addresses only into devices that must work without DHCP: routers, switches, the DHCP server itself, DNS servers.
+
+**Phones with changing MAC addresses.** For the DHCP server, a new MAC is a new client. So the pool runs empty faster, and reservations, MAC filters and logs no longer fit. Cures: short leases or a larger pool for Wi-Fi, switch the changing off for the company network (device management), and recognize persons by 802.1X, not by MAC.
 
 **Never type an address by hand that lies in the pool.** Sooner or later, the server gives it to somebody else, and you have a [double address](/networking/06-ethernet-and-arp/).
 
@@ -266,7 +276,7 @@ DHCP has no password. The first answer wins. So **any** device can play DHCP ser
 
 And the other attack, **DHCP starvation**: a program asks with thousands of invented MAC addresses until the pool is empty. After that, the attacker offers his own.
 
-The protection is on the switch: **DHCP snooping**. Offers and ACKs are allowed only from trusted ports. It is on the page [Defend the network](/networking/32-network-defence/).
+The protection is on the switch: **DHCP snooping**. Offers and ACKs are allowed only from trusted ports. It is on the page [Local attacks](/networking/31-local-attacks/).
 
 ### What about IPv6?
 
@@ -299,6 +309,17 @@ R1(dhcp-config)# lease 8
 - `network` takes the whole network. There is no "from, to".
 - `lease 8` = 8 days. `lease 0 12` = 12 hours. Default: 1 day.
 
+**A reservation** is an own small pool:
+
+```text
+R1(config)# ip dhcp pool PRINTER
+R1(dhcp-config)# host 10.1.0.50 255.255.255.0
+R1(dhcp-config)# client-identifier 0100.5056.abcd.ef
+R1(dhcp-config)# default-router 10.1.0.1
+```
+
+`client-identifier` is `01` (Ethernet) and then the MAC address 0050.56ab.cdef, shifted by the `01`. For devices that send no identifier: `hardware-address 0050.56ab.cdef`.
+
 **As relay:** on the interface **where the clients are**, not on the one to the server.
 
 ```text
@@ -306,9 +327,9 @@ R1(config)# interface vlan 10
 R1(config-if)# ip helper-address 10.9.0.10
 ```
 
-`ip helper-address` also passes on other broadcasts: TFTP, DNS, time, NetBIOS, TACACS.
+`ip helper-address` passes on **eight** kinds of UDP broadcasts: time (37), TACACS (49), DNS (53), DHCP (67, 68), TFTP (69) and NetBIOS (137, 138). Switch off what you do not need: `no ip forward-protocol udp 137`.
 
-**As client** (router at the provider): `ip address dhcp` on the interface.
+**As client** (router at the provider): `ip address dhcp` on the interface. The router then makes a default route by itself from the gateway in the lease, with the distance **254**: `S* 0.0.0.0/0 [254/0]`. So any other default route wins. With `import all` in its own pool, the router passes on the DNS servers that it got from the provider. If this lease is missing, the PCs have an address but no DNS server.
 
 | Check | Shows |
 | --- | --- |
@@ -320,6 +341,42 @@ R1(config-if)# ip helper-address 10.9.0.10
 | `debug ip dhcp server events` | Live, only for a short time |
 
 **Exam trap:** the relay is configured, and nothing works. Check: is the helper on the right interface? Does the server have a scope for exactly this network? Does the server have a route back?
+
+**Read the outputs** (typical form, example values):
+
+```text
+R1# show ip dhcp binding
+IP address      Client-ID/              Lease expiration        Type       State      Interface
+                Hardware address
+10.1.0.52       0100.5056.ab12.34       Dec 31 2026 09:12 AM    Automatic  Active     Vlan10
+10.1.0.50       0100.5056.abcd.ef       Infinite                Manual     Active     Vlan10
+
+R1# show ip dhcp pool OFFICE
+Pool OFFICE :
+ Total addresses                : 254
+ Leased addresses               : 205
+ Excluded addresses             : 49
+ Current index        IP address range                    Leased/Excluded/Total
+ 0.0.0.0              10.1.0.1         - 10.1.0.254       205   / 49     / 254
+
+R1# show ip dhcp conflict
+IP address        Detection method   Detection time          VRF
+10.1.0.77         Ping               Dec 23 2026 08:01 AM
+```
+
+- **Binding:** address, MAC with `01` in front, end of the lease. `Automatic` = from the pool, `Manual` = a reservation.
+- **Pool:** 205 given out + 49 excluded = 254. **It is full.** New PCs get 169.254.x.x. Cure: a larger network, shorter leases, fewer exclusions. `Current index 0.0.0.0` also says that no next address is free.
+- **Conflict:** `Ping` = the router pinged the address before giving it out, and somebody answered. `Gratuitous ARP` = a client complained. So somebody uses .77 with a typed-in address. Find it: `show ip arp 10.1.0.77`, then `show mac address-table address ...`.
+
+**A PC behind a relay gets no address. Step by step:**
+
+1. Does another PC in this VLAN get one? No. In another VLAN? Yes. So the server lives, and the fault is between.
+2. `show ip interface vlan 10`: `Helper address is not set`, or a wrong one. Is the interface up/up?
+3. Ping from the relay **with the address of this VLAN**: `ping 10.9.0.10 source vlan 10`. Fails: the server has no way back.
+4. `debug ip dhcp server packet` on the server. Nothing arrives: routing or access list (UDP 67). `no address pool`: no pool for this network.
+5. Everything arrives, still nothing: is the pool full?
+
+**The router itself gets no address** at the provider: `show ip interface brief` says `unassigned`, method `DHCP`. `show dhcp lease` is empty. Check the port (up/up?), `ip address dhcp` on the **right** port, and an access list that blocks UDP 67/68. `renew dhcp g0/1` tries again.
 
 ## Worked example
 
@@ -371,7 +428,7 @@ flowchart LR
 6. **The side of the server:** `on dhcp tcpdump -n -v -i eth0 port 67`, ask again. Look at source, target and Gateway-IP.
 7. **The log:** `journalctl -u netlab-dhcp -o cat | tail -40`: every message with all options.
 8. **The leases:** `cat /run/netlab/leases`.
-9. **Without the relay:** `sudo systemctl stop netlab-relay`, `on pc ip addr flush dev eth0`, `sudo ./get-address pc`: `no lease, failing`.
+9. **Without the relay:** `sudo systemctl stop netlab-relay`, `on pc ip addr flush dev eth0`, `sudo ./get-address pc`: `no lease, failing`. **Start the relay again** before you go on: `sudo ./20-dhcp/setup.sh` builds the lab new.
 10. **After a change in the configuration** (`/run/netlab/dhcp.conf`), stop the server and start it again:
 
    ```text

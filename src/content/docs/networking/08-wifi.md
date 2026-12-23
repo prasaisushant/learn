@@ -51,6 +51,21 @@ The access point connects the air with the cable. Behind it, everything is norma
 
 ## In depth
 
+### Who may speak? CSMA/CA
+
+The rule of the room has a name: **CSMA/CA**, carrier sense multiple access with collision **avoidance**.
+
+1. **Listen.** Is the channel free?
+2. **Wait** a short random time (**backoff**), so that not all start at once.
+3. **Send.**
+4. The receiver **confirms every single frame** (ACK). No ACK: it was lost, so send again.
+
+Old Ethernet with half duplex used CSMA/**CD** (collision **detection**): send, notice the collision, stop. Radio cannot do this: while a device sends, its own signal is so loud that it hears nothing else. So Wi-Fi must *avoid* collisions.
+
+**The hidden node.** Two laptops sit at opposite ends. Both hear the access point in the middle, but not each other. Both think "it is quiet", send, and collide at the access point. The cure is **RTS/CTS**: the laptop asks "may I?" (request to send), and the access point answers "yes, you, for this long" (clear to send). **Everybody** hears this answer and stays quiet.
+
+These rules cost time. Together with waiting, confirmations and headers, only about half of the radio speed remains for your data.
+
 ### Radio in plain words
 
 Radio waves have a **frequency**: how often they swing per second, in hertz. 2.4 GHz is 2.4 billion times. Two rules of nature decide everything:
@@ -66,6 +81,18 @@ Radio waves have a **frequency**: how often they swing per second, in hertz. 2.4
 
 Metal and water stop radio. A lift, a filled bookshelf, a fish tank or a crowd of people (who are mostly water) all make shadows.
 
+**Five things that happen to waves** (exams ask for the names):
+
+| Name | What happens | Example |
+| --- | --- | --- |
+| **Absorption** | The material swallows the energy | Concrete, water, people |
+| **Reflection** | The wave bounces off | Metal, mirrors, coated glass |
+| **Refraction** | It bends when it enters another material | Glass, water |
+| **Diffraction** | It bends around an edge | Corner of a house, a pillar |
+| **Scattering** | It breaks into many directions | Leaves, dust, rough walls |
+
+**Multipath:** through reflections, several copies of the signal arrive, each a little later. Old Wi-Fi (a, b, g) suffered from this. Since 802.11n, several antennas (**MIMO**) even use the different ways to send more data.
+
 ### Channels
 
 A band is divided into **channels**, like lanes. In 2.4 GHz there is a trap: the channels are 5 MHz apart, but a signal is 20 MHz wide. So neighbours overlap:
@@ -77,16 +104,28 @@ channel  1    2    3    4    5    6    7    8    9    10   11
                                                           [====== 11 ======]
 ```
 
-**Only 1, 6 and 11 do not touch each other.** Use only these three. A "clever" channel 3 disturbs both 1 and 6, and is disturbed by both. (In Europe there are 13 channels, but 1, 6, 11 is still the safe choice. The country decides which channels and which power are allowed: the **regulatory domain**.)
+**Among channels 1 to 11, only 1, 6 and 11 do not touch each other.** Use only these three. A "clever" channel 3 disturbs both 1 and 6, and is disturbed by both. (Europe has 13 channels, the USA normally 11, and channel 14 is only for old devices in Japan. Some European plans use 1, 5, 9, 13. But 1, 6, 11 is still the safe choice, because the neighbours use it too. The country decides which channels and which power are allowed: the **regulatory domain**. A wrong country code breaks the law, and visitors may not see your network.)
 
 Two kinds of disturbance:
 
 - **Same channel** (co-channel): both hear each other and take turns. Everybody gets less, but nothing breaks.
 - **Overlapping channel** (adjacent): both do not understand each other and talk at the same time. Frames are lost. This is worse.
 
-**Channel width.** You can join channels: 20, 40, 80, 160 and, with Wi-Fi 7, 320 MHz. Twice the width is about twice the speed, but half as many separate channels are left. In 2.4 GHz always use **20**. In an office with many access points, use 20 or 40 in 5 GHz. At home, 80 is fine.
+**Channel width.** You can join channels: 20, 40, 80, 160 and, with Wi-Fi 7, 320 MHz. Twice the width is about twice the speed, but half as many separate channels are left. In 2.4 GHz always use **20**. In an office with many access points, use 20 or 40 in 5 GHz. At home, 80 is fine. Each doubling also collects twice the noise (3 dB), so the range gets shorter.
 
-**DFS:** some 5 GHz channels (52 to 144) are also used by weather and aircraft radar. The access point must listen before it uses them, and must leave at once when it hears radar. This rule comes from 802.11h. For users, it looks like a sudden short loss of Wi-Fi.
+**The channels in numbers** (USA. Other countries allow fewer):
+
+| Band | Channel numbers | Radar (DFS)? | Channels at 20 / 40 / 80 / 160 MHz |
+| --- | --- | --- | --- |
+| 2.4 GHz | 1 to 11 | No | 3 / 1 / - / - |
+| 5 GHz, lower | 36 to 48 | No | 4 / 2 / 1 / - |
+| 5 GHz, middle | 52 to 144 | **Yes** | 16 / 8 / 4 / with the lower part 2 |
+| 5 GHz, upper | 149 to 165 | No | 5 / 2 / 1 / - |
+| 6 GHz | 1 to 233 | No | 59 / 29 / 14 / 7 |
+
+The numbers go up in steps of 4 for 20 MHz: 36, 40, 44, 48.
+
+**DFS** (dynamic frequency selection): channels 52 to 144 are also used by weather and aircraft radar. The access point must listen before it uses them, and must leave at once when it hears radar. For users, it looks like a sudden short loss of Wi-Fi. **TPC** (transmit power control): the devices use only as much power as they need. Both rules come from the standard **802.11h**.
 
 ### Generations
 
@@ -103,6 +142,13 @@ Two kinds of disturbance:
 The speed on paper is for one perfect device with many antennas. In reality, expect **about half of the connected rate**, shared by all. A laptop near a Wi-Fi 6 access point often gets 600 to 900 Mbit/s.
 
 **MIMO:** several antennas send several streams at the same time. **MU-MIMO:** to several devices at once. **OFDMA** divides one transmission into parts for many small messages, like one truck with parcels for twenty houses instead of twenty trips.
+
+**What is new in Wi-Fi 6 and 7?**
+
+- **OFDM and OFDMA.** Both divide a channel into many small subcarriers. With **OFDM** (older), one device gets the whole channel for its turn. With **OFDMA**, several devices share it at the same moment.
+- **BSS colouring:** each access point marks its frames with a number, the "colour". A device recognizes a weak frame of the neighbour on the same channel, and may speak anyway.
+- **Target wake time (TWT):** device and access point agree when to talk next. In between, the device sleeps. Sensors live longer with one battery.
+- **MLO** (multi-link operation, Wi-Fi 7): one connection uses two or more bands **at once**. A normal device uses only one band at a time.
 
 ### Names: SSID, BSSID, ESSID
 
@@ -121,7 +167,7 @@ The speed on paper is for one perfect device with many antennas. In reality, exp
 | --- | --- |
 | **Infrastructure** | All talk to an access point. The normal case |
 | **Ad hoc** | Devices talk directly, without an access point |
-| **Mesh** | Access points pass the data on by radio, where no cable can be laid. Each step costs speed |
+| **Mesh** | Access points pass the data on by radio, where no cable can be laid. Only some have a cable. If the way to the next access point (**backhaul**) uses the same radio as the devices, everything is sent twice, and about half of the speed is lost at each step. A separate radio for the backhaul avoids this |
 | **Point-to-point** | Two antennas look at each other, for example between two buildings |
 
 ### Joining, step by step
@@ -156,6 +202,10 @@ wlan0: CTRL-EVENT-CONNECTED - Connection to 02:00:00:00:00:00 completed [id=0 id
 
 **The 4-way handshake in plain words.** Both know the password, but nobody may say it aloud, because everybody can hear the radio. So the access point sends a random number, and the laptop another one. Both mix the numbers with the password and get the same secret key. Then each one sends a proof that only somebody with this key can make. The password itself never goes through the air.
 
+With the names: the shared secret is the **PMK** (pairwise master key). With WPA2-Personal, it is calculated from password and SSID. With Enterprise, it comes from the login. From the PMK, the two random numbers (**ANonce**, **SNonce**) and both MAC addresses, both calculate the **PTK**, the key for this connection.
+
+**With WPA3,** a step comes before: **SAE**, a conversation in which both prove that they know the password, and get a **fresh** PMK. Then the 4-way handshake follows as before. But a recording of it is now useless for guessing.
+
 ### Security
 
 | Name | Encryption | Use it? |
@@ -165,7 +215,9 @@ wlan0: CTRL-EVENT-CONNECTED - Connection to 02:00:00:00:00:00 completed [id=0 id
 | **WEP** (1999) | RC4, broken | Never. It can be cracked in minutes |
 | **WPA** (2003) | TKIP | Never. It was an emergency repair of WEP |
 | **WPA2** (2004) | **AES (CCMP)** | Yes, with a long password |
-| **WPA3** (2018) | AES, with **SAE** | Yes, whenever the devices can do it |
+| **WPA3** (2018) | AES. Personal: with **SAE**. Enterprise: 802.1X, on request with 192-bit security (GCMP-256) | Yes, whenever the devices can do it |
+
+A password for WPA2 or WPA3 has **8 to 63 characters** (or 64 hexadecimal digits). With WEP or TKIP, a network is also limited to the speed of 802.11g, 54 Mbit/s: the faster standards demand AES.
 
 Two ways to prove who you are:
 
@@ -178,7 +230,8 @@ Two ways to prove who you are:
 
 Other words:
 
-- **WPS:** connect by pressing a button or with an 8-digit PIN. The PIN can be guessed. Switch it off.
+- **WPS:** connect by pressing a button or with an 8-digit PIN. The PIN is checked in two halves, so about 11,000 tries are enough, and then the device tells the attacker the password, however long it is. Switch it off.
+- **Client isolation:** the access point does not pass frames from one device to another. Good for guests: they reach the internet, but not each other.
 - **MAC filter:** a list of allowed devices. A MAC address can be copied with one command. This is no protection.
 - **Captive portal:** the web page that hotels show before you may go online.
 - **Evil twin:** a false access point with the same name. Your phone cannot see the difference if the network has no password or a known one. Certificates (Enterprise) and VPN help.
@@ -191,16 +244,57 @@ Other words:
 | **Lightweight** (thin) with a **controller** (WLC) | The access point has only the radio part. The controller gives channels, power, names and security to all | Offices, hospitals |
 | **Cloud-managed** | The same, but the controller is a website of the maker | Many small branches |
 
-Cisco calls the protocol between a lightweight access point and its controller **CAPWAP**. It uses UDP port 5246 for control and 5247 for data. Two ways for the data:
+**Split MAC: who does what?** The work of layer 2 is divided between the lightweight access point and the controller:
 
-- **Central switching** (split MAC): all user data goes through the tunnel to the controller, and leaves there. All rules are in one place.
-- **Local switching** (FlexConnect): the access point puts the data directly into the local switch. Good for branches, and it goes on working when the line to the controller breaks.
+| Access point: what must happen at once | Controller: what needs an overview |
+| --- | --- |
+| Beacons, answers to searching devices | Login and security rules |
+| Confirmations (ACK), repeats | Joining and **roaming** |
+| Sending, receiving, encrypting | Channels and power of all access points (**RRM**) |
+| | QoS, configuration, firmware |
+
+**RRM** (radio resource management) chooses channels and power by itself. If one access point fails, its neighbours speak louder and close the gap.
+
+Both talk by **CAPWAP**, in two tunnels: UDP port **5246** for control, **always encrypted** (with DTLS), and UDP **5247** for the data of the users, normally **not** encrypted.
+
+**How does an access point find its controller?** It asks by broadcast in its own subnet, tries the address of its last controller or one that you typed in, looks at **DHCP option 43**, and asks DNS for `CISCO-CAPWAP-CONTROLLER.localdomain`.
+
+**Where can the controller live?** As an own device or virtual machine in the data centre (centralized), inside a switch (embedded), inside one of the access points (small offices), or in the cloud. With **cloud** management, only the settings go to the cloud. The data of the users stays local. If the internet fails, the Wi-Fi goes on, but you cannot change anything.
+
+Two ways for the **data of the users**:
+
+- **Central switching:** all user data goes through the tunnel to the controller, and leaves there. All rules are in one place.
+- **Local switching** (FlexConnect): the access point puts the data directly into the local switch. Good for branches, and it goes on working when the line to the controller breaks. One trap: with 802.1X, new devices cannot log in if the RADIUS server is behind the broken line. Put a small RADIUS server into the branch. With a shared password, new devices still can.
 
 Modes of a Cisco access point that exams like to ask: **local** (normal service), **FlexConnect**, **monitor** (only listens for foreign access points), **sniffer** (records packets), **rogue detector**, **bridge/mesh**, and **SE-Connect** (measures disturbance).
 
-The port of the switch: a lightweight access point with central switching needs a simple **access** port. An autonomous one or FlexConnect with several names (SSIDs) needs a **trunk**, because each name is its own VLAN. See [VLANs](/networking/11-vlans/).
+A **rogue detector** has its radio off. It listens on the **cable** for MAC addresses that others heard in the air. So it finds out whether a foreign access point hangs in *your* network.
 
-**Roaming.** You walk through the building with a phone call. **The device decides** when it changes to the next access point, not the network. Some devices hold on to a far one for too long (**sticky client**). Helpful: overlap of the cells of about 15 to 20%, not too much power, and the standards 802.11k (list of neighbours), 802.11v (suggestion to change) and 802.11r (fast change of the keys). **Band steering** pushes devices that can do 5 GHz away from 2.4 GHz.
+**Which port on the switch?** First three words that page 11 explains: a **VLAN** is a separate network on the same switch, an **access port** belongs to one of them, and a **trunk** carries several over one cable. See [VLANs](/networking/11-vlans/).
+
+```mermaid
+flowchart LR
+  ap["Lightweight<br/>access point"] ---|"access port"| sw["Switch"]
+  sw ===|"trunk, several cables<br/>as one bundle (LAG)"| wlc["Controller<br/>(WLC)"]
+  ap -. "CAPWAP tunnel" .- wlc
+```
+
+- Lightweight access point with central switching: **access port**. All names travel inside the tunnel.
+- Autonomous access point, or FlexConnect with several names: **trunk**, because each name has its own VLAN.
+- **Controller: trunk**, because the data of all VLANs comes out there. Usually several cables form a bundle, a **LAG** (link aggregation group, [page 12](/networking/12-loops-and-bundles/)). Older Cisco controllers (AireOS) need the bundle **without** a protocol (`channel-group 1 mode on`). The newer Catalyst 9800 can also use LACP.
+
+**The interfaces of a Cisco controller:**
+
+| Interface | For |
+| --- | --- |
+| **Management** | Administration, and talking to access points and RADIUS servers |
+| **Virtual** | A dummy address, equal on all controllers. For the login page and roaming |
+| **Service port** | A separate socket for administration when the network is broken (out-of-band) |
+| **Dynamic** | One for each user VLAN: VLAN number, IP address, gateway, DHCP server. Each WLAN is connected to one |
+
+**Roaming.** You walk through the building with a phone call. **The device decides** when it changes to the next access point, not the network. Some devices hold on to a far one for too long (**sticky client**). Helpful: overlap of the cells of about 15 to 20%, not too much power, and the standards 802.11k (list of neighbours), 802.11v (suggestion to change) and 802.11r (fast change of the keys). **Band steering** pushes devices that can do 5 GHz away from 2.4 GHz. (The device may ignore this, for example if its 5 GHz signal is too weak.)
+
+If the user walks to an access point of **another controller** with another subnet (**layer 3 roaming**), the old controller becomes the **anchor**, the new one the **foreign** controller. The data goes through a tunnel between both. So the laptop keeps its address, and the call does not break.
 
 ### Signal: how much is enough?
 
@@ -219,7 +313,12 @@ The strength is measured in **dBm**, and the values are negative. Nearer to zero
 
 **Antennas:** **omnidirectional** ones send in all directions, like a lamp: for the middle of a room. **Directional** ones (Yagi, patch, dish) send like a torch: for a long corridor or a link between buildings. The gain is given in **dBi**. An antenna adds no power. It only takes from one direction and gives to another. The sum of transmitter and antenna is limited by law (**EIRP**).
 
-**Before you build:** a **site survey**. You measure with an app or a special device, and draw a **heat map**: a floor plan with colours for the signal.
+- **EIRP** = transmitter − loss in the cable + gain of the antenna. Example: 20 dBm − 2 dB + 5 dBi = **23 dBm**, about 200 mW.
+- An omnidirectional antenna with **more** gain sends flatter, like a pressed doughnut: further to the sides, but weaker directly below. Under a high ceiling, use low gain, or a directional antenna that points down.
+- **Patch:** medium gain, for halls and corridors. **Dish:** the highest gain and the narrowest beam, for kilometres. Such a link needs a **free line of sight**, and even some free room around the line (the **Fresnel zone**), and exact aiming.
+- **Polarization:** the wave swings upright or flat, depending on how the antenna is mounted. Both ends must be the same. Crossed antennas lose about 20 dB.
+
+**Before you build:** a **site survey**. You measure with an app or a special device, and draw a **heat map**: a floor plan with colours for the signal. Three kinds: **predictive** (a program calculates from the floor plan), **passive** (walk around and only listen), and **active** (be connected, and measure speed, loss and roaming).
 
 ### Why is the Wi-Fi slow? Causes and cures
 
@@ -234,7 +333,7 @@ The strength is measured in **dBm**, and the values are negative. Nearer to zero
 
 **Why not simply more power?** The access point can shout louder, but the phone cannot. Then the phone hears the access point, but is not heard. And the louder signal disturbs the neighbours. So: more access points with **less** power.
 
-Also: more than 4 or 5 names (SSIDs) on one access point cost a lot of time, because each one sends its beacons at the slowest speed.
+Also: more than 4 or 5 names (SSIDs) on one access point cost a lot of time, because each one sends its beacons at the slowest speed. And switch off the oldest **data rates** (1, 2, 5.5 and 11 Mbit/s): slow talkers then no longer eat the time of all others.
 
 ### Commands
 
@@ -250,14 +349,31 @@ Also: more than 4 or 5 names (SSIDs) on one access point cost a lot of time, bec
 | Technology | Range | Used for |
 | --- | --- | --- |
 | **Bluetooth** | About 10 m (up to 100 m) | Headsets, keyboards. 2.4 GHz. Two devices are **paired** once, often with a PIN. It jumps between 79 frequencies |
-| **NFC** | 4 cm | Paying, tickets. 13.56 MHz |
+| **NFC** | 4 cm | Paying, tickets. 13.56 MHz. The short range is a protection: nobody reads your card from across the room |
 | **RFID** | Centimetres to metres | Labels on goods, door cards. The label often has no battery and gets its energy from the reader |
 | **Zigbee**, Thread, Z-Wave | 10 to 100 m | Lamps, sensors. Little power, mesh |
 | **LoRaWAN** | Kilometres | Sensors in fields and cities, very slow |
 | **4G (LTE), 5G** | Kilometres | Mobile phones, backup line of an office. The provider owns the frequency. **SIM** or eSIM identifies you |
 | **Satellite** | Everywhere | Ships, villages. High orbit: 600 ms latency. Low orbit (Starlink): 25 to 60 ms |
 
-**Tethering** or **hotspot:** your phone becomes an access point and router for the laptop.
+**Bluetooth in detail.** Connect a headset in this order: switch Bluetooth on at both, put the headset into **pairing mode** (it becomes *discoverable*), search on the laptop, select it, confirm or type the **PIN**, test the sound. **Bluetooth Classic** is a constant stream, for music. **Bluetooth Low Energy** sends short messages and sleeps in between, so a sensor runs for years on a coin cell.
+
+Risks: unwanted messages (**bluejacking**), stolen data (**bluesnarfing**), false requests for pairing, tracking. So: switch it off or make it invisible when you do not use it, refuse unknown requests, delete old pairings, install updates.
+
+**RFID in detail.** A **passive** label has no battery and lives from the field of the reader: centimetres to some metres. An **active** one has a battery and sends by itself, up to about 100 m. Simple door cards always say the same number, so a cheap device can copy them. Better: cards that calculate an answer with a secret key, or card plus PIN.
+
+**Mobile networks.**
+
+| | 4G (LTE) | 5G |
+| --- | --- | --- |
+| Speed in practice | 20 to 100 Mbit/s | Several hundred Mbit/s, sometimes more than 1 Gbit/s |
+| Latency | 30 to 60 ms | About 10 to 30 ms |
+
+- **SIM or eSIM** identifies the **customer**, the **IMEI** the **device** (a stolen phone can be blocked by it). The **APN** is the name of the provider's door to the internet: if it is wrong, you can make calls, but have no data.
+- **WWAN** (wireless wide area network): mobile data directly in the laptop. It needs a mobile modem (built in, or as USB stick) and a SIM with a data plan.
+- Signal of a mobile router: **RSRP** is the strength (good above −90 dBm, bad below −110), **SINR** the distance from the noise (good above 13 dB, bad near 0). Cure: near the window, external antenna, other provider.
+
+**Your phone as a router.** **Hotspot:** the phone is an access point for several devices. It needs a good password and much battery. **USB tethering:** one laptop at a cable, and the phone is charged at the same time.
 
 ### Cisco: which settings belong together?
 
@@ -268,6 +384,30 @@ A controller has a web page. The path is always the same, and exams ask for it:
 3. Security: layer 2 `WPA2+WPA3`, key management `PSK` or `802.1X`. For 802.1X, add the RADIUS server.
 4. QoS: `Platinum` for voice, `Gold` for video, `Silver` for normal data, `Bronze` for guests.
 5. Switch the WLAN on.
+
+**The same with the fields of the web page** (older AireOS controllers, WLANs, Create New; from the documentation, not run by us):
+
+| Tab | Field | What to choose for an office with a password |
+| --- | --- | --- |
+| **General** | Profile Name, SSID | A name for you, and the name that users see |
+| | Status | **Enabled**, at the very end |
+| | Interface | The dynamic interface of the users. **Trap:** at first `management` stands there, so users would land in the administration network |
+| | Broadcast SSID | On |
+| **Security, Layer 2** | Layer 2 Security | `WPA+WPA2` (or WPA2+WPA3) |
+| | WPA2 Policy, Encryption | On, **AES**. Leave TKIP off |
+| | Authentication Key Management | **PSK**, format ASCII, 8 to 63 characters. In companies: `802.1X` |
+| **Security, AAA Servers** | Authentication Servers | The RADIUS server, only for 802.1X |
+| **QoS** | Quality of Service | **Silver** (best effort) is the normal setting |
+| **Advanced** | Session Timeout | After how many seconds the device must log in again |
+| | Client Exclusion | Block a device for some time after several failed logins |
+| | P2P Blocking Action | `Drop`: devices cannot talk to each other (client isolation) |
+| | DHCP Addr. Assignment Required | No devices with an address typed in by hand |
+| | Allow AAA Override | RADIUS may choose another VLAN for a person |
+| | FlexConnect Local Switching | Data goes directly into the local switch |
+
+**Check:** Monitor, Clients. The client must be in the state `RUN`, with an address from the right network.
+
+**The newer Catalyst 9800** divides this into parts: a **WLAN profile** (SSID, security) and a **policy profile** (VLAN, QoS, central or local). A **policy tag** joins both, and you give the tag to the access points. **Without the tag on the access point, the name is not sent.**
 
 ## Worked example
 
@@ -333,7 +473,7 @@ Linux can simulate Wi-Fi cards, with a real access point and a real client. Inst
 4. `on laptop ping -c 2 10.8.0.1`
 5. **Who is connected?** `on ap iw dev wlan0 station dump` lists each client: `signal`, `tx retries` (repeats: much of it means disturbance), `connected time`, `authorized: yes`.
 6. **The log of the join:** `sudo journalctl -u netlab-wpa -o cat | tail -8` (`-u` chooses the service, `-o cat` shows only the text). Find the five lines from the section "Joining".
-7. The configuration of the access point is a short file. `cat 08-wifi/hostapd.conf`: `ssid`, `channel`, `hw_mode=g` (2.4 GHz), `wpa=2` (WPA2), `wpa_key_mgmt=WPA-PSK` (one password), `rsn_pairwise=CCMP` (AES).
+7. The configuration of the access point is a short file. `cat 08-wifi/hostapd.conf`: `ssid`, `channel`, `hw_mode=g` (2.4 GHz), `wpa=2` (WPA2), `wpa_key_mgmt=WPA-PSK` (one password), `rsn_pairwise=CCMP` (AES). Also: `interface` is the radio card, `driver=nl80211` the normal way in which Linux talks to Wi-Fi cards, `ieee80211n=1` switches Wi-Fi 4 on, and `wpa_passphrase` is the password.
 8. `sudo ./08-wifi/teardown.sh`
 
 ## Exercises
@@ -398,10 +538,10 @@ Find out why the laptop cannot join, and what disturbs the neighbours. The setti
    wlan0: CTRL-EVENT-SSID-TEMP-DISABLED id=0 ssid="lab-wifi" auth_failures=1 duration=10 reason=WRONG_KEY
    ```
 
-   So the radio works, and the password is wrong. The access point says the same from its side: `AP-STA-POSSIBLE-PSK-MISMATCH`. Somebody changed the password there: `sudo grep wpa_passphrase /run/netlab/hostapd.conf`. Either all users get the new one, or you set the old one back.
+   So the radio works, and the password is wrong. The access point says the same from its side (`sudo journalctl -u netlab-hostapd -o cat`): `AP-STA-POSSIBLE-PSK-MISMATCH`. Somebody changed the password there: `sudo grep wpa_passphrase /run/netlab/hostapd.conf`. Either all users get the new one, or you set the old one back.
 2. `on ap iw dev` shows `channel 3`. It overlaps channel 1 and channel 6, and this disturbs the neighbours. Set `channel=6` in the file again.
 
-After editing the file with `sudo nano /run/netlab/hostapd.conf`, restart the access point by hand: `sudo systemctl stop netlab-hostapd`, then `on ap hostapd /run/netlab/hostapd.conf`. The laptop tries again by itself after some seconds.
+After editing the file with `sudo nano /run/netlab/hostapd.conf`, restart the access point by hand: `sudo systemctl stop netlab-hostapd`, then `on ap hostapd /run/netlab/hostapd.conf`. This program stays in the foreground and writes messages. That is normal: leave it running, and test in a second terminal. The laptop tries again by itself after some seconds.
 
 </details>
 
@@ -413,8 +553,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ? Which three channels in 2.4 GHz do not overlap?
 - 1, 5, 9
 + 1, 6, 11
-- 2, 7, 12
-! Each needs 20 MHz, and channels are only 5 MHz apart.
+- 1, 4, 8
+! Channels are only 5 MHz apart, and a signal needs 20 to 22 MHz. So the distance must be at least 5 channels.
 
 ? Which band has the longest range?
 + 2.4 GHz
@@ -431,9 +571,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ~ bssid
 ! The SSID is the name.
 
-? What replaced the 4-way handshake with a guessable password in WPA3-Personal? Type the abbreviation.
+? Which method in WPA3-Personal replaced the simple pre-shared key of WPA2, so that recordings cannot be used for guessing? Type the abbreviation.
 ~ sae
-! Simultaneous authentication of equals. No offline guessing.
+! Simultaneous authentication of equals. The 4-way handshake still follows, but with a fresh secret from SAE.
 
 ? Which server checks the users in WPA2-Enterprise?
 - DHCP

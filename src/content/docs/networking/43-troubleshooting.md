@@ -184,6 +184,8 @@ curl -v https://www.example.com
 | Name of the computer | `hostname` | `hostname` | `hostname` |
 | Wi-Fi | `iw dev`, `nmcli dev wifi` | `netsh wlan show interfaces` | Option key and click on the Wi-Fi symbol |
 
+(`lsof -i` lists the programs that have network connections open, `-i` = internet.)
+
 **More about Windows,** because A+ and Network+ ask for it:
 
 - **`ipconfig`**: address, mask, gateway. **`/all`** adds the MAC address ("Physical Address"), the DHCP server, the lease times and the DNS servers.
@@ -191,10 +193,13 @@ curl -v https://www.example.com
 - **`netstat`**: `-a` all, `-n` numbers instead of names, `-o` process number, `-b` program name (as administrator), `-e` statistics of the interface, `-r` routes.
 - **`nslookup NAME SERVER`**: ask a certain DNS server. `nslookup -type=mx example.com`: another record type.
 - **`netsh interface ip show config`**: settings. `netsh winsock reset` and `netsh int ip reset`: repair the network software of Windows, then restart.
-- **`net use`**: network drives. `net use Z: \\server\share` connects one.
+- **`net use`**: network drives. `net use Z: \\server\share /persistent:yes` connects one, also after a restart. `net use Z: /delete` removes it. Names with `$` at the end are **administrative shares** (`\\fs1\C$`, `ADMIN$`): Windows makes them by itself, they are hidden, and only administrators get in. More in [files and shares](/networking/25-mail-and-files/).
+- **Proxy:** ping and `nslookup` work, but **no page opens**? Look at *Settings*, *Network & internet*, *Proxy*, and at `netsh winhttp show proxy`. Firefox can have its own setting, so it may work where Edge fails. ([More](/networking/26-http/))
+- **Two connections, the wrong one is used** (cable and Wi-Fi): Windows takes the one with the smaller metric. `Get-NetIPInterface` shows it, `Set-NetIPInterface -InterfaceAlias "Wi-Fi" -InterfaceMetric 50` changes it (PowerShell as administrator).
 - **`gpresult /r`**: which group policies apply (perhaps one that sets a proxy).
 - **Network reset** in the settings: throws all network settings away. Last resort.
-- Windows sorts networks as **public** (others cannot see your computer) or **private**. Wrong choice: file sharing does not work.
+- **Network profile:** Windows sorts each network as **public**, **private** or **domain**. This chooses the rules of the [firewall](/networking/30-firewalls-and-acls/), and whether others can see your computer. **Wrongly public:** the internet works, but shares and printers do not, and nobody can ping this computer. Change it: *Settings*, *Network & internet*, click on the connection, *Private network*. In PowerShell: `Get-NetConnectionProfile`.
+- **Metered connection** (same place): Windows holds back big downloads, such as updates and cloud copies. Right for a phone hotspot. Set by mistake at home, updates never come.
 
 ### The commands on Cisco
 
@@ -222,18 +227,46 @@ curl -v https://www.example.com
 | --- | --- |
 | up / up | Fine |
 | **down / down** | No signal: cable, other side off, speed wrong |
-| **up / down** | Signal, but layer 2 does not agree: encapsulation, keepalive |
+| **up / down** | Signal, but layer 2 does not agree: encapsulation, or the keepalive is missing (a small test frame that the interface sends every 10 seconds; if none comes back, layer 2 counts as down) |
 | **administratively down** / down | Somebody typed `shutdown`. Cure: `no shutdown` |
 | down / down **(err-disabled)** | The switch switched it off for protection: port security, BPDU guard. Remove the cause, then `shutdown` and `no shutdown` |
 
 **Extended ping:** a normal ping from a router uses the address of the outgoing interface as sender. To test the way back for the LAN, you need the LAN address as source: `ping 10.2.0.10 source 10.1.0.1`. If you type only `ping` and Enter, the router asks for everything one by one: protocol, target, repeat count, size, timeout, source, "don't fragment". `traceroute` works in the same way.
+
+```text
+R1# ping
+Protocol [ip]:
+Target IP address: 10.2.0.10
+Repeat count [5]: 100
+Datagram size [100]: 1500
+Timeout in seconds [2]:
+Extended commands [n]: y
+Source address or interface: 10.1.0.1
+Type of service [0]:
+Set DF bit in IP header? [no]: yes
+Validate reply data? [no]:
+Data pattern [0xABCD]:
+Loose, Strict, Record, Timestamp, Verbose[none]:
+Sweep range of sizes [n]:
+Type escape sequence to abort.
+Sending 100, 1500-byte ICMP Echos to 10.2.0.10, timeout is 2 seconds:
+Packet sent with a source address of 10.1.0.1
+Packet sent with the DF bit set
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!!
+Success rate is 100 percent (100/100), round-trip min/avg/max = 1/2/4 ms
+```
+
+(Typical form, example values, not run by us.) In square brackets stands what counts if you press only Enter. **Three answers matter:** the number (100 finds small losses), the source (tests the way back), and size 1500 with **DF = yes** (tests the MTU: with a tunnel on the way, you get `M` or `.`). In one line, the same: `ping 10.2.0.10 source 10.1.0.1 repeat 100 size 1500 df-bit`.
+
+`traceroute` and Enter asks in the same way: target, source, numeric display (no names, faster), timeout, probe count, first and last TTL, port.
 
 The signs: `!` = answer, `.` = timeout, `U` = unreachable. One `.` at the start is normal: ARP was not ready yet.
 
 Stop a running command: **Ctrl+Shift+6**.
 
 :::caution
-`debug` commands on a busy router can bring it to its knees. Only for a short time, as narrow as possible, and end with `undebug all`. Over SSH, you need `terminal monitor` to see the messages.
+`debug` commands on a busy router can bring it to its knees. Only for a short time, as narrow as possible, and end with `undebug all`. Over SSH, you need `terminal monitor` to see the messages. Why so harmful? By default, each line also goes to the **console**, and that is a slow cable with 9600 bit/s. The processor waits for every letter. So first `no logging console` and `logging buffered 100000`, and look afterwards with `show logging`. Or limit it by an access list: `debug ip packet 101`.
 :::
 
 ### Cables and ports: which tool, which symptom?
@@ -287,7 +320,7 @@ Stop a running command: **Ctrl+Shift+6**.
 | Connected, no address | DHCP pool empty, VLAN wrong at the access point | Shorter lease, trunk |
 | Login page does not come | **Captive portal** blocked by HTTPS or own DNS | Open an `http://` page, private DNS off |
 | Thrown out all the time | Deauthentication attack, interference | WPA3 or protected management frames |
-| Works only close to the access point | Wrong antenna, polarisation, low power | Omnidirectional in rooms, directional for long ways |
+| Works only close to the access point | Wrong antenna, polarisation (the direction in which the wave swings: both antennas must stand the same way), low power | Omnidirectional in rooms, directional for long ways |
 
 ### Services: which symptom, which cause?
 
@@ -401,12 +434,12 @@ flowchart LR
 In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`:
 
 1. `sudo ./43-troubleshooting/setup.sh`
-2. **Make a baseline first.** With a healthy network, write down what is normal: `on pc ip -br addr`, `on pc ip route`, `on pc ip neigh`, `on pc cat /etc/resolv.conf`, `on pc curl -v https://www.shop.example/`, `on r1 ip route`, `on r1 nft list ruleset`, `on fw nft list ruleset`, `sudo bridge -n sw1 vlan show`.
+2. **Make a baseline first.** With a healthy network, write down what is normal: `on pc ip -br addr`, `on pc ip route`, `on pc ip neigh`, `on pc cat /etc/resolv.conf`, `on pc curl -v https://www.shop.example/`, `on r1 ip route`, `on r1 nft list ruleset`, `on fw nft list ruleset`, `on isp nft list ruleset`, `sudo bridge -n sw1 vlan show`.
 3. `sudo ./43-troubleshooting/break.sh random`. It builds in one of twelve faults and does not tell you which.
 4. The complaint is always the same: **"The shop at https://www.shop.example does not work properly."** Find the cause. Write down the seven steps.
 5. Repair it. Test it from the pc **and** from the colleague.
 6. Compare: `cat /run/netlab/answer` shows the number. The solutions are [below](#break-fix-scenario).
-7. `sudo ./43-troubleshooting/setup.sh` gives a healthy network again. Next one. When random repeats itself, choose the missing numbers with `break.sh NUMBER`.
+7. A healthy network again: `sudo ./43-troubleshooting/teardown.sh`, **then** `sudo ./43-troubleshooting/setup.sh`. Next one. When `random` repeats itself, choose the missing numbers with `break.sh NUMBER`.
 8. `sudo ./43-troubleshooting/teardown.sh`
 
 **Goal:** each fault in under 10 minutes, then in under 5.
@@ -479,14 +512,14 @@ Time limit: 10 minutes for each fault. The [demo lab](#demo-lab) is the scenario
 | 2 | Only the pc. Name does not resolve, all pings to addresses work | DNS server of the pc is 198.51.100.35 instead of .53 | `on pc cat /etc/resolv.conf` | `echo "nameserver 198.51.100.53" \| sudo tee /etc/netns/pc/resolv.conf` |
 | 3 | Both. "Destination Net Unreachable" **from 192.168.10.1** | r1 has no default route | `on r1 ip route` | `on r1 ip route add default via 203.0.113.1` |
 | 4 | Both. Everything outside: silence, 100% loss | NAT missing on r1: packets go out with the private sender, answers do not find back | `on isp tcpdump -ni any`: sender is 192.168.10.20 | `on r1 nft add rule ip nat postrouting oifname wan masquerade` |
-| 5 | Both. `ping` works, `nc` to port 443 too, `http://` answers with 301, but `https://` hangs | MTU 1280 on the way, and the ICMP messages about it are dropped: black hole | `on pc ping -M do -s 1472 192.0.2.80` gets no answer, with `-s 1252` it does | `on fw ip link set outside mtu 1500`, the same on the other side at isp, and delete the ICMP rule |
-| 6 | Both. Ping works, port 80 works, port 443: timeout | Firewall lets only port 80 pass | `nc -vz` for both ports, `on fw nft list ruleset` | Add 443 to the forward rule again |
+| 5 | Both. `ping` works, `nc` to port 443 too, `http://` answers with 301, but `https://` hangs | MTU 1280 on the way, and the ICMP messages about it are dropped: black hole | `on pc ping -M do -s 1472 192.0.2.80` gets no answer, with `-s 1252` it does | `on fw ip link set outside mtu 1500`, `on isp ip link set to-fw mtu 1500`. The rules against ICMP stand in own tables (`nft list ruleset` shows them): `on fw nft delete table ip g`, `on isp nft delete table ip f` |
+| 6 | Both. Ping works, port 80 works, port 443: timeout | Firewall lets only port 80 pass | `nc -vz` for both ports, `on fw nft list ruleset` | `on fw nft add rule inet filter forward tcp dport 443 accept` |
 | 7 | Both. Ping works, curl: "Could not connect to server" at once. `nc -vz` says it more exactly: **Connection refused** | nginx does not run | `on web ss -ltn`: nothing listens | Start the program again: ``sudo systemd-run --unit=netlab-nginx ip netns exec web nginx -c /run/netlab/nginx.conf -g 'daemon off;'`` |
 | 8 | Both. curl: "Could not connect to server", but only after 3 seconds. `ping 192.0.2.80` works | Wrong A record: 192.0.2.90 instead of .80 | `on pc dig +short www.shop.example`, compare with the baseline | Correct the record in `/run/netlab/zone`, then `sudo systemctl kill -s HUP netlab-dns`. Mind caches |
 | 9 | Only the pc, sometimes good, sometimes bad | The colleague has 192.168.10.1 too: duplicate address, ARP gives the wrong MAC | `on pc arping -c 3 -I eth0 192.168.10.1`: answers from **two** MAC addresses | `on colleague ip addr del 192.168.10.1/24 dev eth0`, then `on pc ip neigh flush dev eth0` |
 | 10 | Both. Works, but slow, with breaks | 20% loss at r1 towards the provider | `on pc ping -c 50 -i 0.2 192.0.2.80`, `mtr`; `on r1 tc qdisc show dev wan` | `on r1 tc qdisc del dev wan root` |
 | 11 | Only the pc. Not even the gateway answers | Its switch port is in VLAN 20 | `on pc ip neigh` (FAILED), `sudo bridge -n sw1 vlan show` | `sudo bridge -n sw1 vlan del vid 20 dev port1`, then `sudo bridge -n sw1 vlan add vid 10 dev port1 pvid untagged` |
-| 12 | Both. TCP is fine, curl says that the certificate has expired | Old certificate | `curl -v`, `openssl s_client` and `openssl x509 -noout -dates` | New certificate, load nginx again (here: run setup again). Prevention: an alarm 21 days before |
+| 12 | Both. TCP is fine, curl says that the certificate has expired | Old certificate | `curl -v`, `openssl s_client` and `openssl x509 -noout -dates` | New certificate, load nginx again (here: `teardown.sh`, then `setup.sh`). Prevention: an alarm 21 days before |
 
 **Look at the groups:** 1, 2, 9 and 11 hit only one computer. 3, 4, 8 and others hit everybody. This one question to the colleague saves half of the work.
 

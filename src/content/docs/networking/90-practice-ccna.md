@@ -17,7 +17,7 @@ These are **our own questions**. They are not questions from the real exam. They
 
 ## Part 1: Infrastructure and connectivity
 
-Pages: [Cables](/networking/05-cables-and-ports/), [IPv4](/networking/03-ipv4-addresses/), [Subnetting](/networking/04-subnetting/), [Wi-Fi](/networking/08-wifi/), [IPv6](/networking/13-ipv6/), [DHCP](/networking/20-dhcp/).
+Pages: [Cables](/networking/05-cables-and-ports/), [IPv4](/networking/03-ipv4-addresses/), [Subnetting](/networking/04-subnetting/), [Wi-Fi](/networking/08-wifi/), [IPv6](/networking/13-ipv6/), [DHCP](/networking/20-dhcp/), [Containers and VMs](/networking/36-container-networking/).
 
 ```quiz
 ? `show interfaces` shows a rising number of late collisions on one side, and CRC errors on the other. What is the most probable cause?
@@ -322,7 +322,7 @@ Pages: [Firewalls and ACLs](/networking/30-firewalls-and-acls/), [Local attacks 
 
 ## Part 6: Automation, AI and operations
 
-Pages: [Automation](/networking/40-automation/), [Network design](/networking/41-network-design/), [Troubleshooting](/networking/43-troubleshooting/).
+Pages: [Automation](/networking/40-automation/), [Network design](/networking/41-network-design/), [Troubleshooting](/networking/43-troubleshooting/), [Tunnels and SDN](/networking/35-tunnels-and-overlays/), [Monitoring](/networking/24-monitoring/).
 
 ```quiz
 ? What does the data plane of a router do?

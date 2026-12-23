@@ -37,7 +37,7 @@ After this page you can:
 A **restaurant**:
 
 - You (**client**) order from the waiter: "**One** pizza, **please**, without onions." That is the **request**: what I want (method and path) and additional wishes (headers).
-- The waiter (**web server**, reverse proxy) goes to the kitchen (**application**) and comes back with a plate and a sentence: "Here you are" (200), "We do not have this" (404), "You must pay first" (401), "The kitchen is on fire" (500), "The kitchen does not answer" (502).
+- The waiter (**web server**, reverse proxy) goes to the kitchen (**application**) and comes back with a plate and a sentence: "Here you are" (200), "We do not have this" (404), "First show me who you are" (401), "The kitchen is on fire" (500), "The kitchen does not answer" (502).
 - The waiter **forgets you immediately**. At the next order, he asks again who you are. HTTP has no memory (**stateless**). That is why you get a **number** at the door and show it every time: the **cookie**.
 
 ```mermaid
@@ -100,7 +100,7 @@ $ curl -v http://www.shop.example/
 
 - `Content-Type`: what kind of data. `Content-Length`: how many bytes.
 - `Last-Modified`, `ETag`, `Cache-Control`: for the cache, see below.
-- `Connection: keep-alive`: the TCP connection stays open for the next request.
+- `Connection: keep-alive`: the TCP connection stays open for the next request. If the server does not know the length in advance, it sends `Transfer-Encoding: chunked` in place of Content-Length: pieces, each with its own size before it (hexadecimal), and a piece of size 0 at the end.
 - `Accept-Ranges: bytes`: you may ask for only a part of the file. So interrupted downloads can go on.
 
 ### Methods
@@ -239,6 +239,8 @@ The fastest request is the one that is not made.
 | `public`, `private` | Everybody may store it (also a CDN) / only the browser |
 | `immutable` | Never changes. For files with a version in the name |
 
+**The age of a copy:** an answer from a cache has the header `Age: 3000`: it has lain there for 3000 seconds. With `max-age=300, s-maxage=3600`, the shared cache (CDN) uses the **second** number: 3600 - 3000 = still good for 600 seconds. The browser uses the first: for it, this copy is already too old.
+
 **"I have changed the page, but nobody sees it"** is almost always a cache. The usual solution: files get their version in the name (`app.3f2a.js`), and may be stored forever. The HTML page itself gets `no-cache`.
 
 **Compression:** the client says `Accept-Encoding: gzip`, the server answers compressed. In our lab, a text file of 18893 bytes became 4589. Pictures and videos are already compressed.
@@ -269,6 +271,8 @@ flowchart TD
 | Start | TCP + TLS: 2 to 3 round trips | The same | **1 round trip**, or 0 at the second visit |
 | Wi-Fi to mobile network | Broken | Broken | **Goes on** (the connection has a number and not an address) |
 
+**Why UDP?** A completely new protocol beside TCP and UDP would be blocked by the routers and firewalls of the world, because they do not know it. UDP passes. And QUIC lives **inside the browser**, not in the operating system. So it can be improved with every browser update.
+
 **Meaning, methods and codes are the same in all.** Only the packing is different. HTTP/2 looks like this:
 
 ```console
@@ -282,6 +286,8 @@ $ nghttp -nv http://www.shop.example/
 [  0.118] recv (stream_id=1) :status: 200
 [  0.124] recv DATA frame <length=48, flags=0x01, stream_id=1>
 ```
+
+The number in brackets is the time in seconds since the start. `flags` are switches: 0x01 END_STREAM ("that was all from me"), 0x04 END_HEADERS ("no more headers"), together 0x05. The data have 48 bytes and not 29 as with curl: `nghttp` says that it accepts compressed answers, and for such a tiny text the packing costs more than it saves.
 
 (Shortened.) The first line of the request has become fields with a colon. `:authority` is the old `Host`. `stream_id=1`: the number of the conversation inside the connection.
 
@@ -298,6 +304,15 @@ How does the browser know that HTTP/3 exists? The server says in an answer: `Alt
 
 A **transparent proxy** is a forward proxy without configuration at the client. For encrypted pages, a company proxy must open the TLS and make its own certificates (**TLS inspection**).
 
+**Where do you set a proxy on the client?**
+
+- **Windows 11:** *Settings*, *Network & internet*, *Proxy*. Three ways: *Automatically detect settings* (WPAD: the network says where), *Use setup script* (the address of a **PAC file**, a small script that decides for each address: proxy or direct), or *Manual* (address and port, and a list of exceptions).
+- **macOS:** *System Settings*, *Network*, *Details*, *Proxies*. **Firefox** has its own setting under *Network Settings*. Chrome and Edge use the one of the system.
+- **Linux:** the variables `http_proxy`, `https_proxy` and `no_proxy` in the shell. curl and many programs read them.
+- Windows services use another setting: `netsh winhttp show proxy`, and `netsh winhttp reset proxy` removes it.
+
+**The typical fault:** ping and DNS work, other programs too, but **the browser has no internet** ("cannot connect to the proxy server"). Then a proxy is set that does not exist here: from the company network, or from **malware** that wants to read along. Look at the setting, switch it off. If it comes back by itself, search for malware. In a company, ask first: it may be right.
+
 Our nginx is a reverse proxy:
 
 ```text
@@ -310,6 +325,8 @@ location /api/ {
   proxy_set_header X-Forwarded-Proto $scheme;
 }
 ```
+
+`proxy_set_header NAME VALUE` sets a header for the request to the application. The values are variables of nginx: `$host` the name that was asked for, `$proxy_add_x_forwarded_for` the old value of this header plus the address of the client, `$scheme` `http` or `https`.
 
 - Everything that begins with `/api/` goes to the application. Everything else comes from files.
 - `proxy_read_timeout`: after 3 seconds of silence, 504. `client_max_body_size`: bigger uploads get 413.
@@ -357,11 +374,13 @@ Location: /api/orders/2
 - Values: text in **double** quotes, number, `true`, `false`, `null`, object, array.
 - No comma after the last entry. No comments.
 
-`jq` takes something out: `curl -s .../api/orders | jq '.[0].item'` gives `"cable"`. `.[0]` is the first entry (counting starts with 0).
+`jq` (install it with `sudo apt install jq`) takes something out: `curl -s .../api/orders | jq '.[0].item'` gives `"cable"`. `.[0]` is the first entry (counting starts with 0).
 
 Other styles: **gRPC** (binary, over HTTP/2, fast, between services), **GraphQL** (the client says exactly which fields it wants), **SOAP** (old, XML). **WebSocket**: starts as HTTP (`Upgrade: websocket`, answer `101`), then the connection stays open and both sides may send at any time. For chat and live prices.
 
-**CORS:** JavaScript of `shop.example` may not read answers from `bank.example`, unless this one allows it with `Access-Control-Allow-Origin`. This is a rule of the **browser**. That is why "it works with curl, but not in the browser".
+**CORS:** JavaScript of `shop.example` may not read answers from `bank.example`, unless this one allows it with `Access-Control-Allow-Origin`. This is a rule of the **browser**. That is why "it works with curl, but not in the browser". 
+
+**The question before (preflight):** for a simple GET, the browser asks and only holds back the answer. For everything that can change something (PUT, DELETE, JSON data, the header `Authorization`), it first sends an own request with the method **OPTIONS**: "May shop.example do a DELETE here?" The server must answer with `Access-Control-Allow-Origin`, `Access-Control-Allow-Methods` and `Access-Control-Allow-Headers`. If one does not fit, the real request is **never sent**. So in the log of the server, you see only OPTIONS.
 
 ### Security headers
 
@@ -384,6 +403,8 @@ Client address, two fields for a name (empty), time, request line, **status**, b
 **Problem:** "The upload of photos in our shop fails for some customers: 'an error occurred'."
 
 1. **What exactly?** In the browser: F12, tab **Network**, repeat the upload, click on the red line: `413 Request Entity Too Large`.
+
+   (Our table calls it "Content Too Large". The text behind the number changed over the years. Only the **number** counts.)
 2. **Who answers?** The body contains `nginx`. So the web server and not the application. The developers can find nothing in their log, because the request never arrives there.
 3. **The log of nginx:**
 
@@ -408,6 +429,14 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. The pictur
 7. **Cache:** `curl -I` shows the ETag. Send it back with `If-None-Match`.
 8. **Compression:** `on client curl -s -o /dev/null -w '%{size_download}\n' http://www.shop.example/list.txt`, and again with `-H 'Accept-Encoding: gzip'`.
 9. **Errors:** `/api/slow`, `/api/error`, `/api/nothing`, and a big upload: `head -c 2000000 /dev/zero > /tmp/2m`, `on client curl -s -i --data-binary @/tmp/2m http://www.shop.example/api/orders`. After each one: `tail -1 /run/netlab/error.log`. Which of them are not in there, and why?
+
+   <details>
+   <summary>Answer</summary>
+
+   `/api/error` and `/api/nothing` are not in there. The **application itself** answered with 500 and 404, and for nginx this is a normal answer that it passes on. `/api/slow` (504) and the big upload (413) are there: these answers were made by **nginx**. So the error log also tells you *who* answered.
+
+   </details>
+
 10. **HTTP/2:** `on client nghttp -nv http://www.shop.example/` (package `nghttp2-client`).
 11. `sudo ./26-http/teardown.sh`
 

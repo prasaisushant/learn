@@ -39,7 +39,7 @@ Version 2.0 is examined from 3 February 2027, version 1.1 until 2 February 2027.
 | How a switch learns and forwards | [Ethernet, switches and ARP](/networking/06-ethernet-and-arp/) |
 | VLANs, trunks, native VLAN, SVI | [VLANs](/networking/11-vlans/) |
 | EtherChannel with LACP, layer 2 and 3 | [Loops and bundles](/networking/12-loops-and-bundles/) |
-| Edge ports: VLAN, voice, PoE, LACP | [VLANs](/networking/11-vlans/), [Cables and ports](/networking/05-cables-and-ports/) |
+| Edge ports: VLAN, voice, PoE, LACP | [VLANs](/networking/11-vlans/), [Cables and ports](/networking/05-cables-and-ports/), [Loops and bundles](/networking/12-loops-and-bundles/) |
 | Neighbours: CDP and LLDP | [Switches and routers](/networking/10-network-devices/) |
 | Rapid PVST+, root bridge, PortFast, guards | [Loops and bundles](/networking/12-loops-and-bundles/) |
 | Finding faults: logs, ping, extended ping, traceroute, captures | [Troubleshooting](/networking/43-troubleshooting/), [Packet capture](/networking/07-packet-capture/), [Routing](/networking/14-routing/) |
@@ -58,7 +58,7 @@ Version 2.0 is examined from 3 February 2027, version 1.1 until 2 February 2027.
 | Subject of the exam | Page |
 | --- | --- |
 | Local users, AAA, TACACS+ and RADIUS | [Switches and routers](/networking/10-network-devices/), [Local attacks and 802.1X](/networking/31-local-attacks/) |
-| Copying files with SFTP and SCP, update of the system | [Switches and routers](/networking/10-network-devices/) |
+| Copying files with SFTP and SCP, update of the system | [Switches and routers](/networking/10-network-devices/), [Mail, files and other services](/networking/25-mail-and-files/) |
 | NAT and PAT | [NAT](/networking/23-nat/) |
 | DNS records and lookups | [DNS](/networking/21-dns/) |
 | IPsec: remote access and site-to-site | [IPsec and OpenVPN](/networking/34-ipsec-and-openvpn/), [VPN and WireGuard](/networking/33-wireguard/) |
@@ -115,9 +115,9 @@ Version 2.0 is examined from 3 February 2027, version 1.1 until 2 February 2027.
 | --- | --- |
 | Static routes, BGP, EIGRP, OSPF, route selection | [Routing](/networking/14-routing/), [BGP and the internet](/networking/17-bgp/), [OSPF](/networking/15-ospf/) |
 | Address translation, FHRP, virtual address, subinterfaces | [NAT](/networking/23-nat/), [Gateway redundancy](/networking/16-gateway-redundancy/), [VLANs](/networking/11-vlans/) |
-| VLANs, spanning tree, link aggregation, speed, duplex, MTU, jumbo frames | [VLANs](/networking/11-vlans/), [Loops and bundles](/networking/12-loops-and-bundles/), [Cables and ports](/networking/05-cables-and-ports/) |
+| VLANs, spanning tree, link aggregation, speed, duplex, MTU, jumbo frames | [VLANs](/networking/11-vlans/), [Loops and bundles](/networking/12-loops-and-bundles/), [Cables and ports](/networking/05-cables-and-ports/), [TCP speed](/networking/19-tcp-performance/) |
 | Wireless: channels, bands, SSID, antennas, authentication | [Wi-Fi](/networking/08-wifi/) |
-| Physical installation: MDF, IDF, racks, power, climate, fire | [Network operations](/networking/42-network-operations/) |
+| Physical installation: MDF, IDF, racks, power, climate, fire | [Network operations](/networking/42-network-operations/), [Cables and ports](/networking/05-cables-and-ports/) |
 
 ### 3. Network operations, 19%
 
@@ -153,7 +153,7 @@ Version 2.0 is examined from 3 February 2027, version 1.1 until 2 February 2027.
 | Subject of the exam | Page |
 | --- | --- |
 | 220-1201: ports and protocols | [Mail, files and other services](/networking/25-mail-and-files/), [TCP and UDP](/networking/18-tcp-and-udp/) |
-| 220-1201: network hardware, PoE, cable modem, DSL, ONT, network card | [Switches and routers](/networking/10-network-devices/), [Home and small office](/networking/09-home-and-office/), [Cables and ports](/networking/05-cables-and-ports/) |
+| 220-1201: network hardware, PoE, cable modem, DSL, ONT, network card | [Switches and routers](/networking/10-network-devices/), [Home and small office](/networking/09-home-and-office/), [Cables and ports](/networking/05-cables-and-ports/), [What is a network?](/networking/01-what-is-a-network/) |
 | 220-1201: wireless, Bluetooth, NFC, RFID | [Wi-Fi](/networking/08-wifi/) |
 | 220-1201: server roles, internet appliances, SCADA, IoT | [Home and small office](/networking/09-home-and-office/), [Mail, files and other services](/networking/25-mail-and-files/) |
 | 220-1201: DNS records, DHCP, VLAN, VPN | [DNS](/networking/21-dns/), [DHCP](/networking/20-dhcp/), [VLANs](/networking/11-vlans/), [VPN and WireGuard](/networking/33-wireguard/) |
@@ -162,9 +162,14 @@ Version 2.0 is examined from 3 February 2027, version 1.1 until 2 February 2027.
 | 220-1201: kinds of internet access and networks | [Home and small office](/networking/09-home-and-office/), [What is a network?](/networking/01-what-is-a-network/) |
 | 220-1201: network tools | [Cables and ports](/networking/05-cables-and-ports/), [Troubleshooting](/networking/43-troubleshooting/) |
 | 220-1201: network faults | [Troubleshooting](/networking/43-troubleshooting/), [Wi-Fi](/networking/08-wifi/) |
-| 220-1202: network commands and settings of Windows | [Troubleshooting](/networking/43-troubleshooting/), [IPv4 addresses](/networking/03-ipv4-addresses/) |
+| 220-1202: network commands and settings of Windows | [Troubleshooting](/networking/43-troubleshooting/), [IPv4 addresses](/networking/03-ipv4-addresses/), [Home and small office](/networking/09-home-and-office/), [Firewalls and ACLs](/networking/30-firewalls-and-acls/), [HTTP](/networking/26-http/) |
 | 220-1202: protection of wireless and of home routers | [Wi-Fi](/networking/08-wifi/), [Home and small office](/networking/09-home-and-office/) |
+| 220-1201: virtual machines, purposes and needs, VDI, containers | [Containers and VMs](/networking/36-container-networking/) |
+| 220-1201: cloud models, shared and dedicated, metered, elasticity, file synchronization | [Cloud networking](/networking/38-cloud-networking/) |
 | 220-1202: social engineering, attacks | [Local attacks and 802.1X](/networking/31-local-attacks/), [Network defence](/networking/32-network-defence/) |
+| 220-1202: Windows firewall, profiles, shares, permissions, printers, workgroup and domain | [Firewalls and ACLs](/networking/30-firewalls-and-acls/), [Mail, files and other services](/networking/25-mail-and-files/) |
+| 220-1202: remote access: RDP, VNC, SSH, RMM, WinRM, screen sharing | [Mail, files and other services](/networking/25-mail-and-files/) |
+| 220-1202: passwords, brute force, MFA, one-time codes, Kerberos, RADIUS, TACACS+ | [Network defence](/networking/32-network-defence/), [Local attacks and 802.1X](/networking/31-local-attacks/) |
 
 ## A plan for the last two weeks
 
@@ -172,10 +177,10 @@ Version 2.0 is examined from 3 February 2027, version 1.1 until 2 February 2027.
 | --- | --- |
 | 1 | The [practice exam](/networking/90-practice-ccna/) of your certificate, without notes. Write down the weak parts |
 | 2 to 7 | Each day one weak part: page, lab, quiz. And ten [subnetting drills](/networking/93-practice-subnetting/) every day |
-| 8 | The [final lab](/networking/43-troubleshooting/#demo-lab): six faults |
+| 8 | The [final lab](/networking/43-troubleshooting/#demo-lab): six of the twelve faults |
 | 9 | The practice exam again |
 | 10 to 12 | This map, line by line, explained aloud |
 | 13 | [Cheat sheet](/networking/99-cheat-sheet/), port table, one official sample exam |
-| 14 | Free. Sleep helps more than page 45 |
+| 14 | Free. Sleep helps more than one more page |
 
 The other two exams: [Network+](/networking/91-practice-network-plus/), [A+](/networking/92-practice-a-plus/).

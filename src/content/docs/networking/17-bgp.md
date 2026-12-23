@@ -65,6 +65,16 @@ flowchart LR
 
 The full table of the internet has about a million IPv4 routes and more than 200 000 for IPv6. The smallest pieces that are accepted worldwide are **/24** (IPv4) and **/48** (IPv6).
 
+**Do you need all of it?** With two providers, you can ask each one for:
+
+| You get | Needs | You can choose the exit |
+| --- | --- | --- |
+| Only a **default route** | A small router | Only "all over A" or "all over B" |
+| Default and the routes of the provider **and its customers** | A middle one | For these near targets the shortest way, the rest by default |
+| The **full table** | Memory and FIB for more than a million routes, from each provider | For each target |
+
+For a company with one web shop, the first or the second is usually enough.
+
 ### What makes BGP different
 
 - **Neighbours are typed by hand.** BGP does not search. "My neighbour is 10.0.10.2, AS 65010."
@@ -82,19 +92,23 @@ The full table of the internet has about a million IPv4 routes and more than 200
 | Next hop | Becomes the sender | **Stays unchanged** (`next-hop-self` changes it) |
 | Passes routes on to other iBGP neighbours | | **No** |
 
+**Sessions between loopback addresses** need two extra lines: `neighbor X update-source Loopback0` (the sender must be the address that the other side expects; needed for iBGP too), and with eBGP `neighbor X ebgp-multihop 2`, because normally the TTL is 1.
+
 The last line is the protection against circles inside an AS, where the path does not grow. The consequence: every iBGP router needs a session to every other one (**full mesh**). With many routers, you use a **route reflector**, which may pass them on.
+
+How many sessions is a full mesh? n × (n − 1) ÷ 2: with 10 routers 45, with 100 routers 4950. The **rules of a route reflector:** what comes from a *client* goes to all, what comes from a *non-client* goes only to clients. Against circles it adds two marks (`Originator ID`, `Cluster List`). Another way is a **confederation**: divide the AS into small inner ones.
 
 Why iBGP at all, if there is OSPF? OSPF brings you to the exit of your own network. iBGP tells all your routers **which** exit is the right one for each of a million routes. OSPF could not carry so many.
 
 ### The messages and states
 
-Four messages: **Open** (introduction: AS, router ID, hold time), **Update** (new and removed routes), **Keepalive** (I am alive, every 60 s, hold time 180 s), **Notification** (an error, and the session ends).
+Four messages: **Open** (introduction: AS, router ID, hold time), **Update** (new and removed routes), **Keepalive** (I am alive, every 60 s, hold time 180 s), **Notification** (an error, and the session ends). (The lab uses 3 and 9 seconds, so that you do not have to wait so long.)
 
 | State | Meaning | If it hangs here |
 | --- | --- | --- |
 | Idle | Not trying at the moment | No route to the neighbour, switched off, or waiting after an error |
 | Connect, **Active** | Tries to open TCP | **Active sounds good but is bad.** The neighbour does not answer: address, firewall, port 179 |
-| OpenSent, OpenConfirm | Introduction | Wrong AS number, password, capabilities |
+| OpenSent, OpenConfirm | Introduction | Wrong AS number, password, capabilities (the list of abilities that both announce, for example IPv6) |
 | **Established** | Works | |
 
 ```console
@@ -144,6 +158,8 @@ RPKI validation codes: V valid, I invalid, N Not found
 Displayed 2 routes and 3 total paths
 ```
 
+From the many codes at the top, one more is worth knowing: **`r`, RIB-failure**. The route is good for BGP, but in the routing table stands another one for the same network with a better distance, for example a static one. The rest you can ignore for now.
+
 - **`*`** valid, **`>`** the best. For 203.0.113.0/24, there are two paths. The first is used, the second waits.
 - **Next Hop:** the neighbour router. `0.0.0.0`: that is me.
 - **Metric:** the MED (see below). **LocPrf:** local preference, empty = 100. **Weight:** only on this router; own routes have 32768.
@@ -166,7 +182,7 @@ BGP compares step by step, and the first difference decides:
 | 8 | Cost to the next hop (OSPF) | Lower | "Hot potato": out at the nearest exit |
 | 9 | Oldest route, then smallest router ID, then smallest address | | Tie-break |
 
-A memory help for steps 1 to 8: **"We Love Oranges AS Oranges Mean Pure Refreshment"** (weight, local preference, originated, AS path, origin, MED, paths eBGP, router ID).
+A memory help: **"We Love Oranges AS Oranges Mean Pure Refreshment"** (weight, local preference, originated, AS path, origin, MED, paths eBGP, router ID). It leaves out step 8, the cost to the next hop, which comes just before the router ID.
 
 Ask why one is the best:
 
@@ -201,6 +217,18 @@ router bgp 65001
 
 A **route map** is a list of "if, then" rules with numbers. Here without a condition: all routes that come **in** from this neighbour get 200. Now the output says `localpref 200, valid, external, best (Local Pref)`, and `traceroute` goes over 10.0.20.2.
 
+**With a condition**, only for certain networks:
+
+```text
+ip prefix-list SHOP permit 203.0.113.0/24
+route-map A-IN permit 10
+ match ip address prefix-list SHOP
+ set local-preference 200
+route-map A-IN permit 20
+```
+
+Rule 10: only for the network in the list SHOP. Rule 20 is **empty**: no condition, no change, but allowed. Without it, all other routes would be lost, because at the end of each route map stands an invisible "deny all".
+
 **In: difficult, because others decide.** You can only make one way look worse. **AS path prepending** puts your own number into the path several times:
 
 ```text
@@ -223,7 +251,7 @@ What the other side then sees:
 But if somebody has set a local preference there, your long path has no effect: step 2 comes before step 4. Other tools:
 
 - **More exact routes:** announce the /23 over both and one /24 of it only over isp2. The longest prefix always wins. Strong, but it makes the table of the internet bigger.
-- **Communities:** marks on a route, written like `65010:80`. Many providers offer a list: "With this mark, we set the local preference to 80." `no-export` = "Do not pass it on outside your AS."
+- **Communities:** marks on a route, written like `65010:80`. Many providers offer a list: "With this mark, we set the local preference to 80." `no-export` = "Do not pass it on outside your AS." `no-advertise` = "Do not pass it on to anybody." **Blackhole** (`65535:666`): in an attack, you announce the one attacked address (/32) with this mark, and the provider throws all traffic to it away **before** your line. The price: this address is offline. But the rest of your network lives.
 - **MED:** "Please use this of my two doors." Only for two connections to the **same** neighbour.
 
 **If one provider dies:** in our test, we cut the line between isp2 and web. After one second, r1 used isp1. Between big networks, it can take minutes until everybody has noticed.
@@ -241,7 +269,7 @@ router bgp 65001
   neighbor 10.0.10.2 prefix-list OURS out
 ```
 
-"To this neighbour, send **only** our own network." A **prefix list** compares network and length exactly. `permit 198.51.0.0/16` does **not** fit 198.51.100.0/24. With `le 24` (less or equal), it would: `permit 198.51.0.0/16 le 24`. At the end stands an invisible "deny all".
+"To this neighbour, send **only** our own network." A **prefix list** compares network and length exactly. `permit 198.51.0.0/16` does **not** fit 198.51.100.0/24. With `le 24` (less or equal), it would: `permit 198.51.0.0/16 le 24`. At the end stands an invisible "deny all". The opposite is `ge` (greater or equal): `permit 10.0.0.0/8 ge 24 le 28` fits all parts of 10.0.0.0/8 with a length from 24 to 28. And `permit 0.0.0.0/0` is exactly the default route, but `permit 0.0.0.0/0 le 32` is everything.
 
 New versions of FRR and Cisco IOS XR refuse all routes of eBGP neighbours until you configure a rule (RFC 8212). Our lab switches this off with `no bgp ebgp-requires-policy`, to keep it short. **In real life, leave it on.**
 
@@ -270,7 +298,7 @@ RPKI checks only the **origin**, not the whole path. Newer ideas (ASPA) check th
 
 ### Anycast
 
-The same address is announced from **many** places in the world. The BGP of each user leads to the nearest one. The DNS server 9.9.9.9 and big CDNs work like this. If one place dies, it stops announcing, and the users land at the next. It also spreads attacks over all places.
+The same address is announced from **many** places in the world. The BGP of each user leads to the nearest one. The DNS server 9.9.9.9 and big CDNs work like this. If one place dies, it stops announcing, and the users land at the next. It also spreads attacks over all places. The weak point: if the ways change in the middle of a TCP connection, its packets arrive at another place, which does not know the connection and ends it (RST). For DNS and short requests, this does not matter. For long downloads it can.
 
 ### On Cisco devices
 
@@ -284,6 +312,15 @@ R1(config-router-af)# network 198.51.100.0 mask 255.255.255.0
 R1(config-router-af)# neighbor 10.0.10.2 activate
 R1(config-router-af)# neighbor 10.0.10.2 prefix-list OURS out
 ```
+
+| Line | Meaning |
+| --- | --- |
+| `router bgp 65001` | My own AS number |
+| `neighbor ... remote-as 65010` | The address and AS of the neighbour. **Another** AS than mine: eBGP. The same: iBGP |
+| `address-family ipv4` | From here on: rules for IPv4 routes. IPv6 has an own part |
+| `network ... mask ...` | Announce this network |
+| `neighbor ... activate` | Exchange routes of this family with this neighbour. **Without it, the session stands, but carries no routes** |
+| `prefix-list OURS out` | Filter for what goes out |
 
 **`network` works only if exactly this route, with this mask, is in the routing table.** Often one adds `ip route 198.51.100.0 255.255.255.0 Null0` so that it is always there.
 
@@ -340,7 +377,7 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. The pictur
    end
    ```
 
-   `on pc curl -m 3 http://203.0.113.10/` hangs. Find the reason on `web` with `show ip route bgp`. Remove it with `no network 198.51.100.0/25`.
+   `on pc curl -m 3 http://203.0.113.10/` hangs. Find the reason on `web` with `show ip route bgp`. Repair it on isp2 with **two** commands: `no network 198.51.100.0/25` (in the address family), and in the configuration mode `no ip route 198.51.100.0/25 blackhole`. Without the second one, isp2 itself still throws the packets away. Test: `curl` works again.
 9. `sudo ./17-bgp/teardown.sh`
 
 ## Exercises
@@ -383,7 +420,7 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. The pictur
 9. The next hop is not reachable, because iBGP does not change it. On the border router: `neighbor ... next-hop-self`, or announce the network of the line in OSPF.
 10. Own provider-independent addresses (at least a /24 and a /48), an own ASN from the RIR, two routers, two lines on different ways, filters in both directions, a ROA, FHRP inside.
 11. If nobody from outside must reach you: two normal lines with NAT, and a router or SD-WAN box that switches between them. Or put the public services into a cloud or behind a CDN.
-12. It scales to thousands of devices, has simple rules per neighbour, faults spread less, one protocol for all (also for VXLAN with EVPN), and every maker supports it.
+12. It scales to thousands of devices, has simple rules per neighbour, faults spread less, one protocol for all (also for overlays, [page 35](/networking/35-tunnels-and-overlays/)), and every maker supports it.
 
 </details>
 

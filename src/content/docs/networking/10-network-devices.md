@@ -50,6 +50,10 @@ flowchart TB
 
 This explains two strange observations: a router can answer your `ping` slowly and still forward traffic at full speed (answering is control plane work). And when the control plane crashes, traffic may continue to flow for a while with the last tables.
 
+**Protect the processor (CoPP).** Everything that is addressed to the router itself goes to the control plane: ping, SSH, routing protocols. A flood of it can kill the router, and an access list only says yes or no. **Control plane policing** limits *how many packets per second* may reach the processor, by class: routing protocols protected, SSH and SNMP moderate, ping and the rest very little.
+
+**When the control plane restarts:** normally the neighbours notice the silence and remove all routes through this router. With **graceful restart**, they are told: "I will be back soon." They keep the routes for a while, and the data plane goes on forwarding.
+
 ## In depth
 
 ### Getting in
@@ -63,7 +67,9 @@ This explains two strange observations: a router can answer your `ping` slowly a
 | **API** | NETCONF, RESTCONF: programs instead of people | [Automation](/networking/40-automation/) |
 | **Controller, cloud** | One page for all devices. The devices fetch their configuration | Many devices |
 
-**In-band** means that you manage the device over the same network that it serves. If you break the network, you lock yourself out. **Out-of-band** means a separate way: a management port in an own network, or a **console server** with an own mobile line. Data centres always have out-of-band management. A **jump box** (bastion host) is a server that you must log in to first. Only it may reach the management addresses.
+**"9600 8N1" in plain words:** 9600 signals per second (**baud**), 8 bits per character, no check bit (**parity**), and a pause of one bit after each character (**stop bit**). Both sides must agree, otherwise you see strange characters. A program for it: PuTTY on Windows (choose "Serial" and the COM port), `screen /dev/ttyUSB0 9600` on Linux, and on macOS the same with another device name.
+
+**In-band** means that you manage the device over the same network that it serves. If you break the network, you lock yourself out. **Out-of-band** means a separate way: a management port in an own network, or a **console server** with an own mobile line. Data centres always have out-of-band management. A **jump box** (bastion host) is a server that you must log in to first. Only it may reach the management addresses. A hardware controller for Wi-Fi has a **service port** for this purpose.
 
 ### Modes
 
@@ -86,6 +92,14 @@ Three habits make you fast:
 - **Abbreviations** are allowed if they are unique: `conf t`, `sh ip int br`, `int g0/1`.
 
 **`no`** in front of a command removes it: `no shutdown`, `no ip route ...`. There is no other "delete".
+
+**The three error messages of IOS:**
+
+| Message | Meaning | Do |
+| --- | --- | --- |
+| `% Incomplete command.` | Something is missing at the end | Type the command again with ` ?` at the end |
+| `% Ambiguous command: "co"` | The short form fits several commands | Type more letters |
+| `% Invalid input detected at '^' marker.` | The word at the mark `^` is wrong, or you are in the **wrong mode** | Look at the prompt |
 
 Commands work **immediately**, line by line. There is no "Apply" button. A wrong line on the port through which you are connected throws you out at once.
 
@@ -135,7 +149,7 @@ Interface lan is up, line protocol is up
 | `is up, line protocol is up` | The first word: layer 1, the cable. The second: layer 2, the Ethernet works |
 | `Link ups`, `Link downs` | How often the state changed, and when last. A high number means a **flapping** port |
 | `Description` | Free text from you |
-| `index` | The number that the kernel uses |
+| `index` | The number that the kernel uses. `metric 0`: no special preference for this port |
 | `mtu 1500` | The biggest packet |
 | `speed`, `txqlen` | Mbit/s, and length of the send queue |
 | `flags` | As in `ip link` |
@@ -205,6 +219,7 @@ interface lan
 exit
 !
 interface wan
+ description line to r2
  ip address 10.10.12.1/30
 exit
 !
@@ -235,6 +250,8 @@ The warning belongs to our lab, where a helper program of FRR (`watchfrr`) does 
 
 - **LLDP** (Link Layer Discovery Protocol, 802.1AB) is the standard for all makers.
 - **CDP** (Cisco Discovery Protocol) is from Cisco, does the same, and is on by default. It sends every 60 seconds and remembers for 180.
+
+**LLDP-MED** is the extension for telephones: the switch tells the phone its voice VLAN and QoS values, and both agree on power. Phones of other makers do not understand CDP. If only CDP runs, they land in the network of the PCs. On Cisco, `lldp run` switches LLDP on.
 
 In the lab, a program `lldpd` runs on both routers:
 
@@ -269,7 +286,7 @@ With this, you can draw a whole network without seeing it. An attacker can too: 
 
 | A | Question | Example |
 | --- | --- | --- |
-| **Authentication** | Who are you? | Name and password, key, second factor |
+| **Authentication** | Who are you? (Typing the name is only a *claim*, the **identification**. The password proves it) | Name and password, key, second factor |
 | **Authorization** | What may you do? | Anna may only use `show` |
 | **Accounting** | What did you do? | "Ben, 14:03, `no router ospf 1`" |
 
@@ -294,7 +311,7 @@ The system of a device is one big file, the **image**. It is in the flash memory
 1. Read the release notes. Is there enough space, and is this version right for the model?
 2. **Save the configuration to another machine.**
 3. Copy the new image to the device. Use **SFTP** or **SCP** (encrypted, over SSH). **TFTP** (UDP 69) has no password and no encryption, and is only for a closed network. FTP sends the password in clear text.
-4. **Compare the checksum** with that on the page of the maker. A damaged image does not start.
+4. **Compare the checksum** with that on the page of the maker. This shows two things: whether the file was damaged on the way, and whether it is really the original of the maker.
 5. Set the new image as the first, keep the old one as the second.
 6. Restart in the maintenance window, with somebody near the device or with out-of-band access.
 7. Check: version, ports, neighbours, routes. Write it down.
@@ -337,16 +354,36 @@ R1# copy running-config startup-config
 | Command | Meaning |
 | --- | --- |
 | `ip domain name`, `crypto key generate rsa` | SSH needs a key, and the key needs a full name. So hostname and domain come first |
-| `username ... privilege 15 ... secret` | A local user with all rights (15 is the highest level). `secret` stores a hash. `password` would be readable |
+| `username ... privilege 15 ... secret` | A local user. **Levels** go from 0 to 15: **1** is the normal user mode (`>`) with a few `show` commands, **15** may do everything (`#`). `secret` stores a hash. `password` would be readable |
 | `algorithm-type scrypt` | Type 9, the strong hash. Type 5 is old (MD5), type 7 is only a disguise and can be reversed, type 0 is clear text |
-| `enable secret` | The password for `enable` |
+| `enable secret` | The password for `enable`, stored as a hash. There is also the old `enable password`: readable, or with the weak type 7. If both exist, **only `enable secret` counts** |
+| `banner motd #...#` | A text before the login ("message of the day"). The `#` only mark beginning and end. Any character that is not in the text is possible |
+| `ip ssh version 2` | Only the safe version of SSH |
+| `line console 0` | Settings for the console port |
 | `service password-encryption` | Disguises remaining clear passwords as type 7. Better than nothing, not more |
 | `no ip domain lookup` | A typing error is no longer looked up as a name for half a minute |
 | `line vty 0 15` | The 16 virtual lines for remote access |
 | `login local` | Ask for a user of the local list |
 | `transport input ssh` | No Telnet |
-| `exec-timeout 10 0` | Log out after 10 minutes and 0 seconds without a key |
+| `exec-timeout 10 0` | Log out after 10 minutes and 0 seconds without a key. `0 0` means never: nice in a lab, dangerous in production |
 | `logging synchronous` | Messages do not tear apart the line that you type |
+
+**More protection for the login:**
+
+| Command | Effect |
+| --- | --- |
+| `security passwords min-length 12` | New passwords need at least 12 characters |
+| `login block-for 120 attempts 3 within 60` | Three wrong logins within 60 seconds: nobody can log in for 120 seconds. Stops guessing |
+| `show users`, `clear line vty 2` | Who is logged in? End session 2 |
+
+**All lines busy?** A device has only a limited number of `vty` lines. Use a shorter `exec-timeout`, configure more lines, and reserve the last one with a strict access list for emergencies.
+
+**Rights between 1 and 15.** `privilege exec level 5 clear counters` gives one command to level 5, and `username anna privilege 5 secret ...` creates such a user. Higher levels contain all lower ones, so this is coarse. More exact are **views** (`parser view`) with a list of commands. With many devices, TACACS+ decides about each command.
+
+**SSH warnings that you must understand:**
+
+- **`REMOTE HOST IDENTIFICATION HAS CHANGED`**: your computer remembers the key of each device in `known_hosts`. Now another key came. Reasons: the device was replaced, got new keys, another device has this address now, **or somebody sits in between**. First compare the fingerprint over a safe way (the console). Only then remove the old key: `ssh-keygen -R 10.0.99.1`.
+- **`no matching key exchange method found`**: you reached the device, but both sides have no common method. Good cure: update the device, or allow a modern method there (`ip ssh server algorithm kex ...`). For one time only: `ssh -o KexAlgorithms=+diffie-hellman-group14-sha1 admin@10.0.99.1`.
 
 **On routers, all ports are off at first** (`no shutdown` is necessary). On switches, they are on.
 
@@ -370,7 +407,7 @@ GigabitEthernet0/1     10.10.12.1      YES manual up                    down
 GigabitEthernet0/2     unassigned      YES unset  administratively down down
 ```
 
-`Method`: how it got the address (`manual`, `DHCP`, `NVRAM` from the saved configuration, `unset`). `Status` is layer 1, `Protocol` layer 2:
+`OK?`: `YES` means that the address is valid. `Method`: how it got the address (`manual`, `DHCP`, `NVRAM` from the saved configuration, `unset`). `Status` is layer 1, `Protocol` layer 2:
 
 | Status / Protocol | Meaning |
 | --- | --- |
@@ -393,6 +430,43 @@ R1(config)# aaa authorization exec default group tacacs+ local
 R1(config)# aaa accounting commands 15 default start-stop group tacacs+
 ```
 
+| Line | Meaning |
+| --- | --- |
+| `aaa new-model` | Switch AAA on. From now on, the old line passwords no longer count |
+| `tacacs server`, `address`, `key` | The server, and the shared secret. The same `key` must stand on the server |
+| `aaa authentication login ...` | **Who** may log in, and in which order the methods are asked |
+| `aaa authorization exec ...` | Does the session start, and **with which level**? Without this line, the level from the server is ignored, and you land at `>`. (The console is excepted) |
+| `aaa accounting commands 15 ...` | Write down each command of level 15 |
+| `start-stop` | A record at the beginning and at the end |
+| `default` | The list for all lines. A list with an own name, such as `MAIN`, counts only where a line says `login authentication MAIN` |
+
+**`local` at the end** is asked only if the server does **not answer**. If it answers "no", it remains no.
+
+**The same with RADIUS:**
+
+```text
+R1(config)# aaa new-model
+R1(config)# radius server RAD1
+R1(config-radius-server)# address ipv4 10.0.99.20 auth-port 1812 acct-port 1813
+R1(config-radius-server)# key LongSharedSecret
+R1(config-radius-server)# exit
+R1(config)# aaa group server radius RAD-GROUP
+R1(config-sg-radius)# server name RAD1
+R1(config-sg-radius)# exit
+R1(config)# aaa authentication login VTY-LOGIN group RAD-GROUP local
+R1(config)# aaa authorization exec default group RAD-GROUP local
+R1(config)# line vty 0 4
+R1(config-line)# login authentication VTY-LOGIN
+```
+
+`auth-port` is for login, `acct-port` for the records. The group joins several servers. `VTY-LOGIN` is a list with an own name, and the last line uses it for SSH.
+
+**Test it before you close your session:**
+
+- `test aaa group RAD-GROUP anna SECRET new-code`: good is `User successfully authenticated`. `User rejected` means that the server answered "no": wrong name, password or rule.
+- `show aaa servers`: is the server `UP`? How many requests, answers and **timeouts**? Only timeouts: address, port, key or firewall.
+- `debug aaa authentication` shows each step. Only for a short time.
+
 The words after `default` are tried in order: first TACACS+. `local` is used only if **no server answers**, not if the server says no. For RADIUS: `radius server NAME`, `address ipv4 10.0.99.10 auth-port 1812 acct-port 1813`, `group radius`.
 
 | Task | Command |
@@ -408,7 +482,11 @@ The words after `default` are tried in order: first TACACS+. `local` is used onl
 | Part of the configuration | `show running-config interface g0/1`, `show running-config \| section ospf`, `\| include`, `\| begin` |
 | Messages on an SSH line | `terminal monitor` |
 | Configuration from another mode | `do show ip route` |
-| Delete everything | `write erase`, then `reload` |
+| Delete the saved configuration | `write erase`, on switches also `delete flash:vlan.dat` (the VLANs are stored there, and an old switch would bring them into your network). Then `reload`, and do not save when it asks |
+
+**The filters behind `|`:** `section ospf` shows the whole block, `include WORD` only lines with the word, `exclude WORD` only lines **without** it (`show ip interface brief | exclude unassigned`), and `begin WORD` everything from the first hit on.
+
+**Newer devices with IOS XE** have two ways to start. **Bundle mode:** one `.bin` file, as above. **Install mode** (recommended): the image is unpacked into packages, and the device starts from `packages.conf`. One command does everything: `install add file flash:NAME.bin activate commit` (unpack, restart with it, make it permanent). If you `activate` without `commit`, the device goes back to the old version by itself after some hours (normally 6): a safety net. After the commit, `install rollback` helps, as long as the old files are there.
 
 `show cdp neighbors`:
 
@@ -421,6 +499,19 @@ SW1          Gig 0/0         152        S I         C9200L       Gig 1/0/24
 
 **How a Cisco device starts:** self-test (POST), a small loader (ROMMON), the image from flash, the startup configuration from NVRAM. If there is no configuration, it asks questions (setup mode). For **password recovery**, you interrupt the start at the console and set the register `0x2142` ("ignore the startup configuration"). Normal is `0x2102`. This shows: who has physical access owns the device.
 
+If there is no valid image, the device stops at the prompt of the loader: `rommon 1 >` (switches: `switch:`). From there you can start or load another image.
+
+**The whole password recovery:**
+
+1. Console cable. Switch off and on, and send the *break* signal in the first seconds: `rommon 1 >`.
+2. `confreg 0x2142`, then `reset`. The device starts empty, without the old password.
+3. `enable`, then `copy startup-config running-config`. Now the old configuration is active, and you are already inside.
+4. Set a new `enable secret`. Switch the ports on (`no shutdown`), because they are off after the copy.
+5. `config-register 0x2102`. **If you forget it,** the device is empty again after each restart.
+6. `copy running-config startup-config`, `reload`, and check with `show version`: the last line shows the register.
+
+`no service password-recovery` forbids this. Then a recovery deletes the configuration.
+
 ### A dictionary between makers
 
 | Task | Cisco IOS, FRR | Juniper Junos | Linux |
@@ -428,11 +519,11 @@ SW1          Gig 0/0         152        S I         C9200L       Gig 1/0/24
 | Interfaces | `show ip interface brief` (FRR: `show interface brief`) | `show interfaces terse` | `ip -br addr` |
 | Routes | `show ip route` | `show route` | `ip route` |
 | ARP | `show arp` | `show arp` | `ip neigh` |
-| MAC table | `show mac address-table` | `show ethernet-switching table` | `bridge fdb` |
+| MAC table | `show mac address-table` (only Cisco) | `show ethernet-switching table` | `bridge fdb` |
 | Configuration | `show running-config` | `show configuration` | Files |
 | Save | `write memory` | `commit` | Files |
 
-Junos works differently in one point: you change a **candidate**, compare it (`show | compare`), and make it active with `commit`. `commit confirmed 10` goes back by itself after 10 minutes if you do not confirm. `rollback 1` brings the last version back.
+Junos works differently in one point: you change a **candidate**, compare it (`show | compare`), and make it active with `commit`. `commit confirmed 10` goes back by itself after 10 minutes if you do not confirm. `rollback 1` loads the last version into the candidate, and `commit` makes it active.
 
 ## Worked example
 
@@ -489,7 +580,7 @@ flowchart LR
 **Apply**
 
 4. In the lab: give r2 a second static route to 10.10.9.0/24 over r1. Check it. Then remove it.
-5. Write the Cisco commands for: name SW5, management address 10.0.99.5/24 in VLAN 99, gateway 10.0.99.1.
+5. Write the Cisco commands for: name SW5, management address 10.0.99.5/24 in VLAN 99 (a separate network on the switch, it must first be created with `vlan 99`), gateway 10.0.99.1.
 6. Which commands show (a) all ports with their state, (b) what is connected to port 7, (c) the version?
 
 **Troubleshoot**
@@ -607,7 +698,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Not saving.** Or the opposite: saving a change before it is tested.
 - **Changing the port that carries your own connection** without a safety net.
 - **Pasting 200 lines at once.** One line fails, the rest goes to the wrong place. Paste in small blocks, and read the answers.
-- **`debug` on a busy device.** It can overload the control plane. Switch it off with `undebug all`.
+- **`debug` on a busy device.** `debug` prints a live message for every event. It can overload the control plane. Switch it off with `undebug all`.
 - **Telnet and SNMP with "public",** still switched on from the first day.
 - **No description, no documentation.**
 
@@ -616,7 +707,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Configurations live in Git.** A program fetches them every night and shows differences. This is the best way to answer "What was changed?" See [Automation](/networking/40-automation/).
 - **Cloud managed devices** (Meraki, Aruba Central, UniFi) have no real command line. You configure a web page, and the devices ask it.
 - **Disaggregated switches:** hardware from one maker, system from another, for example **SONiC** or Cumulus Linux. They run Linux and FRR: exactly what you use in these labs.
-- **Containers and clouds** use FRR too, for example MetalLB and Calico in Kubernetes.
+- **Containers and clouds** use FRR too, for example MetalLB in Kubernetes. (Calico uses another program, BIRD.)
 
 ## Oral questions
 

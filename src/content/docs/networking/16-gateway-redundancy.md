@@ -55,7 +55,7 @@ The emergency number is the **virtual IP address** (**VIP**). The general name f
 
 1. Each router has a **priority** (1 to 254, normal 100). The highest becomes **master**, the others are **backup**.
 2. The master carries the virtual address and sends an **advertisement** every second, to the group 224.0.0.18.
-3. If the backup hears nothing for a bit more than 3 seconds, it becomes master itself.
+3. If the backup hears nothing for a bit more than 3 seconds, it becomes master itself. (Exactly: 3 × the interval + a small extra time, the **skew time**: (256 − priority) ÷ 256 seconds. With priority 100, this is 3.6 seconds. So the backup with the **highest** priority is the first.)
 4. The new master takes the virtual address and calls loudly: "10.1.0.1 is here now!" This is a **gratuitous ARP**. All PCs and switches correct their tables.
 
 (255 is reserved for a router that owns the address as its real one.)
@@ -78,7 +78,7 @@ And this is a handover. We stopped the program on r1:
 
 (Shortened.) **`prio 0`** is a polite goodbye: "I stop now." r2 did not wait 3 seconds, but took over after 0.6 seconds. The third line is the gratuitous ARP: "Who has 10.1.0.1? Tell 10.1.0.1." It sounds silly, but everybody who hears it writes down the MAC address of the sender. A ping that ran during this lost nothing.
 
-Then we pulled the cables of r1, without a goodbye. This time, the ping had a hole of **2.7 seconds**.
+Then we pulled the cables of r1, without a goodbye. This time, the ping had a hole of **2.7 seconds**. Less than the 3.6 seconds, because they count from the **last message**, and a part of the second had already passed. And the 0.6 seconds after the goodbye are the skew time.
 
 ### What the PC sees
 
@@ -127,6 +127,8 @@ If the routers **do not hear** each other, both become master. Now two devices h
 - different group numbers, passwords or versions
 - the switch between them is divided or filters multicast
 
+**An attack looks the same:** somebody in the office starts a program that says "priority 255, I am the gateway", and all traffic goes through his laptop. Protection: a password in the messages (`standby 10 authentication md5 key-string SECRET`), and an access list at the ports of users that blocks HSRP (UDP 1985) and VRRP (protocol 112).
+
 You recognize it because **two** MAC addresses answer:
 
 ```console
@@ -144,7 +146,7 @@ Often everything still works "somehow", because both routers know the way. It be
 | | VRRP | HSRP | GLBP |
 | --- | --- | --- | --- |
 | From | Standard (RFC 5798, now 9568) | Cisco | Cisco |
-| Names of the roles | Master, backup | **Active, standby** | AVG (active virtual gateway), AVF (forwarder) |
+| Names of the roles | Master, backup (the newest standard, RFC 9568, says active, backup) | **Active, standby** | AVG (active virtual gateway), AVF (forwarder) |
 | Group address | 224.0.0.18 | v1 224.0.0.2, v2 224.0.0.102 | 224.0.0.102 |
 | Transport | IP protocol 112 | UDP 1985 | UDP 3222 |
 | Hello / dead | 1 s / about 3 s | 3 s / 10 s | 3 s / 10 s |
@@ -153,17 +155,17 @@ Often everything still works "somehow", because both routers know the way. It be
 | Address may be the real one of a router | Yes | No | No |
 | Both work at the same time | No (several groups) | No (several groups) | **Yes**: different PCs get different MAC addresses for the same gateway |
 
-**Use both routers:** in VLAN 10, r1 is active, in VLAN 20, r2. Each is the replacement for the other. Remember [spanning tree](/networking/12-loops-and-bundles/): the root of a VLAN should be the active gateway of this VLAN, or traffic takes a detour.
+**Use both routers:** in VLAN 10, r1 is active, in VLAN 20, r2. Each is the replacement for the other. Remember [spanning tree](/networking/12-loops-and-bundles/): the root of a VLAN should be the active gateway of this VLAN, or traffic takes a detour. (Two switches that act as one with MLAG or vPC are an exception: both forward packets for the virtual MAC, active or not. So nothing has to cross the line between them.)
 
-**IPv6:** VRRP version 3 and HSRP version 2 can do it. Without them, IPv6 can also use several router advertisements with different preference, but the change is slower.
+**IPv6:** VRRP version 3 and HSRP version 2 can do it. Without them, IPv6 can also use several router advertisements with different preference, but the change is slower. With HSRP, the virtual address is link-local (`standby version 2`, `standby 1 ipv6 autoconfig`), and the active router announces it in its router advertisements.
 
-In data centres with VXLAN, one uses an **anycast gateway**: all switches have the same gateway address at the same time.
+In data centres with VXLAN, one uses an **anycast gateway**: all switches have the same gateway address at the same time. And the same **MAC address**. A virtual machine that moves to another rack keeps its gateway and its ARP entry, and the nearest switch routes at once. With HSRP on two central routers, traffic between two subnets in the same rack would go up and down again.
 
 ### The same idea for servers
 
 A virtual address is not only for gateways. Two load balancers, two databases or two firewalls work in the same way. `keepalived` is the usual program for it on Linux. Words that you will meet: **active-passive** (one works, one waits) and **active-active** (both work).
 
-The configuration of r1 in the lab:
+The most important part of the configuration of r1 in the lab, the group for the side `lan`. (The file has a second group with the number 20 for the side `wan`, address 10.2.0.1, and a `vrrp_sync_group`: if one side falls, both sides change together. Whoever changes numbers must look at both groups.)
 
 ```text
 vrrp_instance LAN {
@@ -188,6 +190,8 @@ vrrp_instance LAN {
 Tracking in keepalived is a `vrrp_script` that runs, for example, a ping every 2 seconds, with `weight -20`.
 
 **In the cloud,** VRRP does not work: the network of the provider knows no multicast and no gratuitous ARP. There, you use a load balancer or move an address with the API.
+
+**Two firewalls** need more than a common address. A firewall remembers all open connections in a **state table**. If the second one does not know them, all calls and downloads break at the change. So both compare their tables all the time (**session sync**), usually over an own cable, the **HA link** (high availability).
 
 ### On Cisco devices
 
@@ -223,7 +227,28 @@ Vl10        10   110 P Active  local           10.1.0.3        10.1.0.1
 
 `Grp`: group. `Pri`: present priority (after tracking). `P`: preemption is on. `State`: this router is active. `Active local`: the active one is myself. `Standby`: the other one is 10.1.0.3. If it says `unknown`, no second router is heard: **you have no redundancy**, and nobody noticed. `Virtual IP`: the common address.
 
-The states of HSRP: Initial, Learn, Listen, Speak, **Standby**, **Active**. For VRRP: `show vrrp brief`, with Init, Backup, Master.
+**The states of HSRP:**
+
+| State | Meaning | If it stays there |
+| --- | --- | --- |
+| Initial | Not started | The port is down |
+| Learn | Does not know the virtual address yet | `standby 10 ip` without an address, and nobody tells it |
+| Listen | Knows the address, hears the others | Normal for the **third** router. Only active and standby send messages |
+| Speak | Sends, takes part in the election | Hears no answers: other VLAN, group, version or password |
+| **Standby** | The replacement | Good |
+| **Active** | Does the work | **Active on both?** They do not hear each other: split brain |
+
+**VRRP** shows it like this (typical form):
+
+```text
+R2# show vrrp brief
+Interface          Grp Pri Time  Own Pre State   Master addr     Group addr
+Vl10               10  100 3609       Y  Backup  10.1.0.2        10.1.0.1
+```
+
+`Pri`: priority. `Time`: after so many milliseconds without news, this router takes over (3 seconds + skew time). `Own`: `Y` if the virtual address is the real address of this router. Then its priority is always 255. `Pre`: preemption is on, as normal for VRRP. `State`: `Init` (port down), `Backup` or `Master`. `Master addr`: the real address of the master. `Group addr`: the virtual address.
+
+**A case:** R1 shows `Master`, `Master addr 10.1.0.2`. R2 also shows `Master`, with `Master addr 10.1.0.3`: itself. Both are master. The PCs jump between two MAC addresses. The routers do not hear each other: check with a ping from R1 to 10.1.0.3. If it fails: VLAN or trunk between them. If it works: group number, password or an access list that blocks protocol 112.
 
 ## Worked example
 
@@ -232,7 +257,27 @@ The states of HSRP: Initial, Learn, Listen, Speak, **Standby**, **Active**. For 
 1. `show standby brief` on R1 during the fault: `Active`, priority 110. R1 was healthy from the view of the group: its port to the office was up.
 2. No tracking was configured. So the first idea: `track 1 interface g0/1 line-protocol`, decrement 20.
 3. **Would this have helped?** The log of that day: port g0/1 was **up** the whole time. The fault was at the provider, 40 km behind the modem. Tracking the port would not have seen it.
-4. Better: a test ping. On Cisco: `ip sla 1`, `icmp-echo 9.9.9.9 source-interface g0/1`, `frequency 5`, `ip sla schedule 1 life forever start-time now`, `track 1 ip sla 1 reachability`. Now the priority falls when the internet is not reachable.
+4. Better: a test ping. This replaces the `track 1` from above:
+
+   ```text
+   ip sla 1
+    icmp-echo 9.9.9.9 source-interface g0/1
+    frequency 5
+   ip sla schedule 1 life forever start-time now
+   track 1 ip sla 1 reachability
+   ```
+
+   | Part | Meaning |
+   | --- | --- |
+   | `ip sla 1` | Test number 1 |
+   | `icmp-echo 9.9.9.9` | Ping this address |
+   | `source-interface g0/1` | with the address of this port as sender |
+   | `frequency 5` | every 5 seconds |
+   | `schedule 1 life forever start-time now` | start test 1 now, never end |
+   | `track 1 ...` | The first 1 is the number of the **track object** (used by `standby 10 track 1`), the second 1 the number of the test |
+   | `reachability` | "up" as long as an answer comes |
+
+   Now the priority falls when the internet is not reachable.
 5. R2 had no `preempt`. So it would **not** have taken over, even with the better priority, because R1 was still alive. Add it.
 6. **Test in the evening:** block the ping target and watch the change. Without a test, redundancy is only hope.
 

@@ -44,7 +44,7 @@ A MAC address has 48 bits, written as six pairs of hexadecimal digits: `52:54:00
 
 **Hexadecimal** digits go from 0 to 9 and on with a to f, for 10 to 15. One digit stands for four bits, and two digits for one byte.
 
-- The first three pairs belong to the maker of the card: the **OUI** (organizationally unique identifier). `52:54:00` is used by QEMU, a program for virtual machines. So a list of makers tells you whether an unknown device is a printer or a phone.
+- The first three pairs belong to the maker of the card: the **OUI** (organizationally unique identifier). `00:50:56` belongs to VMware, for example. (`52:54:00`, which you see often on Linux, is not a maker's number. The program QEMU for virtual machines uses it by habit.) So a list of makers tells you whether an unknown device is a printer or a phone.
 - The last three pairs are the number of the card.
 
 | Address | Meaning |
@@ -53,6 +53,8 @@ A MAC address has 48 bits, written as six pairs of hexadecimal digits: `52:54:00
 | Begins with `01:00:5e` | IPv4 **multicast** |
 | Begins with `33:33` | IPv6 multicast |
 | Second digit is `2`, `6`, `a` or `e` (such as `02:...`) | **Locally administered**: chosen by software and not by a factory. Virtual machines, containers, and phones that hide their real address |
+
+**The general rule** is in the lowest bit of the first byte. First byte **even** (`00`, `52`): **unicast**, one device. First byte **odd** (`01`, `33`): **multicast**, a group. All ones (`ff:ff:ff:ff:ff:ff`): **broadcast**, everybody.
 
 Phones today use a **random** MAC address for each Wi-Fi network, so that shops cannot follow people. So a MAC address is a poor proof of who somebody is. It can also be changed with one command.
 
@@ -73,6 +75,10 @@ Phones today use a **random** MAC address for each Wi-Fi network, so that shops 
 | **FCS** | Frame check sequence: a checksum (**CRC**) over the whole frame. If it is wrong, the frame is thrown away silently. Ethernet never repeats. TCP does |
 
 So a frame has between **64 and 1518 bytes**. Smaller ones are **runts**, larger ones **giants**. (With a VLAN tag, 1522 are allowed.) tcpdump does not see the preamble and the FCS, because the card removes them.
+
+**Why at least 64 bytes?** It comes from the time of half duplex. A sender only notices a collision while it is still sending. 64 bytes take long enough that a collision at the far end of the longest allowed cable comes back in time.
+
+**What the cable really carries.** Between two frames there is a pause of 12 byte times. So 1460 bytes of data cost 1500 + 14 + 4 + 8 + 12 = 1538 bytes on the cable. That is 94.9%: a gigabit line gives at most about 949 Mbit/s to a download.
 
 ### How a switch works
 
@@ -153,6 +159,10 @@ This is what `pc2` saw:
 02:00:00:00:00:03 > 02:00:00:00:00:01, ethertype IPv4 (0x0800), length 98: 10.6.0.2 > 10.6.0.1: ICMP echo reply, id 9103, seq 1, length 64
 ```
 
+`length 28` is the ARP message, and `length 42` is the message plus 14 bytes of Ethernet header. Is that not smaller than 64? tcpdump looks **before** the frame is filled up, and does not count the checksum. On a real cable, it is filled up to 64.
+
+The 28 bytes of ARP contain: kind of network (1 = Ethernet), kind of address (0x0800 = IPv4), their lengths (6 and 4), the **operation** (1 = request, 2 = reply), and then four addresses: sender MAC, sender IP, target MAC (in a request all zeros, because that is the question), target IP.
+
 And this is everything that `pc3`, on the same switch, saw at the same time:
 
 ```console
@@ -194,7 +204,7 @@ $ on pc1 ip neigh
 | Task | Linux | Windows, macOS | Cisco |
 | --- | --- | --- | --- |
 | Show the table | `ip neigh` | `arp -a` | `show ip arp` |
-| Delete it | `sudo ip neigh flush all` | `arp -d *` (as administrator) | `clear ip arp` |
+| Delete it | `sudo ip neigh flush all` | Windows: `arp -d *` (as administrator). macOS: `sudo arp -a -d` | `clear arp-cache` |
 | Fixed entry | `sudo ip neigh replace IP lladdr MAC dev eth0 nud permanent` | `arp -s IP MAC` | `arp IP MAC arpa` |
 
 `nud` is the state that the entry gets ("neighbour unreachability detection").
@@ -247,6 +257,16 @@ Vlan    Mac Address       Type        Ports
 
 `Vlan` is the network, `Type` says whether it was learned (`DYNAMIC`) or written by hand (`STATIC`), and `Ports` is the socket. Many MAC addresses behind one port mean: there is another switch or an access point.
 
+`Gi1/0/1` is a port: `Gi` is short for GigabitEthernet, then **switch in the stack / module / port**. On routers there are often only two numbers: module / port.
+
+More commands (Cisco, not run by us):
+
+| Command | Effect |
+| --- | --- |
+| `mac address-table static 0200.0000.0009 vlan 20 interface gi1/0/7` | Write an entry by hand. Good for silent devices that never send first |
+| `clear mac address-table dynamic interface gi1/0/7` | Forget what was learned at this port |
+| `show mac address-table count` | How many entries, how much room is left |
+
 ### The table of a Linux switch
 
 A Linux bridge is a switch in software. Its table:
@@ -265,7 +285,7 @@ $ on sw1 bridge fdb show br br0 dynamic
 
 1. `ping -c 1 10.6.0.50`: no answer. Same network, so the router is not involved.
 2. `ip neigh show 10.6.0.50` says `FAILED`. So it is not a firewall on the camera: even a host that blocks ping answers ARP. Nobody at all has this address here.
-3. Is the camera alive? Its sticker shows the MAC address `00:11:22:aa:bb:cc`. On the switch, `show mac address-table address 0011.22aa.bbcc` finds it on port Gi1/0/14 in **VLAN 30**. The PC is in VLAN 10.
+3. Is the camera alive? Its sticker shows the MAC address `00:11:22:aa:bb:cc`. On the switch, `show mac address-table address 0011.22aa.bbcc` finds it on port Gi1/0/14 in **VLAN 30**. The PC is in VLAN 10. (A **VLAN** divides one switch into several separate networks. Devices in different VLANs do not hear each other's broadcasts. [Page 11](/networking/11-vlans/).)
 4. So the camera is on, has a cable, and is in another network. The port has the wrong VLAN, or the camera has the wrong address.
 
 ARP gave the most valuable information with one word: `FAILED` means "look at layer 2". If it had been `REACHABLE`, the camera would be there, and the search would go on above.
@@ -320,7 +340,7 @@ Three computers on one switch. Install `arping` if you have not yet: `sudo apt i
 5. `0a1b.2c3d.4e5f`, `0A-1B-2C-3D-4E-5F`. The second digit is `a`, so it is locally administered: chosen by software.
 6. For its gateway, for example 192.168.1.1. Destination MAC: the gateway. Destination IP: 203.0.113.5.
 7. No. The gateway is in your own network, and it does not even answer ARP. Look at the router, the switch, the VLAN and the cable.
-8. It keeps the old MAC address for up to four hours. `clear ip arp` on the router, or a gratuitous ARP from the new firewall.
+8. It keeps the old MAC address for up to four hours. `clear arp-cache` on the router, or a gratuitous ARP from the new firewall.
 9. A typing mistake or a copied machine; or ARP spoofing. Look for the port of both MAC addresses on the switch.
 10. Every broadcast (ARP, DHCP and others) reaches all 5000. One faulty device disturbs everybody, and nothing can be separated by a firewall. 200 to 500 devices per network are usual.
 11. The MAC tables of the switches (MAC and port) and the ARP tables of the routers (IP and MAC). Joined together: IP, MAC, port. Tools for network management do this.

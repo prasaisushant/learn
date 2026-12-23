@@ -105,7 +105,7 @@ A frame on the trunk of our lab, recorded with `tcpdump -e`:
 | **Access** | One VLAN | Without tag | PCs, printers, cameras |
 | **Trunk** | Many VLANs | With tag | Switch to switch, switch to router, access point, server with virtual machines |
 
-What does a trunk do with a frame that arrives **without** a tag? It belongs to the **native VLAN** of this port. On Cisco, this is VLAN 1 if you change nothing. In the other direction, frames of the native VLAN leave without a tag.
+What does a trunk do with a frame that arrives **without** a tag? It belongs to the **native VLAN** of this port. On Cisco, this is VLAN 1 if you change nothing. In the other direction, frames of the native VLAN leave without a tag. A new Cisco switch has **all** ports in VLAN 1, the **default VLAN**. It cannot be deleted or renamed.
 
 Two dangers come from it:
 
@@ -113,6 +113,8 @@ Two dangers come from it:
 - **VLAN hopping:** an attacker in the native VLAN packs a frame in two tags. The first switch removes the outer one, the second switch reads the inner one, and the frame lands in a foreign VLAN. See [Local attacks](/networking/31-local-attacks/).
 
 So: use an **unused number** (such as 999) as the native VLAN on all trunks, on both sides, and leave VLAN 1 empty.
+
+More reasons against VLAN 1: every forgotten port lies in it, it is on all trunks and so reaches through the whole network, and control protocols such as CDP and VTP use it. (There is also the global command `vlan dot1q tag native`: then even the native VLAN gets a tag, and frames without a tag are dropped. It stops double tagging, but cuts off devices that need the untagged VLAN, for example access points.)
 
 Other makers say **untagged** and **tagged** instead of access and native. "Port 5: untagged 10, tagged 20, 30" means: trunk with native VLAN 10, and 20 and 30 with a tag. The number for incoming frames without a tag is called **PVID**, port VLAN ID.
 
@@ -198,12 +200,14 @@ The second line is easily forgotten. The bridge itself must be a member of the V
 
 | Device | Port |
 | --- | --- |
-| PC, printer, camera | Access, one VLAN, plus protection: [edge port](/networking/12-loops-and-bundles/) and port security |
+| PC, printer, camera | Access, one VLAN, plus protection: [edge port](/networking/12-loops-and-bundles/) and port security (only known MAC addresses may use the port, [page 31](/networking/31-local-attacks/)) |
 | **IP phone with a PC behind it** | Access for the PC, plus a **voice VLAN** for the phone. The phone learns the number by LLDP or CDP, and tags its own frames. Plus PoE |
 | **Access point** | Trunk if it has several network names. Native VLAN = its management. Plus PoE. With a central controller that carries all traffic, an access port is enough |
 | **Server with virtual machines** | Trunk, one VLAN per kind of machine, often two cables as a bundle |
 | Switch, router, firewall | Trunk with only the necessary VLANs |
 | Unused port | Switched off, access in an empty VLAN |
+
+**Why an own VLAN for voice?** Phone and PC share one cable, but calls need **priority** (QoS), an own range of addresses, and own security rules: nobody at a PC should be able to listen to calls.
 
 Two more words:
 
@@ -229,6 +233,8 @@ SW1(config-if)# switchport mode access
 SW1(config-if)# switchport access vlan 10
 SW1(config-if)# switchport voice vlan 30
 ```
+
+**Do you still need a router?** Yes, at the edge. A layer 3 switch is the fastest between the VLANs of a building. A router is better for lines to the provider, **NAT, VPN**, fine QoS, and very large routing tables.
 
 A trunk:
 
@@ -282,9 +288,17 @@ Port        Vlans in spanning tree forwarding state and not pruned
 Gi0/24      10,20
 ```
 
+`on` in the column Mode: set by hand (`switchport mode trunk`). `auto` and `desirable`: negotiated by DTP. **Pruned:** VTP took a VLAN away from this trunk, because nobody behind it needs it.
+
 `show vlan brief` shows only **access** ports. A trunk does not appear there, and that is normal. `show interfaces trunk` has four parts. A VLAN must appear in all of them: configured as allowed, **existing** on this switch (30 is missing, because nobody typed `vlan 30`), and not blocked by [spanning tree](/networking/12-loops-and-bundles/).
 
-`show interfaces g0/1 switchport` shows everything about one port. The VLANs are in the file `vlan.dat` in the flash, not in the running configuration (in the usual VTP mode "server").
+**What happens with a VLAN that does not exist?**
+
+- `switchport access vlan 50`, and there is no VLAN 50: the switch creates it and says `% Access VLAN does not exist. Creating vlan 50`. Its name is `VLAN0050`. So a typing error gives a new, empty VLAN.
+- `no vlan 40`, and ports are still in it: the ports do **not** go back to VLAN 1. They become inactive, nothing passes, and they disappear from `show vlan brief`. Cure: create VLAN 40 again, or give the ports another VLAN.
+- **1002 to 1005** are reserved for very old techniques (FDDI, Token Ring) and cannot be deleted. You see them in every `show vlan brief`.
+
+`show interfaces g0/1 switchport` shows everything about one port. The VLANs are in the file `vlan.dat` in the flash, not in the running configuration (in the VTP modes "server" and "client"). **So `write erase` does not delete them.** To empty a switch completely: `write erase`, `delete flash:vlan.dat`, `reload`.
 
 **Router on a stick:**
 
@@ -313,9 +327,68 @@ SW1(config-if)# no switchport
 SW1(config-if)# ip address 10.0.255.1 255.255.255.252
 ```
 
-`ip routing` switches on routing. `no switchport` turns a port into a real router port (**routed port**). An SVI is only `up/up` if (1) the VLAN exists, (2) at least one port in it is up and forwarding, and (3) it is not `shutdown`.
+`ip routing` switches on routing. `no switchport` turns a port into a real router port (**routed port**). An SVI is only `up/up` if (1) the VLAN exists, (2) at least one port in it is up and forwarding, and (3) it is not `shutdown`. This rule is called **autostate**. A port that shall not count, for example of a monitoring device, gets `switchport autostate exclude`.
 
 **VTP** (VLAN Trunking Protocol) copies the VLAN list to other Cisco switches. Its danger: a switch with a higher revision number can delete all VLANs of a company. So most people set `vtp mode transparent` or `off`.
+
+| VTP mode | May change VLANs? | What it does |
+| --- | --- | --- |
+| **server** | Yes | Changes, and tells all others. The normal setting |
+| **client** | No | Only takes over |
+| **transparent** | Only its own list | Does not take over, but passes messages on |
+| **off** | Only its own list | Does not even pass them on |
+
+The disaster needs three things: the same **VTP domain**, the same password (or none), and a **higher revision number**. An old switch from the cupboard often has all three. Protection: a password, VTP version 3 (only one *primary server* may change), or before connecting set the old switch to `transparent` and back: this puts its number to 0.
+
+**One block for each kind of device** (not run by us):
+
+```text
+! PC with a phone
+interface g0/5
+ switchport mode access
+ switchport access vlan 10
+ switchport voice vlan 20
+ spanning-tree portfast
+
+! Access point that sends everything to a controller
+interface g0/6
+ switchport mode access
+ switchport access vlan 60
+ spanning-tree portfast
+
+! Access point that serves several VLANs itself (FlexConnect, autonomous)
+interface g0/7
+ switchport mode trunk
+ switchport trunk native vlan 60
+ switchport trunk allowed vlan 10,30,60
+ spanning-tree portfast trunk
+
+! Server with virtual machines, two cables
+interface range g0/11 - 12
+ switchport mode trunk
+ switchport trunk allowed vlan 10,30,40
+ channel-group 5 mode active
+interface port-channel 5
+ switchport mode trunk
+ switchport trunk allowed vlan 10,30,40
+ spanning-tree portfast trunk
+
+! Firewall or load balancer that has an address in each VLAN
+interface g0/20
+ switchport mode trunk
+ switchport trunk native vlan 999
+ switchport trunk allowed vlan 10,20,30
+```
+
+| Device | Why like this | Check with |
+| --- | --- | --- |
+| Phone | The PC is untagged, the phone tags | `show interfaces g0/5 switchport`, line `Voice VLAN` |
+| Access point with controller | All names travel in the tunnel | `show interfaces g0/6 status` |
+| Access point with own VLANs | Its administration is the **native** VLAN: at the first start it does not tag. Each name has a tag | `show interfaces trunk` |
+| Virtual machines | Each virtual machine may be in another VLAN. `channel-group ... active` is a bundle with LACP ([page 12](/networking/12-loops-and-bundles/)). Leave it out if the server does not use LACP | `show etherchannel summary` |
+| Firewall | One subinterface per VLAN on the other side | `show interfaces trunk` |
+
+`portfast` means: forward at once, do not wait for spanning tree. On a trunk it needs the word `trunk`.
 
 ## Worked example
 
@@ -347,6 +420,8 @@ flowchart LR
 1. `sudo ./11-vlans/setup.sh`
 2. `sudo bridge -n sw1 vlan show`. Which port is a trunk?
 3. **Same VLAN, other switch:** `on staff1 ping -c 1 10.0.10.12` works. **See the tag:** in a second terminal `on sw1 tcpdump -nn -e -i trunk icmp`, then ping again.
+
+   (Page 07 said that you need `vlan and icmp` for tagged frames. Why does `icmp` alone work here? In the lab, Linux keeps the tag **beside** the packet, so the filter does not see it as a part of the frame. If the tag is inside the recorded frame, for example from a mirror port, use `vlan and icmp`.)
 4. **Other VLAN:** `on staff1 traceroute -n 10.0.20.12`
 
    ```console
@@ -363,6 +438,8 @@ flowchart LR
    on r1 nft add chain ip filter forward '{ type filter hook forward priority 0; policy accept; }'
    on r1 nft add rule ip filter forward iifname eth0.20 oifname eth0.10 ct state new drop
    ```
+
+   The words of `nft`: a **table** is a container. A **chain** is a list of rules at a certain point, and `hook forward` is the point for traffic that passes **through** the router. `priority 0` is the order if there are several chains. `policy accept`: what no rule catches is allowed. `iifname` and `oifname` are the card where the packet comes in and goes out. More: [Firewalls](/linux/13-firewalls/).
 
    Now `on guest1 ping -c 1 -W 1 10.0.10.11` fails, and `on staff1 ping -c 1 10.0.20.11` works. (`ct state new`: only new connections, so answers still pass.)
 7. **A native VLAN mismatch.** Set 10 as native on one side and 20 on the other:
@@ -392,7 +469,7 @@ flowchart LR
 **Troubleshoot**
 
 7. Two PCs in VLAN 10 on the same switch reach each other. The gateway on another switch does not answer. Where do you look?
-8. An SVI is `down/down`, although you typed `no shutdown`. Give two reasons.
+8. An SVI is not `up/up`, although you typed `no shutdown`. Give two reasons.
 9. The log says `Native VLAN mismatch discovered on Gi0/24 (1), with SW2 Gi0/24 (999)`. What happens, and what do you do?
 
 **Design**
@@ -411,7 +488,7 @@ flowchart LR
 5. `interface g0/5`, `switchport mode access`, `switchport access vlan 10`, `switchport voice vlan 30`.
 6. `switchport trunk allowed vlan add 50`.
 7. The trunk between the switches: is VLAN 10 allowed on both sides, does it exist on all switches between?
-8. The VLAN does not exist on this switch. Or no port in this VLAN is up.
+8. The VLAN does not exist on this switch (`down/down`). Or it exists, but no port in it is up (usually shown as `up/down`).
 9. Side A puts frames without a tag into VLAN 1, side B into 999. Traffic lands in the wrong network. Set the same native VLAN on both sides.
 10. For example: 10 teachers, 20 pupils, 30 administration, 40 cameras, 50 guests, 99 management, each 10.8.VLAN.0/24 (pupils bigger, /22). Guests and pupils: only internet. Cameras: only the recorder. Management: only from the PCs of the IT. Administration: nobody comes in.
 11. A layer 3 switch. With a stick, all traffic to the file server goes through one cable twice.
@@ -512,7 +589,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Forgetting the switch in the middle.** The VLAN must exist and be allowed on every switch on the way.
 - **`allowed vlan` without `add`.**
 - **Using VLAN 1** for users or management.
-- **Trunk on one side, access on the other.** One VLAN may even work, all others not. This is hard to see.
+- **Trunk on one side, access on the other.** One VLAN may even work, all others not. This is hard to see. With Rapid PVST+, the switch may notice it and block the port (`Type inconsistent` or `PVID inconsistent`).
 - **Thinking that VLANs are security by themselves.** Without a firewall between them, the router connects everything again.
 - **The same subnet in two VLANs,** or two subnets in one VLAN.
 
@@ -521,7 +598,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Virtual machines:** VMware port groups, Proxmox bridges and KVM use exactly these tags. "The VM has no network" is often a missing VLAN on the trunk to the host.
 - **Containers:** with **macvlan**, a container can be a direct member of a VLAN: [Container networking](/networking/36-container-networking/).
 - **Cloud:** there are no VLANs for customers. Subnets and security groups take their place.
-- **Dynamic VLANs:** with 802.1X, the RADIUS server tells the switch the right VLAN for the person who logs in.
+- **Dynamic VLANs:** with 802.1X, the RADIUS server tells the switch the right VLAN for the person who logs in. The answer of the server contains three values: `Tunnel-Type = VLAN`, `Tunnel-Medium-Type = 802`, `Tunnel-Private-Group-ID = 30` (the number). At a Wi-Fi controller, **Allow AAA Override** must be on. The advantage: all ports have the same configuration, and nobody changes a port when people move.
 
 ## Oral questions
 

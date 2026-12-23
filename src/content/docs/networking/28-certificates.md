@@ -107,7 +107,7 @@ Certificate:
 | **Subject Alternative Name (SAN)** | **The names that count.** Browsers ignore the CN |
 | **Extended Key Usage** | For what: here only for web **servers**. `TLS Web Client Authentication` for users |
 | Key Usage | What the key may do |
-| **Basic Constraints: CA:FALSE** | May not issue other certificates |
+| **Basic Constraints: CA:FALSE** | May not issue other certificates. A CA has `CA:TRUE`. With `pathlen:0`, it may sign only servers and users, no further CA below it |
 | Authority, Subject Key Identifier | Fingerprints, to find the right issuer |
 | `critical` | Who does not understand this field must refuse |
 | Signature Value | The stamp |
@@ -162,7 +162,14 @@ openssl req -x509 -new -key root.key -subj "/O=Lab/CN=Lab Root CA" -days 3650 \
 openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out www.key
 openssl req -new -key www.key -subj "/CN=www.shop.example" -out www.csr
 
-# 3. the CA signs the application
+# 3. intermediate: the same steps, but signed by the root and with CA:TRUE
+printf 'basicConstraints=critical,CA:TRUE,pathlen:0\nkeyUsage=critical,keyCertSign,cRLSign\n' > inter.ext
+openssl genpkey -algorithm EC -pkeyopt ec_paramgen_curve:prime256v1 -out inter.key
+openssl req -new -key inter.key -subj "/O=Lab/CN=Lab Intermediate CA" -out inter.csr
+openssl x509 -req -in inter.csr -CA root.pem -CAkey root.key -days 1825 -extfile inter.ext -out inter.pem
+
+# 4. the intermediate signs the server
+printf 'subjectAltName=DNS:www.shop.example\nextendedKeyUsage=serverAuth\n' > www.ext
 openssl x509 -req -in www.csr -CA inter.pem -CAkey inter.key -days 90 -extfile www.ext -out www.pem
 ```
 
@@ -181,6 +188,12 @@ sudo update-ca-certificates
 (The ending must be `.crt`.) On Windows: group policy. Firefox and Java have their own lists.
 
 **Whoever has the root key can pretend to be every page in the world for these computers.** So: root key offline, the intermediate for daily work. Better than own scripts: `step-ca`, HashiCorp Vault, or the service of your cloud.
+
+**Why not sign directly with the root?** If the key of the **intermediate** is stolen, the root locks it and signs a new one. The clients notice nothing. If the key of the **root** is stolen, you must go to every single computer and exchange the trust there.
+
+**Every link must be valid today.** A server certificate that is valid longer than its CA dies together with the CA. So renew the CA early, and never sign beyond its end.
+
+**In a company:** how does a certificate come to 2000 laptops? In a Windows domain, by group policy (*auto-enrolment* with AD CS). For phones and laptops everywhere, by the management system (**MDM**, for example Intune) with **SCEP** or **EST**. For servers, with ACME. In all cases, the private key is made **on the device** and never leaves it. The key of the CA itself lies in an **HSM**, a box from which nobody can copy a key.
 
 ### ACME: certificates without humans
 
@@ -220,6 +233,8 @@ These files will be updated when the certificate renews.
 Certbot has set up a scheduled task to automatically renew this certificate in the background.
 ```
 
+`--agree-tos`: I accept the terms of the CA. The dots stand for `--email` with your address, for warnings. Without these two, certbot asks you.
+
 `certonly`: only get it, do not change the web server. `-w`: the folder of the page. `-d`: the name (several `-d` are possible). (In our test, we used other folders with `--config-dir` and the test server with `--server`. Normally, the files are in `/etc/letsencrypt/live/NAME/`.)
 
 In the log of the web server, you see the authority coming. The real one comes from several places too, so do not limit it by address:
@@ -254,11 +269,17 @@ In our test, a hook with `echo "new certificate for $RENEWED_DOMAINS in $RENEWED
 
 Other programs: **Caddy** and **Traefik** can do it themselves, `cert-manager` in Kubernetes, `acme.sh`, `lego`.
 
-**Lifetimes are getting shorter.** Public certificates may be valid for 200 days at most since March 2026, 100 days from March 2027, and 47 days from March 2029. Who still renews by hand has a problem soon.
+**Lifetimes are getting shorter.** Public certificates may be valid for 200 days at most since March 2026, 100 days from March 2027, and 47 days from March 2029. Who still renews by hand has a problem soon. Why?
+
+- **A stolen or wrongly issued key** is useful only for a short time. Locking it hardly works (see below).
+- It is checked **more often** whether the domain still belongs to you.
+- Old methods disappear faster.
 
 ### Certificate Transparency
 
 All public certificates stand in public logs. On crt.sh, you find every certificate that was ever issued for your domain. Good: you notice if somebody else gets one. Bad: `secret-project.shop.example` is not secret any more. With a **CAA record** in DNS, you say who may issue: `0 issue "letsencrypt.org"`.
+
+**Pinning:** a program accepts only **one** certain key, stored inside it, and not every trusted CA. Browsers tried this for web pages and gave it up: one lost key, and all visitors were locked out for months. **Apps on the phone** still do it, because the maker controls both sides. For you it means: such an app stops working behind a proxy with TLS inspection. Make an exception for it.
 
 ### Mutual TLS: the user has a certificate too
 
@@ -304,6 +325,8 @@ Ben has left the company, or his laptop was stolen. His certificate is still val
 | **OCSP stapling** | The server fetches the answer and sends it along | |
 | **Short lifetime** | Some days or hours. Then no lock is needed | Needs automation |
 
+**The hole:** if the OCSP server does not answer, browsers simply go on (*soft fail*). So an attacker with a stolen certificate only has to block this question. *Must-staple* is a mark in the certificate: "without a fresh proof from the server, don't trust me".
+
 Browsers hardly check locks for normal pages (they use an own compressed list). For **your own** mTLS, the CRL works well, because you control the server:
 
 ```console
@@ -319,6 +342,21 @@ Revoked Certificates:
     Serial Number: 4F9D30E55D836FAD305391CD53DFAC05ADBE53E6
         Revocation Date: Dec 23 09:06:37 2026 GMT
 ```
+
+`openssl ca` is a small CA with a memory. What it needs stands in the file `ca.cnf` (`-config`). This is the one of our lab:
+
+```ini
+[ca]
+default_ca = lab
+[lab]
+database = /run/netlab/pki/index.txt
+certificate = /run/netlab/pki/inter.pem
+private_key = /run/netlab/pki/inter.key
+default_md = sha256
+default_crl_days = 30
+```
+
+`database` is a plain text file with the list of locked numbers (at the beginning empty: `touch index.txt`). `-revoke FILE` puts the number of this certificate in. That alone changes nothing for others. `-gencrl` makes the **signed list** from it, valid for 30 days. The server must get this list.
 
 (Shortened.) After `nginx` has loaded the new list, Ben gets 400, and the log says `client SSL certificate verify error: (23:certificate revoked)`. **Careful:** a CRL also has an end (Next Update). If you forget to renew it, **all** users are locked out.
 
@@ -361,7 +399,7 @@ flowchart LR
    sudo systemctl kill -s HUP netlab-nginx
    ```
 
-   Then try as Ben and as Anna. Look at `/run/netlab/error.log`.
+   Then try as Ben and as Anna. Look at `/run/netlab/error.log`. Why does the list of the root go in, too? nginx checks **every step** of the chain: is Ben locked (list of the intermediate)? Is the intermediate locked (list of the root)? If one list is missing, it refuses **everybody**.
 7. **A page in the internet:** `openssl s_client -connect example.com:443 -servername example.com </dev/null | openssl x509 -noout -subject -issuer -dates`. How long is it valid?
 8. `cd -`, then `sudo ./28-certificates/teardown.sh`
 

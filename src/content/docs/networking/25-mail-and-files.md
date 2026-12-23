@@ -87,6 +87,8 @@ $ swaks --to anna@shop.example --from me@elsewhere.example
 === Connection closed with remote host.
 ```
 
+ESMTP = SMTP with extensions. `EHLO` is its greeting, and the answer lists what this server can do.
+
 `->` we send, `<-` the server answers, `===` remarks of the tool, `<**` an error answer.
 
 - **220**: the server greets.
@@ -103,7 +105,11 @@ The first digit of the answer:
 | 2xx | OK | Goes on |
 | 3xx | Go on, I am waiting for data | |
 | **4xx** | **Not now** (full, overloaded, greylisting) | Keeps the mail and tries again, for up to five days |
-| **5xx** | **Never** | Gives up, the sender gets an error mail (**bounce**, NDR) |
+| **5xx** | **Never** | Gives up, the sender gets an error mail (**bounce**, NDR, non-delivery report) |
+
+**The second number** says exactly why: `550 5.1.1`. The first digit is again 2, 4 or 5. Then the subject: **x.1** = the address (`5.1.1` = this user does not exist), **x.2** = the mailbox (`4.2.2` = full), **x.7** = security or a rule (`5.7.1` = forbidden, `5.7.26` = sender not proven). `2.0.0` and `2.1.0` simply mean: fine. So with a returned mail, look for this number first.
+
+**Greylisting:** the server refuses an unknown sender the first time with 4xx, on purpose. A real mail server comes back after some minutes, and then it is accepted. Many spam programs never come back. The disadvantage: the first mail from a new partner is late.
 
 Two rejections from the lab:
 
@@ -124,6 +130,8 @@ The second one is important. "I take mail for shop.example, but I do not carry l
 | **25** | Server to server | Many providers block it for home users and cloud machines, against spam |
 | **587** | Your program to **your** server (submission) | With login. Starts readable, then `STARTTLS` switches to encryption |
 | **465** | The same, encrypted from the first byte | "SMTPS" |
+
+**The weak point of STARTTLS:** it starts readable. An attacker on the way can delete the server's offer "I can encrypt". A program with the setting "encrypt **if possible**" then sends everything readable, password included. So set "encryption **required**", or use the ports that are encrypted from the start (465, 993). Between mail servers, **MTA-STS** and **DANE** say: "to me only with TLS".
 
 (Some exam lists of CompTIA write "SMTPS 587".)
 
@@ -178,6 +186,8 @@ $ dig +short TXT _dmarc.shop.example
 
 `p=` is the rule: `none` only watch, `quarantine` into the spam folder, `reject` refuse. `rua=` where to send the daily reports. A mail passes if SPF **or** DKIM is good **and** the domain is the same as in the visible `From`.
 
+**What they do not protect against:** a mail from `anna@sh0p.example` (with a zero) passes all three, because the attacker really owns this domain. So does a mail from a **hacked real mailbox**. The typical fraud: "I am the boss, please pay this today", or "our bank account has changed" (**business email compromise**, BEC). The protection is a rule for people: check new bank accounts by telephone, with the number that you already know.
+
 **The safe order for a company:** make a list of all systems that send mail (shop, newsletter, printer, monitoring). SPF and DKIM for all of them. DMARC with `p=none`, read the reports for some weeks. Then `quarantine`, then `reject`. If you start with `reject`, your own bills land in the bin. Google, Yahoo and Microsoft demand all three from big senders.
 
 And also needed: a **PTR record** for the address of the mail server, and a name in EHLO that fits it.
@@ -202,6 +212,9 @@ Subject: test Wed, 23 Dec 2026 08:29:20 +0000
 - **Return-Path**: the sender on the **envelope**. Compare it with **From**. If they are different, look closely.
 - **Received**: who gave it to whom, when. `lab` is what the other one **said** about himself, 10.5.0.10 is what the server **saw**. Believe only the lines of your own servers.
 - With real servers, there is also **Authentication-Results: spf=pass dkim=pass dmarc=pass**. Look here first.
+
+- **Message-Id**: a number that the sender's program or server gives, `<...@lab>`. Behind the `@` is normally the name of the sending system. For a mail from your boss, `@lab` is strange.
+- **X-Mailer**: with which program it was written. `swaks` is a test tool, not Outlook.
 
 ### Files: FTP and its two connections
 
@@ -262,7 +275,7 @@ IP 10.5.0.21.34150 > 10.5.0.10.57505: UDP, length 30
 IP 10.5.0.10.57505 > 10.5.0.21.34150: UDP, length 4
 ```
 
-RRQ is a read request: file, `octet` (as it is, byte by byte), and wishes: size of the file, 512 bytes per block, repeat after 6 seconds. **The answer comes from another port** (34150), not from 69. Then one block, one confirmation, one block... So it is slow over long ways: one block per round trip.
+RRQ is a read request: file, `octet` (as it is, byte by byte), and wishes: size of the file, 512 bytes per block, repeat after 6 seconds. **The answer comes from another port** (34150), not from 69. Then one block, one confirmation, one block... So it is slow over long ways: one block per round trip. The sizes: 33 bytes are not data, but the answer to the wishes (`tsize`, `blksize`, `timeout` accepted). `tsize 0` in the question means: tell me the size. 4 bytes are a confirmation. 30 bytes are the first and last block: 4 bytes head and our file with 26 bytes.
 
 ### Files in the office: SMB and NFS
 
@@ -276,6 +289,59 @@ With FTP you copy files. With these two, you work with them **as if they were on
 | Login | User with password or Kerberos | Often by the **address** of the computer; version 4 with Kerberos |
 
 **Never open 445 to the internet.** The worm WannaCry spread this way in 2017. Many providers block it.
+
+**Signed SMB:** with *SMB signing*, each message carries a proof. So nobody can change it on the way, or take your login and use it at another server (**NTLM relay**). Switch off the very old version **SMBv1**. But first look for old scanners, printers and disk boxes that know nothing newer.
+
+**Who is allowed, with NFS?** Version 3 believes the client. The client says "I am user number 1001", and the server checks only the address of the computer. So number 1001 on two computers is the same owner, even if they are different people. `root_squash` (the normal setting) turns the root user of the client into a user without rights. Real proof needs Kerberos (`sec=krb5`).
+
+#### Windows: share a folder and use it
+
+**Share it** (on the computer with the folder): right click on the folder, *Properties*, *Sharing*, *Advanced Sharing*, "Share this folder", give a name, then *Permissions*. Or in PowerShell as administrator:
+
+```powershell
+New-SmbShare -Name Sales -Path D:\Sales -ChangeAccess "Authenticated Users"
+```
+
+**Two locks, one after the other:** the **share permission** counts only over the network. The **NTFS permission** (tab *Security*) counts always, also at the computer itself. Over the network, both are checked, and **the stricter one wins**.
+
+| Share says | NTFS says | Over the network | At the computer itself |
+| --- | --- | --- | --- |
+| Full | Read | **Read** | Read |
+| Read | Change | **Read** | Change |
+| Change | Change | Change | Change |
+
+The usual way: make the share wide (*Change* for all who log in), and do the fine work with NTFS.
+
+**Use it** (on the other computer): type `\\srv1\Sales` into the address line of the Explorer. This is the **network path** (UNC). Or give it a letter, a **mapped drive**: Explorer, *This PC*, *Map network drive*. On the command line:
+
+```text
+net use Z: \\srv1\Sales /persistent:yes
+net use
+net use Z: /delete
+```
+
+`/persistent:yes`: also after the next login. `net use` alone lists all. `/delete` takes it away.
+
+**Share a printer:** *Settings*, *Printers*, choose it, *Printer properties*, *Sharing*, "Share this printer". Others open `\\pc5` and double click on it. The computer with the printer must be on.
+
+| Error | Meaning |
+| --- | --- |
+| "Network path not found" (53) | Name, network or TCP 445. Try `\\` with the address |
+| "Access is denied" (5) | Path is right, one of the two permissions is missing |
+| "Multiple connections ... with different user names" (1219) | You are already connected to this server as somebody else: `net use * /delete` |
+| Drive has a red cross in the morning | The network was not ready at login, for example Wi-Fi or VPN. Click on it |
+
+#### Workgroup or domain?
+
+| | **Workgroup** | **Domain** |
+| --- | --- | --- |
+| Accounts | Each computer has its **own**. Anna on five computers = five accounts, five passwords | One account in the center, on the **domain controller** |
+| Who checks the login? | The computer itself | The domain controller (Active Directory) |
+| Rules for all | By hand on each one | Central, with **group policies** |
+| Size | At home, small offices, up to about 10 to 20 computers | Companies |
+| Needs | Nothing | A server, DNS that points to the domain controller, right time |
+
+Look: *Settings*, *System*, *About*, or `systeminfo` (line "Domain"; `WORKGROUP` is the normal name of a workgroup). Change: *Settings*, *Accounts*, *Access work or school*, or `sysdm.cpl`, button *Change*. Joining a domain needs an account with this right, and a restart. Windows **Home** cannot join.
 
 For whole disks over the network (block storage), there are **iSCSI** (TCP 3260) and **Fibre Channel**. This kind of network is called a **SAN**. A **NAS** is a box with SMB and NFS.
 
@@ -291,12 +357,39 @@ Read it like an address, from right to left: domain corp.example, department Sal
 
 ### Remote control: SSH, Telnet, RDP, VNC
 
-| | Port | |
+| | Port | What | Danger and protection |
+| --- | --- | --- | --- |
+| **SSH** | TCP 22 | Command line, encrypted | People try passwords all day. Log in with **keys**, switch passwords off, no root |
+| **Telnet** | TCP 23 | Command line | **All readable, with password**. Only for exams and museums |
+| **RDP** | TCP and UDP 3389 | Windows desktop, encrypted | Favourite door of blackmailers. **Never directly on the internet**: VPN or RD gateway (443), NLA (login **before** the desktop appears), second factor |
+| **VNC** | TCP 5900 | Screen of any system | Often a short password and no encryption. Only through a VPN or an SSH tunnel |
+| **WinRM** | TCP 5985 (HTTP), 5986 (HTTPS) | PowerShell on another Windows computer: `Enter-PSSession srv1` | Whoever gets in is administrator. Only from the admin network, only 5986 between networks |
+| **SPICE** | Often TCP 5900 and up | Screen of a **virtual machine**, given by the host, also before the system starts | The host decides. With TLS, only in the admin network |
+| **VPN** | See [VPN](/networking/34-ipsec-and-openvpn/) | Not a remote control, but the safe way **to** one | A stolen laptop is inside. Second factor, only the needed targets |
+
+**RDP or VNC?** VNC shows the **living screen**: the person in front of it sees everything and can move the mouse, too. With RDP you get a session, and on Windows 10 and 11 the screen there is **locked**. Only **Pro** and **Enterprise** can be reached by RDP, **Home** cannot. And on Pro you must switch it on (*Settings*, *System*, *Remote Desktop*) and the firewall must allow it. For helping somebody, or for Home, there is **Quick Assist**.
+
+**Programs of other makers** work without an open port: both sides call a server on the internet, and it connects them.
+
+| Kind | Example | Watch out |
 | --- | --- | --- |
-| **SSH** | TCP 22 | Command line, encrypted |
-| **Telnet** | TCP 23 | Command line, **readable, with password**. Only for exams and museums |
-| **RDP** | TCP and UDP 3389 | Windows desktop. Never directly on the internet, only over a VPN or gateway |
-| **VNC** | TCP 5900 | Screen of any system, often badly protected |
+| **Screen sharing**, help | Quick Assist, TeamViewer, AnyDesk | The user reads a number to you and **agrees**. The most common fraud: "Here is Microsoft, please install this" |
+| **Unattended access** | The same, installed for good | Works without anybody there. Needs a second factor and a list who may do it |
+| **Meetings** | Teams, Zoom | Share **one window**, not the whole screen |
+| **File transfer** | SFTP, a cloud folder, function of the tools above | Can also carry data out |
+| **RMM** (remote monitoring and management) | A small program (**agent**) on **every** computer reports to one center | See below |
+
+With **RMM**, a service company looks after thousands of computers of many customers: alarms, updates, scripts, remote control. That is also the danger: whoever takes over the center is administrator **everywhere at once**. So: second factor, few rights for each technician, updates at once, the console only by VPN, and alarms for unusual actions.
+
+**The first SSH connection** asks: "The authenticity of host ... can't be established. Fingerprint SHA256:...". Compare this **fingerprint** with the one that the administrator of the server gives you. Then it is saved. Later, one day: `REMOTE HOST IDENTIFICATION HAS CHANGED`. Either the server was installed new, **or somebody stands in the middle**. Ask first, in another way. Only then delete the old key with `ssh-keygen -R SERVER`.
+
+**A tunnel with SSH** reaches a service that is not open to the network:
+
+```bash
+ssh -L 5432:10.0.5.20:5432 anna@jump.example.com
+```
+
+`-L` own port : target : port of the target. The target is seen **from the server** `jump`. Now your database program connects to `localhost:5432`, and it comes out at 10.0.5.20. For a service that listens only on the server itself, write `-L 3306:127.0.0.1:3306`.
 
 ### Phone: SIP and RTP
 
@@ -305,9 +398,42 @@ Read it like an address, from right to left: domain corp.example, department Sal
 - **SIP** (Session Initiation Protocol, 5060, with TLS 5061): rings, answers, hangs up. The **signalling**.
 - **RTP**: the voice itself, over **UDP**, on changing high ports. A small packet every 20 ms.
 
-"It rings, but nobody hears anything", or only one hears: SIP works, RTP is blocked, often because of [NAT](/networking/23-nat/#what-nat-breaks). Other words: a **PBX** is the phone system of the company, H.323 (1720) is an older standard.
+**One call, step by step:**
 
-What makes calls bad? Latency above 150 ms, jitter above 30 ms, loss above 1 %. The remedy comes in [QoS](/networking/39-qos-and-multicast/).
+```mermaid
+sequenceDiagram
+  participant A as Phone A
+  participant B as Phone B
+  A->>B: INVITE (my address and port for voice)
+  B-->>A: 100 Trying (I have it)
+  B-->>A: 180 Ringing
+  B-->>A: 200 OK (picked up, my address and port)
+  A->>B: ACK
+  Note over A,B: RTP: voice in both directions
+  A->>B: BYE
+  B-->>A: 200 OK
+```
+
+The numbers are like those of HTTP. When a phone logs in (`REGISTER`), a first `401` is **normal**: "prove who you are". `403` means wrong or blocked account. And whenever such an answer comes, the network is fine.
+
+Inside INVITE and 200 OK there is a small text (**SDP**): `c=IN IP4 10.1.20.5` is the address, `m=audio 16384 RTP/AVP 0 8 101` is the port and the possible codecs (0 = G.711 µ-law, 8 = G.711 A-law, 101 = keys pressed). Behind NAT there is the **private** address: then nobody hears you.
+
+**How much does a call need?** The **codec** turns voice into bytes:
+
+| Codec | Voice | Bytes in 20 ms | + head (IP 20, UDP 8, RTP 12) | Per direction |
+| --- | --- | --- | --- | --- |
+| **G.711** | 64 kbit/s | 160 | 200 | **80 kbit/s** |
+| **G.729** | 8 kbit/s | 20 | 60 | **24 kbit/s** |
+
+(50 packets per second: 200 × 8 × 50 = 80 000.) Ethernet comes on top.
+
+**Encrypted:** **SRTP** encrypts the voice. But its key often stands in the SIP message. So SRTP without SIP over TLS is a lock with the key beside it. Use both.
+
+"It rings, but nobody hears anything", or only one hears: SIP works, RTP is blocked, often because of [NAT](/networking/23-nat/#what-nat-breaks). Other words: a **PBX** is the phone system of the company, H.323 (1720) is an older standard. An **SBC** (session border controller) stands at the edge, like a firewall for calls, and repairs such addresses.
+
+**Toll fraud:** if a phone system is open to the internet, attackers try passwords all night. Then they call their own expensive numbers, for thousands on one weekend. Protection: SIP only from your provider or through an SBC, long passwords with a lock after some errors, forbid foreign and expensive numbers, a cost limit with an alarm.
+
+What makes calls bad? Latency above 150 ms, jitter above 30 ms, loss above 1 %. The remedy comes in [QoS](/networking/39-qos-and-multicast/). Against jitter, the phone has a **jitter buffer**: it collects packets for a moment and plays them evenly. Too small: late packets are thrown away, the voice is choppy. Too large: the delay grows, and both speak at the same time.
 
 ### Other servers that exams ask about
 
@@ -317,10 +443,12 @@ What makes calls bad? Latency above 150 ms, jitter above 30 ms, loss above 1 %. 
 | **Database** | Microsoft SQL 1433, MySQL 3306, PostgreSQL 5432, Oracle 1521 |
 | **Proxy** | Fetches web pages for others. Page [HTTP](/networking/26-http/) |
 | **Load balancer** | Divides the work. Page [Load balancing](/networking/29-load-balancing/) |
-| **AAA server** | Checks logins: RADIUS, TACACS+. Page [Defend the network](/networking/32-network-defence/) |
+| **AAA server** | Checks logins: RADIUS, TACACS+. Page [Local attacks and 802.1X](/networking/31-local-attacks/) |
 | **UTM** | A box with firewall, virus check, web filter, VPN in one |
 | **SCADA, ICS** | Control of factories, water, power. Old, sensitive, must be separated. Modbus: TCP 502 |
 | **IoT device** | Lamp, camera, thermostat. Own VLAN! MQTT: TCP 1883, 8883 |
+
+Port 631 can use TLS (**IPPS**). 9100 and 515 send the page **readable** through the network. And with Microsoft SQL, a second database on the same server (a *named instance*, `SRV1\SALES`) gets a **changing** port. The client asks for it on **UDP 1434**. For a firewall, give the instance a fixed port.
 
 ### The big port table
 
@@ -385,6 +513,37 @@ R1# show flash:
 
 **Always check the hash** after copying. A damaged image means that the device does not start.
 
+Compare the result with the value on the download page of the maker. Prefer SHA-512, where the maker gives it: `verify /sha512 flash:NEWIMAGE.bin` (newer IOS XE). MD5 finds damage, but it does not protect against forgery.
+
+**The router as a client** gets a file from a server:
+
+```text
+R1# copy scp: flash:
+Address or name of remote host []? 10.5.0.21
+Source username [R1]? anna
+Source filename []? NEWIMAGE.bin
+Destination filename [NEWIMAGE.bin]?
+Password:
+```
+
+With `sftp:` in place of `scp:` it is the same. (Typical form, not run by us.)
+
+**The router as a server:** you push the file from your computer. For this, SSH must already work, **and** the user must come in directly with level 15:
+
+```text
+R1(config)# username admin privilege 15 secret LONGPASSWORD
+R1(config)# aaa new-model
+R1(config)# aaa authentication login default local
+R1(config)# aaa authorization exec default local
+R1(config)# ip scp server enable
+```
+
+```text
+scp NEWIMAGE.bin admin@10.1.99.1:flash:NEWIMAGE.bin
+```
+
+`aaa authorization exec default local` gives the level 15 of the user **already at login**. Without it: "Privilege denied" or similar. Another typical error: "Not enough space on device": look with `dir flash:` first.
+
 ## Worked example
 
 **Problem:** "Our bills do not reach the customers at Gmail any more. Since last week. Others get them."
@@ -415,6 +574,14 @@ flowchart LR
 5. **Rejections:** `--to nobody@shop.example`, and `--to x@other.example --server 10.5.0.25`.
 6. **Read:** `on client curl -s pop3://anna:secret@10.5.0.25/` shows the list (number and size), `.../1` the first mail.
 7. **Lie:** send as `boss@shop.example`. Which two lines in the header betray it?
+
+   <details>
+   <summary>Answer</summary>
+
+   Return-Path and From both say `boss@shop.example`, so they do not help here. But `Received` shows 10.5.0.10, a client and not a mail server. And `X-Mailer: swaks` and the Message-Id with `@lab` do not fit a mail from the boss.
+
+   </details>
+
 8. **FTP:** second terminal `on client tcpdump -n -i eth0 host 10.5.0.21`. Then `on client curl -v ftp://10.5.0.21/sw7.cfg` (passive) and `on client curl -v -P - ftp://10.5.0.21/sw7.cfg` (active; `-P -` means "use my own address"). Who sends the second SYN?
 9. **Read the password:** the same with `on client tcpdump -n -A -i eth0 port 21`. Find `PASS`.
 10. **TFTP:** `on client curl -s tftp://10.5.0.21/sw7.cfg`
@@ -593,6 +760,6 @@ SMTP answers: 2xx good, 3xx go on, 4xx later, 5xx never.
 
 ## Primary sources
 
-- [RFC 5321: SMTP](https://www.rfc-editor.org/rfc/rfc5321), [RFC 9051: IMAP](https://www.rfc-editor.org/rfc/rfc9051), [RFC 7208: SPF](https://www.rfc-editor.org/rfc/rfc7208), [RFC 6376: DKIM](https://www.rfc-editor.org/rfc/rfc6376), [RFC 7489: DMARC](https://www.rfc-editor.org/rfc/rfc7489)
+- [RFC 5321: SMTP](https://www.rfc-editor.org/rfc/rfc5321), [RFC 9051: IMAP](https://www.rfc-editor.org/rfc/rfc9051), [RFC 7208: SPF](https://www.rfc-editor.org/rfc/rfc7208), [RFC 6376: DKIM](https://www.rfc-editor.org/rfc/rfc6376), [RFC 9989: DMARC](https://www.rfc-editor.org/rfc/rfc9989) (since May 2026, in place of RFC 7489)
 - [RFC 959: FTP](https://www.rfc-editor.org/rfc/rfc959), [RFC 1350: TFTP](https://www.rfc-editor.org/rfc/rfc1350), [RFC 3261: SIP](https://www.rfc-editor.org/rfc/rfc3261)
 - [swaks](https://jetmore.org/john/code/swaks/), [Microsoft: SMB overview](https://learn.microsoft.com/en-us/windows-server/storage/file-server/file-server-smb-overview)

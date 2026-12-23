@@ -70,7 +70,7 @@ sudo tcpdump -i eth0 -nn -c 100 -w /tmp/web.pcap 'port 80'
 | `-e` | Show the Ethernet header (MAC addresses) |
 | `-v`, `-vv`, `-vvv` | More and more details |
 | `-A` | The content as text. `-X`: as hexadecimal and text |
-| `-s 96` | Take only the first 96 bytes of each packet: the headers without the private content |
+| `-s 96` | Take only the first 96 bytes of each packet: the headers without the private content. `-s 0` means the whole packet, which is also the normal setting |
 | `-t`, `-ttt` | No time / the time since the previous packet |
 | `-C 100 -W 10` | Begin a new file after 100 megabytes, and keep 10 files. So a long recording cannot fill the disk |
 
@@ -86,8 +86,11 @@ sudo tcpdump -i eth0 -nn -c 100 -w /tmp/web.pcap 'port 80'
 | `and`, `or`, `not`, `( )` | Combine. Put the whole filter in single quotes because of the brackets |
 | `vlan 10` | Frames with this VLAN tag |
 | `'tcp[tcpflags] & tcp-syn != 0'` | Only packets with the SYN flag: beginnings of connections |
+| `'tcp[tcpflags] & (tcp-syn\|tcp-ack) == tcp-syn'` | Only the **first** packet of each connection: SYN set, ACK not set. The line above also shows the answers (SYN and ACK) |
 | `'tcp[tcpflags] & tcp-rst != 0'` | Hard ends |
 | `greater 1000`, `less 100` | Length of the packet |
+
+**Trap:** in a capture filter, `and` and `or` have the same rank and are read from left to right. `host A or host B and port 80` means "(A or B) and port 80". Always write brackets when you mix them.
 
 If you work over SSH, always add `and not port 22`. Otherwise every line on your screen creates new packets, which create new lines.
 
@@ -156,6 +159,11 @@ Now the details, field by field.
 | `nop` | A filler without meaning |
 | `length 76` | Bytes of the application. `length 0` carries no content |
 
+**Two exceptions** that look like faults:
+
+- **SYN and FIN count as one byte** in the numbering, although their length is 0. So the answer to a FIN with `seq 204` is `ack 205`.
+- The window in the SYN and SYN-ACK is **never** multiplied. The factor `wscale` is only agreed there, and it is valid afterwards.
+
 **Now the most valuable column: the time.** Compare neighbouring lines:
 
 | Between | Time | Means |
@@ -223,9 +231,12 @@ It has three parts:
 | `dns.flags.rcode != 0` | Failed DNS answers |
 | `tcp.analysis.retransmission` | Repeated packets: losses |
 | `tcp.flags.syn == 1 && tcp.flags.ack == 0` | All attempts to connect |
+| `tcp.flags.reset == 1` | Hard ends: "refused" or cut |
 | `tcp.stream eq 3` | Only connection number 3 |
 | `frame.time_delta > 1` | Packets after a gap of more than a second |
 | `!(arp or dns)` | Everything except these |
+
+**You do not know the name of a field?** Click the field in the middle window. The status bar at the bottom shows its name, for example `tcp.flags.reset`. A right click and "Apply as filter" writes the filter for you.
 
 `&&` is and, `||` is or, `!` is not.
 
@@ -299,6 +310,18 @@ monitor session 1 destination interface GigabitEthernet1/0/24
 
 `show monitor session 1` checks it. `RSPAN` sends the copy through a VLAN to another switch, and `ERSPAN` through a tunnel across routers.
 
+A router or switch with IOS XE can also record by itself (**embedded packet capture**, not run by us):
+
+```text
+monitor capture CAP interface gi1/0/3 both
+monitor capture CAP match ipv4 any any
+monitor capture CAP start
+monitor capture CAP stop
+monitor capture CAP export flash:cap.pcap
+```
+
+`CAP` is a name that you choose, `both` means both directions, `match` is the filter. Then copy the file with SCP and open it in Wireshark.
+
 A card normally takes only frames for its own MAC address. For listening, it is switched to **promiscuous mode**: take everything. tcpdump does this itself.
 
 ### Is it allowed?
@@ -308,7 +331,7 @@ Captures contain other people's words: passwords in old protocols, mails, names.
 ### Traps
 
 - **"I see nothing."** Wrong card, wrong filter, or VLAN tags. Try `-i any` and then only `host X`.
-- **Packets of 20 000 bytes on an Ethernet cable?** The card cuts and joins packets for the CPU (**offload**), and tcpdump looks before this happens. See [TCP performance](/networking/19-tcp-performance/).
+- **Packets of 20 000 bytes on an Ethernet cable?** The card cuts and joins packets for the CPU (**offload**). tcpdump sees sent packets **before** they are cut, and received ones **after** they are joined. See [TCP performance](/networking/19-tcp-performance/).
 - **`incorrect checksum` on sent packets:** the card calculates the checksum later. This is normal.
 - **`packets dropped by kernel`** at the end is not 0: the recording has holes. Use `-w` instead of printing, and a tighter filter.
 
@@ -319,7 +342,7 @@ Captures contain other people's words: passwords in old protocols, mails, names.
 1. On the **client**: `sudo tcpdump -nn -i eth0 host 10.7.2.2 and port 80`, and one test with `curl`. We see `[S]` four times and no answer. So: dropped somewhere, or the way back is missing.
 2. On the **server**, the same command at the same time. The `[S]` packets **arrive**. So the whole way there is fine, and the network firewall is innocent.
 3. Does an answer leave the server? No `[S.]` at all. If there were answers that do not reach the client, the way back would be broken. But there is none.
-4. So the server itself is silent. `ss -tln` shows the service on `*:80`. What remains is the host firewall: `sudo nft list ruleset` shows a rule from last night: `tcp dport 80 tcp flags syn drop`.
+4. So the server itself is silent. `ss -tln` shows the service on `*:80`. What remains is the host firewall: `sudo nft list ruleset` (`nft` shows and changes the firewall rules of Linux, see [Firewalls](/linux/13-firewalls/)) shows a rule from last night: `tcp dport 80 tcp flags syn drop`.
 
 Three captures, four steps, no opinions.
 
@@ -471,7 +494,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Containers:** run tcpdump on the host inside the network namespace of the container: `sudo nsenter -t PID -n tcpdump -nn -i eth0`. The container needs no tools for this.
+- **Containers:** run tcpdump on the host inside the network namespace of the container: `sudo nsenter -t PID -n tcpdump -nn -i eth0`. The container needs no tools for this. `nsenter` enters the rooms of a running process: `-t PID` is its process number, and `-n` means "only its network" (not "no names" as in tcpdump). The number comes from `docker inspect -f '{{.State.Pid}}' NAME`.
 - **Kubernetes:** `kubectl debug` adds a container with tcpdump to a running pod.
 - **Cloud:** you cannot connect a tap. Use **traffic mirroring** (AWS VPC Traffic Mirroring, Google Cloud Packet Mirroring), or capture on the machine. **Flow logs** show who talked to whom without the content.
 

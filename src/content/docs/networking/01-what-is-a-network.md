@@ -104,7 +104,7 @@ A photo of 3 megabytes is about 2000 packets.
 
 Each device has **two** addresses. Beginners always ask why. Think of a person:
 
-- The **MAC address** is like a fingerprint. It belongs to the network card and stays the same everywhere. Example: `52:54:00:12:34:56`. It says **who** you are, but not **where**.
+- The **MAC address** is like a fingerprint. It belongs to the network card and normally stays the same everywhere. (On Wi-Fi, phones and many laptops invent a different one for each network, for privacy.) Example: `52:54:00:12:34:56`. It says **who** you are, but not **where**.
 - The **IP address** is like a postal address. You get it from the network in which you are now. At home it is a different one than at work. Example: `192.168.1.11`. It says **where** you are.
 
 Could one be enough? With only fingerprints, every post office in the world would need a list of all people. With postal addresses, it only needs to know: "everything for Berlin goes this way". So the IP address makes the long way possible, and the MAC address does the last metres in the street.
@@ -148,6 +148,7 @@ A **protocol** is a set of rules for a conversation. When you call somebody, you
 | **UDP** | How to send a single message quickly, without confirmation |
 | **HTTP** | How a browser asks for a page and how the server answers |
 | **DNS** | How to ask for the address of a name |
+| **ICMP** | Internet Control Message Protocol: the short test and error messages of IP. `ping` uses it: "echo request" and "echo reply" |
 
 Several protocols work together, one inside the other. [Layers](/networking/02-layers/) is about this.
 
@@ -302,6 +303,8 @@ On Windows, open PowerShell and type `ipconfig`. On a Mac, open the Terminal and
 
 and a fourth: the **DNS server**, which translates names. These four settings are all that a computer needs. Usually it gets them automatically from the router, by a protocol named **DHCP**.
 
+How to see the DNS server: `resolvectl status` on Linux (look for the line `DNS Servers`), `ipconfig /all` on Windows (the line `DNS Servers`), `scutil --dns` on a Mac (the lines `nameserver[0]`).
+
 ## Worked example
 
 **Problem:** "The internet is down" on one laptop. Find the broken station.
@@ -364,7 +367,7 @@ lo               UNKNOWN        127.0.0.1/8
 eth0@if3         UP             192.168.1.11/24
 ```
 
-`ip -br addr` shows the addresses in short form (`-br` is "brief"). The first column is the network card, the second its state, and the third its address. `eth0` is the card. `@if3` says that it is a virtual cable whose other end is number 3 in another room. `lo` is the **loopback**: a card that exists only in software, for programs that talk to their own computer. Its address is always `127.0.0.1`.
+`ip -br addr` shows the addresses in short form (`-br` is "brief"). The first column is the network card, the second its state, and the third its address. `eth0` is the card. `@if3` says that it is a virtual cable whose other end is number 3 in another room. `lo` is the **loopback**: a card that exists only in software, for programs that talk to their own computer. Its address is always `127.0.0.1`. The state `UNKNOWN` is normal for `lo`: a card made of software has no cable, so there is no signal to report.
 
 **Step 3. Talk to a neighbour.** `ping` sends a small packet that means "are you there?", and the other side answers "yes":
 
@@ -383,10 +386,11 @@ rtt min/avg/max/mdev = 0.723/4.243/7.764/3.520 ms
 | --- | --- |
 | `-c 2` | Send two packets, then stop. Without it, press Ctrl+C to stop |
 | `56(84) bytes` | 56 bytes of content, 84 with the labels |
-| `icmp_seq=1` | Number of the packet. A missing number is a lost packet |
+| `icmp_seq=1` | ICMP sequence number: the number of the packet. A missing number is a lost packet |
 | `ttl=64` | A counter. Every router on the way subtracts 1. Here nobody did, because no router is in between |
 | `time=7.76 ms` | There and back. The first one is slower, because `pc1` first had to find the MAC address of the neighbour |
 | `0% packet loss` | Everything came back |
+| `time 1003ms` | How long the whole test took. About one second, because ping waits one second between two packets. It is **not** a delay of the network |
 | `rtt min/avg/max/mdev` | Smallest, average and largest time, and how much they vary |
 
 **Step 4. Leave the street.** Look at the ways that `pc1` knows, then go to the server:
@@ -414,7 +418,9 @@ traceroute to 203.0.113.10 (203.0.113.10), 30 hops max, 60 byte packets
  2  203.0.113.10  0.902 ms  0.379 ms  0.223 ms
 ```
 
-Each line is one station: its number, its address, and three measured times, because each station is asked three times. `30 hops max` means that it gives up after 30 stations.
+Each line is one station: its number, its address, and three measured times, because each station is asked three times. `30 hops max` means that it gives up after 30 stations. `60 byte packets` is the size of each test packet.
+
+How does it do this? It uses the counter from step 4. The first packets start with TTL 1: the first router makes it 0, throws the packet away and reports back. Then TTL 2, then 3, and so on. ([Details](/networking/14-routing/#follow-the-way-traceroute-and-mtr))
 
 **Step 6. Open a web page, and find a closed door.**
 
@@ -516,7 +522,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - Access point
 ! The switch and the access point connect devices inside one network.
 
-? A laptop moves from home to the office. Which address changes?
+? A laptop with a fixed MAC address from the factory moves from home to the office. Which address changes?
 + The IP address
 - The MAC address
 - Both
@@ -594,7 +600,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | My address | `ip -br addr` | `ipconfig` |
 | My gateway | `ip route` | `ipconfig` |
 | Is a host there? | `ping -c 4 HOST` | `ping HOST` |
-| The way to a host | `traceroute -n HOST` | `tracert -d HOST` |
+| The way to a host | `traceroute -n HOST` | `tracert -d HOST` (`-d`: numbers, without looking for names) |
 | Is a port open? | `nc -vz HOST PORT` | `Test-NetConnection HOST -Port PORT` |
 | Open a web page as text | `curl http://HOST/` | `curl.exe http://HOST/` |
 

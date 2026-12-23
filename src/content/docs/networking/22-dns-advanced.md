@@ -53,7 +53,7 @@ flowchart TD
 
 ### An own zone
 
-This is the zone from the lab in the file `db.shop.example`:
+These are the most important lines of the zone from the lab, in the file `db.shop.example`:
 
 ```text
 $TTL 300
@@ -141,13 +141,15 @@ shop.example.		300	IN	NS	ns2.shop.example.
 ;; XFR size: 18 records (messages 1, bytes 506)
 ```
 
+(This output is from the zone **without** signatures, from the lab of the page before, after a change. In the lab of this page the zone is signed, so you see many more lines: RRSIG, DNSKEY and NSEC.)
+
 It starts and ends with the SOA. From the client, the same command says `; Transfer failed.` That is right. A copy of the zone is a map of your company. **Limit transfers** to your secondaries, better with a shared key (**TSIG**) than only by address.
 
 **Delegation:** the parent zone (at your registrar) must contain the NS records and, if the name servers lie inside the zone, their addresses (**glue**). If the servers there differ from the ones in your zone, or if one of them does not know the zone (**lame delegation**), there are faults that come and go.
 
 ### DNSSEC: signatures
 
-Classic DNS has no protection. An attacker who sends a wrong answer faster than the right server poisons the cache (**DNS cache poisoning**). The random id and the random source port make this difficult, but not impossible, and on the way, anybody can change an answer.
+Classic DNS has no protection. An attacker who sends a wrong answer faster than the right server poisons the cache (**DNS cache poisoning**). The random id and the random source port make this difficult, but not impossible, and on the way, anybody can change an answer. How does an attacker do it from outside? He makes the resolver ask for a name, and at the same time floods it with false answers. The id has only 16 bits, 65,536 values: soon guessed. The random **source port** multiplies this by tens of thousands. So never fix the source port of a resolver in a firewall rule or NAT.
 
 DNSSEC gives every group of records a **signature**. The owner signs with a **private** key. Everybody checks with the **public** key. (How such key pairs work comes in [TLS](/networking/27-tls/). Here the picture of the seal is enough: only one can make it, everybody can check it.)
 
@@ -210,7 +212,7 @@ For a name that does not exist, the resolver also wants a proof:
 mail.shop.example.	60	IN	NSEC	ns1.shop.example. A RRSIG NSEC
 ```
 
-"After `mail` comes `ns1`. There is nothing in between." So `nothing.shop.example` does not exist, signed. (The list after it says which types `mail` has.) With NSEC, a stranger can walk from name to name and get the whole zone. **NSEC3** uses hashes of the names to make this harder.
+"After `mail` comes `ns1`. There is nothing in between." So `nothing.shop.example` does not exist, signed. (The list after it says which types `mail` has.) With NSEC, a stranger can walk from name to name and get the whole zone. **NSEC3** uses hashes of the names to make this harder. But an attacker can collect the hashes and try a list of words at home. And it costs more calculating.
 
 **What DNSSEC does not do:** it does not encrypt. It does not protect the last part from the resolver to your computer. And it says nothing about whether the web server is honest.
 
@@ -271,6 +273,8 @@ IP 10.0.0.10.53540 > 10.0.0.53.53: 39300+ [1au] A? www.shop.example. (57)
 IP 10.0.0.10.48422 > 10.0.0.53.853: Flags [P.], seq 1:1544, ack 1, win 64, length 1543
 ```
 
+`[1au]` means one *additional* record in the question: the EDNS entry, "I can take large answers".
+
 In the first line, the name is readable. In the second one, there are only encrypted bytes. The question over DoT: `dig +tls www.shop.example`. Over DoH: `dig +https @1.1.1.1 example.com`.
 
 Two things to think about:
@@ -298,6 +302,8 @@ Link 8 (wg0)
         DNS Domain: ~corp.example
      Default Route: no
 ```
+
+`Link 8` is the number of the card, as in `ip link`. `Current Scopes: DNS`: this line is used for names. `none` would mean that it has no DNS server.
 
 - The first: "On this line, 10.8.0.1 is the DNS server."
 - The second: "**Questions for corp.example go there.**" The sign **`~`** makes it a **route-only domain**: only a signpost. Without `~`, it would also be a **search domain**: `ping wiki` would try `wiki.corp.example`.
@@ -423,7 +429,7 @@ Time limit: 15 minutes. Run `setup.sh`, then `sudo ./22-dns-advanced/break.sh`.
 <summary>Solution</summary>
 
 1. `on client dig www.shop.example`: `status: SERVFAIL`.
-2. `on client dig +cd +short www.shop.example`: `10.0.0.80`. So DNSSEC.
+2. `on client dig +cd +short www.shop.example`: `shop.example.` (the target of the CNAME) and `10.0.0.80`. So DNSSEC.
 3. `on client dig +cd +dnssec +short A shop.example`:
 
    ```console

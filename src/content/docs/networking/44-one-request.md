@@ -168,7 +168,7 @@ From here on, all is encrypted. curl shows the inside:
 < content-length: 20
 ```
 
-Between them, two packets with 303 bytes: "session tickets" for a faster start next time. Request and settings together are only 127 bytes long: HTTP/2 compresses headers. ([HTTP](/networking/26-http/))
+Between them, two packets with 303 bytes: "session tickets" for a faster start next time. In HTTP/2, both sides first tell their limits (SETTINGS), for example how many requests at once. Request and settings together are only 127 bytes long: HTTP/2 compresses headers. ([HTTP](/networking/26-http/))
 
 What the server writes:
 
@@ -207,7 +207,7 @@ The values count from the start. So subtract:
 | Server | 412 - 363 = **49 ms** | Request until the first byte |
 | Content | 436 - 412 = **24 ms** | The rest |
 
-**Round trips** decide on long ways: DNS 1, TCP 1, TLS 1.3 1, HTTP 1 = 4. To a server with 150 ms delay, this is 600 ms, even with the thickest line. So: CDN (shorter way), keep connections open, HTTP/3 (TCP and TLS together in one).
+**Round trips** decide on long ways: DNS 1, TCP 1, TLS 1.3 1, HTTP 1 = 4. The one for DNS goes only to the resolver, which is usually near. The other three go to the server. With 150 ms there and back, this is 450 ms, even with the thickest line. So: CDN (shorter way), keep connections open, HTTP/3 (TCP and TLS together in one).
 
 ### What breaks, and what does it look like?
 
@@ -277,7 +277,7 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. It is the 
 
 7. `connect` takes 1.05 seconds instead of 0.05, sometimes. What happens there?
 8. `curl` works, but the browser on the same computer does not. Name three differences.
-9. In the capture at the pc you see SYN, SYN, SYN, with 1, 2, 4 seconds between them. In the capture at the web server nothing arrives. What next?
+9. In the capture at the pc you see SYN, SYN, SYN, with pauses of one second and more between them. In the capture at the web server nothing arrives. What next?
 
 **Design**
 

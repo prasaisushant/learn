@@ -94,7 +94,16 @@ An honest cause for the same sign is **two devices with the same address**. `arp
 
 The switch learns: "MAC X is at port 4", in a table with limited space. The attacker sends thousands of frames with invented senders. When the table is full, the switch does not find the real addresses any more and sends their frames out of **all** ports. The switch becomes a hub, and the attacker hears everything.
 
-In the lab, three seconds of the tool `macof` filled the table from 24 to 1019 entries (`bridge fdb show br br0 | wc -l`).
+In the lab, three seconds of the tool `macof` filled the table from 22 to 1035 entries (`bridge fdb show br br0 | wc -l`). The Linux bridge has no small limit, so it is not full yet. A real switch has room for perhaps 8,000 to 32,000. To see the effect, we made the table small (50 places) and flooded again. Then pc opened a page of the server. **This is what the attacker saw on his own cable:**
+
+```console
+$ sudo ip netns exec attacker tcpdump -ni eth0 -c 3 host 10.1.0.80 and tcp
+11:31:52.839913 IP 10.1.0.10.53356 > 10.1.0.80.80: Flags [S], seq 3537145746, win 64240, ...
+11:31:52.840827 IP 10.1.0.80.80 > 10.1.0.10.53356: Flags [S.], seq 712360284, ack 3537145747, win 65160, ...
+11:31:52.841706 IP 10.1.0.10.53356 > 10.1.0.80.80: Flags [.], ack 1, win 63, ...
+```
+
+(Shortened.) A conversation between two others. The switch had no place left for their addresses.
 
 **What helps: port security.** One port gets one or two MAC addresses, not a thousand.
 
@@ -112,7 +121,7 @@ The same with IPv6: **false router advertisements**. One packet is enough, and a
 Get from VLAN 10 to VLAN 20, although no router allows it:
 
 1. **Switch spoofing:** the attacker pretends to be a switch, and the port becomes a trunk by itself (DTP). Then he has **all** VLANs. Protection: `switchport mode access`, `switchport nonegotiate`.
-2. **Double tagging:** he packs **two** VLAN tags around the frame. The first switch takes the outer one away, because it is the native VLAN, and sends the rest over the trunk. The next switch sees the inner tag: VLAN 20. Only one direction works. Protection: a native VLAN that nobody uses.
+2. **Double tagging:** he packs **two** VLAN tags around the frame. The first switch takes the outer one away, because it is the native VLAN, and sends the rest over the trunk. The next switch sees the inner tag: VLAN 20. The condition: the attacker sits in the VLAN that is the **native VLAN** of the trunk. And only **one direction** works: the victim answers with a normal frame in VLAN 20, nobody puts two tags on it, so the answer never comes back to him. He can send, but not receive. Protection: a native VLAN that nobody uses.
 
 ### Attacks on wireless
 
@@ -126,11 +135,15 @@ The cheapest attack needs no technology. Exams ask for the names:
 
 | Name | What happens |
 | --- | --- |
-| **Phishing** | False mail with a link. **Spear phishing**: made for one person. **Vishing**: by phone. **Smishing**: by SMS |
+| **Phishing** | False mail with a link. **Spear phishing**: made for one person. **Vishing**: by phone. **Smishing**: by SMS. **Whaling**: aimed at the bosses ("big fish") |
 | **Shoulder surfing** | Look over the shoulder at the password |
 | **Dumpster diving** | Search the rubbish for papers |
 | **Tailgating** | Go through the door behind somebody. (Piggybacking: with his consent) |
 | **Impersonation** | "I am from IT" |
+
+**How they get you:** hurry ("in ten minutes your account is closed"), fear, authority ("I am the director"), or your wish to help. When you feel one of these, **stop**. The answer is always the same: hang up, call back with a number that you **already know**, never read out a code, and report it.
+
+**Rules for remote help**, so that a false "I am from IT" fails: only the approved program, there is a ticket, the user agrees and watches, and at the end the connection is closed and the program removed.
 
 Technology helps only a little: training, second factor, shredder, doors for one person.
 
@@ -154,6 +167,8 @@ interface GigabitEthernet0/5
 | `mac-address sticky` | Learn the first ones and write them into the configuration |
 | `violation ...` | What happens to the third one |
 
+Without the first line, IOS accepts the others without complaint, and **nothing is protected**. So always check `Port Security : Enabled`.
+
 | Violation | Drops the frames | Counts and reports | Closes the port |
 | --- | --- | --- | --- |
 | **protect** | Yes | No | No |
@@ -176,7 +191,7 @@ Last Source Address:Vlan   : 0200.0000.0007:10
 Security Violation Count   : 1
 ```
 
-On or off; state (`Secure-up` = good, `Secure-shutdown` = closed); reaction; whether learned addresses expire (three lines, 0 = never); allowed, present, typed in, learned by sticky; **the last sender and its VLAN**: here you find the culprit; number of violations.
+On or off; state (`Secure-up` = good, `Secure-shutdown` = closed); reaction; whether learned addresses expire (three lines, 0 = never); allowed, present, typed in, learned by sticky; **the last sender and its VLAN**: here you find the culprit; number of violations. *Aging Type*: `Absolute` = an address is deleted after this time in any case. `Inactivity` = only if the device was silent for so long.
 
 **Bring it back:** first remove the cause, then `shutdown` and `no shutdown` on the interface. Or automatically: `errdisable recovery cause psecure-violation` and `errdisable recovery interval 300`.
 
@@ -200,6 +215,10 @@ interface range GigabitEthernet0/1 - 20
 
 On globally; for VLAN 10; the uplink is trusted; the others may send 10 DHCP packets per second (against starvation).
 
+**All ports are untrusted** until you say `trust`. And if a port sends more than 10 per second? Then the switch **closes it** (err-disabled). Bring it back with `shutdown` and `no shutdown`, or automatically with `errdisable recovery cause dhcp-rate-limit`. So set the limit at an uplink with many clients behind it higher, or not at all.
+
+**One more check:** starvation can be done with **one** real sender address and invented addresses only **inside** the DHCP message. Port security does not see that. The switch compares both (`ip dhcp snooping verify mac-address`, normally on) and throws away what does not fit.
+
 ```text
 SW1# show ip dhcp snooping binding
 MacAddress          IpAddress        Lease(sec)  Type           VLAN  Interface
@@ -210,7 +229,7 @@ Total number of bindings: 1
 
 MAC, address, rest of the lease in seconds, how learned, VLAN, port.
 
-**The classic error:** the `trust` at the uplink is missing. Then nobody gets an address. Another one: the switch adds "option 82" (at which port the client is), and a DHCP server on a Cisco router refuses it: `no ip dhcp snooping information option`.
+**The classic error:** the `trust` at the uplink is missing. Then nobody gets an address. Another one: the switch adds "option 82" (at which port the client is), and a DHCP server on a Cisco router refuses it: `no ip dhcp snooping information option`. Why does the router refuse it? A packet with option 82 should come from a relay, and then the field "address of the relay" (giaddr) is filled. Here it is still 0.0.0.0, and that looks forged. Two repairs: the line above **on the switch**, or on the router `ip dhcp relay information trust-all`.
 
 ### DAI: dynamic ARP inspection
 
@@ -230,7 +249,7 @@ arp access-list STATIC
 ip arp inspection filter STATIC vlan 10
 ```
 
-`show ip arp inspection` counts forwarded and dropped packets.
+`show ip arp inspection` counts forwarded and dropped packets. DAI has a speed limit, too: 15 ARP packets per second on untrusted ports. Above that: err-disabled (`errdisable recovery cause arp-inspection`).
 
 **IP source guard** (`ip verify source` on the port) does the same for all IP packets: only the address from the book may send.
 
@@ -245,7 +264,7 @@ interface GigabitEthernet0/5
  storm-control action shutdown
 ```
 
-`device-role host`: there is a computer here, so no router advertisements. **Storm control:** if broadcasts take more than 5 % of the bandwidth, drop the rest or close the port.
+`device-role host`: there is a computer here, so no router advertisements. **Storm control:** if broadcasts take more than 5 % of the bandwidth, the switch blocks **all** broadcasts at this port, until there are fewer again. With `action shutdown` it closes the port instead. With two numbers, `storm-control broadcast level 5.00 3.00`: block above 5 %, let them in again below 3 %. Other traffic goes on.
 
 | Attack | Protection |
 | --- | --- |
@@ -298,12 +317,12 @@ sequenceDiagram
 | Role | Who | Task |
 | --- | --- | --- |
 | **Supplicant** | Computer, phone | Proves who it is |
-| **Authenticator** | Switch, access point | The doorman. Does not decide anything himself, only passes it on. Until then, only **EAPOL** goes through the port |
+| **Authenticator** | Switch, access point | The doorman. Does not decide anything himself, only passes it on. Until then, only **EAPOL** (EAP over LAN) goes through the port: directly in Ethernet frames, because the pc has no IP address yet |
 | **Authentication server** | RADIUS server | Decides, and can give a VLAN or an access list |
 
-**EAP** is the frame for different proofs: **EAP-TLS** (certificates on both sides, the best), **PEAP** and **EAP-TTLS** (password in a TLS tunnel). With PEAP, the client **must** check the certificate of the server, otherwise the evil twin collects the passwords.
+**EAP** (Extensible Authentication Protocol) is an envelope for different proofs: **EAP-TLS** (certificates on both sides, the best), **PEAP** and **EAP-TTLS** (password in a TLS tunnel). With PEAP, the client **must** check the certificate of the server, otherwise the evil twin collects the passwords.
 
-Devices that cannot do it (printers) come in by **MAB**: MAC authentication bypass, only by MAC address, in a poor VLAN.
+Devices that cannot do it (printers) come in by **MAB**: MAC authentication bypass, only by MAC address, in a poor VLAN. How: the switch sends the MAC address to the RADIUS server **as user name and password**. The server has a list of the known printers and answers with the VLAN. Because everybody can copy a MAC address, this VLAN may reach only the print server.
 
 ```text
 aaa new-model
@@ -320,7 +339,11 @@ interface GigabitEthernet0/5
 
 Switch on AAA; describe the server with address, two ports and shared secret; ask this server for 802.1X; switch it on globally; and per port: open only after a success (`auto`), and play the role of the authenticator.
 
-**NAC** (network access control) goes further: is the virus scanner up to date, is the disk encrypted? If not: quarantine network.
+**"RADIUS server is not responding", but ping works.** The server is there, but it throws the question away **without an answer**. Causes: the shared secret is not the same on both sides; the server does not know this switch (or it comes with another source address, then `ip radius source-interface`); other ports (old: 1645, 1646); a firewall; the service is stopped. The log of the server tells you which.
+
+**All servers dead?** Those who are already inside stay in until the next check. New ones do not get in. Decide **before**: *fail closed* = nobody gets in, safe, but nobody works. *Fail open* = into a poor emergency VLAN (Cisco: *critical authentication*).
+
+**NAC** (network access control) goes further. It looks at the **condition** of the device (**posture assessment**): are the updates installed, is the virus scanner current, is the firewall on, is the disk encrypted, is there forbidden software? If not, it comes into a **quarantine network**, where it reaches only the update server. After the repair (*remediation*), it is checked again and let in.
 
 ## AAA, RADIUS and TACACS+
 
@@ -352,7 +375,70 @@ aaa authorization exec default group tacacs+ local
 
 `group tacacs+ local`: first the server, and **if it does not answer**, the local users. If the server says no, it is no. Without `local`, you lock yourself out when the server is dead.
 
-Related words: **LDAP** (directory with users), **Kerberos** (tickets), **SAML** and OIDC (login for websites, **SSO** = log in once for everything), **MFA** (more than one kind of proof: something you know, you have, you are), **RBAC** (rights by role), **least privilege** (only as much as needed).
+**The right order, so that you don't lock yourself out:** the line `aaa new-model` works **at once**: from this second, the remote login asks for a user. If there is none, you are outside. So: first the local user, then `aaa new-model` and the lists. **Keep the current session open** and test in a second window. Only when that works, save.
+
+## Who are you? Identity in a company
+
+**IAM** (identity and access management) is the whole subject: who has an account, how does he prove who he is, what may he do, and when does it end?
+
+**MFA:** more than one kind of proof: something you **know** (password), you **have** (phone, card), you **are** (finger). More on [page 32](/networking/32-network-defence/).
+
+**Least privilege:** everybody gets only as much as he needs for the work.
+
+**RBAC** (role-based access control): rights are not given to people but to **roles**, and people get roles.
+
+| Role | May |
+| --- | --- |
+| Sales | Read and write customers |
+| Accounting | Read customers, write bills |
+| Network admin | Change switches |
+
+Anna moves from sales to accounting: change **one** role, and no old right is left over. And in a check, you read ten roles, not 5000 single rights.
+
+**LDAP as a login:** the application takes your name and password and tries to log in at the directory with them (this is called a *bind*). It works: you are in. The disadvantage: the application **sees your password**.
+
+**Kerberos** (Windows domains) is like a fair. At the entrance you show your ID **once** and get a wristband. With the wristband you get a ticket for each ride. The ride never sees your ID.
+
+```mermaid
+sequenceDiagram
+  participant P as pc of anna
+  participant K as KDC (domain controller)
+  participant F as File server
+  P->>K: 1. I am anna (proof with the password)
+  K-->>P: TGT: the wristband, about 10 hours
+  P->>K: 2. Here is my TGT. I want to go to the file server
+  K-->>P: Service ticket, locked with the key of the file server
+  P->>F: 3. Here is my ticket
+  F-->>P: Welcome, anna
+```
+
+**KDC** = key distribution center. **TGT** = ticket-granting ticket. The file server can open the ticket with its own key, so it knows that the KDC made it. **The password never goes to the file server.** Port 88, and the clocks must agree to 5 minutes.
+
+**SAML** does something similar for web pages of **other** companies:
+
+```mermaid
+sequenceDiagram
+  participant B as Browser of anna
+  participant S as Application in the cloud (SP)
+  participant I as Login page of your company (IdP)
+  B->>S: I want to come in
+  S-->>B: Go to the login page of your company
+  B->>I: Password and second factor
+  I-->>B: Signed letter: "this is anna, sales"
+  B->>S: Here is the letter
+  S-->>B: Signature is right. Welcome
+```
+
+**SP** = service provider, the application. **IdP** = identity provider, who knows the people. The signed letter is called an **assertion**, in XML. The application never sees the password. So if it is broken into, no company passwords are stolen.
+
+| Word | For what |
+| --- | --- |
+| **SAML** | Login to company applications on the web (XML) |
+| **OAuth 2.0** | **Permission**, not login: "this app may read my calendar", without giving it the password |
+| **OIDC** | Login, built on OAuth: "Sign in with ..." |
+| **SSO** (single sign-on) | Log in once, use everything. Kerberos, SAML and OIDC make it possible |
+
+SSO has two sides. Good: one password, one place to lock somebody out. Bad: **one stolen account opens everything**, and if the IdP is down, nobody can log in. So never without MFA.
 
 ## Worked example
 
@@ -376,8 +462,8 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. The tool `
 4. **The attack:** `sudo ./31-local-attacks/break.sh`. It starts `arpspoof` in both directions and a false web page.
 5. Again `curl` and `ip neigh`. What has changed? What do you see in tcpdump?
 6. **The defence:** save the table `bridge guard` from above as `guard.nft`, then `on sw1 nft -f guard.nft`. Wait some seconds, then `on pc curl http://10.1.0.80/` again. Look at `sudo dmesg | grep 'arp guard'` (if nothing appears: `sudo sysctl net.netfilter.nf_log_all_netns=1`).
-7. **MAC flooding:** `on sw1 bridge fdb show br br0 | wc -l`, then `on attacker timeout 3 macof -i eth0 -n 2000`, count again.
-8. **Limit the learning:** `on sw1 ip link set br0 type bridge fdb_max_learned 50` and `on sw1 bridge fdb flush dev br0 dynamic`. Flood again and count.
+7. **MAC flooding:** `on sw1 bridge fdb show br br0 | wc -l`, then `on attacker timeout 3 macof -i eth0 -n 2000`, count again. (`timeout 3`: stop after 3 seconds. `-i` interface, `-n 2000` number of frames.)
+8. **A small table:** `on sw1 ip link set br0 type bridge fdb_max_learned 50` (at most 50 learned addresses for the whole bridge) and `on sw1 bridge fdb flush dev br0 dynamic` (forget all learned ones). Flood again and count: about 70, that is 50 learned and about 20 fixed ones. In a second terminal: `on attacker tcpdump -ni eth0 host 10.1.0.80 and tcp`, and in the first `on pc curl http://10.1.0.80/`. The attacker sees it. **So this limit is no protection**, it only makes the effect visible: the invented addresses take the places of the honest ones. Port security limits **each port**, so only the attacker suffers.
 9. `sudo ./31-local-attacks/teardown.sh`
 
 ## Exercises

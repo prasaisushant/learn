@@ -97,7 +97,7 @@ The TCP header has at least 20 bytes:
 | **Sequence number** | 32 bits | The number of the first byte in this packet |
 | **Acknowledgement number** | 32 bits | "I have everything **before** this byte. Please send this one next" |
 | Header length (data offset) | 4 bits | How long the header is, because options can follow |
-| **Flags** | 9 bits | See the next table |
+| **Flags** | 8 bits | See the next table. (Old books count 9, with a bit that was given up) |
 | **Window** | 16 bits | "I have space for so many more bytes" |
 | Checksum | 16 bits | Finds damaged packets |
 | Urgent pointer | 16 bits | Almost never used |
@@ -111,7 +111,9 @@ The TCP header has at least 20 bytes:
 | **FIN** | `F` | "I have finished sending" |
 | **RST** | `R` | "Stop. There is no such connection" (reset) |
 | URG | `U` | Urgent, not used in practice |
-| ECE, CWR | `E`, `W` | A router signals a jam (ECN) |
+| ECE, CWR | `E`, `W` | For ECN: the receiver reports a jam (ECE), the sender confirms that it goes slower (CWR) |
+
+**ECN in plain words** (explicit congestion notification). Normally a router with a jam throws packets away, and TCP understands: "slower". With ECN it only writes a mark into the IP header (CE, "jam seen"). The receiver tells the sender with ECE, the sender makes its window smaller and answers with CWR. The advantage: slower **without** loss and repeats. Both ends agree on it in the handshake.
 
 ### The handshake, packet by packet
 
@@ -189,6 +191,7 @@ TCP does more with this machine:
 - **Order:** the numbers put packets into the right order again.
 - **Duplicates:** the same number twice is thrown away.
 - **Flow control:** the **window** says how much space the receiver has. If it is 0 (**zero window**), the sender must stop. The receiving program is too slow. That is not a network problem.
+- **Small packets that wait for each other.** Two good ideas do not fit together. *Nagle*: the sender holds a small piece back while an older one is not confirmed. *Delayed ACK*: the receiver waits a moment (on Linux about 40 ms) before it confirms. Together, a program that writes many tiny pieces stands still again and again. Cure: the program sets `TCP_NODELAY`, or writes everything at once.
 - **Congestion control:** the sender also protects the **network**. It starts slowly and becomes faster until packets get lost. The next page, [TCP speed](/networking/19-tcp-performance/), is only about this.
 
 One important property: TCP is a **stream of bytes**, not of messages. If a program sends "hello" and "world", the other one may get "hellowor" and then "ld". The program itself must know where a message ends, for example by a line end or a length.
@@ -210,6 +213,7 @@ If one side has closed and the other still sends, the connection is **half close
 - when nobody listens on the port (that is `Connection refused`)
 - when a packet arrives for a connection that the computer does not know, for example after a restart
 - when a program breaks off, or a firewall rejects (`Connection reset by peer`)
+  - Who really sent it? Compare the TTL with the other packets of the server. If the TTL of the RST is different, a device **in between** sent it, for example a firewall.
 
 ### The states
 
@@ -222,9 +226,9 @@ If one side has closed and the other still sends, the connection is **half close
 | FIN-WAIT-1, FIN-WAIT-2 | I have closed, the other side not yet | The other program does not close |
 | **CLOSE-WAIT** | The **other** side has closed. My program has not | **A fault in your program:** it forgets to close |
 | LAST-ACK | Waits for the last ACK | |
-| **TIME-WAIT** | Closed. Waits 60 seconds, in case old packets come | Normal on the side that closed **first** |
+| **TIME-WAIT** | Closed. Waits 60 seconds. Old packets must not land in a new connection, and the last ACK must be repeated if it was lost | Normal on the side that closed **first** |
 
-Two of them are worth remembering. **CLOSE-WAIT does not go away by itself.** If the number grows every day, the program is the reason, not the network. **TIME-WAIT is not a fault.** Only if a computer opens some hundred connections per second to the same target, it runs out of source ports: 28 000 ports ÷ 60 seconds ≈ 470 per second. The remedy is to use connections again (keep-alive).
+Two of them are worth remembering. **CLOSE-WAIT does not go away by itself.** If the number grows every day, the program is the reason, not the network. **TIME-WAIT is not a fault.** Only if a computer opens some hundred connections per second to the same target, it runs out of source ports: 28 000 ports ÷ 60 seconds ≈ 470 per second. The remedy is to use connections again (keep-alive). When you **restart a server** and get `bind: Address already in use`, there are two reasons: another process still listens (`ss -tlnp` shows it), or old connections of this port are in TIME-WAIT (`ss -tan` shows them, without a process). Against the second one, server programs set the option `SO_REUSEADDR`.
 
 ### Read ss
 
@@ -265,7 +269,7 @@ ESTAB 0      0          10.1.0.10:59384    10.2.0.10:80
 | `wscale:10,10` | Window multipliers of both sides |
 | `rto:202` | Repeats after 202 ms without an ACK |
 | `rtt:1.479/0.739` | Measured round trip and how much it varies, in ms. `minrtt`: the smallest |
-| `mss`, `pmtu` | Data per packet; the MTU of the path. `rcvmss`, `advmss`: what we receive, what we offered |
+| `mss`, `pmtu` | Data per packet; the MTU of the path. 1448 and not 1460, because each packet carries 12 bytes for a time stamp. `rcvmss`, `advmss`: what we receive, what we offered |
 | `cwnd:10` | How many packets may be on the way without an ACK |
 | `bytes_acked`, `segs_out`, `segs_in`, `delivered` | Counters: confirmed bytes, packets out and in, delivered packets |
 | `send`, `pacing_rate` | Calculated possible speed, and how fast packets are spread |
@@ -288,7 +292,7 @@ This table is worth more than any tool. Learn it by heart.
 | **Network is unreachable**, at once | Nothing leaves | No route on your own computer |
 | **Connection reset by peer** | RST in the middle | The program crashed or broke off, or a device in between cut it |
 
-How long is a timeout? Linux repeats the SYN after 1, 2, 4, 8, 16, 32 seconds. After about 2 minutes it gives up (`net.ipv4.tcp_syn_retries = 6`). So use your own limit: `curl -m 5`, `nc -w 3`.
+How long is a timeout? A current Linux (kernel 6.5 or newer) first repeats the SYN about once per second (`net.ipv4.tcp_syn_linear_timeouts = 4`), and then doubles the pause: 1, 1, 1, 1, 1, 2, 4, 8, 16, 32 seconds. Older and other systems double from the start: 1, 2, 4, 8, 16, 32. Both give up after about 2 minutes (`net.ipv4.tcp_syn_retries = 6`). So use your own limit: `curl -m 5`, `nc -w 3`.
 
 ### Test a port
 
@@ -352,7 +356,7 @@ If you get **nothing at all**, you cannot know more: the packet was lost, a fire
 | Unit | Stream of bytes | Single messages (**datagrams**) |
 | Used by | HTTP/1 and 2, SSH, SMTP, databases, BGP | DNS, DHCP, voice, HTTP/3, syslog, SNMP, TFTP |
 
-There are more protocols at this level: **SCTP** (phone networks) and **ICMP** (messages, no ports). IP writes a number for each: 1 ICMP, 6 TCP, 17 UDP, 47 GRE, 50 ESP, 51 AH, 89 OSPF.
+There are more protocols at this level: **SCTP** (phone networks) and **ICMP** (messages, no ports). IP writes a number for each: 1 ICMP, 6 TCP, 17 UDP, 47 GRE, 50 ESP, 51 AH, 89 OSPF. GRE is a simple tunnel ([page 35](/networking/35-tunnels-and-overlays/)), ESP and AH are the parts of the VPN IPsec ([page 34](/networking/34-ipsec-and-openvpn/)).
 
 ### The most important ports
 
@@ -498,7 +502,7 @@ For each one, say first from the client what the reason is. Only then look at th
    tcp   LISTEN 0      5                  *:8080            *:*
    ```
 
-   Port 80 listens only on 127.0.0.1. The program must be started with the right address.
+   Port 80 listens only on 127.0.0.1. The program must be started with the right address. In the lab: `sudo systemctl stop netlab-web-server-80`, then `sudo ./18-tcp-and-udp/setup.sh` builds everything new, also the echo service of number 3.
 2. `on client nc -vz -w 3 10.2.0.10 8080`: timed out. The server listens on `*:8080` (above). So something in between throws away. `on r1 nft list ruleset` shows `tcp dport 8080 drop`. Repair: `on r1 nft flush ruleset`.
 3. UDP 9000: capture with `on client tcpdump -n -i eth0 udp or icmp` and send again. There comes `ICMP 10.2.0.10 udp port 9000 unreachable`. So the server got it, but nobody listens. In the `ss` list, the UDP line is missing: the service is stopped.
 

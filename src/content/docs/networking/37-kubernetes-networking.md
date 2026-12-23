@@ -71,7 +71,60 @@ The first line loads the installation script and runs it as root. Look at such s
 | **Pod network** | 10.42.0.0/16, each node gets a /24 | The pods |
 | **Service network** | 10.43.0.0/16 | The Services. **Exists on no cable and no interface** |
 
-They must not overlap, neither with each other nor with your company.
+They must not overlap, neither with each other nor with your company. You choose the ranges **at the installation**. Later it is very hard. With k3s:
+
+```bash
+curl -sfL https://get.k3s.io | sudo sh -s - --cluster-cidr 10.60.0.0/16 --service-cidr 10.61.0.0/16
+```
+
+`sh -s -` passes the rest on to the script. `--cluster-cidr` = range for the pods, `--service-cidr` = range for the Services.
+
+### Read the files
+
+You tell Kubernetes what you want in a file in **YAML**: pairs `name: value`, and **indentation** shows what belongs together. `- ` begins an entry of a list. `{ app: web }` is a short form for pairs on one line. ([More on YAML](/networking/40-automation/#json-and-yaml).) Every object has four parts:
+
+| Part | Meaning |
+| --- | --- |
+| `apiVersion` | Which version of the rules for this kind of object |
+| `kind` | What is it? Pod, Deployment, Service ... |
+| `metadata` | Its name, its namespace, its labels |
+| `spec` | **What you want** |
+
+`kubectl apply -f shop.yaml` gives the file to the cluster. Kubernetes then works until reality fits it.
+
+**A label** is a sticker with a name and a value, freely chosen: `app: web`. Others find the pods by it. This is part of the file in our lab:
+
+```yaml
+kind: Deployment
+metadata:
+  name: web
+spec:
+  replicas: 2
+  selector:
+    matchLabels: { app: web }
+  template:
+    metadata:
+      labels: { app: web }
+    spec:
+      containers:
+        - name: web
+          image: busybox:stable
+          readinessProbe:
+            httpGet: { path: /, port: 8080 }
+            periodSeconds: 3
+```
+
+(Shortened.) You rarely make pods yourself. A **Deployment** does it: "there shall **always** be 2 copies (`replicas`) of this pattern (`template`)". If one dies, it makes a new one, with a new name and a **new address**. The name shows where it comes from: `web-56f56c6cc9-2qm8l` = Deployment, number of this version of the pattern, random.
+
+```console
+$ kubectl -n shop get pods --show-labels
+NAME                   READY   STATUS    RESTARTS   AGE   LABELS
+client                 1/1     Running   0          96m   app=client
+web-56f56c6cc9-2qm8l   1/1     Running   0          96m   app=web,pod-template-hash=56f56c6cc9
+web-56f56c6cc9-6mhlg   1/1     Running   0          96m   app=web,pod-template-hash=56f56c6cc9
+```
+
+**The readiness probe** asks each container: "can you work?" Here: `GET /` on port 8080, every 3 seconds. Without a good answer, the pod keeps running, but it is **not ready** and gets no requests.
 
 ### Rule 1: every pod has an own address
 
@@ -123,6 +176,8 @@ $ ip -d link show flannel.1
     vxlan id 1 local 10.0.2.15 dev enp0s2 srcport 0 0 dstport 8472 ... nolearning ...
 ```
 
+(`dev enp0s2`: the real card below the tunnel. `srcport 0 0`: the kernel chooses the source port itself.)
+
 (Shortened.) VNI 1, own address, UDP port **8472** (not 4789!), and it does not learn by itself, because Flannel writes the entries. **If UDP 8472 is blocked between the nodes, pods on the same node reach each other, and pods on different nodes do not.** This is a classic.
 
 If the plugin is missing or broken, new pods hang in `ContainerCreating`, and the node is `NotReady`. `kubectl describe pod NAME` shows the reason at the bottom under Events.
@@ -160,7 +215,25 @@ NAME        ADDRESSTYPE   PORTS   ENDPOINTS             AGE
 web-p5rmh   IPv4          8080    10.42.0.7,10.42.0.8   5m13s
 ```
 
-CLUSTER-IP is the fixed address. PORT(S): port of the Service, then port on the node. **EndpointSlice** is the list of who is on duty: only pods with a fitting label **and** a successful **readiness probe** stand here.
+CLUSTER-IP is the fixed address. PORT(S): port of the Service, then port on the node. **EndpointSlice** is the list of who belongs to the department: **all** pods with a fitting label. Behind each one stands whether it is **ready**. Only ready ones get requests.
+
+**A trap:** `get endpointslices` prints **all** addresses, also those of pods that are not ready. We gave our two pods a wrong readiness probe:
+
+```console
+$ kubectl -n shop get pods
+NAME                   READY   STATUS    RESTARTS        AGE
+web-84cbf98445-ft8pm   0/1     Running   0               86s
+web-84cbf98445-z9js4   0/1     Running   0               87s
+$ kubectl -n shop get endpointslices
+NAME        ADDRESSTYPE   PORTS   ENDPOINTS               AGE
+web-p5rmh   IPv4          8080    10.42.0.15,10.42.0.14   104m
+$ kubectl -n shop describe endpointslices
+  - Addresses:  10.42.0.15
+    Conditions:
+      Ready:    false
+```
+
+(Shortened.) The list looks healthy, and yet nobody gets an answer. So look at `READY` in `get pods`, or at `Ready:` in `describe endpointslices`.
 
 You cannot find 10.43.192.154 on any interface. **kube-proxy** writes rules on every node:
 
@@ -194,7 +267,9 @@ Other modes: IPVS (being phased out), nftables (the modern successor), or eBPF w
 | **ExternalName** | A CNAME to outside | |
 | **Headless** (`clusterIP: None`) | DNS gives **all** pod addresses, no balancing | Databases, where each one is different |
 
-`externalTrafficPolicy: Local`: a node gives requests only to its own pods. Advantage: the application sees the real address of the client. With `Cluster` (default), it often sees the address of a node.
+With a **StatefulSet** (a Deployment for databases) and a headless Service, each pod also gets a fixed name: `db-0.db.shop.svc.cluster.local`. So you can speak to exactly this one, for example the main database.
+
+`externalTrafficPolicy: Local`: a node gives requests only to its own pods. Advantage: the application sees the real address of the client. With `Cluster` (default), it often sees the address of a node. The price: a node **without** such a pod does not answer at all (the load balancer must notice this with its health check), and the load is less even.
 
 ### DNS
 
@@ -263,10 +338,27 @@ Four rules to understand them:
 
 1. As soon as **one** policy selects a pod for one direction, everything in this direction is forbidden that is not allowed by **some** policy.
 2. There are only permissions, no order and no "deny".
+   With several conditions under `from`, the dash decides. **Two entries = OR:**
+
+   ```yaml
+   - from:
+       - namespaceSelector: { matchLabels: { team: shop } }
+       - podSelector: { matchLabels: { app: client } }
+   ```
+
+   "All pods from the namespaces of team shop, **or** pods `app: client` from **my own** namespace." **One entry = AND:**
+
+   ```yaml
+   - from:
+       - namespaceSelector: { matchLabels: { team: shop } }
+         podSelector: { matchLabels: { app: client } }
+   ```
+
+   "Only pods `app: client` **in** the namespaces of team shop." One dash more or less, and the door is wide open.
 3. They are **stateful**: answers are free.
 4. `port` is the port of the **pod** (8080), not of the Service (80), because the DNAT comes before.
 
-**Egress and DNS:** if you forbid the way out, you forbid the questions to CoreDNS too. Then nothing works, and the message is `bad address 'web'`. So: always allow port 53 to `kube-system` (see `policy.yaml` in the lab).
+**Egress and DNS:** if you forbid the way out, you forbid the questions to CoreDNS too. Then nothing works, and the message is `bad address 'web'`. So: always allow port 53 to `kube-system` (the namespace for the parts of Kubernetes itself, where CoreDNS runs) (see `policy.yaml` in the lab).
 
 The plugin must support policies. Flannel alone does not, but k3s brings its own controller for it.
 
@@ -282,7 +374,7 @@ The plugin must support policies. Flannel alone does not, but k3s brings its own
 | 6 | Is there a policy? | `kubectl get networkpolicies` |
 | 7 | From outside: gateway, Ingress, load balancer | `kubectl describe`, logs of the controller |
 
-**Step 3 finds most faults.** Empty list: the label does not fit the selector, or no pod is ready. Wrong port in the list: `targetPort`.
+**Step 3 finds most faults.** The list is empty (`<unset>`): the label does not fit the selector. Addresses are there, but no answer: look for `Ready: false` in `kubectl describe endpointslices`. Then the readiness probe fails. Wrong port in the list: `targetPort`.
 
 If tools are missing in the image: `kubectl debug -it POD --image=busybox --target=CONTAINER` puts a helper into the same network. `kubectl port-forward service/web 8000:80` lays a tunnel to your computer, for a test without Ingress.
 
@@ -306,9 +398,9 @@ Install k3s as above. Then in `learn/labs/networking`; put `alias k='sudo k3s ku
 3. Several times: `k exec client -- wget -qO- http://web`. Which pod answers?
 4. `curl http://127.0.0.1:30080/`: from outside, over the NodePort.
 5. `k exec client -- ip addr show eth0`, then on the host `ip link | grep ^27:` (your number after `@if`).
-6. **A pod dies:** in a second terminal, `k get endpointslices -w` (watch). Then `k delete pod -l app=web --wait=false`. The addresses change, the Service stays.
+6. **A pod dies:** in a second terminal, `k get endpointslices -w` (`-w` = watch: stay and show changes). Then `k delete pod -l app=web --wait=false` (`-l` = all with this label, `--wait=false` = do not wait for the end). The Deployment makes two new ones at once. The addresses change, the Service stays.
 7. `sudo nft list table ip nat | grep 8080`: the DNAT rules.
-8. **Policies:** `k apply -f 37-kubernetes-networking/policy.yaml`. The client still works. A foreign pod does not: `k run foreign --image=busybox:stable --restart=Never -- sleep 999`, wait, then `k exec foreign -- wget -T 3 -qO- http://web`.
+8. **Policies:** `k apply -f 37-kubernetes-networking/policy.yaml`. The client still works. A foreign pod does not: `k run foreign --image=busybox:stable --restart=Never -- sleep 999`, wait, then `k exec foreign -- wget -T 3 -qO- http://web`. (`apply -f FILE`: give this file to the cluster. `run NAME --image=...`: make one single pod. `--restart=Never`: do not start it again at its end.)
 9. `sudo ./37-kubernetes-networking/teardown.sh`
 
 ## Exercises
@@ -327,7 +419,7 @@ Install k3s as above. Then in `learn/labs/networking`; put `alias k='sudo k3s ku
 
 **Troubleshoot**
 
-7. `get endpointslices` shows no endpoints, but two pods are `Running`, `READY 0/1`. Why?
+7. `get endpointslices` shows two addresses, but the Service does not answer. The two pods are `Running`, `READY 0/1`. Why?
 8. Pods on one node reach each other, but not those on another node. What do you check?
 9. After "deny all" with egress, the application reports `bad address`. What is missing?
 
@@ -346,7 +438,7 @@ Install k3s as above. Then in `learn/labs/networking`; put `alias k='sudo k3s ku
 4. `db.prod.svc.cluster.local`
 5. Pod selector `app: db`, Ingress, from `app: api`, TCP 5432.
 6. ClusterIP; LoadBalancer (behind it a gateway); port-forward or NodePort.
-7. The readiness probe fails. Only ready pods are on the list.
+7. The readiness probe fails. The pods are on the list, but marked `Ready: false` (`kubectl describe endpointslices`), and only ready ones get requests.
 8. The connection between the nodes: UDP 8472 (or the port of your plugin), and MTU.
 9. A permission for DNS: UDP and TCP 53 to kube-system.
 10. One LoadBalancer, a gateway or ingress controller, one route per host name.
@@ -357,7 +449,7 @@ Install k3s as above. Then in `learn/labs/networking`; put `alias k='sudo k3s ku
 
 ## Break-fix scenario
 
-Time limit: 20 minutes for all three. After `setup.sh`, one after the other: `sudo ./37-kubernetes-networking/break.sh 1`, then `2`, then `3`. The test is always `k exec client -- wget -T 3 -qO- http://web`. Repair with `k edit service web` or `k apply`.
+Time limit: 20 minutes for all three. After `setup.sh`, one after the other: `sudo ./37-kubernetes-networking/break.sh 1`, then `2`, then `3`. The test is always `k exec client -- wget -T 3 -qO- http://web`. Repair with `k edit service web` (opens the object in an editor; save and leave it, and the change counts) or `k apply -f` with the original file.
 
 **What the users report:** "The shop does not answer." Three times, three causes.
 
@@ -393,7 +485,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - Yes
 + No
 - Only every second one
-! Only ready pods are in the EndpointSlice.
+! It stands in the EndpointSlice, but marked `Ready: false`, and kube-proxy leaves it out.
 
 ? Which part lays the network for new pods? Type the abbreviation.
 ~ cni
@@ -446,7 +538,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Source ranges:** plan the pod network like any other: 110 pods per node, so a /24 for each node. In clouds with real addresses, subnets run out quickly.
 - **Service mesh** (Istio, Linkerd): mTLS between all pods, retries, layer 7 rules.
-- **Zones:** traffic between zones costs money. `trafficDistribution: PreferClose` prefers near pods.
+- **Zones:** traffic between zones costs money. `trafficDistribution: PreferSameZone` (older name: `PreferClose`) prefers pods in the same zone.
 - **Observability:** Hubble (Cilium) shows which pod talks to which and what was refused by a policy.
 - **Conntrack table of the nodes:** many short connections and DNS fill it. NodeLocal DNSCache helps.
 

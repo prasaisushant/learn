@@ -71,7 +71,7 @@ $ on r1 ip route
 | Field | Meaning |
 | --- | --- |
 | `10.2.0.0/24` | The destination: for all addresses in this network |
-| `via 10.0.12.2` | The **next hop**: the next router. It must be a direct neighbour |
+| `via 10.0.12.2` | The **next hop**: the next router. On Linux it must be a direct neighbour |
 | `dev to-r2` | Out through this port |
 | `proto kernel` | Who made the route. `kernel`: by itself, because the port has an address there. Others: `static`, `dhcp`, `ospf`, `bgp`. Nothing: by hand |
 | `scope link` | Direct neighbours, no router necessary |
@@ -119,6 +119,8 @@ A route with /32 is a **host route**. `0.0.0.0/0` (`default`) fits everything an
 | iBGP | 200 |
 | Unknown, never used | 255 |
 
+Why does BGP have two values? A route from *another* company (eBGP) is the real way out, so it shall win against OSPF. A route from a colleague inside (iBGP) shall not: inside, OSPF knows the way better.
+
 **Rule 3: metric.** Within **one** source, the way with the smallest cost wins. Every protocol counts differently: OSPF uses bandwidth, RIP counts routers. So you must never compare metrics of different protocols.
 
 **Rule 4: still equal?** Then use both (**ECMP**, see below).
@@ -142,12 +144,18 @@ L>* 10.10.1.1/32 is directly connected, lan, weight 1, 00:00:02
 S>* 10.10.2.0/24 [1/0] via 10.10.12.2, wan, weight 1, 00:00:02
 ```
 
+(This is r1 from the lab of the page [Switches and routers](/networking/10-network-devices/).) From the long list of letters, you need `C`, `L`, `S`, `O`, `B`, and the marks `>` (chosen) and `*` (in the FIB). `r` means rejected, `q` waiting, `b` a reserve way. The others are rare protocols.
+
+**`C` and `L`:** for each port with an address, the router makes two entries: `C`, the **network** of the port, and `L`, its **own address** (/32, with IPv6 /128). Both disappear as soon as the port goes down, and come back with it.
+
 - **`S`**: the source. **`>`**: chosen. **`*`**: is in the fast table of the kernel or chip.
 - **`[1/0]`**: administrative distance 1, metric 0.
 - **`via 10.10.12.2, wan`**: next hop and port. **`weight 1`**: share, if there are several ways.
 - **`00:00:02`**: age. A dynamic route that is always only seconds old is **flapping**.
 
-Two words appear here. The **RIB** (routing information base) is the big list with all candidates. The **FIB** (forwarding information base) contains only the winners, prepared for speed. Cisco calls its FIB **CEF**.
+Two words appear here. The **RIB** (routing information base) is the big list with all candidates: `show ip route`. The **FIB** (forwarding information base) contains only the winners, prepared for speed. Cisco calls its FIB **CEF**: `show ip cef`. Beside it stands the **adjacency table** with the ready Ethernet header (MAC addresses) for each next hop, made from ARP: `show adjacency detail`. So for each packet, the hardware needs only two looks.
+
+In hardware, the FIB is in a special memory, **TCAM**. It compares with three values: 0, 1 and "does not matter", in all lines at the same time. This is perfect for prefixes and access lists. The simpler **CAM** compares only exactly, for the MAC table. TCAM is expensive and small: if it is full, there is no room for more routes or access list lines.
 
 ### Static routes
 
@@ -185,13 +193,28 @@ $ on r4 ip route get 10.1.0.10
 
 r4 still sends the answers to r2, because **its own** cable is fine. r4 cannot know that another cable is broken. r2 has no way any more and throws them away.
 
-A static route only notices a fault if its **own** port goes down. That is the limit of static routes, and the reason for routing protocols. (There is help: **BFD**, a fast "are you there?" between two routers, or **IP SLA** on Cisco, a test ping that removes the route if it fails.)
+A static route only notices a fault if its **own** port goes down. That is the limit of static routes, and the reason for routing protocols. There is help: **BFD**, a fast "are you there?" between two routers, or **IP SLA** on Cisco, a test ping that removes the route if it fails:
+
+```text
+R1(config)# ip route 192.0.2.10 255.255.255.255 203.0.113.1
+R1(config)# ip sla 1
+R1(config-ip-sla)# icmp-echo 192.0.2.10 source-interface g0/1
+R1(config-ip-sla-echo)# frequency 5
+R1(config-ip-sla-echo)# exit
+R1(config)# ip sla schedule 1 life forever start-time now
+R1(config)# track 1 ip sla 1 reachability
+R1(config-track)# exit
+R1(config)# ip route 0.0.0.0 0.0.0.0 203.0.113.1 track 1
+R1(config)# ip route 0.0.0.0 0.0.0.0 198.51.100.1 200
+```
+
+Line by line: (1) the test target 192.0.2.10 is always reached **over provider A**. Without this line, the test would go over provider B after the change, succeed, and the route would jump back and forth. (2 to 4) Test number 1: a ping every 5 seconds. (5) Start now, and never end. (6) The **track object** 1 is "up" as long as the test succeeds. (7) The default route to A exists only while track 1 is up. (8) The floating route to B, with distance 200, takes over. Check: `show ip sla statistics`, `show track`, `show ip route`.
 
 ### Routes to nowhere
 
 | Route | The sender gets | Use |
 | --- | --- | --- |
-| `ip route add blackhole 10.3.0.0/16` | Nothing. Silence | Attack traffic, unused ranges. Cisco: `ip route 10.3.0.0 255.255.0.0 Null0` |
+| `ip route add blackhole 10.3.0.0/16` | Nothing. Silence | Attack traffic, unused ranges. Cisco: `ip route 10.3.0.0 255.255.0.0 Null0` (silent only with `no ip unreachables` under `interface Null0`) |
 | `unreachable 10.4.0.0/16` | "Destination Host Unreachable" | Be polite and fast |
 | `prohibit 10.5.0.0/16` | "Packet filtered" | "Forbidden" |
 | No route at all | "Destination Net Unreachable" | |
@@ -210,9 +233,9 @@ $ on r1 ip route show 10.2.0.0/24
 	nexthop via 10.0.13.2 dev to-r3 weight 1 
 ```
 
-As with bundles of cables, a **hash** decides, so that one connection stays on one way. Linux normally looks only at the two IP addresses. In our test, six connections between the same two computers all took r3. With `sysctl net.ipv4.fib_multipath_hash_policy=1`, the ports count too, and the connections spread.
+As with bundles of cables, a **hash** decides, so that one connection stays on one way. Linux normally looks only at the two IP addresses. In our test, six connections between the same two computers all took r3. With `on r1 sysctl -w net.ipv4.fib_multipath_hash_policy=1` (inside the router of the lab, not on your own computer), the ports count too, and the connections spread. Test: `on r1 tcpdump -nn -i to-r2 'tcp[tcpflags] & tcp-syn != 0'` in a second terminal, and the same for `to-r3`, while the pc calls the server six times: `for i in 1 2 3 4 5 6; do on pc curl -s http://10.2.0.10/ >/dev/null; done`.
 
-This explains a classic riddle: "One of eight connections hangs, the others are fine." One of the equal ways is broken, and only some hashes meet it.
+This explains a classic riddle: "One of eight connections hangs, the others are fine." One of the equal ways is broken, and only some hashes meet it. In large networks with several layers of routers there is one more: if all layers use the **same** hash, the second layer gets only connections with the same result, and some lines stay empty (**hash polarization**). Cure: another start value (seed) for each device.
 
 ### Routes by rule: policy routing
 
@@ -244,6 +267,20 @@ $ on r1 ip route get 10.2.0.10 ipproto tcp dport 22
 
 A frequent use: a server with two providers must answer over the line through which the question came. VPN programs work with rules, too. So with strange behaviour, look at `ip rule`, and not only at `ip route`.
 
+**On Cisco devices** it is called **PBR** (policy-based routing). A **route map** is a list "if this, then that":
+
+```text
+R1(config)# access-list 50 permit 10.1.20.0 0.0.0.255
+R1(config)# route-map GUEST permit 10
+R1(config-route-map)# match ip address 50
+R1(config-route-map)# set ip next-hop 203.0.113.9
+R1(config-route-map)# exit
+R1(config)# interface g0/0
+R1(config-if)# ip policy route-map GUEST
+```
+
+The access list chooses the senders (the guests), `set ip next-hop` gives them another way, and `ip policy` stands on the port where the packets come **in**. What does not match is routed normally. **Trap:** if the next hop dies but the port stays up, the traffic is lost. `set ip next-hop verify-availability 203.0.113.9 10 track 1` checks it with a test as above.
+
 ### Several routers in one: VRF
 
 A **VRF** (virtual routing and forwarding) is to a router what a VLAN is to a switch: separate tables in one device. Customer A and customer B may both use 10.0.0.0/8 and never meet.
@@ -254,7 +291,7 @@ sudo ip -n r1 link set red up
 sudo ip -n r1 link set to-r3 master red
 ```
 
-The port `to-r3` now belongs to the VRF `red`. Its route disappears from the normal table, and is in `ip route show vrf red`. Test inside with `ip vrf exec red ping ...`. The management network of a router is often in its own VRF. On Cisco: `vrf definition RED`, `address-family ipv4`, and on the port `vrf forwarding RED` (this **deletes the address of the port**, so type it again), then `show ip route vrf RED`, `ping vrf RED 10.0.0.1`.
+The port `to-r3` now belongs to the VRF `red`. Its route disappears from the normal table, and is in `ip route show vrf red`. Test inside with `ip vrf exec red ping ...`. The management network of a router is often in its own VRF. On Cisco: `vrf definition RED`, `address-family ipv4`, and on the port `vrf forwarding RED` (this **deletes the address of the port**, so type it again), then `show ip route vrf RED`, `ping vrf RED 10.0.0.1`. A static route inside: `ip route vrf RED 0.0.0.0 0.0.0.0 10.9.1.254`.
 
 ### Follow the way: traceroute and mtr
 
@@ -269,9 +306,9 @@ traceroute to 10.2.0.10 (10.2.0.10), 30 hops max, 60 byte packets
  4  10.2.0.10  1.571 ms
 ```
 
-`-n`: no names, faster. `-q 1`: one packet per step instead of three. `-w 1`: wait only 1 second. `30 hops max`: gives up after 30 routers. Each line: number, address of the router, time there **and back**.
+`-n`: no names, faster. `-q 1`: one packet per step instead of three. `-w 1`: wait only 1 second. `30 hops max`: gives up after 30 routers. Each line: number, address of the router, time there **and back**. Which address? A router has several, and answers with **one** of them: on Linux normally the one of the port through which the *answer* leaves. So if the way back is different, you may see an address that does not lie on the way there. Do not conclude too fast that the packet went over this port.
 
-By default, Linux sends UDP to high ports, Windows (`tracert`) sends ping. A firewall may block one and not the other. `-I` uses ping, `-T -p 443` uses TCP to port 443, which nearly always comes through.
+By default, Linux and Cisco send UDP to high ports, Windows (`tracert`) sends ping. A firewall may block one and not the other. `-I` uses ping, `-T -p 443` uses TCP to port 443, which nearly always comes through.
 
 **Four things that fool people:**
 
@@ -307,6 +344,8 @@ The answers come from **ICMP**, the messenger service of IP:
 | 5 | Redirect | "There is a better router in your own network" |
 | 11 | Time exceeded | TTL is 0: traceroute, or a loop |
 
+**Redirect** comes when a packet leaves the router through the same port through which it came in: the sender could have asked the other router directly. An attacker can send false ones and lead traffic to himself. So it is often switched off: Cisco `no ip redirects`, Linux `net.ipv4.conf.all.accept_redirects=0`.
+
 ### Loops and different ways back
 
 **Routing loop:** r1 says "over r2", r2 says "over r1". The packet runs between them until the TTL is 0:
@@ -339,7 +378,35 @@ R1(config)# ip route 10.2.0.77 255.255.255.255 GigabitEthernet0/1 10.0.13.2
 R1(config)# ip route 10.8.0.0 255.255.0.0 Null0
 ```
 
-Normal, floating (AD 200), default, host route with port and next hop ("fully specified"), blackhole. A route only with a port and without a next hop works well on point-to-point lines. On Ethernet, it forces the router to ask with ARP for every address, so do not do it.
+Normal, floating (AD 200), default, host route with port and next hop, blackhole.
+
+**Three ways to write a static route:**
+
+| Form | What the router does | Use |
+| --- | --- | --- |
+| Only the **next hop** | Looks up the next hop itself in the table, until it finds a connected port. This is a **recursive lookup**. So at Cisco the next hop need not be a direct neighbour. If it can no longer be found, the route disappears from the table | The normal case |
+| Only the **port** | Thinks that everything is directly there. On Ethernet, it asks by ARP for **each** target address. This works only if the neighbour answers for others (proxy ARP) | Only on point-to-point lines |
+| **Both** (fully specified) | No lookup, no doubt | With IPv6 link-local neighbours, and with two similar lines |
+
+**The same with IPv6** (first `ipv6 unicast-routing`):
+
+```text
+R1(config)# ipv6 route 2001:db8:2::/64 2001:db8:f::2
+R1(config)# ipv6 route 2001:db8:2::/64 2001:db8:e::2 200
+R1(config)# ipv6 route ::/0 g0/1 fe80::2
+R1(config)# ipv6 route 2001:db8:2::77/128 2001:db8:e::2
+R1# show ipv6 route static
+S   ::/0 [1/0]
+     via FE80::2, GigabitEthernet0/1
+S   2001:DB8:2::/64 [1/0]
+     via 2001:DB8:F::2
+S   2001:DB8:2::77/128 [1/0]
+     via 2001:DB8:E::2
+```
+
+Normal, floating, default, host route (/128). The floating one is not in the table, because the better one is alive. It appears when `2001:db8:f::2` is no longer reachable.
+
+Three typical faults: (1) a link-local next hop **without** a port: the router refuses the command. (2) A wrong prefix, `2001:db8:2::/48` in place of `/64`: `show ipv6 route 2001:db8:2::10` shows which route really wins. (3) The route is in the configuration but not in the table: its next hop is not reachable, or a route with a smaller distance exists.
 
 ```text
 R1# show ip route
@@ -358,16 +425,28 @@ O        10.7.0.0/16 [110/20] via 10.0.13.2, 00:01:12, GigabitEthernet0/2
 - `variably subnetted`: only a headline: in 10.0.0.0/8 there are 4 routes with 3 different masks.
 - `[110/20]`: AD 110, metric 20. Then age and port.
 
+**The letters of Cisco:**
+
+| Code | Source | Code | Source |
+| --- | --- | --- | --- |
+| `C`, `L` | Connected, own address | `O` | OSPF, same area |
+| `S`, `S*` | Static, default route | `O IA` | OSPF, other area |
+| `R` | RIP | `O E1`, `O E2` | OSPF, from outside |
+| `D` | EIGRP | `B` | BGP |
+| `EX` (`D EX`) | EIGRP, from outside | `i` | IS-IS |
+
+**`D` for EIGRP** comes from its algorithm DUAL, because E was already taken. In FRR it is `E`.
+
 | Task | Command |
 | --- | --- |
 | Which route for this address? | `show ip route 10.2.0.10`, `show ip cef 10.2.0.10` |
 | Only static ones | `show ip route static` |
 | Ping from another own address, with size, without fragments | `ping 10.2.0.10 source g0/0 size 1500 df-bit` |
-| **Extended ping** | Type only `ping` and answer the questions |
+| **Extended ping** | Type only `ping`. The router asks: protocol, target address, repeat count, size, timeout, then `Extended commands [n]: y` for source address and DF bit. Example on the page [Troubleshooting](/networking/43-troubleshooting/) |
 | Trace | `traceroute 10.2.0.10` (stop with Ctrl+Shift+6) |
 | Settings of the protocols | `show ip protocols` |
 
-The signs in a Cisco ping: `!` answer, `.` no answer in time, `U` unreachable, `Q` source quench, `M` could not fragment, `A` administratively prohibited. The first one is often a `.`, because ARP needed time.
+The signs in a Cisco ping: `!` answer, `.` no answer in time, `U` unreachable, `M` could not fragment, `&` TTL exceeded, `Q` "send more slowly" (an old message, source quench). `!A` or `A` (administratively prohibited, an access list) appears in `traceroute`. The first sign is often a `.`, because ARP needed time.
 
 ## Worked example
 
@@ -532,7 +611,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## Common mistakes
 
 - **Thinking only of the way there.**
-- **A next hop that is not a direct neighbour.** The error is "Nexthop has invalid gateway".
+- **On Linux: a next hop that is not a direct neighbour.** The error is "Nexthop has invalid gateway".
 - **Comparing metrics of different protocols.**
 - **Blaming a router because of a `*` or one slow line** in `traceroute`.
 - **Forgetting the more exact route.** A forgotten /28 beats every correct /24.

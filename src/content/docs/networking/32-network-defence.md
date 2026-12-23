@@ -72,6 +72,8 @@ flowchart LR
 
 What to do with a risk: **avoid** it (switch the thing off), **reduce** it, **transfer** it (insurance), or **accept** it, in writing.
 
+Three words that are often mixed up. A **patch** removes the hole. A **workaround** avoids it for now: the maker has no patch yet, so you switch the function off. A **compensating control** is another protection where a repair is impossible: the old machine with Windows 7 stands alone in a VLAN behind a firewall.
+
 ### Malware
 
 | Name | What it does |
@@ -85,6 +87,8 @@ What to do with a risk: **avoid** it (switch the thing off), **reduce** it, **tr
 | **Botnet** | Many infected devices, controlled from a distance (**C2**, command and control) |
 
 Signs in the network: many DNS questions for strange names, connections at regular intervals to the same foreign address, one pc that contacts all others on port 445, uploads at night.
+
+**DNS tunnel:** why many strange names? The firewall blocks everything from inside except DNS. So malware packs stolen data **into the names**: `4d7a90bf2c...e1.bad.example`. Your own resolver obediently passes the question on, to the name server of `bad.example`, and that one belongs to the attacker. Commands come back in TXT answers. You see it by very many, very long, always different names under **one** domain. What to do: take the computer off the network, block the domain. Prevention: only your own resolver may ask outside on port 53, and it filters and keeps a log.
 
 ### Attack surface: what is open?
 
@@ -124,6 +128,10 @@ Other kinds: `-sS` (half-open SYN scan, the default as root), `-sT` (complete co
 
 A **vulnerability scanner** (Nessus, OpenVAS) goes further and compares versions with the CVE lists. A **penetration test** is done by people who really try to break in, with a contract.
 
+**With or without login?** *Uncredentialed*: the scanner looks only from outside, like an attacker. *Credentialed*: it gets a login, looks inside and reads the list of installed updates. This finds more and gives fewer false alarms.
+
+**A typical false alarm:** the scanner says "OpenSSH 9.6 has hole X". But Ubuntu and Red Hat repair the hole and **keep the old version number** (*backporting*). Proof: the security page of the distribution, or `apt changelog openssh-server | grep CVE`. Then write it down as an exception with a reason.
+
 **Hardening** is the answer: switch off services, change default passwords, install updates, listen only where needed, old protocols off (Telnet, FTP, SNMPv2, SMBv1).
 
 ### DoS and DDoS
@@ -136,7 +144,13 @@ A **vulnerability scanner** (Nessus, OpenVAS) goes further and compares versions
 | **Protocol** | Fill the tables | **SYN flood** | SYN cookies, limits |
 | **Application** | Expensive requests | Search for "a" 5000 times per second | Rate limit, cache, WAF |
 
-**Amplification and reflection:** the attacker sends a small question with **your** address as the sender to open DNS or NTP servers. The big answers all go to you. That is why open resolvers are bad, and why providers should throw away packets with false senders (BCP 38).
+A **scrubbing centre** is a big network of a provider. During the attack, all your traffic goes there, the bad packets are thrown away, and only the good ones come to you.
+
+The last remedy is the **black hole** (RTBH, remotely triggered black hole): you announce the attacked address to your provider by [BGP](/networking/17-bgp/) with a special mark, and he throws away **everything** for it. Your line is free again for all others. But this one address is gone, for good visitors too.
+
+With a CDN or WAF in the cloud: your server may accept only **its** addresses. Otherwise attackers go directly to the server and past the protection.
+
+**Amplification and reflection:** the attacker sends a small question with **your** address as the sender to open DNS or NTP servers. The big answers all go to you. That is why open resolvers are bad, and why providers should throw away packets with false senders (BCP 38). If your own NTP server takes part: let it answer only your own clients, switch off the list function `monlist`, and block UDP 123 from the internet.
 
 ### SYN flood in the lab
 
@@ -179,7 +193,7 @@ The flood goes on, but the visitor gets the page. On normal systems, the value 1
 
 ### Rate limits and automatic blocking
 
-`/run/netlab/guard.nft` in the lab:
+`/run/netlab/guard.nft` in the lab (all inside `table inet guard { ... }`):
 
 ```text
 set blocked {
@@ -222,7 +236,13 @@ The attacker cannot open the web page any more, the friend can.
 | If it is wrong | An unnecessary alarm | A blocked customer |
 | If it fails | Nobody notices | Decide: line closed (fail closed) or open (fail open) |
 
-Ways to recognize: **signature** (known pattern; does not know new attacks) and **anomaly** (different from usual; more false alarms). **False positive:** alarm without an attack. **False negative:** attack without an alarm, the worse one. Programs: Suricata, Snort, Zeek. With encrypted traffic, they see only names, sizes and times.
+Ways to recognize: **signature** (known pattern; does not know new attacks) and **anomaly** (different from usual; more false alarms). **False positive:** alarm without an attack. **False negative:** attack without an alarm, the worse one. Programs: Suricata, Snort, Zeek. With encrypted traffic, they see only names, sizes and times. A rule of Suricata or Snort, for example:
+
+```text
+alert tcp any any -> 10.2.0.0/24 22 (msg:"many SSH logins"; flags:S; detection_filter: track by_src, count 10, seconds 60; sid:1000001;)
+```
+
+Action (`alert` or `drop`), protocol, from where (address, port), to where (address, port). In brackets: the text of the message, only packets with SYN, only from the tenth in 60 seconds from the same source, and the number of the rule.
 
 - **EDR:** the watcher on the computer itself. It sees programs, not only packets.
 - **SIEM:** collects all logs in one place and connects them: "Login at 3 o'clock **and** then 5 GB upload".
@@ -230,7 +250,7 @@ Ways to recognize: **signature** (known pattern; does not know new attacks) and 
 
 ### Filters for the way out
 
-- **URL filter** and **content filter:** block categories (malware, gambling), usually in a proxy.
+- **URL filter:** decides by the **address** or its category (malware, gambling). **Content filter:** looks **inside** the page or the file: words, kind of file, malware. Both usually in a proxy or an NGFW.
 - **DNS filter:** dangerous names are not resolved.
 - **Egress rules:** which server needs the internet at all? A database does not. So the thief cannot load tools or send data out.
 - **DLP** (data loss prevention): looks for credit card numbers in outgoing data.
@@ -241,7 +261,7 @@ Divide the network so that a problem stays small. The way from one computer to t
 
 | Group | Why alone? |
 | --- | --- |
-| Guests, **BYOD** (own devices) | You do not control them |
+| Guests, **BYOD** (own devices) | You do not control them. For phones that shall read company mail, there is **MDM** (mobile device management): the company demands a PIN, encryption and updates, keeps company data in a separate area, and can **delete** it from a distance. The worry of the people: does the boss see or delete my photos? So answer that before, in writing |
 | **IoT**: cameras, lamps, door locks | Rarely get updates |
 | **OT**, **ICS/SCADA**, **IIoT**: machines, power plants | 20 years old, may never be restarted. A scan can stop them. Separate, with a one-way or strictly watched gate |
 | Servers, database | Only from the application |
@@ -260,21 +280,83 @@ The old idea: outside bad, inside good. The new one: **the place means nothing. 
 
 In practice: no VPN into the whole network, but a gate in front of each application (**ZTNA**, zero trust network access) with login, second factor and device check.
 
+The two parts have names. The **policy decision point** thinks: who, which device, from where, is that normal? The **policy enforcement point** is the gate that opens or stays closed, for each access. And from the internet, the application is **invisible**: only the gate can be reached.
+
 > **In plain words:** the old office checks you at the street door, then all rooms are open. The new office has a card reader at every room.
 
-**SASE** (secure access service edge) = network (SD-WAN) and security together, as a service from the cloud. The security half alone is called **SSE** (security service edge). It contains: **SWG** (secure web gateway: filter for the web), **CASB** (watches cloud services), **ZTNA**, and a firewall as a service.
+**SASE** (secure access service edge) = network (SD-WAN) and security together, as a service from the cloud. The security half alone is called **SSE** (security service edge). It contains: **SWG** (secure web gateway: filter for the web), **CASB** (watches cloud services), **ZTNA**, and a firewall as a service. **For whom?** For companies with many branches, people at home, and applications in the cloud. Without it, all traffic goes to the firewall in the head office first and from there to the cloud: a long detour. With it, everybody goes to the nearest place of the provider, and the same rules count everywhere.
 
 ### Passwords and proofs
 
-- **Length** counts more than strange characters. A password manager, no reuse, block known stolen ones.
-- **MFA:** two different kinds of: something you **know**, you **have**, you **are** (biometrics). Best: passkeys and FIDO2, because they do not work on false pages. SMS is the weakest.
+**How are passwords attacked?**
+
+| Attack | How | What helps |
+| --- | --- | --- |
+| **Brute force** | **All** combinations: aaaa, aaab, aaac | Length: each character multiplies the time |
+| **Dictionary** | A **list** of likely words: Summer2026!, football | No words from life, block lists |
+| **Password spraying** | **One** common password at **many** accounts. So no account reaches the limit for locking | Look at all accounts together, MFA |
+| **Credential stuffing** | Name and password from a **stolen list** of another website | Never use one twice, MFA |
+
+At the login page, a lock or a growing pause after some errors stops the first two. With a stolen database, the attacker tries at home without any limit: then only length and slow [hashes](/networking/27-tls/) help.
+
+**A password policy** has these parts:
+
+| Part | Usual | Why |
+| --- | --- | --- |
+| **Length** | At least 12 to 15 characters | Counts more than strange characters |
+| **Complexity** | Large, small, number, character | Older rule. People write `Summer1!`. Long sentences are better |
+| **History** | Not the last 10 again | |
+| **Expiry** | Today only after a leak or a suspicion | Whoever must change every 30 days takes Summer1, Summer2, Summer3 |
+| **Lockout** | After 5 to 10 errors, for some minutes | Against guessing. Too strict: anybody can lock out your people |
+| **Block list** | Known stolen and common ones forbidden | |
+| **Management** | A **password manager** makes and stores a different one for each page | You remember only one |
+| **Alternatives** | MFA, certificates, biometrics, passkeys | See below |
+
+On Cisco devices: `security passwords min-length 12` and `login block-for 120 attempts 3 within 60` ([page 10](/networking/10-network-devices/)).
+
+
+**MFA:** two **different** kinds of: something you **know** (password), you **have** (phone, key), you **are** (biometrics). Password plus PIN is not MFA: both are "know". From weak to strong:
+
+| Second proof | Weak point |
+| --- | --- |
+| **SMS code** | The attacker gets a second SIM card for your number (*SIM swap*) |
+| **Push**: "Was that you? Yes / No" | He sends 50 questions at night, until you tap yes (**MFA fatigue**). Better: type a number that you see on the screen |
+| **Code of an app (TOTP)** | You can still type it into a false page |
+| **Passkey, FIDO2 key** | The best. See below |
+
+**If a push comes that you did not start:** somebody already **has your password**. Tap no, report it, change the password.
+
+**How does TOTP work?** (time-based one-time password.) The QR code at the beginning contains a **secret**. From then on, phone and server have the same one. Both calculate from *secret + current time* a new code every **30 seconds**. No network is needed. But if the clock of the phone is wrong, the codes don't fit. (The sister **HOTP** counts presses of a button, not time.) Another meaning of *time-based*: access only at **certain times**, for example the cleaning company Monday to Friday 18 to 20.
+
+**A passkey** is a pair of keys, as with SSH. The private one stays in the phone or the USB key and is opened with a finger. It is tied to the **real name** of the website. At `sh0p.example`, it simply does not answer. So phishing has nothing to steal.
+
+**Biometrics:** nothing to forget or lose, and hard to pass on. But: sometimes it accepts a wrong person or refuses the right one, and a stolen fingerprint **cannot be changed**. So the finger should only open the key in your own phone.
+
 - **Certificates** for machines.
 - **Geofencing:** login only from certain countries. A small help, because a VPN goes around it.
-- **Offboarding:** on the last day of an employee, all accounts off.
+- **Offboarding:** on the last day of an employee: lock the account, end open sessions, withdraw VPN keys and certificates, change shared passwords, take back badge and devices. **Lock, don't delete:** the files and logs still belong to somebody, and an error can be undone.
+- **Administrators** (*privileged access management*): two accounts each, one for mails and one for admin work. Admin rights only for some hours. One emergency password in a safe, with an alarm when it is used. Sessions are recorded.
 
 ### Physical security
 
 Whoever stands in front of the switch has won: password reset by the console takes minutes. So: locked rooms and racks, badge readers, biometrics, cameras (they do not prevent, they prove), an **access control vestibule** (mantrap: two doors, only one opens), visitors with company, sensors for opening. And **awareness training** for everybody: people are the most used way in.
+
+Every protection belongs to one of four **kinds**:
+
+| Kind | Does | Example |
+| --- | --- | --- |
+| **Preventive** | Stops it | Lock, badge reader, firewall |
+| **Detective** | Notices it | Camera, motion sensor, log |
+| **Corrective** | Repairs the damage | Backup |
+| **Deterrent** | Frightens off | Sign "video recording" |
+
+**A security program** in a company has three parts, and exams ask for the difference:
+
+| | Who | How | Example |
+| --- | --- | --- | --- |
+| **Awareness** | **Everybody** | Short, again and again | Posters, a test phishing mail each month |
+| **Training** | One **role** | A course with a goal and a record | Administrators learn to harden switches, accounting learns to check invoices |
+| **Physical access control** | Everybody who comes in | Doors and rules | Badge, visitor list, locked racks |
 
 ### Encryption everywhere
 
@@ -285,7 +367,7 @@ Whoever stands in front of the switch has won: password reset by the console tak
 | Name | About |
 | --- | --- |
 | **GDPR** | Personal data of people in the EU. Report a leak within 72 hours |
-| **PCI DSS** | Everybody who handles card data. Separate network, scans, logs |
+| **PCI DSS** | Everybody who handles card data. Scans, logs, encryption. A separate network is not demanded but recommended: only systems that touch card data are checked, so the check becomes smaller and cheaper. You must prove by tests that it is really separate |
 | **Data locality** | Some data may not leave a country. Look at the cloud region and the backup |
 | **ISO 27001**, **NIST CSF** | How to organize security |
 | **CIS Benchmarks** | Lists for hardening single systems |

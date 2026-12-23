@@ -72,6 +72,8 @@ flowchart LR
 - **MDF** (main distribution frame): the main room. Here the lines of the provider arrive (**demarcation point**: up to here it is his responsibility).
 - **IDF** (intermediate distribution frame): a small distribution room on each floor.
 - Between them: fibre. From the IDF to the sockets: copper, at most **90 m** fixed plus 10 m of patch cables.
+- **Copper ends at the patch panel, fibre at the fibre distribution panel.** The cable between the buildings has perhaps 24 fibres, each thinner than a hair. In a flat drawer of the rack, each one is melted (**spliced**) to a short piece with a plug. In front, there are couplings for **LC** or **SC** plugs. There you plug in the patch cable to the switch. So nobody ever touches the thin fibres. Caps on unused couplings: dust is the most frequent fault.
+- **NOC** (network operations centre): the room, or the team, that watches the network day and night and takes the first alarms. The same for security is called **SOC**.
 
 ### The rack
 
@@ -91,10 +93,21 @@ flowchart LR
 | **PDU** (power distribution unit) | The power strip in the rack, better ones measure and switch |
 | **A and B feed** | Two separate circuits. Each device with two power supplies uses both |
 
-Calculate: devices with 2400 W on a UPS with 3000 VA and power factor 0.9 = 2700 W: 89 % load, almost full. The run time depends on this and is in its table. **Never above 80 %.**
+**Volt, ampere, watt:** voltage (V) × current (A) = power (**W**). In Europe, a socket has **230 V**. In the USA **120 V**, in data centres there 208 or 240 V. Most power supplies take 100 to 240 V, but read the label, and look at the plug of the PDU.
+
+*Example:* a rack takes 1840 W. At 230 V: 1840 / 230 = 8 A. At 120 V: 15.3 A. A circuit should carry at most **80 %** all the time: of 16 A, that is 12.8 A. And with A and B feeds: **each one alone** must be able to carry everything, so each normally carries at most 40 %.
+
+**Why does a UPS have two numbers, VA and W?** VA is what it must deliver, W is what the devices really use. The relation is the **power factor**:
+
+- W = VA × factor: 3000 VA × 0.9 = 2700 W.
+- VA = W / factor: for 2400 W, you need 2400 / 0.9 = 2667 VA at least.
+
+Devices with 2400 W on this UPS: 2400 / 2700 = 89 % load, almost full. How long it lasts depends on this and is in its table. **Never above 80 %.** Here: 2400 / 0.8 = 3000 W, so 3000 / 0.9 = 3333 VA. Buy the next bigger one.
+
+**Heat:** all power becomes heat. The cooling must carry it away. In American plans: W × 3.41 = BTU per hour.
 
 - **Temperature:** 18 to 27 °C at the intake. **Humidity:** about 40 to 60 %. Too dry: sparks (electrostatic discharge). Too wet: water in the devices.
-- **Fire:** no water sprinklers over running devices, but gas (clean agent) or pre-action systems. For small fires with electricity: a CO2 extinguisher (class C in the USA). Smoke detectors.
+- **Fire:** no water sprinklers over running devices, but gas (clean agent) or **pre-action** systems (the pipes are dry; water comes only if a smoke alarm **and** a sprinkler head in the heat both say so). For small fires with electricity: a CO2 extinguisher (class C in the USA). Smoke detectors.
 - **Water sensor** on the floor. Never under a kitchen or a bathroom.
 
 ### Change management
@@ -122,7 +135,29 @@ R1# configure terminal
 R1# reload cancel
 ```
 
-"Restart in ten minutes." If you lock yourself out, the old **saved** configuration comes back. If all is well: `reload cancel`, and then `copy running-config startup-config`. More elegant: `configure replace`, with `archive` and `configure terminal revert timer 10`, afterwards `configure confirm`.
+"Restart in ten minutes." If you lock yourself out, the old **saved** configuration comes back. If all is well: `reload cancel`, and then `copy running-config startup-config`.
+
+**Without a restart**, more elegant. First, once, tell the device where to keep old versions:
+
+```text
+R1(config)# archive
+R1(config-archive)# path flash:backup
+R1(config-archive)# write-memory
+R1(config-archive)# time-period 1440
+```
+
+`path`: name of the files, a number is added. `write-memory`: a new copy at each saving. `time-period 1440`: and also every 1440 minutes, once a day. (With `path scp://backup@10.9.0.50/$h-$t` they go to a server: `$h` is the name of the device, `$t` the time.) `show archive` lists them. Then the change:
+
+```text
+R1# configure terminal revert timer 10
+R1(config)# ... your changes ...
+R1(config)# end
+R1# configure confirm
+```
+
+If you do not type `configure confirm` within ten minutes, the device goes back by itself.
+
+**Merge or replace?** `copy flash:old.cfg running-config` only **adds**: a wrong line that is not in the old file **stays**. `configure replace flash:old.cfg` makes the running configuration **exactly** like the file.
 
 ### Configurations
 
@@ -140,7 +175,7 @@ R1# copy running-config scp://backup@10.9.0.50/r1.cfg
 R1# show archive config differences nvram:startup-config system:running-config
 ```
 
-Save; copy to a server (SCP is encrypted, TFTP is not); show differences: `+` new, `-` missing.
+Save; copy to a server (SCP is encrypted, TFTP is not); show differences: `+` new, `-` missing.. In the last line, `nvram:` is the memory that survives without power (startup), `system:` is what is active now (running). First the old one, then the new one.
 
 The simplest system for all devices: every night a program gets all configurations and stores them in **Git**. The next morning you see: "SW7, line 214, changed yesterday at 16:40". Oxidized and RANCID do this. In the lab below, you do it yourself.
 
@@ -152,8 +187,11 @@ The simplest system for all devices: every night a program gets all configuratio
 | --- | --- |
 | **EOL** (end of life) | The manufacturer no longer sells it |
 | **EOS** (end of support) | **No more repairs and security updates.** Replace before |
-| **Patch, firmware** | Test first, then a few, then all. Read the release notes |
+| **Firmware** | The software that is stored **in** the device and runs it |
+| **Patch** | A small update that repairs a fault or a security hole. Test first, then a few, then all. Read the release notes |
 | **Decommissioning** | Delete configuration and keys, remove it from monitoring, DNS and IPAM, take out the disk or destroy it |
+
+**Write the words out.** Makers use the short forms differently: at Cisco, *EoS* means end of **sale**, and the last day of help is called *LDoS* (last day of support). After it, there are no repairs, no spare parts and no answers.
 
 Upgrade of an IOS device: check space (`show flash:`), copy the image with SCP, compare the **checksum** (`verify /md5 flash:FILE HASH`), save the configuration, `boot system flash:FILE`, restart in the window, `show version`.
 
@@ -200,6 +238,13 @@ Availability = MTBF / (MTBF + MTTR). With 1000 h and 1 h: 99.9 %.
 
 **3-2-1:** three copies, two different kinds of storage, one in another place (and one that nobody can delete over the network).
 
+**Replication** is not a backup. It keeps a second system equal all the time, for a small RPO:
+
+- **Synchronous:** a write counts only when **both** have it. Nothing is lost. But each write waits for the way there and back, so only over short distances (some milliseconds).
+- **Asynchronous:** the copy follows a little later. Works over any distance, the last seconds can be lost.
+
+The network needs enough bandwidth, and a way to send the users to the other place (DNS, BGP, load balancer). And it copies **every mistake**: a deleted table and encrypted files are gone in both places. So you still need backups.
+
 **Exercises:** in a **tabletop exercise**, everybody sits at a table and plays it through: "It is Monday, 9 o'clock, all is encrypted. What do you do? Who calls whom? Where is the phone list, if the server is dead?" In a **validation test**, you really switch over. **A backup that was never restored is only a hope.**
 
 ## Worked example
@@ -229,8 +274,12 @@ Your own small backup of configurations, with Git. In `learn/labs/networking`, w
 
    ```text
    mkdir -p ~/config-backup && cd ~/config-backup && git init -q
+   git config user.name "Lab"
+   git config user.email lab@example.com
    cd - >/dev/null
    ```
+
+   Git writes a name into every commit. Without these two lines, it refuses to save ("Please tell me who you are").
 
 3. A script `~/save-configs.sh`:
 
@@ -240,19 +289,43 @@ Your own small backup of configurations, with Git. In `learn/labs/networking`, w
    set -euo pipefail
    labs=$HOME/learn/labs/networking
    cd "$HOME/config-backup"
-   for r in r1 r2 r3; do
+   for r in r1 r2 r3 r4; do
      sudo "$labs/cli" "$r" -c 'show running-config' > "$r.cfg"
    done
    git add .
+   if git diff --cached --quiet; then
+     echo "No changes"
+     exit 0
+   fi
    git diff --cached --stat
-   git commit -q -m "Backup $(date '+%F %H:%M')" || echo "No changes"
+   git commit -q -m "Backup $(date '+%F %H:%M')"
    ```
 
-   It gets the configuration of three routers, adds them, shows a short list of the changes and stores them. If nothing has changed, `git commit` reports an error, and the script prints "No changes". (Adapt the path and the names of the routers.)
+   | Part | Meaning |
+   | --- | --- |
+   | `git init` | Make this folder a repository |
+   | `git add .` | **Prepare** all changes in this folder for the next commit |
+   | `git diff --cached` | Compare what is **prepared** with the last commit. `--quiet`: print nothing, only answer yes or no to `if`. `--stat`: a short list |
+   | `git commit -q -m TEXT` | Save it with this message, without much output |
+   | `git log -p -1` | History: `-p` with the changes, `-1` only the last one |
+
+   It gets the configurations of the four routers and prepares them. Is there no difference? Then it says so and stops. Otherwise it shows a list and saves. (Adapt the path and the names of the routers.)
 4. Run it twice: `bash ~/save-configs.sh`. The second time: `No changes`.
 5. **Now be the colleague** who "only quickly" changes something: `sudo ./cli r2 -c 'configure terminal' -c 'router ospf' -c 'passive-interface default'`.
-6. Run the script again, then `cd ~/config-backup && git log -p -1`. Lines with `+` are new, with `-` gone. You see what, and when. (Who: from the log of the login server.)
+6. Run the script again, then `git -C ~/config-backup log -p -1` (`-C`: work in that folder). Lines with `+` are new, with `-` gone. You see what, and when. (Who: from the log of the login server.)
 7. **Way back:** which command do you need? Do it, then run the script again.
+
+   <details>
+   <summary>Answer</summary>
+
+   ```bash
+   sudo ./cli r2 -c 'configure terminal' -c 'router ospf' -c 'no passive-interface default'
+   ```
+
+   The next backup shows the line with `-`.
+
+   </details>
+
 8. `sudo ./15-ospf/teardown.sh`
 
 ## Exercises

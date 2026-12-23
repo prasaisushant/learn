@@ -6,9 +6,12 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 TOKEN = "lab-token"
 devices = {
-    "r1": {"name": "r1", "address": "10.9.0.11", "role": "router", "loopback": "10.255.0.1"},
-    "r2": {"name": "r2", "address": "10.9.0.12", "role": "router", "loopback": "10.255.0.2"},
-    "r3": {"name": "r3", "address": "10.9.0.13", "role": "router", "loopback": "10.255.0.3"},
+    "r1": {"name": "r1", "address": "10.9.0.11", "role": "router", "loopback": "10.255.0.1",
+           "links": [{"name": "to-r2", "address": "10.0.12.1/30"}]},
+    "r2": {"name": "r2", "address": "10.9.0.12", "role": "router", "loopback": "10.255.0.2",
+           "links": [{"name": "to-r1", "address": "10.0.12.2/30"}, {"name": "to-r3", "address": "10.0.23.1/30"}]},
+    "r3": {"name": "r3", "address": "10.9.0.13", "role": "router", "loopback": "10.255.0.3",
+           "links": [{"name": "to-r2", "address": "10.0.23.2/30"}]},
 }
 
 

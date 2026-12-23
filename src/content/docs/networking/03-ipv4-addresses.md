@@ -156,7 +156,7 @@ Look at the third box: the host uses **its own** mask for the foreign address. I
 
 | Mistake | What the host believes | Result |
 | --- | --- | --- |
-| Mask **too short** (`/16` for `/24`) | Far networks are "in my street" | It calls into the street for somebody who lives elsewhere. Nobody answers. **Other networks that begin with the same numbers are unreachable. The rest of the internet works** |
+| Mask **too short** (`/16` for `/24`) | Far networks are "in my street" | It calls into the street for somebody who lives elsewhere. Nobody answers. **Other networks that begin with the same numbers are unreachable. The rest of the internet works.** Some routers answer for others (**proxy ARP**, [page 06](/networking/06-ethernet-and-arp/)). Then it works anyway, and the mistake stays hidden |
 | Mask **too long** (`/25` for `/24`) | Some neighbours are "far away" | It sends their packets to the router. Often the router sends them back into the same network, so it works, but slowly. With a strict router, half of the neighbours are unreachable |
 
 **The gateway must be in your own network.** Otherwise the host would need a gateway to reach its gateway. Linux refuses such a setting with `Nexthop has invalid gateway`.
@@ -187,14 +187,19 @@ A home router has both: a private one inside, a public one outside. It replaces 
 | `169.254.0.0/16` | **Link-local**, called **APIPA** on Windows | The computer asked for an address with DHCP, nobody answered, and it chose one itself. **If you see it, look for the DHCP problem** |
 | `0.0.0.0` | "This host", "any" | As a sender: "I have no address yet". When a program listens: "on all my addresses". `0.0.0.0/0` is every address: the default route |
 | `255.255.255.255` | **Limited broadcast** | All in this network. Never passes a router |
-| `100.64.0.0/10` | **Shared address space** (CGNAT) | Between a provider and its customers. If the outside of your router has it, you share a public address with others |
+| `100.64.0.0/10` | **Shared address space** for CGNAT (carrier-grade NAT: the provider translates addresses for many customers at once, [page 23](/networking/23-nat/)) | Between a provider and its customers. If the outside of your router has it, you share a public address with others |
 | `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` | Documentation | For books and examples such as these pages. They never appear in real networks |
 | `224.0.0.0/4` | **Multicast** | Groups, 224 to 239 |
 | `240.0.0.0/4` | Reserved | Not usable |
 
+**Two details for later:**
+
+- A **directed broadcast** goes to the last address of a *foreign* network, for example 192.168.7.255. Routers could carry it there, and all hosts would answer at once. Attackers used this (the smurf attack), so routers today drop it at the last step (Cisco: `no ip directed-broadcast`, the normal setting).
+- In clouds, every server finds data about itself at `169.254.169.254`. This range is good for it because it is **never routed**: the same address works in every network and cannot collide with addresses of customers.
+
 ### The old classes
 
-Before 1993, there was no mask. The first number of the address said how large the network was. This is history, but you will meet the words, and exams ask for them:
+Before 1993, the first number of the address said how large the network was. (Masks came in 1985, but only to divide such a class network inside a company.) This is history, but you will meet the words, and exams ask for them:
 
 | Class | First octet | Old mask | Networks for |
 | --- | --- | --- | --- |
@@ -204,7 +209,7 @@ Before 1993, there was no mask. The first number of the address said how large t
 | **D** | 224 to 239 | none | Multicast |
 | **E** | 240 to 255 | none | Reserved |
 
-127 is missing because it is the loopback. A company with 300 computers was too large for a C (254) and got a B (65 534), so nearly everything was wasted. That is why CIDR replaced the classes: today a mask can end at **every** bit. "Classful" means the old way, and "classless" the new one.
+127 is missing because it is the loopback. A company with 300 computers was too large for a C (254) and got a B (65 534), so nearly everything was wasted. That is why CIDR replaced the classes: today a mask can end at **every** bit. "Classful" means the old way, and "classless" the new one. There was a second reason: with masks of any length, many small networks can be **joined** into one entry ([summaries](/networking/04-subnetting/#the-other-direction-summaries)), so the tables of the internet routers grow more slowly.
 
 ### How does a host get its address?
 
@@ -253,6 +258,24 @@ sudo ip route replace default via 192.168.50.1    # set the gateway
 
 `dev` means device, `via` the next router. `replace` sets the route, whether there was one or not. For permanent settings, Ubuntu uses Netplan: see [Permanent configuration](/linux/11-networking/#permanent-configuration-on-ubuntu).
 
+A complete small Netplan file, `/etc/netplan/50-static.yaml`, for a fixed address:
+
+```yaml
+network:
+  version: 2
+  ethernets:
+    eth0:
+      dhcp4: false
+      addresses: [192.168.5.20/24]
+      routes:
+        - to: default
+          via: 192.168.5.1
+      nameservers:
+        addresses: [192.168.5.10]
+```
+
+`dhcp4: false`: do not ask for an address. `addresses`: own address with prefix. `to: default, via`: the gateway. `nameservers`: the DNS server. `sudo netplan try` tests it and goes back by itself after 120 seconds if you do not confirm, which saves you when you lock yourself out. `sudo netplan apply` makes it active at once.
+
 Ask Linux for its decision:
 
 ```console
@@ -281,11 +304,52 @@ With the mouse: Settings, then Network & internet, then your connection, then "I
 
 `ipconfig` output has lines such as `IPv4 Address`, `Subnet Mask` and `Default Gateway`. `Autoconfiguration IPv4 Address . . : 169.254.x.x` means: DHCP did not answer.
 
+**Read `ipconfig /all`.** This is the typical form (shortened, values are an example):
+
+```text
+Ethernet adapter Ethernet:
+   Physical Address. . . . . . . . . : 00-1A-2B-3C-4D-5E
+   DHCP Enabled. . . . . . . . . . . : Yes
+   Link-local IPv6 Address . . . . . : fe80::1c2d:3e4f:5a6b:7c8d%12(Preferred)
+   IPv4 Address. . . . . . . . . . . : 192.168.50.23(Preferred)
+   Subnet Mask . . . . . . . . . . . : 255.255.255.0
+   Lease Obtained. . . . . . . . . . : Monday, 9:02:11
+   Lease Expires . . . . . . . . . . : Tuesday, 9:02:11
+   Default Gateway . . . . . . . . . : 192.168.50.1
+   DHCP Server . . . . . . . . . . . : 192.168.50.1
+   DNS Servers . . . . . . . . . . . : 192.168.50.1
+```
+
+| Line | Meaning, and what to check |
+| --- | --- |
+| Physical Address | The MAC address |
+| DHCP Enabled | `Yes`: address from a server. `No`: set by hand |
+| Link-local IPv6 Address | The automatic IPv6 address. `%12` is the number of the card |
+| IPv4 Address, `(Preferred)` | The address is valid. `(Duplicate)` means that somebody else has it too |
+| Subnet Mask | Must be the same for all in this network |
+| Lease Obtained, Expires | From when to when the address is lent |
+| Default Gateway | **Empty?** Then only the own network works |
+| DHCP Server | Who gave the address. **An unknown one** is a warning sign |
+| DNS Servers | Who translates names |
+
+`Media State . . : Media disconnected` instead of all this means: no cable, or Wi-Fi off.
+
+**A small case.** The user can print on the printer beside them, but no web page opens. `ipconfig /all` shows `DHCP Enabled: No` and an empty line at `Default Gateway`. Somebody has set the address by hand and forgotten the gateway. Cure: "IP assignment: Automatic (DHCP)".
+
+**Four kinds of connections in Windows,** and what you need for each (Settings, Network & internet):
+
+| Connection | Where | What you need |
+| --- | --- | --- |
+| **Wired** | Ethernet | Only the cable. In companies often 802.1X: "Authentication settings", with a certificate or a user name ([page 31](/networking/31-local-attacks/)) |
+| **Wireless** (WLAN) | Wi-Fi, Show available networks | Name (SSID), kind of security, password. For a hidden network: "Add network" |
+| **VPN** | VPN, Add VPN | Name or address of the server, type (IKEv2, L2TP/IPsec, SSTP), user name. A VPN is a protected tunnel through the internet ([page 33](/networking/33-wireguard/)) |
+| **WWAN** (mobile network) | Cellular | SIM or eSIM, sometimes a PIN and the **APN** (the name of the access point of the provider). Mark it as a **metered connection** if the data volume is limited |
+
 ### Look and set: macOS
 
 | Task | Terminal |
 | --- | --- |
-| Overview | `ifconfig en0` (the mask is written as `0xffffff00`, which is 255.255.255.0) |
+| Overview | `ifconfig en0` (the mask is written as `0xffffff00`, which is 255.255.255.0: two characters are one octet, `ff` is 255, `fe` is 254, `00` is 0) |
 | Only the address | `ipconfig getifaddr en0` |
 | Routing table | `netstat -rn` |
 | Names of the network services | `networksetup -listallnetworkservices` |
@@ -293,6 +357,20 @@ With the mouse: Settings, then Network & internet, then your connection, then "I
 | Back to DHCP | `networksetup -setdhcp "Wi-Fi"` |
 
 With the mouse: System Settings, Network, your connection, Details, TCP/IP.
+
+**Read it.** `networksetup -getinfo "Wi-Fi"` gives lines such as these (typical form, example values):
+
+```text
+DHCP Configuration
+IP address: 192.168.50.31
+Subnet mask: 255.255.255.0
+Router: 192.168.50.1
+Wi-Fi ID: 3c:22:fb:00:11:22
+```
+
+`DHCP Configuration` or `Manual Configuration` says where the values come from. `Router` is the default gateway. The DNS servers are shown by `scutil --dns`. In `ifconfig en0`, look at three things: `status: active` (there is a signal), the line `inet` (address, mask, broadcast), and `ether` (MAC address).
+
+**A small case.** The Mac shows the Wi-Fi symbol, but `networksetup -getinfo` gives an address that begins with 169.254. It is connected to the access point, but DHCP did not answer. Turn on another device: if that has the same problem, look at the DHCP server. If not: "Renew DHCP Lease" under TCP/IP.
 
 ### Set: a Cisco router or switch
 
@@ -302,6 +380,8 @@ interface GigabitEthernet0/0
  ip address 192.168.50.1 255.255.255.0
  no shutdown
 ```
+
+`GigabitEthernet` is the kind of port, and `0/0` its place in the device (module 0, port 0). You type these lines in the **configuration mode**, but `show` commands in the normal mode. Both are explained on [page 10](/networking/10-network-devices/).
 
 `description` is a note for people. `ip address` takes the address and the **mask in the long form**. `no shutdown` switches the port on, because router ports are off at the start. `show ip interface brief` lists all ports with address and state. How to get to this command line is on the page [Switches and routers: the command line](/networking/10-network-devices/).
 
@@ -375,7 +455,7 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`:
 
 **Design**
 
-10. You plan the network of a company that will often connect to partners by VPN. Why is 192.168.1.0/24 a bad choice?
+10. You plan the network of a company that will often connect to partners by VPN (a protected tunnel through the internet that joins two private networks). Why is 192.168.1.0/24 a bad choice?
 11. Which devices of an office get static addresses or reservations, and why?
 12. A colleague wants to use 11.0.0.0/8 inside, "because nobody will notice". What will happen?
 
@@ -514,6 +594,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Show the address | `ip -br addr` | `ipconfig /all` | `ifconfig` |
 | Show the routes | `ip route` | `route print` | `netstat -rn` |
 | Renew DHCP | `sudo networkctl renew eth0` | `ipconfig /renew` | `sudo ipconfig set en0 DHCP` |
+
+`networkctl` works where the service systemd-networkd controls the card, as on Ubuntu Server. On an Ubuntu desktop, NetworkManager does it: `nmcli connection up NAME`, and `nmcli connection show` lists the names.
 
 ## Primary sources
 

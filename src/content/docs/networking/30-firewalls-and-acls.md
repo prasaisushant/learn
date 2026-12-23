@@ -55,6 +55,8 @@ A **zone** is a group of networks with the same trust: inside, outside, guests, 
 
 The web server is a problem: strangers must reach it. If it stands inside and is broken into, the thief is already in the living room. So it gets a room of its own, between two doors: the **screened subnet**, also called **DMZ** (demilitarized zone).
 
+**One firewall or two?** With one firewall and three legs, it is cheap and simple. But one mistake or one hole in it opens **everything**. With two firewalls in a row, the DMZ lies between them, and a mistake in the outer one does not open the house. Some take two different makers, so that one hole does not hit both. The price: twice the cost and twice the rules.
+
 | From, to | inside | dmz | outside |
 | --- | --- | --- | --- |
 | **inside** | | Web, SSH | Everything |
@@ -69,14 +71,50 @@ Always make this table first. The rules are then only a translation. The most im
 | --- | --- | --- |
 | **Packet filter, stateless** | Each packet alone: addresses, ports | Access list on a router or switch |
 | **Stateful firewall** | Connections | nftables with `ct`, all usual firewalls |
-| **Application firewall, NGFW** (next generation) | Also the program, the user, the content. IPS and URL filter built in | Palo Alto, Fortinet, Cisco Secure Firewall |
-| **WAF** (web application firewall) | HTTP requests: SQL injection and so on | ModSecurity, Cloudflare |
+| **Application firewall, NGFW** (next generation) | Also the program, the user, the content. An intrusion prevention system (IPS, [page 32](/networking/32-network-defence/)) and a filter for web addresses are built in | Palo Alto, Fortinet, Cisco Secure Firewall |
+| **WAF** (web application firewall) | HTTP requests: for example **SQL injection** (somebody types database commands into a form field) | ModSecurity, Cloudflare |
 | **UTM** (unified threat management) | One box with everything for small companies: firewall, virus filter, spam filter, VPN | |
 | **Host firewall** | On the computer itself | ufw, Windows Defender Firewall |
 
+**Why look at the program?** Nearly everything today runs over port 443: the bank, video calls, file sharing, malware. So the port says nothing any more. An NGFW recognises the **application** itself and can say: Teams yes, foreign file sharing no.
+
+**Look into TLS:** for this, the firewall opens the encryption with an own certificate (**TLS inspection**). Make exceptions: banks and health pages (private life, law), and apps with [pinning](/networking/28-certificates/), which stop working.
+
+**UTM, the other side:** one box for everything is one point of failure. And if you switch on all functions, it becomes much slower than on the data sheet.
+
+**Routed or transparent?** Normally a firewall is a router: it has an address in each network. A **transparent** firewall works like a switch (layer 2): the same network on both sides, no change of addresses, nobody sees it. It must be the **only** way between the two sides. A second cable past it bypasses the protection and makes a loop.
+
+### The firewall on Windows
+
+The **Windows Defender Firewall** has three **profiles**. Which one counts depends on the network where you are:
+
+| Profile | When | Meaning |
+| --- | --- | --- |
+| **Domain** | The computer sees its domain controller. Set automatically | Rules of the company |
+| **Private** | You chose "private" at home or in the office | Other devices may see this computer, sharing can work |
+| **Public** | Café, hotel, and every new network | Strictest: nobody sees you, no sharing |
+
+Change it: *Settings*, *Network & internet*, your network, *Private* or *Public*. The normal rule: **from inside to outside everything, from outside to inside only what a rule allows.**
+
+**A program must be reachable**, for example a server on TCP 5500. Three ways, from simple to exact:
+
+1. *Allow an app through firewall*: tick the program, and only for the private profile.
+2. `wf.msc` (*Windows Defender Firewall with Advanced Security*): *Inbound Rules*, *New Rule*, *Program* or *Port*, TCP 5500, *Allow the connection*, profile *Domain* and *Private*, a name. Afterwards, in its properties under *Scope*: only these foreign addresses.
+3. PowerShell as administrator:
+
+   ```powershell
+   Get-NetFirewallProfile | Select-Object Name, Enabled
+   New-NetFirewallRule -DisplayName "Shop test" -Direction Inbound -Protocol TCP -LocalPort 5500 -Profile Private,Domain -RemoteAddress 10.1.10.0/24 -Action Allow
+   Disable-NetFirewallRule -DisplayName "Shop test"
+   ```
+
+   First line: is it on, for each profile? Second: the new rule: incoming, TCP, own port 5500, only in these profiles, only from this network, allow. Third: switch the rule off again without deleting it.
+
+**Never switch the whole firewall off** "because the program does not work". Then every service of the computer is open. If you must know whether the firewall is the cause, switch it off for **one minute** with `Set-NetFirewallProfile -Profile Private -Enabled False`, test, and back with `True`. (Windows parts: not run by us.)
+
 ### A rule set, line by line
 
-This is `/run/netlab/rules.nft` in the lab. The pattern can be used for every router.
+This is the **forward** part of `/run/netlab/rules.nft` in the lab. The pattern can be used for every router.
 
 ```text
 table inet filter {
@@ -100,6 +138,7 @@ table inet filter {
 | Part | Meaning |
 | --- | --- |
 | `table inet filter` | A container. `inet` = IPv4 and IPv6 together |
+| `type filter` | This chain **decides** about packets. (`type nat` would change addresses.) The `filter` in the line above is only a name that we chose |
 | `hook forward` | For packets that go **through** the router. `input` would be for packets **to** the router itself |
 | `priority filter` | The place in the order, if there are several chains |
 | `policy drop` | **Default deny:** what no rule allows is thrown away |
@@ -113,6 +152,38 @@ table inet filter {
 | `counter` | Count the packets and bytes |
 
 Notice that all four `accept` rules in the middle describe only the **first** packet of a connection. The rest is done by the line with `established`.
+
+**The rest of the file.** At its top stands `flush ruleset`: throw away all old rules first. Then there are two more parts. The chain for packets **to** the firewall itself:
+
+```text
+  chain input {
+    type filter hook input priority filter; policy drop;
+
+    ct state established,related accept
+    iifname "lo" accept
+    icmp type echo-request limit rate 10/second accept
+    iifname "inside" ip saddr 10.1.0.10 tcp dport 22 accept
+  }
+```
+
+Answers; everything from the firewall to itself (`lo`); ping, at most 10 per second; and SSH only from one computer inside. **Everything else is thrown away.** This chain protects the firewall. Many people forget it.
+
+And the change of addresses ([NAT](/networking/23-nat/)):
+
+```text
+table ip nat {
+  chain prerouting {
+    type nat hook prerouting priority dstnat;
+    iifname "outside" ip daddr 203.0.113.50 tcp dport 80 dnat to 10.2.0.80
+  }
+  chain postrouting {
+    type nat hook postrouting priority srcnat;
+    oifname "outside" masquerade
+  }
+}
+```
+
+A visitor calls 203.0.113.50. **Before** the forward chain, the address is changed to 10.2.0.80. That is why the forward rule must name the **new**, inner address. And port 22 of 203.0.113.50? No line changes it, so the packet is for the firewall itself, and `input` throws it away.
 
 **Drop or reject?** Drop lets the other side wait until the timeout. Reject answers at once. Inside: reject, it saves hours of searching. Outside: drop is common.
 
@@ -163,13 +234,24 @@ A rule that can never be reached because one above already takes everything is c
    trace id 0bfe7ef3 inet filter forward rule ip saddr 10.1.0.0/24 ip daddr 10.2.0.0/24 drop (verdict drop)
    ```
 
+   (This recording is from the broken lab of the [break-fix](#break-fix-scenario) below. In the lab, write `on fw` in place of `sudo`. `dscp` is the priority class ([page 39](/networking/39-qos-and-multicast/)), `ecn` a mark for jam, and `meta nftrace set 1` means: switch the trace on for this packet.)
+
    `insert` puts the rule at the top. `trace id` is the number of the packet. The first line describes the packet. The second one is the answer that you were looking for: **this rule**, and its verdict. Delete the trace rule afterwards: `nft -a list chain inet filter forward` shows the number (`handle`) of each rule, then `nft delete rule inet filter forward handle NUMBER`.
 
 ### Change rules without locking yourself out
 
 - Check first: `sudo nft -c -f rules.nft` (`-c` = only check).
 - A file with `flush ruleset` at the top is loaded **as one piece**: all or nothing.
-- At a distance: start a way back before: `sudo systemd-run --on-active=5min nft -f old-rules.nft`. If you are still inside after five minutes, stop this timer.
+- At a distance: build a way back **before**. Three commands, one after the other:
+
+  ```bash
+  (echo "flush ruleset"; sudo nft list ruleset) | sudo tee /root/old-rules.nft > /dev/null
+  sudo systemd-run --on-active=5min --unit=fw-back nft -f /root/old-rules.nft
+  sudo nft -f rules.nft
+  ```
+
+  First: save the rules of now, with `flush ruleset` in front. (Without this line, the old ones would only be **added** to the new ones.) Second: an alarm clock with the name `fw-back` that loads this file in five minutes. Write the **full path**, because such a service starts in `/`. Third: the new rules. Now test with a **new** login in a second window. If it works, stop the clock **before the five minutes are over**: `sudo systemctl stop fw-back.timer`. If you are locked out, do nothing: after five minutes, the old rules are back.
+- **After a restart**, the rules are gone, unless they stand in `/etc/nftables.conf` and the service is on: `sudo systemctl enable --now nftables`.
 - Rules belong in Git, with a reason and a name for each one.
 
 ## On Cisco devices: access lists
@@ -203,7 +285,17 @@ line vty 0 4
  access-class 10 in
 ```
 
-`access-class` protects the remote access to the device itself (`vty`). On an interface, the command is called `ip access-group`.
+`access-class` protects the remote access to the device itself (`vty`). On an interface, the command is called `ip access-group`. Why there and not on an interface? The router has many addresses. An administrator, or an attacker, can reach it at each of them. The list on the `vty` lines covers all of them in **one** place, and does not touch the traffic that only passes through. `remark` is a comment without effect.
+
+**Standard, named,** and bound to an interface. The task: only the office 10.1.0.0/24 may reach the network of the servers behind g0/2. A standard list belongs near the **destination**, so at g0/2, outgoing:
+
+```text
+ip access-list standard OFFICE-ONLY
+ 10 permit 10.1.0.0 0.0.0.255
+ 20 deny any log
+interface GigabitEthernet0/2
+ ip access-group OFFICE-ONLY out
+```
 
 **Extended, named:**
 
@@ -227,6 +319,18 @@ interface GigabitEthernet0/1
 
 One list per interface, per direction, per protocol (IPv4, IPv6). Packets that the router creates itself are not checked by an `out` list.
 
+**Change single lines of a numbered list:** this also works, through the command for named lists. The number is then the name:
+
+```text
+ip access-list standard 15
+ no 20
+ 5 deny 10.1.20.0 0.0.0.255
+```
+
+(With the old way, `no access-list 15 ...`, the **whole** list disappears.)
+
+**Other protocols by name:** besides `tcp`, `udp`, `icmp` and `ip`, there are `ospf`, `eigrp`, `gre` and `esp`. If you bind a list `in` at an interface with OSPF, you need `permit ospf any any`. Otherwise the invisible last line throws away the Hellos, and after 40 seconds the neighbour is gone.
+
 ```text
 R1# show ip access-lists
 Extended IP access list FROM-DMZ
@@ -239,7 +343,42 @@ Number, rule, and **how often it matched**. `www` is the name for 80. `show ip i
 
 **IPv6:** `ipv6 access-list NAME`, always extended and named, with prefix instead of wildcard, bound with `ipv6 traffic-filter NAME in`. Never block ICMPv6 completely. Before the last deny, Cisco adds two invisible permits for neighbour discovery. If you write your own `deny ipv6 any any`, they no longer work.
 
-**A real firewall in IOS** is called zone-based policy firewall: interfaces get zones, and between them, `inspect` means "remember the connection".
+```text
+ipv6 access-list V6-IN
+ permit tcp any host 2001:db8:2::80 eq 443
+ permit icmp any any nd-ns
+ permit icmp any any nd-na
+ permit icmp any any packet-too-big
+ deny ipv6 any any log
+interface GigabitEthernet0/1
+ ipv6 traffic-filter V6-IN in
+```
+
+`nd-ns` and `nd-na` are question and answer of neighbour discovery, the "ARP" of IPv6. `packet-too-big` is needed for the right packet size.
+
+**A real firewall in IOS** is called zone-based policy firewall: interfaces get zones, and between them, `inspect` means "remember the connection". The rules without any policy: inside the **same** zone, everything passes. Between **two different** zones, **nothing** passes, until you make a **zone pair**. The parts:
+
+```text
+zone security INSIDE
+zone security OUTSIDE
+class-map type inspect match-any WEB
+ match protocol http
+ match protocol https
+ match protocol dns
+policy-map type inspect IN-OUT
+ class type inspect WEB
+  inspect
+ class class-default
+  drop log
+zone-pair security ZP1 source INSIDE destination OUTSIDE
+ service-policy type inspect IN-OUT
+interface GigabitEthernet0/0
+ zone-member security INSIDE
+interface GigabitEthernet0/1
+ zone-member security OUTSIDE
+```
+
+Zones; what traffic (class map); what to do with it (policy map); from where to where (zone pair); which interface belongs where. Answers come back because of `inspect`. (Typical form, not run by us.)
 
 **Practise:** what does this list do, bound `in` on the interface of 10.1.0.0/24?
 
@@ -252,11 +391,13 @@ The first 64 addresses (0 to 63) may not use Telnet. All of the network may do e
 
 ## In the cloud
 
-| | **Security group** | **Network ACL** (security list) |
+| At AWS | **Security group** | **Network ACL** |
 | --- | --- | --- |
 | Is at | The single machine | The whole subnet |
 | Memory | Stateful | **Stateless** at AWS: allow the answers too, ports 1024 to 65535 |
 | Rules | Only "allow" | Allow and deny, in the order of the numbers |
+
+**Others use other words.** Azure: a *network security group* (NSG) is stateful, has allow **and** deny rules with priorities, and can be bound to a machine or a whole subnet. Oracle: a *security list* belongs to the subnet, only allows, and is normally stateful.
 
 ## Worked example
 
@@ -289,7 +430,22 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`.
 4. **From outside:** `on internet nmap -Pn -n -p 22,80,443 203.0.113.50`. `open`: somebody answered. `filtered`: no answer, a firewall throws it away.
 5. **The memory:** `on fw conntrack -L`
 6. **Without memory:** find the line with `established`: `on fw nft -a list chain inet filter forward`. Delete it with its handle. Now pc to the internet: the question goes out, the answer does not come back. Load again: `on fw nft -f /run/netlab/rules.nft`.
-7. **The trace,** as above.
+7. **The trace.** In a second terminal: `on fw nft monitor trace`. In the first one:
+
+   ```text
+   on fw nft insert rule inet filter forward ip saddr 10.1.0.10 meta nftrace set 1
+   on pc curl http://10.2.0.80/
+   ```
+
+   Here nothing is broken, so you see the rule that **allows** the packet in the last line (shortened by one line about the connection):
+
+   ```console
+   trace id 0056ea69 inet filter forward packet: iif "inside" oif "dmz" ether saddr 02:00:00:00:00:01 ether daddr 02:00:00:00:00:05 ip saddr 10.1.0.10 ip daddr 10.2.0.80 ip dscp cs0 ip ecn not-ect ip ttl 63 ip id 57430 ip protocol tcp ip length 60 tcp sport 60648 tcp dport 80 tcp flags == syn tcp window 64240
+   trace id 0056ea69 inet filter forward rule ip saddr 10.1.0.10 meta nftrace set 1 (verdict continue)
+   trace id 0056ea69 inet filter forward rule iifname "inside" oifname "dmz" tcp dport { 22, 80 } accept (verdict accept)
+   ```
+
+   Then delete the trace rule: `on fw nft -a list chain inet filter forward` shows its handle.
 8. `sudo ./30-firewalls-and-acls/teardown.sh`
 
 ## Exercises
