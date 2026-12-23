@@ -86,7 +86,7 @@ packet
 | Field | Size | Meaning |
 | --- | --- | --- |
 | **TPID** | 16 bits | Always `0x8100`: "here comes a tag" |
-| **PCP** | 3 bits | Priority from 0 to 7. Phones use 5. See QoS |
+| **PCP** | 3 bits | Priority from 0 to 7. Phones use 5. See [QoS](/networking/39-qos-and-multicast/) |
 | **DEI** | 1 bit | May be thrown away first in a traffic jam |
 | **VLAN ID** | 12 bits | 0 to 4095. 0 and 4095 are reserved, so 1 to 4094 are usable |
 
@@ -210,7 +210,7 @@ Two more words:
 - **Private VLAN:** devices in the same subnet that may not see each other, only the gateway. Used by hotels and providers. (**Isolated** ports talk only to the **promiscuous** port. **Community** ports also talk to their group.)
 - **QinQ (802.1ad):** two tags. The provider puts its own tag around that of the customer. TPID `0x88a8` outside. So the customer can use all 4094 numbers.
 
-4094 VLANs are too few for a cloud. There, one uses **VXLAN** with 16 million numbers: Tunnels and overlays.
+4094 VLANs are too few for a cloud. There, one uses **VXLAN** with 16 million numbers: [Tunnels and overlays](/networking/35-tunnels-and-overlays/).
 
 ### On Cisco devices
 
@@ -519,7 +519,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Virtual machines:** VMware port groups, Proxmox bridges and KVM use exactly these tags. "The VM has no network" is often a missing VLAN on the trunk to the host.
-- **Containers:** with **macvlan**, a container can be a direct member of a VLAN: Container networking.
+- **Containers:** with **macvlan**, a container can be a direct member of a VLAN: [Container networking](/networking/36-container-networking/).
 - **Cloud:** there are no VLANs for customers. Subnets and security groups take their place.
 - **Dynamic VLANs:** with 802.1X, the RADIUS server tells the switch the right VLAN for the person who logs in.
 

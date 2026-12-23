@@ -307,7 +307,7 @@ Read it like an address, from right to left: domain corp.example, department Sal
 
 "It rings, but nobody hears anything", or only one hears: SIP works, RTP is blocked, often because of [NAT](/networking/23-nat/#what-nat-breaks). Other words: a **PBX** is the phone system of the company, H.323 (1720) is an older standard.
 
-What makes calls bad? Latency above 150 ms, jitter above 30 ms, loss above 1 %. The remedy comes in QoS.
+What makes calls bad? Latency above 150 ms, jitter above 30 ms, loss above 1 %. The remedy comes in [QoS](/networking/39-qos-and-multicast/).
 
 ### Other servers that exams ask about
 
@@ -567,7 +567,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Hardly anybody runs an own mail server** today: Microsoft 365, Google Workspace. But the DNS records are still your job.
 - **Clouds:** port 25 out is blocked or limited. Services such as Amazon SES send for you.
 - **File services:** object storage (S3) over HTTPS replaces FTP. EFS and Azure Files are NFS and SMB as a service.
-- **Backups of device configurations** run automatically every night, with Git behind them. See Automation.
+- **Backups of device configurations** run automatically every night, with Git behind them. See [Automation](/networking/40-automation/).
 
 ## Oral questions
 

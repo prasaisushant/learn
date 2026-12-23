@@ -554,7 +554,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Modern data centres** avoid spanning tree. They route between all switches (**spine-leaf**) and use all cables: Network design.
+- **Modern data centres** avoid spanning tree. They route between all switches (**spine-leaf**) and use all cables: [Network design](/networking/41-network-design/).
 - **Virtual switches** of hypervisors (VMware, Hyper-V) do not take part in spanning tree. So their ports need PortFast on the physical switch, and BPDU guard shows when a virtual machine builds a bridge.
 - **Kubernetes nodes** normally use an LACP bundle over two switches with MLAG.
 - **In the cloud** you never see any of this. The provider has solved it.

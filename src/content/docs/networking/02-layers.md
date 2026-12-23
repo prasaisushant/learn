@@ -159,7 +159,7 @@ packet
 | --- | --- |
 | Version | 4 |
 | Header length | Normally 20 bytes |
-| DSCP / ECN | How important is this packet, and was there a traffic jam on the way? See QoS |
+| DSCP / ECN | How important is this packet, and was there a traffic jam on the way? See [QoS](/networking/39-qos-and-multicast/) |
 | Total length | Bytes of header and content |
 | Identification, flags, fragment offset | To cut a packet that is too large, and join it again. The flag **DF** ("don't fragment") forbids it |
 | **TTL** | Time to live. Each router subtracts 1. At 0 the packet is thrown away, so that no packet runs in a circle for ever |
@@ -472,7 +472,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Load balancers** are sold as "layer 4" (fast, looks at ports) and "layer 7" (understands HTTP). See [Load balancing](/networking/29-load-balancing/).
-- **Containers and clouds** wrap a whole Ethernet frame into a UDP packet again. Then you see the layers twice: 2, 3, 4, and inside again 2, 3, 4, 7. See Tunnels and overlays.
+- **Containers and clouds** wrap a whole Ethernet frame into a UDP packet again. Then you see the layers twice: 2, 3, 4, and inside again 2, 3, 4, 7. See [Tunnels and overlays](/networking/35-tunnels-and-overlays/).
 - **Incident calls:** write down for each layer "proven", "broken" or "not tested". It ends many discussions.
 
 ## Oral questions

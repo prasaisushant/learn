@@ -1,0 +1,434 @@
+---
+title: Network operations
+description: Documentation and IPAM, server rooms, racks, power and cooling, change and configuration management, life cycle, backups, RPO and RTO, recovery sites and exercises.
+sidebar:
+  label: Network operations
+  order: 42
+---
+
+*Tested on Ubuntu 26.04.1 LTS where commands are shown. The Cisco parts come from the documentation of Cisco. We did not run them.*
+
+## Why this matters
+
+It is three in the morning, and the network is down. You stand in front of a rack with 200 yellow cables. None has a label. The plan on the wall shows devices that were thrown away in 2021. The last backup of the configuration? "That was done by Tom, he left in spring."
+
+The technology was good. What was missing is everything around it: **operations**. This page contains no protocol. But it decides whether a fault takes ten minutes or two days. And it is about a fifth of the Network+ exam.
+
+## Objectives
+
+After this page you can:
+
+- say which documents a network needs, and keep them alive
+- set up a server room with rack, power and cooling
+- make a change safely, with a way back
+- save configurations and find unwanted changes
+- explain RPO, RTO, MTTR, MTBF and the recovery sites
+
+## Prerequisites
+
+- [Network design](/networking/41-network-design/)
+- [Monitoring](/networking/24-monitoring/)
+- [Subnetting](/networking/04-subnetting/)
+
+## Mental model
+
+The **maintenance of an aeroplane**. Everything is written down. Nobody turns a screw without an order. Parts are replaced **before** they break. Before each start, there is a checklist, also for the pilot with 20,000 hours. And the emergency is practised until it is boring.
+
+```mermaid
+flowchart LR
+  doc["Document"] --> mon["Monitor"]
+  mon --> change["Change<br/>with a plan"]
+  change --> verify["Check"]
+  verify --> doc
+  verify -->|"does not work"| back["Way back"]
+  back --> doc
+```
+
+## In depth
+
+### Which documents?
+
+| Document | Shows |
+| --- | --- |
+| **Physical diagram** | Rooms, racks, devices, cables with numbers and ports |
+| **Logical diagram** | VLANs, subnets, routing, firewall zones. **Two pictures, not one** |
+| **Layer 1, 2, 3 diagrams** | Cables, switching, addresses: separate for big networks |
+| **Rack diagram** | What is in which height unit? |
+| **Cable map** | Socket 2.14 = patch panel B, port 14 = switch 3, port 7 |
+| **Asset inventory** | Device, serial number, place, software version, licence, **end of warranty** |
+| **IPAM** | Which address belongs to whom |
+| **Wireless survey, heat map** | How strong is the signal where? |
+| **Runbooks** | Step by step: "Internet line down" |
+| **Contacts and contracts** | Provider, contract number, who may order something |
+
+**SLA** (service level agreement): what the provider promises: availability, reaction time, money back. Know **before** the failure which number to call.
+
+**A document that is wrong is worse than none.** So: change the document in the same step as the network, or better, create it from the network (LLDP, API).
+
+**IPAM** (IP address management): in the beginning a table is enough: network, VLAN, name, gateway, DHCP range, who, since when. Later a program such as NetBox, which other programs can ask through an API. It is then the **source of truth**: not the network says how it should be, but this list.
+
+### The rooms
+
+- **MDF** (main distribution frame): the main room. Here the lines of the provider arrive (**demarcation point**: up to here it is his responsibility).
+- **IDF** (intermediate distribution frame): a small distribution room on each floor.
+- Between them: fibre. From the IDF to the sockets: copper, at most **90 m** fixed plus 10 m of patch cables.
+
+### The rack
+
+- Width 19 inches. Height in **U** (units) of 4.45 cm. A usual rack has 42 U.
+- **Heavy things below** (UPS, storage), patch panels and switches above.
+- **Direction of air:** cold aisle in front, hot aisle behind. Switches exist with **port-side exhaust** (the air comes out where the cables are) and **port-side intake** (it goes in there). **All devices in a rack must blow in the same direction**, otherwise one breathes the hot air of the other. Order the right fans.
+- Close empty units with **blanking panels**, so that hot air does not come back.
+- **Cable management:** cable guides, Velcro instead of cable ties, colours by purpose, a **label at both ends**.
+- **Lock** the rack.
+
+### Power, climate, fire
+
+| Part | Task |
+| --- | --- |
+| **UPS** (uninterruptible power supply) | Battery for minutes: until the generator runs or everything is shut down properly |
+| **Generator** | For hours and days. Test monthly, with load |
+| **PDU** (power distribution unit) | The power strip in the rack, better ones measure and switch |
+| **A and B feed** | Two separate circuits. Each device with two power supplies uses both |
+
+Calculate: devices with 2400 W on a UPS with 3000 VA and power factor 0.9 = 2700 W: 89 % load, almost full. The run time depends on this and is in its table. **Never above 80 %.**
+
+- **Temperature:** 18 to 27 °C at the intake. **Humidity:** about 40 to 60 %. Too dry: sparks (electrostatic discharge). Too wet: water in the devices.
+- **Fire:** no water sprinklers over running devices, but gas (clean agent) or pre-action systems. For small fires with electricity: a CO2 extinguisher (class C in the USA). Smoke detectors.
+- **Water sensor** on the floor. Never under a kitchen or a bathroom.
+
+### Change management
+
+Most failures are made by ourselves: during changes. So a process, no matter how small:
+
+1. **Request:** what, why, who asks for it?
+2. **Effect and risk:** who will notice, what can go wrong?
+3. **Plan:** the exact commands, in order.
+4. **Test:** in a lab. (You have one now.)
+5. **Way back (rollback):** the exact commands, **and at which time you use them**.
+6. **Approval:** a second person, or the CAB (change advisory board).
+7. **Maintenance window:** when it disturbs least. Announce it.
+8. **Do it, check it** against a list that was written before.
+9. **Document.**
+
+**Emergency change:** first repair, then write it down, at the latest the next day.
+
+The most important trick on devices far away: **an automatic way back.** On Cisco:
+
+```text
+R1# reload in 10
+R1# configure terminal
+...
+R1# reload cancel
+```
+
+"Restart in ten minutes." If you lock yourself out, the old **saved** configuration comes back. If all is well: `reload cancel`, and then `copy running-config startup-config`. More elegant: `configure replace`, with `archive` and `configure terminal revert timer 10`, afterwards `configure confirm`.
+
+### Configurations
+
+| Word | Meaning |
+| --- | --- |
+| **Running configuration** | What is active now, in RAM. Lost at power off |
+| **Startup configuration** | Is loaded at the start |
+| **Backup** | A copy **in another place**, automatically every night |
+| **Baseline / golden configuration** | The model: how it **should** be |
+| **Configuration drift** | The difference between should and is |
+
+```text
+R1# copy running-config startup-config
+R1# copy running-config scp://backup@10.9.0.50/r1.cfg
+R1# show archive config differences nvram:startup-config system:running-config
+```
+
+Save; copy to a server (SCP is encrypted, TFTP is not); show differences: `+` new, `-` missing.
+
+The simplest system for all devices: every night a program gets all configurations and stores them in **Git**. The next morning you see: "SW7, line 214, changed yesterday at 16:40". Oxidized and RANCID do this. In the lab below, you do it yourself.
+
+**Never store passwords in clear text** in this collection, and protect it: it is the map for a burglar.
+
+### Life cycle
+
+| | |
+| --- | --- |
+| **EOL** (end of life) | The manufacturer no longer sells it |
+| **EOS** (end of support) | **No more repairs and security updates.** Replace before |
+| **Patch, firmware** | Test first, then a few, then all. Read the release notes |
+| **Decommissioning** | Delete configuration and keys, remove it from monitoring, DNS and IPAM, take out the disk or destroy it |
+
+Upgrade of an IOS device: check space (`show flash:`), copy the image with SCP, compare the **checksum** (`verify /md5 flash:FILE HASH`), save the configuration, `boot system flash:FILE`, restart in the window, `show version`.
+
+**Licences** belong in the inventory, with an end date. A switch that stops routing on 1 January because a licence has ended is a popular New Year surprise.
+
+### Access for administration
+
+| | In-band | **Out-of-band** |
+| --- | --- | --- |
+| Way | Through the normal network | A separate one: management port, console server, LTE |
+| If the network is down | You are locked out | You still get in |
+
+- **Console:** cable directly at the device, 9600 baud, 8 data bits, no parity, 1 stop bit (8N1). Works without any address. A **console server** makes many consoles reachable over the network.
+- **Jump box:** the only computer from which devices can be managed. With MFA and logs.
+- **SSH, HTTPS, API** yes. Telnet and HTTP no.
+
+### When the building burns: recovery
+
+| | Question | Example |
+| --- | --- | --- |
+| **RPO** (recovery point objective) | How much **data** may we lose? | Backup every 4 hours: RPO 4 h |
+| **RTO** (recovery time objective) | How **long** may it take until it runs again? | 8 h |
+| **MTTR** (mean time to repair) | How long does a repair take on average? | 3 h |
+| **MTBF** (mean time between failures) | How long does it run on average between two failures? | 200,000 h |
+
+```mermaid
+flowchart LR
+  b["Last backup<br/>08:00"] -->|"RPO: lost data"| f["Failure<br/>11:30"]
+  f -->|"RTO: time without service"| r["Works again<br/>17:00"]
+```
+
+Availability = MTBF / (MTBF + MTTR). With 1000 h and 1 h: 99.9 %.
+
+> MTBF of 200,000 hours does not mean that a disk lives for 23 years. It means: of 200 disks, one fails about every 1000 hours.
+
+**Recovery sites:**
+
+| | There is | Ready after | Cost |
+| --- | --- | --- | --- |
+| **Cold site** | Room, power, cooling | Days to weeks | Low |
+| **Warm site** | Plus devices, data not quite new | Hours to days | Medium |
+| **Hot site** | Everything runs along, data current | Minutes | High |
+| **Cloud** | Pay only when needed | Depends on preparation | Medium |
+
+**3-2-1:** three copies, two different kinds of storage, one in another place (and one that nobody can delete over the network).
+
+**Exercises:** in a **tabletop exercise**, everybody sits at a table and plays it through: "It is Monday, 9 o'clock, all is encrypted. What do you do? Who calls whom? Where is the phone list, if the server is dead?" In a **validation test**, you really switch over. **A backup that was never restored is only a hope.**
+
+## Worked example
+
+**Change: "Move the default route of the office to the new provider."**
+
+| Step | |
+| --- | --- |
+| Effect | All 180 people, up to 2 minutes without internet |
+| Risk | Medium. VPN to the partner depends on our public address! |
+| Preparation | Line tested with a laptop; new address told to the partner; DNS TTL lowered to 300 s two days before |
+| Window | Thursday, 20:00 to 21:00, announced |
+| Before | Backup; note `show ip route`, test list: web, mail, VPN, telephone |
+| Commands | `ip route 0.0.0.0 0.0.0.0 198.51.100.1`, `no ip route 0.0.0.0 0.0.0.0 203.0.113.1` |
+| Test | List from inside, and from outside with a mobile phone |
+| **Way back** | The two lines in reverse. **Decision at 20:30**, no discussion |
+| After | Save, plan and IPAM changed, monitoring adapted, old line cancelled only after two weeks |
+
+At 20:12 the telephone does not work: the new firewall blocks SIP. At 20:30 it is still not found. **Way back.** The next Thursday, with the right rule, it takes six minutes. This was **not** a failure: it was a good change.
+
+## Demo lab
+
+Your own small backup of configurations, with Git. In `learn/labs/networking`, with the routers of the OSPF lab.
+
+1. `sudo ./15-ospf/setup.sh`
+2. The place for the backups:
+
+   ```text
+   mkdir -p ~/config-backup && cd ~/config-backup && git init -q
+   cd - >/dev/null
+   ```
+
+3. A script `~/save-configs.sh`:
+
+   ```bash
+   #!/usr/bin/env bash
+   # Get the configuration of each router and store changes in Git
+   set -euo pipefail
+   labs=$HOME/learn/labs/networking
+   cd "$HOME/config-backup"
+   for r in r1 r2 r3; do
+     sudo "$labs/cli" "$r" -c 'show running-config' > "$r.cfg"
+   done
+   git add .
+   git diff --cached --stat
+   git commit -q -m "Backup $(date '+%F %H:%M')" || echo "No changes"
+   ```
+
+   It gets the configuration of three routers, adds them, shows a short list of the changes and stores them. If nothing has changed, `git commit` reports an error, and the script prints "No changes". (Adapt the path and the names of the routers.)
+4. Run it twice: `bash ~/save-configs.sh`. The second time: `No changes`.
+5. **Now be the colleague** who "only quickly" changes something: `sudo ./cli r2 -c 'configure terminal' -c 'router ospf' -c 'passive-interface default'`.
+6. Run the script again, then `cd ~/config-backup && git log -p -1`. Lines with `+` are new, with `-` gone. You see what, and when. (Who: from the log of the login server.)
+7. **Way back:** which command do you need? Do it, then run the script again.
+8. `sudo ./15-ospf/teardown.sh`
+
+## Exercises
+
+**Recall**
+
+1. What is the difference between a physical and a logical diagram?
+2. RPO and RTO: which one is about data?
+3. What stands in an MDF, and what in an IDF?
+
+**Apply**
+
+4. MTBF 5000 h, MTTR 5 h. Availability?
+5. The rack has 1900 W. Which UPS (VA, power factor 0.9), if it may be loaded at most 80 %?
+6. Write the way back for: "VLAN 30 added on the trunk Gi0/1" (`switchport trunk allowed vlan add 30`).
+
+**Troubleshoot**
+
+7. After a power failure, a switch has its configuration of last year. Why?
+8. A switch is always 15 degrees hotter than its neighbours. Air is free in front and behind. What do you check?
+9. The document says port 7, the cable is in port 9. Which one do you correct?
+
+**Design**
+
+10. The boss says: "We may lose at most one hour of data and must work again after four hours." Which backup and which site?
+11. Make a checklist for the last day of an old switch.
+12. A branch 600 km away has nobody who knows about technology. How do you prepare for a faulty configuration?
+
+<details>
+<summary>Solutions</summary>
+
+1. Devices, cables, places; networks, addresses, ways.
+2. RPO.
+3. MDF: lines of the provider, core. IDF: access switches of a floor.
+4. 5000 / 5005 = 99.9 %.
+5. 1900 / 0.8 = 2375 W; / 0.9 = 2639 VA, so the next size, 3000 VA.
+6. `switchport trunk allowed vlan remove 30`. Never `switchport trunk allowed vlan 30`: this would delete all others.
+7. The running configuration was never saved.
+8. Direction of the fans: it draws the hot air of the others (port-side intake or exhaust).
+9. First find out which one is wanted. Then make both equal, and ask how it happened.
+10. Copy at least every hour in another place, warm site with prepared devices or cloud, and an exercise that proves the four hours.
+11. No more traffic? Backup, delete configuration and keys, remove from monitoring, DNS, IPAM, RADIUS, contract; label; proof of disposal.
+12. Out-of-band over LTE with a console server, `reload in` or commit with confirmation, a prepared second device.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes, on paper. This happened on Friday at 16:45. Find at least **six** mistakes.
+
+> Ben wants to put a new VLAN on the core switch before the weekend. He has seen the command on the internet. He types `switchport trunk allowed vlan 77` on the trunk to floor 2. At once, floor 2 is dead. He was connected over floor 2 himself. He runs to the server room, but the key is with Tina, who has left. After an hour with a caretaker, he is at the console, but he does not know what the line looked like before. On Monday, he tells the others.
+
+<details>
+<summary>Solution</summary>
+
+1. Friday afternoon, no maintenance window, nobody was told.
+2. No plan, no test, no second person (`add` was missing).
+3. No backup and no note of the state before.
+4. No automatic way back (`reload in 10`).
+5. Access only in-band, over the very line that he changed.
+6. The key and nobody on call: no emergency plan.
+7. No information during the failure, no document.
+
+What the team learns from it: not "Ben is careless", but a process that would have stopped him.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? The last backup was at 8, the failure at 11. What describes the three hours of lost data?
++ RPO
+- RTO
+- MTBF
+! Recovery point: how far back do we fall?
+
+? How long a service may be down at most is the ... Type the abbreviation.
+~ rto
+! Recovery time objective.
+
+? A site with devices, but data must first be loaded. Which kind?
+- Cold
++ Warm
+- Hot
+! Ready in hours to days.
+
+? What is configuration drift?
+- A wrong time
++ The real configuration differs from the wanted one
+- A slow backup
+! Compare automatically, every night.
+
+? Which command on Cisco brings back the saved state, if you lock yourself out?
++ reload in 10, typed before the change
+- copy running-config startup-config
+- show archive
+! And `reload cancel` when all is well.
+
+? What is the biggest reason to replace a device at end of support?
+- It becomes slower
++ There are no more security updates
+- The colour changes
+! EOS comes after the end of sale.
+
+? The internal network is down, but you still reach the console server over LTE. What is this called?
+- In-band
++ Out-of-band
+- Split tunnel
+! The second way for the emergency.
+
+? Who comes together in a tabletop exercise?
++ All who play a role in an emergency, to play it through in words
+- Only the technicians, to change disks
+- The provider
+! Cheap, and it always finds gaps.
+
+? What is a demarcation point?
+- The centre of the network
++ The border between the responsibility of the provider and yours
+- The end of a VLAN
+! Usually in the MDF.
+
+? With what does each change plan end, if the test fails? Type the English word.
+~ rollback
+~ way back
+~ roll back
+! With exact commands, and a time for the decision.
+```
+
+## Common mistakes
+
+- **"We will document it later."**
+- **One big UPS and nobody has replaced the batteries for six years.** They live 3 to 5 years.
+- **Backup of data, but not of configurations.**
+- **Changes in a hurry,** because "it is only one line".
+- **Blaming.** Then the next one hides his mistake.
+
+## In production
+
+- **Infrastructure as code** makes much of this automatic: Git is the document, the pull request is the approval, `plan` is the test, the old version is the way back. See [automation](/networking/40-automation/).
+- **Post-mortem:** after each big failure: timeline, causes, what went well, tasks with names and dates.
+- **On-call:** rota, escalation, and alarms only for things that a person must do **now**.
+
+## Oral questions
+
+1. *How do you prepare a change on the core router?* Strong answer: effect, plan, test, way back with a time, approval, window, check, document. ([Change management](#change-management))
+2. *Explain RPO and RTO with an example.* Strong answer: data and time, backup interval, price. ([Recovery](#when-the-building-burns-recovery))
+3. *How do you notice that somebody has changed a configuration?* Strong answer: nightly copy, Git, difference, golden configuration, logs. ([Configurations](#configurations))
+4. *You take over a network without documents. What do you do first?* Strong answer: save configurations, LLDP and CDP, IPAM, diagrams, contracts, risks. ([Which documents?](#which-documents))
+5. *What do you look at when setting up a rack?* Strong answer: air direction, weight, two feeds, UPS load, labels. ([The rack](#the-rack))
+
+## Cheat sheet
+
+| Number | |
+| --- | --- |
+| 1 U | 4.45 cm |
+| Copper fixed | 90 m + 10 m |
+| UPS load | At most 80 % |
+| Temperature, humidity | 18 to 27 °C, 40 to 60 % |
+| Console | 9600 8N1 |
+| Availability | MTBF / (MTBF + MTTR) |
+| Backup | 3-2-1 |
+
+| Short | Long |
+| --- | --- |
+| MDF, IDF | Main room, floor room |
+| IPAM | Address management |
+| EOL, EOS | No longer sold, no longer supported |
+| SLA | What the provider promises |
+| CAB | Group that approves changes |
+
+## Primary sources
+
+- [NIST SP 800-34: contingency planning](https://csrc.nist.gov/pubs/sp/800/34/r1/upd1/final), [NIST SP 800-128: configuration management](https://csrc.nist.gov/pubs/sp/800/128/upd1/final)
+- [Cisco: configuration replace and rollback](https://www.cisco.com/c/en/us/td/docs/ios-xml/ios/config-mgmt/configuration/xe-16/config-mgmt-xe-16-book.html)
+- [NetBox documentation](https://netboxlabs.com/docs/netbox/), [Oxidized](https://github.com/ytti/oxidized)
+- [Google SRE book: post-mortem culture](https://sre.google/sre-book/postmortem-culture/)

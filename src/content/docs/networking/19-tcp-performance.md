@@ -213,7 +213,7 @@ Without load, it is 82 ms. In another run, it was above 400 ms. The missing time
 
 This is **bufferbloat**. You know it from home: "When somebody uploads photos, the video call stops."
 
-The remedy is a clever queue, for example **fq_codel** or **CAKE**. It gives each connection its own small queue (**fq**, fair queue), so that the ping does not wait behind the big transfer. And it throws away packets early if they wait too long (**codel**), so that TCP becomes slower in time. Linux uses fq_codel by default (`net.core.default_qdisc`). But it helps only **at the narrowest point**, normally the router to the provider. Setting it up comes in QoS and multicast.
+The remedy is a clever queue, for example **fq_codel** or **CAKE**. It gives each connection its own small queue (**fq**, fair queue), so that the ping does not wait behind the big transfer. And it throws away packets early if they wait too long (**codel**), so that TCP becomes slower in time. Linux uses fq_codel by default (`net.core.default_qdisc`). But it helps only **at the narrowest point**, normally the router to the provider. Setting it up comes in [QoS and multicast](/networking/39-qos-and-multicast/).
 
 A test that everybody can do: run `ping` and a speed test at the same time. More than about 50 ms extra is bad.
 

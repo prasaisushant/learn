@@ -161,7 +161,7 @@ In **peer-to-peer** networks, all are equal, and each one asks and answers. Two 
 
 ### The way of a web page
 
-You type `http://www.example.com` and press Enter. This is what happens, in short. You will understand every step in detail when you have read all pages, and the page One request, step by step then goes through it packet by packet.
+You type `http://www.example.com` and press Enter. This is what happens, in short. You will understand every step in detail when you have read all pages, and the page [One request, step by step](/networking/44-one-request/) then goes through it packet by packet.
 
 ```mermaid
 sequenceDiagram

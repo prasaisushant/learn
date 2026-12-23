@@ -96,3 +96,18 @@ Find the lowest layer that is broken, repair it, and then go up.
 | [Network defence](/networking/32-network-defence/) | Risk, scans, DDoS, IDS and IPS, segmentation, zero trust, SASE, laws |
 | [VPN and WireGuard](/networking/33-wireguard/) | Remote access, site-to-site, keys, AllowedIPs, silent faults |
 | [IPsec and OpenVPN](/networking/34-ipsec-and-openvpn/) | IKEv2, ESP, phases, traffic selectors, strongSwan, Cisco, OpenVPN |
+
+### Virtual networks, cloud and operations
+
+| Page | What it covers |
+| --- | --- |
+| [Tunnels and overlays](/networking/35-tunnels-and-overlays/) | GRE, VXLAN, EVPN, MPLS, SD-WAN, MTU in tunnels |
+| [Container networks](/networking/36-container-networking/) | Namespaces, veth, bridges, Docker networks, ports and names |
+| [Kubernetes networks](/networking/37-kubernetes-networking/) | Pods, Services, DNS, Ingress and Gateway, network policies |
+| [Cloud networks](/networking/38-cloud-networking/) | VPC, subnets, gateways, security groups, service models, connections to the company |
+| [QoS and multicast](/networking/39-qos-and-multicast/) | Queues, marking, shaping and policing, voice, IGMP, PIM |
+| [Automation](/networking/40-automation/) | APIs, JSON, YAML, SDN, Ansible, Terraform, Git, AI helpers |
+| [Network design](/networking/41-network-design/) | Topologies, tiers, spine and leaf, redundancy, planning an office |
+| [Network operations](/networking/42-network-operations/) | Documentation, racks, power, changes, life cycle, recovery |
+| [Troubleshooting](/networking/43-troubleshooting/) | The seven steps, tools on every system, symptom tables, a final lab with twelve faults |
+| [One request, packet by packet](/networking/44-one-request/) | Everything together: what happens when you open a website |

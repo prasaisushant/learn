@@ -60,7 +60,7 @@ This explains two strange observations: a router can answer your `ping` slowly a
 | **SSH** | `ssh admin@10.0.0.1`, port 22, encrypted | Daily work |
 | **Telnet** | Port 23, **not encrypted**: passwords are readable on the line | Never |
 | **Web page** | HTTPS | Small devices, wireless controllers |
-| **API** | NETCONF, RESTCONF: programs instead of people | Automation |
+| **API** | NETCONF, RESTCONF: programs instead of people | [Automation](/networking/40-automation/) |
 | **Controller, cloud** | One page for all devices. The devices fetch their configuration | Many devices |
 
 **In-band** means that you manage the device over the same network that it serves. If you break the network, you lock yourself out. **Out-of-band** means a separate way: a management port in an own network, or a **console server** with an own mobile line. Data centres always have out-of-band management. A **jump box** (bastion host) is a server that you must log in to first. Only it may reach the management addresses.
@@ -613,7 +613,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Configurations live in Git.** A program fetches them every night and shows differences. This is the best way to answer "What was changed?" See Automation.
+- **Configurations live in Git.** A program fetches them every night and shows differences. This is the best way to answer "What was changed?" See [Automation](/networking/40-automation/).
 - **Cloud managed devices** (Meraki, Aruba Central, UniFi) have no real command line. You configure a web page, and the devices ask it.
 - **Disaggregated switches:** hardware from one maker, system from another, for example **SONiC** or Cumulus Linux. They run Linux and FRR: exactly what you use in these labs.
 - **Containers and clouds** use FRR too, for example MetalLB and Calico in Kubernetes.

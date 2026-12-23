@@ -1,0 +1,478 @@
+---
+title: Kubernetes networking
+description: Pod addresses and CNI, Services and kube-proxy, cluster DNS, NodePort, LoadBalancer, Ingress and Gateway API, NetworkPolicy, and finding faults step by step.
+sidebar:
+  label: Kubernetes networking
+  order: 37
+---
+
+*Tested on Ubuntu 26.04.1 LTS with k3s v1.37.4 (Kubernetes 1.37), one node, Flannel and kube-proxy in iptables mode.*
+
+## Why this matters
+
+In Kubernetes, containers come and go all the time. Every new one has a new address. A shop with 40 services would have to update its address book every minute. Kubernetes has an answer: a **Service**, a fixed name and a fixed address in front of changing containers.
+
+If you ask people at work what is hard about Kubernetes, most say: "the network". But it consists only of parts from the last pages: namespaces, veth, bridges, VXLAN, DNAT and DNS. This page puts them together.
+
+## Objectives
+
+After this page you can:
+
+- explain how a pod gets its address, and how pods on different nodes talk to each other
+- explain what a Service really is
+- choose between ClusterIP, NodePort, LoadBalancer and Ingress or Gateway
+- write a NetworkPolicy
+- find a fault in the right order: pod, endpoints, Service, DNS, policy, Ingress
+
+## Prerequisites
+
+- [Virtual machines and container networking](/networking/36-container-networking/)
+- [Tunnels and overlay networks](/networking/35-tunnels-and-overlays/)
+- [Load balancing](/networking/29-load-balancing/)
+
+## Mental model
+
+A **company with a telephone switchboard**.
+
+- The **pods** are employees. They change often, and each new one gets a new extension number.
+- The **Service** is the number of the department: "Sales: 100". Whoever dials it reaches one of the people who are there **today**.
+- The **endpoints** are the list of who is on duty in Sales today.
+- **DNS** is the telephone book: "Sales = 100".
+- The **Ingress** or **Gateway** is the reception: visitors from the street are led to the right department.
+
+```mermaid
+flowchart LR
+  client["Pod client<br/>10.42.0.9"] -->|"1: web = ?"| dns["CoreDNS<br/>10.43.0.10"]
+  client -->|"2: to 10.43.192.154:80"| svc["Service web<br/>(only a rule)"]
+  svc -->|"DNAT"| p1["Pod web<br/>10.42.0.7:8080"]
+  svc -->|"DNAT"| p2["Pod web<br/>10.42.0.8:8080"]
+```
+
+## In depth
+
+### Install a small cluster
+
+For practice, **k3s** is enough: a complete Kubernetes in one program.
+
+```text
+curl -sfL https://get.k3s.io | sudo sh -
+sudo k3s kubectl get nodes
+```
+
+The first line loads the installation script and runs it as root. Look at such scripts before you use them. The second one must show your computer with `Ready`, after a minute. Remove everything later: `sudo /usr/local/bin/k3s-uninstall.sh`.
+
+`kubectl` is the command line. In the examples, we write only `kubectl`; with k3s, type `sudo k3s kubectl`. `-n shop` = in the namespace `shop`. (**A Kubernetes namespace is only a folder for names. It is not a network namespace, and it separates nothing in the network.**)
+
+### The three networks
+
+| Network | In k3s | Who has an address there |
+| --- | --- | --- |
+| **Node network** | yours, here 10.0.2.0/24 | The machines |
+| **Pod network** | 10.42.0.0/16, each node gets a /24 | The pods |
+| **Service network** | 10.43.0.0/16 | The Services. **Exists on no cable and no interface** |
+
+They must not overlap, neither with each other nor with your company.
+
+### Rule 1: every pod has an own address
+
+A **pod** is the smallest unit: one or more containers that share **one** network namespace. They reach each other through `localhost` and cannot both use the same port.
+
+The basic rule of Kubernetes: **every pod can reach every other pod directly, without NAT**, no matter on which node.
+
+```console
+$ kubectl -n shop get pods -o wide
+NAME                   READY   STATUS    RESTARTS   AGE   IP          NODE   NOMINATED NODE   READINESS GATES
+client                 1/1     Running   0          34s   10.42.0.9   lab    <none>           <none>
+web-56f56c6cc9-2qm8l   1/1     Running   0          57s   10.42.0.8   lab    <none>           <none>
+web-56f56c6cc9-6mhlg   1/1     Running   0          62s   10.42.0.7   lab    <none>           <none>
+```
+
+`-o wide` = more columns. Name; **READY** ready containers of all; state; restarts; age; **address of the pod**; node. (The last two are for special cases.)
+
+Inside:
+
+```console
+$ kubectl -n shop exec client -- ip addr show eth0
+2: eth0@if27: <BROADCAST,MULTICAST,UP,LOWER_UP,M-DOWN> mtu 1450 qdisc noqueue qlen 1000
+    link/ether 22:6b:24:6f:c7:c9 brd ff:ff:ff:ff:ff:ff
+    inet 10.42.0.9/24 brd 10.42.0.255 scope global eth0
+$ kubectl -n shop exec client -- ip route
+default via 10.42.0.1 dev eth0
+10.42.0.0/24 dev eth0 scope link  src 10.42.0.9
+10.42.0.0/16 via 10.42.0.1 dev eth0
+```
+
+`exec client -- COMMAND` runs a command in the pod. You know everything here: a veth (`eth0@if27`), its other end sits on the host in the bridge `cni0` with 10.42.0.1. And the MTU of **1450** tells you: there is VXLAN.
+
+### CNI: who lays the cables?
+
+Kubernetes itself does not lay cables. It calls a plugin, over the interface **CNI** (container network interface): "here is a new pod, give it a network". Well-known ones:
+
+| Plugin | How it connects the nodes |
+| --- | --- |
+| **Flannel** (in k3s) | VXLAN, simple |
+| **Calico** | BGP without a tunnel, or IPIP/VXLAN. Strong policies |
+| **Cilium** | eBPF: programs directly in the kernel. Can replace kube-proxy, sees layer 7 |
+| Clouds | Pods get real addresses of the VPC (AWS VPC CNI) |
+
+With Flannel, on each node:
+
+```console
+$ ip -d link show flannel.1
+14: flannel.1: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1450 ...
+    vxlan id 1 local 10.0.2.15 dev enp0s2 srcport 0 0 dstport 8472 ... nolearning ...
+```
+
+(Shortened.) VNI 1, own address, UDP port **8472** (not 4789!), and it does not learn by itself, because Flannel writes the entries. **If UDP 8472 is blocked between the nodes, pods on the same node reach each other, and pods on different nodes do not.** This is a classic.
+
+If the plugin is missing or broken, new pods hang in `ContainerCreating`, and the node is `NotReady`. `kubectl describe pod NAME` shows the reason at the bottom under Events.
+
+### Service: a rule, not a device
+
+```yaml
+apiVersion: v1
+kind: Service
+metadata:
+  name: web
+  namespace: shop
+spec:
+  type: NodePort
+  selector: { app: web }
+  ports:
+    - port: 80
+      targetPort: 8080
+      nodePort: 30080
+```
+
+| Line | Meaning |
+| --- | --- |
+| `selector` | **All pods with this label** belong to it. This is the only connection |
+| `port` | Port of the Service |
+| `targetPort` | Port **in the container** |
+| `nodePort` | Port on every node (30000 to 32767) |
+
+```console
+$ kubectl -n shop get service web
+NAME   TYPE       CLUSTER-IP      EXTERNAL-IP   PORT(S)        AGE
+web    NodePort   10.43.192.154   <none>        80:30080/TCP   5m9s
+$ kubectl -n shop get endpointslices
+NAME        ADDRESSTYPE   PORTS   ENDPOINTS             AGE
+web-p5rmh   IPv4          8080    10.42.0.7,10.42.0.8   5m13s
+```
+
+CLUSTER-IP is the fixed address. PORT(S): port of the Service, then port on the node. **EndpointSlice** is the list of who is on duty: only pods with a fitting label **and** a successful **readiness probe** stand here.
+
+You cannot find 10.43.192.154 on any interface. **kube-proxy** writes rules on every node:
+
+```text
+chain KUBE-SVC-E3PXEPMWAWIUT6ZV {
+    meta random & 2147483647 < 1073741824 counter packets 5 bytes 300 jump KUBE-SEP-UM3A2LXHYVPZKJBR
+    ...
+chain KUBE-SEP-UM3A2LXHYVPZKJBR {
+    ip protocol tcp  meta l4proto tcp counter packets 5 bytes 300 dnat to 10.42.0.7:8080
+chain KUBE-SEP-MYWAFWTBFL5RI6BK {
+    ip protocol tcp  meta l4proto tcp counter packets 1 bytes 60 dnat to 10.42.0.8:8080
+```
+
+(Shortened, from `nft list table ip nat`.) `SVC` = one Service: throw a coin (random number below one half), then to one of the `SEP` (service endpoint). There: **DNAT** to the pod. That is a Service. No program stands in the way, only the kernel.
+
+Therefore:
+
+- **It is a layer 4 balancer.** With HTTP/2 and gRPC, everything stays at one pod.
+- The distribution is random and not in turn. In our test, five of six requests went to the same pod.
+- **`ping` to a Service is not a useful test:** the rules exist only for its ports.
+
+Other modes: IPVS (being phased out), nftables (the modern successor), or eBPF without kube-proxy.
+
+### Kinds of Services
+
+| Type | Reachable | Use |
+| --- | --- | --- |
+| **ClusterIP** (default) | Only in the cluster | Between services |
+| **NodePort** | On **every** node, high port | Tests, behind an own balancer |
+| **LoadBalancer** | An address from outside | The cloud creates one. At home: MetalLB, or the one built into k3s |
+| **ExternalName** | A CNAME to outside | |
+| **Headless** (`clusterIP: None`) | DNS gives **all** pod addresses, no balancing | Databases, where each one is different |
+
+`externalTrafficPolicy: Local`: a node gives requests only to its own pods. Advantage: the application sees the real address of the client. With `Cluster` (default), it often sees the address of a node.
+
+### DNS
+
+```console
+$ kubectl -n shop exec client -- cat /etc/resolv.conf
+search shop.svc.cluster.local svc.cluster.local cluster.local
+nameserver 10.43.0.10
+options ndots:5
+$ kubectl -n shop exec client -- nslookup web.shop.svc.cluster.local
+Server:		10.43.0.10
+Address:	10.43.0.10:53
+
+Name:	web.shop.svc.cluster.local
+Address: 10.43.192.154
+```
+
+The server is **CoreDNS**, itself pods behind a Service. The full name: `SERVICE.NAMESPACE.svc.cluster.local`. Thanks to `search`, this is enough: `web` in the same namespace, `web.shop` from another one.
+
+**`ndots:5`** means: a name with fewer than five dots is first tried with all `search` endings. `api.example.com` has two dots, so three useless questions are asked before the right one. With much traffic, this overloads CoreDNS. A dot at the end (`api.example.com.`) avoids it.
+
+### From outside: Ingress and Gateway API
+
+An own LoadBalancer for each of 40 services is expensive. So: **one** entrance on layer 7 that decides by host name and path.
+
+- **Ingress:** the older, simple object. It needs an **ingress controller** (Traefik, HAProxy; the well-known ingress-nginx was retired in 2026). Without a controller, an Ingress object does nothing.
+- **Gateway API:** the successor, with separate objects: `GatewayClass` (what kind), `Gateway` (the entrance with port and certificate, belongs to the platform team) and `HTTPRoute` (host and path, belongs to the application team).
+
+```yaml
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata: { name: shop, namespace: shop }
+spec:
+  parentRefs: [{ name: main-gateway, namespace: infra }]
+  hostnames: ["www.shop.example"]
+  rules:
+    - matches: [{ path: { type: PathPrefix, value: / } }]
+      backendRefs: [{ name: web, port: 80 }]
+```
+
+"At the gateway `main-gateway`, send requests for this host and path to the Service `web`."
+
+The whole way from outside: DNS, load balancer, node, gateway pod, pod of the application. (Good controllers go directly to the pods, without the rule of the Service.)
+
+### NetworkPolicy: the firewall between pods
+
+By default, **everybody may talk to everybody**, over all namespaces. A NetworkPolicy changes this:
+
+```yaml
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: web-from-client, namespace: shop }
+spec:
+  podSelector:
+    matchLabels: { app: web }
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchLabels: { app: client }
+      ports: [{ protocol: TCP, port: 8080 }]
+```
+
+"To the pods `app: web`, only pods `app: client` may come, on TCP 8080."
+
+Four rules to understand them:
+
+1. As soon as **one** policy selects a pod for one direction, everything in this direction is forbidden that is not allowed by **some** policy.
+2. There are only permissions, no order and no "deny".
+3. They are **stateful**: answers are free.
+4. `port` is the port of the **pod** (8080), not of the Service (80), because the DNAT comes before.
+
+**Egress and DNS:** if you forbid the way out, you forbid the questions to CoreDNS too. Then nothing works, and the message is `bad address 'web'`. So: always allow port 53 to `kube-system` (see `policy.yaml` in the lab).
+
+The plugin must support policies. Flannel alone does not, but k3s brings its own controller for it.
+
+### Find the fault: from inside to outside
+
+| Step | Question | Command |
+| --- | --- | --- |
+| 1 | Is the pod running and **ready**? | `kubectl get pods`, `describe pod`, `logs` |
+| 2 | Does it answer directly? | `kubectl exec client -- wget -qO- http://10.42.0.7:8080` |
+| 3 | **Are there endpoints?** | `kubectl get endpointslices` |
+| 4 | Does the Service answer by address? | `wget http://10.43.192.154` |
+| 5 | Does the name work? | `nslookup web` |
+| 6 | Is there a policy? | `kubectl get networkpolicies` |
+| 7 | From outside: gateway, Ingress, load balancer | `kubectl describe`, logs of the controller |
+
+**Step 3 finds most faults.** Empty list: the label does not fit the selector, or no pod is ready. Wrong port in the list: `targetPort`.
+
+If tools are missing in the image: `kubectl debug -it POD --image=busybox --target=CONTAINER` puts a helper into the same network. `kubectl port-forward service/web 8000:80` lays a tunnel to your computer, for a test without Ingress.
+
+## Worked example
+
+**Problem:** "The shop answers sometimes in 5 ms and sometimes in 5 seconds."
+
+1. Pods are ready, few restarts, little load. Endpoints complete.
+2. Direct test of each pod by address, 50 times: always 5 ms. So the application is fine.
+3. By name: about each tenth request takes 5 seconds. **5 seconds is the time limit of a DNS question.** So a DNS packet gets lost.
+4. `kubectl -n kube-system get pods -o wide`: two CoreDNS pods, on node A and node C. From node B, one of them does not answer.
+5. Node C is new. Between B and C, UDP 8472 is not open in the security group: no VXLAN. Everything that is sent from B to a pod on C disappears.
+6. Open the port. **Remember:** "sometimes" in Kubernetes often means "it depends on the node".
+
+## Demo lab
+
+Install k3s as above. Then in `learn/labs/networking`; put `alias k='sudo k3s kubectl -n shop'` into your shell.
+
+1. `sudo ./37-kubernetes-networking/setup.sh`, and read `shop.yaml`.
+2. `k get pods -o wide`, `k get service web`, `k get endpointslices`.
+3. Several times: `k exec client -- wget -qO- http://web`. Which pod answers?
+4. `curl http://127.0.0.1:30080/`: from outside, over the NodePort.
+5. `k exec client -- ip addr show eth0`, then on the host `ip link | grep ^27:` (your number after `@if`).
+6. **A pod dies:** in a second terminal, `k get endpointslices -w` (watch). Then `k delete pod -l app=web --wait=false`. The addresses change, the Service stays.
+7. `sudo nft list table ip nat | grep 8080`: the DNAT rules.
+8. **Policies:** `k apply -f 37-kubernetes-networking/policy.yaml`. The client still works. A foreign pod does not: `k run foreign --image=busybox:stable --restart=Never -- sleep 999`, wait, then `k exec foreign -- wget -T 3 -qO- http://web`.
+9. `sudo ./37-kubernetes-networking/teardown.sh`
+
+## Exercises
+
+**Recall**
+
+1. What are the three networks in a cluster?
+2. What do the containers of one pod share?
+3. Where does the address of a Service exist?
+
+**Apply**
+
+4. What is the full DNS name of the Service `db` in the namespace `prod`?
+5. Write a policy in words: `db` accepts only `api` on 5432. Which pod is selected, which direction, which port?
+6. Which type of Service: (a) database only for the application, (b) shop on AWS for the world, (c) quick test from your laptop?
+
+**Troubleshoot**
+
+7. `get endpointslices` shows no endpoints, but two pods are `Running`, `READY 0/1`. Why?
+8. Pods on one node reach each other, but not those on another node. What do you check?
+9. After "deny all" with egress, the application reports `bad address`. What is missing?
+
+**Design**
+
+10. 30 web services with own host names, one public address. How?
+11. Your company uses 10.42.0.0/16. What must you do before the installation of k3s?
+12. A gRPC service has three pods, but only one works. Why, and what are two ways out?
+
+<details>
+<summary>Solutions</summary>
+
+1. Nodes, pods, Services.
+2. The network namespace: address, ports, `localhost`.
+3. Only in rules on every node, on no interface.
+4. `db.prod.svc.cluster.local`
+5. Pod selector `app: db`, Ingress, from `app: api`, TCP 5432.
+6. ClusterIP; LoadBalancer (behind it a gateway); port-forward or NodePort.
+7. The readiness probe fails. Only ready pods are on the list.
+8. The connection between the nodes: UDP 8472 (or the port of your plugin), and MTU.
+9. A permission for DNS: UDP and TCP 53 to kube-system.
+10. One LoadBalancer, a gateway or ingress controller, one route per host name.
+11. Choose other ranges: `--cluster-cidr` and `--service-cidr`. Later it is very hard to change.
+12. One long HTTP/2 connection, balanced at layer 4. Headless Service with balancing in the client, or a proxy with layer 7 (service mesh, gateway).
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 20 minutes for all three. After `setup.sh`, one after the other: `sudo ./37-kubernetes-networking/break.sh 1`, then `2`, then `3`. The test is always `k exec client -- wget -T 3 -qO- http://web`. Repair with `k edit service web` or `k apply`.
+
+**What the users report:** "The shop does not answer." Three times, three causes.
+
+<details>
+<summary>Solution</summary>
+
+1. `k get endpointslices`: ENDPOINTS `<unset>`. `k describe service web`: `Selector: app=webshop`. `k get pods --show-labels`: `app=web`. Correct the selector.
+2. `Connection refused`. The endpoints are there, but with port **80**: `10.42.0.7:80`. The container listens on 8080. Correct `targetPort: 8080`.
+3. `wget: bad address 'web'`. The name is not resolved, but by address (`k get service web`) it works: so it is DNS. `k get networkpolicies`: `deny-all` with egress, and no permission for DNS. `k apply -f 37-kubernetes-networking/policy.yaml` brings `allow-dns` back.
+
+For 1 and 2, `k apply -f 37-kubernetes-networking/shop.yaml` also restores the original.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? What connects a Service with its pods?
+- The name of the pods
++ The labels, through the selector
+- The IP addresses in the YAML
+! If they do not fit, the list of endpoints is empty.
+
+? Can you find the cluster IP of a Service on an interface of the node?
++ No, with iptables it exists only in rules
+- Yes, on cni0
+- Yes, on flannel.1
+! kube-proxy writes DNAT rules.
+
+? A pod is Running, but not ready. Does it get requests from the Service?
+- Yes
++ No
+- Only every second one
+! Only ready pods are in the EndpointSlice.
+
+? Which part lays the network for new pods? Type the abbreviation.
+~ cni
+! Flannel, Calico, Cilium.
+
+? Service port 80, container listens on 8080. Which line is right?
+- port: 8080, targetPort: 80
++ port: 80, targetPort: 8080
+- nodePort: 8080
+! targetPort is the port in the container.
+
+? What is allowed between pods if no NetworkPolicy exists?
++ Everything
+- Nothing
+- Only within the namespace
+! The first policy that selects a pod changes that.
+
+? Type the full name of the Service `api` in the namespace `test`.
+~ api.test.svc.cluster.local
+~ api.test.svc.cluster.local.
+! From the same namespace, `api` is enough.
+
+? A policy forbids all egress. What do people usually forget?
+- ICMP
++ DNS on port 53
+- SSH
+! Then names no longer work.
+
+? Which type of Service opens a port from 30000 to 32767 on every node? Type it.
+~ nodeport
+! LoadBalancer usually builds on it.
+
+? You have written an Ingress object, but nothing happens. What is probably missing?
++ An ingress controller
+- A NodePort
+- A label at the node
+! The object is only a wish, somebody must fulfil it.
+```
+
+## Common mistakes
+
+- **Searching in the network when the pod is not ready.** Start with `get pods`.
+- **Confusing `port` and `targetPort`.**
+- **Using pod addresses in configuration files.**
+- **Forgetting that a namespace does not separate the network.**
+- **Policy with the port of the Service** instead of the pod.
+- **Testing with `ping`.** Take `wget`, `curl` or `nc`.
+
+## In production
+
+- **Source ranges:** plan the pod network like any other: 110 pods per node, so a /24 for each node. In clouds with real addresses, subnets run out quickly.
+- **Service mesh** (Istio, Linkerd): mTLS between all pods, retries, layer 7 rules.
+- **Zones:** traffic between zones costs money. `trafficDistribution: PreferClose` prefers near pods.
+- **Observability:** Hubble (Cilium) shows which pod talks to which and what was refused by a policy.
+- **Conntrack table of the nodes:** many short connections and DNS fill it. NodeLocal DNSCache helps.
+
+## Oral questions
+
+1. *A pod calls `http://web`. What happens, step by step?* Strong answer: DNS with search, cluster IP, DNAT on the own node, veth and bridge or VXLAN, the way back. ([Service](#service-a-rule-not-a-device))
+2. *A Service does not answer. How do you proceed?* Strong answer: pod, direct, endpoints, address, name, policy. ([Find the fault](#find-the-fault-from-inside-to-outside))
+3. *ClusterIP, NodePort, LoadBalancer, Ingress: how do they build on each other?* Strong answer: layers, costs, layer 4 or 7. ([Kinds of Services](#kinds-of-services))
+4. *How do NetworkPolicies work?* Strong answer: selection, only permissions, stateful, pod port, DNS, plugin. ([NetworkPolicy](#networkpolicy-the-firewall-between-pods))
+5. *How do two pods on different nodes talk?* Strong answer: CNI, address range per node, VXLAN or BGP, MTU, port 8472. ([CNI](#cni-who-lays-the-cables))
+
+## Cheat sheet
+
+| Command | Meaning |
+| --- | --- |
+| `kubectl get pods -o wide` | Addresses and nodes |
+| `kubectl get endpointslices` | Who is on duty? |
+| `kubectl describe service NAME` | Selector, ports, endpoints |
+| `kubectl exec POD -- COMMAND` | Test from inside |
+| `kubectl debug -it POD --image=busybox` | Helper with tools |
+| `kubectl port-forward service/NAME 8000:80` | Tunnel to you |
+| `kubectl get networkpolicies -A` | All policies |
+| `kubectl -n kube-system logs -l k8s-app=kube-dns` | Log of CoreDNS |
+
+## Primary sources
+
+- [Kubernetes: Services](https://kubernetes.io/docs/concepts/services-networking/service/), [DNS](https://kubernetes.io/docs/concepts/services-networking/dns-pod-service/), [network policies](https://kubernetes.io/docs/concepts/services-networking/network-policies/)
+- [Debug Services](https://kubernetes.io/docs/tasks/debug/debug-application/debug-service/), [Gateway API](https://gateway-api.sigs.k8s.io/)
+- [k3s: networking](https://docs.k3s.io/networking), [Flannel](https://github.com/flannel-io/flannel)

@@ -1,0 +1,461 @@
+---
+title: Virtual machines and container networking
+description: Hypervisors, virtual switches, bridge, NAT and macvlan modes, how Docker networks work inside, published ports, DNS, and finding faults with nsenter.
+sidebar:
+  label: Containers and VMs
+  order: 36
+---
+
+*Tested on Ubuntu 26.04.1 LTS with Docker 29.1.3.*
+
+## Why this matters
+
+`docker run -p 8080:80 nginx`, and the web server is there. It looks like magic until it does not work: the container cannot reach the database, the name is not found, or worse: the database is suddenly open to the whole internet, although the firewall `ufw` says "deny".
+
+There is no magic in it. A container network consists of four things that you know from this module: a **network namespace**, a **virtual cable**, a **bridge** and **NAT**. On this page you build it by hand, and after that, Docker has no secrets.
+
+## Objectives
+
+After this page you can:
+
+- compare a virtual machine and a container
+- explain the network modes of hypervisors: bridged, NAT, host-only
+- build a container network by hand
+- explain the networks of Docker, published ports and the built-in DNS
+- find faults in container networks
+
+## Prerequisites
+
+- [Network devices](/networking/10-network-devices/): the bridge
+- [NAT](/networking/23-nat/)
+- [Firewalls](/networking/30-firewalls-and-acls/)
+
+## Mental model
+
+- A **virtual machine** is a **house on a rented plot**: own foundation, own pipes, own kernel. Complete, but heavy.
+- A **container** is a **flat** in a house: own door, own bell, own letter box, but the foundation and the pipes (the kernel) are shared.
+
+The network of a flat: a cable from the flat to a **switch in the cellar** (bridge), and at the street door one common address (NAT). If a flat wants to get visitors, the caretaker must have a note: "Who rings at 8080 wants to go to flat 2" (published port).
+
+```mermaid
+flowchart LR
+  client["client<br/>203.0.113.10"] --- eth0
+  subgraph host["host"]
+    eth0["eth0<br/>203.0.113.50<br/>NAT: 8080 to .2:80"] --- br["bridge<br/>172.18.0.1"]
+    br ---|"veth"| app["app<br/>172.18.0.2"]
+    br ---|"veth"| db["db<br/>172.18.0.3"]
+  end
+```
+
+## In depth
+
+### Virtual machine or container
+
+| | Virtual machine | Container |
+| --- | --- | --- |
+| Has its own | **Kernel**, whole operating system | Only files, processes and **network** |
+| Separated by | **Hypervisor** | Functions of the Linux kernel: namespaces, cgroups |
+| Starts in | A minute | Under a second |
+| Size | Gigabytes | Megabytes |
+| Separation | Strong | Weaker |
+
+**Hypervisor type 1** runs directly on the hardware: VMware ESXi, Hyper-V, Xen, KVM. **Type 2** is a program on a normal system: VirtualBox, VMware Workstation. The computer is the **host**, the virtual one the **guest**.
+
+**NFV** (network functions virtualization): routers, firewalls and load balancers as virtual machines or containers instead of boxes.
+
+### Networks of virtual machines
+
+A **virtual switch** connects the guests and the real network card (called **uplink**).
+
+| Mode | The guest | Reachable from outside |
+| --- | --- | --- |
+| **Bridged** | Gets an address in the real network, like a real computer | Yes |
+| **NAT** | Private address, goes out through the host | Only with port forwarding |
+| **Host-only** | Talks only with the host and other guests | No |
+
+If guests are in different VLANs, the cable from the switch to the host is a **trunk**, and the virtual switch sets the tag (in VMware: port group with VLAN ID). The usual fault: "the VM has no network", and the VLAN is missing in the trunk of the real switch.
+
+The physical switch sees **many MAC addresses at one port**. Port security with `maximum 1` closes it.
+
+### Build a container network by hand
+
+The parts, and what the lab `36` does:
+
+**1. A network namespace.** An own copy of everything in the network: interfaces, routes, firewall, ports. That is why two containers can both use port 80. (All "nodes" in the labs of this module are such namespaces.)
+
+```console
+$ sudo ip netns add app
+```
+
+**2. A virtual cable** (`veth`), always two ends. What goes in at one end comes out at the other. One end goes into the container:
+
+```console
+$ sudo ip link add eth0 netns app type veth peer name veth-app
+```
+
+**3. A bridge** as the switch for all containers of the host, with an address that is their gateway:
+
+```console
+$ sudo ip link add cni0 type bridge
+$ sudo ip addr add 172.18.0.1/16 dev cni0
+$ sudo ip link set veth-app master cni0 up
+```
+
+**4. NAT for the way out,** because nobody outside knows 172.18.0.0/16. **5. Destination NAT for the way in** (published port):
+
+```text
+iifname != "cni0" tcp dport 8080 dnat to 172.18.0.2:80
+ip saddr 172.18.0.0/16 oifname != "cni0" masquerade
+```
+
+And `ip_forward` on the host. **That is all.** The bridge with its cables:
+
+```console
+$ bridge link
+7: veth-app@eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master cni0 state forwarding priority 32 cost 2
+8: veth-db@eth0: <BROADCAST,MULTICAST,UP,LOWER_UP> mtu 1500 master cni0 state forwarding priority 32 cost 2
+```
+
+Number and name, other end after `@`, flags, MTU, member of bridge `cni0`, state and values of spanning tree. In the table of NAT you see a visitor from outside:
+
+```console
+tcp      6 117 TIME_WAIT src=203.0.113.10 dst=203.0.113.50 sport=41150 dport=8080 src=172.18.0.2 dst=203.0.113.10 sport=80 dport=41150 [ASSURED] mark=0 use=1
+```
+
+He asked 203.0.113.50:8080, and 172.18.0.2:80 answers.
+
+### The networks of Docker
+
+```console
+$ docker network ls
+NETWORK ID     NAME      DRIVER    SCOPE
+e97f6e7f0a98   bridge    bridge    local
+3c6103a4b0a7   host      host      local
+9fc627571fe2   none      null      local
+```
+
+Number, name, kind, range (`local` = only this host). These three always exist.
+
+| Driver | Meaning | Use |
+| --- | --- | --- |
+| **bridge** | As above | The normal case |
+| **host** | **No** own network, uses that of the host. No `-p` needed or possible | Speed, monitoring |
+| **none** | Only `lo` | Jobs without a network |
+| **macvlan**, **ipvlan** | The container gets an address in the real network | Old programs that must be "real" |
+| **overlay** | VXLAN over several hosts (Swarm) | Cluster |
+
+### Always make your own network
+
+```console
+$ docker network create shop
+$ docker run -d --name web --network shop -p 8080:80 nginx:alpine
+$ docker run -d --name db --network shop busybox:stable sleep 9999
+$ docker run -d --name old busybox:stable sleep 9999
+```
+
+`old` has no `--network`, so it is in the default network called `bridge`. The difference:
+
+```console
+$ docker exec db nslookup web
+Server:		127.0.0.11
+Address:	127.0.0.11:53
+
+Non-authoritative answer:
+Name:	web
+Address: 172.18.0.2
+$ docker exec old nslookup web
+Server:		10.0.2.3
+Address:	10.0.2.3:53
+
+** server can't find web: NXDOMAIN
+```
+
+(Shortened.) In an **own** network, Docker has a small DNS server at **127.0.0.11** that knows the containers **by name**. In the default network it does not exist. So: one own network for each application, and use **names**, never addresses, because these change at every start.
+
+Containers in different networks cannot reach each other. That is a simple segmentation: `web` in `front` and `back`, `db` only in `back`.
+
+```console
+$ docker network connect back web
+$ docker network inspect shop
+```
+
+`connect` plugs a second cable into a running container. `inspect` shows subnet, gateway and members. Docker Compose makes an own network for each project automatically.
+
+### Published ports, and the trap
+
+```console
+$ docker ps --format 'table {{.Names}}\t{{.Ports}}'
+NAMES     PORTS
+priv      127.0.0.1:8081->80/tcp
+old
+db
+web       0.0.0.0:8080->80/tcp, [::]:8080->80/tcp
+```
+
+| Option | Reachable from |
+| --- | --- |
+| Nothing | Only from the same Docker network (and the host) |
+| **`-p 8080:80`** | **Everywhere**: `0.0.0.0` and `[::]` = all addresses of the host |
+| **`-p 127.0.0.1:8080:80`** | Only from the host itself |
+| `-p 8080:80/udp` | UDP |
+| `-P` | All ports of the image, random numbers |
+
+**Left the host, right the container.** `EXPOSE` in a Dockerfile opens nothing, it is only a note.
+
+**The trap: published ports go past ufw.** Docker writes a DNAT rule. It works **before** the filter, and the packet is then not for the host any more (`input`), but is passed on (`forward`). ufw protects mainly `input`. The rules of Docker:
+
+```console
+$ sudo iptables -S DOCKER
+-N DOCKER
+-A DOCKER -d 172.17.0.3/32 ! -i docker0 -o docker0 -p tcp -m tcp --dport 80 -j ACCEPT
+-A DOCKER -d 172.18.0.2/32 ! -i br-69844836ea2f -o br-69844836ea2f -p tcp -m tcp --dport 80 -j ACCEPT
+-A DOCKER ! -i docker0 -o docker0 -j DROP
+-A DOCKER ! -i br-69844836ea2f -o br-69844836ea2f -j DROP
+```
+
+`-d` destination, `! -i` not in through this bridge, `-o` out through this bridge, `-j` what happens. The first two lines: published ports are allowed from everywhere. The last two: everything else from outside into the containers is dropped.
+
+What to do:
+
+1. **Do not publish** what nobody outside needs. A database never needs `-p`: `web` reaches it in the Docker network.
+2. If only you need it: `127.0.0.1:`.
+3. Own rules belong in the chain **`DOCKER-USER`**, which comes before those of Docker: `sudo iptables -I DOCKER-USER -i eth0 ! -s 198.51.100.0/24 -j DROP`.
+
+### Inside the container
+
+```console
+$ docker exec db ip addr
+2: eth0@if11: <BROADCAST,MULTICAST,UP,LOWER_UP,M-DOWN> mtu 1500 qdisc noqueue
+    link/ether 2a:d9:b8:0b:3a:ce brd ff:ff:ff:ff:ff:ff
+    inet 172.18.0.3/16 brd 172.18.255.255 scope global eth0
+$ docker exec db ip route
+default via 172.18.0.1 dev eth0
+172.18.0.0/16 dev eth0 scope link  src 172.18.0.3
+```
+
+`eth0@if11`: the other end of the cable is interface number **11 on the host**. So you find the right `veth`: `ip link | grep ^11:`.
+
+**`localhost` in a container is the container itself.** A program that looks for its database at `localhost:5432` finds nothing. Use the name of the other container. For a service on the host: `--add-host=host.docker.internal:host-gateway`, then `host.docker.internal`.
+
+And the other way round: a program that listens on `127.0.0.1` **inside** the container cannot be reached by `-p`. It must listen on `0.0.0.0`. This is the most frequent fault of all.
+
+### Look inside without tools
+
+Many images have neither `ip` nor `curl`. Then go in **with the tools of the host**:
+
+```console
+$ pid=$(docker inspect -f '{{.State.Pid}}' web)
+$ sudo nsenter -t $pid -n ss -tlnp
+$ sudo nsenter -t $pid -n tcpdump -ni eth0
+```
+
+`docker inspect -f` prints one value, here the process number on the host. `nsenter -t PID -n`: go into the **n**etwork namespace of this process, and run the command there. Files and programs remain those of the host. Alternative: `docker run --rm -it --network container:web nicolaka/netshoot`, a container full of tools in the same network.
+
+### Fault finding, from inside to outside
+
+1. **Is the program listening, and where?** `nsenter ... ss -tln`: `0.0.0.0:80` good, `127.0.0.1:80` bad.
+2. **From the host to the container address:** `curl http://172.18.0.2/`.
+3. **The published port on the host:** `curl http://127.0.0.1:8080/`. `docker ps` shows the mapping.
+4. **From outside:** if only this fails: firewall of the host or cloud (security group).
+5. **From inside to outside:** `ping 1.1.1.1`, then a name. Address yes, name no: DNS.
+6. **Overlapping networks:** Docker takes 172.17.0.0/16, 172.18.0.0/16 and so on. If the company VPN uses the same, the host sends the packets into the bridge. Change `default-address-pools` in `/etc/docker/daemon.json`.
+7. **MTU:** the host is in a VPN or an overlay with 1450, Docker uses 1500: small works, big hangs. `docker network create -o com.docker.network.driver.mtu=1450 shop`.
+
+## Worked example
+
+**Problem:** "Since the move to the new server, the shop container finds the database no longer. `Connection refused` at 127.0.0.1:5432."
+
+1. The message says it all: the program asks **itself** (`127.0.0.1` in the container).
+2. Why did it work before? `docker inspect shop -f '{{.HostConfig.NetworkMode}}'` on the old server: `host`. There, `localhost` was the host, and the database ran there.
+3. On the new server: `shop_default`, an own network. The better way, but the address is wrong.
+4. The setting is `DB_HOST=127.0.0.1`. Change to `DB_HOST=db`, the name of the database container.
+5. Still an error: `could not translate host name "db"`. The database was started by hand, in the default network. `docker network connect shop_default db`.
+6. It works. And because nobody outside needs it: remove `-p 5432:5432` from the database.
+
+## Demo lab
+
+**Part 1: by hand.** In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`.
+
+1. `sudo ./36-container-networking/setup.sh`. Then read the script: it is short.
+2. `on client curl http://203.0.113.50:8080/`: the published port.
+3. `on app curl http://203.0.113.10/`: the way out.
+4. `on app curl http://172.18.0.3:5432/`: from container to container. Not through NAT.
+5. `on host bridge link`, `on host nft list ruleset`, `on host conntrack -L`.
+6. `sudo ./36-container-networking/teardown.sh`
+
+**Part 2: with Docker.** Install: `sudo apt install docker.io`. If you do not want to type `sudo` each time: `sudo usermod -aG docker $USER`, then log in again. (This makes the user as powerful as root.)
+
+7. Run the four commands under [Always make your own network](#always-make-your-own-network).
+8. `docker exec db wget -qO- http://web | head -4`, then the same from `old`.
+9. `docker run -d --name priv -p 127.0.0.1:8081:80 nginx:alpine`, then `ss -tln | grep 808`. Compare the two addresses.
+10. `ip -br addr`: find `docker0`, the bridge `br-...` of your network and the `veth` cables.
+11. Clean up: `docker rm -f web db old priv` and `docker network rm shop`.
+
+## Exercises
+
+**Recall**
+
+1. Which four building blocks make a container network?
+2. What is the difference between type 1 and type 2 hypervisors?
+3. What does `localhost` mean inside a container?
+
+**Apply**
+
+4. Write the command: nginx, reachable only from the host at port 9000, in the network `shop`.
+5. Which mode do you take for a VM that should be a server for the whole office?
+6. Find the `veth` on the host that belongs to the container `web`.
+
+**Troubleshoot**
+
+7. `docker ps` shows `0.0.0.0:5000->5000/tcp`, but curl says `Connection reset by peer`. The program prints `Listening on 127.0.0.1:5000`. What is wrong?
+8. `ufw status` says 6379 is blocked, but a scan from outside finds Redis. Why?
+9. Since Docker is installed, you cannot reach the server 172.17.5.20 of the company. Why?
+
+**Design**
+
+10. Three containers: proxy, application, database. Which networks, which ports?
+11. A program must be reachable in the office network with an own address, without NAT. Which driver?
+12. Container or virtual machine for (a) 20 small web services, (b) a program of a customer that you do not trust, (c) a Windows application?
+
+<details>
+<summary>Solutions</summary>
+
+1. Network namespace, veth, bridge, NAT.
+2. Directly on the hardware; as a program on an operating system.
+3. The container itself.
+4. `docker run -d --name web --network shop -p 127.0.0.1:9000:80 nginx:alpine`
+5. Bridged.
+6. `docker exec web ip link` shows `eth0@ifN`; on the host `ip link | grep ^N:`.
+7. It listens only inside for itself. Let it listen on `0.0.0.0`.
+8. Published port: DNAT and forward go past the input rules of ufw. Remove `-p`, or 127.0.0.1, or DOCKER-USER.
+9. `docker0` uses 172.17.0.0/16, and the host has a direct route to it. Change the address pool.
+10. `front`: proxy, application. `back`: application, database. Only the proxy publishes 443.
+11. macvlan (or ipvlan).
+12. (a) Container, (b) virtual machine, (c) virtual machine.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 10 minutes. Needs Docker. Build the fault with these commands:
+
+```text
+docker network create a; docker network create b
+docker run -d --name srv --network a -p 8090:8080 nginx:alpine
+docker run -d --name cli --network b busybox:stable sleep 9999
+```
+
+**What the users report:** (1) `curl http://127.0.0.1:8090/` does not work. (2) `docker exec cli wget -T 3 -qO- http://srv/` does not work either.
+
+<details>
+<summary>Solution</summary>
+
+1. nginx listens on port 80 (`sudo nsenter -t $(docker inspect -f '{{.State.Pid}}' srv) -n ss -tln`), but the mapping goes to 8080. A mapping cannot be changed while running: `docker rm -f srv`, then again with `-p 8090:80`.
+2. The error is `bad address 'srv'`: the name is unknown, because both are in different networks. `docker network connect a cli`. Now the name works.
+
+Clean up: `docker rm -f srv cli; docker network rm a b`.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? What do containers on one host share?
+- The IP address
++ The kernel
+- The network namespace
+! Each one has its own network namespace, but the kernel is the same.
+
+? In `-p 8080:80`, which port belongs to the container?
+- 8080
++ 80
+- Both
+! Left host, right container.
+
+? Which mode gives a virtual machine an address in the real office network?
++ Bridged
+- NAT
+- Host-only
+! It behaves like a real computer there.
+
+? Which address does the built-in DNS server of Docker have? Type it.
+= 127.0.0.11
+! Only in networks that you made yourself.
+
+? A port was published with `-p 5432:5432`. Does "ufw deny 5432" protect it?
+- Yes
++ No, Docker's rules send the packet past the input rules
+- Only with IPv6
+! Do not publish it, or bind it to 127.0.0.1.
+
+? A program in a container listens on 127.0.0.1. Can it be reached with `-p`?
++ No
+- Yes
+- Only from outside
+! It must listen on 0.0.0.0.
+
+? How do you call the virtual cable with two ends? Type the word.
+~ veth
+! One end in the container, one at the bridge.
+
+? Which command uses the tools of the host in the network of a container?
+- chroot
++ nsenter
+- docker cp
+! `nsenter -t PID -n COMMAND`.
+
+? What is a type 1 hypervisor?
++ It runs directly on the hardware
+- It runs as a program on Windows
+- It is a container
+! ESXi, Hyper-V, KVM.
+
+? Two containers in different Docker networks should talk to each other. What do you do?
+- Nothing, it works
++ Connect one of them to the network of the other
+- Give both the same address
+! `docker network connect NETWORK CONTAINER`.
+```
+
+## Common mistakes
+
+- **Using addresses instead of names.**
+- **Publishing the database** "for a moment".
+- **Using the default network** and wondering about missing names.
+- **`--network host` as the solution for everything.** It takes away the separation.
+- **`docker restart` after changes of the firewall** (`nft flush ruleset`) forgotten: this also deletes the rules of Docker. `sudo systemctl restart docker` writes them again.
+
+## In production
+
+- **Kubernetes** goes another way: every pod has an address that is valid in the whole cluster, without NAT between pods. See [the next page](/networking/37-kubernetes-networking/).
+- **Podman without root** uses `pasta` or `slirp4netns`: a network in user space, because a normal user may not create bridges.
+- **Virtual machines in the data centre:** virtual switches over many hosts (VMware vDS, Open vSwitch), with several uplinks as a bundle.
+- **SR-IOV:** a network card divides itself into many virtual ones, and the VM uses one directly. Very fast.
+
+## Oral questions
+
+1. *What happens in the network at `docker run -p 8080:80`?* Strong answer: namespace, veth, bridge, address, DNAT, masquerade. ([By hand](#build-a-container-network-by-hand))
+2. *VM or container: what are the differences?* Strong answer: kernel, separation, start, use. ([Virtual machine or container](#virtual-machine-or-container))
+3. *Why does Docker go past ufw, and what do you do?* Strong answer: DNAT, forward instead of input, 127.0.0.1, DOCKER-USER. ([Published ports](#published-ports-and-the-trap))
+4. *A container cannot be reached. How do you proceed?* Strong answer: from inside to outside, ss, address, mapping, firewall. ([Fault finding](#fault-finding-from-inside-to-outside))
+5. *Bridged, NAT, host-only: when do you use which?* Strong answer: with an example each. ([Networks of virtual machines](#networks-of-virtual-machines))
+
+## Cheat sheet
+
+| Command | Meaning |
+| --- | --- |
+| `docker network create NAME` | Own network |
+| `docker network ls`, `inspect NAME` | List, details |
+| `docker network connect NAME CONTAINER` | Second cable |
+| `docker ps`, `docker port CONTAINER` | Published ports |
+| `docker inspect -f '{{.State.Pid}}' C` | Process number |
+| `nsenter -t PID -n COMMAND` | In its network |
+| `iptables -I DOCKER-USER ...` | Own rules before Docker's |
+| `ip link add A type veth peer name B` | Virtual cable |
+
+## Primary sources
+
+- [Docker: networking](https://docs.docker.com/engine/network/), [packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)
+- `man ip-netns`, `man veth`, `man nsenter`, `man network_namespaces`

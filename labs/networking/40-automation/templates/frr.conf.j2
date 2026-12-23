@@ -1,0 +1,21 @@
+hostname {{ inventory_hostname }}
+banner motd line {{ banner }}
+!
+interface lo
+ ip address {{ loopback }}/32
+ ip ospf area {{ ospf_area }}
+exit
+!
+{% for link in links %}
+interface {{ link.name }}
+ description Link {{ link.name }}
+ ip address {{ link.address }}
+ ip ospf area {{ ospf_area }}
+ ip ospf network point-to-point
+exit
+!
+{% endfor %}
+router ospf
+ ospf router-id {{ loopback }}
+exit
+!

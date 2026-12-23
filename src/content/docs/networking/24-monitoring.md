@@ -223,7 +223,7 @@ Three pairs of number and value: running time, kind of the trap (…5.3 = linkDo
 
 **Polling or traps?** Both. A trap is fast, but it can get lost, and a dead device sends none. Polling notices the silence.
 
-New devices can do more: **streaming telemetry** (gNMI). The device sends values itself, every second. You also hear of **APIs** (REST): more in Automation.
+New devices can do more: **streaming telemetry** (gNMI). The device sends values itself, every second. You also hear of **APIs** (REST): more in [Automation](/networking/40-automation/).
 
 ### Messages: syslog
 
@@ -391,7 +391,7 @@ SW1(config)# monitor session 1 destination interface g0/24
 3. **Who is 10.7.0.23?** The DHCP log: the PC of the reception. Port 445 is file sharing.
 4. **Syslog** of the file server: at 10:00:02 a login of `svc-backup` from this PC.
 5. On Monday, somebody installed a backup program. It runs every hour, and copies everything.
-6. **Repair:** once in the night, only changes. For the future: calls get priority (QoS), and there is an alarm "line above 90 % for 5 minutes".
+6. **Repair:** once in the night, only changes. For the future: calls get priority ([QoS](/networking/39-qos-and-multicast/)), and there is an alarm "line above 90 % for 5 minutes".
 
 Four sources, one answer. And only because all clocks were right.
 

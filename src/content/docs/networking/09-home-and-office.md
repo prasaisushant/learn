@@ -355,7 +355,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Branch offices** use the same ideas with better devices: two lines, a firewall, a VPN to the headquarters, central management (**SD-WAN**, see Network design).
+- **Branch offices** use the same ideas with better devices: two lines, a firewall, a VPN to the headquarters, central management (**SD-WAN**, see [Network design](/networking/41-network-design/)).
 - **Cloud:** a virtual network with a **NAT gateway** is the same picture: private addresses inside, one public address outside, nothing comes in by itself.
 - **Home offices** are part of the company network today. A list of "how to test your home line" saves the help desk hours.
 

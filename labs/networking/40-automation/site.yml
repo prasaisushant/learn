@@ -1,0 +1,27 @@
+- name: Configure the routers
+  hosts: routers
+  gather_facts: false
+  tasks:
+    - name: Write the configuration
+      ansible.builtin.template:
+        src: frr.conf.j2
+        dest: /etc/frr/frr.conf
+        owner: frr
+        mode: "0640"
+      notify: Load the configuration
+
+    - name: Load it now, before the check
+      ansible.builtin.meta: flush_handlers
+
+    - name: Check that OSPF has neighbors
+      ansible.builtin.command: vtysh -c "show ip ospf neighbor json"
+      register: ospf
+      changed_when: false
+      when: not ansible_check_mode
+      retries: 10
+      delay: 3
+      until: (ospf.stdout | from_json).neighbors | length == links | length
+
+  handlers:
+    - name: Load the configuration
+      ansible.builtin.command: vtysh -b

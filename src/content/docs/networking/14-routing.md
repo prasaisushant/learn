@@ -540,8 +540,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Cloud:** each subnet has a **route table**. "Public subnet" only means: its default route points to an internet gateway. See Cloud networking.
-- **Kubernetes:** every node has a network for its Pods. Routes on all nodes say where it is, set by the network plugin: Kubernetes networking.
+- **Cloud:** each subnet has a **route table**. "Public subnet" only means: its default route points to an internet gateway. See [Cloud networking](/networking/38-cloud-networking/).
+- **Kubernetes:** every node has a network for its Pods. Routes on all nodes say where it is, set by the network plugin: [Kubernetes networking](/networking/37-kubernetes-networking/).
 - **VPN clients** install routes and rules. "Split tunnel" and "full tunnel" are only a question of the routes.
 - **Servers with two cards** need policy routing, or they answer through the wrong one.
 
