@@ -24,6 +24,8 @@ After this page you can:
 - write a systemd timer and check when it will run
 - choose between cron and a timer
 - find out why a scheduled job did not run
+- write your own entries with a priority and extra fields
+- explain each setting of journald and each option of `journalctl` that you use
 
 ## Prerequisites
 
@@ -49,62 +51,466 @@ journald limits its own size. Text files grow until something rotates them.
 
 ## In depth
 
-### Searching the journal
+### What journald is, in plain words
 
-| Goal | Command |
-| --- | --- |
-| One service, this boot | `journalctl -b -u nginx` |
-| Follow | `journalctl -fu nginx` |
-| Time range | `journalctl --since '10 min ago'`, `--since 02:00 --until 03:00` |
-| Errors and worse | `journalctl -p err` |
-| Kernel | `journalctl -k` |
-| Previous boot | `journalctl -b -1` |
-| By program | `journalctl /usr/sbin/sshd` |
-| Text in the message | `journalctl -u nginx -g 'timeout'` |
+In the past, every program wrote its own text file, each in its own format. To find out what happened at 03:10, you had to open ten files.
 
-Members of the groups `adm` and `systemd-journal` can read everything. Other users
-see only their own messages, with a hint that says so. Do not read "No entries" as
-"no errors" before you check that.
+`systemd-journald` is like the front desk of a hotel. Everybody who has something to report goes to the same desk. The clerk writes it into **one book** and adds what
+the clerk can see: the time, who came, and from which room. The reporter cannot lie about these parts.
 
-Priorities go from 0 (`emerg`) to 7 (`debug`). `-p err` shows 0 to 3.
+journald is a service that starts very early. It receives messages from five places:
 
-Each entry has more fields than the default view shows:
+| Source | `_TRANSPORT` | Example |
+| --- | --- | --- |
+| Output of services (standard output and error) | `stdout` | `print("hello")` in a program that systemd started |
+| The old log interface of Linux | `syslog` | `logger`, `sshd`, `cron` |
+| Its own interface | `journal` | Programs that send extra fields |
+| The kernel | `kernel` | "Out of memory", disk errors |
+| journald itself | `driver` | "System Journal is 72M" |
 
-```bash
-journalctl -u lab-app -n 1 -o json-pretty
-journalctl _PID=1234 --since today
-```
+So a program under systemd needs **no log file**. It only prints, and journald does the rest.
 
-Fields that start with `_` are added by journald and cannot be faked by the
-program.
-
-### Storage
-
-With the default `Storage=auto`, the journal is kept on disk if
-`/var/log/journal` exists. Ubuntu creates it. Otherwise logs live in `/run` and
-disappear at reboot.
+The old programs write to `/dev/log`. This is only a link, and it leads to journald:
 
 ```console
-$ journalctl --disk-usage
-Archived and active journals take up 8M in the file system.
-$ journalctl --list-boots
-IDX BOOT ID                          FIRST ENTRY                 LAST ENTRY
-  0 35f70fb1b3cb4528a15044dc58b75da3 Tue 2026-12-22 05:56:38 UTC Tue 2026-12-22 06:17:10 UTC
+$ ls -l /dev/log
+lrwxrwxrwx 1 root root 28 Dec 23 02:00 /dev/log -> /run/systemd/journal/dev-log
 ```
 
-By default the journal uses at most 10% of the filesystem and never more than
-4 GB. Set `SystemMaxUse=` in a file under `/etc/systemd/journald.conf.d/` to
-change it.
+On Ubuntu, journald also gives each message to **rsyslog**. This second service writes the text files in `/var/log`:
 
-journald also limits each service to 10,000 messages in 30 seconds. After that it
-drops messages and records "Suppressed N messages".
+| File | Contents |
+| --- | --- |
+| `/var/log/syslog` | Nearly everything |
+| `/var/log/auth.log` | Logins, `sudo`, SSH |
+| `/var/log/kern.log` | Kernel |
+| `/var/log/apt/history.log`, `/var/log/dpkg.log` | Packages. Written by `apt` and `dpkg` themselves |
 
-### Rotating text files
+You find the same message in both places. The journal is better for searching. The text files are easy to copy, and old tools read them. Red Hat systems name them
+`/var/log/messages` and `/var/log/secure`.
+
+### Read one line
+
+```console
+$ journalctl -u ssh -n 1
+Dec 23 02:07:34 lab sshd-session[2136]: pam_unix(sshd:session): session opened for user student(uid=1000) by student(uid=0)
+```
+
+| Part | Meaning |
+| --- | --- |
+| `Dec 23 02:07:34` | Time, in the time zone of the machine |
+| `lab` | Host name |
+| `sshd-session` | The **identifier**: the name under which the program logs |
+| `[2136]` | Process ID |
+| The rest | The message |
+
+That is only a small part. The same entry with all its fields (some are left out here):
+
+```console
+$ journalctl -u ssh -n 1 -o json-pretty
+{
+	"PRIORITY" : "6",
+	"SYSLOG_IDENTIFIER" : "sshd-session",
+	"SYSLOG_FACILITY" : "10",
+	"MESSAGE" : "pam_unix(sshd:session): session opened for user student(uid=1000) by student(uid=0)",
+	"_TRANSPORT" : "syslog",
+	"_PID" : "2136",
+	"_UID" : "0",
+	"_GID" : "0",
+	"_COMM" : "sshd-session",
+	"_EXE" : "/usr/lib/openssh/sshd-session",
+	"_CMDLINE" : "\"sshd-session: student [priv]\"",
+	"_SYSTEMD_UNIT" : "ssh.service",
+	"_HOSTNAME" : "lab",
+	"_BOOT_ID" : "c6533928ce25467a914ead2bd251855d",
+	"_SOURCE_REALTIME_TIMESTAMP" : "1797991654841421",
+	"__REALTIME_TIMESTAMP" : "1797991654841775",
+	"__CURSOR" : "s=12c502cebea14b2aab93c2ce9526bb6f;i=438d;..."
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `MESSAGE` | The text |
+| `PRIORITY` | How serious, 0 to 7. See the next section |
+| `SYSLOG_IDENTIFIER` | The name in front of the PID |
+| `SYSLOG_FACILITY` | The old category. 10 is `authpriv`, logins |
+| `_PID`, `_UID`, `_GID` | Process, user and group that sent it |
+| `_COMM`, `_EXE`, `_CMDLINE` | Short name, program file, and full command line |
+| `_SYSTEMD_UNIT` | The service |
+| `_BOOT_ID` | From which start of the machine |
+| `_SOURCE_REALTIME_TIMESTAMP` | When the program sent it, in microseconds since 1970 |
+| `__REALTIME_TIMESTAMP` | When journald received it |
+| `__CURSOR` | The exact position in the journal, like a bookmark |
+
+**The underscore matters.** Fields with one `_` in front were added by journald and cannot be faked by the program. Fields without it come from the program itself. An attacker can write
+`SYSLOG_IDENTIFIER=sshd`, but not `_EXE`.
+
+### Priorities: how serious is it?
+
+| Number | Name | In plain words |
+| --- | --- | --- |
+| 0 | `emerg` | The system is unusable |
+| 1 | `alert` | Act immediately |
+| 2 | `crit` | A main part has failed |
+| 3 | `err` | Something did not work |
+| 4 | `warning` | It still works, but look at it |
+| 5 | `notice` | Normal, but important |
+| 6 | `info` | Normal. Most messages |
+| 7 | `debug` | Details for developers |
+
+A **small number is more serious**. `journalctl -p warning` shows 4 **and everything more serious**, so 0 to 4. A range is possible too: `-p err..warning` shows only 3 and 4.
+
+The program decides the priority. So do not trust it blindly. Many programs print errors as `info`, because journald gives everything from standard output the priority 6.
+
+### journalctl: which entries?
+
+`journalctl` without options shows everything, from the oldest entry. Always add a filter. These answer nearly every question:
+
+| Question | Option | Example |
+| --- | --- | --- |
+| Which service? | `-u UNIT` | `journalctl -u nginx`. Also twice: `-u nginx -u php-fpm`, or with a pattern: `-u 'app@*'` |
+| Which name? | `-t NAME` | `journalctl -t sudo` |
+| Since when, until when? | `-S`, `-U` (or `--since`, `--until`) | `-S '10 min ago'`, `-S 02:00 -U 03:00`, `-S yesterday`, `-S '2026-12-22 14:00'` |
+| Which start of the machine? | `-b` | `-b` is this one, `-b -1` the one before |
+| How serious? | `-p LEVEL` | `-p err` |
+| Which text? | `-g PATTERN` | `-g 'timeout\|refused'`. Only small letters in the pattern: upper and lower case are both found |
+| Only the kernel? | `-k` | The same as `dmesg`, but with older starts: `-k -b -1` |
+| Which category? | `--facility=NAME` | `--facility=authpriv`. `--facility=help` lists them |
+| Which program? | A path | `journalctl /usr/bin/sudo` |
+| My own user services? | `--user -u NAME` | See [systemd](/linux/07-systemd/#units-for-one-user-and-one-time-timers) |
+
+You can combine options, and then all must be true: `journalctl -u app -p err -S today`.
+
+**Any field is a filter too.** Write `FIELD=VALUE`:
+
+```bash
+journalctl _UID=1000 -S today            # everything from one user
+journalctl _PID=2136                     # one process
+journalctl _SYSTEMD_UNIT=ssh.service _PID=2136      # different fields: both must be true
+journalctl _SYSTEMD_UNIT=ssh.service + SYSLOG_IDENTIFIER=backup    # + means "or"
+```
+
+`-F` lists all values that a field has. This tells you what you can search for:
+
+```console
+$ journalctl -F _TRANSPORT
+syslog
+stdout
+journal
+driver
+kernel
+```
+
+### journalctl: how should it look?
+
+| Option | Effect |
+| --- | --- |
+| `-n 50` | Only the last 50 |
+| `-f` | Follow: show new entries as they arrive. Stop with Ctrl+C |
+| `-e` | Jump to the end in the viewer |
+| `-r` | Newest first |
+| `--no-pager` | Print directly, without the viewer. For scripts |
+| `-x` | Add an explanation from systemd, if there is one. These lines start with `░░` |
+| `-q` | Without hints such as "No entries" |
+| `--utc` | Times in UTC |
+| `-a` | Show long and unprintable content completely |
+| `-o FORMAT` | Another format |
+
+The formats, all with the same entry:
+
+```console
+$ journalctl -t backup -n 1 -o short
+Dec 23 02:10:33 lab backup[2748]: ls: cannot access '/nope': No such file or directory
+$ journalctl -t backup -n 1 -o short-iso
+2026-12-23T02:10:33+00:00 lab backup[2748]: ls: cannot access '/nope': No such file or directory
+$ journalctl -t backup -n 1 -o short-precise
+Dec 23 02:10:33.639177 lab backup[2748]: ls: cannot access '/nope': No such file or directory
+$ journalctl -t backup -n 1 -o short-monotonic
+[  631.886789] lab backup[2748]: ls: cannot access '/nope': No such file or directory
+$ journalctl -t backup -n 1 -o cat
+ls: cannot access '/nope': No such file or directory
+```
+
+| Format | Good for |
+| --- | --- |
+| `short` | The default |
+| `short-iso` | Copying into a report. The time is complete, with year and time zone |
+| `short-precise` | Order of events inside one second |
+| `short-monotonic` | Seconds since the start of the machine. Good for boot problems, because this clock never jumps |
+| `with-unit` | The unit instead of the name |
+| `cat` | Only the message |
+| `verbose`, `json-pretty` | All fields |
+| `json` | One line of JSON for each entry, for `jq` and other programs |
+
+The viewer is `less`. Useful keys: `/text` searches, `n` goes to the next match, `G` to the end, and `q` leaves. A long line continues to the right: use the arrow keys.
+
+**"No entries" does not mean "no errors".** Check first:
+
+1. Is the name right? `systemctl list-units 'app*'`.
+2. May you read it? Without `sudo` and without the group `adm` or `systemd-journal`, you see only your own messages.
+3. Does the program write to its own file? `sudo ls -l /proc/PID/fd` shows it.
+4. Are the entries still there? `journalctl --list-boots` shows how far back the journal goes.
+
+### Write your own entries
+
+**From the command line: `logger`.**
+
+```console
+$ logger -t deploy -p local0.err 'release 42 failed'
+$ journalctl -t deploy -n 1
+Dec 23 02:10:38 lab deploy[2773]: release 42 failed
+```
+
+| Option | Meaning |
+| --- | --- |
+| `-t deploy` | The identifier. Always set it, so that you can search for it |
+| `-p local0.err` | Category and priority: `FACILITY.LEVEL`. Without `-p`, it is `user.notice` |
+| `-i` | Add the process ID |
+| `-s` | Also print it on the terminal |
+| `-f FILE` | Send the lines of a file |
+
+The categories `local0` to `local7` are free for your own programs. rsyslog can sort by them.
+
+**All output of a command: `systemd-cat`.** It is useful for scripts that systemd does not start:
+
+```console
+$ echo 'disk nearly full' | systemd-cat -t backup -p warning
+$ systemd-cat -t backup ls /nope
+$ journalctl -t backup
+Dec 23 02:10:33 lab backup[2746]: disk nearly full
+Dec 23 02:10:33 lab backup[2748]: ls: cannot access '/nope': No such file or directory
+```
+
+In the second form, both the normal output and the errors of `ls` go to the journal.
+
+**From a service: simply print.** Everything on standard output gets the priority `info`. To mark a line as more serious, put the number in `<` `>` in front of it. journald removes it and
+sets the priority:
+
+```console
+$ printf '<3>this is an error\n<6>this is info\nplain line\n' | systemd-cat -t levels
+$ journalctl -t levels -o json | jq -r '[.PRIORITY,.MESSAGE]|@tsv'
+3	this is an error
+6	this is info
+6	plain line
+```
+
+This works in every language, because it is only text. These lines in a unit control the rest:
+
+| Setting in `[Service]` | Effect |
+| --- | --- |
+| `StandardOutput=journal`, `StandardError=journal` | The default. Also `null`, `file:/path`, `append:/path` |
+| `SyslogIdentifier=app` | The name in the log. Without it, the name of the program, for example `python3` |
+| `SyslogLevel=notice` | Priority for normal lines |
+| `LogExtraFields=TEAM=payments` | An extra field on every entry |
+| `LogRateLimitIntervalSec=`, `LogRateLimitBurst=` | Limits for this service. See below |
+
+**A common trap:** the program prints, but nothing appears for minutes. Many languages collect output in a buffer when it does not go to a terminal. In Python, use `python3 -u`, `PYTHONUNBUFFERED=1` or `flush=True`.
+
+**With your own fields.** Text is hard to search. "Order 4711 saved for mia" needs a pattern. A field does not. In Python (package `python3-systemd`):
+
+```python
+from systemd import journal
+journal.send("order saved", PRIORITY=5, ORDER_ID="4712", SYSLOG_IDENTIFIER="shop")
+```
+
+```console
+$ journalctl ORDER_ID=4712
+Dec 23 02:11:04 lab shop[2960]: order saved
+```
+
+The shell can do the same with `logger --journald`. It reads lines of the form `FIELD=value`:
+
+```console
+$ logger --journald <<'EOF'
+MESSAGE=order saved
+PRIORITY=5
+SYSLOG_IDENTIFIER=shop
+ORDER_ID=4711
+CUSTOMER=mia
+EOF
+$ journalctl ORDER_ID=4711 -o verbose
+    PRIORITY=5
+    MESSAGE=order saved
+    SYSLOG_IDENTIFIER=shop
+    ORDER_ID=4711
+    CUSTOMER=mia
+    _COMM=logger
+    _UID=1000
+```
+
+Field names use capital letters, digits and `_`, and must not start with `_`. This idea is called **structured logging**. If your logs go to a central system, printing one JSON object per line has the same effect.
+
+**What belongs in a log line?** What happened, to which object (order, user number, file), with which result, and how long it took. Never passwords, tokens, or personal data.
+
+### Where the journal is stored
+
+```console
+$ sudo ls -lh /var/log/journal/*/
+-rw-r-----+ 1 root systemd-journal 8.0M Dec 23 02:10 system.journal
+-rw-r-----+ 1 root systemd-journal 8.0M Dec 22 06:53 system@000663337517ccc5-b97ef3da11f5245a.journal~
+```
+
+| File | Contents |
+| --- | --- |
+| `system.journal` | The active file for the system |
+| `user-1000.journal` | The active file for user 1000, who may read it |
+| `system@....journal` | An archived file. It is complete and will not change |
+| `....journal~` | A file that was not closed cleanly, for example after a power failure. journald started a new one. The old one can still be read |
+
+The files are not text, so `cat` and `grep` do not work on them. They have an index, which makes `-u` and `-t` fast. `journalctl --file FILE` reads a single file, for example one that you copied from a dead server. `-D DIR` reads a directory.
+
+The settings are in `/etc/systemd/journald.conf`. Do not change that file. Create your own:
+
+```ini
+# /etc/systemd/journald.conf.d/50-size.conf
+[Journal]
+Storage=persistent
+SystemMaxUse=500M
+MaxRetentionSec=1month
+```
+
+```bash
+sudo systemctl restart systemd-journald
+systemd-analyze cat-config systemd/journald.conf      # all files that apply, one after the other
+```
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `Storage=` | `persistent` on 26.04 | `persistent`: on disk. `volatile`: only in memory, gone after a restart. `auto`: on disk if `/var/log/journal` exists. `none`: stores nothing |
+| `SystemMaxUse=` | 10% of the filesystem, at most 4G | The most space on disk |
+| `SystemKeepFree=` | 15% of the filesystem, at most 4G | Leave at least this much free |
+| `SystemMaxFileSize=` | An eighth of `SystemMaxUse`, at most 128M | Size at which a new file begins |
+| `MaxRetentionSec=` | 0, no limit | Delete entries older than this |
+| `RuntimeMaxUse=` | | The same limit for the part in memory, `/run/log/journal` |
+| `SyncIntervalSec=` | 5m | How often it is written safely to the disk. Entries of level `crit` and worse are written at once |
+| `RateLimitIntervalSec=`, `RateLimitBurst=` | 30s, 10000 | See below |
+| `ForwardToSyslog=` | `yes` on Ubuntu | Give everything to rsyslog as well |
+| `MaxLevelStore=` | `debug` | Do not store messages below this level |
+| `Compress=` | `yes` | Pack large entries |
+| `Seal=` | `yes` | Allows signed journals, so that later changes can be detected. Needs `journalctl --setup-keys` |
+
+The line that journald writes at each start shows the result of these rules:
+
+```console
+$ journalctl -t systemd-journald -n 1
+Dec 23 02:01:14 lab systemd-journald[622]: System Journal (/var/log/journal/e2da...) is 72M, max 1G, 1002.1M free.
+```
+
+**Look after the space:**
+
+| Command | Effect |
+| --- | --- |
+| `journalctl --disk-usage` | How much space the journal uses |
+| `sudo journalctl --vacuum-size=500M` | Delete archived files until 500 MB are left |
+| `sudo journalctl --vacuum-time=2weeks` | Delete archived files older than two weeks |
+| `sudo journalctl --rotate` | Close the active files and begin new ones |
+| `journalctl --verify` | Check the files for damage. `PASS` is good |
+
+`--vacuum` never touches the active file. That is why it sometimes says "freed 0B". Run `--rotate` first.
+
+### When messages are missing: the rate limit
+
+One broken service can write a million lines per minute. To protect the others, journald accepts at most 10,000 messages in 30 seconds from each service. The rest are thrown away, and you see:
 
 ```text
+systemd-journald[622]: Suppressed 4312 messages from app.service
+```
+
+The real number is higher if much of the disk is free, because journald then multiplies the limit. First ask why the service writes so much. If the messages are needed, raise the limit only for this service, with `LogRateLimitBurst=` in its unit. `LogRateLimitIntervalSec=0` turns the limit off.
+
+### Keep your place: cursors
+
+A script wants to read "everything since last time". Times are not exact enough. The cursor is a bookmark:
+
+```bash
+journalctl --cursor-file=/var/lib/myscript/cursor -u app -o json
+```
+
+The first run reads everything and saves the position in the file. Each later run continues there. Programs that send logs to a central server work like this.
+
+### Logs from other machines
+
+| Way | Good for |
+| --- | --- |
+| rsyslog, `*.* @@logs.example.com:514` | Classic. Works with everything, also with switches and firewalls |
+| `systemd-journal-remote` and `systemd-journal-upload` | Sends complete entries with all fields to another journald |
+| Agents: Grafana Alloy, Fluent Bit, Vector | Send to Loki, Elasticsearch or a cloud service |
+
+A line for rsyslog:
+
+```text
+# /etc/rsyslog.d/60-forward.conf
+*.* @@logs.example.com:514
+```
+
+1. `*.*` is the filter `FACILITY.LEVEL`: all categories, all levels. `authpriv.*` would be only logins, and `*.err` only errors and worse.
+2. `@@` means TCP. One `@` means UDP, which loses messages when the network is busy.
+3. `sudo rsyslogd -N1` checks the file. Then `sudo systemctl restart rsyslog`.
+
+This sends plain text. Use TLS outside of a trusted network. *(The syntax was checked with `rsyslogd -N1`. We did not run a second server.)*
+
+Why another machine? A dead server cannot show its logs, and an attacker with root deletes them.
+
+### Is the clock right?
+
+You compare the logs of two servers, and the answer comes before the question. One clock is wrong. A wrong clock also breaks certificates, logins with codes, and databases.
+
+```console
+$ timedatectl
+               Local time: Tue 2026-12-22 14:41:40 UTC
+           Universal time: Tue 2026-12-22 14:41:40 UTC
+                 RTC time: Tue 2026-12-22 14:41:40
+                Time zone: Etc/UTC (UTC, +0000)
+System clock synchronized: no
+              NTP service: active
+          RTC in local TZ: no
+```
+
+| Line | Meaning |
+| --- | --- |
+| `Local time` | The time in the zone of this machine |
+| `Universal time` | UTC, the same everywhere in the world |
+| `RTC time` | The clock on the mainboard, which runs also when the machine is off |
+| `Time zone` | The zone and its distance to UTC |
+| `System clock synchronized` | Has the clock been compared with a time server? |
+| `NTP service` | Does the program for this run? |
+| `RTC in local TZ` | Should be `no`. Windows uses `yes` |
+
+Here the service runs, but the clock is **not** synchronized. Why?
+
+```console
+$ chronyc sources
+MS Name/IP address         Stratum Poll Reach LastRx Last sample
+===============================================================================
+^? 185.125.190.122               0   6     0     -     +0ns[   +0ns] +/-    0ns
+```
+
+| Column | Meaning |
+| --- | --- |
+| `M` | `^` is a server, `=` an equal partner, `#` a clock at this machine |
+| `S` | `*` in use now, `+` good and also used, `-` good but not needed, `?` no answer, `x` probably wrong |
+| `Stratum` | Distance to an exact clock. 1 has the clock itself, 2 asks a 1. 0 here: unknown |
+| `Poll` | Pause between questions as a power of two: 6 is 2⁶ = 64 seconds |
+| `Reach` | The last 8 tries as an octal number. 377 means that all worked, 0 none |
+| `LastRx` | Seconds since the last answer |
+| `Last sample` | Difference to our clock, and the possible error after `+/-` |
+
+`^?` and `Reach` 0: no answer at all. Our lab machine cannot reach UDP port 123. On a healthy machine, one line begins with `^*`. `chronyc tracking` then shows in `System time` how far away your clock is.
+
+Keep servers in UTC. Then no hour is missing or doubled when the clocks change: `sudo timedatectl set-timezone Etc/UTC`. Ubuntu 26.04 uses chrony. Older versions used `systemd-timesyncd`.
+
+### Rotate text files
+
+The journal limits its own size. A text file such as `/var/log/app/app.log` grows until the disk is full. **logrotate** solves this. Think of a notebook. When it is full, you put it on the shelf, take a new one, and throw away the oldest from the shelf.
+
+```text
+# /etc/logrotate.d/lab-app
 /var/log/lab-app/app.log {
-    size 1k
-    rotate 3
+    daily
+    rotate 14
+    compress
+    delaycompress
     missingok
     notifempty
     create 0640 root adm
@@ -114,27 +520,65 @@ drops messages and records "Suppressed N messages".
 }
 ```
 
-Rotation renames `app.log` to `app.log.1` and creates a new file. The program
-still has the old inode open, so it must open the file again. `postrotate` tells
-it to.
+| Line | Meaning |
+| --- | --- |
+| The path | Which files. Patterns such as `*.log` are possible |
+| `daily` | How often. Also `weekly`, `monthly`, `hourly` |
+| `size 100M` | Instead of a time: only when it is bigger than this. `maxsize 100M` together with `daily`: daily, or earlier when too big |
+| `rotate 14` | Keep 14 old files |
+| `compress` | Pack old files with gzip |
+| `delaycompress` | But not the newest old one, because the program may still write to it |
+| `missingok` | No error if the file does not exist |
+| `notifempty` | Do nothing with an empty file |
+| `create 0640 root adm` | Create the new file with this mode, owner and group |
+| `dateext` | Name old files by date and not by number |
+| `sharedscripts` | Run the script once, not once per file |
+| `postrotate` ... `endscript` | Commands to run after the rotation |
+
+What happens to the files:
+
+```text
+before:  app.log          app.log.1        app.log.2.gz
+after:   app.log (new)    app.log.1 (was app.log)    app.log.2.gz (was app.log.1)    app.log.3.gz
+```
+
+**Why `postrotate`?** Rotation renames `app.log` to `app.log.1`. But the program has the file **open**, and an open file does not care about its name (see [Files](/linux/02-files/)). So the program continues to write into `app.log.1`, and the new
+`app.log` stays empty. The program must close and open its file again. Most do this on `SIGHUP`, which `systemctl reload` sends.
 
 | Method | How | Risk |
 | --- | --- | --- |
-| Reload in `postrotate` | The program reopens its log | Needs support in the program |
+| Reload in `postrotate` | The program opens its log again | The program must support it |
 | `copytruncate` | Copy the file, then empty the original | Lines written between the two steps are lost |
-| Log to standard output | journald stores it | No files to manage |
+| Print to standard output | journald stores it | None. This is the best way for new programs |
 
-`logrotate -d FILE` shows what would happen and changes nothing. `-f` forces a
-rotation. On Ubuntu, `logrotate.timer` starts it every day.
+Test before you trust it:
 
-### Timers
+```bash
+sudo logrotate -d /etc/logrotate.d/lab-app      # debug: only shows what it would do
+sudo logrotate -f /etc/logrotate.d/lab-app      # force: rotate now
+sudo cat /var/lib/logrotate/status              # when was each file rotated the last time?
+```
 
-A timer starts the unit with the same name.
+`logrotate.timer` starts it once a day. So `hourly` in a file has no effect, unless you make this timer run every hour.
+
+### systemd timers
+
+A **timer** is an alarm clock for a service. You need two files with the same name:
 
 ```ini
-# lab-tidy.timer
+# /etc/systemd/system/backup.service
 [Unit]
-Description=Run the lab tidy job every night
+Description=Backup of the shop database
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/backup
+```
+
+```ini
+# /etc/systemd/system/backup.timer
+[Unit]
+Description=Run the backup every night
 
 [Timer]
 OnCalendar=*-*-* 02:30:00
@@ -145,11 +589,36 @@ Persistent=true
 WantedBy=timers.target
 ```
 
-- `Persistent=true` runs a missed job soon after boot.
-- `RandomizedDelaySec` spreads the start, so that many servers do not hit one target together.
-- Enable the **timer**, not the service: `systemctl enable --now lab-tidy.timer`.
+```bash
+sudo systemctl daemon-reload
+sudo systemctl start backup.service              # test the job itself first
+sudo systemctl enable --now backup.timer         # then switch on the timer
+```
 
-Always check a time expression:
+Enable the **timer** and not the service. The service would otherwise also run at every start of the machine.
+
+| Setting | Meaning |
+| --- | --- |
+| `OnCalendar=` | At these times |
+| `OnBootSec=15min` | 15 minutes after the start of the machine |
+| `OnUnitActiveSec=1h` | One hour after the last run |
+| `Persistent=true` | If the machine was off at that time, run it soon after the start |
+| `RandomizedDelaySec=10min` | Wait a random time up to 10 minutes, so that 100 servers do not start at the same second |
+| `AccuracySec=1s` | How exact. The default is one minute, which saves energy |
+| `Unit=other.service` | Start a unit with another name |
+
+**The time expression** has the form `Weekday Year-Month-Day Hour:Minute:Second`. `*` means "every". Missing parts at the end are 0:
+
+| Expression | Means |
+| --- | --- |
+| `*-*-* 02:30:00` | Every day at 02:30 |
+| `Mon..Fri 02:30` | Monday to Friday |
+| `*-*-01 04:00` | On the first of each month |
+| `*:0/15` | Every 15 minutes, beginning at minute 0 |
+| `hourly`, `daily`, `weekly`, `monthly` | At the start of each. `daily` is midnight |
+| `Mon *-*-* 03:00 Asia/Kathmandu` | In another time zone |
+
+Never guess. Ask:
 
 ```console
 $ systemd-analyze calendar 'Mon..Fri 02:30' --iterations=2
@@ -161,138 +630,123 @@ Normalized form: Mon..Fri *-*-* 02:30:00
        From now: 1 day 20h left
 ```
 
+`Normalized form` is how systemd understood it, and `Next elapse` is the next time.
+
+See all timers:
+
+```console
+$ systemctl list-timers
+NEXT                            LEFT LAST                              PASSED UNIT                           ACTIVATES
+Wed 2026-12-23 02:10:00 UTC  2min 1s -                                      - sysstat-collect.timer          sysstat-collect.service
+Wed 2026-12-23 02:28:41 UTC    20min Tue 2026-12-22 14:29:59 UTC            - fwupd-refresh.timer            fwupd-refresh.service
+```
+
+| Column | Meaning |
+| --- | --- |
+| `NEXT`, `LEFT` | The next time, and how long until then. `-` means never |
+| `LAST`, `PASSED` | The last time, and how long ago |
+| `UNIT`, `ACTIVATES` | The timer, and the service that it starts |
+
+`--all` also shows timers that are switched off.
+
+**If the job still runs when the timer fires again**, nothing happens. A unit can run only once at a time. If the job fails, the service is "failed", and `systemctl --failed` shows it. `OnFailure=notify.service` in the `[Unit]` part can then start another unit that
+tells you.
+
 ### cron
+
+cron is older and exists on every Unix system. One line is one job:
 
 ```text
 # minute hour day-of-month month day-of-week command
 30 2 * * 1-5 /usr/local/bin/backup >> /var/log/backup.log 2>&1
 ```
 
-`crontab -e` edits your jobs. Files in `/etc/cron.d/` have an extra user field
-before the command. In a crontab, `%` means a new line, so write `\%`. When both
-day fields are set, the job runs if **either** matches.
+| Field | Values |
+| --- | --- |
+| Minute | 0 to 59 |
+| Hour | 0 to 23 |
+| Day of the month | 1 to 31 |
+| Month | 1 to 12, or `jan` |
+| Day of the week | 0 to 7, both 0 and 7 are Sunday, or `mon` |
+
+| Sign | Means | Example |
+| --- | --- | --- |
+| `*` | Every | |
+| `,` | List | `0 8,20 * * *`: at 8 and at 20 |
+| `-` | Range | `1-5`: Monday to Friday |
+| `/` | Steps | `*/15 * * * *`: every 15 minutes |
+| `@daily`, `@reboot` | Short forms | `@reboot`: once after each start |
+
+| Place | Whose jobs |
+| --- | --- |
+| `crontab -e` | Yours. `crontab -l` lists them. `crontab -r` **deletes all**, without a question |
+| `/etc/cron.d/*`, `/etc/crontab` | The system's. They have a sixth field for the user, before the command |
+| `/etc/cron.daily/`, `hourly`, `weekly`, `monthly` | Scripts, run in order. The name must not contain a dot: `backup.sh` is **ignored** |
+
+**Why does it work by hand, but not from cron?** The five usual reasons:
+
+1. **`PATH` is short.** cron does not read your `~/.bashrc`. Use full paths, or set `PATH=` in the first line of the crontab.
+2. **The current directory** is your home. Use full paths for files as well.
+3. **`%` is special.** It means "new line". Write `\%`, for example in `date +\%F`.
+4. **The output goes nowhere.** cron sends it by e-mail, and most servers have no mail. Redirect it, or use `| logger -t backup`.
+5. **`sh` runs it, not Bash.** `[[ ]]` and arrays fail. Set `SHELL=/bin/bash`, or put the command into a script.
+
+`journalctl -u cron` shows if cron started the job. Here a test job prints something and has an unescaped `%`:
+
+```console
+$ journalctl -u cron -n 3
+Dec 23 02:19:01 lab CRON[4352]: pam_unix(cron:session): session opened for user student(uid=1000) by student(uid=0)
+Dec 23 02:19:01 lab CRON[4355]: (student) CMD (echo "path=$PATH home=$HOME shell=$SHELL pwd=$PWD"; echo 100)
+Dec 23 02:19:01 lab CRON[4352]: (CRON) info (No MTA installed, discarding output)
+```
+
+1. `CMD` is what cron really started. We wrote `echo 100%x`. Everything from the `%` on is missing.
+2. `No MTA installed, discarding output`: the job printed something, and there is no mail program, so cron threw it away. This line tells you that you are losing messages.
+
+If day of the month **and** day of the week are both set, the job runs when **either** of them matches.
 
 | | cron | systemd timer |
 | --- | --- | --- |
 | Setup | One line | Two files |
 | Log | You must redirect it | In the journal |
-| Overlapping runs | Possible | Not possible: one unit runs once |
+| Overlapping runs | Possible. Use `flock -n /run/lock/job COMMAND` | Not possible |
 | Missed runs | Skipped | `Persistent=true` |
-| Limits and dependencies | No | Yes |
+| Limits, dependencies | No | Yes |
+| Seconds, time zones | No | Yes |
 
-### Settings that are easy to forget
-
-**Where the journal is kept.** `Storage=` in a file under `/etc/systemd/journald.conf.d/` decides:
-
-| Value | Meaning |
-| --- | --- |
-| `auto` | On disk if `/var/log/journal` exists, otherwise in memory |
-| `persistent` | On disk. The directory is created |
-| `volatile` | Only in memory. Everything is gone after a reboot |
-
-After a change, run `sudo systemctl restart systemd-journald`.
-
-**A service that logs too much.** The journal drops messages when one service writes too many in a
-short time, and notes "Suppressed ... messages". `RateLimitIntervalSec=` and `RateLimitBurst=` set the
-limit.
-
-**Compress one round later.** With `compress`, logrotate packs the old file at once. A program that
-still writes to it would lose lines. `delaycompress` waits until the next rotation.
-
-**Which file does the program write to?** `sudo ls -l /proc/PID/fd` shows its open files. After a
-rotation, you may see `app.log.1` there: the program still uses the renamed file and needs a reload.
-
-**Timers without a next run.** `systemctl list-timers` hides inactive ones. Add `--all`. To write
-every minute, use `OnCalendar=minutely`. Check every expression with `systemd-analyze calendar`.
-
-### Is the clock right?
-
-You compare the logs of two servers, and the answer comes before the question. One clock is wrong. A wrong clock also
-breaks certificates, logins with codes, and databases.
-
-```console
-$ timedatectl
-               Local time: Tue 2026-12-22 14:41:40 UTC
-                 RTC time: Tue 2026-12-22 14:41:40
-                Time zone: Etc/UTC (UTC, +0000)
-System clock synchronized: no
-              NTP service: active
-```
-
-Read the two last lines together. The service runs, but the clock is **not** synchronized. Why?
-
-```console
-$ chronyc sources
-MS Name/IP address         Stratum Poll Reach LastRx Last sample
-===============================================================================
-^? 185.125.190.122               0   6     0     -     +0ns[   +0ns] +/-    0ns
-```
-
-`^?` and `Reach 0` mean that no answer came from this server. Our lab machine has no way to UDP port 123. On a healthy
-machine, one line begins with `^*`. This is the server in use. `chronyc tracking` then shows how far away your clock is.
-
-- Ubuntu 26.04 uses **chrony**. Older versions used `systemd-timesyncd`.
-- Keep servers in UTC. Then no hour is missing or doubled when the clocks change. `sudo timedatectl set-timezone Etc/UTC`.
-- `journalctl --utc` shows a log in UTC, whatever the machine uses.
-
-### Write to the log yourself
-
-```console
-$ logger -t lab 'hello from logger'
-$ journalctl -t lab -n 1
-Dec 22 14:41:40 lab lab[7759]: hello from logger
-```
-
-`-t` sets the name. `logger -p user.err TEXT` also sets the priority. Use it in scripts that cron runs, so that their messages
-are not lost.
-
-Each entry in the journal has many hidden fields. `-o json` or `-o verbose` shows them, and you can search for each one:
-
-```bash
-journalctl -t lab -n 1 -o json-pretty
-journalctl _UID=1000 --since today
-journalctl -F _SYSTEMD_UNIT          # all values of one field
-```
-
-### Send logs to another machine
-
-If a server dies or is attacked, its local logs are gone. With `rsyslog`, one line sends a copy to a central server:
-
-```text
-# /etc/rsyslog.d/60-forward.conf
-*.* @@logs.example.com:514
-```
-
-`@@` means TCP, and one `@` means UDP, which loses messages under load. Both send plain text. Use TLS outside of a trusted
-network. Then `sudo rsyslogd -N1` checks the file, and `sudo systemctl restart rsyslog` activates it. Other common senders are Grafana
-Alloy, Fluent Bit and Vector. *(The syntax comes from the rsyslog documentation. We did not run a second server for it.)*
+For one single run in the future, use `systemd-run --on-active=30min COMMAND`, or `at` if it is installed.
 
 ## Worked example
 
 **Problem:** users saw errors "around 6 this morning". Find the cause.
 
-Start wide, then narrow down:
+1. **Start wide in time, strict in level.** What went wrong anywhere on the machine?
 
-```bash
-journalctl --since 05:50 --until 06:20 -p warning
-```
+   ```bash
+   journalctl --since 05:50 --until 06:20 -p warning
+   ```
 
-One unit stands out. Read everything from it, including the normal lines before
-the first error, because the cause usually comes before the symptom:
+2. **One unit stands out.** Now read **everything** from it, including the normal lines before the first error, because the cause usually comes before the symptom:
 
-```bash
-journalctl -u app --since 05:55 --until 06:05
-```
+   ```bash
+   journalctl -u app --since 05:55 --until 06:05
+   ```
 
-Then ask what else happened at that moment, without a unit filter, since the cause
-can be in another unit:
+   The first error is at 06:00:03: `could not write file`.
 
-```bash
-journalctl --since '05:59:50' --until '06:00:10'
-```
+3. **What else happened at that second?** Without a unit filter, since the cause can be in another unit, and with exact times:
 
-A job at exactly 06:00 is a common answer. `systemctl list-timers` and
-`grep -r . /etc/cron.d` show what starts then.
+   ```bash
+   journalctl --since '05:59:50' --until '06:00:10' -o short-precise
+   ```
+
+   At 06:00:00.112, `systemd[1]: Starting export.service`.
+
+4. **Who starts at 06:00?** `systemctl list-timers --all` and `grep -r . /etc/cron.d` show `export.timer`.
+5. **What does it do?** `journalctl -u export -S 06:00 -o cat` prints `writing 40 GB`. It filled the disk, and the application could not write.
+6. **Prove it:** `journalctl -g 'No space left' -S 06:00 -U 06:10` shows the same error from three services, all after the export began.
+
+"Around 6" had become 06:00:00.112. That is the method: wide, then narrow, then back to wide for a few seconds around the first error.
 
 ## Demo lab
 
@@ -319,7 +773,15 @@ Files are in
    ```
 
 5. `journalctl -t lab-tidy -n 2`. Expected: two "tidy finished" lines, one minute apart.
-6. `./teardown.sh`.
+6. Write an entry with your own field, and find it again:
+
+   ```bash
+   printf 'MESSAGE=order saved\nPRIORITY=4\nSYSLOG_IDENTIFIER=shop\nORDER_ID=99\n' | logger --journald
+   journalctl ORDER_ID=99 -o json-pretty
+   ```
+
+   Expected: `"PRIORITY" : "4"` and `"ORDER_ID" : "99"`, and fields with `_` that you did not write.
+7. `./teardown.sh`.
 
 ## Exercises
 
@@ -360,7 +822,7 @@ Files are in
 8. Missing rights to read the journal, a wrong unit name, the program logs to a file, or the entries were removed by the size limit.
 9. The journal was in `/run`, because `/var/log/journal` did not exist or `Storage=volatile` was set.
 10. Structured lines with host and service names. Buffer on disk at each server, limit the buffer, and keep local logs for a few days.
-11. Alert on the absence of success: the job reports to a monitor after it finishes, and the monitor raises an alarm when no report arrives.
+11. Alert when the success is missing: the job reports to a monitor after it finishes, and the monitor raises an alarm when no report arrives.
 12. Time with zone, level, message, and a request ID. Never passwords, tokens or personal data.
 
 </details>
@@ -398,12 +860,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 = --follow
 ! It works like `tail -f`.
 
-? What does `journalctl -p warning` show?
-- Only warnings
-+ Warnings and everything more serious
-- Warnings and everything less serious
-! It shows levels 0 to 4.
-
 ? A job consists of `backup.service` and `backup.timer`. Which one do you enable?
 - `backup.service`
 + `backup.timer`
@@ -415,6 +871,12 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 + It still has the old file open
 - logrotate renamed it twice
 ! Renaming does not change open files. Tell the program to reopen its log.
+
+? A script prints `<3>disk failed` on standard output, and systemd started it. What does the journal store?
+- The text `<3>disk failed` with priority 6
++ The text `disk failed` with priority 3, an error
+- Nothing, because of the `<`
+! The number in front sets the priority, and journald removes it.
 
 ? What does `logrotate -d FILE` do?
 - Deletes old logs
@@ -468,11 +930,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *Where do a service's logs go on Ubuntu?* Strong answer: stdout to journald, forwarded to rsyslog, own files, and how long each lasts.
-2. *Explain log rotation and how it can lose data.* Strong answer: rename and open inode, reload or copytruncate, disk space of deleted files.
-3. *cron or timer?* Strong answer: logging, overlap, missed runs, limits, simplicity.
-4. *How do you investigate an incident with logs?* Strong answer: time window, wide then narrow, first error, correlate other units, clock and zone.
-5. *How do you know that a job did not run?* Strong answer: monitor success, not only failure.
+1. *Where do a service's logs go on Ubuntu?* Strong answer: stdout to journald, forwarded to rsyslog, own files, and how long each lasts. ([What journald is](#what-journald-is-in-plain-words))
+2. *Explain log rotation and how it can lose data.* Strong answer: rename and open inode, reload or copytruncate, disk space of deleted files. ([Rotate text files](#rotate-text-files))
+3. *cron or timer?* Strong answer: logging, overlap, missed runs, limits, simplicity. ([cron](#cron))
+4. *How do you investigate an incident with logs?* Strong answer: time window, wide then narrow, first error, correlate other units, clock and zone. ([Worked example](#worked-example))
+5. *How do you know that a job did not run?* Strong answer: monitor success, not only failure. ([systemd timers](#systemd-timers))
 
 ## Cheat sheet
 
@@ -480,6 +942,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | --- | --- |
 | Service log, this boot | `journalctl -b -u NAME` |
 | Errors since a time | `journalctl -p err --since '1 hour ago'` |
+| Entries with a field | `journalctl FIELD=VALUE`, values: `journalctl -F FIELD` |
+| Exact times, all fields | `journalctl -o short-precise`, `-o verbose` |
+| Previous boot, kernel only | `journalctl -k -b -1` |
+| Output of a command into the journal | `systemd-cat -t NAME COMMAND` |
+| Journal settings in use | `systemd-analyze cat-config systemd/journald.conf` |
 | Free journal space | `sudo journalctl --vacuum-size=500M` |
 | Write a test line | `logger -t mytag 'message'` |
 | Test rotation | `sudo logrotate -d /etc/logrotate.conf` |
