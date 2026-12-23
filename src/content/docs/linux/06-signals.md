@@ -46,30 +46,292 @@ flowchart LR
 
 ## In depth
 
-### Signals to know by heart
+### What a signal is, in plain words
 
-| Number | Name | Default action | Typical use |
+Imagine a colleague who works with headphones on. You cannot talk to them, but you can tap them on the
+shoulder. The tap says only "stop, please" or "look at your list again". It carries no text. What happens next depends
+on the colleague.
+
+A signal is this tap. It is a **number** that the kernel gives to a process. It has no message with it, only its number.
+
+Try it. The first command starts a program that does nothing for 100 seconds, in the background. The second one taps it:
+
+```console
+$ sleep 100 &
+[1] 2887
+$ kill 2887
+$ wait 2887; echo $?
+143
+```
+
+What happened:
+
+1. `sleep 100 &` started a process with the number (PID) 2887.
+2. `kill 2887` asked the kernel to send a signal to it. Without a name, `kill` sends number 15, `SIGTERM`: "please end".
+3. `sleep` has no special reaction to it, so the kernel did the default thing and ended it.
+4. `wait` collected the result. 143 is 128 + 15: "ended by signal 15".
+
+So the name of the command is misleading. **`kill` does not kill. It sends a signal**, and most signals can be answered in
+different ways.
+
+### Who sends signals?
+
+| Sender | Example |
+| --- | --- |
+| You, with a command | `kill`, `pkill`, `systemctl stop` |
+| You, with a key | Ctrl+C. The terminal driver in the kernel sends the signal |
+| The kernel, because the program did something wrong | It used memory that is not its own: `SIGSEGV` |
+| The kernel, because something happened | A child ended: `SIGCHLD`. The terminal was closed: `SIGHUP` |
+| The program itself | `abort()` in a C program sends `SIGABRT`. A timer sends `SIGALRM` |
+
+A normal user can send signals only to their own processes. Root can send them to all:
+
+```console
+$ kill -9 1
+bash: kill: (1) - Operation not permitted
+```
+
+### What can the receiver do?
+
+For each signal, a process has one of these settings:
+
+| Setting | In plain words | How a program chooses it |
+| --- | --- | --- |
+| Default | "Do what is normal for this signal." | It does nothing special |
+| Ignore | "I don't want to know." | `trap '' TERM` in Bash, `SIG_IGN` in C |
+| Handler | "Wake me up, I have a plan for this." | `trap 'command' TERM` in Bash, `signal.signal()` in Python |
+
+The default action is one of five things: **end**, **end with a core dump** (a copy of the memory, for a debugger),
+**stop** (pause), **continue**, or **nothing**.
+
+Two signals allow no choice: `SIGKILL` (9) and `SIGSTOP` (19). The kernel does them itself, and the program never sees them. The
+reason is simple. Without them, a broken or hostile program could refuse to be stopped.
+
+### All signals
+
+`kill -l` prints the list. `kill -l NUMBER` translates a number, also an exit code:
+
+```console
+$ kill -l 15
+TERM
+$ kill -l TERM
+15
+$ kill -l 143
+TERM
+```
+
+**The ones that you use or see often.** Learn these by heart:
+
+| Number | Name | Default | When you meet it |
 | --- | --- | --- | --- |
-| 1 | SIGHUP | Terminate | Terminal closed. Many daemons reload their configuration |
-| 2 | SIGINT | Terminate | Ctrl+C |
-| 3 | SIGQUIT | Terminate with core dump | Ctrl+\\ |
-| 9 | SIGKILL | Terminate | Cannot be caught, blocked or ignored |
-| 10, 12 | SIGUSR1, SIGUSR2 | Terminate | Free for the program to use |
-| 11 | SIGSEGV | Terminate with core dump | Invalid memory access |
-| 13 | SIGPIPE | Terminate | Wrote to a pipe that nobody reads |
-| 15 | SIGTERM | Terminate | Polite request to stop. The default of `kill` |
-| 17 | SIGCHLD | Ignore | A child stopped or ended |
-| 18 | SIGCONT | Continue | Resume a stopped process |
-| 19 | SIGSTOP | Stop | Cannot be caught, blocked or ignored |
-| 20 | SIGTSTP | Stop | Ctrl+Z |
+| 1 | `SIGHUP` | End | The terminal was closed ("hang up"). Many services use it for "read your configuration again" |
+| 2 | `SIGINT` | End | Ctrl+C |
+| 3 | `SIGQUIT` | End, core dump | Ctrl+\\. A Java program prints all its threads instead |
+| 9 | `SIGKILL` | End | Cannot be refused. The last resort, and what the out-of-memory killer uses |
+| 10, 12 | `SIGUSR1`, `SIGUSR2` | End | Free for each program. `dd` prints its progress on `SIGUSR1`. nginx opens its logs again |
+| 13 | `SIGPIPE` | End | The program wrote into a pipe that nobody reads any more |
+| 15 | `SIGTERM` | End | "Please end." The normal way to stop a program |
+| 17 | `SIGCHLD` | Nothing | A child ended, stopped or continued |
+| 18 | `SIGCONT` | Continue | Continues a paused process. `fg` and `bg` send it |
+| 19 | `SIGSTOP` | Stop | Pauses a process. Cannot be refused |
+| 20 | `SIGTSTP` | Stop | Ctrl+Z. The polite form of 19, a program may handle it |
 
-SIGKILL and SIGSTOP are reserved so that an administrator can always control a
-process. The price is that the program gets no chance to clean up.
+**The kernel says: this program is broken.** All of them end the program with a core dump:
 
-`kill -l` lists all of them. You need the same user ID as the process, or root.
-`kill -0 PID` sends nothing and only checks that you could.
+| Number | Name | The program |
+| --- | --- | --- |
+| 4 | `SIGILL` | Ran an instruction that this CPU does not know. Often it was built for a newer CPU |
+| 5 | `SIGTRAP` | Reached a stop point of a debugger |
+| 6 | `SIGABRT` | Ended itself, because it found an error ("assertion failed"). systemd also sends it when a watchdog gets no sign of life |
+| 7 | `SIGBUS` | Read a memory address that has nothing behind it, for example in a mapped file that became shorter |
+| 8 | `SIGFPE` | Divided a whole number by zero |
+| 11 | `SIGSEGV` | Used memory that does not belong to it ("segmentation fault") |
+| 31 | `SIGSYS` | Used a system call that its sandbox (seccomp) forbids |
 
-### Handling signals in Bash
+**Less common, but you will see them in lists:**
+
+| Number | Name | Default | Meaning |
+| --- | --- | --- | --- |
+| 14 | `SIGALRM` | End | A timer that the program set itself |
+| 21, 22 | `SIGTTIN`, `SIGTTOU` | Stop | A background job tried to read from, or write to, the terminal |
+| 23 | `SIGURG` | Nothing | Urgent data on a network connection |
+| 24 | `SIGXCPU` | End, core dump | Used more CPU time than `ulimit -t` allows |
+| 25 | `SIGXFSZ` | End, core dump | Wrote a file larger than `ulimit -f` allows |
+| 26, 27 | `SIGVTALRM`, `SIGPROF` | End | Timers for measuring programs |
+| 28 | `SIGWINCH` | Nothing | The window has a new size. `vim` then draws itself again |
+| 29 | `SIGIO` | End | Data is ready on a file |
+| 30 | `SIGPWR` | End | Power failure |
+| 16 | `SIGSTKFLT` | End | Not used any more |
+| 34 to 64 | `SIGRTMIN` to `SIGRTMAX` | End | Real-time signals, free for programs. See below |
+
+The numbers are for x86 and ARM. A few differ on other machines, so scripts should use names.
+
+### Send signals
+
+| Command | Sends |
+| --- | --- |
+| `kill PID` | 15 to one process |
+| `kill -HUP PID`, `kill -s HUP PID`, `kill -1 PID` | 1. Three ways to write the same |
+| `kill -9 PID` | 9 |
+| `kill -0 PID` | Nothing. It only checks if the process exists and if you may signal it |
+| `kill %1` | 15 to job number 1 of this shell |
+| `kill -- -2956` | 15 to the whole process **group** 2956 |
+| `pkill NAME` | 15 to all processes with this text in the name |
+| `pkill -f 'worker.py --queue a'` | The same, but searches the full command line |
+| `pkill -u mia` | To all processes of a user |
+| `killall NAME` | To all processes with exactly this name |
+| `sudo systemctl kill -s HUP NAME` | To all processes of a service |
+
+`pkill` can hit more than you want. `pkill -f test` also finds an editor with `test.txt`. So look first, with the same options:
+
+```bash
+pgrep -af worker.py      # shows number and command line of each match
+pkill -f worker.py       # the same selection, now with a signal
+```
+
+**`timeout`** starts a command and sends `SIGTERM` when it takes too long:
+
+```console
+$ timeout 1 sleep 5; echo $?
+124
+```
+
+124 means that the time was over. If the command may ignore `SIGTERM`, add `-k`: `timeout -k 5 60 COMMAND` waits 60 seconds, sends
+`SIGTERM`, waits 5 more seconds, and sends `SIGKILL`.
+
+**The right order to stop a program:**
+
+1. `kill PID`, and wait some seconds. The program can finish its work, close files and remove its lock.
+2. Still there? Look why: `ps -o pid,stat,wchan:30,cmd -p PID`. State `D` means that it waits for a disk, and `T` that it is paused.
+3. Only then `kill -9 PID`. It gets no chance to clean up. Half-written files, lock files and temporary files may stay.
+
+### Exit codes: who ended the program?
+
+When a signal ends a program, the shell shows **128 + the number**:
+
+| Code | Calculation | Meaning |
+| --- | --- | --- |
+| 129 | 128 + 1 | Terminal closed |
+| 130 | 128 + 2 | Ctrl+C |
+| 134 | 128 + 6 | The program stopped itself because of an error |
+| 137 | 128 + 9 | `kill -9`, a timeout, or the out-of-memory killer |
+| 139 | 128 + 11 | Crash |
+| 141 | 128 + 13 | Broken pipe. Normally harmless |
+| 143 | 128 + 15 | Normal stop |
+| 148 | 128 + 20 | Not ended, but paused with Ctrl+Z |
+
+**141 in practice:** in `yes | head -1`, `head` prints one line and closes the pipe. The next write of `yes` gets `SIGPIPE`. Nothing
+is wrong:
+
+```console
+$ yes | head -1; echo "${PIPESTATUS[@]}"
+y
+141 0
+```
+
+`PIPESTATUS` holds the exit code of each part of the pipeline. With `set -o pipefail`, such a line makes a script fail,
+and this surprises many people.
+
+A program that **handles** `SIGTERM` and then ends itself normally has code 0, not 143. So 0 after a stop is a good sign.
+
+### Pending and blocked: signals that wait
+
+A process can **block** a signal for a while. This is not the same as ignoring it.
+
+- **Ignored** is like throwing a letter away.
+- **Blocked** is like leaving the letter in the mailbox until you have time. The signal is **pending**.
+
+Programs do this for short moments in which they must not be interrupted. A paused process is another case. It cannot read its mail,
+so signals wait:
+
+```console
+$ sleep 100 &
+$ kill -STOP 2850
+$ ps -o pid,stat,cmd -p 2850
+    PID STAT CMD
+   2850 T    sleep 100
+$ kill -TERM 2850
+$ ps -o pid,stat,cmd -p 2850
+    PID STAT CMD
+   2850 T    sleep 100
+$ grep ShdPnd /proc/2850/status
+ShdPnd:	0000000000004000
+$ kill -CONT 2850
+$ wait 2850; echo $?
+143
+```
+
+1. `STOP` paused the process. The state is `T`.
+2. `TERM` arrived, but the process is still there. It cannot react.
+3. `ShdPnd` shows the waiting signal. The next section explains the number 4000.
+4. `CONT` woke it up. It then received the waiting `TERM` and ended.
+
+So if a paused process does not end with `kill`, send `kill -CONT` too. `kill -9` works at once, also on a paused process.
+
+**A mailbox with one place per signal.** What if the same signal comes three times while it is blocked? We sent `SIGUSR1` and `SIGRTMIN` three times each:
+
+```console
+$ python3 count.py
+received SIGUSR1
+received SIGRTMIN
+received SIGRTMIN
+received SIGRTMIN
+```
+
+For the normal signals (1 to 31), the kernel notes only "there is one". So three became one. **Never count events with normal
+signals.** The real-time signals (34 to 64) wait in a queue, and all of them arrive. This matters for `SIGCHLD`:
+one signal can stand for several finished children, so a good parent collects **all** of them each time.
+
+### Read the settings of a process
+
+`/proc/PID/status` shows what a process does with each signal:
+
+```console
+$ grep -E 'SigQ|SigPnd|ShdPnd|SigBlk|SigIgn|SigCgt' /proc/4550/status
+SigQ:	0/8682
+SigPnd:	0000000000000000
+ShdPnd:	0000000000000000
+SigBlk:	0000000000010000
+SigIgn:	0000000000004006
+SigCgt:	0000000000010000
+```
+
+| Line | Meaning |
+| --- | --- |
+| `SigQ` | Signals in the queue of this user, and the limit |
+| `SigPnd` | Waiting for this one thread |
+| `ShdPnd` | Waiting for the whole process (shared) |
+| `SigBlk` | Blocked now |
+| `SigIgn` | Ignored |
+| `SigCgt` | Caught: a handler exists |
+
+A signal in none of these lists has its default action.
+
+**How to read the numbers.** Each number is a row of switches, one switch per signal. The number is written in hexadecimal, so that each digit stands for four
+switches. Do it in three steps with `4006`:
+
+1. Write each digit as 8 + 4 + 2 + 1. `4` is "4", `0` is nothing, `0` is nothing, `6` is "4 + 2".
+2. The last digit stands for signals 1 to 4: value 1 is signal 1, value 2 is signal 2, value 4 is signal 3, value 8 is signal 4. So `6` means signals 2 and 3.
+3. The digit before it stands for signals 5 to 8, the next for 9 to 12, and the first digit here for 13 to 16. There, value 4 is the third one: signal 15.
+
+So this process ignores 2 (`INT`), 3 (`QUIT`) and 15 (`TERM`). You do not have to do this by hand. This line prints all numbers in a mask:
+
+```bash
+python3 -c 'm=int("4006",16); print([n for n in range(1,65) if m>>(n-1)&1])'
+```
+
+| Value | Signal |
+| --- | --- |
+| `1` | 1, HUP |
+| `2` | 2, INT |
+| `4` | 3, QUIT |
+| `100` | 9, KILL |
+| `4000` | 15, TERM |
+| `10000` | 17, CHLD |
+
+### Handle signals in a Bash script
+
+`trap 'COMMANDS' SIGNAL` installs a handler. A complete worker:
 
 ```bash
 #!/usr/bin/env bash
@@ -93,130 +355,299 @@ clean exit
 0
 ```
 
-Bash runs a trap only after the current foreground command ends. With a plain
-`sleep 3600`, the trap would wait up to an hour. `wait` returns at once when a
-signal arrives, which is why the loop puts `sleep` in the background.
+1. `HUP` ran the first trap. The loop then went on.
+2. `TERM` ran the second trap. It ends with `exit 0`. **Without `exit`, the script would go on**, and you could not stop it with `TERM`.
 
-A process ended by a signal shows 128 plus the number: 143 for SIGTERM and 137 for
-SIGKILL.
+| Form | Effect |
+| --- | --- |
+| `trap 'cmd' TERM INT` | Run `cmd` for both signals |
+| `trap '' TERM` | Ignore |
+| `trap - TERM` | Back to the default |
+| `trap` | Show the traps that are set |
+| `trap 'cmd' EXIT` | Run `cmd` when the script ends, for whatever reason (except `SIGKILL`) |
+| `trap 'cmd' ERR` | Run `cmd` when a command fails |
 
-### Reading the masks
-
-`stubborn.sh` contains `trap '' TERM`, which ignores SIGTERM.
-
-```console
-$ grep Sig /proc/4550/status
-SigPnd:	0000000000000000
-SigBlk:	0000000000010000
-SigIgn:	0000000000004006
-SigCgt:	0000000000010000
-```
-
-The values are hexadecimal bit masks, and signal n is bit n-1. In `SigIgn`,
-`4006` is bits 14, 2 and 1, so signals 15, 3 and 2 are ignored: SIGTERM through
-the trap, and the other two because a shell without job control starts background
-jobs that way. `SigCgt` lists signals that have a handler.
-
-After `execve`, handlers return to the default, because the old code is gone.
-Ignored signals stay ignored.
-
-### Groups, sessions and the terminal
-
-A pipeline runs as one process group. Ctrl+C sends SIGINT to every process in the
-foreground group, not only to one. `kill -- -PGID`, with a minus sign, does the
-same by hand.
-
-When a terminal closes, the kernel sends SIGHUP. `nohup`, `tmux`, or better a
-systemd service keeps work alive.
-
-### What `systemctl stop` does
-
-1. systemd sends SIGTERM. With the default `KillMode=control-group`, every process in the service gets it.
-2. It waits up to `TimeoutStopSec`. The default is 90 seconds.
-3. It sends SIGKILL to whatever is left.
-
-With `KillMode=mixed`, only the main process gets SIGTERM. When it exits, the rest
-get SIGKILL. `KillSignal=` changes the first signal.
-
-### What Kubernetes does
-
-1. The pod is marked as terminating, and its address is removed from Services. This happens in parallel with the next steps.
-2. The `preStop` hook runs, if there is one.
-3. The container's PID 1 gets SIGTERM.
-4. After `terminationGracePeriodSeconds`, 30 by default and counted from the start, SIGKILL ends the container.
-
-### PID 1 is special
-
-The kernel does not apply the default action to PID 1 of a PID namespace for
-signals sent from inside it. If the program has no SIGTERM handler, SIGTERM does
-nothing to it, even when it comes from the host. SIGKILL from outside the
-namespace still works.
-
-### Signals in daily work
-
-**Send a signal by name or user.** `kill` needs a PID. `pkill` finds the processes for you, and
-`pgrep -a` with the same conditions shows first who would be hit:
-
-```bash
-pgrep -a -u deploy
-sudo pkill -TERM -u deploy
-```
-
-**Clean up when a script ends.** `EXIT` is not a real signal, but `trap` accepts it. The command runs
-whenever the script ends, also after an error or Ctrl+C:
+`EXIT` and `ERR` are not signals. Bash offers them as extras. `EXIT` is the right place to clean up:
 
 ```bash
 tmp=$(mktemp)                  # creates a file with a new name
 trap 'rm -f "$tmp"' EXIT
 ```
 
-It does not run after SIGKILL, because nothing in the process runs after that.
+**Why the worker uses `sleep 1 &` and `wait`.** Bash runs a trap only **between** two commands. This script shows the problem:
 
-**The wrapper that swallows the signal.** Many services start through a small script:
+```bash
+trap 'echo "got TERM"' TERM
+sleep 4
+echo "sleep is over"
+```
+
+We sent `TERM` after one second. The answer came three seconds later, when `sleep` had ended. With `sleep 3600`, it would take an hour. `wait`
+is different: a signal interrupts it at once. So start the long command in the background, and `wait` for it.
+
+### Handle signals in a program
+
+The same idea in Python. Other languages have the same structure:
+
+```python
+import signal, sys, time
+
+stop = False
+
+def on_term(num, frame):
+    global stop
+    stop = True
+
+signal.signal(signal.SIGTERM, on_term)
+signal.signal(signal.SIGINT, on_term)
+
+n = 0
+while not stop:
+    n += 1
+    time.sleep(1)           # one job
+
+print("finished job", n, "- closing files")
+sys.exit(0)
+```
+
+```console
+$ python3 worker.py &
+$ kill %1
+finished job 3 - closing files
+```
+
+**The handler only sets a flag.** The main loop sees the flag after the present job and ends in an orderly way. Why not do all the work in the handler?
+The signal can interrupt the program **anywhere**, for example in the middle of changing a list or while it holds a lock. If the
+handler then uses the same list or lock, the program breaks or hangs. In C, only a short list of functions is safe in a handler (`man 7 signal-safety`), and `printf` is not one of them.
+
+**Interrupted system calls.** A signal also wakes a program that waits in a system call, such as `read`. The call may then return the error `EINTR`
+("interrupted"). Good programs simply try again. In `strace`, you see it as `ERESTART...` or `EINTR`, and it is normal.
+
+### Children, `exec`, and what they inherit
+
+When a program starts another one, two things happen (see [Processes](/linux/05-processes/)). The settings travel like this:
+
+| | After `fork` (a copy) | After `exec` (a new program) |
+| --- | --- | --- |
+| Ignored | Stays ignored | **Stays ignored** |
+| Handler | Stays | Back to default. The old code is gone |
+| Blocked | Stays blocked | Stays blocked |
+| Waiting signals | Not copied | Stay |
+
+The surprising line is the first one. If a script says `trap '' TERM`, every program that it starts also ignores `TERM`:
+
+```console
+$ bash -c 'trap "" TERM; exec bash -c "grep SigIgn /proc/\$\$/status"'
+SigIgn:	0000000000004000
+```
+
+**`nohup`** uses exactly this. It sets `SIGHUP` to "ignore" and then starts your command. That is why the command survives when the terminal closes:
+
+```console
+$ nohup sleep 200 >/dev/null 2>&1 &
+$ kill -HUP 2872
+$ ps -o pid,stat,cmd -p 2872
+    PID STAT CMD
+   2872 S    sleep 200
+```
+
+Without `nohup`, the same signal ended the process with code 129.
+
+### Groups, sessions and the terminal
+
+Why does Ctrl+C stop a whole pipeline and not only its last command? The shell puts all parts of one line into a **process group**.
+Look at a shell with two background jobs:
+
+```console
+$ sleep 300 | sleep 301 &
+[1] 2957
+$ sleep 302 &
+[2] 2959
+$ ps -o pid,ppid,pgid,sid,tty,stat,cmd
+    PID    PPID    PGID     SID TT       STAT CMD
+   2944    2941    2944    2944 pts/0    Ss   bash --norc -i
+   2956    2944    2956    2944 pts/0    S    sleep 300
+   2957    2944    2956    2944 pts/0    S    sleep 301
+   2959    2944    2959    2944 pts/0    S    sleep 302
+   2961    2944    2961    2944 pts/0    R+   ps -o pid,ppid,pgid,sid,tty,stat,cmd
+```
+
+| Column | Meaning |
+| --- | --- |
+| `PID`, `PPID` | Number of the process, and of its parent. All were started by the shell 2944 |
+| `PGID` | The **group**. `sleep 300` and `sleep 301` are one pipeline, so both have 2956 |
+| `SID` | The **session**: everything that was started from this terminal |
+| `TT` | The terminal |
+| `STAT` | `s` leads the session. `+` is in the foreground, so the keyboard belongs to it |
+
+Think of a company. The session is the company, a group is a team, and a process is a person. The terminal talks to **one team at a time**, the foreground group.
+
+- Ctrl+C sends `SIGINT` to every process of the foreground group. Background jobs do not notice it.
+- `kill -- -2956`, with a minus in front of the number, sends to the whole group. The `--` says that no more options follow:
+
+```console
+$ kill -- -2956
+[1]-  Terminated                 sleep 300 | sleep 301
+```
+
+- A background job that wants to read from the keyboard gets `SIGTTIN` and stops, because the keyboard belongs to another team:
+
+```console
+$ cat &
+$ jobs -l
+[4]+  3038 Stopped (tty input)        cat
+```
+
+- When the terminal closes, the kernel sends `SIGHUP` to the shell, and Bash passes it on to its jobs. `nohup`, `disown`, `tmux` or, best, a systemd service protect your work. The page [Terminal](/linux/22-terminal/) compares them.
+
+`stty -a` shows which key sends which signal: `intr = ^C`, `quit = ^\`, `susp = ^Z`. A program such as `vim` turns these off while it runs.
+
+**Ctrl+C does not stop a loop?** In `for f in *; do convert "$f"; done`, Ctrl+C goes to `convert` **and** to Bash. If `convert` handles the signal and ends normally,
+Bash thinks that the program had a reason and continues with the next file. Hold Ctrl+C, or press Ctrl+Z and then `kill %1`.
+
+### What `systemctl stop` does
+
+1. systemd runs `ExecStop=`, if the unit has one.
+2. It sends `SIGTERM`. With the default `KillMode=control-group`, **every** process of the service gets it.
+3. It waits up to `TimeoutStopSec`, 90 seconds by default.
+4. It sends `SIGKILL` to all that are left.
+
+`systemctl show NAME -p KillMode,KillSignal,TimeoutStopUSec` prints the real values of a service.
+
+| Setting | Effect |
+| --- | --- |
+| `KillSignal=SIGINT` | Another first signal. Some programs expect it |
+| `TimeoutStopSec=6min` | More time |
+| `KillMode=control-group` | First signal to all, then `SIGKILL` to all (default) |
+| `KillMode=mixed` | First signal only to the main process, `SIGKILL` to all the others when it has ended |
+| `KillMode=process` | Only the main process. SSH uses this, so that open sessions survive a restart of the service |
+| `SendSIGHUP=yes` | Also `SIGHUP`, needed for shells |
+
+`systemctl reload` is different. It runs `ExecReload=`, often `kill -HUP $MAINPID`.
+
+After a stop, systemd says how it went:
+
+```console
+$ systemctl status lab-k
+     Active: failed (Result: signal) since Wed 2026-12-23 02:11:39 UTC; 1s ago
+$ systemctl show lab-k -p Result,ExecMainStatus
+Result=signal
+ExecMainStatus=10
+```
+
+`Result=signal` and `10` mean: signal 10, `SIGUSR1`, ended it. `Result=timeout` would mean that it did not react in time.
+
+### The wrapper that swallows the signal
+
+Many services start through a small script:
 
 ```bash
 #!/bin/bash
 python3 app.py
 ```
 
-The script waits, and Python is its child. SIGTERM may reach only Bash, and Python never hears of it.
-In a container, Bash is then PID 1, Docker waits 10 seconds, and sends SIGKILL. The solution is one
-word:
+There are two processes. Bash waits, and Python is its child. If `SIGTERM` goes only to Bash, Python never hears of it. It is like
+telling the receptionist to go home while the office behind keeps working. Later, somebody switches off the light (`SIGKILL`).
+
+The repair is one word:
 
 ```bash
 #!/bin/bash
 exec python3 app.py
 ```
 
-`exec` **replaces** Bash with Python. The PID stays the same, and the signal arrives at the right
-program. `systemd-cgls -u NAME.service` shows all processes of a service as a tree, so you can see
-whether a wrapper is in between.
+`exec` **replaces** Bash with Python. The PID stays the same, and the signal arrives at the right program. `systemd-cgls -u NAME.service` shows all
+processes of a service as a tree, so you see at once if a wrapper is in between.
 
-**Settings for stopping a service:** `KillSignal=SIGINT` changes the first signal,
-`TimeoutStopSec=6min` gives it more time, and `KillMode=mixed` sends the first signal only to the main
-process.
+If the script must stay, because it has work to do afterwards, pass the signal on:
 
-**Exit code 141.** In `long_command | head`, `head` closes the pipe when it has enough. The next write
-of `long_command` gets SIGPIPE, number 13. 128 + 13 is 141, and this is no fault.
+```bash
+python3 app.py &
+child=$!
+trap 'kill -TERM "$child"' TERM
+wait "$child"      # the signal interrupts this
+wait "$child"      # wait again, until the program has really ended
+```
+
+### PID 1 is special
+
+The first process of a machine, and of every container, has the number 1. If it ended, everything would end with it. So the kernel protects it from
+accidents: **a signal without a handler does nothing to PID 1**, not even the default action.
+
+We tried it in a new PID namespace, in which Bash had number 1:
+
+```console
+$ sudo unshare --pid --fork --mount-proc bash -c 'kill -TERM 1; echo "still here"; kill -KILL 1; echo "still here too"'
+still here
+still here too
+```
+
+From the inside, not even `SIGKILL` works. From the outside, `SIGKILL` does.
+
+This explains a well-known problem. A program without a `SIGTERM` handler stops normally on a server. In a container, it is PID 1, ignores `SIGTERM`, and
+`docker stop` takes 10 seconds each time. The solutions are a handler in the program, or a small init program as PID 1 (`docker run --init`).
+
+### What Kubernetes does when it stops a pod
+
+1. The pod is marked as terminating. At the same time, its address is removed from the Services. This takes a moment, so requests can still arrive.
+2. The `preStop` hook runs, if there is one.
+3. PID 1 of each container gets `SIGTERM`.
+4. After `terminationGracePeriodSeconds` (30 by default, counted from step 1), `SIGKILL` ends the container.
+
+A good server does this on `SIGTERM`: it reports "not ready", still answers for a few seconds, takes no new connections, finishes the open requests, and ends with code 0.
+
+### Watch signals
+
+**Does the signal arrive?** `strace` shows it:
+
+```console
+$ sudo strace -e trace=signal -p 3143
+--- SIGUSR1 {si_signo=SIGUSR1, si_code=SI_USER, si_pid=2838, si_uid=1000} ---
++++ killed by SIGUSR1 +++
+```
+
+| Part | Meaning |
+| --- | --- |
+| `si_signo` | The signal |
+| `si_code=SI_USER` | A process sent it with `kill`. `SI_KERNEL` means that the kernel did |
+| `si_pid=2838`, `si_uid=1000` | **Who** sent it: process 2838 of user 1000 |
+
+So `strace` also answers "who stops my program?". For `SIGKILL`, use the kernel tool `bpftrace`, because the program itself never sees it. This prints every signal 9 on the machine, with
+its sender:
+
+```bash
+sudo bpftrace -e 'tracepoint:signal:signal_generate /args.sig == 9/
+  { printf("%s (%d) killed %s (%d)\n", comm, pid, args.comm, args.pid); }'
+```
+
+If the sender is the kernel, look for the out-of-memory killer with `sudo journalctl -k -g oom`.
+
+### A signal does not work: the checklist
+
+| Check | Command | If yes |
+| --- | --- | --- |
+| Is it a zombie (`Z`)? | `ps -o stat -p PID` | It has already ended. Its parent must collect it |
+| State `D`? | The same | It waits for a disk or network storage. It reacts after that |
+| Paused (`T`)? | The same | Send `CONT` too |
+| Is the signal ignored or blocked? | `SigIgn`, `SigBlk` | Use another signal, and repair the program |
+| Is there a handler that hangs? | `SigCgt`, then `strace -p PID` | Look what it waits for |
+| Is it a wrapper, and the real program is a child? | `pstree -p PID` | `exec`, or send to the group |
+| Is it PID 1 in a container? | `grep NSpid /proc/PID/status` | Handler or `--init` |
+| Does something start it again? | `systemctl status PID` | Stop the **service** |
 
 ## Worked example
 
 **Problem:** a service takes exactly 90 seconds to stop. Why?
 
-The time matches the default `TimeoutStopSec`, so SIGTERM had no effect and
-SIGKILL ended it. The log confirms it:
+1. **The number is a hint.** 90 seconds is the default of `TimeoutStopSec`. So `SIGTERM` had no effect, and `SIGKILL` ended the service.
+2. **Confirm it in the log:** `journalctl -u app -n 20` shows `State 'stop-sigterm' timed out. Killing.`
+3. **Which processes are there?** `systemd-cgls -u app.service` shows only one, `python3 app.py`. So there is no wrapper.
+4. **What does it do with 15?** `grep -E 'SigIgn|SigCgt' /proc/PID/status` shows `SigCgt: ...4002`. Bit value 4000 is signal 15. So a handler exists.
+5. **Then the handler hangs.** `sudo strace -f -p PID` during the next stop ends with `connect(5, {sa_family=AF_INET, sin_port=htons(5432), ...`. It tries to reach a database.
+6. **Cause:** the handler saves its state in the database, and the database was stopped first.
+7. **Repair:** the unit needs `After=postgresql.service`. systemd stops services in the reverse order, so the database now stops last. The handler also gets a time limit for the connection.
 
-```bash
-journalctl -u app -n 20
-```
-
-Look for "State 'stop-sigterm' timed out. Killing." Then find out why:
-
-1. Is the process blocked in state `D`? `systemctl status app`, then `ps -o stat,wchan -p PID`.
-2. Does it ignore SIGTERM? Check `SigIgn` in `/proc/PID/status`.
-3. Does it have a handler that is still working? If `SigCgt` includes SIGTERM (bit 14, `4000`), use `strace -p PID` or the application log to see what it waits for.
-
-Raising the timeout is right only in case 3, when the work is real.
+If step 4 had shown nothing for 15, the program would have ended at once. If it had shown 15 in `SigIgn`, we would look for the program that started it, because "ignored" is inherited.
 
 ## Demo lab
 
@@ -228,7 +659,9 @@ Files are in
 3. `./stubborn.sh &`, then `kill %1`. Expected: it keeps running. Decode its `SigIgn`.
 4. `kill -STOP %1; ps -o pid,stat,cmd -p PID`. Expected: state `T`. Then `kill -CONT %1`.
 5. `kill -9 %1; wait %1; echo $?`. Expected: 137.
-6. `./teardown.sh`.
+6. Send a signal to a paused process: `sleep 100 &`, `kill -STOP %1`, `kill %1`, and look at `ShdPnd` in its `/proc/PID/status`. Expected: `4000`. Then `kill -CONT %1`. Expected: it ends.
+7. Start `sleep 300 | sleep 301 &`, find its `PGID` with `ps -o pid,pgid,cmd`, and end both with `kill -- -PGID`. Expected: `Terminated` for the whole pipeline.
+8. `./teardown.sh`.
 
 ## Exercises
 
@@ -392,11 +825,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *What is the difference between SIGTERM and SIGKILL?* Strong answer: can be handled or not, cleanup, order of use, D state delays both.
-2. *Walk me through stopping a pod.* Strong answer: terminating, endpoints in parallel, preStop, SIGTERM to PID 1, grace period, SIGKILL.
-3. *Why did my handler not run?* Strong answer: wrapper shell, KillMode, PID 1 rules, SIGKILL from a timeout or OOM.
-4. *How would you prove that a process ignores SIGTERM?* Strong answer: `SigIgn` in `/proc`, decoded, or `strace -e trace=signal`.
-5. *How do you design shutdown for a queue worker?* Strong answer: stop taking work, finish or return the current item, idempotent processing, time limit.
+1. *What is the difference between SIGTERM and SIGKILL?* Strong answer: can be handled or not, cleanup, order of use, D state delays both. ([Send signals](#send-signals))
+2. *Walk me through stopping a pod.* Strong answer: terminating, endpoints in parallel, preStop, SIGTERM to PID 1, grace period, SIGKILL. ([Kubernetes](#what-kubernetes-does-when-it-stops-a-pod))
+3. *Why did my handler not run?* Strong answer: wrapper shell, KillMode, PID 1 rules, SIGKILL from a timeout or OOM. ([The checklist](#a-signal-does-not-work-the-checklist))
+4. *How would you prove that a process ignores SIGTERM?* Strong answer: `SigIgn` in `/proc`, decoded, or `strace -e trace=signal`. ([Read the settings](#read-the-settings-of-a-process))
+5. *How do you design shutdown for a queue worker?* Strong answer: stop taking work, finish or return the current item, idempotent processing, time limit. ([Handle signals in a program](#handle-signals-in-a-program))
 
 ## Cheat sheet
 
