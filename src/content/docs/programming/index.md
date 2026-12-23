@@ -17,13 +17,24 @@ language builds, starts, uses memory and fails.
 | --- | --- | --- |
 | Git | Commits, branches, merge and rebase, conflicts, undoing mistakes, hooks | Git, GitHub, GitLab |
 | Bash | Quoting, exit codes, pipelines, functions, traps, safe scripts | Bash, ShellCheck |
-| Python | Automation, files and JSON, HTTP calls, virtual environments, packaging | pytest, Ruff, uv |
-| Go | Types, errors, interfaces, goroutines, command-line tools, services | `go test`, `go vet`, pprof |
-| Rust | Ownership, borrowing, `Result` and errors, async, small fast tools | Cargo, Clippy, rustfmt |
 | APIs | HTTP methods, status codes, authentication, paging, retries, webhooks | REST, gRPC, OpenAPI, `curl`, `jq` |
 | Data formats | JSON, YAML, TOML, schemas and their traps | `jq`, `yq`, JSON Schema |
 | Testing | Unit and integration tests, test doubles, tests in the pipeline | pytest, `go test`, Bats |
 | Data structures | Lists, maps, trees, and what makes a program slow | Profilers of each language |
+
+## Languages to learn completely
+
+Three languages have a full course, from the first program to expert topics:
+
+| Course | Why learn it | Good to know before |
+| --- | --- | --- |
+| [Python](/programming/python/) | The quickest way from an idea to working automation | The shell |
+| [Go](/programming/go/) | The language of Kubernetes, Docker and Terraform | The shell |
+| [Rust](/programming/rust/) | Highest speed, with memory errors stopped by the compiler | Python or Go |
+
+If you are new to programming, take them in this order. Python teaches the ideas
+that all languages share. Go adds types, pointers and concurrency. Rust then adds
+strict control over memory, which is much easier when the rest is familiar.
 
 ## The languages you will run
 

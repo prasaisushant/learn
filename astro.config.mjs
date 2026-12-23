@@ -53,7 +53,17 @@ export default defineConfig({
       sidebar: [
         groupedSection('Linux', 'linux', linuxGroups, ['99-cheat-sheet']),
         groupedSection('Networking', 'networking', networkingGroups),
-        section('Programming and Git', 'programming'),
+        {
+          label: 'Programming and Git',
+          collapsed: true,
+          items: [
+            'programming',
+            'programming/01-languages',
+            section('Python', 'programming/python'),
+            section('Go', 'programming/go'),
+            section('Rust', 'programming/rust'),
+          ],
+        },
         section('Security', 'security'),
         section('Containers and Kubernetes', 'kubernetes'),
         section('DevOps', 'devops'),

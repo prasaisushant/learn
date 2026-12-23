@@ -10,7 +10,8 @@ need to build it? What must be on the server? How much memory does it take? How
 does it stop, and what does it print when it crashes?
 
 This page answers those questions for each common language. You do not need to be
-able to program in any of them.
+able to program in any of them. To learn one completely, go to the courses for
+[Python](/programming/python/), [Go](/programming/go/) and [Rust](/programming/rust/).
 
 ```guess
 ? You start a Java service and a Node.js service, each in a container with a memory limit of 1 GiB. How much can each use for its objects if you change nothing?
