@@ -54,12 +54,14 @@ How can TCP deliver everything over a network that loses packets? With a trick t
 
 ```scene
 title One packet gets lost, and nobody notices it
-c server 5,0.5 "Sender"
-s laptop 95,0.5 "Receiver"
-c -- s
-step The sender sends piece 1. The receiver confirms. | c>s "piece 1" ; s>c "got 1" green | hi s
-step Piece 2 gets lost on the way. No confirmation comes. | c>s "piece 2 (lost)" red | hi c
-step The sender waits a moment. Then it sends piece 2 **again**. | c>s "piece 2 again" orange ; s>c "got 2" green | hi c
+c server 0,0.5 "Sender"
+m internet 50,0.5 "The way"
+s laptop 100,0.5 "Receiver"
+c -- m
+m -- s
+step The sender sends piece 1. The receiver confirms. | c>m>s "piece 1" ; s>m>c "got 1" green | hi s
+step Piece 2 gets lost **on the way**. It never arrives, so no confirmation comes back. | c>m "piece 2" red | hi m
+step The sender waits a moment. Then it sends piece 2 **again**. | c>m>s "piece 2 again" orange ; s>m>c "got 2" green | hi c
 step In the end, everything is there and in the right order. The program knows nothing about the trouble. It only was a little slower. | | hi s
 ```
 
@@ -81,7 +83,7 @@ question | Silence, then timeout | Nobody answers at all. A firewall swallows it
 ? You start a program and get "Connection refused" after 2 milliseconds. Is it worth looking for a broken cable?
 + No. Somebody has answered, so the way works in both directions
 - Yes, first the cable
-! "Refused" is an **answer**. It proves that the cable, the addresses and the ways are fine. Look at the program on the server.
+! "Refused" is an **answer**. It proves that the cable and the way there and back work. So look first at the program on the server. (Two rarer reasons: you typed the address of another computer, or a firewall refuses on purpose.)
 ```
 
 ### Your side needs a port, too
@@ -289,7 +291,7 @@ TCP does more with this machine:
 - **Duplicates:** the same number twice is thrown away.
 - **Flow control:** the **window** says how much space the receiver has. If it is 0 (**zero window**), the sender must stop. The receiving program is too slow. That is not a network problem.
 - **Small packets that wait for each other.** Two good ideas do not fit together. *Nagle*: the sender holds a small piece back while an older one is not confirmed. *Delayed ACK*: the receiver waits a moment (on Linux about 40 ms) before it confirms. Together, a program that writes many tiny pieces stands still again and again. Cure: the program sets `TCP_NODELAY`, or writes everything at once.
-- **Congestion control:** the sender also protects the **network**. It starts slowly and becomes faster until packets get lost. The next page, [TCP speed](/networking/19-tcp-performance/), is only about this.
+- **Congestion control:** the sender also protects the **network**. It starts slowly and becomes faster until packets get lost. The page [How fast is TCP?](/networking/19-tcp-performance/) is only about this. It comes a little later.
 
 One important property: TCP is a **stream of bytes**, not of messages. If a program sends "hello" and "world", the other one may get "hellowor" and then "ld". The program itself must know where a message ends, for example by a line end or a length.
 
@@ -466,7 +468,7 @@ Why only one to one? Handshake, confirmations and window belong to exactly two e
 | Unit | Stream of bytes | Single messages (**datagrams**) |
 | Used by | HTTP/1 and 2, SSH, SMTP, databases, BGP | DNS, DHCP, voice, HTTP/3, syslog, SNMP, TFTP |
 
-There are more protocols at this level: **SCTP** (phone networks) and **ICMP** (messages, no ports). IP writes a number for each: 1 ICMP, 6 TCP, 17 UDP, 47 GRE, 50 ESP, 51 AH, 89 OSPF. GRE is a simple tunnel ([page 35](/networking/35-tunnels-and-overlays/)), ESP and AH are the parts of the VPN IPsec ([page 34](/networking/34-ipsec-and-openvpn/)).
+There are more protocols at this level: **SCTP** (phone networks) and **ICMP** (messages, no ports). IP writes a number for each: 1 ICMP, 6 TCP, 17 UDP, 47 GRE, 50 ESP, 51 AH, 89 OSPF. GRE is a simple tunnel ([Tunnels and overlay networks](/networking/35-tunnels-and-overlays/)), ESP and AH are the parts of the VPN IPsec ([IPsec and OpenVPN](/networking/34-ipsec-and-openvpn/)).
 
 ### The most important ports
 

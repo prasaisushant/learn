@@ -91,7 +91,7 @@ The office wants to look at the cameras. Office and cameras are different VLANs,
 ! VLANs are separate networks, as if they were in two houses. This is exactly why they protect.
 ```
 
-And one rule that makes everything tidy: **one VLAN is one street.** Each VLAN gets its own block of addresses, for example one of the four pieces that you cut on the page before.
+And one rule that makes everything tidy: **one VLAN is one street.** Each VLAN gets its own block of addresses, for example one of the four pieces that you cut on the page about [subnetting](/networking/04-subnetting/).
 
 :::tip[First visit?]
 You know the basics of this subject now. You may go on to [Loops and bundles](/networking/12-loops-and-bundles/) and come back later for the rest of this page. Or read on, if you are curious. From here on, it goes deeper.
@@ -253,16 +253,18 @@ sudo bridge -n sw1 vlan add vid 20 dev trunk
 
 ```scene
 title Router on a stick: one cable, one foot in each VLAN
-g laptop 0,0 "Guest" "VLAN 10" blue
-o laptop 0,1.2 "Office" "VLAN 20" green
+g laptop 0,0 "Staff" "VLAN 10" blue
+o laptop 0,1.2 "Guest" "VLAN 20" green
 s switch 45,0.6 "Switch"
-r router 95,0.6 "Router" "10.1 and 20.1"
+r router 95,0.6 "Router" "a foot in both"
 g -- s
 o -- s
 s == r "trunk"
-step The message leaves the office with the sticker 20. | o>s>r "[20]" green | hi r
-step The router asks its rules: may the office talk with the guests? Then the **same cable** carries it back with the sticker 10. | r>s>g "[10]" blue | hi g
+step A guest wants to talk with the staff. His message leaves with the sticker 20. | o>s>r "[20]" green | hi r
+step The router asks its rules: may guests talk with the staff? If yes, the **same cable** carries it back with the sticker 10. | r>s>g "[10]" blue | hi g
 ```
+
+(These are the numbers of the lab: 10 for the staff, 20 for the guests.)
 
 staff1 (10.0.10.11) wants to reach guest1 (10.0.20.11). These are two networks, so the packet goes to the **gateway**. Who is the gateway?
 
@@ -314,7 +316,7 @@ The second line is easily forgotten. The bridge itself must be a member of the V
 
 | Device | Port |
 | --- | --- |
-| PC, printer, camera | Access, one VLAN, plus protection: [edge port](/networking/12-loops-and-bundles/) and port security (only known MAC addresses may use the port, [page 31](/networking/31-local-attacks/)) |
+| PC, printer, camera | Access, one VLAN, plus protection: [edge port](/networking/12-loops-and-bundles/) and port security (only known MAC addresses may use the port, [Attacks on the local network](/networking/31-local-attacks/)) |
 | **IP phone with a PC behind it** | Access for the PC, plus a **voice VLAN** for the phone. The phone learns the number by LLDP or CDP, and tags its own frames. Plus PoE |
 | **Access point** | Trunk if it has several network names. Native VLAN = its management. Plus PoE. With a central controller that carries all traffic, an access port is enough |
 | **Server with virtual machines** | Trunk, one VLAN per kind of machine, often two cables as a bundle |
@@ -508,7 +510,7 @@ interface g0/20
 | Phone | The PC is untagged, the phone tags | `show interfaces g0/5 switchport`, line `Voice VLAN` |
 | Access point with controller | All names travel in the tunnel | `show interfaces g0/6 status` |
 | Access point with own VLANs | Its administration is the **native** VLAN: at the first start it does not tag. Each name has a tag | `show interfaces trunk` |
-| Virtual machines | Each virtual machine may be in another VLAN. `channel-group ... active` is a bundle with LACP ([page 12](/networking/12-loops-and-bundles/)). Leave it out if the server does not use LACP | `show etherchannel summary` |
+| Virtual machines | Each virtual machine may be in another VLAN. `channel-group ... active` is a bundle with LACP ([Loops and bundles](/networking/12-loops-and-bundles/)). Leave it out if the server does not use LACP | `show etherchannel summary` |
 | Firewall | One subinterface per VLAN on the other side | `show interfaces trunk` |
 
 `portfast` means: forward at once, do not wait for spanning tree. On a trunk it needs the word `trunk`.
@@ -544,7 +546,7 @@ flowchart LR
 2. `sudo bridge -n sw1 vlan show`. Which port is a trunk?
 3. **Same VLAN, other switch:** `on staff1 ping -c 1 10.0.10.12` works. **See the tag:** in a second terminal `on sw1 tcpdump -nn -e -i trunk icmp`, then ping again.
 
-   (Page 07 said that you need `vlan and icmp` for tagged frames. Why does `icmp` alone work here? In the lab, Linux keeps the tag **beside** the packet, so the filter does not see it as a part of the frame. If the tag is inside the recorded frame, for example from a mirror port, use `vlan and icmp`.)
+   (The page about packet capture said that you need `vlan and icmp` for tagged frames. Why does `icmp` alone work here? In the lab, Linux keeps the tag **beside** the packet, so the filter does not see it as a part of the frame. If the tag is inside the recorded frame, for example from a mirror port, use `vlan and icmp`.)
 4. **Other VLAN:** `on staff1 traceroute -n 10.0.20.12`
 
    ```console

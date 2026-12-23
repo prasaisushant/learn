@@ -135,7 +135,7 @@ This is a switch. It needs no configuration. It learns from the **sender** of ea
 ```boxes
 title Who made this network card? The first half tells you
 row
-seg 52:54:00 | the maker (OUI) | blue
+seg 00:50:56 | the maker (OUI), here VMware | blue
 seg 12:34:56 | the number of the card | green
 ```
 
@@ -299,7 +299,7 @@ $ on pc1 ip neigh
 | `STALE` | Known, but old. It is still used, and checked at the next packet. **Normal** |
 | `DELAY`, `PROBE` | Being checked at this moment |
 | `INCOMPLETE` | Asked, and no answer yet |
-| `FAILED` | **Nobody answered.** The host is off, in another VLAN, or the address is wrong. If both hosts work otherwise: something keeps them apart on purpose, for example a private VLAN ([page 11](/networking/11-vlans/)), client isolation in the Wi-Fi, or a filter of the cloud |
+| `FAILED` | **Nobody answered.** The host is off, in another VLAN, or the address is wrong. If both hosts work otherwise: something keeps them apart on purpose, for example a private VLAN ([VLANs](/networking/11-vlans/)), client isolation in the Wi-Fi, or a filter of the cloud |
 | `PERMANENT` | Written by hand. It is never checked |
 
 | Task | Linux | Windows, macOS | Cisco |
@@ -338,7 +338,7 @@ A host can also announce itself without being asked: "10.6.0.2 is at 02:00:00:00
 ### Two devices with one address
 
 ```scene
-title Two devices claim the same address. The last answer wins
+title Two devices claim the same address. One of them wins
 a laptop 0,0.7 "Laptop"
 s switch 45,0.7 "Switch"
 b printer 100,0 "Printer" "192.168.1.20"
@@ -351,7 +351,7 @@ step Both answer. The laptop believes one of them. | b>s green ; c>s red ; s>a "
 step Sometimes it prints. Sometimes the job goes to a camera, which cannot print. | a>s>c "print this" red | hi c
 ```
 
-ARP believes everybody. There is no password. If two devices have the same IP address, both answer, and the last answer wins. `arping` asks with ARP and shows every answer. We gave a second device the address 10.6.0.2:
+ARP believes everybody. There is no password. If two devices have the same IP address, both answer, and one of them wins. Which one? That can change with every question. `arping` asks with ARP and shows every answer. We gave a second device the address 10.6.0.2:
 
 ```console
 $ on pc1 arping -c 2 -I eth0 10.6.0.2
@@ -411,7 +411,7 @@ $ on sw1 bridge fdb show br br0 dynamic
 
 1. `ping -c 1 10.6.0.50`: no answer. Same network, so the router is not involved.
 2. `ip neigh show 10.6.0.50` says `FAILED`. So it is not a firewall on the camera: even a host that blocks ping answers ARP. Nobody at all has this address here.
-3. Is the camera alive? Its sticker shows the MAC address `00:11:22:aa:bb:cc`. On the switch, `show mac address-table address 0011.22aa.bbcc` finds it on port Gi1/0/14 in **VLAN 30**. The PC is in VLAN 10. (A **VLAN** divides one switch into several separate networks. Devices in different VLANs do not hear each other's broadcasts. [Page 11](/networking/11-vlans/).)
+3. Is the camera alive? Its sticker shows the MAC address `00:11:22:aa:bb:cc`. On the switch, `show mac address-table address 0011.22aa.bbcc` finds it on port Gi1/0/14 in **VLAN 30**. The PC is in VLAN 10. (A **VLAN** divides one switch into several separate networks. Devices in different VLANs do not hear each other's broadcasts. [VLANs](/networking/11-vlans/).)
 4. So the camera is on, has a cable, and is in another network. The port has the wrong VLAN, or the camera has the wrong address.
 
 ARP gave the most valuable information with one word: `FAILED` means "look at layer 2". If it had been `REACHABLE`, the camera would be there, and the search would go on above.

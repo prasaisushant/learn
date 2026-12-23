@@ -538,7 +538,7 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. The pictur
 9. The next hop is not reachable, because iBGP does not change it. On the border router: `neighbor ... next-hop-self`, or announce the network of the line in OSPF.
 10. Own provider-independent addresses (at least a /24 and a /48), an own ASN from the RIR, two routers, two lines on different ways, filters in both directions, a ROA, FHRP inside.
 11. If nobody from outside must reach you: two normal lines with NAT, and a router or SD-WAN box that switches between them. Or put the public services into a cloud or behind a CDN.
-12. It scales to thousands of devices, has simple rules per neighbour, faults spread less, one protocol for all (also for overlays, [page 35](/networking/35-tunnels-and-overlays/)), and every maker supports it.
+12. It scales to thousands of devices, has simple rules per neighbour, faults spread less, one protocol for all (also for overlays, [Tunnels and overlay networks](/networking/35-tunnels-and-overlays/)), and every maker supports it.
 
 </details>
 

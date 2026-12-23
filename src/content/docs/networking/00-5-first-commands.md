@@ -89,6 +89,8 @@ default via 10.0.2.2 dev enp0s2 proto dhcp src 10.0.2.15 metric 100
 10.0.2.3 dev enp0s2 proto dhcp scope link src 10.0.2.15 metric 100 
 ```
 
+(`scope link` = on this cable. And the 0 at the end of `10.0.2.0/24` stands for the whole street.)
+
 Two lines are important. Read them like sentences:
 
 | Line | In plain words |
@@ -211,7 +213,7 @@ Now look into the first window. The server wrote a line:
 127.0.0.1 - - [23/Dec/2026 12:07:12] "GET / HTTP/1.1" 200 -
 ```
 
-Who asked (`127.0.0.1`, you yourself), when, what (`GET /` means "give me the start page"), and the result: `200` means "all right".
+Who asked (`127.0.0.1`, you yourself), when, what (`GET /` means "give me the start page"), and the result: `200` means "all right". The dashes are empty fields, and `HTTP/1.1` is the version of the language.
 
 **Step 4.** Which doors are open on your computer? In the second window:
 
@@ -226,6 +228,16 @@ LISTEN 0      4096            [::]:22           [::]:*
 ```
 
 `ss` shows connections. `-t` means TCP, `-l` "only those that listen", and `-n` "show numbers". Every line is a program that **waits for visitors**. The number behind the last colon in the column `Local Address:Port` is the port. There is your 8000! And 22 is the login service SSH, and 53 a small DNS helper. (`Recv-Q` and `Send-Q` are queues. They come much later.)
+
+And the strange addresses in front of the port?
+
+| You see | In plain words |
+| --- | --- |
+| `LISTEN` | This program sits and waits |
+| `0.0.0.0:8000` | Waits at **all** addresses of this computer. Others may knock, too |
+| `127.0.0.53%lo:53` | Waits only for this computer itself. `lo` is the inner card, "myself". All addresses that begin with 127 mean the same |
+| `[::]:22` | The same as `0.0.0.0`, for the new kind of addresses (IPv6) |
+| `Peer Address:Port` `0.0.0.0:*` | The other side. Nobody is connected yet, anybody may come |
 
 **Step 5.** Go back to the first window and press **Ctrl** and **C**. The server stops. Ask again:
 
@@ -267,6 +279,7 @@ These commands do the same job. We did not run them for this page.
 ```story
 The laptop at the counter shows no websites. Mira looks at you.
 You type `ip -br addr`: it has the address 192.168.1.11/24. Good. You type `ip route`: the gateway is 192.168.1.1. You type `ping -c 4 192.168.1.1`: four answers. Good.
+You type `ping -c 4 1.1.1.1`, a computer far away on the internet: four answers. Good.
 Then you try `ping -c 4 www.example.com`, and the answer is: `Temporary failure in name resolution`.
 ```
 
@@ -275,7 +288,7 @@ Then you try `ping -c 4 www.example.com`, and the answer is: `Temporary failure 
 - The cable
 - The router
 + The phone book, DNS
-! "Name resolution" means translating a name into a number. The address is there, the router answers, only the names fail. You found the fault in four commands, and you have not touched a single cable.
+! "Name resolution" means translating a name into a number. The address is there, the router answers, and even a computer on the internet answers by its number. Only the names fail. You found the fault in five commands, and you have not touched a single cable.
 ```
 
 ## Check yourself

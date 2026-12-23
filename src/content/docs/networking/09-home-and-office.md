@@ -51,7 +51,7 @@ How does the internet come into the house? There are different ways, and you see
 title The line in the street needs a translator
 w cable 0,0.5 "Street" "phone, TV or fibre"
 m modem 34,0.5 "Modem or ONT" "translates"
-r router 67,0.5 "Router" "the five jobs"
+r router 67,0.5 "Router box" "all the workers"
 d laptop 100,0.5 "Devices"
 w -- m
 m -- r
@@ -68,7 +68,7 @@ A company has one address at the street, but fifty people inside. It is the same
 title Out is easy. In is not
 c camera 0,1.2 "Camera" "192.168.1.20"
 l laptop 0,0 "Laptop" "192.168.1.11"
-r router 50,0.6 "Router" "203.0.113.50"
+r router 50,0.6 "Router" "203.0.113.7"
 i internet 100,0.6 "Internet"
 l -- r
 c -- r
@@ -83,6 +83,8 @@ step With **port forwarding**, you write a fixed note: "Knocks at port 8443 go t
 That last sentence is important. A door that you open is open for the whole world. For a camera, there is a better way: a **VPN**, a private tunnel into the café. You will build one [later](/networking/33-wireguard/).
 
 ### Five minutes that make a new router safe
+
+How do you get in? Type the address of the router into the browser, for example `http://192.168.1.1`. You find it with `ip route`, or on the label under the box. Then:
 
 1. Change the **password of the router** itself. (Not the Wi-Fi password. The other one, on the settings page.)
 2. Set a long **Wi-Fi password**, and choose WPA3 or WPA2.
@@ -198,6 +200,8 @@ How do you find a double NAT? Look at the outside address (**WAN**) of your own 
 
 ### The five jobs of the box, and a test for each
 
+(In the basics, you met six workers. Switch and access point do the same job, "connect", so here they are one.)
+
 | Job | What it does | Test | If only this fails |
 | --- | --- | --- | --- |
 | **Switch and Wi-Fi** | Connects the devices inside | `ping` another device | No device sees another |
@@ -255,7 +259,7 @@ Place the router in the middle of the flat and high up, not in the cupboard with
 | --- | --- | --- |
 | **IP filtering** | Allows or blocks certain addresses or ports, for example "the camera 192.168.1.40 may not go to the internet" | Give the device a DHCP reservation first, otherwise its address changes. Large services use many changing addresses, so blocking a website this way hardly works |
 | **Content filter**, parental control | Blocks kinds of pages (gambling, violence), often per device and time of day | Works by names. Mobile data and VPN go around it |
-| **DNS filter** | The DNS server gives no address for dangerous names. You set, for example, the address of a filtering DNS service in the router | A device with its own DNS server or DNS over HTTPS (DNS questions hidden in encrypted web traffic, [page 22](/networking/22-dns-advanced/)) goes around it |
+| **DNS filter** | The DNS server gives no address for dangerous names. You set, for example, the address of a filtering DNS service in the router | A device with its own DNS server or DNS over HTTPS (DNS questions hidden in encrypted web traffic, [DNS: own zones and DNSSEC](/networking/22-dns-advanced/)) goes around it |
 
 Test each filter: once with something forbidden, once with something allowed, and from a second device.
 

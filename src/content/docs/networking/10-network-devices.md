@@ -62,7 +62,7 @@ seg switch# | look at everything, save, restart | orange
 seg switch(config)# | change things | red
 ```
 
-This is a protection against yourself. If you do not see `(config)`, you can hardly break anything.
+This is a protection against yourself. At `switch>`, you can hardly break anything. At `switch#`, be careful already: `reload` restarts the device, and `write erase` deletes the saved settings.
 
 ### Two copies of the settings
 
@@ -143,7 +143,7 @@ flowchart TB
 
 This explains two strange observations: a router can answer your `ping` slowly and still forward traffic at full speed (answering is control plane work). And when the control plane crashes, traffic may continue to flow for a while with the last tables.
 
-**Protect the processor (CoPP).** Everything that is addressed to the router itself goes to the control plane: ping, SSH, routing protocols. A flood of it can kill the router, and an access list only says yes or no. **Control plane policing** limits *how many packets per second* may reach the processor, by class: routing protocols protected, SSH and SNMP (the protocol for monitoring devices, [page 24](/networking/24-monitoring/)) moderate, ping and the rest very little.
+**Protect the processor (CoPP).** Everything that is addressed to the router itself goes to the control plane: ping, SSH, routing protocols. A flood of it can kill the router, and an access list only says yes or no. **Control plane policing** limits *how many packets per second* may reach the processor, by class: routing protocols protected, SSH and SNMP (the protocol for monitoring devices, [Time, logs and monitoring](/networking/24-monitoring/)) moderate, ping and the rest very little.
 
 **When the control plane restarts:** normally the neighbours notice the silence and remove all routes through this router. With **graceful restart**, they are told: "I will be back soon." They keep the routes for a while, and the data plane goes on forwarding.
 
@@ -415,7 +415,7 @@ The system of a device is one big file, the **image**. It is in the flash memory
 1. Read the release notes. Is there enough space, and is this version right for the model?
 2. **Save the configuration to another machine.**
 3. Copy the new image to the device. Use **SFTP** or **SCP** (encrypted, over SSH). **TFTP** (UDP 69) has no password and no encryption, and is only for a closed network. FTP sends the password in clear text.
-4. **Compare the checksum** with that on the page of the maker. It proves one thing: your file is the same as the one described there, so nothing was damaged on the way. It does **not** prove who made it. Whoever can change the file on a page can change the checksum beside it, too. The proof of the maker is a **digital signature**, checked with the public key of the maker ([page 27](/networking/27-tls/)). Newer devices do this themselves: signed images and *secure boot*.
+4. **Compare the checksum** with that on the page of the maker. It proves one thing: your file is the same as the one described there, so nothing was damaged on the way. It does **not** prove who made it. Whoever can change the file on a page can change the checksum beside it, too. The proof of the maker is a **digital signature**, checked with the public key of the maker ([TLS](/networking/27-tls/)). Newer devices do this themselves: signed images and *secure boot*.
 5. Set the new image as the first, keep the old one as the second.
 6. Restart in the maintenance window, with somebody near the device or with out-of-band access.
 7. Check: version, ports, neighbours, routes. Write it down.

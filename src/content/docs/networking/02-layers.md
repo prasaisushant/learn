@@ -186,6 +186,8 @@ seg 1 Physical | bits as electricity, light or radio | green
 | 2 | **Data link** | Which device on this cable? | Ethernet, Wi-Fi, VLAN, ARP | Switch, access point |
 | 1 | **Physical** | How does a bit become a signal? | Copper, fibre, radio, connectors | Hub, repeater, cable |
 
+Four devices of this table in short: a **proxy** fetches pages for others. A **web firewall** reads what is asked of a web server. A **load balancer** divides the work between several servers. A **repeater** says the signal again, louder.
+
 A sentence to remember the order from 1 to 7: "**P**lease **D**o **N**ot **T**hrow **S**ausage **P**izza **A**way" (Physical, Data link, Network, Transport, Session, Presentation, Application).
 
 Now slowly, one after the other, with the page `http://10.2.0.2/` as an example:
@@ -193,10 +195,10 @@ Now slowly, one after the other, with the page `http://10.2.0.2/` as an example:
 1. **Physical:** pulses of voltage or light. Problems here: a broken cable, the wrong plug, too much distance.
 2. **Data link:** the pulses form a **frame** with the MAC addresses of two devices **on the same cable**. Problems here: the wrong VLAN, a loop between switches.
 
-   (A **VLAN** divides one switch into several separate networks, [page 11](/networking/11-vlans/). In a **loop**, frames run in a circle for ever, [page 12](/networking/12-loops-and-bundles/). **ARP** asks everybody on the cable "who has this IP address?", and the owner answers with its MAC address, [page 06](/networking/06-ethernet-and-arp/).)
+   (A **VLAN** divides one switch into several separate networks, [VLANs](/networking/11-vlans/). In a **loop**, frames run in a circle for ever, [Loops and bundles](/networking/12-loops-and-bundles/). **ARP** asks everybody on the cable "who has this IP address?", and the owner answers with its MAC address, [Ethernet and ARP](/networking/06-ethernet-and-arp/).)
 3. **Network:** the IP addresses of the first sender and the last receiver, even if they are on different continents. Problems here: a wrong mask, a missing route.
 4. **Transport:** the port numbers, the counting of the bytes and the repeats. Problems here: a closed port, a firewall.
-5. **Session** and 6. **Presentation:** in the internet world, these are not separate parts. The application does them itself, or a library such as TLS.
+5. **Session** and 6. **Presentation:** in the internet world, these are not separate parts. The application does them itself, or a library such as **TLS** (the encryption that makes `https` out of `http`).
 7. **Application:** `GET / HTTP/1.1`, "please give me the page". Problems here: a wrong URL, an error 500 from the server.
 
 **Where does TLS belong?** In books, encryption is layer 6. In practice, TLS lies between TCP (4) and HTTP (7). If somebody asks, say exactly this. In an exam, encryption and data formats are layer 6.
@@ -387,7 +389,9 @@ If a layer works, **all layers below it work too**. A web page can only appear i
 | 4 | `nc -vz HOST PORT` | `succeeded` |
 | 7 | `curl -v URL`, `dig NAME` | The answer that you expect |
 
-You will learn these commands on their own pages. What a good answer looks like, in short: `ip neigh` shows `192.168.1.1 dev eth0 lladdr 02:... REACHABLE` ([page 06](/networking/06-ethernet-and-arp/)), `dig NAME` shows `status: NOERROR` and an address ([page 21](/networking/21-dns/)), `curl -v URL` shows a line such as `HTTP/1.1 200 OK` ([page 26](/networking/26-http/)), and `openssl s_client` shows `Verify return code: 0 (ok)` ([page 27](/networking/27-tls/)).
+In the first line, `UP` means "the card is switched on", and `LOWER_UP` means "there really is a signal from the cable": `eth0  UP  02:00:00:00:00:01 <BROADCAST,MULTICAST,UP,LOWER_UP>`. If only `UP` is there, look at the cable. The encryption of TLS lies between the lines 4 and 7. Its own test is `openssl s_client`.
+
+You will learn these commands on their own pages. What a good answer looks like, in short: `ip neigh` shows `192.168.1.1 dev eth0 lladdr 02:... REACHABLE` ([Ethernet and ARP](/networking/06-ethernet-and-arp/)), `dig NAME` shows `status: NOERROR` and an address ([DNS](/networking/21-dns/)), `curl -v URL` shows a line such as `HTTP/1.1 200 OK` ([HTTP](/networking/26-http/)), and `openssl s_client` shows `Verify return code: 0 (ok)` ([TLS](/networking/27-tls/)).
 
 ## Worked example
 
@@ -498,7 +502,7 @@ On the left is the position, in the middle the bytes in hexadecimal (two charact
 | `4745 5420 2f20` | 7 | `GET / ` as letters |
 | `0d0a` | 7 | End of a line |
 
-We left out some bytes: `54f9` is the checksum of the IP header, and between the ports and the text are the numbers, flags and window of TCP ([page 18](/networking/18-tcp-and-udp/)). Here the TCP header has 32 bytes instead of 20, because it carries 12 bytes of **options** (a time stamp). That is why one says "at least 20". The output is also shortened: the packet has 124 bytes, and more lines follow on your screen.
+We left out some bytes: `54f9` is the checksum of the IP header, and between the ports and the text are the numbers, flags and window of TCP ([TCP and UDP](/networking/18-tcp-and-udp/)). Here the TCP header has 32 bytes instead of 20, because it carries 12 bytes of **options** (a time stamp). That is why one says "at least 20". The output is also shortened: the packet has 124 bytes, and more lines follow on your screen.
 
 You have just read an Ethernet frame by hand. All the envelopes are there, one behind the other.
 

@@ -281,7 +281,7 @@ A **scope** is the configuration for one network. It contains the **range** (poo
 
 **Phones with changing MAC addresses.** For the DHCP server, a new MAC is a new client. So the pool runs empty faster, and reservations, MAC filters and logs no longer fit. Cures: short leases or a larger pool for Wi-Fi, switch the changing off for the company network (device management), and recognize persons by 802.1X, not by MAC.
 
-**The name leads to the wrong PC.** DHCP gave 10.1.0.57 to another PC, but DNS still says "anna-pc is 10.1.0.57". Prove it: compare `nslookup anna-pc` with `ipconfig` on her PC. Cure: let the PC or the DHCP server write the names into DNS by itself (**dynamic updates**; on Windows, `ipconfig /registerdns` does it at once), and let the DNS server throw away old entries (**scavenging**). For a device that must always be found, make a reservation.
+**The name leads to the wrong PC.** DHCP gave 10.1.0.57 to another PC, but DNS still says "anna-pc is 10.1.0.57". Prove it: compare `nslookup anna-pc` (it asks DNS for the address of this name, more on the next page) with `ipconfig` on her PC. Cure: let the PC or the DHCP server write the names into DNS by itself (**dynamic updates**; on Windows, `ipconfig /registerdns` does it at once), and let the DNS server throw away old entries (**scavenging**). For a device that must always be found, make a reservation.
 
 **Never type an address by hand that lies in the pool.** Sooner or later, the server gives it to somebody else, and you have a [double address](/networking/06-ethernet-and-arp/).
 
@@ -318,7 +318,7 @@ Columns: end of the lease (seconds since 1970, `date -d @1798018426` translates 
 
 Why .145 and not .100? dnsmasq calculates the address from the MAC. So the same computer usually gets the same address again.
 
-Bigger programs: **Kea** from ISC (follower of the old ISC DHCP, which is no longer maintained), with a database and two servers. On Windows Server: the role "DHCP Server". It must be authorized in Active Directory.
+Bigger programs: **Kea** from ISC (follower of the old ISC DHCP, which is no longer maintained), with a database and two servers. On Windows Server: the role "DHCP Server". It must first be authorized in Active Directory, the central directory of a Windows company network ([Mail, files and other services](/networking/25-mail-and-files/)). So not every Windows server can simply begin to give out addresses.
 
 ### The relay: DHCP over routers
 

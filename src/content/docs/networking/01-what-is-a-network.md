@@ -10,7 +10,7 @@ sidebar:
 
 ```story
 Opening day. At 10:14, the phone rings.
-"The internet is down!" says Mira. Behind her, you hear guests and the espresso machine. One website does not open on her laptop. The card reader works.
+"The internet is down!" says Mira. Behind her, you hear guests and the espresso machine. One website does not open on her laptop. The card reader works. (Do you remember its "no connection"? Yesterday you found the reason: the cable was in, but not until the click.)
 Is it the laptop, the Wi-Fi, the provider, or the website itself? Guess, and then find out how to **know** it.
 ```
 
@@ -27,23 +27,26 @@ Is it the laptop, the Wi-Fi, the provider, or the website itself? Guess, and the
 You met these ideas on the [first pages](/networking/00-1-first-look/). Here they are once more in one picture. If one of the words is new for you, go back there first. It takes only a few minutes.
 
 ```scene
-title The four stations between a guest and a website
-a laptop 0,0.5 "Laptop" "1: has an address?"
-b router 34,0.5 "Router" "2: answers?"
-c internet 67,0.5 "Provider" "3: answers?"
-d server 100,0.5 "Website" "4: answers?"
+title The five stations between a guest and a website
+a laptop 0,0.4 "Laptop" "1: has an address?"
+b router 33,0.4 "Router" "2: answers?"
+c internet 66,0.4 "Far away" "3: answers?"
+d book 66,1.8 "Phone book" "4: knows the name?"
+e server 100,0.4 "Website" "5: answers?"
 a -- b
 b -- c
-c -- d
+b -- d
+c -- e
 step **Station 1, the laptop.** Does it have an address? If not, look at the cable or the Wi-Fi. | | hi a
 step **Station 2, the router.** Does it answer? If not, the problem is inside the café. | a>b "are you there?" | hi b
-step **Station 3, the world outside.** Does any computer on the internet answer? If not, call the provider. | a>b>c "are you there?" | hi c
-step **Station 4, the website.** Does it answer? If only this one is silent, the fault is not yours. Drink a coffee. | a>b>c>d "the page, please" | hi d
+step **Station 3, the world outside.** Does any computer on the internet answer by its number? If not, call the provider. | a>b>c "are you there?" | hi c
+step **Station 4, the phone book (DNS).** Does it find the number for the name? If not, everything looks dead, although the line is good. | a>b>d "number, please?" purple | hi d
+step **Station 5, the website.** Does it answer? If only this one is silent, the fault is not yours. Drink a coffee. | a>b>c>e "the page, please" | hi e
 ```
 
 **Go from near to far, and stop at the first "no".** That is the whole method. The rest of this page gives you more exact words for each station, and a small network of your own to try it on.
 
-Three pairs are easily confused. Take a minute for each:
+Four pairs are easily confused. Take a minute for each:
 
 ```cards
 switch | Switch or router? | The switch connects devices **in one place**. The router connects **different places**.
@@ -53,11 +56,11 @@ clock | Bandwidth or latency? | Bandwidth: how **much** per second. Latency: how
 ```
 
 ```guess
-? A colleague says: "I connected two offices in different cities with a switch." What is missing for sure?
+? A colleague says: "I connected two offices in different cities with a switch." What does one normally put between two such places?
 + A router
 - A printer
 - A faster cable
-! Different places are different networks. Between them stands a router.
+! Different places are normally different networks, and between networks stands a router. (There are ways around this rule. You will meet them much later.)
 ```
 
 :::tip[First visit?]

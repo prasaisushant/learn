@@ -27,13 +27,13 @@ A photo is large. A computer cuts it into small pieces. Each piece gets a label 
 title A photo of Mira's cake is cut into packets
 a phone 0,0 "Mira's phone"
 b laptop 100,0 "Your laptop"
-p1 letter 30,0 "Piece 1"
+p1 letter 70,0 "Piece 1"
 p2 letter 50,0 "Piece 2"
-p3 letter 70,0 "Piece 3"
-a -- p1
-p1 -- p2
-p2 -- p3
-p3 -- b
+p3 letter 30,0 "Piece 3"
+a -- p3
+p3 -- p2
+p2 -- p1
+p1 -- b
 ```
 
 Why all this work? Because it solves three problems at once:
@@ -100,6 +100,8 @@ s>w "443" green
 
 - The **IP address** finds the **computer**.
 - The **port** finds the **program** on it.
+
+**And the way back?** On your phone, ten programs run. How does the answer find the right one? Your browser gets a port, too: a random high number, for example 47336. The packet carries it along as the sender, "from 192.168.1.11, port 47336". The server answers to exactly this port, and so the page lands in the browser and not in the game.
 
 A port is only a number. There is no hole and no socket behind it. The services that everybody uses have fixed numbers, so that nobody has to ask:
 

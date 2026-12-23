@@ -19,7 +19,7 @@ How could a cable be **half** broken?
 - Nothing works any more
 + Often it still works, but only with a tenth of the speed
 - The computer catches fire
-! For 100 Mbit/s, four wires are enough. For 1000 Mbit/s, all eight are needed. If one breaks, the two sides silently agree on the lower speed. Nobody gets an error message.
+! For 100 Mbit/s, four wires are enough. For 1000 Mbit/s, all eight are needed. If one of the other four breaks, the two sides silently agree on the lower speed. Nobody gets an error message. (If one of the first four breaks, there is usually no connection at all.)
 ```
 
 ## The basics first
@@ -133,15 +133,20 @@ flowchart TD
 
 ### Copper: twisted pair
 
-```scene
-title Why the wires are twisted: a lamp next to the cable disturbs both wires equally
-m gear 50,0 "Motor or lamp" "disturbance" red
-a laptop 5,0.9 "Sender"
-b switch 95,0.9 "Receiver"
-a -- b
-m>a "+1" red
-m>b "+1" red
-note 50,1.7 "The receiver looks only at the difference. +1 and +1 cancel out."
+```boxes
+title Why two wires for one signal? A lamp disturbs both, and the difference stays
+row you send
+seg wire A: 5 | | blue
+seg wire B: 0 | | green
+seg difference 5 | the signal | purple
+row a lamp disturbs
+seg + 1 | | red
+seg + 1 | | red
+seg = no change | | gray
+row it arrives
+seg wire A: 6 | | blue
+seg wire B: 1 | | green
+seg difference 5 | still the same! | purple
 ```
 
 The normal network cable has eight thin wires, twisted in four pairs. Why twisted? A motor or a lamp next to the cable disturbs the signal. Each bit is sent as a **difference** between the two wires of a pair. Because they are twisted, both wires pick up the **same** disturbance, so the difference stays the same. The four pairs are also twisted with **different** lengths of twist, so that two neighbouring pairs never lie in step. This reduces the crosstalk between them. The better the twist, the higher the possible speed.
@@ -157,7 +162,7 @@ The normal network cable has eight thin wires, twisted in four pairs. Why twiste
 
 **100 metres** is the limit for copper in total: 90 m in the wall and 10 m for the short cables at both ends. Behind that, the signal is too weak. This loss over distance is called **attenuation**.
 
-**The weakest part decides.** Cable, socket, patch panel and patch cord make one chain. A fine Cat 6A cable on an old Cat 5e panel is a Cat 5e line. So buy and check **all** parts in the same category.
+**The weakest part decides.** Cable, socket, **patch panel** (the strip in the cabinet where the cables from the rooms end) and **patch cord** (the short cable from there to the switch) make one chain. A fine Cat 6A cable on an old Cat 5e panel is a Cat 5e line. So buy and check **all** parts in the same category.
 
 | Word | Meaning |
 | --- | --- |
@@ -361,7 +366,7 @@ The giver, the switch or injector, is called **PSE** (power sourcing equipment).
 1. **Detect.** The switch looks for a certain electric resistance (25 kilohm). A normal laptop does not have it, so it gets no power and is not damaged.
 2. **Classify.** The device shows its class (0 to 8): how much power it needs.
 3. **Power on**, about 48 volts.
-4. Then both can agree on exact watts with **LLDP or CDP** ([page 10](/networking/10-network-devices/)). Without this, an access point may run with some of its radios off.
+4. Then both can agree on exact watts with **LLDP or CDP** (two protocols with which neighbouring devices introduce themselves, [Switches and routers](/networking/10-network-devices/)). Without this, an access point may run with some of its radios off.
 
 **Passive PoE** of cheap devices skips all this: the power is always on, and can destroy a device that is not made for it.
 
@@ -380,7 +385,7 @@ Data and power use the same wires without disturbing each other: the power is eq
 
 **Remember what hangs on the switch.** Restart it, and all phones, cameras and access points restart, too: 5 to 15 minutes until everything is back. Some switches have **perpetual PoE** (the power stays on during a restart) and **fast PoE** (power comes back before the system of the switch is ready). And spread the access points of one floor over two switches.
 
-**On Cisco devices** (from the documentation of Cisco, not run by us):
+**On Cisco devices** (from the documentation of Cisco, not run by us). Where do you type this? A switch has two moods. In the **normal mode**, you only look: all commands with `show`. In the **configuration mode**, you change things. There, a line such as `interface g1/0/5` first says **which** port you mean, and the next lines count for this port. The word `no` in front of a command takes it back: `shutdown` switches a port off, `no shutdown` on. More on the page [Switches and routers](/networking/10-network-devices/).
 
 | Command at the interface | Effect |
 | --- | --- |
@@ -423,7 +428,7 @@ If the switch has no PoE, a **PoE injector** between switch and device adds the 
 
 ### Speed, duplex and auto-negotiation
 
-- **Half duplex:** only one side sends at a time. The method is called **CSMA/CD** (carrier sense multiple access with collision detection): listen whether the cable is free, send, notice if another signal mixes with yours (a **collision**), stop, wait a random time, try again. Wi-Fi uses a relative of it, **CSMA/CA** ([page 08](/networking/08-wifi/)).
+- **Half duplex:** only one side sends at a time. The method is called **CSMA/CD** (carrier sense multiple access with collision detection): listen whether the cable is free, send, notice if another signal mixes with yours (a **collision**), stop, wait a random time, try again. Wi-Fi uses a relative of it, **CSMA/CA** ([Wi-Fi](/networking/08-wifi/)).
 - **Full duplex:** both send at the same time. With 10 and 100 Mbit/s they use different pairs, and from 1 Gbit/s on, all four pairs work in both directions at once. **There are no collisions.** This is normal with switches, and 1 Gbit/s practically always uses it.
 
 When you plug in a cable, both sides tell each other what they can do, and choose the best common way: **auto-negotiation**. Leave it on, on both sides.
@@ -540,7 +545,21 @@ $ on pc1 ip -s link show eth0
            336       4      0       0       0       0
 ```
 
-`-s` means statistics. `RX` is received, and `TX` is sent (`mode DEFAULT` is about sleeping ports, and not important here).
+`-s` means statistics. `RX` is received, and `TX` is sent. The first two lines, piece by piece:
+
+| Part | Meaning |
+| --- | --- |
+| `2: eth0@if2` | Card number 2, with the name `eth0`. `@if2`: a virtual cable, whose other end has number 2 |
+| `UP`, `LOWER_UP` | Switched on, and there is a signal. **Both must be there** |
+| `BROADCAST,MULTICAST` | The card can send to all, and to groups |
+| `mtu 1500` | The largest packet |
+| `qdisc noqueue`, `qlen 1000` | How packets wait before sending. Not important here |
+| `state UP` | It works |
+| `mode DEFAULT`, `group default` | For special cases. Skip them |
+| `link/ether`, `brd` | The MAC address of the card, and the address for "all" |
+| `link-netns pc2` | The other end of the cable is in the room `pc2` |
+
+And the numbers:
 
 | Counter | If it **grows** |
 | --- | --- |
@@ -592,12 +611,12 @@ GigabitEthernet1/0/5 is up, line protocol is up (connected)
 | What you see | Likely cause |
 | --- | --- |
 | Loss grows with the size of the packet, no size fails completely | Single wrong bits: cable, dirty fibre, weak light. A long frame is hit more easily |
-| Everything above one exact size fails, everything below works | MTU ([page 19](/networking/19-tcp-performance/)) |
+| Everything above one exact size fails, everything below works | MTU ([How fast is TCP?](/networking/19-tcp-performance/)) |
 | Loss comes and goes with the load, at all sizes | A jam: too much traffic |
 
 The first line has two parts: `is up` is layer 1, and `line protocol is up` is layer 2.
 
-**Is this port still used?** The line `Last input never, output 00:00:01` (or `20w3d` = 20 weeks and 3 days) shows how long nothing came in. Compare it with the running time of the switch (`show version`), because a restart sets it back.
+**Is this port still used?** Do not believe the line `Last input never, output 00:00:01` alone (`20w3d` would mean 20 weeks and 3 days). It counts only packets that the **processor** of the device handled itself, not the normal frames that the hardware passes on. So a busy port can show `never`. Better: write down the counter `packets input`, look again some days later, and see whether it grows. And `show mac address-table interface g1/0/5` shows whether somebody lives there. A restart sets the counters back, so compare with the running time of the switch (`show version`).
 
 | Status | Meaning |
 | --- | --- |
@@ -609,7 +628,7 @@ The first line has two parts: `is up` is layer 1, and `line protocol is up` is l
 
 `show interfaces status` is the short form for all ports: name, status, VLAN, duplex, speed. `a-full` and `a-1000` mean "negotiated automatically".
 
-**Port flapping** means that a port goes up and down again and again. It is nearly always a loose plug, a bad cable or module, or too little PoE. It does not only disturb this one user: spanning tree (the protocol that prevents loops between switches, [page 12](/networking/12-loops-and-bundles/)) reacts, switches forget addresses and send frames to all ports, routers calculate their ways again, and the log fills.
+**Port flapping** means that a port goes up and down again and again. It is nearly always a loose plug, a bad cable or module, or too little PoE. It does not only disturb this one user: spanning tree (the protocol that prevents loops between switches, [Loops and bundles](/networking/12-loops-and-bundles/)) reacts, switches forget addresses and send frames to all ports, routers calculate their ways again, and the log fills.
 
 **The values at the top:**
 
@@ -617,7 +636,7 @@ The first line has two parts: `is up` is layer 1, and `line protocol is up` is l
 | --- | --- |
 | `MTU` | The largest packet |
 | `BW` | Bandwidth in kbit/s. **Only a number for calculations**, for example the cost of OSPF. It does not limit the port |
-| `DLY` | Delay in microseconds, also only a number for calculations (EIGRP, a routing protocol of Cisco, [page 15](/networking/15-ospf/)) |
+| `DLY` | Delay in microseconds, also only a number for calculations (EIGRP, a routing protocol of Cisco, [OSPF](/networking/15-ospf/)) |
 | `reliability 255/255` | Parts of 255. 255 = no errors on the line |
 | `txload`, `rxload` | Load for sending and receiving, in parts of 255. 12/255 is 5%. 242/255 is **95%**: full |
 | `5 minute input rate` | The average of the last five minutes. So a short peak is hidden. `load-interval 30` at the interface makes it 30 seconds |
@@ -638,7 +657,7 @@ Gi1/0/3   Printer    err-disabled 10      auto   auto 10/100/1000BaseTX
 Gi1/0/24  to-sw2     connected    trunk a-full a-1000 10/100/1000BaseTX
 ```
 
-`Name` is the description that you gave. `connected`: a device is there. `notconnect`: no signal. `disabled`: switched off with `shutdown`. `Vlan` is the number of the separate network ([page 11](/networking/11-vlans/)), or `trunk` for a line with several. `show interfaces counters errors` shows the error counters of all ports in one table.
+`Name` is the description that you gave. `connected`: a device is there. `notconnect`: no signal. `disabled`: switched off with `shutdown`. `Vlan` is the number of the separate network ([VLANs](/networking/11-vlans/)), or `trunk` for a line with several. `show interfaces counters errors` shows the error counters of all ports in one table.
 
 **Light level of a fibre:** `show interfaces transceiver detail`, typical form:
 

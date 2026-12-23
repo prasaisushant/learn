@@ -35,7 +35,7 @@ If you own a name, you also own the page behind it. This page is called a **zone
 
 (`@` means "the name itself", here bluecup.example.)
 
-This list lies on **your** authoritative server, or on one of a company that does this for you. And the big book `.example` contains one line: "For bluecup, ask over there." This line is the **delegation**. Without it, nobody finds your page, even if it is perfect.
+This list lies on **your** authoritative server (the one that has the original), or on one of a company that does this for you. And the big book `.example` contains one line: "For bluecup, ask over there." This line is the **delegation**. Without it, nobody finds your page, even if it is perfect.
 
 ### Two copies are better than one
 
@@ -211,7 +211,7 @@ shop.example.		300	IN	NS	ns2.shop.example.
 ;; XFR size: 18 records (messages 1, bytes 506)
 ```
 
-(This output is from the zone **without** signatures, from the lab of the page before, after a change. In the lab of this page the zone is signed, so you see many more lines: RRSIG, DNSKEY and NSEC.)
+(This output is from the zone **without** signatures, from the lab of the page [DNS](/networking/21-dns/), after a change. In the lab of this page the zone is signed, so you see many more lines: RRSIG, DNSKEY and NSEC.)
 
 It starts and ends with the SOA. From the client, the same command says `; Transfer failed.` That is right. A copy of the zone is a map of your company. **Limit transfers** to your secondaries, better with a shared key (**TSIG**) than only by address.
 

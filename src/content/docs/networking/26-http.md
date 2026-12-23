@@ -423,7 +423,7 @@ r -- s
 | For | Filters, logs, cache in companies | TLS, load balancing, cache, protection |
 | Example | Squid, Zscaler | nginx, HAProxy, Cloudflare |
 
-A **transparent proxy** is a forward proxy without configuration at the client. For encrypted pages, a company proxy must open the TLS and make its own certificates (**TLS inspection**).
+A **transparent proxy** is a forward proxy without configuration at the client. For encrypted pages, a company proxy must open the TLS and make its own certificates (**TLS inspection**). Many of them can do this only over TCP. HTTP/3 runs over UDP (QUIC) and would go past the check. So companies often block UDP 443. The browser then takes HTTP/2 over TCP, and the proxy can look inside again.
 
 **Where do you set a proxy on the client?**
 

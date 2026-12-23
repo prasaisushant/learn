@@ -180,21 +180,6 @@ flowchart TB
 
 ### Spine and leaf: the data centre
 
-```scene
-title Each leaf knows each spine. So every way is equally long
-s1 switch 28,0 "Spine 1" "" orange
-s2 switch 72,0 "Spine 2" "" orange
-l1 switch 0,1.4 "Leaf 1"
-l2 switch 50,1.4 "Leaf 2"
-l3 switch 100,1.4 "Leaf 3"
-s1 -- l1
-s1 -- l2
-s1 -- l3
-s2 -- l1
-s2 -- l2
-s2 -- l3
-```
-
 In an office, traffic goes up and down (**north-south**). In a data centre, servers talk mostly to each other (**east-west**). Why has this grown so much? One web page today is made by twenty small services on twenty virtual machines, and they all ask each other. For this, there is **spine-leaf**:
 
 ```mermaid

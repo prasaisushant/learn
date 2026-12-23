@@ -79,9 +79,9 @@ Nobody was woken up. **This is the whole purpose of OSPF.**
 ### Three words for the start
 
 ```cards
-person | Neighbour | A router that I hear on the same line. If it is silent for 40 seconds, it is dead for me.
+person | Neighbour | A router that I hear on the same line. If the light of the cable goes out, I know at once that it is gone. If the light stays on, but it is silent for 40 seconds, it is dead for me, too.
 list | LSA | One of the cards. The letters mean link state advertisement: "a message about the state of my lines".
-book | LSDB | The pile with all cards: the link state database. In all routers of an area, it is the same.
+book | LSDB | The pile with all cards: the link state database. In all routers of an **area** (a group that shares one map; small networks have only one, number 0), it is the same.
 ```
 
 If two routers do not become neighbours, one of a few simple things is usually different: the mask, the area number, the timers or the password. You will find the complete list below.
@@ -461,7 +461,7 @@ R1(config-if)# ip ospf authentication key-chain OSPF-KEYS
 
 - **RIP** sends its whole table every 30 seconds: version 1 by broadcast, version 2 to the group 224.0.0.9. RIPv2 knows masks, RIPv1 does not. Its old problem is **count to infinity**: two routers tell each other a dead route again and again, each time one step longer. Against it: **split horizon** (do not tell a neighbour what you learned from him), **poisoned** routes with metric 16 ("infinite"), and the **hold-down timer** (180 seconds: do not believe worse news about a lost route).
   Another trap is **auto-summary**: at the border of an old class network, RIP tells only the whole class, such as 172.16.0.0/16. If parts of it lie on two sides, packets go the wrong way. So on Cisco always: `router rip`, `version 2`, `no auto-summary`, `network 172.16.0.0`, `passive-interface g0/0`.
-  - **The four clocks of RIP:** *update* 30 s (send the table), *invalid* 180 s (no news: the route is marked `possibly down`, distance 16), *hold-down* 180 s (believe no worse news in this time), *flush* 240 s (delete the route; counted from the last news).
+  - **The four clocks of RIP:** *update* 30 s (send the table), *invalid* 180 s (no news: the route is marked `possibly down`, metric 16), *hold-down* 180 s (believe no worse news in this time), *flush* 240 s (delete the route; counted from the last news).
 - **EIGRP** remembers a second-best way in advance (**feasible successor**) and changes immediately. The best way is the **successor**. The condition: the neighbour's own distance must be smaller than my best distance, because then the way cannot lead back over me. The algorithm is called **DUAL**.
   - **Neighbours need** the same AS number, the same K values (weights for the metric), the same subnet and authentication. The timers may differ.
   - `show ip eigrp topology`: `P` (**passive**) is good: the route is calm. `A` (**active**) means that the router is searching. `FD` is my best distance. In `(3072/2816)`, the first number is my distance over this neighbour, the second the neighbour's own.
@@ -760,7 +760,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 **The same number on two routers that are far apart.** Somebody copied a configuration, and now two routers have the router ID 1.1.1.1. They are no neighbours, so no log says "duplicate". But both write the card with the same name and overwrite each other, again and again. Routes of both places come and go, and SPF never rests. Compare `show ip ospf` on both, give one a new `router-id`, then `clear ip ospf process`.
 
-**Into EIGRP or RIP, a start value is needed.** `redistribute ospf 1` alone gives routes that count as unreachable, because the other protocol does not know what an OSPF cost means. So say it: `redistribute ospf 1 metric 1000000 10 255 1 1500` (bandwidth in kbit/s, delay, reliability, load, MTU), or once for all with `default-metric`.
+**Into EIGRP or RIP, a start value is needed.** `redistribute ospf 1` alone gives routes that count as unreachable, because the other protocol does not know what an OSPF cost means. So say it. EIGRP wants five values: `redistribute ospf 1 metric 1000000 10 255 1 1500` (bandwidth in kbit/s, delay in tens of microseconds, reliability, load, MTU). RIP wants only a number of routers: `redistribute ospf 1 metric 3`. Or once for all with `default-metric`.
 
 ## In production
 

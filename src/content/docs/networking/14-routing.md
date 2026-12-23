@@ -87,10 +87,12 @@ r1 -- r2
 r2 -- k
 step Router 1 has a sign for 192.168.2.0/24. The question finds its way. | o>r1>r2>k "are you there?" | hi k
 step The cash desk answers. Its street ends at router 2, so the answer goes there. | k>r2 "yes, I am" green | hi r2
-step Router 2 looks for a sign to 192.168.1.0/24. **There is none.** It throws the answer away. | | hi r2
+step Router 2 looks for a sign to 192.168.1.0/24. **There is none**, and it has no "everything else" either. It throws the answer away. | | hi r2
 step You add the missing sign: "192.168.1.0/24: to router 1". | | hi r2
 step Now it works in both directions. | o>r1>r2>k "are you there?" ; k>r2>r1>o "yes, I am" green | hi o,k
 ```
+
+(And if router 2 had an "everything else: to the provider"? Then the answer would run to the internet and die there, because nobody outside knows your private streets. The same fault, only better hidden.)
 
 > **Every conversation needs two ways: there and back.** Write this sentence on a piece of paper and hang it over your desk.
 

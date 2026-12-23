@@ -318,11 +318,15 @@ After that, the "reference number" is unknown. Your open SSH session hangs. That
 ### What NAT breaks
 
 - **Nobody can start from outside.** Good for protection by chance, bad for phone calls, games, own servers. Programs help themselves: **STUN** (ask a server outside: what do I look like?), **hole punching** (both sides send at the same time), **TURN** (a server in the middle passes everything on), **UPnP** (the program asks the router to open a port, comfortable and dangerous). STUN fails with **symmetric NAT**: there, the router takes another public port for **each target**, so the answer of the STUN server is not valid for the other side. Then only TURN helps.
-- **Protocols with addresses inside the data:** FTP (files) and SIP (it sets up phone calls, [page 25](/networking/25-mail-and-files/)) write their own address into the text. The router must read and change it (**ALG**, application layer gateway). Often it makes things worse, and one switches it off. A sign of it: a call that always ends after about 32 seconds. A confirmation never arrived, and SIP gives up.
+- **Protocols with addresses inside the data:** FTP (files) and SIP (it sets up phone calls, [Mail, files and other services](/networking/25-mail-and-files/)) write their own address into the text. The router must read and change it (**ALG**, application layer gateway). Often it makes things worse, and one switches it off. A sign of it: a call that always ends after about 32 seconds. A confirmation never arrived, and SIP gives up.
 - **IPsec:** its packets (ESP) have no ports, so PAT cannot tell two computers apart. So ESP is packed into UDP 4500 (**NAT traversal**). The variant AH also protects the addresses in the IP header, and does not work through NAT at all.
 - **Finding out who it was:** a complaint about 203.0.113.50 can mean 500 people. You need the time and the **port**, and a log.
 
-**Why is changing the text not enough?** FTP and SIP open a **second** connection, to the address and port that stand in the text: FTP for the file, SIP for the voice (RTP). So the helper must do two things: write the public address into the text, **and** open this port in the firewall for a moment. If SIP is encrypted, it can read nothing and helps nobody. Other ways: passive FTP, STUN (the phone asks a server outside "how do you see me?"), or a session border controller, a special gate for calls.
+**Why is changing the text not enough?** FTP and SIP open a **second** connection, to the address and port that stand in the text: FTP for the file, SIP for the voice (RTP). So the helper must do two things: write the public address into the text, **and** open this port in the firewall for a moment. If SIP is encrypted, it can read nothing and helps nobody.
+
+**Why does such a helper often do harm?** Many of them change the text wrongly, or only half of it. Or the server of the provider already repairs the address, and now it is repaired twice. Then the last confirmation goes to a wrong address, and after 32 seconds the call ends. So with trouble in internet phone calls, switch the SIP helper of the router off first, and test again.
+
+ Other ways: passive FTP, STUN (the phone asks a server outside "how do you see me?"), or a session border controller, a special gate for calls.
 
 **NAT is not a firewall.** It hides, but it does not check. What a program inside has opened is open. In IPv6, there is normally no NAT, and the protection comes from a real firewall that allows nothing from outside.
 
@@ -352,7 +356,7 @@ In a network with only IPv6, how do you reach a server that has only IPv4?
 1. **DNS64:** the DNS server finds only an A record, 203.0.113.1. It invents an AAAA from it: `64:ff9b::cb00:7101` (the prefix 64:ff9b::/96 and the IPv4 address in hex).
 2. **NAT64:** the router for this prefix translates the packet to IPv4 and back.
 
-An invented answer has no signature. A device that checks [DNSSEC](/networking/22-dns-advanced/) itself refuses it for signed names. So let the DNS64 server do the check, or let the device make the AAAA itself after its check, or use 464XLAT.
+An invented answer has no signature. DNS answers can carry one (**DNSSEC**, on the page [DNS: own zones and DNSSEC](/networking/22-dns-advanced/)). A device that checks it itself refuses it for signed names. So let the DNS64 server do the check, or let the device make the AAAA itself after its check, or use 464XLAT.
 
 Mobile phone networks work like this. Programs with a typed IPv4 address do not work there; for them, there is **464XLAT**. The other word, **NPTv6**, only exchanges the front part of IPv6 addresses 1:1.
 

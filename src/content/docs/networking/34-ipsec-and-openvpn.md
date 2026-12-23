@@ -36,7 +36,7 @@ title First they meet, then they work
 a firewall 5,0.5 "Firewall A" "your side"
 b firewall 95,0.5 "Firewall B" "supplier"
 a -- b
-step **Step 1: the meeting.** "Which methods do you know?" "These." They agree. | a>b "AES, group 14?" ; b>a "yes" green | hi a,b
+step **Step 1: the meeting.** "Which methods do you know?" "These." They agree. (**AES** is the lock. The **group** says how large the numbers are with which they mix paint in a moment.) | a>b "AES, group 14?" ; b>a "yes" green | hi a,b
 step They mix paint, as in TLS, and so they have a common secret. | a>b purple ; b>a "paint" purple | hi a,b
 step Then they show their ID: the same secret word (**pre-shared key**) or a certificate. | a>b "it is me" orange ; b>a "me too" orange | hi a,b
 step **Step 2: the work.** "Which networks may talk with each other?" "Mine 10.1.0.0/16, yours 10.2.0.0/16." | a>b "10.1 to 10.2?" ; b>a "agreed" green | hi a,b
@@ -342,7 +342,7 @@ First the start on port 500 (`isakmp` is the old name of IKE). `ikev2_init` = th
 
 **The sequence number** protects against repeating (**anti-replay**): the receiver accepts only numbers in a window, at Cisco normally the last 64. A side effect: if QoS **after** the encryption lets voice go first, the big packets arrive so late that they fall out of the window and are thrown away. Then make the window larger: `crypto ipsec security-association replay window-size 1024`.
 
-A second cure for this: put the packets in order (QoS) **before** they are encrypted, on the tunnel interface. Then they leave in the order of their numbers. Switching the protection off is only the last way.
+A second cure for this: put the packets in order (QoS) **before** they are encrypted, on the tunnel interface. Then they are numbered in the order in which they leave. Or give each class its own SA, so that each has its own numbers. Switching the protection off is only the last way.
 
 ### NAT traversal
 

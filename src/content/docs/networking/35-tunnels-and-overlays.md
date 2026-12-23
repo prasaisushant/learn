@@ -274,7 +274,7 @@ The VTEP has learned: MAC `:0b` (red2) lives behind 198.51.100.1. It is the same
 
 With 200 VTEPs, every ARP question would be copied 200 times. **EVPN** (Ethernet VPN) uses **BGP** to spread the knowledge: "MAC `:0b` is at me." So nobody has to flood in order to learn.
 
-**And broadcasts?** Two ways to bring them to all VTEPs. **Ingress replication:** the first VTEP sends one copy to **each** other one. Simple, good for small and middle networks. **Multicast below:** it sends one packet, and the network copies it ([page 39](/networking/39-qos-and-multicast/)). With EVPN, ARP needs neither: the VTEP knows the answer and gives it itself (**ARP suppression**).
+**And broadcasts?** Two ways to bring them to all VTEPs. **Ingress replication:** the first VTEP sends one copy to **each** other one. Simple, good for small and middle networks. **Multicast below:** it sends one packet, and the network copies it ([QoS and multicast](/networking/39-qos-and-multicast/)). With EVPN, ARP needs neither: the VTEP knows the answer and gives it itself (**ARP suppression**).
 
 **VXLAN is not a lock.** It encrypts nothing and does not ask who sends. Whoever stands in the network below can read frames, or push his own frames into the network of a customer. So let UDP 4789 through only between the VTEPs, and between two places encrypt the line, with IPsec or **MACsec** (encryption directly at layer 2).
 
@@ -290,7 +290,7 @@ r1# show bgp l2vpn evpn
                     RT:65000:100 ET:8
 ```
 
-(Shortened.) It is a BGP table as on [page 17](/networking/17-bgp/), but the "networks" are different:
+(Shortened.) It is a BGP table as on the page [BGP and the internet](/networking/17-bgp/), but the "networks" are different:
 
 | Type | Says |
 | --- | --- |
@@ -376,9 +376,9 @@ Internet providers offer companies an "MPLS network" between branches. **MPLS** 
 | **LSP** (label switched path) | The way that the labels make |
 | **push**, **swap**, **pop** | Put a label on, exchange it, take it off. Often the **last but one** router takes it off (*penultimate hop popping*), so that the last one has less work |
 | **L3VPN** | MPLS + VRF + BGP: each customer separate |
+| **L2VPN** | The provider carries only Ethernet frames, like a very long cable or a switch. **You** do the routing between your routers |
 
 The labels are given out by a small protocol, **LDP**: one label for each route in the table. The way must lead without a gap to exactly the `/32` loopback of the last PE. If somebody summarises these loopbacks in the middle, the way ends too early, at a router that does not know the inner label. So **never summarise the loopbacks of the PE routers**.
-| **L2VPN** | The provider carries only Ethernet frames, like a very long cable or a switch. **You** do the routing between your routers |
 
 **L3VPN or L2VPN?** With L3, your router tells its networks to the PE of the provider, and he does the rest. Good for many places and little own work. With L2, you keep everything in your hand, and you also have all the work.
 

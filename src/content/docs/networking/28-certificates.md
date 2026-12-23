@@ -397,7 +397,7 @@ server {
 }
 ```
 
-- `ssl_client_certificate`: which CA may issue the cards of the **users**.
+- `ssl_client_certificate`: which CA may issue the cards of the **users**. The server checks each card against this CA, exactly as your browser checks a server.
 - `ssl_verify_client on`: without a valid card, you do not get in. `optional` lets the application decide.
 - `ssl_verify_depth 2`: up to two authorities between.
 - `ssl_crl`: the list of locked cards.

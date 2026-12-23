@@ -33,7 +33,7 @@ But when the postman stands in front of a house with ten people, then he must kn
 A device has the same two:
 
 ```cards
-key | MAC address: who? | Given by the factory. It stays the same. Example: `52:54:00:12:34:56`
+key | MAC address: who? | Given by the factory. Normally it stays the same. (Many phones show an invented one in each Wi-Fi, so that nobody can follow them.) Example: `00:50:56:12:34:56`
 house | IP address: where? | Given by the network in which the device is now. Example: `192.168.1.11`
 ```
 
@@ -46,9 +46,9 @@ It is written in hexadecimal, the short way for bits that you saw on the last pa
 ```boxes
 title A MAC address has six bytes. The first half names the maker of the card
 row
-seg 52 | | blue
-seg 54 | | blue
 seg 00 | | blue
+seg 50 | | blue
+seg 56 | | blue
 seg 12 | | green
 seg 34 | | green
 seg 56 | | green
@@ -76,7 +76,7 @@ seg 11 | fourth byte | purple
 
 You already know why each number ends at 255: each one is one byte, eight switches.
 
-If your phone is at home, it may have `192.168.1.11`. In the café, the same phone gets another one, for example `10.0.5.23`. It is still the same phone, but it is in another place. So it needs another address, as Asha does when she moves.
+If your phone is at home, it may have `192.168.1.11`. At school, the same phone gets another one, for example `10.0.5.23`. It is still the same phone, but it is in another place. So it needs another address, as Asha does when she moves.
 
 ## The first part is the street
 

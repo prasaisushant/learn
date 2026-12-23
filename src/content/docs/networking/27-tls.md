@@ -9,8 +9,8 @@ sidebar:
 *Tested on Ubuntu 26.04.1 LTS with OpenSSL 3.5.5, curl 8.18, nginx 1.28.3 and tshark.*
 
 ```story
-A guest at table five has a laptop, and on the screen run lines of text. You recognise them: it is the page that the woman at table two is reading.
-"Can he also read her password?" asks Mira quietly. You look at the small lock in the browser of table two. "No. And I will show you why."
+A guest at table five has a laptop, and on the screen run lines of text. You recognise them: it is the page that the woman at table two is reading. Her browser shows no lock.
+Now she opens a shop and wants to log in. "Can he read her password, too?" asks Mira quietly. A small lock appears in the browser of table two. On the screen at table five stand only meaningless characters. "No. And I will show you why."
 ```
 
 ```guess
@@ -72,6 +72,8 @@ step The listener has yellow, orange and green. But he cannot take the red out o
 ```
 
 The brown is the common secret key. In reality, the paint is made of very large numbers. This is the **Diffie-Hellman** key exchange.
+
+**And what is the padlock of the bank for, if the paint already makes the key?** For the third question: is it really my bank? The paint does not tell you with whom you mixed it. So the pair of keys does another job in TLS today. It also works the other way round: with the **private** key, the bank writes a **signature** under its pot of paint. Everybody can check it with the public key, but only the bank can write it. Paint for the secret, signature for the passport.
 
 ### The passport
 
@@ -295,6 +297,7 @@ TLS 1.3:  TLS_AES_256_GCM_SHA384     group: X25519MLKEM768
 - **SHA384:** hash for deriving the keys.
 - In TLS 1.3, exchange and signature are chosen separately, so the name is shorter.
 - **X25519MLKEM768:** a mixture of an elliptic curve and **ML-KEM**, a method that is also safe against **quantum computers**. Why today? An attacker could record now and decrypt in 15 years ("harvest now, decrypt later").
+  This makes the first message (Client Hello) too big for one packet. Some old firewalls drop it then, and the page does not open in new browsers. More in [One request, packet by packet](/networking/44-one-request/).
 
 **Forward secrecy** (perfect forward secrecy, PFS): the attacker records everything and steals the private key of the server next year. With ECDHE, he still cannot read the old recordings, because the secret colours were thrown away. In the old RSA key exchange, the key was sent encrypted with the public key. Then one stolen key opened everything. TLS 1.3 has **only** forward secrecy.
 

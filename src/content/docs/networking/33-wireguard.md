@@ -38,11 +38,11 @@ m .. h
 h -- i
 i -- r
 r -- s
-step Mira's laptop writes a normal packet: "To 10.5.0.10". Such a private address would never arrive over the internet. | | hi m
+step Mira's laptop writes a normal packet: "To 10.5.0.10". (With the branches, the company got a larger private network.) Such a private address would never arrive over the internet. | | hi m
 step So it puts the packet into a **locked box**. On the box stands: "To the router of the café". | | hi m
 step The hotel and the internet see only the box. They pass it on, like any other one. | m>h>i>r "locked box" purple | hi h,i
 step The router opens the box with its key. Inside is the normal packet. It passes it on. | r>s "to 10.5.0.10" green | hi r
-step The answer comes back the same way: into the box, through the tunnel, out of the box. | s>r>i>h>m "locked box" purple | hi m
+step The answer comes back the same way: into the box, through the tunnel, out of the box. | s>r "answer" green ; r>i>h>m "locked box" purple | hi m
 ```
 
 ### Two kinds

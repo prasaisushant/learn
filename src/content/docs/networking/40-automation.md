@@ -579,7 +579,7 @@ Logging in with SSH and reading text that was made for people (**screen scraping
 | Data | XML | JSON or XML | Protobuf |
 | Strength | Several steps as one **transaction**, candidate configuration, way back | Simple, like any REST | **Telemetry**: the device sends values all the time |
 
-**Transaction:** all steps or none. If line 7 of 10 is wrong, nothing is changed. **Candidate:** a draft. You work on it, and only `commit` makes it active (as with Junos, [page 10](/networking/10-network-devices/)). One change with NETCONF: `lock` (nobody else may write), `edit-config` on the candidate, `validate` (is it possible?), `commit`, `unlock`. `get-config` reads. **Protobuf** is a compact binary form for data, smaller and faster than JSON, but not readable for people.
+**Transaction:** all steps or none. If line 7 of 10 is wrong, nothing is changed. **Candidate:** a draft. You work on it, and only `commit` makes it active (as with Junos, [Switches and routers](/networking/10-network-devices/)). One change with NETCONF: `lock` (nobody else may write), `edit-config` on the candidate, `validate` (is it possible?), `commit`, `unlock`. `get-config` reads. **Protobuf** is a compact binary form for data, smaller and faster than JSON, but not readable for people.
 
 **YANG** is the language that describes **which** data exist: "an interface has a name, an MTU between 68 and 9216, ...". NETCONF and RESTCONF carry data that fit to a YANG model.
 

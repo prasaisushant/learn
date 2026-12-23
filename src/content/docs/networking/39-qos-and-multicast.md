@@ -400,7 +400,7 @@ A television picture with 8 Mbit/s for 500 rooms: unicast 4 Gbit/s, multicast 8 
 | `239.0.0.0/8` | Private, for your own use |
 | `ff00::/8` | IPv6 |
 
-**"My phone does not find the printer in the other VLAN."** Now you see why: printers and screens announce themselves by mDNS to 224.0.0.251, and this range is never routed. Cure: an **mDNS gateway** (reflector) on the router, switch or Wi-Fi controller (on Linux, the program Avahi can do it), plus a firewall rule only for the needed ports. See [page 22](/networking/22-dns-advanced/).
+**"My phone does not find the printer in the other VLAN."** Now you see why: printers and screens announce themselves by mDNS to 224.0.0.251, and this range is never routed. Cure: an **mDNS gateway** (reflector) on the router, switch or Wi-Fi controller (on Linux, the program Avahi can do it), plus a firewall rule only for the needed ports. See [DNS: own zones and DNSSEC](/networking/22-dns-advanced/).
 
 **The MAC address** is calculated: `01:00:5e` plus the last 23 bits of the group. The calculation:
 

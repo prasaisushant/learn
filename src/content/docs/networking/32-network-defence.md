@@ -14,11 +14,11 @@ A company in the same street was closed for three weeks. All files locked, a not
 ```
 
 ```guess
-? What is the most frequent way in for criminals?
+? Which of these ways in do criminals use most often?
 - They break the encryption
 - They climb over the fence
 + They log in, with a password that somebody gave them or that was stolen elsewhere
-! Nobody attacks the strongest wall. They look for the open window. This page is about closing windows, and about what happens if one stays open.
+! Nobody attacks the strongest wall. They look for the open window. (The other very frequent window is a known hole that nobody has closed with an update.) This page is about closing windows, and about what happens if one stays open.
 ```
 
 ## The basics first
@@ -232,6 +232,8 @@ A **vulnerability scanner** (Nessus, OpenVAS) goes further and compares versions
 
 **Hardening** is the answer: switch off services, change default passwords, install updates, listen only where needed, old protocols off (Telnet, FTP, SNMPv2, SMBv1).
 
+**Do not forget the printer.** A big office printer is a computer with a disk. On it lie copies of what was printed and scanned, the address book, and often the password with which it puts scans into a folder. So: change its password, update it, give it an own VLAN, switch on the encryption of the disk. And **before it is sold or goes back to the leasing company, delete the disk.**
+
 ### DoS and DDoS
 
 ```scene
@@ -385,7 +387,7 @@ Divide the network so that a problem stays small. The way from one computer to t
 
 **Microsegmentation:** rules between single machines, even in the same VLAN: security groups, NetworkPolicy.
 
-How can this work for 2000 virtual machines? Nobody types it in. A central controller (**SDN**, [page 40](/networking/40-automation/)) holds the rules by group, "web may talk to database", and gives them to every virtual switch. If a machine moves to another host, its rules move with it.
+How can this work for 2000 virtual machines? Nobody types it in. A central controller (**SDN**, [Network automation](/networking/40-automation/)) holds the rules by group, "web may talk to database", and gives them to every virtual switch. If a machine moves to another host, its rules move with it.
 
 **The strongest separation: the air gap.** A network without any connection to others: machines in a factory, the last backup. But it is not perfect: malware comes in by USB stick, by the laptop of a technician, or in an infected update.
 
@@ -439,7 +441,7 @@ At the login page, a lock or a growing pause after some errors stops the first t
 | **Management** | A **password manager** makes and stores a different one for each page | You remember only one |
 | **Alternatives** | MFA, certificates, biometrics, passkeys | See below |
 
-On Cisco devices: `security passwords min-length 12` and `login block-for 120 attempts 3 within 60` ([page 10](/networking/10-network-devices/)).
+On Cisco devices: `security passwords min-length 12` and `login block-for 120 attempts 3 within 60` ([Switches and routers](/networking/10-network-devices/)).
 
 **MFA:** two **different** kinds of: something you **know** (password), you **have** (phone, key), you **are** (biometrics). Password plus PIN is not MFA: both are "know". From weak to strong:
 
@@ -501,6 +503,17 @@ Every protection belongs to one of four **kinds**:
 | **ISO 27001**, **NIST CSF** | How to organize security |
 | **AUP** (acceptable use policy) | The house rules: what may employees do with devices and network of the company? Private use, no illegal downloads, no shared passwords, "we record this and that". Everybody signs, so that nobody can say "I did not know" |
 | **CIS Benchmarks** | Lists for hardening single systems |
+
+**Not all data need the same lock.** So companies sort them into classes (**data classification**):
+
+| Class | Example | What follows |
+| --- | --- | --- |
+| **Public** | Press release, menu of the café | Everybody may see it |
+| **Internal** | List of phone numbers, plan for the shifts | Only employees |
+| **Confidential** | Salaries, customer data | Only named people, encrypted, not in private mail |
+| **Restricted** | Keys, passwords, configuration of the firewall | Very few people, each access is logged |
+
+The class decides who gets in, where the data may be stored and sent, how long they are kept, and how they are destroyed.
 
 **The simple rules behind data protection:** collect only what you need. Say what for. Keep it only for a fixed time, then delete it. Let only the right people see it. Example guest Wi-Fi: nobody needs the birthday of the guest, and the log of connections is deleted after the fixed time.
 
@@ -580,7 +593,7 @@ In `learn/labs/networking`, with `on() { sudo ip netns exec "$@"; }`. Needed: `s
 9. The packets have already filled the line when they arrive at the firewall. Only the provider or a protection service in front of it can help.
 10. Office, machines (OT) with a gate in between, cameras only to the recorder, guests only internet, management separate with a jump box.
 11. ZTNA or a jump box with MFA, only this machine, only during the appointment, recorded.
-12. MFA: stolen passwords are the most frequent way in, and it is cheap.
+12. MFA: stolen passwords are one of the most frequent ways in, and it is cheap.
 
 </details>
 

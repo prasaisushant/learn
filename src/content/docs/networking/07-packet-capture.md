@@ -36,7 +36,7 @@ Both only **watch**. They change nothing, and the packets travel on as before.
 
 ### Read one line
 
-Here is one line from tcpdump. It looks terrible. But it says only five things:
+Here is one line from tcpdump. It looks terrible. But it says only six things:
 
 ```boxes
 title 10:14:03 IP 192.168.1.11.47336 > 203.0.113.10.443: Flags [S]
@@ -56,7 +56,7 @@ The `>` is an arrow: from left to right.
 
 ### The three pictures you will see most
 
-Before two programs exchange data with TCP, they greet each other. In the picture: `[S]` means "Hello?" (S for SYN), and `[S.]` means "Hello, I hear you". With only this, you can already read most faults:
+Before two programs exchange data with TCP, they greet each other. In the picture: `[S]` means "Hello?" (S for SYN), `[S.]` means "Hello, I hear you", and `[R.]` means "Go away" (R for reset). With only this, you can already read most faults:
 
 ```scene
 title What the camera shows, and what it means
@@ -419,9 +419,17 @@ monitor capture CAP export flash:cap.pcap
 
 A card normally takes only frames for its own MAC address. For listening, it is switched to **promiscuous mode**: take everything. tcpdump does this itself.
 
-**And Wi-Fi?** Promiscuous mode is not enough there. In normal mode (**managed**), the card gives you only your own traffic, already dressed up as Ethernet. To see what is really in the air (beacons, repeats, signal strength, frames of others), the card must go into **monitor mode**: it belongs to no network and only listens, on **one** channel. Not every card and driver can do it. A mirror port at the switch does not help here: a cable carries no radio frames.
+**And Wi-Fi?** Promiscuous mode is not enough there. In normal mode (**managed**), the card gives you only your own traffic, already dressed up as Ethernet. To see what is really in the air (repeats, signal strength, frames of others, and beacons, the regular "here I am" of each access point), the card must go into **monitor mode**: it belongs to no network and only listens, on **one** channel (one part of the radio band, see the next page, [Wi-Fi](/networking/08-wifi/)). Not every card and driver can do it. A mirror port at the switch does not help here: a cable carries no radio frames.
 
 **Two cameras, one packet.** Sometimes you capture at both ends at the same time, to see where a packet gets lost. How do you find the same packet in both files? By the **sequence number** of TCP, or by the number in the field *Identification* of the IP header. Both stay the same on the way. For times, both clocks must be right ([NTP](/networking/24-monitoring/#time-ntp)). If they were not: take the handshake in both files as the common zero point.
+
+Then read the two files like two witnesses:
+
+| At the receiver you see | So the guilty one is |
+| --- | --- |
+| The packet never arrives | The way there |
+| The packet arrives, and no confirmation (ACK) leaves, or very late | **The computer itself**: card, firewall, program. The network is innocent |
+| The confirmation leaves, but the sender never gets it | The way back |
 
 ### Is it allowed?
 

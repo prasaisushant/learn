@@ -9,7 +9,7 @@ sidebar:
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0. The Windows, macOS and Cisco commands come from the documentation of their makers and were not run by us.*
 
 ```story
-Mira bought a second printer and typed the address in by hand. Now a strange thing happens: her laptop can print on it, and the tablet at the counter cannot. Same Wi-Fi, same printer, same café.
+Mira bought a second printer and typed the address in by hand. Now a strange thing happens: the laptop in the office can print on it, and the tablet at the counter cannot. Same Wi-Fi, same printer, same café.
 She typed one number wrong. Not the address. The small number **behind** it.
 ```
 
@@ -103,15 +103,17 @@ So 256 numbers exist, and 254 are free for devices: 1 to 254.
 
 ```scene
 title The new printer has the address 192.168.1.200, but somebody typed the mask 255.255.255.128
-l laptop 5,0 "Laptop" "192.168.1.150"
+l laptop 5,0 "Office laptop" "192.168.1.150"
+r router 48,1.65 "Router" "192.168.1.1"
 t tablet 5,1.3 "Tablet" "192.168.1.20"
 p printer 95,0.65 "New printer" "192.168.1.200"
 l -- p
 t -x p
+p -x r
 step The laptop and the tablet have the right mask. For them, the printer lives in their street. Both can send to it. | l>p ; t>p | hi l,t
 step But the printer must **answer**. With its wrong mask, it believes that its street has only the houses 129 to 254. | | hi p
-step The laptop is house 150. "This one is in my street." The answer arrives. | p>l "answer" green | hi l
-step The tablet is house 20. "Not in my street!" The printer looks for a gateway instead. The answer never arrives. | p>t "?" red | hi t
+step The office laptop is house 150. "This one is in my street." The answer arrives. | p>l "answer" green | hi l
+step The tablet is house 20. "Not in my street! So it must go to the gateway." But the gateway is house **1**. That is not between 129 and 254 either! The printer cannot even reach its gateway. The answer never leaves. | p>r "?" red | hi p,r
 ```
 
 One wrong number, and the fault looks like magic: it works for some and not for others. Now you know that it is not magic. How a mask such as `255.255.255.128` cuts a street in the middle comes later, on the page about [subnetting](/networking/04-subnetting/).
@@ -280,8 +282,8 @@ Look at the third box: the host uses **its own** mask for the foreign address. I
 
 | Mistake | What the host believes | Result |
 | --- | --- | --- |
-| Mask **too short** (`/16` for `/24`) | Far networks are "in my street" | It calls into the street for somebody who lives elsewhere. Nobody answers. **Other networks that begin with the same numbers are unreachable. The rest of the internet works.** Some routers answer for others (**proxy ARP**, [page 06](/networking/06-ethernet-and-arp/)). Then it works anyway, and the mistake stays hidden |
-| Mask **too long** (`/25` for `/24`) | Some neighbours are "far away" | It sends their packets to the router. Often the router sends them back into the same network, so it works, but slowly. With a strict router, half of the neighbours are unreachable |
+| Mask **too short** (`/16` for `/24`) | Far networks are "in my street" | It calls into the street for somebody who lives elsewhere. Nobody answers. **Other networks that begin with the same numbers are unreachable. The rest of the internet works.** Some routers answer for others (**proxy ARP**, [Ethernet and ARP](/networking/06-ethernet-and-arp/)). Then it works anyway, and the mistake stays hidden |
+| Mask **too long** (`/25` for `/24`) | Some neighbours are "far away" | It sends their packets to the router. Often the router sends them back into the same network, so it works, but slowly. With a strict router, half of the neighbours are unreachable. **Worst case:** the gateway itself is among the "far" ones, as with the printer of Mira (address .200, mask /25, gateway .1). Then nothing comes back at all |
 
 **The gateway must be in your own network.** Otherwise the host would need a gateway to reach its gateway. Linux refuses such a setting with `Nexthop has invalid gateway`.
 
@@ -326,17 +328,15 @@ A home router has both: a private one inside, a public one outside. It replaces 
 | `169.254.0.0/16` | **Link-local**, called **APIPA** on Windows | The computer asked for an address with DHCP, nobody answered, and it chose one itself. **If you see it, look for the DHCP problem** |
 | `0.0.0.0` | "This host", "any" | As a sender: "I have no address yet". When a program listens: "on all my addresses". `0.0.0.0/0` is every address: the default route |
 | `255.255.255.255` | **Limited broadcast** | All in this network. Never passes a router |
-| `100.64.0.0/10` | **Shared address space** for CGNAT (carrier-grade NAT: the provider translates addresses for many customers at once, [page 23](/networking/23-nat/)) | Between a provider and its customers. If the outside of your router has it, you share a public address with others |
+| `100.64.0.0/10` | **Shared address space** for CGNAT (carrier-grade NAT: the provider translates addresses for many customers at once, [NAT](/networking/23-nat/)) | Between a provider and its customers. If the outside of your router has it, you share a public address with others |
 | `192.0.2.0/24`, `198.51.100.0/24`, `203.0.113.0/24` | Documentation | For books and examples such as these pages. They never appear in real networks |
 | `224.0.0.0/4` | **Multicast** | Groups, 224 to 239 |
 | `240.0.0.0/4` | Reserved | Not usable |
 
 **Two details for later:**
 
-- A **directed broadcast** goes to the last address of a *foreign* network, for example 192.168.7.255. Routers could carry it there, and all hosts would answer at once. Attackers used this (the smurf attack), so routers today drop it at the last step (Cisco: `no ip directed-broadcast`, the normal setting).
+- A **directed broadcast** goes to the last address of a *foreign* network, for example 192.168.7.255. Routers could carry it there, and all hosts would answer at once. Attackers used this for the **Smurf attack**: a ping to such an address, with the address of the **victim** as the sender. Hundreds of hosts answer, all to the victim, who never asked. One small packet becomes a flood. So routers today drop it at the last step (Cisco: `no ip directed-broadcast`, the normal setting).
 - In clouds, every server finds data about itself at `169.254.169.254`. This range is good for it because it is **never routed**: the same address works in every network and cannot collide with addresses of customers.
-
-**The Smurf attack** used exactly this. The attacker sends a ping to the broadcast address of a foreign network and writes the address of the **victim** as the sender. Hundreds of hosts answer, and all answers go to the victim, who never asked. One small packet becomes a flood. That is why routers do not carry directed broadcasts any more.
 
 ### The old classes
 
@@ -494,9 +494,9 @@ Ethernet adapter Ethernet:
 
 | Connection | Where | What you need |
 | --- | --- | --- |
-| **Wired** | Ethernet | Only the cable. In companies often 802.1X: "Authentication settings", with a certificate or a user name ([page 31](/networking/31-local-attacks/)) |
+| **Wired** | Ethernet | Only the cable. In companies often 802.1X: "Authentication settings", with a certificate or a user name ([Attacks on the local network](/networking/31-local-attacks/)) |
 | **Wireless** (WLAN) | Wi-Fi, Show available networks | Name (SSID), kind of security, password. For a hidden network: "Add network" |
-| **VPN** | VPN, Add VPN | Name or address of the server, type (IKEv2, L2TP/IPsec or SSTP: different VPN protocols. The administrator tells you which one, [page 34](/networking/34-ipsec-and-openvpn/)), user name. A VPN is a protected tunnel through the internet ([page 33](/networking/33-wireguard/)) |
+| **VPN** | VPN, Add VPN | Name or address of the server, type (IKEv2, L2TP/IPsec or SSTP: different VPN protocols. The administrator tells you which one, [IPsec and OpenVPN](/networking/34-ipsec-and-openvpn/)), user name. A VPN is a protected tunnel through the internet ([VPN basics and WireGuard](/networking/33-wireguard/)) |
 | **WWAN** (mobile network) | Cellular | SIM or eSIM, sometimes a PIN and the **APN** (the name of the access point of the provider). Mark it as a **metered connection** if the data volume is limited |
 
 **A laptop that travels between DHCP and a fixed network:** in the properties of IPv4 there is a second tab, **Alternate Configuration**. The adapter stays on DHCP. Only if **no** DHCP server answers, Windows takes the fixed values from this tab instead of an address from 169.254.0.0/16 (APIPA).
@@ -539,7 +539,7 @@ interface GigabitEthernet0/0
  no shutdown
 ```
 
-`GigabitEthernet` is the kind of port, and `0/0` its place in the device (module 0, port 0). You type these lines in the **configuration mode**, but `show` commands in the normal mode. Both are explained on [page 10](/networking/10-network-devices/).
+`GigabitEthernet` is the kind of port, and `0/0` its place in the device (module 0, port 0). You type these lines in the **configuration mode**, but `show` commands in the normal mode. Both are explained on the page [Switches and routers](/networking/10-network-devices/).
 
 `description` is a note for people. `ip address` takes the address and the **mask in the long form**. `no shutdown` switches the port on, because router ports are off at the start. `show ip interface brief` lists all ports with address and state. How to get to this command line is on the page [Switches and routers: the command line](/networking/10-network-devices/).
 

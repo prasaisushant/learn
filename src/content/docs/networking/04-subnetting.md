@@ -45,6 +45,8 @@ seg 192 to 255 | 64 | purple
 
 Look at the number after the `/`. **Each cut makes it one larger, and the street half as large.** That is the only rule. A larger number is a smaller street. Beginners always expect the opposite.
 
+And do you remember the wrong mask of Mira's printer, `255.255.255.128`? That is exactly this `/25`. The printer believed that it lived in the green half, and that the blue half was another street.
+
 Why does it grow by one? You remember: `/24` counts the bits of the street part. With one more bit, you can say "left half" (0) or "right half" (1).
 
 ### Play with it
@@ -74,18 +76,18 @@ r -- o
 
 They are now called:
 
-| For | Network | First device | Last device |
-| --- | --- | --- | --- |
-| Guests | `192.168.1.0/26` | `192.168.1.1` | `192.168.1.62` |
-| Cash desks | `192.168.1.64/26` | `192.168.1.65` | `192.168.1.126` |
-| Cameras | `192.168.1.128/26` | `192.168.1.129` | `192.168.1.190` |
-| Office | `192.168.1.192/26` | `192.168.1.193` | `192.168.1.254` |
+| For | Network | Router | First device | Last |
+| --- | --- | --- | --- | --- |
+| Guests | `192.168.1.0/26` | `192.168.1.1` | `192.168.1.2` | `192.168.1.62` |
+| Cash desks | `192.168.1.64/26` | `192.168.1.65` | `192.168.1.66` | `192.168.1.126` |
+| Cameras | `192.168.1.128/26` | `192.168.1.129` | `192.168.1.130` | `192.168.1.190` |
+| Office | `192.168.1.192/26` | `192.168.1.193` | `192.168.1.194` | `192.168.1.254` |
 
-Do you miss two numbers in each street? The **first** number is the name of the street, and the **last** one is the loudspeaker for everybody (broadcast). So in a piece with 64 numbers, 62 devices have room.
+Do you miss two numbers in each street? The **first** number is the name of the street, and the **last** one is the loudspeaker for everybody (broadcast). So in a piece with 64 numbers, 62 are free. And one of them is for the **router**: it stands with one foot in each street, and each street needs its own gateway. So there is room for 61 more devices.
 
 ```guess
 ? The office gets the 192.168.1.192/26. Can a laptop there have the address 192.168.1.200?
-+ Yes, 200 lies between 193 and 254
++ Yes, 200 lies between 193 and 254, and it is not the .193 of the router
 - No, it is too large
 ! You do not calculate. You look between which two borders the number lies. This is the whole method.
 ```
@@ -284,25 +286,14 @@ What if you begin with the smallest? The line gets .0 to .3. Then the office wit
 ### The other direction: summaries
 
 ```guess
-? Four neighbouring streets are 10.1.0.0/24, 10.1.1.0/24, 10.1.2.0/24 and 10.1.3.0/24. With which single line can a router describe all four?
+? Four neighbouring streets are 10.1.0.0/24, 10.1.1.0/24, 10.1.2.0/24 and 10.1.3.0/24. Which single line describes exactly these four, and nothing more?
 - 10.1.0.0/20
 + 10.1.0.0/22
 - 10.1.0.0/26
-! Cutting backwards: two /24 are one /23, and two /23 are one /22. The number gets smaller when the area gets larger.
+! Cutting backwards: two /24 are one /23, and two /23 are one /22. The number gets smaller when the area gets larger. (A /20 also contains these four, but twelve foreign streets as well.)
 ```
 
 You can also join. Four neighbours `10.1.0.0/24`, `10.1.1.0/24`, `10.1.2.0/24` and `10.1.3.0/24` are together exactly `10.1.0.0/22`. A router in another city needs one line instead of four. This is **route summarization** (also aggregation, or supernetting).
-
-**The same idea, used in real life: a full network must grow.** The network `10.1.4.0/24` has no free addresses left. You want to make a `/23` of it, with 510 hosts, without giving every device a new address. The steps, in this order:
-
-1. **Is the neighbour free, and does the start fit?** A /23 must start at an even number in the third part. `10.1.4.0` fits, and `10.1.5.0/24` must be unused. (From `10.1.5.0/24`, you would have to take `10.1.4.0`, the block *below*.)
-2. **Some days before:** make the lease time of [DHCP](/networking/20-dhcp/) short, for example one hour. Then all PCs ask soon for the new values.
-3. **The gateway** gets the mask `/23`. If there are two gateways, both of them.
-4. **Everything that names the old network:** routes, access lists, NAT, objects in the firewall.
-5. **The DHCP server:** the scope with the new mask, and the new addresses.
-6. **Devices with a fixed address by hand:** printers, servers, cameras. Change the mask on each one.
-
-What happens if you forget a printer? It still believes in `/24`, so for it, a PC at 10.1.5.20 is far away. It sends the answer to the gateway, and the gateway passes it on. It works, by a detour. But the other direction may confuse you in every later search for a fault.
 
 When does it work exactly?
 
@@ -324,9 +315,20 @@ When does it work exactly?
 
 If the summary contains more than you have, for example only 16, 17 and 18, then packets for 19 come to you too. You must then throw them away, or they run in a circle between two routers. How does this circle come? Router A sends everything of the summary to B. B does not know 19, so it uses its default route, back to A. A sends it to B again, until the TTL is 0. The cure is a route on B that throws the summary away (`blackhole`, at Cisco `Null0`, see [Routes to nowhere](/networking/14-routing/#routes-to-nowhere)). Real networks are more exact and still win.
 
+**The same idea, used in real life: a full network must grow.** The network `10.1.4.0/24` has no free addresses left. You want to make a `/23` of it, with 510 hosts, without giving every device a new address. The steps, in this order:
+
+1. **Is the neighbour free, and does the start fit?** A /23 must start at an even number in the third part. `10.1.4.0` fits, and `10.1.5.0/24` must be unused. (From `10.1.5.0/24`, you would have to take `10.1.4.0`, the block *below*.)
+2. **Some days before:** make the lease time of [DHCP](/networking/20-dhcp/) short, for example one hour. Then all PCs ask soon for the new values.
+3. **The gateway** gets the mask `/23`. If there are two gateways, both of them.
+4. **Everything that names the old network:** routes, access lists, NAT, objects in the firewall.
+5. **The DHCP server:** the scope with the new mask, and the new addresses.
+6. **Devices with a fixed address by hand:** printers, servers, cameras. Change the mask on each one.
+
+What happens if you forget a printer? It still believes in `/24`, so for it, a PC at 10.1.5.20 is far away. It sends the answer to the gateway, and the gateway passes it on. It works, by a detour. But the other direction may confuse you in every later search for a fault.
+
 ### Wildcard masks
 
-Cisco access lists (rules in a router: which packets may pass, [page 30](/networking/30-firewalls-and-acls/)) and OSPF (routers tell each other their networks, [page 15](/networking/15-ospf/)) want the mask turned around: 0 means "must be equal", and 1 means "does not matter". This is the **wildcard mask**. Subtract every octet from 255:
+Cisco access lists (rules in a router: which packets may pass, [Firewalls and access lists](/networking/30-firewalls-and-acls/)) and OSPF (routers tell each other their networks, [OSPF](/networking/15-ospf/)) want the mask turned around: 0 means "must be equal", and 1 means "does not matter". This is the **wildcard mask**. Subtract every octet from 255:
 
 ```text
   255.255.255.255

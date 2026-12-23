@@ -64,7 +64,7 @@ So nobody needs to know everything. Each one knows only the **next** one. Do you
 
 ### The note and its date: TTL
 
-The helper keeps the answer on a note, so that it does not have to run again. This is the **cache**. On each note is written how long it is valid, for example 300 seconds. This time is called **TTL**, time to live.
+The helper keeps the answer on a note, so that it does not have to run again. This is the **cache**. On each note is written how long it is valid, for example 300 seconds. This time is called **TTL**, time to live. (Careful: the counter in a packet has the same three letters. That one counts routers. This one counts seconds.)
 
 This explains a riddle that everybody meets once: you change the address of your website, and **some** people still see the old page for hours. They have an old note. Nothing is broken. You must wait until the note is too old.
 
@@ -329,7 +329,7 @@ One riddle: to reach ns1.shop.example, you need its address. But for this addres
 | **PTR** | Address back to name | `80.0.0.10.in-addr.arpa. IN PTR web1.shop.example.` |
 | **SRV** | Service with priority, weight, port, host | `_ldap._tcp IN SRV 10 60 389 web1` |
 | **CAA** | Which authority may give out certificates | `@ IN CAA 0 issue "letsencrypt.org"` |
-| **DS, DNSKEY, RRSIG** | Signatures (DNSSEC) | [Next page](/networking/22-dns-advanced/) |
+| **DS, DNSKEY, RRSIG** | Signatures (DNSSEC) | [Own zones and DNSSEC](/networking/22-dns-advanced/) |
 | **HTTPS, SVCB** | Hints for the browser: HTTP/3, other ports | |
 
 Some rules around them:
@@ -395,7 +395,7 @@ Long TTL: fast, less load, survives an outage of your name servers. Short TTL: f
 
 DNS uses port **53, UDP and TCP**. Normally UDP: one packet there, one back. TCP is used when the answer is too big (flag `tc`) and for copying whole zones. A firewall that allows only UDP 53 causes faults that appear only with some names.
 
-Classic DNS is readable for everybody on the way. **DNS over TLS** (port 853) and **DNS over HTTPS** (port 443) hide it. More about it on the [next page](/networking/22-dns-advanced/).
+Classic DNS is readable for everybody on the way. **DNS over TLS** (port 853) and **DNS over HTTPS** (port 443) hide it. More about it on the page [DNS: own zones, DNSSEC, encryption](/networking/22-dns-advanced/).
 
 ### On Windows and macOS
 

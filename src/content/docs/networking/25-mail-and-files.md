@@ -410,7 +410,7 @@ New-SmbShare -Name Sales -Path D:\Sales -ChangeAccess "Authenticated Users"
 
 **Two locks, one after the other:** the **share permission** counts only over the network. The **NTFS permission** (tab *Security*) counts always, also at the computer itself. Over the network, both are checked, and **the stricter one wins**.
 
-**And if a user is in several groups?** The rights of all groups are **added**. But a **Deny** wins over every Allow. Example: Anna is in *Sales* (Allow Modify) and in *Trainees* (Deny Write). She can read, but not change. Because this is hard to foresee, use Deny almost never. Give Allow only to the right groups.
+**And if a user is in several groups?** The rights of all groups are **added**. But a **Deny** wins over an Allow of the same level. (Only an Allow that is set directly on the file wins over a Deny that the file inherited from its folder.) Example: Anna is in *Sales* (Allow Modify) and in *Trainees* (Deny Write). She can read, but not write. And a surprise: she can still **delete**, because Delete belongs to Modify and not to Write. Because this is hard to foresee, use Deny almost never. Give Allow only to the right groups.
 
 | Share says | NTFS says | Over the network | At the computer itself |
 | --- | --- | --- | --- |
@@ -498,6 +498,14 @@ Read it like an address, from right to left: domain corp.example, department Sal
 | **VPN** | See [VPN](/networking/34-ipsec-and-openvpn/) | Not a remote control, but the safe way **to** one | A stolen laptop is inside. Second factor, only the needed targets |
 
 **How do keys work?** `ssh-keygen` makes a pair. The **public** key goes to the server, into the file `~/.ssh/authorized_keys` (`ssh-copy-id USER@SERVER` puts it there). The **private** key stays with you. The risk: a stolen private key opens the door and never runs out by itself. So protect it with a passphrase, and delete the keys of people who left. After a change in `/etc/ssh/sshd_config`, `sudo sshd -t` checks the file for typing errors **before** you reload.
+
+**Only keys, no passwords: the safe order.** Many people have locked themselves out here. So:
+
+1. Make a normal user who may use `sudo`, and put your key there.
+2. **Test it** in a second window: login with the key, then `sudo`.
+3. Only now write `PermitRootLogin no` and `PasswordAuthentication no` into the configuration.
+4. `sudo sshd -t`, then `sudo systemctl reload ssh`.
+5. Leave the old window open and test in a new one. If something is wrong, you are still inside.
 
 **RDP or VNC?** VNC shows the **living screen**: the person in front of it sees everything and can move the mouse, too. With RDP you get a session, and on Windows 10 and 11 the screen there is **locked**. Only **Pro** and **Enterprise** can be reached by RDP, **Home** cannot. And on Pro you must switch it on (*Settings*, *System*, *Remote Desktop*) and the firewall must allow it. For helping somebody, or for Home, there is **Quick Assist**.
 

@@ -197,7 +197,7 @@ The most important lines: **Reference ID** (whom do I follow), **Stratum 4** (on
 
 **How does NTP correct a clock?** A small error: the clock runs a little faster or slower until it fits (**slew**). A large one: it jumps (**step**). A jump **back** is ugly: the same minute comes twice, logs and databases get a wrong order. **A very large difference:** a classic NTP program refuses to jump more than 1000 seconds (about 17 minutes): it believes that something is wrong, and stops. Then set the clock roughly by hand first (at Cisco `clock set 14:30:00 23 December 2026`). chrony also changes only slowly after the start, except when you tell it to jump: `sudo chronyc makestep`.
 
-**In a Windows domain,** the PCs take the time from a domain controller, and all domain controllers follow one of them, the one with the role **PDC emulator**. So give good servers from outside to **this** one. `w32tm /query /source` shows from where a computer takes its time, `w32tm /resync` asks again. And why does it matter so much? With more than 5 minutes of difference, Kerberos, the login of the domain, refuses.
+**In a Windows domain.** In many companies, all Windows PCs belong together: a central server, the **domain controller**, knows all users and computers ([Mail, files and other services](/networking/25-mail-and-files/)). This is another meaning of "domain" than in DNS. The PCs take the time from a domain controller, and all domain controllers follow one of them, the one with the role **PDC emulator**. So give good servers from outside to **this** one. `w32tm /query /source` shows from where a computer takes its time, `w32tm /resync` asks again. And why does it matter so much? With more than 5 minutes of difference, Kerberos, the login of the domain, refuses.
 
 | | NTP | **PTP** (IEEE 1588) | **NTS** |
 | --- | --- | --- | --- |
@@ -212,7 +212,7 @@ The most important lines: **Reference ID** (whom do I follow), **Stratum 4** (on
 
 Set devices to **UTC** where possible. Otherwise, one hour appears twice in the logs every autumn.
 
-**Does NTP know your time zone?** No. NTP always carries **UTC**. Each device adds its own time zone and summer time, only for showing. So if a device is wrong by *exactly* one or more hours, NTP works, and the **time zone** is set wrong. On Cisco: `clock timezone CET 1`, and `clock summer-time CEST recurring`.
+**Does NTP know your time zone?** No. NTP always carries **UTC**. Each device adds its own time zone and summer time, only for showing. So if a device is wrong by *exactly* one or more hours, NTP works, and the **time zone** is set wrong. On Cisco: `clock timezone CET 1`, and `clock summer-time CEST recurring last Sun Mar 2:00 last Sun Oct 3:00`. (Without the dates, Cisco takes the rules of the USA, and in Europe the clock is wrong for some weeks in spring and autumn.)
 
 ### Values: SNMP
 
@@ -507,12 +507,12 @@ R1(config)# snmp-server host 10.9.0.10 version 2c lab-read
 R1(config)# snmp-server enable traps
 ```
 
-**Do not send a trap for each PC that goes to sleep.** `no snmp trap link-status` on the ports of the users stops "port up, port down" for these ports. Keep it on for uplinks and servers.
+**Do not send a trap for each PC that goes to sleep.** `no snmp trap link-status` on the ports of the users stops "port up, port down" for these ports. Keep it on for uplinks and servers. The second place for this is the monitoring server: filter these traps there, or give the ports of the users a low importance without an alarm.
 
 - `ntp server 10.9.0.10 prefer`: with several servers, this one is the first choice.
 - `logging source-interface Loopback0`: all messages leave with the **same** address, whichever way they take. Otherwise r1 appears in the log under several addresses. The same for traps: `snmp-server trap-source Loopback0`, and for time: `ntp source Loopback0`.
 - `snmp-server community lab-read RO 20`: the number at the end is an **access list**: only these managers may ask.
-- `snmp-server view SMALL iso included`, then `snmp-server view SMALL 1.3.6.1.2.1.4.21 excluded`: a **view** says which parts of the tree may be read. Here everything without the routing table, which can be huge and load the processor. Then bind it: `snmp-server community lab-read view SMALL RO 20`.
+- `snmp-server view SMALL iso included`, then `snmp-server view SMALL 1.3.6.1.2.1.4.21 excluded` and the same with `1.3.6.1.2.1.4.24`: a **view** says which parts of the tree may be read. Here everything without the routing table (the old and the new one), which can be huge and load the processor. Then bind it: `snmp-server community lab-read view SMALL RO 20`. On the side of the monitoring, do your part, too: switch off what walks through big tables, ask only for the values that you need, less often, and with GetBulk.
 
 - `logging trap LEVEL`: what goes to the **server**. It has nothing to do with SNMP traps. Default: informational (6).
 - `logging buffered`: how much stays in the memory of the device. `logging console` and `logging monitor`: what appears on the console, and on SSH (there you need `terminal monitor`).
@@ -827,6 +827,6 @@ Syslog: 0 emergency, 1 alert, 2 critical, 3 error, 4 warning, 5 notification, 6 
 
 ```next
 Your network speaks now: with curves, with a diary, and with alarms that you can trust.
-On Monday, something else lies in Mira's mailbox: a mail from Mira. She never wrote it. It asks the bookkeeper to transfer 9000 euros. How can a stranger send mail **in her name**? It is frighteningly easy.
+On Monday, something else lies in the mailbox of the bookkeeper: a mail from Mira. She never wrote it. It asks for a transfer of 9000 euros. How can a stranger send mail **in her name**? It is frighteningly easy.
 /networking/25-mail-and-files/ | Mail, files and other services
 ```

@@ -407,7 +407,7 @@ Three remedies, the best first:
    sudo nft add rule ip m f tcp flags syn tcp option maxseg size set rt mtu
    ```
 
-   In words: `table ip m` is a container with the name m. `chain ... hook forward` is a list of rules for traffic that passes **through** this router, and `priority mangle` means: early, before the normal filters. (More on [page 30](/networking/30-firewalls-and-acls/).) The rule: in packets with SYN, set the option "maximum segment size" to what fits the MTU of the route.
+   In words: `table ip m` is a container with the name m. `chain ... hook forward` is a list of rules for traffic that passes **through** this router, and `priority mangle` means: early, before the normal filters. (More on the page [Firewalls and access lists](/networking/30-firewalls-and-acls/).) The rule: in packets with SYN, set the option "maximum segment size" to what fits the MTU of the route.
 3. Set a smaller MTU on the computers themselves.
 
 **Why not simply cut the packets?** (Fragmentation) Each piece gets an own header of 20 bytes. A packet of 4000 bytes over MTU 1500 becomes 1500, 1500 and 1040 bytes ([the fields](/networking/02-layers/)). Disadvantages:

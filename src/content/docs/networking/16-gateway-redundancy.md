@@ -227,7 +227,7 @@ Often everything still works "somehow", because both routers know the way. It be
 
 **IPv6:** VRRP version 3 and HSRP version 2 can do it. Without them, IPv6 can also use several router advertisements with different preference, but the change is slower. With HSRP, the virtual address is link-local (`standby version 2`, `standby 1 ipv6 autoconfig`), and the active router announces it in its router advertisements.
 
-How slow is it without them? The PC notices a dead router only when its own questions stay without an answer (NUD, [page 13](/networking/13-ipv6/)), after some seconds up to half a minute. In the worst case, when the *router lifetime* ends: at Cisco 1800 seconds, so 30 minutes.
+How slow is it without them? The PC notices a dead router only when its own questions stay without an answer (NUD, [IPv6](/networking/13-ipv6/)), after some seconds up to half a minute. In the worst case, when the *router lifetime* ends: at Cisco 1800 seconds, so 30 minutes.
 
 In data centres with VXLAN, one uses an **anycast gateway**: all switches have the same gateway address at the same time. And the same **MAC address**. A virtual machine that moves to another rack keeps its gateway and its ARP entry, and the nearest switch routes at once. With HSRP on two central routers, traffic between two subnets in the same rack would go up and down again.
 

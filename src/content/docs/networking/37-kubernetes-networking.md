@@ -219,7 +219,7 @@ web-56f56c6cc9-6mhlg   1/1     Running   0          96m   app=web,pod-template-h
 
 **The readiness probe** asks each container: "can you work?" Here: `GET /` on port 8080, every 3 seconds. Without a good answer, the pod keeps running, but it is **not ready** and gets no requests.
 
-**Errors at every update, some seconds long?** An old pod is told to stop (**SIGTERM**), and in the same moment its removal from the list of the Service begins. But the news needs a moment to reach all nodes, so requests still arrive. Cure: let the pod wait some seconds before it stops (`preStop` with a short `sleep`), let the program finish its open requests within `terminationGracePeriodSeconds`, and start the new pod before the old one goes (`maxUnavailable: 0`).
+**Errors at every update, some seconds long?** An old pod is told to stop (**SIGTERM**), and in the same moment its removal from the list of the Service begins. But the news needs a moment to reach all nodes, so requests still arrive. Cure: let the pod wait some seconds before it stops (`preStop` with a short `sleep`), let the program finish its open requests within `terminationGracePeriodSeconds`, and start the new pod before the old one goes (`maxUnavailable: 0`). The other half of the cure is the readiness probe above: without it, the new pod gets requests before it can work.
 
 ### Rule 1: every pod has an own address
 
@@ -490,7 +490,7 @@ The plugin must support policies. Flannel alone does not, but k3s brings its own
 | 2 | Does it answer directly? | `kubectl exec client -- wget -qO- http://10.42.0.7:8080` |
 | 3 | **Are there endpoints?** | `kubectl get endpointslices` |
 | 4 | Does the Service answer by address? | `wget http://10.43.192.154` |
-| 5 | Does the name work? | `nslookup web` |
+| 5 | Does the name work? If no name works at all: does the DNS of the cluster live? | `nslookup web`, then `kubectl -n kube-system get pods,svc,endpointslices` |
 | 6 | Is there a policy? | `kubectl get networkpolicies` |
 | 7 | From outside: gateway, Ingress, load balancer | `kubectl describe`, logs of the controller |
 

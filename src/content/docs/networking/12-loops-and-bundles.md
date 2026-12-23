@@ -50,6 +50,8 @@ step Both arrive at A again. For A, these are two new shouts. It sends them out 
 step This never ends. It is called a **broadcast storm**. The cables are full, the switches are busy, and no normal message gets through. | a>b red ; a>c red ; b>c red ; c>b red | hi a,b,c
 ```
 
+Mira had only two switches. Is that a circle, too? Yes: **two cables between the same two switches**. Out over cable 1, back over cable 2.
+
 With a packet that travels over routers, this cannot happen for ever. It carries a counter (TTL) that ends at 0. **A frame on layer 2 has no such counter.** It is immortal.
 
 ### The solution: close one door
@@ -69,7 +71,7 @@ step Each one looks for its best way to the root. The cable that nobody needs fo
 step The cable from A to C breaks. The switches notice it and **wake up** the sleeping one. | a>b green ; b>c green | hi c
 ```
 
-This is done by the **spanning tree protocol**, STP. "Tree", because a tree has branches and never a circle. On most managed switches, it is already switched on. On cheap ones without settings, it does not exist. There, one wrong cable is enough.
+This is done by the **spanning tree protocol**, STP. "Tree", because a tree has branches and never a circle. On most managed switches, it is already switched on. (On Mira's switches, somebody had switched it off "because the ports then start faster". A classic.) On cheap ones without settings, it does not exist. There, one wrong cable is enough.
 
 ```guess
 ? With spanning tree, you have two cables of 1 Gbit/s between two switches. How much can you use?

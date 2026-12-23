@@ -204,8 +204,8 @@ Trap in the exam: "What do you do **next**?" Look for which step has just been f
 | Step | `ping` to | If it works, this is good |
 | --- | --- | --- |
 | 1 | `127.0.0.1` | The network software of this computer |
-| 2 | The own address, for example 192.168.1.20 | The card and its IP settings. Nothing leaves the computer yet |
-| 3 | The gateway, for example 192.168.1.1 | Cable or Wi-Fi, switch, VLAN |
+| 2 | The own address, for example 192.168.1.20 | The IP settings: this address is really active. Nothing leaves the computer, so card and cable are **not** tested yet |
+| 3 | The gateway, for example 192.168.1.1 | Card, cable or Wi-Fi, switch, VLAN |
 | 4 | An address outside, for example 1.1.1.1 | Router, provider, NAT |
 | 5 | A name, for example `example.com` | DNS |
 
@@ -292,7 +292,7 @@ curl -v https://www.example.com
 | Name of the computer | `hostname` | `hostname` | `hostname` |
 | Wi-Fi | `iw dev`, `nmcli dev wifi` | `netsh wlan show interfaces` | Option key and click on the Wi-Fi symbol |
 
-Two traps in this table. On Windows, the number of pings is **`-n`**; on Linux it is `-c`, and `-n` means "no names" there. And `route -p`: without the `-p` (*persistent*), the Windows route is gone after a restart. The command needs a window as administrator. `route delete 10.20.0.0` removes it.
+Three traps in this table. On Windows, the number of pings is **`-n`**; on Linux and macOS it is `-c`, and `-n` means "no names" there. Without a number, Linux **and macOS** go on for ever, until you press **Ctrl+C** (this also stops `ping -t`). And `route -p`: without the `-p` (*persistent*), the Windows route is gone after a restart. The command needs a window as administrator. `route delete 10.20.0.0` removes it.
 
 (`lsof -i` lists the programs that have network connections open, `-i` = internet.)
 

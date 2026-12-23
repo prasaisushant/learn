@@ -416,15 +416,15 @@ What to do:
    sudo iptables -I DOCKER-USER -i eth0 -m conntrack --ctstate RELATED,ESTABLISHED -j ACCEPT
    ```
 
+   `-s` = address of the sender, `! -s` = every sender **except** this one. `-m conntrack --ctstate RELATED,ESTABLISHED` = the packet belongs to a connection that already exists, the same as `ct state established,related` in nftables.
+
+   `-I` puts a rule **at the top**, so the second one stands above the first. It lets in the **answers**. If you forget it, your containers cannot load anything from the internet any more, because the answers also come from outside. `eth0` is the outer card of your host. If you name a port here, it is the one **of the container** (80, not 8080), because the DNAT has already happened. These rules are gone after a restart: put them into a service or a tool such as `iptables-persistent`.
+
 **Three habits that keep a container a container:**
 
 - **Know the image.** `latest` from an unknown maker is foreign code that can change every day. Take a known maker and a fixed version, and let a scanner check it.
 - **No root inside.** If somebody breaks out of the container, he is root on the host at once. Start the program as a normal user (`--user 1000`).
 - **Never give `/var/run/docker.sock` to a web container.** This file is the remote control of Docker. Whoever has it can start a container with the whole disk of the host: he **is** root.
-
-   `-s` = address of the sender, `! -s` = every sender **except** this one. `-m conntrack --ctstate RELATED,ESTABLISHED` = the packet belongs to a connection that already exists, the same as `ct state established,related` in nftables.
-
-   `-I` puts a rule **at the top**, so the second one stands above the first. It lets in the **answers**. If you forget it, your containers cannot load anything from the internet any more, because the answers also come from outside. `eth0` is the outer card of your host. If you name a port here, it is the one **of the container** (80, not 8080), because the DNAT has already happened. These rules are gone after a restart: put them into a service or a tool such as `iptables-persistent`.
 
 ### Inside the container
 

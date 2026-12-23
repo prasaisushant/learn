@@ -29,8 +29,8 @@ Everything that you have learned is in it. Press slowly, and before each step, a
 
 ```scene
 title One second in the life of a phone
-p laptop 0,0.6 "You"
-s switch 25,0.6 "Switch"
+p phone 0,0.6 "The phone"
+s ap 25,0.6 "Wi-Fi"
 r router 52,0.6 "Router"
 d book 52,1.8 "DNS"
 w server 100,0.6 "Website"
@@ -38,8 +38,8 @@ p -- s
 s -- r
 r -- d
 r -- w
-step You press Enter. There is a name, but no number. **DNS** must help. But where is the DNS server? | | hi p
-step It is in another street. So: to the router. What is the MAC address of the router? The laptop **shouts** (ARP). | p>s>r "who has .1?" orange | hi p
+step She taps. There is a name, but no number. **DNS** must help. But where is the DNS server? | | hi p
+step It is in another street. So: to the router. What is the MAC address of the router? The phone **shouts** (ARP). | p>s>r "who has .1?" orange | hi p
 step The router answers. Now the question to the phone book can go out. | p>s>r>d "number of the page?" purple | hi d
 step The answer: 203.0.113.10. | d>r>s>p "203.0.113.10" purple | hi p
 step Now the greeting: **SYN**. On the way, the router changes the sender (**NAT**) and notes it in its book. | p>s>r>w "SYN" | hi r

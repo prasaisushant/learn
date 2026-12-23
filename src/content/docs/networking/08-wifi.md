@@ -320,6 +320,8 @@ With the names: the shared secret is the **PMK** (pairwise master key). With WPA
 
 ### Security
 
+The table is full of short names. They are easy if you know who belongs to whom. **RC4** and **AES** are recipes for encryption: the old, broken one and the good one of today. **TKIP** and **CCMP** are the ways in which Wi-Fi uses a recipe: TKIP uses RC4, CCMP uses AES.
+
 | Name | Encryption | Use it? |
 | --- | --- | --- |
 | **Open** | None | Only for guests, together with other protection |
@@ -365,15 +367,15 @@ Other words:
 | Beacons, answers to searching devices | Login and security rules |
 | Confirmations (ACK), repeats | Joining and **roaming** |
 | Sending, receiving, encrypting | Channels and power of all access points (**RRM**) |
-| | QoS (quality of service: which data goes first, [page 39](/networking/39-qos-and-multicast/)), configuration, firmware |
+| | QoS (quality of service: which data goes first, [QoS and multicast](/networking/39-qos-and-multicast/)), configuration, firmware |
 
 **Both need the same software.** After you update the controller, each access point loads the fitting image and restarts, before it serves anybody. For some hundred access points, this can take long. So load the image onto the access points **before** (*pre-download*), then restart the controller, or update them in groups (*rolling upgrade*).
 
 **RRM** (radio resource management) chooses channels and power by itself. If one access point fails, its neighbours speak louder and close the gap.
 
-Both talk by **CAPWAP**, in two tunnels: UDP port **5246** for control, **always encrypted** (with DTLS, the form of TLS for UDP, [page 27](/networking/27-tls/)), and UDP **5247** for the data of the users, normally **not** encrypted.
+Both talk by **CAPWAP**, in two tunnels: UDP port **5246** for control, **always encrypted** (with DTLS, the form of TLS for UDP, [TLS](/networking/27-tls/)), and UDP **5247** for the data of the users, normally **not** encrypted.
 
-**How does an access point find its controller?** It asks by broadcast in its own subnet, tries the address of its last controller or one that you typed in, looks at **DHCP option 43** (an extra field in the DHCP answer, in which the administrator writes the address of the controller, [page 20](/networking/20-dhcp/)), and asks DNS for `CISCO-CAPWAP-CONTROLLER.` plus the own domain, which it learned by DHCP, for example `CISCO-CAPWAP-CONTROLLER.example.com`. If it finds none, it searches again and again, restarts, sends no network name and serves nobody.
+**How does an access point find its controller?** It asks by broadcast in its own subnet, tries the address of its last controller or one that you typed in, looks at **DHCP option 43** (an extra field in the DHCP answer, in which the administrator writes the address of the controller, [DHCP](/networking/20-dhcp/)), and asks DNS for `CISCO-CAPWAP-CONTROLLER.` plus the own domain, which it learned by DHCP, for example `CISCO-CAPWAP-CONTROLLER.example.com`. If it finds none, it searches again and again, restarts, sends no network name and serves nobody.
 
 **Where can the controller live?** As an own device or virtual machine in the data centre (centralized), inside a switch (embedded), inside one of the access points (small offices), or in the cloud. With **cloud** management, only the settings go to the cloud. The data of the users stays local. If the internet fails, the Wi-Fi goes on, but you cannot change anything.
 
@@ -395,7 +397,7 @@ A **rogue detector** has its radio off. It listens on the **cable** for MAC addr
 
 **You have found a foreign access point. Where does it hang?** Its address on the cable is usually nearly the same as its BSSID in the air: the same beginning, only the last digits differ a little. Search it on the switch with `show mac address-table`, follow it from switch to switch to the port of the user, and **shut that port**. Then go there.
 
-**Which port on the switch?** First three words that page 11 explains: a **VLAN** is a separate network on the same switch, an **access port** belongs to one of them, and a **trunk** carries several over one cable. See [VLANs](/networking/11-vlans/).
+**Which port on the switch?** First three words that the page about [VLANs](/networking/11-vlans/) explains: a **VLAN** is a separate network on the same switch, an **access port** belongs to one of them, and a **trunk** carries several over one cable. See [VLANs](/networking/11-vlans/).
 
 ```mermaid
 flowchart LR
@@ -406,7 +408,7 @@ flowchart LR
 
 - Lightweight access point with central switching: **access port**. All names travel inside the tunnel.
 - Autonomous access point, or FlexConnect with several names: **trunk**, because each name has its own VLAN.
-- **Controller: trunk**, because the data of all VLANs comes out there. Usually several cables form a bundle, a **LAG** (link aggregation group, [page 12](/networking/12-loops-and-bundles/)). Older Cisco controllers (AireOS) need the bundle **without** a protocol (`channel-group 1 mode on`). The newer Catalyst 9800 can also use LACP (the protocol with which both ends agree on the bundle, [page 12](/networking/12-loops-and-bundles/)).
+- **Controller: trunk**, because the data of all VLANs comes out there. Usually several cables form a bundle, a **LAG** (link aggregation group, [Loops and bundles](/networking/12-loops-and-bundles/)). Older Cisco controllers (AireOS) need the bundle **without** a protocol (`channel-group 1 mode on`). The newer Catalyst 9800 can also use LACP (the protocol with which both ends agree on the bundle, [Loops and bundles](/networking/12-loops-and-bundles/)).
 
 **The interfaces of a Cisco controller:**
 
@@ -541,7 +543,7 @@ A controller has a web page. The path is always the same, and exams ask for it:
 | **Security, Layer 2** | Layer 2 Security | `WPA+WPA2` (or WPA2+WPA3) |
 | | WPA2 Policy, Encryption | On, **AES**. Leave TKIP off |
 | | Authentication Key Management | **PSK**, format ASCII, 8 to 63 characters. In companies: `802.1X` |
-| **Security, AAA Servers** (AAA: who are you, what may you do, what did you do; [page 31](/networking/31-local-attacks/)) | Authentication Servers | The RADIUS server, only for 802.1X |
+| **Security, AAA Servers** (AAA: who are you, what may you do, what did you do; [Attacks on the local network](/networking/31-local-attacks/)) | Authentication Servers | The RADIUS server, only for 802.1X |
 | **QoS** | Quality of Service | **Silver** (best effort) is the normal setting |
 | **Advanced** | Session Timeout | After how many seconds the device must log in again |
 | | Client Exclusion | Block a device for some time after several failed logins |
@@ -615,13 +617,13 @@ Linux can simulate Wi-Fi cards, with a real access point and a real client. Inst
    | `beacon int: 100` | A beacon about every 100 milliseconds |
    | `dtim period: 2` | Sleeping devices wake up at every second beacon to fetch broadcasts |
    | `bss flags` | Short waiting times between frames |
+
+   **How does a sleeping phone get its messages?** It tells the access point "I sleep", and the access point keeps the packets for it. Every beacon carries a list, the **TIM** (traffic indication map): "for these devices, something is waiting". The phone wakes for a moment, reads the list, and fetches its packets or sleeps on. Broadcasts for everybody are sent after each DTIM beacon.
 4. `on laptop ping -c 2 10.8.0.1`
 5. **Who is connected?** `on ap iw dev wlan0 station dump` lists each client: `signal`, `tx retries` (repeats: much of it means disturbance), `connected time`, `authorized: yes`.
 6. **The log of the join:** `sudo journalctl -u netlab-wpa -o cat | tail -8` (`-u` chooses the service, `-o cat` shows only the text). Find the five lines from the section "Joining".
 7. The configuration of the access point is a short file. `cat 08-wifi/hostapd.conf`: `ssid`, `channel`, `hw_mode=g` (2.4 GHz), `wpa=2` (WPA2), `wpa_key_mgmt=WPA-PSK` (one password), `rsn_pairwise=CCMP` (AES). Also: `interface` is the radio card, `driver=nl80211` the normal way in which Linux talks to Wi-Fi cards, `ieee80211n=1` switches Wi-Fi 4 on, and `wpa_passphrase` is the password.
 8. `sudo ./08-wifi/teardown.sh`
-
-   **How does a sleeping phone get its messages?** It tells the access point "I sleep", and the access point keeps the packets for it. Every beacon carries a list, the **TIM** (traffic indication map): "for these devices, something is waiting". The phone wakes for a moment, reads the list, and fetches its packets or sleeps on. Broadcasts for everybody are sent after each DTIM beacon.
 
 ## Exercises
 

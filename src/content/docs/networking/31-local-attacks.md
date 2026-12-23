@@ -71,7 +71,7 @@ v -- s
 s -- r
 s -- x
 step "I am the router!" | x>s "I am the router" red | hi s
-step The switch looks into its book: "The router is at socket 1. You are at socket 7." It throws the message away and writes it into the diary. | | hi s
+step The switch looks into its book: "At socket 7 lives .57. And you say that you are .1? A lie." It throws the message away and writes it into the diary. | | hi s
 step The victim never hears the lie. | v>s>r "for the internet" green | hi r
 ```
 
@@ -381,7 +381,7 @@ interface GigabitEthernet0/5
 | Rogue DHCP, starvation | DHCP snooping, rate limit |
 | False IPv6 router | RA guard |
 | VLAN hopping | Access mode, nonegotiate, unused native VLAN |
-| False switch as root | BPDU guard, root guard ([page 12](/networking/12-loops-and-bundles/)) |
+| False switch as root | BPDU guard, root guard ([Loops and bundles](/networking/12-loops-and-bundles/)) |
 | Foreign device | 802.1X, closed unused ports |
 | Broadcast storm | Storm control, spanning tree |
 
@@ -514,7 +514,7 @@ aaa authorization exec default group tacacs+ local
 
 **IAM** (identity and access management) is the whole subject: who has an account, how does he prove who he is, what may he do, and when does it end?
 
-**MFA:** more than one kind of proof: something you **know** (password), you **have** (phone, card), you **are** (finger). More on [page 32](/networking/32-network-defence/).
+**MFA:** more than one kind of proof: something you **know** (password), you **have** (phone, card), you **are** (finger). More on the page [Network defence](/networking/32-network-defence/).
 
 **Least privilege:** everybody gets only as much as he needs for the work.
 

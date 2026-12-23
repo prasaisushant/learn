@@ -151,7 +151,7 @@ flowchart LR
 
 **IPAM** (IP address management): in the beginning a table is enough: network, VLAN, name, gateway, DHCP range, who, since when. Later a program such as NetBox, which other programs can ask through an API. It is then the **source of truth**: not the network says how it should be, but this list.
 
-What can such a program do that a table cannot? It is connected with DHCP **and** DNS. So it sees which addresses are really used, never gives one twice, warns before a range is full, and still knows who had 10.1.0.57 last Tuesday.
+What can such a program do that a table cannot? It is connected with DHCP **and** DNS: you enter a device once, and it makes the reservation and the name. So it sees which addresses are really used, never gives one twice, warns before a range is full, and still knows who had 10.1.0.57 last Tuesday.
 
 ### The rooms
 
@@ -276,7 +276,7 @@ R1# show archive config differences nvram:startup-config system:running-config
 
 Save; copy to a server (SCP is encrypted, TFTP is not); show differences: `+` new, `-` missing. In the last line, `nvram:` is the memory that survives without power (startup), `system:` is what is active now (running). First comes the old file, then the new one.
 
-The simplest system for all devices: every night a program gets all configurations and stores them in **Git**. The next morning you see: "SW7, line 214, changed yesterday at 16:40". Oxidized and RANCID do this. In the lab below, you do it yourself.
+The simplest system for all devices: every night a program gets all configurations and stores them in **Git**. (Git is a diary for text files. It keeps every version and says who changed what, and when. More on the page [Network automation](/networking/40-automation/).) The next morning you see: "SW7, line 214, changed yesterday at 16:40". Oxidized and RANCID do this. In the lab below, you do it yourself.
 
 **Never store passwords in clear text** in this collection, and protect it: it is the map for a burglar.
 
@@ -587,7 +587,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Infrastructure as code** makes much of this automatic: Git is the document, the pull request is the approval, `plan` is the test, the old version is the way back. See [automation](/networking/40-automation/).
+- **Infrastructure as code** makes much of this automatic: Git is the document, the pull request (you ask a colleague to look at a change and to accept it) is the approval, `plan` is the test, the old version is the way back. See [automation](/networking/40-automation/).
 - **Post-mortem:** after each big failure: timeline, causes, what went well, tasks with names and dates.
 - **On-call:** rota, escalation, and alarms only for things that a person must do **now**.
 

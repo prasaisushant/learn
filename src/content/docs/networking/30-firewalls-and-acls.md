@@ -164,7 +164,7 @@ Always make this table first. The rules are then only a translation. The most im
 | --- | --- | --- |
 | **Packet filter, stateless** | Each packet alone: addresses, ports | Access list on a router or switch |
 | **Stateful firewall** | Connections | nftables with `ct`, all usual firewalls |
-| **Application firewall, NGFW** (next generation) | Also the program, the user, the content. An intrusion prevention system (IPS, [page 32](/networking/32-network-defence/)) and a filter for web addresses are built in | Palo Alto, Fortinet, Cisco Secure Firewall |
+| **Application firewall, NGFW** (next generation) | Also the program, the user, the content. An intrusion prevention system (IPS, [Network defence](/networking/32-network-defence/)) and a filter for web addresses are built in | Palo Alto, Fortinet, Cisco Secure Firewall |
 | **WAF** (web application firewall) | HTTP requests: for example **SQL injection** (somebody types database commands into a form field) | ModSecurity, Cloudflare |
 | **UTM** (unified threat management) | One box with everything for small companies: firewall, virus filter, spam filter, VPN | |
 | **Host firewall** | On the computer itself | ufw, Windows Defender Firewall |
@@ -337,7 +337,7 @@ A rule that can never be reached because one above already takes everything is c
    trace id 0bfe7ef3 inet filter forward rule ip saddr 10.1.0.0/24 ip daddr 10.2.0.0/24 drop (verdict drop)
    ```
 
-   (This recording is from the broken lab of the [break-fix](#break-fix-scenario) below. In the lab, write `on fw` in place of `sudo`. `dscp` is the priority class ([page 39](/networking/39-qos-and-multicast/)), `ecn` a mark for jam, and `meta nftrace set 1` means: switch the trace on for this packet.)
+   (This recording is from the broken lab of the [break-fix](#break-fix-scenario) below. In the lab, write `on fw` in place of `sudo`. `dscp` is the priority class ([QoS and multicast](/networking/39-qos-and-multicast/)), `ecn` a mark for jam, and `meta nftrace set 1` means: switch the trace on for this packet.)
 
    `insert` puts the rule at the top. `trace id` is the number of the packet. The first line describes the packet. The second one is the answer that you were looking for: **this rule**, and its verdict. Delete the trace rule afterwards: `nft -a list chain inet filter forward` shows the number (`handle`) of each rule, then `nft delete rule inet filter forward handle NUMBER`.
 
