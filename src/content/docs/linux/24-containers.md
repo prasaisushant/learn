@@ -178,7 +178,7 @@ docker exec -it web sh                               # a shell inside
 docker stop web && docker rm web                     # end it and delete it
 ```
 
-`-d` means in the background. `-p 8080:80` leads port 8080 of the host to port 80 inside. `-v` mounts the directory `/srv/data` of the host as `/data`. `-it` gives you a terminal. Podman has the same commands. (Docker is not used in the lab of this page. We build the container by hand, so that you see what these commands do inside.)
+`-d` means in the background. `-p 8080:80` leads port 8080 of the host to port 80 inside. `-v` mounts the directory `/srv/data` of the host as `/data`. With `:ro` at the end (`-v /srv/data:/data:ro`), the container can only read it. `-it` gives you a terminal. Podman has the same commands. (Docker is not used in the lab of this page. We build the container by hand, so that you see what these commands do inside.)
 
 ### Layers: which files it has
 
@@ -535,7 +535,7 @@ Two things that look harmless:
 **Is seccomp the reason?** A program in a container says `Operation not permitted`, although it runs as root and has the right capability. The filter of system calls may be guilty. The difference: a **capability** is a right ("may change the network"), and **seccomp** is a list of the questions that may be asked at all. If the question is not on the list, the kernel does not even look at the rights.
 
 1. **Test it:** start the same container once with `--security-opt seccomp=unconfined`. If it works now, it was seccomp. Use this only for the test.
-2. **Which call?** `sudo journalctl -k -g SECCOMP` or `sudo ausearch -m SECCOMP -ts recent` may show a number after `syscall=`, and `ausyscall NUMBER` prints its name. The standard filter of Docker often answers with an error and writes nothing. Then `strace` shows the call with `EPERM`.
+2. **Which call?** With `auditd`, `sudo ausearch -m SECCOMP -ts recent -i` shows it by name: `comm=mkdir ... syscall=mkdir`. Without `auditd`, there may be a line in the kernel log: `sudo journalctl -k -g type=1326`. 1326 is the number of this kind of message. There you see a number after `syscall=`, and `ausyscall NUMBER` prints its name. The standard filter of Docker often answers with an error and writes nothing. Then `strace` shows the call with `EPERM`.
 3. **Repair:** take the standard profile of Docker (a JSON file), add this one call, and use it: `--security-opt seccomp=myprofile.json`. Do not use `--privileged`. It would open everything for one missing call.
 
 *(The Docker commands in this section come from the documentation. They were not run here.)*

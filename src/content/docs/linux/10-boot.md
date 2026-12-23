@@ -258,7 +258,7 @@ NVMe, LVM or disk encryption, may themselves be stored on that filesystem. The
 initramfs solves this circle. It is a small temporary system in one file. GRUB loads it into memory together with the kernel. What happens then:
 
 1. The kernel unpacks it into memory and starts its `/init`. On Ubuntu this is already systemd.
-2. `udev` finds the hardware and loads the drivers.
+2. The kernel finds the hardware. `udev`, a small service, helps to load the right drivers and gives the devices their names.
 3. If needed, it asks for the passphrase of an encrypted disk, and activates RAID and LVM.
 4. It finds the filesystem from `root=`, and mounts it at `/sysroot`.
 5. It changes `/` to this filesystem, deletes itself from memory, and starts `/sbin/init` from the real disk.
@@ -378,7 +378,7 @@ network:
       optional: true        # do not wait for this one at boot
 ```
 
-Then run `sudo netplan apply`. If nobody uses the card at all, remove it from the configuration. In a file of systemd-networkd, the same setting is `RequiredForOnline=no` below `[Link]`.
+Then run `sudo netplan apply`. If nobody uses the card at all, remove it from the configuration. This works for systemd-networkd, the usual network service on Ubuntu servers. Desktops use NetworkManager, which does not know this line. In a file of systemd-networkd, the same setting is `RequiredForOnline=no` below `[Link]`.
 
 ### Evidence from a failed boot
 

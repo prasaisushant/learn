@@ -556,7 +556,7 @@ But after `sudo bash`, it records nothing more. The kernel itself can record mor
 -a always,exit -F arch=b64 -F dir=/etc/sudoers.d -F perm=wa -F key=sudo-rules
 ```
 
-1. `-a always,exit`: write a record at the end of each matching system call.
+1. `-a always,exit`: write a record at the end of each matching **system call**, the request of a program to the kernel.
 2. `-F arch=b64`: 64-bit system calls.
 3. `path` is one file, and `dir` a directory with everything in it.
 4. `perm=wa`: only when it is **w**ritten, or its **a**ttributes are changed.
@@ -613,7 +613,10 @@ a cron job, add `--input-logs`, because `ausearch` otherwise reads from standard
 ```text
 # /etc/audit/rules.d/60-rootcmd.rules
 -a always,exit -F arch=b64 -S execve -F euid=0 -F auid>=1000 -F auid!=unset -F key=rootcmd
+-a always,exit -F arch=b32 -S execve -F euid=0 -F auid>=1000 -F auid!=unset -F key=rootcmd
 ```
+
+- Why two lines? A 64-bit Linux can also run old 32-bit programs (`b32`), and they use other numbers for their calls. With only the first line, an attacker brings a 32-bit program, and nothing is recorded.
 
 - `-S execve`: only this system call. It starts a program.
 - `euid=0`: the program runs as root.
@@ -708,14 +711,14 @@ $ cat /etc/ld.so.preload
 cat: /etc/ld.so.preload: No such file or directory
 ```
 
-It works like [`LD_PRELOAD`](/linux/21-how-linux-works/#libraries-code-that-programs-share), but for **every** program on the machine: each library in it is loaded first. The library of an attacker has its own version of the function that reads directories. It calls the real one, and takes its own files and processes out of the answer. `ls` and `ps` are not changed at all, so their checksums are correct. They are only told a wrong answer.
+Some background: most programs do not contain all of their code. When they start, they load finished parts from **libraries**. This file names a library that **every** program on the machine must load **before** all others. If two libraries have a function with the same name, the first one wins. The library of an attacker has its own version of the function that reads directories. It calls the real one, and takes its own files and processes out of the answer. `ls` and `ps` are not changed at all, so their checksums are correct. They are only told a wrong answer.
 
 | Kind of rootkit | Who lies | How to see through it |
 | --- | --- | --- |
-| Library in `/etc/ld.so.preload` | The libraries in user space | A **static** program such as `busybox` does not load any library. It asks the kernel itself and shows the truth. Does `busybox ps` show more than `ps`? |
+| Library in `/etc/ld.so.preload` | A library, so a part **outside** the kernel | A **static** program such as `busybox` has all of its code inside itself and does not load any library. It asks the kernel itself and shows the truth. Does `busybox ps` show more than `ps`? |
 | Module in the **kernel** | The kernel | Static programs get the wrong answer too, because they ask the same kernel. Nothing on this machine can be trusted. Examine the disk on another machine, or an image of the memory, and compare with what the network saw |
 
-We tried the first line with our small library from the other page: a normal program believed the false answer, and a static one ignored it. A library in this file that belongs to no package (`dpkg -S PATH`) is an attack until the opposite is proven. Go to [section 11](#11-when-it-has-already-happened).
+We tried this with a small library that answers the question "who am I?" always with 4242: a normal program believed it, and a static one ignored it. The next page, [How Linux fits together](/linux/21-how-linux-works/#libraries-code-that-programs-share), shows the experiment. A library in this file that belongs to no package (`dpkg -S PATH`) is an attack until the opposite is proven. Go to [section 11](#11-when-it-has-already-happened).
 
 ### 10. Standards
 
@@ -728,17 +731,17 @@ Ansible or an image, so that the next server has it from the start.
 
 ### 11. When it has already happened
 
-1. **Do not switch it off, and do not clean up.** Memory and open connections are evidence, and they are gone after a restart.
+1. **Do not switch it off, and do not clean up.** Memory and open connections are evidence, and they are gone after a restart. The memory also holds what is nowhere on the disk in readable form: passwords, the keys of open encrypted disks, and the commands of an attacker who left no files.
 2. **Save what disappears first.** For a virtual machine, take a snapshot **with memory**, from the outside. This keeps everything: processes, connections, and even programs that were deleted from the disk.
 3. **Isolate it:** block the network with the firewall in front of it, or with the security group. Afterwards, check that the open connections are really dead. A firewall that remembers connections may let the old ones continue. The security groups of AWS do this: the documentation says that tracked connections are not interrupted at once when you change a rule. There, a **network ACL** cuts them. Connections are evidence too, so this comes after step 2. If data is leaving right now, isolate first.
 4. **Tell the others**, as your company plans it. There are legal deadlines for personal data.
 5. **Copy the rest:** a snapshot of the disk, and the logs from the **other** machine. If you had no snapshot with memory, collect from the inside: `ss -tanp`, `ps auxf`, `ls -l /proc/*/exe`. But an attacker with root may have changed exactly these programs, so that they hide something. Bring your own: a USB stick or a disk that is mounted read-only, with a static `busybox` (one file that needs no libraries of the server). Send the output to another machine (`... | ssh evidence 'cat > web1-ss.txt'`), and treat it as a hint, not as proof. Examine the copy of the disk on another, clean machine.
 
-   **A copy that can be used as evidence.** `cp -a` is not enough: it copies files. Deleted files, the free space and the times of the last access are not in it. You need every **block**:
+   **A copy that can be used as evidence.** `cp -a` is not enough: it copies files. Deleted files and the free space are not in it, and each file gets a new time of its last change of the inode (`ctime`). You need every **block**:
 
    1. Attach the disk to another machine, read-only. Investigators use a **write blocker**, a small device that lets no write command through.
-   2. Copy it: `sudo dd if=/dev/sdX of=disk.img bs=4M conv=noerror,sync status=progress`. `noerror` goes on after a read error, and `sync` fills the gap with zeros, so that all positions stay right.
-   3. Take a checksum of the original and of the copy. They must be the same: `sudo sha256sum /dev/sdX disk.img`.
+   2. Copy it: `sudo dd if=/dev/sdX of=disk.img bs=4M status=progress`. If the disk has read errors, `dd` stops. Then take `ddrescue` (package `gddrescue`): `sudo ddrescue /dev/sdX disk.img disk.map`. It goes on after an error, tries the bad places again, and writes into `disk.map` what is missing.
+   3. Take a checksum of the original and of the copy. They must be the same: `sudo sha256sum /dev/sdX disk.img`. (Many guides add `conv=noerror,sync` to `dd`. We tried it: `sync` filled the last block with zeros, the image became longer than the disk, and the checksum was different.) If a disk has errors, its own checksum is not reliable. Then note the one of the image.
    4. Write down who had the disk, when, and what was done. This list is the **chain of custody**. Without it, somebody can say that the evidence was changed.
    5. Work only on a second copy of the image.
 

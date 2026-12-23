@@ -463,6 +463,8 @@ $ ldd /usr/bin/curl | head -3
 	libz.so.1 => /usr/lib/x86_64-linux-gnu/libz.so.1 (0x00007a66a9b58000)
 ```
 
+The number in brackets is the place in memory, and you can ignore it. `linux-vdso` has no path, because it is not a file. The kernel itself provides it. This is no fault.
+
 If one is missing, the line says `not found`. The other direction: `ldconfig -p` prints the list of all libraries that the system knows:
 ```console
 $ ldconfig -p | grep libcurl
@@ -474,7 +476,7 @@ $ ldconfig -p | grep libcurl
 2. `ldconfig -p` prints this cache. `sudo ldconfig` builds it again from the directories in `/etc/ld.so.conf.d/`.
 3. If one is missing, you see "error while loading shared libraries". Then search for the package with `apt-file search NAME` (install `apt-file` first and run `sudo apt-file update`), or run `sudo ldconfig` if you installed it yourself.
 
-[How Linux fits together](/linux/21-how-linux-works/) has a lab for this error.
+A later page, [How Linux fits together](/linux/21-how-linux-works/), explains libraries in depth and has a lab for this error.
 
 ### Add a source from somebody else
 

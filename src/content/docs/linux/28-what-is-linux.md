@@ -97,7 +97,7 @@ The **kernel** is the heart of the operating system. It is one program, but a sp
 - It is the only program that may touch the hardware directly.
 - All other programs must ask it.
 
-Think of a bank. You are standing in front of the counter. The money is behind it. You cannot go behind the counter and take it. You ask the person at the counter: "I would like 50 from my account." The person checks who you are, looks whether you may do this, and brings the money, or says no. The **program** is the customer, the **kernel** is the person at the counter, and the money is the hardware.
+Think of a bank. You are standing in front of the counter. The money is behind it. You cannot go behind the counter and take it. You ask the person at the counter: "I would like 50 from my account." The person checks who you are, looks whether you may do this, and brings the money, or says no. The **program** is the customer, the **kernel** is the person at the counter, and the money is the hardware. Such a request from a program to the kernel has a name that you will meet on many pages: **system call**. Everything outside the kernel, so all normal programs, is called **user space**.
 
 This is what happens when a program saves a file:
 
@@ -137,7 +137,7 @@ An engine alone does not drive you to work. And you do not buy an engine. You bu
 **A short history** explains the names:
 
 1. Around 1970, a system named **Unix** was made at Bell Labs in the USA. Many ideas that you will learn come from it. But it was not free.
-2. In 1983, Richard Stallman announced the project **GNU**: a complete system like Unix that everybody may use, read, change and pass on. GNU wrote the shell **Bash**, many small tools such as `ls` and `cp`, the compiler GCC and the C library (glibc), which nearly every program uses. But its own kernel was not ready.
+2. In 1983, Richard Stallman announced the project **GNU**: a complete system like Unix that everybody may use, read, change and pass on. GNU wrote the shell **Bash**, many small tools such as `ls` and `cp`, the compiler GCC and the C library (glibc), which nearly every program uses. (A **compiler** turns the text that a programmer writes into a program that the CPU understands. A **library** is a collection of finished parts that many programs share, so that nobody has to write them again.) But the GNU kernel was not ready.
 3. In 1991, Linus Torvalds, a student in Helsinki, wrote a kernel and gave it away. People joined it with the GNU programs, and there was a complete free system. This is why some people say **GNU/Linux**.
 
 Linux is **open source**: everybody can read the text of the programs and improve it. Thousands of people and many companies do. That is also why you can run it on as many servers as you like without paying for a license. Companies pay for **support**, not for the right to use it.
@@ -231,7 +231,7 @@ VERSION_ID="26.04"
 ...
 ```
 
-Here you can see the difference between engine and car. The first command asks for the **kernel**: its name is Linux, and its version is 7.0.0-48. `x86_64` is the kind of CPU, the usual one in PCs and servers. The other common kind is `aarch64` (ARM). The second command shows the **distribution**: Ubuntu 26.04.1 LTS. They are two different things with two different version numbers.
+Here you can see the difference between engine and car. The first command asks for the **kernel**: its name is Linux, and its version is 7.0.0-48. The three letters ask for three things: `-s` for the name of the kernel, `-r` for its version (**r**elease), and `-m` for the kind of CPU (**m**achine). `x86_64` is the kind of CPU, the usual one in PCs and servers. The other common kind is `aarch64` (ARM). The second command shows the **distribution**: Ubuntu 26.04.1 LTS. They are two different things with two different version numbers.
 
 And the hardware from the beginning of this page:
 
@@ -250,10 +250,19 @@ Filesystem      Size  Used Avail Use% Mounted on
 | Command | The question | The answer here |
 | --- | --- | --- |
 | `nproc` | How many CPUs? | 2 |
-| `free -h` | How much memory? | 2.9 GiB in `total`. `available` says how much programs can still get: 2.3 GiB. Ignore the other columns for now. The page [Memory](/linux/23-memory/) explains them |
+| `free -h` | How much memory? | 2.9 GiB in `total`. `available` says how much programs can still get: 2.3 GiB. Ignore the other columns and the line `Swap` for now. The page [Memory](/linux/23-memory/) explains them |
 | `df -h /` | How much disk? | 11 GB in `Size`, and 3.7 GB are used. That is 36% |
 
-`G` is about a billion characters, and `M` about a million.
+`-h` means "for **h**umans": without it, you get long numbers that are hard to read. The columns of `df`:
+
+| Column | Meaning |
+| --- | --- |
+| `Filesystem` | Which part of which disk |
+| `Size`, `Used`, `Avail` | How large it is, how much is used, and how much is still free (available) |
+| `Use%` | The used part in percent. Above 90%, you should do something |
+| `Mounted on` | In which directory you find it. `/` is the top of everything |
+
+Sizes are counted in **bytes**. One byte is about one letter. `M` stands for about a million bytes, and `G` for about a billion. `Mi` and `Gi` are nearly the same, only a little more, because computers count with 1024 and not with 1000.
 
 ### The parts of a command
 
@@ -353,11 +362,11 @@ $ rmdir first
 
 ### Users, root and sudo
 
-Linux was made for many people on one machine. Each has a **user account** and can work only on their own files. Services, such as a web server, have accounts too, so that a hacked web server cannot read your files.
+Linux was made for many people on one machine. Each has a **user account** and can change only their own files. They can read other files only if the owner or the system allows it. Services, such as a web server, have accounts too, so that a hacked web server cannot read your files.
 
 One account is different: **root**, the administrator. The kernel says yes to nearly everything that root asks. Root can also delete the whole system with one line, and nobody asks "are you sure?".
 
-So you work as a normal user. When one command needs more rights, you write **`sudo`** in front of it, which means "do this as root". It asks for **your** password. While you type it, nothing appears on the screen, not even stars. That is normal.
+So you work as a normal user. When one command needs more rights, you write **`sudo`** in front of it, which means "do this as root". It asks for **your** password. While you type it, nothing appears on the screen, not even stars. That is normal. (Many cloud machines, also those of Multipass, do not ask for a password at all.)
 
 ```console
 $ cat /etc/shadow
@@ -367,7 +376,7 @@ root:*:20799:0:99999:7:::
 ...
 ```
 
-The file `/etc/shadow` holds the protected passwords. A normal user may not read it, and root may.
+The file `/etc/shadow` holds the protected passwords. A normal user may not read it, and root may. There is one line for each user, with `:` between the fields. The `*` in the second field means that root has no password here. The page [Hardening](/linux/26-hardening/) explains the rest.
 
 Get used to this: when you see `Permission denied`, do not write `sudo` at once. First ask **why** you are not allowed. Often you are in the wrong place or are changing the wrong file.
 
@@ -378,7 +387,7 @@ Two words sound the same: **root** is a user, and the **root directory** `/` is 
 ### Programs, packages and services
 
 - **Package:** a program with everything that belongs to it, ready to install. You do not look for a download on a website. You ask the distribution: `sudo apt install htop`. The package comes from a tested and signed source, and it gets updates together with the system.
-- **Service** (or **daemon**): a program that runs in the background and waits for work. A web server is one. Nobody starts it by hand. The system does it at boot.
+- **Service** (or **daemon**): a program that runs in the background and waits for work. A web server is one. Nobody starts it by hand. The system does it at **boot**, which means when the computer starts.
 - **Log:** the diary of the system. Services write there what they did and what went wrong. Later, you will solve most problems by reading it.
 
 ### Three messages that everybody sees
@@ -392,13 +401,26 @@ $ cat /etc/shadow
 cat: /etc/shadow: Permission denied
 ```
 
+Your Ubuntu usually says more about the first one, because it looks for similar names:
+
+```console
+$ Whoami
+Command 'Whoami' not found, did you mean:
+  command 'whoami' from deb coreutils-from-gnu (0.0.0~ubuntu25)
+...
+Try: apt install <deb name>
+```
+
+It means the same. Do **not** install anything now. The hint shows that the command exists with a small `w`.
+
 | Message | What it means | What to do |
 | --- | --- | --- |
 | `command not found` | The shell found no program with this name | Check the spelling and the large and small letters. Or it is not installed |
+| `No such file or directory` for the **first** word | You wrote a `/` in it, as in `cat/etc/os-release`. Then the shell does not search. It takes the word as a path to a program | Put the missing space after the command |
 | `No such file or directory` | The path is wrong | Here it is `/ect` and not `/etc`. Use the **Tab** key: it completes names, and if it does nothing, the beginning is wrong |
 | `Permission denied` | It exists, but you may not do this | Who does the file belong to? Should you do this at all? |
 
-Read messages from right to left: the end says **what** is wrong, the middle says **with what**, and the beginning says **who** is speaking.
+Read messages from right to left: the end says **what** is wrong, the part before it says **with what**, and the beginning says **who** is speaking. In the second line: no such file (what), `/ect/os-release` (with what), `cat` (who). In the first line, the speaker is the shell.
 
 ### Get a machine for practice
 
@@ -406,21 +428,60 @@ Use a machine that you may break. A virtual machine is best: if it is broken, yo
 
 | You have | A simple way |
 | --- | --- |
-| Windows, macOS or Linux | **Multipass** from Canonical, the maker of Ubuntu. It makes a small Ubuntu server with one command. [Installation](https://canonical.com/multipass/docs/stable/tutorial/getting-started/) |
-| Windows | **WSL**: run `wsl --install` in PowerShell as administrator. Good for the commands, but it has no real boot process, so later pages need a full virtual machine |
-| Any system | **VirtualBox** with the image of Ubuntu Server 26.04 LTS from [ubuntu.com](https://ubuntu.com/download/server) |
+| **New to all of this:** Windows, macOS or Linux | **Multipass** from Canonical, the maker of Ubuntu. It makes a small Ubuntu server with one command. Follow the steps below |
+| Windows, and you know PowerShell | **WSL**: `wsl --install`. Good for the commands, but it does not start like a real machine, so later pages need a full virtual machine |
+| You have installed a system before | **VirtualBox** with the file of Ubuntu Server 26.04 LTS from [ubuntu.com](https://ubuntu.com/download/server) |
 | An account in a cloud | A small virtual machine. It costs money while it exists, so delete it when you do not need it |
 
-With Multipass, these commands are all that you need:
+**Step by step with Multipass.** Your computer should have about 10 GB of free disk space and 8 GB of memory.
+
+1. **Install it.** The [Multipass page](https://canonical.com/multipass) has the file for your system.
+2. **Open a terminal on your own computer.** On Windows, press the Start key, type `PowerShell`, and press Enter. On a Mac, press Cmd+Space, type `Terminal`, and press Enter. On a Linux desktop, press Ctrl+Alt+T.
+3. **Make the machine.** Type this line and press Enter. It downloads Ubuntu, so it takes some minutes:
+
+   ```bash
+   multipass launch 26.04 --name lab
+   ```
+
+   | Word | Meaning |
+   | --- | --- |
+   | `multipass launch` | Make a new machine and start it |
+   | `26.04` | The Ubuntu version |
+   | `--name lab` | The name that you give it |
+
+   By default, it gets 1 CPU, 1 GB of memory and 5 GB of disk. This is enough for the first pages. For the later ones, use `multipass launch 26.04 --name lab --cpus 2 --memory 2G --disk 20G`.
+4. **Go in:**
+
+   ```bash
+   multipass shell lab
+   ```
+
+   The prompt changes to `ubuntu@lab:~$`. From now on, you are **inside Linux**, and everything that you type happens there and not on your own computer. This is the place for all commands of these notes.
+5. **Go out:** type `exit`. The old prompt of your computer comes back. The machine goes on running.
+
+| Later you want to | Type this on your **own** computer |
+| --- | --- |
+| Go back in tomorrow | `multipass start lab`, then `multipass shell lab` |
+| Switch it off | `multipass stop lab` |
+| See your machines and whether they run | `multipass list` |
+| **Remember a good state** (a **snapshot**), before you break something | `multipass stop lab`, then `multipass snapshot lab --name fresh` |
+| Go back to this state | `multipass stop lab`, then `multipass restore lab.fresh` |
+| Throw the machine away. **Everything in it is gone** | `multipass delete lab --purge` |
+
+A snapshot is like a photo of the whole machine: the files, the settings, everything. If a lab goes wrong, you go back to the photo.
+
+**What is different from the examples here?** With Multipass, your user is called `ubuntu` and not `student`, and your home is `/home/ubuntu`. In VirtualBox, you choose the name and the password during the installation. The names and numbers in your output will differ from ours, and that is fine.
+
+**The files for the labs.** Some later pages have small scripts that prepare something or break it for you. Fetch them once, **inside** the Linux machine:
 
 ```bash
-multipass launch 26.04 --name lab     # download Ubuntu and make the machine
-multipass shell lab                   # open a terminal inside
-multipass stop lab                    # switch it off
-multipass delete lab --purge          # throw it away
+sudo apt install git
+git clone https://github.com/prasaisushant/learn.git
 ```
 
-*(These commands come from the documentation of Multipass. Our own tests use another kind of virtual machine.)*
+`git clone` downloads a copy of a project into a new directory, here `learn`. The scripts are in `learn/labs/linux`. You do not need them for this page.
+
+*(The Multipass commands come from its documentation. Our own tests use another kind of virtual machine.)*
 
 ## Worked example
 
@@ -438,7 +499,7 @@ After five commands, you know more than the person who sent you the sentence. Wr
 
 No files are needed. Type each command yourself, and do not copy it. Your fingers should learn it too.
 
-1. Open a terminal, and look at the prompt. Which part is your name, and which is the machine?
+1. Open a terminal in your Linux machine (with Multipass: `multipass shell lab`), and look at the prompt. Which part is your name, and which is the machine?
 2. `whoami`, then `hostname`. Expected: the same two names as in the prompt.
 3. `uname -r`, then `cat /etc/os-release`. Expected: a kernel version, and the name of the distribution.
 4. `nproc`, `free -h` and `df -h /`. Write down the CPUs, the memory and the size of the disk.
@@ -486,7 +547,7 @@ No files are needed. Type each command yourself, and do not copy it. Your finger
 7. Large and small letters are different. The program is called `cat`.
 8. Type `cat /etc/hostn` and press Tab. The shell completes the name to `/etc/hostname`, so the spelling is right.
 9. Ctrl+C stops the command. It was perhaps waiting for something.
-10. 25.10 is an interim version with 9 months of updates. A server should run an LTS, so 26.04, or 24.04 if a program needs it. "Newer" is not the question. "How long do we get security updates?" is.
+10. 25.10 is an interim version with 9 months of updates. Released in October 2025, so the updates ended in July 2026. A server should run an LTS, so 26.04, or 24.04 if a program needs it. "Newer" is not the question. "How long do we get security updates?" is.
 11. A typing mistake can destroy the whole system without a question. And every program that you start, also a bad one, gets all rights.
 12. For it: one tool for updates, one way to do things, less to learn. Against it: some software is supported only on another one, for example only on Red Hat. A good answer names the reason of the company.
 
@@ -642,4 +703,3 @@ Answer aloud, in two minutes each, without notes.
 - [About the GNU operating system](https://www.gnu.org/gnu/about-gnu.html)
 - [Multipass: getting started](https://canonical.com/multipass/docs/stable/tutorial/getting-started/)
 
-Next page: [The shell](/linux/01-shell/).

@@ -859,6 +859,8 @@ $ ls -ld /run/myapp
 drwxr-x--- 2 student student 40 Dec 23 05:28 /run/myapp
 ```
 
+**Careful with the age.** We used `10m` only to show the field. If a service writes its PID file or its socket into this directory once and never touches it again, the cleaning would delete it while the service is running. For directories below `/run`, write `-`. Use an age only where old files are really rubbish, such as a directory for uploads that were not finished.
+
 You need this command only the first time. At each boot, `systemd-tmpfiles-setup.service` does it. Cleaning is a separate job: `systemd-tmpfiles-clean.timer` runs once a day, and by hand it is `sudo systemd-tmpfiles --clean`. A file counts as old only when **all** its times are old: read, changed, and created. So a file whose date you set back with `touch -d` is not deleted.
 
 `/tmp` is cleaned in the same way. The lists of the packages are in `/usr/lib/tmpfiles.d/`:

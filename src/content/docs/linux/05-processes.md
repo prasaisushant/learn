@@ -354,7 +354,7 @@ We need only four of these columns now:
 | `r` | Tasks that run or want to run now. More than your CPUs, for a long time: the CPU is short |
 | `b` | Tasks that wait for a disk operation |
 | `us`, `sy`, `id`, `wa`, `st` | CPU time in percent: programs, kernel, idle, idle while a disk works, taken away by the host |
-| The rest | `swpd` to `cache`: memory in KB. `si`, `so`: swap in and out, where swap is a part of the disk that helps out when memory is short. `bi`, `bo`: blocks from and to disks. `in`, `cs`: interrupts and context switches per second. `gu`: time for guests of this machine. [Performance](/linux/16-performance/) explains them |
+| The rest | `swpd` to `cache`: memory in KB. `si`, `so`: swap in and out, where swap is a part of the disk that helps out when memory is short. `bi`, `bo`: blocks from and to disks. `in`, `cs`: **interrupts** (a device says "I have something for you") and **context switches** (the CPU changes from one task to another) per second. `gu`: time for guests of this machine. [Performance](/linux/16-performance/) explains them |
 
 `vmstat 1 4` prints one line per second, four times. The first line is the average since the start of the machine, so ignore it. You need these columns now, and the [Performance page](/linux/16-performance/) explains all of them:
 
@@ -600,7 +600,7 @@ pid 3909's current affinity list: 0,1
 pid 3909's new affinity list: 1
 ```
 
-On a larger machine, `taskset -cp 2,3 4000` ties process 4000 to the CPUs 2 and 3. `-c` means that you write CPU numbers as a list, and `-p` that you mean a running process. Without `sudo`, it works only for your own processes. For a service, write `CPUAffinity=2 3` below `[Service]` in its unit. (`AllowedCPUs=` does something similar with the [control group](/linux/15-cgroups/), and the service cannot leave it.)
+On a larger machine, `taskset -cp 2,3 4000` ties process 4000 to the CPUs 2 and 3. **A trap:** this moves only **one** thread, the main one. If the program has several [threads](#threads), use `taskset -acp 2,3 4000`. `-a` means all threads. `-c` means that you write CPU numbers as a list, and `-p` that you mean a running process. Without `sudo`, it works only for your own processes. For a service, write `CPUAffinity=2 3` below `[Service]` in its unit. (`AllowedCPUs=` does something similar with the [control group](/linux/15-cgroups/), and the service cannot leave it.)
 
 - **A good reason:** a program with very short answer times keeps its data in the cache of one CPU, and other programs get the other CPUs.
 - **The risk:** a tied program must wait when its CPUs are busy, although others have nothing to do. The scheduler can no longer help. So measure before and after, and leave normal services alone.

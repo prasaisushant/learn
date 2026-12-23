@@ -503,7 +503,7 @@ The lab uses AppArmor on Ubuntu.
 | `-v /srv/data:/data:z` | Small z: a **shared** label. Several containers may use the directory |
 | `-v /srv/data:/data:Z` | Large Z: a **private** label with a number that only this container has |
 
-Both write new labels onto the files **of the host**, with everything below the directory. So never use them on `/home`, `/etc` or `/usr`. Afterwards, `sshd` and other services could no longer read their own files, and you might not be able to log in. If it has happened, `sudo restorecon -R /etc` repairs the labels. Use `z` and `Z` only for directories that belong to containers.
+Both write new labels onto the files **of the host**, with everything below the directory. So never use them on `/home`, `/etc` or `/usr`. Afterwards, `sshd` and other services could no longer read their own files, and you might not be able to log in. If it has happened, `sudo restorecon -RF /etc` repairs the labels. The `F` (force) is needed: `container_file_t` is on a list of types that `restorecon` otherwise leaves alone. Use `z` and `Z` only for directories that belong to containers.
 
 **A share for Windows (Samba).** Users can read, but not write. Four layers must all say yes, so ask them one after the other:
 

@@ -234,7 +234,7 @@ releases/2
 
 ### Deleting, and why the space does not come back
 
-`rm` does not delete data. It removes a **name**. The system call has an honest name: `unlink`. The kernel frees the data only when two things are true:
+`rm` does not delete data. It removes a **name**. The system call, the request of `rm` to the kernel, has an honest name: `unlink`. The kernel frees the data only when two things are true:
 
 1. No name points to the inode any more (`Links: 0`).
 2. No process has the file open.

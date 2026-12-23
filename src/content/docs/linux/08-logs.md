@@ -593,6 +593,17 @@ sudo chronyc makestep           # correct a large difference now
 
 A step is dangerous for running programs. If the clock jumps back 5 minutes, log lines get times in the wrong order, `make` thinks that files come from the future, databases and clusters mix up what was first, and a job can run twice. So chrony normally slews. It steps only at the start: `makestep 1 3` in `/etc/chrony/chrony.conf` means "if the difference is more than 1 second, step, but only in the first 3 corrections".
 
+**The clock of a running server is wrong by hours. What is the safe order?**
+
+1. **Find out why**, and stop it from happening again: no time server, a wrong RTC, a wrong clock on the host. Otherwise, it is wrong again tomorrow.
+2. **Stop what depends on time:** databases, cluster services, cron and timers, backups. Tell the people who use it.
+3. **Set the clock in one step:** `sudo chronyc makestep`. If no time server can be reached, `sudo timedatectl set-ntp false` and `sudo timedatectl set-time '2026-12-23 14:05:00'`.
+4. **Check it:** `timedatectl` must say `System clock synchronized: yes`. Then write it into the mainboard: `sudo hwclock --systohc`.
+5. **Start the services again**, the database first.
+6. **Look at what was written in the meantime.** Rows, files and logs have wrong times. Certificates and login tokens that were made in this time can be invalid. Backups may have the wrong date, so the cleaning of old backups could delete the wrong ones. Write down from when to when the clock was wrong.
+
+A small difference of some seconds does not need this. Let chrony correct it slowly.
+
 Keep servers in UTC. Then no hour is missing or doubled when the clocks change: `sudo timedatectl set-timezone Etc/UTC`.
 
 **What happens to a job at 02:30 when the clocks change?** In Berlin, the hour from 2 to 3 does not exist on one night in spring, and it comes twice on one night in autumn. Ask systemd what a timer would do. `--base-time` pretends that it is this moment:

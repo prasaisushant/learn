@@ -369,11 +369,18 @@ Programs reserve much more than they use. So the kernel promises more memory tha
 
 | `vm.overcommit_memory` | The kernel |
 | --- | --- |
-| 0 (default) | Refuses only requests that are obviously too large |
-| 1 | Always says yes. Redis asks for this, because it uses `fork` |
+| 0 (default) | Refuses only a single request that is larger than **all** memory plus swap |
+| 1 | Always says yes. Redis asks for this, see below |
 | 2 | Never promises more than swap plus a part of the memory (`CommitLimit`). Programs get an error early |
 
-**Why does `fork` need a promise?** Redis has 10 GB of data and wants to save it to the disk while it goes on working. So it makes a copy of itself with `fork`, and the copy writes the data. The copy costs almost nothing at first: both use the **same** pages, and the kernel copies a page only when one of them changes it (**copy-on-write**). But the kernel must think of the worst case: both change everything. Then they need 20 GB. So it counts the 10 GB a second time as a promise. With mode 0, this can look "obviously too large", and `fork` fails with `Cannot allocate memory`, although half of the memory is free. With mode 1, the kernel says yes. The risk is real, but small: if Redis changes very much during the backup, the memory can really run out.
+**Why does `fork` need a promise?** Redis has 10 GB of data and wants to save it to the disk while it goes on working. So it makes a copy of itself with `fork`, and the copy writes the data. The copy costs almost nothing at first: both use the **same** pages, and the kernel copies a page only when one of them changes it (**copy-on-write**). But the kernel must think of the worst case: both change everything. Then they need 20 GB. So it counts the 10 GB a second time as a promise. We tried it with a program that had 800 MB on our machine with 3 GB. More than 2 GB were free:
+
+| Mode | `fork` |
+| --- | --- |
+| 0 | `fork worked` |
+| 2 | `[Errno 12] Cannot allocate memory`, because the second 800 MB passed the `CommitLimit` |
+
+So on a current kernel, this error usually means that mode 2 is set, or that a limit of the [control group](/linux/15-cgroups/) or the container was reached. Older kernels were stricter in mode 0, and there it happened too. This is why Redis still prints its warning and asks for mode 1. With mode 1, the kernel always says yes. The risk is real, but small: if Redis changes very much during the backup, the memory can really run out.
 
 We tried mode 2 on our test machine. 2.4 GB were available, and a program asked for 2 GB, without using them yet:
 

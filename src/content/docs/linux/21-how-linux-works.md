@@ -27,7 +27,7 @@ After this page you can:
 
 ## Prerequisites
 
-[What is Linux?](/linux/28-what-is-linux/) for kernel, program and distribution, [The shell](/linux/01-shell/) for pipes and redirection, [Packages](/linux/04-packages/), and [Processes](/linux/05-processes/).
+[What is Linux?](/linux/28-what-is-linux/) for kernel, program and distribution, [The shell](/linux/01-shell/) for pipes and redirection, [Packages](/linux/04-packages/), [Users and permissions](/linux/03-permissions/) for set-UID, and [Processes](/linux/05-processes/).
 
 ## Mental model
 
@@ -69,22 +69,7 @@ A guest cannot open the main water valve or walk into the room of another guest.
 
 ### Kernel and user space
 
-The word "Linux" has two meanings.
-
-1. **The kernel** is one program. It starts first, stays in memory, and controls the hardware.
-2. **An operating system** is the kernel plus many programs: a shell, a service manager, tools and libraries.
-
-```console
-$ uname -srm
-Linux 7.0.0-48-generic x86_64
-$ head -4 /etc/os-release
-PRETTY_NAME="Ubuntu 26.04.1 LTS"
-NAME="Ubuntu"
-VERSION_ID="26.04"
-VERSION="26.04.1 LTS (Resolute Raccoon)"
-```
-
-The first command shows the kernel. `-s` prints its name, `-r` its release (`7.0.0-48-generic`), and `-m` the type of the CPU (`x86_64`, also called amd64; ARM servers show `aarch64`). The second command shows the operating system around it.
+You know from [What is Linux?](/linux/28-what-is-linux/) that the **kernel** is one program that controls the hardware, and that the operating system is the kernel plus many other programs. How does the kernel stay in control, although a program runs directly on the CPU?
 
 The CPU has two modes. In **kernel mode**, every instruction is allowed. In **user mode**, a program
 cannot touch the hardware or the memory of another program. If it tries, the CPU stops it and tells the
@@ -128,7 +113,7 @@ $ strace -c ls / 2>&1 >/dev/null | head -6
 | `errors` | How many of these calls failed. Empty means none |
 | `syscall` | The name of the call |
 
-One failed `openat` is normal. The program looked for an optional file, such as a translation, and it was not there.
+One failed `openat` ("open this file") is normal. The program looked for an optional file, such as a translation, and it was not there.
 
 To see only one kind of call, name it with `-e trace=`:
 
@@ -141,6 +126,17 @@ lab
 ```
 
 The first line is such an optional file. In the second, the kernel opened the file and gave it the number 3.
+
+What stands between the brackets are the **arguments** of the call, and after `=` comes the answer:
+
+| Part | Meaning |
+| --- | --- |
+| `AT_FDCWD` | If the path does not begin with `/`, start in the current directory |
+| `"/etc/hostname"` | The file |
+| `O_RDONLY` | Open it **only** for **r**ea**d**ing |
+| `O_CLOEXEC` | Close it by itself when this process starts another program |
+| `= 3` | It worked. The file now has the number 3 for this process |
+| `= -1 ENOENT` | It failed. `-1` always means a fault, and the word is its name. `ENOENT` is "no such file or directory" (error, no entry). `EACCES` is "permission denied" |
 
 These calls are the ones to know:
 
@@ -243,7 +239,7 @@ $ objdump -T /usr/bin/python3 | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1
 GLIBC_2.38
 ```
 
-The first command shows the version of glibc on this machine: 2.43. The second lists the marks that a program needs (`-T` prints the functions that it takes from libraries), and shows the highest one: 2.38. So this Python needs a system with glibc 2.38 or newer.
+The first command shows the version of glibc on this machine: 2.43. The second (`objdump` is in the package `binutils`, which comes with `gcc`) lists the marks that a program needs (`-T` prints the functions that it takes from libraries), and shows the highest one: 2.38. So this Python needs a system with glibc 2.38 or newer.
 
 What to do: build the program on the **oldest** system on which it should run, or put it into a container with its own libraries, or build it statically. **Never copy a newer `libc.so.6` onto the server.** Every program uses this file, also `ls`, `sudo` and the package manager. If it does not fit, nothing starts any more, not even the tools for the repair.
 
@@ -257,6 +253,27 @@ $ LD_PRELOAD=$PWD/p.so ./whoami2
 $ sudo chown root whoami2 && sudo chmod 4755 whoami2
 $ LD_PRELOAD=$PWD/p.so ./whoami2
 1000
+```
+
+Try it yourself. These are the two files:
+
+```c
+/* p.c: the false answer */
+#include <sys/types.h>
+uid_t getuid(void) { return 4242; }
+```
+
+```c
+/* w.c: the program that asks */
+#include <stdio.h>
+#include <unistd.h>
+int main() { printf("%d\n", getuid()); }
+```
+
+```bash
+cd /var/tmp                             # not /tmp, because set-UID does not work there
+gcc -shared -fPIC -o p.so p.c           # -shared: build a library. -fPIC: it can stand anywhere in memory
+gcc -o whoami2 w.c
 ```
 
 `whoami2` is a small program that prints the number of its user, and `p.so` is our library. The program was not changed, and still it tells something wrong.
@@ -387,13 +404,13 @@ $ cat /proc/uptime
 256.08 127.81
 ```
 
-The first number is the seconds since the start.
+The first number is the seconds since the start. The second is how many seconds the CPUs had nothing to do, added up for all CPUs. So with two CPUs, it can be larger than the first.
 
 ### From hardware to a device file
 
 What happens when a disk is attached?
 
-1. The kernel finds the device on the bus and reads its identity numbers.
+1. The kernel finds the device on the **bus** (the common line inside the machine to which cards and disks are connected, such as PCI or USB) and reads its identity numbers.
 2. It loads the matching **driver**. Many drivers are **modules**, files that the kernel loads only when it needs them.
 3. The kernel creates `/dev/vdb` and reports the event.
 4. **udev**, a program in user space, applies rules. It sets the owner and creates links with stable names in `/dev/disk/by-id/` and `/dev/disk/by-uuid/`.
@@ -592,7 +609,7 @@ The setup needs `gcc`: `sudo apt install gcc libc6-dev strace`.
 **Design**
 
 10. A small tool must run on ten different distributions. How do you build it?
-11. A scanner reports an old OpenSSH version on an LTS server. How do you decide whether this is a problem?
+11. A web application and its database run on the same server. Pipe, Unix socket or shared memory? Give a reason.
 12. When is Alpine a good base for a container, and when not?
 
 <details>
@@ -608,7 +625,7 @@ The setup needs `gcc`: `sudo apt install gcc libc6-dev strace`.
 8. The configuration is a named pipe. Opening it waits until somebody opens the other end. Replace it with a normal file.
 9. `sudo dmesg` shows whether the kernel saw the device, `lspci -k` whether a driver uses it, and `udevadm monitor` whether an event arrived.
 10. Build it statically, for example with Go. Then it needs only the kernel interface, which stays stable.
-11. Compare the complete package version with the security notice of the distribution. Corrections are backported without a new main version.
+11. A Unix socket. It works in both directions and with many clients at the same time, the mode of the file limits who may connect, and nobody can reach it over the network.
 12. Good for a static program and for small images. Less good for programs that were built for glibc, or when you need the usual tools for troubleshooting.
 
 </details>
@@ -693,11 +710,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 + It waits
 ! It continues when another program opens the other end.
 
-? What is backporting?
-+ Copying a security correction into an older version
-- Installing an older version again
-- Moving a service to an older server
-! That is why the version number of an LTS package can look old and still be safe.
+? Two processes share very large data. Which way needs no copy through the kernel?
++ Shared memory
+- A pipe
+- A Unix socket
+! But both sides need a lock, so that they do not write at the same time.
 
 ? Which C library does Alpine Linux use? Type its name.
 ~ musl
@@ -710,7 +727,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **"The file is missing"** when the message means its loader or interpreter.
 - **Setting `LD_LIBRARY_PATH` for the whole system.** Other programs then load the wrong library. Use it only for a test.
 - **Copying programs between distributions.** Different C libraries and versions make them fail.
-- **Judging security by the version number alone.** Ask the distribution.
+- **Copying a newer `libc.so.6` onto a server.** Every program uses it, and nothing starts any more if it does not fit.
 
 ## In production
 

@@ -17,13 +17,9 @@ The pages go from beginner to expert. Read them in order if you are new, or open
 one you need. Each page has explanations, a worked example, a lab, exercises, a broken
 system to repair, and a quiz. Solutions are hidden until you open them.
 
-You need one Ubuntu 26.04 LTS virtual machine that you may break. Take a snapshot
-first, and never run the `break.sh` scripts on a machine that matters:
+**If you are new to Linux, begin with [What is Linux?](/linux/28-what-is-linux/).** You need nothing before it. It explains the first words and helps you to [get a machine for practice](/linux/28-what-is-linux/#get-a-machine-for-practice): a small Ubuntu computer inside your own one, which you may break.
 
-```bash
-git clone https://github.com/prasaisushant/learn.git
-cd learn/labs/linux
-```
+From the second page on, many labs have small scripts. The same section shows how to fetch them, and how to take a **snapshot**, a photo of the whole machine to which you can go back. Never run a script with the name `break.sh` on a machine that matters. It breaks something on purpose.
 
 ## How to read the examples
 
@@ -98,6 +94,8 @@ or the content of a file, so you can copy them whole.
 The [Linux cheat sheet](/linux/99-cheat-sheet/) collects the most useful commands from all pages.
 
 ## A first look at an unhealthy server
+
+New here? Skip this part. The pages explain every command in it.
 
 These read-only commands give a quick picture before you change anything:
 
