@@ -62,9 +62,55 @@ containers and virtual machines passes **forward** and never sees input rules.
 
 ## In depth
 
+### Firewalls in plain words
+
+A guard stands at the door of a building with a list. For each visitor, the guard reads the list **from the top**, and does what the first fitting line says. If no line fits, the last sentence on the paper counts: "all others stay outside".
+
+| At the door | In the firewall |
+| --- | --- |
+| The door | A **hook**, for example `input` |
+| The list | A **chain** |
+| One line of the list | A **rule**: conditions, and what to do |
+| "all others stay outside" | The **policy** of the chain |
+| "This visitor was here a minute ago and only fetched the coat" | **Connection tracking**: known connections may pass |
+| "Come in" / no reaction at all / "No, go away" | `ACCEPT` / `DROP` / `REJECT` |
+
+**What does a firewall see?** Addresses, ports, the interface, and whether the connection is new. It does not see whether the visitor has a good heart. A firewall that opens port 443 lets attacks on your website through too.
+
+**Do I need one if nothing listens?** A port without a program is closed anyway. The firewall protects against the program that somebody starts by mistake tomorrow, and it limits **who** may reach the ports that must be open.
+
+The order of the rules is the most common mistake. Look at this list:
+
+1. Accept port 22 from everybody
+2. Drop everything from 203.0.113.7
+
+Can 203.0.113.7 reach port 22? Yes. Rule 1 fits first, and nobody reads rule 2. So put exact rules and refusals **before** general permissions.
+
+
 ### Stateful filtering
 
-The kernel tracks connections (conntrack). Each packet belongs to a state:
+You ask a web server for a page. Your packet goes out from port 40756 to port 80. The answer comes **in** to your port 40756. Must you now open all ports for answers? No. The kernel writes each connection into a table
+(conntrack), and a packet that belongs to a known connection is recognized:
+
+```console
+$ sudo conntrack -L
+tcp      6 431999 ESTABLISHED src=10.0.2.15 dst=10.0.2.2 sport=22 dport=56670 src=10.0.2.2 dst=10.0.2.15 sport=56670 dport=22 [ASSURED] mark=0 use=1
+tcp      6 118 TIME_WAIT src=10.0.2.15 dst=91.189.91.81 sport=40756 dport=80 src=91.189.91.81 dst=10.0.2.15 sport=80 dport=40756 [ASSURED] mark=0 use=1
+udp      17 28 src=10.0.2.15 dst=10.0.2.3 sport=56162 dport=53 src=10.0.2.3 dst=10.0.2.15 sport=53 dport=56162 mark=0 use=1
+```
+
+| Part | Meaning |
+| --- | --- |
+| `tcp 6`, `udp 17`, `icmp 1` | The protocol, and its official number |
+| `431999` | Seconds until the entry is forgotten, if no packet comes. For an open TCP connection it starts at 5 days, for UDP at 30 seconds |
+| `ESTABLISHED`, `TIME_WAIT` | The state of the TCP connection. UDP has none |
+| The first `src dst sport dport` | The direction of the first packet |
+| The second `src dst sport dport` | What the answer must look like. **With address translation, this side is different.** So here you can see where a packet really went |
+| `[ASSURED]` | Packets went in both directions. Such an entry is not deleted when the table is full |
+| `[UNREPLIED]` | No answer yet. Many of these: the other side is away, or somebody scans you |
+| `mark`, `use` | For special rules, and for the kernel itself |
+
+`conntrack` comes from the package `conntrack`. In rules, a packet belongs to one of these states:
 
 | State | Meaning |
 | --- | --- |
@@ -76,11 +122,21 @@ The kernel tracks connections (conntrack). Each packet belongs to a state:
 With one rule that accepts `established` and `related`, you only write rules for
 new connections. Without it, replies to your own requests are dropped.
 
+A trap: when you add a rule that blocks a client, its **open** connection continues, because it is already in the table. Delete
+it with `sudo conntrack -D -s ADDRESS`.
+
 ### iptables
 
-iptables has tables (`filter`, `nat`, `mangle`, `raw`) that hold chains (`INPUT`,
-`FORWARD`, `OUTPUT`, ...). Rules are checked from the top. The first rule with a
-final target decides. If none matches, the chain's policy applies.
+iptables sorts its rules into **tables** by purpose, and in each table there are **chains** by place:
+
+| Table | Purpose | Chains |
+| --- | --- | --- |
+| `filter` (default) | Allow or refuse | `INPUT` to this machine, `OUTPUT` from it, `FORWARD` through it |
+| `nat` | Change addresses and ports | `PREROUTING`, `INPUT`, `OUTPUT`, `POSTROUTING` |
+| `mangle` | Change other fields of the packet | All five |
+| `raw` | Before connection tracking | `PREROUTING`, `OUTPUT` |
+
+If you do not write `-t`, you work with `filter`. A complete small firewall:
 
 ```bash
 iptables -A INPUT -i lo -j ACCEPT
@@ -91,20 +147,35 @@ iptables -A INPUT -p tcp --dport 80 -m conntrack --ctstate NEW -j ACCEPT
 iptables -P INPUT DROP
 ```
 
+In words, line by line:
+
+1. Everything on the loopback interface is allowed. Programs on this machine talk to each other there.
+2. Everything that belongs to a known connection is allowed.
+3. Packets that fit nowhere are dropped.
+4. Ping is allowed.
+5. New connections to port 80 are allowed.
+6. All others are dropped.
+
 | Option | Meaning |
 | --- | --- |
-| `-A`, `-I`, `-D` | Append at the end, insert at the top, delete |
+| `-A`, `-I`, `-D` | Append at the end, insert at the top (`-I INPUT 3`: at place 3), delete |
 | `-i`, `-o` | Input or output interface |
-| `-s`, `-d` | Source or destination address |
-| `-p tcp --dport 80` | Protocol and destination port |
-| `-m conntrack --ctstate` | Match the connection state |
+| `-s`, `-d` | Source or destination address, also a network `192.0.2.0/24` |
+| `-p tcp --dport 80` | Protocol and destination port. `--sport` is the source port |
+| `-m multiport --dports 80,443` | Several ports in one rule |
+| `-m conntrack --ctstate` | Match the connection state. `-m` loads an extra matcher |
+| `!` | Not: `! -s 192.0.2.0/24` |
 | `-j` | Target: `ACCEPT`, `DROP`, `REJECT`, `LOG`, or another chain |
 | `-P` | Chain policy |
+| `-F` | Delete all rules of a chain. **The policy stays.** With policy `DROP`, `-F` locks you out |
+| `-N NAME` | Create your own chain. `-j NAME` jumps into it, and comes back at its end |
+
+`LOG` writes a line to the kernel log and goes on to the next rule. `ACCEPT`, `DROP` and `REJECT` end the check.
 
 Set the policy to `DROP` **last**. Doing it first cuts off your own SSH session.
 
 `DROP` is silent, and the client waits for a timeout. `REJECT` answers at once.
-Inside a network, reject makes faults easier to find.
+Inside a network, reject makes faults easier to find. To the internet, drop is usual.
 
 Read the rules with counters:
 
@@ -119,15 +190,41 @@ num   pkts bytes target     prot opt in     out     source               destina
 5        1    60 ACCEPT     tcp  --  *      *       0.0.0.0/0            0.0.0.0/0            tcp dpt:80 ctstate NEW
 ```
 
-`-n` skips name lookups and `-v` shows packet counts. A counter that rises while
+| Column | Meaning |
+| --- | --- |
+| `policy DROP 3 packets, 180 bytes` | What met **no** rule |
+| `num` | The number for `-D INPUT 5` |
+| `pkts`, `bytes` | How many packets this rule has caught since it was created. `-Z` sets it to 0 |
+| `target` | What happens |
+| `prot` | `tcp`, `udp`, `icmp`, `all` |
+| `opt` | Special IP options. Nearly always `--` |
+| `in`, `out` | Interfaces. `*` is any |
+| `source`, `destination` | Addresses. `0.0.0.0/0` is any |
+| The rest | More conditions: `dpt:80` is the destination port, `icmptype 8` is a ping request |
+
+`-L` lists, `-n` skips name lookups and `-v` shows packet counts and **interfaces**. Without `-v`, rule 1 looks as if it allowed everything, because you do not see `lo`.
+
+A counter that rises while
 you test shows the rule that matched. Here one new connection to port 80 was
 accepted by rule 5, and its other packets by rule 2. Three packets for a closed port
-met no rule, so the policy dropped them. `iptables -S` prints rules as commands.
+met no rule, so the policy dropped them. `iptables -S` prints rules as commands, so that you can copy them.
 
 iptables handles IPv4 only. `ip6tables` handles IPv6. A server with strict IPv4
 rules and open IPv6 is a common gap.
 
+**Two iptables in one name.** `iptables -V` prints `iptables v1.8.11 (nf_tables)`. This one writes into nftables of the kernel. The word `legacy` in the brackets means the old system. If both are used on one machine, each tool shows only its own half.
+
 ### Address translation (NAT)
+
+**In plain words:** a company has one phone number for the outside, and many phones inside. When an employee calls out, the customer sees the number of the company. That is **source NAT**, or masquerading. When a customer calls the company, the
+reception connects the call to an inner phone. That is **destination NAT**, or port forwarding. In both cases, the reception must remember who talks to whom. This is the conntrack table again.
+
+| Kind | Changes | Where | Used for |
+| --- | --- | --- | --- |
+| `SNAT` | The sender, to a fixed address | `POSTROUTING` | A private network goes to the internet |
+| `MASQUERADE` | The same, with the address that the interface has now | `POSTROUTING` | The same, if the address comes from DHCP |
+| `DNAT` | The receiver | `PREROUTING` | A port of this machine leads to another machine |
+| `REDIRECT` | Only the port, to this machine | `PREROUTING` | Port 80 to a program on 8080 |
 
 ```bash
 # Port forward: traffic for port 8000 goes to a local port 80
@@ -139,7 +236,14 @@ iptables -t nat -A POSTROUTING -s 10.0.0.0/24 -o ens3 -j MASQUERADE
 ```
 
 DNAT happens in prerouting, before the filter rules, so input and forward rules
-must match the **new** address and port. For the last two, forwarding must be on.
+must match the **new** address and port. For the last two, forwarding must be on:
+`sysctl net.ipv4.ip_forward` must print 1.
+
+Three traps:
+
+- Only the **first** packet of a connection goes through the `nat` table. The rest follows the conntrack entry. So the counters there count connections, not packets, and a changed rule has no effect on open connections.
+- Packets that a program on **this** machine sends do not pass `PREROUTING`. So `curl localhost:8000` on the firewall itself does not test your port forward. Test from another machine.
+- The answer must come back through the same firewall. If 10.0.0.5 uses another gateway, the client gets an answer from an address that it never asked, and throws it away.
 
 ### nftables
 
@@ -171,12 +275,65 @@ table inet filter {
 }
 ```
 
-- `inet` covers IPv4 and IPv6 together.
-- Neighbour discovery in ICMPv6 must be allowed, or IPv6 stops working.
-- `flush ruleset` removes **everything**, including rules from Docker. Leave it out on such hosts and replace only your own table.
+| Part | Meaning |
+| --- | --- |
+| `flush ruleset` | Delete everything first. It removes **everything**, including rules from Docker. Leave it out on such hosts and replace only your own table |
+| `table inet filter` | A box for chains. The name `filter` is free. `inet` covers IPv4 and IPv6 together, `ip` only IPv4, `ip6` only IPv6 |
+| `set admin_nets` | A list with a name. `type ipv4_addr` says what is in it, and `flags interval` allows networks |
+| `type filter hook input` | This chain sits at the `input` hook. Without such a line, a chain is only used when another rule jumps to it |
+| `priority filter` | The order, if several chains sit at this hook. `filter` is 0, and lower numbers come first |
+| `policy drop` | For all packets without a fitting rule |
+| `iif "lo"` | The input interface is `lo`. `oif` is the output interface |
+| `ct state vmap { ... }` | Look up the state and do what stands behind it. One line replaces three rules |
+| `limit rate 5/second` | Fits only so often. What is above goes to the next rule |
+| `icmpv6 type { nd-... }` | Neighbour discovery must be allowed, or IPv6 stops working |
+| `tcp dport 80` | The destination port. Several: `tcp dport { 80, 443 }` |
+| `ip saddr @admin_nets` | The sender is in the list. `@` means a set |
+| `log prefix "fw-drop: "` | Write a line to the kernel log, and go on |
+| `counter` | Count packets here. nftables counts only where you ask for it |
 
 `nft -c -f FILE` checks a file without loading it. On Ubuntu,
 `/etc/nftables.conf` is loaded at boot when `nftables.service` is enabled.
+
+**Work with running rules.** Each rule has a number, its **handle**. `-a` shows it:
+
+```console
+$ sudo nft -a list chain inet filter input
+table inet filter {
+	chain input { # handle 1
+		type filter hook input priority filter; policy drop;
+		iif "lo" accept # handle 3
+		ct state vmap { invalid : drop, established : accept, related : accept } # handle 5
+		tcp dport { 80, 443 } counter packets 0 bytes 0 accept # handle 7
+		ip saddr @admin_nets tcp dport 22 accept # handle 8
+		counter packets 0 bytes 0 drop # handle 9
+	}
+}
+```
+
+Now we want to open port 8080. `add rule` puts it at the end, and `insert rule` at the top. We tried both:
+
+```console
+$ sudo nft add rule inet filter input tcp dport 8080 accept
+$ sudo nft insert rule inet filter input tcp dport 8080 accept
+$ sudo nft -a list chain inet filter input
+...
+		tcp dport 8080 accept # handle 11
+		iif "lo" accept # handle 3
+...
+		counter packets 0 bytes 0 drop # handle 9
+		tcp dport 8080 accept # handle 10
+```
+
+The rule with handle 10 never does anything, because `drop` stands before it. So use `insert`, or name the place: `nft add rule inet filter input handle 8 tcp dport 8080 accept` puts it after handle 8.
+`nft delete rule inet filter input handle 10` deletes one.
+
+Changes like this are gone after a reboot. The better way: edit the file, check it with `-c`, and load it again. A set can be changed without touching the rules:
+
+```bash
+sudo nft add element inet filter admin_nets { 10.30.0.0/24 }
+sudo nft list set inet filter admin_nets
+```
 
 ### Several chains on one hook
 
@@ -191,27 +348,95 @@ iptables part. `nft list ruleset` shows all of it.
 
 ### ufw
 
-ufw is a simple front end that writes iptables rules. It handles both IPv4 and
+ufw (uncomplicated firewall) is a simple front end that writes iptables rules. It handles both IPv4 and
 IPv6.
 
 ```bash
 sudo ufw allow OpenSSH                # first, on a remote server
 sudo ufw allow 443/tcp
 sudo ufw allow from 192.0.2.0/24 to any port 5432 proto tcp
-sudo ufw limit 2200/tcp               # block an address with too many new connections
+sudo ufw deny from 203.0.113.7
 sudo ufw show added                   # rules waiting while ufw is inactive
 sudo ufw enable
-sudo ufw status numbered
-sudo ufw delete 2
 ```
 
-By default ufw denies incoming and allows outgoing traffic, and it accepts
-replies. `limit` refuses an address after 6 new connections in 30 seconds. Rules
-that ufw cannot express go into `/etc/ufw/before.rules`.
+The third rule in words: **allow** packets **from** this network **to** any address of this machine, on **port** 5432, with the **protocol** TCP.
+`OpenSSH` is an application profile, a name for a port. `sudo ufw app list` shows them, and `sudo ufw app info OpenSSH` shows the port behind it.
+
+```console
+$ sudo ufw status verbose
+Status: active
+Logging: on (low)
+Default: deny (incoming), allow (outgoing), disabled (routed)
+New profiles: skip
+
+To                         Action      From
+--                         ------      ----
+22/tcp (OpenSSH)           ALLOW IN    Anywhere
+443/tcp                    ALLOW IN    Anywhere
+5432/tcp                   ALLOW IN    192.0.2.0/24
+Anywhere                   DENY IN     203.0.113.7
+22/tcp (OpenSSH (v6))      ALLOW IN    Anywhere (v6)
+443/tcp (v6)               ALLOW IN    Anywhere (v6)
+```
+
+| Part | Meaning |
+| --- | --- |
+| `Logging: on (low)` | Refused packets are logged, but not all of them |
+| `Default:` | What happens without a rule: incoming no, outgoing yes. `routed` is traffic **through** this machine |
+| `New profiles: skip` | When a package brings a new application profile, do nothing |
+| `To` | The port on this machine |
+| `Action` | `ALLOW`, `DENY` (silent), `REJECT` (with an answer), `LIMIT`. `IN` or `OUT` is the direction |
+| `From` | The sender. `(v6)` is the same rule for IPv6 |
+
+**There is a mistake in this example.** We wanted to block 203.0.113.7. But the first fitting rule wins, and `22/tcp ALLOW Anywhere` stands above. So this address can still use SSH and HTTPS. A refusal must go to the top:
+
+```bash
+sudo ufw delete deny from 203.0.113.7
+sudo ufw insert 1 deny from 203.0.113.7
+```
+
+`sudo ufw status numbered` shows the numbers, and `sudo ufw delete 2` deletes by number. After a delete, all following numbers change, so list them again before the next one.
+
+`sudo ufw limit OpenSSH` refuses an address after 6 new connections in 30 seconds. Rules
+that ufw cannot express go into `/etc/ufw/before.rules`. By default ufw accepts replies, ping, and everything on `lo`.
+
+**Read a refused packet:**
+
+```console
+$ sudo journalctl -k -g "UFW BLOCK" -n 1 -o cat
+[UFW BLOCK] IN=v1 OUT= MAC=b6:e9:b2:8f:9b:d4:62:77:c7:cd:6f:99:08:00 SRC=10.77.0.2 DST=10.77.0.1 LEN=60 TOS=0x00 PREC=0x00 TTL=64 ID=41733 DF PROTO=TCP SPT=43402 DPT=9999 WINDOW=64240 RES=0x00 SYN URGP=0
+```
+
+| Field | Meaning |
+| --- | --- |
+| `IN=v1`, `OUT=` | It came in on `v1`. An empty `OUT` means that it was for this machine. If both are filled, it was on its way **through** |
+| `MAC=` | Receiver, sender (6 bytes each), and the type `08:00` for IPv4 |
+| **`SRC`, `DST`** | Sender and receiver |
+| **`PROTO`, `SPT`, `DPT`** | Protocol, source port, destination port |
+| `SYN` | A new connection |
+| `LEN`, `TTL`, `ID`, `WINDOW` ... | Other fields of the packet. Rarely needed here |
+
+So: "10.77.0.2 wanted to open port 9999, and we refused." This format is the same for `LOG` of iptables and `log` of nftables.
 
 **Docker and ufw:** Docker's published ports are translated and then forwarded, so
 they never reach ufw's input rules. Publish on `127.0.0.1:5432:5432` when only the
 host needs the port, or put restrictions in Docker's `DOCKER-USER` chain.
+
+### firewalld on Red Hat systems
+
+Red Hat, Fedora and their relatives use **firewalld**. Its idea is the **zone**: each interface belongs to a zone such as `public`, `internal` or `trusted`, and each zone has its own list of allowed services.
+
+```bash
+sudo firewall-cmd --state
+sudo firewall-cmd --get-active-zones
+sudo firewall-cmd --list-all                              # the rules of the default zone
+sudo firewall-cmd --permanent --add-service=https
+sudo firewall-cmd --permanent --add-port=8080/tcp
+sudo firewall-cmd --reload
+```
+
+**The trap is `--permanent`.** Without it, a change works now and is gone after a reload. With it, the change is saved but does **not** work until `--reload`. *(These commands come from the manual. They were not tested here.)*
 
 ### Which tool should I use?
 
@@ -245,7 +470,7 @@ sudo systemd-run --on-active=5min --unit=fw-rollback nft flush ruleset
 2. Load the new rules, and test with a **new** login. An old session proves nothing, because it is already established.
 3. If it works, cancel the rollback: `sudo systemctl stop fw-rollback.timer`.
 
-If you locked yourself out, wait 5 minutes.
+If you locked yourself out, wait 5 minutes. The rollback removes all rules, so the policy is open again until you load a correct file.
 
 **Entries that expire.** An nftables set with `flags timeout` forgets an address after a time:
 
@@ -260,22 +485,6 @@ used connection tracking.
 
 **Remove one rule or table.** `iptables -D INPUT 2` deletes rule 2, as numbered by
 `--line-numbers`. `nft delete table inet NAME` removes a whole nftables table.
-
-### See the connections that the firewall knows
-
-The rule `ct state established` uses a table of connections. You can look at it:
-
-```bash
-sudo apt install conntrack
-sudo conntrack -L                      # all known connections
-sudo conntrack -L -p tcp --dport 443   # only some of them
-sysctl net.netfilter.nf_conntrack_count net.netfilter.nf_conntrack_max
-```
-
-What happens when this table is full is described [above](#save-rules-and-do-not-lock-yourself-out).
-
-A trap: when you add a rule that blocks a client, its **open** connection continues, because it is already in the table. Delete
-it with `sudo conntrack -D -s ADDRESS`.
 
 ## Worked example
 
@@ -456,11 +665,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *Follow a packet to a published container port.* Strong answer: prerouting, DNAT, routing decision, forward, bridge, and the translated reply.
-2. *iptables or nftables: what is the difference?* Strong answer: one kernel engine today, `iptables-nft`, atomic loads, sets, `inet` family.
-3. *A port times out. Prove whether the firewall does it.* Strong answer: capture, listener, counters, trace, return path.
-4. *What does stateful mean?* Strong answer: conntrack, states, return traffic, and the limit of the table (`nf_conntrack_max`).
-5. *How do you roll out firewall changes to many servers?* Strong answer: version control, syntax check, small batches, automatic rollback, monitoring.
+1. *Follow a packet to a published container port.* Strong answer: prerouting, DNAT, routing decision, forward, bridge, and the translated reply. ([Address translation](#address-translation-nat))
+2. *iptables or nftables: what is the difference?* Strong answer: one kernel engine today, `iptables-nft`, atomic loads, sets, `inet` family. ([nftables](#nftables))
+3. *A port times out. Prove whether the firewall does it.* Strong answer: capture, listener, counters, trace, return path. ([Worked example](#worked-example))
+4. *What does stateful mean?* Strong answer: conntrack, states, return traffic, and the limit of the table (`nf_conntrack_max`). ([Stateful filtering](#stateful-filtering))
+5. *How do you roll out firewall changes to many servers?* Strong answer: version control, syntax check, small batches, automatic rollback, monitoring. ([Do not lock yourself out](#save-rules-and-do-not-lock-yourself-out))
 
 ## Cheat sheet
 
