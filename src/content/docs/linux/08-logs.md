@@ -413,11 +413,16 @@ Dec 23 02:01:14 lab systemd-journald[622]: System Journal (/var/log/journal/e2da
 
 One broken service can write a million lines per minute. To protect the others, journald accepts at most 10,000 messages in 30 seconds from each service. The rest are thrown away, and you see:
 
-```text
-systemd-journald[622]: Suppressed 4312 messages from app.service
+```console
+$ journalctl -u noisy | tail -3
+Dec 23 02:20:29 lab noisy[4711]: line 17
+Dec 23 02:20:42 lab systemd-journald[622]: Suppressed 383 messages from noisy.service
+Dec 23 02:20:42 lab noisy[4711]: late
 ```
 
-The real number is higher if much of the disk is free, because journald then multiplies the limit. First ask why the service writes so much. If the messages are needed, raise the limit only for this service, with `LogRateLimitBurst=` in its unit. `LogRateLimitIntervalSec=0` turns the limit off.
+Our test service printed 400 lines at once and had the limit `LogRateLimitBurst=5`. 17 lines were stored and 383 thrown away. Why 17 and not 5? If much of the disk is free, journald multiplies the limit. And note the time: the line `Suppressed` appears only with the first message **after** the interval, not at the moment of the loss.
+
+First ask why the service writes so much. If the messages are needed, raise the limit only for this service, with `LogRateLimitBurst=` in its unit. `LogRateLimitIntervalSec=0` turns the limit off.
 
 ### Keep your place: cursors
 
@@ -615,7 +620,7 @@ Enable the **timer** and not the service. The service would otherwise also run a
 | `Mon..Fri 02:30` | Monday to Friday |
 | `*-*-01 04:00` | On the first of each month |
 | `*:0/15` | Every 15 minutes, beginning at minute 0 |
-| `hourly`, `daily`, `weekly`, `monthly` | At the start of each. `daily` is midnight |
+| `minutely`, `hourly`, `daily`, `weekly`, `monthly` | At the start of each. `daily` is midnight |
 | `Mon *-*-* 03:00 Asia/Kathmandu` | In another time zone |
 
 Never guess. Ask:

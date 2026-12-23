@@ -18,7 +18,9 @@ the machine.
 
 After this page you can:
 
+- explain each step of the SSH protocol, from the TCP connection to the shell
 - explain what host keys and user keys each prove
+- read and write the client and the server configuration, and say which value wins
 - set up key login and a client configuration from memory
 - use a jump host and port forwarding
 - harden an SSH server without locking yourself out
@@ -53,80 +55,343 @@ The private key never leaves the client. The server only sees a signature.
 
 ## In depth
 
-### Files
+### What SSH solves, in plain words
 
-| File | Side | Purpose |
+You want to give orders to a computer far away, over a network that you do not trust. Three things can go wrong:
+
+1. Someone **listens** and reads your password.
+2. Someone **pretends** to be your server, and you type your secrets into a false one.
+3. Someone **pretends to be you**, and gets into your server.
+
+SSH is like a phone call with a scrambler and two identity checks. First both phones agree on a secret code, so nobody else understands the call. Then the server shows its identity card. Then you show yours.
+Only after that does the conversation begin.
+
+### Two words you need: key pair and signature
+
+A **key pair** is two long numbers that belong together. One is **private** and stays with you. The other is **public**, and everybody may have it.
+
+A **signature** is a number that only the private key can produce for a certain message. Everybody with the public key can check it. Think of a seal ring: only you can press the seal, and everybody can compare it with the picture of the seal.
+
+So the server can ask "prove that you own this key", and you can prove it **without ever sending the private key**.
+
+SSH uses two different key pairs. Many people mix them up:
+
+| | Host key | User key |
 | --- | --- | --- |
-| `~/.ssh/id_ed25519` | Client | Your private key. Mode 600 |
-| `~/.ssh/id_ed25519.pub` | Client | Your public key. Safe to share |
-| `~/.ssh/known_hosts` | Client | Host keys you have accepted |
-| `~/.ssh/config` | Client | Settings for each host |
-| `~/.ssh/authorized_keys` | Server | Public keys that may log in as this user |
-| `/etc/ssh/ssh_host_*_key` | Server | The server's identity |
-| `/etc/ssh/sshd_config`, `sshd_config.d/*.conf` | Server | Server settings |
+| Belongs to | The server | You |
+| Proves | "I am the real server" | "I am mia" |
+| Private part | `/etc/ssh/ssh_host_ed25519_key` on the server | `~/.ssh/id_ed25519` on your laptop |
+| The other side remembers it in | `~/.ssh/known_hosts` on your laptop | `~/.ssh/authorized_keys` on the server |
 
-### Keys
+### The protocol, step by step
+
+This is what happens between Enter and the prompt. We show the lines that `ssh -v` prints. `-v` means "tell me what you do". `-vv` and `-vvv` tell more.
+
+**Step 1: TCP connection.** The client opens a normal connection to port 22.
+
+```text
+debug1: Connecting to 127.0.0.1 [127.0.0.1] port 22.
+debug1: Connection established.
+```
+
+If it stops here, the problem is the network, a firewall, or a server that is not running. It has nothing to do with keys.
+
+**Step 2: Versions.** Both sides send one line of plain text. You can see it without SSH:
+
+```console
+$ nc 127.0.0.1 22
+SSH-2.0-OpenSSH_10.2p1 Ubuntu-2ubuntu3.8
+```
+
+`2.0` is the version of the protocol. Version 1 is unsafe, and nobody uses it now. The rest is the program.
+
+**Step 3: Agree on methods.** Each side sends a list of the methods that it knows, best first. This message is called `KEXINIT`. For each kind, they take the first entry of the client's list that the server also has:
+
+```text
+debug1: kex: algorithm: mlkem768x25519-sha256
+debug1: kex: host key algorithm: ssh-ed25519
+debug1: kex: server->client cipher: chacha20-poly1305@openssh.com MAC: <implicit> compression: none
+debug1: kex: client->server cipher: chacha20-poly1305@openssh.com MAC: <implicit> compression: none
+```
+
+| Kind | Used for | Here |
+| --- | --- | --- |
+| Key exchange (`kex`) | Agreeing on the secret | `mlkem768x25519-sha256`. It combines a classic method with one that should also resist quantum computers |
+| Host key algorithm | The server's signature | `ssh-ed25519` |
+| Cipher | Encrypting the data | `chacha20-poly1305` |
+| MAC | Detecting changed data | `<implicit>`: this cipher already does it |
+| Compression | Making data smaller | `none` |
+
+If there is no common method, you see `no matching key exchange method found`. This happens with very old switches and servers.
+
+**Step 4: Key exchange.** Now both sides need the same secret number, but everybody can listen. The trick is called **Diffie-Hellman**. In plain words, with paint:
+
+1. Both agree openly on a common colour, for example yellow.
+2. Each side adds a secret colour of its own and sends the **mixture**.
+3. Each side adds its own secret colour to the mixture that it received.
+4. Both now have the same final colour: yellow plus both secrets. A listener saw only the mixtures and cannot separate them again.
+
+SSH does this with numbers. The result is the **shared secret**, and the keys for encryption are made from it. The secret is new for each connection. So if someone steals the server's host key next year, they still cannot
+read a connection that they recorded today. This property is called **forward secrecy**.
+
+**Step 5: The server proves its identity.** Together with its mixture, the server sends its public host key and a signature over everything exchanged so far.
+
+```text
+debug1: Server host key: ssh-ed25519 SHA256:ObnZP79P7swznxwQ4p2yTShmRoahMPB4IXpmKlJHt9s
+```
+
+The client checks two things. Is the signature right? Then the other side really owns this key. And is this the key that `known_hosts` has for this server? Then it is the right server.
+Because the signature covers the key exchange, nobody can sit in the middle and make two separate exchanges.
+
+**Step 6: Encryption starts.** Both sides send `NEWKEYS`. From now on everything is encrypted. After a certain amount of data, they repeat the exchange and get new keys.
+
+```text
+debug1: SSH2_MSG_NEWKEYS sent
+debug1: SSH2_MSG_NEWKEYS received
+```
+
+Your user name and your password are sent **after** this point. So nobody on the network sees them.
+
+**Step 7: You prove who you are.** The client asks which methods are allowed, and then tries them:
+
+```text
+debug1: Authentications that can continue: publickey
+debug1: Offering public key: t/k ED25519 SHA256:Dzl8ybqC9vxwdHkFBhSOS2YfYnL81EEv9Xg0OaXiZPc explicit
+debug1: Server accepts key: t/k ED25519 SHA256:Dzl8ybqC9vxwdHkFBhSOS2YfYnL81EEv9Xg0OaXiZPc explicit
+Authenticated to 127.0.0.1 ([127.0.0.1]:22) using "publickey".
+```
+
+1. `Authentications that can continue`: the methods that this server allows. Here only keys, no passwords.
+2. `Offering`: "I have this public key. Would you take it?" This is only a question.
+3. `Server accepts key`: "Yes, it is in `authorized_keys`. Now prove it."
+4. The client signs data that belongs to this connection only. The server checks the signature.
+5. `Authenticated`: done.
+
+| Method | What it is |
+| --- | --- |
+| `publickey` | A key or a certificate |
+| `password` | The password is sent through the encrypted connection |
+| `keyboard-interactive` | The server asks questions: a password, or a code from your phone |
+| `hostbased`, `gssapi-with-mic` | Trust between machines, and Kerberos in company networks |
+
+**Step 8: Channels.** One SSH connection can carry many things at the same time. Each one is a **channel**, like the lanes of a road.
+
+```text
+debug1: channel 0: new session [client-session] (inactive timeout: 0)
+debug1: Sending command: echo hello; exit 3
+hello
+debug1: client_input_channel_req: channel 0 rtype exit-status reply 0
+debug1: Exit status 3
+```
+
+A channel can be a terminal, a single command, a file transfer (SFTP) or a forwarded port. At the end, the server sends the exit code. So `ssh host 'command'; echo $?` shows the exit code of the **remote** command. 255 means that `ssh` itself failed.
+
+On the server, one process listens, and each connection gets its own:
+
+```console
+$ ps -o pid,ppid,user,cmd -C sshd,sshd-session
+    PID    PPID USER     CMD
+   1207       1 root     sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups
+   4115    1207 root     sshd-session: student [priv]
+   4173    4115 student  sshd-session: student@notty
+```
+
+The first is the listener. `[priv]` still runs as root and does only the few things that need it. The last one runs as you and handles your data. This split is called **privilege separation**: an error in the big part does not give root. `notty` means that there is no terminal, because we ran a command. `0 of 10-100 startups` counts connections that have not logged in yet.
+
+### Your keys
 
 ```bash
-ssh-keygen -t ed25519 -C "you@laptop"        # create, with a passphrase
+ssh-keygen -t ed25519 -C "mia@laptop"
+```
+
+| Part | Meaning |
+| --- | --- |
+| `-t ed25519` | The type. Short, fast and safe. Use `-t rsa -b 4096` only for old systems that do not know it. `ed25519-sk` needs a security stick such as a YubiKey |
+| `-C "mia@laptop"` | A comment, so that you recognise the key later |
+| `-f FILE` | Where to save it. The default is `~/.ssh/id_ed25519` |
+
+It then asks for a **passphrase**. This password protects the key file. If someone steals the file, they still cannot use it. `ssh-keygen -p -f FILE` changes the passphrase later.
+
+The public key is one line with three parts:
+
+```text
+ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGVw2LtHcE/ZUlvBVYHJiOUMCKruGrx4EbmJYXXmT0SM mia@laptop
+```
+
+The type, the key itself, and the comment. Its short form for comparing is the **fingerprint**:
+
+```console
+$ ssh-keygen -lf ~/.ssh/id_ed25519.pub
+256 SHA256:Dzl8ybqC9vxwdHkFBhSOS2YfYnL81EEv9Xg0OaXiZPc mia@laptop (ED25519)
+```
+
+The length in bits, the fingerprint, the comment, and the type.
+
+**Bring the public key to the server:**
+
+```bash
 ssh-copy-id -i ~/.ssh/id_ed25519.pub user@host
-ssh-keygen -lf ~/.ssh/id_ed25519.pub         # show the fingerprint
 ```
 
-`-t` is the type and `-C` a comment. Use a passphrase, and let `ssh-agent` hold the
-unlocked key: `ssh-add ~/.ssh/id_ed25519`.
+It logs in once with your password and adds the line to `~/.ssh/authorized_keys`. By hand, you add the line yourself and set the modes:
 
-An entry in `authorized_keys` can be limited:
+| Path | Mode | Why |
+| --- | --- | --- |
+| Your home directory | Not writable for others | Someone who can write there can replace `.ssh` |
+| `~/.ssh` | 700 | |
+| `~/.ssh/authorized_keys` | 600 | |
+| Private key | 600 | Otherwise the client refuses it |
 
-```text
-restrict,command="/usr/local/bin/backup",from="192.0.2.0/24" ssh-ed25519 AAAA... backup
+```console
+$ ssh -i kopen student@127.0.0.1
+@         WARNING: UNPROTECTED PRIVATE KEY FILE!          @
+Permissions 0644 for 'kopen' are too open.
+It is required that your private key files are NOT accessible by others.
+This private key will be ignored.
+Load key "kopen": bad permissions
+student@127.0.0.1: Permission denied (publickey).
 ```
 
-`restrict` turns off forwarding and terminals. `command` is the only thing that
-this key can run.
+### The agent: type the passphrase once
 
-### Host keys and the warning
+The **agent** is a small program on your laptop that holds your unlocked keys in memory. `ssh` asks it to sign. It never gives a key away.
 
-On the first connection you see a fingerprint. Compare it with one you got another
-way, such as the console, where `ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub`
-prints it.
+```console
+$ eval "$(ssh-agent -s)"
+Agent pid 3984
+$ ssh-add ~/.ssh/id_ed25519
+Identity added: /home/mia/.ssh/id_ed25519 (mia@laptop)
+$ ssh-add -l
+256 SHA256:Dzl8ybqC9vxwdHkFBhSOS2YfYnL81EEv9Xg0OaXiZPc mia@laptop (ED25519)
+```
 
-If the key changes later, SSH refuses with "REMOTE HOST IDENTIFICATION HAS
-CHANGED". The server was reinstalled, the address was reused, or someone is in the
-middle. Find out which before you run `ssh-keygen -R HOST` to forget the old key.
+| Command | Effect |
+| --- | --- |
+| `eval "$(ssh-agent -s)"` | Start an agent. It prints two variables, and `eval` sets them in your shell: `SSH_AUTH_SOCK` (the socket) and `SSH_AGENT_PID`. A desktop usually did this already |
+| `ssh-add FILE` | Add a key |
+| `ssh-add -t 1h FILE` | Add it, and forget it after one hour |
+| `ssh-add -c FILE` | Ask me each time the key is used |
+| `ssh-add -l` | List the keys |
+| `ssh-add -d FILE`, `ssh-add -D` | Remove one, remove all |
 
-### Client configuration
+**Agent forwarding** (`ssh -A`) lets the server use the agent on your laptop, so that you can go on from there to a third machine. The danger: while you are connected, **root on that server can use your keys too**. Use a jump host instead (see below).
+
+### Is it the right server? known_hosts
+
+At the first connection, SSH cannot know the server. It asks:
+
+```console
+$ ssh student@127.0.0.3
+The authenticity of host '127.0.0.3 (127.0.0.3)' can't be established.
+ED25519 key fingerprint is: SHA256:ObnZP79P7swznxwQ4p2yTShmRoahMPB4IXpmKlJHt9s
+This key is not known by any other names.
+Are you sure you want to continue connecting (yes/no/[fingerprint])?
+```
+
+Most people type `yes` without looking. Do it properly: get the fingerprint another way, for example from the console of the machine:
+
+```bash
+sudo ssh-keygen -lf /etc/ssh/ssh_host_ed25519_key.pub
+```
+
+Compare, or paste the correct fingerprint in place of `yes`. Then `ssh` compares for you.
+
+The key is saved in `~/.ssh/known_hosts`. On Ubuntu the host names are hashed:
 
 ```text
+|1|25FP1ZCJoAs1mnrqwjAC725wSUY=|KUD5/DQOUbpD38xOpMD/Kb++PsU= ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA...
+```
+
+`|1|` means "hashed", then come a random value and the hash of the name, and then the key. A thief of this file does not see which servers you use. To find or remove an entry, use the tool:
+
+```bash
+ssh-keygen -F HOST       # find
+ssh-keygen -R HOST       # remove
+```
+
+**If the key changed later**, SSH refuses with `REMOTE HOST IDENTIFICATION HAS CHANGED!` and `Host key verification failed.` There are three possible reasons:
+
+1. The server was installed again.
+2. Another machine now has this address.
+3. Someone is in the middle and catches your connection.
+
+Find out which one it is **before** you run `ssh-keygen -R`.
+
+For many servers, `ssh-keyscan HOST` prints the host keys, and you can put them into `/etc/ssh/ssh_known_hosts` for all users. But `ssh-keyscan` does not check anything. Compare the fingerprints first, or use certificates.
+
+### The client configuration
+
+Without a configuration, you type `ssh -i ~/.ssh/work -p 2222 -J bastion.example.com deploy@10.0.5.7`. With one, you type `ssh app-1`.
+
+`ssh` takes each setting from the first of these places that has it:
+
+1. Options on the command line, also in the form `-o Name=value`
+2. `~/.ssh/config`
+3. `/etc/ssh/ssh_config`, with the files in `ssh_config.d`
+
+```text
+# ~/.ssh/config
 Host bastion
     HostName bastion.example.com
-    User student
-    IdentityFile ~/.ssh/id_ed25519
+    User mia
 
 Host app-*
     User deploy
     ProxyJump bastion
+    IdentityFile ~/.ssh/work
     IdentitiesOnly yes
+
+Host app-1
+    HostName 10.0.5.7
+
+Host *
+    ServerAliveInterval 30
+    AddKeysToAgent yes
 ```
 
-`ssh app-1` now goes through the bastion. For each setting the **first** match wins,
-so put special hosts above general ones. `ssh -G app-1` prints the result.
+1. `Host` begins a block. It holds for the names **that you type**, and `*` stands for any text.
+2. `ssh app-1` matches three blocks: `app-*`, `app-1` and `*`. All of them apply.
+3. If two blocks set the same thing, **the first one wins**. So write special blocks first and `Host *` last. This is the opposite of what most people expect.
 
-`ProxyJump` is safer than agent forwarding (`-A`). With `-A`, root on the jump host
-can use your keys while you are connected.
-
-### Port forwarding
-
-| Option | Effect |
+| Setting | Meaning |
 | --- | --- |
-| `-L 9000:db:5432 host` | Port 9000 here leads to `db:5432` as seen from `host` |
-| `-R 8080:localhost:3000 host` | Port 8080 on `host` leads to port 3000 here |
-| `-D 1080 host` | A SOCKS proxy through `host` |
+| `HostName` | The real name or address |
+| `User`, `Port` | |
+| `IdentityFile` | Which private key |
+| `IdentitiesOnly yes` | Offer only this key, and not all keys of the agent |
+| `ProxyJump` | Go through this host |
+| `ForwardAgent` | Agent forwarding. Leave it at `no` |
+| `LocalForward 5432 db:5432` | The same as `-L`, see below. Also `RemoteForward` and `DynamicForward` |
+| `ServerAliveInterval 30` | Send a small sign of life after 30 quiet seconds. This helps when a firewall ends quiet connections |
+| `ServerAliveCountMax 3` | Give up after this many without an answer |
+| `ConnectTimeout 5` | Seconds to wait for the connection |
+| `StrictHostKeyChecking` | `ask`: ask for new hosts (default). `accept-new`: save new keys without a question, and refuse changed ones. `yes`: only known hosts. `no`: no protection |
+| `UserKnownHostsFile` | Another file for the host keys |
+| `BatchMode yes` | Never ask anything. For scripts, so that they do not hang |
+| `RequestTTY` | Whether you get a terminal. The same as `-t` and `-T` |
+| `SendEnv`, `SetEnv` | Send variables. The server must allow them |
+| `ControlMaster`, `ControlPath`, `ControlPersist` | Reuse one connection, see below |
+| `LogLevel` | `VERBOSE`, `DEBUG`: like `-v` |
+| `Include FILE` | Read another file |
 
-Add `-N` for no remote command and `-f` for the background. Forwarded ports listen
-on localhost unless you ask for more.
+Which settings are really used for a host? Ask. Nothing is connected:
 
-### Server settings that matter
+```bash
+ssh -G app-1 | grep -E '^(user|hostname|port|identityfile|proxyjump) '
+```
+
+### The server configuration
+
+The server reads `/etc/ssh/sshd_config`. On Ubuntu its first active line is `Include /etc/ssh/sshd_config.d/*.conf`. Here, too, **the first value wins**. So your own files win over the main file, and among your files the one with the lowest name wins.
+
+A cloud image already contains one, and many people are surprised by it:
+
+```console
+$ sudo cat /etc/ssh/sshd_config.d/60-cloudimg-settings.conf
+PasswordAuthentication no
+```
+
+A file `99-mine.conf` with `PasswordAuthentication yes` therefore has no effect. Name yours `10-mine.conf`.
 
 ```text
 # /etc/ssh/sshd_config.d/10-hardening.conf
@@ -135,59 +400,223 @@ PasswordAuthentication no
 KbdInteractiveAuthentication no
 AllowGroups ssh-users
 MaxAuthTries 3
+X11Forwarding no
 ```
 
-In `sshd_config` the first value found wins too. Ubuntu includes `sshd_config.d` at
-the top of the file, so a drop-in beats the main file, and among drop-ins the lowest
-name wins. A cloud image can already contain a file there, so check the final
-result:
+**Who may log in, and how:**
+
+| Setting | Default on Ubuntu | Meaning |
+| --- | --- | --- |
+| `PermitRootLogin` | `prohibit-password` | Root may log in with a key only. `no` is better: log in as yourself and use `sudo` |
+| `PasswordAuthentication` | `yes`, but `no` in cloud images | Switch it off when all users have keys |
+| `KbdInteractiveAuthentication` | `no` | The second way to ask for a password. Needed for codes from a phone |
+| `PubkeyAuthentication` | `yes` | |
+| `AuthenticationMethods` | `any` | Ask for several: `publickey,keyboard-interactive` needs a key **and** a code |
+| `AllowUsers`, `AllowGroups` | Everybody | Only these. Then nobody else can log in |
+| `DenyUsers`, `DenyGroups` | Nobody | They are checked first |
+| `AuthorizedKeysFile` | `.ssh/authorized_keys` | Where the keys are |
+| `TrustedUserCAKeys`, `RevokedKeys` | None | For certificates, see below |
+| `StrictModes` | `yes` | Refuse key files that others could change |
+| `UsePAM` | `yes` | Use PAM, the login system of Linux, for accounts and sessions |
+
+**Limits against attackers and dead connections:**
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `MaxAuthTries` | 6 | Failed tries for one connection. Each offered key counts |
+| `LoginGraceTime` | 120 | Seconds until the login must be complete |
+| `MaxStartups` | `10:30:100` | Connections that are not logged in yet. From 10 on, refuse 30% of new ones, rising to all at 100 |
+| `MaxSessions` | 10 | Sessions in one connection |
+| `PerSourcePenalties` | On | Addresses that fail again and again must wait. This is built in since OpenSSH 9.8 |
+| `ClientAliveInterval` | 0 | Ask a quiet client for a sign of life after so many seconds. 0 is never |
+| `ClientAliveCountMax` | 3 | End the connection after this many without an answer |
+
+**What is allowed after the login:**
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `AllowTcpForwarding` | `yes` | `-L`, `-R` and `-D` |
+| `PermitOpen` | `any` | Which targets `-L` may reach |
+| `GatewayPorts` | `no` | `-R` listens only on localhost |
+| `AllowAgentForwarding` | `yes` | |
+| `X11Forwarding` | `yes` on Ubuntu | Windows of graphical programs. Not needed on a server |
+| `DisableForwarding` | `no` | `yes` switches off all kinds of forwarding |
+| `ForceCommand` | None | Always run this command |
+| `ChrootDirectory` | None | Lock the user into a directory |
+| `AcceptEnv` | `LANG LC_* COLORTERM NO_COLOR` | Which variables the client may send |
+| `Subsystem sftp` | `sftp-server` | The program for file transfer |
+
+**The service:**
+
+| Setting | Default | Meaning |
+| --- | --- | --- |
+| `Port`, `ListenAddress` | 22, all addresses | Where it listens. See the note about `ssh.socket` |
+| `HostKey` | Three files | RSA, ECDSA and Ed25519 |
+| `Ciphers`, `MACs`, `KexAlgorithms` | Modern lists | Change them only if a rule forces you. `-NAME` removes one, `+NAME` adds one |
+| `LogLevel` | `INFO` | `VERBOSE` also logs the fingerprints of refused keys |
+| `UseDNS` | `no` | Look up the name of the client. Can make the login slow |
+| `Banner` | None | A text before the login |
+
+**`Match` blocks** change settings for some connections. Everything after `Match` belongs to it, up to the next `Match` or the end of the file. So put them last:
+
+```text
+Match User backup Address 192.0.2.0/24
+    PermitTTY no
+    ForceCommand /usr/local/bin/backup
+```
+
+**Check and apply:**
 
 ```bash
-sudo sshd -t                     # syntax check, silent when correct
-sudo sshd -T | grep -iE 'permitroot|passwordauth|allowgroups'
+sudo sshd -t                                                   # errors? No output means correct
+sudo sshd -T | grep -iE 'permitroot|passwordauth|allowgroups'  # the settings in use
+sudo sshd -T -C user=backup,host=x,addr=192.0.2.7              # the same, with the Match blocks for this client
+sudo systemctl reload ssh
 ```
 
-On Ubuntu the service may be started by `ssh.socket`. Then a changed `Port` also
-needs `sudo systemctl daemon-reload` and `sudo systemctl restart ssh.socket`.
+**The safe order for each change:**
 
-**Safe order for any change:** keep a session open, run `sshd -t`, reload, test a new
-login in a second terminal, and only then close the first. A reload does not end
-existing sessions.
+1. Keep your session open. A reload does not end it.
+2. `sudo sshd -t`.
+3. Reload.
+4. Test a **new** login in a second terminal.
+5. Only then close the first.
+
+**Changing the port on Ubuntu.** Here systemd opens the port in `ssh.socket`, and `sshd` gets it from there:
+
+```console
+$ systemctl status ssh.socket
+     Active: active (running) since Wed 2026-12-23 02:02:05 UTC; 15min ago
+   Triggers: ● ssh.service
+     Listen: 0.0.0.0:22 (Stream)
+             [::]:22 (Stream)
+```
+
+systemd creates these `Listen` lines from `Port` in `sshd_config`. After a change you need `sudo systemctl daemon-reload` and `sudo systemctl restart ssh.socket`. A reload of `ssh` alone is not enough. Remember the firewall, and SELinux on Red Hat.
+
+### Limit a single key
+
+In `authorized_keys`, options can stand in front of a key:
+
+```text
+restrict,command="/usr/local/bin/backup",from="192.0.2.0/24" ssh-ed25519 AAAA... backup
+```
+
+| Option | Effect |
+| --- | --- |
+| `restrict` | Switch off everything extra: terminal and all kinds of forwarding |
+| `command="..."` | Run only this, whatever the client asks for |
+| `from="..."` | Accept the key only from these addresses |
+| `expiry-time="20270101"` | The key ends on this date |
+| `pty`, `port-forwarding` | After `restrict`: allow this one again |
+
+What the client wanted is in the variable `SSH_ORIGINAL_COMMAND`. Here is a key with `command="echo you asked for: $SSH_ORIGINAL_COMMAND"`:
+
+```console
+$ ssh -i b student@127.0.0.1 rm -rf something
+you asked for: rm -rf something
+```
+
+Nothing was deleted. The command of the client was only text.
+
+### Jump hosts
+
+Most servers have no public address. You reach them through one machine, the **bastion** or jump host.
+
+```bash
+ssh -J mia@bastion.example.com deploy@10.0.5.7
+```
+
+1. Your laptop connects to the bastion.
+2. The bastion opens a plain TCP connection to `10.0.5.7`, port 22.
+3. Through this pipe, your laptop makes a **second, complete SSH connection** to the target.
+
+The bastion sees only encrypted data, and your key stays on the laptop. That is why it is safer than `ssh -A`. Several hosts are possible: `-J first,second`.
+
+### Port forwarding
+
+A forwarded port is a tunnel. You put something in at one end, and it comes out at the other.
+
+**`-L`, local: reach something over there.** A database listens only inside the company network:
+
+```bash
+ssh -N -L 9000:db.internal:5432 bastion
+```
+
+| Part | Meaning |
+| --- | --- |
+| `-L` | The entrance is on **my** side |
+| `9000` | Port on my laptop |
+| `db.internal:5432` | The target, **as the bastion sees it**. So `localhost` here would mean the bastion itself |
+| `-N` | No remote command, only the tunnel |
+
+Now `psql -h localhost -p 9000` talks to the database.
+
+**`-R`, remote: let them reach something here.** `ssh -N -R 8080:localhost:3000 host` opens port 8080 **on the server**, and it leads to port 3000 on your laptop. It listens only on the server's localhost, unless `GatewayPorts` allows more.
+
+**`-D`, dynamic.** `ssh -N -D 1080 host` starts a SOCKS proxy on your laptop. A browser that uses it reaches everything that `host` can reach.
+
+`-f` sends `ssh` to the background after the login. `-o ExitOnForwardFailure=yes` ends it if the port is already in use. Without it, you get a connection with no tunnel.
+
+Forwarding goes around firewalls. This is useful for you, and also for attackers. So switch it off on servers that do not need it.
 
 ### Copying files
 
-`scp file host:/path/` and `rsync -av dir/ host:/path/` both use SSH. `rsync` sends
-only differences. A trailing `/` on the source copies the contents and not the
-directory itself.
+| Tool | Good for |
+| --- | --- |
+| `scp file host:/path/` | One file, quickly. `-r` for directories, `-P` (capital letter) for the port |
+| `sftp host` | Looking around and copying: `ls`, `cd`, `get`, `put`, `bye` |
+| `rsync -av dir/ host:/path/` | Many files. It sends only differences and can continue later |
 
-### Slow logins, too many keys
-
-- **"Too many authentication failures".** The agent offers all its keys, one after the other. The server counts each as a try and stops at `MaxAuthTries`. Tell the client to use only one: `IdentitiesOnly yes` together with `IdentityFile`.
-- **The login takes 20 seconds.** `ssh -vvv host` prints each step, and you see where it waits. Usual causes are a slow name lookup on the server, a slow PAM module (PAM is the part of Linux that checks logins), or a slow profile script.
-- **Settings for one user.** `sudo sshd -T` prints the settings in use. With `-C user=NAME,host=HOST,addr=ADDR`, it also applies the `Match` blocks for that connection.
+For `rsync`: `-a` keeps modes, times and links, `-v` prints names, `-n` only shows what it would do, and `--delete` removes files at the target that no longer exist here. **The slash matters:** `dir/` copies the contents, and `dir` copies the directory itself. Always try `--delete` with `-n` first.
 
 ### Certificates for many people and servers
 
-With plain keys, 30 people and 300 servers mean 9000 entries, and each must be removed when somebody
-leaves. An SSH **certificate** solves this:
+With plain keys, 30 people and 300 servers mean 9000 entries, and each must be removed when somebody leaves. It is like giving everybody a copy of 300 keys.
 
-1. You create one extra key pair, the certificate authority (CA).
-2. The CA signs a person's public key, with the allowed user name and an expiry time.
-3. Each server trusts the CA with one line, `TrustedUserCAKeys`, and needs no list of people.
+A **certificate** is like a visitor badge with an end time, signed by the reception. The doors do not know the visitors. They only know the signature of the reception:
 
-```bash
-ssh-keygen -t ed25519 -f ca                               # the CA
-ssh-keygen -s ca -I mia -n deploy -V +8h id_ed25519.pub   # sign for 8 hours
-ssh-keygen -L -f id_ed25519-cert.pub                      # show the certificate
+1. You create one more key pair, the **certificate authority** (CA).
+2. The CA signs a person's public key, with the allowed user name and an end time.
+3. Each server trusts the CA with one line: `TrustedUserCAKeys /etc/ssh/ca.pub`.
+
+```console
+$ ssh-keygen -t ed25519 -f ca
+$ ssh-keygen -s ca -I mia -n student -V +8h k.pub
+Signed user key k-cert.pub: id "mia" serial 0 for student valid from 2026-12-23T02:17:00 to 2026-12-23T10:18:06
+$ ssh-keygen -L -f k-cert.pub
+        Type: ssh-ed25519-cert-v01@openssh.com user certificate
+        Public key: ED25519-CERT SHA256:Dzl8ybqC9vxwdHkFBhSOS2YfYnL81EEv9Xg0OaXiZPc
+        Signing CA: ED25519 SHA256:DRukm0twn7O7NtPgHv1uO/wO39g9Aicq60HailnRQLU (using ssh-ed25519)
+        Key ID: "mia"
+        Serial: 0
+        Valid: from 2026-12-23T02:17:00 to 2026-12-23T10:18:06
+        Principals:
+                student
+        Critical Options: (none)
+        Extensions:
+                permit-X11-forwarding
+                permit-agent-forwarding
+                permit-port-forwarding
+                permit-pty
+                permit-user-rc
 ```
 
-`-I` is a name for the logs, `-n` the user name on the server, and `-V` how long it is valid. After 8
-hours the access ends by itself. To block one earlier, list it in a file and point the server to it
-with `RevokedKeys`.
+| Option or line | Meaning |
+| --- | --- |
+| `-s ca` | Sign with this CA key |
+| `-I mia`, `Key ID` | A name for the server's log, so you know who logged in |
+| `-n student`, `Principals` | The user names on the server that this certificate is good for |
+| `-V +8h`, `Valid` | From when until when. It ends by itself |
+| `Serial` | A number (`-z`), for blocking a single certificate |
+| `Critical Options` | Limits such as `force-command` or `source-address` |
+| `Extensions` | What is allowed after the login |
+
+To block a certificate earlier, write it into a file and name that file in `RevokedKeys`. Servers can have certificates too (`ssh-keygen -h`). Then the question about the unknown fingerprint disappears.
 
 ### One connection for many commands
 
-Each `ssh` needs a new login. With **multiplexing**, the first connection stays open, and the others use it:
+Steps 3 to 7 cost time at each login. With **multiplexing**, the first connection stays open, and the next ones are only new channels in it:
 
 ```text
 Host *.example.com
@@ -196,9 +625,13 @@ Host *.example.com
     ControlPersist 10m
 ```
 
-`%C` is a short unique name for each target. `ssh -O check HOST` shows if a master runs, and `ssh -O exit HOST` ends it. On our slow
-test machine, the first login took 6.8 seconds, and the second one 0.3. This makes Ansible and Git much faster. After you were added to a new group on the server, end the master first, because the old login does not
-know the group.
+| Setting | Meaning |
+| --- | --- |
+| `ControlMaster auto` | Use an open connection, or make this one the first |
+| `ControlPath` | The socket file for it. `%C` is a short unique name for each target |
+| `ControlPersist 10m` | Keep it open for 10 minutes after the last use |
+
+On our slow test machine, the first login took 6.8 seconds and the second 0.3. Ansible and Git become much faster. `ssh -O check HOST` shows if a connection is open, and `ssh -O exit HOST` closes it. Close it after you were added to a group on the server, because the old login does not know the new group.
 
 ### Users who may only copy files
 
@@ -215,39 +648,88 @@ Match Group sftp-only
 
 1. `Match Group` applies the lines below only to this group.
 2. `ChrootDirectory` locks the user into this directory. `%u` is the user name.
-3. `ForceCommand` starts only the file transfer, whatever the client asks for.
+3. `ForceCommand internal-sftp` starts only the file transfer, whatever the client asks for. It is a part of sshd, so the locked directory needs no programs.
 
 The directory `/srv/sftp/NAME` and all directories above it must belong to root, and nobody else may write there. Otherwise, the
 login ends at once, and the log says `bad ownership or modes for chroot directory`. Create a directory below it, for example
 `upload`, that belongs to the user.
 
+### A session that hangs
+
+If the network breaks, the terminal freezes. `ssh` itself listens for keys that follow Enter and `~`:
+
+| Keys | Effect |
+| --- | --- |
+| Enter `~` `.` | End the connection now |
+| Enter `~` `#` | List forwarded ports |
+| Enter `~` `?` | Help |
+
+### Read the error message
+
+| Message | How far did it get? | Look at |
+| --- | --- | --- |
+| `Could not resolve hostname` | Before step 1 | The name, DNS, `HostName` |
+| `Connection timed out` | Step 1 | Firewall, wrong address, machine is off |
+| `Connection refused` | Step 1 | The machine answers, but nothing listens: sshd is not running, or the port is wrong |
+| `kex_exchange_identification: Connection closed` or `reset by peer` | Step 2 | `MaxStartups`, `PerSourcePenalties`, fail2ban, or not an SSH server |
+| `no matching ... method found` | Step 3 | Very old software on one side |
+| `Host key verification failed` | Step 5 | `known_hosts` |
+| `Permission denied (publickey)` | Step 7 | Key, user name, modes, access rules. The words in brackets are the methods that the server allows |
+| `Too many authentication failures` | Step 7 | The agent offered too many keys |
+| Login works, then the connection closes at once | Step 8 | The user's shell is `nologin`, `ForceCommand`, a full disk, or a chroot with wrong modes |
+
+**Too many authentication failures.** We put seven keys into the agent, and none of them was the right one:
+
+```console
+$ ssh student@127.0.0.1
+Received disconnect from 127.0.0.1 port 22:2: Too many authentication failures
+$ sudo journalctl -u ssh -n 2
+sshd-session[4012]: error: maximum authentication attempts exceeded for student from 127.0.0.1 port 48908 ssh2 [preauth]
+sshd-session[4012]: Disconnecting authenticating user student 127.0.0.1 port 48908: Too many authentication failures [preauth]
+```
+
+The server stops at `MaxAuthTries`, here 6, before it sees the right key. The cure is `IdentitiesOnly yes` together with `IdentityFile`. `[preauth]` in the log means "before the login was complete".
+
+**The login takes 20 seconds.** Run `ssh -vvv host` and look after which line it waits. Usual causes are a slow name lookup on the server, a slow PAM module, for example a company directory that does not answer, or a slow `~/.bashrc`.
+
+A good login looks like this in the server's log. Note the fingerprint: it tells you **which** key was used.
+
+```text
+sshd-session[4115]: Accepted publickey for student from 127.0.0.1 port 51676 ssh2: ED25519 SHA256:Dzl8ybqC9vxwdHkFBhSOS2YfYnL81EEv9Xg0OaXiZPc
+```
+
 ## Worked example
 
 **Problem:** `Permission denied (publickey)`.
 
-The client is told very little, on purpose. Start with what it offered:
+The client is told very little, on purpose, because it could be an attacker. Work through the steps.
 
-```bash
-ssh -v deploy@host
-```
+1. **How far did it get?** To step 7. So network, server and host key are fine.
+2. **What did the client offer?**
 
-Look for "Offering public key" and "Server accepts key". If your key is not
-offered, the client is the problem: wrong `IdentityFile`, or no key at all.
+   ```bash
+   ssh -v deploy@host 2>&1 | grep -E 'Offering|accepts|continue'
+   ```
 
-If it is offered and refused, only the server knows why:
+   - No `Offering` line: the client has no key to show. Check `IdentityFile`, and the mode of the key.
+   - `Offering`, but no `Server accepts key`: the server refuses it. Go to 3.
+   - `Server accepts key`, and then an error: the client cannot sign. Often the passphrase is wrong, or the private and public files do not belong together.
 
-```bash
-sudo journalctl -u ssh -n 20
-```
+3. **Only the server knows why.** On the server, through another way in:
 
-Typical reasons there:
+   ```bash
+   sudo journalctl -u ssh -n 20
+   ```
 
-| Log text | Cause |
-| --- | --- |
-| `bad ownership or modes for directory /home/deploy` | Someone else could write to the home directory, so the key file is not trusted |
-| `not allowed because not listed in AllowUsers` | A server access rule |
-| `Invalid user` | No such account |
-| Nothing about the key | It is not in `authorized_keys`, or that is another user's file |
+   | Log text | Cause |
+   | --- | --- |
+   | `bad ownership or modes for directory /home/deploy` | Someone else could write to the home directory |
+   | `not allowed because not listed in AllowUsers` | A rule in the server configuration |
+   | `Invalid user` | No such account. A spelling mistake? |
+   | Nothing about the key | It is not in `authorized_keys`, or that file belongs to another user |
+
+4. **Compare the key itself.** `ssh-keygen -lf` on the client's `.pub` file and `sudo ssh-keygen -lf /home/deploy/.ssh/authorized_keys` on the server print fingerprints. One of the lines on the server must be the same.
+5. **Compare the settings in use:** `sudo sshd -T -C user=deploy,host=x,addr=CLIENT-IP | grep -iE 'allow|pubkey|authorizedkeysfile'`.
 
 ## Demo lab
 
@@ -257,7 +739,7 @@ A second SSH server on port 2200 is used, so you cannot lock yourself out.
 
 1. `sudo ./setup.sh`.
 2. `ssh -i ~/.ssh/lab_ed25519 -p 2200 deploy@127.0.0.1 'whoami; hostname'`. Expected: `deploy` and your host name.
-3. Repeat with `-v`. Find the offered key and the line that begins with "Authenticated to".
+3. Repeat with `-v`. Find one line for each of the steps 1 to 8 above: the connection, the remote version, the chosen `kex` methods, the server host key, `NEWKEYS`, the offered key, the line that begins with "Authenticated to", and the exit status.
 4. Forward a port, then check it:
 
    ```console
@@ -267,7 +749,8 @@ A second SSH server on port 2200 is used, so you cannot lock yourself out.
 
    Expected: a listener on `127.0.0.1:9000`. Stop it with `pkill -f 9000:127`.
 5. Write a `Host lab` block in `~/.ssh/config`, and log in with `ssh lab`.
-6. `sudo ./teardown.sh`, and remove your `Host lab` block.
+6. See which value wins: `ssh -G lab | grep -E '^(user|port|hostname) '`. Then add `Host *` with `User nobody` **above** your block and run it again. Expected: `user nobody`, because the first value wins. Move it below, and `user deploy` is back.
+7. `sudo ./teardown.sh`, and remove your `Host lab` block.
 
 ## Exercises
 
@@ -337,12 +820,11 @@ again is at the end of `setup.sh`.
 Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
 
 ```quiz
-? Which file on the server lists the keys that may log in as a user?
-- `~/.ssh/known_hosts`
-+ `~/.ssh/authorized_keys`
-- `~/.ssh/id_ed25519`
-- `/etc/ssh/ssh_config`
-! It is in the home directory of the user on the server.
+? In which order do these happen?
+- You log in, encryption starts, the server shows its key
++ The server shows its key, encryption starts, you log in
+- Encryption starts, you log in, the server shows its key
+! So your password never travels unencrypted, and never goes to an unknown server.
 
 ? Is your private key sent to the server when you log in?
 - Yes, encrypted
@@ -382,11 +864,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - In `known_hosts`
 ! `sudo journalctl -u ssh`. The client only learns "Permission denied".
 
-? What does `ssh-keygen -R host` do?
-- Creates a new key for the host
-- Deletes your key on the host
-+ Removes the host's key from `known_hosts`
-! Use it when a server was really rebuilt.
+? `sshd_config.d/10-a.conf` says `PasswordAuthentication no`, and `99-b.conf` says `yes`. What applies?
++ `no`, because the first value wins
+- `yes`, because the last value wins
+- The server does not start
+! `sudo sshd -T` shows the result.
 
 ? Which key type is a good default today? Type its name.
 ~ ed25519
@@ -409,23 +891,27 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *What happens during an SSH login?* Strong answer: key exchange, host key check, encryption, user authentication, session.
-2. *How do you harden sshd without locking yourself out?* Strong answer: open session, syntax check, effective configuration, second login, console as a fallback.
-3. *Explain agent forwarding and its risk.* Strong answer: the socket on the remote host, root can use it, ProxyJump instead.
-4. *Your key is refused. Go.* Strong answer: client `-v`, server log, permissions, access lists, right user.
-5. *Keys or certificates?* Strong answer: distribution, expiry, revocation, audit.
+1. *What happens during an SSH login?* Strong answer: versions and methods, key exchange, host key check, encryption, user authentication, channels. ([The protocol, step by step](#the-protocol-step-by-step))
+2. *How do you harden sshd without locking yourself out?* Strong answer: open session, syntax check, effective configuration, second login, console as a fallback. ([The server configuration](#the-server-configuration))
+3. *Explain agent forwarding and its risk.* Strong answer: the socket on the remote host, root can use it, ProxyJump instead. ([The agent](#the-agent-type-the-passphrase-once), [Jump hosts](#jump-hosts))
+4. *Your key is refused. Go.* Strong answer: client `-v`, server log, permissions, access lists, right user. ([Worked example](#worked-example))
+5. *Keys or certificates?* Strong answer: distribution, expiry, revocation, audit. ([Certificates](#certificates-for-many-people-and-servers))
 
 ## Cheat sheet
 
 | Task | Command |
 | --- | --- |
 | Debug the client | `ssh -v HOST` |
+| The three levels of detail | `ssh -v`, `-vv`, `-vvv` |
 | Final client settings | `ssh -G HOST` |
 | Final server settings | `sudo sshd -T` |
 | Check, then apply | `sudo sshd -t && sudo systemctl reload ssh` |
+| Settings for one client, with `Match` | `sudo sshd -T -C user=U,host=H,addr=IP` |
 | Fingerprint of a key | `ssh-keygen -lf FILE` |
 | Through a jump host | `ssh -J bastion user@target` |
 | Forward a port | `ssh -N -L 9000:target:80 host` |
+| Forget an old host key | `ssh-keygen -R HOST` |
+| End a frozen session | Enter, then `~.` |
 | Keys in the agent | `ssh-add -l` |
 
 Modes: `~/.ssh` 700, private key 600, `authorized_keys` 600, home not writable by others.
@@ -433,5 +919,6 @@ Modes: `~/.ssh` 700, private key 600, `authorized_keys` 600, home not writable b
 ## Primary sources
 
 - [`ssh(1)`](https://man.openbsd.org/ssh), [`ssh_config(5)`](https://man.openbsd.org/ssh_config), [`sshd_config(5)`](https://man.openbsd.org/sshd_config), [`sshd(8)`](https://man.openbsd.org/sshd): includes the `authorized_keys` format
+- [RFC 4251: SSH architecture](https://www.rfc-editor.org/rfc/rfc4251), [RFC 4254: channels](https://www.rfc-editor.org/rfc/rfc4254)
 - [RFC 4252: SSH authentication protocol](https://www.rfc-editor.org/rfc/rfc4252), [RFC 4253: transport layer](https://www.rfc-editor.org/rfc/rfc4253)
 - [Ubuntu Server documentation: OpenSSH](https://documentation.ubuntu.com/server/how-to/security/openssh-server/)
