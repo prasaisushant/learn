@@ -121,7 +121,7 @@ The commands you need every day:
 | `rm -r dir` | Deletes a directory and everything in it. **There is no undo** |
 | `less file` | Shows a file page by page. `/word` searches, `q` quits |
 | `head -n 5 file` | First 5 lines |
-| `tail -n 5 file` | Last 5 lines. `tail -f file` keeps showing new lines |
+| `tail -n 5 file` | Last 5 lines. `tail -f file` keeps showing new lines. For log files, use `tail -F` ([why](/linux/08-logs/#tail--f-or-tail--f-the-log-was-rotated)) |
 | `cat file` | Shows a whole short file. `cat a b` shows two files, one after the other |
 | `mkdir dir` | Creates a directory. `-p` also creates the ones above it, and does not complain if it exists |
 | `touch file` | Creates an empty file |
@@ -621,6 +621,35 @@ database2 is down
 1. `read` takes one line, and puts the first word into `name`, the second into `ip`, and the rest into `state`.
 2. It returns 0 as long as there is a line, so the loop goes on.
 3. `< t` gives the file to the whole loop. `-r` leaves `\` alone. Always use it.
+
+**The trap: a counter that is lost after a pipe.** We want to count the lines of a file. `seq 5` prints the numbers 1 to 5, one per line:
+
+```console
+$ seq 5 > five
+$ n=0
+$ cat five | while read -r line; do n=$((n+1)); done
+$ echo $n
+0
+```
+
+The loop ran five times, but `n` is still 0. Why?
+
+1. The shell starts **every part of a pipe as a separate process**, a **subshell**. In plain words: it makes a copy of itself, and the copy does the loop.
+2. The copy has its own `n`. It counts to 5.
+3. When the loop ends, the copy ends too, and its `n` is gone. Your shell still has the old one.
+
+So do not put the loop behind a pipe. Give it the data with `<`. Then it runs in your own shell:
+
+```console
+$ n=0; while read -r line; do n=$((n+1)); done < five; echo $n
+5
+$ n=0; while read -r line; do n=$((n+1)); done < <(cat five); echo $n
+5
+```
+
+The first form reads a file. The second form reads the output of a command: `<(COMMAND)` runs the command and gives you something that can be read like a file. This is called **process substitution**. The space between the two `<` is needed. It works in Bash, not in `sh`.
+
+The same trap exists for `cd` and for every variable that you set behind a pipe: `echo mia | read -r name` leaves `name` empty.
 
 #### Your first script
 

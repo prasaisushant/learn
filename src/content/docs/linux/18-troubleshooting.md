@@ -141,6 +141,16 @@ Each path starts with the report, and every question divides the causes. Follow 
 4. On the server: `curl http://127.0.0.1/`. If this works, the fault is between the client and the server: firewall, security group, load balancer.
 5. **502 or 504** come from the proxy: the application **behind** it is away or too slow. **500** comes from the application: read its log. **403**: permissions. **404**: the wrong path, or the wrong **virtual host** (one web server can have several websites, and it chooses by the name in the request).
 
+**502, and the application runs.** A proxy such as nginx often talks to the application over a [Unix socket](/linux/11-networking/#listening-sockets-ss), which is a file. The number at the end of its error line tells you which of three faults it is:
+
+| Error in the log of nginx | What it means | What to check |
+| --- | --- | --- |
+| `(2: No such file or directory)` | The file is not there | Does the application run? Do both use the same path? Is the directory in `/run` missing after a reboot? |
+| `(13: Permission denied)` | The file is there, but nginx may not use it | To connect, you need the right to **write** to the socket, and `x` on every directory above it: `namei -l /run/app/app.sock`. The user of nginx is often `www-data`. Then SELinux |
+| `(111: Connection refused)` | The file is there, but nobody listens | The application crashed and left the file behind. `sudo ss -xlp` does not show it. Restart the application |
+
+We checked two of them with a small program whose socket has the mode `0600`: another user got `Permission denied`, and after the end of the program `ls` still showed the file, but `curl --unix-socket /tmp/app.sock http://x/` said `Connection refused`.
+
 **"A service does not start."**
 
 1. `systemctl status NAME`: the result and the exit code.
@@ -240,6 +250,28 @@ In `date`, `%F` is the date (2026-12-23), and `%T` the time (04:39:50). `%s` is 
 4. **One of several servers?** If about every third request fails, one of three machines behind the load balancer is broken. Ask each one directly.
 5. **DNS with several addresses** behaves the same way: `dig +short NAME`, and test each address with `curl --resolve NAME:443:ADDRESS https://NAME/`. This means: for this name and this port, use this address, and do not ask DNS. The name stays the same, so the certificate still fits.
 
+### Is the hardware at fault?
+
+Software is guilty nearly always. But a dying part gives very strange faults: programs crash in different places, files are damaged, or a server restarts without a reason. The kernel usually says it in `sudo dmesg -T` or `journalctl -k`:
+
+| Part | Search for | Then |
+| --- | --- | --- |
+| Memory | `EDAC`, `CE`, `UE`, `Hardware Error` | See below |
+| CPU | `mce`, `Machine check`, `thermal`, `throttled` | Too hot: fans, dust. Otherwise the maker |
+| Disk | `I/O error`, `critical medium error`, `ata... failed command`, `nvme... timeout` | `smartctl -a`, see [Storage in depth](/linux/25-storage-advanced/) |
+| Network card | `Link is Down`, `tx timeout` | Cable, port of the switch, `ethtool -S` |
+
+**Memory errors.** Servers have **ECC memory**. In plain words: each number is stored together with a check digit, so that the memory can notice a wrong bit and repair it. The part of the kernel that reports this is called **EDAC**:
+
+```text
+EDAC MC0: 1 CE memory read error on CPU_SrcID#0_Channel#1_DIMM#0
+```
+
+- **CE**, corrected error: one bit was wrong and was repaired. **No data is damaged.** One CE in a year is normal. Many from the same place mean that the module is dying.
+- **UE**, uncorrected error: too much was wrong. The data is lost. The kernel ends the program, or stops the whole machine, so that wrong data does not spread.
+
+The line names the place: memory controller 0, channel 1, module (DIMM) 0. So plan to replace exactly this module in the next days, count the errors (`ras-mc-ctl --summary` from the package `rasdaemon`), and move important services away. Computers without ECC show no message at all. There, `memtest86+` from the GRUB menu tests the memory. *(The line is an example from the documentation style of the kernel. We have no broken memory here.)*
+
 ### Errors and their first suspects
 
 | Error text | First suspects | Page |
@@ -286,6 +318,31 @@ Prevention:  Separate volume for metrics. Alert at 80% for space and inodes.
 
 Write about systems, not people. "The script had no check for an empty variable" can be
 fixed. "Sam made a mistake" cannot.
+
+### Before a change: write a plan
+
+Most outages come from changes. A pilot with 20 years of experience still reads a checklist before each start. A **change plan** is this checklist. It fits on one page:
+
+| Part | Question | Example: new version of PostgreSQL |
+| --- | --- | --- |
+| **What and why** | What changes, and what stays as it is? | Version 17 to 18 on `db1`. Nothing on `db2` |
+| **Risk** | Who notices if it goes wrong, and how bad is it? | The shop is offline. About 40 orders per hour |
+| **Test** | Where did you try exactly these steps? | On a copy of the machine, on Monday. It took 22 minutes |
+| **Steps** | Every command in order, with the expected result | 1. Stop the shop. 2. Back up, and check the backup. 3. ... |
+| **Time window** | When, how long, and who has agreed? | Tuesday 22:00 to 23:30, agreed by the shop team |
+| **Tell people** | Who hears of it before, and after? | Support, one day before. A message at the start and at the end |
+| **Way back** | How do you undo it, and how long does this take? | Start the old version with the old data, 10 minutes |
+| **Stop point** | Until when do you try, and then go back? | If it does not run at 23:00, we go back |
+| **Success** | How do you know that it worked? | A test order goes through. No new errors for 15 minutes |
+
+The two parts that people forget:
+
+1. **The stop point.** At 23:00, everybody believes that the fault will be found in five minutes. Decide the time **before**, when you are calm. It must leave enough time for the way back.
+2. **A tested way back.** "We restore the backup" is not a plan if the restore takes six hours. Ask for each step: can it be undone? After the first step that cannot be undone, for example new data in the new format, there is no simple way back. Write this line into the plan.
+
+During the change, one person types and another one reads the plan aloud. Do not add a small extra change. Afterwards, write down what was different from the plan.
+
+A small change needs only a small plan. But the questions "what if it fails?" and "how do I know that it worked?" are free, so always ask them.
 
 ### Working while others watch
 

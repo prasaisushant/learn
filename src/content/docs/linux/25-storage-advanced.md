@@ -157,7 +157,7 @@ On a real server, also do this:
 
 - **Before you pull a disk, be sure which one it is.** `ls -l /dev/disk/by-id/` shows the serial numbers, which are also printed on the disks. Pulling the healthy one ends the array.
 - Create the same partitions on the new disk first. If you boot from the mirror, install the boot loader on it too: on a BIOS machine `sudo grub-install /dev/sdc`, the whole disk and not a partition. On a UEFI machine, the second disk needs its own EFI partition with a copy of the files ([Boot](/linux/10-boot/#repair-from-a-rescue-system)). Test it: start the machine once with the first disk unplugged.
-- Save the array: `sudo mdadm --detail --scan | sudo tee -a /etc/mdadm/mdadm.conf`, and then `sudo update-initramfs -u`.
+- Save the array: `sudo mdadm --detail --scan | sudo tee -a /etc/mdadm/mdadm.conf`, and then build the [initramfs](/linux/10-boot/#the-initramfs) again, because the early boot reads this file too: `sudo dracut --force`. (The older command `sudo update-initramfs -u` does the same on Ubuntu. On our slow test machine, it took six minutes.)
 - Set `MAILADDR` in `mdadm.conf`, or watch `/proc/mdstat` with your monitoring.
 - Let the monthly check run. It reads all blocks and finds bad ones **before** you need them.
 
@@ -240,7 +240,23 @@ device-mapper: snapshots: Invalidating snapshot: Unable to allocate exception.
 
 The `I` in place 5 means **invalid**. The original volume is fine, but you cannot go back any more. So make a snapshot large enough for all changes until you delete it, and watch it. `sudo lvextend -L +20M vgx/snap` enlarges it in time.
 
-If the filesystem is XFS, add `nouuid` to the mount options, because the original has the same UUID.
+**A copy of an XFS filesystem has the same UUID.** This is true for a snapshot and for a cloned disk. XFS refuses to mount two with the same number. The message on the screen does not help, but the kernel says the reason:
+
+```console
+$ sudo mount /dev/loop1 /mnt/b
+mount: /mnt/b: wrong fs type, bad option, bad superblock on /dev/loop1, missing codepage or helper program, or other error.
+$ sudo dmesg | tail -1
+XFS (loop1): Filesystem has duplicate UUID 120c0f77-c4b6-46e5-a845-248a26b0e21e - can't mount
+$ sudo mount -o nouuid /dev/loop1 /mnt/b
+$ sudo umount /mnt/b
+$ sudo xfs_admin -U generate /dev/loop1
+Clearing log and setting UUID
+writing all SBs
+new UUID = 0ac9fb1e-cc66-4e31-97ac-7b5bba49bedf
+$ sudo mount /dev/loop1 /mnt/b
+```
+
+`nouuid` is for a short look. `xfs_admin -U generate` gives the copy its own number for good (it must be unmounted). ext4 mounts both without a word, and that is a trap of its own: a line with `UUID=` in `/etc/fstab` can take the **copy** at the next boot, and you work on old data. For ext4, `sudo tune2fs -U random /dev/loop1` gives a new number.
 
 To go back, unmount both and merge the snapshot into the volume:
 
@@ -368,6 +384,8 @@ safe     UUID=574a5d0a-0bde-450f-b44d-5e7ef77140b2   none   luks
 ```
 
 `name` is the name after opening, so it appears as `/dev/mapper/safe`. `device` is the encrypted partition. `none` means "ask for the passphrase"; a path there is a key file. The server then waits for a person at each boot. There are two ways around this. A **TPM** is a chip on the mainboard that keeps a key and gives it only to this machine in an unchanged state: `systemd-cryptenroll` stores a key in it. `clevis` can ask a server in your network. *(These boot settings come from the manuals. They were not tested here.)*
+
+**TRIM through the encryption.** A filesystem can tell the SSD which blocks are free ([TRIM](#trim-tell-the-disk-what-is-free)). LUKS stops this by default. The option `discard` in `/etc/crypttab` lets it through. The price: a person who holds the disk can see **which blocks are free**, so how full it is, and sometimes which filesystem it has. They still cannot read any data. Most people accept this.
 
 ### Repair a filesystem
 
@@ -521,6 +539,33 @@ Three more facts prevent most NFS problems:
 | A `hard` mount (the default) waits forever for a dead server | Programs hang in state `D`, even `ls` and `df`. This protects your data. Find the cause at the server or in the network |
 | The normal mode has no encryption, and trusts the address of the client | Use it only in a trusted network, or with Kerberos (`sec=krb5p`), or through a VPN |
 
+**`soft` instead of `hard`?** With the mount option `soft`, NFS gives up after some time (`timeo` × `retrans`), and the program gets an error. This sounds better, and it is dangerous: many programs do not expect that a write to an open file fails. Then a file is half written, and nobody notices. Use `soft` only for data that is only read and that you can lose.
+
+We mounted with very short times (`soft,timeo=20,retrans=1`, so 2 seconds and one more try), blocked the server, and read a file:
+
+```console
+$ cat /mnt/n/nofile
+cat: /mnt/n/nofile: Input/output error
+$ sudo dmesg | tail -1
+nfs: server 127.0.0.1 not responding, timed out
+```
+
+The answer came after 8 seconds. `ls -l` needed several requests, and the times added up to one and a half minutes. With `hard`, both would wait until the server is back, and then go on as if nothing had happened.
+
+**The server is gone for good, and you want to get rid of the mount.** `sudo umount -f /mnt/nfs` stops the waiting requests and unmounts. We blocked the server with a firewall rule, and it needed 16 seconds. If it says `busy`, `sudo umount -l` ("lazy") takes the mount out of the tree at once and cleans up when the last program has let go. What was not written yet is lost in both cases.
+
+**`Stale file handle`.** You stand in a directory on the NFS mount. On the server, somebody deletes this directory, or restores it from a backup:
+
+```console
+$ cd /mnt/n/d
+$ cat f
+hi
+$ cat f
+cat: f: Stale file handle
+```
+
+The client does not remember names. It remembers a number that the server gave it for each file or directory, the **handle**. In plain words: your cloakroom ticket is still in your hand, but the coat is gone. A new directory with the same name has a new number. So: leave the directory with `cd /` and go in again. If the shared directory itself was replaced, unmount and mount again. Services that hold such files open must be restarted.
+
 In `fstab`, use `_netdev,nofail`, so that a missing server does not stop the boot:
 
 ```text
@@ -566,6 +611,15 @@ Two numbers decide everything else. Ask the owner of the data, not a colleague i
 | --- | --- | --- |
 | **RPO** | How much work may be lost? | One hour: then you need a backup every hour |
 | **RTO** | How long may it take until everything runs again? | Four hours: then a download of two days is no solution |
+
+**An example.** The backup runs every night at 01:00, and a complete restore takes 6 hours. The company says: at most 1 hour of lost work, and at most 2 hours without service. The disk dies at 17:00. Then 16 hours of work are lost, and everything runs again at 23:00. **Both goals are missed.** Backups that run faster do not solve it. You need other methods:
+
+| Goal | How to reach it |
+| --- | --- |
+| Lose less (**RPO**) | Save more often. For databases, store the log of changes all the time (PostgreSQL: WAL archiving, with a full copy as the start). Then you can go back to any minute. A **replica** on a second server has the newest state |
+| Be back sooner (**RTO**) | A **standby**: a second server that already has the data, and you switch over in minutes. Restore the important things first. Keep a finished image of the server. And practise, because the first try always takes longer |
+
+A replica does not replace the backup: if somebody deletes a table by mistake, the replica deletes it one second later.
 
 **A backup with restic.** `restic` encrypts, stores only what changed, and keeps many versions. It writes to a directory, to another machine over SSH, or to cloud storage. First tell it where, and with which password:
 
@@ -639,7 +693,11 @@ v1
 
    Send an alert when the newest backup is older than one day.
 4. **What to save?** Your data, `/etc`, the list of packages (`dpkg --get-selections`), and the secrets. You do not need `/usr`, `/proc`, `/sys` or caches.
-5. **The server can delete its own backups.** Then an attacker on it can do this too. Use a target that only accepts new data.
+5. **The server can delete its own backups.** Then an attacker on it can do this too. This is what **ransomware** does: it encrypts the server, finds the password of the backup on it, and destroys the backups first. Three walls against it:
+
+   - **Pull, not push.** The backup server fetches the data from the client. The client has no password for the backup, so nothing can be found on it.
+   - **Append-only or immutable.** The target accepts new data and refuses to delete or change for a fixed time, for example 30 days. `restic` has a server with `--append-only`, and S3 has "object lock".
+   - **Offline.** One copy that is not connected to anything: a disk in a safe, or a tape. No network, no attack.
 
 ### Other kinds of storage
 
@@ -662,7 +720,41 @@ Filesystem           Size  Used Avail Use% Mounted on
 /dev/mapper/prac-t1  974M  121M  786M  14% /mnt/prac
 ```
 
-`-V` is the promised (virtual) size. See the trap: `df` says that 786 MB are free, but the pool is at **78%** of 200 MB (`Data%`). Only `lvs` knows it. When the pool is full, all its volumes stop with errors. `Meta%` is the pool's own list, and it must not become full either. So watch both values, and let the pool grow by itself: `thin_pool_autoextend_threshold = 80` in `/etc/lvm/lvm.conf`.
+`-V` is the promised (virtual) size. See the trap: `df` says that 786 MB are free, but the pool is at **78%** of 200 MB (`Data%`). Only `lvs` knows it. To promise more than there is, is called **over-provisioning**.
+
+**What happens when the pool is full?** We wrote 300 MB into a pool of 200 MB:
+
+```console
+$ sudo dmesg | tail -3
+device-mapper: thin: 252:2: reached low water mark for data device: sending event.
+device-mapper: thin: 252:2: switching pool to out-of-data-space (queue IO) mode
+EXT4-fs (dm-4): failed to convert unwritten extents to written extents -- potential data loss!  (inode 13, error -5)
+```
+
+First, everything that writes **waits** for 60 seconds, in case somebody enlarges the pool. Then the writes fail with errors, **for all volumes in the pool**, also those that you have not filled. The filesystems inside can be damaged or change to read-only. It is worse when `Meta%` is full, because then the pool may no longer know which block belongs to whom. `Meta%` is the pool's own list, and it must not become full either. So watch both values, and let the pool grow by itself: `thin_pool_autoextend_threshold = 80` in `/etc/lvm/lvm.conf`.
+
+Three protections:
+
+1. **Autoextend.** With the setting above, LVM enlarges the pool at 80%. But it can take only what is free in the volume group (`VFree` in `sudo vgs`). If nothing is free there, it does nothing. So always leave some space.
+2. **An alert** at 80% for both values.
+3. **Give back what is free.** When you delete a file, the pool does not know it. In our test, the pool stayed at 72% after `rm`. `fstrim` tells it:
+
+   ```console
+   $ sudo fstrim -v /mnt/a
+   /mnt/a: 973.1 MiB (1020416000 bytes) trimmed
+   $ sudo lvs vgt
+     LV   VG  Attr       LSize   Pool Origin Data%  Meta%
+     data vgt Vwi-aotz--   1.00g pool        4.41
+     pool vgt twi-aotz-- 200.00m             22.59  12.01
+   ```
+
+**Thin snapshots are different** from the ones above. You give no size:
+
+```console
+$ sudo lvcreate -s -n snap vgt/data
+```
+
+There is no separate space that can become full, so a thin snapshot does not become invalid. The volume and the snapshot share their blocks in the pool, and only changed blocks need new space. This also makes many snapshots fast. The danger moves: old snapshots hold old blocks, and the **pool** fills up. (A thin snapshot is not active at first. `sudo lvchange -ay -K vgt/snap` switches it on.)
 
 **Btrfs and ZFS: everything in one system.** They contain volumes, snapshots, RAID and checksums. A checksum finds data that a disk returned wrong without an error. A short look at Btrfs:
 
@@ -680,12 +772,53 @@ Error summary:    no errors found
 
 A **subvolume** is like a directory that can have snapshots. The snapshot is made at once and needs no space until something changes. `scrub` reads everything and compares the checksums. For the real free space, use `sudo btrfs filesystem usage /mnt/z`, because `df` can be wrong here.
 
+**What happens when a checksum is wrong?** We made a mirror of two disks, wrote a file, and then destroyed a part of the second disk behind the back of Btrfs:
+
+```console
+$ sudo sha256sum /mnt/a/f | cut -c1-16
+f60958f96563a6cc
+$ sudo dmesg | tail -1
+BTRFS info (device loop0): read error corrected: ino 257 off 98123776 (dev /dev/loop1 sector 435360)
+```
+
+The checksum of the file is the same as before the damage. Btrfs saw that one copy was wrong, took the good one **and repaired the bad one**. `sudo btrfs device stats /mnt/a` counts the errors for each disk (`corruption_errs`).
+
+- **With only one disk**, there is no second copy of the data. You get an I/O error for this file. That is still better than wrong data that looks right.
+- **Why can the RAID 1 of Linux (`md`) not do this?** It has two copies and no checksum. If they differ, it knows that one is wrong, but not **which**. In plain words: two watches show different times, and nobody has written down which one was checked. md notices this only in its monthly check, and only counts it (`mismatch_cnt`).
+- In ZFS, the command for the check of all data is `sudo zpool scrub POOL`, and `zpool status` shows the result. Do it once a month.
+
 **Object storage** is no disk and no filesystem. You send a whole file (an **object**) with a name to a service over HTTP, and get it back in the same way. Amazon S3 is the best known. You cannot mount it like a disk or change a part of a file. In return, there is no size limit in practice, many servers can use it at the same time, and the provider keeps several copies. Good for uploads, pictures and backups, wrong for a database.
 
 *The rest is an overview from the documentation, not tested here:*
 
-- **iSCSI and Fibre Channel** give you a block device from the network. You create the filesystem yourself. Never mount a normal filesystem on two machines at the same time: both would destroy it. **Multipath** joins several cables to the same disk into one device, so that one cable may fail. `sudo multipath -ll` lists each path with its state: `active ready` is good, `failed faulty` is a dead cable.
-- **SSDs** want to know which blocks are free. Ubuntu runs `fstrim` every week with `fstrim.timer`.
+- **iSCSI and Fibre Channel** give you a block device from the network. You create the filesystem yourself. Never mount a normal filesystem on two machines at the same time: both would destroy it. The network of storage devices is a **SAN**, and one disk that it offers is a **LUN**. Even XFS and ext4 do not notice the second server. Each one has its own picture in memory of what is free, and they write over each other. For this case, there are cluster filesystems such as GFS2.
+
+  **Multipath:** for safety, a server has two or four cables to the storage. Linux sees the same LUN once for each way, as `/dev/sdb`, `/dev/sdc`, `/dev/sdd` and `/dev/sde`. These are **not** four disks. **device-mapper multipath** joins them into one device, `/dev/mapper/mpatha`. If a cable fails, it uses the others, and it can also share the work between them. **Always use `/dev/mapper/mpatha`** for LVM, `mkfs` and `fstab`. If you take `/dev/sdb`, you have only one cable, and everything stops when it fails. `sudo multipath -ll` lists each path with its state: `active ready` is good, `failed faulty` is a dead cable.
+
+
+#### TRIM: tell the disk what is free
+
+You delete a file of 10 GB. The filesystem only writes into its list: "these blocks are free". The disk does not know this. For an old spinning disk, it does not matter. For an **SSD**, it does.
+
+An SSD cannot write over old data. It must first erase a large block, and before that, move away everything in it that is still needed. In plain words: you want to clean a shelf, but you do not know which boxes are rubbish, so you carry all of them to another shelf first. If the SSD knows what is free, it has less to carry. It stays fast and lives longer. A thin pool or a virtual disk has another reason: it can give the space to somebody else.
+
+The message "these blocks are free" is called **TRIM** or **discard**. There are two ways to send it:
+
+| Way | How | Judgement |
+| --- | --- | --- |
+| **Once a week** | `fstrim.timer` runs `fstrim` for all filesystems. Ubuntu switches it on | The usual choice. The work happens in a quiet hour |
+| **At each deletion** | The mount option `discard` | Every `rm` sends commands to the disk. With many deletions, this can make it slow |
+
+```console
+$ systemctl list-timers fstrim.timer --no-pager
+NEXT                          LEFT LAST                        PASSED UNIT         ACTIVATES
+Mon 2026-12-28 00:37:16 UTC 4 days Tue 2026-12-22 05:55:50 UTC      - fstrim.timer fstrim.service
+$ lsblk --discard /dev/vda
+NAME    DISC-ALN DISC-GRAN DISC-MAX DISC-ZERO
+vda            0      512B       2G         0
+```
+
+`lsblk --discard` shows whether a disk understands it. If `DISC-GRAN` and `DISC-MAX` are 0, it does not, or a layer between (LUKS, a RAID controller) stops the message.
 
 ## Worked example
 

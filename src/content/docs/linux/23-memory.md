@@ -352,7 +352,14 @@ For the next boot, add `/swapfile none swap sw 0 0` to `/etc/fstab`.
 
   `swpd` says that 156 MB are in swap. That alone would be fine. But 13 to 17 MB per second go in **and** out, in every line. The machine carries the same pages back and forth all the time. (Ignore the first line. It is the average since the start.)
 - `vm.swappiness` (0 to 200, default 60) says how readily the kernel swaps programs rather than dropping file data. It is not a percentage of memory.
-- **zram** and **zswap** compress pages in memory before they go to a disk. This is much faster than a disk.
+- **zram** and **zswap** compress memory. In plain words: you do not carry the winter clothes to the cellar, you press them into a vacuum bag and keep them in the room.
+
+  | | What it is | Needs a disk? |
+  | --- | --- | --- |
+  | **zram** | A swap device that is **in memory** itself. What goes there is compressed, often to a third | No. When it is full, it is full |
+  | **zswap** | A compressed waiting room **in front of** your normal swap. Only what does not fit goes on to the disk | Yes, it needs real swap behind it |
+
+  Both are much faster than a disk. They help on machines with little memory or a slow disk, such as small cloud machines and laptops. The price is CPU time for the compression, and the compressed pages still need some memory. They do not help when the programs really use all their memory all the time.
 
 ### Overcommit: more promises than memory
 
@@ -365,6 +372,8 @@ Programs reserve much more than they use. So the kernel promises more memory tha
 | 0 (default) | Refuses only requests that are obviously too large |
 | 1 | Always says yes. Redis asks for this, because it uses `fork` |
 | 2 | Never promises more than swap plus a part of the memory (`CommitLimit`). Programs get an error early |
+
+**Why does `fork` need a promise?** Redis has 10 GB of data and wants to save it to the disk while it goes on working. So it makes a copy of itself with `fork`, and the copy writes the data. The copy costs almost nothing at first: both use the **same** pages, and the kernel copies a page only when one of them changes it (**copy-on-write**). But the kernel must think of the worst case: both change everything. Then they need 20 GB. So it counts the 10 GB a second time as a promise. With mode 0, this can look "obviously too large", and `fork` fails with `Cannot allocate memory`, although half of the memory is free. With mode 1, the kernel says yes. The risk is real, but small: if Redis changes very much during the backup, the memory can really run out.
 
 We tried mode 2 on our test machine. 2.4 GB were available, and a program asked for 2 GB, without using them yet:
 

@@ -538,8 +538,26 @@ vermagic:       7.0.0-48-generic SMP preempt mod_unload modversions
 `filename` is the file, `depends` the modules that it needs, and `alias` the hardware for which it is loaded by itself. `vermagic` is the kernel for which it was built.
 
 - `sudo modprobe NAME` loads one with its dependencies, and `sudo modprobe -r NAME` removes it.
-- `/etc/modules-load.d/*.conf` loads modules at boot. `/etc/modprobe.d/*.conf` sets options and blocks modules: `blacklist NAME`.
+- `/etc/modules-load.d/*.conf` loads modules at boot. `/etc/modprobe.d/*.conf` sets options and blocks modules, see below.
 - `lspci -k` shows for each device which driver it uses.
+
+**Block a module for good.** For example, nobody should use USB sticks on a server. There are two lines, and they are not equally strong. We tried them with the harmless module `dummy`:
+
+```console
+$ echo 'blacklist dummy' | sudo tee /etc/modprobe.d/lab.conf
+$ sudo modprobe dummy; lsmod | grep ^dummy
+dummy                  16384  0
+$ sudo modprobe -r dummy
+$ echo 'install dummy /bin/false' | sudo tee /etc/modprobe.d/lab.conf
+$ sudo modprobe dummy; lsmod | grep ^dummy
+modprobe: ERROR: Error running install command '/bin/false' for module dummy: retcode 1
+modprobe: ERROR: could not insert 'dummy': Invalid argument
+```
+
+- **`blacklist NAME`** stops only the **automatic** loading, when the kernel sees a device and looks for a driver. Somebody can still load it by hand, and so can another module that needs it.
+- **`install NAME /bin/false`** says: "to load this module, run this command instead". `/bin/false` does nothing and fails. So `modprobe` can no longer load it.
+
+For USB storage, write both lines with `usb-storage`, and build the [initramfs](/linux/10-boot/#the-initramfs) again, because a copy of these files is in it. If the module is already loaded, remove it with `sudo modprobe -r usb-storage`. Root can still go around this with `insmod`. It stops mistakes and normal users, not an attacker with root.
 
 **Settings of a module.** `modinfo -p` lists them with an explanation, and the values in use are files:
 

@@ -233,6 +233,53 @@ Three facts about containers follow from this:
 - When you delete a container, its upper layer is deleted. Data must be in a volume.
 - When you delete a file in a later step of an image, it is only hidden. The image does not get smaller, and a **secret that you deleted is still there**.
 
+**How do images stay small?** Each step of a Dockerfile makes a layer, and a layer never forgets. This image contains the 500 MB, although the last step deletes them:
+
+```text
+RUN curl -fsSLo /tmp/big.tar.gz https://example.com/big.tar.gz
+RUN tar -xf /tmp/big.tar.gz -C /opt
+RUN rm /tmp/big.tar.gz
+```
+
+The third layer only puts a mark on the file: "do not show this". Two better ways:
+
+1. **Fetch, use and delete in one step.** What is gone at the end of the step never gets into a layer:
+
+   ```text
+   RUN curl -fsSLo /tmp/big.tar.gz https://example.com/big.tar.gz \
+    && tar -xf /tmp/big.tar.gz -C /opt \
+    && rm /tmp/big.tar.gz
+   ```
+
+2. **Build in one image, deliver in another** (multi-stage build). The compiler stays behind:
+
+   ```text
+   FROM golang:1.26 AS build
+   COPY . /src
+   RUN cd /src && CGO_ENABLED=0 go build -o /app
+
+   FROM scratch
+   COPY --from=build /app /app
+   CMD ["/app"]
+   ```
+
+   `AS build` gives the first image a name, and `COPY --from=build` takes only the finished file. `scratch` is an empty image. `CGO_ENABLED=0` builds a static program, because there are no libraries in it.
+
+Layers also save time. If a step and everything before it has not changed, Docker takes the old layer from its **cache**. So put what changes rarely at the top (install packages), and what changes often at the bottom (your code). `docker history IMAGE` shows the size of each layer.
+
+**Who does what: dockerd, containerd, runc.** You type `docker run`, and four programs pass the work on:
+
+| Program | In a restaurant | Job |
+| --- | --- | --- |
+| `docker` | The guest who orders | Only sends your wish to `dockerd` |
+| `dockerd` | The waiter | Networks, volumes, building images, the API |
+| `containerd` | The head cook | Fetches images, keeps the layers, starts and watches containers. Kubernetes talks to it directly, without `dockerd` |
+| `runc` | A cook for one dish | Makes the namespaces and control groups, starts your program, and **ends** |
+
+Between `containerd` and your program stays a small process, `containerd-shim`, one for each container. It is the parent of your program. So the program does not hang on `dockerd`: with `"live-restore": true` in `/etc/docker/daemon.json`, you can update and restart `dockerd`, and the containers go on. In the end, only the **kernel** runs the container. The programs above only prepare it.
+
+**OCI** is the standard behind this. It says how an image looks and how it is started. So an image that was built with Docker also runs with Podman or in Kubernetes.
+
 ### Build a container by hand
 
 The lab contains the script [`lab-box`](https://github.com/prasaisushant/learn/blob/main/labs/linux/24-containers/lab-box). This is its core, without the checks for errors. `$base/image` contains a tiny system with only **busybox**: one program that contains small versions of `sh`, `ls`, `ps` and a hundred more.
@@ -462,6 +509,37 @@ container's own network, `--sysctl NAME=VALUE` is enough.
 
 A privileged container (`--privileged`) switches nearly all of this off.
 
+**The options for a safer container.** Together, they make a strict start for a web application:
+
+```bash
+docker run -d --name web \
+  --user 10001 --read-only --tmpfs /tmp \
+  --cap-drop ALL --security-opt no-new-privileges \
+  --pids-limit 200 --memory 512m \
+  myapp:1.0
+```
+
+| Option | What it does |
+| --- | --- |
+| `--user 10001` | The program runs as this user number, not as root |
+| `--read-only`, `--tmpfs /tmp` | The files of the image cannot be changed. Only `/tmp` can be written, and it is in memory |
+| `--cap-drop ALL` | No capabilities at all |
+| `--security-opt no-new-privileges` | Set-UID programs give no more rights. This is `NoNewPrivs` from above |
+| `--pids-limit 200`, `--memory 512m` | A runaway program cannot fill the host with processes or use all its memory |
+
+Two things that look harmless:
+
+- **`--network host`** gives the container no network of its own. It uses the one of the host. It can then reach every service that listens only on `127.0.0.1` of the host, because it is the same `127.0.0.1`. Use it only for tools that must see the real network.
+- **`-e DB_PASSWORD=secret`** is not secret. Everybody who may use Docker sees it with `docker inspect web`, and it is also in `/proc/PID/environ`. Better: put the password into a file, and mount it read-only.
+
+**Is seccomp the reason?** A program in a container says `Operation not permitted`, although it runs as root and has the right capability. The filter of system calls may be guilty. The difference: a **capability** is a right ("may change the network"), and **seccomp** is a list of the questions that may be asked at all. If the question is not on the list, the kernel does not even look at the rights.
+
+1. **Test it:** start the same container once with `--security-opt seccomp=unconfined`. If it works now, it was seccomp. Use this only for the test.
+2. **Which call?** `sudo journalctl -k -g SECCOMP` or `sudo ausearch -m SECCOMP -ts recent` may show a number after `syscall=`, and `ausyscall NUMBER` prints its name. The standard filter of Docker often answers with an error and writes nothing. Then `strace` shows the call with `EPERM`.
+3. **Repair:** take the standard profile of Docker (a JSON file), add this one call, and use it: `--security-opt seccomp=myprofile.json`. Do not use `--privileged`. It would open everything for one missing call.
+
+*(The Docker commands in this section come from the documentation. They were not run here.)*
+
 **The Docker socket is a key to the whole host.** `/var/run/docker.sock` is the file through which the command `docker` talks to the Docker service. The service runs as root and does what it is told. So whoever can write to this file can say: "start a container that sees `/` of the host and is root". For the same reason, a user in the group `docker` is as good as root. Never mount the socket or `/` of the host into a container that is not fully trusted.
 
 **User namespaces: root inside, nobody outside.** A user namespace has a table that translates user numbers. `--user` creates one, and `--map-root-user` writes one line into the table: "0 inside is me outside". Look at it in `/proc/PID/uid_map`:
@@ -569,6 +647,18 @@ sudo virt-install --name lab1 --memory 256 --vcpus 1 \
 | `--import` | Do not install anything. Start from this disk. For a new system, write `--cdrom ubuntu.iso` instead |
 | `--osinfo generic` | Which system it will be, so that libvirt chooses fitting hardware. `virt-install --osinfo list` shows the names |
 | `--network network=default` | The ready network of libvirt: a bridge `virbr0` with masquerade, as with Docker. The guest can go out, and nobody can come in |
+
+**The file of the disk: qcow2 or raw?**
+
+| | `raw` | `qcow2` |
+| --- | --- | --- |
+| What it is | A plain copy of a disk, byte for byte | A format with its own list of blocks |
+| Space | Up to the full size | Grows only when data is written |
+| Snapshots inside the file | No | Yes |
+| Speed | A little faster | A little slower |
+| Good for | Databases, LVM volumes, moving to other systems | Tests, and everything with snapshots |
+
+`qemu-img info FILE` shows the format, and `qemu-img convert -O raw a.qcow2 a.raw` changes it.
 
 **The commands for every day:**
 

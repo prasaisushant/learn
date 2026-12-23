@@ -132,12 +132,22 @@ checks the kernel. The kernel then also refuses modules without a correct signat
 What can you do about a rejected driver?
 
 1. **Take a signed one.** The drivers from Ubuntu's own packages are signed. This is the best answer when such a package exists.
-2. **Sign it with your own key, and tell the firmware about the key.** This key is called **MOK** (Machine Owner Key). On Ubuntu, DKMS, the tool that builds extra drivers, creates a key and signs with it. You register the key once: `sudo mokutil --import /var/lib/shim-signed/mok/MOK.der`. It asks for a new password that you need only one time. Restart. A blue screen, "MOK management", appears **before** the system starts. Choose "Enroll MOK" and type that password. You need the console for this.
+2. **Sign it with your own key, and tell `shim` about the key.** This key is called **MOK** (Machine Owner Key). On Ubuntu, DKMS, the tool that builds extra drivers, creates a key and signs with it. You register the key once: `sudo mokutil --import /var/lib/shim-signed/mok/MOK.der`. It asks for a new password that you need only one time. Restart. A blue screen, "MOK management", appears **before** the system starts. Choose "Enroll MOK" and type that password. You need the console for this. The blue screen belongs to `shim` (its helper is called MokManager), not to the firmware. The key goes into a list that `shim` keeps, and `shim` and the kernel accept what is signed with it. The keys of the firmware itself stay as they were.
 3. **Switch Secure Boot off** in the settings of the firmware. It works, but you lose the protection.
 
 (Our test machine has no UEFI, so the registration follows the manual. The building and signing itself is shown on the [tracing page](/linux/17-tracing/#kernel-modules).)
 
-`sudo efibootmgr` lists the entries in the memory of the firmware. On a BIOS machine, such as our test machine, it says `EFI variables are not supported on this system.`
+`sudo efibootmgr` lists the entries in the memory of the firmware, and can change them:
+
+| Command | What it does |
+| --- | --- |
+| `sudo efibootmgr -v` | Shows every entry with its number, for example `Boot0001`, the file that it starts, and the order (`BootOrder`) |
+| `sudo efibootmgr -o 0001,0000` | Sets the order: first 0001, then 0000 |
+| `sudo efibootmgr -n 0000` | Only for the **n**ext start, for example a USB stick |
+| `sudo efibootmgr -c -d /dev/sda -p 1 -L "Ubuntu" -l '\EFI\ubuntu\shimx64.efi'` | **C**reates an entry: disk, number of the EFI partition, name, and the file with `\` as separator |
+| `sudo efibootmgr -b 0003 -B` | Deletes (`-B`) the entry with the number 0003 (`-b`) |
+
+You need this when the firmware has forgotten an entry, or after you moved a disk into another machine. On a BIOS machine, such as our test machine, it says `EFI variables are not supported on this system.`
 
 **GRUB** shows a menu, loads the kernel and the initramfs into memory, and starts the kernel. This is one entry from its configuration, shortened:
 
@@ -253,7 +263,7 @@ initramfs solves this circle. It is a small temporary system in one file. GRUB l
 4. It finds the filesystem from `root=`, and mounts it at `/sysroot`.
 5. It changes `/` to this filesystem, deletes itself from memory, and starts `/sbin/init` from the real disk.
 
-Ubuntu 26.04 builds it with **dracut**. Earlier releases used initramfs-tools.
+Ubuntu 26.04 builds it with **dracut**. Earlier releases used initramfs-tools. Many guides still say `sudo update-initramfs -u`. That command also works on 26.04. We looked: it now belongs to the package `dracut` and calls it for you. Red Hat has used dracut for many years, so there it is `sudo dracut -f` (`-f` is short for `--force`), and `update-initramfs` does not exist.
 
 ```console
 $ sudo lsinitrd > /tmp/li.txt
@@ -357,7 +367,18 @@ graphical.target @2min 5.696s
 
 Read it from the bottom to the top. `@` is the time when it was ready or started, and `+` is how long it took. Here, `snapd.seeded.service` cost 51 seconds, and the end waited for it. `dpkg-db-backup.service` took 48 seconds in `blame`, but it is not in the chain, so it cost nothing.
 
-`NetworkManager-wait-online.service` or `systemd-networkd-wait-online.service` with about 2 minutes is a classic: a network card in the configuration has no cable.
+`NetworkManager-wait-online.service` or `systemd-networkd-wait-online.service` with about 2 minutes is a classic: a network card in the configuration has no cable. This service waits until **all** configured cards are ready, and gives up after 2 minutes. Do not simply switch it off, because services such as an NFS mount may need the network. Say which card is not important:
+
+```yaml
+# /etc/netplan/60-spare.yaml
+network:
+  version: 2
+  ethernets:
+    enp2s0:
+      optional: true        # do not wait for this one at boot
+```
+
+Then run `sudo netplan apply`. If nobody uses the card at all, remove it from the configuration. In a file of systemd-networkd, the same setting is `RequiredForOnline=no` below `[Link]`.
 
 ### Evidence from a failed boot
 
@@ -401,8 +422,38 @@ IDX BOOT ID                          FIRST ENTRY                 LAST ENTRY
 
 A panic is usually **not** in the journal, because nothing can write it any more. To keep it, look at the serial console of the machine, or install **kdump** (package `linux-crashdump`): a small second kernel waits in reserved memory, starts after a panic, and saves the memory of the first one into `/var/crash`.
 
+How can this work when the kernel is broken? Think of a spare driver who sleeps in a separate cabin of the bus:
+
+1. The kernel parameter `crashkernel=512M` keeps a piece of memory free at boot. The normal kernel never touches it. This is the separate cabin.
+2. The service `kdump-tools` loads a second kernel into it. The function for this is called **kexec**: start a kernel directly, without the firmware.
+3. After a panic, the first kernel jumps into the second one. This one is healthy, because its memory was never used.
+4. The second kernel writes the memory of the first one into a file, the **vmcore**, and restarts the machine.
+
+To read the file, you need the tool `crash` and the debug symbols of exactly this kernel version: `crash /usr/lib/debug/boot/vmlinux-VERSION /var/crash/.../dump.TIME`. Then `log` shows the last messages of the kernel, and `bt` the function calls. Most people only take the messages and send the rest to the support. After the setup, `kdump-config show` must say `ready to kdump`. *(This part comes from the documentation. We did not take a dump.)*
+
 If the fault came before the journal was written to disk, or if this boot is not in the list, only the console has it. Make
 sure that you have console access **before** you need it.
+
+**The machine does not react, but the kernel still lives: magic SysRq.** No SSH, no login on the console, but the number keys still switch their light. Before you pull the plug, there is a way to talk to the kernel directly. You hold **Alt** and **SysRq** (the key Print Screen) and press a letter. If you still have a root shell, write the letter into a file:
+
+```console
+$ echo s | sudo tee /proc/sysrq-trigger
+$ sudo dmesg | tail -2
+[ 1364.117593] sysrq: Emergency Sync
+[ 1364.181020] Emergency Sync complete
+```
+
+The careful way to restart is the sequence **S, U, B**, with a few seconds between the letters:
+
+| Letter | What the kernel does | Why |
+| --- | --- | --- |
+| `s` | **S**ync: writes everything from memory to the disks | Nothing that is waiting gets lost |
+| `u` | Remounts all filesystems read-only (**u**nmount) | Nothing can be written half |
+| `b` | Re**b**oots at once | |
+
+The power switch does only the third step, so data that is still in memory is lost. `h` lists all letters.
+
+Which letters does the keyboard allow? `kernel.sysrq` says it. `0` is off, `1` is everything, and other numbers are a sum: 16 for `s`, 32 for `u`, 128 for `b`. Ubuntu uses 176, which is exactly 16 + 32 + 128. Why not everything? Whoever sits at the keyboard, or has the remote console, could otherwise do this **without a login**, also kill processes and print memory. For root and the file `/proc/sysrq-trigger`, the limit does not count.
 
 `dmesg` shows the messages of the kernel from this boot. The number in brackets is the time in seconds since its start, and `sudo dmesg -T` prints a normal time:
 

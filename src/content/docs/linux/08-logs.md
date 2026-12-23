@@ -505,6 +505,22 @@ input(type="imtcp" port="514")
 
 This sends plain text. Use TLS outside of a trusted network. *(The syntax was checked with `rsyslogd -N1`. We did not run a second server.)*
 
+**What exactly is lost, and what does TLS add?**
+
+| Question | Answer |
+| --- | --- |
+| The log server is down, and you use UDP | Every message of this time is lost, and nobody notices. UDP gets no answer |
+| TCP without a queue | A little is kept in memory. Then messages are lost, or programs must wait |
+| TCP with the queue on disk from above | They wait, and are sent later |
+| Why **TLS**? | Nobody on the way can read or change the logs |
+| Why certificates on **both** sides? | The client checks that it talks to the real log server. The server checks that the sender is one of your machines, so nobody can write false entries into your logs |
+
+**How does the history stay honest?** The reason for a central server is an attacker with root on one client. They can send false **new** messages. They must not be able to change **old** ones:
+
+1. The clients can only send. They have no account on the log server, and no key for it.
+2. The log server has other administrators or at least other passwords than the clients.
+3. The storage takes new data and refuses changes. `chattr +a` on a file allows only adding, and object storage has a lock for a fixed time ("object lock").
+
 Why another machine? A dead server cannot show its logs, and an attacker with root deletes them.
 
 ### Is the clock right?
@@ -532,7 +548,11 @@ System clock synchronized: no
 | `NTP service` | Does the program for this run? |
 | `RTC in local TZ` | Should be `no`. Windows uses `yes` |
 
-Here the service runs, but the clock is **not** synchronized. Why?
+**Wrong clock, or only another zone?** You see 14:05 on server A and 13:58 on server B for the same event. Zones differ by whole hours, and in a few countries by 30 or 45 minutes. So a difference of 7 minutes is never a zone. It is a wrong clock, or a line that was written late, because the program collects its output first. Compare `date -u` on both machines. If the clocks agree, it was the late line. Logs that write the zone with the time (`2026-12-23T14:05:00+00:00`) avoid the question.
+
+**The clock on the mainboard (RTC).** At boot, the kernel takes the time from it, because there is no network yet. If its battery is empty, the machine wakes up in the past. Then certificates are "not yet valid", Kerberos logins fail, and all files seem to come from the future. chrony repairs the difference only when it reaches its time servers, and after the start only slowly (see "Slew or step" below). `sudo hwclock --show` prints the RTC, and `sudo hwclock --systohc` writes the correct system time back into it. In a virtual machine, the RTC comes from the host, so look at the clock of the **host** too.
+
+In our example, the service runs, but the clock is **not** synchronized. Why?
 
 ```console
 $ chronyc sources
@@ -574,6 +594,20 @@ sudo chronyc makestep           # correct a large difference now
 A step is dangerous for running programs. If the clock jumps back 5 minutes, log lines get times in the wrong order, `make` thinks that files come from the future, databases and clusters mix up what was first, and a job can run twice. So chrony normally slews. It steps only at the start: `makestep 1 3` in `/etc/chrony/chrony.conf` means "if the difference is more than 1 second, step, but only in the first 3 corrections".
 
 Keep servers in UTC. Then no hour is missing or doubled when the clocks change: `sudo timedatectl set-timezone Etc/UTC`.
+
+**What happens to a job at 02:30 when the clocks change?** In Berlin, the hour from 2 to 3 does not exist on one night in spring, and it comes twice on one night in autumn. Ask systemd what a timer would do. `--base-time` pretends that it is this moment:
+
+```console
+$ systemd-analyze calendar --base-time='2027-03-27 12:00 Europe/Berlin' '*-*-* 02:30:00 Europe/Berlin'
+Normalized form: *-*-* 02:30:00 Europe/Berlin
+    Next elapse: Mon 2027-03-29 00:30:00 UTC
+```
+
+The clocks change on Sunday, 28 March 2027. The next run is on **Monday**: the timer skips the night. In our test for October, it ran once, in the first of the two hours.
+
+The cron of Ubuntu behaves differently. Its manual says that a job with a fixed time in the missing hour runs soon after the change, and a job in the doubled hour is not run again. Jobs with `*` in the minute or hour simply follow the new time. Other cron programs may skip the job or run it twice.
+
+Three ways around it: keep the server in UTC. Or plan jobs outside of 1 to 3 o'clock. Or write the job so that a missing or a second run does no harm.
 
 ### Rotate text files
 
@@ -635,6 +669,29 @@ sudo cat /var/lib/logrotate/status              # when was each file rotated the
 ```
 
 `logrotate.timer` starts it once a day. So `hourly` in a file has no effect, unless you make this timer run every hour.
+
+#### `tail -f` or `tail -F`: the log was rotated
+
+You watch a log with `tail -f app.log`, and after midnight it is silent. The program still writes. What happened? We started both forms, renamed the file as logrotate does, and wrote into the new one:
+
+```console
+$ tail -f t.log
+a
+```
+
+```console
+$ tail -F t.log
+a
+tail: 't.log' has become inaccessible: No such file or directory
+tail: 't.log' has appeared;  following new file
+new
+new2
+```
+
+- `-f` follows the **open file**. It was renamed to `t.log.1`, and `tail` still looks at that one. Nobody writes there any more.
+- `-F` follows the **name**. When the name leads to another file, it opens the new one.
+
+For logs, always use `-F`. For services, `journalctl -f` does not have this problem.
 
 ### systemd timers
 
@@ -821,7 +878,14 @@ $ flock -n /tmp/job.lock echo second; echo $?
 1
 ```
 
-`-n` means "do not wait". The second command did not run, and `flock` ended with code 1. Without `-n`, it would wait. The lock disappears by itself when the command ends, also after a crash. In a crontab:
+`-n` means "do not wait". The second command did not run, and `flock` ended with code 1. Without `-n`, it would wait. The lock disappears by itself when the command ends, also after a crash.
+
+Two things to know:
+
+- The lock is **advisory**, which means "a polite sign on the door". It stops only programs that ask for the lock too. A script without `flock` can still write to the same files.
+- Why not a simple file such as `/run/backup.pid`? Between "is the file there?" and "create it", a second run can do the same, so both start (a **race**). And after a crash the file stays, although nobody runs. Its number may even belong to another program by now. The kernel removes a lock in every case.
+
+In a crontab:
 
 ```text
 */5 * * * * flock -n /tmp/sync.lock /usr/local/bin/sync.sh

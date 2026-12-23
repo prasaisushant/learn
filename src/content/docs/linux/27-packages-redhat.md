@@ -74,6 +74,22 @@ AlmaLinux release 10.3 (Mauve Lion)
 | Fedora | New versions twice a year. New ideas arrive here first |
 | Amazon Linux 2023 | From AWS, based on Fedora |
 
+**How do they belong together?** Think of a river. New things begin at the top and flow down:
+
+```mermaid
+flowchart LR
+  F["Fedora<br/>new ideas"] --> C["CentOS Stream<br/>the next RHEL"] --> R["RHEL<br/>the product"] --> A["AlmaLinux, Rocky<br/>free, compatible"]
+```
+
+| System | New version | Updates for | Costs |
+| --- | --- | --- | --- |
+| Fedora | Every 6 months | About 13 months | Free |
+| CentOS Stream | About every 3 years | About 5 years | Free |
+| RHEL | About every 3 years | 10 years | Subscription, with support |
+| AlmaLinux, Rocky Linux | Shortly after RHEL | 10 years | Free. You can buy support from other companies |
+
+**Which one for a production server without a subscription?** AlmaLinux or Rocky Linux: they behave like RHEL, they are free, and they get updates for 10 years. **Why not Fedora?** You would have to move to a new version about once a year, and new things are tried there first. It is good for a laptop and for seeing what the next RHEL will bring. If the maker of your software supports only RHEL, or if you need somebody to call at night, buy RHEL.
+
 `/etc/os-release` exists on all systems, also on Ubuntu. Scripts read `ID` and `ID_LIKE` there.
 
 ### The name of a package

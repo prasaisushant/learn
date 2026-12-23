@@ -68,6 +68,8 @@ systemd is this manager for a Linux machine:
 
 It is the first process (PID 1). The kernel starts it, and it starts all others.
 
+The things that it looks after are mostly **daemons**. A daemon is a program that runs in the background and waits for work, such as `sshd` or `cron`. It has no terminal: nobody types into it, and closing a window does not end it. A program that you start in your shell belongs to your terminal, and usually ends with it. Many daemons have a `d` at the end of the name. In systemd, the word for this is **service**. In `ps`, a daemon has a `?` in the column `TTY`.
+
 ### Your first service, step by step
 
 Here is a program that never ends. It writes the time every five seconds:
@@ -809,7 +811,7 @@ systemctl --user enable --now mine.service
 journalctl --user -u mine
 ```
 
-They stop when you log out. `sudo loginctl enable-linger NAME` lets them run without a login, also after a reboot.
+They stop when you log out. Why? They do not belong to PID 1. They belong to a **second systemd**, your own one, which is the service `user@1000.service` (1000 is your number). It starts with your first login and ends with your last session, and it takes your services with it. `sudo loginctl enable-linger NAME` starts this second systemd already at boot and keeps it, so your services run without a login.
 
 "Run this once in 30 minutes" needs no file at all:
 
@@ -821,6 +823,53 @@ Will run service as unit: lab-once.service
 
 This is useful before a risky change of a firewall: plan a command that removes the rules, and stop the timer when all is well.
 Timers can be up to one minute late. If you need more precision, add `--timer-property=AccuracySec=1s`.
+
+### Directories that must exist: `/run` and systemd-tmpfiles
+
+A service writes its PID or its socket into `/run/myapp`. You create the directory by hand, all is well, and after the next reboot the service fails: `No such file or directory`. The reason: `/run` is a **tmpfs**, a filesystem in memory. It is empty after every boot. So something must create the directory each time.
+
+**Way 1: the unit does it.** This is the best way when only one service needs it:
+
+```ini
+[Service]
+User=myapp
+RuntimeDirectory=myapp
+RuntimeDirectoryMode=0750
+```
+
+systemd creates `/run/myapp` for the user `myapp` before the start, and removes it when the service stops. `StateDirectory=` does the same below `/var/lib`, `CacheDirectory=` below `/var/cache` and `LogsDirectory=` below `/var/log`. These three are kept.
+
+**Way 2: systemd-tmpfiles.** In plain words: this is the caretaker who puts out the chairs each morning, and clears away what people have left behind. It reads lists from `/etc/tmpfiles.d/`. We wrote one line:
+
+```text
+# /etc/tmpfiles.d/myapp.conf
+# type  path        mode  user     group    age
+d       /run/myapp  0750  student  student  10m
+```
+
+| Field | Meaning |
+| --- | --- |
+| `d` | Create a **d**irectory if it is missing. `f` is a file, `L` a symbolic link. `D` also empties the directory at boot |
+| Path, mode, user, group | As for `mkdir`, `chmod` and `chown` |
+| Age | What is older than this may be deleted from it. `10m` is 10 minutes, `10d` is 10 days, and `-` means never |
+
+```console
+$ sudo systemd-tmpfiles --create /etc/tmpfiles.d/myapp.conf
+$ ls -ld /run/myapp
+drwxr-x--- 2 student student 40 Dec 23 05:28 /run/myapp
+```
+
+You need this command only the first time. At each boot, `systemd-tmpfiles-setup.service` does it. Cleaning is a separate job: `systemd-tmpfiles-clean.timer` runs once a day, and by hand it is `sudo systemd-tmpfiles --clean`. A file counts as old only when **all** its times are old: read, changed, and created. So a file whose date you set back with `touch -d` is not deleted.
+
+`/tmp` is cleaned in the same way. The lists of the packages are in `/usr/lib/tmpfiles.d/`:
+
+```console
+$ systemd-tmpfiles --cat-config | grep -E '^[dDq].*/(tmp|var/tmp) '
+q /tmp 1777 root root 10d
+q /var/tmp 1777 root root 30d
+```
+
+After 10 days without use, a file in `/tmp` disappears, and in `/var/tmp` after 30. (`q` is like `d`, and makes a subvolume on Btrfs.) Do not keep work there.
 
 ### Check a unit before you use it
 

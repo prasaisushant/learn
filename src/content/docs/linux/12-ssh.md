@@ -492,7 +492,7 @@ $ systemctl status ssh.socket
              [::]:22 (Stream)
 ```
 
-systemd creates these `Listen` lines from `Port` in `sshd_config`. After a change you need `sudo systemctl daemon-reload` and `sudo systemctl restart ssh.socket`. A reload of `ssh` alone is not enough. Remember the firewall, and SELinux on Red Hat.
+systemd creates these `Listen` lines from `Port` in `sshd_config`. After a change you need `sudo systemctl daemon-reload` and `sudo systemctl restart ssh.socket`. A reload of `ssh` alone is not enough. Remember the firewall. On Red Hat, SELinux also has a list of ports for SSH. With another port, `sshd` cannot start and says `Permission denied`, although it is root. Add your port to the list first: `sudo semanage port -a -t ssh_port_t -p tcp 2222`. The [SELinux page](/linux/14-mandatory-access/) explains the command.
 
 ### Limit a single key
 

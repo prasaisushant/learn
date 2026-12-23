@@ -511,6 +511,10 @@ sudo firewall-cmd --reload
 
 **The trap is `--permanent`.** Without it, a change works now and is gone after a reload. With it, the change is saved but does **not** work until `--reload`. *(These commands come from the manual. They were not tested here.)*
 
+There is also the opposite way: try rules without `--permanent`, and when all is well, save everything that works now with `sudo firewall-cmd --runtime-to-permanent`. This is safer over SSH, because a mistake is gone after `--reload` or a restart.
+
+All these commands change the **default** zone. If your network card is in another one, nothing seems to happen. Look at `--get-active-zones`, and name the zone: `sudo firewall-cmd --permanent --zone=internal --add-service=https`.
+
 ### Which tool should I use?
 
 | Situation | Choice |

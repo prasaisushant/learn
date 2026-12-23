@@ -77,7 +77,7 @@ sudo losetup -fP --show /var/tmp/d1.img              # prints the name, for exam
 
 `-f` takes the first free device, `-P` looks for partitions, and `--show` prints the name. On a real server, the disk has a name such as `/dev/sdb` or `/dev/nvme1n1`.
 
-> **Before you go on, be sure that you have the correct disk.** `mkfs` asks no question and keeps nothing. Compare the size in `lsblk`, and check that it has no mount point. Then
+> **Before you go on, be sure that you have the correct disk.** `mkfs` deletes what is there, and the warning is small. `mkfs.ext4` asks `Proceed anyway? (y,N)` when it finds an old filesystem, but only in a terminal. In a script it asks nothing and starts. `mkfs.xfs` refuses until you add `-f`. An empty-looking disk that belongs to a database or to RAID may give no warning at all. Compare the size in `lsblk`, and check that it has no mount point. Then
 > check once more.
 
 **Step 1 and 2: a partition.**

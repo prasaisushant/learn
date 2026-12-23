@@ -592,6 +592,19 @@ pid 7781's current affinity list: 0,1
 
 `$$` is the PID of your shell.
 
+To change a program that is already running, give the list and the PID. `ps` shows on which CPU it was last (`PSR`):
+
+```console
+$ taskset -cp 1 3909
+pid 3909's current affinity list: 0,1
+pid 3909's new affinity list: 1
+```
+
+On a larger machine, `taskset -cp 2,3 4000` ties process 4000 to the CPUs 2 and 3. `-c` means that you write CPU numbers as a list, and `-p` that you mean a running process. Without `sudo`, it works only for your own processes. For a service, write `CPUAffinity=2 3` below `[Service]` in its unit. (`AllowedCPUs=` does something similar with the [control group](/linux/15-cgroups/), and the service cannot leave it.)
+
+- **A good reason:** a program with very short answer times keeps its data in the cache of one CPU, and other programs get the other CPUs.
+- **The risk:** a tied program must wait when its CPUs are busy, although others have nothing to do. The scheduler can no longer help. So measure before and after, and leave normal services alone.
+
 **Scheduling classes.** The fair referee is only for normal tasks. The column `CLS` shows the class:
 
 ```console
@@ -726,6 +739,10 @@ Wed 2026-12-23 03:57:06 UTC 10865 1000 1000 SIGSEGV present  /usr/lib/cargo/bin/
 Read it from bottom to top: `main` called `save` with the pointer `0x0`, and line 2 of `cr.c` failed. The long number is the address in memory. Even if you
 do not write C, this output is exactly what the developers need. The dumps are in `/var/lib/systemd/coredump/`.
 They contain the memory of the program, **also passwords and keys**. Treat them as secret.
+
+**No dump was saved?** For a service, `LimitCORE=infinity` below `[Service]` allows it. The largest size and the total space are set in `/etc/systemd/coredump.conf` (`ProcessSizeMax=`, `MaxUse=`). For function names and line numbers in `bt`, the debugger needs the **debug symbols** of the program. They are usually in a separate package.
+
+`ltrace COMMAND` is a relative of `strace`: it shows the calls to **libraries**, not to the kernel. It is useful when a program compares or reads something and then ends without a message.
 
 ## Worked example
 

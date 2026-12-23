@@ -217,7 +217,14 @@ When you know these, learn some more:
 **Two messages that you will see:**
 
 - **"Found a swap file"**: somebody has this file open, or vim crashed while it was open. Check with `ps aux | grep vim`: `ps aux` lists all processes, and `grep` keeps the lines with `vim`. If nobody edits it, choose `R` to recover the text, save it, and delete the `.swp` file.
-- **"readonly option is set"**: you opened a file of root without `sudo`. Close it with `:q!` and use `sudoedit FILE`.
+- **"readonly option is set"**: you opened a file of root without `sudo`. Next time, use `sudoedit FILE`. If you have changed nothing yet, close it with `:q!`.
+
+**You have already worked for half an hour, and `:w` says "readonly"?** Do not close it. You can save your work in two ways:
+
+- `:w /tmp/my-version` writes it into another file. Then leave with `:q!`, compare with `diff`, and copy it with `sudo cp /tmp/my-version /etc/fstab`. This is the calm way.
+- `:w !sudo tee % >/dev/null` writes it directly to the right place.
+
+How does the second one work? `:w !COMMAND` does not write to a file. It gives the text to a command, like a pipe. The command is `sudo tee %`, and vim puts the name of the file in the place of `%`. `tee` runs as root and writes the file, and `>/dev/null` hides its second copy. vim then says that the file has changed on the disk. Press `L` to load it.
 
 `sudoedit` is safer than `sudo vim`. It copies the file, opens your editor **without** root rights, and
 copies the result back. A shell that you start from the editor is then not a root shell.

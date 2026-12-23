@@ -344,11 +344,36 @@ So any user can run `ping`, and it can do nothing else that is special.
 | `CAP_NET_BIND_SERVICE` | Ports below 1024 |
 | `CAP_NET_ADMIN` | Change addresses, routes and firewalls |
 | `CAP_NET_RAW` | Raw packets, `ping` and `tcpdump` |
-| `CAP_DAC_OVERRIDE` | Ignore the mode bits of files |
+| `CAP_DAC_OVERRIDE` | Ignore the mode bits of files: read, write and execute |
+| `CAP_DAC_READ_SEARCH` | Read every file and enter every directory, but not write |
 | `CAP_CHOWN`, `CAP_KILL`, `CAP_SYS_TIME` | Change owners, send signals to all, set the clock |
 | `CAP_SYS_ADMIN` | Very much, for example mounting. Nearly the same as root |
 
 `sudo setcap cap_net_bind_service=+ep /path/program` gives one, and `sudo setcap -r /path/program` removes it. An update of the package replaces the file, and the capability is gone. For a service, the systemd setting `AmbientCapabilities=` is better.
+
+**A capability can be a hidden door.** We copied Python to `/usr/local/bin/view` and gave it one capability. The mode is a normal `0755`, there is no set-UID bit, and we ran it as a normal user:
+
+```console
+$ sudo setcap cap_dac_read_search=ep /usr/local/bin/view
+$ /usr/local/bin/view -c "print(open('/etc/shadow').readline()[:12])"
+root:*:20799
+$ /usr/local/bin/view -c "open('/etc/shadow','a')" 2>&1 | tail -1
+PermissionError: [Errno 13] Permission denied: '/etc/shadow'
+```
+
+It reads the file with the password hashes, and it cannot write to it. `ls -l` shows nothing unusual. In `=ep`, `p` means **permitted** (the program may have the right), and `e` **effective** (it is switched on from the start).
+
+So a search for set-UID files is only half of a review. Search for capabilities too, and compare the list with what the packages brought:
+
+```console
+$ sudo getcap -r / 2>/dev/null
+/usr/local/bin/view cap_dac_read_search=ep
+/usr/bin/mtr-packet cap_net_raw=ep
+/usr/bin/ping cap_net_raw=ep
+...
+```
+
+`-r` goes through all directories. `ping` belongs to a package and is normal. For a file that nobody can explain, ask `dpkg -S /usr/local/bin/view`, and take the right away with `sudo setcap -r /usr/local/bin/view`.
 
 **Root can be stopped too:** by a read-only filesystem, by SELinux or AppArmor, by missing capabilities in a container, or by the attribute "immutable":
 
@@ -469,9 +494,22 @@ mia      ALL=(postgres)       /usr/bin/psql
 | `sudo -k` | Forgets that you entered the password |
 | `sudoedit /etc/hosts` | Edits a copy as yourself, and then root puts it back |
 | `sudo visudo -f /etc/sudoers.d/dev` | Edits a rule file and checks it |
+| `sudo visudo -c` | Checks `/etc/sudoers` and all files that it includes, and changes nothing |
 
 `sudo` does not use your `PATH`. It uses `secure_path` from `/etc/sudoers`. So a command that works for you can be
 "not found" with sudo. Files in `/etc/sudoers.d/` with a dot in the name are ignored.
+
+**A rule does nothing, and there is no error.** First check all files at once. We forgot a bracket:
+
+```console
+$ sudo visudo -c
+/etc/sudoers.d/ops:1:20: expecting ')' but found '/'
+webadmin ALL=(root /usr/bin/id
+                   ^
+visudo: invalid sudoers file
+```
+
+You see the file, line 1, character 20, and an arrow below the place. A good result is `parsed OK`. But then we named a correct file `ops.rules`, and `visudo -c` also said `parsed OK`, because it does not read files with a dot. So the second check is: does the user have the right? `sudo -l -U webadmin` lists the rules that count for this user. If yours is missing, look at the **file name**, and rename it to `ops`.
 
 ## Worked example
 

@@ -408,6 +408,16 @@ scontext=system_u:system_r:httpd_t:s0 tcontext=system_u:object_r:unreserved_port
 $ sudo semanage port -a -t http_port_t -p tcp 8099
 ```
 
+**The same with SSH.** On port 2222, `sshd` fails with `Permission denied` when it opens the port. Its type is `ssh_port_t`:
+
+```bash
+sudo semanage port -a -t ssh_port_t -p tcp 2222     # -a add, -t type, -p protocol
+sudo semanage port -l | grep ssh_port_t             # is it in the list?
+sudo firewall-cmd --permanent --add-port=2222/tcp && sudo firewall-cmd --reload
+```
+
+SELinux decides whether the service may open the port, and the firewall decides whether the clients may reach it. You need both.
+
 **3. The policy has a switch for it.** Booleans turn on optional rights:
 
 ```bash
@@ -483,6 +493,28 @@ The lab uses AppArmor on Ubuntu.
 4. `sudo journalctl -k -g 'profile="lab-report"' -n 1`. Expected: `apparmor="DENIED"` with `name="/etc/shadow"`.
 5. `sudo aa-complain /etc/apparmor.d/lab-report`, and repeat step 3. Expected: it works, and the log says `ALLOWED`. Go back with `sudo aa-enforce`.
 6. `sudo ./teardown.sh`.
+
+### Containers and shares: a label for the files
+
+**A container cannot read its volume.** On a Red Hat host, `-v /srv/data:/data` gives `Permission denied`, although the user and the mode are right. The process in the container has the type `container_t`, and it may only touch files with the type `container_file_t`. Your directory has another label. A letter after the path changes it:
+
+| Option | What it does |
+| --- | --- |
+| `-v /srv/data:/data:z` | Small z: a **shared** label. Several containers may use the directory |
+| `-v /srv/data:/data:Z` | Large Z: a **private** label with a number that only this container has |
+
+Both write new labels onto the files **of the host**, with everything below the directory. So never use them on `/home`, `/etc` or `/usr`. Afterwards, `sshd` and other services could no longer read their own files, and you might not be able to log in. If it has happened, `sudo restorecon -R /etc` repairs the labels. Use `z` and `Z` only for directories that belong to containers.
+
+**A share for Windows (Samba).** Users can read, but not write. Four layers must all say yes, so ask them one after the other:
+
+| Layer | Check |
+| --- | --- |
+| The configuration of Samba | `testparm -s` prints the settings that count. `read only = no`, and is the user in `valid users` and `write list`? |
+| The permissions of Linux | `sudo -u USER touch /srv/share/x`. Samba works with the rights of the user who logged in |
+| SELinux | `ls -Zd /srv/share`. The type must be `samba_share_t` |
+| The mount | `findmnt -T /srv/share`. Is it `ro`? |
+
+For the label: `sudo semanage fcontext -a -t samba_share_t '/srv/share(/.*)?'`, then `sudo restorecon -Rv /srv/share`. The switch `samba_export_all_rw` allows everything, so prefer the label. To find the layer, try to write, and then look at `sudo ausearch -m AVC -ts recent`. If there is an entry, it is SELinux. If not, read the log in `/var/log/samba/`. *(This part comes from the manuals. We did not run Samba or Podman here.)*
 
 ### SELinux lab
 

@@ -414,6 +414,24 @@ The local address decides who can reach the service:
 
 **"It works on the server, but not from outside"** is nearly always a service on `127.0.0.1`.
 
+**Sockets without a network: Unix sockets.** Two programs on the **same** machine do not need an address and a port. They can use a **Unix socket**: a special file that works like a telephone line inside the house. PostgreSQL has `/var/run/postgresql/.s.PGSQL.5432`, and Docker `/var/run/docker.sock`. `ss -x` shows them:
+
+```console
+$ sudo ss -xlp
+Netid State  Recv-Q Send-Q                 Local Address:Port   Peer Address:Port Process
+u_str LISTEN 0      1      /var/run/fail2ban/fail2ban.sock 16742           * 0     users:(("fail2ban-server",pid=1155,fd=5))
+u_dgr UNCONN 0      0        /run/user/1000/systemd/notify 16945           * 0     users:(("systemd",pid=1470,fd=18))
+```
+
+`-x` means Unix sockets, `-l` only the listening ones, and `-p` the process. `u_str` is a connection like TCP, and `u_dgr` single messages like UDP. In place of an address you see the path, and in place of a port only the number of the inode.
+
+What is better than `127.0.0.1`?
+
+- **Rights:** the file has an owner and a mode. Only who may **write** to it can connect. Everybody on the machine can reach a port on `127.0.0.1`.
+- **Identity:** the kernel tells the server which user is calling. PostgreSQL uses this to let you in without a password (`peer`).
+- **Speed:** no packets, no checksums.
+- And nobody from outside can reach it.
+
 When `Recv-Q` of a listening socket reaches `Send-Q`, the
 program accepts too slowly and new clients time out. This counter shows whether it happened since the boot:
 

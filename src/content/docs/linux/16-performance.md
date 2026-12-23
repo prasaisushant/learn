@@ -251,6 +251,66 @@ $ sudo pidstat -d 1 2
 later. A program can demand that each write is on the disk before it continues, for example
 `dd oflag=dsync`, or a database after each transaction. Then a thousand small writes mean a thousand waits.
 
+**Who decides the order? The I/O scheduler.** Many programs want something from the disk at the same time. The **I/O scheduler** of the kernel is like a lift: it can sort the wishes, so that it does not drive up and down for each person. The one in brackets is active:
+
+```console
+$ cat /sys/block/vda/queue/scheduler
+[none] mq-deadline
+$ echo mq-deadline | sudo tee /sys/block/vda/queue/scheduler
+mq-deadline
+$ cat /sys/block/vda/queue/scheduler
+none [mq-deadline]
+```
+
+`vda` is the name of the disk. We looked, changed it from `none` to `mq-deadline`, and looked again. `cat /sys/block/vda/queue/rotational` prints `1` for a disk that says it turns, and `0` for an SSD. Virtual disks often say `1`, although it is not true.
+
+| Scheduler | What it does | Good for |
+| --- | --- | --- |
+| `none` | Nothing. Passes everything on at once | NVMe: the drive works on many things at the same time and has no arm to move. Sorting only costs CPU time. Also virtual disks, because the host sorts |
+| `mq-deadline` | Sorts, but nobody waits longer than a limit | Spinning disks and SATA SSDs, servers |
+| `bfq` | Shares the disk fairly between programs | Slow disks with a person in front of them |
+
+The change is gone after a reboot. A `udev` rule sets it for good. Do not expect wonders: measure before and after.
+
+**How fast is the disk?** A colleague tests with `dd` and is proud of the number. This is the usual line, and the result is often a dream number such as 3 GB/s:
+
+```bash
+dd if=/dev/zero of=/tmp/test bs=1M count=1000
+```
+
+Why is this number worth nothing?
+
+1. **It measures the memory.** The writes go into the page cache first, and `dd` ends before they are on the disk.
+2. `/tmp` is a filesystem **in memory** on Ubuntu 26.04. The disk is not even used.
+3. It writes only **zeros**. Some disks and filesystems compress them to nothing.
+4. It is one long file with one writer. A database reads and writes small blocks in random places, many at the same time.
+5. One second is too short. Many disks and cloud volumes are fast at the beginning and slow down later.
+
+With `oflag=direct`, `dd` goes around the page cache, and with `conv=fsync` it waits for the disk at the end. That repairs only point 1. The right tool is **fio** (`sudo apt install fio`), because you describe the work that you really have:
+
+```console
+$ fio --name=t --filename=/var/tmp/t1 --size=300M --rw=randread --bs=4k --iodepth=16 \
+      --ioengine=libaio --direct=1 --runtime=10 --time_based --group_reporting
+  read: IOPS=6226, BW=24.3MiB/s (25.5MB/s)(243MiB/10001msec)
+     lat (usec): min=349, max=16025, avg=2529.29, stdev=492.43
+    clat percentiles (usec):
+     | 50.00th=[ 2311], 95.00th=[ 3228], 99.00th=[ 4015], 99.90th=[ 5997]
+...
+```
+
+| Option | Meaning |
+| --- | --- |
+| `--rw=randread` | Read in random places. Also `randwrite`, `randrw` (both), `read` and `write` (one after the other) |
+| `--bs=4k` | Size of one block. 4k to 16k for databases, 1M for backups |
+| `--iodepth=16` | How many requests are on the way at the same time |
+| `--ioengine=libaio` | How they are sent. This one can send many without waiting |
+| `--direct=1` | Go around the page cache |
+| `--size=300M` | Size of the test file. For a real test, take more than the machine has memory |
+| `--runtime=10 --time_based` | Run for 10 seconds, also if the file is finished. For a real test, take several minutes |
+| `--group_reporting` | One result for all workers together |
+
+The result (shortened): 6226 operations per second (**IOPS**) are only 24 MiB/s, because each one has 4 KB. `lat` is the time for one operation: 2.5 ms on average, and 99% were faster than 4 ms (`4015` microseconds). Check it with Little's law, which comes below: 16 on the way ÷ 0.0025 s = 6400 per second. That fits. Do not run such a test on a busy production disk, and never with a **device** as the file name of a write test: it would destroy everything on it.
+
 ### Memory
 
 In plain words: the kernel uses all free memory as a cache for files. Free memory is wasted memory. So a small number at `free` is no problem. The problem begins when programs need more than there is.
@@ -534,6 +594,8 @@ This program (fail2ban) sleeps and waits. It has no performance problem.
 `futex` means that it waits for a lock of another thread, `epoll_wait` for the next request, and `read` or `recvfrom` on a socket for
 the answer of another service.
 
+**Very many `futex` calls** are a pattern of their own. In plain words: twenty cooks need the same knife, and most of the time they ask "is it free?". The threads fight for one **lock**. `strace -c` shows hundreds of thousands of `futex` calls, or `perf top` shows functions with `spin_lock` in the name. More threads or more CPUs make it **worse**. Tell the developers: use fewer threads, hold the lock for a shorter time, or split it, so that not everything needs the same one.
+
 strace makes a program much slower. On a busy production server, use it only for a few seconds.
 
 ### Latency, throughput and the queue
@@ -557,6 +619,16 @@ The formula is busy ÷ (1 − busy), for example 0.8 ÷ 0.2 = 4. This is a simpl
 reserve, and a small peak makes it slow.
 
 **Percentiles.** Sort 100 requests by their time. The 50th is p50, the 99th is p99. "p99 is 200 ms" means that 99 of 100 are faster than 200 ms. An average hides the slow ones: 99 requests with 10 ms and one with 5 seconds have an average of 60 ms, which nobody ever saw.
+
+**Little's law: how many jobs are in the house?** In a café, 2 guests arrive per minute, and each stays 10 minutes. So 20 guests sit there. This works for every system:
+
+```text
+jobs in progress = throughput × time per job
+```
+
+An example: 400 requests per second, and each takes 0.25 seconds. Then 400 × 0.25 = **100** requests are in progress at each moment. With 100 workers, all of them are busy.
+
+Turn it around, and you get the limit: **workers ÷ time per job**. 100 ÷ 0.25 s = 400 requests per second. Now the database gets slower, and each request takes 0.5 seconds: 100 ÷ 0.5 = only **200** per second. But still 400 arrive. So 200 more wait after each second, and the queue grows until requests fail with a timeout. Nothing in the web server itself has changed. More workers help only if the database can do more at once. Otherwise they only move the queue.
 
 ### Compare with normal
 

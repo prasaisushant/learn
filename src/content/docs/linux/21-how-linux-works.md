@@ -218,6 +218,51 @@ file exists.
 A **statically linked** program contains all its libraries. It is bigger, but it runs without them. Go
 programs are often built like this, which is why they run in an empty container.
 
+**Static or shared?** Both have a price, and it is about updates:
+
+| | Shared libraries | Static |
+| --- | --- | --- |
+| A hole in OpenSSL | Update **one** package, restart the services, and all programs are repaired | The program has its **own** copy inside. The update of the system does not reach it. Somebody must build it again and deliver it |
+| Moving it to another machine | The right libraries must be there | It simply runs |
+| Memory and disk | One copy for all | Each program brings its own |
+
+So for each static program, ask: who tells me when it needs a new version? `ldd PROGRAM` says `not a dynamic executable` for them.
+
+**`version 'GLIBC_2.38' not found`.** You built a program on a new system, and it does not start on an older server:
+
+```text
+./tool: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by ./tool)
+```
+
+The library is there, but it is **too old**. Each function in glibc has a mark that says since which version it exists. The program was built with a function that this server does not have yet. It works only in one direction: an old program runs with a newer glibc, but a new program does not run with an older one. Compare the two sides:
+
+```console
+$ ldd --version | head -1
+ldd (Ubuntu GLIBC 2.43-2ubuntu2.8) 2.43
+$ objdump -T /usr/bin/python3 | grep -o 'GLIBC_[0-9.]*' | sort -Vu | tail -1
+GLIBC_2.38
+```
+
+The first command shows the version of glibc on this machine: 2.43. The second lists the marks that a program needs (`-T` prints the functions that it takes from libraries), and shows the highest one: 2.38. So this Python needs a system with glibc 2.38 or newer.
+
+What to do: build the program on the **oldest** system on which it should run, or put it into a container with its own libraries, or build it statically. **Never copy a newer `libc.so.6` onto the server.** Every program uses this file, also `ls`, `sudo` and the package manager. If it does not fit, nothing starts any more, not even the tools for the repair.
+
+**Put your own library in front: `LD_PRELOAD`.** This variable names a library that is loaded **before** all others. If it has a function with the same name as one in libc, the program uses yours. We wrote a library in which the function "who am I?" always answers 4242:
+
+```console
+$ ./whoami2
+1000
+$ LD_PRELOAD=$PWD/p.so ./whoami2
+4242
+$ sudo chown root whoami2 && sudo chmod 4755 whoami2
+$ LD_PRELOAD=$PWD/p.so ./whoami2
+1000
+```
+
+`whoami2` is a small program that prints the number of its user, and `p.so` is our library. The program was not changed, and still it tells something wrong.
+
+This is useful for tests, and also for attackers: they can make a program lie. So the loader **ignores** `LD_PRELOAD` and `LD_LIBRARY_PATH` for set-UID programs such as `sudo`, as the last line shows. Otherwise, any user could load their own code into a program that runs as root.
+
 ### Almost everything is a file
 
 Linux shows many things as files, so that the same calls (`open`, `read`, `write`) work for all of them.

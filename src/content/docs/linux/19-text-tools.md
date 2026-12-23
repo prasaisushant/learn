@@ -252,6 +252,31 @@ Read `^id=[0-9]{2} ` from left to right: at the start of the line, `id=`, then e
 
 **Build a pattern slowly.** Begin with a part that surely matches, look at the result, and add one sign at a time. `10.0.0.1` as a pattern also finds `10x0y0z1`, because a point means any character. Write `10\.0\.0\.1`, or use `grep -F`.
 
+**The trap: `+` and `*` are greedy.** You want the word between the quotes:
+
+```console
+$ cat g
+user="amy" role="admin"
+$ grep -oE '"(.+)"' g
+"amy" role="admin"
+```
+
+Why so much? `.+` means "any characters", and a quote is a character too. `+` takes **as many as possible**, so it goes to the **last** quote in the line. This is called **greedy**. Two ways to stop at the first one:
+
+```console
+$ grep -oE '"[^"]*"' g
+"amy"
+"admin"
+$ grep -oP '".+?"' g
+"amy"
+"admin"
+```
+
+1. `[^"]*` means "any characters, but no quote". So it must end before the next quote. This works everywhere and is the better habit.
+2. `.+?` is the **lazy** form: as few as possible. It is not a part of `-E`. `-P` switches to the patterns of the language Perl, which know it.
+
+`-o` prints only what matched, each on its own line. For only the first one, add `| head -1`.
+
 ### sed: change text
 
 `sed 's/OLD/NEW/'` replaces the first `OLD` in each line. `g` at the end replaces all:
@@ -295,6 +320,28 @@ $ echo '/var/log/app' | sed 's|/var/log|/srv/logs|'
 
 Two more uses: `sed -n '2,3p' FILE` prints lines 2 to 3, and `sed '/^#/d' FILE` leaves out
 the comment lines.
+
+**From one pattern to another.** You can give `sed` two patterns with a comma. It takes the lines from the first one to the second one, both included. This cuts the certificates out of a file that also has other text:
+
+```console
+$ sed -n '/BEGIN CERT/,/END CERT/p' b.pem
+-----BEGIN CERT-----
+AAA
+-----END CERT-----
+-----BEGIN CERT-----
+BBB
+-----END CERT-----
+```
+
+`-n` prints nothing by itself, and `p` prints the chosen lines. After the first end, `sed` looks for the next beginning, so you get **every** block. If the end is missing, it goes on to the end of the file. This is also good for logs: `sed -n '/10:00:/,/10:05:/p' app.log`.
+
+**`&` is what was found.** You do not have to write it again. This puts a `#` in front of a line:
+
+```console
+$ sed 's/^PermitRootLogin/#&/' s.conf
+Port 22
+#PermitRootLogin yes
+```
 
 **Groups can be used again.** What the first pair of brackets found is `\1`, and the second is `\2`:
 
@@ -519,6 +566,25 @@ A changed line appears as one removed and one added line. `git diff` uses the sa
 
 Without `-u`, you see an older format: `1c1` means that line 1 was **c**hanged into line 1, `3a4` that after line 3 a line was **a**dded, and `5d4` that line 5 was **d**eleted. `<` is the old file, and `>` the new one.
 
+**Compare the output of two commands.** `diff` wants two files. With `<(COMMAND)`, you do not need to create them:
+
+```console
+$ diff <(sort a.txt) <(sort b.txt)
+2c2
+< b
+---
+> c
+```
+
+This is **process substitution**. What does `diff` really get? Ask `echo`:
+
+```console
+$ echo <(sort a.txt)
+/dev/fd/63
+```
+
+It gets the **name of a file**. The shell starts `sort`, connects its output to a pipe, and puts the name of this pipe into the line. `diff` opens it like any file. So this works with every program that wants a file name. It is a function of Bash, not of `sh`. A common use: `diff <(ssh web1 cat /etc/app.conf) <(ssh web2 cat /etc/app.conf)`.
+
 **tar** packs a directory into one file:
 
 ```console
@@ -540,6 +606,55 @@ etc
 target directory. List an unknown archive before you extract it.
 
 With `-v`, tar prints details as in `ls -l`: mode, owner, size, date and name. Other kinds of compression: `-j` is bzip2, `-J` is xz (small and slow), and `--zstd` is fast and good. When you extract, `tar -xf` finds out by itself.
+
+**Which compression?** We packed the same 40 MB of documents and programs. The machine is slow, so compare only the relation:
+
+| Command | Size | Time to pack | Time to unpack |
+| --- | --- | --- | --- |
+| `gzip` | 11.9 MB | 3.5 s | 1.5 s |
+| `zstd` | 10.1 MB | **2.3 s** | **0.9 s** |
+| `xz` | 8.6 MB | 46 s | 1.4 s |
+| `zstd -19` | **8.3 MB** | 88 s | 0.8 s |
+
+Read it like this: small costs time, and you pay it when you **pack**.
+
+- **A backup every night, 500 GB:** you pack every day and unpack almost never. Take `zstd`. It was faster and smaller than gzip. `zstd -T0` uses all CPUs.
+- **A file that you pack once, and thousands of people download:** size counts, and the time to pack does not. Take `xz` or `zstd -19`.
+- **You do not know what the other side has:** `gzip`. It is everywhere.
+
+Pictures, videos and files that are already compressed do not get smaller. Do not waste time on them.
+
+**An archive from a stranger is dangerous.** Never unpack it as root. What can be in it?
+
+| Danger | What happens |
+| --- | --- |
+| Paths with `../`, or paths that begin with `/` | Files land outside of your directory, for example in `/etc/cron.d` |
+| A link that points to another place, and then a file "in" this link | The same in a hidden way |
+| Existing files | They are overwritten without a question |
+| Owners and set-UID bits | As **root**, `tar` keeps them. Then a program in your directory gives root rights to everybody |
+| A small archive with 1000 GB of zeros | The disk is full |
+
+GNU `tar` stops the first kind by itself. We built such an archive:
+
+```console
+$ tar -xvf evil.tar -C out
+tar: Removing leading `../' from member names
+tar: ../d/f: Member name contains '..'
+tar: Removing leading `/' from member names
+/etc/hostname
+tar: Exiting with failure status due to previous errors
+```
+
+It refused the first file and put the second one into `out/etc/hostname`, not into the real `/etc`. Other programs are not always so careful. The set-UID bit is different. The same archive, unpacked first as root and then as a normal user:
+
+```console
+$ sudo tar -xf suid.tar -C out; ls -l out/five
+-rwsr-xr-x 1 root root 10 Dec 23 05:24 out/five
+$ rm -f out/five; tar -xf suid.tar -C out; ls -l out/five
+-rwxr-xr-x 1 student student 10 Dec 23 05:24 out/five
+```
+
+See the `s` and the owner `root` in the first case. As a normal user, both are gone. So: list it first (`tar -tvf`), make a new empty directory, and unpack it there as a **normal user**. For a really suspicious file, use a virtual machine that you delete afterwards.
 
 **rsync** copies only what is different, on one machine or over SSH:
 
@@ -650,6 +765,24 @@ Read the second one from left to right. The `|` inside the quotes is a pipe of `
 1. `.[]` takes each object out of the list, one after the other.
 2. `select(.active)` lets only those through whose field `active` is `true`.
 3. `.name` prints this field of what is left.
+
+**The list is often inside an object.** Many APIs answer like this:
+
+```console
+$ cat j
+{"items":[{"name":"web1","state":"running","ip":"10.0.0.4"},{"name":"web2","state":"stopped","ip":"10.0.0.5"}]}
+$ jq -r '.items[] | select(.state == "running") | .ip' j
+10.0.0.4
+$ jq -r '.items[] | [.name, .state] | @tsv' j
+web1	running
+web2	stopped
+```
+
+1. `.items` goes to the field with the list, and `[]` takes its objects out one by one. If the outer brackets are `{ }`, begin with the name of a field. If they are `[ ]`, begin with `.[]`.
+2. `==` compares. A text must be in **double** quotes, and that is why the whole filter is in single quotes.
+3. `[.name, .state]` builds a new small list, and `@tsv` prints it as a line with tabs. `column -t` makes a nice table of it.
+
+Why not `grep` and `cut`? JSON has no fixed lines. Today, the answer is one long line, and tomorrow, the same data is on fifty lines, or the fields are in another order. For `jq`, all of these are the same. A command with `cut` breaks, and often it gives a wrong value without an error.
 
 `-r` prints plain text without quotes. `jq length FILE` counts the items in a list, here `3`. `jq .` prints any JSON nicely. Install it with `sudo apt install jq` if it is missing.
 

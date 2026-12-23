@@ -106,6 +106,8 @@ that use it have been restarted. `sudo needrestart` shows them.
 
 For machines that must not restart often, **Livepatch** (part of Ubuntu Pro) and `kpatch` on Red Hat repair some holes in the running kernel. They move the restart to a better day, but they do not replace it.
 
+How can you repair a kernel that is running? The patch is a module with a corrected version of **one function**. The kernel changes the beginning of the old function into "go there instead". In plain words: the wrong page stays in the book, and a note on it says "read page 312". This works only for selected security holes in single functions. It does not bring a new version of the kernel, and it does nothing for OpenSSL or glibc, which are not in the kernel. So still plan a restart every few months.
+
 ### 3. Accounts and passwords
 
 Each line in `/etc/shadow` has nine fields, separated by `:`:
@@ -160,7 +162,24 @@ rules in companies still ask for it. Then use `chage`.
 1. **A hardware key** (such as a YubiKey). `ssh-keygen -t ed25519-sk` creates a key that works only while the device is plugged in and you touch it. The server needs no change at all. (We have no such device, so this is from the manual.)
 2. **A code from a phone**, a new one every 30 seconds. On the server, this needs a PAM module and three settings. The steps are on the [SSH page](/linux/12-ssh/#a-key-and-a-code-from-the-phone).
 
-**Many servers, one list of people.** With 100 servers, nobody wants to create each user 100 times, and nobody finds all accounts of a person who leaves. Companies keep users in a central directory (**LDAP**, Active Directory). On each server, **SSSD** asks this directory, and `getent passwd NAME` finds the user although no line is in `/etc/passwd`. If such a user cannot log in, look at `systemctl status sssd` and at the clock, because Kerberos refuses a difference of more than 5 minutes. *(An overview. Not tested here.)*
+**Many servers, one list of people.** With 100 servers, nobody wants to create each user 100 times, and nobody finds all accounts of a person who leaves. Companies keep users in a central directory (**LDAP**, Active Directory). On each server, **SSSD** asks this directory, and `getent passwd NAME` finds the user although no line is in `/etc/passwd`. How does the system know where to look? The file `/etc/nsswitch.conf` has a line for it:
+
+```text
+passwd:         files systemd sss
+```
+
+It is read from left to right: first the local files, then the dynamic users of systemd, then `sss`, which is SSSD. Every program that asks for a user goes this way.
+
+**`getent passwd ad.user` prints nothing, but local users work.** Check in this order:
+
+1. Is `sss` in the lines `passwd` and `group` of `/etc/nsswitch.conf`? Without it, nobody asks SSSD.
+2. Does it run? `systemctl status sssd`, and `sudo sssctl domain-status DOMAIN` says `Online` or `Offline`.
+3. Does it reach the directory? DNS must know the domain controllers (`dig +short -t SRV _ldap._tcp.example.com`), and a firewall must let the way free.
+4. Is the clock right? Kerberos refuses a difference of more than 5 minutes.
+5. Is it an old answer? SSSD remembers answers, also "this user does not exist". `sudo sss_cache -E` marks all of them as old.
+6. The logs are in `/var/log/sssd/`. Set `debug_level = 6` in `/etc/sssd/sssd.conf` for more.
+
+**The domain controller cannot be reached. Can people still log in?** Yes, if `cache_credentials = true` is set. SSSD then keeps a protected form (a hash) of the last good password. It works only for people who have logged in on this server before. `offline_credentials_expiration` limits it to some days. Still keep one local account for emergencies. *(An overview from the documentation. Not tested here.)*
 
 **Kerberos** often belongs to such a directory. You type your password once, and a central server gives you a **ticket** with a time stamp. You show this ticket to all other servers, so the password never travels to them. This is why the clocks must agree: with a difference of more than 5 minutes, every ticket looks old or false.
 
@@ -392,6 +411,24 @@ A **jail** is one rule for one service. `Currently failed` are addresses with so
 
 `Journal matches` shows in which messages of the journal it searches: those of `ssh.service`, or of a program named `sshd`. To test the way back, block an address by hand and free it again:
 
+**It always says 0 failed, but the log is full of failures.** Then fail2ban looks in the wrong place. Three usual reasons:
+
+1. **The wrong source.** `backend = systemd` reads the journal, and `logpath` a file. A service that writes only to the journal has no file, and the other way round.
+2. **The wrong messages of the journal.** Compare `Journal matches` with a real entry: `journalctl -u ssh -n 1 -o verbose` shows its fields `_SYSTEMD_UNIT` and `_COMM`.
+3. **The filter does not fit the text**, for example after an update or with another log format.
+
+A test tool answers this without waiting for an attacker:
+
+```console
+$ sudo fail2ban-regex systemd-journal sshd
+...
+Lines: 743 lines, 356 ignored, 1 matched, 386 missed
+```
+
+It runs the filter `sshd` over the journal. `matched` are lines that the filter understood. If it is 0 although you see failed logins, the filter does not fit.
+
+And even when it works, it is **only an addition**. An attacker with 10,000 addresses tries each one twice, and never reaches `maxretry`. Only turning off passwords really helps.
+
 ```console
 $ sudo fail2ban-client set sshd banip 203.0.113.9
 $ sudo fail2ban-client status sshd | tail -1
@@ -420,6 +457,20 @@ Why are these dangerous?
 - **The group `docker`:** a container can mount `/` of the host. So membership is the same as root.
 - **A set-UID program that belongs to no package:** `dpkg -S /path` shows the package. "no path found" is a reason to look closer.
 
+**Why no `*` in a rule?** This one looks as if it allows only nginx:
+
+```text
+webadmin ALL=(root) /usr/bin/systemctl * nginx
+```
+
+In the classic `sudo`, a `*` in the arguments also fits **spaces**, so it fits any number of words. This line matches the rule as well, because it begins with `systemctl` and ends with `nginx`:
+
+```bash
+sudo systemctl stop ssh auditd nginx        # stops two other services too
+```
+
+Even `systemctl edit nginx` is allowed. It opens an editor, and with an own `ExecStart=`, the user can run any command as root. So write each allowed command in full: `/usr/bin/systemctl restart nginx, /usr/bin/systemctl reload nginx`. (`sudo-rs` in Ubuntu 26.04 is stricter: it allows a wildcard in the arguments only as the last word.)
+
 A safe `sudo` rule names the full path of the command **and its arguments**. It has no `*`, and the program must not
 offer a shell:
 
@@ -441,11 +492,34 @@ kernel.randomize_va_space = 2
 
 | Setting | What it does |
 | --- | --- |
-| `kernel.randomize_va_space` | Puts memory areas at random addresses, so that exploits must guess |
+| `kernel.randomize_va_space` | **ASLR**, see below. Puts memory areas at random addresses. `2` is full, and `0` is off |
 | `kernel.yama.ptrace_scope` | A process can only trace its own children |
-| `kernel.dmesg_restrict`, `kptr_restrict` | Hide kernel details from normal users |
+| `kernel.kptr_restrict` | Hides the **addresses** of kernel functions. Normal users see only zeros |
+| `kernel.dmesg_restrict` | Only root may read the kernel log, because it can contain such addresses too |
 | `fs.protected_symlinks`, `protected_hardlinks` | Stop tricks with links in `/tmp` |
 | `net.ipv4.conf.all.accept_redirects` | Was 1 in our test. Set it to 0 on a server |
+
+**ASLR (address space layout randomization)** makes a whole kind of attack harder: attacks that damage memory, such as a **buffer overflow**. A program has space for 100 characters and does not check the length. The attacker sends 200. The rest writes over other memory, and with luck over the place that says where to go on. Then the attacker sends the program to a place with useful code. But for this, they must know the **address**. With ASLR, everything is somewhere else at each start:
+
+```console
+$ for i in 1 2; do grep stack /proc/self/maps; done
+7ffe185ce000-7ffe185ef000 rw-p 00000000 00:00 0                          [stack]
+7ffd19e5f000-7ffd19e80000 rw-p 00000000 00:00 0                          [stack]
+$ for i in 1 2; do setarch -R grep stack /proc/self/maps; done
+7ffffffde000-7ffffffff000 rw-p 00000000 00:00 0                          [stack]
+7ffffffde000-7ffffffff000 rw-p 00000000 00:00 0                          [stack]
+```
+
+`grep` prints the place of its own stack. The first two runs have different addresses. `setarch -R` switches the randomness off for one command, and then they are the same. In plain words: the burglar has a plan of the house, but the rooms change places every night. ASLR does not repair the hole. It makes guessing necessary, and a wrong guess usually only crashes the program.
+
+The two other settings protect the same secret for the kernel itself:
+
+```console
+$ sudo head -1 /proc/kallsyms
+ffffffff95e00000 T srso_alias_untrain_ret
+$ head -1 /proc/kallsyms
+0000000000000000 T srso_alias_untrain_ret
+```
 
 A **redirect** is an ICMP message in which a router says: "there is a shorter way, use that one". On a normal server, nobody needs it, and an attacker in the same network can use it to lead your traffic through their machine. To keep the setting after a restart:
 
@@ -555,6 +629,14 @@ At 04:42:19 12/23/26 student, acting as root, successfully executed /usr/bin/cp
 
 Be careful with rules for very frequent calls. One package update or one build starts thousands of programs, and each one makes about five lines. Such rules make the system slower and hide what matters. Try it on one machine for a day, and look at the size of `/var/log/audit/`.
 
+**Stop root from switching the recording off.** An attacker with root would first delete the rules: `auditctl -D`. Put this line at the **end** of the last file, for example `/etc/audit/rules.d/99-finalize.rules`:
+
+```text
+-e 2
+```
+
+`-e 1` is on, `-e 0` is off, and `-e 2` means "on, and **locked**". From then on, nobody can change the rules, not even root. Only a restart opens the lock, and a restart is easy to notice. It must be the last line, because nothing after it is accepted. `sudo auditctl -s` shows `enabled 2`. Do this only when your rules are finished. The log files are a separate matter: root can still delete them.
+
 **Send logs to another machine.** An attacker with root can delete all local logs. The
 [logs page](/linux/08-logs/) shows how.
 
@@ -619,6 +701,22 @@ sudo mv /var/lib/aide/aide.db.new /var/lib/aide/aide.db
 
 Read the report of `--update` before the second command. The database must also be stored **outside** the server, because an attacker with root would simply update it. Copy `aide.db` to another machine. To check, bring it back and compare.
 
+**When `ls` and `ps` lie.** An outside firewall sees a connection to a strange address, but `ss`, `ps` and `ls` show nothing. Then look at this file. On a healthy machine, it normally does not exist:
+
+```console
+$ cat /etc/ld.so.preload
+cat: /etc/ld.so.preload: No such file or directory
+```
+
+It works like [`LD_PRELOAD`](/linux/21-how-linux-works/#libraries-code-that-programs-share), but for **every** program on the machine: each library in it is loaded first. The library of an attacker has its own version of the function that reads directories. It calls the real one, and takes its own files and processes out of the answer. `ls` and `ps` are not changed at all, so their checksums are correct. They are only told a wrong answer.
+
+| Kind of rootkit | Who lies | How to see through it |
+| --- | --- | --- |
+| Library in `/etc/ld.so.preload` | The libraries in user space | A **static** program such as `busybox` does not load any library. It asks the kernel itself and shows the truth. Does `busybox ps` show more than `ps`? |
+| Module in the **kernel** | The kernel | Static programs get the wrong answer too, because they ask the same kernel. Nothing on this machine can be trusted. Examine the disk on another machine, or an image of the memory, and compare with what the network saw |
+
+We tried the first line with our small library from the other page: a normal program believed the false answer, and a static one ignored it. A library in this file that belongs to no package (`dpkg -S PATH`) is an attack until the opposite is proven. Go to [section 11](#11-when-it-has-already-happened).
+
 ### 10. Standards
 
 The **CIS Benchmark** for Ubuntu is a list of several hundred checks, each with a reason. Level 1 is meant to
@@ -632,9 +730,40 @@ Ansible or an image, so that the next server has it from the start.
 
 1. **Do not switch it off, and do not clean up.** Memory and open connections are evidence, and they are gone after a restart.
 2. **Save what disappears first.** For a virtual machine, take a snapshot **with memory**, from the outside. This keeps everything: processes, connections, and even programs that were deleted from the disk.
-3. **Isolate it:** block the network with the firewall in front of it, or with the security group. This closes the open connections, so it comes after step 2. If data is leaving right now, isolate first.
+3. **Isolate it:** block the network with the firewall in front of it, or with the security group. Afterwards, check that the open connections are really dead. A firewall that remembers connections may let the old ones continue. The security groups of AWS do this: the documentation says that tracked connections are not interrupted at once when you change a rule. There, a **network ACL** cuts them. Connections are evidence too, so this comes after step 2. If data is leaving right now, isolate first.
 4. **Tell the others**, as your company plans it. There are legal deadlines for personal data.
 5. **Copy the rest:** a snapshot of the disk, and the logs from the **other** machine. If you had no snapshot with memory, collect from the inside: `ss -tanp`, `ps auxf`, `ls -l /proc/*/exe`. But an attacker with root may have changed exactly these programs, so that they hide something. Bring your own: a USB stick or a disk that is mounted read-only, with a static `busybox` (one file that needs no libraries of the server). Send the output to another machine (`... | ssh evidence 'cat > web1-ss.txt'`), and treat it as a hint, not as proof. Examine the copy of the disk on another, clean machine.
+
+   **A copy that can be used as evidence.** `cp -a` is not enough: it copies files. Deleted files, the free space and the times of the last access are not in it. You need every **block**:
+
+   1. Attach the disk to another machine, read-only. Investigators use a **write blocker**, a small device that lets no write command through.
+   2. Copy it: `sudo dd if=/dev/sdX of=disk.img bs=4M conv=noerror,sync status=progress`. `noerror` goes on after a read error, and `sync` fills the gap with zeros, so that all positions stay right.
+   3. Take a checksum of the original and of the copy. They must be the same: `sudo sha256sum /dev/sdX disk.img`.
+   4. Write down who had the disk, when, and what was done. This list is the **chain of custody**. Without it, somebody can say that the evidence was changed.
+   5. Work only on a second copy of the image.
+
+   **Look inside without changing it.** `mount -o ro` is **not** enough. We tried it with an image of a machine that was not shut down cleanly:
+
+   ```console
+   $ sha256sum d.img | cut -c1-16
+   727ce250a509631f
+   $ L=$(sudo losetup -f --show d.img)
+   $ sudo mount -o ro $L /mnt/a; sudo umount /mnt/a
+   $ sha256sum d.img | cut -c1-16
+   efab13dc7be7954a
+   $ sudo dmesg | tail -3 | head -1
+   EXT4-fs (loop0): write access will be enabled during recovery
+   ```
+
+   The checksum is different. Read-only counts for you, but the filesystem first repaired itself from its journal. This way changes nothing:
+
+   ```console
+   $ L=$(sudo losetup -r -f --show copy.img)
+   $ sudo mount -o ro,noload $L /mnt/a
+   ```
+
+   `losetup -r` makes the device itself read-only, and `noload` tells ext4 to leave the journal alone. For XFS, the option is `norecovery`. After this, our checksum was still `727ce250a509631f`.
+
 6. **Look for ways back in:** new accounts, `authorized_keys`, cron, timers, systemd units, set-UID files.
 7. **Change every secret** that was on the machine: keys, tokens, passwords of databases.
 8. **Build a new server.** You can never be sure that a machine with a foreign root is clean.
