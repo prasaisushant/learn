@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+# Small helpers for the networking labs. Every lab script loads this file.
+# A "node" is a network namespace: a separate network inside this one machine.
+[ "$(id -u)" -eq 0 ] || { echo "Run with sudo" >&2; exit 1; }
+RUN=/run/netlab
+mkdir -p "$RUN"
+
+# Stop if another lab is still running, because names could collide.
+start_lab() {
+  if [ -s "$RUN/nodes" ]; then
+    echo "Another lab is still running. First run its teardown.sh with sudo." >&2
+    exit 1
+  fi
+}
+
+# node NAME...        create separate machines
+# IPv6 is off to keep the output short. Set IPV6=1 before the first node to use it.
+node() {
+  local n
+  for n in "$@"; do
+    ip netns add "$n"
+    echo "$n" >> "$RUN/nodes"
+    ip -n "$n" link set lo up
+    if [ "${IPV6:-0}" = 1 ]; then
+      ip netns exec "$n" sysctl -qw net.ipv6.conf.default.accept_dad=0
+    else
+      ip netns exec "$n" sysctl -qw net.ipv6.conf.all.disable_ipv6=1 net.ipv6.conf.default.disable_ipv6=1
+    fi
+  done
+}
+
+# router NAME...      create machines that pass packets on
+router() {
+  local n
+  node "$@"
+  for n in "$@"; do
+    ip netns exec "$n" sysctl -qw net.ipv4.ip_forward=1
+    if [ "${IPV6:-0}" = 1 ]; then ip netns exec "$n" sysctl -qw net.ipv6.conf.all.forwarding=1; fi
+  done
+}
+
+# switch NAME...      create a machine with a bridge br0, which works like a switch
+switch() {
+  local n
+  node "$@"
+  for n in "$@"; do
+    ip -n "$n" link add br0 type bridge
+    ip -n "$n" link set br0 up
+  done
+}
+
+# cable A IFA B IFB   connect two nodes. A port of a switch is plugged into br0.
+# The MAC addresses are numbered in the order of the cables: 02:00:00:00:00:01, 02, 03...
+MACS=0
+next_mac() { MACS=$((MACS + 1)); printf -v MAC '02:00:00:00:00:%02x' "$MACS"; }
+cable() {
+  local a=$1 ia=$2 b=$3 ib=$4 n i ma mb
+  next_mac; ma=$MAC
+  next_mac; mb=$MAC
+  ip link add "$ia" address "$ma" netns "$a" type veth peer name "$ib" address "$mb" netns "$b"
+  for n in "$a $ia" "$b $ib"; do
+    set -- $n
+    i=$2; n=$1
+    if ip -n "$n" link show br0 >/dev/null 2>&1; then ip -n "$n" link set "$i" master br0; fi
+    ip -n "$n" link set "$i" up
+  done
+}
+
+# addr NODE IF ADDRESS...
+addr() {
+  local n=$1 i=$2 a
+  shift 2
+  for a in "$@"; do ip -n "$n" addr add "$a" dev "$i"; done
+}
+
+# gateway NODE ADDRESS
+gateway() { ip -n "$1" route replace default via "$2"; }
+
+# service NODE NAME COMMAND...   run a program in the background on a node
+service() {
+  local n=$1 name=$2
+  shift 2
+  systemd-run --quiet --collect --unit="netlab-$name" ip netns exec "$n" "$@"
+}
+
+# web NODE [PORT] [ADDRESS]      a small web server that says who it is
+web() {
+  local n=$1 port=${2:-80} bind=${3:-::}
+  mkdir -p "$RUN/www/$n"
+  echo "hello from $n" > "$RUN/www/$n/index.html"
+  service "$n" "web-$n-$port" python3 -m http.server "$port" --bind "$bind" --directory "$RUN/www/$n"
+}
+
+# nameserver NODE ADDRESS       tell a node its DNS server
+nameserver() {
+  mkdir -p "/etc/netns/$1"
+  echo "nameserver $2" > "/etc/netns/$1/resolv.conf"
+}
+
+# need COMMAND PACKAGE           stop with a clear message if a program is missing
+need() {
+  command -v "$1" >/dev/null || { echo "Missing: $1. Install it with: sudo apt install $2" >&2; exit 1; }
+}
+
+# stop_lab                       remove everything the labs created
+stop_lab() {
+  local n
+  systemctl stop 'netlab-*' 2>/dev/null
+  if [ -f "$RUN/nodes" ]; then
+    while read -r n; do
+      ip netns pids "$n" 2>/dev/null | xargs -r kill 2>/dev/null
+      ip netns del "$n" 2>/dev/null
+      rm -rf "/etc/netns/$n"
+    done < "$RUN/nodes"
+  fi
+  rm -rf "$RUN"
+  echo "The lab is removed."
+}

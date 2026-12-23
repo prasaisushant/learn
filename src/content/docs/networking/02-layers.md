@@ -1,0 +1,506 @@
+---
+title: "Layers: OSI and TCP/IP"
+description: Why networks are built in layers, what each layer adds to a packet, and how layers help you to find faults.
+sidebar:
+  label: "Layers: OSI and TCP/IP"
+  order: 2
+---
+
+*Tested on Ubuntu 26.04.1 LTS, kernel 7.0, tcpdump.*
+
+## Why this matters
+
+In an incident call, somebody says: "It's a layer 1 problem." Another one says: "No, layer 3 is fine, we should look at layer 7." Half of the people nod and have no idea what was said.
+
+The numbers are a map. They divide "the network" into seven small questions, and each one can be answered alone. Whoever knows the map can say in one minute what is proven to work, and where to look next.
+
+## Objectives
+
+After this page you can:
+
+- name the seven OSI layers in order, with one example for each
+- say how the OSI model and the TCP/IP model fit together
+- explain encapsulation, and name the units: segment, packet, frame, bit
+- say what changes and what stays when a packet crosses a router
+- read the headers of a real packet
+- find a fault from the bottom up, from the top down, or from the middle
+
+## Prerequisites
+
+- [What is a network?](/networking/01-what-is-a-network/)
+
+## Mental model
+
+You want to send a birthday present to a friend abroad. You put it into a box and write a card. The post office puts the box into a bag for the right city. The airport puts the bag into a container. At the other end, everything is unpacked in the reverse order.
+
+Nobody at the airport opens your box, and you do not know anything about containers. **Each one does one job, and trusts the next one below.** Networks work the same way.
+
+```mermaid
+flowchart LR
+  subgraph s["Sender: wrap"]
+    direction TB
+    a1["Application data"] --> a2["+ TCP header"] --> a3["+ IP header"] --> a4["+ Ethernet header"]
+  end
+  subgraph r["Receiver: unwrap"]
+    direction BT
+    b4["Ethernet frame"] --> b3["IP packet"] --> b2["TCP segment"] --> b1["Application data"]
+  end
+  s -->|"bits on the cable"| r
+```
+
+## In depth
+
+### Why layers?
+
+Imagine one single program that does everything: it draws the web page, repeats lost packets, chooses the way, and controls the voltage on the cable. If you change from cable to Wi-Fi, you need a new browser. If you invent a new application, you need a new network card.
+
+Layers avoid this. A layer offers a **service** to the one above, and uses the one below. So you can exchange one layer, and the others do not notice:
+
+- Your browser works the same with cable, Wi-Fi and mobile phone.
+- HTTPS was added between HTTP and TCP, and no router in the world had to be changed.
+
+### The seven layers of the OSI model
+
+**OSI** means Open Systems Interconnection. It is a model from 1984. Nobody built exactly these seven layers, but everybody uses the **numbers** to talk.
+
+| No | Layer | Question that it answers | Examples | Device |
+| --- | --- | --- | --- | --- |
+| 7 | **Application** | What do the programs say to each other? | HTTP, DNS, SMTP, SSH | Proxy, web firewall |
+| 6 | **Presentation** | In which form is the data? Encoding, compression, encryption | UTF-8, JPEG, (TLS) | |
+| 5 | **Session** | Who talks to whom, and when does the conversation begin and end? | Login sessions, RPC, NetBIOS | |
+| 4 | **Transport** | Which program? Did everything arrive? | TCP, UDP | Firewall, load balancer |
+| 3 | **Network** | Which network, and which way? | IP, ICMP, OSPF | Router |
+| 2 | **Data link** | Which device on this cable? | Ethernet, Wi-Fi, VLAN, ARP | Switch, access point |
+| 1 | **Physical** | How does a bit become a signal? | Copper, fibre, radio, connectors | Hub, repeater, cable |
+
+A sentence to remember the order from 1 to 7: "**P**lease **D**o **N**ot **T**hrow **S**ausage **P**izza **A**way" (Physical, Data link, Network, Transport, Session, Presentation, Application).
+
+Now slowly, one after the other, with the page `http://10.2.0.2/` as an example:
+
+1. **Physical:** pulses of voltage or light. Problems here: a broken cable, the wrong plug, too much distance.
+2. **Data link:** the pulses form a **frame** with the MAC addresses of two devices **on the same cable**. Problems here: the wrong VLAN, a loop between switches.
+3. **Network:** the IP addresses of the first sender and the last receiver, even if they are on different continents. Problems here: a wrong mask, a missing route.
+4. **Transport:** the port numbers, the counting of the bytes and the repeats. Problems here: a closed port, a firewall.
+5. **Session** and 6. **Presentation:** in the internet world, these are not separate parts. The application does them itself, or a library such as TLS.
+7. **Application:** `GET / HTTP/1.1`, "please give me the page". Problems here: a wrong URL, an error 500 from the server.
+
+**Where does TLS belong?** In books, encryption is layer 6. In practice, TLS lies between TCP (4) and HTTP (7). If somebody asks, say exactly this. In an exam, encryption and data formats are layer 6.
+
+### The TCP/IP model
+
+The internet was built with a simpler model of four layers. This is what really runs. Some books split the lowest one and speak of five.
+
+| TCP/IP layer | OSI layers | Protocols |
+| --- | --- | --- |
+| **Application** | 5, 6, 7 | HTTP, DNS, SMTP, SSH, TLS |
+| **Transport** | 4 | TCP, UDP |
+| **Internet** | 3 | IPv4, IPv6, ICMP |
+| **Link** (network access) | 1, 2 | Ethernet, Wi-Fi |
+
+In daily work, people say the OSI **numbers** and mean the TCP/IP **protocols**: "a layer 4 load balancer" is one that looks at TCP ports and not at the content. "Layer 7" means everything above TCP. "Layer 8" is a joke: the human in front of the screen.
+
+### Encapsulation: envelopes in envelopes
+
+Each layer puts its own label in front of the data. The label is called a **header**. The whole thing, header and content, is only "content" for the next layer below. This is **encapsulation**. The receiver removes the headers one by one: **decapsulation**.
+
+```text
+                                        [ HTTP: GET / ]            data
+                         [ TCP: 47336 -> 80 | GET / ]              segment
+          [ IP: 10.1.0.2 -> 10.2.0.2 | TCP | GET / ]               packet
+[ Ethernet: MAC -> MAC | IP | TCP | GET / | checksum ]             frame
+1010010110100101010101010001010101010101010101010101               bits
+```
+
+The unit has a different name on each layer. The general word is **PDU**, protocol data unit:
+
+| Layer | Name of the unit |
+| --- | --- |
+| 7, 6, 5 | Data, message |
+| 4 | **Segment** (TCP) or **datagram** (UDP) |
+| 3 | **Packet** |
+| 2 | **Frame** |
+| 1 | **Bits** |
+
+In daily speech, people say "packet" for everything. That is fine, as long as nobody asks you in an exam.
+
+**What does it cost?** The headers need space: Ethernet 14 bytes and 4 bytes of checksum, IP 20 bytes, TCP at least 20 bytes. One Ethernet frame carries at most 1500 bytes of content. So 1500 − 20 − 20 = 1460 bytes are left for the application. Two names that you will meet again: the 1500 are the **MTU** (maximum transmission unit), and the 1460 the **MSS** (maximum segment size).
+
+### What is in the headers?
+
+You do not have to learn every field today. Look for the **addresses** on each layer.
+
+**Ethernet**, layer 2, 14 bytes:
+
+| Field | Size | Meaning |
+| --- | --- | --- |
+| Destination MAC | 6 bytes | The next device on this cable |
+| Source MAC | 6 bytes | The device that put it on this cable |
+| Type (EtherType) | 2 bytes | What is inside? `0x0800` is IPv4, `0x0806` ARP, `0x86dd` IPv6 |
+
+**IPv4**, layer 3, 20 bytes. Each row of the picture is 32 bits:
+
+```mermaid
+packet
+0-3: "Version"
+4-7: "Header len"
+8-15: "DSCP / ECN"
+16-31: "Total length"
+32-47: "Identification"
+48-50: "Flags"
+51-63: "Fragment offset"
+64-71: "TTL"
+72-79: "Protocol"
+80-95: "Header checksum"
+96-127: "Source address"
+128-159: "Destination address"
+```
+
+| Field | Meaning |
+| --- | --- |
+| Version | 4 |
+| Header length | Normally 20 bytes |
+| DSCP / ECN | How important is this packet, and was there a traffic jam on the way? See QoS |
+| Total length | Bytes of header and content |
+| Identification, flags, fragment offset | To cut a packet that is too large, and join it again. The flag **DF** ("don't fragment") forbids it |
+| **TTL** | Time to live. Each router subtracts 1. At 0 the packet is thrown away, so that no packet runs in a circle for ever |
+| **Protocol** | What is inside? 1 is ICMP, 6 is TCP, 17 is UDP |
+| Header checksum | Protects this header against errors on the way |
+| **Source, destination** | The first sender and the last receiver |
+
+**TCP**, layer 4, 20 bytes: source port, destination port, the number of the first byte, a confirmation number, flags such as SYN and FIN, the free space of the receiver, and a checksum. The page TCP and UDP explains each one.
+
+**How does the receiver know what to unwrap next?** Every header names the next one: the EtherType says "IPv4 is inside", the protocol number says "TCP is inside", and the port says "this is for the web server".
+
+### What changes on the way, and what stays?
+
+This question is asked in nearly every interview. A client sends a ping through two routers to a server. We looked at three places. `tcpdump` shows packets, and `-e` also shows the MAC addresses. This is the request each time:
+
+```text
+client - r1:   02:..:01 > 02:..:02, 10.1.0.2 > 10.2.0.2: ICMP echo request
+r1 - r2:       02:..:03 > 02:..:04, 10.1.0.2 > 10.2.0.2: ICMP echo request
+r2 - server:   02:..:05 > 02:..:06, 10.1.0.2 > 10.2.0.2: ICMP echo request
+```
+
+(The MAC addresses are shortened here. The real ones are in the lab.)
+
+- The **IP addresses stay the same** on the whole way: from 10.1.0.2 to 10.2.0.2.
+- The **MAC addresses are new on every cable**: from this device to the next one.
+
+Think of a long train trip with two changes. Your ticket says "Lisbon to Warsaw" the whole time. But you sit in three different trains, and each one has its own start and end.
+
+A router removes the old frame, looks at the IP address, subtracts 1 from the TTL, chooses the next cable and packs the packet into a **new frame**. A switch does not change anything. (One exception to the first rule: a router with address translation, as at home, changes the IP address too. See NAT.)
+
+```mermaid
+flowchart LR
+  subgraph C["Client"]
+    direction TB
+    c7["7 Application"] --- c4["4 Transport"] --- c3["3 Network"] --- c2["2 Data link"] --- c1["1 Physical"]
+  end
+  subgraph SW["Switch"]
+    direction TB
+    s2["2 Data link"] --- s1["1 Physical"]
+  end
+  subgraph R["Router"]
+    direction TB
+    r3["3 Network"] --- r2["2 Data link"] --- r1["1 Physical"]
+  end
+  subgraph S["Server"]
+    direction TB
+    v7["7 Application"] --- v4["4 Transport"] --- v3["3 Network"] --- v2["2 Data link"] --- v1["1 Physical"]
+  end
+  C ==> SW ==> R ==> S
+```
+
+A switch unpacks only up to layer 2, a router up to layer 3, and the two ends everything. So layers 4 and 7 are a matter between client and server. The devices on the way normally do not look at them. (Firewalls are the exception. They look higher because it is their job.)
+
+### Finding faults with layers
+
+If a layer works, **all layers below it work too**. A web page can only appear if the cable is in. This saves a lot of work. There are three ways to use it:
+
+| Method | How | Good when |
+| --- | --- | --- |
+| **Bottom-up** | Start with the cable, then address, port, application | Nothing works, or you are in front of the device |
+| **Top-down** | Start with the application, then go down | One program fails, and others work |
+| **Divide and conquer** | Start in the middle: `ping`. If it works, go up. If not, go down | You do not know anything yet. This is the fastest on average |
+
+| Layer | Test on Linux | Good sign |
+| --- | --- | --- |
+| 1 | `ip -br link` | `UP`, `LOWER_UP` |
+| 2 | `ip neigh` | The gateway has a MAC address, and does not say `FAILED` |
+| 3 | `ping GATEWAY`, `ping FAR_ADDRESS` | Answers, no loss |
+| 4 | `nc -vz HOST PORT` | `succeeded` |
+| 7 | `curl -v URL`, `dig NAME` | The answer that you expect |
+
+## Worked example
+
+**Problem:** A user cannot open `http://10.2.0.2/`. We are on the client.
+
+1. **Middle first:** `ping -c 2 10.2.0.2` gets answers. So layers 1, 2 and 3 work, in both directions. No cable, no address and no route is guilty. One command has excluded most of the network.
+2. **Layer 4:** `nc -vz 10.2.0.2 80` says `Connection refused`. The packet arrived, and the server itself answered "nobody is here".
+3. So the fault is on the server, between layers 4 and 7: the program does not run, or it listens on another port or address. `ss -tln` on the server decides it.
+
+What do we tell the others? "Layer 3 is fine from the client to the server. Port 80 is refused by the server itself. Please check the web service." Everybody knows now what to do, and nobody looks at cables.
+
+## Demo lab
+
+```mermaid
+flowchart LR
+  client["client<br/>10.1.0.2"] --- r1["r1<br/>10.1.0.1 | 10.9.0.1"] --- r2["r2<br/>10.9.0.2 | 10.2.0.1"] --- server["server<br/>10.2.0.2"]
+```
+
+Go to `learn/labs/networking`, and define `on` again if this is a new terminal: `on() { sudo ip netns exec "$@"; }`
+
+**1. Build it.** `sudo ./02-layers/setup.sh`
+
+**2. Look at the frames on the first cable.** Open a second terminal (with `on` defined there too), and start the capture:
+
+```bash
+on client tcpdump -enn -i eth0 icmp
+```
+
+`-e` shows the Ethernet header, `-nn` shows numbers and no names, `-i eth0` chooses the card, and `icmp` shows only pings. In the first terminal:
+
+```bash
+on client ping -c 1 10.2.0.2
+```
+
+In the second one, two lines appear:
+
+```console
+06:59:54.368775 02:00:00:00:00:01 > 02:00:00:00:00:02, ethertype IPv4 (0x0800), length 98: 10.1.0.2 > 10.2.0.2: ICMP echo request, id 10969, seq 1, length 64
+06:59:54.369784 02:00:00:00:00:02 > 02:00:00:00:00:01, ethertype IPv4 (0x0800), length 98: 10.2.0.2 > 10.1.0.2: ICMP echo reply, id 10969, seq 1, length 64
+```
+
+| Part | Layer | Meaning |
+| --- | --- | --- |
+| `06:59:54.368775` | | The time |
+| `02:...:01 > 02:...:02` | 2 | From the card of the client to the card of `r1`. **Not** to the server |
+| `ethertype IPv4 (0x0800)` | 2 | What is inside the frame |
+| `length 98` | 2 | The whole frame without its checksum: 14 (Ethernet) + 20 (IP) + 8 (ICMP) + 56 (data) |
+| `10.1.0.2 > 10.2.0.2` | 3 | From the client to the server |
+| `ICMP echo request` | 3 | "Are you there?" `reply` is the answer |
+| `id`, `seq` | 3 | Which ping program, and the number of the question |
+| `length 64` | 3 | The ICMP part alone: 8 + 56 |
+
+Stop with Ctrl+C.
+
+**3. The same packet on the last cable.** Now run the capture on the server: `on server tcpdump -enn -i eth0 icmp`, and ping again:
+
+```console
+06:59:54.369149 02:00:00:00:00:05 > 02:00:00:00:00:06, ethertype IPv4 (0x0800), length 98: 10.1.0.2 > 10.2.0.2: ICMP echo request, id 10969, seq 1, length 64
+```
+
+New MAC addresses, the same IP addresses.
+
+**4. See the TTL fall.** With `-v` (verbose), tcpdump shows more of the IP header. On the client, the request and the reply look like this:
+
+```console
+... (tos 0x0, ttl 64, id 45639, offset 0, flags [DF], proto ICMP (1), length 84)
+    10.1.0.2 > 10.2.0.2: ICMP echo request, id 10969, seq 1, length 64
+... (tos 0x0, ttl 62, id 40096, offset 0, flags [none], proto ICMP (1), length 84)
+    10.2.0.2 > 10.1.0.2: ICMP echo reply, id 10969, seq 1, length 64
+```
+
+The request leaves with `ttl 64`. The reply started with 64 on the server too, and arrives with 62, because it came through two routers. `tos` is the old name of DSCP, `id` the identification, `offset 0` and `flags [DF]` belong to cutting, `proto ICMP (1)` says what is inside, and `length 84` is the total length.
+
+**5. Look into the envelope.** This shows the first web packet byte by byte. `-c 1` stops after one packet, `-XX` prints every byte, and the filter in quotes means "only TCP packets that carry data at once". Start it on the client, and run `on client curl -s http://10.2.0.2/` in the other terminal:
+
+```bash
+on client tcpdump -nn -i eth0 -c 1 -XX 'tcp[13] & 8 != 0'
+```
+
+```console
+	0x0000:  0200 0000 0002 0200 0000 0001 0800 4500  ..............E.
+	0x0010:  007c d17c 4000 4006 54f9 0a01 0002 0a02  .|.|@.@.T.......
+	0x0020:  0002 b8e8 0050 8758 397d 2f5f f4c6 8018  .....P.X9}/_....
+	0x0030:  003f 1475 0000 0101 080a b244 7d25 b5f1  .?.u.......D}%..
+	0x0040:  328c 4745 5420 2f20 4854 5450 2f31 2e31  2.GET./.HTTP/1.1
+	0x0050:  0d0a 486f 7374 3a20 3130 2e32 2e30 2e32  ..Host:.10.2.0.2
+```
+
+On the left is the position, in the middle the bytes in hexadecimal (two characters are one byte), and on the right the same bytes as text, with a point for everything that is not a letter. Read it from the beginning:
+
+| Bytes | Layer | Meaning |
+| --- | --- | --- |
+| `0200 0000 0002` | 2 | Destination MAC: `r1` |
+| `0200 0000 0001` | 2 | Source MAC: the client |
+| `0800` | 2 | IPv4 is inside |
+| `45` | 3 | Version 4, header of 5 × 4 = 20 bytes |
+| `007c` | 3 | Total length: 124 bytes |
+| `40` before `06` | 3 | TTL: hexadecimal 40 is 64 |
+| `06` | 3 | TCP is inside |
+| `0a01 0002` | 3 | 10.1.0.2, because hexadecimal `0a` is 10 |
+| `0a02 0002` | 3 | 10.2.0.2 |
+| `b8e8` | 4 | Source port 47336 |
+| `0050` | 4 | Destination port: hexadecimal 50 is 80 |
+| `4745 5420 2f20` | 7 | `GET / ` as letters |
+
+You have just read an Ethernet frame by hand. All the envelopes are there, one behind the other.
+
+**6. Clean up.** `sudo ./02-layers/teardown.sh`
+
+## Exercises
+
+**Recall**
+
+1. Name the seven layers from top to bottom.
+2. Which unit belongs to layer 2, which one to layer 3, and which one to layer 4?
+3. On which layer do a switch, a router and a hub work?
+
+**Apply**
+
+4. On which layer is each of these: a MAC address, a port, a glass fibre, HTTP, an IP address, JPEG?
+5. In the lab, which MAC addresses has the **reply** on the cable between `r1` and `r2`? Prove it with a capture on `r1` (the card is called `right`).
+6. A frame carries 1500 bytes. How many bytes of a file fit into it with IP and TCP? How many frames does a file of 14600 bytes need?
+
+**Troubleshoot**
+
+7. `ping SERVER` works, and `nc -vz SERVER 443` times out. Which layers are proven, and what do you suspect?
+8. `ip -br link` shows `eth0 DOWN`. On which layer do you begin, and why is `curl` a waste of time?
+9. A colleague captures packets on the server and says: "The MAC address of the sender is not the one of the client. Somebody attacks us!" What do you answer?
+
+**Design**
+
+10. A team wants to use a new kind of glass fibre. Which layers must change?
+11. A firewall works on layers 3 and 4. Can it block one page of a website, but allow the others? Why?
+12. You write a checklist for the help desk with five questions, from layer 1 to 7. What is on it?
+
+<details>
+<summary>Solutions</summary>
+
+1. Application, presentation, session, transport, network, data link, physical.
+2. Frame, packet, segment (or datagram for UDP).
+3. Switch 2, router 3, hub 1.
+4. 2, 4, 1, 7, 3, 6.
+5. From `02:00:00:00:00:04` (r2) to `02:00:00:00:00:03` (r1). `on r1 tcpdump -enn -i right icmp`, then ping from the client.
+6. 1500 − 20 − 20 = 1460. 14600 ÷ 1460 = 10 frames.
+7. Layers 1 to 3 work. On layer 4, something swallows the packets: a firewall. If the port were only closed, the answer would be "refused".
+8. Layer 1: no signal. Everything above needs it, so nothing else can work.
+9. This is normal. The MAC address belongs to the last router, because every router makes a new frame. The IP address shows the client.
+10. Only layer 1, and the part of layer 2 in the network card. IP, TCP and the applications do not notice.
+11. No. The name of the page is inside HTTP, layer 7. Layers 3 and 4 see only addresses and ports, and these are the same for all pages.
+12. For example: Is the cable in, and does the light shine? Do you have an address? Does the gateway answer? Do other websites work? Which exact message do you see?
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes. Run `setup.sh`, then `sudo ./02-layers/break.sh`.
+
+**What the user reports:** "I can't open http://10.2.0.2/ from the client. It worked this morning."
+
+There are two faults, on two different layers. Work from the bottom up. Useful here: `ip route` on every node, a ping from the client to each address on the way, and `ss -tln` on the server.
+
+To repair a missing way: `on NODE ip route add NETWORK via NEXT_ROUTER`. For example, `on r1 ip route` shows how the way in the other direction looks.
+
+<details>
+<summary>Solution</summary>
+
+1. **Layer 3.** `on client ping -c 1 10.1.0.1` works, and `10.9.0.1` too (both belong to `r1`). `ping 10.9.0.2` gets no answer. This is `r2`, the next router. Does the packet not arrive, or does the answer not come back? `on r2 tcpdump -nn -i left icmp` shows that the request **arrives**, and no reply leaves. `on r2 ip route` has only `10.2.0.0/24` and `10.9.0.0/24`. The router does not know where 10.1.0.0/24 is, so it cannot answer. `on r2 ip route add 10.1.0.0/24 via 10.9.0.1` repairs it. Now the ping to the server works.
+2. **Layer 4.** `curl` says that it could not connect, and `nc -vz 10.2.0.2 80` says `Connection refused`. `on server ss -tln` shows `127.0.0.1:80`. The program listens only on the loopback, so only the server itself can reach it. Start it for everybody: first stop the old one with `sudo systemctl stop netlab-web-server-80`, then run `on server python3 -m http.server 80`, and test from another terminal. (You get a list of files and not "hello from server", because this new server shows the current directory.)
+
+Notice that the first fault hid the second one. After each repair, test again from the start.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? On which OSI layer does IP work? Type the number.
+= 3
+! The network layer. Routers work here.
+
+? What is the unit on layer 2 called?
+- Packet
++ Frame
+- Segment
+! Segments are on layer 4, and packets on layer 3.
+
+? A packet crosses a router. What stays the same (without address translation)?
+- The MAC addresses
++ The IP addresses
+- The TTL
+! The router writes new MAC addresses and lowers the TTL by 1.
+
+? What does adding a header on each layer mean? Type the word.
+~ encapsulation
+! The receiver does the reverse, decapsulation.
+
+? Ping to a server works. What is proven?
++ Layers 1 to 3 work in both directions
+- The web server is running
+- All seven layers work
+! Ping does not use ports or applications.
+
+? Which OSI layer is responsible for encryption and data formats in books?
+- Session
++ Presentation
+- Transport
+! Layer 6. In real networks, TLS sits between TCP and the application.
+
+? How many layers has the TCP/IP model (without splitting the lowest one)? Type the number.
+= 4
+! Application, transport, internet, link.
+
+? Which field stops a packet from running in a circle for ever?
+- The checksum
++ The TTL
+- The EtherType
+! Each router subtracts 1, and at 0 the packet is thrown away.
+
+? The protocol field in the IP header is 17. What is inside?
+- TCP
+- ICMP
++ UDP
+! ICMP is 1 and TCP is 6.
+
+? Only one of twenty programs on a laptop cannot connect. Which method is best?
+- Bottom-up, beginning with the cable
++ Top-down, beginning with this program
+! The other nineteen prove that the lower layers work.
+```
+
+## Common mistakes
+
+- **"MAC addresses of the server are visible from afar."** You see only the MAC address of the last router.
+- **Learning the seven names and not using them.** The value is in the sentence "layers 1 to 3 are proven".
+- **Stopping after the first fault.** A repaired lower layer can uncover a second fault above.
+- **Discussing where TLS "really" belongs.** The model is a map, not a law.
+
+## In production
+
+- **Load balancers** are sold as "layer 4" (fast, looks at ports) and "layer 7" (understands HTTP). See Load balancing.
+- **Containers and clouds** wrap a whole Ethernet frame into a UDP packet again. Then you see the layers twice: 2, 3, 4, and inside again 2, 3, 4, 7. See Tunnels and overlays.
+- **Incident calls:** write down for each layer "proven", "broken" or "not tested". It ends many discussions.
+
+## Oral questions
+
+1. *Explain the OSI model to a new colleague.* Strong answer: why layers, the seven in order with one example each, how it differs from TCP/IP. ([The seven layers](#the-seven-layers-of-the-osi-model), [TCP/IP](#the-tcpip-model))
+2. *What happens to a packet in a router?* Strong answer: remove the frame, check the destination, lower the TTL, choose the way, new frame with new MAC addresses. ([What changes](#what-changes-on-the-way-and-what-stays))
+3. *Why does the MSS differ from the MTU?* Strong answer: 1500 minus the IP and TCP headers gives 1460. ([Encapsulation](#encapsulation-envelopes-in-envelopes))
+4. *How does the receiver know which program gets the data?* Strong answer: EtherType, protocol number, port. ([Headers](#what-is-in-the-headers))
+5. *You know nothing about a fault. Where do you begin?* Strong answer: in the middle with ping, what each result excludes, then up or down. ([Finding faults](#finding-faults-with-layers))
+
+## Cheat sheet
+
+| Layer | Name | Unit | Address | Device | Test |
+| --- | --- | --- | --- | --- | --- |
+| 7 | Application | Data | Name, URL | Proxy | `curl`, `dig` |
+| 6 | Presentation | Data | | | `openssl s_client` |
+| 5 | Session | Data | | | |
+| 4 | Transport | Segment | Port | Firewall | `nc -vz`, `ss` |
+| 3 | Network | Packet | IP | Router | `ping`, `ip route` |
+| 2 | Data link | Frame | MAC | Switch | `ip neigh` |
+| 1 | Physical | Bit | | Hub, cable | `ip -br link` |
+
+Numbers: EtherType IPv4 `0x0800`, ARP `0x0806`, IPv6 `0x86dd`. Protocol ICMP 1, TCP 6, UDP 17. Ethernet header 14, IPv4 20, TCP 20, UDP 8 bytes. MTU 1500, MSS 1460.
+
+## Primary sources
+
+- [RFC 1122: the four layers of the internet](https://www.rfc-editor.org/rfc/rfc1122)
+- [RFC 791: IPv4 header](https://www.rfc-editor.org/rfc/rfc791), [RFC 9293: TCP](https://www.rfc-editor.org/rfc/rfc9293)
+- ITU-T X.200: the OSI reference model
+- [IANA: protocol numbers](https://www.iana.org/assignments/protocol-numbers/protocol-numbers.xhtml), [IEEE 802 numbers (EtherTypes)](https://www.iana.org/assignments/ieee-802-numbers/ieee-802-numbers.xhtml)
+- [`tcpdump(8)`](https://www.tcpdump.org/manpages/tcpdump.1.html)

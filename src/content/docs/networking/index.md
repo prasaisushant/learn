@@ -1,37 +1,58 @@
 ---
 title: Networking
-description: How traffic moves between systems, from subnets and routing to DNS, TLS and load balancing.
+description: How data moves between computers, from the first cable to routing, DNS, TLS, VPNs, containers and the cloud. From beginner to expert.
 sidebar:
   label: Overview
   order: 0
 ---
 
-Networking problems are easier to solve one layer at a time. Find the lowest
-layer that is broken, fix it, then move up.
+Almost every fault in modern systems passes through a network: a page that does not open, a database that is "slow", a container that cannot find its neighbour. These notes explain how the pieces work, how to look at them, and how to repair them.
 
-## Troubleshooting by layer
+## How to use these notes
+
+The pages go from beginner to expert. **If you have never learned anything about networks, begin with [What is a network?](/networking/01-what-is-a-network/) and read in order.** You need nothing before it. For the labs, you need a small Linux machine. The Linux notes show how to [get a machine for practice](/linux/28-what-is-linux/#get-a-machine-for-practice).
+
+Each page has the same parts:
+
+1. A comparison from everyday life and a picture.
+2. The details, with real output and an explanation of every field.
+3. A worked example and a lab. The labs build whole networks, with switches and routers, inside one Linux machine.
+4. Exercises and a broken network to repair. The solutions are hidden until you open them.
+5. A quiz that checks your answers, and questions as in a job interview.
+
+Never run a script with the name `break.sh` on a machine that matters. It breaks something on purpose.
+
+## For certifications
+
+The pages cover the network topics of **Cisco CCNA (200-301)**, **CompTIA Network+ (N10-009)** and the networking part of **CompTIA A+ (220-1201 and 220-1202)**. Pages with topics of the CCNA have a part "On Cisco devices" with the commands and their output. A+ also asks about computer hardware, printers, phones and Windows. These subjects are not part of these notes.
+
+## Look at faults one layer at a time
+
+Find the lowest layer that is broken, repair it, and then go up.
 
 | Layer | Question to answer | Linux command |
 | --- | --- | --- |
 | Link | Is the interface up? | `ip -br link` |
-| Neighbour | Can I resolve the next hop's MAC address? | `ip neigh` |
-| Address | Do I have the right address and prefix? | `ip -br addr` |
-| Route | Which path will this packet take? | `ip route get 192.0.2.10` |
-| Transport | Is the port open and answering? | `ss -tlnp`, `nc -vz host 443` |
-| Name | Does the name resolve to the right address? | `dig`, `resolvectl query` |
+| Neighbour | Do I know the MAC address of the next device? | `ip neigh` |
+| Address | Do I have the right address and mask? | `ip -br addr` |
+| Route | Which way will this packet take? | `ip route get 192.0.2.10` |
+| Transport | Is the port open, and does it answer? | `ss -tln`, `nc -vz host 443` |
+| Name | Does the name give the right address? | `dig`, `resolvectl query` |
 | Encryption | Is the certificate valid for this name? | `openssl s_client` |
-| Application | What does the service reply? | `curl -v` |
+| Application | What does the service answer? | `curl -v` |
 
 ## Topics
 
-| Topic | What it covers |
+### Basics
+
+| Page | What it covers |
 | --- | --- |
-| Addressing | IPv4 and IPv6, prefixes, subnetting, address planning |
-| Switching | MAC learning, VLANs, trunks, spanning tree, link aggregation |
-| Routing | Route selection, static routes, OSPF, BGP |
-| Transport | TCP handshake, retransmission, congestion, UDP, MTU |
-| Core services | DHCP, DNS, NTP, NAT |
-| Web protocols | HTTP versions, TLS handshake, certificates |
-| Traffic control | Firewalls, `nftables`, VPNs, load balancing, proxies |
-| Container networking | Network namespaces, bridges, overlays, Kubernetes services |
-| Packet analysis | Capturing and reading traffic with `tcpdump` and Wireshark |
+| [What is a network?](/networking/01-what-is-a-network/) | Start here: devices, addresses, ports, client and server, bandwidth and latency, first commands |
+| [Layers](/networking/02-layers/) | OSI and TCP/IP, how a message is packed and unpacked |
+| [IPv4 addresses](/networking/03-ipv4-addresses/) | Binary numbers, masks, private and special addresses, settings on all systems |
+| [Subnetting](/networking/04-subnetting/) | Dividing networks, a method for the head, planning, summaries, wildcard masks |
+| [Cables and ports](/networking/05-cables-and-ports/) | Copper, fibre, plugs, modules, PoE, duplex, error counters, tools |
+| [Ethernet and ARP](/networking/06-ethernet-and-arp/) | Frames, MAC addresses, how a switch learns, ARP |
+| [Reading packets](/networking/07-packet-capture/) | tcpdump, Wireshark, tshark, filters |
+| [Wi-Fi](/networking/08-wifi/) | Channels, standards, security, roaming, controllers, faults |
+| [Home and small office](/networking/09-home-and-office/) | Ways to the internet, the router box, safe setup, port forwarding, server roles |
