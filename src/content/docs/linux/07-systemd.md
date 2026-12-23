@@ -49,18 +49,237 @@ flowchart LR
 
 ## In depth
 
+### What systemd does, in plain words
+
+Think of the manager of a restaurant. Before opening, somebody must switch on the ovens, then the cooks can
+start, and only then do the doors open. If a cook falls ill, the manager calls another one. In the evening,
+everything is closed in the opposite order. And there is a book in which the manager writes what happened.
+
+systemd is this manager for a Linux machine:
+
+| In the restaurant | In systemd |
+| --- | --- |
+| A job description on paper | A **unit file**, for example `ssh.service` |
+| "Start the ovens before the cooks" | `After=` and `Requires=` |
+| "This person works every day" | `systemctl enable` |
+| "Come in now" | `systemctl start` |
+| Calling a new cook | `Restart=on-failure` |
+| The book | The [journal](/linux/08-logs/) |
+
+It is the first process (PID 1). The kernel starts it, and it starts all others.
+
+### Your first service, step by step
+
+Here is a program that never ends. It writes the time every five seconds:
+
+```bash
+sudo tee /usr/local/bin/clock.sh > /dev/null <<'EOT'
+#!/bin/bash
+while true; do
+  echo "It is $(date +%T)"
+  sleep 5
+done
+EOT
+```
+
+If you start it in a terminal, it ends when you log out. So we give it to systemd. This is the smallest useful unit file:
+
+```bash
+sudo tee /etc/systemd/system/clock.service > /dev/null <<'EOT'
+[Unit]
+Description=Write the time every 5 seconds
+
+[Service]
+ExecStart=/usr/local/bin/clock.sh
+
+[Install]
+WantedBy=multi-user.target
+EOT
+sudo systemctl daemon-reload
+sudo systemctl start clock
+```
+
+| Line | Meaning |
+| --- | --- |
+| `[Unit]` | About the unit itself: a description, and what it needs. All types of units have this part |
+| `Description=` | The text for people. You see it in `status` and in the log |
+| `[Service]` | How to run the program. Only `.service` files have this part |
+| `ExecStart=` | The command. Use the full path. There is no shell, so `>`, `\|` and `&&` do not work here |
+| `[Install]` | What `enable` should do. `start` does not read it |
+| `WantedBy=multi-user.target` | "Start me when the machine starts normally" |
+
+`daemon-reload` tells systemd to read the files again. The name `clock` is short for `clock.service`.
+
+`start` printed nothing. Did it work? **`start` without an error does not prove it.** Look:
+
+```console
+$ systemctl status clock
+× clock.service - Write the time every 5 seconds
+     Loaded: loaded (/etc/systemd/system/clock.service; disabled; preset: enabled)
+     Active: failed (Result: exit-code) since Wed 2026-12-23 02:41:52 UTC; 1s ago
+   Duration: 229ms
+ Invocation: d89eea0cd83346f5aecd8226b107bd44
+    Process: 7074 ExecStart=/usr/local/bin/clock.sh (code=exited, status=203/EXEC)
+   Main PID: 7074 (code=exited, status=203/EXEC)
+   Mem peak: 2M
+        CPU: 205ms
+
+Dec 23 02:41:52 lab systemd[1]: Started clock.service - Write the time every 5 seconds.
+Dec 23 02:41:52 lab (clock.sh)[7074]: clock.service: Unable to locate executable '/usr/local/bin/clock.sh': Permission denied
+Dec 23 02:41:52 lab (clock.sh)[7074]: clock.service: Failed at step EXEC spawning /usr/local/bin/clock.sh: Permission denied
+Dec 23 02:41:52 lab systemd[1]: clock.service: Main process exited, code=exited, status=203/EXEC
+Dec 23 02:41:52 lab systemd[1]: clock.service: Failed with result 'exit-code'.
+```
+
+It failed: `Permission denied`. We forgot to make the script executable. Repair it and start again:
+
+```console
+$ sudo chmod +x /usr/local/bin/clock.sh
+$ sudo systemctl start clock
+$ systemctl status clock
+● clock.service - Write the time every 5 seconds
+     Loaded: loaded (/etc/systemd/system/clock.service; disabled; preset: enabled)
+     Active: active (running) since Wed 2026-12-23 02:41:55 UTC; 6s ago
+ Invocation: 07c4b6fbefcc4a6eadd0a1b2c418072f
+   Main PID: 7084 (clock.sh)
+      Tasks: 2 (limit: 2604)
+     Memory: 1.7M (peak: 2.3M)
+        CPU: 841ms
+     CGroup: /system.slice/clock.service
+             ├─7084 /bin/bash /usr/local/bin/clock.sh
+             └─7089 sleep 5
+
+Dec 23 02:41:55 lab systemd[1]: Started clock.service - Write the time every 5 seconds.
+Dec 23 02:41:55 lab clock.sh[7084]: It is 02:41:55
+Dec 23 02:42:01 lab clock.sh[7084]: It is 02:42:01
+```
+
+What the program prints goes to the journal. You need no log file and no `nohup`.
+
+### Every line of `systemctl status`
+
+This is the output that you will read most often. Here is a longer example, from `ssh`:
+
+```console
+$ systemctl status ssh
+● ssh.service - OpenBSD Secure Shell server
+     Loaded: loaded (/usr/lib/systemd/system/ssh.service; disabled; preset: enabled)
+     Active: active (running) since Wed 2026-12-23 02:02:20 UTC; 5min ago
+ Invocation: aef3544bc9f445d2a8aa770d8fe83da8
+TriggeredBy: ● ssh.socket
+       Docs: man:sshd(8)
+             man:sshd_config(5)
+    Process: 1152 ExecStartPre=/usr/sbin/sshd -t (code=exited, status=0/SUCCESS)
+   Main PID: 1207 (sshd)
+      Tasks: 1 (limit: 2604)
+     Memory: 9.6M (peak: 13.1M)
+        CPU: 7.729s
+     CGroup: /system.slice/ssh.service
+             └─1207 "sshd: /usr/sbin/sshd -D [listener] 0 of 10-100 startups"
+```
+
+| Line | Meaning |
+| --- | --- |
+| The sign at the start | `●` green: active. `○` inactive. `×` red: failed. `↻` starting or reloading |
+| `Loaded:` first word | `loaded`: the file was read. `not-found`: no such file. `bad-setting`: an error in the file. `masked`: blocked |
+| `Loaded:` path | **Which file** counts. `/etc/...` is yours, `/usr/lib/...` comes from the package |
+| `disabled` or `enabled` | Does it start at boot by itself? Here `disabled`, because `ssh.socket` starts it |
+| `preset: enabled` | What the distribution recommends. It is only information |
+| `Drop-In:` | Files that change the unit, if there are any |
+| `Active:` | The state now, and since when. See the next table. **A very short time after a problem means that it restarted** |
+| `Duration:` | How long it ran the last time. Only for a unit that has stopped |
+| `Invocation:` | A number for this one run. `journalctl _SYSTEMD_INVOCATION_ID=...` shows only the log of this run |
+| `TriggeredBy:` | Another unit starts this one: a socket, a timer or a path |
+| `Docs:` | Where the manual is |
+| `Process:` | Helper commands that have ended, such as `ExecStartPre=`, with their result |
+| `Main PID:` | The process that systemd watches. If it ends, the service has ended |
+| `Tasks: 1 (limit: 2604)` | Number of processes and threads, and the most that are allowed |
+| `Memory: 9.6M (peak: 13.1M)` | Memory of the whole service now, and the highest value. With a limit, `max:` and `available:` are here too |
+| `CPU:` | Computing time since the start, not a percentage |
+| `CGroup:` | The group in the kernel, and **all** processes in it. See [Control groups](/linux/15-cgroups/) |
+| The lines below | The last 10 lines of the log. `-n 50` shows more, `-l` does not cut long lines |
+
+**The states after `Active:`**
+
+| State | Meaning |
+| --- | --- |
+| `active (running)` | A process runs |
+| `active (exited)` | It did its work and ended well. Normal for `oneshot` units with `RemainAfterExit=yes`, such as firewall rules |
+| `active (listening)` | A socket waits for the first connection |
+| `active (waiting)` | A timer or path waits |
+| `inactive (dead)` | Not running, and this is no error |
+| `activating (start-pre)`, `(start)` | It is starting now |
+| `activating (auto-restart)` | It ended, and systemd waits for `RestartSec` before the next attempt. **If you see this, it crashes again and again** |
+| `deactivating (stop-sigterm)` | It got SIGTERM and has not ended yet |
+| `failed` | It ended with an error |
+
+**The word after `Result:`**
+
+| Result | What happened | Look at |
+| --- | --- | --- |
+| `exit-code` | The program ended with a number that is not 0 | Its last log lines |
+| `signal` | A signal killed it | `code=killed, signal=KILL`: who sent it? |
+| `core-dump` | It crashed | `coredumpctl info` |
+| `oom-kill` | It used too much memory | [Memory](/linux/23-memory/) |
+| `timeout` | It did not start or stop in time | `TimeoutStartSec=`, `Type=` |
+| `start-limit-hit` | Too many restarts in a short time | The **first** error in the log, not the last one |
+| `resources` | systemd could not even prepare it, for example a missing `EnvironmentFile` | The log |
+
+### Lists: what runs, what is installed
+
+```console
+$ systemctl list-units --type=service
+  UNIT                      LOAD   ACTIVE SUB     DESCRIPTION
+  apparmor.service          loaded active exited  Load AppArmor profiles
+  auditd.service            loaded active running Security Audit Logging Service
+  chrony.service            loaded active running chrony, an NTP client/server
+```
+
+`LOAD` says whether the file was read, `ACTIVE` is the state in one word, and `SUB` is the detail, the same as in the brackets of `status`.
+This list has only units that systemd has in memory. `--all` adds the inactive ones.
+
+```console
+$ systemctl list-unit-files --type=service
+UNIT FILE                          STATE           PRESET
+apparmor.service                   enabled         enabled
+apport-autoreport.service          static          -
+```
+
+This list has the **files**, also of units that never ran. `STATE` answers "does it start at boot?":
+
+| State | Meaning |
+| --- | --- |
+| `enabled` | Yes |
+| `disabled` | No, but you can start it |
+| `static` | It has no `[Install]` part. Another unit starts it. You cannot enable it |
+| `masked` | Nobody can start it |
+| `generated` | A program wrote it at boot, for example from `/etc/fstab` |
+| `alias` | A second name for another unit |
+| `indirect` | `enable` works on another unit instead, for example a socket |
+
+`systemctl --failed` shows only what failed. It should print `0 loaded units listed`. This is a good first command on any
+machine with a problem.
+
+
 ### Unit types
+
+The end of the name says what kind of unit it is:
 
 | Type | Purpose |
 | --- | --- |
 | `.service` | A program |
 | `.socket` | Listens on a socket and starts a service when a connection arrives |
 | `.timer` | Starts a unit at a time |
+| `.path` | Starts a unit when a file appears or changes |
 | `.mount` | A mounted filesystem. `/etc/fstab` lines become these |
+| `.device` | A device that the kernel found |
 | `.target` | A named group of units, such as `multi-user.target` |
 | `.slice` | A group for resource limits |
+| `.scope` | Processes that systemd did not start itself, such as your login session |
 
 ### A complete service
+
+Now a unit as you would write it at work:
 
 ```ini
 [Unit]
@@ -71,6 +290,8 @@ After=lab-prepare.service network.target
 [Service]
 DynamicUser=yes
 WorkingDirectory=/srv/lab-web
+EnvironmentFile=-/etc/default/lab-web
+ExecStartPre=/usr/bin/test -r /srv/lab-web/index.html
 ExecStart=/usr/bin/python3 -m http.server 8080
 Restart=on-failure
 RestartSec=2
@@ -79,56 +300,194 @@ RestartSec=2
 WantedBy=multi-user.target
 ```
 
-- `ExecStart` is not run by a shell. Pipes, `&&` and `>` do not work unless you start `/bin/sh -c`.
-- `DynamicUser=yes` creates a temporary user while the service runs.
-- `Restart=on-failure` restarts after a non-zero exit code, a signal such as SIGKILL, or a timeout. It does not restart after a clean exit.
+The settings that you need most, by question:
+
+| Question | Setting | Explanation |
+| --- | --- | --- |
+| Who runs it? | `User=app`, `Group=app` | Without this, it is **root** |
+| | `DynamicUser=yes` | systemd invents a user while it runs. Good for programs that own no files |
+| | `User=nobody` | Do not use this. All such services share one user. systemd warns: `this is not safe!` |
+| Where? | `WorkingDirectory=/srv/app` | The current directory. Without it, it is `/` |
+| With which variables? | `Environment=MODE=prod` | One variable |
+| | `EnvironmentFile=/etc/app.env` | Lines of `NAME=value`. A `-` before the path means "no error if it is missing" |
+| What before and after? | `ExecStartPre=` | Runs first. If it fails, the service does not start. Good for a check of the configuration |
+| | `ExecStartPost=`, `ExecStopPost=` | After the start, and after the end, also after a crash |
+| How to reload? | `ExecReload=/bin/kill -HUP $MAINPID` | This is what `systemctl reload` does |
+| Which directories? | `StateDirectory=app` | Creates `/var/lib/app` with the correct owner |
+| | `RuntimeDirectory=app` | Creates `/run/app`, and deletes it when the service stops |
+| | `LogsDirectory=`, `CacheDirectory=` | The same in `/var/log` and `/var/cache` |
+| If it ends? | `Restart=`, `RestartSec=` | See below |
+| How long to wait? | `TimeoutStartSec=`, `TimeoutStopSec=` | 90 seconds by default. After the stop time, it gets SIGKILL |
+| How much may it use? | `MemoryMax=500M`, `CPUQuota=50%`, `TasksMax=100` | See [Control groups](/linux/15-cgroups/) |
+
+**The environment is almost empty.** Your service does not read your `.bashrc`. `PATH` is short, and variables from your
+terminal are not there. "It works when I start it by hand" has nearly always one of these reasons: another user, another
+directory, another environment, or a sandbox setting. Do not put passwords into `Environment=`, because every user can read
+them with `systemctl show`. Use a file with mode `600`, or `LoadCredential=`.
+
+**Do you need a shell?** Write it down: `ExecStart=/bin/bash -c 'a | b'`. Better, put the lines into a script.
+
+### Restart: which ends count?
+
+| `Restart=` | Exit code 0 | Exit code not 0 | Killed by a signal, timeout |
+| --- | --- | --- | --- |
+| `no` (default) | no | no | no |
+| `on-failure` | no | yes | yes |
+| `always` | yes | yes | yes |
+
+There are two exceptions. `systemctl stop` is a decision of a person, so systemd does not restart after it. And SIGTERM, SIGINT, SIGHUP and SIGPIPE
+count as a clean end. So after a plain `kill PID`, `on-failure` does nothing.
+
+Test it. We killed our clock two times, before and after adding `Restart=always` and `RestartSec=2`:
+
+```console
+$ sudo systemctl kill -s KILL clock; sleep 1; systemctl show clock -p Result -p NRestarts
+Result=signal
+NRestarts=0
+```
+
+```console
+$ sudo systemctl kill -s KILL clock; sleep 4; systemctl show clock -p NRestarts -p ActiveState
+ActiveState=activating
+NRestarts=1
+```
+
+`NRestarts` is the number of automatic restarts. A service that looks healthy but has `NRestarts=348` is not healthy. Put this
+value into your monitoring.
 
 ### When does "started" mean ready?
 
-| `Type=` | systemd treats the unit as started when |
-| --- | --- |
-| `simple` (default) | The process was created, even if the program file is missing |
-| `exec` | The program was executed successfully |
-| `notify` | The program says that it is ready |
-| `oneshot` | The program has finished. Add `RemainAfterExit=yes` to keep the unit active |
-| `forking` | The first process exits and leaves a child. For old daemons |
+The cook has arrived in the kitchen. Can the guests order already? Not yet: the cook must put on the apron and heat the pan first. In the same
+way, a database process exists long before it can answer. `Type=` tells systemd which moment counts:
+
+| `Type=` | systemd treats the unit as started when | Use it for |
+| --- | --- | --- |
+| `simple` (default) | The process was created, even if the program file is missing | Only small things |
+| `exec` | The program file was executed successfully | Normal programs. Better than `simple`, because `start` then reports a wrong path |
+| `notify` | The program itself says "I am ready" | PostgreSQL, sshd, Docker: programs that can do it |
+| `oneshot` | The program has finished | Scripts that do one thing. Add `RemainAfterExit=yes` to keep the unit active |
+| `forking` | The first process exits and leaves a child | Old programs that go to the background |
+
+This explains our first test: `Type=simple` was the default, so `systemctl start clock` printed no error although the file could not run.
 
 A unit ordered after a `simple` service can start before that service is ready to
 answer. Use `notify` when the program supports it.
 
+A common mistake is `Type=forking` for a program that stays in the foreground. systemd waits 90 seconds for it to go to the background, and
+then kills it with `Result: timeout`. The other direction is as bad: a program that goes to the background with `Type=simple` looks as
+if it had ended at once.
+
 ### Dependencies and order are separate
+
+This is the point that most people get wrong. There are two different questions:
+
+1. **Do I need it at all?** That is `Wants=` or `Requires=`.
+2. **Who goes first?** That is `After=` or `Before=`.
+
+An example from a kitchen: "for this dish I need rice" does not say whether you cook the rice first. And "wash your hands before cooking" does
+not say that you must cook.
 
 | Setting | Meaning |
 | --- | --- |
 | `Wants=B` | Start B too. If B fails, go on |
 | `Requires=B` | Start B too. With `After=B`, do not start if B fails. Stopping B also stops this unit |
 | `BindsTo=B` | Like `Requires`, and stop when B stops for any reason |
+| `PartOf=B` | A stop or restart of B also stops or restarts this unit. Starting B does not start it |
 | `After=B` | Order only. It does not start B |
+| `Conflicts=B` | Both cannot run. Starting one stops the other |
 
-`Requires=` without `After=` starts both at the same moment, so the dependent
-service can run before the other is ready. You usually want both lines.
+| What you write | What happens |
+| --- | --- |
+| Only `Requires=B` | Both start **at the same moment**. Your service may ask B before it is ready |
+| Only `After=B` | If somebody else starts B, you wait for it. If nobody does, you start without it |
+| `Requires=B` and `After=B` | B starts, then yours. This is what you normally want |
 
-`After=network.target` only means that network management has started. A service
-that needs a working address at start uses `Wants=` and `After=` with
-`network-online.target`.
+**`network.target` does not mean "the network works".** It only means that network management has started. A service
+that needs a working address at start uses both `Wants=` and `After=` with
+`network-online.target`. Better still, the program itself should try again, because the network can also fail later.
 
-### Start and enable
+To see what is in memory:
 
 ```console
-$ systemctl is-enabled lab-web
-enabled
-$ ls -l /etc/systemd/system/multi-user.target.wants/lab-web.service
-lrwxrwxrwx 1 root root 35 Dec 22 06:14 ... -> /etc/systemd/system/lab-web.service
+$ systemctl list-dependencies cron
+cron.service
+● ├─system.slice
+● └─sysinit.target
+●   ├─apparmor.service
+●   ├─blk-availability.service
 ```
 
-`start` runs it now. `enable` creates this link, so that the target starts it at
-boot. `enable --now` does both. `mask` links the unit to `/dev/null`, so that
-nothing can start it.
+Read it from the outside to the inside: `cron` needs `sysinit.target`, and that needs `apparmor.service`. The sign has the same meaning as in `status`.
+With `--reverse`, you see the opposite: **who needs me?** This is the question before you stop something.
 
-### Changing units
+```console
+$ systemctl list-dependencies --reverse ssh.socket
+ssh.socket
+● ├─ssh.service
+● └─sockets.target
+●   └─basic.target
+○     ├─initrd.target
+●     └─multi-user.target
+●       └─graphical.target
+```
 
-Never edit files in `/usr/lib/systemd/system`, because an update replaces them.
-Run `sudo systemctl edit NAME`, which creates a drop-in:
+You can also see many lines that you did not write: `systemctl show ssh -p After`. systemd adds the usual ones for you, for example "after
+`basic.target`" and "stop before `shutdown.target`". These are the **default dependencies**.
+
+If A is after B, B after C, and C after A, there is no possible order. systemd then leaves one unit out and writes
+`Found ordering cycle` to the log. So one service is missing after some boots and nobody knows why. Search the journal for this text.
+
+### Start, enable, mask
+
+| Command | Now | At the next boot |
+| --- | --- | --- |
+| `start` | Runs | No change |
+| `enable` | No change | Runs |
+| `enable --now` | Runs | Runs |
+| `stop` | Stops | No change |
+| `disable` | No change | Does not run |
+| `disable --now` | Stops | Does not run |
+| `restart` | Stops, then starts. Open connections break | No change |
+| `reload` | Reads its configuration again and keeps running, if it can | No change |
+| `try-restart` | Restarts only if it runs | No change |
+| `mask --now` | Stops, and nobody can start it | Does not run |
+
+**"It worked until the reboot"** means that somebody used `start` and forgot `enable`.
+
+`enable` is no secret switch. It creates one link:
+
+```console
+$ sudo systemctl enable clock
+Created symlink '/etc/systemd/system/multi-user.target.wants/clock.service' → '/etc/systemd/system/clock.service'.
+```
+
+1. At boot, systemd wants to reach `multi-user.target`.
+2. It looks into the directory `multi-user.target.wants`, and finds our link.
+3. So it starts `clock.service`. The name of the directory comes from `WantedBy=` in the file.
+
+`mask` links the unit name to `/dev/null`. Then not even another unit can start it. Use it when `disable` is not enough, because something
+starts the service again and again. It does not work for a file that you wrote in `/etc/systemd/system`, because the link would need the same place:
+
+```console
+$ sudo systemctl mask clock
+Failed to mask unit: File '/etc/systemd/system/clock.service' already exists
+```
+
+`systemctl is-active NAME` and `is-enabled NAME` print one word and set the exit code. They are made for scripts.
+
+### Changing units: the three directories
+
+| Directory | Who writes there | Priority |
+| --- | --- | --- |
+| `/usr/lib/systemd/system` | Packages | Lowest |
+| `/run/systemd/system` | Programs while the system runs. Gone after a reboot | Middle |
+| `/etc/systemd/system` | You | Highest |
+
+If the same name is in two of them, only the file with the higher priority counts.
+
+Never edit files in `/usr/lib/systemd/system`, because an update replaces them. A full copy in `/etc` works, but then you do not get
+improvements from later updates. The best way is a **drop-in**: a small file with only your changes. Run
+`sudo systemctl edit NAME`. It opens an editor and creates this file:
 
 ```ini
 # /etc/systemd/system/lab-web.service.d/override.conf
@@ -137,20 +496,40 @@ ExecStart=
 ExecStart=/usr/bin/python3 -m http.server 9090
 ```
 
-Settings that are lists, such as `ExecStart`, must be emptied first. Dependencies
-such as `After=` and `Requires=` are an exception: an empty line in a drop-in
+**Why is there an empty `ExecStart=`?** Some settings are lists. A second line **adds** to the list and does not replace it. An empty value deletes the list
+first. Without it, you get `Service has more than one ExecStart= setting, which is only allowed for Type=oneshot services. Refusing.`
+Settings with one value, such as `User=` or `RestartSec=`, do not need this. The last line wins.
+
+Dependencies such as `After=` and `Requires=` are an exception: an empty line in a drop-in
 **cannot** remove them. For that, copy the whole unit with
 `systemctl edit --full`.
 
-After editing files by hand, run `sudo systemctl daemon-reload`, then restart the
-service. `systemctl cat NAME` shows every file that applies, in order.
+```bash
+systemctl cat NAME               # all files that apply, in order
+systemctl show NAME -p User      # the value that counts in the end
+sudo systemctl revert NAME       # delete your changes, back to the package
+systemd-delta --type=extended    # all units on this machine that have drop-ins
+```
+
+`systemctl cat` prints the path of each file as a comment before its contents. It is the first command when a service does something that its unit file does not explain.
+
+**After editing a file by hand, run `sudo systemctl daemon-reload`, then restart the service.** These are two different things:
+
+| Step | What it does |
+| --- | --- |
+| `daemon-reload` | systemd reads the unit files. No service is touched |
+| `restart NAME` | The program starts with the new settings |
+
+If you forget the first one, `status` warns you: `The unit file, source configuration file or drop-ins of clock.service changed on disk. Run 'systemctl daemon-reload' to reload units.`
 
 ### Restarts and limits
 
-`RestartSec` is the pause before each restart, 100 ms by default. If a unit starts
-more than `StartLimitBurst` times (5) within `StartLimitIntervalSec` (10 s),
-systemd stops trying and the unit stays failed. `systemctl reset-failed NAME`
-clears the counter.
+A program with an error in its configuration fails at once. With `Restart=`, it would start and fail thousands of times per hour. So systemd has a brake:
+
+> More than 5 starts (`StartLimitBurst`) within 10 seconds (`StartLimitIntervalSec`): stop trying.
+
+Then the unit stays `failed` with `start-limit-hit`, and also your own `systemctl start` is refused. After you have repaired the cause,
+`sudo systemctl reset-failed NAME` clears the counter.
 
 For a service that waits for something else, use a longer pause:
 
@@ -160,7 +539,9 @@ Restart=on-failure
 RestartSec=5s
 ```
 
-Five starts then take more than 10 seconds, so the limit is never reached.
+Let us calculate: five starts with 5 seconds between them take more than 20 seconds. In any 10 seconds, there are at most 3 starts. So the limit is never reached, and the service tries forever.
+With the default pause of 100 ms, five starts take less than one second, and it gives up. After an outage of a database for one minute, the first service
+comes back by itself, and the second one does not.
 
 ### Exit codes
 
@@ -176,6 +557,8 @@ from 200 come from systemd, before the program ran:
 
 ### Making a service safer
 
+If an attacker takes over your web server, they can do what the service may do. So take away what it does not need. These settings need no change in the program:
+
 ```ini
 [Service]
 NoNewPrivileges=yes
@@ -186,15 +569,36 @@ ReadWritePaths=/var/lib/myapp
 CapabilityBoundingSet=
 ```
 
-`ProtectSystem=strict` makes almost the whole filesystem read-only for the
-service. `systemd-analyze security NAME` scores a unit:
+| Setting | What the service sees or may do |
+| --- | --- |
+| `NoNewPrivileges=yes` | It can never get more rights. `sudo` and set-UID programs do not work |
+| `ProtectSystem=strict` | The whole filesystem is read-only. `full` protects only `/usr`, `/boot` and `/etc` |
+| `ReadWritePaths=` | The exceptions |
+| `ProtectHome=yes` | `/home` and `/root` look empty |
+| `PrivateTmp=yes` | Its own `/tmp`. **If you look for its files in `/tmp`, you will not find them.** They are in `/tmp/systemd-private-...` |
+| `PrivateDevices=yes` | No disks, only `/dev/null` and similar |
+| `CapabilityBoundingSet=` | Empty: none of the [special rights of root](/linux/03-permissions/#root-and-capabilities) |
+| `RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX` | Only normal network connections |
+| `SystemCallFilter=@system-service` | Only the kernel functions that a normal service needs |
+
+`systemd-analyze security NAME` checks a unit. Each line is one possible protection:
 
 ```console
-$ systemd-analyze security lab-web | tail -1
-→ Overall exposure level for lab-web.service: 8.2 EXPOSED :-(
+$ systemd-analyze security clock
+  NAME                                    DESCRIPTION                                              EXPOSURE
+✗ RootDirectory=/RootImage=               Service runs within the host's root directory                 0.1
+✗ CapabilityBoundingSet=~CAP_SYS_TIME     Service processes may change the system clock                 0.2
+✗ NoNewPrivileges=                        Service processes may acquire new privileges                  0.2
+✓ AmbientCapabilities=                    Service process does not receive ambient capabilities
+...
+→ Overall exposure level for clock.service: 9.2 UNSAFE :-{
 ```
 
-Add settings one at a time and test after each.
+`✓` is set, `✗` is not. `EXPOSURE` is how much this point adds. At the end, 0 is best and 10 is worst. The number does not say that your service has a
+hole. It says how much an attacker could do **after** getting in. Most services of Ubuntu have more than 8, so do not try to reach 0.
+
+Add settings one at a time and test after each. If the service fails with `226/NAMESPACE`, a path in the settings does not exist.
+If it says `Read-only file system` or `Permission denied`, it needs one more `ReadWritePaths=`.
 
 ### More systemctl commands
 
@@ -492,11 +896,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *Explain `Wants`, `Requires` and `After`.* Strong answer: dependency and order are separate, what happens on failure, and an example.
-2. *A service will not start. What do you do?* Strong answer: status, exit code, journal, `systemctl cat`, run the command as the same user, check sandbox and security module.
-3. *How does systemd know which processes belong to a service?* Strong answer: cgroups, not PIDs or PID files.
-4. *How do you change a vendor unit?* Strong answer: drop-in, empty list values, `daemon-reload`, never edit `/usr/lib`.
-5. *How would you make a service survive a slow dependency?* Strong answer: retries in the program, `Restart` with a pause, start limits, and no false trust in ordering.
+1. *Explain `Wants`, `Requires` and `After`.* Strong answer: dependency and order are separate, what happens on failure, and an example. ([Dependencies and order](#dependencies-and-order-are-separate))
+2. *A service will not start. What do you do?* Strong answer: status, exit code, journal, `systemctl cat`, run the command as the same user, check sandbox and security module. ([Every line of status](#every-line-of-systemctl-status))
+3. *How does systemd know which processes belong to a service?* Strong answer: cgroups, not PIDs or PID files. ([Every line of status](#every-line-of-systemctl-status))
+4. *How do you change a vendor unit?* Strong answer: drop-in, empty list values, `daemon-reload`, never edit `/usr/lib`. ([Changing units](#changing-units-the-three-directories))
+5. *How would you make a service survive a slow dependency?* Strong answer: retries in the program, `Restart` with a pause, start limits, and no false trust in ordering. ([Restarts and limits](#restarts-and-limits))
 
 ## Cheat sheet
 
