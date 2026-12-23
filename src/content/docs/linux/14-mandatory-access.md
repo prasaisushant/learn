@@ -7,6 +7,54 @@ sidebar:
 
 *AppArmor parts tested on Ubuntu 26.04.1 LTS, kernel 7.0. SELinux parts tested on Ubuntu 24.04.5 LTS with the packages `selinux-basics` and `selinux-policy-default`, because labels for processes did not work on 26.04 in our test.*
 
+```story
+You move the website to the new disk. Error 403.
+You check the rights: 644 and 755, perfect. The owner: right. The path: right. You read the file as root: it works. Only the web server may not.
+In a forum, the best-rated answer says: `setenforce 0`. You type it, and **everything works**. So was that the solution? You have just sent the guard home. Tomorrow you will have forgotten about it.
+```
+
+```guess
+? A web server runs as root. An attacker takes it over. What can the attacker read?
+- Everything, because root may do everything
++ Only what a web server needs, if SELinux or an AppArmor profile guards it
+- Nothing
+! For this guard, it does not matter **who** you are. It asks: **which program** are you, and is this part of your job? A web server that reads the passwords? No. Not even as root.
+```
+
+## The basics first
+
+You know the first lock: owner, group, others. There is a second one. A guard stands in the corridor and looks at the **badge** of each program:
+
+```scene
+title Two locks, one after the other. Both must say yes
+p server 0,0.6 "Web server" "badge: web"
+a key 38,0.6 "Lock 1" "rwx, owner"
+b shield 72,0.6 "Lock 2" "the guard"
+f file 100,0.6 "File"
+step The web server wants to read a file. | p>a "read" blue | hi p
+step The normal rights are fine: `r--` for everybody. | a>b "yes" green | hi a
+step The guard looks at the badge: "web". And at the sticker on the file: "web page". That fits. | b>f "yes" green | hi b,f
+step On another file, the sticker says "passwords". Badge and sticker do not fit. The rights of the first lock help nothing. | b>a>p "no!" red | hi b
+```
+
+There are two such guards. You usually meet only one of them, depending on your system:
+
+```cards
+list | AppArmor | On Ubuntu. For each program, there is a list of **paths** that it may use
+passport | SELinux | On Red Hat. Every program and every file wears a **label**, and rules say who fits to whom
+```
+
+If something is refused although all rights are correct, the first question is always: did the guard write something down?
+
+```bash
+sudo journalctl -k -g 'apparmor="DENIED"'     # Ubuntu
+sudo ausearch -m AVC -ts recent               # Red Hat
+```
+
+:::tip[First visit?]
+Read the half that belongs to your system. The most important sentence of this page is short: **do not switch the guard off, tell it what is allowed.**
+:::
+
 ## Why this matters
 
 A web server is moved to a new disk, and every page returns 403. The modes and the
@@ -109,6 +157,14 @@ rsyslogd (enforce)                 1299 ?        00:00:06 rsyslogd
 ```
 
 ### A profile
+
+```boxes
+title One rule of a profile is a sentence
+row
+seg /var/log/myapp.log | this file | blue | 2
+seg w | may be written | green
+seg , | end of the sentence | gray
+```
 
 Profiles are text files in `/etc/apparmor.d/`. Our example limits this small script, `/usr/local/bin/lab-report`. It prints a file, and writes the time into a log:
 
@@ -260,9 +316,26 @@ Ubuntu uses AppArmor to restrict unprivileged user namespaces
 sandbox, such as browsers, need a profile that allows it. A downloaded AppImage that
 fails with a "sandbox" error is a common result.
 
+```boxes
+title The same guard, two moods
+row complain / permissive
+seg writes it down | and lets it happen | orange
+row enforce / enforcing
+seg writes it down | and stops it | green
+```
+
 ## In depth: SELinux
 
 ### Labels
+
+```boxes
+title A label has four parts. Look at the third one
+row
+seg system_u | user | gray
+seg object_r | role | gray
+seg httpd_sys_content_t | the type. This one decides | green | 2
+seg s0 | level | gray | 0.6
+```
 
 Every process, file and port has a label with four parts:
 
@@ -344,6 +417,18 @@ Mode from config file:          permissive
 On the Red Hat family the policy name is `targeted`.
 
 ### The four usual problems
+
+```scene
+title Why the website was refused after the move
+w server 0,0.65 "nginx" "httpd_t"
+g shield 45,0.65 "SELinux"
+a file 100,0 "/var/www" "web content"
+b file 100,1.3 "/srv/shop" "var_t"
+step In the usual place, the files have the right sticker by themselves. | w>g>a "read" green | hi a
+step In the new directory, they have a general one: `var_t`. The guard does not know what they are for. | w>g "read" blue ; g>w "no" red | hi b
+step Not the guard is wrong. **The sticker is wrong.** You write the right one into the book (`semanage`) and stick it on (`restorecon`). | g>b "new sticker" orange | hi b
+step Now it fits, and the guard stays on duty. | w>g>b "read" green | hi w,b
+```
 
 Start with the denial: `sudo ausearch -m AVC -ts recent`. In a script or a pipe, add
 `--input-logs`, or `ausearch` reads its standard input and finds nothing.
@@ -720,3 +805,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Red Hat: Using SELinux](https://docs.redhat.com/en/documentation/red_hat_enterprise_linux/9/html/using_selinux/index)
 - [The SELinux Notebook](https://github.com/SELinuxProject/selinux-notebook)
 - [Kernel documentation: Linux Security Modules](https://docs.kernel.org/admin-guide/LSM/index.html)
+
+```next
+You no longer send the guard home. You read what it has written, and repair the sticker.
+You are curious, and you count the failed logins on beans: 11,000. **In one night.** Most of them try `root`, `admin`, `test`. But 40 of them try `tom`. Nobody guesses a name like this by chance. Somebody knows him.
+/linux/26-hardening/ | Hardening and audit
+```

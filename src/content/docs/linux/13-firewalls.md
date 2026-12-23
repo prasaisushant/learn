@@ -8,6 +8,57 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, with its iptables (nft backend), nftables and ufw packages.*
 
+```story
+The window is frozen. You press Enter. Nothing. Again. Nothing.
+You had typed one single line: "From now on, refuse everything that is not allowed." A good sentence. But you had not yet written down **what** is allowed. The first one whom the guard put out of the door was you.
+Mira must drive to the café, on a Sunday, and switch beans off and on. "Next time," she says, very friendly, "you plan the way back **first**." There is a way back that opens by itself after five minutes. You will find it on this page.
+```
+
+```guess
+? A list of rules says: 1. Port 22 is open for everybody. 2. The address 203.0.113.7 is blocked. Can 203.0.113.7 reach port 22?
++ Yes
+- No
+- Only the first time
+! The guard reads from top to bottom and stops at the **first** line that fits. Line 1 fits. Nobody ever reads line 2. The order is not a detail. The order **is** the rule.
+```
+
+## The basics first
+
+A firewall is a guard at the door with a list. For each visitor, the guard goes through the list from the top:
+
+```scene
+title The guard reads the list, and stops at the first line that fits
+v letter 0,1 "Packet" "to port 80"
+a list 50,0 "Line 1" "port 22: yes"
+b list 50,1 "Line 2" "port 80: yes"
+c list 50,2 "The end" "all others: no"
+w server 100,1 "Web server"
+step A packet arrives. It wants to go to port 80. | v>a "port 80" blue | hi v
+step Line 1 is about port 22. It does not fit. Next line. | a>b "no match" gray | hi a
+step Line 2 fits. The packet may go in, and the guard does not read any further. | b>w "accept" green | hi b,w
+step The next packet wants to go to port 3306. Nothing fits, so the last word counts: **no**. | v>c "port 3306" red | hi c
+```
+
+A good firewall is short. It needs only three thoughts:
+
+```cards
+yes | Answers may come back | To the questions that **we** have asked
+key | A few doors are open | For example 22 for SSH and 443 for the website
+no | Everything else is closed | This sentence stands at the end
+```
+
+On Ubuntu, you say this with **ufw** in three lines. The order protects you: first SSH, then switch on.
+
+```bash
+sudo ufw allow OpenSSH
+sudo ufw allow 443/tcp
+sudo ufw enable
+```
+
+:::tip[First visit?]
+Read [Firewalls in plain words](#firewalls-in-plain-words) and [ufw](#ufw). And read [Do not lock yourself out](#save-rules-and-do-not-lock-yourself-out) **before** you touch a machine that is far away.
+:::
+
 ## Why this matters
 
 A server runs Docker, and ufw says that port 5432 is closed. A scan from the
@@ -89,6 +140,16 @@ Can 203.0.113.7 reach port 22? Yes. Rule 1 fits first, and nobody reads rule 2. 
 
 ### Stateful filtering
 
+```scene
+title The guard remembers who went out
+y laptop 0,0.6 "beans" "asks"
+g firewall 50,0.6 "Guard" "with a notebook"
+w internet 100,0.6 "Website"
+step beans asks a website for a page. The guard writes into the notebook: "beans talks to this website." | y>g>w "question" blue | hi g
+step The answer comes. It is in the notebook, so it may come in. **No open door is needed.** | w>g>y "answer" green | hi g
+step A stranger comes and says: "I have an answer for you." The notebook knows nothing about it. | w>g "hello?" red | hi g
+```
+
 You ask a web server for a page. Your packet goes out from port 40756 to port 80. The answer comes **in** to your port 40756. Must you now open all ports for answers? No. The kernel writes each connection into a table
 (conntrack), and a packet that belongs to a known connection is recognized:
 
@@ -126,6 +187,18 @@ A trap: when you add a rule that blocks a client, its **open** connection contin
 it with `sudo conntrack -D -s ADDRESS`.
 
 ### iptables
+
+```scene
+title Three roads through a Linux machine. Each has its own guard
+i internet 0,1 "Network"
+p server 55,0 "INPUT" "for this machine"
+f router 55,1 "FORWARD" "passes through"
+o server 55,2 "OUTPUT" "from this machine"
+c box 100,1 "Container" "or a VM"
+i>p "to me" green
+i>f>c "to a container" orange
+o>i "from me" blue
+```
 
 iptables sorts its rules into **tables** by purpose, and in each table there are **chains** by place:
 
@@ -219,6 +292,16 @@ rules and open IPv6 is a common gap.
 **Two iptables in one name.** `iptables -V` prints `iptables v1.8.11 (nf_tables)`. This one writes into nftables of the kernel. The word `legacy` in the brackets means the old system. If both are used on one machine, each tool shows only its own half.
 
 ### Address translation (NAT)
+
+```scene
+title One phone number outside, many telephones inside
+a pc 0,0.6 "10.0.0.5" "inside"
+r router 50,0.6 "beans" "203.0.113.1"
+w internet 100,0.6 "Internet"
+step A computer inside sends a letter. Its own address is not valid outside. | a>r "from 10.0.0.5" blue | hi a
+step beans writes its **own** address on it, and remembers whose letter it was. (SNAT) | r>w "from 203.0.113.1" orange | hi r
+step The answer comes to beans, and beans gives it to the right computer. | w>r>a "for 10.0.0.5" green | hi r
+```
 
 **In plain words:** a company has one phone number for the outside, and many phones inside. When an employee calls out, the customer sees the number of the company. That is **source NAT**, or masquerading. When a customer calls the company, the
 reception connects the call to an inner phone. That is **destination NAT**, or port forwarding. In both cases, the reception must remember who talks to whom. This is the conntrack table again.
@@ -400,6 +483,14 @@ sudo nft list set inet filter admin_nets
 
 ### Several chains on one hook
 
+```guess
+? ufw says: "allow port 8080". In another table, a rule says: "drop". Who wins?
+- ufw, because it was there first
+- The rule that was written last
++ The "drop"
+! Imagine two guards behind each other. The first one lets you through. Then you stand in front of the second one. A "yes" is only valid for one guard. A "no" is final. This is why you must look at **all** the rules: `nft list ruleset`.
+```
+
 This rule explains many mysteries. Imagine two guards behind each other at the same door, each with an own list. If the first one says "stay outside", you are outside. If the first one says "come in", you stand in front of the second one.
 
 Different tables can each attach a chain to the
@@ -414,6 +505,12 @@ So a packet needs an accept from every base chain. An example: ufw allows port 8
 iptables part. `nft list ruleset` shows all of it. Search in it for all lines with `hook input`: each one is a guard.
 
 ### ufw
+
+```story
+`ufw status` says: port 5432 is closed. A scan from the internet says: open.
+You check it three times. Both are right. Docker has opened a second door, **beside** the one where ufw is standing.
+The guard at the front door did a perfect job. The visitors came through the garden.
+```
 
 ufw (uncomplicated firewall) is a simple front end that writes iptables rules. It handles both IPv4 and
 IPv6.
@@ -526,6 +623,17 @@ All these commands change the **default** zone. If your network card is in anoth
 Use one tool to write rules on a host, and `nft list ruleset` to check the result.
 
 ### Save rules, and do not lock yourself out
+
+```scene
+title The way back that opens by itself
+y person 0,0.7 "You" "far away"
+s server 55,0.7 "beans"
+t clock 100,0 "Alarm in 5 min" "old rules back"
+step First, you set an alarm on beans: "In five minutes, bring the old rules back." | y>s>t "set the alarm" orange | hi t
+step Then you load the new rules. | y>s "new rules" blue | hi s
+step Your window freezes? Drink a coffee. After five minutes, the old rules are back. | t>s "old rules" green | hi t,s
+step Everything works? Then switch the alarm off. **Only now** is the change finished. | y>s>t "cancel" green | hi y
+```
 
 iptables rules live in memory and are gone after a reboot. The package `iptables-persistent` loads them at boot, from exactly two files:
 
@@ -857,3 +965,9 @@ Order for an input chain: loopback, established and related, invalid, ICMP, serv
 - `man 8 nft`, `man 8 iptables`, `man 8 iptables-extensions`, `man 8 ufw`
 - [Docker: packet filtering and firewalls](https://docs.docker.com/engine/network/packet-filtering-firewalls/)
 - [Kubernetes: virtual IPs and service proxies](https://kubernetes.io/docs/reference/networking/virtual-ips/)
+
+```next
+You never change a firewall again without a way back, and you know that one "no" is worth more than ten "yes".
+The rights are right. The firewall is open. The owner is right. You are even root. And Linux says: `Permission denied`. Is there somebody on this machine who is **more powerful than root**?
+/linux/14-mandatory-access/ | SELinux and AppArmor
+```

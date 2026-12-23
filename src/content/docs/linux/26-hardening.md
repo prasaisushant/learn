@@ -8,6 +8,52 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS with sudo-rs, OpenSSH 10 and auditd.*
 
+```story
+11,000 strangers rattle at the door every night.
+That is normal. You put a server on the internet, and after a few minutes, somebody tries the handle. They are programs, they do not mean you. But 40 of the attempts used the name `tom`.
+You look: the account still exists. It may still use `sudo`. In its `authorized_keys` lie three keys. One of them has the comment `tom@old-laptop`. Tom sold this laptop last year. **Where is it now?**
+```
+
+```guess
+? How long does it take until somebody tries to log in on a new server on the internet?
+- About a month
+- About a week
++ Often less than an hour
+! Programs go through all addresses of the internet, day and night. They do not look for you. They look for **anybody** who has left a door open. The good news: whoever closes the simple doors is no longer interesting for them.
+```
+
+## The basics first
+
+Nobody can build a server into which nobody can get. That is not the goal. The goal: each wall costs the attacker time, and somebody notices it.
+
+```scene
+title An attack is a staircase. Each step can be the last one
+b bad 0,1.6 "Attacker"
+a key 30,1.2 "1 Door" "a weak password"
+u person 53,0.8 "2 Inside" "a normal user"
+r crown 77,0.4 "3 root" "a wrong setting"
+d db 100,0 "4 The data"
+step The attacker finds a door: an old account with a simple password. **Keys instead of passwords** stop it here. | b>a "test123" red | hi a
+step Inside, the attacker is only a normal user, and looks around. | a>u "in" red | hi u
+step A script that everybody may write, and root runs it every night. **Correct rights** stop it here. | u>r "wait for 3:14" red | hi r
+step Now the attacker owns the machine. **Logs on another server** still tell the story. | r>d "copy" red | hi d
+```
+
+Do these six things first. They cost an afternoon and close most of the doors:
+
+```cards
+gear | Update | Automatically, every night
+key | Keys only | No login with a password over SSH
+no | Remove | Every service and every account that nobody needs
+firewall | Close | Only the ports that you can explain
+parcel | Backup | On another machine, and tested
+eye | Look | Somebody reads what the logs say
+```
+
+:::tip[First visit?]
+Do the six things. Then read [From user to root](#6-from-user-to-root-the-usual-ways). It changes how you see a server. PAM and audit rules are for later.
+:::
+
 ## Why this matters
 
 A test server had a user `test` with the password `test123`, for one afternoon. Nobody removed it. Six
@@ -66,6 +112,14 @@ Start with the question "what do I have, and who wants it?" A test machine witho
 
 ### 1. Fewer doors
 
+```boxes
+title The best lock is a wall without a door
+row A service that you protect
+seg can have a hole | and needs updates for ever | orange
+row A service that you remove
+seg nobody can break in | through something that is not there | green
+```
+
 A service that does not run cannot be attacked. Look at what listens:
 
 ```console
@@ -109,6 +163,14 @@ For machines that must not restart often, **Livepatch** (part of Ubuntu Pro) and
 How can you repair a kernel that is running? The patch is a module with a corrected version of **one function**. The kernel changes the beginning of the old function into "go there instead". In plain words: the wrong page stays in the book, and a note on it says "read page 312". This works only for selected security holes in single functions. It does not bring a new version of the kernel, and it does nothing for OpenSSL or glibc, which are not in the kernel. So still plan a restart every few months.
 
 ### 3. Accounts and passwords
+
+```bars
+title How long does a computer need to guess? A rough picture: each character more multiplies the time
+8 small letters | 4 | minutes or less | red
+10 mixed characters | 30 | years | orange
+4 random words and more | 65 | very long | green
+SSH key | 100 | nobody lives that long | green
+```
 
 Each line in `/etc/shadow` has nine fields, separated by `:`:
 
@@ -184,6 +246,23 @@ It is read from left to right: first the local files, then the dynamic users of 
 **Kerberos** often belongs to such a directory. You type your password once, and a central server gives you a **ticket** with a time stamp. You show this ticket to all other servers, so the password never travels to them. This is why the clocks must agree: with a difference of more than 5 minutes, every ticket looks old or false.
 
 ### 4. PAM: who asks for the password?
+
+```scene
+title PAM: all programs ask the same receptionist
+a terminal 0,0 "ssh"
+b crown 0,1.1 "sudo"
+c pc 0,2.2 "login"
+p list 50,1.1 "PAM" "goes down a list"
+x lock 100,0 "Password right?" "pam_unix"
+y clock 100,1.1 "Too many tries?" "pam_faillock"
+z phone 100,2.2 "Code right?" "second factor"
+a -- p
+b -- p
+c -- p
+p -- x
+p -- y
+p -- z
+```
 
 `sshd`, `sudo` and `su` do not check passwords themselves. They ask **PAM**, a set of small modules. Each
 program has a file in `/etc/pam.d/`, and most of them include the common ones:
@@ -438,6 +517,20 @@ $ sudo fail2ban-client set sshd unbanip 203.0.113.9
 
 ### 6. From user to root: the usual ways
 
+```guess
+? A user may run exactly one command as root: `sudo vim /etc/motd`. Nothing else. Is this safe?
+- Yes, it is only a text file
++ No, this user is as good as root
+- Yes, if the password is strong
+! From inside vim, you can start a shell with `:!bash`. Vim runs as root, so the shell does, too. Many harmless programs have such a back door: `less`, `find`, `tar`. This is why `sudoedit` exists.
+```
+
+```story
+Now you see beans with the eyes of a thief.
+What runs as root every night at 3:14? A script in Tom's home. Who may write in Tom's home? You remember the number 777. Your mouth goes dry.
+**Every user on beans** could have written one line into this file. At 3:14, root would have done it, whatever it was. You look at the file for a long time. Nobody has. This time.
+```
+
 An attacker with a normal account looks for these first. So look for them yourself:
 
 | Way to root | How to find it |
@@ -539,6 +632,16 @@ has 9.6 "UNSAFE", and that is normal, because it must start shells for all users
 improve your **own** services.
 
 ### 8. Record what happens
+
+```scene
+title auid: the name that does not change with sudo
+a person 0,0.6 "student" "logs in"
+r crown 50,0.6 "root" "sudo bash"
+f file 100,0.6 "/etc/passwd" "changed"
+step `student` logs in. The kernel remembers this name for the whole session, in the field `auid`. | | hi a
+step `student` becomes root. From now on, everything runs as `uid=root`. | a>r "sudo" orange | hi r
+step root changes a file. In the record stands: `uid=root`, but also `auid=student`. **Now you know who it was.** | r>f "write" red | hi a,f
+```
 
 `sudo` writes a line for each command:
 
@@ -730,6 +833,16 @@ Do not apply all of it blindly. For each point, decide: apply it, or write down 
 Ansible or an image, so that the next server has it from the start.
 
 ### 11. When it has already happened
+
+```boxes
+title The first hour. The order is important
+row
+seg 1 Breathe | do not switch it off | blue
+seg 2 Isolate | network off | orange
+seg 3 Save | memory, logs, disk | green
+seg 4 Ask | how did they get in? | purple
+seg 5 Build new | do not clean up | red
+```
 
 1. **Do not switch it off, and do not clean up.** Memory and open connections are evidence, and they are gone after a restart. The memory also holds what is nowhere on the disk in readable form: passwords, the keys of open encrypted disks, and the commands of an attacker who left no files.
 2. **Save what disappears first.** For a virtual machine, take a snapshot **with memory**, from the outside. This keeps everything: processes, connections, and even programs that were deleted from the disk.
@@ -973,3 +1086,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [NIST SP 800-63B: passwords](https://pages.nist.gov/800-63-4/sp800-63b.html)
 - `man 5 pam.conf`, `man 8 pam_faillock`, `man 5 shadow`, `man 1 chage`
 - `man 8 auditctl`, `man 8 ausearch`, `man 7 audit.rules`
+
+```next
+You see a server with the eyes of a thief now, and that is exactly why fewer thieves will get in.
+Tom's account is locked. Lena has watched you. "May I ask something?" she says. "I press Enter, and a line appears. What **really** happens in between?" You begin to answer, and you stop. There are nine steps, and you have never told them to anybody.
+/linux/21-how-linux-works/ | How Linux fits together
+```

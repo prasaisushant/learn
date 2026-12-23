@@ -58,12 +58,6 @@ How can three disks survive the loss of any one, without a full copy? With arith
 title Three disks, one of them only for the sum
 a disk 0,0.6 "Disk A" "5"
 b disk 38,0.6 "Disk B" "3"
-s disk 76,0.6 "Disk C" "the sum: 8"
->>>
-25
-<<<
-s disk 76,0.6 "Disk C" "the sum: 8"
-===
 s disk 80,0.6 "Disk C" "the sum: 8"
 step Disk A holds the 5, disk B holds the 3. Disk C holds the sum: 8. | a>b>s "5 + 3 = 8" blue | hi s
 step Disk B dies. What was on it? | | hi b

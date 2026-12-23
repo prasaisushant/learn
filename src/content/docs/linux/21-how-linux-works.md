@@ -8,6 +8,64 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, glibc 2.43.*
 
+```story
+"What **really** happens when I press Enter?" asks Lena.
+You take a napkin. You draw nine boxes. In the middle of the fourth one, she interrupts you: "Wait. If the program may do nothing itself, who does it then?"
+That is the moment when somebody begins to understand Linux, and not only to use it. On this page, you can watch it happen, live, letter by letter.
+```
+
+```guess
+? A program that does nothing but write "hello". How often does it have to ask the kernel for help?
+- Never
+- Once, for writing
++ Dozens of times
+! It must find its libraries, get memory, open files, and in the end say goodbye. Each time, it knocks on the door of the kernel. There is a tool that writes down each knock. After that, you will never see programs with the same eyes again.
+```
+
+## The basics first
+
+You have learned: a program always asks the kernel. Now we look at the door through which it asks. It has a name: **system call**.
+
+```scene
+title One question at the counter
+p gear 0,0.6 "Program" "may calculate"
+g lock 50,0.6 "The door" "system call"
+k shield 100,0.6 "Kernel" "may do anything"
+step The program needs something: "Please open this file." It cannot do it itself. | | hi p
+step It knocks at the door and **stops**. The CPU changes into another mode, the kernel mode. | p>g>k "open" blue | hi g
+step The kernel checks the rights and does the work. | | hi k
+step It gives back a number: the number of the opened file, or an error. The program goes on. | k>g>p "3" green | hi p
+```
+
+There are more than 300 of these questions. You know the most important ones already, without knowing their names:
+
+```cards
+file | openat, read, write | Open a file, read, write
+run | clone, execve | Copy a process, start a program
+sleep | wait4 | Wait for a child
+no | exit_group | "I am finished"
+```
+
+And between the program and the door usually stands a helper, the **library**. It knows the forms that you must fill in at the counter:
+
+```boxes
+title From your program down to the disk
+row
+seg Program | "show me the names" | blue
+row
+seg Library glibc | fills in the form | green
+row
+seg Kernel | checks and works | orange
+row
+seg Driver | speaks the language of the disk | purple
+row
+seg Disk | delivers | gray
+```
+
+:::tip[First visit?]
+Read [Watch a program ask](#watch-a-program-ask) and try it. Then read [The whole way of one command](#the-whole-way-of-one-command). Everything between them is for those who want to know it exactly.
+:::
+
 ## Why this matters
 
 A program was copied from one server to another. The file is there, and it is executable. Still,
@@ -78,6 +136,16 @@ kernel. That is why a crashing program does not take the whole machine with it.
 **root**, the administrator account, is **not** kernel mode. A program of root still runs in user mode and still has to ask. The kernel only says "yes" more often.
 
 ### Watch a program ask
+
+```boxes
+title One line of strace, read from left to right
+row
+seg write | the question | blue
+seg 1 | where? the screen | orange
+seg "hi\n" | what? | green
+seg 3 | how many bytes | gray
+seg = 3 | the answer: 3 written | purple | 1.3
+```
 
 `strace` shows the system calls of a program. The end of `echo hi` looks like this on any system:
 
@@ -153,6 +221,14 @@ The page [Tracing](/linux/17-tracing/) uses this to find faults in programs with
 
 ### Libraries: code that programs share
 
+```guess
+? The file `./report` is there. You can see it with `ls`. You start it, and Linux says: "No such file or directory". What is missing?
+- The file report
++ Another file, which the program needs for its start
+- The permission to run it
+! The message is honest, but it does not say **which** file. Every program names a loader in its first bytes. If this one does not exist, the start fails, and the message sounds as if your own eyes were lying.
+```
+
 Most programs need the same things: print text, read files, look up names. This code is in **shared
 libraries**, files that end in `.so`. The most important one is **libc**, the C library. It contains the
 functions that make system calls for you.
@@ -171,6 +247,18 @@ The number in brackets is the place in memory where the library was put. It chan
 
 (Some lines are left out.) Read a line as "I need the name on the left, and it was found at the path on
 the right". Do not run `ldd` on a program that you do not trust, because it can start parts of it.
+
+```scene
+title The loader collects everything before main begins
+p gear 0,0.6 "Program" "needs libc"
+l tool 48,0.6 "Loader" "ld-linux"
+c list 100,0 "Cache" "where is what?"
+s book 100,1.3 "libc.so.6" "the library"
+step The kernel does not start the program directly. It starts the **loader** first. | p>l "start" blue | hi l
+step The loader asks: which libraries do you need? And where are they? | l>c "libc?" orange ; c>l "over there" green | hi c
+step It puts them into the memory next to the program. | s>l "map" green | hi s
+step Now it lets the program run. If one library is missing, it never comes to this. | l>p "go" green | hi p
+```
 
 When you start the program, this happens:
 
@@ -308,6 +396,16 @@ Some devices have no hardware at all:
 
 #### Named pipes
 
+```scene
+title A pipe with a name. The writer waits until somebody reads
+w terminal 0,0.6 "Terminal 1" "echo hello"
+p pipe 50,0.6 "/tmp/ff" "no storage"
+r terminal 100,0.6 "Terminal 2" "cat"
+step Terminal 1 writes into the pipe, and **stops**. Nobody is at the other end. | w>p "hello" orange | hi w
+step Terminal 2 begins to read. | r>p "I am here" blue | hi r
+step Now the text goes through, and both are finished. Nothing was ever stored on the disk. | w>p>r "hello" green | hi r
+```
+
 You know the pipe `|`. In `ls | wc -l`, the output of `ls` goes straight into `wc`. This works only when you start
 both programs in one line.
 
@@ -354,6 +452,13 @@ The rule: a program that opens a pipe **waits until somebody opens the other end
 for no visible reason may simply have opened a pipe where it expected a file.
 
 #### Four ways in which programs talk to each other
+
+```cards
+pipe | Pipe | One writes, one reads. In one direction
+key | Socket | A phone call in both directions
+bolt | Signal | A tap on the shoulder. No text
+list | Shared memory | A whiteboard on which both write. The fastest way, and the most dangerous one
+```
 
 Programs cannot look into each other's memory. If they want to work together, the kernel must help. The common name is **IPC** (inter-process communication):
 
@@ -407,6 +512,17 @@ $ cat /proc/uptime
 The first number is the seconds since the start. The second is how many seconds the CPUs had nothing to do, added up for all CPUs. So with two CPUs, it can be larger than the first.
 
 ### From hardware to a device file
+
+```scene
+title You plug in a disk. One second later, /dev/sdb is there
+d disk 0,0.6 "Disk" "plugged in"
+k shield 34,0.6 "Kernel" "finds a driver"
+u tool 67,0.6 "udev" "gives names"
+f file 100,0.6 "/dev/sdb" "ready"
+d>k
+k>u
+u>f
+```
 
 What happens when a disk is attached?
 
@@ -533,6 +649,11 @@ The **cache** is very fast memory inside the CPU, and L3 is its largest and slow
 `locale` shows language and character set. `LANG=C.UTF-8` means English messages in a neutral form. Scripts that read the output of commands should set `LC_ALL=C`, because a German system writes `1,5` and not `1.5`, and sorts differently.
 
 ### Sharing the CPU: who runs now?
+
+```fact
+Your computer has never done 200 things at the same time.
+It changes between them, up to thousands of times per second, so fast that you do not notice it. Like a film: only single pictures, and your eye sees a movement.
+```
 
 A machine has 2 CPUs and 200 processes. How can all of them run? They take turns, very fast. The part of the kernel that decides is the **scheduler**.
 
@@ -765,3 +886,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [The Linux kernel: administration guide](https://docs.kernel.org/admin-guide/)
 - [The /proc filesystem](https://docs.kernel.org/filesystems/proc.html)
 - [Ubuntu security notices](https://ubuntu.com/security/notices)
+
+```next
+You can tell the way of one command in nine steps. Many people with years of experience cannot do this.
+Lena now looks into everything. "Help, beans has only 180 MB of free memory! Out of 8 GB!" Mira already has the shop open to order more. You put your hand on the laptop: "Wait. **Free memory is wasted memory.**"
+/linux/23-memory/ | Memory
+```

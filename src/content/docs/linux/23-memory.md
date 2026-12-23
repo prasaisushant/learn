@@ -8,6 +8,58 @@ sidebar:
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, on a machine with 3 GB of memory.*
 
+```story
+"Only 180 MB free!" Mira already has the credit card in her hand.
+You take a look at the counter in the café. Not one free place: cups, spoons, milk, sugar, everything within reach. "Is the counter too small?" you ask. "No," says Mira. "It is **practical**. If I need space, I put something away."
+You turn the laptop around. "Beans does the same." Mira puts the card away. She has just understood the page cache.
+```
+
+```guess
+? A server with 8 GB of memory shows: free 180 MB, available 5.9 GB. How is it?
+- Critical. It needs more memory at once
++ Very well
+- One cannot say
+! `free` is what nobody uses at all. `available` is what programs could get immediately. The difference is filled with copies of files that make everything faster. Look at the **last** column, never at the first.
+```
+
+## The basics first
+
+Your memory is a desk. The disk is the cupboard at the end of the corridor. What lies on the desk is quick to reach. So a good worker leaves things lying there:
+
+```boxes
+title The desk of beans: 8 GB
+row
+seg Programs | cannot simply be put away | blue | 2
+seg File cache | can be put away at once | green | 5.7
+seg free | empty | gray | 1.1
+```
+
+What happens when a new program needs space?
+
+```scene
+title The cache makes room by itself
+p gear 0,0.7 "Program" "needs 1 GB"
+k shield 50,0.7 "Kernel"
+c list 100,0 "File cache" "5.7 GB"
+d disk 100,1.4 "Disk"
+step A program needs 1 GB. Only 180 MB are free. | p>k "1 GB, please" blue | hi p
+step The kernel throws away copies of files that nobody has used for a long time. The originals are still on the disk. | k>c "make room" orange | hi c
+step It gives the space to the program. Nobody has noticed anything. | k>p "here" green | hi p
+step Only when almost **no** cache is left does it become serious. Then the kernel looks for other ways. | c>d "nothing left" red | hi k
+```
+
+### Three warnings that are real
+
+```cards
+chart | available is small | Less than about a tenth: look at it
+disk | Swap is moving | `si` and `so` in `vmstat` are not 0 for a long time
+bell | The kernel has ended somebody | `journalctl -k -g "Out of memory"`
+```
+
+:::tip[First visit?]
+Now you can read `free -h` better than most people. Read [Memory in plain words](#memory-in-plain-words) and [The page cache](#the-page-cache), and then go on. The rest is for the day when memory disappears and nobody knows where.
+:::
+
 ## Why this matters
 
 Monitoring says that a server uses 95% of its memory. Somebody orders more. A week later the new memory is
@@ -89,6 +141,22 @@ of it.
 
 ### Reserved is not used
 
+```scene
+title A program books a table for ten, and two people come
+p gear 0,0.6 "Program" "wants 200 MB"
+v list 50,0.6 "Promise" "VSZ"
+r chip 100,0.6 "Real memory" "RSS"
+step The program asks for 200 MB. The kernel says yes, and only makes a note. **No memory has been used yet.** | p>v "200 MB?" blue ; v>p "yes" green | hi v
+step The program writes into the first page. Only now does the kernel fetch a real one. | p>v>r "page 1" orange | hi r
+step It writes 100 MB. So 100 MB are really used. The rest is still only a promise. | p>v>r "100 MB" orange | hi r
+```
+
+```bars
+title The same program, two numbers
+VSZ, promised | 100 | 224 MB | gray
+RSS, really used | 50 | 112 MB | blue
+```
+
 ```console
 $ python3 /opt/lab-mem/hold.py 200 100 &
 reserved 200 MB, used 100 MB
@@ -111,6 +179,18 @@ What happened:
 `VSZ` is 224 MB, but `RSS` is only 112 MB: the 100 MB that were used, plus Python itself.
 
 ### RSS counts shared memory twice
+
+```boxes
+title Three guests share one pizza. Who has eaten how much?
+row RSS: everybody says "a whole pizza"
+seg guest 1 | 1 pizza | red
+seg guest 2 | 1 pizza | red
+seg guest 3 | 1 pizza | red
+row PSS: divided fairly
+seg guest 1 | 1/3 | green
+seg guest 2 | 1/3 | green
+seg guest 3 | 1/3 | green
+```
 
 A web server with 20 worker processes shows 20 times 80 MB. That is not 1600 MB, because the workers share
 most of it. The correct number is **PSS**. It divides each shared page by the number of programs that use it.
@@ -264,6 +344,17 @@ empty the cache on a server to "free memory". It only makes the next reads slow.
 
 ### What happens when you write
 
+```scene
+title "Finished" does not mean "on the disk"
+p gear 0,0.6 "Program" "save!"
+c list 50,0.6 "Cache" "in memory"
+d disk 100,0.6 "Disk"
+step The program saves. The kernel puts the data into memory and says at once: "Done." | p>c "write" blue ; c>p "done" green | hi c
+step Some seconds later, it carries the data to the disk, in peace and quiet. | c>d "later" gray | hi d
+step If the power fails **in between**, it is gone, although it said "done". | | hi c
+step Whoever must be sure says `fsync`, and waits until the disk has confirmed it. | p>c>d "fsync" orange | hi p,d
+```
+
 A write also goes to memory first:
 
 ```mermaid
@@ -286,6 +377,14 @@ shows it. On machines with very much memory and slow disks, smaller limits
 (`vm.dirty_bytes`, `vm.dirty_background_bytes`) make the pauses shorter.
 
 ### Memory without a process
+
+```guess
+? All programs together use 300 MB. But 700 MB are used. Where are the other 400?
+- That is a fault in the calculation
++ For example in files in `/tmp`
+- In the graphics card
+! On a modern Ubuntu, `/tmp` does not lie on the disk. It lies **in memory**. A file of 400 MB there takes away 400 MB from your programs, until somebody deletes it. No process in `top` will ever tell you.
+```
 
 You add up all programs and get 300 MB. But 700 MB are used. The usual suspect is a file in memory:
 
@@ -310,6 +409,15 @@ Check these places in this order:
 4. In a virtual machine, `Balloon` in `/proc/meminfo`: the host has taken memory back.
 
 ### Swap
+
+```scene
+title Swap is the cellar. It is good for things that nobody needs
+m chip 0,0.6 "Memory" "the desk"
+s disk 100,0.6 "Swap" "the cellar"
+m -- s
+step Something has not been used for days. It goes into the cellar, and there is more space on the desk. **That is good.** | m>s "once" green | hi s
+step The desk is much too small. Down, up, down, up. Nobody works any more, everybody is only carrying things. **That is bad.** | m>s "all the time" red ; s>m "all the time" red | hi m,s
+```
 
 Swap is space on a disk for anonymous pages that nobody has used for a long time. A server without swap has
 no place for them. Then the kernel can only remove file pages, also the code of running programs, and must
@@ -362,6 +470,11 @@ For the next boot, add `/swapfile none swap sw 0 0` to `/etc/fstab`.
   Both are much faster than a disk. They help on machines with little memory or a slow disk, such as small cloud machines and laptops. The price is CPU time for the compression, and the compressed pages still need some memory. They do not help when the programs really use all their memory all the time.
 
 ### Overcommit: more promises than memory
+
+```fact
+Linux is an airline: it sells more seats than the plane has.
+This nearly always goes well, because some passengers never come. And if all of them come? Then somebody has to get off. In Linux, this has a rather dark name: the **OOM killer**.
+```
 
 Programs reserve much more than they use. So the kernel promises more memory than it has. This is called
 **overcommit**. It works well until too many programs use what they were promised. Then the
@@ -723,3 +836,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Linux kernel: settings in /proc/sys/vm](https://docs.kernel.org/admin-guide/sysctl/vm.html)
 - [Linux kernel: overcommit](https://docs.kernel.org/mm/overcommit-accounting.html)
 - `man 5 proc_meminfo`, `man 1 free`, `man 8 swapon`, `man 8 numactl`
+
+```next
+You have saved Mira money, and you read `available` before you read `free`.
+Until Tuesday, 9:04. Lena starts a large yearly report. Suddenly the shop is gone. Not the report. **The database.** In the log stands: `Killed process 1182 (postgres)`. The innocent one had to go. Who decides this? And can you influence it?
+/linux/15-cgroups/ | Control groups and memory
+```
