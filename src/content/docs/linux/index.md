@@ -47,7 +47,7 @@ or the content of a file, so you can copy them whole.
 
 | Page | What it covers |
 | --- | --- |
-| [How Linux fits together](/linux/21-how-linux-works/) | Kernel, system calls, libraries, `/proc` and `/sys` |
+| [What is Linux?](/linux/28-what-is-linux/) | Start here: computer, operating system, kernel, distributions, terminal, first commands |
 | [The shell](/linux/01-shell/) | Redirection, pipes, quoting, safe scripts |
 | [Terminal, editors and jobs](/linux/22-terminal/) | Help pages, history, vim, nano, background jobs, tmux |
 | [find, grep and text tools](/linux/19-text-tools/) | find, grep, sed, awk, sort, xargs, tar, rsync, jq |
@@ -87,6 +87,7 @@ or the content of a file, so you can copy them whole.
 
 | Page | What it covers |
 | --- | --- |
+| [How Linux fits together](/linux/21-how-linux-works/) | System calls, libraries, devices, pipes, `/proc` and `/sys` |
 | [Memory](/linux/23-memory/) | Virtual memory, page cache, swap, huge pages, NUMA |
 | [Control groups and memory](/linux/15-cgroups/) | Limits, the OOM killer, memory accounting |
 | [Containers from the inside](/linux/24-containers/) | Namespaces, overlay, debugging from the host, virtual machines with KVM |

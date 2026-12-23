@@ -1,9 +1,9 @@
 ---
 title: How Linux fits together
-description: The kernel, programs, libraries, devices and distributions, and what really happens when you start a program.
+description: System calls, shared libraries, devices, pipes and /proc, and what really happens when you start a program.
 sidebar:
   label: How Linux fits together
-  order: 0.5
+  order: 14.6
 ---
 
 *Tested on Ubuntu 26.04.1 LTS, kernel 7.0, glibc 2.43.*
@@ -13,7 +13,7 @@ sidebar:
 A program was copied from one server to another. The file is there, and it is executable. Still,
 the shell says `No such file or directory`. Somebody who only knows commands is lost here. Somebody
 who knows the parts of Linux asks: which file is missing? The program itself, or something that the
-program needs? This page gives you that map. Every later page explains one part of it.
+program needs? The page [What is Linux?](/linux/28-what-is-linux/) showed the parts from the outside. This page opens the box and shows how they work together.
 
 ## Objectives
 
@@ -23,21 +23,11 @@ After this page you can:
 - describe what happens between typing `ls` and seeing the result
 - find the libraries that a program needs, and repair a missing one
 - recognise devices, pipes, `/proc` and `/sys` as different kinds of files
-- say what a distribution adds to the kernel, and which family a server belongs to
+- choose between a pipe, a Unix socket and shared memory
 
 ## Prerequisites
 
-None. Read this page for the ideas. It uses some commands that the next page, [The shell](/linux/01-shell/), teaches in depth. If you are new, read only the text now, and come back for the lab and the exercises after that page. You need these words:
-
-| You see | It means |
-| --- | --- |
-| **root** | The administrator account. It may do almost everything |
-| `sudo COMMAND` | Run this one command as root |
-| `A \| B` | Give the output of A to B as input |
-| `> FILE` | Write the output into a file. `/dev/null` is a file that throws everything away |
-| `2>&1` | Treat error messages like normal output |
-| `head -4 FILE` | Show the first 4 lines |
-| `cat FILE` | Show a file |
+[What is Linux?](/linux/28-what-is-linux/) for kernel, program and distribution, [The shell](/linux/01-shell/) for pipes and redirection, [Packages](/linux/04-packages/), and [Processes](/linux/05-processes/).
 
 ## Mental model
 
@@ -301,6 +291,21 @@ It is removed like a file, with `rm /tmp/ff`.
 The rule: a program that opens a pipe **waits until somebody opens the other end**. So a program that hangs
 for no visible reason may simply have opened a pipe where it expected a file.
 
+#### Four ways in which programs talk to each other
+
+Programs cannot look into each other's memory. If they want to work together, the kernel must help. The common name is **IPC** (inter-process communication):
+
+| Way | In daily life | Direction | Typical use |
+| --- | --- | --- | --- |
+| **Pipe** `\|` | A tube from one room to the next | One way, only between programs that were started together | `ls \| wc -l` |
+| **Named pipe** (FIFO) | A tube with a name on the door | One way. Any program that knows the path | A simple script gives lines to another one |
+| **Unix socket** | A telephone | Both ways, and many clients at the same time. The server knows who is calling | PostgreSQL, Docker, systemd |
+| **Shared memory** | One whiteboard for two people | Both read and write the same place | Large data between the processes of a database |
+
+**Which one is the fastest?** Shared memory, for large data. With the other three, the kernel copies the data twice: from the sender into the kernel, and from there to the receiver. With shared memory, both see the same pages, and nothing is copied.
+
+But this has a price. If two people write on the same whiteboard at the same time, nobody can read it. So the programs also need a **lock** or a **semaphore**: a sign that says "I am writing now, please wait". With pipes and sockets, the kernel takes care of the order. `ipcs -m` and `ls /dev/shm` show shared memory, and `ss -x` shows Unix sockets.
+
 #### /proc and /sys
 
 These two directories use no space on the disk. When you read a file there, the kernel writes the
@@ -476,28 +481,6 @@ A machine has 2 CPUs and 200 processes. How can all of them run? They take turns
 Most of the 200 processes do not even want to run. They wait for a key, a packet or a disk. When the packet arrives, the network card sends an **interrupt**: "I have something". The CPU stops its work for a moment, the kernel takes the packet, and wakes the process that waits for it.
 
 So a CPU with 5% use is not slow, and a machine with 200 processes is not full. It is full when more processes **want** to run than there are CPUs. This is what the [load average](/linux/05-processes/) counts. In `vmstat`, `in` counts interrupts and `cs` context switches.
-
-### Distributions
-
-A distribution takes the kernel, adds thousands of programs, tests them together, and delivers updates.
-
-| Family | Examples | Packages | Security module |
-| --- | --- | --- | --- |
-| Debian | Debian, Ubuntu | `.deb`, `apt` | AppArmor |
-| Red Hat | RHEL, Rocky, Alma, Fedora, Amazon Linux | `.rpm`, `dnf` | SELinux |
-| SUSE | SLES, openSUSE | `.rpm`, `zypper` | SELinux or AppArmor, by release |
-| Alpine | Alpine | `.apk`, `apk` | None by default |
-
-What stays the same: the kernel interface, the shell, and on the first three families also glibc and
-systemd. What changes: the package tool, some paths and names, and the versions.
-
-**Versions that look old.** An LTS distribution keeps one version of a program for years and copies only
-the security corrections into it. This is called **backporting**. A scanner that only compares version
-numbers may report a hole that is already closed. Check the package changelog or the security notice of
-the distribution.
-
-Alpine is a special case. It has musl, BusyBox and OpenRC in place of glibc, the GNU tools and systemd. It
-is popular for containers because it is small.
 
 ### The whole way of one command
 
@@ -697,7 +680,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 2. *What is the difference between kernel space and user space?* Strong answer: CPU modes, protection, system calls, and that root is still in user space. ([Kernel and user space](#kernel-and-user-space))
 3. *A copied program does not start. How do you find out why?* Strong answer: the message, `file`, `ldd`, loader or library, then the repair. ([Libraries](#libraries-code-that-programs-share))
 4. *What does "everything is a file" mean?* Strong answer: one interface for disks, pipes and kernel information, with an example of each. ([Almost everything is a file](#almost-everything-is-a-file))
-5. *What is a distribution?* Strong answer: kernel plus tested programs plus updates, families, and backporting. ([Distributions](#distributions))
+5. *Two programs on one machine must exchange data. Which ways are there?* Strong answer: pipe, named pipe, Unix socket, shared memory, with one use for each, and that shared memory needs a lock. ([Ways to talk](#four-ways-in-which-programs-talk-to-each-other))
 
 ## Cheat sheet
 

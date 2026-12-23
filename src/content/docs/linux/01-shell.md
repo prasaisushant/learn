@@ -28,7 +28,7 @@ After this page you can:
 
 ## Prerequisites
 
-None. You need a terminal on an Ubuntu virtual machine that you can break safely.
+[What is Linux?](/linux/28-what-is-linux/) explains the words kernel, shell and terminal, and your first commands. You need a terminal on an Ubuntu virtual machine that you can break safely.
 
 ## Mental model
 

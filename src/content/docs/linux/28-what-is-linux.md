@@ -1,0 +1,645 @@
+---
+title: What is Linux?
+description: Computer, operating system, kernel, distribution, shell and terminal, explained from zero, with your first commands.
+sidebar:
+  label: What is Linux?
+  order: 0.5
+---
+
+*Tested on Ubuntu 26.04.1 LTS, kernel 7.0. You need no knowledge before this page.*
+
+## Why this matters
+
+A colleague writes: "The server hangs. Is it the application, the operating system or the kernel?" You cannot answer, and you cannot even search for the answer, if these three words mean the same thing to you.
+
+Every later page uses these words: kernel, process, shell, root, distribution. This page explains each one with things that you know from daily life, and then you type your first commands. Nothing here is difficult. But if you skip it, everything after it is.
+
+## Objectives
+
+After this page you can:
+
+- name the main parts of a computer, and say what each one does
+- explain what an operating system is for, and what the kernel is
+- say what is different between Linux, GNU and Ubuntu
+- choose a sensible Linux version for a server
+- open a terminal, read the prompt, and type a command with an option and an argument
+- find your way in the tree of directories, and read three common error messages
+
+## Prerequisites
+
+None. To try the commands, you need a Linux machine. If you do not have one, go to [Get a machine for practice](#get-a-machine-for-practice) first. You can also just read this page once, and type the commands later.
+
+## Mental model
+
+```mermaid
+flowchart TB
+  U["You"] --> P["Programs: shell, browser, web server"]
+  P -->|"please read this file"| K["The kernel"]
+  K --> H["Hardware: CPU, memory, disk, network card"]
+```
+
+Read it from top to bottom. You talk to **programs**. A program never touches the hardware itself. It asks the **kernel**, and the kernel does the work and brings back the answer.
+
+The **operating system** is everything between you and the hardware: the kernel, and the basic programs around it.
+
+## In depth
+
+### What is inside a computer?
+
+A laptop, a phone and a server in a data centre have the same four parts. Think of a kitchen:
+
+| Part | In the kitchen | What it does |
+| --- | --- | --- |
+| **CPU** (processor) | The cook | Does the work. It follows instructions, one after the other, billions per second |
+| **Memory** (RAM) | The table in front of the cook | Holds what is needed right now. Very fast, but small. **When the power goes off, it is empty** |
+| **Disk** (SSD, hard disk) | The storage room | Keeps things for years, also without power. Large, but much slower |
+| **Network card** | The door for deliveries | Sends data to other computers, and receives data |
+
+Together, these parts are the **hardware**: what you can touch. **Software** is what you cannot touch: the instructions that the CPU follows.
+
+Why does the difference between memory and disk matter? You write a text for an hour, and the power fails. What you saved is on the disk and still there. What you did not save was only in memory, and it is gone.
+
+A **server** is a computer that works for other computers. It is often in a data centre, has no screen, and runs day and night. You use it over the network. In a cloud, your "server" is usually a **virtual machine**: a computer that exists only as software, inside a large real one. For you, it feels the same.
+
+### Program and process
+
+- A **program** is a file on the disk with instructions. It does nothing. It is like a recipe in a book.
+- A **process** is a program that is running. It is like the cook who works with the recipe. It uses CPU time and has a place in memory.
+
+One recipe can be cooked three times at the same time, and one program can run as three processes. If you open the same editor twice, you have one program and two processes.
+
+When you start a program, it is copied from the disk into memory, and the CPU begins with its first instruction. On our small test server, 172 processes were running, although nobody was working on it.
+
+### What is an operating system?
+
+Imagine a computer **without** one. Every program would have to do these things itself:
+
+- know how to talk to your exact disk, your exact screen and your exact network card
+- hope that no other program writes to the same place in memory
+- wait until all other programs are finished, because there is only one CPU
+
+So somebody had to write a layer that does this once, for all. That is the **operating system**, short **OS**. It has four jobs:
+
+| Job | Meaning | Example |
+| --- | --- | --- |
+| **Hide the hardware** | A program says "save this file", and does not need to know which disk you have | The same browser runs on a thousand kinds of laptops |
+| **Share** | Many programs use one CPU, one memory, one disk | You hear music while you write |
+| **Protect** | One program cannot look into another one or destroy it | A crashed game does not delete your photos |
+| **Offer a place for you** | A screen with windows, or a line for commands | You can start programs and find your files |
+
+You know several operating systems already: **Windows** on many laptops, **macOS** on Apple computers, **Android** and **iOS** on phones. **Linux** is another one. Most web servers and nearly all of the cloud run on it, and Android has the Linux kernel inside.
+
+### What is the kernel?
+
+The **kernel** is the heart of the operating system. It is one program, but a special one:
+
+- It is loaded at the start of the computer, and it stays in memory until the computer is switched off.
+- It is the only program that may touch the hardware directly.
+- All other programs must ask it.
+
+Think of a bank. You are standing in front of the counter. The money is behind it. You cannot go behind the counter and take it. You ask the person at the counter: "I would like 50 from my account." The person checks who you are, looks whether you may do this, and brings the money, or says no. The **program** is the customer, the **kernel** is the person at the counter, and the money is the hardware.
+
+This is what happens when a program saves a file:
+
+1. The program asks the kernel: "write these words into the file `letter.txt`."
+2. The kernel checks: may this user write to this file?
+3. If yes, it finds a free place on the disk and sends the data there.
+4. It tells the program: "done", or "no, permission denied", or "no, the disk is full".
+
+You will see exactly these answers again as error messages. They come from the kernel.
+
+The kernel has five main tasks:
+
+| Task | The question that it answers |
+| --- | --- |
+| Processes | Who may use the CPU now, and for how long? |
+| Memory | Which part of the memory belongs to which process? |
+| Files | Where on the disk is this file, and who may read it? |
+| Devices | How do I talk to this disk, this keyboard, this card? The parts of the kernel that know this are called **drivers** |
+| Network | Which process gets the data that has just arrived? |
+
+**What if something crashes?** If a normal program makes a mistake, the kernel ends this one program, and all others go on. If the kernel itself makes a mistake, nobody is above it, so the whole machine stops. This is called a **kernel panic**. It is rare.
+
+So the answer to the colleague from the beginning: a hanging **application** is one process, and you can restart it alone. A problem of the **operating system** may be a service that everybody needs, such as the network setup. A fault in the **kernel** stops everything.
+
+### Linux, GNU and Ubuntu: what is what?
+
+People use the word "Linux" for two things. Think of a car:
+
+| In the car | In Linux |
+| --- | --- |
+| The engine | The **kernel**. Strictly, only this is "Linux" |
+| Wheel, seats, doors, lights | The basic programs: shell, tools for files, installer, services |
+| The complete car from one maker, with a service book | A **distribution**, such as Ubuntu |
+
+An engine alone does not drive you to work. And you do not buy an engine. You buy a car.
+
+**A short history** explains the names:
+
+1. Around 1970, a system named **Unix** was made at Bell Labs in the USA. Many ideas that you will learn come from it. But it was not free.
+2. In 1983, Richard Stallman announced the project **GNU**: a complete system like Unix that everybody may use, read, change and pass on. GNU wrote the shell **Bash**, many small tools such as `ls` and `cp`, the compiler GCC and the C library (glibc), which nearly every program uses. But its own kernel was not ready.
+3. In 1991, Linus Torvalds, a student in Helsinki, wrote a kernel and gave it away. People joined it with the GNU programs, and there was a complete free system. This is why some people say **GNU/Linux**.
+
+Linux is **open source**: everybody can read the text of the programs and improve it. Thousands of people and many companies do. That is also why you can run it on as many servers as you like without paying for a license. Companies pay for **support**, not for the right to use it.
+
+### Distributions
+
+A **distribution** takes the Linux kernel, adds thousands of programs, tests that they work together, and sends you corrections for years. There are hundreds of them, but most belong to a few families:
+
+| Family | Examples | How you install software | Typical place |
+| --- | --- | --- | --- |
+| Debian | Debian, **Ubuntu** | `apt`, files that end in `.deb` | Servers, cloud, laptops |
+| Red Hat | RHEL, Rocky, Alma, Fedora, Amazon Linux | `dnf`, files that end in `.rpm` | Companies, AWS |
+| SUSE | SLES, openSUSE | `zypper`, also `.rpm` | Companies, often in Europe |
+| Alpine | Alpine | `apk` | Very small, popular in containers |
+
+What is the same everywhere: the kernel, the shell, and most of the commands on these pages. What differs: the tool for installing, some paths and names, and the versions. If you know one family well, you learn another one in a few days.
+
+Alpine is a special case. It uses other basic programs (BusyBox) and another C library (musl) to stay small. So a program that was built for Ubuntu often does not start there.
+
+These notes use **Ubuntu**, and say where Red Hat is different.
+
+### Which version? LTS and interim
+
+A new Ubuntu comes out every six months. The number is the year and the month: 26.04 is April 2026, and 25.10 was October 2025. There are two kinds:
+
+| | **LTS** (long term support) | **Interim** |
+| --- | --- | --- |
+| How often | Every 2 years, in April of the even years: 22.04, 24.04, 26.04 | Every 6 months in between: 25.04, 25.10 |
+| Free security updates | **5 years** | **9 months** |
+| Good for | Servers, and everything that must work for a long time | Trying new things |
+
+For a server, take the **LTS**. With an interim version, you would have to upgrade the whole system again after nine months, or run without security updates. With the paid (for a few private machines, free) service Ubuntu Pro, an LTS gets security updates for 5 more years.
+
+"Out of support" sounds harmless, but it is not. When a new hole is found, nobody repairs it in your version, and attackers know this.
+
+**Why are the versions in an LTS so old?** Because it keeps the same version of each program for years, and copies only the security corrections into it. This is called **backporting**. So nothing changes under your feet, and it is still safe. A tool that only compares version numbers may say "this version has a hole", although it was closed long ago. Then look at the security notices of the distribution before you worry.
+
+### Shell and terminal
+
+On a laptop, you click on pictures. On a server, there is usually no picture at all. You **type**. Three words belong to this, and many people mix them up:
+
+| Word | What it is | Compare |
+| --- | --- | --- |
+| **Terminal** | The window where text appears and where you type | The telephone |
+| **Shell** | The program that reads your line and starts what you asked for. On Ubuntu it is **Bash** | The person at the other end |
+| **Command** | What you type | Your sentence |
+
+The shell is a normal program, not a part of the kernel. The name says it: it is the shell **around** the kernel, the part that you can touch.
+
+Why do professionals type? A command can be repeated exactly, written into a document, sent to a colleague, and run on a hundred servers. A click cannot.
+
+When you open the terminal, you see the **prompt**. It means: "I am ready, type something."
+
+```text
+student@lab:~$
+```
+
+| Part | Meaning |
+| --- | --- |
+| `student` | Your user name |
+| `lab` | The name of the machine. Look at it before each dangerous command. Many accidents happen on the wrong server |
+| `~` | Where you are. `~` is a short form for your own directory |
+| `$` | You are a normal user. `#` in this place means that you are the administrator |
+
+### Your first commands
+
+Type the word after the `$`, and press Enter. The `$` itself belongs to the prompt, so **do not type it**. The lines below it are the answer.
+
+```console
+$ whoami
+student
+$ hostname
+lab
+$ date
+Wed Dec 23 05:35:15 UTC 2026
+```
+
+"Who am I?" prints your user name. `hostname` prints the name of the machine. `date` prints the date and the time, with the time zone (`UTC`).
+
+If nothing seems to happen, the command may be waiting. **Ctrl+C** stops it and gives you the prompt back. Remember this one first.
+
+Now ask the machine what it is:
+
+```console
+$ uname -srm
+Linux 7.0.0-48-generic x86_64
+$ cat /etc/os-release
+PRETTY_NAME="Ubuntu 26.04.1 LTS"
+NAME="Ubuntu"
+VERSION_ID="26.04"
+...
+```
+
+Here you can see the difference between engine and car. The first command asks for the **kernel**: its name is Linux, and its version is 7.0.0-48. `x86_64` is the kind of CPU, the usual one in PCs and servers. The other common kind is `aarch64` (ARM). The second command shows the **distribution**: Ubuntu 26.04.1 LTS. They are two different things with two different version numbers.
+
+And the hardware from the beginning of this page:
+
+```console
+$ nproc
+2
+$ free -h
+               total        used        free      shared  buff/cache   available
+Mem:           2.9Gi       644Mi       1.2Gi       151Mi       1.4Gi       2.3Gi
+Swap:             0B          0B          0B
+$ df -h /
+Filesystem      Size  Used Avail Use% Mounted on
+/dev/vda1        11G  3.7G  6.8G  36% /
+```
+
+| Command | The question | The answer here |
+| --- | --- | --- |
+| `nproc` | How many CPUs? | 2 |
+| `free -h` | How much memory? | 2.9 GiB in `total`. `available` says how much programs can still get: 2.3 GiB. Ignore the other columns for now. The page [Memory](/linux/23-memory/) explains them |
+| `df -h /` | How much disk? | 11 GB in `Size`, and 3.7 GB are used. That is 36% |
+
+`G` is about a billion characters, and `M` about a million.
+
+### The parts of a command
+
+Most commands have the same form:
+
+```text
+ls      -l         /etc
+command option     argument
+```
+
+| Part | Meaning |
+| --- | --- |
+| **Command** | Which program: `ls` lists files |
+| **Option** | How it should work. It begins with `-`. `-l` means "long", with more details |
+| **Argument** | What it should work on: the directory `/etc` |
+
+Between the parts, there is always a **space**. `ls-l` is wrong, because the shell looks for a program with the name `ls-l`. Several short options can be joined: `uname -srm` is the same as `uname -s -r -m`. Long options have two dashes: `ls --all`.
+
+**Large and small letters are different.** `whoami` works, and `Whoami` does not. This is also true for names of files: `Note.txt` and `note.txt` are two files.
+
+You do not need to learn all options. Nearly every command explains itself with `--help`:
+
+```console
+$ whoami --help
+Print the current username.
+
+Usage: whoami
+```
+
+### Files and directories: one tree
+
+A **file** holds data: a text, a picture, a program. A **directory** (on Windows: folder) holds files and other directories.
+
+Windows has `C:` and `D:`. Linux has only **one** tree. It begins at `/`, the **root directory**, and everything hangs below it, also a second disk or a USB stick:
+
+```mermaid
+flowchart TB
+  R["/"] --> E["etc"]
+  R --> H["home"]
+  R --> V["var"]
+  R --> T["tmp"]
+  E --> O["os-release"]
+  H --> S["student"]
+  S --> N["note.txt"]
+```
+
+The way from the top to a file is its **path**. The names are separated by `/`: the file at the bottom right is `/home/student/note.txt`.
+
+The most important directories:
+
+| Directory | What is in it |
+| --- | --- |
+| `/home` | One directory for each person. Yours is `/home/YOURNAME`, short `~` |
+| `/etc` | The settings of the system, as text files |
+| `/usr` | Installed programs. Most commands are files in `/usr/bin` |
+| `/var` | Data that grows: logs, databases, mail |
+| `/tmp` | For a short time. It is emptied |
+| `/dev` | The devices, shown as files. `/dev/vda` is a disk |
+| `/boot` | The kernel, and what is needed at the start |
+| `/root` | The home of the administrator. Do not mix it up with `/` |
+
+Walk around. You cannot break anything with these commands:
+
+```console
+$ pwd
+/home/student
+$ cd /etc
+$ pwd
+/etc
+$ cd
+$ pwd
+/home/student
+```
+
+`pwd` ("print working directory") says where you are. `cd` ("change directory") goes somewhere. Without an argument, it brings you home. `cd` prints nothing when it works. **On Linux, silence means success.**
+
+Now make something of your own, and clean up again:
+
+```console
+$ mkdir first
+$ cd first
+$ echo hello > note.txt
+$ ls
+note.txt
+$ cat note.txt
+hello
+$ rm note.txt
+$ cd ..
+$ rmdir first
+```
+
+1. `mkdir` makes a directory.
+2. `echo hello` prints the word. The `>` sends it into the file `note.txt` and not to the screen.
+3. `ls` lists what is in the directory, and `cat` shows the content of a file.
+4. `rm` removes the file. **There is no recycle bin.** What you remove is gone.
+5. `..` means "one level up". `rmdir` removes an empty directory.
+
+### Users, root and sudo
+
+Linux was made for many people on one machine. Each has a **user account** and can work only on their own files. Services, such as a web server, have accounts too, so that a hacked web server cannot read your files.
+
+One account is different: **root**, the administrator. The kernel says yes to nearly everything that root asks. Root can also delete the whole system with one line, and nobody asks "are you sure?".
+
+So you work as a normal user. When one command needs more rights, you write **`sudo`** in front of it, which means "do this as root". It asks for **your** password. While you type it, nothing appears on the screen, not even stars. That is normal.
+
+```console
+$ cat /etc/shadow
+cat: /etc/shadow: Permission denied
+$ sudo cat /etc/shadow
+root:*:20799:0:99999:7:::
+...
+```
+
+The file `/etc/shadow` holds the protected passwords. A normal user may not read it, and root may.
+
+Get used to this: when you see `Permission denied`, do not write `sudo` at once. First ask **why** you are not allowed. Often you are in the wrong place or are changing the wrong file.
+
+:::caution
+Two words sound the same: **root** is a user, and the **root directory** `/` is the top of the tree.
+:::
+
+### Programs, packages and services
+
+- **Package:** a program with everything that belongs to it, ready to install. You do not look for a download on a website. You ask the distribution: `sudo apt install htop`. The package comes from a tested and signed source, and it gets updates together with the system.
+- **Service** (or **daemon**): a program that runs in the background and waits for work. A web server is one. Nobody starts it by hand. The system does it at boot.
+- **Log:** the diary of the system. Services write there what they did and what went wrong. Later, you will solve most problems by reading it.
+
+### Three messages that everybody sees
+
+```console
+$ whoam
+whoam: command not found
+$ cat /ect/os-release
+cat: /ect/os-release: No such file or directory
+$ cat /etc/shadow
+cat: /etc/shadow: Permission denied
+```
+
+| Message | What it means | What to do |
+| --- | --- | --- |
+| `command not found` | The shell found no program with this name | Check the spelling and the large and small letters. Or it is not installed |
+| `No such file or directory` | The path is wrong | Here it is `/ect` and not `/etc`. Use the **Tab** key: it completes names, and if it does nothing, the beginning is wrong |
+| `Permission denied` | It exists, but you may not do this | Who does the file belong to? Should you do this at all? |
+
+Read messages from right to left: the end says **what** is wrong, the middle says **with what**, and the beginning says **who** is speaking.
+
+### Get a machine for practice
+
+Use a machine that you may break. A virtual machine is best: if it is broken, you delete it and make a new one.
+
+| You have | A simple way |
+| --- | --- |
+| Windows, macOS or Linux | **Multipass** from Canonical, the maker of Ubuntu. It makes a small Ubuntu server with one command. [Installation](https://canonical.com/multipass/docs/stable/tutorial/getting-started/) |
+| Windows | **WSL**: run `wsl --install` in PowerShell as administrator. Good for the commands, but it has no real boot process, so later pages need a full virtual machine |
+| Any system | **VirtualBox** with the image of Ubuntu Server 26.04 LTS from [ubuntu.com](https://ubuntu.com/download/server) |
+| An account in a cloud | A small virtual machine. It costs money while it exists, so delete it when you do not need it |
+
+With Multipass, these commands are all that you need:
+
+```bash
+multipass launch 26.04 --name lab     # download Ubuntu and make the machine
+multipass shell lab                   # open a terminal inside
+multipass stop lab                    # switch it off
+multipass delete lab --purge          # throw it away
+```
+
+*(These commands come from the documentation of Multipass. Our own tests use another kind of virtual machine.)*
+
+## Worked example
+
+**Problem:** you get the address of a server and the sentence "please have a look at it". You have never seen it. What is it? Answer with commands that only read.
+
+1. **Who am I, and where?** `whoami` says `student`, and `hostname` says `lab`. It is the right machine, and I am a normal user, so I cannot destroy much.
+2. **Which system?** `cat /etc/os-release` says Ubuntu 26.04.1 LTS. So software is installed with `apt`. It is an LTS, and it gets security updates until 2031.
+3. **Which kernel and CPU?** `uname -srm` says `Linux 7.0.0-48-generic x86_64`.
+4. **How large?** `nproc`: 2 CPUs. `free -h`: 2.9 GiB of memory, and 2.3 GiB are available. `df -h /`: the disk is 36% full. So nothing is short.
+5. **Since when does it run?** `uptime` begins with the time and `up 16 min`. It was started 16 minutes ago. This is worth a question: did somebody restart it, or did it crash?
+
+After five commands, you know more than the person who sent you the sentence. Write it down in this order for each new server.
+
+## Demo lab
+
+No files are needed. Type each command yourself, and do not copy it. Your fingers should learn it too.
+
+1. Open a terminal, and look at the prompt. Which part is your name, and which is the machine?
+2. `whoami`, then `hostname`. Expected: the same two names as in the prompt.
+3. `uname -r`, then `cat /etc/os-release`. Expected: a kernel version, and the name of the distribution.
+4. `nproc`, `free -h` and `df -h /`. Write down the CPUs, the memory and the size of the disk.
+5. `cd /`, then `ls`. Expected: `bin`, `boot`, `dev`, `etc`, `home` and more.
+6. `cd /etc`, then `pwd`. Expected: `/etc`. Then `cd` and `pwd` again. Expected: your home.
+7. `mkdir practice`, `cd practice`, `echo test > a.txt`, `cat a.txt`. Expected: `test`.
+8. Clean up: `rm a.txt`, `cd ..`, `rmdir practice`. Expected: no output at all.
+9. Type `sleep 100` and press Enter. The command only waits. Press **Ctrl+C**. Expected: the prompt is back.
+
+## Exercises
+
+**Recall**
+
+1. What is the difference between memory and disk?
+2. What is the kernel, and what is it not?
+3. What does each part of `mia@web1:/etc$` mean?
+
+**Apply**
+
+4. Which command shows how full the disk is, and which shows the version of the kernel?
+5. Make a directory `lab`, put the word `linux` into a file `name.txt` in it, show the file, and remove everything again.
+6. In `ls -l /var`, name the command, the option and the argument.
+
+**Troubleshoot**
+
+7. `Cat /etc/hostname` says `Cat: command not found`. Why?
+8. `cat /etc/hostnam` says `No such file or directory`. How does the Tab key help?
+9. You typed a command, nothing comes back, and there is no prompt. What do you do?
+
+**Design**
+
+10. A small company wants to install Ubuntu 25.10 on a new web server "because it is newer than 24.04". What do you say?
+11. A friend says: "I work as root all day, it is easier." Give two reasons against it.
+12. Would you use the same distribution for all servers of a company? Give one reason for it and one against.
+
+<details>
+<summary>Solutions</summary>
+
+1. Memory is fast and small, and it is empty without power. The disk is slower and large, and it keeps the data.
+2. The program that controls the hardware and that all other programs must ask. It is not the shell, not the desktop and not the whole operating system.
+3. The user `mia`, the machine `web1`, the current directory `/etc`, and `$` for a normal user.
+4. `df -h` (or `df -h /`), and `uname -r`.
+5. `mkdir lab`, `cd lab`, `echo linux > name.txt`, `cat name.txt`, `rm name.txt`, `cd ..`, `rmdir lab`.
+6. `ls` is the command, `-l` the option, and `/var` the argument.
+7. Large and small letters are different. The program is called `cat`.
+8. Type `cat /etc/hostn` and press Tab. The shell completes the name to `/etc/hostname`, so the spelling is right.
+9. Ctrl+C stops the command. It was perhaps waiting for something.
+10. 25.10 is an interim version with 9 months of updates. A server should run an LTS, so 26.04, or 24.04 if a program needs it. "Newer" is not the question. "How long do we get security updates?" is.
+11. A typing mistake can destroy the whole system without a question. And every program that you start, also a bad one, gets all rights.
+12. For it: one tool for updates, one way to do things, less to learn. Against it: some software is supported only on another one, for example only on Red Hat. A good answer names the reason of the company.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 10 minutes. There is no script. This is a note from a new colleague:
+
+> I wanted to read the name of the system and the list of protected passwords, and to save a note. Nothing works. Is the server broken?
+
+These are the lines that they typed:
+
+```text
+CAT /etc/os-release
+cat /etc/os-relese
+cat/etc/os-release
+cat /etc/shadow
+echo done > /etc/mynote.txt
+```
+
+For each line: type it on your practice machine, read the message, say what is wrong, and write the correct line. For one of them, the best answer is not a correct line, but a question.
+
+<details>
+<summary>Solution</summary>
+
+The server is fine. Each line has its own small fault:
+
+1. `CAT`: `command not found`. Commands are written with small letters: `cat /etc/os-release`.
+2. `os-relese`: `No such file or directory`. An `a` is missing: `cat /etc/os-release`. The Tab key would have written it correctly.
+3. `cat/etc/os-release`: `No such file or directory`. The space between command and argument is missing. The shell looked for a program at the path `cat/etc/os-release`.
+4. `/etc/shadow`: `Permission denied`. `sudo cat /etc/shadow` would work, but **ask first**: why do you need the protected passwords? Usually, nobody does.
+5. `/etc/mynote.txt`: `Permission denied`. `/etc` belongs to root. A note does not belong there. Write it at home: `echo done > ~/mynote.txt`.
+
+The lesson: read the end of the message first. It told the reason every time.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? Which part of the computer loses its content without power?
+- The disk
++ The memory
+- The CPU cooler
+! That is why unsaved work is gone after a power failure.
+
+? What is the kernel?
+- The window where you type
+- The file with all settings
++ The program that controls the hardware and that all other programs must ask
+! The shell is only a normal program that asks the kernel too.
+
+? What is a process?
++ A program that is running
+- A program on the disk
+- A part of the CPU
+! The program is the recipe, and the process is the cooking.
+
+? Strictly speaking, what does the name "Linux" mean?
+- Ubuntu
++ Only the kernel
+- The shell
+! In daily speech, people use it for the whole operating system.
+
+? What did the GNU project give to the systems that we use today?
+- The kernel
+- The hardware drivers
++ Bash, basic tools, the compiler and the C library
+! The kernel came from Linus Torvalds in 1991.
+
+? You choose Ubuntu for a server that should run for four years. Which kind?
++ LTS
+- Interim
+- It makes no difference
+! LTS has 5 years of free security updates, and interim only 9 months.
+
+? Type the command that prints the directory in which you are.
+= pwd
+! "Print working directory".
+
+? `ls -l /etc`: what is `-l`?
+- The command
++ An option
+- An argument
+! It changes how the command works. `/etc` is the argument.
+
+? Type the command that prints your user name.
+~ whoami
+~ id -un
+! The same name is at the beginning of the prompt.
+
+? A command prints nothing and the prompt comes back. What does it usually mean?
+- The command failed
+- The terminal is broken
++ It worked
+! On Linux, silence means success. Faults are reported.
+```
+
+## Common mistakes
+
+| Mistake | Better |
+| --- | --- |
+| Typing the `$` from the examples | `$` is the prompt. Type only what comes after it |
+| Typing `sudo` in front of everything | Only when you know why it is needed |
+| Mixing up `/`, `/root` and the user root | The top of the tree, the home of the administrator, and the administrator |
+| Forgetting the space: `cd..`, `ls-l` | Command, space, option, space, argument |
+| Working on the wrong machine | Read the name in the prompt before each change |
+| Taking the newest version for a server | Take the LTS |
+| Panic at an error message | Read the end of the line. It says what is wrong |
+
+## In production
+
+- Servers have no desktop, because it needs memory and brings more programs with possible holes. You work over the network with [SSH](/linux/12-ssh/).
+- **Containers** share the kernel of their host. A container with "Ubuntu" inside contains the programs of Ubuntu, but not its kernel. This is why it is so small and starts so fast. [Containers from the inside](/linux/24-containers/) shows it.
+- In the cloud, you choose an **image**, which is a distribution that is already installed. The usual ones are Ubuntu LTS, Amazon Linux, Debian and RHEL.
+- Companies write down the end of support of each version, and plan the move to the next one a year before.
+
+## Oral questions
+
+Answer aloud, in two minutes each, without notes.
+
+1. *What happens between your program and the disk when you save a file?* Strong answer: the program asks the kernel, the kernel checks the permission, finds a place and writes, and gives an answer or an error back. ([What is the kernel?](#what-is-the-kernel))
+2. *Is Linux an operating system?* Strong answer: strictly it is a kernel. With GNU and other programs, it becomes an operating system, and a distribution delivers it as a tested whole. ([Linux, GNU and Ubuntu](#linux-gnu-and-ubuntu-what-is-what))
+3. *Why does a crashed browser not stop the computer, but a crashed kernel does?* Strong answer: each process is separate, and the kernel ends only this one. Nobody is above the kernel. ([What is the kernel?](#what-is-the-kernel))
+4. *Which Ubuntu do you install on a production server, and why?* Strong answer: the LTS, 5 years of updates against 9 months, old version numbers with backported corrections. ([Which version?](#which-version-lts-and-interim))
+5. *What is the difference between terminal, shell and command?* Strong answer: the window, the program that reads the line, and the line itself. ([Shell and terminal](#shell-and-terminal))
+
+## Cheat sheet
+
+| Goal | Command |
+| --- | --- |
+| Who am I, and on which machine? | `whoami`, `hostname` |
+| Kernel and type of CPU | `uname -srm` |
+| Distribution and version | `cat /etc/os-release` |
+| CPUs, memory, disk | `nproc`, `free -h`, `df -h /` |
+| Where am I? Go somewhere, go home | `pwd`, `cd /etc`, `cd` |
+| List, show a file | `ls -l`, `cat FILE` |
+| Make and remove a directory | `mkdir NAME`, `rmdir NAME` |
+| Remove a file (for ever) | `rm FILE` |
+| One command as root | `sudo COMMAND` |
+| Short help | `COMMAND --help` |
+| Stop a command | Ctrl+C |
+| Complete a name | Tab |
+
+## Primary sources
+
+- `man hier` describes the directories. `man uname`, `man sudo`
+- [Ubuntu release cycle](https://ubuntu.com/about/release-cycle)
+- [The Linux kernel documentation](https://docs.kernel.org/)
+- [About the GNU operating system](https://www.gnu.org/gnu/about-gnu.html)
+- [Multipass: getting started](https://canonical.com/multipass/docs/stable/tutorial/getting-started/)
+
+Next page: [The shell](/linux/01-shell/).
