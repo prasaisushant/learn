@@ -4,6 +4,7 @@ import starlight from '@astrojs/starlight';
 import mermaid from 'astro-mermaid';
 import quiz from './src/quiz/integration.mjs';
 import visuals from './src/visuals/integration.mjs';
+import { linuxGroups } from './src/linux-menu.mjs';
 import { networkingGroups } from './src/networking-menu.mjs';
 
 // Each directory under src/content/docs/ becomes a sidebar group. New pages in
@@ -12,6 +13,26 @@ const section = (label, directory) => ({
   label,
   collapsed: true,
   items: [{ autogenerate: { directory } }],
+});
+
+// A subject with many pages: its overview, then topic groups from a menu file,
+// then single pages that belong to no group.
+const groupedSection = (label, directory, groups, last = []) => ({
+  label,
+  collapsed: true,
+  items: [
+    directory,
+    ...groups.map((group) => ({
+      label: group.label,
+      collapsed: true,
+      items: group.pages.map((entry) =>
+        typeof entry === 'string'
+          ? `${directory}/${entry}`
+          : { slug: `${directory}/${entry.page}`, label: entry.label },
+      ),
+    })),
+    ...last.map((page) => `${directory}/${page}`),
+  ],
 });
 
 export default defineConfig({
@@ -30,23 +51,8 @@ export default defineConfig({
         { icon: 'github', label: 'GitHub', href: 'https://github.com/prasaisushant/learn' },
       ],
       sidebar: [
-        section('Linux', 'linux'),
-        {
-          label: 'Networking',
-          collapsed: true,
-          items: [
-            'networking',
-            ...networkingGroups.map(({ label, pages }) => ({
-              label,
-              collapsed: true,
-              items: pages.map((entry) =>
-                typeof entry === 'string'
-                  ? `networking/${entry}`
-                  : { slug: `networking/${entry.page}`, label: entry.label },
-              ),
-            })),
-          ],
-        },
+        groupedSection('Linux', 'linux', linuxGroups, ['99-cheat-sheet']),
+        groupedSection('Networking', 'networking', networkingGroups),
         section('Security', 'security'),
         section('Containers and Kubernetes', 'kubernetes'),
         section('DevOps', 'devops'),
