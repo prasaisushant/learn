@@ -235,13 +235,13 @@ They look difficult, but they are built like this: `1000BASE-T` = speed in Mbit/
 | 1000BASE-SX / LX | 802.3z | 1 Gbit/s | Fibre: short / long |
 | 2.5G / 5GBASE-T | 802.3bz | 2.5 and 5 Gbit/s | Copper from Cat 5e / Cat 6. Made for Wi-Fi access points. Such ports take the highest speed that the cable allows, and fall back to 2.5 or 1 Gbit/s on a bad one |
 | 10GBASE-T | 802.3an | 10 Gbit/s | Copper Cat 6a |
-| 10GBASE-SR / LR | 802.3ae | 10 Gbit/s | Fibre: **SR** = short range, multimode, 850 nm, 300 to 400 m. **LR** = long range, single-mode, 1310 nm, 10 km |
+| 10GBASE-SR / LR | 802.3ae | 10 Gbit/s | Fibre: **SR** = short wavelength (850 nm), multimode, 300 to 400 m. **LR** = long wavelength (1310 nm), single-mode, 10 km |
 | 10GBASE-ER | 802.3ae | 10 Gbit/s | Extended range: single-mode, 1550 nm, 40 km |
 | 25, 40, 100, 400G | several | | Mostly fibre, several lanes in parallel |
 
 `T` is twisted pair. `S` is short, and `L` is long.
 
-**The letters for fibre are about the light, not about metres.** The `S` in SX and SR stands for **short wavelength** (850 nm). The `L` in LX and LR stands for **long wavelength** (1310 nm). Long wavelength on single-mode fibre also reaches further, 5 to 10 km with 1000BASE-LX. So "short" and "long" fit both, but the name means the light.
+**The letters for fibre are about the light, not about metres.** The `S` in SX and SR stands for **short wavelength** (850 nm). The `L` in LX and LR stands for **long wavelength** (1310 nm). Long wavelength on single-mode fibre also reaches further, 5 to 10 km with 1000BASE-LX. So "short" and "long" fit both, but the name means the light. Many data sheets also read SR and LR as "short reach" and "long reach".
 
 ### Fibre: light in glass
 
@@ -416,7 +416,7 @@ Data and power use the same wires without disturbing each other: the power is eq
 | `power inline auto` | Normal setting: give power if the device asks |
 | `power inline auto max 15400` | The same, but at most 15.4 W (the number is in milliwatts) |
 | `power inline static` | Reserve the power **before** a device is connected, for important ports |
-| `power inline port priority critical` | Who keeps power if there is not enough for all? `critical` before `high` before `low`. `low` is cut first |
+| `power inline port priority high` | Who keeps power if there is not enough for all? There are two levels, `high` and `low`. `low` is the default and is cut first |
 | `power inline never` | No power here |
 
 `shutdown` and `no shutdown` at the port also take the power away and give it back. So they restart a hanging camera, too. The data link goes down at the same time.
@@ -440,7 +440,7 @@ Gi1/0/13  auto   power-deny 0.0     Ieee PD             4     30.0
 - `on`: the device has power. `off`: no device that asks for power.
 - **`power-deny`**: the device asked, but the budget is empty. 10 W are left, it needs 30.
 - `faulty`: something is wrong with the device or cable. `err-disabled`: the port was switched off because of an error.
-- The log line `Tstart error`: a fault while the power was switched on. Usually a short circuit in the cable or device, or it takes too much current at the start. It does not mean that the budget is empty.
+- The log line `Tstart error`: the device took too much current while the power was switched on. Unplug it, wait until the switch reports the link as down, and plug it in again. If the error comes back, test another cable (also another length) and another device. It does not mean that the budget is empty.
 - **Power**: what is reserved now. **Class**: 0 to 8. **Max**: the most that this port gives.
 
 If the switch has no PoE, a **PoE injector** between switch and device adds the power.

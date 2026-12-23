@@ -443,7 +443,7 @@ A **transparent proxy** is a forward proxy without configuration at the client. 
 - **Linux:** the variables `http_proxy`, `https_proxy` and `no_proxy` in the shell. curl and many programs read them.
 - Windows services use another setting: `netsh winhttp show proxy`, and `netsh winhttp reset proxy` removes it.
 
-**Is a proxy set?** `env | grep -i proxy` shows it. `unset http_proxy https_proxy` removes it for this window. If it comes back at the next login, it stands in `~/.bashrc`, `/etc/environment` or, only for curl, `~/.curlrc`.
+**Is a proxy set?** `env | grep -i proxy` shows it. `unset http_proxy https_proxy all_proxy HTTP_PROXY HTTPS_PROXY ALL_PROXY` removes it for this window (large and small letters are different variables). If it comes back at the next login, it stands in `~/.bashrc`, `/etc/environment` or, only for curl, `~/.curlrc`.
 
 **What stands in such a setup script (PAC file)?** One small function that gets each address and answers with a way:
 

@@ -387,7 +387,9 @@ interface GigabitEthernet0/5
 
 `device-role host`: there is a computer here, so no router advertisements. **Storm control:** if broadcasts take more than 5 % of the bandwidth, the switch blocks **all** broadcasts at this port, until there are fewer again. With `action shutdown` it closes the port instead. With two numbers, `storm-control broadcast level 5.00 3.00`: block above 5 %, let them in again below 3 %. Other traffic goes on.
 
-**Each kind has its own line.** `storm-control broadcast level 5` does not limit multicast or unknown unicast. For these, add `storm-control multicast level 5` and `storm-control unicast level 5`. And remember: this only makes the storm smaller. The loop is still there.
+**Each kind has its own line.** `storm-control broadcast level 5` does not limit multicast or unknown unicast. For multicast, add `storm-control multicast level 5`. Be careful with `storm-control unicast level ...`: on many Catalyst switches it counts **all** unicast, also the normal traffic. Then 5 % would block a big file copy. Newer models have `storm-control unknown-unicast level 5` for the unknown part only. And remember: this only makes the storm smaller. The cause is still there.
+
+**Not every storm is a loop.** A broken network card can send without a pause. Malware can flood the network, or somebody does it on purpose. So find the port with the most incoming broadcasts, and look at what hangs there.
 
 **RA guard has a brother.** A false **DHCPv6** server can give your PCs a false DNS server, and RA guard does not stop this. **DHCPv6 guard** does: server messages come in only at the port of the real server. It is the same idea as the trusted port of DHCP snooping.
 

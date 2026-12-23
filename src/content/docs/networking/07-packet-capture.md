@@ -178,7 +178,7 @@ sudo tcpdump -i eth0 -nn -c 100 -w /tmp/web.pcap 'port 80'
 | `'tcp[tcpflags] & tcp-rst != 0'` | Hard ends |
 | `greater 1000`, `less 100` | Length of the packet |
 
-**Why does `host 10.1.0.5` find nothing on a trunk?** The filter looks for the address at a fixed place in the frame. The VLAN tag moves everything after it 4 bytes back, so the filter looks at the wrong place. `vlan 10 and host 10.1.0.5` tells tcpdump to look 4 bytes further.
+**Why does `host 10.1.0.5` sometimes find nothing on a trunk?** The filter looks for the address at a fixed place in the frame. If the VLAN tag is inside the recorded frame, for example in a saved file, it moves everything after it 4 bytes back, and the filter looks at the wrong place. `vlan 10 and host 10.1.0.5` tells tcpdump to look 4 bytes further. In a live capture on Linux, the kernel usually keeps the tag beside the packet, and `host` alone works, too.
 
 **Trap:** in a capture filter, `and` and `or` have the same rank and are read from left to right. `host A or host B and port 80` means "(A or B) and port 80". Always write brackets when you mix them.
 

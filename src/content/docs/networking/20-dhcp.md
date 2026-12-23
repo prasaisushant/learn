@@ -348,7 +348,7 @@ A broadcast ends at the router. So without help, you would need a DHCP server in
 3. The server looks at giaddr: "10.1.0.1. So the client sits in 10.1.0.0/24." It picks an address from **this** scope.
 4. The server answers to the relay, and the relay gives it to the client.
 
-**What must the firewall allow between relay and server?** For the relay: UDP from its address, port 67, to the server, port 67, and back. For the renewals later, the PCs talk to the server directly: UDP from the client networks, port 68, to the server, port 67, and back. If the second rule is missing, everything works at first and fails after half of the lease time.
+**What must the firewall allow between relay and server?** For the relay: UDP from its address, port 67, to the server, port 67, and back. For the renewals later, the PCs talk to the server directly: UDP from the client networks, port 68, to the server, port 67, and back. If the second rule is missing, the renewals at half of the lease time get no answer. Users often notice nothing, because at 87.5 % the PC asks by broadcast, and the relay helps again. But the firewall log fills with dropped packets, and the reserve time is gone.
 
 On the side of the server, the same Discover looks like this:
 

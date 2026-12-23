@@ -231,13 +231,15 @@ Most failures are made by ourselves: during changes. So a process, no matter how
 
 **Emergency change:** first repair, then write it down, at the latest the next day.
 
+**22:00, but where?** Announce a window with date **and** time zone, best in UTC plus the local time of each site. UTC = local time minus the offset. Example: 22:00 at UTC-5 is 22 + 5 = 27, so **03:00 UTC the next day**. That is 04:00 at UTC+1, and 12:00 noon at UTC+9. Night in New York is lunch time in Tokyo. So look at all sites that are affected before you choose.
+
 **The three kinds of changes:**
 
 | Kind | Example | Who says yes? |
 | --- | --- | --- |
 | **Standard** | A new PC port, done a hundred times | Allowed once for always |
 | **Normal** | New firewall rule set | Assessed and approved by the CAB (the group that decides about changes) |
-| **Emergency** | The firewall is down | Repair first, papers afterwards |
+| **Emergency** | The firewall is down | A small emergency group (**ECAB**) or the manager on duty, quickly. The full papers come afterwards |
 
 **One calendar for all changes.** Tonight, one team updates the login server, and another one the firewall. Tomorrow, nobody can log in. Which of the two was it? With a common calendar, you see this before. Do one after the other, with a test between.
 

@@ -200,7 +200,7 @@ flowchart BT
 
 **Copied one machine, and now both behave strangely?** A copy is a twin with the same papers: same name, same fixed address, same MAC, same SSH host keys, and the same **machine-id** (a long number in `/etc/machine-id`, from which Linux also makes its name for DHCP). So two copies fight for one lease. The right way: a clean **template**. Empty `/etc/machine-id`, delete the host keys, let the hypervisor give a new MAC, and let **cloud-init** (a program that sets up a new machine at its first start) do the rest. On Windows, this cleaning is called **sysprep**.
 
-**How do you notice two machines with one address?** An ARP test shows two different MAC addresses for one IP address, see [Ethernet and ARP](/networking/06-ethernet-and-arp/).
+**How do you notice two machines with one address?** If the MAC addresses differ, an ARP test shows two of them for one IP address, see [Ethernet and ARP](/networking/06-ethernet-and-arp/). If the copy also has the same MAC address, ARP shows only one. Then look at the switch, where this address jumps between two ports, or at the hypervisor.
 
 **VDI:** on the desk stands only a small **thin client**. It shows the picture and sends keyboard and mouse. The desktop itself runs in your own data centre (*on-premises*) or in the cloud (**DaaS**, desktop as a service). Good: no data on a stolen laptop, a new desktop in minutes, access from everywhere. The price: **without a network, nobody works**, and high latency makes every click tough.
 

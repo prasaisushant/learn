@@ -200,7 +200,7 @@ A **wildcard** `*.shop.example` is valid for `www.shop.example`, but **not** for
 
 How much was checked? **DV** (domain validated): only that you control the domain. Automatic, free. **OV, EV**: the company too. Browsers do not show a difference any more.
 
-**All three encrypt equally strongly.** DV, OV and EV differ only in the question "who was checked?".
+**All three encrypt equally strongly.** DV, OV and EV differ only in the question "who was checked?". With **OV**, the authority checks that the organisation exists and owns the domain. **EV** is the strictest check, with fixed rules: the legal name, the number in the company register, the address, and whether the person who orders is allowed to do so.
 
 **So an attacker can have a real certificate, too.** DV proves only control over a **name**. Whoever can change what the name shows (its web page or its DNS) gets a valid certificate. And for his own name `bank-login-secure.example`, he gets one anyway. The lock means "encrypted to this name", not "honest".
 
@@ -285,7 +285,7 @@ sudo update-ca-certificates
 
 (The ending must be `.crt`.) On Windows: group policy. Firefox and Java have their own lists.
 
-**"In the browser it works, but not in the program."** Many programs have a list of their own and do not look at that of the system. Java: `keytool -importcert -cacerts -file root.pem -alias company` puts your root into its list `cacerts`. Python with the library requests: `REQUESTS_CA_BUNDLE=/path/root.pem` before the start. Containers bring their own list, too, so the root must go **into the image**.
+**"In the browser it works, but not in the program."** Many programs have a list of their own and do not look at that of the system. Java: `keytool -importcert -cacerts -file root.pem -alias company` puts your root into its list `cacerts`. Python with the library requests: `REQUESTS_CA_BUNDLE=/etc/ssl/certs/ca-certificates.crt` before the start. This is the list of Ubuntu, with your root in it after `update-ca-certificates`. The file **replaces** the own list of Python. So do not name only `root.pem`, otherwise all public pages fail. Containers bring their own list, too, so the root must go **into the image**.
 
 **Whoever has the root key can pretend to be every page in the world for these computers.** So: root key offline, the intermediate for daily work. Better than own scripts: `step-ca`, HashiCorp Vault, or the service of your cloud.
 

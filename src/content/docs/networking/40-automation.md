@@ -539,7 +539,7 @@ o>n green
 | **Branch** | Your own copy to work on, without disturbing others | `git switch -c ntp-change` |
 | **Push** | Send your branch to the common server | `git push -u origin ntp-change` |
 | **Pull** | Fetch the newest changes of the others from the common server and merge them into your copy | `git pull` |
-| **Diff** | Show line by line what you have changed and not yet committed | `git diff` |
+| **Diff** | Show line by line what you have changed and not yet added with `git add`. `git diff --staged` shows what is added, but not yet committed | `git diff` |
 | **Merge** | Bring the branch back into the main version | Button in the pull request |
 | **Revert** | A **new** commit that undoes an old one. The history stays | `git revert NUMBER` |
 | **CI/CD**, pipeline | A server that runs your checks at **every** change, and then rolls out | A file in the repository |
@@ -620,7 +620,7 @@ curl -X PATCH -u admin -H "Content-Type: application/yang-data+json" \
 
 `-X PATCH` is the method, `-u admin` the user (curl asks for the password), `-H` says in which format we send, and `-d` is the content. The answer `204 No Content` means: done, nothing more to say.
 
-**PATCH or PUT?** PATCH changes only what stands there. PUT **replaces** the whole interface. If you send only the description with PUT, the IP address is gone.
+**PATCH or PUT?** PATCH changes only what stands there. PUT **replaces** the whole interface. If you send name, type and description with PUT, but not the address, the IP address is gone.
 
 ### Ways of managing a network
 

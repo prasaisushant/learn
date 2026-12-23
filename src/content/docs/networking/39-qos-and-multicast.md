@@ -465,7 +465,7 @@ No multicast router in this VLAN? Then the switch itself can ask. On Cisco: `ip 
 
 **If the RP dies,** running streams go on, because they already use the direct way. But nobody new finds a sender. Two cures: two RPs with the **same** address (**Anycast RP**), or let the routers choose one of several candidates (**BSR**, or Auto-RP from Cisco).
 
-**PIM is no TCP and no UDP.** It has its own protocol number, **103**. The first router beside the sender packs the stream into **Register** messages and sends them directly to the RP. If a firewall stands between them, it must allow protocol 103. Otherwise the RP never learns about the sender.
+**PIM is no TCP and no UDP.** It has its own protocol number, **103**. The first router beside the sender packs the stream into **Register** messages and sends them directly to the RP. If a firewall stands between them, it must allow protocol 103 in **both** directions, because the RP answers (it asks for the stream, and later says "stop the Register messages"). Otherwise the RP never learns about the sender.
 
 Routers check with **RPF** (reverse path forwarding): does the packet come from the interface through which I would reach the **sender**? If not: drop, to avoid loops. (At Cisco: `show ip rpf 10.1.0.10` shows the expected interface. `ip mroute 10.1.0.0 255.255.255.0 10.0.12.1` changes only this check, not the normal routing.)
 

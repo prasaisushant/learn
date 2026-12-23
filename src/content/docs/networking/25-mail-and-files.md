@@ -174,7 +174,9 @@ ESMTP = SMTP with extensions. `EHLO` is its greeting, and the answer lists what 
 - A line with only a dot: end.
 - **250 Queued**: "I have it. Now I am responsible."
 
-**Why is a file of 20 MB too large, although 25 are allowed?** Mail can carry only text. So an attachment is rewritten as text (**Base64**), and grows by about a third: 20 MB become about 27. The limit counts the rewritten mail.
+**Why is a file of 20 MB too large, although 25 are allowed?** Mail can carry only text. So an attachment is rewritten as text (**Base64**), and grows by about a third: 20 MB become about 27. The limit counts the rewritten mail. The server of the receiver can have an even smaller limit.
+
+**What do you do with a file that is too large?** Do not send it by mail. Put it into a cloud storage (OneDrive, Google Drive) or on a file share, and send only the **link**.
 
 The first digit of the answer:
 
@@ -281,7 +283,7 @@ $ dig +short TXT _dmarc.shop.example
 
 `p=` is the rule: `none` only watch, `quarantine` into the spam folder, `reject` refuse. `rua=` where to send the daily reports. A mail passes if SPF **or** DKIM is good **and** the domain is the same as in the visible `From`.
 
-`pct=` says for how many of the bad mails the rule counts. `pct=20`: only for 20 %, to start carefully. 100 is normal.
+`t=y` means **test mode**: the receiver should apply one step less than the rule says (`reject` becomes `quarantine`, `quarantine` becomes `none`). Good for a careful start. Without it, or with `t=n`, the rule counts fully. Older records have `pct=20` instead ("only for 20 % of the bad mails"). The new DMARC standard, RFC 9989, has removed it.
 
 **What they do not protect against:** a mail from `anna@sh0p.example` (with a zero) passes all three, because the attacker really owns this domain. So does a mail from a **hacked real mailbox**. The typical fraud: "I am the boss, please pay this today", or "our bank account has changed" (**business email compromise**, BEC). The protection is a rule for people: check new bank accounts by telephone, with the number that you already know.
 
@@ -410,7 +412,7 @@ With FTP you copy files. With these two, you work with them **as if they were on
 
 **Who is allowed, with NFS?** Version 3 believes the client. The client says "I am user number 1001", and the server checks only the address of the computer. So number 1001 on two computers is the same owner, even if they are different people. `root_squash` (the normal setting) turns the root user of the client into a user without rights. Real proof needs Kerberos (`sec=krb5`).
 
-**The NFS server is away, and programs hang, for ever.** This is the normal setting (**hard** mount): the client repeats until the server is back. So nothing is lost, but you cannot even stop the program. With **soft**, there is an error after some time, but half written data may be damaged. Better: mount only when needed (automount), or a server with a replacement. `sudo umount -l` takes a dead mount away (`-l` = lazy: remove the name now, clean up later).
+**The NFS server is away, and programs hang, for ever.** This is the normal setting (**hard** mount): the client repeats until the server is back. So nothing is lost, but Ctrl+C does not stop the program. Only `kill -9` does, and sometimes even that needs patience. With **soft**, there is an error after some time, but half written data may be damaged. Better: mount only when needed (automount), or a server with a replacement. `sudo umount -l` takes a dead mount away (`-l` = lazy: remove the name now, clean up later).
 
 #### Windows: share a folder and use it
 
@@ -488,7 +490,7 @@ net use Z: /delete
 
 Look: *Settings*, *System*, *About*, or `systeminfo` (line "Domain"; `WORKGROUP` is the normal name of a workgroup). Change: *Settings*, *Accounts*, *Access work or school*, or `sysdm.cpl`, button *Change*. Joining a domain needs an account with this right, and a restart. Windows **Home** cannot join.
 
-**Why does a PC in Oslo use a server in Sydney?** The Active Directory knows **sites**, and each subnet belongs to one. The PC takes the nearest server by its subnet. If you make a new subnet, enter it in *Active Directory Sites and Services*, too. Otherwise the PC does not know where it is.
+**Why does a PC in Oslo use a server in Sydney?** The Active Directory knows **sites**, and each subnet belongs to one. The PC takes the nearest server by its subnet. If you make a new subnet, enter it in *Active Directory Sites and Services*, too. Otherwise the PC does not know where it is. **DFS** uses the same knowledge: one path such as `\\corp.example\data` stands for copies on several servers, and each PC gets the copy in its own site.
 
 For whole disks over the network (block storage), there are **iSCSI** (TCP 3260) and **Fibre Channel**. This kind of network is called a **SAN**. A **NAS** is a box with SMB and NFS.
 
@@ -528,7 +530,7 @@ Read it like an address, from right to left: domain corp.example, department Sal
 
 **`Permission denied (publickey)`:** the server is there, but does not accept your key. Check in this order: the right user name? The right private key (`ssh -i FILE`)? Does the public key stand in `authorized_keys`? And its rights: the server ignores the file if others may write to it. So `chmod 700 ~/.ssh` (only the owner may enter) and `chmod 600 ~/.ssh/authorized_keys` (only the owner may read and write).
 
-**SSH needs 20 seconds until the password, and then it is fast?** The server looks up the name of your address, and its DNS server does not answer. Repair the DNS setting of the server, or write `UseDNS no` into its `sshd_config`.
+**SSH needs 20 seconds until the password, and then it is fast?** Often a DNS server does not answer. Repair the DNS setting of the server first. On old servers, or if `UseDNS yes` stands in `sshd_config`, the server looks up the name of your address: write `UseDNS no` (normal since OpenSSH 6.8). Also test with `ssh -o GSSAPIAuthentication=no USER@SERVER`: if it is fast then, the login by Kerberos was waiting.
 
 **Only keys, no passwords: the safe order.** Many people have locked themselves out here. So:
 
@@ -610,7 +612,7 @@ The answers that you meet most often:
 | `488` | No common codec |
 | `503` | The server is overloaded or down |
 
-**After a fault, all phones come at once.** 5000 phones want to register in the same second, the server answers 503, and all try again together (**registration storm**). For now: let the sites back one after the other. For later: phones that wait a random time, and a server with reserve.
+**After a fault, all phones come at once.** 5000 phones want to register in the same second, the server answers 503, and all try again together (**registration storm**). For now, two things: let the sites back one after the other, and limit the number of REGISTER messages per second at the firewall or SBC. For later: phones that wait a random time, a server with reserve, and a small replacement in each branch.
 
 **488 has two cures:** switch on a codec that both sides know, or let a gateway in the middle translate (**transcoding**).
 

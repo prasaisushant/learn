@@ -409,6 +409,8 @@ UDP means: **in a jam, messages get lost, just when you need them**. And anybody
 
 **One mad device can fill the disk of the log server.** So: an own partition for logs, a limit per sender, delete old files automatically (`logrotate`), and an alarm at 80 % full.
 
+**The disk is already full, and nothing is stored any more. What first?** (1) Make space: delete, pack or move old files. (2) Check that new messages arrive again. (3) Stop the source: which device sends so much? Repair the port that goes up and down, or shut it. Only then come the lasting measures from above.
+
 A message of a Cisco device:
 
 ```text
@@ -555,7 +557,7 @@ R1(config)# snmp-server enable traps
 
   Two traps of another kind: IOS does **not** show SNMPv3 users in `show running-config` (use `show snmp user`), so they are missing in your backup. And the keys belong to the *engine ID* of this one device. After an exchange of the hardware, create the users again.
 
-- A router as a time server: `ntp master 3` (stratum 3).
+- A router as a time server: `ntp master 8` (stratum 8).
 
 - Who may ask? `ntp access-group serve-only 20`: the addresses of list 20 may ask for the time, nothing more. `ntp access-group peer 10`: with these, we also set our own clock. As soon as one such line exists, all others get nothing.
 

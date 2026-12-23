@@ -169,13 +169,13 @@ Always make this table first. The rules are then only a translation. The most im
 | **UTM** (unified threat management) | One box with everything for small companies: firewall, virus filter, spam filter, VPN | |
 | **Host firewall** | On the computer itself | ufw, Windows Defender Firewall |
 
-**Two attacks that a WAF should know.** SQL injection you have just seen. **XSS** (cross-site scripting): somebody hides a script in a page, for example in a comment, and it runs in the browser of each visitor. But the real repair is **in the program**: check all input, and never glue it into a database command (**parameterised queries**). The WAF is only a second net.
+**Two attacks that a WAF should know.** SQL injection you have just seen. **XSS** (cross-site scripting): somebody hides a script in a page, for example in a comment, and it runs in the browser of each visitor. But the real repair is **in the program**. Against SQL injection: never glue input into a database command (**parameterised queries**). Against XSS: show input only as text (**escaping**). The WAF is only a second net.
 
 **What does a firewall do with fragments?** Only the first piece of a cut packet has the port numbers. A stateful firewall puts the pieces together, or remembers which ones belong together, and decides about the **whole** packet. A simple filter cannot judge the later pieces.
 
 **Why look at the program?** Nearly everything today runs over port 443: the bank, video calls, file sharing, malware. So the port says nothing any more. An NGFW recognises the **application** itself and can say: Teams yes, foreign file sharing no.
 
-**An NGFW needs a moment.** From the first SYN, it cannot see which program this is. So it must let the TCP handshake and the first data through, and decides then. In its log you see `incomplete` or `unknown` until that point. So write both into the rule: the application **and** its usual ports. Then a SYN to a strange port is dropped at once.
+**An NGFW needs a moment.** From the first SYN, it cannot see which program this is. So it must let the TCP handshake and the first data through, and decides then. In the log of Palo Alto, `incomplete` means: the handshake did not finish, or no data came after it. `unknown-tcp` means: there was data, but it fits no known program. So write both into the rule: the application **and** its usual ports. Then a SYN to a strange port is dropped at once.
 
 **Rules for people, and one address for all:** the firewall learns "Anna is at 10.1.20.7" from the login. On a server where 30 people work by remote desktop, all have the **same** address, and the last login counts for everybody. An agent on this server helps: it gives each person an own range of source ports.
 
@@ -432,13 +432,13 @@ interface GigabitEthernet0/1
 | `permit tcp SOURCE [port] DESTINATION [port]` | **Source first.** The port stands behind the address it belongs to |
 | `eq 5432` | Equal. Also `gt` (greater), `lt` (less), `neq` (not), `range 8000 8100` |
 | `established` | Only packets with ACK or RST: an approximation of "answer". Not a real memory |
-| `fragments` | Only the later pieces of cut packets. They have no ports, so a line with `eq` does not see them, and a following `permit ip any any` lets them through. `deny ip any host 10.1.1.5 fragments` stops them |
+| `fragments` | Only the later pieces of cut packets. They have no ports. A `deny` line with `eq` skips them, and a `permit` line with `eq` lets them through if the addresses and the protocol fit. `deny ip any host 10.1.1.5 fragments`, **before** the `permit` lines, stops them |
 | `log` | Report matches |
 | `in` / `out` | **Seen from the router:** in = the packet comes from the cable into the router |
 
 **Do not forget DHCP.** An access list `in` at a network with PCs says `permit ip 10.1.30.0 0.0.0.255 any`. A new PC has no address yet and sends from **0.0.0.0**. The line does not fit, and the invisible `deny` at the end throws the Discover away. So write before it: `permit udp any eq bootpc any eq bootps` (from port 68 to port 67).
 
-**Be careful with `log`.** For each match, the device writes a message with sender, target, port and number. The processor must do this work. On a busy `permit` line, it makes the device slow and buries the important messages. Use it at `deny` lines, or only for a short time.
+**Be careful with `log`.** The first packet of each connection gives a message at once, with sender, target and port. More packets of the same kind are counted and reported about every 5 minutes. The processor must do this work. On a busy `permit` line, it makes the device slow and buries the important messages. Use it at `deny` lines, or only for a short time.
 
 **No free number between two lines?** `ip access-list resequence HR 10 10` gives new numbers to list HR: start at 10, in steps of 10.
 

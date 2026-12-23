@@ -405,7 +405,7 @@ It is now the single point of failure. So two of them:
 
 **The page is changed, but people see the old one.** Delete the stored copy at all places at once (**purge** or invalidate). The next request fetches the new page.
 
-**One address, two languages:** the header `Vary: Accept-Language` in the answer tells the cache: "keep one copy for **each** value of this request header". Without it, a visitor from Spain gets the German page that somebody else asked for before.
+**One address, two languages:** the header `Vary: Accept-Language` in the answer tells the cache: "keep one copy for **each** value of this request header". Without it, a visitor from Spain gets the German page that somebody else asked for before. Not every CDN obeys this by itself: at Cloudflare, you must switch it on with a cache rule. So test it.
 
 **When a CDN does not help much:** a shopping basket, an account page, a live price. These are different for each user, so they cannot be stored.
 

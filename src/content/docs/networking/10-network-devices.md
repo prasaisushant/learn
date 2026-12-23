@@ -483,7 +483,7 @@ R1# copy running-config startup-config
 | `exec-timeout 10 0` | Log out after 10 minutes and 0 seconds without a key. `0 0` means never: nice in a lab, dangerous in production |
 | `logging synchronous` | Messages do not tear apart the line that you type |
 
-**`password` alone does nothing.** On a line, you need two commands: `password X` sets the password, and **`login`** makes the device ask for it:
+**On the console, `password` alone does nothing.** You need two commands: `password X` sets the password, and **`login`** makes the device ask for it. (On the vty lines, `login` is already set by default.)
 
 ```text
 R1(config)# line console 0
@@ -504,6 +504,8 @@ And level **0**? Almost nothing: `enable`, `disable`, `exit`, `help`, `logout`.
 | `show users`, `clear line vty 2` | Who is logged in? End session 2 |
 
 **`show users` shows two numbers.** For example `3 vty 1`: the first is the number among **all** lines, the second the number among the vty lines. To end this session, type `clear line vty 1` **or** `clear line 3`. Mix them up, and you throw out somebody else.
+
+**A stranger is in the list?** Look at the column `Location` (from which address?) and at the idle time. Ending the session is not enough, because somebody knows the password and simply comes back. So lock this account or change its password **at once**. Then read the log, and compare the configuration with your last copy. A session that has been idle for weeks means that the time limit is switched off (`exec-timeout 0 0`).
 
 **All lines busy?** A device has only a limited number of `vty` lines. Use a shorter `exec-timeout`, configure more lines, and reserve the last one with a strict access list for emergencies.
 
@@ -602,7 +604,7 @@ R1(config-line)# login authentication VTY-LOGIN
 - `show aaa servers`: is the server `UP`? How many requests, answers and **timeouts**? Only timeouts: address, port, key or firewall.
 - `debug aaa authentication` shows each step. Only for a short time.
 
-**The first AAA server is dead, and everything becomes slow.** The device asks it each time, waits until the timeout ends, and only then asks the second one. With TACACS+, this can happen at **every command**. Cures: a shorter timeout, a **dead time** (leave a dead server out for some minutes), or change the order until it is repaired.
+**The first AAA server is dead, and everything becomes slow.** The device asks it each time, waits until the timeout ends, and only then asks the second one. With TACACS+, this can happen at **every command**. Cures: a shorter timeout, or change the order until it is repaired. For RADIUS there is also a **dead time**: `radius-server deadtime 10` leaves a dead server out for 10 minutes. IOS XE does not have this for TACACS+.
 
 The words after `default` are tried in order: first TACACS+. `local` is used only if **no server answers**, not if the server says no. For RADIUS: `radius server NAME`, `address ipv4 10.0.99.10 auth-port 1812 acct-port 1813`, `group radius`.
 

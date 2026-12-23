@@ -164,7 +164,7 @@ A namespace is good for more than names: you can give rights per namespace (**RB
 | **Control plane** | *API server* (the only door, `kubectl` talks to it), *etcd* (the memory), *scheduler* (which node gets the new pod?), *controllers* (is everything as ordered?) | The office |
 | **Worker node** | *kubelet* (takes the orders), a *container runtime* (starts the containers) | The workshop |
 
-**Which ports lie between them?** The kubelet reports to the API server on TCP **6443**. If the reports stop, the node becomes `NotReady` after about 40 seconds. In the other direction, `kubectl logs` and `kubectl exec` go through the API server to the kubelet on TCP **10250**. So if everything runs, but `logs` hangs, look at 10250 in the firewall.
+**Which ports lie between them?** The kubelet reports to the API server on TCP **6443**. If the reports stop, the node becomes `NotReady` after about 50 seconds (40 in older versions). In the other direction, `kubectl logs` and `kubectl exec` go through the API server to the kubelet on TCP **10250**. So if everything runs, but `logs` hangs, look at 10250 in the firewall.
 
 If the office is closed for an hour, the machines in the workshop go on running. Only nobody takes new orders.
 

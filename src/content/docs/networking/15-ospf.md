@@ -795,7 +795,9 @@ router ospf 1
  redistribute eigrp 100 subnets route-map EIGRP-TO-OSPF
 ```
 
-On the way into EIGRP, every route gets the mark 110. On the way back, a route with this mark is refused (`deny 10`), and all others may pass (`permit 20`). The distance is changed in the same way for BGP: `distance bgp 120 200 200` below `router bgp` (external, internal, local). Do it at both sites, otherwise the ways there and back differ.
+On the way into EIGRP, every route gets the mark 110. On the way back, a route with this mark is refused (`deny 10`), and all others may pass (`permit 20`). This protects **one** direction. For the other one, do the same with a second mark: `set tag 90` in `EIGRP-TO-OSPF permit 20`, and a `deny` line with `match tag 90` at the beginning of `OSPF-TO-EIGRP`.
+
+The distance is changed in the same way for BGP: `distance bgp 120 200 200` below `router bgp` (external, internal, local). Do it at both sites, otherwise the ways there and back differ.
 
 **The same number on two routers that are far apart.** Somebody copied a configuration, and now two routers have the router ID 1.1.1.1. They are no neighbours, so the hello packets do not show it. But both write the card with the same name and overwrite each other, again and again. Routes of both places come and go, and SPF never rests. Compare `show ip ospf` on both, give one a new `router-id`, then `clear ip ospf process`.
 

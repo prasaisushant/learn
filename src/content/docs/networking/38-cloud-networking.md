@@ -205,6 +205,8 @@ flowchart TB
 
 A VPC gets a private range such as 10.20.0.0/16. **It must not overlap** with your office or other VPCs. Keep a list ([IPAM](/networking/42-network-operations/)).
 
+**100 TB must go into the cloud, and the line is slow?** The provider can lend you an encrypted box with disks (AWS Snowball, Azure Data Box). You fill it in your own house, and a courier takes it back. This is better if the copy over the line would take longer than about a week, or would block the line for everybody.
+
 In each subnet, AWS keeps **five** addresses: network, router (`.1`), DNS (`.2`), reserve (`.3`) and the last one. In a /28, 11 of 16 remain. The smallest is /28, the biggest /16. Azure also keeps five, Google four.
 
 There is no layer 2 for you: **no broadcasts, no multicast** (without extras), no VLANs, no ARP spoofing. The "router" of the subnet is not a device but a function in every host. VRRP with a common address does not work either: for this, the API moves the address.

@@ -146,7 +146,7 @@ flowchart LR
 
 **The route server at an exchange point:** in place of 300 sessions with 300 members, you build **one** session with the route server, and it tells you the routes of many. The data do not go through it. It leaves the next hop unchanged, so your packets go directly to the other member, over the big switch. The price: you have less control for each partner. And the session can be up although the way to one member is broken.
 
-**A customer with a private AS number:** this number must not appear in the internet, and many networks refuse such paths. `neighbor 192.0.2.1 remove-private-as` toward the provider takes it out of the path.
+**A customer with a private AS number:** this number must not appear in the internet. Why? Private numbers (64512 to 65534) are like private IP addresses: many companies use the same one at the same time. So a path with such a number says nothing about who it is, and many networks refuse it. `neighbor 192.0.2.1 remove-private-as` toward the provider takes it out of the path.
 
 The full table of the internet has about a million IPv4 routes and more than 200 000 for IPv6. The smallest pieces that are accepted worldwide are **/24** (IPv4) and **/48** (IPv6).
 
@@ -379,7 +379,7 @@ router bgp 65001
 | `_64999_` | AS 64999 is anywhere in the path |
 | `_64999$` | AS 64999 is the origin |
 
-`^` is the beginning, `$` the end, and `_` the gap between two numbers.
+`^` is the beginning, `$` the end, and `_` the border of a number: a gap, or the beginning or end of the path.
 
 New versions of FRR and Cisco IOS XR refuse all routes of eBGP neighbours until you configure a rule (RFC 8212). Our lab switches this off with `no bgp ebgp-requires-policy`, to keep it short. **In real life, leave it on.**
 

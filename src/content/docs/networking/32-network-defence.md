@@ -360,7 +360,7 @@ chain forward {
 - `meter persource`: an own counter for **each** source address. More than 20 new connections per second (short: 40 at once) are dropped.
 - Last line: who touches another port than 80 gets on the list. Real visitors never do that, a port scan always does.
 
-**Fill the list by hand:** `sudo nft 'add element inet filter blocked { 203.0.113.77 }'` puts an address in, `delete element` takes it out. The rules stay untouched. And a set is fast: one look finds the address, whether it has 1 or 3000 entries. 3000 single rules would be read one after the other.
+**Fill the list by hand:** `sudo nft 'add element inet guard blocked { 203.0.113.77 timeout 1h }'` puts an address in for one hour. Without `timeout 1h`, it disappears after one minute, like all entries of this set. `sudo nft 'delete element inet guard blocked { 203.0.113.77 }'` takes it out. The rules stay untouched. And a set is fast: one look finds the address, whether it has 1 or 3000 entries. 3000 single rules would be read one after the other.
 
 After a scan:
 
@@ -426,7 +426,7 @@ Divide the network so that a problem stays small. The way from one computer to t
 | **Management** | Switches, hypervisors: only for administrators through a **jump box** (one well-guarded computer through which everybody must go) |
 | Payment | Rules of the card companies |
 
-**What is most important there?** In the office, often secrecy. In a power plant or a factory: that people are **safe** and that it **keeps running**. **ICS** (industrial control system) is the general word for the control of machines. **SCADA** (supervisory control and data acquisition) watches plants that are spread over a large area, such as pipelines, from one centre.
+**What is most important there?** **OT** means operational technology: the technology that moves real things, such as pumps and robots. IT only moves data. In the office, often secrecy. In a power plant or a factory: that people are **safe** and that it **keeps running**. **ICS** (industrial control system) is the general word for the control of machines. **SCADA** (supervisory control and data acquisition) watches plants that are spread over a large area, such as pipelines, from one centre.
 
 **The office wants numbers from the factory?** Put a server between the two (**industrial DMZ**). The factory pushes its data there. The office reads only there. Nobody from the office reaches a machine.
 

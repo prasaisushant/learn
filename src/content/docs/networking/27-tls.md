@@ -457,7 +457,7 @@ add_header Strict-Transport-Security "max-age=31536000" always;
 - **HSTS:** "For one year, come only with https." After the first visit by https, the browser itself turns every `http://` into `https://`, before anything leaves the computer. What is it for? Without it, an attacker in the café catches the first readable `http://` request, before the redirect comes, and keeps the user on http the whole time (**SSL stripping**). Its limits: the **very first** visit is not protected, except if the domain is on the *preload list* that is built into the browsers. And if TLS breaks, the users cannot get around it. With `includeSubDomains`, this also counts for every internal page below, that perhaps has no TLS.
 - For the ciphers, use the generator of Mozilla, and do not collect them from old blog posts. Test public pages with SSL Labs.
 
-**The lock is missing although the page has HTTPS: mixed content.** The page itself comes by `https`, but it loads a script or picture by `http://`. Somebody on the way could change the script. So the browser blocks it, and the page looks broken. Find these links with the developer tools of the browser (F12, *Console*), change them to `https://`, and serve the files by HTTPS, too.
+**The lock is missing although the page has HTTPS: mixed content.** The page itself comes by `https`, but it loads a script or picture by `http://`. Somebody on the way could change the script. So the browser blocks the script, and the page looks broken. Pictures it tries by `https` by itself, and they are missing if that fails. Find these links with the developer tools of the browser (F12, *Console*), change them to `https://`, and serve the files by HTTPS, too.
 
 ### How long does it take?
 
