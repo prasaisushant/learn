@@ -53,16 +53,17 @@ or the content of a file, so you can copy them whole.
 | [find, grep and text tools](/linux/19-text-tools/) | find, grep, sed, awk, sort, xargs, tar, rsync, jq |
 | [Files and links](/linux/02-files/) | Inodes, links, finding files, disk use |
 | [Users and permissions](/linux/03-permissions/) | Accounts, chmod, umask, ACLs, capabilities, sudo |
-| [Packages](/linux/04-packages/) | apt, repositories, libraries, repair, Red Hat |
+| [Packages on Ubuntu](/linux/04-packages/) | apt, repositories, libraries, repair |
+| [Packages on Red Hat](/linux/27-packages-redhat/) | rpm, dnf, yum, repositories, security updates, undo |
 
 ### Core
 
 | Page | What it covers |
 | --- | --- |
-| [Processes](/linux/05-processes/) | fork and exec, states, zombies, load, crashes |
+| [Processes](/linux/05-processes/) | fork and exec, states, load average, top, zombies, crashes |
 | [Signals](/linux/06-signals/) | Handlers, clean shutdown, exit codes |
 | [systemd](/linux/07-systemd/) | Units, templates, dependencies, restarts, sandboxing |
-| [Logs and scheduled jobs](/linux/08-logs/) | The journal, rotation, timers, cron, time |
+| [Logs and scheduled jobs](/linux/08-logs/) | journald, own log entries, rotation, timers, cron, time |
 
 ### System
 
@@ -72,7 +73,7 @@ or the content of a file, so you can copy them whole.
 | [Advanced storage](/linux/25-storage-advanced/) | RAID, snapshots, encryption, repair, quotas, NFS |
 | [Boot and recovery](/linux/10-boot/) | Firmware, GRUB, initramfs, targets, rescue |
 | [Networking](/linux/11-networking/) | Addresses, routes, DNS, TCP states, bridges, VLANs |
-| [SSH](/linux/12-ssh/) | Keys, agents, tunnels, hardening |
+| [SSH](/linux/12-ssh/) | The protocol, keys, configuration files, tunnels, hardening |
 
 ### Security
 

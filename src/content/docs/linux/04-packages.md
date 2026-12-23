@@ -278,25 +278,9 @@ Old guides use `apt-key add`. Such a key was trusted for **all** sources. The co
 - `update-alternatives` decides between several programs for the same job. `update-alternatives --display editor` shows the choice, and `sudo update-alternatives --config editor` changes it.
 - For Python, use a virtual environment (`python3 -m venv DIR`). `pip` refuses to change the system Python with "externally-managed-environment", because Ubuntu's own tools need it.
 
-### The same on Red Hat systems
+### Red Hat systems
 
-RHEL, Rocky, Alma, Fedora and Amazon Linux use `.rpm` files. The ideas are the same:
-
-| Task | Ubuntu, Debian | Red Hat |
-| --- | --- | --- |
-| Install | `apt install NAME` | `dnf install NAME` |
-| Update everything | `apt update && apt upgrade` | `dnf upgrade` |
-| Search | `apt search WORD` | `dnf search WORD` |
-| Which package owns a file? | `dpkg -S FILE` | `rpm -qf FILE` |
-| Files of a package | `dpkg -L NAME` | `rpm -ql NAME` |
-| Changed files | `dpkg -V NAME` | `rpm -V NAME` |
-| Installed packages | `dpkg -l` | `rpm -qa` |
-| Package for a missing file | `apt-file search FILE` | `dnf provides FILE` |
-| Undo a transaction | By hand | `dnf history undo ID` |
-| Sources | `/etc/apt/sources.list.d/` | `/etc/yum.repos.d/` |
-
-Some service names are different too: `apache2` is `httpd` there, and `ssh.service` is `sshd.service`. *(The
-Red Hat commands come from its documentation. They were not run for these notes.)*
+RHEL, AlmaLinux, Rocky, Fedora and Amazon Linux use `.rpm` files and the commands `dnf`, `yum` and `rpm`. The ideas are the same, and the commands are different. The next page, [Packages on Red Hat systems](/linux/27-packages-redhat/), teaches them in full.
 
 ## Worked example
 

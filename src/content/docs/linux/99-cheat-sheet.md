@@ -96,6 +96,18 @@ journalctl --list-boots | tail -3
 | Who needs this package? | `apt-cache rdepends --installed NAME` |
 | Missing library | `ldd PROGRAM`, `ldconfig -p` |
 
+### [Red Hat: dnf and rpm](/linux/27-packages-redhat/)
+
+| Task | Command |
+| --- | --- |
+| Install, remove, update | `sudo dnf install X`, `remove X`, `upgrade` |
+| Which package owns a file? | `rpm -qf PATH` |
+| Which package has a program? | `dnf provides '*/bin/NAME'` |
+| Changed files of a package | `rpm -V NAME` |
+| What changed last? | `rpm -qa --last \| head`, `dnf history` |
+| Undo | `sudo dnf history undo ID` |
+| Only security updates | `sudo dnf upgrade --security` |
+
 ## [Processes](/linux/05-processes/) and [signals](/linux/06-signals/)
 
 | Task | Command |
@@ -114,6 +126,7 @@ journalctl --list-boots | tail -3
 | Change a unit | `sudo systemctl edit NAME` |
 | Load changed files | `sudo systemctl daemon-reload` |
 | Check a unit file | `systemd-analyze verify FILE` |
+| Log entry of my own | `logger -t NAME 'text'` |
 | Logs of a service | `journalctl -u NAME -n 50`, `-f` to follow |
 | Previous boot | `journalctl -b -1` |
 | Timers | `systemctl list-timers --all` |
@@ -149,6 +162,7 @@ journalctl --list-boots | tail -3
 | Name as programs see it | `getent hosts NAME` |
 | Listening ports | `sudo ss -tlnp` |
 | Look at packets | `sudo tcpdump -ni any port 443` |
+| Settings in use for a host | `ssh -G HOST` |
 | Debug a login | `ssh -v HOST` |
 | Check the server configuration | `sudo sshd -t`, `sudo sshd -T` |
 | Local tunnel | `ssh -L 8080:127.0.0.1:80 HOST` |
