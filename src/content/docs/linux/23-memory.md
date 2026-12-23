@@ -815,7 +815,7 @@ A **major** page fault means that the page had to come from a disk. A **minor** 
 
 **`page allocation failure: order:4`.** The kernel itself needed several pages **in one piece** and did not find them. The order is a power of two: 2⁴ = 16 pages, so 64 KiB. There may be enough free memory, but only in small pieces. `cat /proc/buddyinfo` shows it: the first column counts free pieces of 1 page, the next 2 pages, then 4, and so on. Zeros on the right side mean that there are no large pieces.
 
-`GFP_ATOMIC` in the message means that the request could not wait, for example from a network driver. A single message is often harmless: a packet was lost and is sent again. If it comes often, let the kernel keep more memory free, with a higher `vm.min_free_kbytes` (45056 on our machine), or look for a newer driver.
+`GFP_ATOMIC` in the message means that the request could not wait, for example from a network driver. A single message is often harmless: a packet was lost and is sent again. If it comes often, let the kernel keep more memory free, with a higher `vm.min_free_kbytes` (45056 on our machine), or look for a newer driver. Go up in small steps, for example to the double. With a value that is much too high, the machine has no memory left at once.
 
 ## Worked example
 

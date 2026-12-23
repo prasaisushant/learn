@@ -374,6 +374,8 @@ sudo apt install --reinstall -o Dpkg::Options::="--force-confmiss" nginx-common
 
 **The database of dpkg is damaged.** All that dpkg knows is in `/var/lib/dpkg/status`. The copy before the last change is `/var/lib/dpkg/status-old`. Older ones are in `/var/backups`, with names such as `dpkg.status.0`. First save the broken file, then copy a good one to its place.
 
+**Do not run `apt install` while this file is empty.** dpkg would believe that nothing is installed. And the copy is a little old. So after you have copied it, look into `/var/log/dpkg.log`: which packages were changed since then? Run `sudo dpkg --audit` and `sudo apt --fix-broken install`, and install these packages again with `sudo apt install --reinstall NAME`.
+
 ### Which version wins
 
 You can also give points to a source yourself. Such a rule is called a **pin**, and it is explained below.
@@ -790,7 +792,7 @@ Other projects use `cmake` or `meson` in place of `configure`. The three ideas a
 
 **Install to another place first.** `make install DESTDIR=/tmp/stage` puts all files below `/tmp/stage`, as if this were the root of the system. The program itself still believes in its real paths. You can look at everything before it touches your system. The builders of packages work this way.
 
-**The source of a package.** `apt source NAME` loads and unpacks the source of a package. You need no root for this. `sudo apt build-dep NAME` installs all that is necessary to build it. Both need `deb-src` in the line `Types: deb deb-src` of the package source.
+**The source of a package.** `apt source NAME` loads and unpacks the source of a package. You need no root for this. `sudo apt build-dep NAME` installs all that is necessary to build it. Both need `deb-src` in the line `Types: deb deb-src` of the package source. After you have added it, run `sudo apt update`. To unpack, `apt source` also needs the package `dpkg-dev`.
 
 **Why is the second `make` so fast?** `make` compares the times of the files. It builds only what is older than its source:
 

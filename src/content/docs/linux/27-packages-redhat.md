@@ -148,10 +148,18 @@ flowchart LR
 
 **CentOS Linux is history.** CentOS Linux 8 ended at the end of 2021, and CentOS Linux 7 on 30 June 2024. They get no more repairs. Only **CentOS Stream** goes on, and it is something else: a preview of the next RHEL. Move old machines to AlmaLinux, Rocky or RHEL.
 
-**Do not simply stay on 9.4.** When 9.5 comes out, 9.4 normally gets no more repairs. "We stay on 9.4" therefore means "we take no security updates". `dnf upgrade` moves you along; inside version 9 this is safe, because the programs stay compatible. If a machine must stay, Red Hat sells longer support for some of these versions (**EUS**, Extended Update Support). This command then holds the machine at the version, so that `dnf upgrade` does not move it:
+**Do not simply stay on 9.4.** When 9.5 comes out, 9.4 normally gets no more repairs. "We stay on 9.4" therefore means "we take no security updates". `dnf upgrade` moves you along; inside version 9 this is safe, because the programs stay compatible. If a machine must stay, Red Hat sells longer support for some of these versions (**EUS**, Extended Update Support). It lasts 24 months for each version, so check first that yours is still covered. EUS has its **own repositories**, which replace the normal ones:
 
 ```bash
-sudo subscription-manager release --set=9.4     # --show: which one? --unset: let go
+sudo subscription-manager repos \
+  --disable=rhel-9-for-x86_64-baseos-rpms --disable=rhel-9-for-x86_64-appstream-rpms \
+  --enable=rhel-9-for-x86_64-baseos-eus-rpms --enable=rhel-9-for-x86_64-appstream-eus-rpms
+```
+
+Then hold the machine at the version, so that `dnf upgrade` does not move it. This command alone brings **no** security updates:
+
+```bash
+sudo subscription-manager release --set=9.6     # --show: which one? --unset: let go
 sudo dnf clean all
 ```
 
@@ -160,6 +168,8 @@ sudo dnf clean all
 1. `sudo leapp preupgrade` only looks. Read its report, `/var/log/leapp/leapp-report.txt`.
 2. Remove everything that it calls an *inhibitor*. That is something that forbids the upgrade.
 3. `sudo leapp upgrade`, then restart. The real work happens during this restart.
+
+**Or build a new server instead?** This is often better if one of these is true: your servers are built by a script anyway, the old one has many packages from other makers, or Leapp does not support something on it. You install version 10 beside it, test in peace, and move the data. The old server stays as the way back.
 
 *We did not run the commands of this part.*
 

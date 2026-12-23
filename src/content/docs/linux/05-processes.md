@@ -944,7 +944,7 @@ A `|` at the beginning means: hand the dump to this program. The signs with `%` 
 
 **Write your own pattern.** With `kernel.core_pattern = /var/crash/core.%e.%p.%t`, the name contains the program (`%e`), the process ID (`%p`) and the time in seconds (`%t`). The kernel does not create the directory. And the user of the crashed program must be allowed to write there.
 
-**In a container**, such a path means a file **inside** the container. When the container is deleted, the dump is gone. With a `|`, the dump goes to a program of the host.
+**In a container**, such a path means a file **inside** the container. When the container is deleted, the dump is gone. With a `|`, the dump goes to a program of the host. The pattern is **one** setting for the whole kernel. A container cannot have its own, and the value of the host counts for all.
 
 ## Worked example
 

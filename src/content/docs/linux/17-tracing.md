@@ -596,7 +596,7 @@ The first number is what is open now, and the last is the limit. The middle one 
 
 **Who reads `/etc/security/limits.conf`?** The PAM module `pam_limits.so`, in a `session` line. This is why the file counts only for logins, and not for services of systemd.
 
-**The stack of a service.** Each thread has a stack for its function calls. The limit is usually 8 MiB. If a program calls itself too deep, it ends with `SIGSEGV`. For a service, set `LimitSTACK=16M` in the unit.
+**The stack of a service.** Each thread has a stack for its function calls. The limit is usually 8 MiB. If a program calls itself too deep, it ends with `SIGSEGV`. For a service, set `LimitSTACK=16M` in the unit. This helps for a while. Often the program calls itself without end, and then a larger stack only hides it until the memory is full. The real repair is in the program: a loop instead of calls, or a limit for the depth.
 
 ### sysctl: settings of the kernel
 

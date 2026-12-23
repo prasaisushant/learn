@@ -322,7 +322,7 @@ GRUB_SERIAL_COMMAND="serial --unit=0 --speed=115200"
 
 `--unit=0` is the first serial port (`ttyS0`), and `--speed` must be the same on both sides.
 
-**Red Hat with UEFI: no `grub2-install`.** That command is for BIOS machines. With UEFI, it would write a GRUB without a signature, and Secure Boot refuses it. Install the signed files again. `/boot/efi` must be mounted:
+**Red Hat with UEFI: no `grub2-install`.** That command is for BIOS machines. With UEFI, it stops with `This utility should not be used for EFI platforms because it does not support UEFI Secure Boot`. Do not force it, because GRUB would then have no valid signature. Install the signed files again. `/boot/efi` must be mounted:
 
 ```bash
 sudo dnf reinstall shim-x64 grub2-efi-x64

@@ -303,7 +303,7 @@ node_modules
 *.key
 ```
 
-They are not even sent to the build. This also makes it faster.
+They are not even sent to the build. This also makes it faster. **These lines count only for the top directory.** `app/.env` would still get in. For all directories, write `**/` in front: `**/.env`, `**/*.key`, `**/node_modules`.
 
 **`run`, `start`, `exec`, `cp`:**
 

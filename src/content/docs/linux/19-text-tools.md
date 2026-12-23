@@ -807,7 +807,7 @@ The same trick asks many servers at once: `xargs -P 5 -I{} ssh -n {} uptime < ho
 
 **Ask first.** `xargs -p` shows each command and waits for your `y`. (`-t` only shows it.)
 
-**What if one of them fails?** `xargs` goes on with the others. At the end, its own exit code is 123 if a command ended with an error (1 to 125). It does not tell you which one. Only the code 255 makes it stop at once.
+**What if one of them fails?** `xargs` goes on with the others. At the end, its own exit code is 123 if a command ended with an error (1 to 125). It does not tell you which one. Three things make it stop at once: a command ends with 255, a command is killed by a signal (`xargs` then ends with 125), or the command is not found (127).
 
 ### column, comm, paste, split, xxd
 

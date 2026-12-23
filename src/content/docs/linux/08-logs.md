@@ -254,10 +254,10 @@ $ journalctl -u ssh -n 1 -o json-pretty
 $ w
  16:13:22 up 11 min,  1 user,  load average: 1.55, 2.83, 2.26
 USER     TTY      FROM             LOGIN@   IDLE   JCPU   PCPU  WHAT
-student  pts/0    10.0.2.2         16:13    4:10   0.66s  0.02s vim notes.txt
+student  pts/0    10.0.2.2         16:05    4:10   0.66s  0.02s vim notes.txt
 ```
 
-(We wrote the last line by hand, so that each column has a value.) `FROM` is the other machine, and `IDLE` the time since the last key. `JCPU` is the CPU time of all processes on this terminal, `PCPU` that of the current command, and `WHAT` is this command. `who` is the short list without the command.
+(We wrote the last line by hand, so that each column has a value.) `FROM` is the other machine, and `IDLE` the time since the last key, here 4 minutes and 10 seconds. `JCPU` is the CPU time of all processes on this terminal, `PCPU` that of the current command, and `WHAT` is this command. `who` is the short list without the command.
 
 ### Priorities: how serious is it?
 

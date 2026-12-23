@@ -250,7 +250,7 @@ readonly TMOUT=900
 export TMOUT
 ```
 
-`readonly` stops users from changing it in this shell.
+`readonly` stops users from changing it in this shell. Why do this? Somebody goes to lunch and leaves a root shell open. Everybody who passes by can sit down and use it.
 
 #### Where to set an environment variable
 

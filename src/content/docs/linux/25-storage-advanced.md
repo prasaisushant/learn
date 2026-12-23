@@ -314,7 +314,9 @@ sudo pvresize /dev/md0                    # if LVM is on it
 sudo lvextend -r -l +100%FREE vg0/data    # -r: grow the filesystem, too
 ```
 
-(If the members are partitions, the partitions must be larger first.)
+(If the members are partitions, the partitions must be larger first.) After `--size=max`, md copies the new part to all members. `/proc/mdstat` shows how far it is.
+
+Does `mdadm` refuse because of a **bitmap**? This is a small list of the places that were just written, and it makes a repair after a crash faster. Our version grew the array with it. The manual page says that some arrays need it to be removed first: `sudo mdadm --grow /dev/md0 --bitmap=none`, then the new size, and at the end `--bitmap=internal`.
 
 ### Is the disk dying? SMART
 
@@ -530,6 +532,8 @@ If `-u` never comes, all programs that write there hang in state D. So never fre
 | 5 | New server | `sudo vgimport vg0` |
 | 6 | New server | `sudo vgchange -ay vg0`, then mount |
 
+On Red Hat 9 and later, LVM looks only at disks that it knows (they are listed in `/etc/lvm/devices/system.devices`). Make the foreign disks known **before** step 5: `sudo vgimportdevices vg0`. (We did not run this one.)
+
 Is there already a `vg0` on the new server? Then the UUID says which one you mean: `sudo vgs -o vg_name,vg_uuid` shows it, and `sudo vgrename UUID vg1` gives it a new name.
 
 ### Encrypt a disk with LUKS
@@ -691,7 +695,9 @@ sudo resize2fs /dev/mapper/secret                          # as large as possibl
 sudo mount /dev/mapper/secret /srv/data
 ```
 
-We did this with a small practice disk, and all files were still there. XFS cannot be made smaller, so this way does not work for it. After that, the line in `/etc/fstab` must name the opened device.
+We did this with a small practice disk, and all files were still there. XFS cannot be made smaller, so this way does not work for it.
+
+**Before the next restart, change two files.** `/etc/crypttab` needs a line for `secret`, with the UUID from `sudo cryptsetup luksUUID /dev/sdb1`. And the line in `/etc/fstab` must name the opened device, `/dev/mapper/secret`. If the first one is missing, nobody opens the disk, and the boot stops.
 
 **Does it make the disk slow?** Nearly every CPU today can calculate AES in hardware. Then `aes` is in the output of `lscpu`. `cryptsetup benchmark` measures how many MiB per second your CPU can encrypt. You notice the cost only with very fast NVMe disks, or if the CPU has no `aes`.
 

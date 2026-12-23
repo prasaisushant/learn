@@ -335,7 +335,7 @@ alias /var/lib/mysql/ -> /srv/mysql/,
 
 Then load the profile again. A bind mount to the old place works too.
 
-**The word `owner`.** In a profile you find rules such as `owner /tmp/.X[0-9]*-lock wl,`. `owner` makes the rule smaller: it counts only for files that belong to the user of the process. The files of others stay closed.
+**The word `owner`.** In a profile you find rules such as `owner /tmp/.X[0-9]*-lock wl,`. `owner` makes the rule smaller: it counts only for files that belong to the user of the process. The files of others stay closed. (`@{HOME}` alone does not do this. It stands for **all** home directories, not only for that of the user.)
 
 ### Ubuntu and user namespaces
 
@@ -617,13 +617,13 @@ Home directories in another place need this as well, or SSH keys stop working, b
 
 **After a restore, everything has the wrong label.** Labels are extended attributes, and plain `tar` and `rsync -a` forget them. Use `tar --selinux`, `rsync -aX`, or simply `restorecon -R` afterwards.
 
-**`Port ... already defined`.** You want to add a port, but it already has another type. Then `-a` (add) fails. Change it with `-m` (modify):
+**`Port ... already defined`.** You want to add a port, but it already has another type. On older systems, `-a` (add) then fails. Newer ones say `modifying instead` and change it. `-m` (modify) works on both:
 
 ```bash
 sudo semanage port -m -t http_port_t -p tcp 8081
 ```
 
-`sudo semanage port -l | grep 8081` shows the types that contain the number.
+`sudo semanage port -l | grep 8081` shows the types that name this number. It does not find ranges such as `10001-10010`, so look for them, too.
 
 **Look first, then change.** `sudo restorecon -Rv -n /srv/www` changes nothing. It prints each file whose label differs from the rule, and the label that it would get. Without `-n`, it does it.
 

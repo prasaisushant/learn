@@ -602,7 +602,7 @@ The flags of `chattr` (such as `i`, immutable) are **not** extended attributes. 
 net.ipv4.ip_unprivileged_port_start = 80
 ```
 
-Put it into a file in `/etc/sysctl.d/`. Then every user may open port 80 and all above. A capability is more exact, because it helps only one program.
+Put it into a file in `/etc/sysctl.d/` whose name ends in `.conf`, and load it with `sudo sysctl --system`. Then every user may open port 80 and all above. A capability is more exact, because it helps only one program.
 
 **Why can everybody use `ping`?** In old systems, `ping` was a set-UID program. Today there are two gentler ways: the capability `cap_net_raw`, or the setting `net.ipv4.ping_group_range`. It names the groups that may send such packets without any special right. On our machine it is `0 2147483647`, so all groups.
 
@@ -730,7 +730,7 @@ sudo chage -d 0 anna                    # must choose a new one at the first log
 
 **Another main group.** `sudo usermod -g web leo` changes the **main** group (small `g`). In the home directory, files of the old main group get the new one. Files in other places keep the old number. Find them with `sudo find / -xdev -gid 1004`, and change them with `chgrp`.
 
-**Another login name.** Someone marries, and `leo1` becomes `leo2`. The user must not be logged in. Three things have the old name, and each needs its own command:
+**Another login name.** Someone marries, and `leo1` becomes `leo2`. The user must not be logged in. Three things always have the old name, and each needs its own command:
 
 ```console
 $ sudo usermod -l leo2 leo1                 # 1. the login name: new name first
@@ -739,6 +739,15 @@ $ sudo groupmod -n leo2 leo1                # 3. the group with the same name
 ```
 
 The number (UID) stays the same. So all files still belong to the same person.
+
+**These places keep the old name, and you must change them yourself.** Otherwise the person can lose `sudo` or the login:
+
+- Rules in `/etc/sudoers.d`.
+- `AllowUsers` in the configuration of SSH.
+- The crontab. Before the change: `sudo crontab -u leo1 -l > leo.cron`. After it: `sudo crontab -u leo2 leo.cron`.
+- `/etc/subuid` and `/etc/subgid`, which rootless containers need.
+
+Keep a second administrator logged in until you have tested it.
 
 ### More about sudo
 

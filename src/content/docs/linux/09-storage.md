@@ -391,7 +391,7 @@ sudo sfdisk /dev/sda < sda.table         # put it back
 
 The file holds the layout: where each partition begins, how long it is, its type and its name. It also holds the numbers (IDs) of the disk and of each partition. It holds no data.
 
-**Do you use the file for a second disk?** Then both disks have the same IDs, and `PARTUUID=` in `/etc/fstab` can mean either of them. Give the new disk new ones: `sudo sgdisk -G /dev/sdb` (`-G` for new GUIDs, package `gdisk`).
+**Do you use the file for a second disk?** Then both disks have the same IDs, and `PARTUUID=` in `/etc/fstab` can mean either of them. Give the new disk new ones: `sudo sgdisk -G /dev/sdb` (`-G` for new GUIDs, package `gdisk`). This is for GPT. On a disk with MBR, change the ID of the disk instead, to any new number: `sudo sfdisk --disk-id /dev/sdb 0x1234abcd`.
 
 **You deleted the table, and the machine still runs?** Do not restart. The kernel still knows the old layout. Read the beginning and the length of each partition, in sectors:
 
@@ -534,7 +534,7 @@ log      =internal log           bsize=4096   blocks=16384, version=2
 
 **A new XFS on an old system.** A new `mkfs.xfs` switches on functions that an old kernel does not know. The mount then fails with `wrong fs type`, and `dmesg` names the function. Create the filesystem on the **older** machine.
 
-**The new disk is busy, and nobody uses it.** After the first mount of a big new ext4, a kernel thread named `ext4lazyinit` works in the background. `mkfs` was so fast because it left some work for later. This is harmless and ends by itself. Do not measure the speed of the disk before that. With `mkfs.ext4 -E lazy_itable_init=0,lazy_journal_init=0`, everything is done at once, and `mkfs` takes longer.
+**The new disk is busy, and nobody uses it.** After the first mount of a big new ext4, a kernel thread named `ext4lazyinit` works in the background. `mkfs` was so fast because it left some work for later: filling the tables for the inodes with zeros. This is harmless and ends by itself. Do not measure the speed of the disk before that. With `mkfs.ext4 -E lazy_itable_init=0,lazy_journal_init=0`, everything is done at once, and `mkfs` takes longer.
 
 **Must I defragment?** Normally not. ext4 and XFS look for a large free piece before they write, so files rarely fall into many parts. On an SSD, it helps almost nothing and wears out the disk. `sudo filefrag FILE` counts the pieces of one file. For the rare exception, there are `e4defrag` (ext4) and `xfs_fsr` (XFS).
 
@@ -684,7 +684,7 @@ UUID=...  /srv/Team\040Files  ext4  defaults,nofail  0  2
 
 (040 is the number of the space, written in octal.)
 
-**A USB stick, and `chown` fails.** FAT and exFAT come from the world of Windows and store no Linux owner and no mode. So even root cannot change them. We tried it on a FAT disk: `chown` says `Operation not permitted`, and `chmod` can do nothing at all without telling you. Instead, say at the mount whom **all** files shall belong to:
+**A USB stick, and `chown` fails.** FAT and exFAT come from the world of Windows and store no Linux owner and no mode. So even root cannot change them. We tried it on a FAT disk: `chown` says `Operation not permitted`, and `chmod` ignores nearly every change without telling you. (Only taking away all `w` works: this sets the read-only mark that FAT knows.) Instead, say at the mount whom **all** files shall belong to:
 
 ```bash
 sudo mount -o uid=anna,gid=anna,umask=022 /dev/sdc1 /mnt/usb
@@ -897,7 +897,7 @@ $ sudo lvs -o lv_name,segtype,copy_percent vg-t
   web-logs raid1   100.00
 ```
 
-`-m 1` means one additional copy, on another disk of the group. You are protected only when `Cpy%Sync` shows 100. If a disk dies later, `sudo lvconvert --repair vg-t/web-logs` builds the copy again on a free disk. (We did not run the repair.)
+LVM first asks `Are you sure you want to convert linear LV ... to raid1 ...? [y/n]`. Answer `y`. `-m 1` means one additional copy, on another disk of the group. You are protected only when `Cpy%Sync` shows 100. If a disk dies later, `sudo lvconvert --repair vg-t/web-logs` builds the copy again on a free disk. (We did not run the repair.)
 
 **The power failed during `pvmove`.** Nothing is lost. `pvmove` copies piece by piece and notes how far it is. After the restart, `sudo pvmove` without a name goes on. `sudo pvmove --abort` gives up.
 
@@ -955,7 +955,7 @@ The letters in `ACCESS`: `c` means that this is the **current directory** of the
 `-m` means "the whole filesystem", and `-v` shows user and command. `umount -l` only hides the mount
 until the process ends. It does not solve the cause.
 
-**`target is busy`, but no process uses it.** Then the kernel itself holds it. Ask the five usual suspects:
+**`target is busy`, but no process uses it.** Then the kernel itself holds it. Ask the four usual suspects:
 
 | Question | Command |
 | --- | --- |
@@ -963,9 +963,8 @@ until the process ends. It does not solve the cause.
 | Is there a swap file on it? | `swapon --show` |
 | Is one of its files used as a disk? | `losetup -a` |
 | Is it shared with NFS? | `sudo exportfs -v` |
-| Does a container or a service with its own view still see it? | `sudo grep -l /srv/data /proc/*/mountinfo` |
 
-The numbers in the last output are process IDs.
+**`umount` worked, but the disk is still in use?** For example, `mkfs` or `lvremove` says so. Then a container or a service with its own view of the mounts may still hold it. `sudo grep -l /srv/data /proc/[0-9]*/mountinfo` names them, and the numbers are process IDs. Ask this only **after** the `umount`. Before it, every process is in the list.
 
 ### Snapshot, replica, backup
 

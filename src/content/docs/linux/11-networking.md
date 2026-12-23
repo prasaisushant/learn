@@ -479,7 +479,7 @@ $ netplan status --all
 
 ```bash
 sudo nmcli connection add type ethernet con-name lan ifname ens4 \
-  ipv4.method manual ipv4.addresses 10.0.8.15/24 ipv4.gateway 10.0.8.1
+  ipv4.method manual ipv4.addresses 10.0.8.15/24 ipv4.gateway 10.0.8.1 ipv4.dns 10.0.5.53
 sudo nmcli connection up lan
 ```
 
@@ -489,6 +489,7 @@ sudo nmcli connection up lan
 | `con-name lan` | The name of the connection. You choose it |
 | `ifname ens4` | The card that it belongs to |
 | `ipv4.method manual` | A fixed address, as before |
+| `ipv4.gateway`, `ipv4.dns` | The way out, and the name server. With `manual`, nobody else tells them to the machine |
 
 `nmcli con add` is the short form.
 
@@ -1264,7 +1265,7 @@ bus-info: 0000:00:03.0
 
 Our card is a virtual one, so it has no firmware. `bus-info` is the place on the PCI bus. You use it with `lspci -s 00:03.0`.
 
-**A fast card in a slow slot.** `sudo lspci -vv -s 00:03.0` shows two lines on a real server. `LnkCap` is what the card **can** do, and `LnkSta` is what card and slot have agreed on. `(downgraded)` means that they use less than possible. Then look at the slot, at the seat of the card, and at the settings in the firmware.
+**A fast card in a slow slot.** `sudo lspci -vv -s 00:03.0` shows two lines on a real server. `LnkCap` is what the card **can** do, and `LnkSta` is what card and slot have agreed on. `(downgraded)` means that they use less than possible. `x16` or `x4` is the number of lanes, and `8GT/s` the speed of one lane, here about 1 GB per second. So `8GT/s, x4` gives about 4 GB per second, which is 32 Gbit/s. A network card for 100 Gbit/s can never reach its speed there. Then look at the slot, at the seat of the card, and at the settings in the firmware.
 
 ### Bridges: a switch in software
 

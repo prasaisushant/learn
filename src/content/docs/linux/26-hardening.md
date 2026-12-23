@@ -282,7 +282,7 @@ Password inactive                                       : password must be chang
 
 | Beginning | Method |
 | --- | --- |
-| `$1$` | MD5. Very old. A computer tries billions of words per second. Change such passwords |
+| `$1$` | MD5, 1000 times over. Very old. One graphics card tries many millions of words per second. Change such passwords |
 | `$5$`, `$6$` | SHA-256 and SHA-512, used many times over. Still acceptable |
 | `$y$` | yescrypt, today's default. It is slow and needs memory, and this disturbs attackers |
 
@@ -309,7 +309,7 @@ Number of days of warning before password expires       : 7
 | System | Command |
 | --- | --- |
 | Ubuntu | `sudo pam-auth-update --enable mkhomedir` |
-| Red Hat | `sudo authselect enable-feature with-mkhomedir`, and `sudo systemctl enable --now oddjobd` |
+| Red Hat | `sudo dnf install oddjob-mkhomedir`, `sudo authselect enable-feature with-mkhomedir`, and `sudo systemctl enable --now oddjobd` |
 
 **The password is right, and the login is refused.** The log says `pam_sss(sshd:account): Access denied for user lena`. The first question ("is it really Lena?") was answered with yes. The second ("may Lena come in **here**?") was answered with no. The rule is `access_provider` in `/etc/sssd/sssd.conf`. For example, `simple` together with `simple_allow_groups = ops` lets in only the group `ops`. For Active Directory, `sudo realm permit -g ops` writes such a rule. *We did not run this and the table above.*
 
@@ -553,7 +553,7 @@ session   required  pam_deny.so
 session  optional  pam_exec.so  /usr/local/sbin/notify-login
 ```
 
-The script finds the user in `PAM_USER`, the other machine in `PAM_RHOST`, and in `PAM_TYPE` whether a session begins (`open_session`) or ends (`close_session`). `optional` is important: a fault in the script must not lock you out.
+The script finds the user in `PAM_USER`, the other machine in `PAM_RHOST`, and in `PAM_TYPE` whether a session begins (`open_session`) or ends (`close_session`). `optional` is important: then an error of the script does not refuse the login. **But PAM waits until the script has ended.** If it hangs, for example because a mail server does not answer, nobody can log in by SSH any more. So give each command that uses the network a limit, such as `timeout 5 curl ...`, and keep a root shell open while you test.
 
 ### 5. SSH
 
