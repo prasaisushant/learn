@@ -167,7 +167,7 @@ packet
 | Header checksum | Protects this header against errors on the way |
 | **Source, destination** | The first sender and the last receiver |
 
-**TCP**, layer 4, 20 bytes: source port, destination port, the number of the first byte, a confirmation number, flags such as SYN and FIN, the free space of the receiver, and a checksum. The page TCP and UDP explains each one.
+**TCP**, layer 4, 20 bytes: source port, destination port, the number of the first byte, a confirmation number, flags such as SYN and FIN, the free space of the receiver, and a checksum. The page [TCP and UDP](/networking/18-tcp-and-udp/) explains each one.
 
 **How does the receiver know what to unwrap next?** Every header names the next one: the EtherType says "IPv4 is inside", the protocol number says "TCP is inside", and the port says "this is for the web server".
 
@@ -188,7 +188,7 @@ r2 - server:   02:..:05 > 02:..:06, 10.1.0.2 > 10.2.0.2: ICMP echo request
 
 Think of a long train trip with two changes. Your ticket says "Lisbon to Warsaw" the whole time. But you sit in three different trains, and each one has its own start and end.
 
-A router removes the old frame, looks at the IP address, subtracts 1 from the TTL, chooses the next cable and packs the packet into a **new frame**. A switch does not change anything. (One exception to the first rule: a router with address translation, as at home, changes the IP address too. See NAT.)
+A router removes the old frame, looks at the IP address, subtracts 1 from the TTL, chooses the next cable and packs the packet into a **new frame**. A switch does not change anything. (One exception to the first rule: a router with address translation, as at home, changes the IP address too. See [NAT](/networking/23-nat/).)
 
 ```mermaid
 flowchart LR

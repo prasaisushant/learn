@@ -308,7 +308,7 @@ Captures contain other people's words: passwords in old protocols, mails, names.
 ### Traps
 
 - **"I see nothing."** Wrong card, wrong filter, or VLAN tags. Try `-i any` and then only `host X`.
-- **Packets of 20 000 bytes on an Ethernet cable?** The card cuts and joins packets for the CPU (**offload**), and tcpdump looks before this happens. See TCP performance.
+- **Packets of 20 000 bytes on an Ethernet cable?** The card cuts and joins packets for the CPU (**offload**), and tcpdump looks before this happens. See [TCP performance](/networking/19-tcp-performance/).
 - **`incorrect checksum` on sent packets:** the card calculates the checksum later. This is normal.
 - **`packets dropped by kernel`** at the end is not 0: the recording has holes. Use `-w` instead of printing, and a tighter filter.
 

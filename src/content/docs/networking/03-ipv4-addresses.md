@@ -177,7 +177,7 @@ Notice the middle one: `172.16` to `172.31`. So `172.32.0.1` is **not** private.
 
 **Public** addresses exist only once in the world. They are given out by five regional registries (for example RIPE in Europe and APNIC in Asia), and you get yours from your provider.
 
-A home router has both: a private one inside, a public one outside. It replaces the private sender address with its public one. This is **NAT**, see NAT.
+A home router has both: a private one inside, a public one outside. It replaces the private sender address with its public one. This is **NAT**, see [NAT](/networking/23-nat/).
 
 ### Special addresses
 
@@ -214,7 +214,7 @@ Before 1993, there was no mask. The first number of the address said how large t
 | Good for | Routers, servers, printers: everything that others must find | Laptops, phones, guests |
 | Danger | Typing errors, and the same address given twice | The DHCP server fails |
 
-A good middle way is a **reservation**: DHCP always gives the same address to the same device. See DHCP.
+A good middle way is a **reservation**: DHCP always gives the same address to the same device. See [DHCP](/networking/20-dhcp/).
 
 **An address that exists twice** (duplicate IP address) is a nasty fault: sometimes one device answers, sometimes the other. Windows shows a warning. [Ethernet and ARP](/networking/06-ethernet-and-arp/) shows how to find it.
 

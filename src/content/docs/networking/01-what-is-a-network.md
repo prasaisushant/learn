@@ -116,7 +116,7 @@ An IP address has a second part that you often see, such as `/24` in `192.168.1.
 
 The page [IPv4 addresses](/networking/03-ipv4-addresses/) explains the numbers.
 
-**Names.** Nobody remembers `203.0.113.10`. So there is a phone book for the whole internet: **DNS**. You type `www.example.com`, and your computer first asks DNS for the number. More in DNS.
+**Names.** Nobody remembers `203.0.113.10`. So there is a phone book for the whole internet: **DNS**. You type `www.example.com`, and your computer first asks DNS for the number. More in [DNS](/networking/21-dns/).
 
 ### Ports: which program?
 

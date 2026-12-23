@@ -314,7 +314,7 @@ GigabitEthernet1/0/5 is up, line protocol is up (connected)
 | --- | --- | --- |
 | **CRC** | The checksum of the frame is wrong: a bit was changed on the way | Bad cable, plug, disturbance, duplex |
 | **Runts** | Frames under 64 bytes | Collisions, broken card |
-| **Giants** | Frames that are too long | The other side sends jumbo frames, see MTU |
+| **Giants** | Frames that are too long | The other side sends jumbo frames, see [MTU](/networking/19-tcp-performance/) |
 | **Input errors** | The sum of all receiving errors | |
 | **Collisions** | Normal only with half duplex | |
 | **Late collision** | A collision after the first 64 bytes. **Never normal** | Duplex mismatch, cable too long |

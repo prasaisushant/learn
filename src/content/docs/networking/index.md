@@ -69,3 +69,16 @@ Find the lowest layer that is broken, repair it, and then go up.
 | [OSPF](/networking/15-ospf/) | Link state, neighbours, costs, areas, and RIP and EIGRP in short |
 | [Gateway redundancy](/networking/16-gateway-redundancy/) | VRRP, HSRP, tracking, split brain |
 | [BGP and the internet](/networking/17-bgp/) | Autonomous systems, choice of the path, steering, filters, RPKI |
+
+### Transport and services
+
+| Page | What it covers |
+| --- | --- |
+| [TCP and UDP](/networking/18-tcp-and-udp/) | Ports, handshake, repeats, states, refused and timeout, `ss` |
+| [TCP speed](/networking/19-tcp-performance/) | Windows, bandwidth and delay, congestion, bufferbloat, MTU black holes |
+| [DHCP](/networking/20-dhcp/) | The four messages, leases, options, relay, reservations |
+| [DNS](/networking/21-dns/) | Resolvers and authoritative servers, record types, `dig` line by line |
+| [DNS, own zones and DNSSEC](/networking/22-dns-advanced/) | Zone files, transfers, signatures, DoT and DoH, split DNS |
+| [NAT](/networking/23-nat/) | Source and destination NAT, PAT, connection table, hairpin, CGNAT, NAT64 |
+| [Time, logs and monitoring](/networking/24-monitoring/) | NTP, SNMP, syslog, flow data, port mirroring, alarms |
+| [Mail, files and other services](/networking/25-mail-and-files/) | SMTP, SPF, DKIM, DMARC, FTP, TFTP, SMB, LDAP, SIP, the port table |

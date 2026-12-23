@@ -139,7 +139,7 @@ sequenceDiagram
   R->>I: Answer, from 203.0.113.50 port 8080
 ```
 
-Checklist when it does not work: Does the inner device have a fixed address or a reservation? Does the service run, tested from inside? Is the WAN address of the router public? Does the provider block the port? Did you test from **outside**, for example with the phone without Wi-Fi? (From inside, many routers cannot do it: see hairpin NAT.)
+Checklist when it does not work: Does the inner device have a fixed address or a reservation? Does the service run, tested from inside? Is the WAN address of the router public? Does the provider block the port? Did you test from **outside**, for example with the phone without Wi-Fi? (From inside, many routers cannot do it: see [hairpin NAT](/networking/23-nat/).)
 
 | Word | Meaning | Danger |
 | --- | --- | --- |
@@ -258,7 +258,7 @@ flowchart LR
 6. For example router .1, printer .10 as a reservation, DHCP .100 to .199. The guests get an own network, such as 192.168.20.0/24.
 7. 100.64.0.0/10 is CGNAT. The provider shares the public address, and packets from outside never reach the router. Ask for a public address, use IPv6, or a VPN to a server outside.
 8. DHCP. The old PCs still have a valid lease. Is the range full, or did the service stop?
-9. It keeps a table of all connections with addresses and ports. Each connection has a different port. See NAT.
+9. It keeps a table of all connections with addresses and ports. Each connection has a different port. See [NAT](/networking/23-nat/).
 10. Four networks: PCs and printer; patients (only internet, with isolation); heating (only to its maker's service); management of the devices. A firewall between all of them, no way from the patients or the heating to the PCs.
 11. A second line of another kind, for example 5G besides fibre, and a router that changes automatically. Test the change every month.
 12. An open RDP port is attacked within hours: never. A VPN with a second factor and then RDP: good. A remote support service is simple, but you trust its maker with everything.

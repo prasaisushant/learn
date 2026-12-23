@@ -89,6 +89,10 @@ web() {
   mkdir -p "$RUN/www/$n"
   echo "hello from $n" > "$RUN/www/$n/index.html"
   service "$n" "web-$n-$port" python3 -m http.server "$port" --bind "$bind" --directory "$RUN/www/$n"
+  for _ in $(seq 50); do
+    ip netns exec "$n" ss -tlnH "sport = :$port" | grep -q . && return
+    sleep 0.1
+  done
 }
 
 # nameserver NODE ADDRESS       tell a node its DNS server

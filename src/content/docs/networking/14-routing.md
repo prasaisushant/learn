@@ -302,7 +302,7 @@ The answers come from **ICMP**, the messenger service of IP:
 | 3, code 0 | Net unreachable | No route |
 | 3, code 1 | Host unreachable | No ARP answer from the last router's neighbour |
 | 3, code 3 | Port unreachable | No program on this UDP port |
-| 3, code 4 | Fragmentation needed | Packet too big: MTU |
+| 3, code 4 | Fragmentation needed | Packet too big: [MTU](/networking/19-tcp-performance/) |
 | 3, code 13 | Administratively prohibited | A firewall that says so |
 | 5 | Redirect | "There is a better router in your own network" |
 | 11 | Time exceeded | TTL is 0: traceroute, or a loop |
