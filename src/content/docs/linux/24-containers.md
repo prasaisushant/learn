@@ -59,6 +59,22 @@ start a process in them.
 
 ## In depth
 
+### Containers in plain words
+
+A house and a hotel room. In a house (a virtual machine), you have your own heating, your own electricity meter and your own foundation. In a hotel room (a container), you have your own door, your own bed and your own bathroom, and you do not see the other guests. But the heating and the foundation are shared by all.
+
+The hotel needs four things to make this work:
+
+| In the hotel | In Linux | If it is missing |
+| --- | --- | --- |
+| Walls: you do not see the others | **Namespaces** | You see all processes of the host |
+| "At most 200 liters of hot water per room" | **Control group** | One guest uses everything |
+| Furniture that is the same in each room, plus what you bring | **Overlay filesystem** | Each container needs a full copy |
+| House rules: no fire, no drilling | **Capabilities, seccomp, AppArmor** | One guest can damage the building |
+
+The shared foundation is the kernel. It is the reason why containers start so fast, and also why a hole in the kernel concerns all guests.
+
+
 ### Namespaces: what a process can see
 
 A **namespace** is a private copy of one part of the system. Every process is in one of each kind:
@@ -88,6 +104,13 @@ most useful fact of this page.
 | `user` | User numbers. Root inside can be a normal user outside |
 | `cgroup` | The view of the control groups |
 | `time` | Time since the start of the system |
+
+| Word | Meaning |
+| --- | --- |
+| `/proc/self/ns` | The namespaces of the process that asks. For another one, use `/proc/PID/ns` |
+| `net:[4026531833]` | The kind and the number |
+
+So "is my program in the same network as nginx?" is one comparison: `sudo readlink /proc/PID1/ns/net /proc/PID2/ns/net`.
 
 `unshare` starts a program in new namespaces. Try the smallest one first, the host name:
 
@@ -137,6 +160,15 @@ flowchart TB
 ```bash
 sudo mount -t overlay overlay -o lowerdir=image,upperdir=upper,workdir=work root
 ```
+
+| Option | Meaning |
+| --- | --- |
+| `lowerdir=image` | The read-only layer. Several with `:` between them, the top one first |
+| `upperdir=upper` | Here go all changes |
+| `workdir=work` | An empty directory that the kernel needs for its work. It must be on the same filesystem as `upper` |
+| `root` | Where the result appears |
+
+Think of a printed form with a transparent sheet on top. You write on the sheet. From above, it looks as if the form had changed. Take the sheet away, and the form is clean again.
 
 What happens when a program in the container changes `/etc/motd`?
 
@@ -241,6 +273,8 @@ $ sudo lab-box exec free -m
 Mem:           2966         247        1277           5        1443        2547
 ```
 
+The columns in `lsns` are: `NS` the number of the namespace, `TYPE` its kind, `NPROCS` how many processes are in it, `PID` the first one of them, and `COMMAND` what it is. A line with a small `NPROCS` is often a container.
+
 The container may use 50 MB, but `free` shows the 2966 MB of the host. Reason: `/proc/meminfo` has no
 namespace. A program that decides from it, for example "use half of the memory", uses too much and is killed.
 The real limit is in the control group. From the host:
@@ -285,6 +319,15 @@ finds a way out, it is root there. Several parts reduce the risk:
 grep -E 'CapEff|Seccomp:|NoNewPrivs|NSpid' /proc/PID/status
 capsh --decode=00000000a80425fb
 ```
+
+The second command translates the number after `CapEff` into names. This number is the default set of Docker:
+
+```console
+$ capsh --decode=00000000a80425fb
+0x00000000a80425fb=cap_chown,cap_dac_override,cap_fowner,cap_fsetid,cap_kill,cap_setgid,cap_setuid,cap_setpcap,cap_net_bind_service,cap_net_raw,cap_sys_chroot,cap_mknod,cap_audit_write,cap_setfcap
+```
+
+If you see `000001ffffffffff` instead, it has all capabilities: a privileged container.
 
 `Seccomp: 2` means that a filter is active. `NSpid` shows the number of the process outside and inside.
 

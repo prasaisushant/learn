@@ -48,6 +48,31 @@ A changed symptom is progress. The first fault is gone, and you now see the next
 
 ## In depth
 
+### Troubleshooting in plain words
+
+A doctor does not start with an operation. The doctor asks where it hurts and since when, measures the temperature, thinks of two or three possible illnesses, and does the test that separates them. Only then comes the treatment, and later a check whether it helped.
+
+Bad troubleshooting looks different: change something, restart, change something else, restart, search the internet, copy a command. Sometimes it works. But then nobody knows why, and it comes back.
+
+The whole method in one sentence: **find a test that cuts the possible causes in half, and repeat.** With 1000 possible causes, you need only about 10 good tests. For example, "does it work on the server itself?" divides the world into "the service" and "the way to it".
+
+### The first five minutes on an unknown machine
+
+These commands change nothing. Run them in this order and read each result before the next one:
+
+| Command | Question | A bad sign |
+| --- | --- | --- |
+| `uptime` | Did it restart? How is the load? | Up since 5 minutes. A load far above the number of CPUs |
+| `systemctl --failed` | Did something fail? | Any line |
+| `df -h`, `df -i` | Is a disk full? | 100% |
+| `free -m` | Is there memory? | `available` near 0 |
+| `vmstat 1 5` | Who works: CPU, disk, swap? | `wa`, `si`, `so` not 0 |
+| `sudo ss -tlnp` | What does this machine do at all? | The expected port is missing |
+| `sudo dmesg -T \| tail` | Does the kernel complain? | `I/O error`, `oom`, `link is down` |
+| `journalctl -p err --since '1 hour ago'` | What do the services say? | A message that repeats |
+| `journalctl --list-boots` | When did it restart? | A restart that nobody planned |
+
+
 ### 1. Define the symptom
 
 "It doesn't work" cannot be tested. Ask:
@@ -89,10 +114,100 @@ Say it as a sentence that can be wrong: "The service cannot write, because the
 filesystem is full." Then choose a test that would prove it wrong. `df -h` takes a
 second.
 
+Good and bad hypotheses:
+
+| Bad | Good | Test |
+| --- | --- | --- |
+| "Something is wrong with the network" | "The firewall of the server drops port 443" | `tcpdump` on the server: does the SYN arrive? |
+| "The database is slow" | "The queries wait for the disk" | `iostat -xz 1`: `r_await` |
+| "It is probably the update" | "The update changed the library X" | `history.log`, then test with the old version |
+
+If a test shows that you were wrong, this is **progress**. You have crossed out something.
+
 Prefer tests that split the problem in half. Checking the port locally on the server
 divides everything into "the service" and "the way to it".
 
 Change one thing at a time, and undo a change that did not help.
+
+### Paths for the most common reports
+
+Each path starts with the report, and every question divides the causes. Follow it from the top.
+
+**"The website does not open."**
+
+1. `getent hosts NAME`: is the address correct? If not: DNS.
+2. `curl -v https://NAME/` from outside. **Refused:** the machine lives, the service does not listen there. **Timeout:** the way or a firewall. **An HTTP code:** the way is fine, go to step 5. **Certificate error:** see below.
+3. On the server: `sudo ss -tlnp`. Does it listen, and on which address? `127.0.0.1` is not reachable from outside.
+4. On the server: `curl http://127.0.0.1/`. If this works, the fault is between the client and the server: firewall, security group, load balancer.
+5. **502 or 504** come from the proxy: the application **behind** it is away or too slow. **500** comes from the application: read its log. **403**: permissions. **404**: the wrong path or virtual host.
+
+**"A service does not start."**
+
+1. `systemctl status NAME`: the result and the exit code.
+2. `journalctl -u NAME -b`: go up to the **first** error, not the last one.
+3. `systemctl cat NAME`: which command, which user, which files?
+4. Is there a check of the configuration? `nginx -t`, `sshd -t`, `apachectl configtest`.
+5. Start the same command by hand, as the same user: `sudo -u USER COMMAND`. If this works, the difference is the environment: variables, directory, sandbox, SELinux.
+
+**"The server is slow."**
+
+1. For all, or only for one program? Since when?
+2. `vmstat 1 5`. `r` above the number of CPUs: CPU. `wa` or `b`: disk. `si`/`so`: memory. `st`: the host of the virtual machine takes time away.
+3. CPU: `top`, then `perf top`. Disk: `iostat -xz 1`, then `sudo iotop`. Memory: `ps aux --sort=-rss | head`.
+4. Nothing of that? Then the program **waits**: for a database, for DNS, for a lock. `strace -p PID`, `ss -tnp`.
+
+All details are on the [Performance page](/linux/16-performance/).
+
+**"No space left on device."**
+
+1. `df -h PATH`: is the disk full?
+2. No? `df -i PATH`: are the inodes full?
+3. No? A quota, or the limit of `inotify` (then the message comes from a tool that watches files).
+4. Full? `sudo du -xh --max-depth=1 /var | sort -h`: where?
+5. `du` finds much less than `df` says? A deleted file is still open: `sudo lsof +L1`. Or files under a mount point.
+
+**"I cannot log in with SSH."**
+
+1. Timeout, refused, or `Permission denied`? The first two are the network.
+2. `ssh -v`: which keys does the client offer?
+3. On the server, over the console: `journalctl -u ssh -n 20`. The server writes the real reason, and the client hides it.
+4. Usual reasons: wrong user name, permissions of `~/.ssh`, an expired account, `AllowGroups`, a full disk.
+
+**"It worked yesterday, and nobody changed anything."**
+
+Something did change. Ask these questions:
+
+1. A restart? `journalctl --list-boots`. Somebody used `start` without `enable`, or `sysctl -w` without a file.
+2. An automatic update? `/var/log/apt/history.log`.
+3. Did something **expire**? A certificate, a password, a license, a token, a lease.
+4. Did something **fill up**? A disk, inodes, a table, a queue.
+5. Did something change **elsewhere**? DNS, a firewall, the other side.
+
+**Certificate errors.** This prints the dates and the name in the certificate of a server:
+
+```bash
+echo | openssl s_client -connect HOST:443 -servername HOST 2>/dev/null | openssl x509 -noout -dates -subject -issuer
+```
+
+`notAfter` is the end. If it is in the past, the certificate has expired. If it looks correct, check the clock of the client with `date`: a wrong clock makes every certificate invalid.
+
+### Faults that come and go
+
+These are the hardest, because you look and everything is fine. Do not wait for luck:
+
+1. **Write down the times** of the last three failures. Every full hour? A cron job. Every 30 days? A certificate or a lease. Only at peak hours? A limit.
+2. **Let the machine watch.** A small loop writes one line per minute, so that you have data from the bad moment:
+
+   ```bash
+   while true; do
+     echo "$(date '+%F %T') $(curl -so /dev/null -m 5 -w '%{http_code} %{time_total}' http://127.0.0.1/) load=$(cut -d' ' -f1 /proc/loadavg)"
+     sleep 60
+   done >> /tmp/watch.log
+   ```
+
+3. **Use the history** that is already there: `sar -q -f /var/log/sysstat/sa23`, the journal, the monitoring.
+4. **One of several servers?** If about every third request fails, one of three machines behind the load balancer is broken. Ask each one directly.
+5. **DNS with several addresses** behaves the same way: `dig +short NAME`, and test each address with `curl --resolve NAME:443:ADDRESS https://NAME/`.
 
 ### Errors and their first suspects
 
@@ -345,11 +460,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *Tell me about a hard fault that you solved.* Strong answer: symptom, wrong ideas and how you ruled them out, cause, proof, prevention.
-2. *A site is slow for some users. Where do you start?* Strong answer: which users, what they share, measurement from their side, then halving the path.
-3. *How do you work when you do not know the system?* Strong answer: outside in, logs, unit files, open ports, comparison with a healthy one, and saying what is unknown.
-4. *When do you ask for help?* Strong answer: early with a summary of facts, a time limit, the impact on users.
-5. *How do you stop a fault from coming back?* Strong answer: cause and not symptom, an alert, a test, automation, and a review without blame.
+1. *Tell me about a hard fault that you solved.* Strong answer: symptom, wrong ideas and how you ruled them out, cause, proof, prevention. ([Define the symptom](#1-define-the-symptom))
+2. *A site is slow for some users. Where do you start?* Strong answer: which users, what they share, measurement from their side, then halving the path. ([Common reports](#paths-for-the-most-common-reports))
+3. *How do you work when you do not know the system?* Strong answer: outside in, logs, unit files, open ports, comparison with a healthy one, and saying what is unknown. ([The first five minutes](#the-first-five-minutes-on-an-unknown-machine))
+4. *When do you ask for help?* Strong answer: early with a summary of facts, a time limit, the impact on users. ([Working while others watch](#working-while-others-watch))
+5. *How do you stop a fault from coming back?* Strong answer: cause and not symptom, an alert, a test, automation, and a review without blame. ([Incident review](#8-a-five-line-incident-review))
 
 ## Cheat sheet
 

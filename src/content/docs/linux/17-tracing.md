@@ -48,20 +48,75 @@ inside the kernel and costs far less, so it suits busy systems.
 
 ## In depth
 
-### strace
+### System calls in plain words
+
+A program is like a guest in a restaurant. The guest may think and talk at the table, but may not enter the kitchen. To get food, the guest calls the waiter: "One soup, please." The waiter comes back with the soup, or with "We have none."
+
+- The guest is the **program**.
+- The kitchen is the hardware: disks, network, memory.
+- The waiter is the **kernel**.
+- An order is a **system call**.
+- "We have none" is an **error code**.
+
+If a guest leaves the restaurant angry and says only "it was bad", you do not know why. But if you had listened to all orders, you would know. **`strace` listens to the orders.**
+
+
+### strace: read your first trace
+
+The smallest useful example is `cat` with one short file. `strace` prints 148 lines, and these are the last ones:
 
 ```console
-$ strace -f -e trace=openat,read lab-app 2>&1 | grep -A2 app.conf
-openat(AT_FDCWD, "/etc/lab-trace/app.conf", O_RDONLY|O_CLOEXEC) = 3
-read(3, "limit=5\n", 8192)              = 8
-read(3, "", 8192)                       = 0
+$ strace cat /etc/hostname
+...
+openat(AT_FDCWD, "/etc/hostname", O_RDONLY|O_CLOEXEC) = 3
+fstat(3, {st_mode=S_IFREG|0644, st_size=4, ...}) = 0
+fstat(1, {st_mode=S_IFIFO|0600, st_size=0, ...}) = 0
+pipe2([4, 5], O_CLOEXEC)                = 0
+fcntl(4, F_SETPIPE_SZ, 1048576)         = 1048576
+fcntl(1, F_SETPIPE_SZ, 1048576)         = 1048576
+fadvise64(3, 0, 0, POSIX_FADV_SEQUENTIAL) = 0
+splice(3, NULL, 5, NULL, 1048576, 0)    = 4
+splice(4, NULL, 1, NULL, 4, 0)          = 4
+splice(3, NULL, 5, NULL, 1048576, 0)    = 0
+close(3)                                = 0
+sigaltstack({ss_sp=NULL, ss_flags=SS_DISABLE, ss_size=8192}, NULL) = 0
+munmap(0x7d5876e40000, 12288)           = 0
+exit_group(0)                           = ?
++++ exited with 0 +++
 ```
 
-The program opened its configuration and got descriptor 3. It read 8 bytes, and then 0
-bytes, which means the end of the file.
+Each line has the form `name(arguments) = result`. The line numbers below count from the first line that you see here:
 
-Each line shows the call, its arguments and the result. A result of `-1` comes with
-an error name.
+| Line | In words |
+| --- | --- |
+| 1 `openat(..., "/etc/hostname", O_RDONLY...) = 3` | "Open this file, only for reading." Answer: "It is number 3." From now on, the program says 3 and not the name. `AT_FDCWD` means: relative paths start in the current directory |
+| 2 `fstat(3, ...)` | "What is number 3?" A normal file (`S_IFREG`) with mode 0644 and 4 bytes |
+| 3 `fstat(1, ...)` | "What is my output?" A pipe (`S_IFIFO`), because we sent the output to another program |
+| 4 `pipe2([4, 5])` | "Give me a pipe." It gets the numbers 4 and 5 |
+| 5, 6 `fcntl(... F_SETPIPE_SZ ...)` | "Make the pipes larger, 1 MB" |
+| 7 `fadvise64` | "I will read this file from start to end", so that the kernel can read ahead |
+| 8 `splice(3, NULL, 5, ...) = 4` | "Move data from 3 to 5." 4 bytes were moved: `lab` and the line end |
+| 9 `splice(4, NULL, 1, ...) = 4` | From the pipe to the output. Now you see `lab` |
+| 10 `splice(3, ...) = 0` | Once more. **0 means: the end of the file** |
+| 11 `close(3)` | "I do not need number 3 any more." |
+| 12, 13 `sigaltstack`, `munmap` | Give back memory |
+| 14 `exit_group(0)` | End with exit code 0 |
+
+Other programs, and older versions of `cat`, use `read(3, "lab\n", 131072) = 4` and `write(1, "lab\n", 4) = 4` for lines 8 and 9. This is the form that you will see most often: number, data, and the amount.
+
+**The first 130 lines are always similar.** Each program loads its libraries (`libc.so.6`) and prepares its memory. You can skip that part. The interesting part begins with the first file name that you know.
+
+A result of `-1` comes with an error name:
+
+```console
+$ strace -Z ls /nope
+...
+ioctl(1, TCGETS2, 0x7ffcb89176d0)       = -1 ENOTTY (Inappropriate ioctl for device)
+statx(AT_FDCWD, "/nope", AT_STATX_SYNC_AS_STAT, STATX_ALL, 0x7ffcb8916ea0) = -1 ENOENT (No such file or directory)
+statx(AT_FDCWD, "/nope", AT_STATX_SYNC_AS_STAT|AT_SYMLINK_NOFOLLOW, STATX_ALL, 0x7ffcb8916df0) = -1 ENOENT (No such file or directory)
+ls: cannot access '/nope': No such file or directory
++++ exited with 2 +++
+```
 
 | Option | Effect |
 | --- | --- |
@@ -73,11 +128,32 @@ an error name.
 | `-T`, `-tt` | Time spent in each call, and the time of day |
 | `-c` | A summary of counts and times |
 | `-o FILE` | Write to a file |
-| `-s 200` | Show longer strings |
+| `-s 200` | Show longer strings. Without it, strace cuts after 32 characters |
 
 Many failed calls are normal. A program tries several places for a library or a
 configuration file, and `ENOENT` is the answer for all but one. Look at the **last**
 failures before the program gives up.
+
+**The calls that you will meet:**
+
+| Call | In words |
+| --- | --- |
+| `execve` | Start this program |
+| `openat` | Open this file. The result is a number, the file descriptor |
+| `read`, `write`, `close` | Use the number |
+| `fstat`, `newfstatat`, `statx` | What is this file? Size, owner, mode |
+| `mmap`, `brk` | Give me memory, or show me a file as memory |
+| `clone`, `fork`, `wait4` | Create a child, wait for it |
+| `socket`, `connect` | Open a network connection |
+| `bind`, `listen`, `accept4` | Be a server |
+| `sendto`, `recvfrom` | Send and receive |
+| `poll`, `epoll_wait`, `select` | Wait until one of these files has something for me |
+| `futex` | Wait for a lock |
+| `exit_group` | The end |
+
+`man 2 openat` explains each of them. Section 2 of the manual is for system calls.
+
+**Which errors mean what:**
 
 | Error | Meaning | First idea |
 | --- | --- | --- |
@@ -89,12 +165,62 @@ failures before the program gives up.
 | `EADDRINUSE` | Address in use | Another process has the port |
 | `ECONNREFUSED` | Connection refused | Nothing listens there |
 | `ETIMEDOUT` | No answer | Firewall or routing |
+| `EPIPE` | Nobody reads any more | The other end of the pipe has closed |
+| `EINTR` | Interrupted by a signal | Normal, the program tries again |
 | `EAGAIN` | Try again | Normal for non-blocking I/O, or a limit for `fork` |
 
 Attaching to another process needs root, or the same user and permission from Yama
 (`kernel.yama.ptrace_scope`, 1 on Ubuntu: only your own children).
 
+:::caution
+strace stops the program two times for each call. A busy database can become 10 to 100 times slower. On production, use it for a few seconds, with a filter such as `-e trace=connect`, or use bpftrace.
+:::
+
+### strace: where is the time?
+
+```console
+$ strace -tt -T -e trace=openat,read,write cat /etc/hostname
+...
+03:10:00.830953 read(3, "# Common strings shared across a"..., 4113) = 4113 <0.000441>
+03:10:00.833844 read(3, "", 32)         = 0 <0.000336>
+03:10:00.860446 openat(AT_FDCWD, "/usr/share/coreutils/locales/cat/en-US.ftl", O_RDONLY|O_CLOEXEC) = -1 ENOENT (No such file or directory) <0.000551>
+03:10:00.909750 openat(AT_FDCWD, "/etc/hostname", O_RDONLY|O_CLOEXEC) = 3 <0.000755>
+lab
+03:10:00.949020 +++ exited with 0 +++
+```
+
+`-tt` prints the time of day at the start of each line, and `-T` the duration in `<...>` at the end, in seconds. A line with `<5.002>` is where your program waited five seconds.
+
+`-c` counts instead:
+
+```console
+$ strace -c ls /etc > /dev/null
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ------------------
+ 21.55    0.022808         712        32           mmap
+ 13.49    0.014281        7140         2           munmap
+  9.52    0.010081       10081         1           execve
+  8.00    0.008471         705        12         1 openat
+  6.88    0.007279         454        16           read
+  6.62    0.007004         778         9           mprotect
+  6.32    0.006689         608        11           close
+...
+```
+
+| Column | Meaning |
+| --- | --- |
+| `% time` | The share of the time **in the kernel**, not of the whole time |
+| `seconds` | The same in seconds |
+| `usecs/call` | Average for one call, in microseconds |
+| `calls` | How many |
+| `errors` | How many of them failed |
+| `syscall` | Which one |
+
+100 000 `read` calls with 1 byte each are a typical finding: the program reads without a buffer.
+
 ### A process that hangs
+
+It uses no CPU, prints nothing, and does not end. It waits for something. For what?
 
 ```bash
 sudo strace -f -p PID           # which call does it sit in?
@@ -102,27 +228,154 @@ sudo ls -l /proc/PID/fd         # what is descriptor 7?
 sudo cat /proc/PID/stack        # where in the kernel, for state D
 ```
 
-`read(7, ` without a result, where descriptor 7 is a socket, means that it waits for
-another program. `futex(...)` means that it waits for a lock inside itself.
+| strace shows only | It waits for | Next step |
+| --- | --- | --- |
+| `read(7, ` | Data from descriptor 7 | `ls -l /proc/PID/fd/7`: a file, a pipe, or a socket? |
+| `read(0, ` | **Your keyboard** | It asks a question that you do not see. Common in scripts: add `-y` or `< /dev/null` |
+| `connect(5, {... sin_port=htons(5432) ...` | An answer of a server | Firewall, routing |
+| `futex(` | A lock inside the program | A deadlock. This is for the developers |
+| `wait4(` | Its child | Look at the child: `pstree -p PID` |
+| `epoll_wait(`, `poll(` | The next request | Often **no fault at all**: a server without work |
+| `flock(`, `fcntl(... F_SETLKW` | A lock on a file | `lslocks` shows who has it |
+| Nothing, not even when it starts | State D, in the kernel | `/proc/PID/stack`, `dmesg` |
 
-### bpftrace
+An example with `sleep`:
 
-```bash
-# Which programs open files, for 5 seconds
-sudo bpftrace -e 'tracepoint:syscalls:sys_enter_openat { @[comm] = count(); }
-  interval:s:5 { exit(); }'
-# Every new program, with its parent
-sudo bpftrace -e 'tracepoint:sched:sched_process_exec
-  { printf("%d %s\n", pid, comm); }'
-# Which files are opened
-sudo bpftrace -e 'tracepoint:syscalls:sys_enter_openat
-  { printf("%s %s\n", comm, str(args.filename)); }'
+```console
+$ sudo cat /proc/1669/stack
+[<0>] hrtimer_nanosleep+0x8b/0x110
+[<0>] common_nsleep+0x34/0x70
+[<0>] __x64_sys_clock_nanosleep+0xee/0x190
+[<0>] x64_sys_call+0x2375/0x2390
+[<0>] do_syscall_64+0x105/0x580
+[<0>] entry_SYSCALL_64_after_hwframe+0x76/0x7e
 ```
 
-The pattern is `event /filter/ { action }`. `@[key] = count()` counts by key and prints
-the result at the end. `sudo bpftrace -l 'tracepoint:syscalls:*open*'` lists events.
+Read a stack from top to bottom: the first line is where it is now, and the lines below say how it got there. You do not need to know these functions. Words such as `nfs`, `ext4`, `tcp` or `nanosleep` in them are the hint: here it just sleeps.
+
+If it is a socket, `sudo ss -tnp | grep pid=PID` shows the other side.
+
+### `/proc/PID`: everything about one process
+
+Each process has a directory with its data. Most tools only read it and print it nicely. So it also helps you in a small container without tools:
+
+| File | Contains |
+| --- | --- |
+| `cmdline` | The complete command, with zero bytes between the words: `tr '\0' ' ' < cmdline` |
+| `environ` | Its environment at the start, the same way |
+| `cwd`, `exe`, `root` | Links to its directory, its program, and its `/` |
+| `fd/` | Its open files, one link each |
+| `fdinfo/3` | The position in the file. Look two times: does it move? |
+| `status` | State, users, memory, threads, signals |
+| `limits` | Its limits |
+| `maps` | Its memory areas and libraries. `(deleted)` after a library means: updated, but not yet restarted |
+| `mounts`, `ns/`, `cgroup` | What it sees, and to which group it belongs |
+| `io` | Bytes that it has read and written |
+| `stack`, `wchan`, `syscall` | Where it waits in the kernel |
+| `oom_score` | How likely it is to be killed first |
+
+`lsof` shows the open files with more detail:
+
+```console
+$ lsof -p 1669
+COMMAND  PID    USER  FD   TYPE DEVICE SIZE/OFF   NODE NAME
+sleep   1669 student cwd    DIR  253,1     4096 250881 /home/student
+sleep   1669 student rtd    DIR  253,1     4096      2 /
+sleep   1669 student txt    REG  253,1 11807104   4421 /usr/lib/cargo/bin/coreutils/sleep
+sleep   1669 student mem    REG  253,1  2190608   5422 /usr/lib/x86_64-linux-gnu/libc.so.6
+sleep   1669 student   0r   CHR    1,3      0t0      5 /dev/null
+sleep   1669 student   1w  FIFO   0,16      0t0  16652 pipe
+sleep   1669 student   2w  FIFO   0,16      0t0  16653 pipe
+```
+
+| Column | Meaning |
+| --- | --- |
+| `COMMAND`, `PID`, `USER` | The process |
+| `FD` | `cwd` current directory, `rtd` root directory, `txt` program code, `mem` library, or a number with `r` (read), `w` (write), `u` (both) |
+| `TYPE` | `REG` file, `DIR` directory, `CHR` character device, `FIFO` pipe, `IPv4`, `unix` |
+| `DEVICE` | Numbers of the disk |
+| `SIZE/OFF` | Size, or position in the file |
+| `NODE` | Inode, or the protocol for a socket |
+| `NAME` | The file, or the two ends of the connection |
+
+`sudo lsof FILE` asks the other way round: who has this file open? `sudo lsof -i :443` does the same for a port, and `sudo lsof +L1` finds deleted files that are still open.
+
+### bpftrace: watch the whole system
+
+`strace` watches one program and slows it down. **eBPF** is another way: you give the kernel a tiny program, and it runs at a certain event, for all processes. Before it starts, the kernel checks that it is safe: it cannot crash, and it ends. This is why it can be used on a busy server. `bpftrace` is a short language for it.
+
+Every program has the form **`event /filter/ { action }`**. Which programs open files, and how often?
+
+```console
+$ sudo bpftrace -e 'tracepoint:syscalls:sys_enter_openat { @[comm] = count(); } interval:s:4 { exit(); }'
+Attached 2 probes
+@[bpftrace]: 1
+@[bash]: 6
+@[cat]: 36
+@[ls]: 37
+@[sleep]: 44
+```
+
+| Part | Meaning |
+| --- | --- |
+| `tracepoint:syscalls:sys_enter_openat` | The event: any process calls `openat` |
+| `@[comm]` | A table. The key is `comm`, the name of the program |
+| `count()` | Add one |
+| `interval:s:4 { exit(); }` | After 4 seconds, stop |
+| The result | bpftrace prints all tables at the end, with the largest number last |
+
+Every new program. This finds a cron job or a script that starts something for a fraction of a second, too short for `top`:
+
+```console
+$ sudo bpftrace -e 'tracepoint:sched:sched_process_exec { printf("%-6d %-12s %s\n", pid, comm, str(args.filename)); } interval:s:2 { exit(); }'
+Attached 2 probes
+2026   cat          /usr/bin/cat
+2027   ls           /usr/bin/ls
+2028   sleep        /usr/bin/sleep
+2029   cat          /usr/bin/cat
+2030   ls           /usr/bin/ls
+2031   sleep        /usr/bin/sleep
+```
+
+`printf` prints a line: `%d` is a number, `%s` a text, and `\n` a new line. `args.filename` is a value of this event, and `str()` turns an address into text.
+
+How long do reads take? This one measures the time between start and end of each call:
+
+```console
+$ sudo bpftrace -e 'tracepoint:syscalls:sys_enter_read { @s[tid] = nsecs; } tracepoint:syscalls:sys_exit_read /@s[tid]/ { @us = hist((nsecs-@s[tid])/1000); delete(@s, tid); } interval:s:3 { exit(); } END { clear(@s); }'
+Attached 4 probes
+@us:
+[8, 16)                1 |@                                                   |
+[16, 32)               7 |@@@@@@@@                                            |
+[32, 64)              18 |@@@@@@@@@@@@@@@@@@@@@@                              |
+[64, 128)             42 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@|
+[128, 256)            25 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@@                      |
+[256, 512)            24 |@@@@@@@@@@@@@@@@@@@@@@@@@@@@@                       |
+[512, 1K)              2 |@@                                                  |
+[1K, 2K)               3 |@@@                                                 |
+[2K, 4K)               1 |@                                                   |
+[4K, 8K)               0 |                                                    |
+[8K, 16K)              0 |                                                    |
+[16K, 32K)             0 |                                                    |
+[32K, 64K)             1 |@                                                   |
+```
+
+| Part | Meaning |
+| --- | --- |
+| `@s[tid] = nsecs` | At the start, note the time for this thread |
+| `/@s[tid]/` | A filter: only if we have seen the start |
+| `hist(...)` | A histogram. Each line is a range, and each `@` stands for calls |
+| `[64, 128)` | From 64 up to, but not including, 128 microseconds. `K` is 1000 |
+
+A histogram shows what an average hides: most reads need 64 to 512 microseconds, and one needed more than 32 milliseconds. It had to wait for something.
+
+`sudo bpftrace -l 'tracepoint:syscalls:*open*'` lists events. `sudo bpftrace -lv EVENT` shows its `args`. The package `bpfcc-tools` contains finished tools: `sudo execsnoop-bpfcc` (new programs), `opensnoop-bpfcc` (opened files), `tcpconnect-bpfcc` (outgoing connections), `biolatency-bpfcc` (times of the disk).
+
+If a container or a cloud machine refuses with `Operation not permitted`, it lacks the capability `CAP_BPF`.
 
 ### Open file limits
+
+Why are there limits? A program with a bug that opens files and never closes them would use up a table that everybody needs. So each process has a maximum.
 
 | Level | Where | Error when reached |
 | --- | --- | --- |
@@ -131,11 +384,49 @@ the result at the end. `sudo bpftrace -l 'tracepoint:syscalls:*open*'` lists eve
 | A service | `LimitNOFILE=` in the unit | `EMFILE` |
 | The whole system | `fs.file-max` | `ENFILE` |
 
-A process may raise its own soft limit up to the hard limit. `/proc/PID/limits` shows
-the limits that really apply. Settings in `/etc/security/limits.conf` affect login
-sessions only, **not** systemd services.
+The **soft** limit is the one that counts. A process may raise its own soft limit up to the **hard** limit. Only root can raise the hard one.
 
-### sysctl
+`ulimit -a` shows all limits of your shell:
+
+```console
+$ ulimit -a
+real-time non-blocking time  (microseconds, -R) unlimited
+core file size              (blocks, -c) unlimited
+data seg size               (kbytes, -d) unlimited
+scheduling priority                 (-e) 0
+file size                   (blocks, -f) unlimited
+pending signals                     (-i) 8682
+max locked memory           (kbytes, -l) 8192
+max memory size             (kbytes, -m) unlimited
+open files                          (-n) 1024
+pipe size                (512 bytes, -p) 8
+POSIX message queues         (bytes, -q) 819200
+real-time priority                  (-r) 0
+stack size                  (kbytes, -s) 8192
+cpu time                   (seconds, -t) unlimited
+max user processes                  (-u) 8682
+virtual memory              (kbytes, -v) unlimited
+file locks                          (-x) unlimited
+```
+
+| Line | Limits |
+| --- | --- |
+| `core file size` | Size of a core dump, the memory of a crashed program as a file. 0 means none |
+| `data seg size`, `virtual memory` | Memory of one process |
+| `file size` | The largest file that it can write |
+| `max locked memory` | Memory that may not be swapped |
+| **`open files`** | File descriptors, also sockets and pipes |
+| `stack size` | Memory for function calls. Endless recursion ends here |
+| `cpu time` | Seconds of CPU time, then it is killed |
+| **`max user processes`** | Processes and threads **of this user**, not of this shell. When reached: `fork: Resource temporarily unavailable` |
+
+The letter in the brackets is the option: `ulimit -u` shows only that one. In `/proc/PID/limits`, you see the limits that really apply to a running process, with a column for the soft and one for the hard limit.
+
+**Leak or real need?** Count twice with some minutes between: `sudo ls /proc/PID/fd | wc -l`. If the number only grows, the program forgets to close, and a higher limit only delays the problem. If it goes up and down with the traffic, raise the limit.
+
+### sysctl: settings of the kernel
+
+The kernel has more than 1000 settings. Each one is a file below `/proc/sys`, and `sysctl` is a comfortable way to read and write them. A point in the name is a directory: `vm.swappiness` is `/proc/sys/vm/swappiness`.
 
 ```bash
 sysctl vm.swappiness                                         # read
@@ -163,9 +454,45 @@ kernel fit most servers, and old advice from the internet can make things worse.
 
 ### Kernel log and modules
 
-- `sudo dmesg -T` shows kernel messages with readable times. `journalctl -k` shows the same and keeps older boots.
-- `lsmod` lists loaded modules, `modinfo NAME` describes one, and `sudo modprobe NAME` loads one with its dependencies.
-- `/etc/modules-load.d/*.conf` loads modules at boot. `/etc/modprobe.d/*.conf` sets options and blocks modules.
+`sudo dmesg -T` shows kernel messages with readable times. `journalctl -k` shows the same and keeps older boots. Search it for the words `error`, `fail`, `I/O`, `segfault`, `oom` and `link`.
+
+A message such as this one is written when a program crashes:
+
+```text
+app[4211]: segfault at 0 ip 00005581c0f2a13b sp 00007ffd2e0c1f40 error 4 in app[5581c0f2a000+1000]
+```
+
+`at 0` is the address that it wanted to use (0 is typical for a missing check), `ip` is the place in the code, and `in app[...]` tells you whether it happened in the program itself or in a library. `coredumpctl list` shows stored crashes, and `coredumpctl info` the last one with its stack.
+
+A **module** is a part of the kernel that is loaded when it is needed, mostly drivers:
+
+```console
+$ lsmod
+Module                  Size  Used by
+ppdev                  24576  0
+qrtr                   53248  2
+kvm_amd               262144  0
+ccp                   192512  1 kvm_amd
+```
+
+`Size` is in bytes. `Used by` is the number of users, and then the modules that need it. If it is not 0, you cannot remove the module.
+
+```console
+$ modinfo dm_crypt
+filename:       /lib/modules/7.0.0-48-generic/kernel/drivers/md/dm-crypt.ko.zst
+license:        GPL
+description:    device-mapper target for transparent encryption / decryption
+depends:        
+name:           dm_crypt
+vermagic:       7.0.0-48-generic SMP preempt mod_unload modversions 
+...
+```
+
+`filename` is the file, `depends` the modules that it needs, and `alias` the hardware for which it is loaded by itself. `vermagic` is the kernel for which it was built.
+
+- `sudo modprobe NAME` loads one with its dependencies, and `sudo modprobe -r NAME` removes it.
+- `/etc/modules-load.d/*.conf` loads modules at boot. `/etc/modprobe.d/*.conf` sets options and blocks modules: `blacklist NAME`.
+- `lspci -k` shows for each device which driver it uses.
 
 ### Limits come from three places
 
@@ -358,11 +685,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *A program fails without a useful message. What do you do?* Strong answer: log, exit code, strace with failures only, then the last failed call.
-2. *What happens in a system call?* Strong answer: switch to kernel mode, checks, result or error, and what that costs.
-3. *Compare strace and eBPF tools.* Strong answer: how they work, overhead, safety, when to use each.
-4. *Walk through "too many open files".* Strong answer: which level, `/proc/PID/limits`, a leak or a real need, where to set it.
-5. *How do you decide on a kernel parameter?* Strong answer: symptom, measurement, documentation, one change, measurement, record.
+1. *A program fails without a useful message. What do you do?* Strong answer: log, exit code, strace with failures only, then the last failed call. ([strace](#strace-read-your-first-trace))
+2. *What happens in a system call?* Strong answer: switch to kernel mode, checks, result or error, and what that costs. ([System calls in plain words](#system-calls-in-plain-words))
+3. *Compare strace and eBPF tools.* Strong answer: how they work, overhead, safety, when to use each. ([bpftrace](#bpftrace-watch-the-whole-system))
+4. *Walk through "too many open files".* Strong answer: which level, `/proc/PID/limits`, a leak or a real need, where to set it. ([Open file limits](#open-file-limits))
+5. *How do you decide on a kernel parameter?* Strong answer: symptom, measurement, documentation, one change, measurement, record. ([sysctl](#sysctl-settings-of-the-kernel))
 
 ## Cheat sheet
 
