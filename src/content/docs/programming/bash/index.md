@@ -1,0 +1,179 @@
+---
+title: Bash scripting
+description: The complete Bash course, from the first script to safe automation, the way Bash works inside, and scripts that run on many servers.
+sidebar:
+  label: Overview
+  order: 0
+---
+
+Bash is on nearly every Linux server, in most containers, and in every CI system. It
+is the language that joins all other programs together. You can write your first script
+in five minutes. Writing one that still does the right thing at three in the morning,
+with an empty variable, a full disk and a file name with a space, is a different skill.
+That skill is what this course is about.
+
+```story
+Mira's café, the Blue Cup, has four branches now. In a drawer lies a USB stick with a label: "Scripts. T." It belonged to Tom, who looked after the computers and has moved away.
+On it is `friday.sh`. It has run every Friday for years, and nobody knows what it does. Mira only noticed something strange: on Saturdays, guests at the station always ask for a drink that nobody ever wants.
+Line by line, page by page, you will learn to read it. At the end, you know what Tom did, you have found his mistakes, and you write a better one.
+```
+
+You need no programming experience, only a Linux machine. If you have never used a
+terminal, look at [The terminal](/linux/22-terminal/) first.
+
+## The script that you will understand
+
+Do not try to read it now. Come back after each stage and see how much has become clear.
+
+<details>
+<summary><code>friday.sh</code></summary>
+
+```bash title="friday.sh"
+#!/usr/bin/env bash
+# friday.sh - runs every Friday. Do not ask. It is important. T.
+set -o pipefail
+shopt -s nullglob
+
+src=${1:-/srv/cup/sales}
+out=${2:-/srv/cup/board.txt}
+say() { printf '%(%H:%M)T %s\n' -1 "$*" >&2; }
+
+exec 9> "$out.lock"
+flock -n 9 || { say "already running"; exit 75; }
+tmp=$(mktemp "$out.XXXXXX") || exit 1
+trap 'rm -f "$tmp"' EXIT
+
+declare -A n
+for f in "$src"/*.csv; do
+  while IFS=';' read -r day drink cups _; do
+    [[ $cups =~ ^[0-9]+$ ]] || continue
+    (( n[$drink] += cups ))
+  done < "$f"
+done
+(( ${#n[@]} )) || { say "no sales"; exit 1; }
+
+least=$(for d in "${!n[@]}"; do printf '%d\t%s\n' "${n[$d]}" "$d"; done | sort -n | head -n 1)
+printf 'Saturday special: %s. Half price!\n' "${least#*$'\t'}" > "$tmp"
+
+x=(69 118 101 114 121 32 100 114 105 110 107 32 100 101 115 101 114
+     118 101 115 32 111 110 101 32 103 111 111 100 32 100 97 121 46 32
+     84 46)
+case $(date +%m-%d) in
+  03-14) for c in "${x[@]}"; do printf "\\x$(printf %x "$c")"; done >> "$tmp" ;;
+esac
+
+mv "$tmp" "$out" && say "ok"
+```
+
+</details>
+
+## Your route
+
+Open a stage and look at the questions. When you finish a page, press **Mark this page as done** at its end. Your ticks then appear here. They stay in your own browser and are sent to nobody.
+
+```route
+stage run | First scripts | You need no programming experience. Values, decisions, loops, pipes and functions
+page /programming/bash/01-first-script/ | First script | What is a script, and who reads its first line?
+page /programming/bash/02-variables/ | Variables | What happens if a value is missing?
+page /programming/bash/03-quoting/ | Quoting | How can one little space break everything?
+page /programming/bash/04-input-and-arguments/ | Arguments and input | How do real commands listen to you?
+page /programming/bash/05-decisions/ | Decisions | Why does a question create a file with the name 100?
+page /programming/bash/06-numbers/ | Numbers | Since when is eight too large?
+page /programming/bash/07-loops/ | Loops | How do you wait for something without waiting forever?
+page /programming/bash/08-streams/ | Streams and pipes | Where did the error message go?
+page /programming/bash/09-functions/ | Functions | How do you explain twenty steps with one word?
+```
+
+## How to use these notes
+
+The lessons build on each other. Read them in order. Each one has explanations, a
+worked example, a lab with an automatic check, exercises, a broken script to repair, and
+a quiz. Solutions are hidden until you open them.
+
+**Type the examples, do not copy them.** The file name above an example is a file in the
+directory `~/bash`. Save it there and make it executable with `chmod +x NAME`.
+
+The labs are in the repository. Get them once:
+
+```bash
+sudo apt install -y git
+git clone https://github.com/prasaisushant/learn ~/learn
+cd ~/learn/labs/programming/bash
+```
+
+Everything was run on Ubuntu 26.04 LTS with Bash 5.3. The outputs on the pages are real.
+Where an older Bash or another system behaves differently, the page says so.
+
+## Further topics of this course
+
+### Text, files and data
+
+| Lesson | What you learn |
+| --- | --- |
+| Working with text | Parameter expansion: cut, replace, upper case, substrings |
+| Files and wildcards | Globs, extended patterns, hidden files, find, safe names |
+| Regular expressions | Regular expressions with =~, grep and sed |
+| Arrays | Lists and dictionaries in Bash |
+| Reading data | while read, mapfile, CSV, zero bytes |
+| Text tools in scripts | grep, sed, awk, sort and join inside scripts |
+| JSON and web services | jq, curl, tokens, pages, errors of HTTP |
+| Project: sales report | A complete tool with tests, from an empty file |
+
+### Scripts that others can trust
+
+| Lesson | What you learn |
+| --- | --- |
+| Errors | set -e and its holes, pipefail, own error handling |
+| Cleaning up and signals | trap, signals, temporary files |
+| Options and settings | getopts, long options, configuration files |
+| Safe changes | Atomic files, locks, idempotence, dry runs |
+| Debugging | set -x, PS4, ERR traps, a method for finding faults |
+| Testing | Bats, fake commands, tests in CI |
+| Structure and style | Libraries, shfmt, ShellCheck, a template |
+| Scripts that run alone | cron, systemd timers, environment, logs, alerts |
+| Project: backup tool | Backup, rotation, restore test, monitoring |
+
+### How Bash works inside
+
+| Lesson | What you learn |
+| --- | --- |
+| How Bash reads a line | All expansions in order, eval |
+| Processes and subshells | fork, exec, subshells, environment, job control |
+| File descriptors | exec, own channels, named pipes, coprocesses |
+| Many things at once | Background jobs, wait -n, xargs -P, limits |
+| Speed | Measuring, the cost of processes, faster forms |
+| Security | Injection, secrets, sudo, temporary files, PATH |
+| Other shells and systems | POSIX sh, dash, BusyBox, old Bash, macOS |
+
+### Bash in infrastructure
+
+| Lesson | What you learn |
+| --- | --- |
+| Commands for your team | Completion, prompt, aliases, installing tools |
+| Many servers | ssh in scripts, quoting for the far side, reports |
+| Containers and pipelines | Entrypoints, PID 1, CI scripts |
+| Releases | Deploy, health check, rollback |
+| Project: job queue | A queue that loses nothing, with workers and retries |
+| Project: friday.sh | Read, test and replace an unknown script. When Bash is the wrong tool |
+
+### Interview preparation
+
+| Lesson | What you learn |
+| --- | --- |
+| Interview questions | Questions with short and deep answers |
+| Interview tasks | Practical tasks with solutions |
+| Cheat sheet | The whole course on one page |
+
+## When you have finished
+
+You can read the scripts of other people, find the fault in them, and say why it is one.
+You write scripts that stop when something is wrong, clean up behind themselves, can be
+run twice without damage, and have tests. You know what Bash does between the Enter key
+and the first output. And you know when Bash is the wrong tool.
+
+## Primary sources
+
+- [Bash reference manual](https://www.gnu.org/software/bash/manual/bash.html)
+- [POSIX: Shell command language](https://pubs.opengroup.org/onlinepubs/9799919799/utilities/V3_chap02.html)
+- [ShellCheck wiki](https://www.shellcheck.net/wiki/)
+- [Google shell style guide](https://google.github.io/styleguide/shellguide.html)
