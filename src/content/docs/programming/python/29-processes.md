@@ -194,6 +194,7 @@ open file   no: cannot pickle 'TextIOWrapper' instances
 
 - A function only travels as its **name**. The other process looks for it in its own copy of the module. A lambda has no name that could be found. So a worker function always stands at the top level of a file.
 - Open files, connections and locks do not travel. Open them **inside** the worker.
+- **An object of your own class** also travels only as a name: the name of the module, the name of the class, and the attributes. When it is unpacked, `__init__` is **not** called. So if the class has been renamed or moved in between, unpacking fails, and an attribute that was added later is missing in old objects. Between a program and its workers, this cannot happen. But do not put pickles into files, queues or caches that must survive a new version of your program. Take JSON for that.
 
 **Send the address, not the parcel.** Do not send a picture of 5 megabytes, but its path. The worker reads it itself, writes the result itself, and returns only a short message.
 
@@ -283,7 +284,54 @@ And calculate the memory: number × memory of one worker. Memory usually runs ou
 
 ### If a worker dies
 
-An exception in a worker comes back in the future, as with threads. But a process can also be killed as a whole, for example by the kernel if the memory is full:
+An exception in a worker comes back in the future, as with threads. For this, it has to travel, too. Python packs the arguments that were given to `super().__init__(...)`, and calls your class with them again on the other side. With a class of your own, this can go wrong:
+
+```python title="own_error.py"
+from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
+
+
+class BadError(Exception):
+    def __init__(self, server, code):
+        super().__init__(f"{server} ended with {code}")  # only one argument
+
+
+class GoodError(Exception):
+    def __init__(self, server, code):
+        super().__init__(server, code)  # the same two as above
+        self.server, self.code = server, code
+
+    def __str__(self):
+        return f"{self.server} ended with {self.code}"
+
+
+def work(kind):
+    raise kind("web2", 3)
+
+
+if __name__ == "__main__":
+    for kind in (GoodError, BadError):
+        with ProcessPoolExecutor(1) as pool:
+            try:
+                pool.submit(work, kind).result()
+            except GoodError as error:
+                print("good:", error)
+            except BrokenProcessPool:
+                print("bad: the whole pool is broken, and nobody knows why")
+```
+
+```bash hidden
+python3 own_error.py 2>/dev/null
+```
+
+```text
+good: web2 ended with 3
+bad: the whole pool is broken, and nobody knows why
+```
+
+`BadError` is packed with one text, and unpacking calls `BadError("web2 ended with 3")`: the second argument is missing. This happens in the part of the pool that collects the results, so the pool gives up. **Hand over all arguments of your `__init__` to `super().__init__`, unchanged, and build the text in `__str__`.** You can test it in one line: `pickle.loads(pickle.dumps(GoodError("web2", 3)))`.
+
+A process can also be killed as a whole, for example by the kernel if the memory is full:
 
 ```python title="dead.py"
 import os
@@ -370,10 +418,88 @@ worker is loading the prices
 
 ### When they have to talk after all
 
-The module `multiprocessing` has everything that you know from threads, for processes: `Process`, `Queue`, `Event`, `Lock`. Use them if the workers run all the time, instead of doing one piece after the other. Two things more:
+The module `multiprocessing` has everything that you know from threads, for processes: `Process`, `Queue`, `Event`, `Lock`. Use them if the workers run all the time, instead of doing one piece after the other:
 
-- **`shared_memory`** is a piece of memory that several processes see directly, without packing. It is worth it for large tables of numbers, and is mostly used together with NumPy.
+```python title="by_hand.py"
+import multiprocessing
+import os
+import signal
+import sys
+
+
+def work(how, answers):
+    answers.put(f"{how}: started")
+    if how == "exit":
+        sys.exit(3)
+    if how == "error":
+        raise ValueError("bad coffee")
+    if how == "killed":
+        os.kill(os.getpid(), signal.SIGKILL)
+
+
+if __name__ == "__main__":
+    for how in ("good", "exit", "error", "killed"):
+        answers = multiprocessing.SimpleQueue()
+        process = multiprocessing.Process(target=work, args=(how, answers))
+        process.start()
+        text = answers.get()
+        process.join()
+        print(text, "-> exit code", process.exitcode)
+```
+
+```bash hidden
+python3 by_hand.py 2>/dev/null
+```
+
+```text
+good: started -> exit code 0
+exit: started -> exit code 3
+error: started -> exit code 1
+killed: started -> exit code -9
+```
+
+1. `Process(target=..., args=...)`, `start` and `join` are the same as with threads. But an exception does **not** come back. You only learn how it ended.
+2. **`process.exitcode`** says it after `join()`: 0 is good, 1 is an exception, and any other positive number comes from `sys.exit`. A **negative** number is a signal: -9 was killed with `SIGKILL`, -15 ended with `SIGTERM`. `None` means that it is still running.
+3. **First `get()`, then `join()`.** What a process puts into a queue goes through a pipe, and a pipe only holds about 64 KiB. If there is more in it, the process cannot end before somebody has read it. If you wait for its end first, both wait forever.
+
+Three things more:
+
+- **`Value`** is a single number that all processes see: `counter = multiprocessing.Value("i", 0)`, where `"i"` stands for integer. Its lock protects only one reading or one writing. `counter.value += 1` is both, so additions get lost. Write `with counter.get_lock(): counter.value += 1`.
+- **`shared_memory`** is a piece of memory that several processes see directly, without packing. It is worth it for large tables of numbers, and is mostly used together with NumPy. An example comes directly below.
 - **`Manager`** gives a dictionary that all can use. Each access is a journey to another process, so it is slow. In most cases, returning results is better.
+
+```python title="shared.py"
+from concurrent.futures import ProcessPoolExecutor
+from multiprocessing.shared_memory import SharedMemory
+
+
+def fill(name, start, end):
+    """Write into a part of the memory that everybody sees."""
+    block = SharedMemory(name=name)
+    for place in range(start, end):
+        block.buf[place] = place % 7
+    block.close()
+
+
+if __name__ == "__main__":
+    size = 1_000_000
+    block = SharedMemory(create=True, size=size)
+    try:
+        with ProcessPoolExecutor(2) as pool:
+            half = size // 2
+            pool.submit(fill, block.name, 0, half).result()
+            pool.submit(fill, block.name, half, size).result()
+        print("sum:", sum(block.buf[:size]))
+    finally:
+        block.close()
+        block.unlink()
+```
+
+```text
+sum: 2999997
+```
+
+Only the **name** of the block travels to the workers. `block.buf` behaves like a list of bytes. Every process calls `close()` when it no longer needs the block. `unlink()` removes it for all, and is called **exactly once**, by the one who created it, in a `finally`. If you forget it, the memory stays occupied: on Linux, the block is a file under `/dev/shm`.
 
 If you need this often, you are on the way to a system with several programs. Then a real queue is better: in stage 8, you will build one that survives even a power failure.
 
@@ -406,6 +532,8 @@ other processes: set()
 4 interpreters: 1.28 s
 ```
 
+Arguments and results are copied between the interpreters, usually packed with `pickle` as with processes. So large objects cost time here, too.
+
 It is still young: not every library with C code works in it, and a crash takes all of them down. Keep it in mind, and take processes for now.
 
 ```fact
@@ -421,6 +549,8 @@ In 2004, two engineers described how they calculate the index of the internet: s
 2. **What is a piece?** One file. The worker gets the **path**, not the content.
 3. **What comes back?** A small `Counter`, with at most 24 entries.
 4. **Putting together:** counters can be added.
+
+`make_logs` only invents the files. `random.seed(1)` makes the "random" numbers the same in every run. `random.choices` picks `k` values from the hours, and `weights` says how likely each one is: 7 o'clock with weight 9 comes nine times as often as 20 o'clock with weight 1.
 
 ```python title="busiest.py"
 import pathlib
@@ -490,6 +620,8 @@ What do you do if it is **one** huge file? You split it at places where a line e
 
 You need two methods of files: `file.seek(position)` jumps to a byte, and `file.tell()` says where you are. Tip for `split`: jump to the place where a cut would be ideal, and read to the end of the line with `readline()`.
 
+Tip for `count`: the worker function needs three arguments. `pool.map(f, list_a, list_b, list_c)` takes one from each list for every call, and `itertools.repeat(path)` is a list that always gives the same thing. Or use `submit`.
+
 <details>
 <summary>Solution</summary>
 
@@ -552,7 +684,7 @@ def count(path, workers):
 **Apply**
 
 4. Change `cores.py` to 8 processes on your 4 cores. What do you expect? Measure.
-5. Write a program that calculates the SHA-256 of all files of a directory with a process pool. (`hashlib.file_digest`)
+5. Write a program that calculates the SHA-256 of all files of a directory with a process pool. (With a file that was opened with `"rb"`: `hashlib.file_digest(file, "sha256").hexdigest()`)
 6. How many times faster does a task become at most with 8 cores, if 25 percent of it cannot be divided?
 
 **Troubleshoot**
@@ -720,7 +852,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Making something parallel before you have measured.** Often, a better data structure brings a hundred times, and four cores only four.
 - **Sending large objects back and forth.** Packing then costs more than the calculation.
-- **A pool inside a pool.** 8 × 8 processes push each other aside.
+- **A pool inside a pool.** 8 × 8 processes push each other aside. It also happens invisibly: NumPy starts threads of its own for large matrices, one per core. In a process pool, that is processes × cores. Set the environment variables `OMP_NUM_THREADS=1` and `OPENBLAS_NUM_THREADS=1` before NumPy is imported.
 - **Opening a connection before starting,** and using it in the workers.
 
 ## In production

@@ -59,9 +59,9 @@ This is the last-but-two page again, with a longer arm. Three things are new:
 
 1. `beans` is a name from your file `~/.ssh/config`, where address, user and key stand. You need to be able to log in **with a key**, as described on the Linux page about [SSH](/linux/).
 2. `BatchMode=yes` means: never ask. If a password is needed, fail at once instead of waiting for somebody at the keyboard.
-3. `ConnectTimeout=5` limits the time for the connection. `timeout=20` limits everything.
+3. `ConnectTimeout=5` limits the time for the connection. `timeout=20` limits how long **you** wait. It only ends the program `ssh` on your side: the command on the server can go on, and a second try then starts it a second time. If that matters, limit it over there, too: `"timeout 15 df -P /"`.
 
-`df -P /` prints the free space in a fixed form that is meant for programs (`-P`, "portable").
+`df -P /` prints the free space in a fixed form that is meant for programs (`-P`, "portable"). From left to right: the disk, its size in blocks of 1 KiB, how many of them are used, how many you can still use, the used share in percent, and the directory where the disk is attached. Do not be surprised if used and available together are less than the size: the system keeps a part for itself, and on a rented machine like this one, a large part may be blocked. The percentage counts only the blocks that you could have: used, divided by used plus available.
 
 ```scene
 title One question, many places
@@ -100,8 +100,8 @@ After this page you can:
 ## Prerequisites
 
 - [Running other programs](/programming/python/23-other-programs/), [HTTP and APIs](/programming/python/25-http-and-apis/)
-- [Overview of the cloud](/cloud/) and [Kubernetes](/kubernetes/): what a server, a volume, a pod and a deployment are
-- For the AWS part: `pip install boto3 'moto[server]'`. For Kubernetes: `pip install kubernetes`
+- The words of the cloud and of Kubernetes are explained in one sentence each, where they are first needed. More is in the overviews of the [cloud](/cloud/) and of [Kubernetes](/kubernetes/)
+- For the AWS part: `pip install boto3 'moto[server]' pytest`. For Kubernetes: `pip install kubernetes`, and Docker for a small cluster to practise with
 
 ## Mental model
 
@@ -177,7 +177,42 @@ Do not switch off the check of the host key with `StrictHostKeyChecking=no`. It 
 
 If you want to change many servers, look at **Ansible** first. It is written in Python, it works exactly like this, over SSH, and it has solved the hard parts: repeat without harm, only change what is different, show before. In stage 8, you will build a small one yourself, to understand it. As libraries for SSH in Python, there are `paramiko`, `fabric` and `asyncssh`. For most cases, the program `ssh` is enough, and it knows your `~/.ssh/config`.
 
+**When is `paramiko` worth it?** When you want to run several commands over **one** connection, copy files over the same connection (`ssh.open_sftp()`), or work on a machine without the program `ssh`. You also get Python exceptions instead of an exit code 255:
+
+```python title="one_connection.py" norun
+import paramiko
+
+with paramiko.SSHClient() as ssh:
+    ssh.load_system_host_keys()
+    ssh.connect("beans.example.com", username="mira", key_filename="/home/mira/.ssh/id_ed25519", timeout=5)
+    for command in ("df -P / | tail -1", "ls /no-such-directory"):
+        _, out, err = ssh.exec_command(command, timeout=20)
+        text, trouble = out.read().decode(), err.read().decode()
+        print(out.channel.recv_exit_status(), text.strip() or trouble.strip())
+```
+
+```text title="Example run"
+0 /dev/vda         264212084 19289824  52938236      27% /
+2 ls: cannot access '/no-such-directory': No such file or directory
+```
+
+1. `load_system_host_keys()` reads your `~/.ssh/known_hosts`. A server that is not in it is refused. Many examples on the internet add `set_missing_host_key_policy(paramiko.AutoAddPolicy())`. That is the same mistake as `StrictHostKeyChecking=no`.
+2. `connect` does not read `~/.ssh/config`, so you must give the real address, the user and the key.
+3. `exec_command` gives back three streams: input, output, errors. **It raises nothing if the command fails.** First read the output, then ask for the exit code with `out.channel.recv_exit_status()`. The other way round, a command with a lot of output can wait for you while you wait for it.
+
 ### AWS with boto3
+
+First the words. You will meet them in every program for this cloud:
+
+```cards
+server | instance | A rented server. The service for it is called EC2, so the client is `ec2`. A reservation is the group in which instances were ordered together
+disk | volume | A rented disk that is attached to an instance
+clock | snapshot | A copy of a volume at one moment, the usual backup
+folder | bucket | A named container for files in the service S3. A file in it is an object, and its name is the key
+house | region | A place with data centres, such as `eu-central-1` in Frankfurt. Most things exist in exactly one region
+parcel | tag | A label that you stick on a thing yourself, a name and a value, such as `env` and `test`
+passport | role | An identity that a program can take on for some hours. The service STS gives out its keys
+```
 
 boto3 is the SDK of AWS. For practising, you need neither an account nor money: **moto** plays AWS on your computer. Start it in a second terminal, and fill it with `seed.py` from the lab directory:
 
@@ -250,10 +285,90 @@ the API said no: 404
 ```
 
 - `AccessDenied` and `UnauthorizedOperation`: a right is missing. `Throttling`: too fast.
-- boto3 repeats by itself in many cases. With `Config(retries={"mode": "standard", "max_attempts": 5})` as the argument `config`, you decide how.
-- **`list_objects_v2` gives 1,000 at most.** Here, a paginator would also be right. I cheated, since I know that there are three.
+- boto3 repeats by itself in many cases, with growing pauses. If an error says `reached max retries: 2`, it has already tried three times in all. You decide how often:
 
-Many things take a while. `ec2.get_waiter("instance_running").wait(InstanceIds=[...])` asks again and again until it is true, or until a limit is reached.
+  ```python norun
+  from botocore.config import Config
+
+  ec2 = boto3.client("ec2", config=Config(retries={"mode": "standard", "max_attempts": 5}))
+  ```
+
+  The mode `"adaptive"` also slows your program down when the API says "too fast".
+- **The limits belong to the account and the region, not to your program.** A script that asks without a pause can slow down the tools of all the other teams.
+- **`list_objects_v2` gives 1,000 at most.** The field `IsTruncated` in the answer is then `True`, which means: there is more. Here, a paginator would also be right. I cheated, since I know that there are three.
+
+### Waiting until something is ready
+
+Many things take a while. A **waiter** asks again and again until it is true. And if it never becomes true? `web1` is stopped, and nobody starts it:
+
+```python title="waiting.py"
+import boto3
+from botocore.exceptions import WaiterError
+
+ec2 = boto3.client("ec2")
+answer = ec2.describe_instances(Filters=[{"Name": "tag:Name", "Values": ["web1"]}])
+web1 = answer["Reservations"][0]["Instances"][0]["InstanceId"]
+
+waiter = ec2.get_waiter("instance_running")
+try:
+    waiter.wait(InstanceIds=[web1], WaiterConfig={"Delay": 1, "MaxAttempts": 3})
+except WaiterError as error:
+    print("gave up:", error)
+```
+
+```bash hidden
+export AWS_ENDPOINT_URL=http://127.0.0.1:5000 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=eu-central-1; python3 waiting.py
+```
+
+```text title="Example run"
+gave up: Waiter InstanceRunning failed: Max attempts exceeded
+```
+
+1. `Delay` is the pause in seconds, `MaxAttempts` the number of questions. Without `WaiterConfig`, this waiter asks 40 times with 15 seconds in between, so it gives up after 10 minutes.
+2. A `WaiterError` comes at this limit, and also at once if the thing reaches a state from which there is no way back, such as an instance that is being deleted.
+3. **"Running" means that the machine is switched on.** It does not mean that your program on it answers. For that, ask the program itself, as on the page [HTTP and APIs](/programming/python/25-http-and-apis/).
+
+### Make sure that something exists
+
+Creating a thing twice is an error, or gives you two of them. A program that may run again and again needs the pattern **look, create, compare, change**. Here with a queue in the service SQS:
+
+```python title="ensure_queue.py"
+import boto3
+
+
+def ensure_queue(sqs, name, seconds):
+    """Make sure that the queue exists with this limit. Return what was done."""
+    wanted = {"VisibilityTimeout": str(seconds)}
+    try:
+        url = sqs.get_queue_url(QueueName=name)["QueueUrl"]
+    except sqs.exceptions.QueueDoesNotExist:
+        sqs.create_queue(QueueName=name, Attributes=wanted)
+        return "created"
+    is_now = sqs.get_queue_attributes(QueueUrl=url, AttributeNames=list(wanted))["Attributes"]
+    if is_now == wanted:
+        return "unchanged"
+    sqs.set_queue_attributes(QueueUrl=url, Attributes=wanted)
+    return "changed"
+
+
+sqs = boto3.client("sqs")
+for seconds in (30, 30, 60):
+    print(seconds, ensure_queue(sqs, "orders", seconds))
+```
+
+```bash hidden
+export AWS_ENDPOINT_URL=http://127.0.0.1:5000 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=eu-central-1; python3 ensure_queue.py
+```
+
+```text title="Example run"
+30 created
+30 unchanged
+60 changed
+```
+
+- Many errors have a class of their own under `client.exceptions`. Catch **only** "does not exist". If you caught every `ClientError`, a missing right would look like a missing queue.
+- "unchanged" is the most important word here. It shows that a second run does no harm. Ansible and Terraform report in the same way.
+- Where creating twice would cost money, such as with servers, EC2 takes a `ClientToken`: a text that you choose. If the same request comes twice with the same token, only one server is made. So the token must be the same after a restart of your program: build it from the number of the job, do not roll dice for it.
 
 ### Where do the credentials come from?
 
@@ -268,7 +383,133 @@ The last one is the goal: the provider knows this machine, and gives it a key th
 
 `boto3.client("sts").get_caller_identity()["Account"]` tells you **who you are at the moment**. A tool that changes something should print this first, and compare it with the expected account.
 
+### Many accounts, one program
+
+Large companies have an account for each team. Your report must look into all of them. It does not need a key for each one. In every account, there is a **role** with the right to read, and your program takes on this role for a short time:
+
+```scene
+title Taking on a role
+p laptop 0,0.6 "Your program" "account 111"
+s key 50,0 "STS" "gives out keys"
+r passport 50,1.2 "backup-report" "role in account 222"
+c cloud 100,0.6 "EC2" "account 222"
+step Your program asks STS: "May I be backup-report in account 222?" | p>s "assume_role" blue | hi p,s
+step STS reads the trust policy of the role. It says who may take it on. | s>r "who may?" orange | hi r
+step Your program gets keys that are valid for one hour. | s>p "3 keys" green | hi p
+step With these keys, it may do what the permission policy of the role says. No more. | p>c "describe" green | hi c
+```
+
+```python title="other_account.py"
+import boto3
+
+sts = boto3.client("sts")
+answer = sts.assume_role(
+    RoleArn="arn:aws:iam::222222222222:role/backup-report",
+    RoleSessionName="backup-report-lena",
+)
+keys = answer["Credentials"]
+ec2 = boto3.client(
+    "ec2",
+    aws_access_key_id=keys["AccessKeyId"],
+    aws_secret_access_key=keys["SecretAccessKey"],
+    aws_session_token=keys["SessionToken"],
+)
+print("valid until", keys["Expiration"])
+```
+
+```bash hidden
+export AWS_ENDPOINT_URL=http://127.0.0.1:5000 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=eu-central-1; python3 other_account.py
+```
+
+```text title="Example run"
+valid until 2026-12-24 14:37:19.352753+00:00
+```
+
+1. `RoleArn` is the full name of the role, with the number of the account in it. `RoleSessionName` is free text that appears in the log of the other account, so that they can see who it was.
+2. A role has two lists of rules. The **trust policy** says *who may take it on*. The **permission policy** says *what it may do*. If `assume_role` fails, look at the first one. If a later call fails, look at the second one.
+3. **These keys end, usually after one hour,** and this client cannot renew them. A long job then stops with `ExpiredToken`. The role of a machine is different: boto3 renews that one by itself. The same is true if you do not call `assume_role` yourself, but write it into `~/.aws/config`:
+
+   ```ini title="~/.aws/config"
+   [profile team-222]
+   role_arn = arn:aws:iam::222222222222:role/backup-report
+   credential_source = Ec2InstanceMetadata
+   region = eu-central-1
+   ```
+
+   Then `boto3.Session(profile_name="team-222").client("ec2")` takes on the role, and renews it. On your laptop, write `source_profile = NAME` with the name of another profile instead of `credential_source`.
+
+**And if the other account belongs to a customer?** Then there is a trap with the name *confused deputy*. Your service works for customers A and B. A tells you the role of B as "my role", and your service, which B trusts, reads B's data and shows them to A. The cure: you give each customer an **external ID** of their own, a random text. The customer writes it into the trust policy, and you send it with `ExternalId=...`. For A, you always send the ID of A, and the role of B refuses it.
+
+### Let others upload without a key
+
+The branches want to upload photos of their menus. Should all these files go through your service? No. You can sign one single request in advance, and give it away as a link:
+
+```python title="upload_link.py"
+import boto3
+
+s3 = boto3.client("s3")
+link = s3.generate_presigned_url(
+    "put_object",
+    Params={"Bucket": "cup-backups", "Key": "uploads/harbour-menu.pdf"},
+    ExpiresIn=300,
+)
+address, _, signature = link.partition("?")
+print(address)
+for part in signature.split("&"):
+    print("   ", part.partition("=")[0])
+```
+
+```bash hidden
+export AWS_ENDPOINT_URL=http://127.0.0.1:5000 AWS_ACCESS_KEY_ID=test AWS_SECRET_ACCESS_KEY=test AWS_DEFAULT_REGION=eu-central-1; python3 upload_link.py
+```
+
+```text title="Example run"
+http://127.0.0.1:5000/cup-backups/uploads/harbour-menu.pdf
+    X-Amz-Algorithm
+    X-Amz-Credential
+    X-Amz-Date
+    X-Amz-Expires
+    X-Amz-SignedHeaders
+    X-Amz-Signature
+```
+
+Whoever has this **presigned URL** may do exactly this: one action (`put_object`), one key, for 300 seconds. The file goes directly to S3, with a normal HTTP `PUT`. Your service has nothing to carry.
+
+- **The server chooses the key,** never the client. Otherwise somebody overwrites the files of others.
+- **A short time.** The link is a secret, as long as it is valid.
+- A `PUT` link does not limit the size. `s3.generate_presigned_post(...)` with a condition such as `["content-length-range", 1, 5_000_000]` does.
+- **How do you learn that the file is there?** Not from the client. S3 can send an event, or you ask with `s3.head_object(Bucket=..., Key=...)`. Then check the content before anybody else can see it.
+
 ### Kubernetes
+
+The words first, here too:
+
+```cards
+box | pod | The smallest thing that runs: one container, or a few that belong together
+gear | deployment | The order "always keep three pods of this program running". The number is called replicas
+server | node | A machine of the cluster, on which pods run
+folder | namespace | A department of the cluster, with its own names and rights. Our things are in the namespace `shop`
+passport | service account | The identity of a program in the cluster. Each pod has one
+```
+
+**A cluster to practise with.** With Docker and the program [kind](https://kind.sigs.k8s.io/) ("Kubernetes in Docker"), you get one on your own computer, in about a minute. You also need `kubectl`. In the lab directory:
+
+```bash norun
+kind create cluster --name cafe
+kubectl apply -f shop.yaml
+kubectl -n shop get pods
+```
+
+`shop.yaml` makes the namespace `shop` with three deployments. `web` is healthy. The two pods of `orders` refuse to stand on the same node, and there is only one, so the second one waits. The image of `mail` does not exist. When you are done, `kind delete cluster --name cafe` removes everything.
+
+For one example below, you also need a user without any rights. These commands take the service account `report` from `shop.yaml`, and store it in your `~/.kube/config` as a **context**, which is a cluster together with a user:
+
+```bash norun
+kubectl config set-credentials report --token="$(kubectl -n shop create token report)"
+kubectl config set-context report --cluster=kind-cafe --user=report
+```
+
+You cannot run Docker at the moment? Then only read this part. Nothing later in the course depends on it, and the lab does not need a cluster.
 
 ```python title="deployments.py"
 from kubernetes import client, config
@@ -290,11 +531,42 @@ orders  1/2  NOT READY  limits: None
 web     3/3  ok         limits: {'memory': '256Mi'}
 ```
 
-1. `load_kube_config()` reads your `~/.kube/config`, as `kubectl` does. **Inside** a pod, it is `load_incluster_config()`, which uses the service account of the pod.
+1. `load_kube_config()` reads your `~/.kube/config`, as `kubectl` does. **Inside** a pod, it is `load_incluster_config()`, which uses the service account of the pod. Kubernetes puts everything for this into each pod: the address of the API into the variables `KUBERNETES_SERVICE_HOST` and `KUBERNETES_SERVICE_PORT`, and the token and the certificate into files under `/var/run/secrets/kubernetes.io/serviceaccount`.
 2. Each group of the API has its own class: `CoreV1Api` for pods, services, nodes and secrets, `AppsV1Api` for deployments and others, `BatchV1Api` for jobs.
 3. The fields are called as in YAML, only in small letters with underscores: `readyReplicas` becomes `ready_replicas`.
 4. **What does not exist is `None`, not 0.** That is why there is an `or 0`. A deployment without a ready pod has no field `readyReplicas` at all. This trap costs everybody an hour once.
 5. `spec` is what somebody **wants**, `status` is what **is**. All of Kubernetes is the comparison of these two.
+
+**Let the server search, and read all pages.** Thousands of pods in one answer are a burden for both sides:
+
+```python title="pods.py"
+from kubernetes import client, config
+
+config.load_kube_config()
+core = client.CoreV1Api()
+
+waiting = core.list_namespaced_pod("shop", field_selector="status.phase=Pending")
+print("waiting:", len(waiting.items))
+print("web:", len(core.list_namespaced_pod("shop", label_selector="app=web").items))
+
+token = None
+while True:
+    answer = core.list_namespaced_pod("shop", limit=4, _continue=token)
+    print("a page with", len(answer.items))
+    token = answer.metadata._continue
+    if not token:
+        break
+```
+
+```text title="Example run"
+waiting: 2
+web: 3
+a page with 4
+a page with 2
+```
+
+- `field_selector` filters by a field of the object, `label_selector` by its labels. The server sends only what fits.
+- With `limit`, you get the first page only. The answer contains a token in `metadata._continue`, and you hand it in with the next question. An empty token means: that was the last page. For real work, 500 is a good limit.
 
 Changing something, with a dry run on the server:
 
@@ -342,7 +614,13 @@ for event in watch.Watch().stream(apps.list_namespaced_deployment, "shop", timeo
     print(event["type"], event["object"].metadata.name)
 ```
 
-A program that watches and always brings `status` closer to `spec` is a **controller**, and with its own kinds of objects, an *operator*. For Python, there is the framework `kopf`. Most of them are written in Go, for which the libraries are more complete.
+A program that watches and always brings `status` closer to `spec` is a **controller**, and with its own kinds of objects, an *operator*. All good ones are built in the same way:
+
+1. **An event is only a hint.** The controller does not act on what the event says. It only writes the name, `shop/web`, into a queue. Ten events for the same object become one entry.
+2. For each name in the queue, it reads what is wanted **now** and what is there **now**, and removes the difference. This step is called *reconcile*. If it fails, the name goes back into the queue, with a growing pause.
+3. From time to time, it goes through **all** objects, since an event can get lost.
+4. If it has created something outside of the cluster, such as a DNS name, it must notice when the object is deleted. For this, it writes a **finalizer** into the object: a note that says "do not remove this before I have cleaned up".
+ For Python, there is the framework `kopf`. Most of them are written in Go, for which the libraries are more complete.
 
 ### The rules for programs with great power
 
@@ -464,6 +742,71 @@ The word is Greek, and "cybernetics" and "governor" come from the same root. Ins
 4. **The second run** was made in a region without servers, `us-west-2`. "0 without backup" would have been formally right, and dangerously wrong.
 5. **What is still missing?** The other regions and accounts: a loop around it, with a client for each. And a snapshot is only a real backup if somebody has tried to restore it.
 
+**Two words about time in this program.** `timedelta(days=7)` is a **span** of time. A moment minus a moment gives a span, `now - time`, and two spans can be compared. A moment minus a span gives a moment: `now - timedelta(days=7)` is "a week ago". Both moments must have a time zone, or Python refuses, and boto3 always gives you one. Therefore `datetime.now(UTC)`. More is on the page about [modules and packages](/programming/python/11-modules-and-packages/#dates-and-times).
+
+### Testing it, without a cloud
+
+The decision needs no cloud at all. For the reading functions, moto can also play AWS **inside** of the test, without a second terminal:
+
+```python title="test_backup_report.py"
+from datetime import UTC, datetime, timedelta
+
+import boto3
+import pytest
+from moto import mock_aws
+
+from backup_report import read_snapshots, read_volumes, without_backup
+
+
+@pytest.fixture
+def ec2(monkeypatch):
+    """A client of a pretended AWS that is empty and lives only for one test."""
+    monkeypatch.delenv("AWS_ENDPOINT_URL", raising=False)
+    monkeypatch.setenv("AWS_ACCESS_KEY_ID", "test")
+    monkeypatch.setenv("AWS_SECRET_ACCESS_KEY", "test")
+    with mock_aws():
+        yield boto3.client("ec2", region_name="eu-central-1")
+
+
+def test_only_the_server_without_a_fresh_snapshot_is_named(ec2):
+    for name in ("beans", "web2"):
+        ec2.run_instances(
+            ImageId="ami-12c6146b", MinCount=1, MaxCount=1,
+            TagSpecifications=[{"ResourceType": "instance", "Tags": [{"Key": "Name", "Value": name}]}],
+        )
+    volumes = read_volumes(ec2)
+    of_beans = next(volume for volume, name in volumes.items() if name == "beans")
+    ec2.create_snapshot(VolumeId=of_beans)
+
+    now = datetime.now(UTC)
+    assert without_backup(volumes, read_snapshots(ec2), now) == ["web2"]
+    assert without_backup(volumes, read_snapshots(ec2), now + timedelta(days=8)) == ["beans", "web2"]
+```
+
+```bash hidden
+python3 -m pytest -q test_backup_report.py | tail -1
+```
+
+```text title="Example run"
+1 passed in 2.26s
+```
+
+1. Inside of `with mock_aws():`, every boto3 client talks to moto. At the end of the block, the pretended cloud is gone, so each test starts with an empty one.
+2. The false keys are a safety net: if a client is ever created outside of the block, the real AWS refuses it.
+3. The second `assert` does not wait eight days. It only hands in another `now`.
+
+**What such a test cannot find.** Each kind has its blind spot:
+
+| Kind of test | Finds | Does not find |
+| --- | --- | --- |
+| Pure function | Wrong decisions | Everything about the API |
+| `botocore.stub.Stubber`: you prescribe each answer of a client | Wrong names and types of parameters, your reaction to a rare error | Whether the real service answers like that |
+| moto | Mistakes in the order of calls, forgotten pages | Missing rights, limits, delays: moto allows everything, and at once |
+| kind | Mistakes in the work with the Kubernetes API | Everything that a provider adds, such as load balancers and disks |
+| An AWS account only for tests | Rights, quotas, delays | Little, but it is slow and costs money |
+
+In an account for tests, give everything a tag with an end time, and let a cleaner run every night. Otherwise, forgotten servers stay for months.
+
 ## Demo lab
 
 Files are in
@@ -476,7 +819,7 @@ You write `cleanup.py`, which deletes old snapshots, and which must not become t
 3. `run(ec2, now, *, dry_run=True, most=10)` reads all own snapshots with a paginator, and returns the list of IDs.
 4. Without any snapshot at all, and with more than `most` candidates, it raises `TooMuch` and deletes nothing.
 5. With `dry_run=True`, which is the default, it deletes nothing.
-6. If one deletion fails with a `ClientError`, the others are still done. At the end, a `RuntimeError` names the failed IDs.
+6. If one deletion fails with a `ClientError`, the others are still done. At the end, a `RuntimeError` names the failed IDs. The method for deleting is `ec2.delete_snapshot(SnapshotId=...)`. (For disks, it is `ec2.delete_volume(VolumeId=...)`. AWS refuses it with `VolumeInUse` as long as the disk is attached to a server.)
 7. `.venv/bin/python check.py ~/python/cleanup.py`. Expected: `8 of 8 correct`.
 
 <details>
@@ -560,7 +903,7 @@ def run(ec2, now, *, dry_run=True, most=10):
 1. `ssh` itself has failed: name, connection, key. The command was probably never started.
 2. Code, environment, files, role of the machine. The role: short-lived, nothing to steal.
 3. What somebody wants, and what is.
-4. `ask("beans", f"ls -A {shlex.quote(directory)} | wc -l")`. The quoting is for the shell on the other side.
+4. `len(ask("beans", f"ls -A -- {shlex.quote(directory)}").splitlines())`. The quoting is for the shell on the other side, and `--` for a name that begins with a dash. Why not `| wc -l`? Because then only the exit code of `wc` counts: a directory that does not exist would give "0 files" and no error.
 5. ```python norun
    pages = s3.get_paginator("list_objects_v2").paginate(Bucket="cup-backups", Prefix="orders/")
    for page in pages:
@@ -630,7 +973,7 @@ if not full:
     print("everything is fine")
 ```
 
-**What Lena reports:** "It never mentions `web2`. And when I start `web2` again, it says that `db1` is full, with 9 percent!"
+**What Lena reports:** "It never mentions `web2`. And when I start `web2` again, it says that `db1` is full, with 9 percent!" (To see this second fault, give `web2` the exit code 0 and an output like the one of `web1`.)
 
 The right output, with exit code 1:
 
@@ -751,7 +1094,10 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Client for AWS | `boto3.client("ec2", region_name="...")` |
 | All pages | `client.get_paginator("NAME").paginate(...)` |
 | Error code | `except ClientError as e: e.response["Error"]["Code"]` |
-| Wait | `client.get_waiter("NAME").wait(...)` |
+| Wait | `client.get_waiter("NAME").wait(..., WaiterConfig={"Delay": 5, "MaxAttempts": 24})` |
+| Another account | `sts.assume_role(RoleArn=..., RoleSessionName=...)`, or a profile with `role_arn` |
+| Link for one upload | `s3.generate_presigned_url("put_object", Params={...}, ExpiresIn=300)` |
+| AWS inside of a test | `with mock_aws():` |
 | Who am I? | `boto3.client("sts").get_caller_identity()` |
 | Kubernetes, outside and inside | `config.load_kube_config()`, `config.load_incluster_config()` |
 | List | `client.CoreV1Api().list_namespaced_pod("NS").items` |

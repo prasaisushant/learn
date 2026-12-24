@@ -24,6 +24,8 @@ Mira has read along. "You wanted to send them a cake," she says. "You have sent 
 
 ## The basics first
 
+All commands on this page begin in `~/python`. Where a block begins with `cd shop`, it needs this directory for itself only, so go back afterwards with `cd ..`.
+
 This page is about what is special with **Python**. The basics of images, layers and the build cache, line by line, are in [Container images](/programming/deploying/02-container-images/), for all languages.
 
 ### The image that everybody writes first
@@ -212,7 +214,25 @@ sys	0m0.004s
 exit code 0
 ```
 
-An eighth of the size, no password, no root, and the stop takes half a second. The rest of this page explains each of these lines.
+An eighth of the size, no password, no root, and the stop takes half a second. What each line is for:
+
+| Line | Why |
+| --- | --- |
+| `FROM ... AS build` | The first stage gets a name, so that the second one can fetch something from it |
+| `WORKDIR /app` | The directory in which all the following commands run. It is created if it is missing |
+| `COPY pyproject.toml uv.lock ./`, then `RUN uv sync ...` | First only the list of packages, then install. This slow layer stays in the cache as long as the list is the same |
+| `COPY shop.py ./` | Your code comes last, since it changes most often |
+| Second `FROM` | A new, empty image. Everything from the first stage is gone, unless it is fetched |
+| `RUN useradd --uid 10001 --no-create-home app` | A user without rights and without a home directory |
+| `COPY --from=build /app /app` | Fetch the finished directory from the first stage |
+| `ENV PATH=/app/.venv/bin:$PATH` | The programs of the environment are found first. This is what `activate` does, too |
+| `PYTHONUNBUFFERED=1` | [Every line of the log at once](#empty-logs) |
+| `USER 10001` | From here on, and later when running, not as root |
+| `EXPOSE 8000` | Only a note for humans and tools. It does not open anything, `--publish` does |
+| `CMD ["uvicorn", ...]` | With brackets, so that [Uvicorn itself is process 1](#process-1-is-different) |
+| `--timeout-graceful-shutdown 8` | After 8 seconds, disconnect the last guests. Docker kills after 10, and this must come before |
+
+The rest of this page explains the reasons.
 
 ```scene
 title Two kitchens
@@ -313,6 +333,10 @@ RUN .venv/bin/pip install --no-cache-dir --require-hashes -r requirements.txt
 COPY shop.py ./
 ```
 
+(Then `.dockerignore` also needs the line `!requirements.txt`. Otherwise the build says that the file was not found.)
+
+**If a package must be built,** because there is no wheel for it, the first stage needs a compiler. In `slim`, there is none: `RUN apt-get update && apt-get install --yes --no-install-recommends gcc libc6-dev`. Do not forget `libc6-dev`: without it, `gcc` is there, but not the files that every C program needs, and the build stops with `stdio.h: No such file or directory`. The second stage stays as small as before.
+
 **Does one need an environment in a container at all?** There is only one program in it, so it would work without. But it makes *one* directory out of everything, which can be copied to the second stage. And it separates your packages from those of the system.
 
 **`.venv` cannot be moved.** The programs in `.venv/bin` have the full path to Python in their first line. So the directory must have the same path in both stages, here `/app/.venv`.
@@ -348,11 +372,23 @@ log: []
 log: [hello]
 ```
 
-Without a terminal, Python writes standard output in blocks of about 8 kilobytes. A program that prints little shows nothing for hours, and a killed one takes its last words with it. These are exactly the ones that you need.
+Without a terminal, Python collects standard output, and writes it in large blocks, of 128 kilobytes in Python 3.14, and 8 in older versions. A program that prints little shows nothing for hours, and a killed one takes its last words with it. These are exactly the ones that you need.
 
 `PYTHONUNBUFFERED=1` belongs in every Python image. The module `logging` writes to standard error by default, and this is not held back. That is why some lines are there, and others are missing.
 
 ### Process 1 is different
+
+```scene
+title Who hears docker stop?
+d tool 0,0.8 "docker stop" "SIGTERM"
+s terminal 50,0 "sh -c" "process 1"
+u gear 100,0 "Uvicorn" "process 7"
+v gear 50,1.6 "Uvicorn" "process 1"
+step CMD without brackets: the shell is process 1. Docker sends the signal to process 1, and only there. | d>s "SIGTERM" orange | hi d,s
+step The shell does not pass it on. Uvicorn works on, and knows nothing. | s>u "nothing" gray | hi u
+step After 10 seconds, Docker loses patience. SIGKILL ends everything at once, with all open requests. | d>s "SIGKILL" red ; s>u "gone" red | hi s,u
+step CMD with brackets: Uvicorn itself is process 1. It hears the signal, and finishes its work. | d>v "SIGTERM" green | hi v
+```
 
 In a container, your program has the process number 1. And the kernel treats this one like a king: **a signal for which process 1 has no handler is ignored.** Normally, `SIGTERM` would end a program without a handler. Not here:
 
@@ -413,6 +449,13 @@ exit code 0
 
 The handler only sets a flag. The loop looks at it **between** two orders, so no order is interrupted. `stop.wait(0.3)` sleeps, but wakes up at once when the flag is set. `time.sleep` would sleep on.
 
+Four rules about signal handlers in Python:
+
+1. **They only run in the main thread**, and always between two steps of bytecode. During a long call into C, the handler waits until this call is over.
+2. **Your worker threads notice nothing** of a signal. That is why the handler sets an `Event`, at which all threads can look.
+3. **`signal.signal` may only be called in the main thread.** Elsewhere: `ValueError: signal only works in main thread of the main interpreter`. There is one handler per signal, so the second one replaces the first. A library should therefore never install one. It offers a method `stop()`, and the program decides who calls it.
+4. **Do as little as possible in it.** It interrupts the main thread at any place, perhaps while that is holding a lock. If the handler wants the same lock, both wait forever. `Event.set()` is fine.
+
 **The form of `CMD` decides who is process 1:**
 
 | Form | Process 1 | Signal |
@@ -422,7 +465,7 @@ The handler only sets a flag. The loop looks at it **between** two orders, so no
 | Start script with `uvicorn ...` in the last line | The shell | does not arrive |
 | Start script with **`exec`** `uvicorn ...` | Uvicorn takes the place of the shell | arrives |
 
-This was the second line of the first Dockerfile that hung.
+This is why the first Dockerfile hung: its `CMD` had no brackets, so the shell was process 1.
 
 ### Memory: Python does not know the limit
 
@@ -464,7 +507,7 @@ one: 38.65MiB / 15.71GiB, 1 threads
 four: 187.1MiB / 15.71GiB, 10 threads
 ```
 
-3. **If it rises slowly:** look for the leak with [`tracemalloc`](/programming/python/32-memory/). Until you have found it, `--limit-max-requests 10000` restarts a worker from time to time. This is a plaster, not a cure.
+3. **If it rises slowly:** look for the leak with [`tracemalloc`](/programming/python/32-memory/). Until you have found it, `--limit-max-requests 10000` ends the process after so many requests. With `--workers`, Uvicorn starts a new one at once. With a single process, the container ends, and somebody must start it again: `docker run --restart unless-stopped`, or Kubernetes. This is a plaster, not a cure.
 4. **With many threads,** the C library keeps memory for each one. `MALLOC_ARENA_MAX=2` often reduces it noticeably.
 
 ### Processor: Python counts the wrong cores
@@ -481,7 +524,7 @@ cpu_count:         4
 process_cpu_count: 4
 ```
 
-The container may use **one** core, but Python sees all of those of the machine. On a server with 64 cores, `ProcessPoolExecutor()` starts 64 processes, which fight over one core, and need 64 times the memory. So **always write the number of workers yourself**, or as a setting.
+The container may use **one** core, but Python sees all of those of the machine. `process_cpu_count` does not help either: it only knows to which cores the process is [bound](/programming/python/29-processes/#how-many-processes), and `--cpus` binds nothing. It limits the time. On a server with 64 cores, `ProcessPoolExecutor()` starts 64 processes, which fight over one core, and need 64 times the memory. So **always write the number of workers yourself**, or as a setting.
 
 - `PYTHON_CPU_COUNT=1` sets what `os.cpu_count()` answers (since 3.13). It also works for programs that you cannot change.
 - The true limit is in the file `/sys/fs/cgroup/cpu.max` on systems with cgroup v2. `100000 100000` means: 100,000 microseconds of work per 100,000 microseconds, so one core. `max 100000` means: no limit.
@@ -524,6 +567,8 @@ RUN install --directory --owner 10001 /data
 VOLUME /data
 ```
 
+`VOLUME` marks `/data` as a place for data that must last. If somebody starts the container without `--volume`, Docker makes a nameless volume for it. The program also works without this line, but then the data would lie in the container, and disappear with it.
+
 When a new, named volume is mounted there (`--volume orders:/data`), Docker takes over the owner from the image. With a directory of the host (`--volume /srv/orders:/data`), it does **not**. Then you get `PermissionError`, and need `chown 10001 /srv/orders` on the host.
 
 ### Settings and secrets
@@ -548,6 +593,16 @@ The file is only there during this one command.
 - **A cache that lasts** between builds: `RUN --mount=type=cache,target=/root/.cache/uv uv sync ...`. Even if `uv.lock` has changed, only the new packages are downloaded.
 - **`docker history shop:good`** shows which line has made which layer, and how large it is.
 
+### One name for two kinds of processors
+
+Your laptop perhaps has an ARM processor, and the server one from Intel or AMD. An image contains machine code, so it only fits one of them. On the wrong one, you read `exec format error`. The solution is one name with several images behind it:
+
+```bash norun
+docker buildx build --platform linux/amd64,linux/arm64 --tag registry.example.com/shop:1.0.0 --push .
+```
+
+`buildx` builds the image once for each platform, and pushes a **list** in addition. Whoever fetches `shop:1.0.0`, gets the one that fits. For the foreign processor, Docker plays it with a program (QEMU). This is simple, but slow, above all if something must be compiled. Larger projects build on a real machine of each kind, and join the results with `docker buildx imagetools create`.
+
 ```fact
 A container does not exist.
 In the Linux kernel, there is nothing with this name. There are namespaces, which show a process its own little world, and cgroups, which limit it. Docker, Podman and Kubernetes put the two together, and call the result a container. In truth, it is a normal process: on the host, `ps` shows your Python right among all the others.
@@ -566,7 +621,7 @@ kubectl describe pod reports | grep -A3 'Last State'
 
 `OOMKilled: true`. So the memory.
 
-**2. Why is the log so old?** `PYTHONUNBUFFERED` is missing. The last 8 kilobytes died with the process. This is repaired first, since without a log you are searching in the dark.
+**2. Why is the log so old?** `PYTHONUNBUFFERED` is missing. The last lines were still waiting in the memory of the process, and died with it. This is repaired first, since without a log you are searching in the dark.
 
 **3. The next night,** the last line says `building report for airport, 1,204,331 rows`. The other branches have 20,000.
 
@@ -657,7 +712,7 @@ while not stop.is_set():
 print("stopped after order", done)
 ```
 
-The signal comes in the middle of `cook`. The handler only sets the flag, `cook` finishes, `save` runs, and only then does the loop look at the flag. `save` writes a new file first and then renames it, as in [Files and paths](/programming/python/09-files-and-paths/). So `state.json` is never half written, even if the power fails.
+The signal comes in the middle of `cook`. The handler only sets the flag, `cook` finishes, `save` runs, and only then does the loop look at the flag. `save` writes a new file first and then renames it, as in [Files and paths](/programming/python/09-files-and-paths/). So `state.json` is never half written, even if the program is killed in the middle. Against a power failure, it also needs `flush` and `os.fsync` before the renaming, as on that page.
 
 </details>
 
@@ -765,7 +820,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - `PYTHONVERBOSE=1`
 + `PYTHONUNBUFFERED=1`
 - `PYTHONLOG=now`
-! Without a terminal, Python otherwise collects about 8 kilobytes.
+! Without a terminal, Python otherwise collects its output in large blocks.
 
 ? A container ends with 137, and `OOMKilled` is `false`. What has probably happened?
 + It did not stop in time, and was killed

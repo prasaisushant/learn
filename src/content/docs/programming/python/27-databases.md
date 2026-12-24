@@ -45,6 +45,7 @@ import sqlite3
 
 con = sqlite3.connect("cup.db", autocommit=False)
 
+con.execute("DROP TABLE IF EXISTS stock")
 con.execute("CREATE TABLE stock (branch TEXT, product TEXT, kilos INTEGER)")
 con.execute("INSERT INTO stock VALUES ('station', 'coffee', 60)")
 con.execute("INSERT INTO stock VALUES ('harbour', 'coffee', 5)")
@@ -62,12 +63,14 @@ con.close()
 ```
 
 1. `connect` opens the file, or creates it. You get a **connection**. Always write `autocommit=False` with it. You will see why in a moment.
-2. `CREATE TABLE` makes a table with three columns. Each one has a name and a type.
+2. `CREATE TABLE` makes a table with three columns. Each one has a name and a type. If the table is already there, this is an error. **And it is already there when you start the program a second time:** the file `cup.db` stays, which is the whole point of a database. Therefore, this practice program first throws the old table away with `DROP TABLE IF EXISTS`. In a real program, you do the opposite: `CREATE TABLE IF NOT EXISTS` leaves an existing table with all its rows alone.
 3. `INSERT INTO ... VALUES` adds a row. Text in SQL stands in **single** quotes.
 4. **`con.commit()` makes everything final.** Without it, all is gone at the end.
 5. `SELECT columns FROM table WHERE condition` asks. Each row comes as a tuple.
 
 SQL words in capitals are only a habit, so that they can be seen better in the middle of Python.
+
+Something has gone wrong while trying? Delete the file `cup.db`, and run `first.py` again. Then you are back at these three rows.
 
 ### Put values in: with a question mark
 
@@ -95,10 +98,13 @@ con.close()
 (6,)
 ```
 
+- Run it twice, and the second number is `(9,)`: the three rows were added again. Nothing in this table forbids it. How a table can forbid it comes under "Let the database say no".
 - The first `?` gets the first value, the second one the second value. There are no quotes around the `?`.
 - The values are always a tuple or a list. For a single one, `(branch,)` with a comma.
 - `fetchall()` gives a list of all rows. `fetchone()` gives one row, or `None`.
 - `executemany` runs the same for each entry of a list.
+- **The star has two meanings.** `SELECT *` means "all columns". `count(*)` means "the number of rows".
+- `row[1]` is hard to read. If you write `con.row_factory = sqlite3.Row` directly after `connect`, each row also knows the names: `row["kilos"]`. The numbers still work.
 
 Never build an SQL text with an f-string. Why, you will see below, and it is one of the most important rules in this whole course.
 
@@ -128,7 +134,10 @@ def kilos(branch):
 
 def move(amount, *, fail):
     with con:
-        con.execute("UPDATE stock SET kilos = kilos - ? WHERE branch = 'station'", (amount,))
+        con.execute(
+            "UPDATE stock SET kilos = kilos - ? WHERE branch = 'station' AND product = 'coffee'",
+            (amount,),
+        )
         if fail:
             raise RuntimeError("the power fails")
         con.execute(
@@ -181,7 +190,7 @@ After this page you can:
 
 - [Errors](/programming/python/10-errors/) and `with`, [Dictionaries and sets](/programming/python/07-dictionaries-and-sets/)
 - [Overview of databases](/databases/) as a map
-- For the PostgreSQL part: `pip install 'psycopg[binary]' psycopg_pool`, and a server. The quickest way is a container: `docker run --rm -e POSTGRES_PASSWORD=secret -p 127.0.0.1:5432:5432 postgres:16`
+- For the PostgreSQL part: `pip install 'psycopg[binary]' psycopg_pool`, and a server. The quickest way is a container: `docker run --rm -e POSTGRES_PASSWORD=secret -p 127.0.0.1:5432:5432 postgres:16`. Here, `-e` hands over the password that the server shall use, and `-p` makes its port 5432 reachable, only from your own computer. The command keeps this terminal busy, so work in a second one. `Ctrl+C` ends the server, and `--rm` then removes it together with all its data
 
 ## Mental model
 
@@ -199,7 +208,9 @@ The SQL text and the values travel separately, and never touch each other. And f
 
 ### SQL in ten minutes
 
-Four words do nearly everything: `SELECT` (read), `INSERT` (add), `UPDATE` (change), `DELETE` (remove). A small helper prints results, so that the SQL is the main thing here:
+Four words do nearly everything: `SELECT` (read), `INSERT` (add), `UPDATE` (change), `DELETE` (remove). A small helper prints results, so that the SQL is the main thing here.
+
+Two things in the next program are new. `":memory:"` instead of a file name gives you a database that lives only in memory and is gone at the end, which is ideal for trying things out. And `executescript` runs several commands at once, separated by `;`.
 
 ```python title="tour.py"
 import sqlite3
@@ -233,7 +244,9 @@ def show(title, query, values=()):
 show("sorted, only the first two", "SELECT drink, cents FROM orders ORDER BY cents DESC, id LIMIT 2")
 show("one row per drink", """
     SELECT drink, count(*), sum(cents) FROM orders
-    GROUP BY drink HAVING count(*) >= 1 ORDER BY sum(cents) DESC""")
+    GROUP BY drink ORDER BY sum(cents) DESC""")
+show("only drinks sold more than once", """
+    SELECT drink, count(*) FROM orders GROUP BY drink HAVING count(*) > 1""")
 show("two tables together", """
     SELECT branches.name, orders.drink FROM orders
     JOIN branches ON branches.id = orders.branch_id WHERE orders.cents > ?""", (400,))
@@ -251,6 +264,8 @@ show("without a city", "SELECT name FROM branches WHERE city IS NULL")
    latte 3 1210
    mocha 1 450
    tea 1 250
+-- only drinks sold more than once
+   latte 3
 -- two tables together
    harbour latte
    harbour latte
@@ -273,9 +288,11 @@ show("without a city", "SELECT name FROM branches WHERE city IS NULL")
 **The questions:**
 
 1. `ORDER BY ... DESC` sorts downwards, `ASC` upwards. **Without `ORDER BY`, no order is promised**, even if it looks right for months. `LIMIT 2` gives at most two rows.
-2. `GROUP BY drink` makes one row of all rows with the same drink. For the others, you need a function: `count`, `sum`, `avg`, `min`, `max`. `WHERE` filters rows **before** grouping, `HAVING` filters groups **after** it.
+2. `GROUP BY drink` makes one row of all rows with the same drink. For the others, you need a function: `count`, `sum`, `avg`, `min`, `max`. `WHERE` filters rows **before** grouping, `HAVING` filters groups **after** it, so mocha and tea are gone in the third answer.
 3. `JOIN ... ON` puts rows of two tables together when the condition is true. If a column name exists in both, write the table in front.
-4. With `JOIN`, the airport would be missing, since it has no order. `LEFT JOIN` keeps all rows of the left table, and fills up with `NULL`. `AS b` gives a short name.
+4. With `JOIN`, the airport would be missing, since it has no order. `LEFT JOIN` keeps all rows of the left table, and fills up with `NULL`. `AS b` gives a short name. Two details in this question:
+   - `count(o.id)` counts only rows in which `o.id` is not `NULL`, so the airport gets 0. `count(*)` would count the filled-up row as well, and give 1.
+   - `b.name` stands in no function, although we group by `b.id`. This is allowed here, because `id` is the primary key: one number, one name. In other cases, PostgreSQL refuses it, and SQLite silently takes the value of **any** row of the group.
 5. **`NULL` means "unknown"**, not 0, and not empty text. `city = NULL` is never true, not even if it is `NULL`: nobody knows whether two unknown things are equal. Therefore, there is `IS NULL`. In Python, `NULL` becomes `None`.
 
 ### SQL injection
@@ -304,7 +321,7 @@ safe:   []
 The quote in the typed text **ends** the text in SQL, and the rest becomes part of the command. It is the same mistake as with `shell=True`: data has become code. With the `?`, the database has already understood the command before it sees the value. So the value can only be a value.
 
 - This also protects you from harmless people who are called O'Brien.
-- **Names of tables and columns cannot be a `?`.** If you need a variable one, compare it with a fixed list: `if column not in {"name", "city"}: raise ValueError(...)`.
+- **Names of tables and columns cannot be a `?`.** You get `near "?": syntax error`. If you need a variable one, compare it with a fixed list: `if column not in {"name", "city"}: raise ValueError(...)`.
 - `LIKE ?` with `(f"%{word}%",)` searches for a part. The percent signs belong to the value.
 
 ### Let the database say no
@@ -399,7 +416,7 @@ one commit for all: 0.004 s
 
 The four promises of a transaction have the short name **ACID**: *atomic* (all or nothing), *consistent* (the rules are true afterwards), *isolated* (others do not see half a step), *durable* (confirmed means it is there).
 
-About `autocommit`: the old default of `sqlite3` begins transactions by itself, but not always, and confuses everybody. With `autocommit=False`, there is **always** a transaction, and you commit. This is also how `psycopg` does it.
+About `autocommit`: the old default of `sqlite3` begins transactions by itself, but only before `INSERT`, `UPDATE`, `DELETE` and `REPLACE`, not before `CREATE TABLE`. If you forget the `commit` there, the table is in the file and its rows are not, which confuses everybody. With `autocommit=False`, there is **always** a transaction, and you commit. This is also how `psycopg` does it.
 
 **Reading opens a transaction, too.** "Always" includes a simple `SELECT`. It stays open until you commit, and in SQLite, an open reading transaction keeps everybody else from committing: after some seconds, they get `database is locked`. A service that reads once in the morning and then waits for guests would block all writers until the evening. So put reading into `with con:` as well, and fetch all rows inside it.
 
@@ -421,9 +438,47 @@ con.close()
 ('wal',)
 ```
 
-- `timeout=10`: if somebody else is writing, wait up to 10 seconds before `database is locked`.
+- `timeout=10`: if somebody else is writing, wait up to 10 seconds before `database is locked`. There is one case in which it does not wait, and it is shown directly below.
 - `WAL` (*write-ahead log*): readers and the writer no longer block each other. The setting stays in the file.
 - Never put the file on a network drive, and never simply copy it while it is in use. For a backup, there is `con.backup(other_connection)`.
+
+**The case in which the timeout does not help:** your transaction has **read** something, then somebody else writes and commits, and then you want to write, too. What you have read is now out of date. Waiting would not make it new again, so the error comes at once:
+
+```python title="locked.py"
+import sqlite3
+import time
+
+a = sqlite3.connect("shared.db", timeout=5, autocommit=True)
+a.execute("PRAGMA journal_mode = WAL")
+a.execute("CREATE TABLE IF NOT EXISTS stock (kilos INTEGER)")
+a.execute("INSERT INTO stock VALUES (60)")
+a.autocommit = False
+b = sqlite3.connect("shared.db", timeout=5, autocommit=False)
+
+a.execute("SELECT kilos FROM stock").fetchone()
+with b:
+    b.execute("UPDATE stock SET kilos = 55")
+
+start = time.monotonic()
+try:
+    a.execute("UPDATE stock SET kilos = 40")
+except sqlite3.OperationalError as error:
+    print(f"{error}, after {time.monotonic() - start:.0f} seconds")
+
+a.rollback()
+with a:
+    a.execute("UPDATE stock SET kilos = kilos - 20")
+print(a.execute("SELECT kilos FROM stock").fetchone())
+a.close()
+b.close()
+```
+
+```text
+database is locked, after 0 seconds
+(35,)
+```
+
+So: begin a transaction that will write with the **writing** command, or roll back and repeat the whole of it, including the reading.
 
 ### PostgreSQL
 
@@ -466,11 +521,12 @@ station 60 datetime True
 What is different from `sqlite3`:
 
 1. **The address:** `postgresql://user:password@host:port/database`. It contains a password, so it comes from the environment.
-2. **The place is called `%s`**, for every type, always without quotes. It has nothing to do with the `%` of Python. A real percent sign in the SQL is written as `%%`.
+2. **The place is called `%s`**, for every type, always without quotes. It has nothing to do with the `%` of Python. If you hand over values, a real percent sign in the SQL is written as `%%`. Without values, psycopg sends the text as it is, and a single `%` is right.
 3. **`with psycopg.connect(...)` commits at the end, and also closes.** For a transaction inside, there is `with con.transaction():`.
 4. `row_factory=dict_row` gives dictionaries instead of tuples.
 5. A list is a single value here: `= ANY(%s)`. `IN %s` does not work.
 6. `timestamptz` is a point in time with a time zone, and becomes a `datetime` that knows its zone. Always use this one.
+7. If you want euros instead of cents for money, the type is `numeric(10, 2)`: ten digits, two of them after the point. It becomes a `Decimal`. Never use `real` or `double precision` for money, since they are the `float` of the database.
 
 **Errors** have classes, one for each cause:
 
@@ -506,13 +562,61 @@ current transaction is aborted, commands ignored until end of transaction block
 connection failed: connection to server at "127.0.0.1", port 1 failed: Connection refused
 ```
 
-The second message surprises everybody once: after an error, PostgreSQL refuses **everything** until the `rollback`. A `with con.transaction():` around the risky part does this for you.
+In the first line, `23505` is the official number of this error (`sqlstate`), which is the same in every program that speaks with PostgreSQL. `error.diag` holds the details, here the name of the rule that was broken. PostgreSQL itself gave this name to the primary key of `stock`.
 
-`OperationalError` stands for "the database is not reachable, or has gone away". Only this one is worth trying again, with the growing pauses of the page [HTTP and APIs](/programming/python/25-http-and-apis/#try-again-but-politely). A `UniqueViolation` will be the same tomorrow.
+The second message surprises everybody once: after an error, PostgreSQL refuses **everything** until the `rollback`. A `with con.transaction():` around the risky part does this for you. You can also put one **inside** of another. Then an error in the inner block takes back only the inner part (this is called a *savepoint*), and the outer transaction goes on:
+
+```python title="savepoint.py"
+import os
+
+import psycopg
+
+with psycopg.connect(os.environ["DATABASE_URL"]) as con:
+    con.execute("DROP TABLE IF EXISTS arrivals")
+    con.execute("CREATE TABLE arrivals (sack integer PRIMARY KEY)")
+    with con.transaction():
+        for sack in (1, 2, 2, 3):
+            try:
+                with con.transaction():
+                    con.execute("INSERT INTO arrivals VALUES (%s)", (sack,))
+            except psycopg.errors.UniqueViolation:
+                print("sack", sack, "was already there")
+    print(con.execute("SELECT count(*) FROM arrivals").fetchone())
+```
+
+```text
+sack 2 was already there
+(3,)
+```
+
+**Which errors are worth trying again?** Ask yourself: can it be better in a minute?
+
+| Error | What has happened | Try again? |
+| --- | --- | --- |
+| `UniqueViolation`, `CheckViolation` and other rules | Your data breaks a rule | No. It will be the same tomorrow |
+| `OperationalError`: refused, connection lost | The server is away, or starting again | Yes, with a new connection and the growing pauses of the page [HTTP and APIs](/programming/python/25-http-and-apis/#try-again-but-politely) |
+| `OperationalError`: wrong password, unknown database | Wrong settings. It has the same class! | No. So always limit the number of tries |
+| `DeadlockDetected`, `SerializationFailure` | Another transaction was in your way | Yes, the **whole** transaction, on the same connection |
+| `LockNotAvailable`, `QueryCanceled` | A time limit was reached | Sometimes. Ask first what took so long |
+
+The last two rows are subclasses of `OperationalError`. So write their `except` **before** the one for `OperationalError`.
+
+**One case has no good answer:** the connection breaks *during* the commit. Was it saved, or not? You cannot know. So repeat only what does no harm when it happens twice: "set to 40", or an `INSERT` with a key that you have chosen yourself, so that the second one is refused. It is the same thought as the idempotency key of the page about HTTP.
 
 ### Two at the same time
 
 Two programs read "60 kilos". Both calculate, and both write. One of the two changes is lost:
+
+```scene
+title The lost update
+a laptop 0,0.2 "Lena" "sells 20"
+b laptop 0,1.6 "Sam" "sells 5"
+d db 100,0.9 "station" "60 kg"
+step Both ask at nearly the same time. Both hear: 60. | d>a "60" blue ; d>b "60" blue | hi a,b
+step Lena calculates 60 - 20, and writes 40. That is right. | a>d "40" green | hi a,d
+step Sam still believes in the 60, and writes 55. | b>d "55" red | hi b,d
+step Now the table says 55, but only 35 kilos are left. Nobody got an error. | | hi d
+```
 
 ```python title="lost.py"
 import os
@@ -552,6 +656,70 @@ Both were in a transaction, and it did not help! A transaction makes a step whol
 2. **Lock the row while reading:** `SELECT ... FOR UPDATE`. The next one has to wait until your commit. If two programs lock two rows in different order, both wait for each other: a **deadlock**. PostgreSQL notices it, and stops one of them. Always lock in the same order.
 3. **Check when writing:** `UPDATE ... SET kilos = 40 WHERE branch = 'station' AND kilos = 60`. If `cursor.rowcount` is 0, somebody was faster: read again. You know this as "409 Conflict" from Kubernetes.
 
+There is also a fourth one: let PostgreSQL watch over it.
+
+### How much may a transaction see of the others?
+
+This is what the **isolation level** decides. PostgreSQL has three of them:
+
+| Level | What you see | What you must do |
+| --- | --- | --- |
+| `READ COMMITTED`, the default | Each command sees everything that is committed at **its** start. Two equal `SELECT`s can give different answers | Think of the lost update yourself, with the three ways above |
+| `REPEATABLE READ` | The whole transaction works with **one** picture of the data, taken at its first command | Be ready for a `SerializationFailure` when you change a row that somebody else has changed since |
+| `SERIALIZABLE` | As if all transactions ran one after the other | The same, and more often |
+
+With the two higher levels, the error is not a fault, but the plan: the database says "your picture is out of date, once again, please". So there must be a loop that repeats the **whole** transaction, including the reading:
+
+```python title="again.py"
+import os
+import random
+import time
+
+import psycopg
+from psycopg import IsolationLevel
+from psycopg.errors import DeadlockDetected, SerializationFailure
+
+url = os.environ["DATABASE_URL"]
+READ = "SELECT kilos FROM stock WHERE branch = 'station'"
+WRITE = "UPDATE stock SET kilos = %s WHERE branch = 'station'"
+
+
+def sell(con, amount, *, tries=5, disturb=None):
+    """Take some kilos away. Repeat the whole transaction if somebody was in the way."""
+    for attempt in range(1, tries + 1):
+        try:
+            with con.transaction():
+                seen = con.execute(READ).fetchone()[0]
+                if disturb and attempt == 1:
+                    disturb()
+                con.execute(WRITE, (seen - amount,))
+            return attempt
+        except (SerializationFailure, DeadlockDetected) as error:
+            print("again:", str(error).splitlines()[0])
+            time.sleep(random.uniform(0, 0.05 * 2**attempt))
+    raise RuntimeError(f"no success after {tries} tries")
+
+
+with psycopg.connect(url, autocommit=True) as a, psycopg.connect(url, autocommit=True) as b:
+    a.execute(WRITE, (60,))
+    a.isolation_level = IsolationLevel.REPEATABLE_READ
+    print("tries:", sell(a, 20, disturb=lambda: sell(b, 5)))
+    print("left:", a.execute(READ).fetchone()[0])
+```
+
+```text
+again: could not serialize access due to concurrent update
+tries: 2
+left: 35
+```
+
+1. `disturb` plays the bad luck: in the middle of the first try, the other connection sells 5 kilos.
+2. The `UPDATE` then fails, `con.transaction()` rolls back, and the second try reads the new 55. In the end, 35 are left, which is right.
+3. `autocommit=True` in psycopg means that a transaction exists only where you write `with con.transaction():`. This makes it clear where each one begins and ends.
+4. The number of tries is limited, and the pause has some chance in it, so that two rivals do not meet again and again.
+
+Which one should you take? For most programs, the default level with "let the database calculate" or `FOR UPDATE`. The higher levels are good when a decision depends on **many** rows, for example "at least one waiter must stay on duty".
+
 ### Many connections: a pool
 
 Each connection to PostgreSQL is a process on the server, with several megabytes of memory. By default, 100 are allowed. Opening one costs time:
@@ -569,7 +737,7 @@ start = time.perf_counter()
 for _ in range(100):
     with psycopg.connect(url) as con:
         con.execute("SELECT 1")
-print(f"new connection each time: {(time.perf_counter() - start) * 10:.2f} ms")
+print(f"new connection each time: {(time.perf_counter() - start) / 100 * 1000:.2f} ms")
 
 with ConnectionPool(url, min_size=1, max_size=4, timeout=5) as pool:
     pool.wait()
@@ -577,7 +745,7 @@ with ConnectionPool(url, min_size=1, max_size=4, timeout=5) as pool:
     for _ in range(100):
         with pool.connection() as con:
             con.execute("SELECT 1")
-    print(f"from the pool:            {(time.perf_counter() - start) * 10:.2f} ms")
+    print(f"from the pool:            {(time.perf_counter() - start) / 100 * 1000:.2f} ms")
 ```
 
 ```text title="Example run"
@@ -585,7 +753,18 @@ new connection each time: 9.16 ms
 from the pool:            0.25 ms
 ```
 
-A pool keeps some connections open, and lends them out. `with pool.connection()` commits and gives it back. Set `max_size` with a calculation: *10 containers × 4 processes × `max_size` 10 = 400 connections*. This is how a service that is scaled up stops its own database. For many clients, a pooler such as **PgBouncer** stands in front.
+The time is divided by the 100 rounds, and times 1000 makes milliseconds of it.
+
+A pool keeps some connections open, and lends them out. `min_size` are always open, `max_size` is the most, and `pool.wait()` waits until the first ones are there. `with pool.connection()` commits and gives it back. If all are lent out, the next one waits, here at most 5 seconds (`timeout`). Set `max_size` with a calculation: *10 containers × 4 processes × `max_size` 10 = 400 connections*. This is how a service that is scaled up stops its own database. For many clients, a pooler such as **PgBouncer** stands in front.
+
+PgBouncer is usually set to *transaction mode*: your program gets a real connection only for the length of **one transaction**, and perhaps another one for the next. So everything that belongs to a connection and not to a transaction breaks:
+
+| Does not work any more | Instead |
+| --- | --- |
+| `SET lock_timeout = ...` | `SET LOCAL ...`, which is valid for this transaction only |
+| `pg_advisory_lock` (a lock with a name of your own) | `pg_advisory_xact_lock` |
+| Temporary tables over several transactions, `LISTEN` | A direct connection, past PgBouncer |
+| Prepared statements, which psycopg makes by itself for repeated queries | `psycopg.connect(..., prepare_threshold=None)`, or the setting `max_prepared_statements` in a newer PgBouncer |
 
 ### Why is it slow?
 
@@ -619,15 +798,139 @@ without index: 19.832 ms, SCAN orders
 with index: 0.117 ms, SEARCH orders USING INDEX orders_customer (customer=?)
 ```
 
-`SCAN` means: read every row. `SEARCH ... USING INDEX` means: look it up, as in the index of a book. In PostgreSQL, write `EXPLAIN (ANALYZE, BUFFERS)` in front. There, `Seq Scan` is reading everything, and `Index Scan` is looking it up.
+`SCAN` means: read every row. `SEARCH ... USING INDEX` means: look it up, as in the index of a book. 
+In PostgreSQL, write `EXPLAIN (ANALYZE, BUFFERS)` in front. It really runs the query, and tells you more:
+
+```python title="pg_plan.py"
+import os
+
+import psycopg
+
+with psycopg.connect(os.environ["DATABASE_URL"]) as con:
+    con.execute("DROP TABLE IF EXISTS receipts")
+    con.execute("CREATE TABLE receipts (id serial PRIMARY KEY, customer integer, cents integer)")
+    con.execute("""INSERT INTO receipts (customer, cents)
+                   SELECT n % 50000, 300 FROM generate_series(1, 200000) AS n""")
+    con.execute("ANALYZE receipts")
+    for step in ("without", "with"):
+        if step == "with":
+            con.execute("CREATE INDEX receipts_customer ON receipts (customer)")
+        print("--", step, "an index")
+        plan = "EXPLAIN (ANALYZE, BUFFERS) SELECT * FROM receipts WHERE customer = 4711"
+        for (line,) in con.execute(plan):
+            print(line)
+```
+
+```text title="Example run"
+-- without an index
+Seq Scan on receipts  (cost=0.00..3582.00 rows=4 width=12) (actual time=0.218..9.156 rows=4 loops=1)
+  Filter: (customer = 4711)
+  Rows Removed by Filter: 199996
+  Buffers: shared hit=1082
+Planning:
+  Buffers: shared hit=18 read=1
+Planning Time: 0.147 ms
+Execution Time: 9.173 ms
+-- with an index
+Index Scan using receipts_customer on receipts  (cost=0.42..19.73 rows=4 width=12) (actual time=0.026..0.031 rows=4 loops=1)
+  Index Cond: (customer = 4711)
+  Buffers: shared hit=4 read=3
+Planning:
+  Buffers: shared hit=5 read=1
+Planning Time: 0.157 ms
+Execution Time: 0.055 ms
+```
+
+Read it from the inside to the outside, and look at these words:
+
+- `Seq Scan` is reading everything. `Index Scan` is looking it up. `Bitmap Heap Scan` is in between: first it collects from the index where the rows are, then it fetches them.
+- **The first bracket is an estimate,** the second one, after `actual`, is what really happened. `rows=4` in both: the database knows its data well. If the two are far apart, such as 1 and 90,000, it plans with old numbers, and often badly. `ANALYZE receipts` renews them. Usually, PostgreSQL does this by itself.
+- `Rows Removed by Filter` was read for nothing. A large number here calls for an index.
+- `Buffers` counts blocks of 8 KiB: `hit` came from memory, `read` from the disk or the system.
 
 - Build an index for columns that stand in `WHERE`, in `JOIN ... ON`, or in `ORDER BY`. A primary key already has one.
 - Each index costs space, and makes writing slower. So not for every column.
-- `WHERE lower(name) = ?` cannot use an index on `name`.
+- `WHERE lower(name) = ?` cannot use an index on `name`. Build one on the result: `CREATE INDEX branches_lower ON branches (lower(name))`.
+- An index on a column in which nearly all rows have the same value, such as `done`, helps nobody who searches for this value. Reading everything is then faster, and the database does so.
 
-**The other slow thing is not visible in any plan:** a query in a loop. First 1 query for 500 orders, and then 500 for the customers. It is called the **N+1 problem**. Each one takes only 1 millisecond, and together with the way through the network they are a second. The cure is a `JOIN`, or `= ANY(%s)` with all numbers at once.
+**The other slow thing is not visible in any plan:** a query in a loop. First 1 query for 500 orders, and then 500 for the customers. It is called the **N+1 problem**:
 
-**Large results:** `fetchall()` gets everything into memory. In PostgreSQL, a loop over `con.execute()` does so too. Use a cursor on the server: `with con.cursor(name="big") as cur:`. For loading very much, `COPY` is the fastest way.
+```python title="n_plus_one.py"
+import sqlite3
+
+con = sqlite3.connect(":memory:", autocommit=False)
+con.executescript("""
+    CREATE TABLE customers (id INTEGER PRIMARY KEY, name TEXT);
+    CREATE TABLE orders (id INTEGER PRIMARY KEY, customer INTEGER, cents INTEGER);
+""")
+con.executemany("INSERT INTO customers VALUES (?, ?)", [(n, f"guest {n}") for n in range(500)])
+con.executemany("INSERT INTO orders (customer, cents) VALUES (?, ?)", [(n, 300) for n in range(500)])
+con.commit()
+
+queries = 0
+
+
+def count(_):
+    global queries
+    queries += 1
+
+
+con.set_trace_callback(count)
+
+one = []
+for customer, cents in con.execute("SELECT customer, cents FROM orders ORDER BY id").fetchall():
+    name = con.execute("SELECT name FROM customers WHERE id = ?", (customer,)).fetchone()[0]
+    one.append((name, cents))
+print("in a loop:", queries, "queries")
+
+queries = 0
+two = con.execute("""SELECT c.name, o.cents FROM orders AS o
+                     JOIN customers AS c ON c.id = o.customer ORDER BY o.id""").fetchall()
+print("with JOIN:", queries, "query, same result:", one == two)
+```
+
+```text
+in a loop: 501 queries
+with JOIN: 1 query, same result: True
+```
+
+(`set_trace_callback` calls a function for every command that SQLite runs. It is good for finding such loops.) With the way through a network, each query takes perhaps 1 millisecond, so the loop needs half a second and the `JOIN` nearly nothing. If a `JOIN` does not fit, ask for all numbers at once with `= ANY(%s)`.
+
+**Large results:** `fetchall()` gets everything into memory. There is something between one row and all of them: `cursor.fetchmany(1000)` gives the next 1,000 rows, and an empty list at the end. In PostgreSQL, however, a normal cursor has already fetched everything before the first row reaches you. Use a cursor on the server: `with con.cursor(name="big") as cur:`, and loop over `cur`.
+
+If you hand out rows with a generator, whoever stops early should close it, or the transaction stays open: `with contextlib.closing(rows_of_march(con)) as rows:`.
+
+**For loading very much,** `COPY` is the fastest way:
+
+```python title="load.py"
+import os
+import time
+
+import psycopg
+
+rows = [(n, n % 500, 300) for n in range(20_000)]
+
+with psycopg.connect(os.environ["DATABASE_URL"]) as con, con.cursor() as cur:
+    cur.execute("CREATE TEMPORARY TABLE loaded (id integer, customer integer, cents integer)")
+    start = time.perf_counter()
+    for row in rows:
+        cur.execute("INSERT INTO loaded VALUES (%s, %s, %s)", row)
+    print(f"INSERT: {time.perf_counter() - start:.2f} s")
+    start = time.perf_counter()
+    with cur.copy("COPY loaded (id, customer, cents) FROM STDIN") as copy:
+        for row in rows:
+            copy.write_row(row)
+    print(f"COPY:   {time.perf_counter() - start:.2f} s")
+    print(cur.execute("SELECT count(*) FROM loaded").fetchone())
+```
+
+```text title="Example run"
+INSERT: 1.68 s
+COPY:   0.01 s
+(40000,)
+```
+
+`COPY ... FROM STDIN` opens one long stream, and `write_row` puts a row into it. It is one single command, so it is all or nothing: one bad row, and none of them is there.
 
 ### Change a table that is in use
 
@@ -667,11 +970,27 @@ print(migrate(con))
 
 `user_version` is a number that SQLite keeps for you in the file. The f-string is allowed here, since `number` was counted by the program itself, and `PRAGMA` knows no `?`. For PostgreSQL, take a tool: **Alembic** in Python, or Flyway.
 
-The hard part is not the tool. During a rollout, the **old and the new** version of your program run at the same time, and both must be able to work with the table. So never rename a column in one step, but in several: add the new one, write both, copy the old values, read the new one, and only then, one release later, delete the old one. This is called *expand and contract*.
+The hard part is not the tool. During a rollout, the **old and the new** version of your program run at the same time, and both must be able to work with the table. So never rename a column in one step, but in several. This is called *expand and contract*. The column `phone` becomes `mobile`:
+
+```scene
+title A new name without a pause
+o server 0,0.3 "Old version" "reads phone"
+n server 0,1.5 "New version" "reads mobile"
+p db 100,0.3 "phone" "column"
+m db 100,1.5 "mobile" "column"
+step At the start, everybody writes and reads phone. | o>p "reads, writes" blue | hi o,p
+step Expand: the new column is there, still empty. The old version does not mind. | o>p "reads, writes" blue | hi m
+step The next version writes both and reads phone. Then the old values are copied. | o>p "reads, writes" blue ; o>m "writes" orange | hi o,m
+step A newer version reads mobile, and still writes both. If it is bad, you can go back. | n>m "reads, writes" green ; n>p "writes" orange | hi n,m
+step The last version knows only mobile. | n>m "reads, writes" green | hi n,m
+step Contract: only now does the old column go. This cannot be taken back, so wait some days, and make a backup. | n>m "reads, writes" green | hi m
+```
 
 ### And ORMs?
 
 An **ORM** such as SQLAlchemy or the one in Django turns rows into objects, and writes the SQL for you. This saves much typing in large applications. It does not save you from understanding SQL: whoever does not know it, will not notice the N+1 problem. For tools, `sqlite3` or `psycopg` is enough.
+
+You may also mix the two in one application: the ORM for ordinary work with single objects, and plain SQL for reports, for loading very much, and for special things such as locks. Every ORM has a way to send SQL over its own connection. Use it, so that both are in the same transaction.
 
 ```fact
 SQLite is probably the most widespread database in the world, with an estimated trillion files in use.
@@ -689,6 +1008,7 @@ Three people look after it. It has about 590 times as much test code as program 
 ```python title="history.py"
 import sqlite3
 from contextlib import closing
+from datetime import date
 
 SCHEMA = """
     CREATE TABLE IF NOT EXISTS disk (
@@ -732,8 +1052,9 @@ if __name__ == "__main__":
         save(con, "2026-11-24", {"beans": 41, "web1": 12, "db1": 60})
         save(con, "2026-12-01", {"beans": 70, "web1": 12, "db1": 58, "web2": 5})
         save(con, "2026-12-01", {"beans": 71})
+        between = (date.fromisoformat("2026-12-01") - date.fromisoformat("2026-11-24")).days
         for server, old, new in growth(con, "2026-11-24", "2026-12-01"):
-            days = f"full in {(100 - new) / (new - old) * 7:.0f} days" if new > old else ""
+            days = f"full in {(100 - new) / (new - old) * between:.0f} days" if new > old else ""
             print(f"{server:<6} {old:>3}% -> {new:>3}%  {days}")
 ```
 
@@ -743,7 +1064,18 @@ web1    12% ->  12%
 db1     60% ->  58%
 ```
 
-**What does it teach?** Days in the form `2026-12-01` can be compared and sorted as text, which is the reason for this form. `web2` is missing in the comparison, since it is new: is this what Mira wants? With a `LEFT JOIN`, it would be there. And the last column is the first forecast of your life as an engineer: *beans* will be full in a week.
+**What does it teach?** Days in the form `2026-12-01` can be compared and sorted as text, which is the reason for this form. `web2` is missing in the comparison, since it is new: is this what Mira wants?
+
+A `LEFT JOIN` brings it back, but only if you also move a condition. This is a famous trap. `WHERE old.day = ?` is checked **after** the join, and for `web2`, `old.day` is `NULL`, so the row is thrown out again. The condition belongs to the join:
+
+```sql
+SELECT new.server, old.used, new.used
+FROM disk AS new LEFT JOIN disk AS old ON old.server = new.server AND old.day = ?
+WHERE new.day = ?
+ORDER BY new.used - old.used DESC, new.server
+```
+
+Now `web2` comes with `None` as its old value, and the output needs an `if old is None:`. And the last column is the first forecast of your life as an engineer: *beans* will be full in a week.
 
 ## Demo lab
 
@@ -875,7 +1207,7 @@ Use the tables of `tour.py`.
 9. Calculate: pods × processes × pool size. Make the pool smaller, or put PgBouncer in front. More `max_connections` costs memory, and only moves the limit.
 10. The e-mail is gone, and then the commit fails: the customer has a confirmation without an order. And while the mail server is slow, the transaction holds its locks. Better: in the same transaction, write a row "send an e-mail" into a table. After the commit, a second program sends it. This is called an *outbox*. You will build it in stage 8.
 11. SQLite. PostgreSQL, since three servers write. SQLite.
-12. Add `mobile`. A version that writes both and reads `phone`. Copy old values in small batches. A version that reads `mobile`. A version that no longer writes `phone`. Delete `phone`. Each step can be rolled back.
+12. Add `mobile`. A version that writes both and reads `phone`. Copy old values in small batches. A version that reads `mobile`. A version that no longer writes `phone`. Delete `phone`. Each step can be rolled back, except the last one: the data is gone, and an older version would fail. So wait with it for some days, and make a backup before.
 
 </details>
 

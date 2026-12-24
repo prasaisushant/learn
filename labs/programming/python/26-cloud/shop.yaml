@@ -1,0 +1,73 @@
+# A small shop for practising: one healthy program and two with a problem.
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: shop
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: web
+  namespace: shop
+spec:
+  replicas: 3
+  selector:
+    matchLabels: {app: web}
+  template:
+    metadata:
+      labels: {app: web}
+    spec:
+      containers:
+        - name: web
+          image: nginx:alpine
+          resources:
+            limits: {memory: 256Mi}
+---
+# Two pods that refuse to stand on the same node. A practice cluster has only one node.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: orders
+  namespace: shop
+spec:
+  replicas: 2
+  selector:
+    matchLabels: {app: orders}
+  template:
+    metadata:
+      labels: {app: orders}
+    spec:
+      affinity:
+        podAntiAffinity:
+          requiredDuringSchedulingIgnoredDuringExecution:
+            - labelSelector:
+                matchLabels: {app: orders}
+              topologyKey: kubernetes.io/hostname
+      containers:
+        - name: orders
+          image: nginx:alpine
+---
+# The tag of the image does not exist, so the pod can never start.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: mail
+  namespace: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: mail}
+  template:
+    metadata:
+      labels: {app: mail}
+    spec:
+      containers:
+        - name: mail
+          image: nginx:no-such-tag
+---
+# An identity without any rights, for the 403 on the page.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: report
+  namespace: shop

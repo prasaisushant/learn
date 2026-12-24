@@ -55,7 +55,7 @@ web1 is fine
 1. **`async def`** makes a function that can pause. It is called a **coroutine**.
 2. **`await`** means: "I have to wait here. Meanwhile, somebody else may go on." You may write it only inside of `async def`.
 3. `asyncio.sleep` is the sleep that lets others go on. It stands for the network again.
-4. `asyncio.run(main())` starts everything. It stands once in the program, at the very end.
+4. `asyncio.run(main())` starts everything. It stands once in the program, at the very end. **Inside** of an `async def`, there is already a loop, so you write `await f()`. A second `asyncio.run` there fails with `asyncio.run() cannot be called from a running event loop`.
 
 But it took a whole second! Of course: nobody else was there who could have gone on. `await` alone does nothing at the same time. It only **allows** it.
 
@@ -227,7 +227,39 @@ There are three ways to run a coroutine:
 | `group.create_task(f())` | Start it beside the others, and belong to the group |
 | `asyncio.create_task(f())` | Start it beside the others, and belong to nobody. Keep the task in a variable, or Python may throw it away while it is running |
 
-Prefer the group. With the third way, errors get lost easily, as with threads.
+Prefer the group. With the third way, errors get lost easily, as with threads. The only trace is the message **`Task exception was never retrieved`** in the log: a task has failed, and nobody has asked for its result. It appears only when Python throws the task away. If a list still holds the task, it does not appear at all.
+
+**A coroutine is used up after one `await`.** A task is not:
+
+```python title="twice.py"
+import asyncio
+
+
+async def ask():
+    return "fine"
+
+
+async def main():
+    task = asyncio.create_task(ask())
+    print(await task, await task)
+    recipe = ask()
+    print(await recipe)
+    try:
+        await recipe
+    except RuntimeError as error:
+        print("ERROR", error)
+
+
+asyncio.run(main())
+```
+
+```text
+fine fine
+fine
+ERROR cannot reuse already awaited coroutine
+```
+
+This is why `functools.lru_cache` does not work with an `async def`. It saves the coroutine and not the result, and the second caller gets a used one.
 
 ### If one fails
 
@@ -269,7 +301,44 @@ failed: (ConnectionError('web1: no route'),)
 
 For a report about 200 servers, it is wrong. There, one dead server must not stop the others. Then catch the error **inside** the task, and return it as a result. The worked example shows this.
 
-You will also often see `await asyncio.gather(a(), b())`. It returns the results as a list. If one fails, the others go on **without anybody waiting for them**, unless you write `return_exceptions=True`. The group is the newer and safer way.
+You will also often see `await asyncio.gather(a(), b())`. It returns the results as a list, in the order in which **you** named them, no matter who was finished first. If one fails, the others go on **without anybody waiting for them**, unless you write `return_exceptions=True`. Then the errors stand in the list, like results. The group is the newer and safer way.
+
+And if you want to use each result as soon as it is there? For this, there is `asyncio.as_completed`:
+
+```python title="as_they_come.py"
+import asyncio
+
+
+async def ask(server, seconds):
+    await asyncio.sleep(seconds)
+    if server == "web2":
+        raise ConnectionError("no route")
+    return "fine"
+
+
+async def main():
+    tasks = [
+        asyncio.create_task(ask("beans", 0.3), name="beans"),
+        asyncio.create_task(ask("web2", 0.1), name="web2"),
+        asyncio.create_task(ask("web1", 0.2), name="web1"),
+    ]
+    async for task in asyncio.as_completed(tasks):
+        try:
+            print(task.get_name(), "->", await task)
+        except ConnectionError as error:
+            print(task.get_name(), "-> ERROR", error)
+
+
+asyncio.run(main())
+```
+
+```text
+web2 -> ERROR no route
+web1 -> fine
+beans -> fine
+```
+
+The loop gives you the tasks in the order in which they are finished. You still write `await task`: it does not wait any more, but gives you the result, or raises the error. If you leave the loop early, the other tasks go on. Then cancel each one with `task.cancel()`, and wait until they have cleaned up, with `await asyncio.gather(*tasks, return_exceptions=True)`.
 
 ### Not too many at once
 
@@ -361,7 +430,39 @@ The rules:
 1. **Clean up with `finally`,** or with `async with`.
 2. **Never swallow a `CancelledError`.** If you catch it, `raise` it again. Otherwise, the task lives on, and whoever cancelled it waits forever. It is no `Exception`, but a `BaseException`, so `except Exception` leaves it alone. A bare `except:` does not.
 3. A task can only be cancelled at an `await`. If it calculates, nothing happens.
-4. With `asyncio.timeout`, you can limit a whole **block**, with several calls in it. For the time of an entire request, this is better than a timeout for each call.
+4. With `asyncio.timeout`, you can limit a whole **block**, with several calls in it. For the time of an entire request, this is better than a timeout for each call. In older programs, you see `await asyncio.wait_for(work(), timeout=0.2)`, which does the same for a single call.
+5. **Keep the cleaning short.** An `await` in a `finally` works normally after a cancellation. But if a second `cancel()` comes, for example since the whole program is ending, it interrupts the cleaning, too. And as long as you clean up, everybody else waits. Put an `asyncio.timeout` around it.
+
+**Some things must not be cancelled in the middle,** such as saving a payment. `asyncio.shield` stands in front of a task: whoever waits is cancelled, and the task itself goes on:
+
+```python title="shield.py"
+import asyncio
+
+
+async def save():
+    await asyncio.sleep(0.2)
+    print("payment saved")
+
+
+async def main():
+    saving = asyncio.create_task(save())
+    try:
+        async with asyncio.timeout(0.1):
+            await asyncio.shield(saving)
+    except TimeoutError:
+        print("the guest is not waiting any longer")
+    await saving
+
+
+asyncio.run(main())
+```
+
+```text
+the guest is not waiting any longer
+payment saved
+```
+
+Keep the task in a variable, as here, and wait for it at some point. The shield does not protect against the end of the program: `asyncio.run` cancels everything that is still running.
 
 ### When something blocks
 
@@ -392,6 +493,82 @@ asyncio.run(main())
 ```
 
 `asyncio.to_thread` lends a thread from a small pool. Calculating work belongs in processes: `await asyncio.get_running_loop().run_in_executor(process_pool, f, x)`.
+
+**And the other direction?** Sometimes a thread wants to tell the loop something, for example a library that calls your function from its own thread. The tools of asyncio, such as `asyncio.Queue`, are **not** made for several threads. There is exactly one door into the loop from outside, `loop.call_soon_threadsafe`:
+
+```python title="from_a_thread.py"
+import asyncio
+import threading
+import time
+
+
+def sensor(loop, readings):
+    """Runs in a thread of its own, and knows nothing about async."""
+    for degrees in (91, 93, 96):
+        time.sleep(0.05)
+        loop.call_soon_threadsafe(readings.put_nowait, degrees)
+    loop.call_soon_threadsafe(readings.shutdown)
+
+
+async def main():
+    readings = asyncio.Queue()
+    loop = asyncio.get_running_loop()
+    threading.Thread(target=sensor, args=(loop, readings)).start()
+    while True:
+        try:
+            print("reading:", await readings.get())
+        except asyncio.QueueShutDown:
+            break
+
+
+asyncio.run(main())
+```
+
+```text
+reading: 91
+reading: 93
+reading: 96
+```
+
+`call_soon_threadsafe(function, arguments...)` says to the loop: "Please call this yourself, as soon as you have time." The function and its arguments are separated by a comma, as with `submit`. If the thread wants to run a whole coroutine and wait for its result, there is `asyncio.run_coroutine_threadsafe(coroutine, loop).result()`.
+
+To start **other programs** without blocking the loop, there is `asyncio.create_subprocess_exec`:
+
+```python title="programs.py"
+import asyncio
+from asyncio.subprocess import PIPE
+
+
+async def run(*command, limit):
+    """Run a program. Return exit code and output, or raise a TimeoutError."""
+    process = await asyncio.create_subprocess_exec(*command, stdout=PIPE, stderr=PIPE)
+    try:
+        async with asyncio.timeout(limit):
+            out, _err = await process.communicate()
+        return process.returncode, out.decode().strip()
+    finally:
+        if process.returncode is None:
+            process.kill()
+            await process.wait()
+
+
+async def main():
+    print(await run("echo", "hello", limit=1))
+    try:
+        await run("sleep", "60", limit=0.2)
+    except TimeoutError:
+        print("sleep took too long, and was killed")
+
+
+asyncio.run(main())
+```
+
+```text
+(0, 'hello')
+sleep took too long, and was killed
+```
+
+It is like `subprocess.run` from the page about [other programs](/programming/python/23-other-programs/), in single steps. You must do the cleaning yourself: without the `finally`, the program would go on running after a timeout.
 
 **How do you find such a call?** With `asyncio.run(main(), debug=True)`, or the environment variable `PYTHONASYNCIODEBUG=1`. Then Python reports everything that has held the loop for longer than 0.1 seconds:
 
@@ -515,9 +692,11 @@ asyncio.run(main())
 400 guests, the last one: you said: hello from 399
 ```
 
-1. `start_server` calls `serve` for each new connection, in a task of its own. `reader` and `writer` are its two directions. Port 0 means: choose a free one.
-2. `writer.write` only puts bytes into a buffer. **`await writer.drain()`** waits if the other side does not read fast enough. Without it, a slow guest fills up your memory. This is backpressure again.
-3. A real server also needs a timeout for reading, a limit for the length of a line, and a limit for the number of connections. By default, a line may have 64 KiB.
+1. `await asyncio.start_server(...)` opens the port, and gives you a server. `async with` in front of it closes the server at the end. These are two steps in one line: first wait for the server, then use it as a frame.
+2. The server calls `serve` for each new connection, in a task of its own. `reader` and `writer` are its two directions.
+3. Port 0 means: choose a free one. Which one was it? `server.sockets[0].getsockname()` gives address and port of the open socket as a tuple, and `[1]` is the port. `backlog=500` is the number of guests who may wait at the door until the server lets them in.
+4. `writer.write` only puts bytes into a buffer. **`await writer.drain()`** waits if the other side does not read fast enough. Without it, a slow guest fills up your memory. This is backpressure again.
+5. A real server also needs a timeout for reading, a limit for the length of a line, and a limit for the number of connections. By default, a line may have 64 KiB.
 
 ### Stop cleanly
 
@@ -580,7 +759,7 @@ sudo python3 -m asyncio pstree 4711
                         └──  sleep asyncio/tasks.py:704
 ```
 
-It draws a tree of all tasks: who is waiting for whom, and in which line. `(T)` marks a task with its name, and below it, you see the coroutines, from the outside to the inside. Here, both tasks are waiting in a `sleep`. `ps` instead of `pstree` gives a table. Nothing has to be prepared for this in the program. Give your tasks names (`create_task(..., name="ask beans")`), and you will be grateful at three in the morning.
+It draws a tree of all tasks: who is waiting for whom, and in which line. `(T)` marks a task with its name, and below it, you see the coroutines, from the outside to the inside. Here, both tasks are waiting in a `sleep`. The lines with `__aexit__` belong to Python itself: this is the end of an `async with` block, so `main` is standing at the end of its group, and waits for the two. `ps` instead of `pstree` gives a table. `sudo` is needed because looking into the memory of another process is a special right. Nothing has to be prepared for this in the program. Give your tasks names (`create_task(..., name="ask beans")`), and you will be grateful at three in the morning.
 
 Inside the program, `asyncio.all_tasks()` gives the set of all tasks. A useful value for monitoring is the **delay of the loop**: a task sleeps for one second again and again, and measures by how much longer it took. If this is more than some milliseconds, something is blocking.
 
@@ -653,19 +832,18 @@ In 1999, a web page asked how a single server can serve 10,000 guests at once: "
 import asyncio
 import time
 
+failed_once = set()
+
 
 async def ask(number):
     """Stands for a network call. Every 100th device is dead, every 50th fails at first."""
     if number % 100 == 0:
         await asyncio.sleep(3600)
     await asyncio.sleep(0.05)
-    if number % 50 == 0 and number not in ask.seen:
-        ask.seen.add(number)
+    if number % 50 == 0 and number not in failed_once:
+        failed_once.add(number)
         raise ConnectionError("connection reset")
     return "fine"
-
-
-ask.seen = set()
 
 
 async def check(number, door, *, attempts=2, limit=1.0):
@@ -715,7 +893,7 @@ Write `many.py` with two coroutines that you can really use:
 6. If all fail, `first` raises an `ExceptionGroup` with all errors.
 7. `python3 check.py ~/python/many.py`. Expected: `8 of 8 correct`.
 
-Hint for `first`: `asyncio.as_completed(tasks)` can be used in an `async for`, and gives the tasks as they finish.
+Hint for `first`: `asyncio.as_completed`, and the sentence about leaving its loop early, under [If one fails](#if-one-fails). Several errors go into one with `ExceptionGroup("text", [error, error])`.
 
 <details>
 <summary>Solution</summary>
@@ -747,7 +925,7 @@ async def ask_all(names, ask, *, limit=10, timeout=1.0):
 
 async def first(calls):
     """Return the result of the first successful call, and cancel the others."""
-    tasks = [asyncio.ensure_future(call) for call in calls]
+    tasks = [asyncio.create_task(call) for call in calls]
     errors = []
     try:
         async for task in asyncio.as_completed(tasks):

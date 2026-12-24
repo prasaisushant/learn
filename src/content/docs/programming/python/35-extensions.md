@@ -9,8 +9,8 @@ sidebar:
 *Tested with Python 3.14.6, gcc 13, Rust 1.97, PyO3 0.29 and maturin 1.17 on Linux (x86-64). You do not need to know C or Rust. Time: about 90 minutes with the lab.*
 
 ```story
-Mira's bakery makes everything itself: bread, cake, sandwiches. Only the croissants come from Marcel, two streets away. Not because Mira cannot bake. But Marcel has one machine that folds dough a hundred times faster than any hand.
-Nobody would think of giving the whole bakery to Marcel because of that.
+The kitchen of the Blue Cup makes everything itself: soup, cake, sandwiches. Only the croissants come from Marcel, two streets away. Not because Mira cannot bake. But Marcel has one machine that folds dough a hundred times faster than any hand.
+Nobody would think of giving the whole kitchen to Marcel because of that.
 "One function in the report takes 90 percent of the time," you say. "Then we write everything in Rust," says Sam. Mira pushes a croissant over to Sam.
 ```
 
@@ -107,7 +107,17 @@ C:      4080000 4.0 ms
 ```
 
 1. `CDLL` loads the library into your process.
-2. **`argtypes` and `restype` are not optional.** They say which types the function expects and returns. The library itself does not contain this information. If you leave it out, Python guesses, and guesses wrong.
+2. **`argtypes` and `restype` are not optional.** They say which types the function expects and returns. The library itself does not contain this information. If you leave it out, Python guesses, and guesses wrong. You read them off from the line in C, one entry per argument:
+
+   | In C | In `ctypes` | In Python |
+   | --- | --- | --- |
+   | `const uint8_t *a`, `const char *text`: the address of bytes | `c_char_p` | `bytes` |
+   | `size_t size`: a size, never negative | `c_size_t` | `int` |
+   | `uint64_t`: a whole number with 64 bits, never negative | `c_uint64` | `int` |
+   | `int`, `long`: whole numbers with 32 and, on Linux, 64 bits | `c_int`, `c_long` | `int` |
+   | `double` | `c_double` | `float` |
+   | `const long *values`: the address of several numbers | `POINTER(c_long)` | see [below](#more-than-numbers-and-bytes) |
+   | `void`: nothing comes back | `None` | |
 3. After that, it is a normal call.
 
 The same result, many times faster. And the rest of your program has not changed.
@@ -164,9 +174,10 @@ An extension should have a **narrow** border: few functions, simple types, a lot
 
 ### Do I need this?
 
-Go through this list from the top to the bottom, and stop at the first yes:
+1. Have I measured, and is **one** calculating function responsible for most of the time? **If not, stop here.** An extension will not help.
 
-1. Have I measured, and is **one** calculating function responsible for most of the time?
+If yes, go on from the top to the bottom, and stop at the first yes:
+
 2. Is there a better algorithm or data structure?
 3. **Is there already a library?** For numbers NumPy, for tables Polars, for pictures Pillow or OpenCV, for JSON `orjson`, for text searches `re2`. In nine out of ten cases, this is the end.
 4. Does **Numba** help? It translates a Python function with number loops into machine code, if you write `@njit` above it.
@@ -185,9 +196,96 @@ An extension costs something for as long as it lives: a second language in the t
 | **PyO3 + maturin** | Rust as a Python module | New extensions |
 | Numba | Translates while running | Number loops over NumPy arrays |
 
+**Cython** looks like this. It is Python with some types from C, in a file with the ending `.pyx`:
+
+```cython title="squares.pyx"
+def total(long long n):
+    cdef long long i, result = 0
+    for i in range(n):
+        result += i * i
+    return result
+```
+
+`cdef` declares variables that are bare C numbers. `cythonize -i squares.pyx` (from the package `cython`) makes C of it, compiles it, and after that you write `import squares`. The loop then runs without a single Python object. The price: these numbers have 64 bits, and overflow silently.
+
+### More than numbers and bytes
+
+With `ctypes`, you can also hand over lists, let C write into your memory, and describe the records of a file. No library of your own is needed to try it, since the C library of the system is always there. `CDLL(None)` opens it:
+
+```python title="more_ctypes.py"
+import ctypes
+import errno
+import os
+
+system = ctypes.CDLL(None, use_errno=True)
+
+# 1. a list of numbers
+Four = ctypes.c_int * 4
+numbers = Four(30, 5, 60, 12)
+
+# 2. a Python function that is called by C
+Compare = ctypes.CFUNCTYPE(ctypes.c_int, ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int))
+smaller_first = Compare(lambda a, b: a[0] - b[0])
+system.qsort.argtypes = [ctypes.c_void_p, ctypes.c_size_t, ctypes.c_size_t, Compare]
+system.qsort.restype = None
+system.qsort(numbers, 4, ctypes.sizeof(ctypes.c_int), smaller_first)
+print(list(numbers))
+
+# 3. C writes into memory that belongs to us
+name = ctypes.create_string_buffer(100)
+system.gethostname.argtypes = [ctypes.c_char_p, ctypes.c_size_t]
+system.gethostname(name, 100)
+print(name.value.decode() == os.uname().nodename)
+
+# 4. an error in C
+system.close.argtypes = [ctypes.c_int]
+if system.close(9999) == -1:
+    code = ctypes.get_errno()
+    print("ERROR", errno.errorcode[code], "-", os.strerror(code))
+
+
+# 5. a record with several fields
+class Sale(ctypes.Structure):
+    _fields_ = [("till", ctypes.c_char), ("cents", ctypes.c_int32)]
+
+
+print("bytes per sale:", ctypes.sizeof(Sale))
+```
+
+```text
+[5, 12, 30, 60]
+True
+ERROR EBADF - Bad file descriptor
+bytes per sale: 8
+```
+
+1. **`ctypes.c_int * 4`** looks like a multiplication, but makes a new type: "four `int` in a row". You call this type with the values. If the values stand in a list, write a star: `(ctypes.c_int * len(sales))(*sales)`. For the function in C, this is a `POINTER(c_int)`, the address of the first one.
+2. **`CFUNCTYPE(result, arguments...)`** turns a Python function into one that C can call. Here, `qsort` asks it again and again which of two numbers is smaller. Keep the result in a variable for as long as C uses it. Otherwise Python clears it away, and C jumps into nothing.
+3. **`create_string_buffer(100)`** is an empty box of 100 bytes that C may write into. `bytes` cannot be changed, so never let C write into those.
+4. **C knows no exceptions.** Most functions return -1 or a null address if something fails, and write the reason into a variable called `errno`. With `use_errno=True`, you can read it with `ctypes.get_errno()`.
+5. **`Structure`** describes a record. One byte and four bytes are five, but the answer is eight: the C compiler leaves gaps, so that each number begins at an address that suits the processor. Files and network protocols often have no gaps. Then the module `struct` from the page about [data formats](/programming/python/24-data-formats/) is easier.
+
+If you hand over something that does not fit, such as a text for a `c_int`, you get a `ctypes.ArgumentError` and no crash. But only if `argtypes` is set.
+
 ### A module in Rust
 
-Rust has two great advantages here: the compiler prevents errors in memory, and the tools do everything around it. A project needs three files. First, the description for Rust, `Cargo.toml`:
+Rust has two great advantages here: the compiler prevents errors in memory, and the tools do everything around it. A Rust module is a small project with a directory of its own, so do not put it between your other programs:
+
+```bash norun
+pip install maturin
+maturin new --bindings pyo3 cupfast
+cd cupfast
+```
+
+```text
+cupfast/
+    Cargo.toml        the description for Rust
+    pyproject.toml    the description for Python
+    src/
+        lib.rs        the functions
+```
+
+`maturin new` makes these three files with a small example in them (and a workflow for GitHub). Replace their content with the following. First, the description for Rust, `Cargo.toml`:
 
 ```toml title="Cargo.toml"
 [package]
@@ -241,13 +339,13 @@ mod cupfast {
 1. **`#[pymodule]` and `#[pyfunction]`** make a Python module and a Python function out of them. The comments with `///` become the docstring.
 2. **`a: &[u8]`** is a view of bytes that knows its own length. PyO3 checks the type at the border: if somebody hands over a text, there is a `TypeError`, not a crash.
 3. **`PyResult<u64>`** says: either a number, or a Python exception. `Err(...)` becomes a normal `ValueError`.
-4. **`py.detach(...)`** gives the GIL away while the calculation is running. So [threads](/programming/python/28-threads/) really calculate at the same time here. This is allowed because no Python object is touched in it.
-5. The last line reads: go through both side by side, take the distance of each pair, make a large number out of it, add up.
+4. **`py: Python<'_>`** is filled in by PyO3. The caller in Python only hands over `a` and `b`. It is the proof that this thread holds the GIL at the moment. Whoever has no `py`, cannot touch Python objects, and the compiler checks this.
+5. **`py.detach(...)`** gives the GIL away while the calculation is running. So [threads](/programming/python/28-threads/) really calculate at the same time here. This is allowed because no Python object is touched in it.
+6. The last line reads: go through both side by side, take the distance of each pair, make a large number out of it, add up.
 
-Build it, and install it into the active environment:
+Build it in the directory `cupfast`, and it is installed into the active environment:
 
 ```bash norun
-pip install maturin
 maturin develop --release
 ```
 
@@ -287,6 +385,24 @@ ValueError - the pictures have different sizes
 TypeError - 'str' object is not an instance of 'bytes'
 ```
 
+Why only twice as fast with four threads, and not four times? This loop does hardly anything with each byte, so the processor cores are mostly waiting for the next bytes. And the way to the memory is shared by all of them. The fewer calculations per byte, the sooner you reach this limit.
+
+**What else happens at this border?**
+
+- **A number that does not fit** gives an `OverflowError`. Rust has fixed sizes: a `u16` reaches from 0 to 65535, and a -1 is refused before your function begins.
+- **Texts are copied** if the argument is a `Vec<String>`. This costs time, but after that they belong to Rust, so you may work on them inside of `py.detach`.
+- **A panic is not a normal exception.** If Rust reaches a place that must not happen, such as `list[10]` in a list of three or `.unwrap()` on an error, it "panics". In Python, this arrives as a `PanicException`, which is a `BaseException`. `except Exception` does **not** catch it. So return a `PyResult` for everything that can go wrong with normal inputs:
+
+  ```rust
+  #[pyfunction]
+  fn port(text: &str) -> PyResult<u16> {
+      match text.parse::<u16>() {
+          Ok(number) if number > 0 => Ok(number),
+          _ => Err(PyValueError::new_err(format!("not a port: {text}"))),
+      }
+  }
+  ```
+
 ### What does the border cost?
 
 ```python title="border.py"
@@ -320,7 +436,27 @@ for size in (1, 10, 100, 10_000):
 
 The way across the border and back takes about half a microsecond, no matter how much there is to do. With one byte, C is even slower than Python here. With 10,000 bytes, it is about fifty times faster. So **hand over the whole loop, not the inside of the loop**. If you call the function a million times with one pair each, you pay the border a million times.
 
-Also expensive: a list of a million Python numbers must be taken apart one by one. `bytes`, `array` and NumPy arrays, however, lie in memory in one piece. Only the address travels. This is called the *buffer protocol*, and in Python, you can use it yourself with `memoryview`.
+Also expensive: a list of a million Python numbers must be taken apart one by one. `bytes`, `array` and NumPy arrays, however, lie in memory in one piece. Only the address travels. This is called the *buffer protocol*, and in Python, you can use it yourself with `memoryview`. It is a window onto the bytes of somebody else:
+
+```python title="window.py"
+data = bytearray(b"station harbour market")
+window = memoryview(data)[8:15]
+print(bytes(window), len(window), "bytes")
+window[0] = ord("H")
+print(data)
+try:
+    data.append(33)
+except BufferError as error:
+    print(error)
+```
+
+```text
+b'harbour' 7 bytes
+bytearray(b'station Harbour market')
+Existing exports of data: object cannot be re-sized
+```
+
+A slice of `bytes` is a copy, and a slice of a `memoryview` is only a smaller window. With 100 megabytes, this makes a difference. As long as a window is open, the size of the `bytearray` is locked, since otherwise it could be moved to another place, and the window would show foreign memory.
 
 ### What can go wrong?
 
@@ -355,7 +491,9 @@ The function was told that there are 10 billion bytes. It believed it, and read 
 - Reading a little too far does **not** crash. It gives a wrong result, or secrets out of the memory. This is how the famous security hole Heartbleed worked.
 - In Rust, `a[i]` checks the limit, and `iter()` cannot go too far at all. So for new code: Rust.
 
-With the C API, there is something else: you count the references yourself. One forgotten `Py_DECREF` is a leak, one too many is a crash, somewhere else, an hour later.
+With the C API, there is something else: you count the references yourself. One forgotten `Py_DECREF` is a leak, one too many is a crash, somewhere else, an hour later. More about this comes in the next section.
+
+**And Ctrl+C?** When a signal arrives, Python only makes a note at first. The main thread looks at this note between two steps of bytecode. During a long call into C, there are no steps of bytecode, so **Ctrl+C does nothing until the call is over**, and neither does your handler for `SIGTERM`. So hand over the work in pieces of less than a second, or do it in a process that can be ended. An extension of your own can ask in between, with `PyErr_CheckSignals()` in C or `py.check_signals()?` in Rust.
 
 ### Under the hood: a module in C
 
@@ -405,9 +543,22 @@ except TypeError as error:
 
 1. Everything that comes from Python or goes there is a `PyObject *`: the address of an object.
 2. `PyLong_AsLong` unpacks a C number from the object, and `PyLong_FromLong` packs one up again.
-3. **`return NULL` means "an exception was raised"**. The text of the exception was prepared before by `PyLong_AsLong`.
-4. The table `methods` says which function has which name in Python.
+3. **`return NULL` means "an exception was raised"**. The text of the exception was prepared before by `PyLong_AsLong`. It returns -1 in this case. But -1 can also be a real number! So the program also asks `PyErr_Occurred()`: "Is there an exception?"
+4. The table `methods` says which function has which name in Python. `METH_O` means exactly one argument. The line with `NULL` marks the end of the table.
 5. On `import cupc`, Python looks for `cupc.so`, and calls `PyInit_cupc`.
+6. When compiling, `-I` says in which directory `Python.h` lies, and `sysconfig` knows it.
+
+To raise an exception of your own, write `PyErr_SetString(PyExc_ValueError, "too large"); return NULL;`. A function without a result ends with `Py_RETURN_NONE`. If you return `NULL` without an exception, Python complains with a `SystemError`. For several arguments, take `METH_VARARGS` in the table, and `PyArg_ParseTuple(args, "ll", &a, &b)` in the function. The letters stand for the types, `l` for `long`.
+
+**Who has to count down?** For each function of the C API, the documentation says which kind of reference you get:
+
+| Kind | Example | What you have to do |
+| --- | --- | --- |
+| **New**: it belongs to you | `PyLong_FromLong(5)` | Return it, or give it back with `Py_DECREF` |
+| **Borrowed**: it belongs to somebody else | `PyList_GetItem(list, 0)`, and all the arguments of your function | Nothing. But if other Python code may run in between, the owner could throw it away. Then first take one of your own with `Py_INCREF`, and give it back later, on **every** way out |
+| **Stolen**: the function takes yours | `PyList_SetItem(list, 0, item)` | Nothing more. It no longer belongs to you |
+
+`PyList_Append`, on the other hand, does not steal, and takes one of its own. Nobody can guess this. This table is the reason why extensions in C are so hard, and why PyO3, which does all of it at compile time, is worth so much.
 
 `len`, `dict` and `print` are written in exactly this way. PyO3 writes all of this for you.
 
@@ -426,6 +577,7 @@ cupfast-0.1.0-cp314-cp314-manylinux_2_34_x86_64.whl
 - **`cp314`**: only for CPython 3.14. With `cp312-abi3`, a single wheel works for 3.12 and all later versions (in PyO3: the feature `abi3-py312`).
 - **`cp314t`**: for the free-threaded build.
 - **`manylinux_2_34`**: glibc, the C library of the system, must be at least as new as this. That is why wheels are built on **old** systems: maturin offers ready containers, or `--zig`.
+- **API and ABI** are two different agreements. The *API* is what you write in the source code: names and arguments. The *ABI* is what the finished machine code relies on: at which byte of an object which field lies. If the API changes, it no longer compiles. If the ABI changes, it compiles, and the **old** package no longer loads. `abi3` is the small part of the ABI that stays the same for years. Its price: some fast shortcuts are not allowed.
 - **`musllinux`**: for Alpine, which has another C library, musl. If a package has no such wheel, `pip` must build it itself. This is the 25 minutes from the beginning.
 - **`py3-none-any`**: pure Python. Fits everywhere.
 
@@ -519,6 +671,13 @@ in_python  receipt 1234,   588.9 ms
 in_numpy   receipt 1234,    31.6 ms
 in_c       receipt 1234,     4.2 ms
 ```
+
+How to read the two lines of `in_numpy`:
+
+- `frombuffer` puts an array over the bytes, without a copy. `uint8` means: each byte is a number from 0 to 255.
+- `reshape(COUNT, SIZE)` makes a table of it, with one row for each of the 3,000 receipts, and 4,096 columns.
+- `astype(int16)` is necessary. 3 - 5 is -2, and there is no -2 in `uint8`: it would silently become 254.
+- `table - wanted` subtracts the receipt from **every** row. `sum(axis=1)` adds up along each row, so there is one sum per receipt. `argmin()` is the place of the smallest one.
 
 5. **The decision:** NumPy brings most of it, with two lines and without a compiler. If this is enough: stop here. If not, C or Rust brings another large step, since it creates no intermediate tables.
 
@@ -771,6 +930,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Common mistakes
 
+- **Updating NumPy alone.** `numpy.dtype size changed, may indicate binary incompatibility` means: this extension was compiled for another version of NumPy than the one that is installed. Install a version of the package that fits, or build it again. If you build extensions yourself, name NumPy in `requires` under `[build-system]`, and as a range in `dependencies`.
 - **Extensions out of enthusiasm.** Nobody in the team can repair it when you are on holiday.
 - **Forgetting `--release`,** and wondering why Rust is so slow.
 - **Checking the inputs on the far side.** Check them in Python, before the border.

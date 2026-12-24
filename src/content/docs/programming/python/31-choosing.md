@@ -20,7 +20,7 @@ It loads the same price list from the web shop again for each of the 900 orders.
 - Start several threads
 - Buy a faster computer
 + Find out what it spends its time with
-! Three days of work with threads cannot beat the one line that loads the list only once. The report now takes 0.3 seconds, with a single thread.
+! Two days of work with threads cannot beat the one line that loads the list only once. The report now takes 0.3 seconds, with a single thread.
 ```
 
 ## The basics first
@@ -42,32 +42,39 @@ for number in range(20_000_000):
 ```
 
 ```bash hidden
-for f in waiting calculating; do echo "$f.py"; ( TIMEFORMAT=$'real %1R\nuser %1U\nsys  %1S'; time python3 $f.py ); echo; done
+for f in waiting calculating; do ( time python3 $f.py ); done
 ```
 
-```text title="Example run of time python3 waiting.py, and of calculating.py"
-waiting.py
-real 1.0
-user 0.0
-sys  0.0
-
-calculating.py
-real 2.8
-user 2.8
-sys  0.0
+```bash norun
+time python3 waiting.py
+time python3 calculating.py
 ```
+
+```text title="Example run"
+
+real	0m1.041s
+user	0m0.024s
+sys	0m0.012s
+
+real	0m2.807s
+user	0m2.790s
+sys	0m0.016s
+```
+
+The form is minutes and seconds: `0m1.041s` is 0 minutes and 1.041 seconds.
 
 `real` is the time on the clock on the wall. `user` is the time in which a processor core worked for your program. `sys` is the time in which the kernel worked for it, for example with files.
 
 - `user` is much smaller than `real`: it is **waiting**. For the network, the disk, another program.
-- `user` is about as large as `real`: it is **calculating**.
+- `user` is about as large as `real`: it is **calculating**, on one core.
+- `user` is **larger** than `real`: it is calculating on several cores at the same time. Three seconds of work in one second on the clock means that about three cores were busy.
 
 **Question 2: how many things at the same time?** Three, a hundred, ten thousand?
 
 ### The answer
 
 ```cards
-clock | It waits, up to some hundred things | A **thread pool**. Nothing has to be rewritten, all libraries work
+clock | It waits, up to some hundred things | A **thread pool**. Your functions stay as they are, and most libraries work
 bell | It waits, thousands of things | **asyncio**. Also if you have to cancel a lot, or if your framework is built on it
 gear | It calculates | A **process pool**, one process per core
 yes | It is fast enough | **Nothing.** One thing after the other is the program with the fewest mistakes
@@ -239,7 +246,7 @@ def memory():
 
 async def many_tasks(count):
     tasks = [asyncio.create_task(asyncio.sleep(1)) for _ in range(count)]
-    await asyncio.sleep(0)
+    await asyncio.sleep(0)  # let the others go first, so that all tasks really begin
     after = memory()
     for task in tasks:
         task.cancel()
@@ -270,6 +277,8 @@ one thread:   21.2 KiB,    120 microseconds to start
 one task:      1.2 KiB
 ```
 
+The function `memory` reads a file that is not on any disk. Under `/proc/self/`, Linux describes the program that is just reading, and in `status`, the line `VmRSS` says how much real memory it occupies, in KiB.
+
 A thread costs some tens of KiB and is started in a fraction of a millisecond, a task one or two KiB. A **process** costs about 10 to 30 **mebi**bytes, plus everything that your program imports. A thousand threads are possible. It is not the memory that speaks against them, but that nobody can cancel them any more, and that the operating system has to change between all of them.
 
 ### What goes wrong?
@@ -287,7 +296,7 @@ Speed is only half of it. The other half is what you will be looking for at nigh
 
 ### Combining
 
-Real programs do both: download (waiting), then calculate, then save (waiting). Then an event loop conducts, and hands over the calculating to a process pool:
+Real programs do both: download (waiting), then calculate, then save (waiting). Then an event loop conducts, and hands over the calculating to a process pool. The calculating is `hashlib.pbkdf2_hmac` here. It hashes the data a million times in a row, on purpose, so that it takes long. Programs store passwords in this way, so that a thief cannot try out many of them. The arguments are the name of the hash, the data, an additional ingredient ("salt"), and the number of rounds:
 
 ```python title="combined.py"
 import asyncio

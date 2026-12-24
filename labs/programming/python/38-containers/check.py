@@ -142,9 +142,13 @@ try:
     def _():
         start("-v", f"{NAME}:/data")
         logs("done")
-        time.sleep(0.5)
+        time.sleep(0.3)
+        before = numbers(run("logs", NAME))
         seconds, code = stop()
         equal(code, 0, "exit code")
+        after = numbers(run("logs", NAME))
+        if len(after) <= len(before):
+            raise AssertionError("the order that was being cooked was not finished")
         if seconds > 5:
             raise AssertionError(f"stopping took {seconds:.0f} seconds")
 

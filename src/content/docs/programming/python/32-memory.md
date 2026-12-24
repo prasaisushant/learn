@@ -76,7 +76,7 @@ the cup is washed
 end of the program
 ```
 
-1. Two labels, so the counter is 2. (`getrefcount` gives one more, since its own parameter is also a string for a moment. That is why there is `- 1`.)
+1. Two labels, so the counter is 2. (`getrefcount` gives one more, since its own parameter is also a string for a moment. That is why there is `- 1`. Take the number only as a hint. Inside of a function, Python 3.14 often lends out a label without counting it, and then it is one less. And for `None` or small numbers, you get a huge fixed number, since they are never cleared away.)
 2. `del cup` makes it 1. Nothing happens to the object.
 3. `del mine` makes it 0. The object is cleared away **at once**, still before the next line.
 
@@ -157,7 +157,9 @@ Three layers: your objects, the store that Python manages, and the memory that t
 
 `id(thing)` gives the address in memory. It is unique only as long as the object lives. After that, somebody else can get the same address.
 
-Python keeps some objects forever, and uses them again and again: `None`, `True`, `False`, the small whole numbers from -5 to 256, and many short texts from the source code. So `a is b` can be true "by chance". The rule from it: **`is` only for `None`**, and for other things that exist exactly once. For values, always `==`.
+Python keeps some objects forever, and uses them again and again: `None`, `True`, `False`, the small whole numbers from -5 to 256, and many short texts from the source code. So `a is b` can be true "by chance". The rule from it: **`is` only for `None`**, and for other things that exist exactly once. For values, always `==`. Python itself warns if you write `x is "done"`: `SyntaxWarning: "is" with 'str' literal. Did you mean "=="?`
+
+You can also use this sharing on purpose. If a program keeps a million log lines, and each one contains one of twenty server names, then a million texts lie in memory. `sys.intern(name)` gives back the same object for the same text every time, so only twenty are left.
 
 ### What does it weigh?
 
@@ -184,6 +186,8 @@ list     [0, 0, 0, 0,     856
 dict     {}                64
 set      set()            216
 ```
+
+The columns are the type, the first 12 characters of the value, and the bytes. So the second line is not a hundred thousand million, but the beginning of a one with 30 zeros.
 
 - `getsizeof` weighs only the object itself, **not what it points to**. A list consists of 56 bytes and 8 bytes per entry, namely the addresses. The entries weigh extra.
 - Texts use 1, 2 or 4 bytes per character, depending on the "widest" character in it. A single 🍰 makes the whole text four times as heavy.
@@ -236,13 +240,25 @@ tuple                104 bytes each
 two arrays            16 bytes each
 ```
 
-- `slots=True` tells Python that there will be no other attributes. Then no dictionary has to be prepared for them.
+- `slots=True` tells Python that there will be no other attributes. Then no dictionary has to be prepared for them. **This is only true if all classes in the family join in.** If the parent or the child is written without slots, the dictionary is back, and with it most of the weight. So also write `slots=True` at every child class, and in a normal class without attributes of its own, `__slots__ = ()`.
 - An `array` stores the bare numbers one behind the other, `"q"` stands for 8 bytes with a sign. No object, no counter. NumPy and Polars do the same.
 - **The best saving is not to collect them at all.** A [generator](/programming/python/12-generators/) needs only one sale at a time.
 
 ### Rings: the garbage collector
 
 Counting has a gap. If two objects hold **each other**, neither of them ever reaches 0:
+
+```scene
+title Two that hold each other
+n letter 0,0.8 "names a, b" "in the program"
+a box 50,0 "table A" "count 2"
+b box 50,1.6 "table B" "count 2"
+g eye 100,0.8 "collector" "looks now and then"
+step Each table is held by a name, and by the other table. Both have the count 2. | n>a blue ; n>b blue ; a>b orange ; b>a orange | hi a,b
+step The names are gone. The count falls to 1, not to 0. Nobody can reach them any more, but they stay. | a>b orange ; b>a orange | hi a,b
+step The collector comes, and asks: is there a string from outside to this group? | g>a "?" purple ; g>b "?" purple | hi g
+step There is none. The two only hold each other. So both are cleared away. | | hi g
+```
 
 ```python title="ring.py"
 import gc
@@ -280,6 +296,8 @@ It works in three **generations**: new objects are looked at often, those that h
 **When do you have to think about it?** Rarely:
 
 - The GC stops your program for a moment, usually for less than a millisecond, with many millions of objects for much longer. Large web services sometimes call `gc.freeze()` after the start: it takes everything that has been loaded so far out of the search.
+- If you suspect that a service is slow because of these pauses, measure them. `gc.callbacks` is a list. Every function in it is called at the start and at the end of each round, with `"start"` or `"stop"` and a dictionary that contains the generation. Write down the times, and compare them with your slow requests. If they fit together, `gc.set_threshold(50_000)` makes the rounds rarer, at the price of more garbage in between.
+- Some programs switch the collector off for a moment, with `gc.disable()`. Whoever does this first asks with `gc.isenabled()`, and restores the old state in a `finally`.
 - If your memory falls after `gc.collect()`, you have rings. Typical: child objects that know their parents, and stored exceptions, since these hold the whole call stack with all local variables.
 
 Python 3.14 first came with a new collector, which worked in small steps. In real services, it needed too much memory, and since 3.14.5, the old one is back. A good example of the fact that measurements in the laboratory do not replace production.
@@ -309,6 +327,36 @@ print(list(known))
 ['receipt.jpg']
 []
 ```
+
+For a single object, there is `weakref.ref`. You call it to look whether the object is still there:
+
+```python title="weak_one.py"
+import weakref
+
+
+class Photo:
+    pass
+
+
+photo = Photo()
+seen = weakref.ref(photo)
+print(seen() is photo)
+del photo
+print(seen())
+
+try:
+    weakref.ref([1, 2])
+except TypeError as error:
+    print(error)
+```
+
+```text
+True
+None
+cannot create weak reference to 'list' object
+```
+
+The last line shows a limit: plain lists, dictionaries, tuples, numbers and texts cannot be held weakly. Objects of your own classes can.
 
 When the last real label is gone, the entry disappears by itself. This is right for lists such as "all objects that are open at the moment". For a cache whose purpose is to **keep** things, it is not suitable. There, you need a limit.
 
@@ -376,8 +424,8 @@ line 8: +68 KiB in +0 pieces
 ```
 
 1. First let it run for a while. Imports and first caches are not a leak.
-2. Then take the first photo, work, take the second one.
-3. `compare_to(before, "lineno")` sorts by the size of the change. Line 7 has created 2,000 texts that are all still there. 2,000 orders, 2,000 pieces: **that is the pattern of a leak.** With `"traceback"` instead of `"lineno"`, and `tracemalloc.start(10)`, you see the whole way there.
+2. Then take the first photo, work, take the second one. In each `change`, `size_diff` is the difference in bytes, `count_diff` the difference in pieces, and `traceback[0]` the place, with `filename` and `lineno`. In a real service with many files, print the `filename` as well. The `+` in the format makes Python write the sign also for positive numbers.
+3. `compare_to(before, "lineno")` sorts by the size of the change. Line 7 has created 2,000 texts that are all still there. 2,000 orders, 2,000 pieces: **that is the pattern of a leak.** Line 8 is the dictionary `seen` itself. It is still one single piece, so `+0`, but it had to become larger for the 2,000 new entries. With `"traceback"` instead of `"lineno"`, and `tracemalloc.start(10)`, you see the whole way there.
 
 The line tells you where it was **created**. Who is **holding** it? Ask the garbage collector:
 
@@ -399,6 +447,8 @@ python3 who_holds.py | tail -1
 ```text title="Example run, the last line"
 dict 2100 the dictionary seen: True
 ```
+
+`gc.get_referrers(page)` returns all containers in which `page` stands. One of them is always `globals()`, the dictionary with all names of this file, since we have just given it the name `page` here. We leave this one out.
 
 In a running service:
 
@@ -435,11 +485,45 @@ nothing is left:     13 MiB
 
 Python gets memory from the operating system in large blocks, divides them itself, and gives back only blocks that are **completely** empty. If a single small text is left in a block, it stays. 2,000 texts out of 2 million, well distributed, hold nearly everything.
 
+This is only so for small things, up to 512 bytes. For anything larger, such as a text of several megabytes, Python asks separately, and it goes back at once.
+
 This is not a leak: the free places in the blocks are used again for new objects. The curve rises once, and then stays. A **leak** rises again and again. What helps against high peaks: do not have everything in memory at the same time, or do the heavy work in a separate [process](/programming/python/29-processes/) that ends afterwards. If a process ends, everything goes back, always.
 
 ### Do not rely on `__del__`
 
-It runs when the counter falls to 0. With rings, this happens at some time, at the end of the program perhaps not at all, and other implementations of Python do it differently. So for files, connections and locks: always `with`. `__del__` is at most a safety net.
+It runs when the counter falls to 0. With rings, this happens at some time, at the end of the program perhaps not at all, and other implementations of Python do it differently. So for files, connections and locks: always `with`.
+
+And if somebody forgets the `with`? For a safety net, `weakref.finalize` is better than `__del__`:
+
+```python title="safety_net.py"
+import weakref
+
+
+def give_back(number):
+    print("connection", number, "given back")
+
+
+class Connection:
+    def __init__(self, number):
+        self.close = weakref.finalize(self, give_back, number)
+
+
+first, second, third = Connection(1), Connection(2), Connection(3)
+first.close()
+first.close()
+del second
+print("end of the program")
+```
+
+```text
+connection 1 given back
+connection 2 given back
+end of the program
+connection 3 given back
+```
+
+1. `weakref.finalize(object, function, arguments...)` calls the function **once**: when you call it yourself, when the object is cleared away, or at the latest at the normal end of the program. A second call does nothing.
+2. The function and its arguments must **not** contain the object itself. So hand over the number, and not `self`, and never `self.some_method`. Otherwise this very net holds the object, and it is never cleared away.
 
 ```fact
 A counter that everybody changes is expensive.
@@ -495,7 +579,7 @@ if __name__ == "__main__":
 
 4. **The line:** the answers. Who holds them? `self.recent`, which somebody built in for a page with "the last requests", which nobody has been using since the summer.
 5. **The repair:** `collections.deque(maxlen=100)` instead of a list. It throws away the oldest entry by itself.
-6. **The test, so that it does not come back:** `assert growth(shop.handle)[0] < 50`. A leak is a bug like any other, so it gets a test.
+6. **The test, so that it does not come back:** `assert growth(shop.handle, runs=10_000)[0] < 50`. A leak is a bug like any other, so it gets a test. Why 10,000 runs? The repaired shop still keeps the **last 100** answers. Divided by 1,000 calls, they look like 50 to 90 bytes per call, although nothing grows. Divided by 10,000, only a few bytes are left. The leak, however, stays at 847, no matter how often you call.
 
 At about 850 bytes per request, how many does it take for 800 megabytes? About a million, so 160,000 a day, on six days. This fits, so we have found the whole leak, and not only a part of it. **Always do this calculation.**
 
@@ -512,7 +596,7 @@ Write `memory.py`, your own toolbox against leaks:
 4. `growth(action, runs=1000)` returns the bytes that stay after each call of `action()`, as a number. First, it lets `action` run `runs` times without measuring.
 5. `python3 check.py ~/python/memory.py`. Expected: `8 of 8 correct`.
 
-Hints: a dictionary remembers the order in which entries were added, and `next(iter(d))` is the oldest key. Remember visited objects by `id(...)`. Attributes stand in `vars(thing)`, and the names of slots in `type(thing).__slots__`.
+Hints: a dictionary remembers the order in which entries were added, and `next(iter(d))` is the oldest key. Remember visited objects by `id(...)`. Attributes stand in `vars(thing)`, and the names of slots in `__slots__` of the class. Each class only names its **own** slots there, so look at all classes in `type(thing).__mro__`. `cls.__dict__.get("__slots__", ())` gives the ones of a single class.
 
 <details>
 <summary>Solution</summary>
@@ -555,9 +639,11 @@ def parts(thing):
     found = []
     if hasattr(thing, "__dict__"):
         found.append(vars(thing))
-    for name in getattr(type(thing), "__slots__", ()):
-        if hasattr(thing, name):
-            found.append(getattr(thing, name))
+    for cls in type(thing).__mro__:
+        slots = cls.__dict__.get("__slots__", ())
+        for name in (slots,) if isinstance(slots, str) else slots:
+            if hasattr(thing, name):
+                found.append(getattr(thing, name))
     return found
 
 
@@ -774,7 +860,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Set a limit for the memory** of each container, and an alarm at 80 percent. Then you see a leak before the kernel ends your service.
 - **`max_requests`** in web servers such as Gunicorn restarts a worker after so many requests. This is a net for libraries that leak. Put a random part to it, so that not all of them restart at the same time.
-- **After a peak:** `MALLOC_ARENA_MAX=2` can reduce the memory of programs with many threads on Linux. Measure it before you believe it.
+- **After a peak:** `MALLOC_ARENA_MAX=2` can reduce the memory of programs with many threads on Linux. The C library keeps separate stores for the threads, called arenas, and this setting limits their number. Measure it before you believe it.
 
 ## The same idea in other languages
 
@@ -797,13 +883,14 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Task | How |
 | --- | --- |
 | The same object? | `a is b` |
-| Number of references | `sys.getrefcount(x) - 1` |
+| Number of references | `sys.getrefcount(x) - 1`, only as a hint |
 | Weight without content | `sys.getsizeof(x)` |
 | Who has requested memory? | `tracemalloc.start()`, `take_snapshot()`, `compare_to(old, "lineno")` |
 | Who holds it? | `gc.get_referrers(x)` |
 | Cache with a limit | `@lru_cache(maxsize=1000)`, `f.cache_info()`, `f.cache_clear()` |
 | The last n things | `deque(maxlen=n)` |
-| Know without holding | `weakref.WeakValueDictionary()` |
+| Know without holding | `weakref.WeakValueDictionary()`, `r = weakref.ref(x)` and `r()` |
+| Safety net for cleaning up | `weakref.finalize(x, function, arguments...)` |
 | Lighter objects | `@dataclass(slots=True)`, `array("d")` |
 | Memory for the operating system | `VmRSS` in `/proc/self/status` |
 

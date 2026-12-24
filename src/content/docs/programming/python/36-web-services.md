@@ -190,11 +190,44 @@ You asked for GET /hello
 
 `scope` describes the request, `receive` brings the body in pieces, `send` sends the answer in pieces. Everything else is comfort on top of it.
 
+- `scope["headers"]` is a list of pairs of `bytes`, with the names in small letters. So you ask with `dict(scope["headers"]).get(b"x-request-id")`.
+- `scope["type"]` can also be `"websocket"`, a connection that stays open in both directions, or `"lifespan"`, which announces the start and the end of the service. The older WSGI knows neither of them.
+
+For comparison, a complete WSGI service. The standard library brings a small server for trying it out:
+
+```python title="old_bare.py"
+import threading
+import urllib.request
+from wsgiref.simple_server import WSGIRequestHandler, make_server
+
+
+class Quiet(WSGIRequestHandler):
+    def log_message(self, *args):
+        pass
+
+
+def app(environ, start_response):
+    start_response("200 OK", [("Content-Type", "text/plain")])
+    return [f"You asked for {environ['REQUEST_METHOD']} {environ['PATH_INFO']}".encode()]
+
+
+with make_server("127.0.0.1", 0, app, handler_class=Quiet) as server:
+    threading.Thread(target=server.handle_request).start()
+    print(urllib.request.urlopen(f"http://127.0.0.1:{server.server_port}/hello").read())
+```
+
+```text
+b'You asked for GET /hello'
+```
+
+The function gets everything about the request in one dictionary, calls `start_response` once, and returns a list of `bytes`. It occupies its thread until everything is finished. This is the whole difference: there is no `await` in it.
+
 ### Input: path, query, header, body
 
 A real order comes as a body in JSON. For this, you write a **model**, a class that describes the data:
 
 ```python title="orders.py"
+import threading
 from typing import Annotated
 
 from fastapi import FastAPI, Header, HTTPException, Query
@@ -202,6 +235,7 @@ from pydantic import BaseModel, Field
 
 app = FastAPI(title="Orders of the Blue Cup")
 orders = {}
+lock = threading.Lock()  # protects orders
 
 
 class NewOrder(BaseModel):
@@ -216,8 +250,9 @@ class Order(NewOrder):
 
 @app.post("/orders", status_code=201)
 def create(order: NewOrder, user_agent: Annotated[str | None, Header()] = None) -> Order:
-    number = len(orders) + 1
-    orders[number] = Order(id=number, **order.model_dump())
+    with lock:
+        number = len(orders) + 1
+        orders[number] = Order(id=number, **order.model_dump())
     print("order", number, "from", user_agent)
     return orders[number]
 
@@ -231,7 +266,7 @@ def read(number: int) -> Order:
 
 @app.get("/orders")
 def find(table: int | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 20) -> list[Order]:
-    found = [order for order in orders.values() if table in (None, order.table)]
+    found = [order for order in list(orders.values()) if table is None or order.table == table]
     return found[:limit]
 ```
 
@@ -244,7 +279,13 @@ FastAPI decides by simple rules where a value comes from:
 
 `ge` means "greater or equal", `le` "less or equal". `-> Order` checks and filters the **answer**: a field that is not in `Order` never leaves the house. This way, an internal field such as a password hash cannot slip out by accident.
 
-`status_code=201` means "created". `HTTPException` ends the function, and sends the given status.
+`status_code=201` means "created". `HTTPException` ends the function, and sends the given status. It can also send headers along: `HTTPException(401, "who are you?", headers={"WWW-Authenticate": "Bearer"})`.
+
+`order.model_dump()` makes a normal dictionary out of the model, and the two stars hand over its entries as named arguments. So the new `Order` gets everything from the `NewOrder`, and an `id` in addition.
+
+**Why the lock?** Functions with `def` run in several threads, as the next section shows. Without the lock, two guests could get the same number in the same moment, and the second order would replace the first.
+
+**The order of the functions matters.** FastAPI goes through the paths from the top to the bottom, and takes the first one that fits. If you want a path `/orders/today`, it must stand **above** `/orders/{number}`. Otherwise, `today` is taken for a number, and the guest gets a 422.
 
 ```bash hidden
 uvicorn orders:app --port 8000 > log.txt 2>&1 &
@@ -340,7 +381,7 @@ kill %1
 | --- | --- |
 | calls something that blocks: `requests`, `psycopg` in the normal way, files | `def` |
 | only uses `await`, for example with `httpx.AsyncClient` | `async def` |
-| you do not know | **`def`**. It is never catastrophic |
+| you do not know | **`def`**. It does not stop the whole service. But several run at the same time, so shared data needs a lock |
 | calculates for seconds | Neither. A process pool, or a job queue |
 
 So `async` is not "faster". It is a promise: *I never block.* If you cannot keep it, do not make it.
@@ -390,7 +431,7 @@ How many workers? On a server of your own: about one per core. **In Kubernetes: 
 
 ### Start and end: lifespan
 
-A connection pool is opened once at the start, not at each request. For this, there is a [context manager](/programming/python/15-decorators/) around the whole life of the service:
+A connection pool is opened once at the start, not at each request. For this, there is a [context manager](/programming/python/14-data-model/) around the whole life of the service, in the form for `async` that you know from the page about [asyncio](/programming/python/30-asyncio/#async-with-and-async-for):
 
 ```python title="life.py"
 from contextlib import asynccontextmanager
@@ -439,7 +480,59 @@ pool closed
 
 Everything before `yield` happens before the first request, everything after it when the service stops, once the last request has been answered.
 
+`app.state` is an empty object that belongs to the application. You may put onto it whatever all requests should share. The name `pool` is our own. Inside of a function that is called for a request, `request.app` leads back to the application.
+
 `Depends(get_pool)` says: "before you call me, call `get_pool`, and give me the result". This is called **dependency injection**, a big word for "do not fetch it yourself, have it brought to you". The advantage shows in the test: there, you replace `get_pool` by something false, without touching the function. Logins are also checked in this way: `user = Depends(current_user)`.
+
+**A dependency can also clean up.** With `yield` instead of `return`, it is a frame around the request, just as `lifespan` is a frame around the whole service. This is the usual way to lend a database connection:
+
+```python title="borrow.py"
+from typing import Annotated
+
+from fastapi import Depends, FastAPI
+from fastapi.testclient import TestClient
+
+app = FastAPI()
+
+
+def connection():
+    print("  borrow a connection")
+    try:
+        yield "connection 7"
+    finally:
+        print("  give it back")
+
+
+Connection = Annotated[str, Depends(connection)]
+
+
+def current_user(con: Connection):
+    print("  look up the user with", con)
+    return "ana"
+
+
+@app.get("/orders")
+def orders(con: Connection, user: Annotated[str, Depends(current_user)]):
+    print("  read the orders of", user, "with", con)
+    return ["coffee"]
+
+
+with TestClient(app) as client:
+    print(client.get("/orders").json())
+```
+
+```text
+  borrow a connection
+  look up the user with connection 7
+  read the orders of ana with connection 7
+  give it back
+['coffee']
+```
+
+1. Everything before `yield` runs before your function. The value after `yield` is handed over. The `finally` runs after your function, also after an exception.
+2. **Dependencies can need others:** `current_user` wants a connection itself.
+3. Both want one, but it was borrowed only once. **Within one request, each dependency is called only once**, and all get the same value. The next request gets a new one.
+4. `Annotated[str, Depends(...)]` with a name of its own saves you from writing it again in each function. `con=Depends(connection)` is the short, older form.
 
 ### Alive, and ready
 
@@ -559,11 +652,27 @@ The solution is an **idempotency key**: the app thinks up a random number per or
 2. Key known, same content: return the **old** order. Nothing new is created.
 3. Key known, other content: error 409, a "conflict". Something is wrong with the sender.
 
+Two questions remain. **For how long?** Longer than any sender tries again, so usually between a day and a week. After that, a job at night deletes the old keys. **And if the second attempt comes while the first is still running?** Then the key is known, but there is no result yet. Either let the second one wait for the first, or answer 409 with `Retry-After`. Never start the work a second time.
+
 You will build this in the lab. In the Go course, there is [the same with a database](/programming/go/30-http-servers/#worked-example-buy-pressed-twice).
 
 ### Something around everything: middleware
 
 What should happen at **every** request does not belong in every function. A *middleware* lies around all of them like the shell around a nut:
+
+```scene
+title Through the shell, twice
+g phone 0,0.8 "Guest" "GET /orders"
+m shield 40,0.8 "Middleware" "clock, number"
+f gear 80,0.8 "Your function" "returns orders"
+l list 40,2 "Log" "one line"
+step The request reaches the middleware first. It notes the time and the number. | g>m "request" blue | hi m
+step call_next hands the request on to the inside. | m>f "call_next" blue | hi f
+step The answer comes back through the same shell. | f>m "answer" green | hi m
+step Now the middleware knows how long it took. It writes a line, adds a header, and lets the answer out. | m>g "answer + number" green ; m>l "200, quick" orange | hi g,l
+```
+
+The example uses `TestClient`, which calls your application directly, without a port. For this, install `httpx2` (`pip install httpx2`). The next section says more about it.
 
 ```python title="middle.py"
 import time
@@ -579,11 +688,15 @@ app = FastAPI()
 async def observe(request: Request, call_next):
     number = request.headers.get("X-Request-ID") or uuid.uuid4().hex[:8]
     start = time.perf_counter()
-    response = await call_next(request)
-    response.headers["X-Request-ID"] = number
-    print(f"id={number} {request.method} {request.url.path} {response.status_code}",
-          "quick" if time.perf_counter() - start < 0.5 else "slow")
-    return response
+    status = 500
+    try:
+        response = await call_next(request)
+        status = response.status_code
+        response.headers["X-Request-ID"] = number
+        return response
+    finally:
+        print(f"id={number} {request.method} {request.url.path} {status}",
+              "quick" if time.perf_counter() - start < 0.5 else "slow")
 
 
 @app.get("/")
@@ -591,21 +704,33 @@ def home():
     return "hello"
 
 
-with TestClient(app) as client:
+@app.get("/broken")
+def broken():
+    return 1 / 0
+
+
+with TestClient(app, raise_server_exceptions=False) as client:
     client.get("/", headers={"X-Request-ID": "abc123"})
     client.get("/nothing", headers={"X-Request-ID": "def456"})
+    client.get("/broken", headers={"X-Request-ID": "777"})
 ```
 
 ```text
 id=abc123 GET / 200 quick
 id=def456 GET /nothing 404 quick
+id=777 GET /broken 500 quick
 ```
+
+1. `@app.middleware("http")` registers the function. Like a [decorator](/programming/python/15-decorators/), it stands around something else, here around all your functions together.
+2. `await call_next(request)` is the whole rest of the service. What stands above it happens on the way in, and what stands below it on the way out.
+3. **Why `try` and `finally`?** If your function raises an exception that nobody has expected, `call_next` raises it, too. Without the `finally`, exactly these requests would be missing in the log. The answer 500 itself is made further outside, so it carries no `X-Request-ID`. (`raise_server_exceptions=False` tells `TestClient` to behave like a real server here, and to answer with 500.)
+4. If you have several, **the one that was added last lies on the outside**. It sees the request first, and the answer last.
 
 The **request ID** connects the log lines of several services: the first one makes it up, all others pass it on. If a guest reports an error with this number, you find all of its lines within seconds.
 
 ### Test without a network
 
-`TestClient` calls your application directly, without a port. It needs `pip install httpx2`, the successor of `httpx`, and is used in the same way:
+`TestClient` is used like the clients that you know from the page about [HTTP](/programming/python/25-http-and-apis/). Inside, it uses `httpx2`, the successor of `httpx`:
 
 ```python title="test_orders.py"
 import pytest
@@ -713,7 +838,7 @@ before: live answered after 1.4 s
 after:  live answered after 0.0 s
 ```
 
-**4. Repaired, by deleting one word.** But think further: the mail server may need 30 seconds one day. Then 40 guests occupy all 40 threads, and the service stands still again. A mail does not belong in a request at all, but in a [job queue](/programming/python/#stage-8-complex-systems): accept, write down, answer, send later.
+**4. Repaired, by deleting one word.** But think further: the mail server may need 30 seconds one day. Then 40 guests occupy all 40 threads, and the service stands still again. A mail does not belong in a request at all, but in a [job queue](/programming/python/42-job-queue/): accept, write down, answer, send later.
 
 **5. Never again.** Uvicorn itself does not warn. But with `PYTHONASYNCIODEBUG=1`, asyncio reports everything that holds the loop for longer than 0.1 seconds. Switch this on in the test environment.
 
@@ -729,7 +854,7 @@ Write `service.py`, the order service of the Blue Cup. The variable is called `a
 3. `POST /orders` with `table` (1 to 40), `item` (1 to 50 characters) and `amount` (1 to 20, without it: 1) creates an order. Status 201, the answer contains the three fields and the `id`, beginning with 1. Everything wrong: 422.
 4. If the header `Idempotency-Key` is sent: at the second time with the same content, the **old** order comes, with status 200. With other content: status 409.
 5. `GET /orders/{number}` returns an order, or 404. `GET /orders?table=4&limit=10` returns a list. `limit` is 1 to 100, without it: 20.
-6. Each answer carries `X-Request-ID`: the one from the request, or else a new one.
+6. Each answer of your functions, also 404 and 422, carries `X-Request-ID`: the one from the request, or else a new one.
 7. `GET /report` calls the function `make_report()` from your file, which does `time.sleep(1)` and returns `{"orders": how many}`. Ten of them at the same time must take less than 3 seconds, and `/health/live` must answer at once meanwhile.
 8. A `SIGTERM` during a report: the report still arrives.
 
@@ -827,7 +952,7 @@ def read(number: int) -> Order:
 
 @app.get("/orders")
 def find(table: int | None = None, limit: Annotated[int, Query(ge=1, le=100)] = 20) -> list[Order]:
-    found = [order for order in list(orders.values()) if table in (None, order.table)]
+    found = [order for order in list(orders.values()) if table is None or order.table == table]
     return found[:limit]
 
 
@@ -857,8 +982,8 @@ def report():
 
 **Apply**
 
-4. Add `DELETE /orders/{number}` to `orders.py`: status 204 without content, or 404.
-5. Write a dependency `api_key` that reads the header `X-API-Key`, and answers with 401 if it is not `beans`. Use `secrets.compare_digest` for comparing.
+4. Add `DELETE /orders/{number}` to `orders.py`: status 204 without content, or 404. Careful: after the first deletion, `len(orders) + 1` is no longer a free number. Why, and what do you take instead?
+5. Write a dependency `api_key` that reads the header `X-API-Key`, and answers with 401 if it is not `beans`. Use `secrets.compare_digest(a, b)` for comparing two `bytes`. It takes equally long for every wrong key, and why this matters is explained on the page about [security](/programming/python/39-security/).
 6. Test it with `TestClient`, once with and once without the key.
 
 **Troubleshoot**
@@ -916,6 +1041,10 @@ def report():
    204
    404
    ```
+
+   With `dependencies=[...]` in the decorator, the check runs, but its result is not handed over. That is right here, since nobody needs it.
+
+   About the numbers: with the orders 1 and 2, delete 1, and `len(orders) + 1` gives 2 again. The new order would replace the old one. Take a counter that only goes up: `numbers = itertools.count(1)`, and `next(numbers)` for each order. A database has this built in.
 
 7. "How many workers or containers are running, and where are the orders stored?" Probably in the memory of one worker.
 8. The time between the signal and the moment at which the load balancer knows it. `--timeout-lame-duck 5`, or `preStop` with `sleep 5`.

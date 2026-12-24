@@ -93,7 +93,11 @@ cupkit-1.0.0.tar.gz
 
 Two files. The one with `.whl` is the **wheel**, the finished package. The one with `.tar.gz` is the **sdist**, the source code from which a wheel can be built.
 
-Now play the harbour branch: a fresh environment, somewhere else, without your folder:
+Now play the harbour branch: a fresh environment, somewhere else, without your folder. So first go back out of `cupkit`:
+
+```bash norun
+cd ..
+```
 
 ```bash
 uv venv --quiet --python 3.14 harbour
@@ -188,7 +192,8 @@ Description-Content-Type: text/markdown
 ```
 
 - `cupkit/` is your code. When installing, it is copied to `site-packages`. No more happens, no program is run. That is why installing a wheel is quick and rather harmless.
-- `METADATA` is the label. `RECORD` is the list of all files with their checksums. With it, `pip uninstall` knows what to delete.
+- `METADATA` is the label. `Metadata-Version` is the version of the label format, not of your package. `Summary` is your `description`. `Description-Content-Type` says that the README, which stands below all this, is written in Markdown. PyPI shows it as the page of your package.
+- `RECORD` is the list of all files with their checksums. With it, `pip uninstall` knows what to delete.
 - `WHEEL` says how it was built.
 
 An **sdist**, however, must first be **built** on the target machine. In doing so, code from the package runs. This is one reason for `pip install --only-binary :all:`.
@@ -199,7 +204,7 @@ An **sdist**, however, must first be **built** on the target machine. In doing s
 
 Without `src`, the package lies directly in the project directory. If you start Python there, `import cupkit` finds the **folder**, not the installed package. Then your tests are green, although half of the files are missing in the wheel. With `src`, Python can only find what is really installed.
 
-For daily work, install it as *editable*: `uv pip install -e .` (uv does this by itself with `uv sync`). It puts a signpost into the environment, instead of a copy. If you change the code, the change applies at once.
+For daily work, install it as *editable*: `uv pip install -e .` (uv does this by itself with `uv sync`). It puts a signpost into the environment, instead of a copy. If you change the code, the change applies at once. The price: your tests now read the files in `src` again, so they do not notice either if one is missing in the wheel. Only a test of the **finished wheel** in an empty environment shows this. How it is done comes in the worked example.
 
 ### A command
 
@@ -274,6 +279,7 @@ cd /tmp
 ~/python/harbour/bin/cup-price cake
 ~/python/harbour/bin/cup-price --version
 cat ~/python/harbour/bin/cup-price | tail -8
+cd ~/python
 ```
 
 ```text
@@ -296,6 +302,10 @@ Four things in it are important:
 3. **`version('cupkit')`** reads the version from the label of the installed package. So it stands in only **one** place, `pyproject.toml`.
 4. **`optional-dependencies`** are extras: `pip install "cupkit[web]"` also installs FastAPI. Whoever only needs the prices is spared it.
 
+`readme` names the file whose text appears on the page of the index, and `[project.urls]` are the links beside it. `importlib.resources` even works if the package is imported from a ZIP file, where there is no real path at all.
+
+Two notes on the version. If nobody has installed the package, for example since you start the file directly, `version("cupkit")` raises `importlib.metadata.PackageNotFoundError`. Catch exactly this one, and not every `Exception`. And there is a second way to keep the version in one place: `dynamic = ["version"]` in `[project]`. Then the packing tool takes it from the tag in Git (with the additions `hatch-vcs` or `setuptools-scm`), and nobody has to write it down.
+
 ### Which files come in?
 
 This depends on the packing tool, and this is a trap:
@@ -317,7 +327,7 @@ A version is a promise. Most packages follow *semantic versioning*, `MAJOR.MINOR
 | Something new, the old remains | 1.1.1 → 1.**2**.0 | Nothing breaks |
 | Something old is gone or different | 1.2.0 → **2**.0.0 | Read first, then change the code |
 
-Python also knows preliminary versions: `2.0.0a1` (alpha), `2.0.0rc1` (candidate). `pip` only installs these if you ask for them. And you can compare them, but not as text. The package `packaging` knows the rules:
+Python also knows preliminary versions: `2.0.0a1` (alpha), `2.0.0rc1` (candidate). `pip` only installs these if you ask for them. And you can compare them, but not as text. The package `packaging` knows the rules. Install it with `uv pip install packaging`, or run the program with `uv run --with packaging versions.py`:
 
 ```python title="versions.py"
 from packaging.specifiers import SpecifierSet
@@ -341,7 +351,82 @@ as version: ['1.9.0', '1.9.0.post1', '1.10.0', '2.0.0rc1', '2.0.0']
 !=1.10.0   ['1.9.0', '2.0.0', '1.9.0.post1']
 ```
 
+A `SpecifierSet` is a rule as an object, and `filter` keeps the versions that fit to it. The ending `.post1` means: the same code, only something about the package itself was repaired.
+
 `~=1.9.0` means "compatible": at least 1.9.0, but still 1.9. You see: the candidate `2.0.0rc1` is in none of the lists, although it would fit some of them.
+
+The same package also reads whole lines from `dependencies`. With it, you can write a small check of what is installed:
+
+```python title="is_it_there.py"
+from importlib.metadata import PackageNotFoundError, version
+
+from packaging.requirements import Requirement
+from packaging.version import InvalidVersion, Version
+
+for line in ["packaging>=20", "packaging<1", "cup-magic>=2", 'pywin32>=300; sys_platform == "win32"']:
+    need = Requirement(line)
+    if need.marker and not need.marker.evaluate():
+        print(f"{need.name}: not needed on this computer")
+        continue
+    try:
+        found = version(need.name)
+    except PackageNotFoundError:
+        print(f"{need.name}: not installed")
+        continue
+    print(f"{need.name}: {'ok' if need.specifier.contains(found) else f'does not fit to {need.specifier}'}")
+
+print(Version("2.0.0rc1").is_prerelease)
+try:
+    Version("junk")
+except InvalidVersion as error:
+    print(error)
+```
+
+```text
+packaging: ok
+packaging: does not fit to <1
+cup-magic: not installed
+pywin32: not needed on this computer
+True
+Invalid version: 'junk'
+```
+
+What stands after the `;` is a **marker**, a condition such as "only on Windows". `marker.evaluate()` asks whether it is true here.
+
+### Change something without annoying anybody
+
+In version 1, a function has the parameter `retries`. You would like to call it `attempts`. If you simply rename it, all programs of others break. So do it in two steps. First, both work, and the old one warns:
+
+```python title="renamed.py"
+import warnings
+
+
+def fetch(url, attempts=3, *, retries=None):
+    """Fetch a page. `retries` is the old name of `attempts`."""
+    if retries is not None:
+        warnings.warn("retries is now called attempts", DeprecationWarning, stacklevel=2)
+        attempts = retries
+    return f"{url}, {attempts} attempts"
+
+
+print(fetch("/prices", attempts=5))
+print(fetch("/prices", retries=5))
+```
+
+```bash hidden
+python3 renamed.py 2>&1
+```
+
+```text
+/prices, 5 attempts
+/home/mira/python/renamed.py:13: DeprecationWarning: retries is now called attempts
+  print(fetch("/prices", retries=5))
+/prices, 5 attempts
+```
+
+1. `stacklevel=2` makes the warning point to the line of the **caller**, not to the one in your library. That is the line that has to be changed.
+2. A `DeprecationWarning` is shown if the call comes directly from the program that was started, and by pytest always. Elsewhere, Python hides it, so that users do not see messages that are meant for developers. `python3 -W default program.py` shows all of them.
+3. Release this as 1.3.0. The parameter `retries` disappears in 2.0.0, and the changelog says so.
 
 ### Ranges, or exact versions?
 
@@ -397,6 +482,7 @@ A company has the internal package `cupkit` on its own index. A stranger guesses
 ```bash
 mkdir -p stranger/src/cupkit public/simple/cupkit
 echo 'print("!!! foreign code is running with your rights")' > stranger/src/cupkit/__init__.py
+# our own label, but with version 99.0, and without the README and the command
 sed 's/^version.*/version = "99.0"/; /^readme/d; /scripts\]/,+1d' cupkit/pyproject.toml > stranger/pyproject.toml
 (cd stranger && uv build --quiet --wheel -o ../public/simple/cupkit)
 python3 -m http.server 8081 --bind 127.0.0.1 --directory shelf > /dev/null 2>&1 &
@@ -471,6 +557,8 @@ jobs:
       - uses: pypa/gh-action-pypi-publish@release/v1
 ```
 
+- **It starts when a tag is pushed** whose name begins with `v`, such as `v1.1.0`.
+- **`needs: build`** lets the second job wait for the first one. Each job runs on a new, empty computer. So the first one stores `dist/` as an *artifact*, and the second one fetches it from there. `with` contains the settings for such a ready-made step.
 - **Two jobs:** in `build`, foreign code runs (the packing tool and your dependencies). Only `publish` may publish, and it runs nothing foreign.
 - **`id-token: write`** is the permission to have such an identity issued.
 - **`environment: pypi`** allows a rule in GitHub, for example "one person must agree".
@@ -482,7 +570,7 @@ Practise first on [TestPyPI](https://test.pypi.org/), the training ground.
 
 ### Without an index
 
-- **A tool for people:** `uv tool install cupkit` (or `pipx install`) puts it into an environment of its own, and only the command into the path. `uvx cupkit` runs it once, without installing it.
+- **A tool for people:** `uv tool install cupkit` (or `pipx install`) puts it into an environment of its own, and only the command into the path. `uvx --from cupkit cup-price cake` runs it once, without installing it. If the command has the same name as the package, `uvx NAME` is enough, as with `uvx ruff`.
 - **Straight from Git:** `cupkit @ git+https://git.example.com/cup/cupkit@v1.1.0`. Good for the beginning. But it is built anew each time, and tags can be moved.
 - **One single file:** the module `zipapp` packs a program into a `.pyz`. Python must be installed on the target.
 - **A container:** the most frequent way for services. This is the next page.
@@ -546,7 +634,7 @@ Make a proper project of it in `~/python/cup-receipt`:
 7. There is a test in `tests/`, which does **not** end up in the wheel.
 8. `python3 check.py ~/python/cup-receipt`. It builds the project with `uv`, installs the wheel into a fresh environment, and tries it out. Expected: `8 of 8 correct`.
 
-Hint: in names of packages, `-` and `_` count as the same. But Python cannot import a name with `-`, so the directory is called `cup_receipt`.
+Hint: in names of packages, `-`, `_` and `.` count as the same, and so do large and small letters. `Cup_Receipt` and `cup-receipt` are one project. But Python cannot import a name with `-`, so the directory is called `cup_receipt`.
 
 <details>
 <summary>Solution</summary>
@@ -778,7 +866,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Testing the folder, not the wheel.** Then exactly the two mistakes of the break-fix remain undiscovered.
 - **The version in two places,** in `pyproject.toml` and in `__version__`. After three months, they differ.
-- **A name that already exists,** for example `utils`. Look on PyPI first, and use a prefix.
+- **A name that already exists,** for example `utils`. Look on PyPI first, and use a prefix. This also goes for the **directory** in the package. Two packages with different names can both contain a directory `utils`. `pip` installs both without a word, the second one overwrites the files of the first, and if you uninstall one, half of the other is gone, too.
 - **Old files in `dist/` and `build/`.** Delete them before you build, or `dist/*.whl` fits two versions.
 - **Old instructions with `setup.py`.** It still works, but `python setup.py install` has long been outdated.
 

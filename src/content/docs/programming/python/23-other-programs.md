@@ -318,7 +318,7 @@ code: 0
 
 `process.stdout` is like an open file. As a context manager, `Popen` waits at the end. (`sys.executable` is the path of the Python that is running just now. So the child runs in the same environment.)
 
-**Why do lines sometimes come only at the end, all at once?** Many programs collect their output if it does not go to a terminal, until about 8 KB are full. That is called buffering, and it happens in the **other** program. In Python, `flush=True`, `python3 -u` or `PYTHONUNBUFFERED=1` helps, in others an option such as `grep --line-buffered`.
+**Why do lines sometimes come only at the end, all at once?** Many programs collect their output if it does not go to a terminal, until a block of some kilobytes is full (128 in Python 3.14). That is called buffering, and it happens in the **other** program. In Python, `flush=True`, `python3 -u` or `PYTHONUNBUFFERED=1` helps, in others an option such as `grep --line-buffered`.
 
 :::caution[The classic deadlock]
 If you create **two** pipes, `stdout=PIPE` and `stderr=PIPE`, and read only one of them, the other one gets full after 64 KB. The child waits until somebody empties it. You wait for the child. Nobody ever moves again. Use `communicate`, which reads both at the same time, or lead both into one with `stderr=subprocess.STDOUT`.

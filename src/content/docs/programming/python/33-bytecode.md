@@ -167,11 +167,30 @@ Assign(
 ```
 
 1. The **tokenizer** cuts the text into words. Here, spaces, brackets and quotes are examined.
-2. The **parser** makes a tree of it, the **AST** (*abstract syntax tree*). The tree knows that `price * 2` belongs together, and is assigned to `total`. If this fails, you get a `SyntaxError`, **before** the first line has run.
+2. The **parser** makes a tree of it, the **AST** (*abstract syntax tree*). The tree knows that `price * 2` belongs together, and is assigned to `total`. How to read it comes directly below. If this fails, you get a `SyntaxError`, **before** the first line has run.
 3. The **compiler** goes through the tree and writes the steps. They are really only bytes: two per step, one for the instruction and one for its argument. The many zeros in between are free space, in which the interpreter takes notes while running. You will see below what for.
-4. `exec` lets the interpreter run them.
+4. `exec` lets the interpreter run them, with a dictionary for the variables. Always hand over such a dictionary, and take the result out of it. In a function, an `exec` without one works on a copy, and the variables that it sets are lost.
 
-The compiler already makes small improvements: `60 * 60 * 24` becomes 86400 at this point. So write what is easier to read.
+`compile` has three arguments: the text, a file name that is only used in error messages, and the kind. `"exec"` is a whole program with any number of lines. `"eval"` is **one** expression that has a value.
+
+**How to read the tree:**
+
+```mermaid
+flowchart TD
+  A["Assign"] -->|targets| T["Name<br/>id='total'<br/>Store"]
+  A -->|value| B["BinOp"]
+  B -->|left| L["Name<br/>id='price'<br/>Load"]
+  B -->|op| O["Mult"]
+  B -->|right| C["Constant<br/>value=2"]
+```
+
+- Each box is a **node**, an object of a class in the module `ast`. The arrows are its attributes.
+- `Assign` is an assignment. `targets` is a list, since `a = b = 5` has two targets.
+- `BinOp` is an operation with two sides, a *binary operation*: `left`, the sign in `op`, and `right`.
+- `Name` is a variable, and `Constant` a fixed value. `Store` and `Load` say whether the name is written or read.
+- `ast.parse(text)` always gives a whole program. Its lines stand in the list `body`, therefore `.body[0]` for the first one. With `mode="eval"`, there is only one expression, and it stands in `.body` without a list.
+
+The compiler already makes small improvements: `60 * 60 * 24` becomes 86400 at this point, and in `kind in {"ssd", "nvme"}`, the set is built once and not in every round. So write what is easier to read. `function.__code__.co_consts` shows these finished values. The code of inner functions is in there, too, since it is also a finished thing for the function around it.
 
 ### A decision that the compiler makes
 
@@ -232,7 +251,11 @@ order in line 11, with {'drink': 'tea', 'size': 'large'}
 the generator is stopped in line 18
 ```
 
-Debuggers, `logging` (for the line number) and profilers are built on this.
+- `sys._getframe(0)` is the frame of this function itself, `1` the one that has called it, `2` the caller of the caller.
+- `f_code` is the code that is running there, with its name in `co_name` and its file in `co_filename`. `f_lineno` is the line, and `f_locals` are the local variables with their values.
+- `gi_frame` is the frame of a generator. When the generator is finished, it is `None`.
+
+Debuggers, `logging` (for the line number) and profilers are built on this. The underscore in `_getframe` is a warning: this is for tools, not for the logic of your program.
 
 ### Work with the tree
 
@@ -268,7 +291,7 @@ print("shell=True in line", list(dangerous(SOURCE)))
 shell=True in line [5]
 ```
 
-`ast.walk` visits all nodes of the tree. A text search for `shell=True` would also find comments, and would miss `shell = True`. The program that is examined is **not run**.
+`ast.walk` visits all nodes of the tree. A text search for `shell=True` would also find comments, and would miss `shell = True`. The program that is examined is **not run**. For a call, `node.func` is what is called, `node.args` are the arguments without a name, and `node.keywords` those with one.
 
 ### Formulas from outside, safely
 
@@ -316,6 +339,23 @@ not allowed: __import__('os').getcwd()
 not allowed: 9 ** 9 ** 9
 not allowed: secret
 ```
+
+Two things in this program are new.
+
+**The module `operator`** contains the signs as functions: `operator.add(2, 3)` is the same as `2 + 3`. A sign cannot stand in a dictionary, but a function can. `truediv` is `/`.
+
+**`case ast.Constant(...)` is a pattern for objects.** Until now, you have compared values, lists and names with `match`. With a class name and brackets, a pattern asks two questions: "Is it an object of this class?", and "Do its attributes fit?" It creates nothing, although it looks like a call. Piece by piece:
+
+| Pattern | Fits if | And then |
+| --- | --- | --- |
+| `ast.Name(id=name)` | It is a `Name` | The attribute `id` gets the name `name` |
+| `int()` | It is a whole number. The empty brackets mean: any one | Nothing |
+| `int() \| float()` | It is one of the two | Nothing |
+| `ast.Constant(value=int() \| float() as value)` | It is a `Constant`, and its attribute `value` is a number | The number gets the name `value` |
+
+With `if` after the pattern, you add a condition of any kind. If nothing fits, the `raise` below is reached.
+
+**Why is it not enough to take everything dangerous away from `eval`?** Many have tried `eval(text, {"__builtins__": {}})`. But every object knows its class, every class its parents, and `object` knows all of its children: `().__class__.__base__.__subclasses__()` contains hundreds of loaded classes, and some of them lead to the operating system. All of this begins with an empty tuple.
 
 **An allow list, not a forbidden list.** The last line of `run` refuses everything that you have not thought of. That is the difference between "I have excluded the dangerous things" and "I have allowed the harmless ones". For foreign text, also limit the length: very deeply nested brackets can bring the parser to its limits.
 
@@ -366,6 +406,8 @@ BINARY_OP        -> BINARY_OP_MULTIPLY_INT
 BINARY_OP        -> BINARY_OP_ADD_INT
 JUMP_BACKWARD    -> JUMP_BACKWARD_NO_JIT
 ```
+
+Read `FOR_ITER_LIST` as "loop over a list", and `BINARY_OP_ADD_INT` as "add whole numbers". The first and the last line belong to the housekeeping of the interpreter, and do not matter here.
 
 If a text comes along instead of a number, the special step falls back to the general one. From this follow two practical rules:
 
@@ -431,6 +473,11 @@ lines of discount: [9, 10, 11]
 never run:         [10]
 ```
 
+1. `use_tool_id` registers your tool under one of six numbers. `COVERAGE_ID` is the number that is meant for this kind.
+2. `register_callback` says which function is called for which event. `LINE` is "a new line begins". Another useful one is `PY_START`, "a function begins".
+3. `set_events` switches the events on, and with `0` off again.
+4. `free_tool_id` gives the number back.
+
 `return DISABLE` says: this place is known now, do not tell me again. So such tools hardly slow down the program. The `- {8}` takes out the line with `def` itself. The real `coverage` uses exactly this interface.
 
 ```fact
@@ -479,10 +526,10 @@ usual     75.0 microseconds  ['LOAD_GLOBAL', 'LOAD_ATTR', 'LOAD_FAST_BORROW']
 copied    71.0 microseconds  ['LOAD_FAST_BORROW']
 ```
 
-3. **The answer:** both are a little right. `usual` has a step more in each round: fetch `math` from the global names, and `sqrt` out of it. The copy still brings something, but little, since the adaptive interpreter has special versions for these steps as well.
+3. **The answer:** both are a little right. `usual` has two steps more in each round: fetch `math` from the global names, and `sqrt` out of it. The copy still brings something, but little, since the adaptive interpreter has special versions for these steps as well.
 4. **The conclusion:** write `math.sqrt`. If you really need these percent, you are in the innermost loop of a calculation, and there, NumPy brings many times more.
 
-`timeit.repeat` measures five times, and `min` takes the best value: disturbances only ever make it slower.
+`number=2000` lets the function run 2,000 times for one measurement, therefore the division by 2,000. `repeat=5` makes five such measurements, and `min` takes the best value: disturbances only ever make it slower.
 
 ## Demo lab
 
@@ -508,6 +555,8 @@ You build a machine and a compiler for it. Write `machine.py`:
 4. `python3 check.py ~/python/machine.py`. Expected: `8 of 8 correct`.
 
 Hint: the steps for `left * right` are: the steps for left, the steps for right, and then `("OP", "*")`. So a function that returns the steps of a node can call itself.
+
+A comparison is not a `BinOp`. Look at it with `print(ast.dump(ast.parse("a < 3", mode="eval"), indent=1))`: `Compare` has `left`, and then two **lists**, `ops` and `comparators`, since Python also allows `a < b < c`. You only need to allow one of each, so refuse longer lists.
 
 <details>
 <summary>Solution</summary>

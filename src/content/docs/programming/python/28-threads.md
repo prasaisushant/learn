@@ -9,7 +9,7 @@ sidebar:
 *Tested with Python 3.14.6, the normal and the free-threaded build, on Linux with 4 processor cores. Time: about 90 minutes with the lab.*
 
 ```story
-Friday evening. Forty tables, one waiter: Sam. Sam goes to table 1, takes the order, walks to the kitchen, and stands there until the food is ready. Eight minutes. Then table 2.
+Friday evening. Forty tables, one waiter: Sam, who usually writes programs and is only helping out tonight. Sam goes to table 1, takes the order, walks to the kitchen, and stands there until the food is ready. Eight minutes. Then table 2.
 "What are you doing there?" asks Lena. "I am waiting." "For the kitchen? You could have asked all the others in this time!"
 Your report does exactly the same with 200 servers.
 ```
@@ -86,6 +86,8 @@ db1 is fine
 2. `pool.map(ask, servers)` calls `ask` for each server, each one in a thread of the team. The results come in the **order of the list**, no matter who was first.
 3. At the end of the `with` block, the program waits until everybody is finished.
 
+`pool.map` reads the **whole** list at once, and orders everything before the first result comes. With 200 servers, this does not matter. With 10 million lines of a file, all of them are in memory, and with an endless source, it never begins. Since Python 3.14, `pool.map(ask, lines, buffersize=100)` reads at most 100 ahead.
+
 `ask` has not changed at all. This is why the pool is the first choice: the function does not know that it is one of many.
 
 ```scene
@@ -155,14 +157,18 @@ def sell(guest):
 
 
 with ThreadPoolExecutor() as pool:
-    print(sorted(pool.map(sell, ["Ana", "Ben"]))[0].split(": ")[1])
+    for answer in pool.map(sell, ["Ana", "Ben"]):
+        print(answer)
 print("cakes left:", cakes)
 ```
 
-```text
-one cake, please
+```text title="Example run"
+Ana: one cake, please
+Ben: sold out
 cakes left: 0
 ```
+
+It can also be Ben who gets the cake: whoever takes the lock first. But it is never both.
 
 Looking **and** taking stand in the same `with` block. That is the whole trick, and the whole difficulty.
 
@@ -252,7 +258,7 @@ beans -> fine
 
 **The great trap:** if you never call `result()`, you never learn that something failed. The exception lies in the voucher, and nobody reads it.
 
-`future.result(timeout=5)` waits for at most 5 seconds. But this ends only the **waiting**, not the thread. **In Python, a thread cannot be killed from outside.** So every waiting action inside needs its own timeout, as in the page about [HTTP](/programming/python/25-http-and-apis/#timeouts-four-of-them).
+`future.result(timeout=5)` waits for at most 5 seconds. But this ends only the **waiting**, not the thread. **In Python, a thread cannot be killed from outside.** So every waiting action inside needs its own timeout, as in the page about [HTTP](/programming/python/25-http-and-apis/#timeouts-four-of-them). `future.cancel()` helps only with work that has not begun: it returns `True` for a waiting future, and `False` for one that is already running, which simply goes on.
 
 ### How many threads?
 
@@ -304,13 +310,25 @@ in turn:   0.92 s
 
 With the normal Python, four threads on four cores are **not faster**. The reason is the **GIL**, the *global interpreter lock*: one key for the whole interpreter. Only the thread that holds it may run Python code. All others wait.
 
+```scene
+title One key for the whole kitchen
+k key 50,0 "GIL" "only one"
+a gear 0,1.2 "Thread A" "calculates"
+b gear 50,1.2 "Thread B" "calculates"
+c clock 100,1.2 "Thread C" "asks a server"
+step A has the key and calculates. B would like to, but must wait, although a second core is free. | k>a "key" green | hi a,k
+step After 5 milliseconds, A must give the key to B. Now A waits. Nothing is won. | k>b "key" green | hi b,k
+step C gets the key for a moment, sends its question, and gives the key back at once. | k>c "key" green | hi c,k
+step While C waits for the answer, it needs no key. So A or B can calculate. This is why threads help with waiting. | k>a "key" green | hi a,c
+```
+
 - **A thread that waits gives the key away.** For the network, for the disk, in `time.sleep`. Therefore threads help so much with waiting work.
 - A thread that calculates must give it away after 5 milliseconds if somebody else wants it.
 - Some libraries written in C give it away while they calculate: compression with `zlib`, hashing of large data, much in NumPy.
 
 **Why does it exist?** Each object in Python counts how many names point to it. If two threads changed this number at the same time, objects would disappear while they are still needed. One large lock is the simplest protection, and makes programs with a single thread fast.
 
-**And without it?** The second run used `python3.14t`, the **free-threaded** Python. There, four threads really calculate on four cores. Since Python 3.14, it is officially supported, but it is a separate program, and a single thread is somewhat slower in it. The page [Choosing between them](/programming/python/31-choosing/) says when it is worth it. Until then: **for calculating work, take [processes](/programming/python/29-processes/).**
+**And without it?** The second run used `python3.14t`, the **free-threaded** Python. With `uv`, you get it with `uv python install 3.14t`. There, four threads really calculate on four cores. Since Python 3.14, it is officially supported, but it is a separate program, and a single thread is somewhat slower in it. The page [Choosing between them](/programming/python/31-choosing/) says when it is worth it. Until then: **for calculating work, take [processes](/programming/python/29-processes/).**
 
 ### The GIL does not protect your program
 
@@ -346,6 +364,8 @@ python3 count.py; python3.14t count.py
 expected 800000, got 800000
 expected 800000, got 265647
 ```
+
+This is the first program here that makes its threads by hand. `Thread(target=add)` prepares a thread that will run the function `add`. Hand over the function without brackets: with `target=add()`, you would run it yourself, on the spot, and the thread would have nothing to do. `start()` sets it going, and `join()` waits for its end. Arguments for the function go into a tuple: `Thread(target=sell, args=("Ana",))`, with the comma, even for a single one.
 
 `count += 1` is three steps: read, add, write. In the free-threaded Python, most additions get lost. In the normal one, the result is right, **but nobody has promised you that.** In this version, the key is only passed on at certain places, and by chance none of them lies in the middle. In Python 3.9, the same program lost additions. As soon as there is a function call, an output or a network between reading and writing, it happens here, too.
 
@@ -425,6 +445,20 @@ Ana gives up
 Ben gives up
 ```
 
+`second.acquire(timeout=1)` tries to get the lock for at most one second, and returns `True` or `False`. If you take a lock in this way, you must give it back yourself, with `release()`. `with first:` does both for you, which is why you should nearly always write `with`. Here, the time limit is only there so that the demonstration comes to an end.
+
+```scene
+title Each one has what the other needs
+a person 0,0.8 "Ana" "has the oven"
+o box 50,0 "oven" "lock 1"
+f box 50,1.6 "fridge" "lock 2"
+b person 100,0.8 "Ben" "has the fridge"
+step Ana takes the oven. In the same moment, Ben takes the fridge. | a>o "takes" green ; b>f "takes" green | hi a,b
+step Now Ana also needs the fridge. It is taken. She waits, and keeps the oven. | a>f "waits" red | hi a,f
+step Ben also needs the oven. It is taken. He waits, and keeps the fridge. Nobody will ever move again. | a>f "waits" red ; b>o "waits" red | hi a,b
+step The cure: everybody takes the oven first. Then Ben has to wait before he holds anything. | a>o "takes" green ; a>f "takes" green | hi a,o,f
+```
+
 Without the `timeout` of one second, both would stand there until somebody ends the program. There is no error message, no load, nothing. The rules against it:
 
 1. Only one lock at a time, if possible.
@@ -476,6 +510,7 @@ finished: [1, 2, 3, 4, 5, 6, 7]
 2. **`maxsize=3` is a brake.** If the cooks are too slow, whoever brings orders has to wait. Without a limit, the orders pile up in memory until it is full. This is called *backpressure*, and it is one of the most important ideas for large systems.
 3. `shutdown()` says: nothing more is coming. The cooks finish what is there, and then `get()` raises `ShutDown`. It exists since Python 3.13. In older programs, you will see a special last value, such as `None`, one for each thread.
 4. `task_done()` together with `orders.join()` makes it possible to wait until everything has been worked on.
+5. `done.qsize()` says how many entries are in the queue at the moment. This number is only reliable because all cooks have already gone home. While others still work, it is out of date as soon as you read it.
 
 ### Your own threads, and stopping them
 
@@ -507,20 +542,71 @@ still here
 stopped: True
 ```
 
-- An `Event` is a flag that everybody can see. `wait(timeout=...)` sleeps, and wakes up **at once** if the flag is raised. With `time.sleep(60)`, you would wait up to a minute for the end.
+- An `Event` is a flag that everybody can see. `wait(timeout=...)` sleeps, and wakes up **at once** if the flag is raised. It returns `True` if the flag is up, and `False` if only the time is over. So `while not stop.wait(timeout=0.1)` means: every 0.1 seconds once more, until the flag is raised. With `time.sleep(60)`, you would wait up to a minute for the end.
+- The `name` appears in logs and in `py-spy`. You can ask for it with `threading.current_thread().name`. The thread in which your program began is called `MainThread`.
 - `thread.join(timeout=2)` waits for the end, but not forever.
 - `daemon=True` when creating: the program does not wait for this thread at the end. It is cut off in the middle of its work, so never use it for something that writes.
 - An exception in your own thread is printed, and only this thread ends. The program goes on without it, and nobody notices. A pool with futures is better here, too.
 
-Other tools of the module, in one sentence each: `Semaphore(5)` lets five in at once. `Barrier(3)` waits until three are there. `Condition` waits until something is true. `threading.local()` has its own values for each thread, for example one connection each.
+Other tools of the module, in one sentence each: `Semaphore(5)` lets five in at once. `Barrier(3)` waits until three are there. `threading.local()` has its own values for each thread, for example one connection each.
+
+**`Condition`: wait until something is true.** An `Event` knows only yes and no. What if a waiter needs three plates at once, and the kitchen puts them out one by one?
+
+```python title="three_plates.py"
+import threading
+import time
+
+plates = 0
+changed = threading.Condition()
+
+
+def waiter():
+    global plates
+    with changed:
+        while plates < 3:
+            print("waiter sees", plates)
+            changed.wait()
+        plates -= 3
+        print("waiter takes 3")
+
+
+def kitchen():
+    global plates
+    for _ in range(3):
+        time.sleep(0.05)
+        with changed:
+            plates += 1
+            changed.notify_all()
+
+
+threads = [threading.Thread(target=waiter), threading.Thread(target=kitchen)]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join()
+```
+
+```text
+waiter sees 0
+waiter sees 1
+waiter sees 2
+waiter takes 3
+```
+
+1. A `Condition` contains a lock. `with changed:` takes it, and protects `plates`.
+2. `wait()` does something special: it **gives the lock back**, sleeps, and takes the lock again before it returns. Otherwise the kitchen could never put anything out.
+3. `notify_all()` wakes up all who are waiting. `notify()` wakes up only one, and if different kinds of threads wait at the same condition, it may be the wrong one.
+4. **Always look again in a `while`, never with `if`.** Between the call and your turn, another waiter may have taken the plates. `changed.wait_for(lambda: plates >= 3)` contains this loop.
+
+You will rarely need it: a `queue.Queue` is built from exactly this, and does it for you.
 
 ### What may I share?
 
 | Thing | Shared by several threads? |
 | --- | --- |
-| Values that never change: numbers, texts, tuples, frozen dataclasses | Yes |
+| Values that never change: numbers, texts, and tuples or frozen dataclasses that contain **only** such values | Yes. A list inside of a tuple can still be changed |
 | `queue.Queue`, `threading.Event`, loggers | Yes, made for it |
-| A list, a dictionary | They do not break. But "look, then change" needs a lock |
+| A list, a dictionary | They do not break, and a single `append` or `d[key] = value` is never lost, also in the free-threaded Python. But "look, then change" and `d[key] += 1` need a lock |
 | `httpx.Client`, a boto3 **client** | Yes, according to their documentation |
 | A boto3 **session** or resource, an `sqlite3` or `psycopg` connection for several transactions | No. One for each thread, or a pool |
 
@@ -639,6 +725,8 @@ class Cache:
 ```
 
 The second look, after getting the lock of the key, is the decisive one: while you were waiting, somebody else has loaded the value. `load` is called without the large lock, so other keys go on. The order is always the same: first the lock of the key, then the large one, and never the other way round while holding the large one. The locks of the keys are never thrown away. For a fixed number of keys, this is fine.
+
+**One gap remains.** Somebody changes a price in the database, and calls `forget("price")`. If in this very moment a thread is still loading the **old** price, it saves it after the `forget`, and the cache keeps the old price forever. For a cache in earnest, give each key a number that `forget` increases, and save a loaded value only if the number is still the one from before the loading. In addition, let every value expire after some time, so that no mistake lasts forever.
 
 </details>
 
@@ -850,7 +938,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Give your threads names** (`thread_name_prefix="ask"` in the pool), and put `%(threadName)s` into the log format.
-- **Prepare for a look inside:** `faulthandler`, and py-spy in your toolbox. In a container, it needs the right `SYS_PTRACE`.
+- **Prepare for a look inside:** `faulthandler`, and py-spy in your toolbox. In a container, it needs the right `SYS_PTRACE`, the permission to look into another process: `docker run --cap-add SYS_PTRACE ...`, or under `securityContext.capabilities.add` in Kubernetes.
 - **Test with a barrier:** start many threads at the same moment with `threading.Barrier`, and run the test a hundred times. It is also worth trying your tests with `python3.14t`, since races show up there much more often.
 
 ## The same idea in other languages

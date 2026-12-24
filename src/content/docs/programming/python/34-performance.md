@@ -78,6 +78,9 @@ The columns:
 | `percall` | `tottime` divided by `ncalls` |
 | `cumtime` | Seconds in the function **together** with everything that it calls |
 | `percall` | The same with `cumtime` |
+| `filename:lineno(function)` | The file, the line in which the function begins, and its name. `<module>` is the file itself, outside of all functions. Curly brackets mean: written in C, so there is no file |
+
+If a function calls itself, `ncalls` shows two numbers: `21891/1` means 21,891 calls in all, and one of them came from outside.
 
 `-s cumulative` sorts by `cumtime`. Read it from the top to the bottom, like a story: the program took this long, nearly everything of it in `add_up`, nearly everything of that in `format_date`, and there, it is `strptime`. The addition itself takes hardly any time.
 
@@ -106,7 +109,7 @@ print(f"{before:.2f} s -> {after:.2f} s, {before / after:.0f} times faster")
 python3 report2.py | tail -1
 ```
 
-```text title="Example run"
+```text title="Example run, the last line"
 0.65 s -> 0.02 s, 29 times faster
 ```
 
@@ -134,7 +137,7 @@ Remember the circle, and the command `python3 -m cProfile -s cumulative`. Read "
 
 A shop was growing. With 1,000 products, the page for the sales took 0.1 seconds. With 10,000 it took 10 seconds, and with 30,000 it was a minute and a half. Three larger servers in a row did not help.
 
-In the code: `if product in sold_products`, and `sold_products` was a list. For each product, the whole list was searched. One pair of curly brackets around it, a `set` instead of a list, made 0.2 seconds of it. The servers had cost 40,000 euros.
+In the code: `if product in sold_products`, and `sold_products` was a list. For each product, the whole list was searched. One word, `set(...)` around the list, made 0.2 seconds of it. The servers had cost 40,000 euros.
 
 ## Objectives
 
@@ -166,7 +169,7 @@ flowchart TB
   C2 --> C3["more cores"]
 ```
 
-The order is important: from the left to the right it gets more expensive, and brings less.
+The order is important: from the top to the bottom it gets more expensive, and brings less.
 
 ## In depth
 
@@ -247,11 +250,13 @@ stats.print_callers('format_date')" | grep -E 'ncalls|\{|_strptime.py|report.py'
 report.py:10(format_date)  <-  100000    0.101    2.643  report.py:14(add_up)
 ```
 
+`strip_dirs()` leaves out the directories in front of the file names, and `print_stats(3)` prints only the first three lines. (`336 days` is the output of the report itself, which has just run.) In the last line, `<-` means "was called by", and the three numbers belong to the calls from there.
+
 - **`sort_stats("tottime")`** shows where the work is really done. Often, that is a function of a library at the very bottom.
 - **`sort_stats("cumulative")`** shows the way there. **You** can change something where your own code calls it too often.
 - `print_callers(name)` tells you who calls this function.
 
-`cProfile` has a weakness: it disturbs each call a little. Programs with millions of tiny calls look worse than they are. It also only sees the thread in which it was started.
+`cProfile` has a weakness: it disturbs each call a little. Programs with millions of tiny calls look worse than they are. And do not trust it with several threads: since Python 3.12, it also counts the calls of the other threads, but mixes up their times. For threads, take the next tool.
 
 ### Look at a running program: py-spy
 
@@ -264,10 +269,12 @@ py-spy dump --pid 4711
 ```
 
 - `top` shows, like the Linux tool, which functions need the most time at the moment.
-- `record` draws a **flame graph**.
+- `record` draws a **flame graph**, here from 30 seconds (`--duration`), into the file after `-o`. You open it in a browser.
 - `dump` shows where each thread stands just now. This is the first thing for a service that hangs.
 
 It hardly slows down the program, and the program need not be prepared. For someone else's process, you need rights: `sudo`, and in a container `SYS_PTRACE`. Since Python 3.15, there is a similar tool in the standard library: `python3 -m profiling.sampling`.
+
+You can also let `py-spy` start the program itself: its command then stands after a lonely `--`, which means "from here on, these are no longer my options". `--rate 500` looks 500 times per second, and `--format raw` writes text instead of a picture. Each line is one kind of call stack, from the outside to the inside with `;` in between, and at the end the number of hits. Shortened, it looks like this: `<module>;add_up;format_date;_strptime 312`. The small program below adds up these numbers:
 
 ```bash
 py-spy record --format raw --rate 500 -o stacks.txt -- python3 report.py > /dev/null 2>&1
@@ -289,7 +296,27 @@ EOF
 add_up: 96% of the samples are in format_date
 ```
 
-**How to read a flame graph:** each bar is a function. Below stands who has called it, above what it calls itself (in py-spy, it hangs from the top, so the other way round). **The width is the time.** The order from left to right means nothing. Look for wide bars that have nothing more on top of them: there, the work is done.
+**How to read a flame graph.** This is the one of `report.py`, drawn with letters. In py-spy, it hangs from the top:
+
+```text title="A flame graph, drawn with letters"
++----------------------------------------------------------------+
+| <module>  report.py                                        99% |
++----------------------------------------------------------------+
+| add_up                                                     99% |
++--------------------------------------------------------------+-+
+| format_date                                              96% |
++--------------------------------------+-----------------------+
+| _strptime_datetime_datetime      60% |
++---------------------------------+----+
+| _strptime                   52% |
++---------+-----------------------+
+| _getlang|
++---------+
+```
+
+1. Each bar is a function. Directly **above** it stands who has called it, and **below** it, what it calls itself. Many other tools draw the same picture upside down, with the flames going up. That is where the name comes from.
+2. **The width is the time**, together with everything that hangs below. The order from left to right means nothing.
+3. Look for wide places with **nothing below** them: there, the work is really done. Here, this is most of `_strptime`, and the right part of `format_date`, about 36 percent. (There, functions written in C are at work, such as `strftime`, and py-spy does not show those by itself.) `add_up` is even wider, but nearly its whole width is covered from below by `format_date`, so it hardly does anything itself.
 
 | The picture | What it means | What you do |
 | --- | --- | --- |
@@ -313,10 +340,32 @@ python3 -m timeit -s "words = ['cup'] * 1000" "text = ''.join(words)"
 `-s` is the preparation, and is not measured. `timeit` finds out itself how many loops are sensible, and shows the best of five attempts. Three traps:
 
 1. **Do not measure tiny things that do not matter.** Ten times faster of nothing is nothing.
-2. **Use real values.** With a list of 3 entries, a list is faster than a set.
+2. **Use real values.** With 3 entries, you hardly see a difference between a list and a set. With 100,000, it is the difference between a second and an hour.
 3. **Do not measure only once.** Other programs, a warm processor and an empty cache disturb.
 
-`time.perf_counter()` is the right clock for measuring. `time.time()` can jump when the clock of the computer is set.
+`time.perf_counter()` is the right clock for measuring. `time.time()` can jump when the clock of the computer is set. A third clock, `time.process_time()`, only runs while the processor is **working** for your program. Together, the two answer the question "waiting or calculating?" for any part of your program:
+
+```python title="two_clocks.py"
+import time
+
+
+def look(name, action):
+    wall, work = time.perf_counter(), time.process_time()
+    action()
+    wall, work = time.perf_counter() - wall, time.process_time() - work
+    print(f"{name}: {wall:.1f} s on the wall, {work:.1f} s of work")
+
+
+look("sleep", lambda: time.sleep(0.5))
+look("sum  ", lambda: sum(n * n for n in range(8_000_000)))
+```
+
+```text title="Example run"
+sleep: 0.5 s on the wall, 0.0 s of work
+sum  : 0.4 s on the wall, 0.4 s of work
+```
+
+**What does an exception cost?** `try` itself costs nothing, as long as nothing happens. Raising and catching one costs about four times as much as a `d.get(key)`, and more if it has to go up through several functions. So in a hot loop: if a key is **often** missing, take `d.get(key)` or `if key in d`. If it is nearly always there, `try` with `except KeyError` is fine.
 
 ### Many numbers: NumPy
 
@@ -347,6 +396,36 @@ the same: True, 83 ms -> 19 ms
 - `array > 100` compares **all** the numbers with one call. The loop runs in C, over bare numbers without objects.
 - `array[...]` with it takes only those for which it is true.
 - Converting the list costs time as well. It is worth it if the data stays in the array.
+
+Two things are different from normal Python, and both are silent:
+
+```python title="numpy_traps.py"
+import numpy
+
+small = numpy.array([100, 50], dtype=numpy.int8)
+print(small * 2)
+print(small.astype(numpy.int64) * 2)
+
+prices = numpy.array([1, 2, 3, 4])
+part = prices[1:3]
+part[0] = 99
+print(prices)
+
+hours, counts = numpy.unique(numpy.array([7, 8, 7, 7]), return_counts=True)
+print(hours, counts)
+```
+
+```text
+[-56 100]
+[200 100]
+[ 1 99  3  4]
+[7 8] [3 1]
+```
+
+1. **Numbers have a fixed size**, the `dtype`. `int8` has 8 bits, and reaches from -128 to 127. 200 does not fit, so it wraps around to -56, without any error. `astype` makes a copy with a larger type. The normal type for whole numbers is `int64`, which is large enough for most things.
+2. **A slice is a window, not a copy.** Whoever changes `part`, changes `prices`. With a list, this would not happen. If you need your own, write `prices[1:3].copy()`. (A choice such as `array[array > 100]` always makes a copy.)
+
+The last two lines are no trap, but useful: `unique` with `return_counts=True` is the `Counter` of NumPy.
 
 For tables with names and texts, **Polars** and **DuckDB** do the same, and use all cores. They read CSV and Parquet files themselves. If you are writing loops over rows of a large table: stop, and look at one of these two.
 
@@ -379,6 +458,8 @@ print(f"p50 {cuts[499]:.0f} ms, p99 {cuts[989]:.0f} ms, p99.9 {cuts[998]:.0f} ms
 average 38 ms
 p50 10 ms, p99 200 ms, p99.9 5000 ms
 ```
+
+`quantiles(times, n=1000)` cuts the sorted times into 1,000 equal parts, and returns the 999 borders between them. The first border has the index 0, so border number 990, the one below which 99 percent lie, is `cuts[989]`.
 
 **p99** means: 99 percent of the answers are faster than this. If a page needs 50 calls, about 40 percent of all guests get at least one from the slowest hundredth. So work on the slow ones: they usually have a **different** reason from the normal ones, such as an empty cache, a lock, a retry or the garbage collector.
 
@@ -566,7 +647,7 @@ def longest_run(days):
 2. A hundred times as long.
 3. A set calculates from the value where it must be. A list has to compare one after the other.
 4. Your own result. Often it is reading, taking apart, or a library function.
-5. `python3 -m timeit -s "a = list(range(5))" "4 in a"`, and the same with `set(range(5))`. On most computers, the set is already ahead with 2 to 5 entries, and with 1,000 it is hundreds of times faster.
+5. `python3 -m timeit -s "a = list(range(5))" "4 in a"`, and the same with `set(range(5))`. With 1 to 5 entries, there is hardly a difference, and with 1,000 the set is hundreds of times faster.
 6. ```python norun
    def slow_warning(limit):
        def decorate(function):
