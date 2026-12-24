@@ -1,3 +1,16 @@
 // The order and the names of the pages in programming/go in the menu. A new page must be added here.
 // An entry is the name of the page file, or { page, label } for another name in the menu.
-export const goGroups = [];
+export const goGroups = [
+  {
+    label: 'First programs',
+    pages: [
+      { page: '01-first-program', label: 'First program' },
+      { page: '02-values-and-types', label: 'Values and types' },
+      { page: '03-decisions-and-loops', label: 'Decisions and loops' },
+      { page: '04-functions', label: 'Functions' },
+      { page: '05-slices', label: 'Slices' },
+      { page: '06-maps', label: 'Maps' },
+      { page: '07-strings', label: 'Strings, bytes and runes' },
+    ],
+  },
+];

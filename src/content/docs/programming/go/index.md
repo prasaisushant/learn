@@ -1,6 +1,6 @@
 ---
 title: Go
-description: The complete Go course, from the first program to concurrency, services, Kubernetes controllers and the runtime.
+description: The complete Go course, from the first program to concurrency, services, distributed systems, Kubernetes controllers and the runtime.
 sidebar:
   label: Overview
   order: 0
@@ -12,108 +12,130 @@ write your own.
 
 The language is small. You can learn its rules quickly. Writing correct programs
 that do many things at once takes practice, and that is where this course spends
-most of its time.
+most of its time. It ends with systems that most people only use: a storage engine,
+a message queue, and five machines that agree on one truth.
 
-You need no programming experience, only the [shell](/linux/01-shell/). If Go is
-your first language, take more time for stage 1.
-
-```mermaid
-flowchart LR
-  a[First programs] --> b[The language] --> c[Reliable code] --> d[Concurrency] --> e[Tools and services] --> f[Runtime] --> g[Cloud native]
+```story
+Mira's small café, the Blue Cup, has four branches now and a web shop. Lena runs the daily business, and you are the friend who does the computers.
+The web shop needs small programs that run all day and never sleep: one greets the guests, one watches the branches, one takes the orders.
+Every page solves one problem of the shop. At the beginning, it is one line on a screen. At the end, a whole data centre may fail, and no order gets lost.
 ```
 
-## Course contents
+You need no programming experience, only the [shell](/linux/01-shell/). If Go is
+your first language, take more time for the first stage.
 
-### Stage 1: First programs
+## Your route
 
-| Lesson | What you learn |
-| --- | --- |
-| Building and running | `go run`, `go build`, modules, reading compiler errors |
-| Values and types | Numbers, strings, `bool`, constants, zero values |
-| Decisions and loops | `if`, `switch`, the only loop: `for` |
-| Functions | Several return values, closures, `defer` |
-| Arrays and slices | Length, capacity, `append`, slices that share memory |
-| Maps | Lookup, missing keys, the nil map, random order |
-| Strings, bytes and runes | UTF-8, building text, conversions |
+Open a stage and look at the questions. When you finish a page, press **Mark this page as done** at its end. Your ticks then appear here. They stay in your own browser and are sent to nobody.
 
-### Stage 2: The language in depth
+```route
+stage run | First programs | You need no programming experience. Store values, decide, repeat, and keep lists
+page /programming/go/01-first-program/ | First program | Which program runs on four computers without installing anything?
+page /programming/go/02-values-and-types/ | Values and types | A thousand times 0.10 is not 100. Where is the rest?
+page /programming/go/03-decisions-and-loops/ | Decisions and loops | How do you wait for something without waiting forever?
+page /programming/go/04-functions/ | Functions | Who cleans the table if the guest runs away?
+page /programming/go/05-slices/ | Slices | You change one list, and another one changes too. When?
+page /programming/go/06-maps/ | Maps | Why does nobody search in a cloakroom?
+page /programming/go/07-strings/ | Strings, bytes and runes | Why does the cup say `ÃžÃ³rdÃ­s`?
+```
+
+## How to use these notes
+
+The lessons build on each other. Read them in order, unless you know Go already.
+Each one has explanations, a worked example, a lab, exercises, a broken program to
+repair, and a quiz. Solutions are hidden until you open them.
+
+**Type the examples, do not copy them.** Your fingers learn too, and the typing
+mistakes teach you the error messages. The file name above each example is a path
+inside the directory `~/code`. Go there, and run it with `go run NAME/main.go`.
+
+Everything was run with Go 1.27.5 on Linux. The outputs on the pages are real.
+
+## Further topics of this course
+
+### The language in depth
 
 | Lesson | What you learn |
 | --- | --- |
 | Pointers | Addresses, `nil`, copying or sharing a value |
 | Structs and methods | Your own types, embedding, value and pointer receivers |
-| Interfaces | Small interfaces, `io.Reader` and `io.Writer`, the nil interface trap |
-| Errors | Returning, wrapping, `errors.Is`, `errors.As`, when to `panic` |
-| Generics | Type parameters, constraints, when not to use them |
-| Packages and modules | Names, exported parts, `internal`, versions, `go.sum` |
-| Iterators | `range` over functions, the `slices` and `maps` packages |
+| Interfaces | Small interfaces, `io.Reader`, the nil interface trap |
+| Errors | Wrapping, `errors.Is`, `errors.AsType`, when to `panic` |
+| Generics | Type parameters, constraints, generic methods |
+| Packages and modules | Names, `internal`, versions, `go.sum`, workspaces |
+| Iterators | `range` over functions, `iter.Seq` |
+| Project: disk report | A complete tool from an empty file |
 
-### Stage 3: Code that others can trust
+### Code that others can trust
 
 | Lesson | What you learn |
 | --- | --- |
-| Testing | Table tests, subtests, fakes, test files |
-| Benchmarks and fuzzing | Measuring correctly, random input that finds bugs |
-| Tools | `gofmt`, `go vet`, Staticcheck, `govulncheck` |
-| Debugging | Delve, stack traces, logs with `log/slog` |
+| Testing | Table tests, subtests, fakes, coverage |
+| Benchmarks and fuzzing | Measuring correctly, random input |
+| Tools for your code | `go vet`, `go fix`, Staticcheck, `govulncheck` |
+| Debugging and logs | Delve, stack traces, `log/slog` |
 
-### Stage 4: Doing many things at once
+### Doing many things at once
 
 | Lesson | What you learn |
 | --- | --- |
 | Goroutines | Starting, waiting, `sync.WaitGroup`, leaks |
 | Channels | Sending, closing, buffers, `select` |
-| Shared memory | Mutexes, atomics, the race detector |
-| Context | Timeouts, cancelling, passing it through a program |
+| Shared memory | Mutexes, atomics, the race detector, the memory model |
+| Context | Timeouts, cancelling, values |
 | Patterns | Worker pools, pipelines, limits, `errgroup` |
-| Typical faults | Deadlocks, leaks, races, and how each looks in production |
+| Typical faults | Deadlocks, leaks, races, `testing/synctest` |
+| Project: port checker | Limits, timeouts and tests in one tool |
 
-### Stage 5: Tools and services
+### Tools and services
 
 | Lesson | What you learn |
 | --- | --- |
-| Command-line tools | Flags, exit codes, Cobra, configuration |
-| Files, JSON and YAML | Streams, struct tags, unknown fields |
-| HTTP clients | Timeouts, reused connections, retries, closing the body |
+| Command-line tools | Flags, exit codes, configuration, Cobra |
+| Files, JSON and YAML | Streams, struct tags, safe writing |
+| HTTP clients | Timeouts, connections, retries |
 | HTTP servers | Routing, middleware, limits, graceful stop |
 | gRPC | Protocol buffers, streaming, deadlines |
-| Databases | `database/sql`, connection pools, transactions |
+| Databases | `database/sql`, pools, transactions |
 | Metrics and traces | Prometheus client, OpenTelemetry |
+| Project: metrics exporter | A service for Prometheus with graceful stop |
 
-### Stage 6: How Go works inside
+### How Go works inside
 
 | Lesson | What you learn |
 | --- | --- |
-| The scheduler | Goroutines, threads, processors, `GOMAXPROCS` in containers |
+| The scheduler | Goroutines, threads, processors, `GOMAXPROCS` |
 | Memory | Stack and heap, escape analysis, struct layout |
 | The garbage collector | `GOGC`, `GOMEMLIMIT`, pauses |
-| Profiling | pprof, execution traces, finding the real cause |
+| Profiling | pprof, execution traces, goroutine leaks |
 | cgo and unsafe | What they cost, and how to avoid them |
 
-### Stage 7: Cloud native Go
+### Complex systems
 
 | Lesson | What you learn |
 | --- | --- |
-| Building and releasing | Static programs, other platforms, small images, signed releases |
+| Network protocols | TCP servers, framing, your own protocol |
+| A storage engine | Write-ahead log, checksums, compaction |
+| A message queue | Acknowledgements, retries, idempotency |
+| A load balancer | Health checks, circuit breakers, rate limits |
+| Consensus | Raft: elections, logs, majorities |
+| A distributed scheduler | Leases, leader election, fencing, capstone design |
+
+### Cloud native Go
+
+| Lesson | What you learn |
+| --- | --- |
+| Building and releasing | Static programs, small images, signed releases |
 | The Kubernetes client | `client-go`, watches, informers |
 | Controllers | Reconcile loops, custom resources, Kubebuilder |
 | Terraform providers | Resources, state, acceptance tests |
-| Reading large projects | Finding your way through the Kubernetes source code |
-
-## Projects
-
-Each project uses only what the course has taught up to that point.
-
-1. **Disk report:** walk through directories and print the largest ones.
-2. **Port checker:** test many hosts at once with a limit, timeouts and tests.
-3. **Metrics exporter:** a service that Prometheus can read, with graceful stop.
-4. **Small controller:** watch a custom resource in Kubernetes and keep the cluster as described.
+| Reading large projects | Finding your way through the source of Kubernetes |
 
 ## When you have finished
 
-You can write a 150-line tool with tests from an empty file and without
-autocomplete, find a goroutine leak with pprof, explain the scheduler, and follow
-a bug into the source code of Kubernetes.
+You can write a tool with tests from an empty file and without autocomplete, find a
+goroutine leak with pprof, explain the scheduler, build a service that survives the
+death of a machine, and follow a bug into the source code of Kubernetes.
 
 ## Primary sources
 
