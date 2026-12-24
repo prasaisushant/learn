@@ -752,5 +752,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You began with a line that printed "Hello". Today, you have read, tested and replaced a script that nobody dared to touch. There is nothing in the drawer any more.
 What is left is to show it: to somebody who asks you across a table.
-/programming/bash/ | Back to the overview
+/programming/bash/95-interview-questions/ | Interview questions
 ```

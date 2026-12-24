@@ -116,6 +116,10 @@ page /programming/bash/36-containers-and-pipelines/ | Containers and pipelines |
 page /programming/bash/37-releases/ | Releases | How do you go back in one second?
 page /programming/bash/38-project-job-queue/ | Project: job queue | What if the power fails in the middle of a job?
 page /programming/bash/39-project-friday/ | Project: friday.sh | What did Tom never tell anybody?
+stage person | Interview preparation | Questions, tasks and a sheet with everything | extra
+page /programming/bash/95-interview-questions/ | Interview questions | Can you explain it without looking?
+page /programming/bash/96-interview-tasks/ | Interview tasks | Can you do it while somebody watches?
+page /programming/bash/99-cheat-sheet/ | Cheat sheet | Everything on one page
 ```
 
 ## How to use these notes
@@ -137,16 +141,6 @@ cd ~/learn/labs/programming/bash
 
 Everything was run on Ubuntu 26.04 LTS with Bash 5.3. The outputs on the pages are real.
 Where an older Bash or another system behaves differently, the page says so.
-
-## Further topics of this course
-
-### Interview preparation
-
-| Lesson | What you learn |
-| --- | --- |
-| Interview questions | Questions with short and deep answers |
-| Interview tasks | Practical tasks with solutions |
-| Cheat sheet | The whole course on one page |
 
 ## When you have finished
 
