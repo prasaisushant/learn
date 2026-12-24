@@ -717,5 +717,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You now know how the machine works under the cover. From here on, you use it for the big things: many servers, containers, releases.
 But first something for yourself. Omar types `cup re`, presses a key, and the rest of the word appears. "Your scripts can do that, too," he says.
-/programming/bash/ | Back to the overview
+/programming/bash/34-own-commands/ | Commands for your team
 ```

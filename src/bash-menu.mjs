@@ -53,4 +53,15 @@ export const bashGroups = [
       '33-portability',
     ],
   },
+  {
+    label: 'Bash in infrastructure',
+    pages: [
+      '34-own-commands',
+      '35-many-servers',
+      '36-containers-and-pipelines',
+      '37-releases',
+      '38-project-job-queue',
+      '39-project-friday',
+    ],
+  },
 ];

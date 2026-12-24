@@ -326,7 +326,19 @@ If a secret has got into Git or a log, deleting is not enough. It counts as know
 
 The special bit "setuid" is ignored by Linux for scripts, for good reasons: between the start and the reading, one could exchange the file.
 
-This rule file and the `sudo` commands were not run for this page, because the test machine has no `sudo`.
+Look at the `*` with a real rule. Here, `cup` may run `/usr/bin/cat /var/log/*` as root, "only to read logs":
+
+```bash title="Example run"
+sudo -n cat /var/log/../../etc/shadow | tail -n 1
+sudo -n cat /var/log/dpkg.log /etc/shadow | tail -n 1
+```
+
+```text
+cup:!:20811:0:99999:7:::
+cup:!:20811:0:99999:7:::
+```
+
+Twice the file with the passwords of all users. (The `reload` rule for nginx was not run here, because the test machine has no nginx.)
 
 ### `PATH` and the environment
 

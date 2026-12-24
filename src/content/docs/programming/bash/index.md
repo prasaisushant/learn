@@ -109,6 +109,13 @@ page /programming/bash/30-parallel/ | Many things at once | Four branches at the
 page /programming/bash/31-performance/ | Speed | Why does it need ten minutes for a small file?
 page /programming/bash/32-security/ | Security | Can a file name take over your server?
 page /programming/bash/33-portability/ | Other shells and systems | It runs on Ubuntu. Does it run on a Mac?
+stage server | Bash in infrastructure | Teams, many servers, containers and releases
+page /programming/bash/34-own-commands/ | Commands for your team | How does Tab know what comes next?
+page /programming/bash/35-many-servers/ | Many servers | One command, fifty machines. What about the three that fail?
+page /programming/bash/36-containers-and-pipelines/ | Containers and pipelines | Why does the container ignore Ctrl+C?
+page /programming/bash/37-releases/ | Releases | How do you go back in one second?
+page /programming/bash/38-project-job-queue/ | Project: job queue | What if the power fails in the middle of a job?
+page /programming/bash/39-project-friday/ | Project: friday.sh | What did Tom never tell anybody?
 ```
 
 ## How to use these notes
@@ -132,17 +139,6 @@ Everything was run on Ubuntu 26.04 LTS with Bash 5.3. The outputs on the pages a
 Where an older Bash or another system behaves differently, the page says so.
 
 ## Further topics of this course
-
-### Bash in infrastructure
-
-| Lesson | What you learn |
-| --- | --- |
-| Commands for your team | Completion, prompt, aliases, installing tools |
-| Many servers | ssh in scripts, quoting for the far side, reports |
-| Containers and pipelines | Entrypoints, PID 1, CI scripts |
-| Releases | Deploy, health check, rollback |
-| Project: job queue | A queue that loses nothing, with workers and retries |
-| Project: friday.sh | Read, test and replace an unknown script. When Bash is the wrong tool |
 
 ### Interview preparation
 
