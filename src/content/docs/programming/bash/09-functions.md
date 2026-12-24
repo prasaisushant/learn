@@ -426,7 +426,7 @@ HH:MM:SS checking the coffee machine
 HH:MM:SS ERROR: please install: espresso-machine
 ```
 
-- `log` prints a message with the time, to stderr. In the pattern, `%(...)T` prints a date, and `-1` means "now". Look at line 8 of `friday.sh`: the same thing, and Tom calls it `say`. (The `sed` in the call only replaces the time, so that the output is always the same.)
+- `log` prints a message with the time, to stderr. In the pattern, `%(...)T` prints a date, and `-1` means "now". In its place, there may also be a number of seconds since 1970, as `date +%s` prints it: `printf '%(%F)T\n' 1798099200` prints `2026-12-24`. Look at line 8 of `friday.sh`: the same thing, and Tom calls it `say`. (The `sed` in the call only replaces the time, so that the output is always the same.)
 - `die` prints a message and ends the script. Now you can write `cd "$dir" || die "cannot go to $dir"`.
 - `need` asks whether a program exists. `command -v NAME` prints its path, or fails.
 

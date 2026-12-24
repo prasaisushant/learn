@@ -52,6 +52,25 @@ seg report.sh | the command | purple | 2
 
 `*` means every. `*/15` in the first place means every 15 minutes. `1,15` is a list.
 
+**Try it now, it takes two minutes.** Type `crontab -e`, and add this line at the end (five stars: every minute of every hour of every day):
+
+```text title="Example run"
+* * * * * date >> $HOME/tick.txt
+```
+
+Save, close the editor, and wait for two minutes. Do nothing. Then look:
+
+```bash norun
+cat ~/tick.txt
+```
+
+```text title="Example run"
+Thu Dec 24 13:28:01 UTC 2026
+Thu Dec 24 13:29:01 UTC 2026
+```
+
+Nobody has typed anything, and a clock has worked for you. (No file? Then `cron` is not running: `sudo apt install cron`, `systemctl status cron`.) Now type `crontab -e` again and **remove the line**, otherwise the file grows until next year.
+
 ### What is different at night
 
 We asked `cron` itself. The command in the table was `(env | sort; pwd; tty) > night.txt 2>&1`: all variables, the directory, and the name of the terminal. It wrote down:
@@ -181,7 +200,7 @@ OnFailure=alarm@%n.service
 [Service]
 Type=oneshot
 User=cup
-ExecStart=/usr/bin/env bash /usr/local/bin/report.sh
+ExecStart=/usr/local/bin/report.sh
 TimeoutStartSec=15min
 Nice=10
 ```
@@ -218,7 +237,7 @@ ExecStart=/usr/local/bin/alarm.sh "%i failed on %H"
 | `ExecStart=` | The command. A full path, and no shell around it |
 | `Nice=10` | Be polite: other programs get the processor first. (0 is normal, 19 is the most polite) |
 | `[Install]`, `WantedBy=timers.target` | Where to hang the timer when you switch it on, so that it is there after each start of the computer |
-| `User=cup` | An own user for these jobs, with few rights. Not `root`, and also not `nobody`, which many services share |
+| `User=cup` | An own user for these jobs, with few rights. Not `root`, and also not `nobody`, which many services share. The user must exist: `sudo useradd --system cup`. And it must be allowed to read the script and to write where the results go |
 | `TimeoutStartSec` | A job that hangs is stopped after this time |
 | `OnFailure=` | Start this unit if the job fails. `%n` is the full name of this one |
 | `RandomizedDelaySec` | A random pause up to this length, so that 50 servers do not all ask at once. With `FixedRandomDelay=true`, each server gets one pause and keeps it: the servers are spread, but each one starts at the same time every night. Its logs are easier to compare |
@@ -229,7 +248,7 @@ After writing or changing the files, tell systemd to read them again: `sudo syst
 Before that, ask systemd whether it understands your time:
 
 ```bash
-systemd-analyze calendar --base-time='2026-12-24 12:00' --iterations=2 'Mon..Fri 02:30' | grep -v 'in UTC\|From now'
+systemd-analyze calendar --base-time='2026-12-24 12:00' --iterations=2 'Mon..Fri 02:30' | grep -vE 'in UTC|From now'
 ```
 
 ```text
@@ -239,9 +258,7 @@ Normalized form: Mon..Fri *-*-* 02:30:00
    Iteration #2: Mon 2026-12-28 02:30:00 UTC
 ```
 
-`--iterations=2` shows the next two runs. `--base-time` pretends that it is this moment, only so that the output on this page stays the same. The `grep -v` removes two kinds of lines that we do not need here. For yourself, `systemd-analyze calendar 'Mon..Fri 02:30'` is enough.
-
-It prints the clean form and the next two runs. (24 December is a Thursday, so there is a Friday, and then the weekend is left out.)
+`--iterations=2` shows the next two runs. `--base-time` pretends that it is this moment, only so that the output on this page stays the same. The `grep -v` removes two kinds of lines that we do not need here. (24 December is a Thursday, so there is a Friday, and then the weekend is left out.) For yourself, `systemd-analyze calendar 'Mon..Fri 02:30'` is enough. It prints the clean form and the next run.
 
 The full form is `weekday year-month-day hour:minute:second`. You may leave out what does not matter. `*` means every, `..` means from to, and `/10` means in steps of 10:
 
@@ -307,6 +324,8 @@ made: 2026-12-21
 made: 2026-12-22
 made: 2026-12-23
 ```
+
+Why four, after three nights off? The nights of the 21st, 22nd and 23rd were missed, so the reports of the 20th, 21st and 22nd are missing. The fourth one, of the 23rd, is the normal work of this night.
 
 Each night, it looks at the last seven days, and makes only those whose result does not exist yet. A finished file is the proof, and it gets its name only at the end.
 
@@ -408,7 +427,7 @@ If 200 servers start at exactly 02:00, the backup server gets 200 connections in
 
 ```cards
 folder | World | `PATH`, `LC_ALL`, `umask`, full paths, `cd` to a known place
-person | Nobody is there | No questions. `-y`, `< /dev/null`, `ssh -o BatchMode=yes`
+person | Nobody is there | No questions. `-y`, `< /dev/null`, `ssh -o BatchMode=yes` (never asks for a password, but fails at once)
 lock | Only one | `flock`, or a systemd timer
 clock | Not forever | `timeout`, `TimeoutStartSec`, `curl --max-time`
 list | Log | Start, end, numbers, reasons
@@ -489,10 +508,34 @@ run | Again | May run twice, may be stopped
    ALARM: sync failed on beans, code 124
    ```
 
+   Now tidy up. `export` is valid for the whole terminal, and with `JOB_TIMEOUT=1`, each later job would be stopped after one second:
+
+   ```bash
+   unset JOB_DIR JOB_ALARM JOB_TIMEOUT
+   ```
+
 5. **In the table of `cron`.** Create the directory once, and give it to the user of the jobs. (`install -d` creates a directory, and `-o` sets its owner.)
 
    ```bash norun
    sudo install -d -o "$USER" /var/lib/jobs
+   ```
+
+   The `alarm.sh` from step 3 only writes into a file. At night, this would be one more silence. So first write one that reaches a person. Many chat programs give you an address for this (a **webhook**), and whoever sends a text to it writes into the channel:
+
+   ```bash title="alarm-chat.sh" norun
+   #!/usr/bin/env bash
+   # alarm-chat.sh TEXT < last lines of the log. The address is secret, so it is in a file
+   set -euo pipefail
+   url=$(< /etc/cup/chat-url)
+   text="$1"$'\n'"$(tail -n 5)"
+   jq -n --arg t "$text" '{text: $t}' | curl -fsS --max-time 10 --json @- "$url"
+   ```
+
+   (The field `text` is the one that Slack and Mattermost expect. Other programs want another name.) Copy both scripts to their place:
+
+   ```bash norun
+   sudo install -m 755 job.sh /usr/local/bin/job.sh
+   sudo install -m 755 alarm-chat.sh /usr/local/bin/alarm.sh
    ```
 
    Then `crontab -e`. The first line sets a variable for all jobs below it. Without it, nobody is called:

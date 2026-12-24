@@ -397,7 +397,7 @@ code 0
 Files are in
 [`labs/programming/bash/28-processes`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/28-processes), on your computer `/labs/28-processes` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
-Write `~/bash/within.sh SECONDS COMMAND...`: your own small `timeout`, without using `timeout`.
+Write `~/bash/within.sh SECONDS COMMAND...`: your own small `timeout`, without using `timeout`. (Do not write `kill 0` in it. This is a signal to your **own** whole group, and the script that has called you is usually in the same group. It would be hit, too.)
 
 1. It runs the command, and passes on its output and its exit code.
 2. If the command is not done after SECONDS: send TERM, exit code 124, message `too slow` on the error channel. (A hint: ask with `kill -0` in a loop whether the command is still there, with a short `sleep` between the questions.)

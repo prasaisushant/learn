@@ -324,6 +324,20 @@ new
 
 (The time zone must be the same, too. If the log writes in UTC, use `date -u`.)
 
+**Times with a zone at the end.** Many logs write `2026-12-24T08:00:00Z`. The `Z` means UTC. `+02:00` in its place means "two hours ahead of UTC". Sorting compares only the text, so it is wrong as soon as two zones are mixed. Turn both into seconds first:
+
+```bash
+date -d '2026-12-24T08:00:00Z' +%s
+date -d '2026-12-24T10:00:00+02:00' +%s
+```
+
+```text
+1798099200
+1798099200
+```
+
+The same moment. If you write such a time yourself, take `date -u +%FT%TZ`. The `-u` belongs to the `Z`. Without it, you write local time, and call it UTC.
+
 **A value from Bash.** With `-v`, never by gluing it into the program:
 
 ```bash

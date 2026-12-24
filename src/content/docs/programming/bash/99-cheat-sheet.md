@@ -144,7 +144,7 @@ For `f=/srv/cafe/menu.tar.gz`:
 | Also in all subdirectories | `shopt -s globstar`, then `**/*.csv` |
 | Hidden files, too | `shopt -s dotglob` |
 | Write out a list | `{1..5}`, `file{,.bak}` |
-| Older than 30 days | `find DIR -type f -mtime +30` |
+| At least 31 days old | `find DIR -type f -mtime +30` |
 | Do something with all | `find DIR -name '*.tmp' -exec rm -- {} +` |
 | Any name, safely | `mapfile -d '' -t a < <(find DIR -type f -print0)` |
 
@@ -297,7 +297,7 @@ mv -f -- "$tmp" "$file"                                     # one step
 | Task | How |
 | --- | --- |
 | Short options | `while getopts ':n:v' opt; do case $opt in ... esac; done; shift $(( OPTIND - 1 ))` |
-| A test | `@test "says hello" { run -0 ./hi.sh; [ "$output" = "hello" ]; }`, start with `bats FILE` |
+| A test | `@test "says hello" { run -0 ./hi.sh; [ "$output" = "hello" ]; }`, above it the line `bats_require_minimum_version 1.5.0`, start with `bats FILE` |
 | Switch the version in one step | `ln -sfn releases/NEW next && mv -T next current` |
 
 ## [Find a fault](/programming/bash/22-debugging/)

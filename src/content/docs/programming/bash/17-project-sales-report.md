@@ -257,7 +257,7 @@ crème brûlée|7
 
 ## Step 3: remember
 
-The key has two parts. And we remember all drinks and branches that we meet:
+The key has two parts. And in a second dictionary, we remember the name of each drink that we meet. Only its keys matter. The value 1 means nothing:
 
 ```bash title="step3.sh"
 #!/usr/bin/env bash
@@ -701,14 +701,30 @@ done
 exit 0
 ```
 
-**What Lena reports:** "For every branch, there is a name and then nothing. For the harbour, there was also something about `08`, and nobody saw it, because the exit code is 0."
+**What Lena reports:** "For every branch, there is a name and then nothing. There are also strange messages, but nobody saw them, because the exit code is 0."
+
+```bash
+./broken.sh week > b.log 2>&1; echo "code $?"
+cat -v b.log
+```
+
+```text
+code 0
+./broken.sh: line 6: 08: value too great for base (error token is "08")
+harbour: 
+./broken.sh: line 6: 130^M: arithmetic syntax error: invalid arithmetic operator (error token is "^M")
+market: 
+station:
+```
+
+(`cat -v` makes invisible characters visible.)
 
 <details>
 <summary>Solution</summary>
 
 1. The loop stands behind a pipe, so `sum` is lost with the child process.
 2. `08` is read as an octal number. `10#`.
-3. The Windows line end is in `n`. (With `10#`, this would be an error as well.)
+3. The Windows line end is in `n`. This is the message about the market: `^M` is the visible form of `\r`. `10#` alone does not help here, the `\r` must be cut off first.
 4. `$1` and `$f` have no quotes.
 5. The last line of a file without a line break: here `grep` repairs it by accident, because it adds the missing one. If somebody removes the `grep`, the fault comes back.
 6. `exit 0` hides everything, and `2>/dev/null` stands where no error can happen.

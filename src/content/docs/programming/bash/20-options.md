@@ -129,7 +129,7 @@ code 2
 Somebody who **asks** for help gets it on the standard output with code 0, so `| less` and `| grep` work. Somebody who made a **mistake** gets it on the error channel with code 2.
 
 :::tip[First visit?]
-Copy the complete loop from "The whole thing" below into your notes, and use it for all your scripts. It handles everything that people expect. Read the settings file part when your script has more than five options.
+Copy the complete loop from "The whole thing" below into your notes, and use it for all your scripts. It handles nearly everything that people expect. (Only glued letters such as `-vn3` are missing.) Read the settings file part when your script has more than five options.
 :::
 
 ## Why this matters
@@ -210,7 +210,7 @@ bad_usage() {
   exit 2
 }
 
-output=- number=10 verbose=0
+output=- number=10 verbose=0      # output=- means: the standard output
 args=()
 while (( $# > 0 )); do
   case $1 in
@@ -266,7 +266,7 @@ Line by line, what is new:
 - `;;&` goes on testing the following branches. So the check "is there a value at all?" stands at one place for all options that need one. Without it, `$2` would be missing, and `set -u` would print a message that no user understands.
 - `*)` collects arguments, and the loop goes on. So options may also stand **behind** the arguments: `full.sh x -v`.
 - `--)` ends the options. The rest are arguments.
-- `-?*` is a minus with something behind it. A minus **alone** is an argument. Many commands understand it as "standard input".
+- `-?*` is a minus with something behind it. A minus **alone** is an argument. Many commands understand it as "standard input", or, for an output, as "standard output". This is why `output` begins with `-`.
 - After the loop, all values are checked. An option is an input from outside like every other.
 
 What it does **not** do: short options in one word, such as `-vn3`. For this, there is `getopts`.
@@ -309,7 +309,9 @@ number=10 verbose=0 files: a -v
 | Piece | Meaning |
 | --- | --- |
 | `':n:vh'` | The list of letters. A colon **behind** a letter: this one needs a value |
-| The colon at the **beginning** | "I print the messages myself." Then the branches `:` and `\?` work |
+| The colon at the **beginning** | "I print the messages myself." If a value is missing, `getopts` then puts the sign `:` into `opt`, and for an unknown letter the sign `?` |
+| `\?` in the `case` | With the backslash, it is really the sign `?`. Without it, it would be the pattern "any one character", and would also fit `n` and `v` |
+| `while getopts` | When no option is left, `getopts` fails, and the loop ends |
 | `$opt`, `$OPTARG` | The letter, and its value |
 | `$OPTIND` | The place of the next word. `shift $(( OPTIND - 1 ))` leaves only the arguments |
 
@@ -408,6 +410,22 @@ code 2
 
 - The array `conf` has all defaults, and at the same time it is the list of the allowed names. `prot` is noticed, and is not ignored silently for a year.
 - `$(date)` stays a text. Nothing was run.
+- `(#|$)` after the spaces means: a comment, or the end of the line, so an empty one. Such lines are left out.
+- The long pattern takes a line apart. The two pairs of round brackets are what we want to have:
+
+```boxes
+title The pattern, and the line "  port = 9000"
+row pattern
+seg ^[[:space:]]* | spaces, or none | gray | 2
+seg ([a-z_]+) | group 1 | blue | 2
+seg spaces = spaces | each [[:space:]] with a star | gray | 3
+seg (.*)$ | group 2: all the rest | green | 2
+row line
+seg (2 spaces) | thrown away | gray | 2
+seg port | BASH_REMATCH[1] | blue | 2
+seg = | thrown away | gray | 3
+seg 9000 | BASH_REMATCH[2] | green | 2
+```
 - Spaces at the end are cut in two steps. `[![:space:]]` is "one character that is no space", so `##*[![:space:]]` throws away everything up to the last real character. What stays are the spaces at the end:
 
 ```boxes
@@ -526,7 +544,7 @@ Do not invent your own meaning for well-known letters. `-f` that means "fast" wi
 
 5. **Why the array `new`?** The word `--colour` is there or not there. With `new+=(--colour)`, the list gets one word more, or none. A variable in quotes would leave an empty argument behind. Then `set -- "${new[@]}"` puts the list in the place of the arguments, as if somebody had typed the new form. From here on, the script knows only one form.
 
-   And `printf '%q '` prints each word in such a way that you can copy it into the shell. The limit of this translation: a directory with a minus in its name, such as `my-week`, is not recognized as the old form. The user then gets the message about an unknown form, and no wrong report.
+   And `printf '%q '` prints each word in such a way that you can copy it into the shell. The limit of this translation: a directory with a minus in its name, such as `my-week`, is not recognized as the old form. The user then gets `only one DIR, please`, and no wrong report.
 
 ## Demo lab
 
@@ -538,7 +556,7 @@ Write `~/bash/label.sh [OPTIONS] NAME...`. It prints one line for each name: `NA
 1. `-s`, `--size SIZE`: `small` (default), `medium` or `large`.
 2. `-n`, `--copies N`: 1 to 99, default 1.
 3. `-b`, `--border`: a switch.
-4. `-c`, `--config FILE`: a file with `size` and `copies` as `name = value`, comments and empty lines allowed. An unknown name is an error, and nothing in the file may be run.
+4. `-c`, `--config FILE`: a file with `size` and `copies` as `name = value`, comments and empty lines allowed. An unknown name is an error, and the message contains this name. Nothing in the file may be run.
 5. The environment variables `LABEL_SIZE` and `LABEL_COPIES`. The order is: option, environment, file, default.
 6. Both forms `--size large` and `--size=large`, options also behind names, and `--`.
 7. `--help` with code 0. All wrong usage: message, code 2.

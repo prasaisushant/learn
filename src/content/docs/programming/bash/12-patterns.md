@@ -390,7 +390,7 @@ tomorrow: no date
 
 `date -d TEXT` means "take this date instead of now". If there is no such day, `date` ends with an error, and we only look at its exit code.
 
-Both halves are necessary. `date -d` alone would accept `tomorrow`. And it reads `03/04/2026` the American way, as 4 March. For a date in the order day, month, year, take it apart yourself, and hand over `2026-04-03`.
+Both halves are necessary. `date -d` alone would accept `tomorrow`. It even accepts an **empty** text: `date -d ''` gives today at midnight, with exit code 0. So a forgotten value looks like a real date. And it reads `03/04/2026` the American way, as 4 March. For a date in the order day, month, year, take it apart yourself, and hand over `2026-04-03`.
 
 And some things have no simple pattern at all: HTML, JSON, nested brackets, real e-mail addresses. For these, there are programs that understand the format, such as `jq`.
 

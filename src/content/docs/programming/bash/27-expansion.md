@@ -214,7 +214,7 @@ $(date)
 
 - All replacements of this step happen in one walk from left to right. So the third word already sees the new `i`.
 - The content of `name` is not looked at again. **A value cannot do anything by itself.** This is the most important safety of the shell. `eval` takes it away.
-- `~` works only at the beginning of a word, or directly after the `=` of an assignment (`dir=~/bash`), and only without quotes: `"~/x"` stays as it is. Use `"$HOME/x"`.
+- `~` works only at the beginning of a word, or in an assignment directly after the `=` or after a `:` (`dir=~/bash`, `PATH=~/bin:$PATH`), and only without quotes: `"~/x"` stays as it is. Use `"$HOME/x"`.
 
 ### Step 4: splitting
 

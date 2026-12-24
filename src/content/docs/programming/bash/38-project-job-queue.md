@@ -206,7 +206,7 @@ if (( $2 == 0 )); then
 elif (( tries >= 3 )); then
   mv -T "$q/work/$1" "$q/dead/$id"
 else
-  pause=$(( 2 ** tries ))                          # 2, 4, 8 seconds
+  pause=$(( 2 ** tries ))                          # first 2 seconds, then 4
   when=$(( ${EPOCHREALTIME/[.,]/} + pause * 1000000 ))
   mv -T "$q/work/$1" "$q/new/$when.$id.$tries"
 fi
@@ -521,6 +521,7 @@ rm -rf "$QUEUE" slips runs; mkdir slips
 cat > print.sh <<'END'
 #!/usr/bin/env bash
 # prints a slip. May run twice: the same order gives the same file
+# QUEUE_ID is the name of the job. queue.sh sets it before it starts us (see one_job)
 echo "$1" >> runs
 echo "order $1" > "slips/.$1.$QUEUE_ID"
 sleep 0.15
@@ -534,7 +535,9 @@ for failure in 1 2 3 4; do
   sleep 0.7
   kill -KILL -- "-$group" 2> /dev/null; wait "$group" 2> /dev/null
 done
-echo "after 4 failures, jobs left in work: $( (( $(ls "$QUEUE/work" | wc -l) > 0 )) && echo some || echo none)"
+left=$(ls "$QUEUE/work" | wc -l)
+if (( left > 0 )); then left=some; else left=none; fi     # the number is different each time
+echo "after 4 failures, jobs left in work: $left"
 
 for i in 1 2 3; do ./queue.sh work -x 2> /dev/null & done; wait
 echo "slips: $(ls slips | wc -l) of 60"
@@ -667,7 +670,27 @@ Between this and RabbitMQ, there is a middle: a table in the database that you a
 Files are in
 [`labs/programming/bash/38-job-queue`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/38-job-queue), on your computer `/labs/38-job-queue` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
-Build your own `~/bash/queue.sh` with the commands `add`, `work [-x]`, `status` and `retry`, and the settings from the usage text above. The log of a job is in `$QUEUE/log/ID`. Wrong usage ends with code 2, and `retry` with an unknown ID with code 1. Do it with the picture of the states next to you, not with the code. When you are stuck, read one step again.
+Build your own `~/bash/queue.sh`. Do it with the picture of the states next to you, not with the code. When you are stuck, read one step again. These are the demands:
+
+1. **`add COMMAND [ARGUMENT]...`** puts a job into the queue, and prints only its ID to the standard output. The arguments arrive in the job exactly as they were given, also with spaces, `$`, line breaks, or empty ones.
+2. **`work`** does one job after the other, the oldest first, and waits for new ones. **`work -x`** ends when nothing is left to do.
+3. **`status`** prints exactly four lines, in this order, a word and a number with one space between them:
+
+   ```text norun
+   new 8
+   work 0
+   done 0
+   dead 0
+   ```
+
+4. **Several workers** at the same time: each job is done by exactly one of them.
+5. **A job that fails** is tried again, after `QUEUE_PAUSE` seconds, then after twice as many, and so on, at most `QUEUE_TRIES` times altogether. Then it is `dead`. What it prints goes into `$QUEUE/log/ID`.
+6. **`retry ID`** brings a dead job back to `new`.
+7. **A worker that was killed** (`kill -9`): the next worker does its job again, but only when the old job has really ended. Never two at the same time.
+8. **A job that hangs** is stopped after `QUEUE_LIMIT` seconds, and the next job gets its turn.
+9. **TERM to a worker:** it finishes the job that is running, starts no other one, and ends.
+10. **Exit codes:** wrong usage 2, `retry` with an unknown ID 1.
+11. The settings `QUEUE`, `QUEUE_TRIES`, `QUEUE_LIMIT` and `QUEUE_PAUSE` come from the environment.
 
 Check it: `bash /labs/38-job-queue/check.sh ~/bash/queue.sh`. It takes about 15 seconds, uses four workers at a time, and kills one of them. Expected: `10 of 10 correct`.
 
@@ -686,6 +709,8 @@ done < orders.txt
 ```
 
 **What Mira reports:** "While it was running, two new orders came in. One is missing. And after the power failure, one was printed twice."
+
+You can watch it yourself. Make a file with five orders (`printf 'order %s\n' 1 2 3 4 5 > orders.txt`), and write `sleep 2` between the `echo` and the `sed`, so that you have time. Start the script. In a second terminal, add an order (`echo "order 6" >> orders.txt`), and look at `orders.txt` and at the slips. For the power failure, stop it with `kill -9` in the middle and start it again.
 
 <details>
 <summary>Solution</summary>
@@ -806,7 +831,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## Oral questions
 
 1. *How does your queue survive a power failure?* Strong answer: state on the disk, tmp, sync, rename, free locks after the restart. ([Our rail](#our-rail-directories))
-2. *How do two workers avoid doing the same job?* ([Take one, and only one](#step-2-take-one-and-only-one))
+2. *How do two workers avoid doing the same job?* Strong answer: open the file, `flock -n`, then look again whether it is still there, then `mv`; the lock belongs to the file, not to its name. ([Take one, and only one](#step-2-take-one-and-only-one))
 3. *How do you notice dead workers, and what do others do?* Strong answer: lock against time limit, advantages of each. ([A worker dies](#step-4-a-worker-dies))
 4. *Exactly once: is that possible?* Strong answer: not alone; at least once plus idempotent. ([Twice, and still right](#step-7-twice-and-still-right))
 5. *When do you take a real message system?* Strong answer: several computers, rate, many receivers. ([When is it enough?](#when-is-it-enough))

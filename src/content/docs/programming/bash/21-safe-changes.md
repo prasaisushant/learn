@@ -457,14 +457,14 @@ Files are in
 
 Write `~/bash/setkey.sh [--dry-run] FILE KEY VALUE`. It sets `KEY=VALUE` in a file with settings, and it may be started by many at the same time.
 
-1. If the key is there, its line is replaced, at the same place. If not, a new line is added at the end. All other lines and comments stay as they are.
+1. If the key is there, its line is replaced, at the same place. If it is there twice, both are replaced. If not, a new line is added at the end. All other lines and comments stay as they are.
 2. The value may contain anything except a line break: `&`, `|`, `/`, backslashes. KEY consists of letters, digits, `_` and `.`; otherwise code 2.
 3. The file is replaced in one step, and keeps its rights. The old content stays in `FILE.old`.
 4. If everything is already right: print `unchanged`, touch nothing. After a change: `changed`.
 5. `--dry-run` prints `would change` or `unchanged`, and changes nothing.
 6. Twenty calls at the same time with twenty keys: afterwards, all twenty are in the file. (Waiting for the lock, not giving up.) The lock file is `FILE.lock`.
 7. If FILE does not exist: code 1.
-8. Check it: `bash /labs/21-safe-changes/check.sh ~/bash/setkey.sh`. Expected: `9 of 9 correct`.
+8. Check it: `bash /labs/21-safe-changes/check.sh ~/bash/setkey.sh`. Expected: `10 of 10 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -489,18 +489,18 @@ flock -w 60 9 || die 75 "somebody else holds $file.lock"
 new=$(mktemp "$file.XXXXXX")
 trap 'rm -f -- "$new"' EXIT
 
-found=no same=no
+found=no same=yes
 while IFS= read -r line || [[ -n $line ]]; do
   if [[ $line == "$key="* ]]; then
     found=yes
-    if [[ $line == "$key=$value" ]]; then same=yes; else same=no; fi
+    [[ $line == "$key=$value" ]] || same=no      # one wrong line is enough
     line="$key=$value"
   fi
   printf '%s\n' "$line"
 done < "$file" > "$new"
 if [[ $found == no ]]; then printf '%s\n' "$key=$value" >> "$new"; fi
 
-if [[ $same == yes ]] || cmp -s "$new" "$file"; then
+if [[ $found == yes && $same == yes ]]; then
   echo "unchanged"
   exit 0
 fi

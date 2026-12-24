@@ -198,7 +198,7 @@ I am run by: 5.3.9(1)-release
 - `#!` is called the **shebang**. It must be the very first two characters of the file. The kernel reads the rest of the line and starts this program with your file as its argument.
 - `/usr/bin/env bash` means: look for `bash` in the usual places, and take the first one. You also see `#!/bin/bash`, which names one fixed place. Both are fine on Linux. `env` helps on systems where Bash lives somewhere else, for example a Mac with a newer Bash.
 - After the program, there is room for **one** more word only. Linux hands over everything behind the first space as a single argument. So `#!/usr/bin/env bash -e` makes `env` look for a program with the name `bash -e`, and there is none. If you need options for Bash, write them into the script itself, as you will learn later (`set -e`).
-- The second line begins with `#` and a space. This is a **comment**. Bash ignores it. It is for people.
+- The second line begins with `#` and a space. This is a **comment**. Bash ignores it. It is for people. A comment can also stand behind a command: `date   # what time is it?`. The `#` must be at the beginning of a word. In the middle of a word (`a#b`), or in quotes, it is an ordinary character.
 - `$BASH_VERSION` is a variable that Bash sets by itself. Variables are the topic of the next page.
 
 You can see what the kernel does. This "script" is run by a very simple program, `cat`, which prints a file:
@@ -485,7 +485,7 @@ sudo ln -s ~/learn/labs/programming/bash /labs
 ls /labs
 ```
 
-You should now see a list of directories with numbers, from `01-first-script` to `39-project-friday`. `ln -s TARGET NAME` creates a **link**: a second name for a place. From now on, `/labs/01-first-script` is this lab, and all commands on the later pages that begin with `/labs` work on your computer.
+You should now see a list of directories with numbers, from `01-first-script` to `39-friday`. (There are also `check-lib.sh` and `friday`. The labs use them.) `ln -s TARGET NAME` creates a **link**: a second name for a place. From now on, `/labs/01-first-script` is this lab, and all commands on the later pages that begin with `/labs` work on your computer.
 
 1. Go to your directory with `cd ~/bash`, and write `opening.sh`. Its first line says that it is for Bash. It prints exactly these three lines, and the name of the user comes from the command `whoami`:
 

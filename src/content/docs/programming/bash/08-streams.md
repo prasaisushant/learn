@@ -425,7 +425,7 @@ after 2 s: error 3
 
 First, `grep` kept everything until its input ended. With `--line-buffered`, it hands on each line at once. (A number may be one higher on your computer, because `SECONDS` only knows whole seconds.)
 
-This is why `tail -f log | grep error | cut -c1-80` may show nothing for minutes. (`tail -f` keeps waiting for new lines, and `cut -c1-80` lets only the first 80 characters through.) For many programs without such an option, `stdbuf -oL` in front helps: "send the output line by line". It works for `sed` and `awk`, but not for every program. The `cut` of Ubuntu 26.04 ignores it. There, let `awk` do the cutting: `stdbuf -oL awk '{ print substr($0, 1, 80) }'`.
+This is why `tail -f log | grep error | cut -c1-80` may show nothing for minutes. (`tail -f` keeps waiting for new lines, and `cut -c1-80` lets only the first 80 characters through.) For many programs without such an option, `stdbuf -oL` in front helps: "send the output line by line". It works for some programs, but not for every one. The `cut` and the `awk` of a fresh Ubuntu 26.04 ignore it. There, let `sed` do the cutting. It has its own option `-u` for this: `sed -uE 's/^(.{80}).*/\1/'` keeps the first 80 characters of each line. (You learn these signs on the [page about patterns](/programming/bash/12-patterns/).)
 
 ## Worked example
 

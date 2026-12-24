@@ -94,7 +94,20 @@ bash -x ./count.sh "chai latte" d/*.csv
 chai latte: 40
 ```
 
-Before Bash runs a command, it prints it, **after** all replacements, with a `+` in front. `++` is one level deeper, inside of `$( )`. Do not read everything. Look for the first line that surprises you: `n=0` for the harbour. The file has a chai latte, and the answer is 0.
+Before Bash runs a command, it prints it, **after** all replacements, with a `+` in front. `++` is one level deeper, inside of `$( )`. The quotes are not yours: Bash sets its own ones, so that you see where each argument begins and ends. Do not read everything. Look for the first line that surprises you: `n=0` for the harbour. The file has a chai latte, and the answer is 0.
+
+A trace shows the **commands**, not the data that flow through a pipe. So start the first half of the pipe by hand, with the values from the trace:
+
+```bash
+tail -n +2 d/harbour.csv
+cat d/harbour.csv
+```
+
+```text
+espresso;95
+chai latte;12
+espresso;95
+```
 
 ```scene
 title Halve: up to where is it still right?
@@ -108,6 +121,31 @@ step And the file itself? It is good, but it has no header line. `tail` throws a
 ```
 
 The harbour sends its file without a header. The script is right, and the assumption "each file has a header" is wrong. That is why reading did not help. **Most silent faults sit in the assumptions, not in the lines.**
+
+Now step 4, the repair. Do we need `tail` at all? A header line has `drink` in its first column, and nobody asks for a drink with this name. `awk` leaves it out by itself. So the repair makes the script shorter:
+
+```bash title="count2.sh"
+#!/usr/bin/env bash
+# count2.sh DRINK FILE...: cups of one drink. Files may have a header line, or none
+drink=$1
+shift
+sum=0
+for f in "$@"; do
+  n=$(awk -F';' -v d="$drink" '$1 == d { s += $2 } END { print s + 0 }' "$f")
+  sum=$(( sum + n ))
+done
+echo "$drink: $sum"
+```
+
+```bash
+./count2.sh "chai latte" d/*.csv
+```
+
+```text
+chai latte: 52
+```
+
+52. The same command as in step 1, and now the right answer. On the [next page](/programming/bash/23-testing/), it becomes a test.
 
 :::tip[First visit?]
 The four steps, `bash -x script`, `declare -p name` for a look into a variable, and `shellcheck script`. With these, you find nine faults out of ten.
@@ -191,7 +229,10 @@ Take the text apart, from the left to the right:
 
 Without changing the script: `PS4='+ $LINENO: ' bash -x ./script.sh`.
 
-The trace goes to the error channel, mixed with real messages. To put it into a file of its own:
+The trace goes to the error channel, mixed with real messages. To put it into a file of its own, open one more channel. You know such a number from the lock (`exec 9>`):
+
+- `exec 7> trace.log` opens the file under the number 7. Any free number from 3 to 9 is fine.
+- `BASH_XTRACEFD=7` tells Bash: write the trace to number 7. Without this variable, it takes 2, the error channel.
 
 ```bash title="tofile.sh"
 #!/usr/bin/env bash
@@ -251,7 +292,7 @@ declare -A price=([tea]="320" )
 | `declare -p x` | Kind, value and special characters, also arrays |
 | `${x@Q}` | The value in quotes, for your own messages |
 | `${#x}` | The length. "7 characters? I see only 5!" |
-| `od -c`, `cat -A` | Every single character of a file or pipe |
+| `od -c`, `cat -A` | Every single character of a file or pipe. (The first column of `od`, `0000000`, only says at which position the line begins) |
 | `declare -f name` | The text of a function that is loaded now |
 
 ### Look into a pipeline
@@ -274,7 +315,21 @@ For long data, `tee /tmp/step2.txt`, and look at it in peace.
 
 ### Who called me? A stack
 
-In a script with many functions, "error in line 12" is not enough. You want the way there:
+In a script with many functions, "error in line 12" is not enough. You want the way there. Each call of a function lies on top of the one before, like plates. This is the **stack**:
+
+```boxes
+title The stack in the moment of the error: FUNCNAME, and the line in which each one was
+row on top, place 0
+seg stack | our helper itself | gray | 3
+row place 1
+seg read_price | line 12: grep finds nothing | red | 3
+row place 2
+seg order | line 13: called read_price | orange | 3
+row place 3
+seg report | line 14: called order | blue | 3
+row at the bottom
+seg main | line 16: called report | green | 3
+```
 
 ```bash title="stack.sh"
 #!/usr/bin/env bash
@@ -313,7 +368,9 @@ error 1: cut -d';' -f2
 code 1
 ```
 
-Bash keeps three arrays: `FUNCNAME` (names, the innermost first), `BASH_SOURCE` (files), and `BASH_LINENO` (the lines from which they were called). Read the output from the bottom to the top, like a story: `report` called `order`, there it broke. (Bash gives the outermost level, outside of all functions, the name `main`.)
+Bash keeps three arrays: `FUNCNAME` (names, the innermost first), `BASH_SOURCE` (files), and `BASH_LINENO` (the lines from which they were called). The loop begins at 1, because place 0 is `stack` itself. And why `BASH_LINENO[i-1]`? `BASH_LINENO[0]` is the line from which place 0 was called, so it is a line **in** place 1. The line always belongs to the function one step further down.
+
+Read the output from the bottom to the top, like a story: `report` called `order`, there it broke. (Bash gives the outermost level, outside of all functions, the name `main`.)
 
 **You see it more than once,** because the error passes through several levels: first the child process of the pipe, then the functions. **Trust the first block.** There, `grep` failed. The second block blames `cut`, but `cut` did nothing wrong: with `pipefail`, the whole pipe has failed, and `$BASH_COMMAND` then holds only the last command of it.
 

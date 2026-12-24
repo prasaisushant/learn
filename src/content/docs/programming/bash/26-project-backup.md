@@ -437,7 +437,11 @@ cmd_create() {
   (( now > 0 )) || die "$source has no files. Is the disk mounted?"
   if (( ${#versions[@]} > 0 )); then
     last=$(wc -l < "$store/${versions[-1]}/SHA256SUMS")
-    link=(--link-dest="$store/${versions[-1]}/data")
+    if (cd -- "$store/${versions[-1]}/data" && sha256sum -c --quiet ../SHA256SUMS) >&2; then
+      link=(--link-dest="$store/${versions[-1]}/data")
+    else
+      log "${versions[-1]} is DAMAGED. No links to it, this will be a full copy"
+    fi
   fi
   if (( now * 2 < last )) && [[ ${FORCE:-no} != yes ]]; then
     die "only $now files, last time $last. If this is right: FORCE=yes"
@@ -553,7 +557,7 @@ Only these things were not in the five steps:
 - **`source=$(realpath ...)`:** a full path always begins with `/`. `rsync` takes a name with a colon, such as `trip:rome`, for another computer. `/home/mira/trip:rome` it takes for a directory. `restore` does the same for the store and the target. (`-m` allows a path that does not exist yet.)
 - **`NAME` without quotes:** `NAME` holds a pattern that describes a name of a version exactly: date, `T`, time. In the steps, we wrote the short `[0-9]*`. In `"$1"/$NAME`, the variable stands without quotes **on purpose**, because Bash should use its value as a pattern. This is the exception that you know from the page about quoting.
 - **`"cmd_$name" "$@"`** in `main` builds the name of the function from the first word: `create` becomes `cmd_create`. This is safe, because the `case` before it lets only the five known words through.
-- **`--link-dest`** is only used if there is a last version. So the option lives in the array `link`, which may be empty.
+- **`--link-dest`** is only used if there is a last version, **and if this version is still good**. So the option lives in the array `link`, which may be empty. Why the check? `rsync` compares only size and time. If a disk has damaged a file silently, both are still the same, and `rsync` would link the damaged file into the new version. We would then make a fresh checksum of the damaged content, and the fault would look "ok" for ever. The price: the last version is read once each night.
 - **`sync -f "$new"`** waits until the data has really reached the disk. Only then does the version get its name.
 - **`choose`** gives its result in the variable `chosen`, and `load_versions` in the array `versions`. (`$( )` would be a copy of the shell, and an array cannot come back from there.)
 
@@ -656,11 +660,38 @@ code 1
 
 Look closely: **all three** versions are damaged, although we changed only one file. This is the price of hard links: three labels, one content. Versions protect against mistakes in the source. They do not protect against damage to the store itself.
 
+And the next night? First we put the restored album back in its place, then we play 25 December:
+
+```bash
+rm -r album; mv album-back album
+echo 25 > day
+DAY=$PWD/day PATH=$PWD/fake:$PATH ./backup.sh create album store
+./backup.sh verify store latest
+```
+
+```text
+./tom.jpg: FAILED
+sha256sum: WARNING: 1 computed checksum did NOT match
+backup.sh: 2026-12-24T020000 is DAMAGED. No links to it, this will be a full copy
+backup.sh: 2026-12-25T020000: 6 files
+2026-12-25T020000
+backup.sh: 2026-12-25T020000: ok, 6 files
+```
+
+`create` has noticed that the last version is damaged, and has copied everything fresh from the source. So the newest version is good again. The three old ones stay damaged. This needs a person, and we come to it in step 9.
+
 Therefore the old rule **3-2-1**: three copies, on two kinds of media, one of them in another place. The store itself must be copied, for example each night with `rsync -a --delete -H store/ other-server:/backup/`. (`-H` keeps hard links.) And one copy should be out of reach for the server itself, so that somebody who breaks in cannot delete it.
 
 ## Step 9: at night
 
-With the wrapper from the last page. Copy both scripts to `/usr/local/bin`, and write the full paths, because `cron` may not search there:
+With the wrapper from the last page. Four scripts belong to it: `job.sh` and `alarm.sh` from there, and from here `backup.sh` and the small `tidy.sh`, which you see below. Copy them, and make the directory for the logs of `job.sh`:
+
+```bash norun
+sudo install -m 755 job.sh alarm.sh backup.sh tidy.sh /usr/local/bin/
+sudo mkdir -p /var/lib/jobs
+```
+
+(`install` copies files and sets their rights in one go.) In the table of `cron`, write the full paths, because `cron` may not search there:
 
 ```text title="Example run"
 JOB_ALARM=/usr/local/bin/alarm.sh
@@ -681,7 +712,20 @@ backup.sh prune "$1" "$2"
 
 If `verify` finds a damaged version, `set -e` ends the script, nothing is deleted, and `job.sh` sends an alarm. The store grows until somebody looks at it. This is the better problem.
 
-Each night a new version. On Sundays, everything is read, and only then all but the newest 30 are deleted. If something fails, there is an alarm, and if nothing happens for 26 hours, too. Then, twice a year, somebody practises the restore with a stopwatch in the hand. How long does it take? This number is the answer to the question that your boss will ask on the bad day.
+Each night a new version. On Sundays, everything is read, and only then all but the newest 30 are deleted. If something fails, there is an alarm. If nothing happens at all, because the computer is off, nobody here can call. For this, `too-old.sh` from the last page watches from **another** computer.
+
+### The alarm came: a version is damaged
+
+`tidy.sh` will now fail each Sunday, and the disk slowly fills. A person must do something. In this order:
+
+1. **Look which files are bad.** `backup.sh verify /backup/photos` names each version and each file.
+2. **Make sure that there is one good version.** `backup.sh create ...` by hand, then `backup.sh verify /backup/photos latest`. If the source is still fine, the worst is over.
+3. **Ask why.** One damaged file is often the first sign of a dying disk. `sudo dmesg | grep -i error` shows complaints of the kernel, `sudo smartctl -H /dev/sda` asks the disk itself (package `smartmontools`). If it is the disk, first of all copy the store to another one.
+4. **Get old content from the second copy**, if somebody needs it: 3-2-1 was made for this day.
+5. **Move the damaged versions out of the way**, do not delete them yet: `sudo mkdir -p /backup/damaged`, then `sudo mv /backup/photos/2026-12-22T020000 /backup/damaged/`. One bad photo does not make the other thousand worthless.
+6. **Start `tidy.sh` by hand.** It must end with 0 now.
+
+And twice a year, somebody practises the restore with a stopwatch in the hand. How long does it take? This number is the answer to the question that your boss will ask on the bad day.
 
 :::caution[An archive of nothing is a valid archive]
 Many backups are not a directory, but a stream: `dump-the-database | gzip > db.gz`. If the first program fails and prints nothing, `gzip` packs the nothing. The result is a perfect archive of 20 bytes, and `gzip -t` (test) says that it is fine:
@@ -740,12 +784,53 @@ Lena starts `restore` into an empty directory and compares. 1,914 photos, 0 diff
 2. A stop in the middle must not leave something that looks like a complete backup.
 3. Three copies, two kinds of media, one in another place.
 4. `choose "$store" "$2"; f=$store/$chosen/data/$3`, then check that the file exists and that `realpath` of it still begins with the directory of the version (otherwise `../../` leads outside), then `cat -- "$f"`.
-5. An array `exclude=()`, in the loop of options `exclude+=(--exclude "$2")`, and `"${exclude[@]}"` for `rsync` and also for the counting.
+5. An array `exclude=()`, in the loop of options `exclude+=(--exclude "$2")`, and `"${exclude[@]}"` for `rsync`. The counting must leave out the same files, but `find` has no `--exclude`. So fill a second array in the same loop, `not+=(! -name "$2")`, and count with `find "$source" -type f "${not[@]}" -printf .`. (This fits for simple patterns such as `*.tmp`. For whole directories, `find` needs `-prune`.)
 6. Hold the lock in the test: `exec 9> "$store/.lock"; flock 9`, then `run -75 ./backup.sh create ...`, and compare the number of versions before and after. (The called script inherits your number 9. This does no harm: it opens its own 9 in its place, and this one is a new question to the lock.)
 7. The store is on a file system without hard links (FAT on USB disks). Or the times or rights of the files change each day, so `rsync` thinks that they are new. Or `--link-dest` has a relative path.
 8. Look at the source, not at the backup. Is the disk mounted? Did somebody move the photos? Never type `FORCE=yes` first.
 9. The rights or the owner. Without root, `rsync` cannot restore other owners. Backups of a system must run as root, or the owners must be set after the restore.
-10. For each version, compute the day, the week and the month from its name. Keep the newest of each of the last 7 days, 4 weeks and 12 months in an associative array, delete the rest. Write the decision as a function of its own that only gets names and prints names. Then you can test it without any files.
+10. Go through the names from the newest to the oldest. The first one of each day stays, until you have 7 days. The same with weeks and months. All others go. Write this decision as a function of its own that only gets names and prints names. Then you can test it without any files:
+
+    ```bash title="keepers.sh"
+    #!/usr/bin/env bash
+    # keepers: reads names of versions, the oldest first, prints those that stay
+    keepers() {
+      local names i n day week month keep
+      local -A days=() weeks=() months=()
+      mapfile -t names
+      for (( i = ${#names[@]} - 1; i >= 0; i-- )); do
+        n=${names[i]} keep=no
+        day=${n:0:10} month=${n:0:7} week=$(date -d "${n:0:10}" +%G-%V)
+        if [[ ! -v days[$day] ]]     && (( ${#days[@]} < 7 ));    then days[$day]=1 keep=yes; fi
+        if [[ ! -v weeks[$week] ]]   && (( ${#weeks[@]} < 4 ));   then weeks[$week]=1 keep=yes; fi
+        if [[ ! -v months[$month] ]] && (( ${#months[@]} < 12 )); then months[$month]=1 keep=yes; fi
+        if [[ $keep == yes ]]; then echo "$n"; fi
+      done
+    }
+    # a test: one version for each day of 100 days
+    for (( d = 99; d >= 0; d-- )); do date -d "2026-12-24 - $d days" +%FT020000; done | keepers
+    ```
+
+    ```bash
+    ./keepers.sh
+    ```
+
+    ```text
+    2026-12-24T020000
+    2026-12-23T020000
+    2026-12-22T020000
+    2026-12-21T020000
+    2026-12-20T020000
+    2026-12-19T020000
+    2026-12-18T020000
+    2026-12-13T020000
+    2026-12-06T020000
+    2026-11-30T020000
+    2026-10-31T020000
+    2026-09-30T020000
+    ```
+
+    `%G-%V` is the year and the number of the week. The first seven lines are the days, then come the last days of older weeks, then the last days of older months.
 11. The files change while they are copied. The beginning and the end do not fit together. Take the tool of the database (`pg_dump`, `pg_basebackup`), or a snapshot of the file system.
 12. Nearly always, if you need encryption, a store in the cloud, or many computers. These tools are tested by thousands. But now you know what they do, and which questions to ask: versions, check, restore, deletion.
 
@@ -767,7 +852,8 @@ Build your own `~/bash/backup.sh`. Close this page above, except for the table o
 7. **`verify STORE [VERSION]`**: code 0 if everything is good, otherwise another one.
 8. **`restore STORE VERSION TARGET`**: `VERSION` may be `latest`. If TARGET exists, nothing is changed, and the code is not 0.
 9. **`prune STORE KEEP`** keeps the newest KEEP. It refuses 0, and never touches directories that are not its versions.
-10. Check it: `bash /labs/26-backup/check.sh ~/bash/backup.sh`. Expected: `12 of 12 correct`.
+10. If a file in the last version was damaged, the next `create` must not take it over. The new version is good.
+11. Check it: `bash /labs/26-backup/check.sh ~/bash/backup.sh`. Expected: `13 of 13 correct`.
 
 The check also tries what nobody wants: an empty source, a stop in the middle, a second start at the same time, a damaged file, and `prune 0`.
 
@@ -896,7 +982,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **RPO and RTO** are the two numbers in every contract: how much data may be lost (the time between two backups), and how long may the restore take.
+- **RPO and RTO** are the two numbers in every contract. RPO, the Recovery Point Objective: how much data may be lost (the time between two backups). RTO, the Recovery Time Objective: how long may the restore take.
 - **Object stores** in the cloud have versions and "object lock": nobody, not even the administrator, can delete a version before its time is over.
 - **Alarms** on the age and on the size: a backup that is suddenly 90 percent smaller is an incident.
 

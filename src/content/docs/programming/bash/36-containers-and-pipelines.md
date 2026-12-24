@@ -463,6 +463,7 @@ Secrets are hidden in the log if they appear there in exactly the same form. For
 - **Fail early:** the check of ten seconds before the test of ten minutes.
 - **Repeat only what may be repeated.** Downloads with `curl --retry 3`. A test that "sometimes" fails is not repeated but repaired, because it says something about your program.
 - **A limit in time** for each job (`timeout-minutes`), otherwise a hanging step costs hours.
+- **A release may run twice.** `git commit` ends with 1 if there is nothing to commit, and `git tag v1.4.0` refuses a tag that exists. So ask first: `git diff --quiet HEAD` is "yes, nothing has changed". And compare `git rev-parse "v1.4.0^{commit}"` with `git rev-parse HEAD`. The same commit: go on, the work is done already. Another commit: stop with a message. Never move a tag that others have already used.
 - **Clean up** what was started, with a trap, because on your own runners the next run finds the remains.
 
 ## Worked example

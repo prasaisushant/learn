@@ -13,6 +13,8 @@ cup="$d/bin/cup"
 ls "$d" "$d/bin" "$d/lib" > before 2>&1
 
 check "price" "960" "$("$cup" price 3 2>&1)"
+out=$("$cup" price x 2>err.txt); code=$?
+check "price: not a number, code 1, nothing on standard output" "1 []" "$code [$out]"
 check "slug" "flat-white-large" "$("$cup" slug "Flat White (large)" 2>&1)"
 check "works from another directory" "320" "$(cd / && "$cup" price 1 2>&1)"
 ln -s "$cup" cuplink

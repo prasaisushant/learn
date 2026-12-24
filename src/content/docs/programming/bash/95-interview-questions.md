@@ -408,7 +408,7 @@ The man leans back. "Your script runs at night. Nobody is looking. What can go w
 
 ```scene
 title The script is asked to stop
-s server 0,0.6 "systemd" "sends TERM"
+s person 0,0.6 "kill PID" "signal to the script only"
 b terminal 50,0.6 "your script" "with a trap"
 p gear 100,0.6 "rsync" "runs for an hour"
 step The script has started a long program, and waits for it. | b>p "waits" blue | hi b,p
@@ -416,6 +416,8 @@ step TERM arrives. Bash notes it, but the trap runs only **between** two command
 step Nothing happens for a while, and then comes the plug. No trap, no tidying up. | s>b "KILL" red | hi b
 step The cure: `rsync ... &` and `wait`. TERM interrupts `wait`, and the trap runs at once. | s>b "TERM" green | hi b
 ```
+
+(systemd is kinder than `kill PID`: it sends TERM to **all** processes of the service, so also to `rsync`. Know the difference, they may ask.)
 
 <details>
 <summary><strong>Basic</strong> · What does <code>set -euo pipefail</code> do?</summary>

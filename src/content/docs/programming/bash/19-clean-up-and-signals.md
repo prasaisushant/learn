@@ -218,6 +218,7 @@ dir=$(mktemp -d);       at_end remove_dir
 sleep 60 & server=$!;   at_end stop_server
 at_end say_goodbye
 echo "working in the directory, with the server"
+sleep 0.5            # a real script works here. See below, why we need this pause
 ```
 
 ```bash
@@ -232,6 +233,8 @@ working in the directory, with the server
 ```
 
 What do `&`, `$!` and `kill` do here? `sleep 60 &` starts a program in the background (it plays the server). `$!` is the number of this program, and `kill` with this number stops it. The next part of the page explains the three slowly.
+
+Why the pause? Directly after `&`, the new process is still a copy of Bash, with our `trap` in it. It needs a moment until it has become `sleep`. A `kill` in this same moment can hit the copy, and then "directory removed" appears twice, or the signal gets lost. In a real script, there is work between the start and the end, and nobody notices.
 
 The `|| true` lets the list go on if one step fails, for example because the server has already ended. Without it, `set -e` would stop the cleaning in the middle.
 

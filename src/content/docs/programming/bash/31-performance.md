@@ -209,6 +209,7 @@ You need only two of the columns: `calls` (how often) and `syscall` (what). The 
 | `$(expr $a + 1)` | `$(( a + 1 ))` |
 | `$(cat file)` | `$(< file)`, or `mapfile` |
 | `$(date +%F)` | `printf -v d '%(%F)T' -1` |
+| `$(date -d "@$s" +%F)`, seconds into a date | `printf -v d '%(%F)T' "$s"`. For a whole file, `strftime("%F", $1)` in `gawk` |
 | `$(seq 1 100)` | `{1..100}` or `for (( ))` |
 | `if echo "$x" \| grep -q abc` | `if [[ $x == *abc* ]]` |
 | `cat f \| grep x` | `grep x f` |

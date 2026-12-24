@@ -843,7 +843,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Own function | `export -f name` |
 | Cores | `nproc` |
 | Shared file | `{ flock 9; ...; } 9> x.lock` |
-| Running jobs | `jobs -r`, only their numbers: `jobs -p` |
+| Running jobs | `jobs -r`, only their numbers: `jobs -rp` |
 | Time | `SECONDS=0 ... $SECONDS`, `${EPOCHREALTIME/./}` |
 
 ## Primary sources

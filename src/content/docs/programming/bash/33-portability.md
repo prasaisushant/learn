@@ -160,6 +160,7 @@ seg BSD tools | the same names, other options | orange | 3
 | `trap ... SIGTERM` | `trap ... TERM`, without `SIG`. dash refuses the long name, and then there is **no** trap |
 | `$(( i++ ))`, `$(( 2 ** 3 ))` | `$((i + 1))`, `$((2 * 2 * 2))` |
 | `echo -e`, `echo -n` | `printf` |
+| `printf -v x ...`, `printf '%q'` | `x=$(printf ...)`. There is no replacement for `%q` |
 
 What the standard **does** have: `${x:-default}`, `${x#start}`, `${x%end}`, `$(( ))`, `$( )`, `getopts`, `case`, functions, here-documents. Since the version of 2024 also `set -o pipefail`, `$'...'` and `read -d`. But not every installed `sh` knows them already. On Ubuntu 26.04, dash knows `pipefail`, but not `$'...'`.
 
@@ -213,7 +214,7 @@ a is not larger
 there is a new file b
 ```
 
-The first one searches a program `i++`. The second one is worse. Follow the four characters `a > b` in both shells:
+The first one searches a program `i++`. The second one is worse. Follow the text `a > b` in both shells:
 
 ```scene
 title The same line, read by two shells
@@ -268,7 +269,29 @@ dash list.sh
 - one more.csv
 ```
 
-A function has its own `"$@"`, so with functions you get a second list. If you need more than that, this is a sign: take Bash or another language.
+A function has its own `"$@"`, so with functions you get a second list. The list outside stays as it is:
+
+```bash title="second.sh"
+#!/bin/sh
+show() {
+  set -- "$@" "from the function"      # changes only the list of the function
+  echo "inside: $# entries, the last one is $3"
+}
+set -- tea cake
+show "$@"
+echo "outside: still $# entries"
+```
+
+```bash
+dash second.sh
+```
+
+```text
+inside: 3 entries, the last one is from the function
+outside: still 2 entries
+```
+
+If you need more than that, this is a sign: take Bash or another language.
 
 Reading in columns with `IFS=, read -r a b c` also works in every `sh`. And `awk` is everywhere, and it does have arrays.
 
@@ -294,7 +317,25 @@ A test with real old versions. "wrong" means: no stop, but a wrong result.
 | `wait -n -p` | no | no | 5.1 |
 | `${ cmd; }` | no | no | 5.3 |
 
-Two notes to this table. For an array that may be empty, under `set -u` in a Bash before 4.4, there is a well-known emergency form: `${a[@]+"${a[@]}"}`. It means: "if `a` has something, then all of it, each in quotes, otherwise nothing". And what the **last** part of a pipe does with variables is different everywhere: zsh and ksh run it in your own shell, Bash and dash in a copy. The standard allows both. So a script for `sh` must not rely on either.
+Two notes to this table:
+
+- **An empty array under `set -u`**, in a Bash before 4.4. There is a well-known emergency form. It means: "if `a` has something, then all of it, each in quotes, otherwise nothing".
+
+  ```bash norun
+  rsync ${options[@]+"${options[@]}"} "$from/" "$to/"
+  ```
+
+- **The last part of a pipe** may run in your own shell or in a copy. Bash and dash take a copy, zsh and ksh (an older relative of Bash) do not. The standard allows both, so do not rely on either.
+
+  ```bash
+  n=0; echo tea | read -r n; echo "n is $n"
+  ```
+
+  ```text
+  n is 0
+  ```
+
+  In zsh, the same line prints `n is tea`.
 
 And here is the riddle of Ada's report:
 
@@ -353,6 +394,8 @@ if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )
 
 With `#!/usr/bin/env bash`, the newly installed Bash is found on a Mac. With `#!/bin/bash`, the old one would be used forever.
 
+And Ada? She starts the report again. This time, there is no table with two equal numbers, but one clear sentence: "needs Bash 4 or newer". She types `brew install bash`, and one minute later, tea is 3 and latte is 8. The script did not become better at counting. It became better at saying no.
+
 ### The other layer: the programs
 
 The same names, different programs. On Linux you mostly find **GNU** tools (or, on Ubuntu 26.04, `uutils` with the same options), in Alpine **BusyBox**, on macOS **BSD** tools.
@@ -368,7 +411,9 @@ The same names, different programs. On Linux you mostly find **GNU** tools (or, 
 | Fields of `find` | `-printf` | no | no | `-exec ... {} +` |
 | Lock | `flock` | `flock` | not there | `mkdir lock` |
 
-(In the last column, the trick with `date` ignores summer time. For days, this can be wrong by an hour.)
+- The trick with `date` in the last column ignores summer time. For days, this can be wrong by an hour.
+- `mkdir lock` works as a lock because only one can create the directory, and all others get an error. But it has a price: after a `kill -9` or a power failure, it **stays**, and somebody must remove it. A lock of `flock` disappears with its process. So remove the directory in a trap, and take `flock` where it exists.
+- One more silent trap with time: a zone that is written wrongly gives no error. `TZ=Europe/Belin date` prints the time in UTC. Check that the file exists: `[ -e /usr/share/zoneinfo/Europe/Berlin ]`.
 
 Look at it in a real Alpine:
 
@@ -433,11 +478,31 @@ check-me.sh:4:9: warning: In POSIX sh, case modification is undefined. [SC3059]
 
 ShellCheck reads the first line. With `#!/bin/sh`, it reports each bashism (codes beginning with SC3). Then run your tests with several shells:
 
-```bash title="Example run"
+```bash
 for shell in dash "busybox sh" "bash --posix"; do
   echo "== $shell"; $shell list.sh
 done
 ```
+
+```text
+== dash
+2 files, the first one is a.csv
+- a.csv
+- b c.csv
+- one more.csv
+== busybox sh
+2 files, the first one is a.csv
+- a.csv
+- b c.csv
+- one more.csv
+== bash --posix
+2 files, the first one is a.csv
+- a.csv
+- b c.csv
+- one more.csv
+```
+
+All three say the same. This is what you want to see.
 
 (`$shell` without quotes here on purpose: the two words are to be split. `bash --posix` is Bash in its standard mode, similar to what Fedora starts as `sh`. It still accepts most bashisms, so it does not replace the test with dash.)
 

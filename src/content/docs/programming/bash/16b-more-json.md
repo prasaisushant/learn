@@ -176,7 +176,9 @@ Omar
 Hotel Sun
 ```
 
-`tonumber` makes a number from a text, and leaves a number alone. If the text is no number, it stops with an error, and this is good.
+`tonumber` makes a number from a text, and leaves a number alone. If the text is no number, it stops with an error, and this is good. The other direction is `tostring`: `"n: " + 5` is an error, `"n: " + (5 | tostring)` works, and `"n: \(5)"` is shorter.
+
+In the fixed order of types, `null` comes even **before** all numbers. So an entry without an age passes the question `.age < 18`. Ask for both: `select(.age != null and .age < 18)`.
 
 **2. `contains` is also happy with a part.** Who has the tag `new`?
 
@@ -308,6 +310,8 @@ jq -cs '.[0] * .[1]' default.json local.json
 {"port":80,"log":{"level":"debug","file":"a.log"}}
 ```
 
+`-s` (slurp) reads **all** files and puts them into one list. So `.[0]` is the first file, and `.[1]` the second one.
+
 With `+`, the name of the log file is lost. For settings, you nearly always want `*`.
 
 ### Lists from lines and arguments
@@ -324,7 +328,7 @@ jq -cn '$ARGS.positional' --args tea "mint tea"
 ["tea","mint tea"]
 ```
 
-`-R` reads lines as text, and `-s` (slurp) collects everything into one list. `--args` takes all following arguments.
+`-R` reads lines as text. `-s` you know already: everything into one list. `--args` takes all following arguments.
 
 The arguments are in the list `$ARGS.positional`, a variable that `jq` fills by itself.
 
@@ -332,10 +336,42 @@ The arguments are in the list `$ARGS.positional`, a variable that `jq` fills by 
 
 The orders know how many, the price list knows how much. Do you remember `NR == FNR` in `awk`? Here is the same idea: first make a table for looking up, then go through the orders.
 
-```bash title="income.sh"
+```boxes
+title One item of the order BC-2: 20 cakes
+row 1. The price list
+seg [ {"name":"cake","price":450}, ... ] | a list: you would have to search | gray
+row 2. The table
+seg tea: 320 | | gray
+seg cake: 450 | look here | orange
+seg soup: 900 | | gray
+row 3. The item
+seg cake | its name is the key | orange
+seg n: 20 | how many | blue
+seg 20 * 450 = 9000 | | green
+```
+
+We do it in two runs. First only the table:
+
+```bash title="prices.sh"
 #!/usr/bin/env bash
 echo '[{"name":"tea","price":320},{"name":"cake","price":450},{"name":"soup","price":900}]' > prices.json
+jq -c 'INDEX(.name)' prices.json
 jq -c 'INDEX(.name) | map_values(.price)' prices.json
+```
+
+```bash
+./prices.sh
+```
+
+```text
+{"tea":{"name":"tea","price":320},"cake":{"name":"cake","price":450},"soup":{"name":"soup","price":900}}
+{"tea":320,"cake":450,"soup":900}
+```
+
+`INDEX(.name)` makes a dictionary from a list: the name is the key. `map_values(.price)` keeps only the price of each entry. Now the orders:
+
+```bash title="income.sh"
+#!/usr/bin/env bash
 jq -r --slurpfile p prices.json '
   ($p[0] | INDEX(.name) | map_values(.price)) as $price
   | .[] | "\(.nr) \([.items[] | .n * $price[.name]] | add)"' day.json
@@ -346,7 +382,6 @@ jq -r --slurpfile p prices.json '
 ```
 
 ```text
-{"tea":320,"cake":450,"soup":900}
 BC-1 1090
 BC-2 9900
 BC-3 450
@@ -355,9 +390,8 @@ BC-3 450
 Read it piece by piece:
 
 - `--slurpfile p prices.json` loads the second file into the variable `$p`. It is always a list of everything in the file, so the content is `$p[0]`.
-- `INDEX(.name)` makes a dictionary from a list: the name is the key. `map_values(.price)` keeps only the price of each entry. You see the result in the first line of the output.
-- `... as $price` gives a value a name, for later.
-- `$price[.name]` looks up the price for the item on the belt.
+- `... as $price` gives the table a name, for later. The belt behind it is **not** changed: it still carries the original input, the orders. So the next `.[]` goes through the orders, not through the prices.
+- `$price[.name]` looks up the price for the item on the belt. (If the name comes from Bash: `jq --arg k "$k" '.[$k]'`.)
 
 A drink without a price gives `null` here, and `2 * null` stops with an error. This is what you want: better no sum than a wrong one.
 
@@ -455,9 +489,9 @@ Write `~/bash/shop.sh`. ORDERS is a file such as `day.json`, PRICES a file such 
 1. `shop.sh sold ORDERS`: each drink and the number sold, with a tab between them. The largest number first. For an empty list of orders, print nothing.
 2. `shop.sh tag ORDERS TAG`: the numbers (`nr`) of all orders that have **exactly** this tag.
 3. `shop.sh over ORDERS AMOUNT`: the numbers of all orders with a `total` larger than AMOUNT. A total may be a number or a text.
-4. `shop.sh price PRICES NAME PRICE`: changes the price of one drink in the file. All others stay. If there is no such drink: a message on the error channel, exit code 3, and the file is not changed.
+4. `shop.sh price PRICES NAME PRICE`: changes the price of one drink in the file. All others stay. If there is no such drink: a message on the error channel, exit code 3, and the file is not changed. A file that cannot be read is another answer: exit code 1.
 5. Wrong usage, or an amount that is no whole number: exit code 2.
-6. Check it: `bash /labs/16b-more-json/check.sh ~/bash/shop.sh`. Expected: `9 of 9 correct`.
+6. Check it: `bash /labs/16b-more-json/check.sh ~/bash/shop.sh`. Expected: `10 of 10 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -488,10 +522,12 @@ case ${1:-} in
     ;;
   price)
     [[ $# == 4 ]] && is_number "$4" || usage
-    if ! jq -e --arg name "$3" 'any(.[]; .name == $name)' "$2" > /dev/null; then
-      echo "no such drink: $3" >&2
-      exit 3
-    fi
+    jq -e --arg name "$3" 'any(.[]; .name == $name)' "$2" > /dev/null
+    case $? in
+      0) ;;                                         # yes, it is there
+      1) echo "no such drink: $3" >&2; exit 3 ;;    # jq has looked, and the answer is no
+      *) echo "cannot read $2" >&2; exit 1 ;;       # jq could not look at all
+    esac
     jq --arg name "$3" --argjson p "$(( 10#$4 ))" \
       '(.[] | select(.name == $name) | .price) = $p' "$2" > "$2.new" && mv -- "$2.new" "$2"
     ;;
@@ -499,7 +535,8 @@ case ${1:-} in
 esac
 ```
 
-`any(.[]; .name == $name)` is the long form of `any`: first the belt, then the question for each one.
+- `any(.[]; .name == $name)` is the long form of `any`: first the belt, then the question for each one.
+- "No" and "I could not look" are two answers. `jq -e` gives 1 only for `false` or `null`. A missing file gives 2, an empty one 4, broken JSON 5.
 
 </details>
 
@@ -513,7 +550,7 @@ esac
 
 **Apply**
 
-4. Print the customer with the largest number of different items in `day.json`. (`max_by(.items | length)`)
+4. Print the customer with the largest number of different items in `day.json`. (`max_by(.items | length)`) Two customers have the same number. Which one does `jq` print?
 5. Make a list of JSON objects from lines of the form `name;port`. (`split(";")` cuts a text into a list, and `tonumber` makes a number from a text.)
 6. Print the cities, each one only once. (`unique` sorts a list and removes double entries.)
 
@@ -580,7 +617,7 @@ sum=$(jq '.[] | select(.paid == "false") | .total | add' "$1")
 echo "open: $sum"
 ```
 
-**What Lena reports:** "It says `open:` and nothing behind it. But at least two people have not paid. And if I write `null` into a script, Mira writes `null` on the board."
+**What Lena reports:** "It says `open:` and nothing behind it. But at least two people have not paid. And when nobody owes anything, I want a 0 on the board, not `null` and not an empty place."
 
 ```bash
 echo '[{"nr":1,"total":500,"paid":false},{"nr":2,"total":"300","paid":false},{"nr":3,"total":900,"paid":true}]' > open.json
@@ -593,12 +630,13 @@ echo '[{"nr":1,"total":500,"paid":false},{"nr":2,"total":"300","paid":false},{"n
 2. `add` needs a list. The totals are loose. Put brackets around the belt.
 3. One total is a text. `add` stops at a mixture of numbers and texts. `tonumber`.
 4. If nobody owes anything, the sum is `null`. `// 0`.
-5. Nobody looks at the exit code of `jq`.
+5. Nobody looks at the exit code of `jq`. And an empty file, for example after a failed download, is no error for `jq` without `-e`.
 
 ```bash title="fixed.sh"
 #!/usr/bin/env bash
 set -u
-sum=$(jq '[.[] | select(.paid | not) | .total | tonumber] | add // 0' "$1") || exit 1
+sum=$(jq -e '[.[] | select(.paid | not) | .total | tonumber] | add // 0' "$1") ||
+  { echo "cannot read $1" >&2; exit 1; }
 echo "open: $sum"
 ```
 
@@ -606,11 +644,15 @@ echo "open: $sum"
 ./fixed.sh open.json
 echo '[]' > nobody.json
 ./fixed.sh nobody.json
+: > empty.json
+./fixed.sh empty.json; echo "exit code $?"
 ```
 
 ```text
 open: 800
 open: 0
+cannot read empty.json
+exit code 1
 ```
 
 </details>
@@ -684,8 +726,31 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Containers:** `docker inspect NAME | jq -r '.[0].State.Status'` works, because `docker inspect` always prints a list.
-- **Kubernetes:** `kubectl get pods -o json | jq -r '.items[] | select(.status.phase != "Running") | .metadata.name'` lists everything that does not run.
+- **Kubernetes:** `kubectl get pods -o json | jq -r '.items[] | select(.status.phase != "Running") | .metadata.name'` lists all pods whose phase is not `Running`. (Two surprises: finished jobs are in this list. And a pod that crashes again and again is often missing, because its phase is still `Running`.)
 - **Logs:** many programs write one JSON object per line. `jq -r 'select(.level == "error") | .message'` needs no `.[]`, because there is no list around them.
+
+## For looking up
+
+You do not need to learn this table. Read it once quickly, so that you know that the answer is here.
+
+<details>
+<summary>jq: more tools, one line each</summary>
+
+| Your case | What helps |
+| --- | --- |
+| Change something with the help of its **old** value | `.items \|= sort_by(.n)`. `\|=` runs the filter on this place, and the whole document stays |
+| JSON packed as a text inside of JSON | `.message \| fromjson`. The way back is `tojson` |
+| Replace in a text | `sub("a"; "b")` the first one, `gsub("a"; "b")` all of them. Between arguments of a function stands a `;`, not a comma |
+| Does a text fit a pattern? | `test("^web[0-9]+$")`, with the patterns that you know from `grep -E` |
+| Cut parts out of a text | `capture("drink=(?<drink>[a-z]+)")` gives `{"drink":"tea"}`, and nothing at all if the text does not fit |
+| A whole text file as one value | `jq -n --rawfile s FILE '{text: $s}'` |
+| Remove a name from an object | `del(.name)` |
+| Only some names of an object | `{name, id}`, short for `{name: .name, id: .id}` |
+| Filter an object by its names | `with_entries(select(.key \| startswith("web")))` |
+| Sort by two things | `sort_by(.city, -.total)` |
+| Sort versions such as `1.9` and `1.10` | `sort_by(split(".") \| map(tonumber))` |
+
+</details>
 
 ## The same idea in other languages
 

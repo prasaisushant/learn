@@ -196,6 +196,7 @@ ok 3 several lines of output
 - `run -0` demands exit code 0 directly, `run -2` code 2. (This needs the line with the version.)
 - `--separate-stderr` puts messages into `$stderr`. Without it, both are mixed in `$output`.
 - `${lines[1]}` is the second line of the output.
+- `skip "needs the printer"` as the first line of a test leaves it out. The output shows `ok 4 ... # skip needs the printer`, and the whole run stays **green**. So look at the skipped ones from time to time. A test that is always left out tests nothing.
 - `$BATS_TEST_DIRNAME` is the directory of the test file. With it in `PATH`, the tests find your scripts, no matter from where you start them.
 - The second test asks three things about a failure: the code, that the standard output is **empty** (so nobody takes a wrong number for a result), and that the message names the file. Where does the 2 come from? `count.sh` does not check the files itself. `awk` cannot open the file, prints a message with its name, and ends with 2. It is the last command, so this is also the code of the script.
 

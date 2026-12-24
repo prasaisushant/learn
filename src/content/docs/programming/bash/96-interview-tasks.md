@@ -529,7 +529,7 @@ code 1
 - `// "take away"` is the default for a missing field, and `add // 0` for an empty list.
 - Calculated in cents, and turned into text only at the end.
 - `.items[]?` with a question mark: if there are no items at all, go on without an error.
-- The last `jq` step by step: `[.orders[].items[]?]` puts the items of all orders into one list. `group_by(.name)` makes one small list for each name. `map({name: ..., n: ...})` turns each of them into one object with the name and the sum. `max_by(.n)` takes the largest one, and `// empty` prints nothing if there was no item. (All of this is in [`jq` in scripts](/programming/bash/16-json-and-apis/#jq-in-scripts).)
+- The last `jq` step by step: `[.orders[].items[]?]` puts the items of all orders into one list. `group_by(.name)` makes one small list for each name. `map({name: ..., n: ...})` turns each of them into one object with the name and the sum. `max_by(.n)` takes the largest one, and `// empty` prints nothing if there was no item. (All of this is in [Groups](/programming/bash/16b-more-json/#groups).)
 - If the texts could contain commas or quotes, let `jq` write the lines with `@csv`.
 - The first `jq -e` checks the structure: `type` gives the kind of a value as a text, and `-e` turns "true" into the code 0. An error message of a service is also JSON, and without the check you would get an empty table and code 0.
 

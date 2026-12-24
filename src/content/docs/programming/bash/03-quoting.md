@@ -681,7 +681,7 @@ She should be afraid. Without quotes, `~` means her whole home directory.
 3. `"$from/*.csv"` has the star in the quotes. So the loop runs once, with the pattern as its value. The star must be outside: `"$from"/*.csv`.
 4. `'-> $branch'` in single quotes prints the name of the variable.
 
-**And why is there no error for `station`?** Two faults cancel each other out. The loop hands over the text with the star. But in `mv $f $to`, there are no quotes, so Bash finds the star there and replaces it with the names of the files. They do move. But where to? To `"~/bash/archive/station"`, and this is a path **below the directory with the name `~`**. So they lie in `~/bash/~/bash/archive/station`. For `old town`, the space cuts the text in `$f`, and `mv` looks for `old` and `town/*.csv`. This is the error that Lena sees.
+**And why is there no error for `station`?** Two faults cancel each other out. The loop hands over the text with the star. But in `mv $f $to`, there are no quotes, so Bash finds the star there and replaces it with the names of the files. They do move. But where to? To `"~/bash/archive/station"`, and this is a path **below the directory with the name `~`**. So they lie in `~/bash/~/bash/archive/station`. For `old town`, the space cuts the text in `$f`, and `mv` looks for `~/bash/reports/old` (written with your real home directory) and for `town/*.csv`. This is the error that Lena sees.
 
 A script that gives no error is not a script without faults.
 

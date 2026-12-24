@@ -330,6 +330,8 @@ For files, `<>` is rarely useful. For pipes and network connections, it is.
 
 ### Named pipes: two scripts, one tube
 
+In the café, the kitchen has a tube in the wall. At the counter, somebody puts a slip in, and in the kitchen, somebody takes it out. The two never meet, they only know the tube.
+
 A **named pipe** (FIFO) is a pipe with a name in a directory. One script writes, another one reads, and no data ever touch the disk:
 
 ```bash title="fifo.sh"
@@ -360,6 +362,17 @@ wait
 worker does: coffee for table 4
 worker does: clean the grinder
 worker: nobody is writing any more, going home
+```
+
+```scene
+title fifo.sh: the tube, and the two at its ends
+w person 0,0.6 "the script" "writes"
+t pipe 50,0.6 "tube" "a name in a directory"
+k gear 100,0.6 "worker" "reads"
+step The worker wants to open the tube for reading. Nobody is at the other end, so it **waits**. | k>t "open" orange | hi k
+step The script opens the tube for writing. Now both sides are there, and both may go on. | w>t "open" green | hi w,k
+step The slips go through, one after the other, in the same order. | w>t "coffee" blue ; t>k "coffee" blue | hi t
+step The script closes its end. It was the last writer, so the worker sees the end of the input, and goes home. | w>t "close" red ; t>k "the end" red | hi k
 ```
 
 - Opening **waits** until both sides are there. A writer without a reader hangs, and this is the most frequent surprise.
@@ -415,7 +428,26 @@ ask "2.5 * 3"; echo "2.5 * 3 = $answer"
 
 `${CALC[1]}` is the number to write to, `${CALC[0]}` the one to read from. `bc` starts only once, and answers as often as you like. It works only with programs that answer at once and do not collect their output first. Otherwise, both wait for each other forever (a **deadlock**).
 
-Some programs answer only at the end of their input, for example `sort`. For them, close your end first: `exec {CALC[1]}>&-`. Then read.
+Some programs answer only at the end of their input, for example `sort`. For them, close your writing end, then read. But there is a trap: as soon as the program has ended, Bash also closes **your** reading end, sometimes before you have read. So make a copy of the reading end first:
+
+```bash title="sorted.sh"
+#!/usr/bin/env bash
+coproc S { sort; }
+exec {in}<&"${S[0]}"            # our own copy, Bash does not touch it
+printf 'tea\ncake\n' >&"${S[1]}"
+exec {S[1]}>&-                  # the end of the input: now sort can answer
+sleep 0.2                       # sort has ended, and the copy is still open
+cat <&"$in"
+```
+
+```bash
+./sorted.sh
+```
+
+```text
+cake
+tea
+```
 
 This is a rare tool. If the conversation becomes longer than this, take Python.
 
@@ -444,6 +476,8 @@ kill $!
 127.0.0.1:8095 is open
 127.0.0.1:1 is closed
 ```
+
+(`python3 -m http.server 8095` is a small web server that comes with Python. It is here only so that something listens on port 8095. `--bind 127.0.0.1` lets only this computer in.)
 
 `/dev/tcp/...` does not exist on the disk. Bash knows the name and opens a connection instead. In small containers without `curl` and `nc`, this has saved many people. It exists only in Bash, not in `sh`.
 
@@ -549,7 +583,7 @@ Write `~/bash/split.sh OUTFILE ERRFILE COMMAND...`:
 7. Files are written new each time. Wrong usage: code 2.
 8. Check it: `bash /labs/29-file-descriptors/check.sh ~/bash/split.sh`. Expected: `7 of 7 correct`.
 
-This is the hardest lab of the course. Do not begin with everything at once. Three smaller scripts lead to it, and each one works by itself. Open them one after the other, and try to write the next one before you look.
+This is the hardest lab of the course. Do not begin with everything at once. Three steps lead to it: two smaller scripts, each of which works by itself, and a table. Open them one after the other, and try to write the next one before you look.
 
 <details>
 <summary>First step: only the results</summary>
@@ -656,6 +690,8 @@ step The second `tee` writes them into its file, and to the real error channel. 
 
 Read the lines from the inside:
 
+- The outermost brackets, with their own `exit`, have nothing to do with the streams. They are the last block from the [page about structure](/programming/bash/24-structure-and-style/): Bash reads everything before it starts. The block from the table is the inner one.
+
 - The command writes its results into the first pipe, to `tee "$out"`. This one writes to 3, the real output.
 - Its errors go to 4. Outside of the inner brackets, 4 is a copy of the 1 of this block, and this leads into the second pipe, to `tee "$err"`, which writes to the real error channel.
 - `PIPESTATUS[0]` is the code of the first part of a pipe. It is handed on twice.
@@ -720,7 +756,7 @@ Read the lines from the inside:
 
 ## Break-fix scenario
 
-Time limit: 15 minutes. `broken.sh` should print a total for a caller, show messages on the screen, and log errors.
+Time limit: 15 minutes. `broken.sh` should print a total for a caller, show messages on the screen, and log errors. To try it, make two files, and also name one that does not exist: `seq 3 > a.txt; seq 2 > b.txt; ./broken.sh a.txt none.txt b.txt; cat work.log`.
 
 ```bash title="broken.sh"
 #!/usr/bin/env bash

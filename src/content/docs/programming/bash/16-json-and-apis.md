@@ -42,6 +42,8 @@ box { } | an order
 
 There are only two containers: `{ }` has **names** with values, and `[ ]` has values in an **order**. You know both from the page about arrays. Here they may be nested as deep as you like.
 
+JSON is strict. Names and texts stand in **double** quotes, never in single ones. After the last entry, there is **no comma**. And there are no comments. If you write JSON by hand and `jq` says `parse error`, look for these three first.
+
 ### `jq`: ask the tree
 
 `jq` is a program that reads JSON. (`sudo apt install jq`, if it is missing.) The path to a value begins with a dot, which means "here":
@@ -154,6 +156,7 @@ Headers are the notes on the envelope: which form does the content have, who is 
 | 400, 422 | Your question was wrong | Stop, repeating does not help |
 | 401, 403 | Who are you? / You may not | Stop, check the token |
 | 404 | Does not exist | Stop, or treat it as "no" |
+| 409 | Conflict: it exists already, or somebody has changed it | Look at what is there. For a "create" that ran twice, this is good news |
 | 429 | Too many questions | Wait, then try again |
 | 500 to 599 | The service has a problem | Wait, then try again |
 
@@ -226,8 +229,8 @@ paid
 3: no phone
 ```
 
-1. A missing name is **not** an error. You get the word `null`. With `-r`, it looks like a real value: this is how files with the name `null` are born.
-2. `// "text"` gives a value for `null` and `false`.
+1. A missing name is **not** an error. You get the word `null`. With `-r`, it looks like a real value: this is how files with the name `null` are born. A long path such as `.a.b.c` does not stop at a missing level either. It also gives `null`.
+2. `// "text"` gives a value for `null` and `false`. These two are also the only things that count as "no" in `select` and `if`. In `jq`, 0 and an empty text count as "yes".
 3. `select( )` keeps what fits. Like the question in `awk`.
 4. `@tsv` makes columns with tabs, `@csv` makes real CSV with quotes. `@sh` quotes for a shell.
 5. `[ ... ]` collects results into a list, and `add` adds them.
@@ -299,6 +302,7 @@ jq: parse error: Invalid numeric literal at line 1, column 19
 {"name":"Omar \"Big\" O\\Brien","n":3,"items":[]}
 ```
 
+- `{ }` in a `jq` program builds a new object. Simple names may stand there without quotes, as `name:` does. In the output, `jq` adds the quotes, because JSON needs them.
 - `-n` reads no input, `-c` writes everything in one line.
 - `--arg name value` hands over a **text**, `--argjson` a number, `true`, or ready JSON. Inside the program, they are `$name` and `$n`.
 - Therefore the program stands in single quotes, as with `awk`. The same rule again: data are not glued into a program.
@@ -328,53 +332,17 @@ code 28
 | --- | --- |
 | `-f` | Codes from 400 on become an error: exit code 22 |
 | `-sS` | Silent, but show errors |
-| `--max-time 10` | At most 10 seconds for everything. **Without it, `curl` can wait for hours** |
+| `--max-time 10` | At most 10 seconds for one try, from the first step to the last byte. **Without it, `curl` can wait for hours** |
 | `--connect-timeout 3` | At most 3 seconds for the connection |
 | `-L` | Follow to the new address. Only for questions: after 301, 302 or 303, a `POST` becomes a `GET` without your data |
-| `-o file` | Save the answer |
+| `-o file` | Save the answer. With `-f`, an error page is not written into the file. But if the connection breaks in the middle, half a file is left: save to a temporary name, then `mv` |
 | `-H "Name: value"` | A header line |
 | `--json "$data"` | Sends data as POST, with the right headers. In older scripts: `-d` or `--data "$data"` (only sends) and the header by hand |
-| `-d "$data"` | Also sends data as POST, but says that they come from a form (`application/x-www-form-urlencoded`). For JSON, take `--json` |
+| `-d "$data"` | Also sends data as POST, but says that they come from a form (`application/x-www-form-urlencoded`). For JSON, take `--json`. Careful with [data that begin with @](#data-that-begin-with-) |
 | `-X DELETE` | Another method |
 | `--fail-with-body` | Like `-f`, but it still shows the answer, in which the reason often stands |
 
-In `-d`, and in a URL, `&` separates one parameter from the next, and in a URL, `?` begins the list: `/search?drink=tea&size=2`. So a value that contains `&` itself, such as `fish & chips`, would be cut in two. `--data-urlencode "drink=$text"` writes it in a safe way.
-
-:::danger[A text that begins with @]
-For `-d` and `--json`, a value that begins with `@` is the **name of a file**, and `curl` sends the content of this file. This is useful if you want it. But what if the text comes from a customer?
-:::
-
-A customer writes a note for the driver. With `-G`, `curl` puts the data into the address, so we can see what would be sent. (`-w '%{url_effective}'` prints the address that was really used.)
-
-```bash
-note='@/etc/hostname'
-curl -s -o /dev/null -G -d "$note" -w '%{url_effective}\n' http://127.0.0.1:8099/health
-curl -s -o /dev/null -G --data-raw "$note" -w '%{url_effective}\n' http://127.0.0.1:8099/health
-```
-
-```text
-http://127.0.0.1:8099/health?beans
-http://127.0.0.1:8099/health?@/etc/hostname
-```
-
-The first line sent the **content** of the file, here the name of the computer. With another path, it would be a password. For foreign text, use one of these:
-
-| What you send | Safe form |
-| --- | --- |
-| JSON | Build it with `jq -n --arg`. The result begins with `{`, never with `@` |
-| One text, unchanged | `--data-raw "$text"` |
-| A field of a form | `--data-urlencode "note=$text"`, with the name in front |
-| A field next to an uploaded file | `--form-string "note=$text"` |
-
-**Sending files.** The `@` is right when you want it:
-
-| You write | It sends |
-| --- | --- |
-| `-F "photo=@cup.jpg" -F "title=Cup"` | A form with a file, as the upload button on a web page does |
-| `--data-binary @data.csv` | Exactly the content of the file |
-| `-d @data.csv` | The content **without its line breaks**. Rarely what you want |
-
-In `-F`, a value that begins with `@` or `<` is also the name of a file. This is why foreign text belongs into `--form-string`.
+In `-d`, and in a URL, `&` separates one parameter from the next, and in a URL, `?` begins the list: `/search?drink=tea&size=2`. So a value that contains `&` itself, such as `fish & chips`, would be cut in two. `--data-urlencode "drink=$text"` writes it in a safe way. A URL may not contain a space either (`curl` stops with code 3). There it is written as `%20`: a percent sign and the number of the character.
 
 Exit codes that you meet: 6 name not found, 7 no connection, 22 error from `-f`, 28 too slow, 60 certificate not valid. (Please do not "repair" 60 with `-k`. This switches off the check of who you are talking to.)
 
@@ -423,9 +391,33 @@ customer: Omar
 
 `-w` writes something after the answer, here a line break and the code. The two forms from the page about text cut it apart: `##*` takes the last line, `%` takes everything before it.
 
+```boxes
+title What is in the variable answer, and how it is cut
+row answer
+seg {"nr": "BC-1", ...} | the body | green | 3
+seg \n | the last line break | gray
+seg 200 | the code | blue | 2
+row The cuts
+seg ${answer%$'\n'*} | everything before the last line break | green | 3
+seg cut | here | gray
+seg ${answer##*$'\n'} | everything behind it | blue | 2
+```
+
 ### Pages
 
 A service never sends 10,000 entries at once. It sends the first 100, and says where it goes on:
+
+```scene
+title Following .next until it is null
+u gear 0,0.6 "url" "where to ask"
+s server 60,0.6 "the service" "2 orders at a time"
+c list 100,0.6 "our list" "grows"
+step `url` begins with the address of the first page. | u>s "GET /orders" blue | hi u
+step The answer has two orders, and a field `next` with the address of page 2. | s>c "2 orders" green ; s>u "next: page 2" orange | hi s
+step The same again, with the new address. | u>s "GET page 2" blue | hi u
+step Two more orders, and the address of page 3. | s>c "2 orders" green ; s>u "next: page 3" orange | hi s
+step On the last page, `next` is `null`. So `url` becomes empty, and the loop ends. | s>c "2 orders" green ; s>u "next: null" red | hi c
+```
 
 ```bash title="pages.sh"
 #!/usr/bin/env bash
@@ -469,6 +461,8 @@ curl: (22) The requested URL returned error: 503
 
 The first two answers were 503, the third one was good. `--retry` repeats only what can get better: too slow, 408, 429, 500, 502, 503 and 504. It waits as long as the service says in `Retry-After`. Without `--retry-delay`, it waits 1, 2, 4, 8 seconds: this is better for real services, and we wrote 1 only so that the page is quick. For your own loops, you know the pattern from the [page about loops](/programming/bash/07-loops/).
 
+**How long does this take together?** `--max-time` counts for **each try**. With `--retry 4 --max-time 10`, there can be five tries of 10 seconds, plus the pauses. `--retry-max-time 60` starts no new try after 60 seconds. And `timeout 90 curl ...` is the hard limit for everything.
+
 **Careful with POST.** If the answer gets lost, you do not know whether the order was created. A second try may order twice. Good services accept a number that you make up (`Idempotency-Key`), and do the same order only once.
 
 ### Tokens are keys
@@ -480,7 +474,7 @@ Many services want to know who is asking. They give you a **token**, a long secr
 set -u
 token_file=~/.config/cup/token
 mkdir -p ~/.config/cup
-( umask 077; echo "s3cret-t0ken" > "$token_file" )
+( umask 077; echo "s3cret-t0ken" > "$token_file" )   # only for practice: our service wants this token
 ls -l "$token_file" | cut -c1-10
 
 curl -fsS --max-time 10 \
@@ -497,12 +491,64 @@ curl -fsS --max-time 10 \
 {"user": "lena"}
 ```
 
-- **Not in the script**, because scripts go into Git.
+- **Not in the script**, because scripts go into Git. The line with `umask` breaks this rule, so that you have something to practise with. In real life, you do this once, by hand, and the script only reads the file: `( umask 077; read -rs t; printf '%s\n' "$t" > ~/.config/cup/token )`. Then paste the token and press Enter. (`-s`: you do not see it.)
 - **Not as an argument.** Everybody on the computer can see arguments with `ps`. `-H @file` reads the header from a file, and `<( )` makes a "file" that exists only for this moment. `printf` is built into Bash, so no process shows the token.
-- **Not in the log.** `set -x` prints it, and so does `curl -v`.
+- **Not in the log.** `set -x` prints it, and so does `curl -v`, which shows the whole conversation with all headers.
+- **Not over `http://`.** There, everybody on the way can read it. A token belongs only to an address with `https://`. (Our practice service is on the same computer.)
 - `$(< file)` is a short form for `$(cat file)`, without a process.
 
 In CI systems and containers, tokens come from environment variables or mounted files. The rest of the rules stays the same.
+
+### Data that begin with @
+
+`curl` has one sign with a special meaning: `@` in front of a value.
+
+```boxes
+title What curl does with -d "$note"
+row note='two cups'
+seg two cups | an ordinary text | blue
+seg sent as it is | "two cups" | green
+row note='@/etc/hostname'
+seg @ | "a file follows" | red
+seg /etc/hostname | curl opens this file | orange
+seg its content is sent | not the text | red
+```
+
+:::danger[A text that begins with @]
+For `-d` and `--json`, a value that begins with `@` is the **name of a file**, and `curl` sends the content of this file. This is useful if you want it. But what if the text comes from a customer?
+:::
+
+A customer writes a note for the driver. With `-G`, `curl` puts the data into the address, so we can see what would be sent. (`-w '%{url_effective}'` prints the address that was really used.)
+
+```bash
+note='@/etc/hostname'
+curl -s -o /dev/null -G -d "$note" -w '%{url_effective}\n' http://127.0.0.1:8099/health
+curl -s -o /dev/null -G --data-raw "$note" -w '%{url_effective}\n' http://127.0.0.1:8099/health
+```
+
+```text
+http://127.0.0.1:8099/health?beans
+http://127.0.0.1:8099/health?@/etc/hostname
+```
+
+The first line sent the **content** of the file, here the name of the computer. With another path, it would be a password. For foreign text, use one of these:
+
+| What you send | Safe form |
+| --- | --- |
+| JSON | Build it with `jq -n --arg`. The result begins with `{`, never with `@` |
+| One text, unchanged | `--data-raw "$text"` |
+| A field of a form | `--data-urlencode "note=$text"`, with the name in front |
+| A field next to an uploaded file | `--form-string "note=$text"` |
+
+**Sending files.** The `@` is right when you want it:
+
+| You write | It sends |
+| --- | --- |
+| `-F "photo=@cup.jpg" -F "title=Cup"` | A form with a file, as the upload button on a web page does |
+| `--data-binary @data.csv` | Exactly the content of the file |
+| `-d @data.csv` | The content **without its line breaks**. Rarely what you want |
+
+In `-F`, a value that begins with `@` or `<` is also the name of a file. This is why foreign text belongs into `--form-string`.
 
 ### Is the answer what I think?
 
@@ -537,7 +583,7 @@ odd: no usable answer
 
 **Problem:** all open orders of the delivery service, as a CSV file for Mira's spreadsheet.
 
-1. **Ask once by hand**, and look at the tree. `jq .` prints it nicely, `jq 'keys'` shows only the names.
+1. **Ask once by hand**, and look at the tree. `jq .` prints it nicely, `jq 'keys'` shows only the names. A comma asks two questions about the same input, and prints both answers.
 
    ```bash
    curl -fsS http://127.0.0.1:8099/orders | jq -c 'keys, .orders[0]'
@@ -677,6 +723,8 @@ case ${1:-} in
 esac
 ```
 
+`select(.nr and .customer and .total != null)` checks the form of the answer: `jq` has `and` and `or`. The number and the name must not be missing. The total is compared with `null`, so that you see the question clearly: "is it there?", and 0 is allowed.
+
 In `all`, the filter is glued into the program of `jq`. This is allowed here, because it comes only from the script itself, never from outside.
 
 </details>
@@ -759,7 +807,7 @@ echo "created: $nr"
 exit 0
 ```
 
-**What Lena reports:** "For Omar, it works. For `Anna \"Mia\" Maria`, it says `created:` and nothing behind it. When the service is off, it also says `created:`. The script that calls it never notices anything."
+**What Lena reports:** "`./broken.sh Omar 700` works. `./broken.sh 'Anna "Mia" Maria' 700` says `created:` and nothing behind it. When the service is off, it also says `created:`. The script that calls it never notices anything."
 
 <details>
 <summary>Solution</summary>
@@ -872,6 +920,42 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Health checks and deploys** are full of `curl -fsS` and `jq -e`. Cloud tools such as `aws`, `kubectl -o json` and `gh api` print JSON, too, so `jq` is a tool for every day.
 - **YAML:** there are two programs with the name `yq`. Ask `yq --version` before you copy an example.
 - **Load:** a script on 500 servers that asks every full minute is an attack with good intentions. Let each one wait a random time first: `sleep $(( RANDOM % 60 ))`.
+
+## For looking up
+
+You do not need to learn these two tables. Read them once quickly, so that you know that the answer is here.
+
+<details>
+<summary>curl: the case, and what helps</summary>
+
+| Your case | What helps |
+| --- | --- |
+| A value from a **header** of the answer | `-w '%header{etag}'`. If you cut it out of `curl -i` or `-D FILE`, there is an invisible `\r` at the end: `${v%$'\r'}`. Search names with `grep -i`: they may come in small letters |
+| Where does a redirect lead? | `-o /dev/null -w '%{redirect_url}'` |
+| A value inside of the **path** (`/drinks/NAME`) | `jq -rn --arg x "$name" '$x \| @uri'` writes `/`, `?` and spaces as `%2F`, `%3F` and `%20`. `--data-urlencode` is only for the part behind the `?` |
+| `[ ]` or `{ }` in the URL | `curl` reads them as patterns for several addresses, also inside quotes. `-g` switches this off |
+| Data from a pipe | `--json @-`. The `-` means the standard input, as so often |
+| Several addresses in one call | The exit code is only that of the **last** one. `--fail-early` stops at the first error |
+| A large download | `--speed-limit 1000 --speed-time 30`: give up if it is slower than 1000 bytes per second for 30 seconds. A slow, healthy download may take its time |
+| Two people change the same thing | The answer to `GET` has a mark for its version, the `ETag`. Send it back with the `PUT`: `-H "If-Match: $etag"`. If somebody was faster, the service says 412: begin again with `GET` |
+| Options that nobody wrote | `curl` reads `~/.curlrc` at each start. `curl -q ...`, as the very first option, ignores this file |
+| `-u NAME:PASSWORD` | Sends both only translated into base64, which anybody can translate back. So only with `https://`, and not as an argument |
+
+</details>
+
+<details>
+<summary>jq: the case, and what helps</summary>
+
+| Your case | What helps |
+| --- | --- |
+| A list as one text | `jq -r '.tags \| join(",")'` |
+| Values that contain line breaks, into an array | `mapfile -d '' -t a < <(jq --raw-output0 '.[]' FILE)`: a zero byte after each value (from `jq` 1.7 on) |
+| A text in base64, as in a secret of Kubernetes | `jq -r '.data.password \| @base64d'`. `@base64` is the way back |
+| Only the values of an object | `.[]` works there, too. `keys` gives the names, sorted. `keys_unsorted` leaves the order of the file |
+| Which file is this from? | `jq -r '"\(input_filename): \(.nr)"' *.json` |
+| More than two ways | `if A then X elif B then Y else Z end` |
+
+</details>
 
 ## The same idea in other languages
 

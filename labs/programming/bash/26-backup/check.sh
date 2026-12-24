@@ -56,4 +56,8 @@ check "the newest one is still complete" "" "$(diff -r src back2 2>&1)"
 f=$(find store -name x | tail -n 1); chmod u+w "$f"; echo damage >> "$f"
 b verify store >/dev/null 2>&1; code=$?
 check "verify finds damage" "no" "$( (( code )) && echo no || echo yes)"
+echo 6 > day
+b create src store >/dev/null 2>&1
+b restore store latest back3 >/dev/null 2>&1
+check "the next version does not take over the damage" "" "$(diff -r src back3 2>&1)"
 finish

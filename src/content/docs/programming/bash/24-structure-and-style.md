@@ -96,7 +96,8 @@ list { main "$@"; exit } | the last block. Everything begins here
 
 **Why `main`?** Bash reads a script piece by piece, while it runs. If somebody changes the file at this moment (an update, for example), Bash goes on reading in the middle of the new text. With the last block of this template, everything has been read before the work begins, and Bash never looks into the file again.
 
-**Why the `exit` behind it?** Without it, Bash comes back from `main` and wants to read the next line. If the file has become longer in the meantime, there **is** a next line, and Bash runs it. 
+**Why the `exit` behind it?** Without it, Bash comes back from `main` and wants to read the next line. If the file has become longer in the meantime, there **is** a next line, and Bash runs it.
+
 **Why the curly brackets?** Bash reads a block up to its closing bracket before it starts anything in it. So when `main` begins, the `exit` has been read, too. (You will also see `main "$@"; exit` on one line. It has the same effect. But `shfmt`, which you meet below, cuts it into two lines, and then the protection is gone.) `exit` without a number keeps the code of `main`.
 
 ### Three rules for functions
@@ -147,6 +148,21 @@ The arrows go in one direction only. The library knows nothing about the command
 
 ### Find your own place
 
+A tool with several files gets a small directory: `bin` for what people start, `lib` for what the scripts share.
+
+```tree
+title The files of the tool
+box tool | the directory of the tool
+  folder bin | commands
+    file where | a script that must find common.sh
+  folder lib | shared functions
+    file common.sh | log and die
+```
+
+```bash
+mkdir -p tool/bin tool/lib
+```
+
 ```bash title="tool/bin/where"
 #!/usr/bin/env bash
 set -euo pipefail
@@ -189,7 +205,7 @@ A file for `source` runs in the shell of somebody else. It must be a polite gues
 
 - **It defines functions, and does nothing else.** No output, no `cd`, no `set -e`.
 - **No line `#!`** is necessary, but a comment that says how to use it. For ShellCheck: `# shellcheck shell=bash` as the first line.
-- **Names with a prefix**, if it is large: `cup_log` instead of `log`. In Bash, there is only one room for all functions. The last definition wins, silently. `log` and `test` are also names of programs.
+- **Names with a prefix**, if it is large: `cup_log` instead of `log`. In Bash, there is only one room for all functions. The last definition wins, silently. Names such as `test` and `install` are already taken by commands.
 - **Loading it twice does no harm.** If it has `readonly` variables, it would: the second time is an error. A guard at the top:
 
 ```bash title="guard.sh"
@@ -277,17 +293,22 @@ shfmt -i 2 -ci -d ugly.sh | tail -n +4
 ```
 
 - `-d` shows the difference, `-w` changes the file. `-i 2` means two spaces per level, `-ci` indents the branches of `case`.
-- In a pipeline, `shfmt -d .` fails if something is not in form. Nobody has to talk about spaces in a review any more.
+- In a pipeline, `shfmt -d .` fails if something is not in form. Nobody has to talk about spaces in a review any more. (The scripts of this course are written a little tighter, to save lines. So `shfmt -d` finds something in them, too. Run `shfmt -w` once over your copy of the template.)
 - Put the settings into a file `.editorconfig`, then everybody has the same, and also the editor knows them:
 
 ```ini title=".editorconfig" norun
+[*.sh]
+indent_style = space
+indent_size = 2
+switch_case_indent = true
+
 [[shell]]
 indent_style = space
 indent_size = 2
 switch_case_indent = true
 ```
 
-(`[[shell]]` is a name that `shfmt` understands: all shell scripts, also commands without the ending `.sh`.)
+(Editors understand the first part, `[*.sh]`. The second part, `[[shell]]`, is understood only by `shfmt`: all shell scripts, also commands without the ending `.sh`.)
 
 ### ShellCheck for several files
 
@@ -347,7 +368,7 @@ Then keep the outside (name, options, exit codes, tests), and write the inside i
 
 **Problem:** the script from the story, with everything in one line of thought:
 
-```bash title="before.sh" norun
+```bash title="before.sh"
 #!/bin/bash
 DIR=$1
 cd $DIR
@@ -409,7 +430,19 @@ echo total $T
    total 5
    ```
 
-5. **What did not change?** The output. Rebuilding without changing the behaviour is called **refactoring**. Do it in a commit of its own, never together with a new feature.
+5. **Compare with the old one.** The same directory, the old script:
+
+   ```bash
+   bash before.sh t
+   ```
+
+   ```text
+   a.csv: 5
+   before.sh: line 5: [: b: binary operator expected
+   total 5
+   ```
+
+   For names without a space, both print the same. Rebuilding without changing the behaviour is called **refactoring**. But for `b b.csv`, the new script behaves **differently**: the quotes from step 2 have repaired a fault. This is good, and it is not refactoring. Say it openly, and make two commits: first the repair, then the rebuilding. Never mix either of them with a new feature.
 
 ### When you read the script of somebody else
 
@@ -437,13 +470,13 @@ cup/
   lib/cmd-slug.sh    cmd_slug
 ```
 
-1. `cup price N` prints N times 320. Everything that is not a number: message, code 1.
+1. `cup price N` prints N times 320. Everything that is not a number: a message on the error channel, code 1, and nothing on the standard output.
 2. `cup slug TEXT` makes small letters, and one minus out of each group of other characters, none at the beginning and end: `Flat White (large)` becomes `flat-white-large`.
 3. `bin/cup` loads `lib/cmd-NAME.sh` for the command NAME, and calls `cmd_NAME`. A new command is only a new file. Check the name before: only small letters.
 4. `cup --help` lists all commands, by looking into `lib`. Unknown command: code 2.
 5. It must work from every directory, and through a symbolic link.
 6. The files in `lib` only define functions. `die` exists only once. ShellCheck finds nothing.
-7. Check it: `bash /labs/24-structure/check.sh ~/bash/cup`. Expected: `10 of 10 correct`.
+7. Check it: `bash /labs/24-structure/check.sh ~/bash/cup`. Expected: `11 of 11 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -561,16 +594,18 @@ cmd_slug() {
 2. Print, change the directory, set options such as `set -e`, call `exit` while loading.
 3. Many names in capital letters belong to the shell or the system, `PATH` above all.
 4. `here=$(cd -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")" && pwd)`. The name of the file, its real path, its directory, clean.
-5. ```bash title="early.sh" norun
+5. As the first lines of a function `handle FILE`:
+
+   ```bash title="early.sh" norun
    [[ -f $f ]] || die "no $f"
-   [[ -s $f ]] || return 0
+   [[ -s $f ]] || return 0        # in a loop, outside of a function: continue
    work "$f"
    ```
 
 6. `shfmt -d -i 2 -ci . && shfmt -f . | xargs -d '\n' shellcheck -x -P SCRIPTDIR`. `shfmt -f .` lists all shell scripts below this directory. It also finds commands without an ending, such as `bin/cup`, by their first line. (A search for `*.sh` would miss them.) `-x` follows `source`, and `-P SCRIPTDIR` searches the libraries from the directory of the script.
 7. `set -e`. It is valid for the shell that loaded the file, here the terminal.
 8. `USER` is the name of the logged-in user, and child processes read it. `git`, `ssh` and others may behave differently.
-9. It replaces the built-in `test` for everybody who loads the library, and `[` is not the same, but many scripts write `test -f`. Functions win over built-in commands.
+9. Functions win over built-in commands. So everybody who loads the library and writes `test -f x` now calls your function, not the built-in `test`. (`[ -f x ]` still works. Its name is `[`, not `test`.)
 10. Tests for all ten first. Or a new function next to the old one, and move the scripts one after the other. Look at who relies on the exit code.
 11. A comment only where the "why" is not visible. Better names instead of comments. One sentence above each function and at the top of each file.
 12. For example: quotes around every variable; ShellCheck is silent before anything is merged; nothing is deleted without a check directly before it.
@@ -709,7 +744,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Google and GitLab** have published their shell style guides. Take one, and note only your exceptions.
-- **`pre-commit`** is a tool that runs `shfmt` and ShellCheck before each commit. The faults never even reach the pipeline.
+- **`pre-commit`** is a tool that runs `shfmt` and ShellCheck before each commit. The faults never even reach the pipeline. Behind it is a simple idea of Git: if there is an executable file `.git/hooks/pre-commit`, Git runs it before each commit, and an exit code other than 0 refuses the commit. (`git diff --cached --name-only --diff-filter=ACM -z -- '*.sh'` lists the scripts that are in this commit.) Such a file exists only on your computer, and `git commit --no-verify` skips it. So the pipeline must check as well.
 - **A `README`** with three things: what it is for, how to start it, how to test it. For each repository, also for the small one.
 
 ## The same idea in other languages

@@ -451,13 +451,14 @@ seg 95 | the number, on the right | green | 2
 | `%05d` | 5 places, filled with zeros |
 | `%.2f` | A decimal with 2 digits after the point. An exact half goes to the even neighbour: `%.0f` makes 0.5 a 0, and 1.5 a 2 |
 | `%s`, `%-10s` | A text, at least 10 places wide, left |
-| `%-10.10s` | A text in **exactly** 10 places. The number after the point is the maximum, the rest is cut off. Good for tables with long names |
+| `%-10.10s` | A text in **exactly** 10 places. The number after the point is the maximum, the rest is cut off. Good for tables with long names. (`printf` counts bytes, and a letter such as `è` has two. The project on [page 17](/programming/bash/17-project-sales-report/) shows a way out) |
 | `%b` | A text in which `\t` and `\n` do their work. Not for foreign text |
-
 | `%%` | A percent sign |
 | `\n` | A line break. `printf` does not add one by itself |
 
 If there are more values than places, `printf` begins the pattern again. This is why the second line prints a whole table. `-v file` puts the result into a variable instead of printing it.
+
+**And if the value is no number?** `printf '%d\n' 1,250` says `invalid number`, and its exit code is 1. But it has already printed `1`, everything up to the first wrong character. So the wrong number stands in your report. Check values before you print them.
 
 **And if there are too few values?** Then there is no error. `%d` prints 0, and `%s` prints nothing. So a forgotten value looks like a real zero in your report:
 

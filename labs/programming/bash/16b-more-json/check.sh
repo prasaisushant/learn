@@ -25,6 +25,8 @@ check "price: a name with quotes" "510" "$(jq -r '.[2].price' prices.json 2>&1)"
 before=$(cat prices.json)
 bash "$s" price prices.json cola 1 >/dev/null 2>&1; code=$?
 check "price: unknown drink, code 3 and the same file" "3 $before" "$code $(cat prices.json)"
+bash "$s" price nofile.json tea 3 >/dev/null 2>&1
+check "price: a file that does not exist is not the same as an unknown drink" "1" "$?"
 bash "$s" over day.json many >/dev/null 2>&1
 check "over: no number" "2" "$?"
 bash "$s" >/dev/null 2>&1

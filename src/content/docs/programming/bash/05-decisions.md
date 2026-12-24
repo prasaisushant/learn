@@ -221,6 +221,8 @@ The alphabet trap: `[[ 9 < 10 ]]` is **false**, because the character `9` comes 
 
 Inside `(( ))` you write as in mathematics: `<`, `<=`, `>`, `>=`, `==`, `!=`. And `&&`, `||`, `!` for "and", "or", "not". Spaces are optional here, and variables need no `$`.
 
+One thing from mathematics does **not** work: `7 <= hour <= 18`. Bash calculates `7 <= hour` first, and the result is 1 (yes) or 0 (no). Then it asks whether 1 or 0 is at most 18. This is always true, and there is no message. Write two questions: `hour >= 7 && hour <= 18`.
+
 :::caution[One `=` is not a question]
 In `(( ))`, a single `=` **stores** a value. `if (( guests = 0 ))` does not ask whether there are 0 guests. It sends all guests away: `guests` is 0 afterwards. And because the result is 0, the answer is always "no". There is no error message. For the question, write `==`.
 :::

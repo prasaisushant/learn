@@ -180,6 +180,8 @@ code 2
 ls: cannot access 'HACKED2': No such file or directory
 ```
 
+(`printf '%d' "$n"` is harmless here: it does not calculate. For such a text it prints an error and 0, and no command runs. But a wrong 0 is no solution either, so the check stays.)
+
 ### The door: allow, do not forbid
 
 Do not make a list of bad characters. You will forget one. Say how a good value looks:
@@ -326,9 +328,18 @@ used the token abc...
 **A new password for 50 servers, without a gap.** If you switch off the old one first, everything stands still until the last server has the new one. So both must be valid for a while:
 
 1. Create the new one. The old one still works.
-2. Bring it to the servers, a few at a time. Not as an argument, but through the standard input: `ssh web1 'umask 077; cat > key.new && mv key.new key' < key`.
+2. Bring it to the servers, a few at a time, with the two lines below.
 3. Test each server with the new one, and write down the result. Repeat for those that failed.
 4. Only when all are confirmed, switch off the old one.
+
+```bash norun
+sum=$(sha256sum < key)
+ssh web1 "umask 077; cat > key.new && [ \"\$(sha256sum < key.new)\" = '$sum' ] && mv key.new key" < key
+```
+
+- The key goes through the standard input (`< key`), not as an argument. `cat` writes it into `key.new` over there.
+- **Why the checksum?** If the connection breaks in the middle, `cat` on the other side only sees the end of its input. It ends with 0, as if everything had come. Without the comparison, `mv` would put half a key over the good one.
+- `'$sum'` is filled in **here**, before `ssh` starts. `\$( )` with a backslash is done **over there**. Only if both sums are equal, the new file gets its name.
 
 If a secret has got into Git or a log, deleting is not enough. It counts as known. Make a new one and switch off the old one. ([More about secrets in Git](/programming/git/21-secrets/))
 

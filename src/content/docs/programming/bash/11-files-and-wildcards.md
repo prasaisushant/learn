@@ -357,6 +357,8 @@ shop/week2.csv
 
 `{}` stands for the names, and `+` puts as many as possible into one call. With `\;` instead, the command is started once per file. Names with spaces are no problem here, because no shell cuts them.
 
+If you delete whole **directories** this way, `find` complains: `find . -name cache -exec rm -rf {} \;` removes `cache`, then wants to look into it, and says `No such file or directory`. Put `-prune` before `-exec`. It means "do not go into this one": `find . -name cache -prune -exec rm -rf {} \;`.
+
 ### Any name at all
 
 How do you get the names from `find` into your script? A file name may contain a **line break**. So "one name per line" is not safe. The only character that is never in a name is the zero byte. `-print0` puts it after each name, and Bash can read it:

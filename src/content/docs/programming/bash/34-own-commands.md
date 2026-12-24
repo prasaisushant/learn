@@ -563,7 +563,7 @@ This file has no `#!` line and no `set -euo pipefail`: it is loaded into the ter
    ```text
    a
    ```
-5. `keep() { cp -an -- "$1" "$1.$(date +%F)"; }`. `-a` keeps the rights and the times, and `-n` does not overwrite. So the first copy of a day stays, and a second call changes nothing.
+5. `keep() { cp -a --update=none -- "$1" "$1.$(date +%F)"; }`. `-a` keeps the rights and the times, and `--update=none` does not overwrite. (In older scripts, you see `-n` for this. Newer versions print a warning about it.) So the first copy of a day stays, and a second call changes nothing.
 6. ```bash title="logs.sh"
    _logs() {
      local f

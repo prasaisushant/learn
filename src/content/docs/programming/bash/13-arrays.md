@@ -338,7 +338,7 @@ different ones: 3
 
 `-v` asks whether an entry **exists**, also if its value is empty. This pattern, "have I seen this before?", replaces a loop inside a loop. For 10,000 hosts, it is the difference between a second and several minutes.
 
-With `set -u`, Bash also stops for a key that does not exist: `role[web9]: unbound variable`. Where this may happen, give a default value, as with every variable: `${role[$s]:-none}`.
+With `set -u`, Bash also stops for a key that does not exist: `role[$s]: unbound variable`. (The message shows what stands in the script, not the key itself. To see it, print `$s`.) Where this may happen, give a default value, as with every variable: `${role[$s]:-none}`.
 
 For a list, there is no such question. Go through it, or make a dictionary from it once.
 
