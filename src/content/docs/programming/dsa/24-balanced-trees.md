@@ -293,15 +293,13 @@ The upper levels are nearly always in memory already. So a search in billions of
 **How does it stay balanced?** It does not grow downwards, but **upwards**. All leaves are at the same depth, always. If a page is full, it splits into two halves, and the key in the middle moves up to the parent. If the parent is full, it splits as well. Only when the root splits does the tree become one level higher.
 
 ```algo
-title Insert 40 into a full page (at most 3 keys)
-node r 50,0 "20"
-node a 25,1 "5 9"
-node b 75,1 "25 30 35"
-link r a
-link r b
-step 40 belongs into the right page. But this one is full. | mark red b
-step Split: 25 stays on the left, 35 and 40 form a new page. The middle one, 30, goes up. | label a= | mark orange b | note 25 / 30 / 35 40
-step The root now has two keys, 20 and 30, and therefore three ways. The depth of all leaves is still the same. | mark green r | note root: 20 30
+title Insert 40 (at most 3 keys per page)
+grid _ _ _ 20 _ _ _ _ _ _ / 5 9 _ _ 25 30 35 _ _ _
+names root leaves
+step The root has one key, so two pages hang below it: 5 9 and 25 30 35. The 40 belongs into the right one. But this one is full. | mark red 1:4-1:6
+step Split it. The middle key, 30, goes up into the root. 25 stays on the left. | set 0:7=30 1:5=_ 1:6=_ | mark orange 0:7; blue 1:4
+step 35 and the new 40 form a new page on the right of 30. | set 1:8=35 1:9=40 | mark green 1:8,1:9; orange 0:7
+step The root now has two keys and three pages below it. All leaves are still at the same depth. | mark blue 0:3,0:7; green 1:0,1:1,1:4,1:8,1:9 | note balanced
 ```
 
 **B+ trees:** in databases, the rows (or the pointers to them) are only in the leaves, and the leaves are linked with each other. So `BETWEEN` finds the beginning, and then walks along the leaves like a linked list.

@@ -50,4 +50,15 @@ export const dsaGroups = [
       '25-tries',
     ],
   },
+  {
+    label: 'Graphs',
+    pages: [
+      '26-graphs',
+      '27-grid-graphs',
+      '28-topological-sort',
+      '29-shortest-paths',
+      '30-union-find',
+      '31-advanced-graphs',
+    ],
+  },
 ];

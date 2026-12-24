@@ -625,5 +625,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You know trees in all their shapes: search trees, heaps, tries, B-trees. The third toolbox is full.
 A new guest asks the way to the station. Lena draws the streets of the quarter: crossings, and lines between them. It looks almost like a tree. Then she draws one more street, and her finger goes round in a circle. "Now it is no longer a tree," says the guest from table 7. "Now it gets interesting."
-/programming/dsa/ | The course overview
+/programming/dsa/26-graphs/ | Graphs, BFS and DFS
 ```

@@ -1,0 +1,613 @@
+---
+title: Order and circles
+description: Which step comes first, what can run at the same time, how long everything takes, and how to notice that the rules contradict each other.
+sidebar:
+  label: Order and circles
+  order: 28
+---
+
+*Tested with Python 3.14.6. Time: about 70 minutes with the lab.*
+
+```story
+23 lines for the wedding cake. Lena writes each step on a slip, and draws an arrow for each rule. "Buy eggs → mix → bake → ice → decorate."
+"And where do you begin?" asks the guest.
+"With the slips to which no arrow points," says Lena. "They wait for nobody." There are two: buy eggs, and find the cake tin. She does them, takes them off the table, and with them their arrows. Now others have no arrow any more.
+```
+
+```guess
+? What does it mean if at some moment **every** slip that is left has an arrow pointing to it?
+- That you are almost finished
++ That there is a circle: everybody waits for somebody else
+- That you must begin with the shortest step
+! If each one waits for another one, and you follow the arrows backwards, you will come to the same slip again at some time. Nobody can begin. This is called a deadlock, or a circular dependency.
+```
+
+## The basics first
+
+### Rules are arrows
+
+Each rule "a before b" is a directed link a → b. We look for an order in which all arrows point **forward**. This is called a **topological order**.
+
+```algo
+title Take what waits for nobody
+node e 8,0 "eggs"
+node t 8,2 "tin"
+node m 36,0 "mix"
+node b 60,1 "bake"
+node i 90,1 "ice"
+link e>m
+link m>b
+link t>b
+link b>i
+row done:
+step Count for each step how many arrows point to it. eggs 0, tin 0, mix 1, bake 2, ice 1. | mark green e,t | label e=0 | label t=0 | label m=1 | label b=2 | label i=1
+step Do "eggs". Its arrow to "mix" is gone: 0 left. Mixing is free now. | mark gray e; green t,m | label m=0 | row done: eggs
+step Do "tin". For "bake", 1 is left. | mark gray e,t; green m | label b=1 | row done: eggs tin
+step Do "mix". For "bake", 0 is left. | mark gray e,t,m; green b | label b=0 | row done: eggs tin mix
+step Do "bake", then "ice". All five are done, so there was no circle. | mark gray e,t,m,b,i | label i=0 | row done: eggs tin mix bake ice | note finished
+```
+
+> Return an order that obeys all rules, or nothing if there is none. (On LeetCode: 210, Course Schedule II. Medium. 207 asks only whether it is possible.)
+
+```python title="build_order.py"
+from collections import deque
+
+def build_order(n, rules):
+    after = [[] for _ in range(n)]
+    waits_for = [0] * n                     # how many must come before
+    for a, b in rules:
+        after[a].append(b)
+        waits_for[b] += 1
+
+    free = deque(i for i in range(n) if waits_for[i] == 0)
+    order = []
+    while free:
+        step = free.popleft()
+        order.append(step)
+        for other in after[step]:
+            waits_for[other] -= 1
+            if waits_for[other] == 0:
+                free.append(other)
+    return order if len(order) == n else []
+
+print(build_order(4, [[0, 1], [0, 2], [1, 3], [2, 3]]), build_order(2, [[0, 1], [1, 0]]))
+```
+
+```text
+[0, 1, 2, 3] []
+```
+
+The last line is the check for circles, for free: whoever is in a circle never becomes free, so they never get into `order`. This method is called **Kahn's algorithm**. Cost: O(steps + rules).
+
+There is often more than one correct order. "eggs" and "tin" can be exchanged.
+
+:::tip[First visit?]
+`build_order` is the core. If you can write it, you have solved the most important problem of this lesson. Then read "How long does it take?" The unknown alphabet is a classic for the second visit.
+:::
+
+## Why this matters
+
+`apt install`, `npm install`, `make`, Terraform, systemd, a pipeline in GitLab, database migrations, the cells of a spreadsheet: each time, things depend on each other, and each time, a topological order decides what happens first.
+
+And you know its error messages: "dependency cycle", "circular import", "Found ordering cycle on ...". Now you see what the program did: it has taken away everything that was free, and something was left over.
+
+## Objectives
+
+After this page you can:
+
+- find an order for steps that depend on each other
+- recognise a circle, and print it
+- calculate how many rounds and how much time are needed if things run in parallel
+- find all places from which no way leads into a circle
+- guess the order of an unknown alphabet
+
+## Prerequisites
+
+- [Graphs, BFS and DFS](/programming/dsa/26-graphs/)
+
+## Mental model
+
+```mermaid
+flowchart LR
+  A["count the arrows to each node"] --> B["nodes with 0 into the line"]
+  B --> C["take one, remove its arrows"]
+  C --> D{"others at 0?"}
+  D -->|yes| B
+  D -->|line empty| E{"all taken?"}
+  E -->|yes| F["order found"]
+  E -->|no| G["circle"]
+```
+
+A directed graph without circles has a name: **DAG**, directed acyclic graph. You will read this word in Airflow, Spark, Terraform and Git. It only means "arrows, and nobody comes back to themselves". Every DAG has at least one node without an incoming arrow, otherwise you could go backwards for ever.
+
+**How you recognise it:** "before", "after", "depends on", "requires", "first", and pairs of things.
+
+## In depth
+
+### How many rounds?
+
+> Everything that is free may be done at the same time. How many rounds? (On LeetCode: 1136, Parallel Courses. Medium.)
+
+The line in level-by-level form, as with the fire in lesson 27:
+
+```python title="rounds_needed.py"
+def rounds_needed(n, rules):
+    after = [[] for _ in range(n)]
+    waits_for = [0] * n
+    for a, b in rules:
+        after[a].append(b)
+        waits_for[b] += 1
+
+    now = [i for i in range(n) if waits_for[i] == 0]
+    rounds = done = 0
+    while now:
+        rounds += 1
+        done += len(now)
+        following = []
+        for step in now:
+            for other in after[step]:
+                waits_for[other] -= 1
+                if waits_for[other] == 0:
+                    following.append(other)
+        now = following
+    return rounds if done == n else -1
+
+print(rounds_needed(4, [[0, 1], [0, 2], [1, 3], [2, 3]]))
+```
+
+```text
+3
+```
+
+These are the **stages** of a pipeline: everything in `now` can run in parallel.
+
+### How long does it take?
+
+> Each step takes a certain time. Everything that can run in parallel does so. When is all finished? (On LeetCode: 2050, Parallel Courses III. Hard.)
+
+A step can begin when the **last** one before it is finished. So on the way through the order, calculate for each one the time at which it is done:
+
+```python title="shortest_time.py"
+from collections import deque
+
+def shortest_time(minutes, rules):
+    n = len(minutes)
+    after = [[] for _ in range(n)]
+    waits_for = [0] * n
+    for a, b in rules:
+        after[a].append(b)
+        waits_for[b] += 1
+
+    begin = [0] * n                          # earliest possible beginning
+    free = deque(i for i in range(n) if waits_for[i] == 0)
+    end = 0
+    while free:
+        step = free.popleft()
+        done = begin[step] + minutes[step]
+        end = max(end, done)
+        for other in after[step]:
+            begin[other] = max(begin[other], done)
+            waits_for[other] -= 1
+            if waits_for[other] == 0:
+                free.append(other)
+    return end
+
+print(shortest_time([3, 2, 5], [[0, 2], [1, 2]]))
+```
+
+```text
+8
+```
+
+The longest chain that decides the time is called the **critical path**. If your pipeline takes 40 minutes, it is useless to speed up a job that does not lie on it. That is the most useful sentence of this lesson for your daily work.
+
+It is already dynamic programming (lesson 34): the topological order guarantees that everything you need is calculated before you need it.
+
+### Circles by DFS, and print them
+
+Sometimes you want to **see** the circle. For this, a walk in depth is better. But one tick is not enough here. Look:
+
+```algo
+title Two ways to d are not a circle
+node a 10,1 "a"
+node b 45,0 "b"
+node c 45,2 "c"
+node d 85,1 "d"
+link a>b
+link a>c
+link b>d
+link c>d
+step The walk goes a, b, d. d is finished, b is finished. | mark blue a; green b,d
+step Then a, c, and from c to d. d has a tick already. Is this a circle? | mark blue a,c; green b,d | edge orange c-d
+step No! d is not on the way on which we are standing now (a, c). It is only finished already. | mark blue a,c; green b,d
+```
+
+So three colours are needed:
+
+- **white:** never seen
+- **grey:** I am on the way through it right now
+- **black:** finished, with everything behind it
+
+Whoever meets a **grey** node has found a circle. It consists of the piece of the current way from there on:
+
+```python title="find_circle.py"
+def find_circle(after):
+    colour = dict.fromkeys(after, "white")
+    way = []
+
+    def walk(node):
+        colour[node] = "grey"
+        way.append(node)
+        for other in after[node]:
+            if colour[other] == "grey":
+                return way[way.index(other):] + [other]
+            if colour[other] == "white":
+                circle = walk(other)
+                if circle:
+                    return circle
+        way.pop()
+        colour[node] = "black"
+        return None
+
+    for node in after:
+        if colour[node] == "white":
+            circle = walk(node)
+            if circle:
+                return circle
+    return None
+
+print(find_circle({"app": ["db", "cache"], "db": ["config"], "cache": ["config"], "config": []}))
+print(find_circle({"app": ["db"], "db": ["config"], "config": ["app"]}))
+```
+
+```text
+None
+['app', 'db', 'config', 'app']
+```
+
+`dict.fromkeys(after, "white")` makes a dictionary with the same keys, and `"white"` for each. A good error message shows the circle, and not only "there is one".
+
+If you write down each node when it turns black, and turn the list around, you also get a topological order. That is the second common method.
+
+### Safe places
+
+> From which nodes does **every** way come to an end? (On LeetCode: 802, Find Eventual Safe States. Medium.)
+
+A node is safe if all its successors are safe. A node without successors is safe. Do you see it? It is Kahn's method **backwards**: begin with those that have no **outgoing** arrow, and remove their incoming ones:
+
+```python title="safe_nodes.py"
+from collections import deque
+
+def safe_nodes(near):
+    before = [[] for _ in near]
+    open_ways = [len(ways) for ways in near]
+    for a, ways in enumerate(near):
+        for b in ways:
+            before[b].append(a)
+    line = deque(i for i, count in enumerate(open_ways) if count == 0)
+    safe = []
+    while line:
+        node = line.popleft()
+        safe.append(node)
+        for other in before[node]:
+            open_ways[other] -= 1
+            if open_ways[other] == 0:
+                line.append(other)
+    return sorted(safe)
+
+print(safe_nodes([[1, 2], [2, 3], [5], [0], [5], [], []]))
+```
+
+```text
+[2, 4, 5, 6]
+```
+
+## Worked example
+
+**Problem: An unknown alphabet.** The words are sorted, in an alphabet that you don't know: `wrt, wrf, er, ett, rftt`. In which order do the letters stand? `wertf`. (On LeetCode: 269, Alien Dictionary. Hard.)
+
+1. **What does one pair of neighbouring words tell me?** Compare `wrt` and `wrf`: the first **different** letter decides. t before f. The letters after it say nothing.
+2. **All pairs:** wrt/wrf: t → f. wrf/er: w → e. er/ett: r → t. ett/rftt: e → r.
+3. **These are arrows.** w → e → r → t → f. A topological order!
+4. **Traps:**
+   - Letters without any rule must be in the answer as well. So collect all letters first.
+   - `abc` before `ab` is impossible in every alphabet: the shorter one must come first. Return nothing.
+   - A circle: a contradiction. Return nothing.
+   - The same rule twice (t → f from two pairs) must not be counted twice. So take sets.
+
+```python title="letter_order.py"
+from collections import deque
+
+def letter_order(words):
+    after = {c: set() for word in words for c in word}
+    waits_for = dict.fromkeys(after, 0)
+    for first, second in zip(words, words[1:]):
+        for a, b in zip(first, second):
+            if a != b:
+                if b not in after[a]:
+                    after[a].add(b)
+                    waits_for[b] += 1
+                break
+        else:
+            if len(first) > len(second):
+                return ""
+
+    free = deque(c for c in after if waits_for[c] == 0)
+    order = []
+    while free:
+        c = free.popleft()
+        order.append(c)
+        for other in after[c]:
+            waits_for[other] -= 1
+            if waits_for[other] == 0:
+                free.append(other)
+    return "".join(order) if len(order) == len(after) else ""
+
+print(letter_order(["wrt", "wrf", "er", "ett", "rftt"]), repr(letter_order(["abc", "ab"])))
+```
+
+```text
+wertf ''
+```
+
+- `zip(words, words[1:])` gives all neighbouring pairs.
+- `for ... else`: the part after `else` runs only if the loop was **not** left with `break`. So here: no different letter was found, and one word is the beginning of the other.
+
+5. **Cost:** O(number of all letters).
+
+In the interview, the difficult part is not the order. It is to see the arrows. Take the first two words, and say aloud what they tell you.
+
+## Demo lab
+
+1. Solve `build_order`, `rounds_needed` and `shortest_time` with the judge.
+2. The command `tsort` does the same. Try it:
+
+   ```bash
+   printf 'eggs mix\nmix bake\ntin bake\nbake ice\n' | tsort
+   ```
+
+   Each line is a pair "a before b". Then add `ice eggs`, and read the message.
+3. Python has it in its library. Run this:
+
+   ```python title="graphlib_demo.py"
+   from graphlib import TopologicalSorter, CycleError
+
+   waits_for = {"mix": {"eggs"}, "bake": {"mix", "tin"}, "ice": {"bake"}}
+   print(list(TopologicalSorter(waits_for).static_order()))
+   waits_for["eggs"] = {"ice"}
+   try:
+       list(TopologicalSorter(waits_for).static_order())
+   except CycleError as error:
+       print("circle of", len(error.args[1]) - 1)
+   ```
+
+   Here, each key names what it **waits for**. So the arrows are stored the other way round.
+
+<details>
+<summary>What you should see</summary>
+
+`tsort` prints one step per line, in an allowed order. With a circle, it writes `tsort: -: input contains a loop:` and the names in it, and still prints all.
+
+The Python program prints an order that ends with `bake`, `ice`, and then `circle of 4`: eggs, mix, bake, ice.
+
+In your own programs use `graphlib`. In interviews, write it yourself.
+
+</details>
+
+## Exercises
+
+**Recall**
+
+1. Which steps can be done first?
+2. How does Kahn's method notice a circle?
+3. Why do you need three colours for DFS in directed graphs?
+
+**Apply**
+
+4. **Medium: Safe places.** `python3 judge.py safe_nodes`.
+5. **Hard: Unknown alphabet.** `python3 judge.py letter_order`.
+6. Is there exactly **one** correct order? Return True or False. (On LeetCode in similar form: 444. Medium.)
+
+**Troubleshoot**
+
+7. `build_order` returns the steps exactly the wrong way round. In the problem on LeetCode, `[a, b]` means "to take a, you must first take b". What do you change?
+8. A program reports a circle in the graph a → b, a → c, b → d, c → d. Why? What is wrong?
+9. In `letter_order`, the same rule t → f is counted twice. What happens then?
+
+**Design**
+
+10. Your pipeline has 30 jobs with dependencies. It takes 40 minutes. Which jobs do you make faster first?
+11. Python complains: `ImportError: cannot import name ... (most likely due to a circular import)`. Which three ways out are there?
+12. A spreadsheet: when a cell changes, all cells that depend on it must be calculated again, each one only once. How?
+
+<details>
+<summary>Solutions</summary>
+
+1. Those to which no arrow points.
+2. At the end, fewer steps are in the order than exist. Whoever is in a circle, or behind one, never gets to 0.
+3. With one tick, "already finished" and "on the current way" look the same. Only the second is a circle.
+4. See [Safe places](#safe-places).
+5. See [Worked example](#worked-example).
+6. There is exactly one if there is never more than one free step at the same time:
+
+   ```python title="only_one.py"
+   def only_one(n, rules):
+       after = [[] for _ in range(n)]
+       waits_for = [0] * n
+       for a, b in rules:
+           after[a].append(b)
+           waits_for[b] += 1
+       free = [i for i in range(n) if waits_for[i] == 0]
+       done = 0
+       while free:
+           if len(free) > 1:
+               return False
+           step = free.pop()
+           done += 1
+           for other in after[step]:
+               waits_for[other] -= 1
+               if waits_for[other] == 0:
+                   free.append(other)
+       return done == n
+
+   print(only_one(3, [[0, 1], [1, 2]]), only_one(3, [[0, 1], [0, 2]]))
+   ```
+
+   ```text
+   True False
+   ```
+
+7. The direction: `for a, b in rules: after[b].append(a); waits_for[a] += 1`. Always draw one example first: who comes before whom?
+8. It has only one tick instead of three colours. d is reached a second time, but it is finished. This is not a circle.
+9. `waits_for["f"]` is 2, but `after["t"]` is a set and holds f only once. So f never gets to 0, and a circle is reported that does not exist.
+10. Only those on the critical path: the chain of jobs with the largest sum. If you make it shorter, another chain may become the longest. Then look again.
+11. Put the common part into a third module on which both depend. Or import inside the function that needs it, so later. Or turn the dependency around: hand over the needed thing as an argument.
+12. Walk from the changed cell along the arrows, collect all that depend on it, bring only these into topological order, and calculate them in this order. Cells that are calculated too early would work with old values.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 10 minutes. A deployment tool calculates how many minutes a roll-out takes. For steps `[3, 2, 5]`, where step 2 waits for both others, the right answer is 8. It says 7 if the rules are given in the order `[[0, 2], [1, 2]]`.
+
+```python title="broken.py"
+from collections import deque
+
+def shortest_time(minutes, rules):
+    n = len(minutes)
+    after = [[] for _ in range(n)]
+    waits_for = [0] * n
+    for a, b in rules:
+        after[a].append(b)
+        waits_for[b] += 1
+    begin = [0] * n
+    free = deque(i for i in range(n) if waits_for[i] == 0)
+    end = 0
+    while free:
+        step = free.popleft()
+        done = begin[step] + minutes[step]
+        end = max(end, done)
+        for other in after[step]:
+            begin[other] = done
+            waits_for[other] -= 1
+            if waits_for[other] == 0:
+                free.append(other)
+    return end
+```
+
+Test it with `python3 judge.py shortest_time broken/28.py`. For which of the two steps does step 2 wait here?
+
+<details>
+<summary>Solution</summary>
+
+`begin[other] = done` overwrites. So the one that was handled **last** counts (2 minutes), and not the one that takes longest (3 minutes). It must be `max(begin[other], done)`: you can only begin when **all** are finished.
+
+With the rules in the other order, the example would have been right by accident. That is why the judge uses random tests.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? Rules: 0 → 1, 1 → 2. Which step comes first? Type the number.
+= 0
+
+? What does "topological order" mean?
+- Sorted by size
++ All arrows point forward
+- The shortest way
+
+? When is there no such order?
+- If two steps are free at the same time
++ If there is a circle
+- If a step has no rule
+
+? What does DAG stand for?
++ A directed graph without circles
+- A graph with weights
+- A tree
+
+? 5 steps, no rules, everything may run in parallel. How many rounds? Type the number.
+= 1
+
+? A takes 4 minutes, B takes 6. C takes 1 and waits for both. After how many minutes is all finished? Type the number.
+= 7
+
+? You meet a node with a tick in a directed graph. What does this mean?
+- A circle, for certain
++ A circle only if the node lies on the current way
+- Nothing, ever
+
+? `wrt` stands directly before `wrf`. What do you know?
+- w before r
++ t before f
+- Nothing
+
+? What does Kahn's method cost?
++ O(steps + rules)
+- O(steps²)
+- O(steps * log rules)
+
+? What must you make faster so that a pipeline is finished earlier?
+- The longest job
++ A job on the critical path
+- All jobs
+```
+
+## Common mistakes
+
+- **Arrows the wrong way round.** Draw one rule before you write.
+- **Not checking at the end** whether all steps were done.
+- **One tick instead of three colours** when searching circles by DFS.
+- **Counting the same rule twice.**
+- **`done` instead of `max`** for the earliest beginning.
+
+## In production
+
+- **`make -j8`, Terraform, Bazel, GitLab (`needs:`)** work through a DAG and run everything that is free in parallel.
+- **systemd** orders services by `After=`. With `systemd-analyze critical-chain`, it shows the critical path of the boot. ([Linux course](/linux/))
+- **Database migrations** and Airflow are DAGs. So is the history of Git: each commit points to its parents, never forward.
+- **Deadlocks:** databases search for circles in the graph "who waits for whom", and stop one of them.
+
+## The same idea in other languages
+
+- **[Go](/programming/go/13-packages-and-modules/):** circular imports are forbidden. The compiler says `import cycle not allowed`. You feel the DAG every day.
+- **[Rust](/programming/rust/16-collections/):** the package `petgraph` has `toposort`.
+- **SQL:** `WITH RECURSIVE` can follow dependencies. Since PostgreSQL 14, `CYCLE` finds circles.
+
+## Oral questions
+
+1. *Bring steps with dependencies into an order.* Strong answer: count the arrows, take the free ones, check the number at the end. ([Rules are arrows](#rules-are-arrows))
+2. *How do you find a circle in a directed graph?* Strong answer: something is left with Kahn; or three colours, grey means circle; why one tick is not enough. ([Circles by DFS](#circles-by-dfs-and-print-them))
+3. *What is the critical path?* Strong answer: longest chain, earliest beginning is a maximum, what it means for a pipeline. ([How long does it take](#how-long-does-it-take))
+4. *How do you find the order of an unknown alphabet?* Strong answer: first difference of neighbouring words, arrows, the three traps. ([Worked example](#worked-example))
+5. *Where have you met a DAG?* Strong answer: builds, Terraform, Git, spreadsheets, with one concrete error message. ([Why this matters](#why-this-matters))
+
+## Cheat sheet
+
+| Task | Code |
+| --- | --- |
+| Build | `after[a].append(b)`, `waits_for[b] += 1` |
+| Begin | All with `waits_for == 0` |
+| Step | Take, for each `other`: `waits_for -= 1`, at 0 into the line |
+| Circle? | `len(order) < n` |
+| Rounds | Level by level |
+| Time | `begin[other] = max(begin[other], done)` |
+| Print the circle | DFS, white, grey, black, meet grey |
+| Safe | The same backwards, from the dead ends |
+| Library | `graphlib.TopologicalSorter`, command `tsort` |
+| Cost | O(nodes + links) |
+
+## Primary sources
+
+- [Python: `graphlib`](https://docs.python.org/3/library/graphlib.html)
+- [GNU coreutils: `tsort`](https://www.gnu.org/software/coreutils/manual/html_node/tsort-invocation.html)
+- [`systemd-analyze(1)`](https://man7.org/linux/man-pages/man1/systemd-analyze.1.html)
+
+```next
+You bring steps into order, see circles, and know which chain decides the time.
+The cake must go to the wedding, across the whole city. "Fewest crossings: past the bakery," says Lena. The driver shakes their head. "There is a traffic jam. Forty minutes for one single street. I would rather take seven small ones." Lena looks at her BFS. It has never heard of minutes.
+/programming/dsa/29-shortest-paths/ | Shortest paths
+```

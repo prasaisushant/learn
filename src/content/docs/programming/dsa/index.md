@@ -107,12 +107,12 @@ Things and their connections.
 
 | Lesson | What you learn |
 | --- | --- |
-| Graphs, BFS and DFS | Store a graph and walk through it, wide or deep |
-| Grids as graphs | Islands, mazes, spreading fire, distance to the nearest |
-| Order and circles | Which step comes first, and when it is impossible |
-| Shortest paths | Dijkstra, Bellman-Ford, Floyd-Warshall, and when to use which |
-| Union-find and spanning trees | Who belongs together, and the cheapest network |
-| Advanced graphs | Two colours, bridges, strong components, Euler paths, maximum flow |
+| [Graphs, BFS and DFS](/programming/dsa/26-graphs/) | Store a graph and walk through it, wide or deep |
+| [Grids as graphs](/programming/dsa/27-grid-graphs/) | Islands, mazes, spreading fire, distance to the nearest |
+| [Order and circles](/programming/dsa/28-topological-sort/) | Which step comes first, and when it is impossible |
+| [Shortest paths](/programming/dsa/29-shortest-paths/) | Dijkstra, Bellman-Ford, Floyd-Warshall, and when to use which |
+| [Union-find and spanning trees](/programming/dsa/30-union-find/) | Who belongs together, and the cheapest network |
+| [Advanced graphs](/programming/dsa/31-advanced-graphs/) | Two colours, bridges, strong components, Euler paths, maximum flow |
 
 ### Stage 7: Making choices
 

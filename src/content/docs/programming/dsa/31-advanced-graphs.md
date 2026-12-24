@@ -1,0 +1,633 @@
+---
+title: Advanced graphs
+description: Two teams, dangerous cables, groups in one-way streets, using every ticket once, and how much can flow through a network.
+sidebar:
+  label: Advanced graphs
+  order: 31
+---
+
+*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+
+```story
+Two tables, twelve guests, and a list: Uncle Max not beside Aunt Rosa, Rosa not beside Tom, Tom not beside Max...
+Lena puts Max at table 1. "So Rosa must sit at table 2. So Tom at table 1." She looks at the last line and puts the pen down. "Tom and Max. Both at table 1. It does not work."
+"Are you sure?" asks Mira. "Try it the other way round."
+"That would only exchange the tables," says Lena. "It is three people in a ring. A ring of three can never be split in two."
+```
+
+```guess
+? Which rings of dislikes can be split into two teams?
+- All of them
++ Those with an even number of people
+- Those with an odd number of people
+! Around the ring, the teams must alternate: 1, 2, 1, 2. With an odd number, the last one and the first one are in the same team. This is the complete answer to the question of the two tables: no odd ring, no problem.
+```
+
+## The basics first
+
+This lesson contains five tools for rarer questions. Each of them is one idea on top of DFS or BFS.
+
+| Question | Tool |
+| --- | --- |
+| Can everything be split into two teams? | Two colours |
+| Which link must not fail? | Bridges |
+| Who can reach whom, in both directions? | Strong groups |
+| Use every link exactly once? | Euler path |
+| How much can flow through at most? | Maximum flow |
+
+### Two colours
+
+> Each pair does not want to be in the same team. Are two teams enough? (On LeetCode: 785, Is Graph Bipartite?, and 886, Possible Bipartition. Medium.)
+
+Give the first one the colour 0. All neighbours **must** get 1, their neighbours 0, and so on. You have no choice. If two neighbours get the same colour, it is impossible:
+
+```algo
+title Four people in a ring
+node a 25,0 "Max"
+node b 75,0 "Rosa"
+node c 75,2 "Tom"
+node d 25,2 "Eva"
+link a b
+link b c
+link c d
+link d a
+step Max gets the colour blue. | mark blue a
+step His neighbours Rosa and Eva must be orange. | mark blue a; orange b,d
+step Tom is a neighbour of both: blue. No contradiction, so two tables are enough. | mark blue a,c; orange b,d
+step With one more dislike between Max and Tom, both would be blue. Impossible. | link a c | mark red a,c; orange b,d | edge red a-c
+```
+
+```python title="two_teams.py"
+def two_teams(n, dislikes):
+    near = [[] for _ in range(n)]
+    for a, b in dislikes:
+        near[a].append(b)
+        near[b].append(a)
+
+    team = [None] * n
+    for start in range(n):
+        if team[start] is not None:
+            continue
+        team[start] = 0
+        stack = [start]
+        while stack:
+            node = stack.pop()
+            for other in near[node]:
+                if team[other] is None:
+                    team[other] = 1 - team[node]
+                    stack.append(other)
+                elif team[other] == team[node]:
+                    return False
+    return True
+
+print(two_teams(4, [[0, 1], [1, 2], [2, 3], [3, 0]]), two_teams(3, [[0, 1], [1, 2], [2, 0]]))
+```
+
+```text
+True False
+```
+
+`1 - team[node]` turns 0 into 1 and 1 into 0. Such a graph is called **bipartite**: it falls into two sides, and links only lead from one side to the other. Applicants and jobs, students and courses, machines and tasks: all of these are bipartite by nature. The outer loop is necessary, because there may be several groups that have nothing to do with each other.
+
+With **three** colours, the question suddenly becomes hard. For it, nobody knows a method that is quick for all graphs.
+
+:::tip[First visit?]
+Two colours are asked often. Learn them. Of the rest, read the pictures and know what each tool is good for. Bridges, strong groups and flow are asked rarely, mostly for special positions. They pay off on a second visit.
+:::
+
+## Why this matters
+
+On a Friday, an excavator cut one cable, and two data centres could no longer see each other. The plan of the network had 200 links, and everything looked "meshed". Nobody had asked the simple question: is there a **single** link on which everything depends? A program with 25 lines would have found it.
+
+The same question exists for services ("single point of failure"), for roads in the mountains, and for people in a team.
+
+## Objectives
+
+After this page you can:
+
+- decide whether two teams are enough, and explain why not
+- find all links whose failure splits a network
+- find groups in directed graphs in which everybody can reach everybody
+- use every link exactly once
+- explain maximum flow and minimum cut, and recognise it in other clothes
+
+## Prerequisites
+
+- [Graphs](/programming/dsa/26-graphs/), [Order and circles](/programming/dsa/28-topological-sort/)
+- [Shortest paths](/programming/dsa/29-shortest-paths/) for the flow
+
+## Mental model
+
+```mermaid
+flowchart TB
+  D["DFS"] -->|"+ a second colour"| T["two teams"]
+  D -->|"+ how far up can I get back?"| B["bridges"]
+  D -->|"+ order of finishing, then backwards"| S["strong groups"]
+  D -->|"+ write down when stuck"| E["every link once"]
+  B2["BFS"] -->|"+ pipes that can flow back"| F["maximum flow"]
+```
+
+## In depth
+
+### Bridges: links that must not fail
+
+> Find all links whose failure splits the network. (On LeetCode: 1192, Critical Connections in a Network. Hard.)
+
+The slow way: remove each link once, and count the groups. O(L · (N + L)).
+
+The quick way needs a single walk. Imagine you walk with a thread that unrolls behind you, and number each node when you come to it. A link to a child is **not** dangerous if there is another way from below back to me or further up. So each node reports: **"the smallest number that I, or somebody below me, can reach by a link that is not the thread."** This is called `low`.
+
+- If the child's `low` is **larger** than my number, there is no way back except by this link. It is a **bridge**.
+
+```algo
+title Numbers and the way back
+node a 10,1 "0"
+node b 40,0 "1"
+node c 40,2 "2"
+node d 68,1 "3"
+node e 95,1 "4"
+link a b
+link b c
+link c a
+link b d
+link d e
+step The walk: 0, 1, 2. From 2, a link leads back to 0. So 2 reports: "I can get up to 0". | mark blue a,b,c | label c=low_0
+step 1 goes on to 3, and 3 to 4. From 4, nothing leads back. 4 reports its own number. | mark blue a,b,c,d,e | label e=low_4
+step 3 looks at 4: low 4 is larger than 3. So 3–4 is a bridge. | mark blue a,b,c,d,e | edge red d-e | label d=low_3
+step 1 looks at 3: low 3 is larger than 1. So 1–3 is a bridge, too. | edge red d-e b-d | mark blue a,b,c,d,e
+step 0 looks at 1: low 0 is not larger than 0. No bridge, the ring protects this link. | edge red d-e b-d; green a-b b-c c-a | mark blue a,b,c,d,e | label b=low_0 | note 1-3 and 3-4
+```
+
+```python title="weak_links.py"
+def weak_links(n, links):
+    near = [[] for _ in range(n)]
+    for a, b in links:
+        near[a].append(b)
+        near[b].append(a)
+
+    number = [None] * n
+    low = [0] * n
+    count = 0
+    result = []
+    for root in range(n):
+        if number[root] is not None:
+            continue
+        number[root] = low[root] = count
+        count += 1
+        stack = [(root, -1, iter(near[root]))]
+        while stack:
+            node, parent, ways = stack[-1]
+            other = next(ways, None)
+            if other is None:                             # finished: report to the parent
+                stack.pop()
+                if parent != -1:
+                    low[parent] = min(low[parent], low[node])
+                    if low[node] > number[parent]:
+                        result.append(sorted([parent, node]))
+            elif number[other] is None:                   # go down
+                number[other] = low[other] = count
+                count += 1
+                stack.append((other, node, iter(near[other])))
+            elif other != parent:                         # a way back up
+                low[node] = min(low[node], number[other])
+    return sorted(result)
+
+print(weak_links(5, [[0, 1], [1, 2], [2, 0], [1, 3], [3, 4]]))
+```
+
+```text
+[[1, 3], [3, 4]]
+```
+
+`iter(near[node])` remembers how far this node has got with its neighbours. So the pile can do exactly what recursion does: go on where it was interrupted. With recursion, the program is half as long, but it breaks down at a chain of a thousand nodes.
+
+One walk, O(N + L). With a similar condition you find **nodes** that must not fail ("articulation points").
+
+### Strong groups in one-way streets
+
+> Directed links. Who belongs to the same group, if each can reach the other? (Strongly connected components.)
+
+In an undirected graph, one walk is enough: whoever I reach can reach me. With one-way streets, that is not true. The idea (Kosaraju): **whoever I can reach, and who can reach me, is in my group.** So walk once forward, and once with all arrows turned around.
+
+1. Walk through the graph, and write down each node when it is **finished**.
+2. Turn all arrows around.
+3. Take the nodes in the order "last finished first". From each one that is still free, walk through the turned graph: everything you reach is one strong group.
+
+```python title="strong_groups.py"
+def strong_groups(n, links):
+    after = [[] for _ in range(n)]
+    before = [[] for _ in range(n)]
+    for a, b in links:
+        after[a].append(b)
+        before[b].append(a)
+
+    finished, seen = [], [False] * n
+    for root in range(n):
+        if seen[root]:
+            continue
+        seen[root] = True
+        stack = [(root, iter(after[root]))]
+        while stack:
+            node, ways = stack[-1]
+            other = next(ways, None)
+            if other is None:
+                stack.pop()
+                finished.append(node)
+            elif not seen[other]:
+                seen[other] = True
+                stack.append((other, iter(after[other])))
+
+    groups, taken = [], [False] * n
+    for root in reversed(finished):
+        if taken[root]:
+            continue
+        taken[root] = True
+        group, stack = [], [root]
+        while stack:
+            node = stack.pop()
+            group.append(node)
+            for other in before[node]:
+                if not taken[other]:
+                    taken[other] = True
+                    stack.append(other)
+        groups.append(sorted(group))
+    return sorted(groups)
+
+print(strong_groups(5, [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4]]))
+```
+
+```text
+[[0, 1, 2], [3], [4]]
+```
+
+**Why is this useful?** If you press each strong group into one node, a graph **without circles** remains, a DAG. Then everything from lesson 28 works again. Modules that import each other in a circle form a strong group: this is the piece that must be untangled.
+
+### Every link once
+
+> You have tickets, each from one place to another. Use **all** of them, each once. (On LeetCode: 332, Reconstruct Itinerary. Hard.)
+
+That is the riddle "draw the house without lifting the pen". Leonhard Euler solved it in 1736 for the bridges of Königsberg. A round trip over all links exists if, at each place, as many arrive as leave.
+
+The method (Hierholzer): go on as long as there is a ticket. **Whoever is stuck is the last one in the row.** Write the place down, go one back, and use tickets that are left there. At the end, turn the list around:
+
+```python title="use_all_tickets.py"
+from collections import defaultdict
+
+def use_all_tickets(tickets, start):
+    left = defaultdict(list)
+    for a, b in sorted(tickets, reverse=True):
+        left[a].append(b)                     # the first in the alphabet is at the end
+    stack, row = [start], []
+    while stack:
+        here = stack[-1]
+        if left[here]:
+            stack.append(left[here].pop())
+        else:
+            row.append(stack.pop())           # stuck: written down from the back
+    return row[::-1]
+
+print(use_all_tickets([["A", "C"], ["A", "B"], ["C", "A"]], "A"))
+```
+
+```text
+['A', 'C', 'A', 'B']
+```
+
+Try it by hand: from A, B is first in the alphabet. But from B, there is no way on. A simple "always the first in the alphabet" would fail here. The method writes down B as the last one, goes back to A, and uses the rest **before** it.
+
+### Maximum flow
+
+> Pipes with a maximum number of litres per second. How much can flow from the source to the goal at most?
+
+The method (Ford-Fulkerson, with BFS: Edmonds-Karp):
+
+1. Find a way from the source to the goal on which each pipe still has room.
+2. Send as much along it as the **narrowest** pipe allows.
+3. Repeat until there is no such way.
+
+The brilliant part: when you send 3 litres from a to b, you allow at the same time that 3 litres may flow **back** from b to a. That means: "take back an earlier decision". Without it, a clumsy first way would block the best solution.
+
+```python title="largest_flow.py"
+from collections import deque
+
+def largest_flow(n, pipes, source, goal):
+    room = [dict() for _ in range(n)]
+    for a, b, litres in pipes:
+        room[a][b] = room[a].get(b, 0) + litres
+        room[b].setdefault(a, 0)
+
+    total = 0
+    while True:
+        came_from = {source: None}
+        line = deque([source])
+        while line and goal not in came_from:
+            node = line.popleft()
+            for other, free in room[node].items():
+                if free > 0 and other not in came_from:
+                    came_from[other] = node
+                    line.append(other)
+        if goal not in came_from:
+            return total
+
+        way, node = [], goal
+        while came_from[node] is not None:
+            way.append((came_from[node], node))
+            node = came_from[node]
+        litres = min(room[a][b] for a, b in way)
+        for a, b in way:
+            room[a][b] -= litres
+            room[b][a] += litres              # may be taken back later
+        total += litres
+
+pipes = [[0, 1, 3], [0, 2, 2], [1, 2, 1], [1, 3, 2], [2, 3, 3]]
+print(largest_flow(4, pipes, 0, 3))
+```
+
+```text
+5
+```
+
+**Minimum cut:** at the end, look at all nodes that can still be reached from the source. The full pipes between them and the rest are the **bottleneck**. Their sum is exactly the maximum flow. If you want to send more, you must widen one of these pipes, and no other. This is a famous theorem (max-flow min-cut), and very practical.
+
+**In other clothes:** people and shifts, each person can take one shift. Source → each person (1), person → possible shift (1), shift → goal (1). The maximum flow is the largest number of shifts that can be filled. This is called **matching**.
+
+## Worked example
+
+**Problem: Two teams, and who is to blame?** Same question as at the beginning. But if it does not work, print a ring with an odd number of people, as a proof.
+
+1. **Why a proof?** "Impossible" is hard to believe. "Max, Tom, Rosa: these three all dislike each other" convinces everybody.
+2. **Where is the ring?** When two neighbours have the same colour, both are connected with the start by the ways on which they were found. Both ways and the link between them form a ring.
+3. **What do I need?** `came_from`, as in BFS. Go back from both, until the ways meet.
+
+```python title="blame.py"
+from collections import deque
+
+def blame(dislikes):
+    near = {}
+    for a, b in dislikes:
+        near.setdefault(a, []).append(b)
+        near.setdefault(b, []).append(a)
+    team, came_from = {}, {}
+    for start in near:
+        if start in team:
+            continue
+        team[start], came_from[start] = 0, None
+        line = deque([start])
+        while line:
+            node = line.popleft()
+            for other in near[node]:
+                if other not in team:
+                    team[other], came_from[other] = 1 - team[node], node
+                    line.append(other)
+                elif team[other] == team[node]:
+                    left, right = [node], [other]
+                    while left[-1] != right[-1]:
+                        left.append(came_from[left[-1]])
+                        right.append(came_from[right[-1]])
+                    return left + right[-2::-1]
+    return None
+
+print(blame([("Max", "Rosa"), ("Rosa", "Tom"), ("Tom", "Max"), ("Tom", "Eva")]))
+print(blame([("Max", "Rosa"), ("Rosa", "Tom")]))
+```
+
+```text
+['Rosa', 'Max', 'Tom']
+None
+```
+
+4. **Why do both ways have the same length?** BFS goes by levels, and neighbours are at most one level apart. The same colour means both levels are even, or both odd. So they are on the same level, and both ways can go up in step.
+5. `right[-2::-1]` means: from the last but one backwards. So the common meeting point is not named twice.
+
+A program that explains its "no" is worth much more than one that only says it.
+
+## Demo lab
+
+1. Solve `two_teams` and `weak_links` with the judge.
+2. Check `weak_links` with a slow, simple version: remove each link once and count the groups. Compare both for 300 random small networks.
+3. Draw your own network, at home or at work, as a list of links. Which bridges does it have?
+
+<details>
+<summary>Solution for step 2</summary>
+
+```python title="compare.py"
+from random import Random
+from solutions.weak_links import weak_links
+from solutions.groups import groups
+
+def slow(n, links):
+    before = groups(n, links)
+    return sorted(link for i, link in enumerate(links) if groups(n, links[:i] + links[i + 1:]) > before)
+
+r = Random(7)
+for _ in range(300):
+    n = r.randint(2, 7)
+    links = [list(x) for x in {tuple(sorted(r.sample(range(n), 2))) for _ in range(r.randint(1, 9))}]
+    assert slow(n, links) == weak_links(n, links)
+print("300 networks, same answer")
+```
+
+```text
+300 networks, same answer
+```
+
+Save it next to `judge.py`. "Slow but certainly right" against "quick but complicated" is the best test that exists. For the most difficult algorithms, professionals work in this way, too.
+
+</details>
+
+## Exercises
+
+**Recall**
+
+1. When are two teams impossible?
+2. When is a link to a child a bridge?
+3. What do you get if you press each strong group into one node?
+
+**Apply**
+
+4. **Hard: Strong groups.** `python3 judge.py strong_groups`.
+5. **Hard: All tickets.** `python3 judge.py use_all_tickets`.
+6. **Hard: Largest flow.** `python3 judge.py largest_flow`. Then calculate with it: 3 people, 3 shifts, Ana can do 1 and 2, Ben only 1, Cem only 1. How many shifts can be filled?
+
+**Troubleshoot**
+
+7. `two_teams` checks only from node 0. For which input does it wrongly say True?
+8. In `weak_links`, somebody leaves out `other != parent`. What is then reported?
+9. A flow program without the way back says 1 for a network in which 2 is possible. Draw such a network with four nodes.
+
+**Design**
+
+10. The network team can afford one more cable. Between which nodes should it go, so that as many bridges as possible disappear?
+11. In a large program, 40 modules import each other in circles. How do you find where to begin untangling?
+12. A road network: how many cars per hour can get from the stadium to the motorway, and which road should be widened?
+
+<details>
+<summary>Solutions</summary>
+
+1. If there is a ring with an odd number of nodes.
+2. If nobody below the child can get back to me or further up: `low[child] > number[me]`.
+3. A graph without circles, a DAG.
+4. See [Strong groups](#strong-groups-in-one-way-streets).
+5. See [Every link once](#every-link-once).
+6. Two: Ana takes 2, Ben or Cem takes 1.
+
+   ```python title="shifts.py"
+   from solutions.largest_flow import largest_flow
+
+   # 0 source, 1 Ana, 2 Ben, 3 Cem, 4 to 6 shifts 1 to 3, 7 goal
+   people = [[0, 1, 1], [0, 2, 1], [0, 3, 1]]
+   can = [[1, 4, 1], [1, 5, 1], [2, 4, 1], [3, 4, 1]]
+   shifts = [[4, 7, 1], [5, 7, 1], [6, 7, 1]]
+   print(largest_flow(8, people + can + shifts, 0, 7))
+   ```
+
+   ```text
+   2
+   ```
+
+7. If the ring with three people lies in another group, not connected with node 0.
+8. No bridges at all. Each node believes that it has a second way back up, but it is only the link on which it came.
+9. Source s, nodes a and b, goal t. All pipes 1: s→a, s→b, a→b, a→t, b→t. If the first way is s→a→b→t, then s→b and a→t remain, and there is no way from b to a. With the way back b→a, the second one is s→b→a→t: together 2.
+10. Between the two ends of the longest chain of bridges: a new cable closes a ring over all bridges on the way between them. This is the longest way in a tree (lesson 21), if you press all protected parts into single nodes.
+11. Find the strong groups. Each one with more than one module is a tangle. Begin with the smallest, or with the module on which most circles depend.
+12. Maximum flow, with cars per hour as the litres. The minimum cut names the roads that limit it. Widening any other road brings nothing.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 10 minutes. A program that splits people into two teams says True for the four in the ring, and False for three. For a list with two separate groups, it says True, although there is a ring of three in the second one.
+
+```python title="broken.py"
+def two_teams(n, dislikes):
+    near = [[] for _ in range(n)]
+    for a, b in dislikes:
+        near[a].append(b)
+        near[b].append(a)
+    team = [None] * n
+    team[0] = 0
+    stack = [0]
+    while stack:
+        node = stack.pop()
+        for other in near[node]:
+            if team[other] is None:
+                team[other] = 1 - team[node]
+                stack.append(other)
+            elif team[other] == team[node]:
+                return False
+    return True
+```
+
+Test it with `python3 judge.py two_teams broken/31.py`. Which nodes does the program never look at?
+
+<details>
+<summary>Solution</summary>
+
+All that are not connected with node 0. There must be an outer loop over all nodes, as in `groups` of lesson 26: for each one without a colour, begin a new walk.
+
+In graph problems, ask at once: "Is it promised that everything is connected?" If not, you need the outer loop. In this course, you have now seen this mistake in groups, in circles, and in colours.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? A ring of 5 people, each one dislikes both neighbours. Are two teams enough?
+- Yes
++ No
+
+? What does "bipartite" mean?
++ The nodes can be split into two sides, and links only lead from one side to the other
+- The graph has two groups
+- Each node has two neighbours
+
+? What is a bridge in a graph?
+- The shortest link
++ A link whose failure splits the graph
+- A link with the highest cost
+
+? A ring with 6 nodes. How many bridges does it have? Type the number.
+= 0
+! Each link can fail, the other way round remains.
+
+? A tree with 6 nodes. How many bridges does it have? Type the number.
+= 5
+! In a tree, every link is a bridge.
+
+? One-way links: 0 → 1, 1 → 0, 1 → 2. How many strong groups are there? Type the number.
+= 2
+! 0 and 1 together, and 2 alone.
+
+? What does the method for "every ticket once" do when it is stuck?
+- It gives up
++ It writes the place down and goes one back
+- It begins again
+
+? The narrowest pipe on a way lets 4 litres through. How much can be sent along this way? Type the number.
+= 4
+
+? Why may flow run back along a pipe in the calculation?
+- Because water flows back
++ To take back an earlier decision
+- To make it faster
+
+? What does the minimum cut tell you?
++ Which pipes limit the whole flow
+- Which pipe is the shortest
+- Where the source is
+```
+
+## Common mistakes
+
+- **Only starting from node 0.**
+- **Taking the way on which you came for a second way** (bridges).
+- **Using `low` of a node instead of its `number`** in the comparison with the parent.
+- **Greedy tickets** without going back.
+- **Flow without a way back.**
+
+## In production
+
+- **Single points of failure:** bridges and articulation points, in networks and between services.
+- **Circular imports** and services that call each other in a circle: strong groups.
+- **Assigning:** pods to nodes, drivers to orders, people to shifts: matching and flow, often with costs. For real cases, take a finished solver such as OR-Tools.
+- **Compilers** colour graphs to distribute variables among the registers of the processor. Because it is hard, they use good approximations.
+
+## The same idea in other languages
+
+- **[Go](/programming/go/04-functions/):** recursion is unproblematic up to millions of levels, because the stack grows. So bridges and strong groups become short.
+- **[Rust](/programming/rust/16-collections/):** `petgraph` has `kosaraju_scc`, `is_bipartite_undirected` and more.
+- **Python:** `networkx.bridges`, `strongly_connected_components`, `maximum_flow`. In a real program, use these.
+
+## Oral questions
+
+1. *Can these people be split into two teams?* Strong answer: two colours, forced decisions, odd ring as a proof, several groups. ([Two colours](#two-colours))
+2. *How do you find links that must not fail?* Strong answer: slow way first; numbers, `low`, comparison. ([Bridges](#bridges-links-that-must-not-fail))
+3. *What is a strong group, and what do you need it for?* Strong answer: reach each other; two walks; DAG after pressing together. ([Strong groups](#strong-groups-in-one-way-streets))
+4. *Explain maximum flow and minimum cut.* Strong answer: ways with room, narrowest pipe, way back, bottleneck. ([Maximum flow](#maximum-flow))
+5. *How do you test a complicated algorithm?* Strong answer: slow and simple version, many small random inputs, compare. ([Demo lab](#demo-lab))
+
+## Cheat sheet
+
+| Question | Way | Cost |
+| --- | --- | --- |
+| Two teams | Colour alternately, contradiction = no | O(N + L) |
+| Bridge | DFS, `low[child] > number[me]` | O(N + L) |
+| Strong groups | DFS with order of finishing, then the turned graph backwards | O(N + L) |
+| Every link once | Go on, when stuck write down, turn around | O(L log L) |
+| Maximum flow | BFS for a way with room, narrowest, way back | O(N · L²) |
+| Matching | Flow with capacity 1 | |
+| Bottleneck | What is still reachable from the source, and the full pipes at its border | |
+
+## Primary sources
+
+- [cp-algorithms: bridges](https://cp-algorithms.com/graph/bridge-searching.html), [strongly connected components](https://cp-algorithms.com/graph/strongly-connected-components.html), [maximum flow](https://cp-algorithms.com/graph/edmonds_karp.html)
+- [NetworkX: algorithms](https://networkx.org/documentation/stable/reference/algorithms/index.html)
+- [OR-Tools](https://developers.google.com/optimization)
+
+```next
+You know graphs from the first walk up to the maximum flow. The fourth toolbox is full.
+The guest unpacks a small board and eight queens. "Place them so that none can attack another." Lena places four, and is stuck. She takes the last one off again, moves it by one, goes on. "So you simply try?" asks Mira. "Yes," says Lena. "But I never try the same thing twice."
+/programming/dsa/ | The course overview
+```

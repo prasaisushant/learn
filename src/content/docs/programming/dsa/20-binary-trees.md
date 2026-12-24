@@ -33,7 +33,7 @@ step The node at the top is the root. A tree has exactly one. | mark blue 8 | la
 step 3 and 10 are the children of 8. 8 is their parent. One child is called the left one, the other the right one. | mark green 3,10; blue 8
 step Nodes without children are leaves. Here: 1, 6 and 14. | mark orange 1,6,14
 step 3 with everything below it is itself a tree: a subtree. This is why recursion fits so well. | mark green 3,1,6
-step The height is the number of nodes on the longest way down. Here 3. | mark blue 8,3,6 | edge blue 8>3,3>6 | note height 3
+step The height is the number of nodes on the longest way down. Here 3. | mark blue 8,3,6 | edge blue 8>3 3>6 | note height 3
 ```
 
 - **Binary** means: each node has **at most two** children, `left` and `right`.
