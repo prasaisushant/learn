@@ -175,6 +175,19 @@ def _():
     equal([event for _, _, event in log.read(0)], [{"cents": 100}], "what is read")
 
 
+@check("damage in the middle is not cut off")
+def _():
+    directory = fresh()
+    log = module.Log(directory, partitions=1)
+    for number in range(5):
+        log.append("x", {"cents": 100 + number})
+    file = next(path for path in directory.rglob("*") if path.is_file())
+    content = file.read_bytes().replace(b"101", b"901")
+    file.write_bytes(content)
+    raises(ValueError, module.Log, directory, 1)
+    equal(file.read_bytes(), content, "the file after opening")
+
+
 @check("Reader: every event once, then only new ones")
 def _():
     directory = fresh()

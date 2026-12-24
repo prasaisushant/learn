@@ -45,6 +45,8 @@ def order(guest, item, amount):
         mail.sendmail("shop@example.com", guest, f"Thank you! {total / 100:.2f}")
 ```
 
+(`smtplib` from the standard library talks to a mail server: `SMTP(address)` connects, and `sendmail(from, to, text)` hands over a mail.)
+
 It works. Now answer three questions:
 
 1. **Is the discount right with exactly 10?** To test it, you need a database *and* a mail server.
@@ -329,6 +331,10 @@ sorry, we have no pizza
 
 This place is called the *composition root*. There is only one of it per program. Everywhere else, nobody builds their own helpers.
 
+**This small program still has a gap.** `order` first pays, and then stores. If the power fails between the two lines, the guest has paid, and there is no order. The cure is to write down the order **before** the payment, as "pending". The next page, [When things fail](/programming/python/41-failure/), closes this gap. For now, look only at the structure.
+
+The pattern has several names in books: *ports and adapters*, or *hexagonal architecture*. A port is what we call a socket here.
+
 **Where does the new bank go?** One new file, `cafe/other_bank.py`, and one line in `__main__.py`. That is the plug that Mira meant.
 
 ### Tests that take milliseconds
@@ -380,7 +386,8 @@ def store(request):
 
 
 def make_shop(store, bank):
-    return Shop(store, bank, new_id=map(str, itertools.count(1)).__next__)
+    numbers = itertools.count(1)
+    return Shop(store, bank, new_id=lambda: str(next(numbers)))
 
 
 def test_an_order_is_paid_and_stored(store):
@@ -417,7 +424,7 @@ test_a_refused_order_costs_nothing[sqlite] PASSED          [100%]
 6 passed
 ```
 
-Look at the `params` of the fixture: **the same tests run against the fake and against the real SQLite.** This is a *contract test*. Without it, the fake drifts away from reality one day, and your tests are green while the program is broken.
+Look at the `params` of the fixture. pytest runs each test that uses it **once for every entry** of this list. It hands in the object `request` by itself, and `request.param` is the entry whose turn it is. You see it in the output, in square brackets. So **the same tests run against the fake and against the real SQLite.** This is a *contract test*. Without it, the fake drifts away from reality one day, and your tests are green while the program is broken.
 
 Time and random numbers are also things from outside. That is why `new_id` is handed in. In the test, it counts 1, 2, 3. Do the same with the clock.
 
@@ -441,10 +448,15 @@ def imports(path, package):
     """Return the modules of the package that a file imports."""
     for node in ast.walk(ast.parse(path.read_text())):
         names = []
-        if isinstance(node, ast.Import):
+        if isinstance(node, ast.Import):                      # import cafe.core
             names = [alias.name for alias in node.names]
-        elif isinstance(node, ast.ImportFrom) and node.module:
-            names = [node.module]
+        elif isinstance(node, ast.ImportFrom):
+            start = [package] if node.level else []           # the dot in "from . import core"
+            base = ".".join(start + ([node.module] if node.module else []))
+            if base == package:                               # from cafe import core
+                names = [f"{base}.{alias.name}" for alias in node.names]
+            else:                                             # from cafe.core import Order
+                names = [base]
         yield from (name.split(".")[1] for name in names if name.startswith(package + "."))
 
 
@@ -458,16 +470,23 @@ def test_nobody_imports_in_the_wrong_direction():
     assert wrong == []
 ```
 
+Does the guard really bark? We break the rule on purpose. The `sed` puts one line into `cafe/core.py`, an import in the wrong direction, and at the end, the second `sed` takes it out again:
+
 ```bash
 pytest -q test_layers.py 2>&1 | tail -1 | cut -d' ' -f1-2
-sed -i '1a from cafe.sqlite_store import SqliteStore' cafe/core.py
+sed -i '1a from cafe import sqlite_store' cafe/core.py
 pytest -q test_layers.py 2>&1 | grep '^E  ' | head -1
+sed -i 2d cafe/core.py
+pytest -q test_layers.py 2>&1 | tail -1 | cut -d' ' -f1-2
 ```
 
 ```text
 1 passed
 E       AssertionError: assert ['core must n...sqlite_store'] == []
+1 passed
 ```
+
+(pytest has shortened the long message. It says "core must not import sqlite_store".) A guard of your own must know all the ways of writing something: `import cafe.core`, `from cafe import core`, `from cafe.core import Order`, and the short form with a dot. If you forget one, it sleeps exactly there.
 
 For larger projects, there is the package `import-linter`, which does the same with a configuration file.
 
@@ -581,7 +600,7 @@ class Bank(Protocol):
 
 **4. Now the new bank:** one class, one afternoon. The contract tests run against both, in their test environments.
 
-**5. Change over carefully.** A setting decides which one is used. First the market branch, for one week. If something is wrong: change the setting back, no new version needed.
+**5. Change over carefully.** A setting decides which bank is used for **new** payments. Each order remembers its bank. Otherwise, a refund next week would ask the new bank for a payment that it does not know. First the market branch, for one week. If something is wrong: change the setting back, no new version needed.
 
 **6. Remove the old one,** including the setting. This step is forgotten most often.
 
@@ -598,7 +617,8 @@ Files are in
 2. `service.py`: the class `VoucherShop(store, messenger, new_code, today)`, with `sell(guest, cents)` and `redeem(code, cents)`. Both return the voucher. `new_code` and `today` are functions. An unknown code is a `VoucherError`. The guest is told about a sale with `messenger.tell(guest, text)`, and the text contains the code. If telling fails, the voucher must be stored all the same, and `sell` returns it.
 3. `sqlite_store.py`: `SqliteStore(path)` with `save(voucher)` (new or changed) and `load(code)`, which returns the voucher or `None`.
 4. `core.py` imports nothing from the package, and none of `sqlite3`, `smtplib`, `random`, `secrets`. Nor does it ask for today's date itself. `service.py` imports only `core`.
-5. `python3 check.py ~/python/vouchers`. Expected: `9 of 9 correct`.
+5. `__main__.py`, not checked: the *composition root*. It puts the parts together, so that `python3 -m vouchers sell ana 5000` and `python3 -m vouchers redeem CODE 1200` work.
+6. `python3 check.py ~/python/vouchers`. Expected: `9 of 9 correct`.
 
 `valid_until` and `today` are `datetime.date`.
 
@@ -723,6 +743,40 @@ class SqliteStore:
         return Voucher(*row[:3], date.fromisoformat(row[3])) if row else None
 ```
 
+```python title="vouchers/__main__.py" norun
+"""Put the parts together, and start."""
+
+import secrets
+import sys
+from datetime import date
+
+from vouchers.core import VoucherError
+from vouchers.service import VoucherShop
+from vouchers.sqlite_store import SqliteStore
+
+
+class Printer:
+    def tell(self, guest, text):
+        print(f"to {guest}: {text}")
+
+
+def main():
+    shop = VoucherShop(SqliteStore("vouchers.db"), Printer(), lambda: secrets.token_hex(4), date.today)
+    try:
+        match sys.argv[1:]:
+            case ["sell", guest, cents]:
+                shop.sell(guest, int(cents))
+            case ["redeem", code, cents]:
+                print("left:", shop.redeem(code, int(cents)).cents)
+            case _:
+                sys.exit("usage: vouchers sell GUEST CENTS | redeem CODE CENTS")
+    except VoucherError as error:
+        sys.exit(f"sorry, {error}")
+
+
+main()
+```
+
 An empty `vouchers/__init__.py` makes a package of it.
 
 One weakness remains, and you should see it: two tills that redeem the **same** voucher at the same time both read 50 euros. `load` and `save` would have to lie in one transaction. For this, the store gets a method that does both, for example `change(code, function)`. The rule still stays in the core.
@@ -781,6 +835,8 @@ Time limit: 25 minutes. In the lab directory is `broken/`, the package `loyalty`
 cd broken
 python3 -m unittest -v
 ```
+
+The tests are written with `unittest`, the older tool of the standard library, which you will meet in many programs. Each test is a method whose name begins with `test_`, in a class that inherits from `unittest.TestCase`. Instead of `assert x`, there are methods such as `self.assertTrue(x)`, `self.assertFalse(x)` and `self.assertEqual(a, b)`. pytest can run these files, too.
 
 **What Lena reports:** "The tests write into the real file of the harbour branch! After each run of the tests, Ana has one more stamp. And at the second run, they are red."
 

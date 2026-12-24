@@ -143,7 +143,7 @@ flowchart LR
   P0 & P1 --> G2["group accounts<br/>1 reader"]
 ```
 
-Several rows of numbers side by side, the **partitions**. Within one, everything is in strict order. Between them, there is none. Each **group** has its own bookmarks, one per partition.
+Several rows of numbers side by side, the **partitions**. Together they form one log with a name, such as `orders`. In Kafka, such a log is called a **topic**. Within one, everything is in strict order. Between them, there is none. Each **group** has its own bookmarks, one per partition.
 
 ## In depth
 
@@ -159,6 +159,11 @@ import pathlib
 import zlib
 
 
+def healthy(line):
+    """Return whether a line is complete, and fits its checksum."""
+    return line.endswith(b"\n") and line[:8] == b"%08x" % zlib.crc32(line[9:-1])
+
+
 class Log:
     """An append-only file. One line per event: checksum, space, JSON."""
 
@@ -167,8 +172,12 @@ class Log:
         with open(self.path, "ab") as file:
             fcntl.flock(file, fcntl.LOCK_EX)  # nobody may write while we are looking
             end = 0
-            for _, end, _ in self.read(0):
-                pass
+            for _, following, _ in self.read(0):
+                end = following
+            with open(self.path, "rb") as rest:
+                rest.seek(end)
+                if any(healthy(line) for line in rest):
+                    raise ValueError(f"{self.path} is damaged in the middle, at byte {end}")
             size = os.fstat(file.fileno()).st_size
             if end < size:
                 print("repaired:", size - end, "bytes cut off")
@@ -191,10 +200,9 @@ class Log:
         with open(self.path, "rb") as file:
             file.seek(offset)
             for line in file:
-                body = line[9:-1]
-                if not line.endswith(b"\n") or line[:8] != b"%08x" % zlib.crc32(body):
+                if not healthy(line):
                     return
-                yield offset, offset + len(line), json.loads(body)
+                yield offset, offset + len(line), json.loads(line[9:-1])
                 offset += len(line)
 
 
@@ -225,7 +233,10 @@ fa59a498 {"guest": "ana", "item": "tea"}
 ```
 
 - The **offset** here is the position in the file, in bytes. So one can jump there directly with `seek`, without reading everything before it. Kafka counts the entries instead, and keeps a small table with positions beside it.
-- **`crc32`** calculates a number of 32 bits from the content. If half of the line is missing, it does not fit. The half line at the end is cut off when opening. It was never confirmed to anybody, so nothing is lost.
+- **`b"%08x %s\n" % (...)`** builds the line. There are no f-strings for bytes, so the older way with `%` is used. `%08x` means: a number, written in hexadecimal, with 8 digits, filled up with zeros. `%s` puts in the bytes as they are. So the characters 0 to 7 of a line are the checksum, 8 is the space, and the JSON begins at 9. `line[9:-1]` is the JSON without the line break.
+- **`crc32`** calculates a number of 32 bits from the content. If half of the line is missing, it does not fit.
+- **The repair when opening:** `read` stops at the first line that is not healthy. After the loop, `end` is therefore the end of the last healthy line, and `truncate(end)` cuts off everything behind it. The half line was never confirmed to anybody, so nothing is lost.
+- **But only at the end!** If healthy lines follow *behind* a damaged one, no power failure has done this, but a broken disk or a foreign program. Cutting there would delete confirmed events. So the program looks at the rest first, and stops with an error. Then a person must fetch a copy.
 - **`fsync`** waits until the data is really on the disk, and not only in the memory of the kernel. This is what makes writing slow, and safe:
 
 ```python title="fsync.py"
@@ -246,6 +257,8 @@ fsync True      6,724 events per second
 fsync False   109,242 events per second
 ```
 
+(`{safe!s:<6}` turns the value into text first, as `str(safe)` does. Only then can `<6` fill it up with spaces on the right, since `True` alone counts as a number here.)
+
 Large systems collect hundreds of events, and call `fsync` once for all of them. Or they do not wait for their own disk, but for the confirmation of two other computers.
 
 ### When do I move the bookmark?
@@ -260,35 +273,45 @@ for guest in ("ana", "ben", "carla"):
     log.append({"guest": guest})
 
 
-def run(save_first):
-    """Work through the log. At the second event, the program crashes once."""
-    bookmark, done, crashed = 0, [], False
-    while True:
-        try:
-            for offset, following, event in log.read(bookmark):
-                if save_first:
-                    bookmark = following
-                if not crashed and event["guest"] == "ben" and save_first:
-                    crashed = True
-                    raise RuntimeError
-                done.append(event["guest"])
-                if not crashed and event["guest"] == "ben":
-                    crashed = True
-                    raise RuntimeError
-                bookmark = following
-            return done
-        except RuntimeError:
-            pass
+class Reader:
+    """A reader whose power fails once, between the two steps, at Ben's event."""
+
+    def __init__(self):
+        self.bookmark, self.done, self.power_fails = 0, [], True
+
+    def maybe_crash(self, event):
+        if event["guest"] == "ben" and self.power_fails:
+            self.power_fails = False
+            raise RuntimeError("power failure")
+
+    def bookmark_first(self):
+        for _, following, event in log.read(self.bookmark):
+            self.bookmark = following
+            self.maybe_crash(event)
+            self.done.append(event["guest"])
+
+    def work_first(self):
+        for _, following, event in log.read(self.bookmark):
+            self.done.append(event["guest"])
+            self.maybe_crash(event)
+            self.bookmark = following
 
 
-print("bookmark first:", run(save_first=True))
-print("work first:    ", run(save_first=False))
+for way in (Reader.bookmark_first, Reader.work_first):
+    reader = Reader()
+    try:
+        way(reader)
+    except RuntimeError:
+        way(reader)  # the restart: go on from the bookmark
+    print(f"{way.__name__:<15}", reader.done)
 ```
 
 ```text
-bookmark first: ['ana', 'carla']
-work first:     ['ana', 'ben', 'ben', 'carla']
+bookmark_first  ['ana', 'carla']
+work_first      ['ana', 'ben', 'ben', 'carla']
 ```
+
+The two methods consist of the same three lines, only in another order. The crash is always in the middle.
 
 - **Bookmark first:** Ben is missing. *At most once.*
 - **Work first:** Ben is there twice. *At least once.* This is the normal choice, and the work must stand it.
@@ -470,7 +493,7 @@ print(list(compacted.items()))
 
 ### The state is only a summary
 
-If all events are kept, then every state can be calculated from them: the open orders, the totals, the points of Ana. Such a calculated state is called a **projection**. If it is wrong because the program had a mistake, you repair the program, delete the state, and read from the beginning. For the person with the rainy days, it is one more projection, starting in January.
+If all events are kept, then every state can be calculated from them: the open orders, the totals, the points of Ana. Such a calculated state is called a **projection**. If it is wrong because the program had a mistake, you repair the program, delete the state, and read from the beginning. For the person with the rainy days, it is one more projection. So that it can begin in January, Sam has once written the old orders from the database into the new log, in the right order. This is called *backfilling*.
 
 If you go so far as to store **only** events, and no current state at all, this is called *event sourcing*. Banks have worked like this for 500 years: an account is not a number, but a list of bookings. But it has a price: each question needs a projection, and old events must remain readable forever. So use it where the history itself is valuable, and not everywhere.
 
@@ -527,6 +550,8 @@ patience 2: ('12:01', 3) ('12:02', 1) ('12:02', 'too late: airport') ('12:03', 1
 
 The watermark is `newest - patience`. With 0 minutes, the results come at once, but the airport is missing. With 2, the minute 12:01 is complete, but its result comes later, and at 12:05 it is over: the second one of the airport is too late even now.
 
+**With several partitions,** each one has its own watermark, and the smallest one counts for all. Otherwise, a slow partition would lose its events. This has a side effect that causes much searching: if **no** events come in one partition, for example because the market is closed on Sundays, its watermark stands still. Then no window ever closes, no results come, and the memory fills up. The remedy: leave a partition out of the calculation if it has been silent for some minutes, or let every writer send a small sign of life now and then.
+
 So it is a trade between **quick and complete**. What to do with those that are too late is a question for Mira: ignore, correct the result afterwards, or put them aside.
 
 ### Kafka, seen with these eyes
@@ -557,6 +582,11 @@ while True:
 
 | Setting | You know it as |
 | --- | --- |
+| `bootstrap.servers` | the first address to ask. From there, the library learns about all other servers |
+| `subscribe(["orders"])` | the topics that this reader wants. Its partitions are given to it |
+| `poll(1.0)` | wait for the next event, for at most 1 second. If none has come, it returns `None` |
+| `message.error()` | there is a message about a problem instead of an event, otherwise `None` |
+| `message.value()` | the content, as bytes |
 | `key` | decides on the partition |
 | `acks: all` | only confirmed when all copies in sync have it (instead of `fsync`) |
 | `enable.idempotence` | a repeated sending does not create a second entry |
@@ -565,7 +595,7 @@ while True:
 | `auto.offset.reset: earliest` | without a bookmark, begin at the front |
 | `flush()` | `produce` only collects. Without `flush` at the end, the last events are lost |
 
-**Automatic commit** is the default, and moves the bookmark every 5 seconds, when `poll` is called. If the work is then done by another thread, events can be lost.
+**Automatic commit** is the default, and moves the bookmark every 5 seconds. In this library, a thread in the background does it, and it counts everything as read that `poll` has handed over, even if you are still working on it. If the program crashes at this moment, the event is lost. So switch it off, as above, whenever an event matters. (The library for Java moves the bookmark only inside of `poll`. There, it becomes dangerous when another thread does the work.)
 
 Do you need Kafka? It is a system that wants to be operated. For some hundred events per second, a table in PostgreSQL with a rising number is enough, and each reader remembers how far it has come. (Mind the trap below.) In between, there are Redis Streams, NATS, and the services of the clouds (Kinesis, Pub/Sub, Event Hubs).
 
@@ -574,6 +604,51 @@ The number is given out when a row is **inserted**. But other people see the row
 
 The simplest repair is that the writers queue up: `SELECT pg_advisory_xact_lock(43)` before the `INSERT`, in the same transaction. This is a lock with a number of your choice, and it ends with the transaction. So the order of the numbers is also the order of the commits.
 :::
+
+### Redis Streams: a log that remembers who has what
+
+If you already have a Redis, its *streams* are often enough. They stand between a log and a queue: the events remain, but within a group, each event goes to **one** reader, and Redis remembers that it is still **pending** until this one confirms it. Here, a worker named `w1` takes two events, confirms one, and dies:
+
+```python title="redis_stream.py"
+import redis
+
+db = redis.Redis(decode_responses=True)
+db.delete("orders")
+for guest in ("ana", "ben", "carla"):
+    db.xadd("orders", {"guest": guest})
+db.xgroup_create("orders", "kitchen", id="0")
+
+
+def new_events(worker, count):
+    """Take events that nobody in the group has got yet."""
+    answer = db.xreadgroup("kitchen", worker, {"orders": ">"}, count=count)
+    return answer[0][1] if answer else []
+
+
+(first, _), (second, _) = new_events("w1", 2)
+db.xack("orders", "kitchen", first)
+for number, event in new_events("w2", 10):
+    print("w2 does:      ", event["guest"])
+    db.xack("orders", "kitchen", number)
+
+waiting = db.xpending("orders", "kitchen")
+print("pending:      ", waiting["pending"], [(one["name"], one["pending"]) for one in waiting["consumers"]])
+
+_, taken, _ = db.xautoclaim("orders", "kitchen", "w2", min_idle_time=0)
+print("w2 takes over:", [event["guest"] for _, event in taken])
+```
+
+```text
+w2 does:       carla
+pending:       1 [('w1', 1)]
+w2 takes over: ['ben']
+```
+
+- `xadd` writes at the end, and `xgroup_create(..., id="0")` creates a group with its bookmark at the beginning.
+- `xreadgroup` with the sign `">"` means "only new ones, please". `decode_responses=True` gives texts instead of bytes.
+- `xack` confirms one event. `xpending` shows what was handed out and never confirmed, and by whom it was taken.
+- **Redis never gives Ben's event to somebody else by itself.** It stays with the dead `w1` forever. Another worker must call `xautoclaim` regularly, "give me what has been lying with someone for longer than `min_idle_time` milliseconds". In the example it is 0, and in real life, it is longer than your slowest work, for example 60,000. It is the lease from the [job queue](/programming/python/42-job-queue/#step-3-the-lease), only that you have to look yourself.
+- So here, too: an event can be worked on twice. Do the work so that it stands that, and confirm **afterwards**.
 
 ```fact
 The oldest known log is older than money.
@@ -614,13 +689,13 @@ Files are in
 
 Write `stream.py`, a small Kafka on the disk. Start from `diary.py`:
 
-1. `Log(directory, partitions=4)`: one file per partition in the directory, which is created if necessary. When opening, a damaged end is cut off, and everything before it remains.
+1. `Log(directory, partitions=4)`: one file per partition in the directory, which is created if necessary. When opening, a damaged end is cut off, and everything before it remains. If healthy lines follow behind a damaged one, it raises a `ValueError`, and changes nothing.
 2. `append(key, event)` returns `(partition, offset)`. The same key always lands in the same partition, also after a restart of Python. `event` is anything that JSON can store.
 3. `read(partition, offset=0, limit=None)` yields `(offset, next_offset, event)`, at most `limit` of them. It stops at a damaged line.
 4. `end(partition)` returns the offset at which the next event will stand.
 5. `Reader(log, database, name)`: `database` is a path for SQLite. `catch_up(handle)` works through everything new in all partitions, and returns the number of events. For each event, it calls `handle(db, event)` with the connection, and stores the effects of `handle` and the bookmark in **one** transaction. If `handle` raises an exception, this one event has no effect, the bookmark stays in front of it, and the exception goes through.
 6. `reader.lag()` returns how many bytes it is behind, summed over all partitions. `reader.rewind()` sets all of its bookmarks to 0. Readers with different names do not influence each other.
-7. `python3 check.py ~/python/stream.py`. At the end, it kills a reader again and again in the middle of its work, and compares the totals. Expected: `9 of 9 correct`.
+7. `python3 check.py ~/python/stream.py`. At the end, it kills a reader again and again in the middle of its work, and compares the totals. Expected: `10 of 10 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -636,6 +711,11 @@ import sqlite3
 import zlib
 
 
+def healthy(line):
+    """Return whether a line is complete, and fits its checksum."""
+    return line.endswith(b"\n") and line[:8] == b"%08x" % zlib.crc32(line[9:-1])
+
+
 class Log:
     """One file per partition. One line per event: checksum, space, JSON."""
 
@@ -648,8 +728,12 @@ class Log:
             with open(path, "ab") as file:
                 fcntl.flock(file, fcntl.LOCK_EX)
                 end = 0
-                for _, end, _ in self.read(number):
-                    pass
+                for _, following, _ in self.read(number):
+                    end = following
+                with open(path, "rb") as rest:
+                    rest.seek(end)
+                    if any(healthy(line) for line in rest):
+                        raise ValueError(f"{path} is damaged in the middle, at byte {end}")
                 if end < os.fstat(file.fileno()).st_size:
                     file.truncate(end)
 
@@ -669,11 +753,9 @@ class Log:
         with open(self.paths[partition], "rb") as file:
             file.seek(offset)
             for line in file:
-                body = line[9:-1]
-                complete = line.endswith(b"\n") and line[:8] == b"%08x" % zlib.crc32(body)
-                if not complete or count == limit:
+                if not healthy(line) or count == limit:
                     return
-                yield offset, offset + len(line), json.loads(body)
+                yield offset, offset + len(line), json.loads(line[9:-1])
                 offset += len(line)
                 count += 1
 

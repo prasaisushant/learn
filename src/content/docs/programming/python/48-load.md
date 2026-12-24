@@ -364,14 +364,42 @@ if __name__ == "__main__":
 
 - **`Future`** is a box for a result that comes later, as you know it from [thread pools](/programming/python/28-threads/). The first one creates it, and all others wait with `.result()`. This is called *single flight*.
 - **`load(key)` is called without the lock.** Otherwise, the whole cache would stand still for as long as one entry is loading.
-- **An error is passed on to all that are waiting, but not stored.** The next one tries again.
+- **An error is passed on to all that are waiting, but not stored.** The next one tries again. This is one of the rare places where `except BaseException` is right. If the first one is stopped by Ctrl + C, for example, the others would otherwise wait for a result that never comes. The `raise` at the end passes the error on as usual.
 
 Four more things that belong to a cache in practice:
 
 1. **Scatter the expiry date:** `seconds * random.uniform(0.9, 1.1)`. Otherwise, everything that was loaded together at the start runs out together.
-2. **A limit for the size.** Without one, it is a [memory leak](/programming/python/32-memory/) with a good reputation.
+2. **A limit for the size.** Without one, it is a [memory leak](/programming/python/32-memory/) with a good reputation. See below.
 3. **Remember "does not exist" too,** for a short time. Otherwise, somebody who asks for made-up numbers always gets through to the database.
 4. **Rather old than nothing:** if the database does not answer, a menu from ten minutes ago is better than an error page (*stale if error*).
+
+**Who has to go when the cache is full?** Usually the entry that has not been used for the longest time (*least recently used*, LRU). `OrderedDict` from `collections` is a dictionary that can also change its order:
+
+```python title="lru.py"
+from collections import OrderedDict
+
+cache = OrderedDict()
+
+
+def use(key, max_size=3):
+    cache[key] = f"menu for {key}"
+    cache.move_to_end(key)           # the newest stands at the end
+    if len(cache) > max_size:
+        gone, _ = cache.popitem(last=False)  # from the front: the one unused for longest
+        print("thrown away:", gone)
+
+
+for branch in ("station", "harbour", "market", "station", "airport"):
+    use(branch)
+print(list(cache))
+```
+
+```text
+thrown away: harbour
+['market', 'station', 'airport']
+```
+
+The station was loaded first, but used again in the meantime. So the harbour had to go. `popitem()` without `last=False` would take the last one.
 
 And before you build one: *how old may the answer be?* If nobody can answer this, it is not yet time for a cache.
 
@@ -411,7 +439,55 @@ at  1.0 s: 5 of 6 allowed, then wait 0.2 s
 at 60.0 s: 10 of 12 allowed, then wait 0.2 s
 ```
 
-No thread fills the bucket. It calculates at each request how many coins would have fallen in since then. So one million buckets cost nothing except memory. The rest of the waiting time belongs in the answer: status `429`, header `Retry-After`.
+No thread fills the bucket. It calculates at each request how many coins would have fallen in since then. So one million buckets cost nothing except memory. The rest of the waiting time belongs in the answer: status `429`, header `Retry-After`. Round it up to whole seconds with `math.ceil`, since the header knows no fractions. A `0` would mean "come back at once".
+
+There is an even simpler method: count per minute, and begin at 0 with each new minute (*fixed window*). It has a weak spot: whoever sends 100 requests at 12:00:59 and 100 more at 12:01:00 gets twice the limit through within two seconds.
+
+**Several servers, one limit.** If each of five copies has its own bucket, the customer gets five times as much. For an exact limit, the counter must be in a common place, and "add one, and look" must be **one** step. Redis has `INCR` for this: it raises a number by 1, and returns the new one. Two servers never get the same number.
+
+```python title="shared_limit.py"
+import logging
+
+import redis
+
+COUNT = """
+local count = redis.call('INCR', KEYS[1])
+if count == 1 then
+    redis.call('PEXPIRE', KEYS[1], ARGV[1])
+end
+return {count, redis.call('PTTL', KEYS[1])}
+"""
+
+
+def allowed(db, customer, limit, milliseconds=60_000):
+    """Return (allowed, seconds until the window ends)."""
+    try:
+        count, rest = db.eval(COUNT, 1, f"limit:{customer}", milliseconds)
+    except (redis.ConnectionError, redis.TimeoutError) as error:
+        logging.warning("no limit at the moment: %s", type(error).__name__)
+        return True, 0
+    return count <= limit, 0 if count <= limit else rest / 1000
+
+
+db = redis.Redis(socket_timeout=0.1)
+db.delete("limit:ana")
+answers = [allowed(db, "ana", limit=3) for _ in range(5)]
+print("allowed:", [good for good, _ in answers])
+print("come back in about", round(answers[-1][1]), "seconds")
+
+broken = redis.Redis(port=1, socket_timeout=0.1)
+print("without Redis:", allowed(broken, "ana", limit=3))
+```
+
+```text
+allowed: [True, True, True, False, False]
+come back in about 60 seconds
+WARNING:root:no limit at the moment: ConnectionError
+without Redis: (True, 0)
+```
+
+- The first request of a window creates the counter, and gives it an end with `PEXPIRE` (in milliseconds). `PTTL` says how much of it is left. All of it is in one small script, which Redis runs as **one** step, as with the [lock](/programming/python/44-several-machines/). Otherwise, a crash between `INCR` and `PEXPIRE` would leave a counter that never ends, and Ana would be locked out forever.
+- **If Redis is gone,** everybody is let in here, and a warning is written. For a limit that is to be fair, this is right. For a limit that protects against guessing passwords, you would rather refuse.
 
 ### Turn away in time
 
@@ -438,7 +514,8 @@ def simulate(max_waiting, per_second=600, seconds=30, workers=4, work=0.010, pat
         begin = max(now, heapq.heappop(free))
         heapq.heappush(free, begin + work)
         heapq.heappush(begins, begin)
-        happy += begin + work - now <= patience
+        if begin + work - now <= patience:
+            happy += 1
     return happy / seconds, refused / seconds
 
 
@@ -514,11 +591,11 @@ Little's law sounds obvious: at the same time = rate × duration. John Little pr
 
 **Problem:** one week before the festival. The test in steps shows: at 70 requests per second, p99 jumps from 80 ms to 3 seconds. 34 are needed. "Fits twice," says Sam. Does it?
 
-**1. Which test?** Look at the script: 50 users, closed. So repeat it, open. Now the bend is already at 45.
+**1. Which test?** Look at the script: 50 users, closed. So repeat it, open. Now the bend is already at 60.
 
 **2. Which data?** The test always orders "tea" at the station. With random products and branches: 38. The cache had flattered it.
 
-**3. Where is it narrow?** CPU at 30 %, database at 15 %. In the [trace](/programming/python/47-observing/): 25 ms waiting for `UPDATE counters SET orders = orders + 1`. One row that *every* order changes, and so they all queue up behind each other. 1 / 0.025 = 40 per second. This is precisely the limit.
+**3. Where is it narrow?** CPU at 30 %, database at 15 %. In the [trace](/programming/python/47-observing/), nearly all the time is spent waiting for `UPDATE counters SET orders = orders + 1`. One row that *every* order changes. It stays locked from the `UPDATE` until the end of the transaction, and everybody else queues up behind it. With random products, the transaction still has to fetch the price after the `UPDATE`, so the row is locked for 25 ms. 1 / 0.025 = 40 per second. This is precisely the limit. With "tea", the price came from the cache, and the row was free again after 14 ms. Therefore the bend was at 60 to 70.
 
 **4. More servers?** No, they would only wait in front of the same row. The counter can be calculated: `SELECT count(*)`, once a minute, from a cache. One line less, and the bend is at 190.
 
@@ -533,9 +610,9 @@ Files are in
 
 Write `limits.py`:
 
-1. `Bucket(rate, burst, clock)` with `take()` as above, and `Limiter(rate, burst, clock, max_keys)` with `take(key)`: one bucket per key. If there are more than `max_keys`, the one that was used longest ago is thrown away.
+1. `Bucket(rate, burst, clock)` with `take()` as above, and `Limiter(rate, burst, clock, max_keys)` with `take(key)`: one bucket per key. If there are more than `max_keys`, the one that was used longest ago is thrown away. (`OrderedDict`, see "Caches".)
 2. `Cache(seconds, max_size, clock, stale=0)` with `get(key, load)`: expiry date, single flight, at most `max_size` entries (the one that was used longest ago goes first). If `load` fails, and the old value expired at most `stale` seconds ago, this one is returned.
-3. `async run_load(call, rate, seconds)`: an **open** load generator. Request `n` is started at `n / rate`, and is measured from this moment on. Returns a `Report` with `count`, `errors`, and `quantile(q)` of the successful ones.
+3. `async run_load(call, rate, seconds)`: an **open** load generator. Request `n` is started at `n / rate`, and is measured from this moment on. Returns a `Report(times, errors)`: the list of the seconds of all successful ones, and the number of errors. It has `count` (both together), `errors`, and `quantile(q)` of the successful ones, which is `None` if there are none.
 4. `Gate(limit)` as `async with gate:`. If all places are taken, it raises `Overloaded` **at once**, without waiting.
 5. `servers(peak, per_server, load=0.65, may_fail=1)`.
 6. `python3 check.py ~/python/limits.py`. Expected: `9 of 9 correct`.
@@ -791,7 +868,10 @@ async def get(name):
     return await cache[name][0]
 ```
 
-For production, one more thing is missing: if the task fails, it must be taken out of the cache.
+For production, two more things are missing:
+
+- If the task fails, it must be taken out of the cache. Otherwise, everybody gets the old error for 60 seconds.
+- **One guest who gives up must not take the question away from all the others.** Whoever waits directly for a task, and is cancelled, for example by a time limit, cancels the task as well. Then all others who are waiting for it get a `CancelledError`, too. [`asyncio.shield`](/programming/python/30-asyncio/) protects it: `return await asyncio.shield(cache[name][0])`. Now only the waiting is cancelled, and the task goes on.
 
 </details>
 

@@ -314,6 +314,8 @@ None
 | 16 characters | ID of the span that is calling |
 | `01` | Flags. The last bit means: this trace is recorded (*sampled*) |
 
+In `extract`, `int(match[3], 16)` reads the flags as a hexadecimal number, and `& 1` keeps only its last bit: `& ` compares two numbers bit by bit, and gives a 1 where both have one. IDs that consist only of zeros mean "invalid" in the standard, and are therefore refused.
+
 A broken header must **never** make a request fail. It comes from outside, so it is checked like any other input. If it is wrong, a new trace begins.
 
 **Through a queue** it goes the same way: the header is stored as a field in the job. It often makes sense there to keep the two apart: the time in the queue is its own span, from the time of storing until the time of fetching.
@@ -357,6 +359,16 @@ ask bank   0.2 s
 network    0.4 s
 ```
 
+Look at it on a line of time. One box is 0.1 seconds:
+
+```text
+              0.0       0.5       1.0
+order         |==||==========||=====|     0.1 + 0.3 without a child = 0.4
+  ask stock       ========                0.1 to 0.5
+  ask bank        ============            0.1 to 0.7
+    network         ========              0.2 to 0.6
+```
+
 "ask stock" and "ask bank" ran at the same time. Whoever simply adds up the children gets 1.0 s and a self time of 0. So overlapping times may only be counted once: that is what `reached` is for.
 
 And the order itself spent 0.4 s without anyone having a span. **Gaps are the best finds:** waiting for a lock, a [garbage collection](/programming/python/32-memory/), a forgotten `sleep`. If you see a gap, put a span in it.
@@ -372,7 +384,7 @@ Patterns that you will recognise at a glance:
 
 ### The real thing: OpenTelemetry
 
-Nobody writes their own tracer for production. The standard is called **OpenTelemetry**. The words are the same as above:
+Nobody writes their own tracer for production. The standard is called **OpenTelemetry**. The words are the same as above. For this and the next example, install two packages into your [environment](/programming/python/17-environments/): `pip install opentelemetry-sdk prometheus-client`.
 
 ```python title="otel.py"
 from opentelemetry import trace
@@ -412,9 +424,26 @@ parent of the second one is the first one: True
 
 - The **exporter** sends the spans somewhere. Here into memory, for testing. In production: `OTLPSpanExporter` to a collector, and from there to Jaeger, Tempo or a cloud service.
 - The **processor** decides when. `SimpleSpanProcessor` sends each one at once, and waits for it. In production, take the `BatchSpanProcessor`: it collects, and sends in the background.
+- **A worker that does ten jobs in one go** has a question: a span can have only one parent, but the ten jobs come from ten traces. For this, there are **links**: the span of the worker notes the ten others, without being their child. Or it simply makes one span per job.
 - For FastAPI, `httpx`, `psycopg` and many more, there are ready-made packages (`opentelemetry-instrumentation-...`) that create the spans for you. You only write those that belong to your subject.
 
 **How many?** Storing every trace of a large system is expensive. *Head sampling* decides at the beginning (for example 1 %), and the flag in the header tells everybody. It is cheap, but misses the one in a thousand that was slow. *Tail sampling* decides at the end, in the collector: keep all with errors, all slow ones, and 1 % of the rest.
+
+### Metrics: how the numbers travel
+
+With metrics, your program does not send anything. It only counts, and shows the current state on a page, usually `/metrics`. **Prometheus**, a database for such numbers, comes by every 15 seconds or so, reads the page, and stores the values together with the time. This is called *scraping*. **Grafana** draws the curves from it, and Prometheus itself checks the rules for alarms.
+
+```scene
+title From the counter to the alarm
+s server 0,0.7 "web service" "counts, shows /metrics"
+p db 50,0.7 "Prometheus" "asks every 15 s"
+g chart 100,0 "Grafana" "draws curves"
+a bell 100,1.4 "Alertmanager" "wakes people"
+step The service counts in memory. Each order costs less than a microsecond. | | hi s
+step Prometheus fetches the page, and writes down: 12:00:15, 4711 orders. | p>s "GET /metrics" blue; s>p "4711" green | hi p
+step Somebody opens the dashboard. Grafana asks Prometheus, and never the service. | g>p "rate?" blue; p>g "38 per minute" green | hi g
+step A rule is broken for five minutes. Prometheus reports it, and the Alertmanager finds the right person. | p>a "errors above 2 %" red | hi a
+```
 
 ### Metrics: three kinds
 
@@ -448,15 +477,56 @@ cafe_request_seconds_count 4.0
 cafe_request_seconds_sum 11.4
 ```
 
+- **`["branch"]`** is the list of *labels*, and `.labels(branch="station")` chooses one of the counters behind the name. Each branch has its own.
+- **`buckets`** are the upper bounds of the boxes in the histogram.
+- **`generate_latest`** makes the text of the page `/metrics`. In a real service, `start_http_server(8000)` or a [route](/programming/python/36-web-services/) shows it. We leave out the lines with explanations (`#`), and the times at which the counters were created.
+- **`registry`** is the list of all metrics that belong on the page. Without this argument, each metric registers in one common list for the whole process. That is convenient, and has a trap: whoever creates the same metric twice, for example inside a function or in two tests, gets `ValueError: Duplicated timeseries in CollectorRegistry`. So create metrics **once**, at the top of a module, or give each test its own registry.
+
 | Kind | Can | Ask it |
 | --- | --- | --- |
-| **Counter** | Only rise | *How quickly* does it rise? `rate(...)` |
-| **Gauge** | Rise and fall | *How high* is it right now? |
+| **Counter** | Only rise. `inc()`, `inc(5)`. A negative number is a `ValueError` | *How quickly* does it rise? `rate(...)` |
+| **Gauge** | Rise and fall. `set(7)`, `inc()`, `dec()` | *How high* is it right now? |
 | **Histogram** | Counts in boxes | *How many were below 0.5 s?* |
 
 Read the histogram: `le` means *less or equal*. Two requests took at most 0.1 s, three at most 0.5 s, still three at most 2 s, and four in total (`+Inf`). So each box contains the ones before it. `_sum` and `_count` give the average.
 
 A counter goes back to 0 when the program restarts. `rate` in Prometheus notices this. So store the raw counter, and never your own "orders per minute".
+
+**Several worker processes behind one port** are a trap. Each process counts for itself, and at each visit, Prometheus reaches a different one: 4711, then 1203, then 4715. Each fall looks like a restart, and `rate` gives nonsense. There are two ways out: one process per container, so that Prometheus visits each of them separately. Or the *multiprocess mode* of the library, in which all processes write their numbers into a common directory, and whoever is asked adds them up:
+
+```python title="several_processes.py"
+import os
+import tempfile
+
+os.environ["PROMETHEUS_MULTIPROC_DIR"] = tempfile.mkdtemp()  # before the import, and empty at each start
+
+import multiprocessing
+
+from prometheus_client import CollectorRegistry, Counter, generate_latest
+from prometheus_client.multiprocess import MultiProcessCollector
+
+ORDERS = Counter("cafe_orders", "Orders since the start")
+
+
+def worker(number):
+    ORDERS.inc(number)
+
+
+if __name__ == "__main__":
+    context = multiprocessing.get_context("fork")
+    workers = [context.Process(target=worker, args=(number,)) for number in (10, 20, 30)]
+    for one in workers:
+        one.start()
+    for one in workers:
+        one.join()
+    registry = CollectorRegistry()
+    MultiProcessCollector(registry)
+    print(generate_latest(registry).decode().splitlines()[-1])
+```
+
+```text
+cafe_orders_total 60.0
+```
 
 ### Percentiles, and how to get them wrong
 
@@ -527,7 +597,7 @@ In the story, everybody had measured U: the database was bored. Nobody had measu
 
 ### From a promise to an alarm
 
-Mira promises: 99.9 % of all orders succeed, measured over 30 days. This is an *SLO*, a target. The rest, 0.1 %, is the **error budget**: so much may go wrong. The question for an alarm is not "are there errors?" (there always are), but "**how quickly** are we using up the budget?"
+Mira promises: 99.9 % of all orders succeed, measured over 30 days. The share that you really measure, for example 99.94 %, is called the **SLI** (*service level indicator*). The target for it, 99.9 %, is the **SLO** (*service level objective*). The rest, 0.1 %, is the **error budget**: so much may go wrong. The question for an alarm is not "are there errors?" (there always are), but "**how quickly** are we using up the budget?"
 
 ```python title="burn.py"
 def burn_rate(errors, total, target=0.999):
@@ -551,6 +621,22 @@ for errors, total in [(1, 1000), (5, 1000), (144, 10_000), (1000, 1000)]:
 - **About 1 to 3**, over days: a ticket for tomorrow.
 
 So that it neither fires at each hiccup nor goes on for an hour after the end, two windows are combined: "over 14.4 in the last hour **and** in the last 5 minutes". This way, there are few alarms, and each one means: guests are noticing it right now.
+
+**What an alarm must say.** It wakes a person at three in the morning who was dreaming of something else:
+
+```text title="An alarm that helps (made up)"
+Orders fail at the harbour branch: 2.1 % in the last hour (normal: 0.05 %)
+Since:      02:41
+Affected:   guests who pay by card, about 40 so far
+Dashboard:  https://grafana.example/d/orders?var-branch=harbour
+First steps: https://wiki.example/runbooks/orders-fail
+```
+
+What, how badly, since when, who is affected, where to look, and what to do first. The page with the first steps is called a **runbook**.
+
+**When everything is ringing at once,** the database is down, and 60 services report errors. The *Alertmanager* of Prometheus has two remedies. **Grouping:** all alarms of one service or place come as one message. **Inhibition:** as long as "the database is down" is ringing, "orders fail" stays silent, since it is only a consequence.
+
+**And who watches the watchman?** If Prometheus itself is dead, it is wonderfully quiet. So let one alarm ring **always**, and have it sent to a service somewhere else. That one calls you as soon as it *stops* hearing the alarm. You know the idea as the [dead man's switch](/programming/python/21-logging/).
 
 ```fact
 The large systems of today all go back to one paper.
@@ -589,7 +675,7 @@ Write `observe.py` with the standard library:
 2. `tracer.inject()` returns the header for the current span, or `None`. `extract(header)` returns something that one can give to `span` as `parent`, or `None` for everything that is broken.
 3. `tracer.submit(pool, function, *arguments)`: like `pool.submit`, but the context goes along.
 4. `self_times(spans)`: a dictionary from the span ID to the seconds without children. Children that overlap count once, and children that outlive their parent only count up to its end.
-5. `Histogram(bounds)` with `observe(value)`, `merge(other)` (a new histogram; different bounds raise `ValueError`), and `quantile(q)` as above. An empty one returns `None`. It must be [safe for threads](/programming/python/28-threads/).
+5. `Histogram(bounds)` with `observe(value)`, `merge(other)` (a new histogram; different bounds raise `ValueError`; the bounds may come in any order), and `quantile(q)` as above. An empty one returns `None`. It must be [safe for threads](/programming/python/28-threads/).
 6. `should_wake(windows, target)`: `windows` is a list of `(errors, total, limit)`. True only if the burn rate is at least `limit` in **all** of them.
 7. `python3 check.py ~/python/observe.py`. Expected: `9 of 9 correct`. The last check sends an order through a real HTTP service and a queue, and wants **one** tree at the end.
 
@@ -722,8 +808,10 @@ class Histogram:
 
 
 def should_wake(windows, target):
-    return all(total and errors / total / (1 - target) >= limit for errors, total, limit in windows)
+    return all(total and round(errors / total / (1 - target), 6) >= limit for errors, total, limit in windows)
 ```
+
+Why `round`? In floating point numbers, 144 errors in 10,000 with a target of 0.999 give 14.399999999999986, and not 14.4. Exactly at the limit, nobody would be woken up.
 
 `bisect_left` finds the box in a few steps, also with 100 boxes. The value on the bound itself belongs to the box **up to** this bound (`le`), therefore `left`.
 
@@ -948,7 +1036,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **If the collector is gone, nothing may happen to the guest.** Send in the background, with a full buffer: throw away, and count how many.
-- **Before exiting, `provider.shutdown()`,** otherwise the last spans are missing: exactly those from before the crash.
+- **End cleanly.** The `BatchSpanProcessor` still has spans in its hands when the program stops. At a normal end, OpenTelemetry sends them by itself. But at `SIGTERM`, with which Kubernetes stops each container, Python ends at once, without cleaning up. So [handle the signal](/programming/python/38-containers/) and exit normally, or call `provider.shutdown()`. After a `SIGKILL`, the last spans are gone, and nobody can change that.
 - **Name the service everywhere the same** (`service.name`), with a version. "Slower since version 214" is half of the solution.
 - **A dashboard answers one question.** At the top, RED for the guest. Below, for each part, U and S. Everything else on other pages.
 

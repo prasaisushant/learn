@@ -222,6 +222,24 @@ def _():
     equal((second, state(breaker)), ("open", "ok"), "second call during the test call, and afterwards")
 
 
+@check("Breaker: a late answer changes nothing")
+def _():
+    breaker = tools.Breaker(1, 30, Clock())
+    inside, go = threading.Event(), threading.Event()
+
+    def slow():
+        inside.set()
+        go.wait(5)
+
+    early = threading.Thread(target=breaker.call, args=(slow,))
+    early.start()
+    inside.wait(5)
+    state(breaker, bad)
+    go.set()
+    early.join()
+    equal(state(breaker), "open", "after a success that began before the breaker opened")
+
+
 @check("Bulkhead")
 def _():
     bulkhead = tools.Bulkhead(2)

@@ -140,8 +140,10 @@ if __name__ == "__main__":
         ids, finished = [], 0
         while finished < 4:
             id = done.get()
-            finished += id is None
-            ids += [] if id is None else [id]
+            if id is None:
+                finished += 1
+            else:
+                ids.append(id)
         print(f"{function.__name__:<14}{len(ids)} mails for 200 jobs, {len(set(ids))} different")
 ```
 
@@ -149,6 +151,12 @@ if __name__ == "__main__":
 take_careless 684 mails for 200 jobs, 200 different
 take          200 mails for 200 jobs, 200 different
 ```
+
+Three small things in the code:
+
+- `return row and row[0]`: if `row` is `None`, the result is `None`, otherwise it is `row[0]`. `and` gives back the first value that counts as false, or else the last one.
+- Each worker puts the numbers of its jobs into the common queue `done`, and at its end a `None`. When four `None`s have come, all are finished.
+- `len(ids)` counts every mail, `len(set(ids))` each job only once.
 
 Between "is it still free?" and "I will take it", others look, too. That is a [race](/programming/python/28-threads/), only across processes. `take` does both in **one** command. The database lets only one writer in at a time, so nobody comes in between. `RETURNING` gives back the changed row.
 
@@ -261,6 +269,8 @@ class Jobs:
                 (id, attempt)).rowcount == 1
 ```
 
+(`lastrowid` in `add` is the number that the database has given to the new row.)
+
 New are two columns, `attempt` and `until`, and the second half of the `WHERE`: a job that is running, but whose time has expired, counts as free.
 
 Now the hard test. A worker takes a job, and is killed with `SIGKILL` in the middle of it, without any chance to clean up:
@@ -299,7 +309,7 @@ worker 2: finished: True
 
 137 means killed, as in [Containers](/programming/python/38-containers/). The job was not lost.
 
-**How long should a lease be?** Too short, and a slow job is given out twice. Too long, and after a crash, everything waits for it. The usual way out: a short one, for example 30 seconds, and the worker **extends** it as long as it lives. This is called a *heartbeat*. You will build it in the lab.
+**How long should a lease be?** Too short, and a slow job is given out twice. Too long, and after a crash, everything waits for it. The usual way out: a short one, for example 30 seconds, and the worker **extends** it as long as it lives. This is called a *heartbeat*. You will build `extend` in the lab, and the heartbeat itself in exercise 4.
 
 ### Step 4: the dead man who comes back
 
@@ -330,7 +340,7 @@ print("12:02 worker 2 is ready, finish:", jobs.finish(second[0], second[1]))
 
 The `False` is the point. `finish` asks not only for the job, but also for the **attempt**. Worker 1 has the slip with the number 1, but the valid one is number 2 by now. Such a number, which rises with each handing out, is called a **fencing token**: whoever comes with an old one stays outside of the fence.
 
-Without this check, worker 1 would mark the job as done, although worker 2 is still in the middle of it. If worker 2 then fails, the job would be lost.
+Without this check, worker 1 could change a job that no longer belongs to it. It would be marked as done, although worker 2 is still in the middle of it. Worse, if worker 1 reports a **failure**: then the job is `waiting` again, and a third worker takes it, or it even ends as `dead`, although worker 2 is just finishing it properly. The state would no longer say what is really happening.
 
 ### Step 5: jobs that never work
 
@@ -442,7 +452,7 @@ jobs 1
 
 Ben's order does not exist, and neither does his mail. This is right: he has seen an error, and orders again.
 
-And if the queue is somewhere else, for example in Redis or in the cloud? Then you still write the job into a table **first**, the *outbox*, in the same transaction. A small second program carries it from there to the real queue. It may do so twice, since at-least-once applies anyway.
+And if the queue is somewhere else, for example in the cloud, or in **Redis**, a server that keeps keys and values in memory? Then you still write the job into a table **first**, the *outbox*, in the same transaction. A small second program carries it from there to the real queue. It may do so twice, since at-least-once applies anyway.
 
 This is the strongest argument for starting with a queue in your own database: **no second system, and no gap in between.**
 
@@ -503,6 +513,11 @@ no new jobs, bye
 
 `SIGTERM` came during a mail. The worker finished it, took no new one, and left. The rest is waiting for the next version. Sam's delivery at 21:15 would have gone unnoticed.
 
+**Two things are still missing here,** since `queue3.py` cannot do them yet:
+
+- After an error, this worker only prints a line. The job comes back when its lease is over, again and again, without a growing pause, and never becomes `dead`. That is exactly what step 5 forbids. The method `fail` for this comes in the lab.
+- `finish` may return `False`. That belongs into the log as a warning.
+
 **If there is nothing to do,** the worker asks every 0.2 seconds. That is called *polling*. It is simple and robust. With PostgreSQL, `LISTEN` and `NOTIFY` can wake it up at once. But keep the polling as a safety net, since a wake-up call can get lost.
 
 ### With PostgreSQL: several takers at once
@@ -519,6 +534,14 @@ RETURNING id, attempt, kind, data;
 ```
 
 `FOR UPDATE` locks the chosen row, and **`SKIP LOCKED`** says: "if somebody is already holding it, do not wait, take the next one". So ten workers take ten different jobs at the same time. Nearly all queues on PostgreSQL are built on these two words.
+
+After some months, such a table has millions of `done` jobs and ten open ones. An index that contains **only the open ones** stays tiny. It is called a *partial index*:
+
+```sql
+CREATE INDEX CONCURRENTLY open_jobs ON jobs (id) WHERE state IN ('waiting', 'running');
+```
+
+PostgreSQL only uses it if the query excludes the finished ones as clearly as the index does, so repeat the condition: `WHERE state IN ('waiting', 'running') AND ...`. And one property of PostgreSQL hits queues especially hard: each `UPDATE` writes a new version of the row, and the old one stays behind as a *dead row*, until the cleaner `VACUUM` comes. A job is changed at least twice. So check with `SELECT n_live_tup, n_dead_tup, last_autovacuum FROM pg_stat_user_tables WHERE relname = 'jobs'` whether the cleaner keeps up. A transaction that stays open for hours keeps it from doing so.
 
 ### What you must watch
 
@@ -542,6 +565,17 @@ And clean up: delete what has been `done` for some days. Otherwise, the table gr
 | Procrastinate | PostgreSQL | No second system, transaction with your data |
 | SQS, Cloud Tasks, Service Bus | the cloud | Nobody has to operate it |
 
+Behind the names, there are only a few kinds of systems, and each has its own answer to "what if a worker dies?":
+
+| | A worker dies in the middle | What is good | What is missing |
+| --- | --- | --- | --- |
+| **Your database** | The lease runs out | One transaction with the order | Very many jobs per second |
+| **Redis**, a server that keeps everything in memory | With the simple `BLPOP` (take and delete), the job is **gone** | Very fast, simple | After a power failure, the last second may be missing, or everything, depending on the setting |
+| **RabbitMQ**, a server only for queues, and SQS | Without a confirmation, the job is handed out again | Confirming, trying again and dead letters are built in | One more system, no common transaction |
+| **Kafka**, a log | The bookmark stays where it was | Many readers, reading again from the beginning | Confirming, a pause or a priority for a **single** job |
+
+With Redis, there is a safer way than `BLPOP`: `BLMOVE` moves the job into a second list, in one step, and it is only deleted from there when it is finished. Somebody then has to look regularly for what has been lying there for too long. That is the lease again, only by hand. Kafka's way is the topic of the next page.
+
 You know the questions to ask them by now: what does the lease look like (in SQS, it is called *visibility timeout*)? Is a job confirmed **before** or **after** the work? (Celery: before! `task_acks_late=True` changes it.) Where do the dead letters go? Does Redis write to disk, or is everything gone after a power failure?
 
 ```fact
@@ -559,11 +593,22 @@ Only the first one is pronounced. The others stand behind it, in silence. The wo
 SELECT attempt, count(*) FROM jobs WHERE kind = 'receipt' GROUP BY attempt;
 ```
 
-Most have 1. About 40 have 3 or more, and all of them are from Friday, between 18:00 and 19:00.
+Most have 1. About 40 have 3 or more. The table does not say from when they are, but the log of the workers does: all of them are from Friday, between 18:00 and 19:00.
 
 **2. What was then?** The receipts of the airport, with thousands of lines. Making the PDF took 50 seconds. The lease was 30.
 
-**3. What happened:** at second 30, another worker took over the same job. At second 50, the first one sent the mail, `finish` returned `False`, and nobody looked at this `False`. The second one sent its mail, too.
+**3. What happened:** follow the clock.
+
+| Second | Worker 1 | Worker 2 | Worker 3 |
+| --- | --- | --- | --- |
+| 0 | takes the job, until 30 | | |
+| 30 | still making the PDF | takes the same job, until 60 | |
+| 50 | **sends the mail**. `finish`: `False` | making the PDF | |
+| 60 | | still making the PDF | takes the same job, until 90 |
+| 80 | | **sends the mail**. `finish`: `False` | making the PDF |
+| 110 | | | **sends the mail** |
+
+This could go on forever, since each one is too slow. It stopped at three because at second 90, all workers were busy with other large receipts, and nobody took it a fourth time. So the third one was still the valid one at second 110, and its `finish` counted. Nobody had looked at the two `False` before.
 
 **4. Three repairs, in this order:**
 
@@ -711,7 +756,7 @@ One small thing: after `revive`, the attempts begin at 1 again. A worker that ha
 
 **Apply**
 
-4. Write a heartbeat for `worker.py`: a thread that calls `extend` every 10 seconds as long as the job is running. Mind: a connection to SQLite belongs to one thread.
+4. Let `worker.py` use your `jobs.py` from the lab, with a new database file. Then write a heartbeat for it: a thread that calls `extend` every 10 seconds as long as the job is running. Mind: a connection to SQLite belongs to one thread.
 5. Which of these jobs are idempotent, and how do you repair the others? a) "set the price of cake to 420", b) "raise the price of cake by 20", c) "delete picture 7", d) "send Ana 10 euros".
 6. Add priorities: jobs of the kind `alarm` before all others. What must not happen to the others?
 
@@ -735,7 +780,7 @@ One small thing: after `revive`, the attempts begin at 1 again. A worker that ha
 3. `False`, since the attempt number is no longer valid. Otherwise it would mark somebody else's work as finished.
 4. ```python norun
    def keep_alive(job, done):
-       jobs = Jobs("worker.db")
+       jobs = Jobs("heart.db")
        while not done.wait(10):
            if not jobs.extend(job):
                print("lost job", job.id)
@@ -754,13 +799,13 @@ One small thing: after `revive`, the attempts begin at 1 again. A worker that ha
 
    It opens a connection of its own.
 5. a) yes. b) no: remember the number of the job, or write the target price into it. c) yes, if "already gone" is not an error. d) no, and this is the most dangerous one: with the number of the job as the key for the bank.
-6. `ORDER BY kind != 'alarm', id`. The others must not starve: if alarms come without a pause, nothing else is ever done. Better: reserve one worker for the rest.
+6. `ORDER BY kind != 'alarm', id`. The comparison gives 0 for alarms and 1 for all others, and 0 comes first when sorting. The others must not starve: if alarms come without a pause, nothing else is ever done. Better: reserve one worker for the rest.
 7. They are waiting for something from outside, for example a slow mail server. More workers may help, or a limit there prevents it. Look at the duration per job, and at the timeout.
 8. They die, probably with 137 for lack of memory. A killed process cannot report anything. `attempt` is counted when taking, so the job ends up with the dead letters after some time.
 9. The program was stopped between the two lines, for example at a delivery. Both into one transaction, or an outbox.
 10. A short lease with a heartbeat. Cut it into parts of a few minutes, and store after each one how far you are. So a restart costs minutes instead of hours. When delivering, let old workers finish, and give only new jobs to the new ones.
 11. When the guest needs the result at once in order to go on. Or when the order must be kept strictly. Or when it takes long because a database index is missing.
-12. All three call `add("report", {...}, key="report-2027-03-01")`. The key allows it only once.
+12. All three call `add("report", {...}, key="report-2027-03-01")`. The key lets the job into the queue only once. It may still be **worked on** twice, after a crash. So the report must stand that, for example by always being written to the same file name.
 
 </details>
 
@@ -791,7 +836,7 @@ class Jobs:
         job["state"] = "dead" if job["attempt"] >= 3 else "waiting"
 ```
 
-The program `try_it.py` next to it plays two scenes with it. **What Lena reports:** "Scene 1: a job that crashes the worker each time comes again forever. Scene 2: a worker wakes up late, and afterwards a job counts as done that nobody has done."
+The program `try_it.py` next to it plays two scenes with it. **What Lena reports:** "Scene 1: a job that crashes the worker each time comes again forever. Scene 2: a worker wakes up late, and the job counts as done, although another one is still in the middle of it."
 
 The right output:
 

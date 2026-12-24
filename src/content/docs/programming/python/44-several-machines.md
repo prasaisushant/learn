@@ -92,7 +92,7 @@ step Orders go on, through B. A knows by itself that it has lost its right, sinc
 step The cable is back. A sees that there is a newer leader, and copies what it has missed. | b>a "what you missed" blue | hi a
 ```
 
-Why is it impossible for two leaders to be valid at the same time? Because two groups of two do not fit into three machines. **Any two majorities have at least one member in common,** and this one knows about it. That is the whole trick behind etcd, ZooKeeper, Raft, and the control plane of Kubernetes.
+Why is it impossible for two leaders to be valid at the same time? Because two groups of two do not fit into three machines. **Any two majorities have at least one member in common,** and this one knows about it. That is the whole trick behind etcd, ZooKeeper, and the control plane of Kubernetes. The best-known recipe for it is called **Raft**: the machines choose a leader by majority, the leader writes everything into a log, and an entry counts as soon as a majority has copied it.
 
 | Machines | Majority | How many may fail |
 | --- | --- | --- |
@@ -112,7 +112,7 @@ Remember: silence tells you nothing, and the majority decides. If you **use** et
 
 As soon as you start your service twice, it is a distributed system. Then questions come up that did not exist before: which of the two sends the daily report? What if both do? What if one of them thinks that it is the leader, and is not any more?
 
-You will hardly ever build a database with copies. But you will choose one, set its switches, and be asked why data was missing after a failover. Whoever knows this page can read the answer in the settings.
+You will hardly ever build a database with copies. But you will choose one, set its switches, and be asked why data was missing after a *failover*, the switching over from a dead leader to its copy. Whoever knows this page can read the answer in the settings.
 
 ## Objectives
 
@@ -234,8 +234,49 @@ report by B
 
 So ask yourself with each distributed lock: **is it for efficiency, or for correctness?**
 
-- *Efficiency:* two reports by accident would only be annoying. Then a simple lock is enough, also one in Redis: `SET report A NX PX 10000`.
+- *Efficiency:* two reports by accident would only be annoying. Then a simple lock is enough, also one in Redis, see below.
 - *Correctness:* two would be wrong (money, a file). Then you need a fencing token at the target, or the target does it itself in a transaction. If this works, you often no longer need the lock at all.
+
+**The simple lock in Redis** is one command. `NX` means "only if the key does not exist yet", and `PX 10000` "delete it by yourself after 10,000 milliseconds". So it is a lease of 10 seconds:
+
+```python title="redis_lock.py"
+import secrets
+
+import redis
+
+db = redis.Redis(decode_responses=True)
+db.delete("lock:report")
+
+RELEASE = """
+if redis.call('GET', KEYS[1]) == ARGV[1] then
+    return redis.call('DEL', KEYS[1])
+end
+return 0
+"""
+
+
+def acquire(name, milliseconds):
+    """Return a secret text if we have the lock, otherwise None."""
+    token = secrets.token_hex(8)
+    return token if db.set(name, token, nx=True, px=milliseconds) else None
+
+
+a = acquire("lock:report", 10_000)
+b = acquire("lock:report", 10_000)
+print("A has it:", a is not None, "| B has it:", b is not None)
+print("a stranger releases:", db.eval(RELEASE, 1, "lock:report", "wrong text"))
+print("A releases:         ", db.eval(RELEASE, 1, "lock:report", a))
+```
+
+```text
+A has it: True | B has it: False
+a stranger releases: 0
+A releases:          1
+```
+
+- **Why a random text as the value?** Imagine A is slow, its lock runs out, and B gets it. If A then simply calls `DEL`, it deletes the lock of **B**. So one only deletes if the own text is still in it.
+- **Why the small program in the language Lua?** `GET` first and `DEL` afterwards would be two steps, and in between, the lock can change hands. Redis runs a script as one step. `eval(script, 1, name, token)` means: one key, then the other values. In the script, they are called `KEYS[1]` and `ARGV[1]`.
+- The random text is **not** a fencing token, since it does not rise. Nobody can see from it which one is newer.
 
 ### Who is the leader?
 
@@ -306,10 +347,11 @@ from second 20: B
 
 The cable of A is cut at second 10. Its last lease is from second 5, and is valid until 20. A stops at 18, two seconds earlier, and B gets the lease at 20. In between, **nobody** leads. This gap is wanted. A short time without a leader is harmless, a short time with two is not.
 
-Two details that are easily overlooked:
+Three details that are easily overlooked:
 
 - **`asked` is noted before the question,** not after the answer. If the answer takes 3 seconds, the lease on the other side is already 3 seconds old.
 - **`watch` should be `time.monotonic`.** It does not jump, even if somebody corrects the clock.
+- **Only one clock may judge the lock.** Our `LeaseLock` compares `until`, written by the clock of A, with the clock of B. In the simulation, both have the same one. If B's clock is ahead by more than `reserve`, B gets the lock while A is still leading, and there are two leaders. So on several machines, let the common place calculate the time. In PostgreSQL, write `now()` into the command instead of handing over a time.
 
 In Kubernetes, exactly this is built in: an object of the type *Lease*. Libraries such as `kubernetes` have a ready-made elector. With the usual values (15 seconds lease, stop after 10, try every 2), you will find the three numbers of this page again.
 
@@ -318,6 +360,22 @@ In Kubernetes, exactly this is built in: an object of the type *Lease*. Librarie
 With `N` copies, you can choose how many must confirm a write (`W`), and how many are asked when reading (`R`). There is one rule:
 
 > If **R + W > N**, each read meets at least one copy that has the newest write.
+
+```boxes
+title N = 5, written to 3, asked 3: one of them is always in both groups
+row written
+seg A | new | green
+seg B | new | green
+seg C | new | green
+seg D | old | gray
+seg E | old | gray
+row asked
+seg A | not asked | gray
+seg B | not asked | gray
+seg C | new! | orange
+seg D | old | blue
+seg E | old | blue
+```
 
 ```python title="quorum.py"
 import itertools
@@ -409,6 +467,29 @@ at the same time, a conflict
 
 In the third line, the station has changed something that the harbour does not know, and the other way round. No clock was involved. This **version vector** does not solve the conflict, but it **notices** it. And that is the most important thing: a conflict that one sees can be decided by a rule or a person. One that nobody sees has become a loss of data.
 
+There is a smaller relative of it, with **one** number instead of one per machine, the **Lamport clock**. It has two rules: raise your own number by 1 for each event and each message you send. And if a message comes in, take the larger one of your own and the received number, plus 1.
+
+```python title="lamport.py"
+station, harbour = 0, 0
+
+station += 1                             # the station sells a voucher
+print("sold at", station)
+station += 1                             # and sends a message about it
+message = station
+harbour = max(harbour, message) + 1      # the harbour receives it
+print("message sent at", message, "- received at", harbour)
+harbour += 1                             # and cancels the voucher
+print("cancelled at", harbour)
+```
+
+```text
+sold at 1
+message sent at 2 - received at 3
+cancelled at 4
+```
+
+So a cause always has a smaller number than its effect, no matter what the clocks on the wall say. But it does not work the other way round: from a smaller number alone, you cannot conclude that something happened **before**. Perhaps the two machines simply did not know about each other. Only the version vector can tell you that.
+
 ### Merging without a conflict
 
 Some data can be designed so that it can always be merged, no matter in which order, and how often. The classic is a counter: each machine only counts **its own** part.
@@ -461,7 +542,8 @@ import hashlib
 
 
 def by_remainder(key, nodes):
-    return nodes[int.from_bytes(hashlib.sha256(key.encode()).digest()[:8]) % len(nodes)]
+    number = int.from_bytes(hashlib.sha256(key.encode()).digest()[:8])
+    return nodes[number % len(nodes)]
 
 
 def rendezvous(key, nodes):
@@ -481,6 +563,8 @@ by_remainder  80% of the keys move
 rendezvous    19% of the keys move
 ```
 
+In `by_remainder`, `sha256(...).digest()` gives 32 bytes that look random, but are always the same for the same key. (`hexdigest()`, which you know, is the same as text.) `[:8]` takes the first eight of them, and `int.from_bytes` reads these as one large number. The remainder of the division gives the place in the list. `rendezvous` does not even need a number: bytes can be compared directly, from left to right, like words in a dictionary. So `max` finds the largest.
+
 With the **rendezvous** method, each pair of key and machine has a fixed number, and the machine with the highest one wins. A new one only takes over the keys at which *it* has the highest number, one fifth. All others stay where they are. For a cache, this is the difference between "a little slower" and "the database collapses, since everything is missing at once".
 
 *Consistent hashing* with a ring does the same in another way. Go uses it in [the load balancer](/programming/go/43-load-balancer/).
@@ -489,17 +573,19 @@ With the **rendezvous** method, each pair of key and machine has a fixed number,
 
 | Task | Take |
 | --- | --- |
-| Only one may do it, you have PostgreSQL | `pg_try_advisory_lock(17)`, or simply a transaction |
-| Only one may do it, you are in Kubernetes | A `Lease` object, or a `CronJob` with `concurrencyPolicy: Forbid` |
+| Only one may do it, you have PostgreSQL | `pg_try_advisory_lock(17)`, see below, or simply a transaction |
+| Only one may do it, you are in Kubernetes | A `Lease` object, or a `CronJob` with `concurrencyPolicy: Forbid` (no new run while the old one is still going) |
 | Only once per day | A `UNIQUE` key with the date, as in the [job queue](/programming/python/42-job-queue/) |
 | Configuration for everybody | etcd, Consul |
 | A lock for efficiency | Redis with `SET ... NX PX` |
 | Data that survives a machine | A database with copies, operated by somebody who can do it |
 
+An **advisory lock** in PostgreSQL is a lock with a number that you choose, here 17. All of your programs must agree on what it means, since the database does not connect it with any table. `pg_try_advisory_lock(17)` answers at once: `true`, you have it, or `false`, somebody else has it. It belongs to the **connection**, so it needs no expiry date: if the program dies, the connection ends, and the lock is free. But also mind the opposite case: if only the connection breaks, the lock is free, too, while your program is still working. So write the result through **the same** connection. If it is gone, writing fails as well, and that is just right.
+
 And before all of these: **do you need several machines at all?** One modern server manages tens of thousands of requests per second. One leader with a copy that a person switches over to is enough for more companies than you would think.
 
 ```fact
-A single bit switched off a whole region.
+A single second brought well-known websites to their knees.
 In 2012, a "leap second" was inserted into the world's time, since the earth turns a little unevenly. A mistake in the Linux kernel made many servers run at full load at this moment, among them those of well-known websites and an airline's booking system. Since then, large operators no longer insert the second in one piece, but smear it over a whole day.
 ```
 
@@ -668,7 +754,7 @@ def rendezvous(key, nodes):
     return owners(key, nodes, 1)[0]
 ```
 
-Two honest remarks. If `put` raises `NoQuorum`, the value may still be on **one** copy, and appear later. "Failed" here means "I do not know", as with the bank. And two clients that write at the same time can both choose the same version. That is why systems for money have a leader who puts everything in order.
+Two honest remarks. If `put` raises `NoQuorum`, the value may still be on **one** copy, and appear later. "Failed" here means "I do not know", as with the bank. It can even win against a **later** value that was confirmed: if the copy with the leftover cannot be reached at the next `put`, this one does not see the version number, and gives it out a second time. Then there are two different values with the same number, and no repair notices it. Real systems therefore write into the version who has given it out, or in which term of office (in Raft, it is called *term*). And two clients that write at the same time can both choose the same version. That is why systems for money have a leader who puts everything in order.
 
 </details>
 
@@ -734,7 +820,7 @@ Two honest remarks. If `put` raises `NoQuorum`, the value may still be on **one*
 
 ## Break-fix scenario
 
-Time limit: 25 minutes. In the lab directory is `broken.py`. Two copies of a program choose a leader. In the simulation, each question of A takes 4 seconds, since its line is slow, and at second 20 its cable is cut.
+Time limit: 25 minutes. In the lab directory is `broken.py`. Two copies of a program choose a leader. In the simulation, each question of A takes 4 seconds, since its line is slow, and at second 20 its cable is cut. From then on, each question hangs for 20 seconds before it fails.
 
 ```bash norun
 python3 broken.py
@@ -754,7 +840,7 @@ There are two mistakes in the class `Elector`. The rest is the simulated world, 
 <details>
 <summary>Solution</summary>
 
-1. With a `ConnectionError`, `tick` simply carries on, and `self.leader` remains `True` forever. Whoever cannot extend must stop, before the lease has run out. So do not remember *whether*, but **until when** one leads.
+1. With a `ConnectionError`, `tick` simply carries on, and `self.leader` remains `True` forever. Setting it to `False` there is not enough: the error only comes after 20 seconds of hanging, and in the meantime, B has already begun. Whoever cannot extend must stop, before the lease has run out, even in the middle of waiting. So do not remember *whether*, but **until when** one leads.
 2. `self.since = self.watch()` stands **after** `acquire()`. The question takes 4 seconds, so the own idea of the lease ends later than the real one. Note the time before asking.
 
 In `__init__`, `self.sure_until = float("-inf")` replaces the two old attributes.

@@ -2,6 +2,7 @@
 
 LEASE = 15
 RESERVE = 2
+HANGING = 20  # seconds until a question without a cable fails
 
 
 class Lock:
@@ -54,7 +55,7 @@ class Machine:
         """Ask the lock. The answer comes after some seconds."""
         reachable = self.now < self.cut
         token = self.lock.acquire(self.name, self.now) if reachable else None
-        self.wait(self.delay)
+        self.wait(self.delay if reachable else HANGING)
         if not reachable:
             raise ConnectionError("no answer")
         return token

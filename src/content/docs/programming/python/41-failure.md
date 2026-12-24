@@ -79,6 +79,8 @@ limit 99.0 s: 4.0 seconds for 40 guests, 32 without the bank
 limit 0.1 s: 0.2 seconds for 40 guests, 32 without the bank
 ```
 
+(The bank of our model answers never. So that you do not have to wait for 99 seconds, the program calculates with at most 2.)
+
 In the first run, 32 guests who do not need the bank at all are waiting for it. In the second, there is one number more: a **timeout**. The bank is just as broken, and the café works.
 
 This is the first rule, and the most important one: **every call to the outside has a time limit.** Not because it is polite, but because without it, the failure of the other one becomes your own.
@@ -196,9 +198,9 @@ bank     may take 0.2 s too slow
 mail not started: the time budget is used up
 ```
 
-- **`time.monotonic`**, not `time.time`. The normal clock can be put forward or back. The monotonic one only ever goes forward.
+- **`time.monotonic`**, not `time.time`. The normal clock can be put forward or back. The monotonic one only ever goes forward. But its number only has a meaning on this one computer, since it counts from some moment such as the start of the machine. Never send it to another server. Send the seconds that are **left**.
 - **`mail` is not even started.** Working for somebody who has already left is the most useless work in an overloaded system.
-- Between services, the rest travels in a header. gRPC does this by itself. In Go, it is built into every call, as [`context`](/programming/go/23-context/).
+- Between services, the rest travels in a header. gRPC, a tool with which services call each other's functions over the network, does this by itself. In Go, it is built into every call, as [`context`](/programming/go/23-context/).
 
 ### When retrying kills
 
@@ -233,6 +235,19 @@ for retries in (0, 3):
 ```text
 0 retries: 80 80 80 80 80 20 20 0 0 20 40 60 80 100 100 100 100 80 80 80 80 80 80 80 80 80 80 80 80 80
 3 retries: 80 80 80 80 80 20 20 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0
+```
+
+How the model works: `waiting` is the queue of the server. Each entry says when the request was started, and how many attempts it still has. In each second, 80 new ones join at the end. Then the server takes as many as it manages from the front. If a request is at most one second old, it counts as good. If it is older, the client has given up in the meantime, and, if it has attempts left, it stands at the end of the queue again as a new request.
+
+Good answers per second, without repeating and with:
+
+```bars
+Second 3, no retries | 80 | 80 | green
+Second 3, 3 retries | 80 | 80 | green
+Second 13, no retries | 100 | 100 | green
+Second 13, 3 retries | 1 | 0 | red
+Second 29, no retries | 80 | 80 | green
+Second 29, 3 retries | 1 | 0 | red
 ```
 
 Each request that is older than one second is worthless, because the client has given up. But the server does not know this, and works on it all the same. Without repeating, the system needs a while until the old ones are gone, and is healthy again. With three repetitions, the queue consists of old requests forever. The hiccup lasted 3 seconds, and the failure never ends, although the server is fully intact.
@@ -323,15 +338,18 @@ for now in (0, 1, 2, 3, 20, 33, 40, 64, 65):
  65 s: paid
 ```
 
+The clock is a trick for trying things out. `clock=lambda: now` hands in a function that returns our variable `now`, and the loop `for now in (0, 1, ...)` sets it. So 65 seconds pass in an instant.
+
 Read the output line by line: three real failures. At 3 and 20 seconds, the bank is not even asked. At 33, one test call, which fails, so another 30 seconds. At 64, the test succeeds, and everything is normal.
 
-Three details in which home-made breakers are often wrong:
+Four details in which home-made breakers are often wrong:
 
 - **The function runs without the lock.** Otherwise only one till could pay at a time.
 - **Only one test call at a time.** Otherwise, after 30 seconds, all waiting ones fall upon the patient together.
-- **Not every error counts.** A 404 or "card expired" is a healthy answer. Only timeouts, broken connections and 5xx say something about the state of the other side.
+- **Not every error counts.** A 404 or "card expired" is a healthy answer. Only timeouts, broken connections and 5xx say something about the state of the other side. The short version above is careless here: `except Exception` counts everything.
+- **Late answers.** A call that began *before* the breaker opened may come back afterwards. It must not close the breaker, and must not pass for the test call. The short version forgets this as well. In the lab, you close both gaps.
 
-And one breaker **per counterpart**. If payment and prices share one, the prices are gone when the bank is down.
+And one breaker **per counterpart**. If payment and prices share one, the prices are gone when the bank is down. If your service runs in five copies, each copy has its own breaker in memory. That is fine: each one notices by itself after a few calls, and nothing has to be shared.
 
 ### The bulkhead
 
@@ -369,7 +387,7 @@ print({kind: results.count(kind) for kind in ("cash", "timeout", "full")}, f"{ti
 {'cash': 20, 'timeout': 2, 'full': 18} 0.5 s
 ```
 
-A [semaphore](/programming/python/28-threads/) counts free places. `blocking=False` means: do not wait, say at once whether there is one. All 20 cash guests are served, and nobody waits longer than for two hanging calls.
+A [semaphore](/programming/python/28-threads/) counts free places. `blocking=False` means: do not wait, say at once whether there is one. All 20 cash guests are served. Two tills hang for half a second, the other two do all the rest, and whoever finds the bank "full" hears it at once.
 
 A pool of its own per counterpart does the same: a small pool for the bank, another one for the rest. The connection pool of your [database](/programming/python/27-databases/) is a bulkhead, too.
 
@@ -454,7 +472,7 @@ booked at the bank: {'order-17': 890}
 
 You are also the bank for somebody. When too much comes, a service without limits becomes slower for all, until nobody gets anything any more. So **refuse early**:
 
-- A limit for requests at the same time (`uvicorn --limit-concurrency 200`), and beyond this at once 503 with `Retry-After`.
+- A limit for requests at the same time, and beyond this at once 503. `uvicorn --limit-concurrency 200` does it, but without the header `Retry-After`. If you want to tell the clients when to come back, write a [middleware](/programming/python/36-frameworks/) with a semaphore, or let the load balancer do it.
 - Throw away the unimportant things first: the report for the office before the order of the guest.
 - A limit per client, so that a single one with a mistake in a loop does not harm all the others.
 
@@ -551,10 +569,10 @@ Write `resilience.py`, your own small toolbox. All times come from a `clock` tha
 
 1. `Deadline(seconds, clock=time.monotonic)` with `left(at_most=inf)`, as above.
 2. `retry(function, *, attempts, base, deadline, sleep=time.sleep, dice=random.random)`: calls `function()`. After a `TimeoutError` or `ConnectionError`, it waits for `dice() * base * 2 ** number` seconds (`number` is 0 after the first failure), and tries again. After the last attempt, it raises the last error. **It does not wait if the pause would go beyond the deadline**: then it raises the error at once. All other errors go through immediately.
-3. `Breaker(failures, pause, clock=time.monotonic)` with `call(function, *arguments)`, and the exception `BreakerOpen`. Only `TimeoutError` and `ConnectionError` count as failures. Every other exception shows that the other side is alive, so it counts like a success, and is passed on. Only one test call at a time, and the function runs without the lock.
+3. `Breaker(failures, pause, clock=time.monotonic)` with `call(function, *arguments)`, and the exception `BreakerOpen`. Only `TimeoutError` and `ConnectionError` count as failures. Every other exception shows that the other side is alive, so it counts like a success, and is passed on. Only one test call at a time, and the function runs without the lock. If a call began before the breaker opened, and ends after that, its result changes nothing.
 4. `Bulkhead(places)` with `call(function, *arguments)`, and the exception `Full`. It never waits, and always gives the place back.
 5. `with_fallback(function, fallback, on_failure)`: returns `function()`. If it raises `TimeoutError`, `ConnectionError`, `BreakerOpen` or `Full`, it calls `on_failure(error)`, and returns `fallback()`.
-6. `python3 check.py ~/python/resilience.py`. Expected: `10 of 10 correct`.
+6. `python3 check.py ~/python/resilience.py`. Expected: `11 of 11 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -611,32 +629,35 @@ class Breaker:
         self.lock = threading.Lock()
 
     def call(self, function, *arguments):
+        test = False
         with self.lock:
             if self.opened_at is not None:
                 if self.testing or self.clock() - self.opened_at < self.pause:
                     raise BreakerOpen
-                self.testing = True
+                self.testing = test = True
         try:
             result = function(*arguments)
         except FAILURES:
-            self._failed()
+            self._finished(test, good=False)
             raise
         except BaseException:
-            self._succeeded()
+            self._finished(test, good=True)
             raise
-        self._succeeded()
+        self._finished(test, good=True)
         return result
 
-    def _failed(self):
+    def _finished(self, test, good):
         with self.lock:
-            self.count += 1
-            if self.testing or self.count >= self.failures:
-                self.opened_at = self.clock()
-            self.testing = False
-
-    def _succeeded(self):
-        with self.lock:
-            self.count, self.opened_at, self.testing = 0, None, False
+            if self.opened_at is not None and not test:
+                return  # began before the breaker opened: too late to say anything
+            if test:
+                self.testing = False
+            if good:
+                self.count, self.opened_at = 0, None
+            else:
+                self.count += 1
+                if test or self.count >= self.failures:
+                    self.opened_at = self.clock()
 
 
 class Bulkhead:
@@ -662,7 +683,9 @@ def with_fallback(function, fallback, on_failure):
 
 `sleep(pause)` stands outside of the `except`, so the old error is no longer held while sleeping.
 
-**In which order does one put them together?** From the outside to the inside: fallback, breaker, retry, bulkhead, timeout, call. If the retry is *inside* the breaker, three quick attempts count as one failure. If it is outside, an open breaker is asked again and again.
+`test` is a local variable, so each call knows about itself whether it is the test call. `self.testing` is common to all, and says whether one is on its way.
+
+**In which order does one put them together?** From the outside to the inside: fallback, bulkhead, breaker, retry, timeout, call. If the retry is *inside* the breaker, three quick attempts count as one failure. If it is outside, an open breaker is asked again and again. The bulkhead stands *outside* of the breaker, because `Full` says nothing about the bank: inside, our breaker would take it for a healthy answer, and set its counter back to zero.
 
 </details>
 
@@ -728,7 +751,22 @@ def with_fallback(function, fallback, on_failure):
    ```
 
    It recovers, only somewhat later than without repetitions. The budget must be smaller than the reserve of the server, here 20 per second.
-6. With `Breaker(3, 30)`: only the first few card guests wait, all after them get the answer at once. Four tills work at the same time, so it takes a little more than 0.5 seconds.
+6. Put the classes `BreakerOpen` and `Breaker` from above into the file, and change `serve`. Both errors now lead to the same plan B:
+
+   ```python norun
+   breaker = Breaker(3, 30)
+
+
+   def serve(number):
+       try:
+           if number % 5 == 0:
+               breaker.call(bank)
+           return "served"
+       except (TimeoutError, BreakerOpen):
+           return "please pay in cash"
+   ```
+
+   With 40 guests, you hardly see a difference: about 1 second both times. The first four card guests begin at the same time, before anybody knows anything. The till that is free first already takes the next card guest while the third failure has not been counted yet. After that, everything goes at once. Now try `range(200)`: **5 seconds** without the breaker, and still **1 second** with it. The failure no longer grows with the number of guests.
 7. The client gives up after 3 seconds, and repeats. The service works on for another 2 seconds for nobody. Limits must become **shorter** from the outside to the inside.
 8. Metastable: the repetitions keep up the overload. Let less in: block part of the requests, empty the queues, then slowly open again.
 9. The one in which the key is created. It is inside the loop, so each attempt has a new one.

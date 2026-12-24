@@ -68,6 +68,43 @@ old reads new: ben: 450
 
 Everyone thinks of the first one. The second one is forgotten, and you need it on the worst day: when you **go back** to the old version, and the new one has already written data.
 
+**The same trap with `pickle`.** Whoever stores objects with [`pickle`](/programming/python/39-security/), for example in a queue or a cache, meets it in a way that is hard to recognise. When reading, Python does **not** call `__init__`. It makes an empty object, and puts the stored attributes back. So a new field with a default does not get its default:
+
+```python title="old_pickle.py"
+import pickle
+from dataclasses import dataclass
+
+
+@dataclass
+class Job:
+    guest: str
+
+
+stored = pickle.dumps(Job("ana"))  # written by the old version
+
+
+@dataclass
+class Job:  # the new version has one more field
+    guest: str
+    tags: list | None = None
+    priority: int = 0
+
+    def __setstate__(self, state):
+        self.__dict__.update({"tags": []} | state)
+
+
+job = pickle.loads(stored)
+print(job.guest, job.tags, job.priority)
+print("really stored in the object:", vars(job))
+```
+
+```text
+ana [] 0
+really stored in the object: {'tags': [], 'guest': 'ana'}
+```
+
+`__setstate__` is called by `pickle` with the stored attributes, if the class has it. Here we fill in `tags`. Without it, `job.tags` would come from the class: `None` in this case. And with `field(default_factory=list)`, there is no value in the class at all, so you get an `AttributeError`, in the middle of the rollout. In the long run, JSON with a version number is the better choice, as below under "Messages from yesterday".
+
 ### The recipe: expand and contract
 
 Every change that does not fit in both directions can be taken apart into steps that do:
@@ -85,7 +122,7 @@ step Version 3 reads the new column. It still writes both, so that one can go ba
 step Contract: days later, version 4 only knows the new one. Only then is the old column deleted. | db>db "- column" red | hi db
 ```
 
-Five small steps, each of which can be undone, instead of one large one that cannot. Nobody notices any of them.
+Five small steps instead of one large one. The first four can be undone, and the last one comes only when nobody needs the way back any more. Nobody notices any of them.
 
 The order in the middle is the important thing: first **write both everywhere**, then copy. The other way round, an old copy of the program writes a row after the copier has passed, and this row remains empty.
 
@@ -188,11 +225,12 @@ if __name__ == "__main__":
 refused: 001-guests has already run, but its text was changed afterwards
 ```
 
-- **`isolation_level=None`** switches off the automatic transactions of the module `sqlite3`, so that `BEGIN` and `COMMIT` stand exactly where we want them.
+- **`isolation_level=None`** switches off the automatic transactions of the module `sqlite3`, so that `BEGIN` and `COMMIT` stand exactly where we want them. It is the older name for what `autocommit=True` does in [Databases](/programming/python/27-databases/).
+- **`BEGIN IMMEDIATE`** takes the lock for writing at once, and not only at the first change. So two migrations can never run at the same time: the second one waits here.
 - **The step and the note about it in one transaction.** If it crashes in between, neither of the two has happened. SQLite and PostgreSQL can do this for `CREATE` and `ALTER`. MySQL cannot: there, each `ALTER` counts at once, and a step should therefore contain only one.
 - **The checksum** notices when somebody "quickly corrects" an old migration. It would run differently on a new machine than it did in production, and the two would differ forever. The rule: never change what has run. Write a new one.
 
-**Who runs it?** Not each copy of the program when it starts: four copies, four attempts at the same time, and an old copy that restarts. Let it run **once**, as a separate step of the pipeline before the rollout. And if you must do it at the start nevertheless, then with a lock (`pg_advisory_lock`).
+**Who runs it?** Not each copy of the program when it starts: four copies, four attempts at the same time, and an old copy that restarts. Let it run **once**, as a separate step of the pipeline before the rollout. And if you must do it at the start nevertheless, then with a lock: `SELECT pg_advisory_lock(17)` waits until nobody else has the lock with [the number 17](/programming/python/44-several-machines/#what-to-take-in-practice). It is held until `pg_advisory_unlock(17)` or until the connection ends. Its sister `pg_advisory_xact_lock(17)` lets go by itself at the end of the transaction.
 
 ### `ALTER TABLE` and the queue that nobody sees
 
@@ -256,10 +294,23 @@ for thread in threads:
  3.0 s  the guest has an answer
 ```
 
+```scene
+title The queue at the door of the table
+r chart 0,0 "report" "reads for a long time"
+t db 100,0.9 "shop_guests" "the table"
+a tool 0,1 "ALTER TABLE" "needs it alone"
+g person 0,2 "guest" "only wants to read"
+step The report reads. It has a weak lock. Others may read and write along with it. | r>t "weak lock" green | hi r,t
+step The change needs the table for itself alone. It cannot begin, and waits at the door. | a>t "waits" orange | hi a
+step The guest would fit in with the report. But there is a queue at the door, and the change stands in front. | g>t "waits, too" red | hi g
+step The report is finished. The change gets the table, for one millisecond. | a>t "strongest lock" blue | hi a,t
+step And only then the guest. For three seconds, nobody could read. | g>t "reads" green | hi g
+```
+
 What happened here?
 
 1. The report holds a **weak** lock on the table. Others may read and write, but nobody may rebuild it.
-2. `ALTER TABLE` needs the **strongest** lock. It waits for the report.
+2. `ALTER TABLE` needs the **strongest** lock, called `AccessExclusiveLock`. It waits for the report.
 3. The guest only wants to read. This would fit together with the report. But the guest stands **behind** the `ALTER` in the queue, and waits as well.
 
 So a long report plus a harmless `ALTER` means: nobody reads any more, for as long as the report takes. The solution is one line. Whoever does not get the lock quickly gives up, and tries again later:
@@ -286,19 +337,114 @@ given up: canceling statement due to lock timeout
 
 `lock_timeout` only limits the **waiting** for a lock, not the work itself.
 
+**And if it has already happened?** Then find out who is waiting, and for whom, and cancel the one at the front of the queue:
+
+```sql
+SELECT pid, state, wait_event_type, pg_blocking_pids(pid) AS waits_for, left(query, 40) AS query
+FROM pg_stat_activity WHERE datname = current_database();
+SELECT pg_cancel_backend(4711);
+```
+
+`pg_stat_activity` has one row per connection. `pg_blocking_pids` gives the numbers of the processes that stand in its way. `pg_cancel_backend(pid)` stops the running command of one connection, here the `ALTER`. But a connection that says `idle in transaction` is not running a command. It has opened a transaction, and does nothing. Then only `pg_terminate_backend(pid)` helps, which closes the whole connection.
+
 | Change in PostgreSQL | Dangerous? | Better |
 | --- | --- | --- |
 | Add a column, empty or with a fixed default | Quick | With `lock_timeout` |
-| `CREATE INDEX` | Blocks writing for as long as it is building | `CREATE INDEX CONCURRENTLY` (not within a transaction) |
+| `CREATE INDEX` | Blocks writing for as long as it is building | `CREATE INDEX CONCURRENTLY`, see below |
 | `SET NOT NULL` | Checks all rows under the strongest lock | First `CHECK (x IS NOT NULL) NOT VALID`, then `VALIDATE CONSTRAINT`, then `SET NOT NULL` |
 | Change a type | Often rewrites the whole table | A new column, and the recipe |
 | Rename, delete | Quick, but old programs break | The recipe |
+
+**Why is one change quick, and the other one slow?** A new column with a fixed default only changes the *description* of the table. PostgreSQL notes there "whoever does not have this column, has the value 0", and touches no row. Changing `integer` into `bigint`, however, makes each value larger. So every single row and all indexes are written anew, and during all this time, the strongest lock is held.
+
+**Building an index without a stop.** `CONCURRENTLY` lets others go on writing. For this, it needs several transactions of its own, and so it cannot stand inside of one. `psycopg` opens one by itself, unless you say `autocommit=True`:
+
+```python title="index_build.py"
+import os
+
+import psycopg
+
+url = os.environ["DATABASE_URL"]
+BUILD = "CREATE UNIQUE INDEX CONCURRENTLY one_name ON shop_guests (name)"
+INVALID = "SELECT indexrelid::regclass::text FROM pg_index WHERE NOT indisvalid"
+
+with psycopg.connect(url) as con:
+    try:
+        con.execute("SELECT 1")
+        con.execute(BUILD)
+    except psycopg.errors.ActiveSqlTransaction as error:
+        con.rollback()
+        print("refused:", error)
+
+with psycopg.connect(url, autocommit=True) as con:
+    con.execute("TRUNCATE shop_guests")
+    con.execute("INSERT INTO shop_guests (id, name) VALUES (1, 'ana'), (2, 'ana')")
+    try:
+        con.execute(BUILD)
+    except psycopg.errors.UniqueViolation:
+        print("broken off, left behind:", con.execute(INVALID).fetchall())
+    con.execute("DROP INDEX CONCURRENTLY one_name")
+    con.execute("DELETE FROM shop_guests WHERE id = 2")
+    con.execute(BUILD)
+    print("second attempt, invalid:", con.execute(INVALID).fetchall())
+```
+
+```text
+refused: CREATE INDEX CONCURRENTLY cannot run inside a transaction block
+broken off, left behind: [('one_name',)]
+second attempt, invalid: []
+```
+
+If the building breaks off, for example because of two equal names, or because somebody presses Ctrl + C, then a half index stays behind. It is marked as **invalid**: no query uses it, but each write has to maintain it. So after a failure, first look for it, then `DROP INDEX CONCURRENTLY`, and begin again. Migration tools have a switch per step for "without a transaction".
+
+**The numbers run out.** A column `id integer` ends at 2,147,483,647, and then no order can be stored any more. This has stopped well-known companies for hours. So make new tables with `bigint` from the beginning. With an old, large one, take the recipe: add an empty column `new_id bigint`, write both, copy in portions, and build a unique index with `CONCURRENTLY`. The last step is a short exchange in **one** transaction:
+
+```python title="bigger_ids.py"
+import os
+
+import psycopg
+
+url = os.environ["DATABASE_URL"]
+with psycopg.connect(url, autocommit=True) as con:
+    con.execute("DROP TABLE IF EXISTS shop_orders")
+    con.execute("CREATE TABLE shop_orders (id serial PRIMARY KEY, guest text)")
+    con.execute("INSERT INTO shop_orders (guest) VALUES ('ana'), ('ben')")
+
+    # expand and copy (in real life: write both, and copy in portions)
+    con.execute("ALTER TABLE shop_orders ADD COLUMN new_id bigint")
+    con.execute("UPDATE shop_orders SET new_id = id WHERE new_id IS NULL")
+    con.execute("ALTER TABLE shop_orders ADD CONSTRAINT filled CHECK (new_id IS NOT NULL) NOT VALID")
+    con.execute("ALTER TABLE shop_orders VALIDATE CONSTRAINT filled")
+    con.execute("CREATE UNIQUE INDEX CONCURRENTLY orders_new_id ON shop_orders (new_id)")
+
+    with con.transaction():
+        con.execute("SET LOCAL lock_timeout = '200ms'")
+        con.execute("ALTER TABLE shop_orders DROP CONSTRAINT shop_orders_pkey")
+        con.execute("ALTER TABLE shop_orders ALTER COLUMN id DROP DEFAULT")
+        con.execute("ALTER TABLE shop_orders ALTER COLUMN id DROP NOT NULL")
+        con.execute("ALTER TABLE shop_orders RENAME COLUMN id TO old_id")
+        con.execute("ALTER TABLE shop_orders RENAME COLUMN new_id TO id")
+        con.execute("ALTER TABLE shop_orders ADD CONSTRAINT shop_orders_pkey PRIMARY KEY USING INDEX orders_new_id")
+        con.execute("ALTER SEQUENCE shop_orders_id_seq AS bigint OWNED BY shop_orders.id")
+        con.execute("ALTER TABLE shop_orders ALTER COLUMN id SET DEFAULT nextval('shop_orders_id_seq')")
+
+    con.execute("INSERT INTO shop_orders (guest) VALUES ('carla')")
+    print(con.execute("SELECT id, guest, old_id FROM shop_orders ORDER BY id").fetchall())
+    print(con.execute("SELECT pg_typeof(id)::text FROM shop_orders LIMIT 1").fetchone()[0])
+```
+
+```text
+[(1, 'ana', 1), (2, 'ben', 2), (3, 'carla', None)]
+bigint
+```
+
+All the slow work was done before, so the exchange only takes milliseconds: names are swapped, the finished index becomes the primary key (`USING INDEX`), and the counter (*sequence*) that gives out the numbers now belongs to the new column. The counter must become `bigint` as well, which is easily forgotten. If other tables refer to the number, their columns go through the same recipe before, with a foreign key that is first `NOT VALID` and then validated.
 
 `NOT VALID` means: the rule counts for new rows from now on, the old ones are not checked yet. `VALIDATE` checks them later, and others can go on reading and writing meanwhile.
 
 ### Copying in the background
 
-`UPDATE guests SET full_name = name` for 50 million rows is **one** transaction. It locks all the rows, takes an hour, and if it breaks off after 59 minutes, everything was for nothing. In portions, it is harmless:
+`UPDATE guests SET full_name = name` for 50 million rows is **one** transaction. It locks all the rows, takes an hour, and if it breaks off after 59 minutes, everything was for nothing. In PostgreSQL, there is one more thing: each changed row is written anew, and the old version may only be cleaned up after the end. So the table grows to about double the size (*bloat*). In portions, it is harmless:
 
 ```python title="backfill.py"
 import sqlite3
@@ -448,6 +594,8 @@ Link: <https://blue-cup.example/docs/v2>; rel="deprecation"
 
 `Deprecation` says since when the address is considered outdated, as a Unix time with an `@`. `Sunset` says when it will be switched off. And **count who still uses it**, by client name. "Nobody uses this any more" must be a number, not a feeling.
 
+If it is not a web address, but a function in a library of yours, the announcement is a `DeprecationWarning`: `warnings.warn("wait is deprecated, use timeout", DeprecationWarning, stacklevel=2)`. The complete example is in [Packages and publishing](/programming/python/37-packaging/). The teams that use it can turn the warning into an error in their tests, with `python3 -W error::DeprecationWarning -m pytest`, and so find each place before the function disappears.
+
 ### Messages from yesterday
 
 In a [log](/programming/python/43-streams/), there are events from three years ago, and somebody will read them again from the beginning. You cannot change them. So each one carries its version, and a chain of small steps lifts it up to today's form:
@@ -533,6 +681,16 @@ The price: each switch doubles the number of possible states. Ten switches, 1024
 
 With **all three**, two versions work with the same database for a time. None of them saves you from the recipe.
 
+**How long must a canary run?** Until the numbers mean something. Compare the **rate** of errors, not their number, since the canary gets fewer requests:
+
+| Requests to the new version | Errors there | Expected, with 0.5 % as before | What it tells you |
+| --- | --- | --- | --- |
+| 20 | 1 (5 %) | 0.1 | Hardly anything. A single unlucky guest looks like this |
+| 2,000 | 11 (0.55 %) | 10 | Normal |
+| 2,000 | 40 (2 %) | 10 | Real. Go back |
+
+A rule of thumb: with the old rate, about 10 errors should be expected before you judge. If one error in 200 is normal, you need 2,000 requests. A service with 3 requests per minute therefore needs a canary for half a day, not for five minutes.
+
 ```fact
 In 2012, a trading company in New York rolled out new software to eight servers.
 On one of the eight, it was forgotten. The new version reused an old switch that had once meant something completely different. On the eighth server, code woke up that had not been used for years, and bought and sold shares without pause. After 45 minutes, about 440 million dollars were gone, and with them the independence of the company. Its name was Knight Capital. The lessons: never give an old switch a new meaning, delete dead code, and check that all copies have the same version.
@@ -552,13 +710,13 @@ On one of the eight, it was forgotten. The new version reused an old switch that
 | 2 | Version 2: writes `price` and `cents`, reads `price`. The API also gives `cents` | version 1 |
 | 3 | Check that no version 1 is running any more | |
 | 4 | Copy in portions: `cents = round(price * 100)` where empty | stop it |
-| 5 | Compare: how many rows differ? | |
+| 5 | Compare: how many rows differ? `WHERE abs(price * 100 - cents) > 0.001` | |
 | 6 | Version 3: reads `cents`, still writes both | version 2 |
 | 7 | New app reads `cents`. Count the old ones | |
 | 8 | Accounting changes its report | |
 | 9 | Months later: version 4 without `price`, then delete the column | **backup** |
 
-**3. What step 5 finds:** 212 rows differ. All of them have a price such as `4.355`: discounts that had never been rounded. This is not a mistake of the migration. It is one that had always been there, and it is now visible for the first time.
+**3. What step 5 finds:** 212 rows differ. All of them have a price such as `4.355`: discounts that had never been rounded. (The comparison needs the small tolerance. As you know from [Numbers](/programming/python/03-values-and-variables/), `4.35 * 100` does not give exactly 435 in floating point numbers. Without the tolerance, thousands of harmless rows would appear.) This is not a mistake of the migration. It is one that had always been there, and it is now visible for the first time.
 
 **4. Why is the API not changed in step 6?** Since the app lies on the guests' phones. Nobody can force them to update. `price` stays in the answer for as long as the counter says that somebody asks for it. It costs one line.
 
@@ -754,7 +912,7 @@ class Flag:
    ['002-full-name']
    ```
 6. `match` with a last case `case other:` that writes a warning and shows "unknown", instead of treating everything that is not `open` as paid.
-7. The `ALTER` waits for a long transaction, and everybody else waits behind it. Right now: cancel the `ALTER` (`pg_cancel_backend`). Then `lock_timeout`, and try again when the long transaction is over.
+7. The `ALTER` waits for a long transaction, and everybody else waits behind it. Right now: find the `ALTER` in `pg_stat_activity`, and cancel it with `pg_cancel_backend(pid)`. Then `lock_timeout`, and try again when the long transaction is over.
 8. The new version has written orders that the old one cannot read: the change was not forward compatible. Write both for a while.
 9. `OFFSET n` reads and throws away n rows, each time. Remember the last `id` instead.
 10. Fine with a single copy, and for tools on one computer (SQLite). With several copies, they compete, the start takes long, and the health check kills the program in the middle of it.

@@ -53,12 +53,13 @@ print(discount("price * 0.9", 420))
 print(discount("__import__('os').popen('id -un').read()", 420))
 ```
 
-```text
+```text title="Example run"
 378.0
-root
+mira
+
 ```
 
-The first line is what Sam had in mind: branches may type in their own formula. The second line has started a program on the server. `eval` runs **every** Python expression. No filter helps against this in the long run, since people have been finding ways around such filters for thirty years.
+The first line is what Sam had in mind: branches may type in their own formula. The second line has started a program on the server, and here, it prints the name of the user under which it runs. The dictionary `{"price": price}` contains the names that the formula may use. It looks like a protection, but it is none: the built-in functions such as `__import__` are always there in addition. `eval` runs **every** Python expression. No filter helps against this in the long run, since people have been finding ways around such filters for thirty years.
 
 The protection is the same each time: **do not build a sentence in which foreign text may play along.**
 
@@ -192,7 +193,11 @@ refused ('market', 'tea', '-5') amount must be 1 to 20
 ```
 
 - **`fullmatch`** instead of `match`. `match` only looks at the beginning. And `$` in a pattern allows a line break at the end, so the third attempt would have slipped through with `re.match(r"^[a-z]+$", ...)`.
+The pattern `[a-z][a-z0-9-]{0,30}` reads: one small letter, then up to 30 more small letters, digits or minus signs. `re.compile` prepares it once.
+
 - **Negative amounts** are a classic. Minus five cakes put money into the account.
+- **`int` protects itself.** Reading a number with a million digits would take very long, since the time grows with the square of the length. So Python refuses more than 4,300 digits, with a `ValueError`. Do not switch this limit off for foreign data.
+- **Signs that look alike.** There are characters that turn into others when a program tidies up a text, for example a wide `＜` into a normal `<` with `unicodedata.normalize("NFKC", text)`. So tidy up **first**, then check, and use exactly the checked text. A Cyrillic `а` and a Latin `a`, on the other hand, always stay different, and look the same to everybody. For names of accounts, allow only a fixed set of characters, as here.
 - **Lengths** belong to it. A name with 50 megabytes is an attack on your memory.
 
 In a web service, [Pydantic](/programming/python/36-web-services/#input-path-query-header-body) does this work.
@@ -258,7 +263,41 @@ size of the upload: 48718 bytes
 after unpacking:    50000000 bytes
 ```
 
-A thousand times larger. Add up `file_size` before unpacking, and refuse what is too large. And since this number may also be a lie, count along while reading.
+- `io.BytesIO()` is a file that lies only in memory. It has the same methods as a real one.
+- `ZipFile(memory, "w", ZIP_DEFLATED)` writes an archive, and really compresses it. `writestr(name, content)` puts a file into it. 50 million zeros are easy to press together.
+- `infolist()` is the table of contents: one entry per file, with `filename` and `file_size`, the size that the archive **claims**.
+- `extractall(folder)` unpacks everything.
+
+A thousand times larger. Add up `file_size` before unpacking, and refuse what is too large. Python's `zipfile` never delivers more than this number says, so for ZIP, this is enough. Other formats, such as a file that was packed with `gzip`, make no claim at all. There, read in pieces, and count along:
+
+```python title="count_along.py"
+import gzip
+import io
+
+
+def unpack(packed, limit):
+    """Return the content of a gzip file, or raise ValueError if it is larger than limit."""
+    parts, total = [], 0
+    with gzip.open(io.BytesIO(packed)) as source:
+        while piece := source.read(65_536):
+            total += len(piece)
+            if total > limit:
+                raise ValueError(f"more than {limit} bytes")
+            parts.append(piece)
+    return b"".join(parts)
+
+
+print(len(unpack(gzip.compress(b"menu " * 1000), limit=1_000_000)), "bytes")
+try:
+    unpack(gzip.compress(bytes(50_000_000)), limit=1_000_000)
+except ValueError as error:
+    print("refused:", error)
+```
+
+```text
+5000 bytes
+refused: more than 1000000 bytes
+```
 
 ### Passwords
 
@@ -290,7 +329,7 @@ quick    314,762 attempts per second
 slow           3 attempts per second
 ```
 
-SHA-256 is an excellent function, and wrong here, **because** it is so fast. If someone steals your table, they try out whole dictionaries, with graphics cards billions of times per second. `scrypt` is deliberately slow, and needs 128 megabytes for each attempt. You do not notice the third of a second when logging in. For the thief, seconds turn into years.
+SHA-256 is an excellent function, and wrong here, **because** it is so fast. If someone steals your table, they try out whole dictionaries, with graphics cards billions of times per second. `scrypt` is deliberately slow, and needs 128 megabytes for each attempt. You set this yourself: `n` is the cost, and must be a power of 2. Twice the `n` means twice the time and twice the memory. `r` is the size of a block, and `p` the number of rounds, and both usually stay at 8 and 1. The memory is 128 × `n` × `r` bytes, here 134 million. `maxmem` is a safety limit that must be larger than that, or you get a `ValueError`. You do not notice the third of a second when logging in. For the thief, seconds turn into years.
 
 ```python title="passwords.py"
 import hashlib
@@ -327,11 +366,27 @@ True False
 - **`secrets`**, not `random`. The numbers of `random` look random, but can be calculated: whoever has seen enough of them knows all the following ones. For everything that nobody may guess: `secrets.token_urlsafe(32)`.
 - **`compare_digest`** always takes the same time. A normal `==` stops at the first different character. From the tiny differences in time, one can guess a secret character by character.
 
+In older tables, you will find texts such as `$2b$12$...`. This is **bcrypt**, a third method of this kind: `2b` is the version, `12` the cost (2¹² rounds), and after it come salt and hash in one piece.
+
 In a real project, use the package `argon2-cffi`. It does the same with the newer method Argon2, and remembers the settings in the text. Better still: **do not keep any passwords**. Leave the login to a service that does nothing else, with OpenID Connect.
 
 ### Tokens that nobody can forge
 
 After the login, the guest gets a piece of paper: "this is Ana, until 18:00". How do you prevent them from writing "this is Mira" on it? With a **signature**: a fingerprint of the text *and* a secret that only the server knows.
+
+```scene
+title A paper with a seal
+g phone 0,0.8 "Guest" "Ana"
+s server 60,0.8 "Server" "knows the secret"
+k key 100,0 "secret" "never leaves"
+t letter 30,2 "token" "ana + seal"
+step After the login, the server writes the paper, and calculates the seal from the text and the secret. | k>s orange | hi s,k
+step The guest gets both, and shows them at each request. The server stores nothing. | s>g "ana + seal" green | hi g,t
+step The guest changes the name to mira. The seal stays the old one. They cannot make a new one, since they do not know the secret. | g>s "mira + old seal" red | hi g
+step The server calculates the seal again, for mira. It does not fit. Refused. | k>s orange ; s>g "401" red | hi s
+```
+
+One tool in the next program is new. A signature or JSON contains characters that would have a meaning of their own in an address or a header. **Base64** writes any bytes with 64 harmless characters. `urlsafe` also leaves out `/` and `+`. It works on bytes, therefore the steps `encode()`, `b64encode`, `decode()`. **It is no encryption.** Everybody can turn it back.
 
 ```python title="tokens.py"
 import base64
@@ -381,6 +436,131 @@ expired: None
 3. Each token needs an **end**. A stolen token without an end is a duplicate key forever.
 
 This is the principle of **JWT** (JSON Web Tokens). In practice, take `pyjwt`, and always write down the allowed methods: `jwt.decode(token, key, algorithms=["HS256"])`. Old libraries believed what was written in the token about the method. There, one could write "none", and was in. You will repair this hole in the break-fix.
+
+**A token from a login server** is signed in another way: with a **pair** of keys. The login server signs with its private key, and everybody can check with the public one, without being able to sign. The method is called `RS256`. `pyjwt` checks the rest as well:
+
+```python title="from_login_server.py"
+import time
+
+import jwt
+from cryptography.hazmat.primitives.asymmetric import rsa
+
+private = rsa.generate_private_key(public_exponent=65537, key_size=2048)  # only the login server has it
+public = private.public_key()
+
+claims = {"sub": "ana", "iss": "https://login.example.com", "exp": time.time() + 600}
+for_us = jwt.encode(claims | {"aud": "orders"}, private, algorithm="RS256")
+for_others = jwt.encode(claims | {"aud": "newsletter"}, private, algorithm="RS256")
+
+for token in (for_us, for_others):
+    try:
+        found = jwt.decode(token, public, algorithms=["RS256"], audience="orders", issuer="https://login.example.com")
+        print("hello", found["sub"])
+    except jwt.InvalidTokenError as error:
+        print("refused:", error)
+```
+
+```text
+hello ana
+refused: Audience doesn't match
+```
+
+- **`audience`**: for whom was this token made? The second one is genuine, but for the newsletter. Without this check, the newsletter service could log in to ours with the tokens of its guests.
+- **`issuer`**: who has made it? **`exp`**, the end, is checked by itself.
+- **Never allow `RS256` and `HS256` together.** The public key is public. If `HS256` were allowed as well, an attacker could take it as the "secret", and sign a token of their own.
+
+### Session or token?
+
+A signed token has a weakness: **you cannot take it back**. If a phone is stolen, the token on it is valid until its end. There is an older way, and for normal web pages, it is still the better one:
+
+| | Session | Signed token |
+| --- | --- | --- |
+| What the guest has | A random number without a meaning, `secrets.token_urlsafe(32)` | The statement itself, with a seal |
+| What the server has | A row in the database: number, user, end | Only the secret |
+| Each request | Looks up the row | Only calculates |
+| Log out, block | Delete the row, valid at once | Not possible before the end, except with a list of blocked tokens |
+| Good for | People in a browser | Service to service, for a few minutes |
+
+The browser keeps the number in a **cookie**, and sends it along by itself. This cookie needs three words:
+
+```python title="cookie.py"
+import secrets
+
+from fastapi import FastAPI, Response
+from fastapi.testclient import TestClient
+
+app = FastAPI()
+sessions = {}
+
+
+@app.post("/login")
+def login(response: Response):
+    number = secrets.token_urlsafe(32)
+    sessions[number] = "ana"
+    response.set_cookie("session", number, max_age=3600, secure=True, httponly=True, samesite="lax")
+    return "welcome"
+
+
+answer = TestClient(app).post("/login")
+print(answer.headers["set-cookie"].partition(";")[2])
+```
+
+```text
+ HttpOnly; Max-Age=3600; Path=/; SameSite=lax; Secure
+```
+
+- **`Secure`**: only over HTTPS. Nobody in the café's Wi-Fi can read it.
+- **`HttpOnly`**: scripts on the page cannot read it. So a hole such as XSS, which comes below, does not steal the login at once.
+- **`SameSite=lax`**: if a foreign page sends a form to your service, the browser does not send the cookie along. Without this, a foreign page could order in the name of the guest. This attack is called *CSRF*.
+
+### Is this message really from the bank?
+
+A **webhook** is a request in the other direction: the bank calls *your* service, "payment 77 has arrived". Anybody can send such a request to you. So the bank signs it with a secret that you both know. Here is the whole check:
+
+```python title="webhook.py"
+import hashlib
+import hmac
+import json
+
+SECRET = b"shared with the bank"
+seen = set()  # in real life: a table with a UNIQUE rule
+
+
+def seal(stamp, body):
+    return hmac.new(SECRET, stamp.encode() + b"." + body, hashlib.sha256).hexdigest()
+
+
+def receive(body, stamp, signature, now):
+    if not hmac.compare_digest(signature.encode(), seal(stamp, body).encode()):
+        return "401 wrong seal"
+    if abs(now - int(stamp)) > 300:
+        return "401 too old"
+    event = json.loads(body)
+    if event["id"] in seen:
+        return "200 already known"
+    seen.add(event["id"])
+    return f"200 payment {event['id']} stored"
+
+
+body = b'{"id": 77,  "cents": 420}'
+good = seal("1000", body)
+print(receive(body, "1000", good, now=1010))
+print(receive(body, "1000", good, now=1020))
+print(receive(body, "1000", good, now=9000))
+print(receive(json.dumps(json.loads(body)).encode(), "1000", good, now=1010))
+```
+
+```text
+200 payment 77 stored
+200 already known
+401 too old
+401 wrong seal
+```
+
+1. **Calculate over the raw bytes**, exactly as they have arrived (in FastAPI: `await request.body()`). The last line shows what happens otherwise: the same JSON, read and written again, has one space less, and the seal no longer fits.
+2. **The time stamp is signed as well**, and may be at most five minutes old. Otherwise somebody could record a genuine message, and send it again next year.
+3. **Only then read the content.**
+4. **Remember the number of the event.** Banks send a message again if they are not sure. In a real service, you store the number in the same transaction as the payment.
 
 ### Who are you, and are you allowed to?
 
@@ -449,7 +629,9 @@ False https://cloud.example.com/latest/
 False file:///etc/passwd
 ```
 
-Two gaps remain, and you should know them. The address can **change** between the check and the request, and the answer can **redirect** you to an internal address. So: switch off redirects, or check each one. And as the second wall, a rule in the network: this service may not reach internal addresses at all. If it is possible, allow only a fixed list of hosts. Then you do not need any of this.
+`getaddrinfo` asks DNS, and returns a list of tuples. At place 4 of each tuple stands the address together with the port, so `entry[4][0]` is the address alone. In the example, we hand over the method `names.get` of a dictionary instead. It plays DNS, so that you can try it without a network, and the lab does the same.
+
+Two gaps remain, and you should know them. The address can **change** between the check and the request, and the answer can **redirect** you to an internal address. So: switch off redirects, or check each one. And connect to **exactly the address that you have checked**, instead of asking DNS a second time. The host name then only goes into the `Host` header and into the check of the certificate. And as the second wall, a rule in the network: this service may not reach internal addresses at all. If it is possible, allow only a fixed list of hosts. Then you do not need any of this.
 
 ### Text on a web page: XSS
 
@@ -469,6 +651,34 @@ harmless:  <p>&lt;script&gt;steal(document.cookie)&lt;/script&gt;</p>
 ```
 
 Do not do this by hand, since you will forget it once. Template engines do it, but look closely: Jinja2 in Flask escapes by itself in `.html` files, but **`jinja2.Environment()` alone does not**. It needs `autoescape=True`. And never build the *template* from foreign text: `Template(text)` is as dangerous as `eval`.
+
+The same goes for a method that looks completely harmless. In `text.format(...)`, the braces may also follow attributes and keys:
+
+```python title="format_trap.py"
+import string
+
+API_KEY = "4711-secret"
+
+
+class Guest:
+    def __init__(self, name):
+        self.name = name
+
+
+ana = Guest("Ana")
+for typed in ("Hello {guest.name}!", "Hello {guest.__init__.__globals__[API_KEY]}!"):
+    print(typed.format(guest=ana))
+
+print(string.Template("Hello $name, $API_KEY").safe_substitute(name=ana.name))
+```
+
+```text
+Hello Ana!
+Hello 4711-secret!
+Hello Ana, $API_KEY
+```
+
+Whoever may write the greeting of the newsletter, can read all global variables of the program. An f-string does not have this problem, since its text stands in your source code. If branches shall write their own texts, take `string.Template`: it only puts in the values that you hand over, and knows no attributes.
 
 ### Patterns that never finish
 
@@ -531,7 +741,7 @@ urllib3 2.0.4 2.7.0
 urllib3 2.0.4 2.8.0
 ```
 
-The columns are package, your version, and the versions in which the hole is closed. `pip-audit` ends with exit code 1 if it finds something. So the pipeline stops.
+`--no-deps` looks only at the two lines, and not at what they need in addition. `--disable-pip` means "do not ask pip, the list is complete". The columns are package, your version, and the versions in which the hole is closed. We have left out one column here with `awk`: the number of the hole, such as `GHSA-...` or `CVE-...`. You need it if you want to look it up, or to accept it for a time with `--ignore-vuln`. `pip-audit` ends with exit code 1 if it finds something. So the pipeline stops.
 
 Taken-over packages are nearly always discovered **within hours or a few days**. So whoever waits a little is spared most of them. With uv, one line in `pyproject.toml` is enough:
 
@@ -543,6 +753,8 @@ exclude-newer = "7 days"
 It pretends that everything from the last seven days does not exist yet. For an urgent security update, you make an exception for this one package, with `exclude-newer-package`.
 
 And for the question from the beginning, "do we use this anywhere?", there is an **SBOM**, a list of ingredients: `pip-audit -r requirements.txt -f cyclonedx-json -o sbom.json` writes it. Keep one for each version that you deliver.
+
+**And your own images?** Whoever gets into your registry could put a changed image there. So the pipeline **signs** each image after the build, with the tool `cosign`, and adds a signed statement about its origin: which commit, which workflow (the standard for it is called *SLSA*). The cluster gets a rule that it only starts images with a valid signature from your own registry. It is the same thought as with the token: a seal that nobody else can make.
 
 ### Let machines look
 
@@ -708,6 +920,8 @@ def make_token(user, secret, now, seconds=3600):
 
 
 def read_token(token, secret, now):
+    if not token.isascii():
+        return None
     body, _, signature = token.partition(".")
     if not hmac.compare_digest(signature.encode(), _sign(body, secret).encode()):
         return None
@@ -747,7 +961,7 @@ After a valid signature, `read_token` may trust the content, since only the serv
 
 In mode `"xb"`, the file is only created if it does not exist, in **one** step. First asking `exists()` and then writing would be a race, as with [threads](/programming/python/28-threads/).
 
-`load_order` needs no `try`: `json.JSONDecodeError` is a kind of `ValueError`.
+`load_order` needs no `try`: `json.JSONDecodeError` is a kind of `ValueError`. One exception remains: a text with a hundred thousand opening brackets raises a `RecursionError`. For foreign text, a limit for the length before `json.loads` closes this gap, too, for example `if len(text) > 100_000: raise ValueError("too long")`.
 
 </details>
 
@@ -799,6 +1013,8 @@ In mode `"xb"`, the file is only created if it does not exist, in **one** step. 
    ```text
    378 370
    ```
+
+   A dictionary as a pattern fits if the key is there, and its value fits. `int(percent)` asks "is it a whole number?", and gives it the name `percent`, as in the page about [bytecode](/programming/python/33-bytecode/#formulas-from-outside-safely). With `if` and `rule.get("percent")`, it also works, only longer.
 
 5. `secrets.choice`, four times. 7,000⁴ = 2.4 × 10¹⁵ possibilities.
 6. Your own result. Typical false alarms: `S101` (`assert`) in tests, `S603` with a fixed list.
@@ -877,11 +1093,16 @@ stranger as ben:   401 who are you?
 
    ```python
    def read_token(token):
-       head, body, signature = token.split(".")
+       parts = token.split(".")
+       if len(parts) != 3 or not token.isascii():
+           return None
+       head, body, signature = parts
        if not hmac.compare_digest(signature.encode(), sign(head, body).encode()):
            return None
        return json.loads(base64.urlsafe_b64decode(body))["user"]
    ```
+
+   The first check is new: with the old version, anybody could cause a `ValueError` with the token `abc`.
 
 2. **`receipt` only asks "who?", and not "allowed?".**
 

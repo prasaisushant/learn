@@ -244,7 +244,7 @@ is for interface 2, this program has 1
 | Shape | Good for | Example |
 | --- | --- | --- |
 | A **function** with a decorator | One place, no state | Flask routes, `pytest.fixture` |
-| A **class or object** with several methods | Several places, own settings | Ansible modules, database drivers |
+| A **class or object** with several methods | Several places, own settings | Ansible plugins for the output and the inventory, database drivers |
 | Many small **hooks**, of which one fulfils any number | Large programs with dozens of places | pytest, with the library `pluggy` |
 
 The third one deserves a look. Each hook has a name, and a plugin only implements those that interest it:
@@ -489,7 +489,7 @@ caught: exit code 3: no milk
 | Language | Python | Any |
 | Rights | Yours | Can be limited: another user, a container |
 
-If the start is too expensive, the process keeps running, and answers one line per question. That is how language servers in your editor work, and Terraform providers, with gRPC in place of JSON.
+If the start is too expensive, the process keeps running, and answers one line per question. That is how language servers in your editor work, and Terraform providers, too. (They use gRPC, in which the messages have a fixed form, in place of JSON.)
 
 ### Whom do you trust?
 
@@ -523,6 +523,7 @@ With the first foreign plugin, your interface is a promise. The rules of [the la
 1. **Offer little.** Everything that you hand over will be used. If the plugin gets the whole `app` object, everything in it has become the interface.
 2. **Give things, do not let them be fetched.** `lines(order)`, not `lines()` with `import till; till.current_order`.
 3. **Use it yourself.** Write your own features as plugins as well. Then you notice quickly what is missing. Half of pytest consists of plugins that come with it.
+4. **Test with the plugins of the others.** Before a new version of your program goes out, let the pipeline install the ten most used plugins in their published versions, and run a small contract test with each: load, call once, check the answer. If one turns red, *you* have broken something, and you know it before their users do. In addition, publish a test version (*release candidate*) some weeks earlier.
 
 ```fact
 In pytest, nearly everything is a plugin.
@@ -558,9 +559,9 @@ Write `plugins.py` with a class `Manager(api=1, max_errors=3)`:
 1. `register(plugin)`: a plugin has `name`, `api`, optionally `order` (default 50), and methods whose names begin with `on_` as hooks. If something is wrong (no name, another `api`, a name that already exists, no hook at all), it raises `BadPlugin` with **all** problems in the text.
 2. `load_directory(path)`: loads each `*.py` in it, except those that begin with `_`, and registers the object `plugin` of the module. A bad file must not disturb the others. Returns a dictionary `{file name: error}` of the bad ones.
 3. `load_entry_points(group, allowed)`: only loads those whose name is in `allowed`. For the others, not even an `import` may happen. Returns a dictionary of errors as well.
-4. `call(hook, **values)`: calls it in all plugins, sorted by `(order, name)`, each with only the arguments that it wants, and a deep copy of them. Returns `{plugin name: result}`. Whoever raises an error is missing in the result, and is switched off after `max_errors` errors **in a row**. `disabled` is the set of names of those.
+4. `call(hook, **values)`: calls it in all plugins, sorted by `(order, name)`, each with only the arguments that it wants, and a deep copy of them. A hook that is written with `**values` wants everything. You recognise it by one of its parameters having the `kind` `VAR_KEYWORD`: `parameter.kind is parameter.VAR_KEYWORD`. Returns `{plugin name: result}`. Whoever raises an error is missing in the result, and is switched off after `max_errors` errors **in a row**. `disabled` is the set of names of those.
 5. `apply(hook, value, **values)`: a chain. Each one gets the value of the one before as its first argument, and returns a new one. If one fails, its step is skipped.
-6. `External(command, name, hooks, timeout=1)`: a program as a plugin. It can be given to `register`. The program gets `{"hook": ..., "values": {...}}` as JSON, and answers in JSON.
+6. `External(command, name, hooks, timeout=1)`: a program as a plugin. It can be given to `register`. The program gets `{"hook": ..., "values": {...}}` as JSON, and answers in JSON. If the hook is called by `apply`, there is one more field, `"value"`, with the value of the one before.
 7. `python3 check.py ~/python/plugins.py`. Expected: `9 of 9 correct`.
 
 <details>
@@ -822,7 +823,7 @@ class External:
 7. Installed in another virtual environment; the group is written differently; it was installed before the section was added to `pyproject.toml`, and not again since then.
 8. `os.listdir` returns the files in the order of the file system, which is not defined. `sorted` helps.
 9. Both share one environment. The update has brought another version of `requests` with it. Separate processes with their own environments, or as few dependencies as possible in plugins.
-10. No Python in your process. Either a small set of rules that they can put together (safe, usually enough), or a container without a network, with limits, per run. WebAssembly is a third way.
+10. No Python in your process. Either a small set of rules that they can put together (safe, usually enough), or a container without a network, with limits, per run. A third way is WebAssembly, a small format for programs that run in a closed box, and can only do what you hand in to them.
 11. The manager only hands over what the function wants (`inspect.signature`). Then nobody breaks. If you did not build it like this from the beginning: a new hook `on_order_2`, and the old one is still called.
 12. No: a function in a common repository is enough. The answer changes when people want to extend it who may not or should not change your repository, or when the release rhythm of the two is different.
 
@@ -990,6 +991,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You can build a socket into which plugs fit that nobody has invented yet. And you know what to do when one of them sparks.
-By now, an order runs through a web service, a queue, three workers, a log, two databases and five plugins. A guest says: "It took eleven seconds." Which of the twelve was it?
+By now, an order runs through a web service, a queue, three workers, a log, two databases and four plugins. A guest says: "It took eleven seconds." Which of the twelve was it?
 /programming/python/47-observing/ | Observing the whole
 ```
