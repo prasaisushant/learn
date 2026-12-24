@@ -903,5 +903,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 One book, as many readers as you like, and each one can start from the beginning. You have built the heart of Kafka, and it even survives a power failure.
 But the book lies on a single computer. If that one burns, everything is gone. So a second one must be there, and a third. And immediately, a question comes up that has kept clever people busy for forty years: if two of them say something different, who is right?
-/programming/python/ | The course overview
+/programming/python/44-several-machines/ | Several machines
 ```

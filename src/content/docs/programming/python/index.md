@@ -109,11 +109,11 @@ small steps.
 | [Living with failure](/programming/python/41-failure/) | Timeouts, retries, operations that are safe to repeat, circuit breakers |
 | [A job queue, step by step](/programming/python/42-job-queue/) | Workers, leases, jobs that survive a crash, dead letters |
 | [Events and streams](/programming/python/43-streams/) | Producers and consumers, order, back pressure, delivery at least once |
-| Several machines | Locks with an expiry, choosing a leader, what "consistent" means |
-| State and changes | Migrations, versions of an API, changing a running system without a stop |
-| Plugins and extensions | Entry points, clear contracts, code that others can extend |
-| Observing the whole | Metrics, traces and logs that belong together, finding a slow part |
-| Load and limits | Load tests, caches, pools, where the bottleneck is |
+| [Several machines](/programming/python/44-several-machines/) | Locks with an expiry, choosing a leader, what "consistent" means |
+| [State and changes](/programming/python/45-changes/) | Migrations, versions of an API, changing a running system without a stop |
+| [Plugins and extensions](/programming/python/46-plugins/) | Entry points, clear contracts, code that others can extend |
+| [Observing the whole](/programming/python/47-observing/) | Metrics, traces and logs that belong together, finding a slow part |
+| [Load and limits](/programming/python/48-load/) | Load tests, caches, pools, where the bottleneck is |
 
 ## Projects
 

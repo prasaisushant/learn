@@ -82,6 +82,11 @@ export const pythonGroups = [
       '41-failure',
       '42-job-queue',
       '43-streams',
+      '44-several-machines',
+      '45-changes',
+      '46-plugins',
+      '47-observing',
+      '48-load',
     ],
   },
 ];
