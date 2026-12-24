@@ -396,7 +396,7 @@ HEAD is now at bf58f69 Sell buns
 bakery.txt  menu.txt  notes.txt
 ```
 
-The buns are back. Normally, Git keeps such entries for 30 days if the commit has no name any more. The page about recovering lost work goes much further. For now, one thing is enough: **after an accident with commits, do nothing more, and look into `git reflog`.** Do not delete the folder, because the diary is inside.
+The buns are back. Normally, Git keeps such entries for 30 days if the commit has no name any more. The page about [recovering lost work](/programming/git/18-recovery/) goes much further. For now, one thing is enough: **after an accident with commits, do nothing more, and look into `git reflog`.** Do not delete the folder, because the diary is inside.
 
 ### `git revert`: correct it in public
 

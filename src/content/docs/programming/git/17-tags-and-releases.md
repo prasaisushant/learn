@@ -703,5 +703,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You can work with others, deliver versions, and say what runs where. Stage 3 is done, and Mira has a number that she can say over the phone.
 That evening, you clean the cellar. There is still Tom's laptop, with the repository that you copied to `~/recipes-tom`. "Remove bun recipe. Sorry, Mira." The spices are missing, and the branch with them was deleted. Everybody says: gone. You know Git better by now, and look at the word "deleted" for a long time.
-/programming/git/ | The course overview
+/programming/git/18-recovery/ | Recovering lost work
 ```

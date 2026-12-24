@@ -80,10 +80,10 @@ Something is lost, broken or secret, and somebody must find it.
 
 | Lesson | What you learn |
 | --- | --- |
-| Recovering lost work | The reflog, dangling commits, damaged repositories |
-| Finding the cause | `blame`, `bisect`, searching through all versions |
-| Troubleshooting Git | Rejected pushes, half-finished operations, wrong branches, slow commands |
-| Secrets in the history | What to do in which order, `git filter-repo`, scanning |
+| [Recovering lost work](/programming/git/18-recovery/) | The reflog, dangling commits, damaged repositories |
+| [Finding the cause](/programming/git/19-investigation/) | `blame`, `bisect`, searching through all versions |
+| [Troubleshooting Git](/programming/git/20-troubleshooting/) | Rejected pushes, half-finished operations, wrong branches, slow commands |
+| [Secrets in the history](/programming/git/21-secrets/) | What to do in which order, `git filter-repo`, scanning |
 
 ### Stage 5: How Git works inside
 

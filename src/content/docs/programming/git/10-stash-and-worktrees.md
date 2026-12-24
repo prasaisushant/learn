@@ -275,7 +275,7 @@ Dropped refs/stash@{0} (e8db9f96f6ab40cbcd2cef92e972aebe3e668528)
 - `git stash clear` and `git stash drop` delete without a question.
 - After three weeks, nobody knows any more what `stash@{4}` was.
 
-So: whatever is older than a day belongs on a branch. Dropped the wrong one? `drop` prints the hash. `git stash apply HASH` brings it back, as long as Git has not cleaned up. Recovering lost work shows how to find it without the hash.
+So: whatever is older than a day belongs on a branch. Dropped the wrong one? `drop` prints the hash. `git stash apply HASH` brings it back, as long as Git has not cleaned up. [Recovering lost work](/programming/git/18-recovery/) shows how to find it without the hash.
 
 ### Two desks: `git worktree`
 

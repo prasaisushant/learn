@@ -403,7 +403,7 @@ git log --oneline -2 vanilla
 
 `HEAD@{1}` is the place where you were before the last step, as you know from the [reflog](/programming/git/05-undo/#the-net-under-the-net-the-reflog). So the whole rule is: **before you commit in a detached `HEAD`, run `git switch -c NAME`.** If you forgot it, do it afterwards.
 
-You come into this state also if you go to a tag (`git switch --detach v1.2`), during a bisect or a [rebase](/programming/git/11-rebase/), and in nearly every pipeline. The pipeline checks out a commit, not a branch.
+You come into this state also if you go to a tag (`git switch --detach v1.2`), during a [bisect](/programming/git/19-investigation/) or a [rebase](/programming/git/11-rebase/), and in nearly every pipeline. The pipeline checks out a commit, not a branch.
 
 ## Worked example
 
@@ -465,7 +465,7 @@ Created /home/you/recipes-tom
 
 Mira reads it twice. "He was afraid," she says. "And he wrote it down, where only a curious person would look."
 
-"Nothing in Git is gone just because its name is gone." You know now what he means: a branch is only a name. He has deleted the sign, not the commit. How to find a commit **without** any sign and without a reflog is a job for stage 4. Keep the folder `~/recipes-tom`. Do not clean it up.
+"Nothing in Git is gone just because its name is gone." You know now what he means: a branch is only a name. He has deleted the sign, not the commit. How to find a commit **without** any sign and without a reflog is a job for [stage 4](/programming/git/18-recovery/). Keep the folder `~/recipes-tom`. Do not clean it up.
 
 ## Demo lab
 

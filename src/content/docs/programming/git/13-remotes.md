@@ -33,9 +33,9 @@ title Two people and a server
 you laptop 8,0.6 "You" "a full repository"
 srv server 50,0.6 "origin" "a full repository"
 len laptop 92,0.6 "Lena" "a full repository"
-step You commit. Nobody else sees it. A commit stays on your own computer. | you>srv "" gray | hi you
+step You commit. Nobody else sees it. A commit stays on your own computer. | you>srv "not yet" gray | hi you
 step `git push` sends your commits to the server. | you>srv "push" green | hi srv
-step Lena does not notice it yet. Git never sends anything to her by itself. | srv>len "" gray | hi len
+step Lena does not notice it yet. Git never sends anything to her by itself. | srv>len "not yet" gray | hi len
 step When she runs `git fetch`, she gets the new commits. | srv>len "fetch" blue | hi len
 ```
 

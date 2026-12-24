@@ -32,4 +32,13 @@ export const gitGroups = [
       '17-tags-and-releases',
     ],
   },
+  {
+    label: 'Rescue and investigation',
+    pages: [
+      '18-recovery',
+      '19-investigation',
+      '20-troubleshooting',
+      '21-secrets',
+    ],
+  },
 ];

@@ -728,7 +728,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Backports:** projects such as Kubernetes and PostgreSQL bring repairs to old versions with cherry-pick. Bots do it if somebody writes a comment, and open a pull request for each version.
 - **Hotfix rule:** a repair made directly on the release branch must also go to `main`, on the same day. `git cherry -v main release-1` shows what is missing there.
 - **`git absorb`** is an additional tool that finds out by itself to which commit each correction belongs, and makes the `fixup!` commits.
-- **Changing the history of everybody**, for example because a password is in it, is another matter. It needs `git filter-repo` and an announcement: Secrets in the history.
+- **Changing the history of everybody**, for example because a password is in it, is another matter. It needs `git filter-repo` and an announcement: [Secrets in the history](/programming/git/21-secrets/).
 
 ## Oral questions
 

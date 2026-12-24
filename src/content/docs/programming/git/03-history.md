@@ -219,7 +219,7 @@ seg HEAD~3 | three before | purple
 | `2097cbf` | The commit whose hash begins like this. At least 4 characters |
 | `main`, `v1.2` | Where a branch or a tag points |
 | `@` | Short for `HEAD` |
-| `main@{1}` | Where `main` pointed before its last change, on this computer (Recovering lost work) |
+| `main@{1}` | Where `main` pointed before its last change, on this computer ([Recovering lost work](/programming/git/18-recovery/)) |
 | `main@{yesterday}` | Where `main` pointed yesterday, on this computer |
 | `:/cocoa` | The newest commit whose message contains `cocoa` |
 

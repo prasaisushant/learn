@@ -736,7 +736,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **SSH certificates:** larger companies do not upload keys at all. An internal office signs each key for a few hours. OpenSSH can do this, and GitHub Enterprise Cloud supports it.
 - **Keys in hardware:** `ssh-keygen -t ed25519-sk` makes a key that only works together with a security key in the USB port.
 - **OIDC instead of stored secrets:** a pipeline can prove itself to a cloud with a signed statement, "I am the workflow X in the repository Y", and gets access for some minutes. Nothing is stored, so nothing can be stolen from the settings. More about it in the DevOps section.
-- **If a secret has been published,** first make it invalid, then clean up. The order is important: Secrets in the history.
+- **If a secret has been published,** first make it invalid, then clean up. The order is important: [Secrets in the history](/programming/git/21-secrets/).
 
 ## Oral questions
 

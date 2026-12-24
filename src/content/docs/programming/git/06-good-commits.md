@@ -269,7 +269,7 @@ git stash pop
 
 `stash push` puts all changes away, and `--keep-index` leaves on the disk what is staged. Now you test exactly the next commit. `stash pop` brings the rest back. More about it on the page about [stash](/programming/git/10-stash-and-worktrees/).
 
-Why does it matter that **each** commit works? Because of `git bisect`. It finds a bug by jumping to commits in the middle of the history. If every third one does not even start, it cannot say anything.
+Why does it matter that **each** commit works? Because of [`git bisect`](/programming/git/19-investigation/). It finds a bug by jumping to commits in the middle of the history. If every third one does not even start, it cannot say anything.
 
 ### The subject
 

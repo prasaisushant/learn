@@ -98,7 +98,7 @@ A developer started a small project and typed `git add .` on the first day. In t
 
 The key was still in the first commit. Programs search public repositories for such keys all day long, in the **history**, too. Nine minutes after the push, somebody else was starting servers in the cloud account. The next morning, the bill was five digits long.
 
-A `.gitignore` with ten lines, written **before** the first `git add`, costs one minute. What to do if it is already too late is on the page about secrets in the history. The first step there is not a Git command. It is to make the key useless.
+A `.gitignore` with ten lines, written **before** the first `git add`, costs one minute. What to do if it is already too late is on the page about [secrets in the history](/programming/git/21-secrets/). The first step there is not a Git command. It is to make the key useless.
 
 ## Objectives
 
@@ -405,7 +405,7 @@ git status -s -uall
 5. **Look before you commit.** `git status -s | grep -v '^D  node_modules/'` must show only `.gitignore`.
 6. **Commit, and tell the team**: "After the next pull, `node_modules` is gone. Run `npm ci` once."
 
-Will the download be faster now? Only for the future. The 240 MB are still in the old commits. To remove them there, you must rewrite the history, and this has a price for everybody. The pages about secrets and large repositories show both. This is why the ten lines of `.gitignore` belong into the **first** commit.
+Will the download be faster now? Only for the future. The 240 MB are still in the old commits. To remove them there, you must rewrite the history, and this has a price for everybody. The pages about [secrets](/programming/git/21-secrets/) and large repositories show both. This is why the ten lines of `.gitignore` belong into the **first** commit.
 
 ## Demo lab
 
