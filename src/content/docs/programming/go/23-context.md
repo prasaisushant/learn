@@ -784,7 +784,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/30-asyncio/):** `asyncio.timeout(2)` and `task.cancel()`. There, an exception flies into the task from outside.
-- **Rust:** whoever drops a `Future` cancels it. `tokio::time::timeout` sets a limit, `CancellationToken` is close to a context.
+- **[Rust](/programming/rust/31-how-async-works/):** whoever drops a `Future` cancels it. `tokio::time::timeout` sets a limit, `CancellationToken` is close to a context.
 - **Shell:** `timeout 5 command` sends a signal after 5 seconds.
 
 ## Oral questions

@@ -837,7 +837,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** every value lies on the heap, even the number 5. That is a part of the reason why it is slower.
+- **[Python](/programming/python/32-memory/):** every value lies on the heap, even the number 5. That is a part of the reason why it is slower.
 - **[Rust](/programming/rust/21-smart-pointers/):** you decide: `let x` is on the stack, `Box::new(x)` on the heap. The compiler proves that no pointer outlives its value.
 - **Java:** objects on the heap, but the JIT compiler also does escape analysis, while the program is running.
 

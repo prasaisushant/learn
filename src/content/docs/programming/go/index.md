@@ -81,6 +81,10 @@ page /programming/go/42-message-queue/ | A message queue | Is it worse to lose a
 page /programming/go/43-load-balancer/ | A load balancer | One of three servers is dying. Who notices first?
 page /programming/go/44-consensus/ | Consensus | Five machines, one truth. Who has it?
 page /programming/go/45-job-scheduler/ | A distributed scheduler | Who does the work of a dead worker?
+stage cloud | Cloud native Go | The world for which Go was made
+page /programming/go/46-releasing/ | Building and releasing | How small can a container be?
+page /programming/go/47-kubernetes-client/ | The Kubernetes client | How do you listen to a whole cluster?
+page /programming/go/48-controllers/ | Controllers | How do you teach Kubernetes a new word?
 ```
 
 ## How to use these notes
@@ -101,9 +105,6 @@ Everything was run with Go 1.27.5 on Linux. The outputs on the pages are real.
 
 | Lesson | What you learn |
 | --- | --- |
-| Building and releasing | Static programs, small images, signed releases |
-| The Kubernetes client | `client-go`, watches, informers |
-| Controllers | Reconcile loops, custom resources, Kubebuilder |
 | Terraform providers | Resources, state, acceptance tests |
 | Reading large projects | Finding your way through the source of Kubernetes |
 

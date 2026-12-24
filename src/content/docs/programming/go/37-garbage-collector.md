@@ -621,7 +621,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** counts references and frees at once. A second collector finds the circles.
+- **[Python](/programming/python/32-memory/):** counts references and frees at once. A second collector finds the circles.
 - **[Rust](/programming/rust/08-ownership/):** no garbage collector. The compiler knows from the ownership where each value ends.
 - **Java:** moves values around when cleaning up, and distinguishes young and old ones. Faster allocations, many more screws.
 

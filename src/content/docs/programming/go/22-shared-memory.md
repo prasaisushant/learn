@@ -849,7 +849,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/28-threads/):** `threading.Lock` with `with lock:`. The GIL makes single steps safe, but not `x += 1`. And versions without the GIL exist now.
-- **Rust:** `Mutex<T>` **contains** the data. Without the lock, there is no way to get to it, and the compiler finds data races before the start.
+- **[Rust](/programming/rust/29-shared-state/):** `Mutex<T>` **contains** the data. Without the lock, there is no way to get to it, and the compiler finds data races before the start.
 - **Databases:** a transaction is the same idea for tables. `SELECT ... FOR UPDATE` is a lock.
 
 ## Oral questions

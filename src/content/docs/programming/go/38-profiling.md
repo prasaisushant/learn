@@ -906,7 +906,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** `cProfile`, and `py-spy`, which looks into a running program from outside.
+- **[Python](/programming/python/34-performance/):** `cProfile`, and `py-spy`, which looks into a running program from outside.
 - **Rust:** `perf` and `cargo flamegraph`. No runtime that helps, but the kernel can do it.
 - **Everywhere:** eBPF profilers look at all programs of a machine at the same time, whatever they are written in.
 

@@ -771,7 +771,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **The Kubernetes libraries** use generics for lists, caches and queues. `workqueue.TypedRateLimitingInterface[reconcile.Request]` is a queue for tasks of one type. You will meet it in Controllers.
+- **The Kubernetes libraries** use generics for lists, caches and queues. `workqueue.TypedRateLimitingInterface[reconcile.Request]` is a queue for tasks of one type. You will meet it in [Controllers](/programming/go/48-controllers/).
 - **Atomic values:** `atomic.Pointer[Config]` holds a configuration that can be exchanged while the program is running.
 - **In libraries**, a public generic function is a promise. A constraint can be made weaker later, but not stronger.
 

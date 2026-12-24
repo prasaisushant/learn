@@ -785,7 +785,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** `timeit` and `pytest-benchmark` for measuring. `hypothesis` checks properties like a fuzzer.
+- **[Python](/programming/python/34-performance/):** `timeit` and `pytest-benchmark` for measuring. `hypothesis` checks properties like a fuzzer.
 - **Rust:** `criterion` for benchmarks with statistics, `cargo fuzz` for fuzzing, `proptest` for properties.
 - **C:** AFL and libFuzzer, the parents of this idea.
 

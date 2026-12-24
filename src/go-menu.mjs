@@ -81,4 +81,12 @@ export const goGroups = [
       { page: '45-job-scheduler', label: 'A distributed scheduler' },
     ],
   },
+  {
+    label: 'Cloud native Go',
+    pages: [
+      { page: '46-releasing', label: 'Building and releasing' },
+      { page: '47-kubernetes-client', label: 'The Kubernetes client' },
+      { page: '48-controllers', label: 'Controllers' },
+    ],
+  },
 ];

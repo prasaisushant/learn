@@ -1,0 +1,824 @@
+---
+title: The Kubernetes client
+description: Talk to Kubernetes from Go. The API behind kubectl, reading, changing without overwriting others, watches, informers with their cache, rights, and tests without a cluster.
+sidebar:
+  label: The Kubernetes client
+  order: 47
+---
+
+*Tested with Go 1.27.5, client-go 0.38 and a Kubernetes 1.38 control plane (with simulated nodes) on Linux (x86-64). Time: about 120 minutes with the exercises.*
+
+```story
+Tom has a new habit. Every five minutes, he types `kubectl get pods` and looks for red words. During lunch, he takes the laptop along. At night, his wife asks him what he's mumbling.
+"I'll write you something," you say. A program that asks every second: "Give me all pods." With 40 shops and 1200 pods, that's 5 megabytes per second, just for hearing "nothing new". On Tuesday, the cluster gets slow. The reason: your program.
+There must be a way of not asking all the time, but of being **told**.
+```
+
+```guess
+? What does `kubectl` do that your own program couldn't do as well?
+- It speaks a secret protocol
+- It has direct access to the machines
++ Nothing at all
+! `kubectl` sends ordinary HTTP requests with JSON to one server, the **API server**. So do the scheduler, the controllers, and every node. There is no back door and no VIP entrance. Whatever `kubectl` can do, you can do, with the same rights.
+```
+
+## The basics first
+
+You need a small cluster for practising. [kind](https://kind.sigs.k8s.io/) puts one into a Docker container:
+
+```text
+go install sigs.k8s.io/kind@latest
+kind create cluster --name cafe
+```
+
+Four words, if Kubernetes is new to you:
+
+```cards
+box | Pod | One or more containers that run together. The smallest thing that Kubernetes starts.
+gear | Deployment | "I want 3 pods of this kind, always." If one dies, a new one comes.
+folder | Namespace | A room for things that belong together, for example `harbour`.
+server | API server | The only door. Behind it is [etcd](/programming/go/44-consensus/), and there everything is written down.
+```
+
+Let's put something in to look at:
+
+```bash
+kubectl create namespace harbour
+kubectl -n harbour create deployment web --image nginx --replicas 3
+kubectl -n harbour create deployment kitchen --image nginx --replicas 1
+kubectl -n harbour rollout status deployment web --timeout 60s | tail -1
+```
+
+```text title="Example run"
+namespace/harbour created
+deployment.apps/web created
+deployment.apps/kitchen created
+deployment "web" successfully rolled out
+```
+
+Now without `kubectl get`: the raw truth. `--raw` sends just one GET request and shows the answer:
+
+```bash
+kubectl get --raw /apis/apps/v1/namespaces/harbour/deployments/web > /tmp/web.json
+python3 - <<'END'
+import json
+d = json.load(open('/tmp/web.json'))
+del d['metadata']['managedFields'], d['status']['conditions'] # long, and not needed today
+d['spec'] = {'replicas': d['spec']['replicas'], '...': '...'}
+print(json.dumps(d, indent=2))
+END
+```
+
+```text title="Example run"
+{
+  "kind": "Deployment",
+  "apiVersion": "apps/v1",
+  "metadata": {
+    "name": "web",
+    "namespace": "harbour",
+    "uid": "f7edc51f-af16-4cb3-a625-22b32517de73",
+    "resourceVersion": "1602",
+    "generation": 1,
+    "creationTimestamp": "2026-12-24T11:08:38Z",
+    "labels": {
+      "app": "web"
+    },
+    "annotations": {
+      "deployment.kubernetes.io/revision": "1"
+    }
+  },
+  "spec": {
+    "replicas": 3,
+    "...": "..."
+  },
+  "status": {
+    "observedGeneration": 1,
+    "replicas": 3,
+    "updatedReplicas": 3,
+    "readyReplicas": 3,
+    "availableReplicas": 3,
+    "terminatingReplicas": 0
+  }
+}
+```
+
+**Everything in Kubernetes is such a document**, with an address, and always with the same four parts:
+
+| Part | Answers | Who writes it |
+| --- | --- | --- |
+| `apiVersion`, `kind` | what is it? | |
+| `metadata` | what is it called, who does it belong to, which version? | both |
+| `spec` | how **should** it be? | you |
+| `status` | how **is** it? | Kubernetes |
+
+`spec` is the order, `status` the reality. Programs that make one into the other are called [controllers](/programming/go/48-controllers/), and you'll write one in the next lesson.
+
+:::tip[First visit?]
+Read up to "Change something without destroying the work of others", then the worked example. An informer looks complicated, but in the end it's a list in memory that keeps itself up to date.
+:::
+
+## Why this matters
+
+For a DevOps engineer, this is where the two halves meet: you know the operation, and now you can program it. "Which images run where?", "which pods have no memory limit?", "restart everything that uses this secret", "tell me when a shop has been half empty for 5 minutes": each of these is 50 lines. And if you want to understand why a controller of somebody else goes mad, you must know what a watch is and why conflicts are normal.
+
+## Objectives
+
+After this page you can:
+
+- read and change every object in the cluster from Go
+- handle conflicts when several change the same thing
+- listen with watches and informers instead of asking again and again
+- give a program just the rights it needs, and run it in the cluster
+- test it without a cluster
+
+## Prerequisites
+
+- [HTTP clients](/programming/go/29-http-clients/), [Context](/programming/go/23-context/), [JSON](/programming/go/28-files-and-json/)
+- A cluster for practising, and `kubectl`. **Never practise in the real one.**
+
+## Mental model
+
+```mermaid
+flowchart LR
+  K["kubectl"] --> A["API server"]
+  Y["your program"] --> A
+  S["scheduler"] --> A
+  C["controllers"] --> A
+  N["kubelet on each node"] --> A
+  A --> E[("etcd")]
+```
+
+Nobody talks to anybody else. Everyone writes on the same blackboard, and everyone watches it.
+
+## In depth
+
+### Say hello
+
+The package is called `client-go`, and its version goes along with Kubernetes: `v0.38` belongs to 1.38. One version older or newer is no problem.
+
+```bash
+mkdir -p ~/code/listen/list && cd ~/code/listen
+go mod init example.com/listen 2> /dev/null
+go get k8s.io/client-go@v0.38.0 2> /dev/null
+cat > list/main.go <<'END'
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+	"time"
+
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/tools/clientcmd"
+)
+
+func main() {
+	// The same file and the same rules as kubectl: KUBECONFIG, ~/.kube/config.
+	config, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
+		clientcmd.NewDefaultClientConfigLoadingRules(), nil).ClientConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+	client, err := kubernetes.NewForConfig(config)
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	deployments, err := client.AppsV1().Deployments("harbour").List(ctx, metav1.ListOptions{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	for _, d := range deployments.Items {
+		fmt.Printf("%-8s wants %d, has %d, image %s\n", d.Name, *d.Spec.Replicas,
+			d.Status.AvailableReplicas, d.Spec.Template.Spec.Containers[0].Image)
+	}
+
+	pods, err := client.CoreV1().Pods("harbour").List(ctx, metav1.ListOptions{LabelSelector: "app=web"})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("pods with app=web:", len(pods.Items))
+
+	_, err = client.AppsV1().Deployments("harbour").Get(ctx, "tea", metav1.GetOptions{})
+	fmt.Println(apierrors.IsNotFound(err), err)
+}
+END
+go mod tidy 2> /dev/null
+go run ./list
+```
+
+```text title="Example run"
+kitchen  wants 1, has 1, image nginx
+web      wants 3, has 3, image nginx
+pods with app=web: 3
+true deployments.apps "tea" not found
+```
+
+Read the chain like an address: `client.AppsV1().Deployments("harbour").List(...)` is `GET /apis/apps/v1/namespaces/harbour/deployments`.
+
+- **`""` as the namespace** means: all.
+- **`*d.Spec.Replicas`** is a [pointer](/programming/go/08-pointers/), because "not given" (then 1) must be different from 0. Whoever builds such an object writes `new(int32(3))`.
+- **`apierrors.IsNotFound`, `IsConflict`, `IsForbidden`** tell you what the server meant.
+- **`LabelSelector`** lets the server filter. Don't fetch 1200 pods to throw away 1190. For very long lists: `Limit: 500` and `Continue`.
+
+### Change something without destroying the work of others
+
+You read the deployment, set 5 replicas, and write it back. In the meantime, somebody else has changed the image. If you now wrote your whole copy, their change would be gone. You know this problem from [databases](/programming/go/32-databases/#two-guests-one-cake), and Kubernetes solves it with a number:
+
+```scene
+title Every object has a version
+a person 0,0 "you"
+b person 0,1.3 "Tom"
+s server 100,0.65 "API server" "version 100"
+step Both read the object. Both have version 100. | s>a "version 100" blue; s>b "version 100" blue | hi a,b
+step Tom writes first. The server compares: 100 is still right. Now it's version 101. | b>s "new image, based on 100" green | hi s
+step You write, based on 100. The server says: 409 Conflict. | a>s "5 replicas, based on 100" red | hi a
+step You read again, change again, write again. | s>a "version 101" blue; a>s "5 replicas, based on 101" green | hi a,s
+```
+
+It's the field `metadata.resourceVersion`. A conflict isn't a fault but the normal way, and there is a finished helper:
+
+```bash
+cd ~/code/listen && mkdir -p change
+cat > change/main.go <<'END'
+package main
+
+import (
+	"context"
+	"fmt"
+	"log"
+
+	appsv1 "k8s.io/api/apps/v1"
+	apierrors "k8s.io/apimachinery/pkg/api/errors"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/types"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/tools/clientcmd"
+	"k8s.io/client-go/util/retry"
+)
+
+func main() {
+	config, err := clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
+		clientcmd.NewDefaultClientConfigLoadingRules(), nil).ClientConfig()
+	if err != nil {
+		log.Fatal(err)
+	}
+	deployments := kubernetes.NewForConfigOrDie(config).AppsV1().Deployments("harbour")
+	ctx := context.Background()
+
+	mine, err := deployments.Get(ctx, "web", metav1.GetOptions{})
+	if err != nil {
+		log.Fatal(err)
+	}
+	// Meanwhile, Tom changes the same object.
+	patch := []byte(`{"metadata":{"annotations":{"changed-by":"tom"}}}`)
+	if _, err := deployments.Patch(ctx, "web", types.StrategicMergePatchType, patch, metav1.PatchOptions{}); err != nil {
+		log.Fatal(err)
+	}
+	mine.Spec.Replicas = new(int32(5))
+	_, err = deployments.Update(ctx, mine, metav1.UpdateOptions{})
+	fmt.Println("conflict:", apierrors.IsConflict(err))
+
+	// The right way: read, change and write in a loop.
+	var d *appsv1.Deployment
+	err = retry.RetryOnConflict(retry.DefaultRetry, func() error {
+		if d, err = deployments.Get(ctx, "web", metav1.GetOptions{}); err != nil {
+			return err
+		}
+		d.Spec.Replicas = new(int32(5))
+		d, err = deployments.Update(ctx, d, metav1.UpdateOptions{})
+		return err // unchanged! A wrapped error would not be recognised
+	})
+	if err != nil {
+		log.Fatal(err)
+	}
+	fmt.Println("replicas:", *d.Spec.Replicas, "and Tom's change is still there:", d.Annotations["changed-by"])
+}
+END
+go run ./change
+```
+
+```text
+conflict: true
+replicas: 5 and Tom's change is still there: tom
+```
+
+**The reading must be inside the loop.** Whoever only repeats the writing gets the same conflict each time.
+
+Three ways of writing:
+
+| Way | Sends | Good for |
+| --- | --- | --- |
+| `Update` | the whole object, with a version | "I've looked at it and decided on that basis" |
+| `Patch` | only the change, without a version | one field, no matter what else is in there |
+| `Apply` (server-side) | the fields that **belong to you** | programs that look after an object permanently |
+
+With **server-side apply**, the server notes who owns which field (`managedFields`). If you want to change a field that belongs to somebody else, you get a conflict with a name: "conflict with kubectl: .spec.replicas". This is the modern way, `kubectl apply --server-side` uses it, and in client-go, it is `deployments.Apply(ctx, applyConfig, metav1.ApplyOptions{FieldManager: "lena"})`.
+
+### Watch: be told
+
+Add `?watch=true` to a list, and the answer doesn't end. For each change, a line comes. Try it with nothing but `kubectl`:
+
+```bash
+kubectl get --raw '/api/v1/namespaces/harbour/pods?watch=true&labelSelector=app=kitchen' > /tmp/watch.txt & p=$!
+sleep 1
+kubectl -n harbour scale deployment kitchen --replicas 0 > /dev/null
+sleep 3; kill $p
+python3 - <<'END'
+import json
+for line in open('/tmp/watch.txt'):
+    e = json.loads(line)
+    o = e['object']
+    print(e['type'], o['metadata']['name'][:7], 'version', o['metadata']['resourceVersion'],
+          o['status']['phase'], 'deleting' if 'deletionTimestamp' in o['metadata'] else '')
+END
+kubectl -n harbour scale deployment kitchen --replicas 1 > /dev/null
+```
+
+```text title="Example run"
+ADDED kitchen version 1161 Running 
+MODIFIED kitchen version 1230 Running deleting
+MODIFIED kitchen version 1235 Running deleting
+DELETED kitchen version 1236 Running deleting
+```
+
+First comes what exists already (`ADDED`), then each change. This is a **stream** of the kind you know from [HTTP servers](/programming/go/30-http-servers/).
+
+And why don't we simply use this? Because the unpleasant part begins now:
+
+- The connection breaks off, at the latest after some minutes. Continue from which version?
+- If you were away too long, the server says `410 Gone`: "I no longer have the old changes". Then list everything again, compare, and find out what was **deleted** in the meantime.
+- You need the current state all the time, and don't want to ask for it each time.
+
+### Informer: a list that keeps itself up to date
+
+All this has been solved once and for all, in the **informer**:
+
+```mermaid
+flowchart LR
+  A["API server"] -->|"1. list, 2. watch, at a break: again"| R["reflector"]
+  R --> C["cache in memory"]
+  R --> H["your functions: added, changed, deleted"]
+  H --> Q["queue with names"]
+  Q --> W["your work"]
+  C -->|"reading costs nothing"| W
+```
+
+An informer fetches the list **once** and then only the changes. Reading from the cache costs nanoseconds and doesn't disturb the server. Four rules, and each of them has already cost somebody a weekend:
+
+1. **Wait for the first list** (`WaitForCacheSync`). Before that, the cache is empty, and "not found" means nothing at all.
+2. **Never change an object from the cache.** Everybody shares it. First `DeepCopy()`. (It's the [data race](/programming/go/22-shared-memory/) of Kubernetes.)
+3. **The cache is always a bit old**, usually milliseconds. After your own writing, you may still read the old value. This is why conflicts are normal.
+4. **Do nothing slow in the event functions.** They only put the **name** into a queue. The work is done elsewhere. Why only the name? Because until it's done, ten more changes may have come, and only the newest counts.
+
+And a trap when deleting: if the informer missed the deletion (connection gone), it reports it afterwards, in a wrapper: `cache.DeletedFinalStateUnknown`. Whoever writes `obj.(*corev1.Pod)` without `ok` gets a [panic](/programming/go/10-interfaces/), months later.
+
+## Worked example: Tom's evening off
+
+A program that says something only when the number of a shop's running pods changes to "too few" or back to "all there":
+
+```bash
+cd ~/code/listen
+cat > main.go <<'END'
+// Command listen reports when a deployment has too few running pods.
+package main
+
+import (
+	"context"
+	"errors"
+	"flag"
+	"fmt"
+	"log"
+	"os"
+	"os/signal"
+	"syscall"
+	"time"
+
+	appsv1 "k8s.io/api/apps/v1"
+	"k8s.io/client-go/informers"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/rest"
+	"k8s.io/client-go/tools/cache"
+	"k8s.io/client-go/tools/clientcmd"
+)
+
+// connect uses the account of the pod, or on a laptop the file of kubectl.
+func connect() (*kubernetes.Clientset, error) {
+	config, err := rest.InClusterConfig()
+	if errors.Is(err, rest.ErrNotInCluster) {
+		config, err = clientcmd.NewNonInteractiveDeferredLoadingClientConfig(
+			clientcmd.NewDefaultClientConfigLoadingRules(), nil).ClientConfig()
+	}
+	if err != nil {
+		return nil, err
+	}
+	config.UserAgent = "listen/1.0" // visible in the log of the API server
+	return kubernetes.NewForConfig(config)
+}
+
+// missing returns how many pods a deployment lacks.
+func missing(d *appsv1.Deployment) int32 {
+	want := int32(1) // the default, if nothing is given
+	if d.Spec.Replicas != nil {
+		want = *d.Spec.Replicas
+	}
+	return max(0, want-d.Status.AvailableReplicas)
+}
+
+// Listen calls say for each change between "all there" and "too few".
+func Listen(ctx context.Context, client kubernetes.Interface, namespace string, say func(string)) error {
+	factory := informers.NewSharedInformerFactoryWithOptions(client, 10*time.Minute, informers.WithNamespace(namespace))
+	informer := factory.Apps().V1().Deployments().Informer()
+
+	_, err := informer.AddEventHandler(cache.ResourceEventHandlerFuncs{
+		AddFunc: func(obj any) {
+			if d := obj.(*appsv1.Deployment); missing(d) > 0 {
+				say(fmt.Sprintf("%s/%s: %d missing", d.Namespace, d.Name, missing(d)))
+			}
+		},
+		UpdateFunc: func(before, after any) {
+			a, b := before.(*appsv1.Deployment), after.(*appsv1.Deployment)
+			switch {
+			case missing(a) == 0 && missing(b) > 0:
+				say(fmt.Sprintf("%s/%s: %d missing", b.Namespace, b.Name, missing(b)))
+			case missing(a) > 0 && missing(b) == 0:
+				say(fmt.Sprintf("%s/%s: all there again", b.Namespace, b.Name))
+			}
+		},
+		DeleteFunc: func(obj any) {
+			if gone, ok := obj.(cache.DeletedFinalStateUnknown); ok {
+				obj = gone.Obj // we missed it, this is the last known state
+			}
+			if d, ok := obj.(*appsv1.Deployment); ok {
+				say(fmt.Sprintf("%s/%s: deleted", d.Namespace, d.Name))
+			}
+		},
+	})
+	if err != nil {
+		return err
+	}
+	factory.Start(ctx.Done())
+	defer factory.Shutdown()
+	if !cache.WaitForCacheSync(ctx.Done(), informer.HasSynced) {
+		return errors.New("stopped before the first list was there")
+	}
+	say(fmt.Sprintf("listening to %d deployments", len(informer.GetStore().List())))
+	<-ctx.Done()
+	return nil
+}
+
+func main() {
+	namespace := flag.String("n", "", "namespace, empty for all")
+	flag.Parse()
+	client, err := connect()
+	if err != nil {
+		log.Fatal(err)
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	if err := Listen(ctx, client, *namespace, func(s string) { fmt.Println(s) }); err != nil {
+		log.Fatal(err)
+	}
+}
+END
+go mod tidy 2> /dev/null
+go vet . && go build -o listen .
+./listen -n harbour & p=$!
+sleep 2
+kubectl -n harbour delete pod -l app=kitchen > /dev/null
+sleep 3
+kubectl -n harbour delete deployment kitchen > /dev/null
+sleep 1
+kill $p
+```
+
+```text title="Example run"
+listening to 2 deployments
+harbour/kitchen: 1 missing
+harbour/kitchen: all there again
+harbour/kitchen: deleted
+```
+
+Tom's evening is saved. From here, it's not far to a message in the chat, or to a [metric](/programming/go/33-metrics-and-traces/).
+
+(In a real operation, you wouldn't want a message at each short gap, but only when something has been missing for 5 minutes. That's an exercise.)
+
+### Test without a cluster
+
+`Listen` takes a `kubernetes.Interface` and not the real client. So we can hand over a false one, which keeps everything in memory:
+
+```bash
+cd ~/code/listen
+cat > main_test.go <<'END'
+package main
+
+import (
+	"context"
+	"testing"
+	"time"
+
+	appsv1 "k8s.io/api/apps/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/client-go/kubernetes/fake"
+)
+
+func TestListen(t *testing.T) {
+	d := &appsv1.Deployment{
+		ObjectMeta: metav1.ObjectMeta{Namespace: "harbour", Name: "web"},
+		Spec:       appsv1.DeploymentSpec{Replicas: new(int32(3))},
+		Status:     appsv1.DeploymentStatus{AvailableReplicas: 3},
+	}
+	client := fake.NewClientset(d)
+	ctx, cancel := context.WithCancel(t.Context())
+	defer cancel()
+	said := make(chan string, 10)
+	go Listen(ctx, client, "harbour", func(s string) { said <- s })
+	expect := func(want string) {
+		t.Helper()
+		select {
+		case got := <-said:
+			if got != want {
+				t.Errorf("got %q, want %q", got, want)
+			}
+		case <-time.After(5 * time.Second):
+			t.Fatalf("nothing heard, want %q", want)
+		}
+	}
+	expect("listening to 1 deployments")
+
+	for _, step := range []struct {
+		available int32
+		want      string
+	}{{1, "harbour/web: 2 missing"}, {3, "harbour/web: all there again"}} {
+		d = d.DeepCopy()
+		d.Status.AvailableReplicas = step.available
+		if _, err := client.AppsV1().Deployments("harbour").UpdateStatus(ctx, d, metav1.UpdateOptions{}); err != nil {
+			t.Fatal(err)
+		}
+		expect(step.want)
+	}
+}
+END
+go mod tidy 2> /dev/null
+go test -race .
+```
+
+```text title="Example run"
+ok  	example.com/listen	1.879s
+```
+
+The false one doesn't check everything (for example no rights and no complete validation). For more, there is `envtest`: a real API server with etcd, without nodes. You'll meet it in the [next lesson](/programming/go/48-controllers/).
+
+## Demo lab: only the rights it needs
+
+Time: 20 minutes. In the cluster, a program runs under a **ServiceAccount**, and this may do nothing at first. You give it exactly what it needs.
+
+1. An account, a role, and a connection between the two:
+
+   ```bash
+   mkdir -p ~/code/rights && cd ~/code/rights
+   cat > rights.yaml <<'END'
+   apiVersion: v1
+   kind: ServiceAccount
+   metadata: { name: listen, namespace: harbour }
+   ---
+   apiVersion: rbac.authorization.k8s.io/v1
+   kind: Role
+   metadata: { name: listen, namespace: harbour }
+   rules:
+     - apiGroups: [apps]
+       resources: [deployments]
+       verbs: [get, list, watch]
+   ---
+   apiVersion: rbac.authorization.k8s.io/v1
+   kind: RoleBinding
+   metadata: { name: listen, namespace: harbour }
+   roleRef: { apiGroup: rbac.authorization.k8s.io, kind: Role, name: listen }
+   subjects:
+     - { kind: ServiceAccount, name: listen, namespace: harbour }
+   END
+   kubectl apply -f rights.yaml
+   ```
+
+   ```text
+   serviceaccount/listen created
+   role.rbac.authorization.k8s.io/listen created
+   rolebinding.rbac.authorization.k8s.io/listen created
+   ```
+
+2. Check it, before the program runs into it:
+
+   ```bash
+   me=system:serviceaccount:harbour:listen
+   echo "watch deployments:   $(kubectl auth can-i watch deployments.apps -n harbour --as $me)"
+   echo "delete deployments:  $(kubectl auth can-i delete deployments.apps -n harbour --as $me 2>/dev/null)"
+   echo "read secrets:        $(kubectl auth can-i get secrets -n harbour --as $me 2>/dev/null)"
+   echo "in other namespaces: $(kubectl auth can-i list deployments.apps -n default --as $me 2>/dev/null)"
+   ```
+
+   ```text
+   watch deployments:   yes
+   delete deployments:  no
+   read secrets:        no
+   in other namespaces: no
+   ```
+
+3. An informer needs all three: `get`, `list` and `watch`. If `watch` is missing, it works at first, and then it asks again and again, and you wonder about the load. Take `watch` out and look at the first line again.
+
+4. In the pod: `serviceAccountName: listen`. `rest.InClusterConfig()` then finds the token by itself, in `/var/run/secrets/kubernetes.io/serviceaccount`.
+
+5. Tidy up:
+
+   ```bash
+   kubectl delete namespace harbour --wait=false
+   ```
+
+   ```text title="Example run"
+   namespace "harbour" deleted
+   ```
+
+## Exercises
+
+**Recall**
+
+1. What is the difference between `spec` and `status`?
+2. What does `resourceVersion` protect against?
+3. Why must one never change an object from the cache?
+
+**Apply**
+
+4. Write a program that lists all container images in the cluster, each once, sorted.
+5. Find all pods without a memory limit.
+6. Extend `Listen`: report only if something has been missing for more than 5 minutes.
+
+**Troubleshoot**
+
+7. `deployments.apps is forbidden: User "system:serviceaccount:harbour:default" cannot list resource`. What two things are wrong?
+8. A program changes a label every second. Every few seconds: `the object has been modified; please apply your changes to the latest version`. Is that bad?
+9. Your program asks the cache immediately after `Create`, and gets "not found". Why?
+
+**Design**
+
+10. A tool shall run once a day and make a list. Informer or `List`?
+11. Two programs set the number of replicas of the same deployment: yours, and the autoscaler. What happens, and how do you solve it?
+12. Would you give a monitoring tool the role `cluster-admin`?
+
+<details>
+<summary>Solutions</summary>
+
+1. `spec` is what you want, `status` what there is. You write the first, controllers write the second.
+2. Against lost changes: writing on the basis of an outdated copy is refused.
+3. All readers share the same object in memory. A change without a lock is a data race, and the cache then differs from the server.
+4. `Pods("").List`, a loop over `Spec.Containers` and `Spec.InitContainers`, a `map[string]bool`, `slices.Sorted(maps.Keys(m))`.
+5. For each container: `c.Resources.Limits.Memory().IsZero()`.
+6. Note the time of the beginning in a `map[string]time.Time`, and a ticker that looks at it every 10 seconds. Or a queue with `AddAfter`. Both need a lock, because the events come from another goroutine.
+7. The pod runs under `default`: `serviceAccountName` is missing. And this account lacks the role.
+8. No. Somebody else changes the same object, and the server protects you. `RetryOnConflict`, or better: a `Patch` or server-side apply for this one label.
+9. The cache is only filled by the watch, a few milliseconds later. Use the object that `Create` returned.
+10. `List`, with `Limit` and `Continue`. An informer is worthwhile for something that runs constantly.
+11. They fight: 3, 7, 3, 7. One field, one owner. Leave `replicas` out of your object, server-side apply shows such conflicts.
+12. No. `get`, `list`, `watch` on what it needs. Whoever can read secrets is practically the administrator.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 40 minutes. Run `bash ~/learn/labs/programming/go/47-kubernetes-client/break.sh`. It makes `~/code/broken47`. You need no cluster. Run `go mod tidy` first, then the tests as it says.
+
+**What Tom reports:** "The tool that marks our shops works in the test. In reality, half of the marks are missing, always when something is going on. Once it simply crashed when I deleted a shop. And another program in the same process suddenly sees marks that nobody has saved."
+
+<details>
+<summary>Solution</summary>
+
+1. `Mark` gives up at the first conflict. `retry.RetryOnConflict`, with the `Get` **inside** the function.
+2. `Labelled` changes the object from the cache. `d = d.DeepCopy()` first.
+3. `NameOf` in the event for deleting assumes that the object is always a `*Deployment`. Unpack `cache.DeletedFinalStateUnknown` first.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? What is the only door to the state of the cluster? Type the two words.
+= API server
+= apiserver
+= kube-apiserver
+! `kubectl`, scheduler and controllers all use it.
+
+? Which part of an object do you write?
++ `spec`
+- `status`
+- `resourceVersion`
+! The order. Reality is in `status`.
+
+? Two write the same object at the same time. What does the second one get?
+- Success, the last one wins
++ 409 Conflict
+- 404
+! Then read again, change again, write again.
+
+? Where does the `Get` belong with `RetryOnConflict`?
+- Before the loop
++ Into the function that is repeated
+- Behind it
+! Otherwise you write with the same old version again.
+
+? What does an informer do after the first list?
+- It asks again every second
++ It keeps a watch open and only gets changes
+- Nothing
+! And it repairs a broken connection by itself.
+
+? What must you do before changing an object from the cache? Type the method.
+= DeepCopy
+= DeepCopy()
+! The cache belongs to everybody.
+
+? What does one put into the queue in an event function?
+- The whole object
++ Only its name
+- The error
+! When it's its turn, only the newest state counts.
+
+? Under what does a program in the cluster run? Type the word.
+= ServiceAccount
+= service account
+! At first, it has practically no rights.
+
+? Which three verbs does an informer need?
+- `get`, `create`, `delete`
++ `get`, `list`, `watch`
+- `read`, `write`, `execute`
+! Without `watch`, it only asks again and again.
+
+? What does `fake.NewClientset` give you?
+- A small cluster in Docker
++ A client that keeps everything in memory, for tests
+- An empty namespace
+! That's why your functions should take `kubernetes.Interface`.
+```
+
+## Common mistakes
+
+- **Asking in a loop.** The API server is shared by everybody.
+- **Not waiting for `HasSynced`** and drawing conclusions from an empty cache. Example from life: "this node has no pods, so I delete it".
+- **Wrapping the error in `RetryOnConflict`** in such a way that `IsConflict` no longer recognises it. (`%w` is fine.)
+- **`cluster-admin`, because it's quicker.**
+- **An informer for secrets of the whole cluster**, although you only need one. All of them then lie in your memory.
+
+## In production
+
+- **`UserAgent`** with a name and version. Whoever looks for the loud one in the API server's log finds you, and can write to you.
+- **Watch out for memory:** an informer for 20,000 pods needs some hundred MB. Transform (`SetTransform`) throws away what you don't need, `managedFields` above all.
+- **Limits of the client:** client-go brakes itself (`QPS`, `Burst` in the config). "Waited for 1.2s due to client-side throttling" in the log means just that.
+
+## The same idea in other languages
+
+- **Python:** the package `kubernetes`, with `watch.Watch()`. There is no complete informer in it, for larger things, `kopf` is popular.
+- **Rust:** `kube-rs`, with `watcher` and `reflector`, and those are the same ideas under the same names.
+- **Everywhere:** list once, then only changes, and at a break compare again. Databases (replication) and mail programs (IMAP IDLE) do it too.
+
+## Oral questions
+
+1. *What happens when you type `kubectl scale`?* Strong answer: HTTP, API server, `spec`, etcd, controllers watch, pods, `status`. ([Mental model](#mental-model))
+2. *How do you change an object safely?* Strong answer: version, conflict, retry with reading, patch, apply with owners. ([Change](#change-something-without-destroying-the-work-of-others))
+3. *What is an informer, and why not simply `watch`?* Strong answer: list, watch, breaks, 410, cache, handlers, queue. ([Informer](#informer-a-list-that-keeps-itself-up-to-date))
+4. *Which traps does the cache have?* Strong answer: sync, shared, old, memory. ([Informer](#informer-a-list-that-keeps-itself-up-to-date))
+5. *How does a program in the cluster get its rights?* Strong answer: ServiceAccount, token, Role, RoleBinding, `can-i`, as little as possible. ([Demo lab](#demo-lab-only-the-rights-it-needs))
+
+## Cheat sheet
+
+| Task | How |
+| --- | --- |
+| Laptop or cluster | `rest.InClusterConfig()`, otherwise `clientcmd` |
+| Read | `client.CoreV1().Pods(ns).Get(ctx, name, metav1.GetOptions{})` |
+| List with filter | `List(ctx, metav1.ListOptions{LabelSelector: "app=web"})` |
+| What kind of error? | `apierrors.IsNotFound(err)`, `IsConflict`, `IsForbidden` |
+| Change | `retry.RetryOnConflict(retry.DefaultRetry, func() error {...})` |
+| Listen | `informers.NewSharedInformerFactory(client, resync)` |
+| Wait for the first list | `cache.WaitForCacheSync(ctx.Done(), inf.HasSynced)` |
+| Own copy | `obj.DeepCopy()` |
+| Test | `fake.NewClientset(objects...)` |
+| Raw | `kubectl get --raw /apis/apps/v1/...` |
+| May I? | `kubectl auth can-i VERB WHAT --as WHO` |
+| What does kubectl send? | `kubectl get pods -v=8` |
+
+## Primary sources
+
+- [client-go](https://pkg.go.dev/k8s.io/client-go/kubernetes) and its [examples](https://github.com/kubernetes/client-go/tree/master/examples)
+- [Kubernetes API concepts](https://kubernetes.io/docs/reference/using-api/api-concepts/): watch, resourceVersion, 410
+- [Server-side apply](https://kubernetes.io/docs/reference/using-api/server-side-apply/)
+- [RBAC](https://kubernetes.io/docs/reference/access-authn-authz/rbac/)
+
+```next
+Tom eats lunch without a laptop. When something is missing, his telephone buzzes. Usually he then types the same three commands, and all is well.
+"Hm," says Lena, "if it's always the same three commands, why does Tom have to be woken up at all?" Good question. Kubernetes knows pods and deployments. What if it also knew what a **café** is? You'd write "a café in the airport, with two tills", and everything else would come by itself, and would stay so.
+/programming/go/48-controllers/ | Controllers
+```

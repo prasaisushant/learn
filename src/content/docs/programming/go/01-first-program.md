@@ -954,7 +954,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Containers:** because the binary needs nothing, an image can be nearly empty. The lesson Building and releasing builds one of a few megabytes.
+- **Containers:** because the binary needs nothing, an image can be nearly empty. The lesson [Building and releasing](/programming/go/46-releasing/) builds one of a few megabytes.
 - **Version in the binary:** `go version -m FILE` shows the version and all modules inside. Tools such as `govulncheck` read the same information.
 - **A fixed version of Go:** the build server should use the same Go version as you. The line `go` in `go.mod` helps, because a Go command that is too old downloads a newer one by itself.
 

@@ -783,7 +783,7 @@ groups:
 1. **Too many questions:** two Prometheus servers ask at the same time, the old machine can't stand that. Remember the answer for 5 seconds, and let simultaneous questions share one (`golang.org/x/sync/singleflight`). How old may a value be?
 2. **Read the settings again** on `SIGHUP`, without a restart. A mistake in the new file must not hurt. Tip: `atomic.Pointer[espresso.Config]`.
 3. **Metrics about yourself:** a counter for failed questions by reason (`timeout`, `status`, `parse`).
-4. **A container** with your exporter, under 20 MB. The way there is in Building and releasing.
+4. **A container** with your exporter, under 20 MB. The way there is in [Building and releasing](/programming/go/46-releasing/).
 
 <details>
 <summary>Hints</summary>

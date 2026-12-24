@@ -695,7 +695,7 @@ second 26: b leads: true  token 2
 second 27: a leads: false token 0
 ```
 
-At second 10, `a` renews, so `b` gets nothing at 20. Then `a` falls silent, and at 26, `b` takes over with a new token. **Kubernetes does exactly this**: there is an object called `Lease`, and `client-go` has the package `leaderelection`. You'll use it in Controllers.
+At second 10, `a` renews, so `b` gets nothing at 20. Then `a` falls silent, and at 26, `b` takes over with a new token. **Kubernetes does exactly this**: there is an object called `Lease`, and `client-go` has the package `leaderelection`. You'll use it in [Controllers](/programming/go/48-controllers/).
 
 Note the gap: after the death of a leader, nobody leads for up to 15 seconds. A short lease means a quick change but more false alarms. 15 seconds lease, 10 for renewing is the usual setting.
 
@@ -903,5 +903,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 7 July, 3 a.m. One machine is off, one is asleep, one works. In the morning, there is a report. One. The tax office doesn't call.
 You have built a protocol, a store, a queue, a door, a truth and a clock. All of it lies in `~/code`, on your laptop. "And how does it get to the customer?" asks Mira. "Does everyone have to install Go?" Now the last stage begins: your program goes out into the world. First, it gets as small as possible, and gets a signature.
-/programming/go/ | Overview of the Go course
+/programming/go/46-releasing/ | Building and releasing
 ```
