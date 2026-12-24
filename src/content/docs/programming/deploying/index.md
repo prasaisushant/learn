@@ -58,10 +58,10 @@ begin with the one that is on your desk today.
 
 | Lesson | What you learn |
 | --- | --- |
-| Node.js basics | The event loop, npm, pnpm and Yarn, TypeScript, install scripts |
-| Node.js in production | Blocked event loop, memory, several processes, diagnosis |
-| React and other frontends | Vue, Angular and Svelte too: static files, caching, routing, settings |
-| Next.js and other full-stack frameworks | Rendering, the standalone server, caches, several copies |
+| [Node.js basics](/programming/deploying/09-nodejs-basics/) | The event loop, npm, pnpm and Yarn, TypeScript, install scripts |
+| [Node.js in production](/programming/deploying/10-nodejs-production/) | Blocked event loop, memory, several processes, diagnosis |
+| [React and other frontends](/programming/deploying/11-react/) | Vue, Angular and Svelte too: static files, caching, routing, settings |
+| [Next.js and other full-stack frameworks](/programming/deploying/12-nextjs/) | Rendering, the standalone server, caches, several copies |
 
 ### PHP, Ruby, C and others
 

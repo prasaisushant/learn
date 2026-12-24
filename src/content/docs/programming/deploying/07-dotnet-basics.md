@@ -139,7 +139,7 @@ these must be rewritten in parts. For the others, there are tools that help with
 | ASP.NET Core | Web applications and web APIs | A service with a port |
 | Minimal API, MVC, Razor Pages | Styles of writing with ASP.NET Core | No difference |
 | **Blazor Server** | Web pages, each click goes over an open connection to the server | A WebSocket for each user. The proxy must allow it, and a user must stay on the same copy |
-| **Blazor WebAssembly** | The program runs in the browser | Static files, as with React |
+| **Blazor WebAssembly** | The program runs in the browser | Static files, as with [React](/programming/deploying/11-react/) |
 | SignalR | Messages in real time | WebSockets, needs a shared channel for several copies, for example Redis |
 | Worker Service | A program in the background | No port, no HTTP check |
 | Entity Framework Core | Access to databases | Database changes ("migrations") |

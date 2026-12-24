@@ -272,7 +272,7 @@ step The browser gets these finished files. If you change the variable on the se
 Ask for each setting: **who reads it, and when?**
 
 - Read at run time: change it and restart the program.
-- Written in at build time: you need a new build. More on this in React and other frontends.
+- Written in at build time: you need a new build. More on this in [React and other frontends](/programming/deploying/11-react/).
 
 The goal is always: **build once, and take the same artifact to test and to
 production.** Only the settings differ. If you build again for production, you

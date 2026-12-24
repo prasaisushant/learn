@@ -17,4 +17,8 @@ export const deployingGroups = [
     label: '.NET',
     pages: ['07-dotnet-basics', '08-dotnet-production'],
   },
+  {
+    label: 'JavaScript and the web',
+    pages: ['09-nodejs-basics', '10-nodejs-production', '11-react', '12-nextjs'],
+  },
 ];

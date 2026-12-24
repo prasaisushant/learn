@@ -78,7 +78,7 @@ After this page you can:
 
 - [Java basics](/programming/deploying/04-java-basics/)
 - [Memory, CPU and a clean stop](/programming/deploying/03-running-well/)
-- Helpful: what a [reverse proxy](/networking/29-load-balancing/) does
+- Helpful: what a [reverse proxy](/networking/26-http/) does
 
 ## Mental model
 

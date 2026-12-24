@@ -613,8 +613,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Shared keys:** Django in [Python](/programming/python/) calls it `SECRET_KEY`, Rails `SECRET_KEY_BASE`, Next.js has an encryption key for its actions. The rule is the same: one secret for all copies.
-- **Blocked workers:** in Node.js there is only one worker, so one blocked place stops everything. In [Java](/programming/deploying/06-java-troubleshooting/) you found the same picture with `jcmd` and "threads". In [Go](/programming/go/), waiting is cheap, so this fault is rare.
+- **Shared keys:** Django in [Python](/programming/python/) calls it `SECRET_KEY`, Rails `SECRET_KEY_BASE`, [Next.js](/programming/deploying/12-nextjs/) has an encryption key for its actions. The rule is the same: one secret for all copies.
+- **Blocked workers:** in [Node.js](/programming/deploying/09-nodejs-basics/) there is only one worker, so one blocked place stops everything. In [Java](/programming/deploying/06-java-troubleshooting/) you found the same picture with `jcmd` and "threads". In [Go](/programming/go/), waiting is cheap, so this fault is rare.
 - **Full heap:** Java can be told to end (`ExitOnOutOfMemoryError`). Node.js ends by itself. .NET goes on.
 
 ## Oral questions
@@ -658,6 +658,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 Lena clicks twenty times. "Hello Lena" twenty times. She sends you a picture of a cake.
-The next café is the one at the market. Its order page is in a folder of 14 MB, and 13.9 of these are in a directory with the name `node_modules`. "What are all these things?" asks Lena. "Did anybody read them?" Nobody did. And that is the beginning of the next story.
-/programming/deploying/ | Overview of the course
+The next café is the one at the market. Its order service has 45 lines of code, and beside them a folder of 57 MB with the name `node_modules`. "What are all these things?" asks Lena. "Did anybody read them?" Nobody did. And that is the beginning of the next story.
+/programming/deploying/09-nodejs-basics/ | Node.js basics for operations
 ```
