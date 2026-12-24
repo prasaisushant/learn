@@ -546,6 +546,8 @@ And two fine points:
 
 One warning that goes with it: a `bufio.Reader` reads **ahead**. As soon as you have put one around a connection, read only from it. What lies in its buffer is missing in the connection.
 
+**What does a guest cost who says nothing?** The goroutine itself is cheap: 2 KB of stack at the beginning, often 4 to 8 KB when real code waits in `Read`. The **buffers** beside it are more expensive: `bufio.NewReader` and `bufio.NewWriter` take 4 KB each, even if they are empty. A buffer of your own often has 32 KB, and TLS and the kernel want something too. Calculate with 200,000 silent connections: 0.4 GB for the stacks, and 1.6 GB for the two buffers. So measure with **idle** connections, with a [heap profile](/programming/go/38-profiling/) and the memory of the process, before you promise a number.
+
 ## Step 4: a client for many
 
 The simple client: send, wait, read. With it, the connection stands idle most of the time, and two goroutines would have to take turns. Now the number in the request pays off: **many ask at the same time, and the number tells who gets the answer.** This is called **multiplexing**. HTTP/2 does it in just this way.
@@ -1057,7 +1059,7 @@ The answer of the server, in bytes (`od -An -tx1` shows each one as two hexadeci
 | `EOF` | the other side has closed its direction, politely. (A connection has two directions. `CloseWrite` says "I have finished sending, but I'm still listening") |
 | `unexpected EOF` | it closed in the middle of a message |
 | `connection reset by peer` | it closed although your bytes were still unread, or the program there has died |
-| `broken pipe` | you write to a connection that is already gone |
+| `broken pipe` | you write to a connection that is already gone. (The signal `SIGPIPE` doesn't kill you here, only [on the standard output](/programming/go/27-command-line-tools/#when-the-reader-goes-away). So look at the error, and stop working for this guest) |
 | `connection refused` | nobody listens at this port |
 | `i/o timeout` | your deadline ran out |
 | `use of closed network connection` | **you** closed it yourself, from another goroutine (`net.ErrClosed`) |
@@ -1097,9 +1099,10 @@ conn, err := d.DialContext(ctx, "tcp", "shelf.bluecup.example:18040")
 
 `pool` is an `x509.NewCertPool()` into which you put the certificate of your authority with `AppendCertsFromPEM`. For a normal server without certificates for the guests, leave out the two lines with `Client`.
 
-Two differences remain:
+Three differences remain:
 
 - **`Accept` returns before the greeting.** The TLS handshake happens at the first `Read` or `Write`. So the read deadline must already be set, or a guest who connects and says nothing holds your goroutine for ever.
+- **The refusal comes late.** With TLS 1.3, a till **without** a certificate gets a connection from `DialContext` without an error, and even its first `Write` succeeds. Only the first `Read` says `remote error: tls: certificate required`. So test this door with a real question and answer. If you only test the dialling, you believe that everybody is let in.
 - **`CloseWrite`**: the connection is a `*tls.Conn` now, no `*net.TCPConn`. The type assertion from further below would panic. Both types have the method, so ask for an interface: `conn.(interface{ CloseWrite() error })`.
 
 ### When UDP?
@@ -1284,7 +1287,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## Common mistakes
 
 - **`conn.Read` once, and hoping.** Works on `127.0.0.1`, fails in the wireless network.
-- **No deadline.** Go sets none by itself for a `net.Conn`.
+- **No deadline.** Go sets none by itself for a `net.Conn`. And a broken line doesn't always report itself. If a firewall suddenly swallows the packets of an **open** connection, `Write` still succeeds, because it only puts the bytes into the box of the kernel. Nobody says goodbye, and a `Read` without a deadline waits for many minutes, or for ever. Test this too: with a rule that **drops** packets (`DROP`) while connections are in use, not only with one that refuses new ones.
 - **Two goroutines write at the same time.** The bytes don't mix within one `Write`, but frames out of two writes do. One lock, or one goroutine that writes.
 - **Continuing after an error in the frame.** Hang up. A new connection costs a millisecond.
 - **Trusting the length.** Any length, any number, any index from outside.

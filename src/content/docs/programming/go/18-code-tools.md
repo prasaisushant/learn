@@ -106,7 +106,7 @@ exit code 1
 
 Two hits, two real mistakes: the bad tag, and the `%d` for a text. `vet` is part of Go. You need to install nothing. It is quiet if it is not sure, so **take everything it says seriously**. That Lena keeps her spaces is seen only by the next reader.
 
-`go test` runs a part of `vet` by itself before the tests.
+`go test` runs a part of `vet` by itself before the tests: only the checks that are practically never wrong, such as `printf` and `stringintconv`. If one of them finds something, you see `[build failed]`, and no test runs. The copied lock (`copylocks`) and the forgotten `cancel` (`lostcancel`) are **not** among them. `go help test` has the list.
 
 :::tip[First visit?]
 Three habits are enough at the beginning: the editor formats when you save, `go vet ./...` before each commit, `staticcheck ./...` once a day. The rest comes when several people work on the same code.
@@ -159,7 +159,7 @@ Some of the most useful checks:
 
 | Name | Finds |
 | --- | --- |
-| `printf` | `%d` for a text, too few arguments |
+| `printf` | `%d` for a text, too few arguments, a `String` method that calls itself |
 | `stringintconv` | `string(65)` gives `A` and not `65` |
 | `structtag` | broken tags |
 | `copylocks` | a lock that is copied, so it protects nothing |
@@ -264,6 +264,68 @@ In the configuration, `version: "2"` is the format of this file. `default: stand
 - **`gosec`**: security, for example open file permissions or weak random numbers.
 
 Turn on **few** and take them seriously. A project with 60 checks and 900 open findings is worse than one with 5 and none. Nobody looks at it any more.
+
+### A check of your own
+
+Your team has a rule that no tool knows: "nobody calls `time.Sleep` in a handler". With `grep`, you would also find it in comments. But Go can read Go. The package `go/parser` turns a file into a tree, and `go/ast` walks through it:
+
+```go title="nosleep/main.go"
+package main
+
+import (
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/token"
+)
+
+const src = `package shop
+
+import "time"
+
+// Never call time.Sleep here!
+func Order() {
+	time.Sleep(time.Second)
+}
+
+func (s *Shop) Close() {}
+`
+
+func main() {
+	fset := token.NewFileSet() // remembers lines and columns
+	file, err := parser.ParseFile(fset, "shop.go", src, 0)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	for _, d := range file.Decls {
+		if fn, ok := d.(*ast.FuncDecl); ok {
+			fmt.Println(fset.Position(fn.Pos()), fn.Name.Name, "method:", fn.Recv != nil)
+		}
+	}
+	ast.Inspect(file, func(n ast.Node) bool { // called for each part of the tree
+		call, ok := n.(*ast.CallExpr)
+		if !ok {
+			return true // go on, look deeper
+		}
+		if f, ok := call.Fun.(*ast.SelectorExpr); ok && f.Sel.Name == "Sleep" {
+			if pkg, ok := f.X.(*ast.Ident); ok && pkg.Name == "time" {
+				fmt.Println(fset.Position(call.Pos()), "don't sleep here")
+			}
+		}
+		return true
+	})
+}
+```
+
+```text
+shop.go:6:1 Order method: false
+shop.go:10:1 Close method: true
+shop.go:7:2 don't sleep here
+```
+
+- The tree consists of small types: `FuncDecl` is a function, `CallExpr` a call, `SelectorExpr` something with a dot (`time` and `Sleep`), `Ident` a single name. The comment was not found, only the real call. (To read a file from the disk, pass `nil` instead of `src`.)
+- What it overlooks: `import t "time"` and then `t.Sleep`. It only sees names, not meanings. For meanings, there is the package `golang.org/x/tools/go/analysis`. You write a function `Run` that also gets the types, and `singlechecker.Main` makes a finished tool of it, which `go vet -vettool=./nosleep ./...` can run. All checks of `staticcheck` are built like this.
 
 ### When the machine is wrong
 
@@ -412,6 +474,8 @@ these vulnerabilities.
 
 Other scanners only compare lists of versions, and shout at each hole. `govulncheck` follows the calls. So what it reports is really urgent. It also works on finished programs: `govulncheck -mode=binary ./shop`.
 
+It gets its list of holes from `vuln.go.dev`. On a server without internet, copy this database once and name it: `govulncheck -db file:///srv/vulndb ./...`.
+
 Holes in the standard library count too. Then the cure is a newer Go version. That's why you should not stay behind with it.
 
 ### Generated code
@@ -426,7 +490,7 @@ Some files are written by programs: from [protocol files](/programming/go/31-grp
 
 ### Different files for different systems
 
-`disk_linux.go` is only built for Linux, `disk_windows.go` only for Windows, `disk_linux_arm64.go` only for Linux on ARM. For everything else, there is a line at the very top of the file:
+`disk_linux.go` is only built for Linux, `disk_windows.go` only for Windows, `disk_linux_arm64.go` only for Linux on ARM, `conn_amd64.go` for Intel and AMD on each system. For everything else, there is a line at the very top of the file:
 
 ```go norun
 //go:build linux && !arm64
@@ -436,9 +500,13 @@ package disk
 
 With your own words, you turn things on and off: a test file with `//go:build integration` runs only with `go test -tags integration ./...`. Besides `!` for "not" there are `&&`, `||` and brackets. The other half needs the opposite line, `!pro` beside `pro`. Otherwise both files are built, and the same name exists twice. `go list -tags pro -f '{{.GoFiles}}' .` shows which files are chosen.
 
+If a file has such a name **and** such a line, both must be true. So `disk_linux.go` with `//go:build darwin` is never built, anywhere.
+
 Attention: files that are not built are not checked either. Run `GOOS=windows go vet ./...` if you promise Windows.
 
 The same goes for changes on purpose. If you change the parameters of a function, let the compiler find all places: `go vet ./...` is better for this than `go build ./...`, because it also looks at the test files. Neither of them finds files for other systems, and code in other repositories.
+
+For a new **name**, take the language server that your editor uses anyway: "Rename Symbol" (F2 in VS Code), or on the command line `gopls rename -w main.go:12:6 NewName`, with line and column. It changes all uses by **meaning**: a variable with the same name in another function stays as it is, and so does the word in a text. "Search and replace" can't do that.
 
 ## Worked example: a pipeline for every change
 

@@ -779,6 +779,41 @@ On 29 March, the clock jumps from 2 to 3: the whole hour between them doesn't ex
 - **Next day** is `AddDate(0, 0, 1)`, never `+ 24 * time.Hour`.
 - Store the planned time in UTC. It's the identity of the run.
 
+**And "every month"?** Adding a month to the 31st goes wrong in a surprising way:
+
+```go title="months/main.go"
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+// monthly gives the run number n after the first one, at most the last day of the month.
+func monthly(first time.Time, n int) time.Time {
+	y, m, d := first.Date()
+	last := time.Date(y, m+time.Month(n)+1, 0, 0, 0, 0, 0, time.UTC).Day() // day 0 is the day before the 1st
+	return time.Date(y, m+time.Month(n), min(d, last), first.Hour(), first.Minute(), 0, 0, time.UTC)
+}
+
+func main() {
+	first := time.Date(2027, 1, 31, 9, 0, 0, 0, time.UTC)
+	wrong := first
+	for n := 1; n <= 3; n++ {
+		wrong = wrong.AddDate(0, 1, 0)
+		fmt.Println(wrong.Format(time.DateOnly), monthly(first, n).Format(time.DateOnly))
+	}
+}
+```
+
+```text
+2027-03-03 2027-02-28
+2027-04-03 2027-03-31
+2027-05-03 2027-04-30
+```
+
+`AddDate` makes "31 February" and calculates on: that's 3 March. February gets no run at all, and from then on, it's always the 3rd. So always calculate **from the first date**, not from the last run, and limit the day to the end of the month. `time.Date` with day 0 gives the last day of the month before, leap years included.
+
 - **An appointment of a human** is different: "4 July 2027, 9 o'clock in Berlin". Store the local time **and** the name of the zone, and calculate the moment late. Governments change these rules, sometimes with a few weeks' notice.
 
 **Reading a time from text** has the worst trap of all:
@@ -823,6 +858,8 @@ true false <nil>
 2. **Compare with `Equal`, not with `==`.** Both are the same moment, but `==` also compares the zone. For a key in a map, make them equal first: `t.UTC().Round(0)`.
 3. **The pattern is an example.** Go doesn't want `DD.MM.YYYY`, but one certain moment, written as you would like it: 2 January 2006, 15:04:05. In American order, it's 1, 2, 3, 4, 5, 6: month 01, day 02, hour 03 (or 15), minute 04, second 05, year 06. If you write something else, it isn't an error, it simply stands there. For the usual ones, there are names: `time.RFC3339`, `time.DateTime`, `time.DateOnly`.
 
+(All the small tools for times, from `Sub` to `Truncate`, and what `In` does, are in [Files, JSON and YAML](/programming/go/28-files-and-json/#times-the-small-box-of-tools).)
+
 ## Step 7: the whole building
 
 You now have all the parts. This is the shop as it could stand, and each arrow is a lesson:
@@ -862,6 +899,7 @@ The fourth point is what makes the difference between people who have drawn boxe
 
 - PostgreSQL instead of SQLite, on really different machines. `FOR UPDATE SKIP LOCKED` in `Claim`, and `now()` as the clock.
 - Read cron expressions (`30 2 * * 1-5`), with a time zone for each job.
+- **Jobs with a size.** Each job says how much memory it needs, and each machine how much it has left. A job only goes where enough is free. Then you meet the famous puzzle: three machines with 4 GB free each, and a job that needs 10. There's enough memory, but nowhere in one piece. And small jobs fill each gap, so the large one waits for ever (it **starves**). Ways out: pack tightly (first the fullest machine that still fits), keep one machine free for it, let the priority grow with the waiting time, or stop small jobs. The scheduler of Kubernetes solves exactly this.
 - A page that shows all runs: planned, duration, tries, by whom.
 - Metrics: seconds since the last **successful** run per job. That is the only alarm that also notices when nothing runs at all.
 - Workers with abilities: "this job needs a graphics card".
@@ -965,7 +1003,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Stop with a reason | `context.WithCancelCause`, `context.Cause(ctx)` |
 | Freeze, wake up | `kill -STOP PID`, `kill -CONT PID` |
 | Time zones in the container | `import _ "time/tzdata"` |
-| Kubernetes: no overlap | CronJob: `concurrencyPolicy: Forbid` |
+| Kubernetes: the last run is still busy | CronJob, `concurrencyPolicy`: `Allow` starts the next one beside it (default, only if they don't disturb each other), `Forbid` leaves the new one out (a backup), `Replace` stops the old one (only the newest result counts) |
 | Kubernetes: too late | CronJob: `startingDeadlineSeconds` |
 
 ## Primary sources

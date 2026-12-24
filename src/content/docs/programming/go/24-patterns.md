@@ -173,7 +173,7 @@ In code: `sem := semaphore.NewWeighted(100)`, then `sem.Acquire(ctx, 3)` and lat
 
 **The pool that waits for itself.** Four workers, each has a large order. Each splits its order into small ones, gives them to **the same** pool and waits for them. All four wait now, and nobody is left to do the small ones. Everything stands still, with 0% computing time and without a message. More workers only move the day. Cures: a second pool for the small ones, or do them yourself if nobody is free.
 
-**One large customer, many small ones.** In a single queue, the 10,000 orders of the airport stand before the two of the harbour. More workers don't change that. Give each customer a queue of their own, and let the workers take one from each in turn.
+**One large customer, many small ones.** In a single queue, the 10,000 orders of the airport stand before the two of the harbour. More workers don't change that. Give each customer a queue of their own, and let the workers take one from each in turn. This isn't free: you need a lock around a list of queues, must remove empty ones, and each queue needs a limit with a clear "no". The simpler way: at most 10 of the 50 workers for one customer, with a semaphore each. Its price: if only one customer is there, 40 workers sit idle.
 
 ### Pipeline: one hands to the next
 
@@ -291,7 +291,7 @@ go: creating new go.mod: module example.com/rate
 one more, now? false
 ```
 
-The first three go at once (the sprint, called **burst**), then one every 20 ms. `Wait` waits politely, `Allow` only says yes or no. The first one is for **your** requests to others, the second one is for requests of others to **you**: "no" then becomes the status 429.
+The first three go at once (the sprint, called **burst**), then one every 20 ms. `Wait` waits politely, `Allow` only says yes or no. (`Wait(ctx)` calculates **beforehand**. If your turn would come after the deadline of `ctx`, it returns an error at once, `rate: Wait(n=1) would exceed context deadline`, although `ctx.Err()` is still `nil`. Then you have no token, so don't make the call.) The first one is for **your** requests to others, the second one is for requests of others to **you**: "no" then becomes the status 429.
 
 There is a third method, `Reserve`: it takes a token in advance and tells you how long you must wait (`r.Delay()`), and with `r.Cancel()` you give it back.
 

@@ -188,6 +188,45 @@ application/json
 ```
 
 - **`url.Values` with `Encode()`** makes sure that a `&` in a name does not become a new parameter. Never glue parameters together with `+`. For a part of the **path**, take `url.JoinPath` or `url.PathEscape`. (It also sorts them by name.)
+
+**Two ways to add a path, and one surprises:**
+
+```go title="paths/main.go"
+package main
+
+import (
+	"fmt"
+	"net/http"
+	"net/url"
+)
+
+func main() {
+	for _, s := range []string{"https://api.example.com/v2", "https://api.example.com/v2/"} {
+		base, _ := url.Parse(s)
+		link, _ := base.Parse("users") // like a link on a web page
+		fmt.Println(link, "|", base.JoinPath("users"))
+	}
+
+	h := http.Header{}
+	h.Set("x-request-id", "7f3a")
+	h.Add("Accept", "application/json")
+	h.Add("Accept", "text/plain")
+	fmt.Println(h.Get("X-REQUEST-ID"), h.Values("accept"), h.Get("accept"))
+	fmt.Println(h)
+	fmt.Println(h["x-request-id"] == nil)
+}
+```
+
+```text
+https://api.example.com/users | https://api.example.com/v2/users
+https://api.example.com/v2/users | https://api.example.com/v2/users
+7f3a [application/json text/plain] application/json
+map[Accept:[application/json text/plain] X-Request-Id:[7f3a]]
+true
+```
+
+- `base.Parse` works like a browser: without a `/` at the end, `v2` counts as a file name and is **replaced**. `JoinPath` always appends. For interfaces, take `JoinPath`.
+- **Headers:** `Set` replaces, `Add` puts one more beside it, `Get` gives the first (or `""`), `Values` all. These methods don't care about large and small letters, because they always translate into the same form: `X-Request-Id`. If you reach directly into the map with `h["x-request-id"]`, you find nothing.
 - **`NewRequestWithContext`**: if [the guest leaves](/programming/go/23-context/), the request ends too.
 
 ### Limits for each part
@@ -276,7 +315,7 @@ Look at the third case: the head came, `err` was `nil`, and only **reading** ran
 - **`net.Error` with `Timeout()`** tells you: it was the time, wherever it ran out.
 
 - **`MaxConnsPerHost`** (not set above) limits the connections to one host. Further requests wait until one is free.
-- **Redirects** are followed by the client itself, up to 10. After 301, 302 and 303, a `POST` becomes a `GET` without a body, after 307 and 308, it stays what it was. If you want to see the redirect yourself: `CheckRedirect: func(...) error { return http.ErrUseLastResponse }`.
+- **Redirects** are followed by the client itself, up to 10. After 301, 302 and 303, a `POST` becomes a `GET` without a body, after 307 and 308, it stays what it was. If you want to see the redirect yourself: `CheckRedirect: func(req *http.Request, via []*http.Request) error { return http.ErrUseLastResponse }`, a field of `http.Client`. (`req` is the next request, `via` the ones before.)
 - **TLS:** the client accepts 1.2 and 1.3. Stricter: `TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}`.
 
 ### Use connections again
@@ -344,7 +383,7 @@ one after the other:       1 connections
 
 How the example counts: the server calls `ConnState` at each change of a connection, and `StateNew` means "just opened". This must be set before the start, hence `NewUnstartedServer`. And `measure(0, ...)` means "take the default".
 
-The default is **2 idle connections per server** (`DefaultMaxIdleConnsPerHost`). If 50 goroutines ask the same service, 48 connections are closed again after each round, and opened again for the next. Under load, you see thousands of sockets in the state `TIME_WAIT`. **If your program talks a lot to a few services, raise `MaxIdleConnsPerHost`** to about the number of goroutines that ask at the same time.
+The default is **2 idle connections per server** (`DefaultMaxIdleConnsPerHost`). If 50 goroutines ask the same service, 48 connections are closed again after each round, and opened again for the next. Under load, you see thousands of sockets in the state `TIME_WAIT`. **If your program talks a lot to a few services, raise `MaxIdleConnsPerHost`** to about the number of goroutines that ask at the same time. There is a second limit, `MaxIdleConns`, for all servers **together**. In the normal transport and its clone, it is 100. If you go above that for one server, raise both, or the rest is closed again. (0 means "no limit" here.)
 
 And **read the body to the end**. A connection can only be used again if the old answer is through. Since Go 1.27, `Close` reads a small rest for you with HTTP/1. A large rest still costs the connection. Older programs do it by hand: `io.Copy(io.Discard, resp.Body)`.
 
@@ -519,7 +558,7 @@ func main() {
 		fmt.Println(err)
 		return
 	}
-	pool.AddCert(srv.Certificate()) // from a file: pool.AppendCertsFromPEM(data)
+	pool.AddCert(srv.Certificate()) // from a file: ok := pool.AppendCertsFromPEM(data)
 	t := http.DefaultTransport.(*http.Transport).Clone()
 	t.TLSClientConfig = &tls.Config{RootCAs: pool}
 	resp, err := (&http.Client{Transport: t}).Get(srv.URL)
@@ -536,6 +575,8 @@ func main() {
 unknown authority: true
 now: 200
 ```
+
+`AppendCertsFromPEM` returns only a `bool`. `false` means: there was no usable certificate in the file. If you don't look, your program starts with an empty list, and every call fails with `signed by unknown authority`.
 
 (Without the first line, the small server complains as well: `remote error: tls: bad certificate`. That is what the refusal looks like from the other side.)
 
@@ -754,7 +795,7 @@ go vet . && go test -race -cover
 ```text title="Example run"
 go: creating new go.mod: module example.com/supplier
 PASS
-coverage: 87.0% of statements
+coverage: 85.1% of statements
 ok  	example.com/supplier	1.087s
 ```
 
@@ -881,7 +922,7 @@ Time: 20 minutes. You rebuild Friday noon.
 4. `GET`, check the status, then `io.Copy(f, resp.Body)` into a temporary file, compare the number of bytes with `resp.ContentLength` if it is not -1, `Close`, `Rename`. No `Client.Timeout`, but `ResponseHeaderTimeout` and a context.
 5. A context with `cancel`, a channel with room for three, three goroutines. Take the first result without an error, then `cancel()`. All three failed: return the errors joined.
 6. The method takes the key as a parameter, or makes it once with `uuid.New()` before the loop, and sets the same header in each attempt. The body must be made new for each attempt: `bytes.NewReader(data)`.
-7. Connections are not used again: `MaxIdleConnsPerHost` is 2 with many goroutines, a new client per request, or bodies that are closed without being read.
+7. Connections are not used again: `MaxIdleConnsPerHost` is 2 with many goroutines, a new transport per request, or bodies that are closed without being read.
 8. In the image, the list of authorities is missing (package `ca-certificates`), or your company authority is only installed on your laptop.
 9. `err` is not checked: if it is set, `resp` is `nil` and the program panics. And with a bad status, it returns **before** the `defer`, the body stays open.
 10. A context of 2 s for all. In it, for example, 600 ms per question, and a retry only if enough time is left. Retry in one place only, not in each layer.
@@ -990,7 +1031,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Metrics for each neighbour:** number, errors, duration, by service. Then you know in one minute whose bad day it is.
 - **Log method, address without secrets, status, duration and attempt.** Be careful: tokens are often in the address.
-- **Addresses from users are dangerous.** If a guest may give an address that **your server** then opens, they reach your inner network (SSRF). Check the resolved address in the `Control` function of the `net.Dialer`. It runs right before connecting, with the real IP address: refuse if `ip.IsPrivate()`, `ip.IsLoopback()` or `ip.IsLinkLocalUnicast()`. If you only check the name beforehand, the DNS may give a different answer the second time.
+- **Addresses from users are dangerous.** If a guest may give an address that **your server** then opens, they reach your inner network (SSRF). Check the resolved address in the `Control` function of the `net.Dialer`. It runs right before connecting, with the real IP address: allow it only if `ip.IsGlobalUnicast() && !ip.IsPrivate()`. (Lists of forbidden ones easily miss something: `0.0.0.0` looks harmless, but on Linux it leads to your own computer.) If you only check the name beforehand, the DNS may give a different answer the second time.
 - **DNS changes.** Open connections go on to the old address. `IdleConnTimeout` (90 s by default) and closing now and then with `CloseIdleConnections` help after a move.
 
 - **The rare `EOF` or `connection reset`** on a connection that lay idle for a while: the other side closed it at the same moment. For a `GET`, Go repeats the request by itself on a new connection. For a `POST`, it can't know whether it had arrived (unless you send an `Idempotency-Key`). The cure: your `IdleConnTimeout` must be **shorter** than the idle time of the server.

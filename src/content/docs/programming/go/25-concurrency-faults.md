@@ -373,7 +373,7 @@ PASS
 ok  	example.com/table	0.002s
 ```
 
-`time.AfterFunc(d, f)` in `Take` calls `f` after the time `d`, in a goroutine of its own. That is why the lock is needed. `Reset` in `Touch` starts the waiting again.
+`time.AfterFunc(d, f)` in `Take` calls `f` after the time `d`, in a goroutine of its own. That is why the lock is needed. `Reset` in `Touch` starts the waiting again. (`Reset` and `Stop` return `true` if the timer was still waiting, and `false` if it had already gone off. The pattern "each new event starts the waiting anew, and only silence triggers" has a name: **debouncing**. Your editor does it when it saves after you stop typing.)
 
 59 minutes in no time, exact to the nanosecond, the same result on every run.
 

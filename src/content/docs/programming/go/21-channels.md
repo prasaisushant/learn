@@ -834,7 +834,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/30-asyncio/):** `queue.Queue` between threads, `asyncio.Queue` between tasks. There is no `close` in the classic form, so people send a special value, for example `None`.
-- **[Rust](/programming/rust/30-atomics/):** `mpsc::channel` has several senders and one receiver. It closes by itself when the last sender is gone.
+- **[Rust](/programming/rust/28-threads-and-channels/):** `mpsc::channel` has several senders and one receiver. It closes by itself when the last sender is gone.
 - **Shell:** a pipe, `a | b`, is a channel with a buffer of 64 KB. If `b` is slow, `a` waits. That's backpressure too.
 
 ## Oral questions

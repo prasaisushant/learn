@@ -85,7 +85,7 @@ What happened:
 
 The order when answering is fixed: **first headers, then the status, then the body.** As soon as the first byte of the body is written, the head is already on its way. If you don't set a status, it is 200.
 
-Set the `Content-Type` yourself. If it is missing, Go guesses from the first 512 bytes, and JSON becomes `text/plain`. And what if `json.NewEncoder(w).Encode(v)` returns an error? If the value can't become JSON, nothing has been sent yet, and a 500 is still possible. Any other error means that the guest has gone. Then only write it into the log.
+Set the `Content-Type` yourself. If it is missing, Go guesses from the first 512 bytes, and JSON becomes `text/plain; charset=utf-8`. And what if `json.NewEncoder(w).Encode(v)` returns an error? If the value can't become JSON, nothing has been sent yet, and a 500 is still possible. Any other error means that the guest has gone. Then only write it into the log.
 
 ```scene
 title One guest, one goroutine
@@ -508,6 +508,117 @@ The hash contains the method, the effort (`12`: each step more doubles the time)
 And a trap: if the user doesn't exist, your program answers after 1 ms, and otherwise after 200. So the time gives away who is a customer. Compare with a hash made in advance in that case, and always say the same: "name or password wrong".
 
 `SameSite=Lax` means: the browser sends the cookie along if somebody follows a normal link to you, but not if a foreign page sends a form or loads a picture. So a `GET` must never change anything. The second net is one line around everything: `http.NewCrossOriginProtection().Handler(mux)`. It answers 403 if a changing request comes from a foreign page.
+
+### Files, web pages, and messages with a seal
+
+Three things that nearly every service needs one day. All in one program:
+
+```go title="counter/main.go"
+package main
+
+import (
+	"bytes"
+	"crypto/hmac"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"html/template"
+	"io"
+	"mime/multipart"
+	"net/http"
+	"net/http/httptest"
+	"net/url"
+	"strings"
+)
+
+// 1. A page. The template knows where it stands and makes foreign text harmless.
+var page = template.Must(template.New("search").Parse(
+	`<h1>Results for {{.Word}}</h1>{{range .Cakes}}<li>{{.}}</li>{{end}}` + "\n"))
+
+func search(w http.ResponseWriter, r *http.Request) {
+	w.Header().Set("Content-Type", "text/html; charset=utf-8")
+	page.Execute(w, map[string]any{"Word": r.URL.Query().Get("q"), "Cakes": []string{"carrot", "cheese"}})
+}
+
+// 2. A file from a form.
+func upload(w http.ResponseWriter, r *http.Request) {
+	r.Body = http.MaxBytesReader(w, r.Body, 1<<20) // THIS is the limit
+	if err := r.ParseMultipartForm(64 << 10); err != nil {
+		http.Error(w, "too large, or no form", http.StatusBadRequest)
+		return
+	}
+	file, head, err := r.FormFile("picture")
+	if err != nil {
+		http.Error(w, "picture is missing", http.StatusBadRequest)
+		return
+	}
+	defer file.Close()
+	n, err := io.Copy(io.Discard, file) // in real life: into a file with a name of OUR choice
+	fmt.Fprintln(w, n, "bytes, the guest calls it", head.Filename, err)
+}
+
+// 3. A message with a seal: only who knows the secret can make it.
+var secret = []byte("beans")
+
+func seal(body []byte) string {
+	m := hmac.New(sha256.New, secret)
+	m.Write(body)
+	return hex.EncodeToString(m.Sum(nil))
+}
+
+func webhook(w http.ResponseWriter, r *http.Request) {
+	body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 1<<20))
+	if err != nil {
+		http.Error(w, "too large", http.StatusRequestEntityTooLarge)
+		return
+	}
+	got, err := hex.DecodeString(r.Header.Get("X-Signature"))
+	want, _ := hex.DecodeString(seal(body))
+	if err != nil || !hmac.Equal(got, want) {
+		http.Error(w, "wrong seal", http.StatusUnauthorized)
+		return
+	}
+	fmt.Fprintln(w, "thank you")
+}
+
+func ask(h http.HandlerFunc, r *http.Request) {
+	w := httptest.NewRecorder()
+	h(w, r)
+	fmt.Print(w.Code, " ", w.Body)
+}
+
+func main() {
+	ask(search, httptest.NewRequest("GET", "/?q="+url.QueryEscape("<script>steal()</script>"), nil))
+
+	var form bytes.Buffer
+	mw := multipart.NewWriter(&form)
+	part, _ := mw.CreateFormFile("picture", "cake.jpg")
+	part.Write(make([]byte, 5000))
+	mw.Close()
+	r := httptest.NewRequest("POST", "/", &form)
+	r.Header.Set("Content-Type", mw.FormDataContentType())
+	ask(upload, r)
+
+	for _, body := range []string{`{"paid":true}`, `{"paid":false}`} {
+		r := httptest.NewRequest("POST", "/", strings.NewReader(body))
+		r.Header.Set("X-Signature", seal([]byte(`{"paid":true}`)))
+		ask(webhook, r)
+	}
+}
+```
+
+```text
+200 <h1>Results for &lt;script&gt;steal()&lt;/script&gt;</h1><li>carrot</li><li>cheese</li>
+200 5000 bytes, the guest calls it cake.jpg <nil>
+200 thank you
+401 wrong seal
+```
+
+**1. The page.** `<` became `&lt;`, so the browser shows the word and doesn't run it. `text/template` has the same signs, but escapes **nothing**. For HTML, only `html/template`. `template.Must` panics if the template itself is wrong, at the start, where one sees it.
+
+**2. The file.** The number in `ParseMultipartForm` is **no limit**. It only says how much may stay in memory; the rest goes into temporary files, until the disk is full. The limit is `MaxBytesReader`, one line above. And never use `head.Filename` as the name of your file. Go cuts off directories in it, but the guest still chooses the rest: the name of a file that belongs to somebody else, or `page.html` with a program inside. Make up a name of your own.
+
+**3. The seal.** GitHub, payment services and many others call an address of yours when something happens (a **webhook**). Anybody could do that. So both sides know a secret, and the sender puts a check sum of body **and** secret into a header. This is called **HMAC**. The second message had another body, so the seal didn't fit. Two details: calculate over the body **exactly as it came**, before you read the JSON. And compare with `hmac.Equal`, not with `==`, or the time gives away how many letters were right.
 
 ### A server with limits
 
@@ -1077,7 +1188,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Listen inside, encrypt outside.** Usually a load balancer or Ingress speaks TLS with the world. If your server does it itself: `srv.ListenAndServeTLS(cert, key)`.
-- **The address of the client** (`r.RemoteAddr`) is then that of the load balancer. `X-Forwarded-For` may be trusted only if it was set by **your** balancer. Anybody can write anything into it.
+- **The address of the client** (`r.RemoteAddr`) is then that of the load balancer. `X-Forwarded-For` helps, but it's a **list**, and everybody on the way appends at the **end**. So the first entries are what the guest claims. Suppose they send `1.2.3.4` themselves: then your balancer makes `1.2.3.4, 203.0.113.9` out of it, and only the last one is true. Read it from **right to left**: with one balancer of your own, take the last entry, with two in a row, the second from the right. And only if `r.RemoteAddr` really is your balancer. Whoever takes the first entry lets everybody walk around the limit per address.
 - **`IdleTimeout` longer than that of the load balancer.** Otherwise you close just when it sends the next question, and it reports rare, puzzling 502s.
 - **`CrossOriginProtection`** (since 1.25) protects forms against foreign pages that press buttons in the name of your guest (CSRF).
 - **Pprof on a door of its own**, on `127.0.0.1`.
@@ -1103,6 +1214,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Route | `mux.HandleFunc("GET /orders/{id}", h)` |
 | Part of the path | `r.PathValue("id")` |
 | Parameter | `r.URL.Query().Get("q")` |
+| All values of `?tag=a&tag=b` | `r.URL.Query()["tag"]`. `Has("tag")` tells an empty one from a missing one. `+` means a space, a real plus is `%2B` |
 | JSON answer | header, `w.WriteHeader(201)`, `json.NewEncoder(w).Encode(v)` |
 | Limit the body | `r.Body = http.MaxBytesReader(w, r.Body, 1<<20)` |
 | Middleware | `func(next http.Handler) http.Handler` |

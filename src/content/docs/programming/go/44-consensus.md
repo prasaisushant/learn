@@ -171,7 +171,7 @@ type Message struct {
 	Entries        []Entry // Append
 	Commit         int     // Append
 	OK             bool    // Vote, Appended
-	Match          int     // Appended: up to here, my list is like yours. With OK false: my last index
+	Match          int     // Appended: up to here, my list is like yours. With OK false: try again from here
 }
 
 // State is what must be on the disk before a message goes out.
@@ -1118,7 +1118,7 @@ It's a decision for **each kind of data**, and a question for Mira, not for tech
 ### What it costs
 
 - **Time**: each command needs a trip to a majority and a `Sync` on each. Within one data centre 1 to 2 ms, between Europe and America 80 to 100.
-- **It doesn't scale the writing.** Five machines aren't faster than three but slower: everything goes through one leader. For more, the data is divided, and each part has its own Raft group (CockroachDB has thousands).
+- **It doesn't scale the writing.** Five machines aren't faster than three but slower: everything goes through one leader. For more, the data is divided, and each part has its own Raft group (CockroachDB has thousands), with the leaders spread over all machines. This brings new questions: who knows **where** which part lies, and what if this knowledge is old? What if one part is asked much more than the others? It must be split or moved, while people work with it. And a change in two parts is no longer one entry in one log. For that, you need a transaction [across several groups](/programming/go/42-message-queue/).
 - **Therefore only small, important things go in there**: who is the leader, what is the configuration, where does what lie. Not pictures, not logs.
 
 ### What is missing in ours

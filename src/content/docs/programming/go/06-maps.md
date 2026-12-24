@@ -65,6 +65,7 @@ seg int | type of the values | green
 - `prices["tea"] = 280` puts in a new pair. If the key exists already, the value is replaced. So **each key exists only once**.
 - `delete` removes a pair. If the key is not there, nothing happens.
 - The comma after the last line is required if the closing `}` stands on its own line.
+- The same key twice in one list is refused by the compiler: `duplicate key "tea" in map literal`.
 
 What if a key is not there?
 
@@ -348,6 +349,8 @@ func main() {
 badkey/main.go:4:11: invalid map key type []string
 ```
 
+There is a back door, and it is dangerous. With `map[any]string` ([`any`](/programming/go/10-interfaces/) takes every type), the compiler can't look inside. If a slice arrives as a key, the program crashes while running, even if you only look something up: `panic: runtime error: hash of unhashable type []string`. This happens with data from outside, for example from JSON. So make a text or a number out of it first.
+
 If you need two things as a key, for example branch **and** day, use an array or a struct:
 
 ```go title="twokeys/main.go"
@@ -409,7 +412,7 @@ not monitored: cafe2
 
 ### Change a map while you walk through it
 
-- Deleting during a loop is allowed and safe.
+- Deleting during a loop is allowed and safe. A pair that is deleted before the loop has reached it will certainly not come any more.
 - Adding is allowed too, but it is not defined whether the loop will still visit the new pair. Better collect the new ones in a slice, and add them afterwards.
 
 ```go title="cleanup/main.go"
@@ -607,13 +610,82 @@ For **small** collections, up to a few dozen values, the list is often just as f
 | Find by key | Look at everything | At once |
 | Order | As you put it in | None |
 | The same thing twice | Possible | A key exists once |
-| Memory | Little | More. Ten million numbers need 40 MB in a slice, and several times that as a map |
+| Memory | Little | More. Ten million `int` need 80 MB in a slice, and several times that as a map |
 
 ### Two at the same time: `fatal error`
 
 A program can have several parts that run side by side. In Go, such a part is called a **goroutine**, and [lesson 20](/programming/go/20-goroutines/) is about it. If two goroutines use the same map at the same moment, and at least one of them writes, the program can end with `fatal error: concurrent map writes`. This is no normal panic. Nothing can catch it. Go checks this on purpose, because the map would be damaged otherwise.
 
 So far, your programs do one thing at a time, so you are safe. In a web server, it is the most frequent beginner's mistake. The cure is a **mutex**, in the lesson [Shared memory](/programming/go/22-shared-memory/).
+
+### A cache that forgets the oldest
+
+A **cache** keeps results that were expensive to get. If it's a plain map, it grows until the memory is full. The usual answer: at most 1,000 entries, and if a new one comes, the one goes that was **not used for the longest time**. This is called **LRU**, *least recently used*.
+
+Think of a pile of recipe cards. The one you have just used goes on top. If the pile is too high, take away the lowest. The map finds a card quickly, and the list knows the order. `container/list` from the standard library is such a list, in which a card can be moved to the front without touching the others:
+
+```go title="lru/main.go"
+package main
+
+import (
+	"container/list"
+	"fmt"
+)
+
+type card struct{ key, value string }
+
+type cache struct {
+	limit int
+	order *list.List               // front: just used. Back: the oldest
+	cards map[string]*list.Element // key: where in the list?
+}
+
+func (c *cache) Get(key string) (string, bool) {
+	e, ok := c.cards[key]
+	if !ok {
+		return "", false
+	}
+	c.order.MoveToFront(e)
+	return e.Value.(card).value, true
+}
+
+func (c *cache) Put(key, value string) {
+	if e, ok := c.cards[key]; ok {
+		e.Value = card{key, value}
+		c.order.MoveToFront(e)
+		return
+	}
+	c.cards[key] = c.order.PushFront(card{key, value})
+	if c.order.Len() > c.limit {
+		oldest := c.order.Back()
+		c.order.Remove(oldest)
+		delete(c.cards, oldest.Value.(card).key)
+	}
+}
+
+func main() {
+	c := &cache{limit: 2, order: list.New(), cards: map[string]*list.Element{}}
+	c.Put("latte", "420")
+	c.Put("tea", "280")
+	c.Get("latte") // used again: goes to the top
+	c.Put("cake", "380")
+	_, ok := c.Get("tea")
+	fmt.Println("tea still there:", ok)
+	v, ok := c.Get("latte")
+	fmt.Println("latte:", v, ok)
+}
+```
+
+```text
+tea still there: false
+latte: 420 true
+```
+
+Three signs in here come from the next lessons, so don't worry if you read them only half: `func (c *cache) Get` is a function that belongs to the type ([lesson 9](/programming/go/09-structs-and-methods/)), `*` is an [address](/programming/go/08-pointers/), and `e.Value.(card)` takes a value out of an [`any`](/programming/go/10-interfaces/). The idea is what counts:
+
+- Why does the card contain the **key** too? Because when the lowest card goes, it must also go out of the map. And from the list, you only get the card.
+- `PushFront` gives back the place (`*list.Element`). The map remembers it, so nobody has to search in the list.
+- If several goroutines use it, it needs a [lock](/programming/go/22-shared-memory/), also for `Get`, because `Get` moves cards.
 
 ## Worked example: who uses the web shop?
 
@@ -697,7 +769,7 @@ Skipped lines: 1
 - `strings.Split(log, "\n")` cuts the text into lines. `strings.Fields(line)` cuts a line at the spaces.
 - `min(n, len(keys))` prevents a cut that is too long. If there is only one address with errors, `keys[:2]` would panic.
 - The broken line is counted and **reported**. A program that silently ignores data makes people believe wrong numbers.
-- `status >= "500"` compares two texts. This works here, because all codes have three digits. As texts, `"1000"` is smaller than `"500"`, so translate into a number if the length can differ.
+- `status >= "500"` compares two texts. This works here, because all codes have three digits. Texts are compared sign by sign from the left. So `"1000"` is smaller than `"500"`: translate into a number if the length can differ.
 
 ## Demo lab: what is monitored, and what is not?
 

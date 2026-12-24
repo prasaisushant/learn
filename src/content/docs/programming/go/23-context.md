@@ -406,6 +406,8 @@ err := savePayment(saveCtx, payment)
 
 A context can also carry values. This is for things that belong to the **request** and must go through many layers, although the functions in between do not care: the number of the request, the trace, who is logged in.
 
+Some languages have a secret place for this that belongs to the thread. Go has none, on purpose, and it also has no function that gives you the number of the current goroutine. What belongs to the request is passed on visibly: as a parameter, or in `ctx`. Also into the goroutines that you start in between.
+
 ```go title="values/main.go"
 package main
 

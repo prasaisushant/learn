@@ -28,7 +28,9 @@ A computer stores only numbers. So for text, people needed a list: which number 
 
 **First there was ASCII**, in the 1960s. It has 128 signs: A is 65, B is 66, a is 97, 0 is 48. One sign fits into one byte. But there is no é, no ü, no अ and no 😀.
 
-**Today there is Unicode**, one large list for all writing systems of the world, with more than 150,000 signs. Each one has a number, its **code point**. It is written as `U+` and the number in hexadecimal: A is `U+0041`, é is `U+00E9`, ☕ is `U+2615`.
+**Today there is Unicode**, one large list for all writing systems of the world, with more than 150,000 signs. Each one has a number, its **code point**. It is written as `U+` and the number in hexadecimal: A is `U+0041`, é is `U+00E9`, ☕ is `U+2615`. (`fmt.Printf("%U\n", 'é')` prints it in this form.)
+
+When Go compares texts with `<` and `>`, it compares these bytes, from left to right, and the first difference decides. So `"10" < "9"` is true (the sign 1 comes before 9), and `"Zebra" < "ant"` too, because all capital letters have smaller numbers than the small ones. A text that is only the beginning of another one is the smaller one.
 
 **How do you store such a large number?** Four bytes for each sign would be a waste for simple English text. So there is **UTF-8**, a clever packing: frequent signs need one byte, others two, three or four.
 
@@ -444,7 +446,58 @@ step Round 50,000: copy 49,999 words to add a single one. | b>c "copy 49,999" re
 
 A `strings.Builder` is a growing slice of bytes inside, so it works like `append`. It has **methods**. These are functions that belong to a value: `b.WriteString(x)` means "write `x` into `b`". Lesson 9 shows how to make your own. The most important ones: `WriteString(s)`, `WriteRune(r)`, `WriteByte(b)`, and `String()` for the result. `fmt.Fprintf(&b, "%d cups\n", 3)` prints into it. (The `&` is explained in the [next lesson](/programming/go/08-pointers/).)
 
+**Never copy a builder that is in use.** The copy shares the bytes with the original, and the next writing panics: `strings: illegal use of non-zero Builder copied by value`. This happens quickly if you hand it to a function. So the parameter must be a pointer, `func header(b *strings.Builder)`, and you call `header(&b)`.
+
 If you already have all parts in a slice, `strings.Join` is the shortest and just as quick. For three or four parts, `+` or `fmt.Sprintf` is fine.
+
+### Texts with gaps: `text/template`
+
+A letter, a settings file, a report: always the same text with other values. For this, there are **templates**. The gaps stand in double curly brackets:
+
+```go title="letter/main.go"
+package main
+
+import (
+	"fmt"
+	"strings"
+	"text/template"
+)
+
+const letter = `Dear {{.Name}},
+{{range .Items}}- {{.}}
+{{end}}{{if .Late}}This is late, sorry!{{else}}See you soon.{{end}}
+`
+
+func main() {
+	t, err := template.New("letter").Option("missingkey=error").Parse(letter)
+	if err != nil {
+		fmt.Println(err) // a mistake in the template itself
+		return
+	}
+	var b strings.Builder
+	err = t.Execute(&b, map[string]any{"Name": "Tom", "Items": []string{"latte", "cake"}, "Late": false})
+	fmt.Print(b.String(), err, "\n")
+
+	b.Reset()
+	err = t.Execute(&b, map[string]any{"Items": []string{"tea"}})
+	fmt.Println(err)
+}
+```
+
+```text
+Dear Tom,
+- latte
+- cake
+See you soon.
+<nil>
+template: letter:1:7: executing "letter" at <.Name>: map has no entry for key "Name"
+```
+
+- `{{.Name}}` puts a value in, `{{range .Items}} ... {{end}}` repeats a part for each one (the dot is then the current one), `{{if .Late}}` chooses.
+- **Without `missingkey=error`**, a missing value of a map becomes `<no value>` in the finished text, and nobody notices.
+- If `Execute` fails, half a text may be in the builder already. So look at the error first, and send nothing if there is one.
+- Templates can lie in files too: `template.ParseFS(files, "*.tmpl")` reads several, and `t.ExecuteTemplate(&b, "mail.tmpl", data)` fills one of them.
+- For web pages, there is a twin with the same signs, `html/template`. It makes foreign text harmless. **Never** use `text/template` for HTML.
 
 ### Strings and `[]byte`
 
@@ -479,6 +532,7 @@ Latte costs 420
 
 - A `[]byte` can be changed. A `string` cannot.
 - The package `bytes` has nearly the same functions as `strings`. If your data is already `[]byte`, use it and save the conversion.
+- But the pieces of `bytes.Split`, `bytes.Fields` and `bytes.Cut` **share the memory** with the whole. If you read the next line into the same buffer, your piece suddenly has another content. Keep a piece only as a copy: `bytes.Clone(part)` or `string(part)`. With strings, sharing is harmless, because nobody can change them.
 - `0xFF` is never valid in UTF-8. A Go string may contain such rubbish without any error. `utf8.Valid(raw)` checks it. `range` does not stop at such a byte. It gives you the replacement sign `�` (U+FFFD) and goes on.
 
 ### When the screen shows strange signs
@@ -548,6 +602,47 @@ Call ***-****
 
 - In `ReplaceAllString(s, "...")`, `${1}` inserts what the first pair of brackets has found. Always write the curly brackets: `$1_old` would look for a group with the name `1_old`, and insert nothing.
 - `^` and `$` mean the beginning and the end of the **whole** text. With `(?m)` at the front of the pattern, they count for every line. `(?i)` ignores capital letters, and with `(?s)`, the dot also matches the end of a line.
+
+More from the same box:
+
+```go title="regexmore/main.go"
+package main
+
+import (
+	"fmt"
+	"regexp"
+)
+
+func main() {
+	number := regexp.MustCompile(`[0-9]+`)
+	fmt.Println(number.FindAllString("3 latte, 2 tea, 10 cake", -1))
+	fmt.Println(number.FindAllString("3 latte, 2 tea, 10 cake", 2))
+	fmt.Println(len(number.FindAllString("nothing", -1)))
+
+	order := regexp.MustCompile(`(?P<count>[0-9]+) (?P<thing>[a-z]+)`)
+	m := order.FindStringSubmatch("please 3 latte")
+	fmt.Println(m[order.SubexpIndex("count")], m[order.SubexpIndex("thing")])
+	fmt.Printf("%q\n", order.SubexpNames())
+
+	fromUser := "4.20"
+	fmt.Println(regexp.MustCompile(fromUser).MatchString("price 4520"))
+	fmt.Println(regexp.MustCompile(regexp.QuoteMeta(fromUser)).MatchString("price 4520"))
+}
+```
+
+```text
+[3 2 10]
+[3 2]
+0
+3 latte
+["" "count" "thing"]
+true
+false
+```
+
+- `FindAllString(text, n)` gives all matches, at most `n`. **-1 means all.** Without a match, you get an empty (`nil`) slice.
+- `(?P<count>...)` gives a pair of brackets a name. `SubexpIndex("count")` says which number it has, so nothing breaks when somebody adds a pair in front. `SubexpNames` lists all names. Place 0 is the whole match and has none.
+- **`QuoteMeta`** puts a backslash before each special sign. Use it whenever a text from a user goes into a pattern. Without it, the dot in `4.20` fits every sign, so it even finds 4520.
 
 Go's engine is called RE2. It guarantees a run time that grows only in step with the length of the text. In other languages, a clever input can keep a pattern busy for hours. The price: two things from other languages are missing. **Backreferences** ("the same word again") and **lookahead** ("only if X follows").
 

@@ -160,8 +160,13 @@ func main() {
 - **`pkg/`**: the parts. The names are the table of contents: `kubelet`, `scheduler`, `controller`, `proxy`.
 - **`staging/`**: packages that also appear separately, for example `client-go`. The original is here.
 - **`OWNERS`**: who decides here. Good for questions.
+- **`hack/`**: scripts for the developers, for example those that generate code. **`test/e2e/`**: tests of the whole system. **`api/`**: the public types.
+
+(Only three names mean something to Go itself: `internal`, `vendor` and `testdata`. All the others are habits.)
 
 To list all programs of an unknown module, ask Go: `go list -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' ./...`. The template prints the path only where the name of the package is `main`. (`eq` compares two values.)
+
+For questions that no tool answers, write one: [Go can read Go](/programming/go/18-code-tools/#a-check-of-your-own), for example "all methods of `Kubelet`, sorted by length".
 
 And `go doc` shows a package without its inside:
 

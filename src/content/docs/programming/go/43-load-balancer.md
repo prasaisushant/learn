@@ -1098,7 +1098,13 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Metrics per server**: requests, errors, p99, state, ejections. And the number of repetitions: if it rises, something is going on, even if the guests don't notice anything yet.
-- **Practise the failure.** Switch off a server on purpose on a Tuesday morning. If you don't dare to, you know what's to be done.
+- **Practise the failure.** Switch off a server on purpose on a Tuesday morning. If you don't dare to, you know what's to be done. A good exercise (a **game day**) goes like this:
+
+  1. Measure the normal state: errors, p99, age of the queue.
+  2. Write down **beforehand** what you expect: "p99 rises to 300 ms for ten seconds, no errors".
+  3. First in the test environment, then on a small part of production. One fault at a time.
+  4. Agree when you stop: "at 1% errors". One person watches only this, and the way back has been tried.
+  5. Compare. Each surprise becomes a task with a name and a date, and afterwards you do it again.
 - **Take the finished ones.** HAProxy, nginx, Envoy, Traefik (written in Go), Caddy (also Go). Your own is worthwhile for special decisions, for example by customer or by the contents.
 
 ## The same idea in other languages
@@ -1120,7 +1126,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Task | How |
 | --- | --- |
 | Finished proxy | `httputil.ReverseProxy{Rewrite: ..., Transport: ...}` |
-| To one target | `Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target); r.SetXForwarded() }` |
+| To one target | `Rewrite: func(r *httputil.ProxyRequest) { r.SetURL(target); r.SetXForwarded() }`. The paths are joined: target `http://b/v2` and request `/users?id=7` give `/v2/users?id=7` |
 | Decide yourself where to | type with `RoundTrip(*http.Request) (*http.Response, error)` |
 | Copy a request | `r.Clone(ctx)` |
 | Choose | two at random, the less busy one |

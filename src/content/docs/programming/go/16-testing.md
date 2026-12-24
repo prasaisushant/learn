@@ -311,6 +311,8 @@ ok  	example.com/port	0.002s
 
 With `==`, you can't compare slices and maps. Use `slices.Equal` and `maps.Equal`. For structs with all kinds of things inside, there is `reflect.DeepEqual`, but it only says "different", and not where. The module `github.com/google/go-cmp/cmp` shows a real difference, line by line: `if d := cmp.Diff(want, got); d != "" { t.Error(d) }`. It is one of the few foreign modules that nearly everybody uses.
 
+In many projects, you will also meet **`testify`**. `require.Equal(t, want, got)` stops the test if it fails (like `Fatal`), `assert.Equal(t, want, got)` goes on (like `Error`), and both print the difference. It reads nicely. The price: a dependency, a second style beside the normal one, and `Equal` takes `any`. So if you compare an `int` with an `int64`, the compiler says nothing, and the test fails with a strange message.
+
 ### Help with files: `TempDir` and `Cleanup`
 
 A test must leave nothing behind and must not depend on anything. `t.TempDir()` makes a fresh directory and deletes it after the test. `t.Cleanup(f)` calls `f` at the end, like `defer`, but it works from a helper too:
@@ -402,6 +404,46 @@ ok  	example.com/conf	0.003s
 
 More of this kind: `t.Setenv("PORT", "80")` sets an environment variable for one test, `t.Chdir(dir)` changes the directory for one test, and `t.Context()` gives a [context](/programming/go/23-context/) that ends with the test. (Exactly: just **before** the `t.Cleanup` functions run. So for cleaning up, for example deleting a table, you need a fresh `context.Background()` with a time limit. Several cleanups run in reverse order, the last one first.)
 
+**Once for all tests of a package:** `TestMain`. If it exists, `go test` calls only this function, and you decide what happens before and after:
+
+```bash
+mkdir -p ~/code/once && cd ~/code/once
+go mod init example.com/once 2> /dev/null
+cat > once_test.go <<'END'
+package once
+
+import (
+	"fmt"
+	"os"
+	"testing"
+)
+
+func TestMain(m *testing.M) {
+	fmt.Println("start the test database")
+	code := m.Run() // runs all tests, also the parallel ones
+	fmt.Println("stop the test database")
+	os.Exit(code)
+}
+
+func TestA(t *testing.T) { fmt.Println("A") }
+func TestB(t *testing.T) { fmt.Println("B") }
+END
+go test -v | grep -v '^='
+```
+
+```text title="Example run"
+start the test database
+A
+--- PASS: TestA (0.00s)
+B
+--- PASS: TestB (0.00s)
+PASS
+stop the test database
+ok  	example.com/once	0.002s
+```
+
+`os.Exit` runs no `defer`, so clean up **before** it. Use this only for things that are really expensive to start. For everything else, `t.Cleanup` is better, because each test stands on its own feet.
+
 ### Test from outside or from inside?
 
 - `package human` in the test file: it sees everything, private names too.
@@ -486,7 +528,7 @@ tea       7
 FAIL
 ```
 
-The first call wrote the file. Then the report changed, and the test shows both versions. If the new one is right, call `go test -update` again, and look at the change in `git diff` before you commit it. Go ignores directories called `testdata` when it builds.
+The first call wrote the file. Then the report changed, and the test shows both versions. If the new one is right, call `go test -update` again, and look at the change in `git diff` before you commit it. Go ignores directories called `testdata` when it builds. And why is it found with such a short path? `go test` runs the tests of each package **in the directory of this package**, wherever you call it from.
 
 ### Examples: documentation that is tested
 
@@ -594,7 +636,7 @@ With the full table, every line was used: 100 percent. With only one case, 67 pe
 
 Two traps. A subtest with `t.Parallel()` waits until the function around it has **returned**. So a `defer server.Close()` out there closes the server before the subtests have even begun. Use `t.Cleanup(server.Close)`: this runs when all of them have finished.
 
-And `go test ./...` tests **several packages at the same time**, even without `t.Parallel()`. If two of them use the same database or port, they disturb each other. `go test -p 1 ./...` takes one after the other.
+And `go test ./...` tests **several packages at the same time**, even without `t.Parallel()`. If two of them use the same database or port, they disturb each other. `go test -p 1 ./...` takes one after the other. (Each package becomes a program of its own. So they share no Go variables, only things outside: ports, files, databases. `-p` says how many of these programs run at once, `-parallel` how many `t.Parallel` tests within one.)
 
 ### Tests with time
 
@@ -690,6 +732,8 @@ ok  	example.com/discount	0.005s
 Time: 40 minutes. You test the package `scan` with a real tree in a temporary directory.
 
 1. Go into the project of the last lesson and write a helper that makes files:
+
+   (New in it: `os.MkdirAll` makes a directory with all above it. `bytes.Repeat(b, n)` repeats bytes n times. `os.Link(old, new)` makes a hard link. `os.Truncate(name, size)` sets the size without writing anything, so a hole appears.)
 
    ```bash norun
    cd ~/code/dr
@@ -801,7 +845,7 @@ Time: 40 minutes. You test the package `scan` with a real tree in a temporary di
 <details>
 <summary>Solutions</summary>
 
-1. File `..._test.go`, function `Test...` with a capital letter after it, parameter `t *testing.T`.
+1. File `..._test.go`, function `Test...` with no small letter directly after it, parameter `t *testing.T`.
 2. `Errorf` notes the failure and goes on, `Fatalf` ends this test.
 3. In messages, the line of the caller is shown and not the line in the helper.
 4. 2024 yes (by 4), 2023 no, 1900 no (by 100), 2000 yes (by 400). Each rule needs a case for it and one against it.
@@ -848,7 +892,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - `func testBytes(t *testing.T)`
 + `func TestBytes(t *testing.T)`
 - `func BytesTest(t *testing.T)`
-! `Test`, followed by a capital letter.
+! `Test`, and after it no small letter.
 
 ? A file could not be opened, and the rest of the test makes no sense. What do you call?
 - `t.Errorf`

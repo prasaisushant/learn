@@ -530,7 +530,7 @@ BenchmarkFast-4   	 2294251	       497.3 ns/op
 The two tricks of `Fast`, one step at a time:
 
 1. `s[i] | 0x20` sets one bit. It is the only one in which `A` and `a` differ. So `L` becomes `l`, and `l` stays `l`.
-2. `- 'a'` counts from `a`: `l` gives 11. And `4`? It lies before `a`, so the result would be negative. A byte can't be negative, it jumps to the top: 244.
+2. `- 'a'` counts from `a`: `l` gives 11. And `4`? It lies before `a`, so the result would be negative. A byte can't be negative, it jumps to the top: 52 - 97 + 256 = 211.
 3. So **one** question is enough. `c < 25` is false for everything before `a` and for everything too far behind it.
 
 **Step 2: faster, yes. But right?**
@@ -701,7 +701,7 @@ Time: 30 minutes. You write an encoding for the receipts of the small printer an
 3. In `testdata/fuzz/NameOfTheTest/`.
 4. Two benchmarks with `for b.Loop() { strconv.Itoa(4711) }` and the same with `Sprintf`. `Itoa` is several times faster and usually needs fewer allocations.
 5. With `make`, the memory is asked for once at most. Without it, the slice grows about ten times and copies each time.
-6. It never crashes, also for negative numbers. The result ends with `B`. Below `1<<60`, it never contains `1024.0` (from there on, our units end: `1024.0 PB`, a find!). It is never longer than about 10 letters (for negative numbers, this is not true: another find!).
+6. It never crashes, also for negative numbers. The result ends with `B`. As long as it doesn't end with `PB`, it never contains `1024.0` (with `PB`, our units end, so just below `1<<60` you get `1024.0 PB`, a find!). It is never longer than about 10 letters (for negative numbers, this is not true: another find!).
 7. The compiler has removed the work, or the loop does nothing.
 8. How many runs, how big is the spread, what does `benchstat` say? A difference of 4 percent is often only noise.
 9. The code depends on something else than the input: time, chance, a global variable, order of a map.
@@ -802,13 +802,13 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Fuzz before you release a parser**, for one night. It costs nothing.
-- **Watch the 99th percentile**, not the average. A benchmark shows the average of a quiet world.
+- **Watch the 99th percentile**, not the average. A benchmark shows the average of a quiet world. If you measure the percentile yourself, `b.ReportMetric(float64(p99), "p99-ns/op")` puts it into the output as a column of its own.
 - **Allocations are often the better number.** They hardly spread, and each one is work for the [garbage collector](/programming/go/37-garbage-collector/). `testing.AllocsPerRun` can check them in a normal test.
 
 ## The same idea in other languages
 
 - **[Python](/programming/python/34-performance/):** `timeit` and `pytest-benchmark` for measuring. `hypothesis` checks properties like a fuzzer.
-- **Rust:** `criterion` for benchmarks with statistics, `cargo fuzz` for fuzzing, `proptest` for properties.
+- **[Rust](/programming/rust/43-performance/):** `criterion` for benchmarks with statistics, `cargo fuzz` for fuzzing, `proptest` for properties.
 - **C:** AFL and libFuzzer, the parents of this idea.
 
 ## Oral questions

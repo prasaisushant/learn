@@ -371,9 +371,9 @@ BenchmarkRead/mutex-4            	24294354	        60.13 ns/op
 BenchmarkRead/rwmutex-4          	16705219	        79.15 ns/op
 ```
 
-(`b.RunParallel` runs the loop in several goroutines at the same time.) For tiny work inside the lock, all of them are fast, and `RWMutex` is even slower than the plain lock. It pays off when reading takes **long** and writing is rare. Begin with `Mutex`. The channel is the slowest one here: it is a tool for handing over, not for counting.
+(`b.RunParallel` runs the loop in several goroutines at the same time.) For tiny work inside the lock, all of them are fast, and `RWMutex` is no real gain over the plain lock, here it is even slower. It pays off when reading takes **long** and writing is rare. Begin with `Mutex`. The channel is the slowest one here: it is a tool for handing over, not for counting.
 
-Why is it slower here? Each reader must also write: it enters itself in a counter, "one more reader". All cores fight for this one counter. The more cores, the worse. `RWMutex` is worth it if the reading takes long.
+Why is it no gain here? Each reader must also write: it enters itself in a counter, "one more reader". All cores fight for this one counter. The more cores, the worse. (On your computer, `rwmutex` may be a little ahead. The two are close together.) `RWMutex` is worth it if the reading takes long.
 
 **The trap: never take the reading key twice.** As soon as a writer waits, no **new** readers are let in, otherwise the writer would never get its turn. Now imagine this:
 
@@ -438,13 +438,17 @@ func main() {
 true false
 ```
 
-- **`Add`, `Load`, `Store`**: change, read, set.
+- **`Add`, `Load`, `Store`**: change, read, set. `Add` returns the new value. And **`Swap(x)`** sets a new value and returns the **old** one, in one step: "give me the number of guests since the last time, and begin again at 0".
 - **`atomic.Pointer[Config]`** is a treasure for services: the whole configuration is exchanged at once. Who has loaded the old one works on with it in peace. **Never change** a loaded one, always make a new one.
 
   Two rules for this. Call `Load` **once** per request and hand the pointer on, or one request mixes two configurations. And things that were **built** from it, an open port, a pool of connections, an HTTP client, don't change by themselves. Build them anew, or say in the log "this needs a restart".
 - **`CompareAndSwap(old, new)`**: "if it is still `old`, make it `new`, and tell me if it worked". Here, only the first one gets `true`. All clever lock-free programs are built from this. (Clever, and hard: under load, the failed attempts repeat and burn computing time, and only a single value changes at once. Take a lock unless a measurement forces you.)
 
 Two atomic values that belong together are **not** protected together. As soon as there are two of them, take a lock.
+
+**In older code**, you see functions on a normal number: `atomic.AddInt64(&n, 1)`, `atomic.LoadInt64(&n)`. They do the same, with a trap: **every** access must use them, reading too. A single plain `fmt.Println(n)` somewhere is a data race again. With the type `atomic.Int64`, you can't forget it. (And on small 32-bit processors, the old functions can crash with `unaligned 64-bit atomic operation`. The type never does.)
+
+**Don't copy them**, just like a lock. `snapshot := counters` copies a struct with atomics past the protection, and `go vet` complains: `assignment copies lock value ... contains sync/atomic.noCopy`. If you want a picture to hand out, write a second struct with normal `int64` fields and fill it with `Load`.
 
 ### Only once: `sync.Once`
 
@@ -587,11 +591,15 @@ It has weaknesses: it can't be used in a `select`, and knows no time limit and n
 ! The compiler and the processor may change the order, as long as **one** goroutine doesn't notice it. The other one may see `ready` before `data`. Or the compiler sees that nobody in this loop changes `ready`, and reads it only once.
 ```
 
-Each core has its own notebook, called a cache. What one writes into it is not seen at once by the others. The **memory model** says when it is certain that one goroutine sees what another one has written. The word for it is **happens before**. You only need this list:
+Each core has its own notebook, called a cache. What one writes into it is not seen at once by the others. The **memory model** says when it is certain that one goroutine sees what another one has written. The word for it is **happens before**.
+
+**What Go promises:** if your program has no data race, then it behaves **as if all goroutines took turns**, one step at a time. Within one goroutine, the order stays as written. How they are mixed, nobody promises. So you check a program in two steps. First: which event orders the accesses to each shared variable? Then: is the result right for **every** mixture?
 
 A race can do worse things than show an old value. A slice consists of three numbers, an interface of two, and they aren't written in one step. Whoever reads in between gets the new length with the old shelf, or the type of one value with the data of another. So there is **no harmless race**.
 
 And don't trust "it has always worked". Processors differ: on Intel and AMD, the others see your changes in the right order, on ARM not necessarily. Many a program ran for years and broke on the day it moved to ARM. The mistake was there from the beginning.
+
+You only need this list. Two rules come first. In **one** goroutine, the earlier line happens before the later one. And it works like a **chain**: if A comes before B, and B before C, then A comes before C.
 
 | This | happens before this |
 | --- | --- |
@@ -602,6 +610,10 @@ And don't trust "it has always worked". Processors differ: on Intel and AMD, the
 | receiving from a channel with `C` places | the end of the sending that comes `C` later. So a channel with one place works as a lock |
 | the end of a task in `wg.Go` | the return of `wg.Wait()` |
 | an atomic `Store` | the `Load` that sees its value |
+
+Now you can prove that the example is right if `ready` is an `atomic.Bool`: `data = 42` comes before the `Store` (same goroutine). The `Store` comes before the `Load` that sees `true` (table). The `Load` comes before the printing (same goroutine). A chain, so 42 it is.
+
+(All atomic operations of a program also have one common order that everyone agrees on. So if two goroutines each do "store mine, then load yours", at least one of them sees the other. With normal variables, both can miss each other.)
 
 Everything else has no order. The Go authors write in this document: *"If you must read the rest of this document to understand the behavior of your program, you are being too clever. Don't be clever."*
 
@@ -866,7 +878,7 @@ Time: 25 minutes.
 6. `first, second := from, to`, `if first.id > second.id { first, second = second, first }`, then lock `first`, then `second`. Attention if both are the same account: then lock only once.
 7. No, it is a `fatal error` and not a panic. Protect the map with a lock.
 8. `Unlock` was called twice, or on a copy of the struct, or in a way that did not lock before.
-9. Hold it for a shorter time, split it (*sharding*: for example 64 pairs of a lock and a map. The key decides, by a hash, which pair it belongs to. Counting all then goes from pair to pair, and is no picture of one moment), atomic values, collect in each goroutine and join at the end, or `RWMutex` for long reading.
+9. Hold it for a shorter time, split it (*sharding*: for example 64 pairs of a lock and a map. The key decides, by a hash, which pair it belongs to. Counting all then goes from pair to pair, and is no picture of one moment. Take a fixed number, a few times as many as you have cores, and measure. If everybody wants the **same** key, it gains nothing: this key lies in one drawer), atomic values, collect in each goroutine and join at the end, or `RWMutex` for long reading.
 10. `atomic.Pointer` to a map that is never changed. For a change: clone, change, store.
 11. No. Write into the comment: "not safe for use by several goroutines". The caller can add a lock if it is needed. The maps of Go do the same.
 12. Between the two calls, somebody else can take the last piece. `Take` must check and take in one go, and say if it worked.
@@ -953,6 +965,20 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - A lock
 ! All others wait and get the same result.
 ```
+
+## What may be shared?
+
+Before you give one value to several goroutines, look into its comment with `go doc`. These are the usual ones:
+
+| May be used by several at once | Needs a lock, or one for each goroutine |
+| --- | --- |
+| `*http.Client`, `*sql.DB` | `bytes.Buffer`, `strings.Builder` |
+| `*log.Logger`, `*slog.Logger` | a `map`, as soon as one writes |
+| `*regexp.Regexp`, `*template.Template` | `*bufio.Writer`, `*json.Encoder` |
+| `rand.IntN(6)` from `math/rand/v2` | a generator of your own from `rand.New(...)` |
+| channels, all of `sync` and `atomic` | a slice, as soon as one writes to the same place or appends |
+
+If the comment says nothing, the answer is **no**, as soon as one of them changes something.
 
 ## Common mistakes
 

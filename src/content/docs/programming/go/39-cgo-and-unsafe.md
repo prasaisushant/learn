@@ -89,8 +89,10 @@ How do you read `(*C.char)(unsafe.Pointer(&buf[0]))`? From the inside to the out
 3. `(*C.char)(...)` gives it a new type: the one that C wants.
 
 - **There must be no empty line** between the comment and `import "C"`.
-- **`C.read_card`, `C.int`, `C.char`**: everything from C has the prefix `C.`. A `C.int` is no `int`, you must convert.
+- **`C.read_card`, `C.int`, `C.char`**: everything from C has the prefix `C.`. A `C.int` is no `int`, you must convert. And look at the size: on Linux, a `C.int` has only **4** bytes, a Go `int` has 8. So `C.int(3_000_000_000)` cuts something off without a word, and you get a negative number. Check before, or use `C.long` or `C.size_t` (8 bytes) if the function takes one. A `C.char` is one byte.
 - **`C.CString`** makes a copy with a zero byte at the end, **on the heap of C**. The [garbage collector](/programming/go/37-garbage-collector/) doesn't know it. Forget `C.free`, and it's a leak that no Go tool shows.
+- **`C.GoString`** is the way back. It **copies** the text into the memory of Go. So your string stays right, even if C frees or overwrites its own one afterwards.
+- **A library that lies elsewhere:** two lines in the comment say where. `#cgo CFLAGS: -I${SRCDIR}/lib` is for the header files, `#cgo LDFLAGS: -L${SRCDIR}/lib -lfoo` for the library `libfoo` itself. If the second one is missing, you read `undefined reference to 'read_card'`.
 - **`unsafe.Pointer`** is the pass between the two worlds.
 
 - **Errors of C:** `n, err := C.f(x)` also gives you `errno` as `err`. But C often leaves something in there although all went well. So first look at `n` (for most functions, -1 means failure), and only then at `err`.
@@ -193,7 +195,7 @@ Whoever hands over a whole picture doesn't notice this. Whoever calls it for eac
 
 **Two: threads.** While C is running, the [thread](/programming/go/35-scheduler/#system-calls-a-cook-goes-to-the-cellar) is occupied. 1000 goroutines in C are 1000 threads. And no context can stop a C function.
 
-**Three: building.** You need a C compiler, for each target its own. `GOOS=linux GOARCH=arm64 go build` was a line. Now it is a project.
+**Three: building.** You need a C compiler, for each target its own. `GOOS=linux GOARCH=arm64 go build` was a line. Now it is a project. Go even switches cgo **off** by itself as soon as the target is another one. If you need C, you say so and name the right compiler: `CGO_ENABLED=1 GOARCH=arm64 CC=aarch64-linux-gnu-gcc go build .`, and the C libraries must be there for ARM too.
 
 **Four: it's no longer one file.** See for yourself:
 
@@ -242,6 +244,55 @@ C may keep neither Go pointers nor get values that contain other Go pointers. Th
 - **Back from C into Go code** (callbacks): `//export` in front of a Go function makes it visible for C. `cgo.NewHandle(v)` turns a Go value into a number that C may keep, and `h.Value()` turns it back. When C no longer needs it, `h.Delete()`, or the value is never freed.
 
 A check runs along and stops with `argument of cgo function has Go pointer to unpinned Go pointer`. For more thorough checks: `GOEXPERIMENT=cgocheck2`.
+
+### C calls back
+
+The reader from 2009 can report messages: you give it a function, and it calls this one. Here is the whole way once, with C code of our own instead of the library:
+
+```bash
+mkdir -p ~/code/callback && cd ~/code/callback
+go mod init example.com/callback 2> /dev/null
+cat > reader.c <<'END'
+#include "_cgo_export.h"
+
+static void (*logger)(int, char *);              // the library remembers a function
+
+static void set_logger(void (*f)(int, char *)) { logger = f; }
+
+void use_go_logger(void) { set_logger(goLog); }  // hand over the Go function
+void work(void) { logger(2, "card is dirty"); }  // later, the library calls it
+END
+cat > main.go <<'END'
+package main
+
+/*
+void use_go_logger(void);
+void work(void);
+*/
+import "C"
+import "fmt"
+
+//export goLog
+func goLog(level C.int, text *C.char) {
+	fmt.Println("from C:", int(level), C.GoString(text))
+}
+
+func main() {
+	C.use_go_logger()
+	C.work()
+}
+END
+go run .
+```
+
+```text
+from C: 2 card is dirty
+```
+
+- `//export goLog` makes the function visible for C. Cgo writes its declaration into the file `_cgo_export.h`, and `reader.c` reads it.
+- You can't hand over a Go function to C directly. A small helper in C (`use_go_logger`) does it.
+- In a Go file with `//export`, the comment above `import "C"` may contain only **declarations**, no functions with a body. Otherwise they exist twice, and the linker complains. That's why the C code has its own file.
+- If the callback needs to know **whose** message this is, give the library a `cgo.Handle` as a number (see above).
 
 ### `unsafe`: eight functions and a type
 
@@ -294,7 +345,7 @@ And there is hardly a reason to do it: the compiler avoids the copy by itself wh
 ### The four classics
 
 1. **A `string` out of a buffer that is used again.** As above. It works in the test, and fails under load.
-2. **`uintptr` stored.** `uintptr` is a number, no pointer. The GC doesn't see it. `p := uintptr(unsafe.Pointer(&x))`, then something else, then back: `x` may already be somewhere else. Calculate and convert back **in one single expression**, or take `unsafe.Add(ptr, n)`.
+2. **`uintptr` stored.** `uintptr` is a number, no pointer. The GC doesn't see it. `p := uintptr(unsafe.Pointer(&x))`, then something else, then back: `x` may already be somewhere else. Calculate and convert back **in one single expression**, or take `unsafe.Add(ptr, n)`. And stay inside: unlike in C, not even the place right **behind** the end is allowed.
 3. **Byte order and gaps.** Laying a struct over network bytes: it goes well on x86, until [padding](/programming/go/36-memory/#the-order-of-the-fields) or another byte order comes in. Use `encoding/binary`. (`binary.Size(v)` is the size without gaps, `unsafe.Sizeof(v)` the one with them.)
 4. **Relying on the inside of the library.** Reading `map` or `sync.Mutex` with `unsafe`: the next version arranges it differently. `//go:linkname`, the pull at private functions of the runtime, has been restricted since 1.23 for this reason.
 
@@ -396,7 +447,7 @@ CGO_ENABLED=0 go build . 2>&1
 package example.com/reader: build constraints exclude all Go files in /home/mira/code/reader
 ```
 
-This message means: all files of this package need C, and C is switched off. So the file simply doesn't exist. **Step 4: decide.** Another driver, or an image with the right C library (`debian:stable-slim` instead of `scratch`), or a fully static build with musl.
+This message means: all files of this package need C, and C is switched off. So the file simply doesn't exist. **Step 4: decide.** Another driver, or an image with the right C library (`debian:stable-slim` instead of `scratch`), or a fully static build with musl. (Static with the normal C library, `-extldflags "-static"`, is only half static: when looking up names and users, glibc still loads parts of itself from the disk. In an image without them, this fails or crashes. The build tags `netgo,osusergo` take the versions written in Go for these two.)
 
 ## Demo lab: break a map
 

@@ -538,7 +538,7 @@ Something is wrong in this example, and you can see it if you look closely: `ret
 
 - **`getenv` is a parameter**, so the test needs no real environment.
 - **Name the variable in the help.** Otherwise nobody knows about it.
-- **A file** belongs in between. You read it in [Files, JSON and YAML](/programming/go/28-files-and-json/). `os.UserConfigDir()` gives the right directory for each system.
+- **A file** belongs in between. You read it in [Files, JSON and YAML](/programming/go/28-files-and-json/). `os.UserConfigDir()` gives the right directory for each system (on Linux `$XDG_CONFIG_HOME` or `~/.config`). For things that may be deleted at any time, there is `os.UserCacheDir()` (`$XDG_CACHE_HOME` or `~/.cache`). In both, make a directory with the name of your tool.
 
 **Never take a password as an option.** Every user of the computer can see it with `ps aux`, and it stays in the history of the shell. Take a file (`-password-file`) or the environment, best of all what the platform offers, like a mounted secret.
 
@@ -598,6 +598,72 @@ count: open nothing.txt: no such file or directory
 `io.NopCloser` gives a reader a `Close` that does nothing. So both cases have the same type, and nobody closes the standard input by mistake.
 
 (The scanner stops at lines over 64 KB, and here nobody asks it. Lesson [Strings](/programming/go/07-strings/) and exercise 6 know what is missing.)
+
+### When the reader goes away
+
+`milk report.txt | head -3`: after three lines, `head` leaves, and the pipe has nobody at the other end. What happens to your program at the next `Println`?
+
+```bash
+mkdir -p ~/code/gone && cd ~/code/gone
+cat > main.go <<'END'
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	defer fmt.Fprintln(os.Stderr, "tidied up")
+	for i := range 1_000_000 {
+		fmt.Println("line", i)
+	}
+}
+END
+go build -o gone main.go
+./gone | head -2
+echo "codes: ${PIPESTATUS[*]}"
+```
+
+```text
+line 0
+line 1
+codes: 141 0
+```
+
+The system sends the signal `SIGPIPE`, and the program ends silently, like `cat` or `grep`. That's what one wants here. 141 is 128 + 13, the number of this signal. "Tidied up" never came: **`defer` doesn't run** then.
+
+This holds only for the standard output and the error output. If the other end of a **network connection** or of another pipe is gone, Go ignores the signal, and `Write` returns an error, `broken pipe` (`syscall.EPIPE`). Otherwise, one guest who closes the browser could kill a whole server.
+
+### Tidy columns
+
+If you print a table with `\t`, the columns jump as soon as one name is long. `text/tabwriter` waits for all rows and then calculates how wide each column must be:
+
+```go title="columns/main.go"
+package main
+
+import (
+	"fmt"
+	"os"
+	"text/tabwriter"
+)
+
+func main() {
+	w := tabwriter.NewWriter(os.Stdout, 0, 0, 2, ' ', 0)
+	fmt.Fprintln(w, "BRANCH\tMILK\tDAYS")
+	fmt.Fprintln(w, "harbour\t12\t3")
+	fmt.Fprintln(w, "reykjavik airport\t4\t1")
+	w.Flush() // without this, nothing appears
+}
+```
+
+```text
+BRANCH             MILK  DAYS
+harbour            12    3
+reykjavik airport  4     1
+```
+
+The numbers: least width of a column, width of a tab, **space between the columns**, the sign to fill with, and special wishes (`tabwriter.AlignRight`). Mostly, only the third one matters. `kubectl get` prints its tables like this.
 
 ### A person or a program?
 
@@ -691,7 +757,7 @@ milk: go1.27.5
 	build	-compiler=gc
 ```
 
-In a Git repository, `Main.Version` is the tag, for example `v1.4.0`, or a name made of time and commit. `vcs.modified=true` says: somebody had changes that were not in Git. `go version -m FILE` reads all of this from **any** Go program, even from one that you didn't write. (`info.Deps` contains the modules that were built in, with path and version.)
+In a Git repository, `Main.Version` is the tag, for example `v1.4.0`, or a name made of time and commit. `vcs.modified=true` says: somebody had changes that were not in Git. `go version -m FILE` reads all of this from **any** Go program, even from one that you didn't write. (`info.Deps` contains the modules that were built in, with path and version. If one was exchanged with [`replace`](/programming/go/13-packages-and-modules/), its field `Replace` isn't `nil`, and there stands what is **really** in the program. A list without this shows the wrong version.)
 
 ### Cobra
 
@@ -856,13 +922,15 @@ harbour
 
 **1. There is no shell.** The program gets exactly the words that you give, one by one. `;`, `*`, `$HOME` and quotes mean nothing here, they are just signs. That's a great protection: whatever a stranger types into your form, it stays **one** argument. So never build a line for `sh -c` out of foreign text.
 
+But **one trap remains.** If the foreign text begins with `-`, the program takes it for an **option**, and some options of `git` or `tar` start other programs. So refuse names that begin with `-`, or put `--` in front of them, if the program knows this sign for "no more options": `exec.Command("grep", "-r", "--", word, dir)`.
+
 **2. Three kinds of result:**
 
 | Result | Meaning |
 | --- | --- |
 | `nil` | it ran, with code 0 |
 | `*exec.ExitError` | it ran and ended with another code: `ExitCode()`. (-1 means: killed by a signal.) After `Output()`, the field `Stderr` has what it complained about |
-| another error | it didn't even start |
+| another error | usually, it didn't even start. (Or it ran, but the time was up or its output could not be read: see below) |
 
 **3. Which call for what?**
 
@@ -873,9 +941,11 @@ harbour
 | `cmd.CombinedOutput()` | both mixed. Good for a log |
 | `cmd.Start()`, later `cmd.Wait()` | goes on at once, and you wait later |
 
-If you want to read while it is still running, `cmd.StdoutPipe()` gives you a reader. The order is: `Start`, read to the end, then `Wait`. If nobody reads, the program gets stuck as soon as the pipe is full. And if you give it a `bytes.Buffer` as `cmd.Stdout`, read it only after `Wait`.
+If you want to read while it is still running, `cmd.StdoutPipe()` gives you a reader. The order is: `Start`, read to the end, then `Wait`. Why not `Wait` first? Because `Wait` **closes** the pipe as soon as the program has ended. What you haven't read by then is lost, and you get `file already closed`. If nobody reads, the program gets stuck as soon as the pipe is full. And if you give it a `bytes.Buffer` as `cmd.Stdout`, read it only after `Wait`.
 
 **4. `cmd.Env` replaces everything.** If you set it, the program has **only** these variables, not even `PATH`. So nearly always `append(os.Environ(), "SHOP=harbour")`.
+
+**5. Where does it run?** In the directory in which your own program stands. `cmd.Dir = "/srv/shop"` chooses another one. That's better than changing your own with `os.Chdir`, which would hit all goroutines.
 
 **And when the time is up?** With `CommandContext`, the program is shot at once, with `SIGKILL`, and the error only says `signal: killed`. So look at `ctx.Err()` to see whether it was you. Two fields make it more polite, and one trap comes with it:
 

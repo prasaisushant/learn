@@ -175,7 +175,7 @@ func main() {
 4 0 1 2 3
 ```
 
-The last one was in the slot "next" and pushed the one before it into the queue each time. An interview question that is loved, and useless for real programs: **never rely on an order.**
+The last one was in the slot "next" and pushed the one before it into the queue each time. (On a busy computer, it may come out differently now and then.) An interview question that is loved, and useless for real programs: **never rely on an order.**
 
 ### Waiting costs no thread
 
@@ -234,6 +234,8 @@ before under 10: true
 ```
 
 So with 10,000 goroutines that read files at the same time, you get thousands of threads. At 10,000 threads, Go stops the program: `thread exhaustion`. The remedy is an old friend: a [semaphore](/programming/go/24-patterns/#semaphore-at-most-n-at-once) in front of the disk.
+
+Go normally doesn't give these threads back. They sleep (`idlethreads` in the trace below) and get used again. So if you see 800 threads in a quiet process, that's the **highest wave** since the start, not the work of this moment.
 
 ### Whoever calculates too long is interrupted
 
@@ -332,58 +334,11 @@ run -e GOMAXPROCS=1
 ```
 
 ```text title="Example run"
-Unable to find image 'gcr.io/distroless/static-debian13:latest' locally
-latest: Pulling from distroless/static-debian13
-ec1b04bf2eb2: Pulling fs layer
-47022ed985f7: Pulling fs layer
-c172f21841df: Pulling fs layer
-fc4330146a1c: Pulling fs layer
-777e9d0975e4: Pulling fs layer
-d6b1b89eccac: Pulling fs layer
-2780920e5dbf: Pulling fs layer
-7c12895b777b: Pulling fs layer
-3214acf345c0: Pulling fs layer
-52630fc75a18: Pulling fs layer
-dd64bf2dd177: Pulling fs layer
-b839dfae01f6: Pulling fs layer
-c3c9c2f21e6c: Pulling fs layer
-52630fc75a18: Already exists
-dd64bf2dd177: Already exists
-47022ed985f7: Already exists
-777e9d0975e4: Already exists
-d6b1b89eccac: Already exists
-b839dfae01f6: Already exists
-c3c9c2f21e6c: Already exists
-ec1b04bf2eb2: Already exists
-c172f21841df: Already exists
-fc4330146a1c: Already exists
-2780920e5dbf: Already exists
-7c12895b777b: Already exists
-3214acf345c0: Already exists
-52630fc75a18: Pull complete
-dd64bf2dd177: Pull complete
-47022ed985f7: Pull complete
-777e9d0975e4: Pull complete
-d6b1b89eccac: Pull complete
-b839dfae01f6: Pull complete
-c3c9c2f21e6c: Pull complete
-ec1b04bf2eb2: Pull complete
-c172f21841df: Pull complete
-fc4330146a1c: Pull complete
-2780920e5dbf: Pull complete
-7c12895b777b: Pull complete
-3214acf345c0: Pull complete
-Digest: sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
-Status: Downloaded newer image for gcr.io/distroless/static-debian13:latest
-docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: "/throttle": is a directory: permission denied
-
-Run 'docker run --help' for more information
-docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: "/throttle": is a directory: permission denied
-
-Run 'docker run --help' for more information
+GOMAXPROCS=4: 34 million rounds, longest standstill 82ms
+GOMAXPROCS=1: 39 million rounds, longest standstill 2ms
 ```
 
-The same budget of one CPU. With four Ps, it's used up after 25 ms, and then nobody answers for 75 ms. With one P, there is no standstill, and even more work gets done, because the four get in each other's way.
+The same budget of one CPU. With four Ps, it's used up after 25 ms, and then nobody answers for 75 ms. With one P, there is no long standstill, and about the same amount of work gets done. So the four Ps bring nothing: the budget is the same, they only use it up at the beginning of each period.
 
 **Since Go 1.25, this is solved:** Go reads the limit of the container (cgroup) and sets `GOMAXPROCS` accordingly, and it even notices changes while running. For this, the `go` line in your `go.mod` must say 1.25 or newer. In older programs, one used `go.uber.org/automaxprocs`, or set the variable by hand.
 
@@ -493,6 +448,8 @@ SCHED 208ms: gomaxprocs=2 idleprocs=0 threads=4 spinningthreads=0 needspinning=1
 
 `idleprocs=0` and long queues: too little CPU for the work. `idleprocs` high and nobody is ready: everybody is **waiting** for something, more CPU doesn't help.
 
+There's also the opposite of too little: **too much administration.** If `runtime.schedule`, `runtime.findRunnable` and `runtime.futex` are at the top of a [CPU profile](/programming/go/38-profiling/), the threads are mostly busy looking for work, falling asleep and waking each other up. This comes from thousands of tiny tasks and many Ps. Cure: larger portions (100 orders per handover instead of one), and try a smaller `GOMAXPROCS`.
+
 In a running service, the package `runtime/metrics` gives you the same, better. You write down the names that you want, and `Read` fills in the values:
 
 ```go title="numbers/main.go"
@@ -520,6 +477,8 @@ func main() {
 /sched/gomaxprocs:threads 4
 ```
 
+Six, although we have started none? This number also counts the goroutines of the runtime itself, for example those of the garbage collector. `runtime.NumGoroutine()` says 1.
+
 Some values are not a number but a histogram. For those, `m.Value.Float64Histogram()` gives you `Buckets` (the limits) and `Counts` (how many lie between limit `i` and limit `i+1`). The most important one: `/sched/latencies:seconds` is a histogram of how long goroutines were **ready but had no core**. This is the number for "is my CPU too tight?". client_golang delivers it as `go_sched_latencies_seconds`, if you switch on this collector (`collectors.WithGoCollectorRuntimeMetrics`). Since Go 1.26, there is also the number of goroutines by state and the number of threads.
 
 Even more exact is the **execution trace**: each switch, each goroutine, to the microsecond. You use it in [Profiling](/programming/go/38-profiling/).
@@ -527,7 +486,7 @@ Even more exact is the **execution trace**: each switch, each goroutine, to the 
 ### Rarely needed tools
 
 - **`runtime.Gosched()`**: "I'll let somebody else go first." Since preemption came, practically never necessary. If it repairs a program, that program has a [race](/programming/go/22-shared-memory/).
-- **`runtime.LockOSThread()`**: nails the goroutine to its thread. For libraries in C that remember things per thread, for graphics, and for network namespaces: whoever switches the namespace of a thread must not wake up on another one. `runtime.UnlockOSThread()` gives it back. If the goroutine ends **without** doing that, Go throws the thread away. This is what you want if you have changed the thread: so lock it, change it, and never unlock it.
+- **`runtime.LockOSThread()`**: nails the goroutine to its thread. For libraries in C that remember things per thread, for graphics, and for network namespaces: whoever switches the namespace of a thread must not wake up on another one. `runtime.UnlockOSThread()` gives it back. If the goroutine ends **without** doing that, Go throws the thread away. This is what you want if you have changed the thread: so lock it, change it, and never unlock it. Some graphics libraries even insist on the **first** thread of the process. For that, call it in an `init` function: `init` and `main` run there. Then `main` only takes functions out of a channel and runs them, and the real program runs in another goroutine.
 
 ## Worked example: a scheduler in 80 lines
 

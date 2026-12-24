@@ -96,7 +96,7 @@ Take the line apart:
 
 The program stands still only for `a` and `c`: fractions of a millisecond. That is the special thing about Go's GC. It is not the fastest, but it hardly ever holds up the guests.
 
-And values never move. The GC frees what is dead, and everything living stays where it is.
+And values **on the heap** never move. ([Stacks](/programming/go/36-memory/) do, when they grow.) The GC frees what is dead, and everything living stays where it is.
 
 :::tip[First visit?]
 Take [the two settings](#the-two-settings) with you, above all `GOMEMLIMIT` in containers. How marking works inside is for later.
@@ -342,6 +342,8 @@ Why better than `SetFinalizer`? The finalizer gets the whole object and can brin
 
 `unique.Make(s)` returns a **handle** of 8 bytes. Two handles are compared like two pointers, no matter how long the texts are, and `h.Value()` gives the text back. This pays off if few different texts occur millions of times.
 
+Storing equal texts only once is called **interning**. In your struct, you then write the handle and not the text: `Branch unique.Handle[string]` instead of `Branch string`, and fill it with `unique.Make("harbour")`. That's 8 bytes instead of 16, and the letters lie in memory only once. Each `Make` looks into a common table, so do it when reading in, not at each comparison.
+
 ### Turn a screw, or allocate less?
 
 | You see | Do |
@@ -500,7 +502,7 @@ Time: 25 minutes. You play a container with 360 MB that kills whoever takes more
 
 2. Calculate: 200 MB live, `GOGC=100`. What is the goal? About 400 MB. The container allows 360. The GC sees no reason to hurry, and the kernel no reason to wait.
 
-3. Now set the limit **too low**: `GODEBUG=gctrace=1 GOMEMLIMIT=180MiB ./oom 2>&1 | tail -2`. The living data alone need more. The number behind `gc` is the number of the round: now there are thousands, and still the heap stays at 200 MB. The limit is a request. This is the death spiral: nearly all the computing time goes into cleaning, and nothing gets free.
+3. Now set the limit **too low**: `GODEBUG=gctrace=1 GOMEMLIMIT=180MiB ./oom 2>&1 | tail -2`. The living data alone need more. The number behind `gc` is the number of the round: now there are hundreds or thousands, and still the heap stays at 200 MB. The limit is a request. Here, a round is cheap, because our blocks contain no pointers: look at the percent value in the line. With many small values and pointers, the same thing becomes the **death spiral**: up to half of the computing time goes into cleaning, and nothing gets free.
 
 ## Exercises
 

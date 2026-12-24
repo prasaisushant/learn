@@ -230,6 +230,8 @@ func main() {
 
 You did not have to write `(&c).Add()`. Go takes the address by itself, if the value has one.
 
+**Which values have an address?** Variables, places in a slice, and fields of a variable. Which don't: a value that was just made, the result of a function, and a value in a map. So `Counter{}.Add()`, `newCounter().Add()` (if it returns no pointer) and `m["latte"].Add()` don't compile: `cannot call pointer method Add on Counter`. Put it into a variable first. For maps, a `map[string]*Counter` helps.
+
 | Take a **pointer** receiver `(o *Order)` | Take a **value** receiver `(o Order)` |
 | --- | --- |
 | The method changes something | The type is small and never changes, like a date or a price |
@@ -240,6 +242,8 @@ You did not have to write `(&c).Add()`. Go takes the address by itself, if the v
 The last line is important. **Don't mix.** If one method needs a pointer, give all of them one. The reason comes in the lesson about [interfaces](/programming/go/10-interfaces/#pointer-receivers-and-interfaces): otherwise the type fits into some places and not into others.
 
 A short name for the receiver, one or two letters, is usual: `o` for `Order`. Not `this` or `self`. And if a field is private and you want to show it, the method is called `Name()`, not `GetName()`. (A field and a method can't have the same name.)
+
+Take the same receiver name in **all** methods of a type. And as everywhere in Go, names have no underscore: `IsOpen`, not `Is_open`.
 
 
 ### A method without its brackets
@@ -312,6 +316,8 @@ func main() {
 
 Note the `int(c)` inside. With `%d`, it would also work without, because `%d` never calls `String`. But with `%v` or `%s`, `Sprintf` would call `String` again, which would call `Sprintf` again, without end. So converting always is a safe habit.
 
+If your output suddenly contains `%!v(PANIC=String method: ...)`, then your `String` method has crashed, often because the pointer was `nil`. `fmt` catches this, so the program goes on. The bug is in `String`, not in the `Printf`.
+
 You can only add methods to types of your own package. You cannot give `int` a new method, but you can make your own type from it.
 
 ### A constructor: only valid values
@@ -373,6 +379,8 @@ table 5: needs at least one seat, got 0
 The fields begin with **small letters**, so code in other packages cannot reach them. They must use `NewTable` and `Seat`, and these check the rules. So a table with 7 guests on 6 seats is impossible, not only forbidden. The word for this is an **invariant**: something that is always true.
 
 Even better: design types whose zero value works without a constructor. `var b strings.Builder` needs no `New`. If this is possible, do it.
+
+**One type for each state.** With the same idea, you can make a wrong **order** impossible. Say a connection must be opened, then logged in, then it may send. Give each state its own type: `Dial()` returns a `*Conn`, which only has `Login`. `Login()` returns a `*Session`, and only this one has `Send`. Whoever wants to send without logging in finds no such method, and it doesn't compile. Only "it was closed already" can't be said this way in Go. `Send` must check that while running and return an error.
 
 **Many optional settings.** A client has an address, that's a must. And then a timeout, a number of tries, a logger, all of them optional. Go has no default values for parameters. The simple solution is a struct with settings, as a second parameter: `Dial(addr, Options{Timeout: time.Second})`. In public libraries, you will also meet this pattern:
 
@@ -513,6 +521,8 @@ true
 
 If a field is a slice or a map, `==` does not even compile: `invalid operation: a == b (struct containing []Item cannot be compared)`. `reflect.DeepEqual` goes into all levels, but it is slow. For tests it is fine. In normal code, write an `Equal` method.
 
+One surprise with it: a `nil` slice and an empty one print the same, `[]`, but for `DeepEqual` they are **different**. `slices.Equal` treats them as the same.
+
 Structs that can be compared can be **keys of a map**, as you saw in lesson 6.
 
 ### Embedding: put one type into another
@@ -560,7 +570,7 @@ somewhere near Main St, Harbour City
 - `b.City` is short for `b.Address.City`.
 - `b.Label()` calls the method of `Address`.
 - `Kiosk` has a method `Label` of its own. It hides the inner one, which you still reach through `k.Address.Label()`.
-- If two embedded types both have a `Name`, the short form is ambiguous, and the compiler refuses it: `ambiguous selector`. Write `x.Address.Name`, or give the outer type its own `Name`.
+- If several have a `Name`, the one that lies **less deep** wins: `x.Name` of a directly embedded type beats one that is embedded two levels down. Only if two lie on the same level, the short form is ambiguous, and the compiler refuses it: `ambiguous selector`. Write `x.Address.Name`, or give the outer type its own `Name`.
 - Since Go 1.27, you can also use the lifted fields when you create it: `Branch{City: "Reykjavik"}`. In older code, you see the long form, `Branch{Address: Address{City: ...}}`.
 
 **This is not inheritance.** In some languages, a type can be a special kind of another one and takes over everything from it: "a branch **is** an address". That's inheritance, and such types are called **classes**. Go doesn't have it. A `Branch` is not an `Address`. You cannot hand it to a function that wants an `Address`. And the method `Address.Label` never knows that it sits inside of something. It is only a shorter way to write: "a branch **has** an address". People call it composition: you build large things from small ones.
@@ -690,6 +700,17 @@ seg gap | 6 | gray | 2
 Large fields first saves memory. For a single struct, this does not matter. Order the fields so that people understand them. For ten million of them in memory, it saves 80 megabytes. (`unsafe.Sizeof` only asks for the size. It is harmless, in spite of its name.)
 
 And the gap at the **end** of Wide? The whole struct is also rounded up to a multiple of 8. So in a slice, the next struct begins at a good address again.
+
+### When a type has grown too large
+
+A type `Shop` with 25 fields and 60 methods can't be tested any more, because you always need all of it. How do you take it apart without a big bang?
+
+1. **Look which methods use the same fields.** `addPoints`, `pointsOf` and `redeem` only touch `points` and `rules`. They belong together: a new type `Loyalty` with these two fields.
+2. **A method that uses no field** needs no receiver. Make it a normal function.
+3. **Move one group at a time.** `Shop` gets a field `loyalty Loyalty`. The old method stays for now and only passes the call on: `func (s *Shop) AddPoints(n int) { s.loyalty.Add(n) }`. Nothing outside has to change.
+4. Let the callers move over, then remove the old method.
+
+After each step, all tests run. And the new small type can be tested with three lines.
 
 ## Worked example: a real order
 

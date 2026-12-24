@@ -230,8 +230,10 @@ func Open(path string) (db *DB, err error) {
 			lock.Close()
 		}
 	}()
-	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err != nil {
-		return nil, ErrInUse
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); errors.Is(err, syscall.EWOULDBLOCK) {
+		return nil, ErrInUse // somebody else holds it
+	} else if err != nil {
+		return nil, err // something else is wrong, for example the disk
 	}
 	f, err := os.OpenFile(path, os.O_CREATE|os.O_RDWR, 0o644)
 	if err != nil {
@@ -318,6 +320,8 @@ func (db *DB) Stats() (total, live, cut int64) {
 ```
 
 (The options of `os.OpenFile`: `O_CREATE` makes the file if it is missing, `O_RDWR` opens it for reading and writing. Two more: `O_APPEND` always writes at the end, right for simple logs, and `O_TRUNC` empties the file when opening it. `os.Create` does this too. We take neither: after a crash, we want to continue at a certain place.)
+
+(One more option belongs to `O_CREATE`: **`O_EXCL`**, "only if it doesn't exist yet". Looking and creating are then a single step. Otherwise you get an error, and `errors.Is(err, os.ErrExist)` is true. If you do it in two steps, first `os.Stat`, then `os.Create`, two programs can both see "nothing there" and both create it. So why don't we use such a file as our lock? Because after a crash it stays, and nobody gets in any more. `Flock` is let go by the kernel.)
 
 **Second part: wait for the disk.** Many callers share one `Sync`. This is explained in [step 4](#step-4-a-thousand-orders-per-second):
 
@@ -852,6 +856,12 @@ ok  	example.com/kv	1.123s
 
 While we are cleaning up, everybody waits, because we hold the lock. For 10 MB, that doesn't matter. For 100 GB, it's a catastrophe. Real engines therefore split the log into **segments**: writing goes only into the newest, and the old ones, which nobody changes any more, are cleaned up in peace in the background.
 
+Two questions come up as soon as there are several files:
+
+**What if a broken record is not at the end?** In the newest segment, a broken end is normal: that was the plug. But if segment 3 is broken in the middle, and segments 4 and 5 exist, then this record **was** complete and confirmed once. So the disk has lost something, or there's a bug. Never simply cut there! Stop with a loud error, and fetch the segment from a copy or a backup. Cutting is allowed only at the end of the **last** one.
+
+**When may an old file be deleted?** Compaction has made one new file out of three old ones. But at this moment, a reader is still standing in the middle of an old one. A lock on the **list** of files doesn't help, because the reader took its list long ago. So each file gets a counter: up when a reader takes the list, down when it's done. Compaction only marks the file as "old", and the last reader who leaves turns off the light, that means closes and deletes it.
+
 When do you clean up? When more than half is rubbish, and the file is large enough for it to be worthwhile: `total > 64<<20 && live < total/2`.
 
 ## Step 6: kill it for real
@@ -967,10 +977,6 @@ seg one large sorted range, in several files | merged from above | orange | 12
 
 Merging sorted sources needs only one row of each in memory. With [`iter.Pull`](/programming/go/14-iterators/), you can write it beautifully: each source is a tap that you turn on when you need the next value.
 
-**Reading while others write.** A backup reads for an hour, and in the meantime, people go on ordering. It should see the state of 3 o'clock, everywhere. The trick is a number: each write gets the next one, and stores a **new version** instead of replacing the old one. A **snapshot** is nothing but a remembered number, say 1000. Whoever reads with it takes the newest version with a number up to 1000. Nobody waits for anybody. This is called **MVCC** (multi-version concurrency control), and PostgreSQL does the same.
-
-The price: when tidying up, all versions that an open snapshot can still see must stay. So a snapshot, or a transaction, that somebody forgets to close lets the disk fill up.
-
 ```go title="merge/main.go"
 package main
 
@@ -1031,6 +1037,22 @@ toast 5
 
 **Reading** must look in several files. So that this isn't slow, each file has a **Bloom filter**: a small field of bits that answers "is this key in there?" with "definitely not" or "perhaps". With 10 bits per key, "perhaps" is wrong in only 1 percent of the cases. So most files needn't be opened at all.
 
+How can so few bits know so much? From the key, one calculates seven places in the field, for example with the package `hash/fnv`. When writing `tea`, these seven bits are switched on. When asking for `toast`, you look at **its** seven places. Is one of them off? Then `toast` was certainly never here. Are all on? Then perhaps, or other keys have switched them on by chance. Nobody can take a key out again, because its bits may belong to others too. And if you store the filter in a file, the calculation must be the same tomorrow: `hash/maphash` begins with a random value in each process and is wrong here.
+
+**How are the files merged?** That's the big decision of such an engine:
+
+| | Size-tiered | Leveled |
+| --- | --- | --- |
+| Rule | if four files have about the same size, make one of them | several levels, each about ten times as large as the one above. From level 1 on, files of one level never overlap |
+| Writing | little is written again | much is written again |
+| Reading | a key may be in many files | at most one file per level |
+| Space | merging the largest needs up to twice the space | only about 10% old data |
+| Good for | much is written, little is read: logs, metrics | much is read |
+
+**Reading while others write.** A backup reads for an hour, and in the meantime, people go on ordering. It should see the state of 3 o'clock, everywhere. The trick is a number: each write gets the next one, and stores a **new version** instead of replacing the old one. A **snapshot** is nothing but a remembered number, say 1000. Whoever reads with it takes the newest version with a number up to 1000. Readers don't wait for writers, and writers don't wait for readers. (Only two who change the **same** row still take turns.) This is called **MVCC** (multi-version concurrency control), and PostgreSQL does the same.
+
+The price: when tidying up, all versions that an open snapshot can still see must stay. So a snapshot, or a transaction, that somebody forgets to close lets the disk fill up.
+
 ### B-tree: change in place, but with a log
 
 Used by PostgreSQL, MySQL, SQLite, and `bbolt` (written in Go, in etcd). The data lies sorted in pages of 4 to 16 KB, and above them pages with signposts. Three to four steps lead to each of a billion rows.
@@ -1046,7 +1068,7 @@ file root page | A to H: left page, I to Z: right page. "latte" goes right
     file row page | tea, toast, water
 ```
 
-Here values are changed **in place**. So a page may be torn. Therefore first the change goes into the log (**write-ahead log**, WAL), with `Sync`, and only later into the page. After a crash, the log is repeated. `bbolt` does it differently: it never overwrites a page but writes a copy and at the end swaps the pointer to the root. Like our `Rename`.
+Here values are changed **in place**. So a page may be torn. And one `INSERT` often changes **several** pages: if a leaf is full, it is split in two, and the page above needs a new signpost. If the plug is pulled after one of three pages, the signpost is missing, and the keys in the new leaf can't be found any more. Therefore first the change goes into the log (**write-ahead log**, WAL), with `Sync`, and only later into the page. After a crash, the log is repeated. `bbolt` does it differently: it never overwrites a page but writes a copy and at the end swaps the pointer to the root. Like our `Rename`.
 
 | | Ours (Bitcask) | LSM tree | B-tree |
 | --- | --- | --- | --- |

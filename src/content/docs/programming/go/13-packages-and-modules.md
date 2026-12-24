@@ -40,9 +40,18 @@ seg stock/ | a package | green
 seg main.go | the program | blue
 ```
 
-- A **file** is only a piece of paper. Files in the same directory see each other completely.
+- A **file** is only a piece of paper. Files in the same directory share all functions, types and variables. Only the **imports** are not shared: each file must name what it uses itself, or you get `undefined: strings`.
 - A **package** is a directory. Whoever uses it sees only names with a **capital letter**.
 - A **module** is a directory with a `go.mod`. It has a name and versions, and is what others can download.
+
+Since the files share everything, a name may exist only **once** in the whole package. If `a.go` and `b.go` both have a function `parse`, the compiler says:
+
+```text norun
+./b.go:3:6: parse redeclared in this block
+	./a.go:3:6: other declaration of parse
+```
+
+Other parameters don't help. Some languages allow two functions with the same name and choose by the arguments (*overloading*), Go doesn't. Give one of them another name (`parseDate`), make it a method, or move it into another package.
 
 Let's take the shop apart. Make a module:
 
@@ -246,9 +255,9 @@ require (
 Line by line:
 
 - **`module example.com/wise`**: the name of your module.
-- **`go 1.27.5`**: the oldest Go version with which this can be built. An older Go downloads a newer one by itself, if that is allowed (`GOTOOLCHAIN=auto`, the normal setting). With `GOTOOLCHAIN=local`, it stops and says which version it needs. The line is catching: if you use a library with a newer `go` line, `go get` raises yours too. So whoever writes a library shouldn't set it higher than necessary.
+- **`go 1.27.5`**: the oldest Go version with which this can be built. An older Go downloads a newer one by itself, if that is allowed (`GOTOOLCHAIN=auto`, the normal setting). With `GOTOOLCHAIN=local`, it stops and says which version it needs. The line is catching: if you use a library with a newer `go` line, `go get` raises yours too. So whoever writes a library shouldn't set it higher than necessary. Sometimes there's a second line, **`toolchain go1.27.5`**: "when working in **this** module, take at least this version". It doesn't count for those who import you.
 - **`require`**: which modules, in which version.
-- **`// indirect`**: you don't import it yourself. Somebody whom you use needs it. (`quote` still says it here, because `go get` does not look at your code. `go mod tidy` cleans this up.)
+- **`// indirect`**: you don't import it yourself. Somebody whom you use needs it. (`quote` still says it here, because `go get` does not look at your code. `go mod tidy` cleans this up.) The list is long on purpose: with everything in one place, Go needn't fetch the `go.mod` files of all far relatives, and builds start faster.
 - **`v0.0.0-20170915...`**: a version without a real number. It consists of a date and the first letters of a commit. This is called a **pseudo-version**. If there is a tag before it, it looks like `v1.4.1-0.20260704101500-1a2b3c4d5e6f`: after `v1.4.0`, before `v1.4.1`, at this time, with this commit. You get one with `go get MODULE@main` or `MODULE@COMMIT`.
 
 You wanted one module and got three. That's normal. Therefore, look before you take something.
@@ -277,6 +286,7 @@ seg 2 | patch: something was repaired | blue
 - `v1.5.1` to `v1.5.2`: only repairs. Take it.
 - `v1.5` to `v1.6`: new functions, the old ones still work.
 - `v1` to `v2`: old code may break. In Go, version 2 therefore has **a new address**: `rsc.io/quote/v2`. For Go, it is another module. So one program can contain `v1` and `v2` at the same time.
+- `v27.0.3+incompatible`: the authors have a tag with version 2 or higher, but no `go.mod`. So there's no `/v27` in the address, and Go lets you jump from v27 to v28 as if nothing could break. Read their list of changes first. If they add a `go.mod` one day, the address changes, and so do your imports.
 - `v0.x`: "we are still trying". Everything may change.
 
 ```bash
@@ -364,6 +374,8 @@ all modules verified
 
 Each line has: module, version, and a fingerprint (`h1:` and a SHA-256 value). One line is for the whole code, the other one (`/go.mod`) only for its `go.mod`.
 
+You will find many modules with **only** the `/go.mod` line. To choose the versions, Go reads the `go.mod` of everybody who is mentioned anywhere, but it fetches the code only of those that it really needs. So twenty new lines after one new library are normal. A **changed** fingerprint in an old line is not.
+
 When Go downloads something, it calculates the fingerprint and compares. For a module that is new to you, it asks a public book at `sum.golang.org`. Everybody in the world sees the same book. So nobody can give only **you** a changed version.
 
 **Both files belong into Git.** `go.sum` is not a lock file (`go.mod` already fixes the versions), but the protection against changed code.
@@ -386,6 +398,18 @@ sampler@v1.3.0
 
 - **`GOPROXY`**: first ask the proxy of Google, and if it does not know the module, go directly to the place itself. The proxy keeps copies. So a version that was once public does not disappear when somebody deletes the repository. (After a comma, the next one is asked only if the first says "not found". After a `|`, at every error. A company often puts its own proxy there and leaves out `direct`, so nothing gets past it.)
 - **`GOMODCACHE`**: here lies the downloaded code, one directory per version, write-protected. `go clean -modcache` empties it.
+
+Three ways to work with code that isn't simply downloaded. They come one after the other now:
+
+```boxes
+title Where does the code come from?
+row replace, in go.mod
+seg one module | taken from a directory or a copy | blue
+row workspace, in go.work
+seg several modules | each one as it lies on your disk. Not committed | green
+row vendor, a directory
+seg all foreign code | copied into the project, and committed | orange
+```
 
 ### Private modules in a company
 
@@ -429,7 +453,7 @@ This is called **retract**. From now on, `@latest` skips `v1.4.0`, and `go list 
 
 You repair `bluecup` and want to try it in `stranger` before you publish. Two ways:
 
-- **`replace` in `go.mod`**, as above. It is easy to forget and to commit by mistake. It only counts in the module that you are building: if a library has a `replace` in its `go.mod`, everybody else ignores it. It has a second use: a repaired copy of somebody else's module, `replace github.com/orig/yaml => github.com/bluecup/yaml v1.2.1-fix.1`. The imports in the code stay as they are.
+- **`replace` in `go.mod`**, as above. It is easy to forget and to commit by mistake. It only counts in the module that you are building: if a library has a `replace` in its `go.mod`, everybody else ignores it. It has a second use: a repaired copy of somebody else's module, `replace github.com/orig/yaml => github.com/bluecup/yaml v1.2.1-fix.1`. The imports in the code stay as they are. Its sister `exclude MODULE VERSION` forbids one broken version, and also counts only in the module that you are building.
 - **A workspace.** A file `go.work` names both modules, and is **not** committed. It works only if you stand in its directory or below it. Here it gets a directory of its own, so the last commands run there:
 
 ```bash
@@ -462,7 +486,7 @@ use (
 11.30
 ```
 
-Inside a workspace, all listed modules see each other's current state. `go env GOWORK` shows which file is active. If something builds on your machine but not in CI, look there first.
+Inside a workspace, all listed modules see each other's current state. `go env GOWORK` shows which file is active. If something builds on your machine but not in CI, look there first. **Check it before you push:** `GOWORK=off go build ./...` ignores the workspace for this one command. Then only `go.mod` counts, exactly as in CI. If it says `undefined: price.WithTax`, your new function is not published yet: first give `bluecup` a new tag, then raise the version in `stranger`.
 
 ### `vendor`: take everything with you
 
@@ -567,7 +591,7 @@ package example.com/circle/guest
 	imports example.com/circle/guest from order.go: import cycle not allowed
 ```
 
-(The reminder about `go mod tidy` comes because `go mod init` has found Go files already. We use nothing foreign, so there is nothing to do.)
+(The reminder about `go mod tidy` comes because `go mod init` has found subdirectories, so it thinks that there is code already. We use nothing foreign, so there is nothing to do.)
 
 `order` needs `guest`, and `guest` needs `order`. Go refuses, and it is good that it does, because such knots never get untied. There are three ways out:
 
@@ -603,7 +627,17 @@ Latte 4.20
 Cake 3.80
 ```
 
-The file was packed into the program while building. For web pages, SQL files and templates, this is wonderful: still only one file to copy. The line `//go:embed` is a comment for the compiler. There must be no space after `//`. With the type `embed.FS`, you can take whole directories:
+The file was packed into the program while building. For web pages, SQL files and templates, this is wonderful: still only one file to copy. The line `//go:embed` is a comment for the compiler. There must be no space after `//`.
+
+The rules:
+
+- Only for variables **outside** of functions.
+- Into a `string` or a `[]byte` goes exactly **one** file. `[]byte` is right for a picture or a certificate. For several files, you need `embed.FS`.
+- Only files beside or **below** the Go file. `../menu.txt` is refused.
+- Patterns are fine: `//go:embed templates/*.tmpl`.
+- If nothing fits, the **build** stops: `pattern motd.txt: no matching files found`. So it can't be missing at the customer's.
+
+With the type `embed.FS`, you can take whole directories:
 
 ```bash
 mkdir -p ~/code/website/web && cd ~/code/website
@@ -649,6 +683,51 @@ open web/.env: file does not exist
 - The directory **belongs to the name**: `web/index.html`, not `index.html`. This is the most frequent mistake.
 - **`fs.Sub`** gives you the part below. A [web server](/programming/go/30-http-servers/) then needs only one line: `http.Handle("/", http.FileServerFS(site))`. While you work on the pages, `os.DirFS("web")` instead of `site` reads the real directory, and you see changes at once.
 - Files that begin with `.` or `_` are **left out**. With `//go:embed all:web`, they come along, and a forgotten `.env` with a password would be in the program, readable for everybody.
+- **Everything that fits the pattern is in the binary**, even if nobody ever reads it. Unused code gets thrown out, unused files don't: Go can't know which name you will ask for. A test film of 30 MB makes the program 30 MB larger. So name only what you need, and keep test data in `testdata/`. Large things belong next to the program, not into it.
+
+### Change a package without breaking others
+
+As soon as others import your package, each change can break their build. What is harmless, and what isn't?
+
+| Change | For the others |
+| --- | --- |
+| a new function, a new type, a new field in a struct | harmless (if they name the fields when creating it) |
+| another name, one parameter more, another result | breaks |
+| a new method in an **interface** | breaks everyone who fulfils it |
+| `func New(name string)` becomes `func New(name string, opts ...Option)` | normal calls still work, but the **type** of the function is another one. Whoever stores it in a variable or passes it on as a `func(string)` can't build any more |
+
+The safe way is always the same: add a **new** name beside the old one, and write `// Deprecated: use NewName.` above the old one.
+
+**Can you move a type to another package?** Yes, with a second name, an **alias**. Look at the small `=`:
+
+```go title="alias/main.go"
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+type Wait = time.Duration // the SAME type, with a second name
+type Pause time.Duration  // a NEW type, without the methods
+
+func main() {
+	var w Wait = 90 * time.Second
+	var d time.Duration = w // fits without conversion
+	fmt.Println(w, d)
+	p := Pause(90 * time.Second)
+	fmt.Println(p)
+	fmt.Printf("%T %T\n", w, p)
+}
+```
+
+```text
+1m30s 1m30s
+90000000000
+time.Duration main.Pause
+```
+
+So if `Options` moves from the package `shop` to `config`, you leave `type Options = config.Options` in `shop`. Old and new code use the same type, and nobody has to hurry.
 
 ## Worked example: should we take this module?
 
@@ -664,6 +743,8 @@ Lena wants a package for coloured text in the terminal. **Step 1: do we need it?
 | Which licence? | shown on `pkg.go.dev` |
 | Known holes? | `govulncheck`, `pkg.go.dev/vuln` |
 | Is the name right? | Type it carefully. Attackers register names with typing mistakes. |
+
+**When does foreign code run on your computer?** Downloading and compiling run nothing of it. In some other languages, a package may bring an install script; in Go, there is none. But with the first `go test`, `go run` or start of your program, the `init` functions and package variables of **all** imported modules run, with your rights. So one test on your laptop is enough for a malicious module to read your SSH keys, and in CI, everything that is stored there as a secret. If it has happened, change these secrets, even if nothing seems to be missing.
 
 **Step 3: how do we use it?** Behind one small package of our own. If it has to go one day, you change one place and not eighty.
 
@@ -835,7 +916,11 @@ Time: 30 minutes. You have the stock from lesson 9 and the errors from lesson 11
 6. `go version -m ~/go/bin/staticcheck`.
 7. Code outside of the tree imports something from `internal`. Ask the owner for a public function, or do not use it.
 8. `go get`, but before that: is the address typed correctly, and do we want this module?
-9. The content is not the one that others have seen: a tag was moved, a proxy delivers something else, or somebody changed the code. Do **not** delete `go.sum` to make it quiet. First find out why.
+9. The content is not the one that others have seen: a tag was moved, a proxy delivers something else, or somebody changed the code. Do **not** delete `go.sum` to make it quiet. First find out why:
+
+   - Has somebody changed the line in our own repository? `git log -p go.sum`.
+   - What does the public book say? Open `https://sum.golang.org/lookup/MODULE@VERSION` and compare.
+   - Is it the proxy? Fetch once past it, into an empty place: `GOMODCACHE=/tmp/fresh GOPROXY=direct go mod download MODULE@VERSION`. If this one fits, compare both directories with `diff -r`, and tell the owner of the proxy or the author.
 10. Sort by subject: `price`, `text`, `retry`. Often, half of it is already in the standard library.
 11. Add the new name, let the old function call the new one, and write `// Deprecated: use NewName.` above it. Remove it only in `v2`, which has a new address.
 12. Yes: builds without a network, and reviews see each foreign line. No: large repository, and the proxy with `go.sum` already gives the same code.

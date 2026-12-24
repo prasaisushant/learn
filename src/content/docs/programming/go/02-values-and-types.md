@@ -195,6 +195,11 @@ func main() {
 }
 ```
 
+```text
+# command-line-arguments
+twice/main.go:7:7: no new variables on left side of :=
+```
+
 With one new name, the others are only given a new value. So this makes **one** variable `err`, not two:
 
 ```go norun
@@ -202,12 +207,7 @@ a, err := strconv.Atoi("4")
 b, err := strconv.Atoi("5") // b is new, err is the same as above
 ```
 
-```text
-# command-line-arguments
-twice/main.go:7:7: no new variables on left side of :=
-```
-
-**Names.** Go people write `orderCount`, not `order_count`. Short names are fine if they are used only for a few lines (`i`, `n`). The longer the way between making and using, the clearer the name should be. A name must not start with a digit, and words such as `func` or `if` are taken.
+**Names.** Go people write `orderCount`, not `order_count`. Abbreviations keep one size: `userID`, `httpURL`, `ServeHTTP`, not `userId` or `getHttpUrl`. At the beginning of a small name, the whole abbreviation is small: `urlPath`, `idList`. Short names are fine if they are used only for a few lines (`i`, `n`). The longer the way between making and using, the clearer the name should be. A name must not start with a digit, and words such as `func` or `if` are taken.
 
 ### Zero values: no box is ever empty
 
@@ -611,10 +611,12 @@ func main() {
 
 `Atoi` gives back **two** values: the number, and an error. If everything went well, the error is `nil`, which means "nothing". If not, it says what was wrong, and you must not use the number: it is 0 if the text is no number, and the largest or smallest possible `int` if the number does not fit. You will see this pair of value and error everywhere in Go. The names are old: "ASCII to integer" and back.
 
+You can also ask **what kind** of error it was. The package has two fixed ones: `errors.Is(err, strconv.ErrSyntax)` means "that's no number", and `errors.Is(err, strconv.ErrRange)` means "a number, but it doesn't fit into the type". (How `errors.Is` works comes in [Errors](/programming/go/11-errors/).)
+
 | From | To | Use |
 | --- | --- | --- |
 | `string` | `int` | `strconv.Atoi(s)` |
-| `string` | `int64` | `strconv.ParseInt(s, 10, 64)`: number system 10, at most 64 bits |
+| `string` | `int64` | `strconv.ParseInt(s, 10, 64)`: number system 10, at most 64 bits. With 16 it reads `ff`, and with **0** it looks at the beginning of the text itself: `0xff`, `0b101`, `0o755`. The way back: `strconv.FormatInt(10, 2)` gives `1010` |
 | `string` | `float64` | `strconv.ParseFloat(s, 64)`: 64 bits, so a `float64` |
 | `string` | `bool` | `strconv.ParseBool(s)`: understands `true`, `false`, `1`, `0`, `t`, `f` |
 | `int` | `string` | `strconv.Itoa(n)`, or `fmt.Sprint(n)`: like `Println`, but it gives back the text and prints nothing |
@@ -658,6 +660,46 @@ func main() {
 
 - With a name in place of a number, the reader knows what 24 means, and you change it in one place.
 - `iota` counts the lines in a `const` block, beginning with 0. Lines without a value repeat the formula of the line before. So `small` is 1, `medium` 2, `large` 3. This is how Go makes lists of fixed choices.
+
+**The trap: `iota` counts lines, and lines move.** Suppose you store these numbers in a file or a database:
+
+```go title="shifted/main.go"
+package main
+
+import "fmt"
+
+const ( // last year
+	waiting = iota
+	brewing
+	done
+)
+
+const ( // this year: somebody sorted "paused" in
+	newWaiting = iota
+	newBrewing
+	newPaused
+	newDone
+)
+
+func main() {
+	stored := done // an old order in the file: 2
+	fmt.Println("stored:", stored)
+	fmt.Println("read as paused:", stored == newPaused)
+	fmt.Println("read as done:", stored == newDone)
+}
+```
+
+```text
+stored: 2
+read as paused: true
+read as done: false
+```
+
+All finished orders of last year are suddenly "paused". Nobody changed the data, and no compiler complained. So:
+
+- Use `iota` freely for values that never leave the program.
+- If a number is **stored or sent**, write it out: `done = 2`. Or store a text, `"done"`.
+- Add new ones only at the **end**, and never give an old number a new meaning.
 
 Constants have a nice speciality. A constant without a written type fits into every type that can hold it:
 
@@ -772,6 +814,8 @@ seg f | a float | orange
 
 `Printf` does not end the line, so you write `\n`. If you want the text in a variable and not on the screen, use `fmt.Sprintf`. The S stands for "string".
 
+A `*` takes the width from the arguments: `fmt.Printf("%-*s|\n", 8, "tea")` prints `tea     |`. That's useful if you first have to look how long the longest name is.
+
 If the number of values is wrong, you see `%!d(MISSING)` or `%!(EXTRA ...)` in the output. `go vet` finds this before.
 
 ### Bits, for the day when you need them
@@ -821,6 +865,8 @@ false true
 | `<<`, `>>` | shift | Moves all switches to the left or right. One step left doubles the number |
 
 You can also write numbers in other systems: `0b101` is binary, `0o755` octal (for file permissions), `0xff` hexadecimal. And `1_000_000` with underscores is easier to read.
+
+Two details about shifting. What is pushed over the edge is lost without a message, and `x << 64` of a 64-bit number is 0. And `>>` always rounds **down**: `-5 >> 1` is -3, but `-5 / 2` is -2.
 
 ## Worked example: the bill of the web shop
 

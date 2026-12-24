@@ -373,6 +373,59 @@ A normal Go error returned by the server becomes `Unknown`, with its complete te
 
 `status.Code(err)` reads the code, and it is `OK` for `nil`.
 
+**More than a sentence.** Sometimes the caller must know **which** field was wrong, in a form that a program can read. A status can carry whole messages. The package `errdetails` from `google.golang.org/genproto/googleapis/rpc` contains the usual ones:
+
+```bash
+mkdir -p ~/code/details && cd ~/code/details
+go mod init example.com/details 2> /dev/null
+cat > main.go <<'END'
+package main
+
+import (
+	"fmt"
+
+	"google.golang.org/genproto/googleapis/rpc/errdetails"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/status"
+)
+
+// The server.
+func check(table int) error {
+	if table >= 1 && table <= 40 {
+		return nil
+	}
+	st, err := status.New(codes.InvalidArgument, "please check your order").WithDetails(
+		&errdetails.BadRequest{FieldViolations: []*errdetails.BadRequest_FieldViolation{
+			{Field: "table", Description: "must be 1 to 40"},
+		}})
+	if err != nil {
+		return status.Error(codes.InvalidArgument, "please check your order")
+	}
+	return st.Err()
+}
+
+// The client.
+func main() {
+	st := status.Convert(check(400))
+	fmt.Println(st.Code(), "|", st.Message())
+	for _, d := range st.Details() {
+		switch d := d.(type) {
+		case *errdetails.BadRequest:
+			for _, v := range d.GetFieldViolations() {
+				fmt.Println(v.GetField()+":", v.GetDescription())
+			}
+		}
+	}
+}
+END
+go mod tidy 2> /dev/null; go run .
+```
+
+```text
+InvalidArgument | please check your order
+table: must be 1 to 40
+```
+
 ### Deadlines travel along
 
 With HTTP, each side only knows its own limit. With gRPC, the **remaining time** is sent with each call. If the shop has 2 seconds and has used 1.5 already, the kitchen gets a context with 0.5 seconds, and gives what is left on to the storeroom. If the time is over, all stop at once.
@@ -401,7 +454,7 @@ Old and new programs run at the same time, at least during an update. So both mu
 
 | Change | Allowed? |
 | --- | --- |
-| add a new field with a new number | yes. Old programs skip it |
+| add a new field with a new number | yes. Old programs skip it. (But whoever reads the **JSON** form with `protojson` gets an error for unknown fields, unless they set `protojson.UnmarshalOptions{DiscardUnknown: true}`) |
 | rename a field | on the wire yes. The Go code must be changed, and JSON clients break |
 | remove a field | yes, if you **reserve** its number |
 | change the number | **never** |
@@ -462,6 +515,8 @@ message Order {
 ```
 
 Every name has the prefix `STATUS_`, because all names of a package share one room. And it always begins with a value for "unknown", the 0. Otherwise each forgotten field silently means your first real value.
+
+In Go, this becomes constants with the type in front, `pb.Status_STATUS_OPEN`, and `fmt.Println` shows `STATUS_OPEN`, not 1. A `repeated` field becomes a slice, and a `map<string, int32>` becomes a Go map. It is `nil` until you make it, so `make` before the first writing.
 
 ### Interceptors: the middleware of gRPC
 

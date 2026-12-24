@@ -136,6 +136,8 @@ exit status 2
 4. **Go down to the first line of your own code.** Often the top ones belong to the library. Here it is `main.go:7`.
 5. **And further down:** *who* called it, and why with an empty table? `main.go:16` gives the answer: table 5. The mistake is often not where it crashes, but where the bad value comes from.
 
+**One case where step 4 misleads.** If the first line ends with `[recovered, repanicked]`, somebody has caught the panic with `recover`, looked at it, and called `panic` again. Your topmost line is then only this second place. The real one stands **below** the next line that begins with `panic(`. (Whoever writes `log.Fatal(r)` there instead of `panic(r)` throws the whole trace away.)
+
 The usual ones:
 
 | Message | Nearly always |
@@ -231,15 +233,63 @@ time=2030-05-06T07:30:00.000Z level=ERROR msg="order lost" order=7731 err="disk 
 ```
 
 - After the text come **pairs**: name, value, name, value. So you can later search for `order=7731`, and not for a sentence that somebody has reworded.
-- **Levels:** `Debug`, `Info`, `Warn`, `Error`. The handler decides from which level on something is written.
+- **Levels.** `Debug`: details, only for searching a mistake. `Info`: something important and normal ("shop open"). `Warn`: strange, but the work goes on ("second attempt needed"). `Error`: something failed, and somebody should look. The handler decides from which level on something is written, in production usually from `Info`. If everything is an `Error`, soon nobody looks any more.
 - **`TextHandler`** for people, **`JSONHandler`** for a log system such as Loki or Elasticsearch.
 - **`With`** gives all further lines these pairs. (It returns a **new** logger, the old one stays as it was.) `WithGroup("db")` puts all later pairs into a drawer: `db.rows=3`, or `"db":{"rows":3}` in JSON.
 - **`slog.Group("guest", ...)`** puts several pairs under one name. In JSON, this becomes the nested part `"guest":{...}`.
-- (`ReplaceAttr` is only here because this page needs a fixed time. It is also the place to hide secrets.)
+- (`ReplaceAttr` is only here because this page needs a fixed time. It is also the place to hide secrets. Another option, `AddSource: true`, writes the file and line of the log call into each line.)
 
 What belongs into a log? **What happened, to which thing, with which result**, and the number of the request. What does not: passwords, tokens, whole addresses of guests. And no log line in a loop with a million rounds.
 
 **A line that isn't written can still cost something.** In `log.Debug("order", "all", describe(order))`, `describe` is called even if `Debug` is switched off, because arguments are always calculated first. If it's expensive, ask before: `if log.Enabled(ctx, slog.LevelDebug) { ... }`. Or give the type a method `LogValue() slog.Value`: `slog` only calls it when the line is really written.
+
+**`LogValue` can also hide a secret, but only at the outermost place.** Look closely at the second line:
+
+```go title="hidden/main.go"
+package main
+
+import (
+	"log/slog"
+	"os"
+)
+
+type Token string
+
+func (Token) LogValue() slog.Value { return slog.StringValue("***") }
+
+type User struct {
+	Name  string
+	Token Token
+}
+
+type SafeUser User
+
+func (u SafeUser) LogValue() slog.Value {
+	return slog.GroupValue(slog.String("name", u.Name)) // only what may be seen
+}
+
+func main() {
+	opts := &slog.HandlerOptions{ReplaceAttr: func(g []string, a slog.Attr) slog.Attr {
+		if a.Key == slog.TimeKey {
+			return slog.Attr{} // no time, so that the page stays the same
+		}
+		return a
+	}}
+	log := slog.New(slog.NewTextHandler(os.Stdout, opts))
+	u := User{"Lena", "pw1"}
+	log.Info("login", "token", u.Token)
+	log.Info("login", "user", u)
+	log.Info("login", "user", SafeUser(u))
+}
+```
+
+```text
+level=INFO msg=login token=***
+level=INFO msg=login user="{Name:Lena Token:pw1}"
+level=INFO msg=login user.name=Lena
+```
+
+`slog` asks only the value that you hand over, not the fields inside it. So the password is in the log. Either the **outer** type gets a `LogValue` that names the harmless fields. Or the secret also gets `String` and `MarshalText`, as in [lesson 9](/programming/go/09-structs-and-methods/), which work inside too.
 
 A very practical trick: a level that can be changed while the program runs. `var level slog.LevelVar`, `opts.Level = &level`, and later `level.Set(slog.LevelDebug)`, for example when a signal arrives.
 
@@ -347,6 +397,8 @@ map[string]bool [
 (dlv) exit
 ```
 
+How to read it: `=>` marks the line that comes **next**. It has not run yet. So `print guests` shows the state before it. `hits goroutine(1):2 total:2` counts how often this point was reached, and `PC` is the address in the program.
+
 There it is, in the last line: she came as `Þórdís` and left as `Þordis`. The program is right, and the **data** is wrong: two doors write the name in two ways. You would never have found this by reading the code.
 
 | Command | Short | Effect |
@@ -422,7 +474,7 @@ main.main.gowrap1()
 
 For services, there is a way that ends nothing: the package `net/http/pprof` shows the same list at an address. It comes in [Concurrency faults](/programming/go/25-concurrency-faults/).
 
-Delve can also enter a running process: `dlv attach PID`. Attention: **it stops the whole program** while you look. Never do this to a service with guests in it. (On many systems, you need `sudo`, because of the setting `kernel.yama.ptrace_scope`.)
+Delve can also enter a running process: `dlv attach PID`. Attention: **it stops the whole program** while you look. Never do this to a service with guests in it. (On many systems, you need `sudo`, because of the setting `kernel.yama.ptrace_scope`.) If the process runs in a pod, start Delve there without a screen, `dlv attach 1 --headless --listen=127.0.0.1:4000 --api-version=2`, open a way with `kubectl port-forward pod/shop 4000`, and connect from your laptop: `dlv connect 127.0.0.1:4000`.
 
 ### After the crash: core files
 

@@ -63,6 +63,10 @@ The provider's part in this is small. Terraform asks it four things about each k
 Read up to "It works", and copy the code as it is. The interesting part is `Read`: there the most mistakes are made, and there they cost the most.
 :::
 
+:::note[Provider or module?]
+A **module** is a folder with normal Terraform files, variables and outputs: "one shop = one database + one address + two rules". It puts together what exists already. If you only repeat the same ten lines, write a module. A **provider** is a program and teaches Terraform something new. You need it only if there's an API that nobody has connected yet.
+:::
+
 ## Why this matters
 
 In almost each company there is something that has an API but no provider: the internal system for rights, the old firewall, the ticket system. With a provider, it goes into the same files, the same review, the same pipeline as everything else. And whoever has written one can read the others: "forces replacement", "known after apply" and "inconsistent result" stop being magic words.
@@ -497,6 +501,10 @@ go run ./cmd/values
 
 Look at the last column: `ValueString()` gives `""` for three of the four. Whoever only looks at it can't tell "not given" from "empty", and it's worse with "unknown": the plan would then promise an empty string.
 
+That's also why the fields of the model have the type `types.String` and not simply `string`. With a plain `string`, reading fails as soon as nothing or "not yet known" stands there: `Value Conversion Error: Received null value`. So an `id` as a `string` fails at every single create. (A pointer, `*string`, can at least hold "nothing", but not "unknown".)
+
+Two more details. A `types.String` that nobody has filled is **null**, not unknown. And a **list** can be known while single values in it aren't yet. Reading it into a `[]string` then fails. In checks and plan modifiers, read into a `[]types.String` and look at each one.
+
 ### The resource
 
 ```go title="bluecup/provider/subscription.go"
@@ -656,6 +664,30 @@ Take it piece by piece.
 | `Computed` | the service | `id` |
 | `Optional` + `Computed` | the user, otherwise the service or a `Default` | `kilos` |
 
+Not everything is a single text. A list of texts, and a list of whole objects:
+
+```go norun
+"tags": schema.ListAttribute{Optional: true, ElementType: types.StringType},
+"address": schema.ListNestedAttribute{
+	Required: true,
+	NestedObject: schema.NestedAttributeObject{Attributes: map[string]schema.Attribute{
+		"street": schema.StringAttribute{Required: true},
+		"floor":  schema.Int64Attribute{Optional: true},
+	}},
+},
+```
+
+```go norun
+type address struct {
+	Street types.String `tfsdk:"street"`
+	Floor  types.Int64  `tfsdk:"floor"`
+}
+
+// in the model:
+Tags    types.List `tfsdk:"tags"`
+Address []address  `tfsdk:"address"`
+```
+
 **Plan modifiers** correct the plan before the user sees it:
 
 - `RequiresReplace`: if this changes, delete the old thing and make a new one. That's our rule of the roastery. In the plan, it says `# forces replacement`.
@@ -685,6 +717,12 @@ A **plan modifier** looks the same, only the method is called `PlanModifyString(
 1. **Write down what the service answered**, not what you sent. If both differ, Terraform reports it as an error: `Provider produced inconsistent result after apply`. That's strict and good: otherwise there would be a difference at each plan, forever.
 2. **`Read`: "not found" is not an error.** `RemoveResource` tells Terraform: gone. It then plans a new one. But **only** with a real 404! Whoever treats each error as "gone" has everything ordered twice after one short network failure.
 3. **`Delete`: already gone is fine.** The goal has been reached. (Idempotent, as with the controller.)
+
+**And what if `Create` goes wrong halfway?** Three cases that you should know:
+
+- **State written, and an error reported:** Terraform remembers the thing and marks it as **tainted**. The next apply destroys it and makes a new one. So nothing is lost, and nothing is there twice. That's what you want if the thing exists but isn't usable.
+- **No error, but also no state written:** Terraform complains, `Missing Resource State After Create`. The thing exists at the service, but nobody knows about it. The next apply orders a second one.
+- **Created, but not visible yet.** Many large services answer 201, and a `GET` one second later says 404, because the message hasn't reached all their servers yet (*eventual consistency*). If `Read` sees that, it calls `RemoveResource`, and the thing gets ordered again. So `Create` waits at the end until a `GET` finds it, and accepts 404 for a limited time, say one minute. In `Read`, 404 still means "gone".
 
 What if `Create` succeeds at the service, but the answer gets lost? Then there's a subscription that nobody knows. Good services accept a key for this case ([idempotency key](/programming/go/29-http-clients/)). Terraform alone can't solve it.
 
@@ -1044,6 +1082,22 @@ Time: 20 minutes. The harbour has had a subscription for years, ordered by hand.
 
 `ImportState` in our provider only writes the ID into the state. Everything else is then done by `Read`. If your `Read` leaves out a field, you'd notice it here.
 
+**If one number isn't enough.** Some services find a thing only by two parts, for example zone and name. Then the user writes `harbour/latte`, and you take it apart:
+
+```go norun
+func (r *drink) ImportState(ctx context.Context, req resource.ImportStateRequest, resp *resource.ImportStateResponse) {
+	zone, name, ok := strings.Cut(req.ID, "/")
+	if !ok || zone == "" || name == "" {
+		resp.Diagnostics.AddError("Wrong ID", fmt.Sprintf("want ZONE/NAME, got %q", req.ID))
+		return
+	}
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("zone"), zone)...)
+	resp.Diagnostics.Append(resp.State.SetAttribute(ctx, path.Root("name"), name)...)
+}
+```
+
+`Read` runs right after this and must be able to find the thing with these two.
+
 ## Test with real Terraform runs
 
 The package `terraform-plugin-testing` starts the real program `terraform`, with your provider inside the test. These are called **acceptance tests**. Since they often cost real money at real clouds, they only run with `TF_ACC=1`. We have it better: our roastery runs in the test too.
@@ -1151,9 +1205,20 @@ ok  	example.com/terraform-provider-bluecup/provider	2.366s
 
 Each `TestStep` is one `apply` with a new file. After each step, the package does by itself what you'd forget: **a second plan, which must be empty**. And in the end, `destroy`. `ExpectResourceAction` checks not only the result but the way there: that `kilos` is changed in place, and that nobody loses their subscription for it.
 
+**With a real cloud**, a test costs money, and it can leave things behind. The habits of the large providers:
+
+- an account of its own, only for tests, with a limit on spending
+- the key only for trusted branches, never for pull requests from strangers
+- random names with a common beginning: `acctest.RandomWithPrefix("tf-test")`
+- a job each night that deletes everything with this beginning that is older than a day (a **sweeper**), because broken test runs don't tidy up
+- `-timeout 120m`, and not too many at the same time
+- each night with all Terraform versions that you promise, not at every commit
+
 ## Publish it
 
 The registry fetches providers from GitHub. The repository must be called `terraform-provider-NAME`, and the [release](/programming/go/46-releasing/) needs zip files for each platform, a list of check sums, and a signature with GPG. HashiCorp has a template with a finished GoReleaser file, `terraform-provider-scaffolding-framework`. The documentation is generated by `tfplugindocs` from the `Description` fields.
+
+**The way in:** you log in to the registry with GitHub, choose the repository, and enter your **public** GPG key there. Each release also needs a small manifest file with the version of the protocol, the list `SHA256SUMS`, and its signature `SHA256SUMS.sig`. And what does the user's Terraform do? At the first `init`, it checks the signature with the key from the registry, then the check sum of the zip file, and writes it into `.terraform.lock.hcl`. From then on, only this file counts. Even the registry couldn't hand over something else.
 
 For use inside a company, you need no public registry: many artifact stores can do it, or a directory with `filesystem_mirror`.
 
@@ -1177,6 +1242,12 @@ func (r *subscription) UpgradeState(ctx context.Context) map[int64]resource.Stat
 	}
 }
 ```
+
+**A changed type needs this too.** If `kilos` was a text and becomes a number, the old state no longer fits, and the plan fails for everyone who has one. And keep all old entries: people skip versions. Each entry leads from **its** version directly to the newest, not to the next.
+
+Test it like a customer: in the first step of an acceptance test, the **published** old version creates something (`ExternalProviders` with its version number). In the second step, your new code makes a plan, and it must be empty.
+
+(Old providers are written with another library, `terraform-plugin-sdk/v2`. You don't have to change everything at once: `terraform-plugin-mux` puts both into one program, and you move one resource after the other, with the same test.)
 
 ## Controller or provider?
 
@@ -1226,7 +1297,7 @@ You can now write both. Which one when?
 5. `Computed: true`, filled from the answer (or amount times price). `UseStateForUnknown` would be wrong: the value changes together with `kilos`, and the plan would promise the old one.
 6. `Validators: []validator.String{stringvalidator.RegexMatches(regexp.MustCompile("^[a-z]+$"), "small letters only")}`.
 7. The service gives back a list in a different order. If the order means nothing, use a set (`SetAttribute`) instead of a list.
-8. The service changes the spelling, and the provider passes it on. Either refuse capital letters with a check, or compare without regard to case (a type with "semantic equality").
+8. The service changes the spelling, and the provider passes it on. Either refuse capital letters with a check, or compare without regard to case (a type with "semantic equality": if the content is the same, the text of the user stays in the state). For JSON, there is a finished one: `CustomType: jsontypes.NormalizedType{}` in the schema, and spaces or the order of the keys no longer matter.
 9. In `Read`: every error is treated as "gone". Only a real 404 may lead to `RemoveResource`.
 10. Start it, then ask at intervals until it's ready, with `ctx` and a time limit that the user can set (`terraform-plugin-framework-timeouts`). Write the ID into the state **early**, then it isn't lost if waiting fails.
 11. `Read` can't fill the field, so it must keep the value from the state. The key stands in the state, so this is secret. Better: a write-only or ephemeral way, or the service puts the key into a secret store directly.
@@ -1329,7 +1400,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **First look for an existing one.** Also think of the provider `http`, or a generator: HashiCorp has one (still a preview) that makes a frame from an OpenAPI description.
 - **Limits of the service:** Terraform works on 10 resources at a time (`-parallelism`). If the service says 429, let the client [wait and repeat](/programming/go/29-http-clients/).
-- **Pin the version** with `required_providers` and commit `.terraform.lock.hcl`: it holds the check sums. If a colleague with a Mac gets an error about them, the file only knows the sums for Linux. `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64` adds the others.
+- **Pin the version** with `required_providers` and commit `.terraform.lock.hcl`: it holds the check sums. `~> 1.4` means "1.4 or newer, but below 2.0", and `~> 1.4.0` only "below 1.5.0": the **last** number may grow. The first `init` takes the newest that fits. After that, the version stands in the lock file, until somebody calls `terraform init -upgrade`. If a colleague with a Mac gets an error about them, the file only knows the sums for Linux. `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64` adds the others.
 - **Plan in the pull request, apply after the merge.** The people who review should see the plan, not only the file.
 
 ## The same idea in other languages

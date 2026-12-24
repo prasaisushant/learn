@@ -367,7 +367,7 @@ func (r *CafeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	open := metav1.Condition{Type: "Open", Status: metav1.ConditionTrue, Reason: "AllTillsReady",
 		Message: "come in", ObservedGeneration: cafe.Generation}
 	switch s := tills.Status; {
-	case s.ObservedGeneration < tills.Generation || s.UpdatedReplicas < cafe.Spec.Tills:
+	case s.ObservedGeneration < tills.Generation || s.UpdatedReplicas < cafe.Spec.Tills || s.Replicas > s.UpdatedReplicas:
 		// These numbers still speak of the old tills.
 		open.Status, open.Reason, open.Message = metav1.ConditionFalse, "RollingOut", "new tills are being set up"
 	case s.AvailableReplicas < cafe.Spec.Tills:
@@ -398,8 +398,20 @@ Take your time for this. It's about 50 lines, and each controller in the world h
 3. **`CreateOrUpdate`** reads the deployment, lets your function change it, and writes only if something is different. You describe the target, not the way.
 4. **Only touch your own fields.** The API server fills in dozens of defaults. Whoever replaces the whole `Spec` sees a difference each time and writes each time, for nothing. And if what you write really is different each time (a time stamp, for example), each writing triggers the next round: an endless loop at 100% CPU.
    What it did is in the first result: `created`, `updated` or `unchanged`.
-5. **Whose status is it?** Right after a change, the deployment's status still counts the **old** pods. So we first look whether its controller has seen our change (`ObservedGeneration`) and how many pods are already new (`UpdatedReplicas`). Otherwise the café would be reported open with an image that doesn't even exist.
+5. **Whose status is it?** Right after a change, the deployment's status still counts the **old** pods. So we first look whether its controller has seen our change (`ObservedGeneration`) how many pods are already new (`UpdatedReplicas`), and whether old ones are still standing around (`Replicas` is larger). Otherwise the café would be reported open with an image that doesn't even exist.
 6. **The status at the end**, as a [patch](/programming/go/47-kubernetes-client/#change-something-without-destroying-the-work-of-others). If nothing has changed, the patch is empty and triggers nothing.
+
+**What if `Reconcile` crashes?** A panic doesn't end the operator. controller-runtime catches it, writes it into the log, counts it (`controller_runtime_reconcile_panics_total`), and tries this one object again with growing pauses. The others go on. But a panic in a goroutine that **you** have started still ends everything.
+
+**What if you don't want the cache?** The first `Get` for a new type starts an informer for **all** objects of this type. With secrets, that means: every secret of the cluster in your memory, and rights to `list` and `watch` them. Two ways out. For a single look: `mgr.GetAPIReader().Get(...)` asks the server directly, and `get` is enough as a right. For the whole type, when creating the manager:
+
+```go norun
+mgr, err := ctrl.NewManager(cfg, ctrl.Options{
+	Client: client.Options{Cache: &client.CacheOptions{DisableFor: []client.Object{&corev1.Secret{}}}},
+})
+```
+
+And if you want the cache, but smaller: `cache.Options{ByObject: ...}` limits a type to a namespace or a label.
 
 What you return decides on what comes next:
 
@@ -555,7 +567,7 @@ level=INFO msg="tills updated" number=2
 level=INFO msg="tills updated" number=3
 ```
 
-(`READY` means ready of wanted, `UP-TO-DATE` with the newest description, `AVAILABLE` usable by guests. Look at `AGE` after the deletion: three seconds. It really is a new one.)
+(`READY` means ready of wanted, `UP-TO-DATE` with the newest description, `AVAILABLE` usable by guests. Look at `AGE` after the deletion: a few seconds. It really is a new one.)
 
 There is no line in our program about deleted or misused deployments. It compares, that's all. Mira's café can no longer be broken, except by changing the order.
 
@@ -599,6 +611,8 @@ house Cafe airport
 Two limits. It only works for things **in** the cluster. And the owner must be in the **same namespace** as the child, or belong to no namespace at all.
 
 This second one is dangerous, not just useless: the garbage collector looks for the owner in the child's namespace, doesn't find it, concludes "the owner is gone" and may **delete the child**. `SetControllerReference` protects you, it refuses such an owner with an error. (It also refuses if the child already belongs to another controller.) If you need children in other namespaces: labels to find them again, and a finalizer, which comes soon.
+
+**And a child that is made once and never changed?** For example a `Job` that makes a backup. Then no `CreateOrUpdate` is needed. Give it a name that follows from the café and the time (`airport-20260704`), set the owner, and simply call `r.Create`. If the answer is `apierrors.IsAlreadyExists(err)`, that's **success**: somebody was here already, probably you, one round earlier. The server allows each name only once, so there can't be two.
 
 ### Status that you can wait for
 
@@ -841,7 +855,69 @@ If the leader can't renew the lease, controller-runtime ends the **whole program
 
 ### The doorman: webhooks
 
-The rules in the comments (`Minimum`, `Pattern`) look at one field. "The airport may only have more tills if the image is approved", or "tills may never go from 5 to 0": for that, the API server can ask **you** before it stores an object. It calls an HTTPS address in the cluster, a **validating webhook**, and you say yes or no. (A **mutating webhook** may also change the object, for example fill in a default that depends on something.)
+The rules in the comments (`Minimum`, `Pattern`) look at **one** field. But "at least 2 and at most 5 tills" are two fields that must fit together. And "never from 5 tills to 0 in one step" needs the old value too.
+
+**First try a rule in the CRD.** The API server can calculate small formulas itself, in a language called **CEL**. `self` is the new value, `oldSelf` the one before. Try it with a CRD written by hand:
+
+```bash
+mkdir -p ~/code/shifts && cd ~/code/shifts
+cat > crd.yaml <<'END'
+apiVersion: apiextensions.k8s.io/v1
+kind: CustomResourceDefinition
+metadata: { name: shifts.bluecup.example }
+spec:
+  group: bluecup.example
+  names: { kind: Shift, plural: shifts, singular: shift }
+  scope: Namespaced
+  versions:
+    - name: v1
+      served: true
+      storage: true
+      schema:
+        openAPIV3Schema:
+          type: object
+          properties:
+            spec:
+              type: object
+              required: [least, most]
+              properties:
+                least: { type: integer }
+                most: { type: integer }
+              x-kubernetes-validations:
+                - rule: "self.least <= self.most"
+                  message: "least must not be more than most"
+                - rule: "self.most > 0 || oldSelf.most == 0"
+                  message: "send the people home first"
+END
+kubectl apply -f crd.yaml > /dev/null
+kubectl wait --for condition=established crd/shifts.bluecup.example > /dev/null; sleep 1
+kubectl apply -f - <<'END'
+apiVersion: bluecup.example/v1
+kind: Shift
+metadata: { name: morning }
+spec: { least: 0, most: 5 }
+END
+kubectl patch shift morning --type merge -p '{"spec":{"least":7}}'
+kubectl patch shift morning --type merge -p '{"spec":{"most":0}}'
+kubectl delete -f crd.yaml > /dev/null
+```
+
+```text
+shift.bluecup.example/morning created
+The Shift "morning" is invalid: spec: Invalid value: least must not be more than most
+The Shift "morning" is invalid: spec: Invalid value: send the people home first
+```
+
+No program, no address, no certificate, and nothing that can fall asleep. In Go, you write such a rule as a comment above the type, and `controller-gen` puts it into the CRD:
+
+```go norun
+// +kubebuilder:validation:XValidation:rule="self.tills > 0 || oldSelf.tills == 0",message="close the café first"
+type CafeSpec struct {
+```
+
+(A rule with `oldSelf` is only checked when something changes, not when it is created.)
+
+**Only if you must look at something else** does this not suffice: another object, a list of approved images, a system outside. Then the API server can ask **you** before it stores an object. It calls an HTTPS address in the cluster, a **validating webhook**, and you say yes or no. (A **mutating webhook** may also change the object, for example fill in a default that depends on something.) For the pictures, we stay with the simple question:
 
 ```scene
 title An order passes the doorman
@@ -879,7 +955,7 @@ func (rules) ValidateDelete(ctx context.Context, c *cafev1.Cafe) (admission.Warn
 err := ctrl.NewWebhookManagedBy(mgr, &cafev1.Cafe{}).WithValidator(rules{}).Complete()
 ```
 
-It also needs a certificate and an object `ValidatingWebhookConfiguration` that says for which objects the server should ask. Kubebuilder makes both.
+It also needs an object `ValidatingWebhookConfiguration` that says for which objects the server should ask, and a **certificate**. `kubebuilder create webhook ... --programmatic-validation` writes the object and the files for **cert-manager**. That's a program of its own, which you must install in the cluster. It issues the certificate, renews it, and enters into the object which authority the API server shall trust (`caBundle`). Without it, your pod waits for a secret that never comes.
 
 **What if the doorman is asleep?** The field `failurePolicy` decides. `Ignore`: then everything gets in, unchecked. `Fail`: then nothing gets in. This is the famous trap: a webhook for **all pods** with `Fail`, and after a power cut the whole cluster starts anew. To start the webhook's pod, the server must ask the webhook, which isn't running yet. Nothing starts any more, for ever.
 

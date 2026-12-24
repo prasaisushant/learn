@@ -210,6 +210,8 @@ func main() {
 
 `Println` shows a pointer to a struct as `&{7 2}`, so that you see the content and not only a number.
 
+This works only if the pointer itself is what you print. If it's a **field** in another struct, you see just its address, `{Ann 0xc000012345}`, with `%+v` too. So in a log, print the inner value separately, or give the type a `String` method ([lesson 9](/programming/go/09-structs-and-methods/)).
+
 ### May a function return the address of its own variable?
 
 In `newOrder`, `o` is a variable of the function. The function ends, its room is cleared. Does the address lead to an empty house?

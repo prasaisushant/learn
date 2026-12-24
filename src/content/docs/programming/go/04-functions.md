@@ -129,6 +129,8 @@ Each call gets a room of its own with its own boxes. Values are carried in as co
 
 A good function does one thing, and its name says which. If you need the word "and" to describe it, it is often two functions.
 
+Length alone is no reason to cut. A function that simply does one step after the other, or that is one large `switch`, may be long. If you cut it into `step1` and `step2`, each used only once, the reader only has to jump more.
+
 ### A function without a result
 
 If nothing comes out, leave the type away:
@@ -210,6 +212,8 @@ func main() {
 ```
 
 You must accept all results. If you do not need one, put it into `_`, the **blank identifier**. It is a box without a bottom: everything that you put in is gone.
+
+You may pass the results on directly, `f(g())`, if they are **all** arguments of `f` and fit exactly. `f(g(), 1)` doesn't compile if `g` has several results. Then store them in variables first.
 
 ### Errors are normal values
 
@@ -356,7 +360,7 @@ func main() {
 2805
 ```
 
-Inside the function, `values` is a slice, a list of all the arguments. In the other direction, `today...` hands over a list that you already have. The function then gets **the same** slice, not a copy: if it changes `values[0]`, your list has changed too. (With no argument at all, `values` is an empty list.) Only the last parameter can have the three dots.
+Inside the function, `values` is a slice, a list of all the arguments. In the other direction, `today...` hands over a list that you already have. The function then gets **the same** slice, not a copy: if it changes `values[0]`, your list has changed too. (With no argument at all, `values` is `nil`, an empty list: `len` gives 0, and a loop does nothing. But `values[0]` crashes.) Only the last parameter can have the three dots.
 
 ### `defer`: clean up later, guaranteed
 
@@ -674,6 +678,42 @@ func main() {
 
 It ends with `runtime: goroutine stack exceeds 1000000000-byte limit` and `fatal error: stack overflow`, and then a very long list.
 
+This is a **fatal** error: it ends the whole program, and no `recover` (see below) can catch it. So be careful with nested data from outside. A stranger can send you a list in a list in a list, a million deep. Count along, and stop early:
+
+```go title="depth/main.go"
+package main
+
+import (
+	"errors"
+	"fmt"
+)
+
+// deep counts how many opening brackets stand inside each other.
+func deep(s string, depth int) (int, error) {
+	if depth > 100 {
+		return 0, errors.New("nested too deeply")
+	}
+	if s == "" || s[0] != '[' {
+		return depth, nil
+	}
+	return deep(s[1:], depth+1)
+}
+
+func main() {
+	fmt.Println(deep("[[[", 0))
+	long := ""
+	for range 5000 {
+		long += "["
+	}
+	fmt.Println(deep(long, 0))
+}
+```
+
+```text
+3 <nil>
+0 nested too deeply
+```
+
 ### The call stack
 
 While `main` waits for `serve`, and `serve` waits for `Println`, Go must remember where to go back to. It keeps the rooms on a pile, the **call stack**. When a program crashes, it shows this pile:
@@ -882,6 +922,8 @@ Time: 25 minutes. You take apart the tool `size` and make it accept several valu
    	}
    }
    ```
+
+   (Without an argument, the tool now ends with 1 and no longer with 2, because `main` treats all errors alike. If a script must tell the two apart, check the arguments in `main` and end with 2 there.)
 
    `os.Args[1:]` means "everything from position 1 on", so all arguments without the name of the program. The next lesson explains this cut.
 

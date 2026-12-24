@@ -180,6 +180,8 @@ func main() {
 
 Arrays are good for things with a fixed size: 7 days, 32 bytes of a checksum. For everything else, take slices. You see the difference in the brackets: with a number, it is an array. Without one, it is a slice.
 
+Two short forms for arrays. `[...]string{"a", "b"}` lets the compiler count, so it's a `[2]string`. And you can name places: `[5]int{1, 3: 7}` puts 7 at index 3, and what you don't mention is zero: `[1 0 0 7 0]`.
+
 ### Ways to make a slice
 
 ```go title="make/main.go"
@@ -361,7 +363,7 @@ flowchart TD
 
 It takes a larger shelf each time: first twice as large, and for long slices in smaller steps, down to about a quarter more. The exact numbers belong to this version of Go. Don't build on them. Copying is expensive, but it becomes rare. So on average, one `append` is very cheap. (In books, this is called *amortized constant time*.)
 
-Why does it begin with 4, although only one value was appended? A shelf with a single place would be full at once. So Go starts a little larger: here with room for four numbers.
+Why does it begin with 4, although only one value was appended? This slice never leaves its function. In this case, the compiler prepares a small shelf of 32 bytes in advance, enough for four numbers. A slice that is returned or stored somewhere starts with one place, and you see 1, 2, 4, 8.
 
 Now you see why you must write `s = append(s, x)`. `append` gives back a **new note**, maybe for a completely new shelf. Your old note does not know about it. If you forget it, the compiler helps: `append(s, i) (value of type []int) is not used`.
 
@@ -608,6 +610,39 @@ true
 | `Delete(s, i, j)` | Removes from i, before j |
 | `DeleteFunc(s, f)` | Removes all values for which `f` says `true` |
 | `Equal(a, b)` | Same length and same values? `a == b` is not allowed for slices |
+
+Three things that the table doesn't say:
+
+**`slices.Max` and `slices.Min` panic with an empty slice**, because an empty list has no largest value. Ask `len(s) > 0` first.
+
+**Texts are sorted like bytes, not like in a dictionary.** Go compares from the left, sign by sign, and the first difference decides. So all capital letters come before all small ones, and `node10` comes before `node2`, because `1` is smaller than `2`:
+
+```go title="sorttext/main.go"
+package main
+
+import (
+	"fmt"
+	"slices"
+)
+
+func main() {
+	names := []string{"node2", "ant", "node10", "Zebra", "node9"}
+	slices.Sort(names)
+	fmt.Println(names)
+	i, found := slices.BinarySearch(names, "node2")
+	fmt.Println(i, found)
+	i, found = slices.BinarySearch(names, "node5")
+	fmt.Println(i, found, "(it would belong here)")
+}
+```
+
+```text
+[Zebra ant node10 node2 node9]
+3 true
+4 false (it would belong here)
+```
+
+**Why is `BinarySearch` so quick?** You do it with a dictionary: open it in the middle. Is your word before or after? Half of the book is gone at once. Then the middle of the rest, and so on. Ten million sorted values need only 24 looks, 100,000 need 17. (In books: O(log n).) You get the place, and "found or not". From this place, you can walk on, for example from 8000 to 9000. But the slice must be sorted, or the answer is nonsense.
 | `Clone(s)`, `Reverse(s)`, `Concat(a, b)` | Copy, turn around, join |
 
 Functions that make the slice shorter or longer **return** the result, so store it, as with `append`. `Sort` and `Reverse` change the values in place and return nothing.
@@ -676,6 +711,8 @@ func main() {
 - The strange line with `append` removes index 1. It joins the part before it and the part after it. `slices.Delete` does the same.
 
 If the order does not matter, there is a quicker way to remove: put the last value into the hole, and shorten the slice by one: `s[i] = s[len(s)-1]`, then `s = s[:len(s)-1]`.
+
+**Clean the end if there are pointers inside.** The shortened slice hides the last places, but the shelf still holds them, and what they point to stays in memory. `clear(s[n:])` before `s = s[:n]` empties them: `clear` on a slice sets each value to its zero value and keeps the length. (The functions of `slices` do this by themselves.)
 
 **Never remove inside a `for i := range orders` loop.** The number of rounds was fixed at the beginning. The list gets shorter, and at the end `orders[i]` reaches behind it: `index out of range`. Besides, the value that has moved up gets skipped. Take `slices.DeleteFunc(orders, func(o int) bool { return o == 0 })`, or build a new list.
 

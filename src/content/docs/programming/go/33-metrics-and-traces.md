@@ -358,20 +358,76 @@ docker stop prom > /dev/null; kill $p
 ```
 
 ```text title="Example run"
-docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error mounting "/home/mira/code/meter/prometheus.yml" to rootfs at "/etc/prometheus/prometheus.yml": mount src=/home/mira/code/meter/prometheus.yml, dst=/etc/prometheus/prometheus.yml, dstFd=/proc/thread-self/fd/16, flags=MS_BIND|MS_REC: not a directory: Are you trying to mount a directory onto a file (or vice-versa)? Check if the specified host path exists and is the expected type
-
-Run 'docker run --help' for more information
-Error response from daemon: No such container: prom
-Error response from daemon: No such container: prom
-Error response from daemon: No such container: prom
-Error response from daemon: No such container: prom
+shop_orders_total{instance="127.0.0.1:18033", job="shop", result="ok"} => 300 @[1798119177.751]
+{instance="127.0.0.1:18033", job="shop", result="ok"} => 10.75 @[1798119177.89]
+{instance="127.0.0.1:18033", job="shop"} => 0.0099 @[1798119178.012]
 ```
 
-Behind the `=>` stands the value, behind the `@` the moment. The shop has about 15 orders per second. And p99 is **not** what you would measure: all orders take 5 to 8 ms, and the lowest limit is 0.01. So Prometheus only knows "somewhere between 0 and 10 ms" and guesses. As long as the container runs, `http://127.0.0.1:9090` shows the same as a graph in the browser: type a query and choose "Graph".
+Behind the `=>` stands the value, behind the `@` the moment. There were 300 orders, and at the end about 11 per second. (In the last 10 seconds: the value depends on how fast your computer sends.) And p99 is **not** what you would measure: all orders take 5 to 8 ms, and the lowest limit is 0.01. So Prometheus only knows "somewhere between 0 and 10 ms" and guesses. As long as the container runs, `http://127.0.0.1:9090` shows the same as a graph in the browser: type a query and choose "Graph".
+
+**An empty answer or gaps in the picture?** `rate` calculates a slope, and for a slope one needs **two** points. If Prometheus asks every 60 seconds and you write `rate(...[1m])`, there is often only one point in the window, and you see nothing. Rule: the window is at least **four times** the pause between two questions, so `[4m]` or `[5m]`. Here it's 2 seconds, so `[10s]` is enough.
 
 Never calculate an average of percentiles. The p99 of three servers is not the average of three p99. Therefore the sum over the drawers **first**, then the quantile.
 
 Newer Prometheus versions know **native histograms**, which choose their drawers themselves, fine and cheap: `NativeHistogramBucketFactor: 1.1` in the options. The old drawers may be sent beside them for a while.
+
+### Your test may be lying: the forgotten guests
+
+You test the shop with a small program: send a request, wait for the answer, send the next. In the middle, the shop freezes for 10 seconds. What does your test say?
+
+```bash
+mkdir -p ~/code/omission && cd ~/code/omission
+cat > main.go <<'END'
+package main
+
+import (
+	"fmt"
+	"slices"
+	"time"
+)
+
+// The shop answers in 1 ms, but between second 5 and 15 it is frozen.
+func answer(sent time.Duration) (done time.Duration) {
+	if sent >= 5*time.Second && sent < 15*time.Second {
+		sent = 15 * time.Second
+	}
+	return sent + time.Millisecond
+}
+
+func report(name string, took []time.Duration) {
+	slices.Sort(took)
+	fmt.Printf("%-13s %d requests, p99 %v, longest %v\n", name, len(took), took[len(took)*99/100], took[len(took)-1])
+}
+
+func main() {
+	const every, end = 10 * time.Millisecond, 60 * time.Second // the plan: 100 per second
+
+	var polite []time.Duration // waits for each answer before it goes on
+	for now := time.Duration(0); now < end; {
+		done := answer(now)
+		polite = append(polite, done-now)
+		now = max(now+every, done)
+	}
+	report("polite:", polite)
+
+	var honest []time.Duration // sends by the clock, like real guests
+	for now := time.Duration(0); now < end; now += every {
+		honest = append(honest, answer(now)-now)
+	}
+	report("by the clock:", honest)
+}
+END
+go run main.go
+```
+
+```text
+polite:       5001 requests, p99 1ms, longest 10.001s
+by the clock: 6000 requests, p99 9.411s, longest 10.001s
+```
+
+For 10 seconds, nobody could order. The polite test noticed **one** slow request, because it sent nothing while it was waiting. Its p99 looks wonderful. But real guests don't wait politely for each other: a thousand of them stood in front of the frozen shop. This mistake is called **coordinated omission**, and many load tests have it.
+
+So: send at a **fixed pace**, whether answers come or not, and measure from the moment when the request **should** have gone out. (The tools `wrk2`, `k6` with an arrival rate, and `vegeta` do that.) And never look only at p99, but also at the longest one and at the picture over time.
 
 ### What you get for free
 
@@ -485,6 +541,8 @@ cook   has parent: true  over 20 ms: true  status: Unset []
 order  has parent: false over 20 ms: true  status: Error [{"shop.table":4}]
 ```
 
+The extra values of a span are called **attributes**. For each kind there is a function: `attribute.String("user.id", id)`, `attribute.Int`, `attribute.Int64`, `attribute.Bool`. You give them at the start (`trace.WithAttributes`), or later, when you know them: `span.SetAttributes(attribute.Bool("vip", true))`. In contrast to the labels of a metric, a user ID is fine here.
+
 - **`tracer.Start(ctx, name)`** begins a span and puts it into a **new context**. Whoever gets this context becomes a child. So the tree arises all by itself, if you always hand on `ctx`.
 - **`defer span.End()`**: without it, the span is never sent.
 - **`tp.Shutdown` at the end**: the spans are collected and sent in packets. Without `Shutdown`, the last ones are lost, and those of a crash are the interesting ones.
@@ -592,6 +650,10 @@ Three spans, one tree, two services: the shop (as a server), its question to the
 
 For gRPC, there is `otelgrpc`, for databases `otelsql` or the tracer of pgx. All spans of the three together give the picture above, without a single `tracer.Start` of your own.
 
+**Who is speaking?** In the trace view, you may read `unknown_service` everywhere. Then the **resource** is missing, the visiting card of the sender: name, version, environment. The simplest way needs no code: `OTEL_SERVICE_NAME=shop` and `OTEL_RESOURCE_ATTRIBUTES=service.version=1.4.0,deployment.environment.name=prod` in the environment of the process. In code, you give it to the provider: `sdktrace.WithResource(resource.NewSchemaless(attribute.String("service.name", "shop")))`.
+
+**And at the end, the order counts:** first `srv.Shutdown(ctx)`, so that the last requests finish and their spans are complete. Then `tp.Shutdown(fresh)`, which sends what the Batcher still holds. `fresh` is a new context with a few seconds, because the old one has ended by then.
+
 **Not every request is recorded.** With 5000 per second, that would be too much. `sdktrace.ParentBased(sdktrace.TraceIDRatioBased(0.01))` takes one percent, and all services decide the same way. But the rare errors are then often missing. That is why the **collector** can decide at the end (tail sampling): all with errors, all slow ones, and one percent of the rest.
 
 ### Bring the three together
@@ -657,6 +719,8 @@ func main() {
 level=INFO msg=order shop=harbour table=5 trace_id=4bf92f
 level=INFO msg="no request here" shop=harbour
 ```
+
+What can such a handler see? `r.Time`, `r.Level`, `r.Message`, and with `r.Attrs(func(a slog.Attr) bool { ...; return true })` one pair after the other (`false` stops). Levels are numbers, so you can compare them: `if r.Level >= slog.LevelError { count.Inc() }` counts all errors in one place.
 
 The type embeds the inner handler, so it gets all four methods. It replaces three of them. The comment about `WithAttrs` is the mistake that everybody makes once: without it, `With` returns the **inner** handler, and yours is out.
 
@@ -786,7 +850,7 @@ Time: 25 minutes. You take a histogram apart by hand, and calculate p99 like Pro
 9. Propagator not set, client without `otelhttp.NewTransport`, context not handed on. Also possible: a proxy in between throws away the header.
 10. On errors and slowness, on what guests feel. High CPU alone may be quite healthy. It helps when searching for the cause.
 11. The number as an attribute in the trace and in the log. There, single cases can be searched for. As a metric at most "large customers" and "others".
-12. Prometheus would miss it. Either push the values to the Pushgateway at the end (`push.New(...)`), or write them into a file for the node exporter's textfile collector. At least "last success" as a time: `job_last_success_timestamp_seconds`, with an alarm if it is too old.
+12. Prometheus would miss it. Either push the values to the Pushgateway at the end (`push.New(...)`), or write them into a file for the node exporter's textfile collector. At least "last success" as a time: `job_last_success_timestamp_seconds`, with an alarm if it is too old: `time() - job_last_success_timestamp_seconds > 26*3600`. (`time()` is now, in seconds since 1970.) If the job **never** ran, there is no value, and nothing is compared. So add `or absent(job_last_success_timestamp_seconds)`.
 
 </details>
 

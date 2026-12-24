@@ -346,7 +346,7 @@ Open from 9 to 20
 
 - One `case` can list several values.
 - `default` is for everything else. You can leave it out.
-- Only **one** case runs. In C or Java, the program falls into the next case if you forget the word `break`. In Go, it does not. If you really want this, write `fallthrough` as the last line of a case. You will rarely see it.
+- Only **one** case runs. In C or Java, the program falls into the next case if you forget the word `break`. In Go, it does not. If you really want this, write `fallthrough` as the last line of a case. The next body then runs **without its question being asked**, and only this one: in `switch 3 { case 3: fmt.Println("A"); fallthrough; case 7: fmt.Println("B"); case 9: fmt.Println("C") }`, you see A and B, though 3 is not 7. You will rarely see it.
 
 Without a value after `switch`, each case is a question of its own. It is a tidy way to write a long `else if`:
 

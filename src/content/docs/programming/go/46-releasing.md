@@ -255,7 +255,7 @@ Line by line, what each one is for:
 | --- | --- |
 | two times `FROM` | the first image is thrown away, only `COPY --from=build` comes along |
 | `go.mod` before the rest | if only your code changes, the modules aren't downloaded again |
-| `--mount=type=cache` | Go's build cache survives between two builds: seconds instead of minutes |
+| `--mount=type=cache` | Go's build cache survives between two builds: seconds instead of minutes. It's there only while **this** `RUN` line works, and it's never in the image. So every `RUN` that needs it must name it again. A second one with `target=/go/pkg/mod` keeps the downloaded modules. On a fresh CI machine, both are empty |
 | `$BUILDPLATFORM`, `$TARGETARCH` | for ARM, your fast processor cross compiles, instead of emulating a slow one |
 | `-X main.version=...` | sets a string variable while linking |
 | `nonroot` | the process runs as user 65532. If somebody breaks in, they aren't root |
@@ -263,7 +263,7 @@ Line by line, what each one is for:
 
 **`-X` is a silent one.** It only sets a variable of the type `string`, at the top level of a package, and without a calculated value. For a constant, a misspelt name or a wrong path, **nothing happens, and nobody says so**. For another package than `main`, write its whole path: `-X example.com/coffee/version.Number=1.4.0`. So look at the result: `./coffee version`.
 
-**Why is the second build so fast?** Go stores the result of each package, under a check sum of everything that went into it: source, options, compiler. If nothing has changed, it takes the stored one. A changed package is compiled anew, also those that import it. In a pipeline, keep the two directories `go env GOCACHE GOMODCACHE` between the runs. As a key, take the system, the Go version and the check sum of `go.sum`, and allow an older one as a second choice. `actions/setup-go` does this for you.
+**Why is the second build so fast?** Go stores the result of each package, under a check sum of everything that went into it: source, options, compiler. If nothing has changed, it takes the stored one. A changed package is compiled anew, also those that import it. In a pipeline, keep the two directories `go env GOCACHE GOMODCACHE` between the runs. As a key, take the system, the Go version and the check sum of `go.sum`, and allow an older one as a second choice. `actions/setup-go` does most of this for you (with the check sum of `go.mod`, and without the second choice).
 
 **Which image underneath?**
 
@@ -540,7 +540,7 @@ jobs:
 **With a signature.** Two additions. In the workflow, before GoReleaser:
 
 ```yaml norun
-      - uses: sigstore/cosign-installer@v4
+      - uses: sigstore/cosign-installer@v4.1.4
 ```
 
 And in `.goreleaser.yaml`:
@@ -552,6 +552,8 @@ signs:
     signature: "${artifact}.sigstore.json"
     args: [sign-blob, --yes, "--bundle=${signature}", "${artifact}"]
 ```
+
+**From now on, rehearse with `goreleaser release --snapshot --clean --skip=sign`.** `--snapshot` leaves out the publishing, but not the signing. So Cosign would want to sign on your laptop too, open the browser for a login, and write your email address into a public log, for ever.
 
 No key anywhere: with `id-token: write`, GitHub confirms who is signing. Your customers check it like this, and here you see the question "which workflow in which repository?" again:
 

@@ -403,6 +403,7 @@ at most 5 at once
 ```
 
 - **`g.SetLimit(5)`**: at most five at the same time. `g.Go` waits if five are running.
+- **`g.TryGo(f)`** never waits: if a place is free, it starts `f` and returns `true`. If not, it starts nothing and returns `false`. Good for "we're full, come back later".
 - **The function returns an error**, and `g.Wait()` gives you the **first** one.
 - (The lines with `atomic` only count for this example. They come in lesson 22.)
 
@@ -741,6 +742,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **`append`, `+=` or a map** used by several goroutines.
 - **One `Done` too many** (in older code): `panic: sync: negative WaitGroup counter`. Usually there is a `defer wg.Done()`, and another `wg.Done()` further down.
 - **`wg.Add(1)` inside the goroutine** (in older code). Then `Wait` may be faster than `Add`. With `wg.Go`, this can't happen.
+- **New tasks while somebody is already waiting.** If the counter is at 0, `Wait` returns at once and doesn't see what comes later. With `wg.Go` too. Think of closing time: `Wait` returns, the program ends, and in this moment another request starts a task. So first close the door, then wait. A `closed` flag and the `wg.Go` belong under the same [lock](/programming/go/22-shared-memory/): `Submit` takes it, looks at `closed`, and starts. `Shutdown` takes it, sets `closed`, lets go, and only then calls `Wait`.
 - **No limit** for work that comes from outside.
 - **Goroutines for tiny tasks.** Starting costs more than adding two numbers.
 - **No timeout** on something that waits.

@@ -454,6 +454,13 @@ In many languages this is fine. In Go, the `{` must stand at the end of the line
 | `syntax error: unexpected ...` | A bracket or comma is missing, often in the line **before** |
 | `expected 'package'` | The file is empty or does not start with `package` |
 
+**A missing `}` is reported in the wrong place.** The compiler reads on and only wonders later:
+
+- `unexpected EOF, expected }`: the file ended (EOF means *end of file*), and a block is still open.
+- `unexpected name main, expected (`: the function **before** this one was never closed. So for the compiler, `func main` stands inside of it, and there a function has no name.
+
+The line in the message is where it noticed. The mistake is further **up**. Go to the brace that has no partner: put the cursor on a `{`, and your editor marks the `}` that belongs to it.
+
 ### Let `gofmt` make it tidy
 
 Go has one official way to format code. You don't have to learn it, because a tool does it:
@@ -558,7 +565,7 @@ If you had typed `go run main.go` here, you would see `undefined: greeting`, bec
 | Command | What it does |
 | --- | --- |
 | `go run .` | Build into a temporary place and start |
-| `go build` | Build and keep the binary. Without `-o`, it gets the name of the module's last part |
+| `go build` | Build and keep the binary. Without `-o`, the file gets the last part of the package's address: module `example.com/hello` gives `hello`, and `go build ./cmd/agent` gives `agent`. An ending such as `/v2` is skipped |
 | `go build -o NAME .` | The same, with your own name |
 | `go vet .` | Look for code that is allowed, but probably wrong |
 | `gofmt -w .` | Format all files here |

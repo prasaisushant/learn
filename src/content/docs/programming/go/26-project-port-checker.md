@@ -43,6 +43,10 @@ step Filtered: the firewall throws the message away. Silence. You wait until you
 
 In Go, one call does all of this: `net.DialTimeout("tcp", "127.0.0.1:443", time.Second)`. No error means open. "Connection refused" means closed. A timeout means silence.
 
+**Never take plain `net.Dial` in a tool.** It has no limit of its own. At a silent firewall, it waits until Linux gives up, and that takes about two minutes.
+
+**A name can hide a dead server.** `shop.example.com` may have four addresses. `net.Dial` tries them one after the other and is happy with the **first** one that answers. So three may be dead, and your check says "open". If you want to know about each one, ask for the list, `addrs, err := net.DefaultResolver.LookupHost(ctx, name)`, and check every address by itself.
+
 For this project, only one package is new: `net`, for connections.
 
 | Part | What it does |
@@ -129,7 +133,7 @@ silent: true
 
 The two errors can be asked for with [`errors.Is`](/programming/go/11-errors/#is-it-this-error-errorsis), although they lie several boxes deep: the package `net` wraps the error of the operating system.
 
-There are more kinds of errors: "no route to host", "network is unreachable", "too many open files". The last one is **our own** problem. If we counted it as "closed", the report would be a lie. So we need a fourth state: `failed`, with the error.
+There are more kinds of errors. "No route to host" is often the answer of a firewall that says "no" with a message of its own (firewalld does so), so we count it as filtered, as the tool `nmap` does. "Network is unreachable" and "too many open files" are different. They are **our own** problem. If we counted them as "closed", the report would be a lie. So we need a fourth state: `failed`, with the error.
 
 ## Step 2: the package
 
@@ -251,6 +255,8 @@ func classify(err error) State {
 	case errors.Is(err, syscall.ECONNREFUSED):
 		return Closed
 	case errors.Is(err, os.ErrDeadlineExceeded), errors.Is(err, context.DeadlineExceeded):
+		return Filtered
+	case errors.Is(err, syscall.EHOSTUNREACH): // a firewall that refuses with a message of its own
 		return Filtered
 	default:
 		return Failed
@@ -626,7 +632,7 @@ All 65,535 doors in about a second, on your own computer, where every "no" comes
 
 **With a firewall it is different.** Calculate it: 65,535 silent doors, one second each, 200 at once: 328 seconds. With 1000 workers, 66. So why not 50,000 workers?
 
-- **Open files:** each connection is a file. `ulimit -n` says how many you may have, often 1024. Above, with a limit of 50, our tool said honestly that it could not ask some ports. A worse one would say "closed".
+- **Open files:** each connection is a file. `ulimit -Hn` says how many you may have. (`ulimit -n`, often 1024, is only the soft limit, a kind of suggestion. A Go program raises it by itself at the start, up to the hard one. For a running program, look into `/proc/PID/limits`.) Above, with a limit of 50, our tool said honestly that it could not ask some ports. A worse one would say "closed".
 - **The network in between:** a small router keeps a list of all connections. If it is full, others lose theirs. Then your "check" is an attack.
 - **Wrong answers:** if packets are lost because of the load, open doors look filtered.
 

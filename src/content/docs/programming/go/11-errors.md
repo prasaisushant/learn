@@ -434,7 +434,7 @@ true
 <nil>
 ```
 
-`errors.Join` with nothing (or only `nil`) returns `nil`. So no extra question is needed. `errors.Is` finds each one of the joined errors.
+`errors.Join` with nothing (or only `nil`) returns `nil`. So no extra question is needed. `errors.Is` finds each one of the joined errors. But `errors.AsType` and `errors.As` give you only the **first** one that fits. If one server said 404 and the other one 503, and both errors have the same type, you only see the 404. If all of them count, decide while collecting.
 
 ### `Close` can fail too
 
@@ -485,7 +485,7 @@ And `f, err := os.Create(name)`, doesn't it make a new `err` that hides the resu
 
 ### Panic: when the program itself is wrong
 
-A `panic` stops the normal way. All `defer` calls run, function by function, and then the program ends with a stack trace and exit code 2.
+A `panic` stops the normal way. All `defer` calls run, function by function, and then the program ends with a stack trace and exit code 2. The trace goes to **standard error**. So after `./app > out.txt`, it isn't in the file. A cron job or a service must catch the second channel too: `./app > out.txt 2>&1`.
 
 ```go title="panic/main.go" fails
 package main

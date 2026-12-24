@@ -111,7 +111,7 @@ Three calls, that's almost everything:
 | Call | For | Gives |
 | --- | --- | --- |
 | `ExecContext` | change something | how many rows were affected |
-| `QueryRowContext(...).Scan(&a, &b)` | exactly one row | `sql.ErrNoRows` if there is none |
+| `QueryRowContext(...).Scan(&a, &b)` | exactly one row | `sql.ErrNoRows` if there is none (in a log: `sql: no rows in result set`) |
 | `QueryContext` | many rows | `rows`, with a loop |
 
 - **`database/sql`** is the common interface. The **driver** speaks with the real database. It is imported with `_`, because you only need it to register itself.
@@ -280,6 +280,63 @@ sql: Scan error on column index 1, name "NULL": converting NULL to int is unsupp
 **And in SQL itself, `NULL` is a stubborn thing.** It isn't a value but "unknown". So `owner = NULL` is never true, not even for `NULL`, and `owner <> 'tom'` leaves out all rows without an owner. You must write `IS NULL`. The same trap in Go: if you hand over a `nil` pointer for `$1` in `owner = $1`, you find nothing, without any error. `owner IS NOT DISTINCT FROM $1` handles both.
 
 If you don't want to see `NULL` in Go at all: `SELECT COALESCE(phone, '')` replaces it by an empty text. Then you can no longer tell "no phone" from "empty".
+
+### Your own types in the table
+
+A type such as `type GuestID int64` goes into the database and back by itself, because there's a normal number underneath. If your type is a struct, the driver doesn't know what to do. Two methods teach it: **`Value`** for the way in, **`Scan`** for the way back:
+
+```bash
+cd ~/code/shopdb && mkdir -p own
+cat > own/main.go <<'END'
+package main
+
+import (
+	"database/sql"
+	"database/sql/driver"
+	"fmt"
+	"log"
+	"strings"
+
+	_ "modernc.org/sqlite"
+)
+
+// Tags is a list, but in the table it is one text: "hot,sweet".
+type Tags struct{ list []string }
+
+func (t Tags) Value() (driver.Value, error) { // on the way in
+	return strings.Join(t.list, ","), nil
+}
+
+func (t *Tags) Scan(src any) error { // on the way back. It fills t, so it needs a pointer
+	s, ok := src.(string)
+	if !ok {
+		return fmt.Errorf("tags: want a text, got %T", src)
+	}
+	t.list = strings.Split(s, ",")
+	return nil
+}
+
+func main() {
+	db, err := sql.Open("sqlite", ":memory:")
+	if err != nil {
+		log.Fatal(err)
+	}
+	defer db.Close()
+	var t Tags
+	err = db.QueryRow(`SELECT ?`, Tags{[]string{"hot", "sweet"}}).Scan(&t)
+	fmt.Println(len(t.list), t.list, err)
+	fmt.Println(db.QueryRow(`SELECT 7`).Scan(&t))
+}
+END
+go run ./own
+```
+
+```text
+2 [hot sweet] <nil>
+sql: Scan error on column index 0, name "7": tags: want a text, got int64
+```
+
+The interfaces behind it are called `driver.Valuer` and `sql.Scanner`. `sql.Null[T]` is built in the same way.
 
 ### Two guests, one cake
 
@@ -452,7 +509,7 @@ How much do transactions see of each other? This is called **isolation**, and th
 | Level | What it promises |
 | --- | --- |
 | `READ COMMITTED` (default in PostgreSQL) | you only see finished work of others. But between two of your questions, it may change |
-| `REPEATABLE READ` | you see the same picture during the whole transaction |
+| `REPEATABLE READ` | you see the same picture during the whole transaction. If you then change a row that somebody else has changed in the meantime, PostgreSQL refuses with 40001 |
 | `SERIALIZABLE` | as if all transactions ran one after the other |
 
 In Go, you choose with `&sql.TxOptions{Isolation: ...}` at `BeginTx`. `nil` means the default, and that isn't enough here.
@@ -461,7 +518,7 @@ In Go, you choose with `&sql.TxOptions{Isolation: ...}` at `BeginTx`. `nil` mean
 
 1. **One step:** `UPDATE ... SET in_stock = in_stock - 1 WHERE ... AND in_stock > 0`. Look and take in a single command, the database does it one after the other. If no row was affected, it was sold out. **Always try this one first**, it is the simplest and the fastest.
 2. **`SELECT ... FOR UPDATE`:** "I'm looking at this row, and I'm going to change it." The next one waits until you are done. Good if you must calculate something between looking and writing. Keep this time short.
-3. **`SERIALIZABLE`:** the database promises that it looks as if all came one after the other. If it cannot keep that, it breaks one off with error 40001, and **you must repeat the whole transaction**. Good for complicated rules over many rows.
+3. **`SERIALIZABLE`:** the database promises that it looks as if all came one after the other. If it cannot keep that, it breaks one off with error 40001, and **you must repeat the whole transaction**, from the first `SELECT` on. (The same goes for `REPEATABLE READ`.) Good for complicated rules over many rows.
 
 And the safety belt below everything: `CHECK (in_stock >= 0)` in the table. It holds even if a colleague writes a program that knows nothing about all this.
 
@@ -581,6 +638,136 @@ case errors.Is(err, sql.ErrNoRows):
 | `53300` | too many connections | pool too large somewhere |
 
 **Translate at the border of your `Store`.** The handler knows only `ErrNotFound`. So you can test it without a database, and change the database without touching the handler.
+
+### SQL for questions over several tables
+
+So far, each question went to one table. Real questions are different: "how many orders does each guest have, and how much did they spend?" Let's ask PostgreSQL directly, with its command line `psql`:
+
+```bash
+export PGPASSWORD=beans
+psql -q -h 127.0.0.1 -U postgres <<'END'
+SET client_min_messages = warning;
+DROP TABLE IF EXISTS bills, people;
+CREATE TABLE people (id INT PRIMARY KEY, name TEXT NOT NULL);
+CREATE TABLE bills (id INT PRIMARY KEY, person_id INT NOT NULL REFERENCES people(id), cents INT NOT NULL);
+INSERT INTO people VALUES (1, 'Tom'), (2, 'Lena'), (3, 'Mira');
+INSERT INTO bills VALUES (10, 1, 420), (11, 1, 380), (12, 2, 280);
+
+SELECT p.name, b.cents FROM people p JOIN bills b ON b.person_id = p.id ORDER BY b.id;
+
+SELECT p.name, b.cents FROM people p LEFT JOIN bills b ON b.person_id = p.id ORDER BY p.id, b.id;
+
+SELECT p.name, count(*) AS rows, count(b.id) AS bills, sum(b.cents), COALESCE(sum(b.cents), 0) AS total
+FROM people p LEFT JOIN bills b ON b.person_id = p.id
+GROUP BY p.id, p.name
+ORDER BY total DESC;
+END
+```
+
+```text
+ name | cents 
+------+-------
+ Tom  |   420
+ Tom  |   380
+ Lena |   280
+(3 rows)
+
+ name | cents 
+------+-------
+ Tom  |   420
+ Tom  |   380
+ Lena |   280
+ Mira |      
+(4 rows)
+
+ name | rows | bills | sum | total 
+------+------+-------+-----+-------
+ Tom  |    2 |     2 | 800 |   800
+ Lena |    1 |     1 | 280 |   280
+ Mira |    1 |     0 |     |     0
+(3 rows)
+```
+
+- **`JOIN`** puts the rows side by side that belong together: `ON` says which. Tom has two bills, so he appears twice. Mira has none, so she **disappears**.
+- **`LEFT JOIN`** keeps every row of the left table. Where there's no partner, the right side is empty (`NULL`). So Mira stays.
+- **`GROUP BY`** makes one row for each person out of many. `count`, `sum`, `avg`, `min` and `max` calculate over the rows of each group.
+
+Now look at Mira in the last table. Three traps in one line:
+
+- `count(*)` counts **rows**, and Mira has one, the empty one. `count(b.id)` counts only values that are there: 0. That's the right one here.
+- `sum` over nothing is `NULL`, not 0. `Scan` into an `int` would fail. `COALESCE(x, 0)` means "the first one that isn't `NULL`".
+- If you add `WHERE b.cents > 300`, Mira is gone again: her `cents` is `NULL`, and `NULL > 300` isn't true. A condition on the right table belongs into the `ON`: `ON b.person_id = p.id AND b.cents > 300`.
+
+### Why is this question slow? The index
+
+A table is a pile of rows, in no order. If you look for one guest, the database must read **every** row. An **index** is what you find at the end of a thick book: the words in order, with the page number. It is a second, sorted structure beside the table.
+
+How do you know what the database does? Ask it. `EXPLAIN ANALYZE` runs the question and shows the way:
+
+```bash
+export PGPASSWORD=beans
+psql -q -At -h 127.0.0.1 -U postgres <<'END'
+SET client_min_messages = warning;
+DROP TABLE IF EXISTS customers;
+CREATE TABLE customers (id INT PRIMARY KEY, email TEXT NOT NULL);
+INSERT INTO customers SELECT n, 'guest' || n || '@example.com' FROM generate_series(1, 200000) n;
+ANALYZE customers;
+SET max_parallel_workers_per_gather = 0;
+\echo --- without an index
+EXPLAIN ANALYZE SELECT id FROM customers WHERE email = 'guest777@example.com';
+CREATE INDEX customers_email ON customers (email);
+\echo --- with an index
+EXPLAIN ANALYZE SELECT id FROM customers WHERE email = 'guest777@example.com';
+\echo --- lower() around the column
+EXPLAIN ANALYZE SELECT id FROM customers WHERE lower(email) = 'guest777@example.com';
+END
+```
+
+```text title="Example run"
+--- without an index
+Seq Scan on customers  (cost=0.00..3971.00 rows=1 width=4) (actual time=0.039..8.130 rows=1 loops=1)
+  Filter: (email = 'guest777@example.com'::text)
+  Rows Removed by Filter: 199999
+Planning Time: 0.107 ms
+Execution Time: 8.144 ms
+--- with an index
+Index Scan using customers_email on customers  (cost=0.42..8.44 rows=1 width=4) (actual time=0.035..0.036 rows=1 loops=1)
+  Index Cond: (email = 'guest777@example.com'::text)
+Planning Time: 0.181 ms
+Execution Time: 0.054 ms
+--- lower() around the column
+Seq Scan on customers  (cost=0.00..4471.00 rows=1000 width=4) (actual time=0.507..44.288 rows=1 loops=1)
+  Filter: (lower(email) = 'guest777@example.com'::text)
+  Rows Removed by Filter: 199999
+Planning Time: 0.038 ms
+Execution Time: 44.303 ms
+```
+
+How to read it:
+
+- **`Seq Scan`**: read the whole table, row by row. **`Index Scan`** (or `Bitmap Heap Scan`): look into the index, then fetch only the right rows.
+- **`Rows Removed by Filter`** is the most honest line: so many rows were read in vain.
+- `rows=1` in the first brackets is what the database **guessed**, in the second what it **found**. If both are far apart, its picture of the table is old, and `ANALYZE customers` renews it.
+- `actual time` is in milliseconds, `cost` in a unit of its own.
+
+**The third question is slow again**, in spite of the index. It is sorted by `email`, not by `lower(email)`. You need one for exactly this expression: `CREATE INDEX ON customers (lower(email))`.
+
+An index isn't free. It takes space, and each `INSERT` must sort itself in there too. So make one for the columns by which you really search. `PRIMARY KEY` and `UNIQUE` bring their own.
+
+### Page 5,000, please
+
+A list with 50 orders per page. The obvious way: `LIMIT 50 OFFSET 250000`. But `OFFSET` means: read 250,000 rows, **throw them away**, and then give me 50. Each page is slower than the one before. And if a new order comes in while somebody is turning the page, everything moves by one, and they see an order twice.
+
+Better: remember the **last row** of the page and ask for what comes after it (*keyset paging*):
+
+```sql norun
+SELECT id, created_at, thing FROM orders
+WHERE (created_at, id) < ($1, $2)      -- the last row of the page before
+ORDER BY created_at DESC, id DESC      -- the id decides if the times are the same
+LIMIT 50;
+```
+
+With an index on `(created_at, id)`, page 5,000 is as quick as page 1. The guest gets a mark for the next page (a *cursor*) in place of a number. The price: nobody can jump directly to page 317. Who has ever done that?
 
 ### One question instead of a hundred
 
@@ -801,6 +988,8 @@ The long address of the file in `Open` contains four settings of SQLite:
 
 **Why the order first and not the stock?** Imagine PostgreSQL, one piece left, and the same key twice at the same moment. If the stock came first, the second transaction would find nothing left and say "sold out" to the guest who has just bought the last piece. With the order first, `ON CONFLICT` waits for the other one and finds the existing order. That's why the `UNIQUE` stands in the table, and not only in the code.
 
+One price of this order: if somebody buys a thing that was **never** in `stock`, `REFERENCES` already refuses the order. So `Buy` returns `FOREIGN KEY constraint failed` and not `ErrSoldOut`, and a web shop would answer 500 to a simple typing mistake. Translate this error at the border, as [above](#what-the-database-says-about-errors), into an `ErrUnknownThing` of your own.
+
 ## Demo lab: turn off the light
 
 Time: 20 minutes. You see what "all or nothing" is worth.
@@ -927,7 +1116,20 @@ Time: 20 minutes. You see what "all or nothing" is worth.
 8. 12 × `MaxOpenConns` + all others < `max_connections` minus a few for the administrators. With 100: at most about 7 per copy. Or PgBouncer in between, which shares few connections among many. (Then you may see `prepared statement "stmtcache_..." does not exist`: `pgx` prepares each query on one connection, and PgBouncer gives you another one next time. The cure: PgBouncer 1.21 or newer with `max_prepared_statements`, or `default_query_exec_mode=exec` in the address.)
 9. `tx` was used after `Commit` or `Rollback`. Often the context has ended in the meantime: then `database/sql` has rolled back by itself.
 10. No common transaction. Take small steps with a memory: "taken, on the way, arrived", each step in its own transaction, repeatable, and somebody who finishes what got stuck. More on this in [A message queue](/programming/go/42-message-queue/).
-11. For simple SQL as a quick first test, yes. But locks, types and errors are different. For the truth, take a real PostgreSQL in a container (Testcontainers), at least in the pipeline. It stays fast if you start **one** container for all tests, create the tables once, and give each test its own copy: a schema of its own, `CREATE DATABASE ... TEMPLATE`, or a transaction that is rolled back at the end.
+11. For simple SQL as a quick first test, yes. But locks, types and errors are different. For the truth, take a real PostgreSQL in a container (Testcontainers), at least in the pipeline. It stays fast if you start **one** container for all tests, create the tables once, and give each test its own copy: a schema of its own, `CREATE DATABASE ... TEMPLATE`, or a transaction that is rolled back at the end. A **schema** is a drawer for tables inside a database. With a random name, each test has its own:
+
+    ```go norun
+    func newSchema(t *testing.T, db *sql.DB) string {
+    	name := "test_" + strings.ToLower(rand.Text()) // from crypto/rand
+    	if _, err := db.ExecContext(t.Context(), "CREATE SCHEMA "+name); err != nil {
+    		t.Fatal(err)
+    	}
+    	t.Cleanup(func() { // t.Context() has ended by now, so take a fresh one
+    		db.ExecContext(context.Background(), "DROP SCHEMA "+name+" CASCADE")
+    	})
+    	return name // then: "CREATE TABLE " + name + ".orders (...)"
+    }
+    ```
 12. Add the column, empty, without a default that is calculated. Fill it in packets of some thousand rows, with pauses. The new program writes the value for new rows already. Then `NOT NULL`, via a `CHECK ... NOT VALID` and `VALIDATE`.
 
 </details>

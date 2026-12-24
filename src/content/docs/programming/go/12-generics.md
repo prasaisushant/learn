@@ -129,6 +129,41 @@ An interface asks **while running**: "what can this value do?" A type parameter 
 
 ## In depth
 
+### The other way: `reflect`
+
+Before you learn more about generics, you should know their rival. The package **`reflect`** looks at a value **while the program runs**: which type is it, which fields does it have? That's how `encoding/json` can write a struct that it has never seen:
+
+```go title="mirror/main.go"
+package main
+
+import (
+	"fmt"
+	"reflect"
+)
+
+type Order struct {
+	Item  string
+	Cents int
+}
+
+func main() {
+	v := reflect.ValueOf(Order{"latte", 420})
+	t := v.Type()
+	fmt.Println(t, "has", t.NumField(), "fields")
+	for i := range t.NumField() {
+		fmt.Println(t.Field(i).Name, "=", v.Field(i))
+	}
+}
+```
+
+```text
+main.Order has 2 fields
+Item = latte
+Cents = 420
+```
+
+New fields come along by themselves. But it is slow, mistakes only show while running, and private fields can be seen, but not changed. So: generics if the compiler can know the types, `reflect` only for tools that must take everything.
+
 ### Which types are allowed? Constraints
 
 The function may do only what **every** allowed type can do. With `any`, that is nearly nothing:
@@ -348,6 +383,7 @@ false 4
 The brackets, read slowly: `map[T]struct{}` is the type, a map without real values. The last `{}` makes it empty. And `struct{}{}` is the empty value that we store. You could take `bool`, as in lesson 6. This form only says more clearly that there is no value.
 
 - `Set[T comparable]`: a `Set[string]` and a `Set[int]` are two different types. You can't mix them up.
+- `%T` prints the filled gaps too: `main.Set[string]`, or for two types `main.Pair[string,int]`.
 - In the methods, you repeat the gap: `(s *Set[T])`.
 - `NewSet[T]()` needs the type, because there is no argument from which it could be seen.
 - `Sorted` is a function and not a method. It wants `cmp.Ordered`, which is more than the type promises. A method cannot ask for more than its type does.

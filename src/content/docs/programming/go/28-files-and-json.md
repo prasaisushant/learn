@@ -93,7 +93,7 @@ go run main.go && cat new.json
 What happened:
 
 1. **`os.ReadFile`** gives you the whole file as `[]byte`.
-2. **`json.Unmarshal(data, &menu)`** fills your value. It needs the address (`&`), or it could only fill a copy.
+2. **`json.Unmarshal(data, &menu)`** fills your value. It needs the address (`&`), or it could only fill a copy. (If you forget it, you get an error, `json: Unmarshal(non-pointer main.Menu)`, and `go vet` warns too.)
 3. **The tags** say which name in the JSON belongs to which field. The fields themselves must begin with a **capital letter**: the package `encoding/json` is another package and sees only exported fields.
 4. **`json.MarshalIndent`** goes the other way, with line breaks for people. `json.Marshal` writes it in one line. If the result isn't for a web page, one thing disturbs: `<`, `>` and `&` become `\u003c`, `\u003e` and `\u0026`. An encoder can switch that off: `e := json.NewEncoder(w)`, then `e.SetEscapeHTML(false)`, and for the line breaks `e.SetIndent("", "  ")`.
 5. **`0o644`** are the rights of a new file: the owner may write, all others read.
@@ -224,9 +224,75 @@ line by line under 80 KB: true
 copy under 80 KB: true
 ```
 
-- **`bufio.NewWriter`** collects small pieces and writes them together. Without it, there would be two million calls to the system.
-- **`w.Flush()` at the end, and look at its error.** Whoever forgets it loses the last piece of the file.
+- **`bufio.NewWriter`** collects small pieces and writes them together. Without it, there would be two million calls to the system. It has room for 4096 bytes and writes when it is full. `bufio.NewWriterSize(f, 1<<20)` gives it more.
+- **`w.Flush()` at the end, and look at its error.** Whoever forgets it loses the last piece of the file. A short file then has 0 bytes, a longer one stops at a multiple of 4096. This is how you recognise the mistake.
 - **`s.Err()` after the loop.** The loop also ends if the disk is broken or a line is over 64 KB. More room: `s.Buffer(nil, 1<<20)` before the first `Scan`. For lines of any length, take `bufio.NewReader(f)` and `r.ReadString('\n')`.
+
+### Lines of any length, and the place in the file
+
+`ReadString('\n')` is stubborn in two ways: the `\n` is **in** the text, and at the end of the file you get the last text **together with** the error `io.EOF`. Many files don't end with a line break. So use the text first, then look at the error:
+
+```go title="position/main.go"
+package main
+
+import (
+	"bufio"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+func lines(r io.Reader) error {
+	br := bufio.NewReader(r)
+	for {
+		line, err := br.ReadString('\n')
+		if line != "" { // first the text ...
+			fmt.Printf("%q\n", strings.TrimRight(line, "\r\n"))
+		}
+		if errors.Is(err, io.EOF) { // ... then the error
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+	}
+}
+
+func main() {
+	f, err := os.CreateTemp("", "orders")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+
+	f.WriteString("latte\ncake") // no line break at the end
+	rest, err := io.ReadAll(f)
+	fmt.Printf("after writing: %q %v\n", rest, err)
+
+	f.Seek(0, io.SeekStart) // back to the beginning
+	fmt.Println(lines(f))
+
+	f.WriteAt([]byte("MATE"), 0)
+	f.Seek(0, io.SeekStart)
+	lines(f)
+}
+```
+
+```text
+after writing: "" <nil>
+"latte"
+"cake"
+<nil>
+"MATEe"
+"cake"
+```
+
+- **An open file has one place, like a finger on the page**, for reading and writing together. After writing, the finger is at the end. So `ReadAll` finds nothing, and this is no error. `f.Seek(0, io.SeekStart)` puts it back to the beginning, `f.Seek(0, io.SeekEnd)` to the end.
+- **Writing in the middle overwrites.** Nothing moves aside: `latte` became `MATEe`. A file can't insert. To change something in the middle, write a new file.
 
 ### Readers can be put into each other
 
@@ -429,6 +495,10 @@ func main() {
 
 Not even a symbolic link leads out. Take `os.Root` **whenever a part of the path comes from a person, a network or an archive.**
 
+Does `filepath.Join(base, name)` not protect you? No. `Join` also **tidies up**: it removes `.`, `..` and double slashes. So `filepath.Join("/srv/data", "../../etc/passwd")` is simply `/etc/passwd`. (Two relatives: `filepath.Base` gives the last part. `filepath.Ext` gives only the last ending, for `backup.tar.gz` that's `.gz`.)
+
+And if a directory is missing: `os.MkdirAll("out/2026/07", 0o755)` makes it with everything above it, and is content if it exists already. `os.Mkdir` makes only one, and complains in both cases.
+
 It isn't only for reading: `root.Create`, `root.Mkdir`, `root.Rename`, `root.Remove` exist as well. Why isn't it enough to check the path first and then call `os.Remove(path)`? Because between the check and the deleting, somebody can swap a directory for a link. With `os.Root`, there is no such gap.
 
 ### What the JSON does not say
@@ -506,8 +576,79 @@ json: unknown field "tabel"
 7. **In `map[string]any`, each number is a `float64`.** Large numbers lose their last digits: 9007199254740993 became ...992. Give a struct with `int64`, or `d.UseNumber()`.
 
    (With `UseNumber`, it becomes a `json.Number`, a text that keeps all digits, with methods `Int64` and `Float64`.)
-8. **`json:"-"`** never lets a field out or in. Right for passwords.
-9. **An embedded struct** without a tag gives its fields to the outer level: `{"total":2,"items":[...]}`. With a tag, it gets a drawer of its own. If inside and outside have the same name, the outer one wins, without a message.
+8. **An embedded struct** without a tag gives its fields to the outer level: `{"total":2,"items":[...]}`. With a tag, it gets a drawer of its own. If inside and outside have the same name, the outer one wins, without a message.
+
+### More surprises, one by one
+
+```go title="surprises/main.go"
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"math"
+)
+
+func main() {
+	// 1. Where is the mistake?
+	data := []byte("{\n  \"table\": 4,\n  \"thing\": latte\n}")
+	var v any
+	err := json.Unmarshal(data, &v)
+	if bad, ok := errors.AsType[*json.SyntaxError](err); ok {
+		line := 1 + bytes.Count(data[:bad.Offset], []byte("\n"))
+		fmt.Println("line", line, "-", bad)
+	}
+
+	// 2. What do things become in an any?
+	json.Unmarshal([]byte(`{"tags":["hot"],"guest":{"name":"Tom"},"paid":true,"tip":null}`), &v)
+	m := v.(map[string]any)
+	fmt.Printf("%T %T %T %T\n", m["tags"], m["guest"], m["paid"], m["tip"])
+
+	// 3. Reading into something that is already filled.
+	menu := struct {
+		Prices map[string]int
+		Tags   []string
+	}{map[string]int{"tea": 280, "latte": 420}, []string{"old", "older"}}
+	json.Unmarshal([]byte(`{"prices":{"latte":450},"tags":["new"]}`), &menu)
+	fmt.Println(menu)
+
+	// 4. What can't be written at all?
+	_, err = json.Marshal(math.NaN())
+	fmt.Println(err)
+	_, err = json.Marshal(map[string]any{"done": make(chan bool)})
+	fmt.Println(err)
+
+	// 5. Bytes, and numbers as keys.
+	out, _ := json.Marshal(map[int][]byte{10: []byte("hi")})
+	fmt.Println(string(out))
+
+	// 6. Never glue JSON together.
+	name := "Tom\x00\a"
+	fmt.Println(json.Valid(fmt.Appendf(nil, `{"name":%q}`, name)))
+	out, _ = json.Marshal(map[string]string{"name": name})
+	fmt.Println(json.Valid(out), string(out))
+}
+```
+
+```text
+line 3 - invalid character 'l' looking for beginning of value
+[]interface {} map[string]interface {} bool <nil>
+{map[latte:450 tea:280] [new]}
+json: unsupported value: NaN
+json: unsupported type: chan bool
+{"10":"aGk="}
+false
+true {"name":"Tom\u0000\u0007"}
+```
+
+1. **`Offset`** says how many bytes were read when it went wrong. Count the line breaks before it, and you have the line. Your users will thank you.
+2. **In an `any`**, a list becomes `[]any` and an object `map[string]any`. So `m["tags"].([]string)` fails, even if there are only texts inside. Go through the list and unpack each one.
+3. **A map keeps what it had**, and only gets new or changed pairs. **A slice is replaced completely.** So defaults in a map survive, in a list they don't. And `null` empties both.
+4. **Not everything can become JSON.** Functions and channels never. "Not a number" (`NaN`, for example 0.0/0.0) and infinity neither, and this only shows with the real values. So look at the error of `Marshal`, always.
+5. **A `[]byte` becomes base64**, a code of letters for any bytes: `aGk=` is `hi`. Reading turns it back. And keys are always text in JSON, so the number 10 stands in quotes.
+6. **`%q` writes a Go text, not a JSON text.** Mostly they look the same, and one day a name has a strange sign in it. Take a struct or a map and `Marshal`.
 
 ### Types that know their own JSON
 
@@ -560,7 +701,7 @@ func main() {
 price "4,50": want a form like 4.50
 ```
 
-(This simple version knows no negative amounts.) `time.Time` and `netip.Addr` do it the same way. Only `time.Duration` does not: it becomes a number of nanoseconds. With a small type of your own around it, you can allow `"5s"`.
+(This simple version knows no negative amounts. And it takes only **texts**: if somebody sends the number `4.5` without quotes, the JSON package itself refuses it, before your method is asked.) `time.Time` and `netip.Addr` do it the same way. Only `time.Duration` does not: it becomes a number of nanoseconds. With a small type of your own around it, you can allow `"5s"`.
 
 Besides text, there is the pair `MarshalJSON` and `UnmarshalJSON`, for types that become a whole object or a list. Two traps:
 
@@ -568,6 +709,71 @@ Besides text, there is the pair `MarshalJSON` and `UnmarshalJSON`, for types tha
 - **Don't run in circles.** If `MarshalJSON` of `Order` calls `json.Marshal(o)`, this calls `MarshalJSON` again, until the stack is full. The usual way out: `type plain Order` inside the method. `plain` has the same fields, but no methods, so `json.Marshal(plain(o))` works normally.
 
 **Dates.** JSON knows no dates, only text. `time.Time` writes and reads the form `2026-07-04T10:15:00Z`, the standard RFC 3339. If you have such a text yourself: `t, err := time.Parse(time.RFC3339, s)`. For a day alone, `2026-07-04` is good. `04/07/2026` is not: is that April or July?
+
+### Times: the small box of tools
+
+Nearly each file and each interface contains a time. `time.Time` is a **moment**, and `time.Duration` is a **length**. These are the methods you need all the time:
+
+```go title="times/main.go"
+package main
+
+import (
+	"fmt"
+	"time"
+)
+
+func main() {
+	open := time.Date(2026, time.July, 4, 10, 15, 0, 0, time.UTC)
+	closed := open.Add(90*time.Minute + 30*time.Second)
+
+	d := closed.Sub(open)
+	fmt.Println(d, d.Hours(), d.Minutes(), d.Milliseconds())
+	fmt.Println(closed.After(open), open.Before(closed), open.Equal(closed))
+
+	fmt.Println(open.Year(), open.Month(), int(open.Month()), open.Day(), open.Hour(), open.Weekday())
+	fmt.Println(open.Format("02 Jan 2006, 15:04"), "|", open.Format(time.DateOnly))
+	fmt.Println(open.Unix(), time.Unix(open.Unix(), 0).UTC())
+
+	cet := time.FixedZone("CET", 3600)
+	there := open.In(cet)
+	fmt.Println(there, there.Equal(open), there == open)
+
+	fmt.Println(open.Truncate(time.Hour).Format(time.TimeOnly))
+
+	var never time.Time
+	fmt.Println(never.IsZero(), never.Year(), time.Unix(0, 0).IsZero())
+}
+```
+
+```text
+1h30m30s 1.5083333333333333 90.5 5430000
+true true false
+2026 July 7 4 10 Saturday
+04 Jul 2026, 10:15 | 2026-07-04
+1783160100 2026-07-04 10:15:00 +0000 UTC
+2026-07-04 11:15:00 +0100 CET true false
+10:00:00
+true 1 false
+```
+
+| Question | Answer |
+| --- | --- |
+| How long between two moments? | `b.Sub(a)`. Until now: `time.Since(a)` |
+| Later or earlier? | `t.Add(d)`, and with a minus for earlier |
+| Which one was first? | `After`, `Before`, `Equal`, `Compare` |
+| What does the calendar say? | `Year`, `Month`, `Day`, `Weekday`, `Hour`, ... |
+| As a text? | `Format`. The pattern is always **this** moment: 2 January 2006, 15:04:05. Write it as you want to see yours |
+| As a number? | `Unix()` gives the seconds since 1970, `UnixMilli()` the milliseconds. Back with `time.Unix(s, 0)` |
+| What does the clock show elsewhere? | `t.In(zone)`. **The moment stays the same**, only the hands differ. `time.LoadLocation("Europe/Oslo")` knows summer time, `time.FixedZone` doesn't |
+| Was it ever set? | `t.IsZero()` |
+
+Three traps:
+
+- **`==` also compares the zone.** The two are the same moment, but `==` says `false`. So always `Equal`.
+- **"Not set" is the year 1**, not 1970. `time.Since(never)` gives you 292 years, the largest length there is. So ask `IsZero` before you calculate, or your report says "last backup 106751 days ago".
+- **`Hours()` and `Minutes()` have a fraction** (`float64`), `Milliseconds()` is a whole number.
+
+With months, there is one more trap, 31 January plus one month. It waits in [A job scheduler](/programming/go/45-job-scheduler/).
 
 ### Different kinds in one stream
 
@@ -727,7 +933,6 @@ json: cannot unmarshal JSON string into Go main.Order: unknown object member nam
 | `omitempty` | leaves out `0` and `false` too | only what is empty **in JSON**: `null`, `""`, `[]`, `{}`. For `0`, take `omitzero` |
 | `<`, `>`, `&` | `\u003c` ... | stay as they are |
 | `nil` slice | `null` | `[]` |
-| `omitempty` with 0 or `false` | is left out | is written, take `omitzero` |
 | Wrong UTF-8 | is replaced | error |
 | Order of map keys | sorted | open, `json.Deterministic(true)` sorts |
 | `time.Duration` | nanoseconds | error, until you choose a form |
@@ -738,7 +943,30 @@ json: cannot unmarshal JSON string into Go main.Order: unknown object member nam
 
 For new programs, take v2. In old ones, change one package at a time, with tests: what was `null` yesterday is `[]` today, and somebody may rely on it.
 
-There is a careful way: call the new functions with the old behaviour, `json.Marshal(v, json.DefaultOptionsV1())`, and then switch on one new rule after the other by further options. The last option wins, for example `jsontext.AllowDuplicateNames(false)`.
+There is a careful way: call the new functions with the old behaviour, and then switch on one new rule after the other by further options. The last option wins, for example `jsontext.AllowDuplicateNames(false)`.
+
+```go title="careful/main.go"
+package main
+
+import (
+	jsonv1 "encoding/json" // the old one, under another name
+	"encoding/json/v2"
+	"fmt"
+)
+
+func main() {
+	menu := map[string][]string{"cakes": nil}
+	old, _ := json.Marshal(menu, jsonv1.DefaultOptionsV1())
+	half, _ := json.Marshal(menu, jsonv1.DefaultOptionsV1(), json.FormatNilSliceAsNull(false))
+	fmt.Println(string(old), string(half))
+}
+```
+
+```text
+{"cakes":null} {"cakes":[]}
+```
+
+The options for the old behaviour stand in the **old** package. So you need both, one of them under another name.
 
 ### YAML for settings
 
@@ -855,7 +1083,113 @@ More that you should know, before you read other people's files:
 - **`json` tags don't count here.** The types of Kubernetes only have those. For them, there is `sigs.k8s.io/yaml`, which goes by way of JSON.
 - **Several documents in one file**, separated by `---`: `yaml.Unmarshal` reads only the first. Take `yaml.NewDecoder(f)` and call `Decode` until `io.EOF`.
 - **Into `map[string]any`**, `0644` becomes the number 420, because it's read as octal. An empty value becomes `nil`.
-- **The signs:** `&name` marks a place, `*name` repeats it, `<<: *name` mixes it in. `|` keeps the line breaks of a long text, `>` turns them into spaces, and `|-` leaves out the last one. (Repeating repeated things can make gigabytes out of a tiny file. The package notices that and stops.)
+- **The signs:** `&name` marks a place, `*name` repeats it, `<<: *name` mixes it in. What stands in the object itself wins over what is mixed in. `|` keeps the line breaks of a long text, `>` turns them into spaces. A minus behind it, `|-` or `>-`, leaves out the last one. (Repeating repeated things can make gigabytes out of a tiny file. The package notices that and stops.)
+
+### YAML as a tree: read two forms, change one value
+
+Two wishes that a plain struct can't fulfil:
+
+- People write `ports: 80` or `ports: [80, 443]`, and you want to understand both.
+- A program shall raise one version number in a file that a person wrote. If you read it into a struct and write it back, all comments are gone, and also every field that your struct doesn't know.
+
+For both, there is **`yaml.Node`**, the file as a tree. Each node has a `Kind` (a single value, a list, an object), its `Value`, its `Line`, and its children in `Content`:
+
+```bash
+mkdir -p ~/code/nodes && cd ~/code/nodes
+go mod init example.com/nodes 2> /dev/null
+cat > main.go <<'END'
+package main
+
+import (
+	"fmt"
+	"os"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// Ports accepts one number or a list.
+type Ports []int
+
+func (p *Ports) UnmarshalYAML(n *yaml.Node) error {
+	switch n.Kind {
+	case yaml.ScalarNode: // a single value
+		var one int
+		if err := n.Decode(&one); err != nil {
+			return err
+		}
+		*p = Ports{one}
+	case yaml.SequenceNode: // a list
+		var many []int // not Ports, or this method would call itself for ever
+		if err := n.Decode(&many); err != nil {
+			return err
+		}
+		*p = many
+	default:
+		return fmt.Errorf("line %d: ports must be a number or a list", n.Line)
+	}
+	return nil
+}
+
+// set changes the value of a key in an object.
+func set(object *yaml.Node, key, value string) bool {
+	for i := 0; i+1 < len(object.Content); i += 2 { // key, value, key, value, ...
+		if object.Content[i].Value == key {
+			object.Content[i+1].Value = value
+			return true
+		}
+	}
+	return false
+}
+
+const file = `# Tom: please ask me first!
+image: shop
+version: "1.9" # the last good one
+owner: tom
+`
+
+func main() {
+	for _, s := range []string{"ports: 80", "ports: [80, 443]", "ports: {http: 80}"} {
+		var c struct{ Ports Ports }
+		err := yaml.Unmarshal([]byte(s), &c)
+		fmt.Println(c.Ports, err)
+	}
+
+	var doc yaml.Node
+	if err := yaml.Unmarshal([]byte(file), &doc); err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("found:", set(doc.Content[0], "version", "1.10")) // Content[0] is the outermost object
+	e := yaml.NewEncoder(os.Stdout)
+	e.SetIndent(2)
+	e.Encode(&doc)
+	e.Close()
+
+	out, _ := yaml.Marshal(map[string]any{"version": "1.10", "tags": []string{"hot"}})
+	fmt.Print(string(out))
+}
+END
+go mod tidy 2> /dev/null; go run .
+```
+
+```text
+[80] <nil>
+[80 443] <nil>
+[] line 1: ports must be a number or a list
+found: true
+# Tom: please ask me first!
+image: shop
+version: "1.10" # the last good one
+owner: tom
+tags:
+    - hot
+version: "1.10"
+```
+
+- `n.Decode(&x)` reads one node into a normal variable. Take a plain type there, not your own.
+- In an object, `Content` holds key and value alternately. That's why the loop goes in steps of two.
+- **The comments are still there**, and so is the order. Only blank lines and indents may change.
+- `yaml.Marshal` writes the other way. A text that looks like a number gets quotes, so that it stays a text.
 
 ### Walk through directories
 
@@ -902,6 +1236,9 @@ func main() {
 
 - **`fstest.MapFS`** is a file system in memory: the name of the file, then its content. For tests, nothing else is needed.
 - **`path`, not `filepath`:** inside an `fs.FS`, the separator is always `/`, on Windows too.
+- **More from `path`:** `path.Dir("a/b.txt")` is the directory (`a`, and for `b.txt` alone it's `.`), `path.Base` the last part, `path.Join` puts together.
+- **Which names are allowed?** No `/` at the beginning or end, no `..`, no `//`. A single `.` is the root. `fs.ValidPath(name)` checks it, and a wrong name gives `invalid argument`.
+- **Large files:** `fsys.Open(name)` gives you a file that you read piece by piece, for example with `io.Copy(hash, f)`, and must close. `fs.ReadFile` takes the whole one at once.
 - **`os.DirFS("/var/reports")`** makes an `fs.FS` out of a real directory.
 
 ## Worked example: one mistake in 2 GB

@@ -293,8 +293,6 @@ import _ "net/http/pprof"
 go func() { log.Println(http.ListenAndServe("127.0.0.1:6060", nil)) }()
 ```
 
-You know this door from [Concurrency faults](/programming/go/25-concurrency-faults/). **Only inside, never open to the world.** In Kubernetes: `kubectl port-forward pod/shop 6060`. Then from your laptop:
-
 The import with `_` puts the pages into the default mux of the package. If your service has a mux of its own, enter them yourself, on an **inner** one:
 
 ```go norun
@@ -307,6 +305,8 @@ mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
 mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
 ```
 
+You know this door from [Concurrency faults](/programming/go/25-concurrency-faults/). **Only inside, never open to the world.** In Kubernetes: `kubectl port-forward pod/shop 6060`. Then from your laptop:
+
 | Command | Shows |
 | --- | --- |
 | `go tool pprof -http=: "http://localhost:6060/debug/pprof/profile?seconds=30"` | CPU, 30 seconds |
@@ -317,6 +317,10 @@ mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
 | `.../debug/pprof/trace?seconds=5` | execution trace |
 
 Measure **under load**. The profile of a bored service shows how it is bored.
+
+**In a tool without a door**, write the profile into a file yourself, with `runtime/pprof`: `pprof.StartCPUProfile(f)` and `StopCPUProfile()` for the CPU, `pprof.WriteHeapProfile(f)` for the memory. For the other kinds, `pprof.Lookup("goroutine").WriteTo(f, 0)`. The 0 means "for `go tool pprof`", the 1 means "readable for people".
+
+**Only one CPU profile at a time** runs in a process. The second `StartCPUProfile` returns the error `cpu profiling already in use`. If you ignore it, your file stays empty, and your `StopCPUProfile` ends the profile of somebody else.
 
 ### Memory: four views of one profile
 
@@ -354,7 +358,7 @@ A **leak** is found with two profiles, some time apart: `go tool pprof -base fir
 
 **Read it correctly:** the heap profile names the place where the memory was **made**, not the one that holds on to it. `strings.ToLower` may be on top, but the culprit is the map in which somebody collects the results. So with the name, you go looking: where does the value go from there? (`flat` is what the function itself allocated, `cum` includes what it calls.)
 
-You can also have a profile for your own things: `var open = pprof.NewProfile("bluecup.sessions")`, `open.Add(s, 1)` when opening, `open.Remove(s)` when closing. It then appears beside the others, with the stack of everyone who has opened something and not closed it.
+You can also have a profile for your own things, with the package `runtime/pprof` (not `net/http/pprof`): `var open = pprof.NewProfile("bluecup.sessions")`, `open.Add(s, 1)` when opening, `open.Remove(s)` when closing. It then appears beside the others, with the stack of everyone who has opened something and not closed it.
 
 ### Everybody is waiting: mutex and block
 
@@ -416,7 +420,7 @@ Showing nodes accounting for 42.72s, 100% of 42.72s total
 
 The CPU profile says: hardly anything to do. The mutex profile says: all goroutines together have waited many seconds for the lock in `sell`, because `printBill` stands inside it. **Take the slow thing out of the lock**, and you're done.
 
-In a service, you must switch both on: `runtime.SetMutexProfileFraction(100)` (every hundredth case) and `runtime.SetBlockProfileRate(10_000)` (waiting from about 10 microseconds). The mutex profile names the one who **held** the lock, the block profile the one who **waited**.
+In a service, you must switch both on: `runtime.SetMutexProfileFraction(100)` (every hundredth case) and `runtime.SetBlockProfileRate(10_000)` (waiting from about 10 microseconds). The mutex profile names the one who **held** the lock, the block profile the one who **waited**. Why are they off at first? Because each recorded case costs a look at the clock and the whole stack, and that right in the hottest places. So take coarse values like these, not 1.
 
 ### The execution trace: everything, to the microsecond
 
@@ -541,7 +545,7 @@ pprof.Do(ctx, pprof.Labels("route", r.Pattern), func(ctx context.Context) {
 })
 ```
 
-Then: `go tool pprof -tagfocus=route=... cpu.out`, `go tool pprof -tags cpu.out` shows the share of each value, and with `-tagroot=route`, the routes stand at the bottom of the flame graph. As middleware, that's three lines, and the answer to "which route costs me the most money?". Goroutines started in it inherit the labels.
+Then: `go tool pprof -tagfocus=route=... cpu.out`, `go tool pprof -tags cpu.out` shows the share of each value, and with `-tagroot=route`, the routes stand at the top of the flame graph, each one with its own calls below it. As middleware, that's three lines, and the answer to "which route costs me the most money?". Goroutines started in it inherit the labels.
 
 ### The compiler learns: PGO
 
@@ -582,7 +586,10 @@ func main() {
 	if *profile != "" {
 		f, _ := os.Create(*profile)
 		defer f.Close()
-		pprof.StartCPUProfile(f)
+		if err := pprof.StartCPUProfile(f); err != nil {
+			fmt.Println(err)
+			return
+		}
 		defer pprof.StopCPUProfile()
 	}
 	ds := make([]drink, 1000)
@@ -688,24 +695,26 @@ func BenchmarkSearch(b *testing.B) {
 }
 END
 go test -bench . -cpuprofile cpu.out | tee old.txt | grep Benchmark
-go tool pprof -top -cum -focus=svc.Search svc.test cpu.out 2>/dev/null | grep -E 'flat|svc\.|strings\.|json\.Mar|concatstr|mallocgc$' | head -12
+go tool pprof -top -cum -focus=svc.Search svc.test cpu.out 2>/dev/null | grep -E 'flat|svc\.|strings\.|json\.Mar|concatstr|mallocgc$' | head -14
 ```
 
 ```text title="Example run"
 go: creating new go.mod: module example.com/svc
-BenchmarkSearch-4   	   10000	    138886 ns/op	   75635 B/op	    1032 allocs/op
+BenchmarkSearch-4   	   10000	    113534 ns/op	   75635 B/op	    1032 allocs/op
 File: svc.test
    focus=svc.Search
       flat  flat%   sum%        cum   cum%
-         0     0%     0%      1.30s 76.02%  example.com/svc.BenchmarkSearch
-     0.03s  1.75%  1.75%      1.30s 76.02%  example.com/svc.Search
-     0.57s 33.33% 35.09%      0.84s 49.12%  strings.ToLower
-     0.01s  0.58% 35.67%      0.26s 15.20%  runtime.mallocgc
-     0.01s  0.58% 38.60%      0.20s 11.70%  runtime.concatstring3
-     0.02s  1.17% 39.77%      0.20s 11.70%  strings.(*Builder).Grow
-     0.06s  3.51% 43.27%      0.19s 11.11%  runtime.concatstrings
-     0.03s  1.75% 45.03%      0.16s  9.36%  strings.(*Builder).grow
-         0     0% 46.78%      0.09s  5.26%  strings.Contains (inline)
+         0     0%     0%      1.05s 74.47%  example.com/svc.BenchmarkSearch
+     0.02s  1.42%  1.42%      1.05s 74.47%  example.com/svc.Search
+     0.35s 24.82% 26.24%      0.65s 46.10%  strings.ToLower
+     0.03s  2.13% 28.37%      0.36s 25.53%  runtime.mallocgc
+     0.01s  0.71% 38.30%      0.26s 18.44%  strings.(*Builder).Grow
+     0.02s  1.42% 39.72%      0.24s 17.02%  strings.(*Builder).grow
+         0     0% 41.13%      0.18s 12.77%  runtime.concatstring3
+     0.03s  2.13% 43.26%      0.18s 12.77%  runtime.concatstrings
+         0     0% 43.97%      0.09s  6.38%  encoding/json.MarshalIndent
+         0     0% 50.35%      0.07s  4.96%  encoding/json.Marshal (inline)
+         0     0% 52.48%      0.07s  4.96%  strings.Contains (inline)
 ```
 
 **Step 2: read.** Look at the column `cum`: `ToLower` and the gluing (`concatstring3`) take most of the time, not JSON. For each request, 500 texts are put together and made small, always the same ones. **Step 3: think.** They never change. So do it once in advance. **Step 4: change one thing, measure:**
@@ -837,10 +846,9 @@ Time: 25 minutes. You need a browser, or you stay in the terminal.
 
    ```text title="Example run"
    1. Who calculates?
-            0     0%  0.51%      1.97s   100%  main.calculate
+            0     0%   100%      1.99s   100%  main.calculate
    2. Who holds memory?
-      76.33MB 98.71% 98.71%    76.33MB 98.71%  main.keepEverything
-       0.50MB  0.65%   100%     0.50MB  0.65%  main.leak.func1
+     210.49MB 99.76% 99.76%   210.49MB 99.76%  main.keepEverything
    3. Who will never wake up?
    goroutineleak profile: total 50
    #	0x68155d	main.leak.func1+0x1d	/home/mira/code/patient/main.go:33
@@ -987,7 +995,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/34-performance/):** `cProfile`, and `py-spy`, which looks into a running program from outside.
-- **Rust:** `perf` and `cargo flamegraph`. No runtime that helps, but the kernel can do it.
+- **[Rust](/programming/rust/43-performance/):** `perf` and `cargo flamegraph`. No runtime that helps, but the kernel can do it.
 - **Everywhere:** eBPF profilers look at all programs of a machine at the same time, whatever they are written in.
 
 ## Oral questions

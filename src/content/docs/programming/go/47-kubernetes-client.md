@@ -116,8 +116,8 @@ And the fields in `metadata` and `status` that you'll meet again:
 | Field | Meaning |
 | --- | --- |
 | `uid` | the identity. If you delete `web` and create a new `web`, it gets a new one |
-| `resourceVersion` | changes with **every** writing, whoever it was. It's a text from the server: compare it only for "the same or not", and never calculate with it |
-| `generation` | counts up only when `spec` changes |
+| `resourceVersion` | changes with **every** writing, whoever it was. It's a text from the server: never calculate with it. Since Kubernetes 1.35, you may also ask which of two is **newer**, but only for objects of the same kind, and with the function `resourceversion.CompareResourceVersion` |
+| `generation` | counts up when `spec` changes, not when `status` does. (For deployments also when an annotation changes) |
 | `observedGeneration` | the generation that the controller has already seen |
 | `labels` | short words to search by |
 | `annotations` | notes that nobody searches by |
@@ -239,6 +239,8 @@ Read the chain like an address: `client.AppsV1().Deployments("harbour").List(...
 - **`clientcmd.NewNonInteractive...(...)`** is a monster that you copy as it is. It finds the file of `kubectl` by the same rules (*deferred*: it only reads it when needed; `nil`: no wishes of our own, such as another cluster). For one certain file, `clientcmd.BuildConfigFromFlags("", path)` is enough. In this file, a *context* connects two things: a **cluster** (address and certificate) and a **user** (certificate, token, or a command that fetches one).
 - **`kubernetes.NewForConfigOrDie`**, which comes soon, is the same without an error: it panics instead. That's fine for small tools.
 - **`LabelSelector`** lets the server filter. A comma means "and": `app=web,tier!=front`. (`!=` also matches those that don't have the label at all.) There is a `FieldSelector` as well: `spec.nodeName=node-7` gives only the pods of this node. Don't fetch 1200 pods to throw away 1190. For very long lists: `Limit: 500` and `Continue`. All pages then show the state of the first one, and after about 5 minutes, the server forgets it: `410 Gone`, begin again.
+- **An empty selector means everything**, not nothing. If a tool builds `""` by mistake from an empty setting and then deletes what it finds, the namespace is empty. So before each deletion by selector: parse it (`sel, err := labels.Parse(text)`) and refuse `sel.Empty()`.
+- **`ResourceVersion: "0"`** in `ListOptions` means "whatever you have in your memory, it may be a bit old". That's quick and spares etcd. Left empty, you get the newest state.
 
 ### Change something without destroying the work of others
 
@@ -324,6 +326,10 @@ replicas: 5 and Tom's change is still there: tom
 
 **The reading must be inside the loop.** Whoever only repeats the writing gets the same conflict each time.
 
+**Delete exactly the one that you looked at.** You check a pod, decide "that one must go", and call `Delete` by its name. In between, it was replaced, and a healthy one has the same name now (a StatefulSet always gives the same names). So send the identity along: `metav1.DeleteOptions{Preconditions: metav1.NewUIDPreconditions(string(p.UID))}`. If it's another one by now, the server says 409 Conflict, and there's nothing left to do.
+
+**Deleting or asking politely?** `Delete` takes a pod away without asking. An **eviction** first looks at the `PodDisruptionBudget`, the rule "at least two must always be there": `client.PolicyV1().Evictions(ns).Evict(ctx, &policyv1.Eviction{ObjectMeta: metav1.ObjectMeta{Name: p.Name}})`. `kubectl drain` does it this way. The answer 429 means "not now": wait and try again, up to a total limit. Leave out the pods of DaemonSets (they'd come back at once), and be careful with pods that have no owner: nobody makes them again.
+
 Three ways of writing:
 
 | Way | Sends | Good for |
@@ -333,6 +339,8 @@ Three ways of writing:
 | `Apply` (server-side) | the fields that **belong to you** | programs that look after an object permanently |
 
 **Two kinds of patch.** `types.StrategicMergePatchType` knows the types of Kubernetes: in a list of containers, it finds the right one by its name, and leaves the others alone. `types.MergePatchType` is simpler and knows nothing: a list is replaced **as a whole**, and containers that you left out are gone. For your own kinds of objects ([next lesson](/programming/go/48-controllers/)), only this simple one works.
+
+There is a third one, `types.JSONPatchType`, a list of commands: `[{"op":"add","path":"/metadata/annotations/example.com~1owner","value":"tom"}]`. Look at `~1`: `/` separates the levels, so a `/` **inside** a name is written like this. And `add` fails if there are no annotations at all yet. A merge patch simply creates them.
 
 With **server-side apply**, the server notes who owns which field (`managedFields`). If you want to change a field that belongs to somebody else, you get a conflict with a name: "conflict with kubectl: .spec.replicas". This is the modern way, `kubectl apply --server-side` uses it, and from Go, it looks like this:
 
@@ -399,7 +407,7 @@ Read it line by line:
 5. Lena no longer sends the tea. It was hers, but it's Tom's now, so it stays.
 6. Tom no longer sends the tea either. Nobody owns it any more, so the server **removes** it. This is how you delete a field: leave it out.
 
-The package `applyconfigurations` has a second form of every type, in which each field may be missing. With the normal types, Go would send the zero values too, and you would own fields that you never wanted.
+The package `applyconfigurations` has a second form of every type, in which each field may be missing. With the normal types, Go would send the zero values too, and you would own fields that you never wanted. Every field has a function that begins with `With`, and you put them in a chain: `corev1.ConfigMap("prices", ns).WithLabels(map[string]string{"app": "shop"}).WithData(data)`. The labels then belong to you too, like every field that you send.
 
 ### Objects without a Go type
 
@@ -449,7 +457,7 @@ Deployment web 5 true <nil>
 misspelt: 0 false <nil>
 ```
 
-The second line shows the price: a misspelt field is no error, only `found` is false. With real types, the compiler would have told you. So: real types where they exist, the dynamic client for the kinds of others and for tools that must handle everything.
+The second line shows the price: a misspelt field is no error, only `found` is false. If the field exists but has **another type**, you get `found` false **and** an error. So look at both. With real types, the compiler would have told you. So: real types where they exist, the dynamic client for the kinds of others and for tools that must handle everything.
 
 ### Watch: be told
 
@@ -510,6 +518,10 @@ An informer fetches the list **once** and then only the changes. Reading from th
 4. **Do nothing slow in the event functions.** They only put the **name** into a queue, as `namespace/name`. (`cache.MetaNamespaceKeyFunc(obj)` makes this text for any kind of object, `cache.SplitMetaNamespaceKey` takes it apart.) The work is done elsewhere. Why only the name? Because until it's done, ten more changes may have come, and only the newest counts.
 
 And a trap when deleting: if the informer missed the deletion (connection gone), it reports it afterwards, in a wrapper: `cache.DeletedFinalStateUnknown`. Whoever writes `obj.(*corev1.Pod)` without `ok` gets a [panic](/programming/go/10-interfaces/), months later. If you only need the name, `cache.DeletionHandlingMetaNamespaceKeyFunc(obj)` can deal with both.
+
+**Why is a slow event function so dangerous, although nothing gets blocked?** Each function has a waiting line of its own **without a limit**. The watch goes on, the other functions too. But in front of the slow one, the events pile up, each with the old and the new object, until the memory is full and the pod gets killed.
+
+**Search by something else than the name.** "All pods on node 7" would mean going through the whole cache. An index does it at once. Before the start: `inf.AddIndexers(cache.Indexers{"byNode": func(obj any) ([]string, error) { return []string{obj.(*corev1.Pod).Spec.NodeName}, nil }})`. Afterwards: `inf.GetIndexer().ByIndex("byNode", "node-7")`.
 
 ## Worked example: Tom's evening off
 
@@ -719,6 +731,125 @@ The false one doesn't check everything (for example no rights and no complete va
 
 For more, there is `envtest`: a real API server with etcd, without nodes. You'll meet it in the [next lesson](/programming/go/48-controllers/).
 
+### Six small things that everybody has to look up
+
+This program needs no cluster either. The false client is enough:
+
+```bash
+cd ~/code/listen && mkdir -p bits
+cat > bits/main.go <<'END'
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+
+	corev1 "k8s.io/api/core/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/labels"
+	"k8s.io/apimachinery/pkg/runtime"
+	"k8s.io/client-go/kubernetes"
+	"k8s.io/client-go/kubernetes/fake"
+	ktest "k8s.io/client-go/testing"
+	"k8s.io/client-go/tools/cache"
+)
+
+// ready: "Running" isn't enough. The pod must say so itself.
+func ready(p *corev1.Pod) bool {
+	if p.DeletionTimestamp != nil {
+		return false
+	}
+	for _, c := range p.Status.Conditions {
+		if c.Type == corev1.PodReady {
+			return c.Status == corev1.ConditionTrue
+		}
+	}
+	return false
+}
+
+// logs copies what a container has written.
+func logs(ctx context.Context, client kubernetes.Interface, ns, pod string, w io.Writer) error {
+	lines := int64(100)
+	r, err := client.CoreV1().Pods(ns).GetLogs(pod, &corev1.PodLogOptions{Follow: true, TailLines: &lines}).Stream(ctx)
+	if err != nil {
+		return err
+	}
+	defer r.Close()
+	_, err = io.Copy(w, r)
+	return err
+}
+
+func main() {
+	ctx := context.Background()
+	client := fake.NewClientset(
+		&corev1.Secret{ObjectMeta: metav1.ObjectMeta{Name: "db", Namespace: "shop"},
+			Data: map[string][]byte{"password": []byte("beans")}},
+		&corev1.Pod{ObjectMeta: metav1.ObjectMeta{Name: "web", Namespace: "shop"},
+			Status: corev1.PodStatus{Phase: corev1.PodRunning}},
+	)
+
+	// 1. A secret is already decoded.
+	s, _ := client.CoreV1().Secrets("shop").Get(ctx, "db", metav1.GetOptions{})
+	fmt.Println("1.", string(s.Data["password"]))
+
+	// 2. Running, but not ready.
+	p, _ := client.CoreV1().Pods("shop").Get(ctx, "web", metav1.GetOptions{})
+	fmt.Println("2.", p.Status.Phase, ready(p))
+
+	// 3. The key of a queue.
+	for _, key := range []string{"shop/web", "node-7", "a/b/c"} {
+		ns, name, err := cache.SplitMetaNamespaceKey(key)
+		fmt.Printf("3. %q %q %v\n", ns, name, err)
+	}
+
+	// 4. An empty selector fits everything.
+	fmt.Println("4.", labels.SelectorFromSet(nil).Matches(labels.Set{"app": "bank"}))
+
+	// 5. Make a call fail on purpose.
+	client.PrependReactor("delete", "pods", func(a ktest.Action) (handled bool, obj runtime.Object, err error) {
+		if a.GetNamespace() != "shop" {
+			return false, nil, nil // not my business, ask the next one
+		}
+		return true, nil, errors.New("the server is on fire")
+	})
+	fmt.Println("5.", client.CoreV1().Pods("shop").Delete(ctx, "web", metav1.DeleteOptions{}))
+
+	// 6. What was called?
+	for _, a := range client.Actions() {
+		fmt.Println("6.", a.GetVerb(), a.GetResource().Resource)
+	}
+
+	fmt.Println("logs:", logs(ctx, client, "shop", "web", io.Discard))
+}
+END
+go run ./bits
+```
+
+```text
+1. beans
+2. Running false
+3. "shop" "web" <nil>
+3. "" "node-7" <nil>
+3. "" "" unexpected key format: "a/b/c"
+4. true
+5. the server is on fire
+6. get secrets
+6. get pods
+6. delete pods
+logs: <nil>
+```
+
+1. **`Data` holds the real bytes.** Base64 exists only in the YAML and JSON form. Whoever decodes a second time gets `illegal base64 data`.
+2. **`Running` only means that the process runs.** Whether guests are let in is said by the condition `Ready`.
+3. **The key without a `/`** belongs to something without a namespace, such as a node.
+4. See above: check `Empty()` before you delete.
+5. **A reactor** returns three things. `true` means "I've answered this, stop here", with the object and the error. `false` passes the question on to the next one, in the end to the normal store in memory.
+6. **`Actions`** also contains the calls that failed, and the reading ones. So a test for "nothing was written" goes through the list and complains about every verb other than `get`, `list` and `watch`.
+
+**Logs** are a stream: with `Follow`, it goes on until the container ends or you cancel `ctx`. A cancelled context is then a normal end, not a mistake.
+
 ## Demo lab: only the rights it needs
 
 Time: 20 minutes. In the cluster, a program runs under a **ServiceAccount**, and this may do nothing at first. You give it exactly what it needs.
@@ -777,7 +908,7 @@ Time: 20 minutes. In the cluster, a program runs under a **ServiceAccount**, and
 
    A `Role` counts in one namespace. `./listen` without `-n` looks at all of them, and for that you need the same with **ClusterRole** and **ClusterRoleBinding**. (If an error says "at the cluster scope", this is what's missing.)
 
-3. An informer needs `list` and `watch`, and one usually gives it `get` as well. If `watch` is missing, it works at first, and then it asks again and again, and you wonder about the load. Take `watch` out and look at the first line again.
+3. An informer needs `list` and `watch`, and one usually gives it `get` as well. If `watch` is missing, it works at first, and then it asks again and again, and you wonder about the load. Take `watch` out, apply again, and look at the first line. Then put it back and apply once more: the program needs it in the next step.
 
 4. Now into the cluster. [`ko`](/programming/go/46-releasing/#ko-images-without-a-dockerfile) builds the image, and with `KO_DOCKER_REPO=kind.local`, it puts it straight into your kind cluster (the one from the beginning, called `cafe`):
 
@@ -801,10 +932,13 @@ Time: 20 minutes. In the cluster, a program runs under a **ServiceAccount**, and
    END
    export KO_DOCKER_REPO=kind.local KIND_CLUSTER_NAME=cafe
    ko apply -f deploy.yaml
+   kubectl -n harbour rollout status deployment/listen --timeout 60s
    kubectl -n harbour logs deployment/listen
    ```
 
    The important line is `serviceAccountName: listen`. Without it, the pod runs under the account `default`, which may do nothing.
+
+(Why `rollout status` first? `ko apply` returns as soon as the objects are stored. The pod is only being made then, and `logs` would answer `ContainerCreating`.)
 
    How does the program find the server? Kubernetes puts the address into each pod as a variable, `KUBERNETES_SERVICE_HOST`, and a token and a certificate into the folder `/var/run/secrets/kubernetes.io/serviceaccount`. `rest.InClusterConfig()` reads these. The token is valid for a short time only, and Kubernetes renews the file. client-go reads it again by itself, so never copy the token out of it.
 
@@ -817,6 +951,17 @@ Time: 20 minutes. In the cluster, a program runs under a **ServiceAccount**, and
    ```text title="Example run"
    namespace "harbour" deleted
    ```
+
+**Four rights that are more than they seem.** Whoever checks a role should look for these first:
+
+| Right | What it really means |
+| --- | --- |
+| `create` on `pods` | start a pod with **any** ServiceAccount of the namespace, so have its rights too, and mount each secret |
+| `create` on `pods/exec` | a shell in every container |
+| `escalate` on roles | write a role with more rights than one has oneself |
+| `bind` on roles | give somebody (yourself) any role, up to `cluster-admin` |
+
+And `*` for the resources of the core group contains all of the above, with the secrets. So never in a program of yours.
 
 ## Exercises
 
@@ -952,7 +1097,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **`UserAgent`** with a name and version. Whoever looks for the loud one in the API server's log finds you, and can write to you.
-- **Watch out for memory:** an informer for 20,000 pods needs some hundred MB. Transform (`SetTransform`) throws away what you don't need, `managedFields` above all. A program that runs on each node only needs the pods of its own node: `informers.WithTweakListOptions` with `FieldSelector: "spec.nodeName=" + node`.
+- **Watch out for memory:** an informer for 20,000 pods needs some hundred MB. Transform (`SetTransform`) throws away what you don't need, `managedFields` above all. If you only need names, labels or owners, there is the package `metadatainformer`: the server then sends nothing else, neither `spec` nor `status`. A program that runs on each node only needs the pods of its own node: `informers.WithTweakListOptions` with `FieldSelector: "spec.nodeName=" + node`.
 - **Limits of the client:** client-go brakes itself (`QPS`, `Burst` in the config). "Waited for 1.2s due to client-side throttling" in the log means just that.
 
 ## The same idea in other languages

@@ -370,6 +370,8 @@ func main() {
 after Clone, under 2 MB: true
 ```
 
+(`ReadMemStats` is fine for experiments. But it stops **all** goroutines for a moment. So never call it for each request. In a service, take the package [`runtime/metrics`](/programming/go/35-scheduler/), which stops nobody.)
+
 200 bytes held 180 MB hostage. The same with strings: a short piece of a long text holds the whole one (`strings.Clone`). Whenever you **keep** a small part of something large for long, copy it.
 
 Three more classics of "too much memory":
@@ -381,6 +383,8 @@ Three more classics of "too much memory":
 ### The order of the fields
 
 A processor likes to read an 8-byte number from an address that can be divided by 8. So the compiler puts empty bytes in between (**padding**):
+
+The exact rule has two parts. **Each field** begins at an address that can be divided by its own size: `int16` by 2, `int32` by 4, `int64`, pointers and strings by 8, a `bool` anywhere. And the **whole struct** is rounded up to its largest field, so that the next one in a list lies right too. So `struct{ a bool; b int16 }` has 4 bytes, and `struct{ a bool; b int64 }` has 16.
 
 How large are the basic things? A pointer, a map, a channel and a function: 8 bytes each, a single address. A string: 16 (address and length). An interface: 16 (type and address). A slice: 24 (address, length, capacity).
 
@@ -752,7 +756,7 @@ Time: 20 minutes. "Go says 5 MB, the container says 400." Who is right?
 2. It makes one of double the size, copies and corrects the pointers.
 3. It points to the array behind it. The garbage collector only knows whole arrays.
 4. `x does not escape`: `f` only reads. So `n` may stay on the stack of the caller.
-5. `b := make([]byte, 0, len(s)*4)`, in the loop `strconv.AppendInt(b, int64(v), 10)` and `','`, at the end `string(b)`. These are two, strictly speaking (`b` if it is large, and the string). With one: `var sb strings.Builder`, `sb.Grow(len(s)*21)`, `var tmp [20]byte`, in the loop `sb.Write(strconv.AppendInt(tmp[:0], int64(v), 10))` and `sb.WriteByte(',')`, at the end `sb.String()`.
+5. `b := make([]byte, 0, len(s)*4)`, in the loop `strconv.AppendInt(b, int64(v), 10)` and `','`, at the end `string(b)`. These are two, strictly speaking (`b` if it is large, and the string). With one: `var sb strings.Builder`, `sb.Grow(len(s)*21)`, `var tmp [20]byte`, in the loop `sb.Write(strconv.AppendInt(tmp[:0], int64(v), 10))`, at the end `sb.String()`. (In both, the comma comes **before** each number except the first: `if i > 0 { sb.WriteByte(',') }`. Otherwise you have one too many at the end.)
 6. `time.Time` has 24 bytes, `string` 16. Before: 8+16+8+24+8 = 64. After, large ones first: 24+16+4+1+1+2 = 48. 16 bytes saved.
 7. The short message is a part of the long answer and holds it. `strings.Clone(message)`.
 8. Rather not. Caches fill up, pools reach their size. A leak doesn't stop. Compare two heap profiles with some hours in between.

@@ -290,9 +290,9 @@ true <nil>
 
 `countLines` works with a text, a file, the first 100 bytes of a file, and a packed stream. It was written once. For the packed stream, `parcel` is a `bytes.Buffer`: what you write into it, you can read out again.
 
-`io.Pipe` in this program connects two goroutines: what one writes to `pw`, the other reads from `pr`. Two rules for real use. If the writing side fails, call `pw.CloseWithError(err)`. A simple `Close` would look like a normal end, and half a file like a whole one. And if the reading side stops early, call `pr.Close()`, or the writer waits for ever.
+If the reading should begin while the writing still goes on, there is `io.Pipe`. `pr, pw := io.Pipe()` connects two goroutines ([lesson 20](/programming/go/20-goroutines/)): what one writes to `pw`, the other reads from `pr`. Two rules for real use. If the writing side fails, call `pw.CloseWithError(err)`. A simple `Close` would look like a normal end, and half a file like a whole one. And if the reading side stops early, call `pr.Close()`, or the writer waits for ever.
 
-(You will also meet `fmt.Scan(&a, &b)` in small examples. It reads **words** from the keyboard into the variables, not lines. For everything serious, take the scanner.)
+(You will also meet `fmt.Scan(&a, &b)` in small examples. It reads **words** from the keyboard into the variables, not lines. It returns two values, how many it could read and an error: `if _, err := fmt.Scan(&a, &b); err != nil { ... }`. If `a` is an `int` and somebody types "three", you get an error, and `a` stays 0. `fmt.Scanln` stops at the end of the line and complains if there are too many words. What was not read stays in the input and surprises the next call. For everything serious, take the scanner.)
 
 `bufio.Scanner` is the usual way to read line by line. You will write it often, always in this form:
 
@@ -458,9 +458,57 @@ main.main()
 exit status 2
 ```
 
-`w.(*os.File)` means: "I think there is an `*os.File` in it. Give it to me." With two results, `ok` tells you if you were right. With only one result, a wrong guess is a **panic**. So always take the form with `ok`, unless a wrong type would be a bug in your own program.
+`w.(*os.File)` means: "I think there is an `*os.File` in it. Give it to me." With two results, `ok` tells you if you were right. If not, the first one is the zero value (`nil`, 0, `""`), and the program goes on. With only one result, a wrong guess is a **panic**. So always take the form with `ok`, unless a wrong type would be a bug in your own program.
 
 You can also ask for another **interface**: `if s, ok := w.(io.StringWriter); ok`. This means: "can you do this too?" That is how `fmt` asks for your `String` method. And `io.Copy` asks whether one side can do the copying itself (`io.ReaderFrom`). A network connection can: then the kernel sends the file, and it never passes through your program. If you wrap the connection in a type of your own, this ability gets lost.
+
+The opposite trap: **an ability that you didn't want.** You embed a `*strings.Reader` in your own type and write a `Read` that counts the bytes. But the embedded one also has `WriteTo`, and `io.Copy` prefers that. It goes past your `Read`, and the counter stays 0:
+
+```go title="goesaround/main.go"
+package main
+
+import (
+	"fmt"
+	"io"
+	"strings"
+)
+
+type counting struct {
+	*strings.Reader // lifts up ALL methods, WriteTo too
+	n               int
+}
+
+func (c *counting) Read(p []byte) (int, error) {
+	n, err := c.Reader.Read(p)
+	c.n += n
+	return n, err
+}
+
+type better struct {
+	r io.Reader // a field with a name: nothing is lifted up
+	n int
+}
+
+func (b *better) Read(p []byte) (int, error) {
+	n, err := b.r.Read(p)
+	b.n += n
+	return n, err
+}
+
+func main() {
+	c := &counting{Reader: strings.NewReader("two lattes")}
+	io.Copy(io.Discard, c)
+	b := &better{r: strings.NewReader("two lattes")}
+	io.Copy(io.Discard, b)
+	fmt.Println(c.n, b.n)
+}
+```
+
+```text
+0 10
+```
+
+So embed only if you really want everything of the other type.
 
 ### Several possibilities: type switch
 
@@ -510,13 +558,34 @@ nothing
 
 `v.(type)` works only in a `switch`. In each case, `x` has the type of this case. With several types in one case, it keeps the type of the interface.
 
-`fmt.Stringer` is the interface with `String() string`.
+`fmt.Stringer` is the interface with `String() string`. And **`error` is an interface too**. Its one method is `Error() string`, so every type with this method is an error. ([Lesson 11](/programming/go/11-errors/) says more.)
 
 ### `any`: the socket for everything
 
 `any` is an interface **without** methods. So every type fits. It is another name for `interface{}`, which you see in older code.
 
 `Println(a ...any)` uses it, because it really takes everything. But the price is high: the compiler cannot help you any more. From an `any`, you must unpack the value with an assertion, and a mistake shows up only while running. Use it only if the type really cannot be known. For "the same function for several types", there are [generics](/programming/go/12-generics/).
+
+**A `[]string` is not a `[]any`.** Each single text fits into an `any`, but the whole list doesn't: in memory, a list of `any` looks different, two addresses for each value. Go never converts a whole list secretly. You copy it:
+
+```go title="anylist/main.go"
+package main
+
+import "fmt"
+
+func main() {
+	names := []string{"Tom", "Lena"}
+	args := make([]any, len(names))
+	for i, n := range names {
+		args[i] = n
+	}
+	fmt.Printf("%s and %s\n", args...) // names... would not compile here
+}
+```
+
+```text
+Tom and Lena
+```
 
 ### Pointer receivers and interfaces
 
@@ -620,6 +689,8 @@ Think of an envelope. `nil` means "no envelope". But here, you get an envelope w
 
 **The rule:** in a function that returns an interface (above all `error`), write `return nil` literally. Never return a variable with a concrete pointer type.
 
+(`(*StockError)(nil)` in the program is a `nil` with the type `*StockError`, a conversion like `float64(3)`.)
+
 ### Comparing, and a small price
 
 Two interface values are equal if type **and** value are equal. If the value inside cannot be compared (a slice), `==` causes a panic while running.
@@ -634,7 +705,7 @@ A call through an interface costs about a nanosecond or two more than a direct c
 
 The rule of the Go team: *don't design with interfaces, discover them.*
 
-**A closed circle.** Sometimes you want that nobody else can fulfil your interface, for example with exactly three kinds of payment that a `switch` handles. Then give it a method with a small letter, such as `isPayment()`. Only types of your own package can have it.
+**A closed circle.** Sometimes you want that nobody else can fulfil your interface, for example with exactly three kinds of payment that a `switch` handles. Then give it a method with a small letter, such as `isPayment()`. A type in another package can't write such a method. (It's a strong hint, not a lock: if somebody embeds your interface or one of your types, the method is lifted up with it. So keep a `default` in the `switch`.)
 
 ### Does my type fit? Check it on purpose
 

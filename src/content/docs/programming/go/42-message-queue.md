@@ -1046,6 +1046,13 @@ In real life, `receive` runs in another program, with a queue in between. Nothin
 
 A money transfer between two banks works in the same way: "taken here", "on the way", "arrived there". Each step is a small transaction, each can be repeated. If a later step fails for good, an opposite booking makes up for the earlier one. That's a **saga**.
 
+You may ask: isn't there a transaction across several databases? There is, it's called **two-phase commit**, and it shows why people prefer sagas:
+
+1. The coordinator asks everybody: "Can you?" Each one does the work, stores it, **keeps the rows locked** and promises: "I can, whatever happens."
+2. If all have said yes, it writes down the decision and tells everybody: "Do it."
+
+Now pull the plug of the coordinator between 1 and 2. The others have promised. They may not commit, because perhaps somebody said no. They may not go back, because perhaps the decision was yes. So they wait, with locked rows, until the coordinator is alive again. With [Raft](/programming/go/44-consensus/), a majority is enough. Here, **everybody** must be there.
+
 ## In depth: queue or log?
 
 Kafka looks like a queue, but is something else: a **log** that nobody crosses anything out of. Each reader has a bookmark (**offset**).
@@ -1073,6 +1080,18 @@ seg 3 | | blue | 3
 | Order | hardly, because of retries | fixed **within a partition** |
 | One message fails | it alone is tried again | it holds up its whole partition |
 | More workers | simply start more | at most as many as partitions |
+
+**How is old data thrown away?** Each partition consists of many files, one after the other. If the newest message in a file is older than the limit (say 7 days), the **whole file** is deleted. Nobody asks whether all groups have read it. So a group that has been standing still for eight days loses messages without an error. Therefore: an alarm for each group on how far it is behind (**lag**).
+
+**When is a message really safe?** Kafka keeps copies on several brokers, and the sender chooses what "OK" means:
+
+| Setting | OK comes when | Lost if |
+| --- | --- | --- |
+| `acks=0` | at once, nobody has confirmed anything | anything goes wrong |
+| `acks=1` | the leader has it | the leader dies before the others have copied it |
+| `acks=all` | all copies that are **in sync** have it | see below |
+
+The trap is "in sync": if two of three brokers are slow, the leader alone is "all". So with three copies, always add `min.insync.replicas=2`. Then the broker refuses to accept anything if fewer than two are in sync. You get an error in place of a lie. (And `unclean.leader.election.enable=false`, the default, so that no broker with gaps becomes the leader.)
 
 The border is moving: since version 4.2 (2026), Kafka also has **share groups**. There, several workers share a partition, and each message is confirmed on its own, without a fixed order. NATS JetStream keeps a log too, but has no partitions: any number of workers share one reader.
 
@@ -1229,7 +1248,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Alarm at the age of the oldest message**, for each queue, with a limit that fits to the promise to the guests.
-- **Trace across the queue:** put the trace context into the message (`traceparent`). Otherwise your [traces](/programming/go/33-metrics-and-traces/) end there.
+- **Trace across the queue:** put the trace context into the message (`traceparent`). Otherwise your [traces](/programming/go/33-metrics-and-traces/) end there. In Go: `otel.GetTextMapPropagator().Inject(ctx, propagation.MapCarrier(headers))` when sending, and in the worker `ctx = otel.GetTextMapPropagator().Extract(ctx, propagation.MapCarrier(headers))` before `tracer.Start`. If a worker processes 100 messages at once, the new span can't have 100 parents. Then it begins a new trace and only **links** to the others (`trace.WithLinks`).
 - **Versions:** messages written by the old version are still in there when the new one starts. Only add fields, never rename.
 - **Scaling:** KEDA in Kubernetes starts workers according to the length of the queue, down to zero.
 

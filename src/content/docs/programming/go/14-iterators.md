@@ -41,7 +41,7 @@ func cakes(yield func(string) bool) {
 		return
 	}
 	fmt.Println("  (kitchen cuts the third piece)")
-	yield("carrot cake")
+	yield("carrot cake") // the last one: nothing follows, so no check is needed
 }
 
 func main() {
@@ -68,7 +68,8 @@ The third piece was never cut. Here is what happened:
 1. `range cakes` calls the function `cakes`.
 2. `yield` is a function which **Go** makes for you. It is the body of your loop. Each `yield("...")` runs the body once.
 3. `yield` returns `true` for "please go on" and `false` for "enough" (after `break` or `return`).
-4. On `false`, the iterator **must** stop. That's why there is the `if !yield(...) { return }`.
+4. On `false`, the iterator **must** stop. (After the last `yield`, it ends anyway.) That's why there is the `if !yield(...) { return }`.
+5. Although the body is now a function, `return` in it still leaves **your** function. And a `defer` in it runs when your function ends, not after each round.
 
 ```scene
 title Loop and iterator take turns
