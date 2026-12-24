@@ -395,7 +395,7 @@ Would remove tmp/
 | `-f` | Really delete ("force") |
 | `-d` | Also whole directories that are not tracked |
 | `-x` | Also ignored files: your build, but also `settings.env` |
-| `-X` | Only ignored files: your build, but **also `settings.env`** and every other ignored secret. Look with `-nX` first, or name the directory: `git clean -fdX build/` |
+| `-X` | Only ignored files: your build, but **also `settings.env`** and every other ignored secret. Look with `git clean -ndX` first, and do not forget the `d`: without it, the preview is silent about directories, and the real command still deletes them. Or name the directory: `git clean -fdX build/` |
 | `-i` | Ask for each one |
 
 ```bash

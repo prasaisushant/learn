@@ -292,7 +292,7 @@ flowchart RL
 
 `main` and `lena` both contain A **and** B, and neither of the two is older than the other. So which one is the common beginning? Git makes one out of both. The strategy `ort` first merges these ancestors with each other, and takes the result as the basis. For this reason, there is an "r" in its name: *recursive*. (`ort` stands for "Ostensibly Recursive's Twin". The old one was called `recursive`.)
 
-If the two ancestors do not fit together themselves, you see markers **inside** the middle part, with the names `Temporary merge branch 1` and `2`. This looks terrible, but nothing is broken. Decide only from ours and theirs, and delete all markers, also the inner ones.
+If the two ancestors do not fit together themselves, and you have turned on `zdiff3` ([Conflicts](/programming/git/09-conflicts/)), you see markers **inside** the middle part, with the names `Temporary merge branch 1` and `2`. This looks terrible, but nothing is broken. Decide only from ours and theirs, and delete all markers, also the inner ones.
 
 | Strategy or option | Meaning |
 | --- | --- |

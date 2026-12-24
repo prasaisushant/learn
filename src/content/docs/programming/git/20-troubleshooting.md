@@ -116,7 +116,7 @@ Git can be **in the middle** of six things. `git status` names them in the first
 | `in the middle of an am session` | `git am --continue`, `--skip` | `git am --abort` | [Patches](/programming/git/15-pull-requests/#without-any-website-patches) |
 | `currently bisecting` | `git bisect good` or `bad` | `git bisect reset` | [Finding the cause](/programming/git/19-investigation/) |
 
-`--abort` brings you back to where you were before. (Only `bisect` has another word for it, `reset`.) **Careful:** what you have already solved by hand in the conflicts is lost with it. So look at `git diff` first, and copy what you want to keep. If you do not remember what you were doing on Friday, and nothing there is worth keeping, `--abort` is the right choice.
+`--abort` brings you back to where you were before. (Only `bisect` has another word for it, `reset`.) **Careful:** what you have already solved by hand in the conflicts is lost with it. So look at `git diff HEAD` first (it also shows what you have already added), and copy what you want to keep. If you do not remember what you were doing on Friday, and nothing there is worth keeping, `--abort` is the right choice.
 
 :::caution[Do not end a merge with `git reset`]
 A plain `git reset` in the middle of a merge looks harmless: the files stay. But it also deletes the note that a merge is running. Your next commit then has only **one** parent. The content is there, but for Git, the branch was never merged, and the same conflicts come back next time. (`git merge --quit` does the same on purpose.) So end it with `git commit` or `git merge --abort`.

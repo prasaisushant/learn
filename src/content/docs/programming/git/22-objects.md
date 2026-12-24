@@ -9,7 +9,7 @@ sidebar:
 *Tested with Git 2.53.0 on Ubuntu 26.04. Time: about 80 minutes with the lab.*
 
 ```story
-"Who gives out these numbers?" You ask Asha. She takes a paper napkin, writes `Coffee 3.70` on it, and pushes it over the table to Lena. A second one, with exactly the same words, she gives to you.
+"So the content makes the number. But how, and the content of **what**?" You ask Asha. She takes a paper napkin, writes `Coffee 3.70` on it, and pushes it over the table to Lena. A second one, with exactly the same words, she gives to you.
 "Both of you, calculate."
 You do not know each other's result. You are not connected to anything. Four seconds later, you both read out loud: `6b6e8826...`. Forty characters, all the same. Lena looks at the napkin as if it had spoken.
 ```

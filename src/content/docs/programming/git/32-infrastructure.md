@@ -207,7 +207,7 @@ The second run does nothing. This is important: the same call must be allowed as
 - **`fetch` with a `+`, no `pull`.** The agent has no work of its own that could be merged. It wants exactly the state of the server, also after a force push. (In the break-fix scenario, you will see what happens with `pull`.)
 - **`git archive`** takes out one folder of one commit, without `.git`. The clone is bare, so nobody can change files in it by mistake.
 - **An error is loud.** If Git is not reachable, everything stays as it is, but somebody must be told.
-- **A wrong name is an error.** If you write `prodution`, `git archive` finds nothing and fails, and thanks to `pipefail` the whole script ends. Without this, a typing mistake would empty production. The check for an empty folder is a second belt, in case nothing arrives for another reason.
+- **A wrong name is an error.** If you write `prodution`, `git archive` finds nothing and fails, and thanks to `pipefail` the whole script ends. This matters: a script that went on here could delete production because of a typing mistake. The check for an empty folder is a second belt, in case nothing arrives for another reason.
 - **`${target:?}`** ends the script if the variable is empty. A script that deletes must never guess where. (`-mindepth 1` keeps the folder itself.)
 - **`realpath`** turns a relative path into a full one, because `git -C` works in another folder.
 
@@ -608,6 +608,7 @@ cd "$(dirname "$0")"
 git -C agent-clone fetch -q origin main
 git -C agent-clone reset -q --hard origin/main
 want=agent-clone/environments/production
+[ -n "$(ls -A "$want")" ] || { echo "ERROR: nothing in $want"; exit 1; }
 if ! diff -r "$want" cluster > /dev/null; then
   find cluster -mindepth 1 -delete
   cp -r "$want/." cluster/
@@ -624,7 +625,7 @@ in sync with 8aec5c2
 version=1.4.1
 ```
 
-Four repairs: `fetch` and `reset --hard` instead of `pull`. `set -e` instead of silence. "In sync" is now the result of a **comparison**: if the second `diff` finds a difference, it ends with an error, and the last line is never reached. And the message names the **hash**, so everybody can check it. In addition, `main` of a configuration repository should be protected against force pushes: the history of production must never be rewritten.
+Five repairs: `fetch` and `reset --hard` instead of `pull`. `set -e` instead of silence. "In sync" is now the result of a **comparison**: if the second `diff` finds a difference, it ends with an error, and the last line is never reached. The message names the **hash**, so everybody can check it. And before it deletes anything, the script looks whether there is something to put there: without the line with `ls -A`, a renamed folder in Git would empty the cluster. In addition, `main` of a configuration repository should be protected against force pushes: the history of production must never be rewritten.
 
 </details>
 
@@ -700,7 +701,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Preview:** the pipeline writes into the pull request what **would** change: `terraform plan`, `argocd app diff`, `kubectl diff`. So people review the effect and not only the text. With Terraform: `terraform plan -out=FILE`, and later `terraform apply FILE`. Then exactly the plan is carried out that somebody has read. If the state has changed since then, Terraform refuses, and you plan anew.
+- **Preview:** the pipeline writes into the pull request what **would** change: `terraform plan`, `argocd app diff`, `kubectl diff`. So people review the effect and not only the text. With Terraform: `terraform plan -out=FILE`, and later `terraform apply FILE`. Then exactly the plan is carried out that somebody has read, without another question. But this file contains passwords in plain text, like the state: never commit it, and let only the pipeline read it. If the state has changed since then, Terraform refuses, and you plan anew.
 - **Many clusters:** *App of apps* or *ApplicationSet* (Argo CD) and *Kustomization* (Flux) describe which clusters get which folders. Never change all of them at once: let each group point to its own tag of the common part, move the groups one after the other, wait in between, and stop as soon as one of them is ill.
 - **Signed commits:** Argo CD and Flux can demand that only commits with a known signature are delivered. This closes the circle to [Signing](/programming/git/28-signing/).
 - **Bots for updates:** Renovate and Dependabot make pull requests for new images and modules. With good tests, small ones may be merged automatically.

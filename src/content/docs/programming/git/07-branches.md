@@ -371,11 +371,11 @@ Yes, the dots mean something different in the two commands. Nobody can remember 
 How far have two branches gone apart? Two numbers answer it:
 
 ```bash norun
-git rev-list --left-right --count main...matcha
-git log --left-right --oneline main...matcha
+git rev-list --left-right --count main...trial
+git log --left-right --oneline main...trial
 ```
 
-The first command prints, for example, `0	1`: left the commits that only `main` has, right those that only `matcha` has. Is the first number larger than 0? Then your branch is behind. The second command lists them, with `<` for the left name and `>` for the right one.
+The first command prints `2	1`: left the commits that only `main` has, right those that only `trial` has. Is the first number larger than 0? Then your branch is behind. The second command lists them, with `<` for the left name and `>` for the right one.
 
 ### The detached `HEAD`
 

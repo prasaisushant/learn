@@ -278,10 +278,10 @@ This is the way for builds: first clone only pointers, then get only what is nee
 
 And if the large files are already in the history: `git lfs migrate import --include="*.mp4" --everything` rewrites all commits. This has the same price as in [Secrets](/programming/git/21-secrets/): new hashes for everybody.
 
-Look before you rewrite: `git lfs migrate info --everything` changes nothing, and shows how much each kind of file takes. Often one kind is guilty of nearly all of it. Do you only want to change the **present**, without new hashes for everybody? `git lfs migrate import --no-rewrite FILE` makes one new commit in which the file is a pointer (the rule must already be in `.gitattributes`). The past stays large. And the way back: `git lfs untrack "*.psd"`, then `git add --renormalize .` and a commit.
+Look before you rewrite: `git lfs migrate info --everything` changes nothing, and shows how much each kind of file takes. Often one kind is guilty of nearly all of it. Do you only want to change the **present**, without new hashes for everybody? `git lfs migrate import --no-rewrite FILE` makes one new commit in which the file is a pointer. The rule must already be in `.gitattributes`, and your other changes should be committed: it may ask whether it may overwrite your folder. Afterwards, only the pointer lies in the folder, too, and `git lfs checkout` brings the real file back. The past stays large. And the way back: `git lfs untrack "*.psd"`, then `git add --renormalize .` and a commit.
 
 :::note[The pointer is there, the film is not]
-`Smudge error: Error downloading film.mp4 ... remote missing object` means: somebody pushed the pointer, but the film never reached the store. Find a person who still has it (`git lfs ls-files` shows a star there). This person runs `git lfs push --all origin`. If you read about `lfs.allowincompletepush`: it only silences the warning at the push, and the next one gets this error.
+`Smudge error: Error downloading film.mp4 ... remote missing object` means: somebody pushed the pointer, but the film never reached the store. Find a person who still has it (`git lfs ls-files` shows a star there). This person runs `git lfs push --all origin`. If you read about `lfs.allowincompletepush`: it only switches off the check that otherwise stops such a push, and the next person gets this error.
 :::
 
 ### Is it for Git at all?

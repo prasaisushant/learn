@@ -6,6 +6,8 @@ cd "$lab" 2>/dev/null || { echo "No directory $lab. Run setup.sh first."; exit 1
 copy="$(mktemp -d)"
 trap 'rm -rf "$copy"' EXIT
 cp -r server.git "$copy/server.git"
+# By default, a server refuses to delete the branch of its HEAD. Switch this off in the copy, so that only the hook counts.
+git -C "$copy/server.git" config receive.denyDeleteCurrent ignore
 export GIT_AUTHOR_NAME=Check GIT_AUTHOR_EMAIL=check@example.com GIT_COMMITTER_NAME=Check GIT_COMMITTER_EMAIL=check@example.com
 git clone -q "$copy/server.git" "$copy/new" 2> /dev/null
 cd "$copy/new" || exit 1

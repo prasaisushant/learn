@@ -499,7 +499,7 @@ After the questions, go on with the [interview tasks](/programming/git/96-interv
 
 **Short answer.** It packs loose objects and deletes those to which no name and no diary leads, if they are older than two weeks.
 
-**Go deeper.** Diary entries stay 90 days, for unreachable commits 30 days. Git starts it by itself. `git gc --prune=now` drops the two weeks: it deletes at once what no diary leads to, such as a dropped stash or a file that was only added. Commits that are still in the reflog stay. Lesson: [Packs](/programming/git/24-packs-and-transfer/#cleaning-up-git-gc-and-git-maintenance).
+**Go deeper.** Diary entries stay 90 days, for unreachable commits 30 days. Git starts it by itself. `git gc --prune=now` drops the two weeks: it deletes at once what no diary leads to, such as a dropped stash or a file that was added once and is no longer in the index. Commits that are still in the reflog stay. Lesson: [Packs](/programming/git/24-packs-and-transfer/#cleaning-up-git-gc-and-git-maintenance).
 
 **They may ask next.** "A 500 MB file was deleted in the next commit. Will `gc` remove it?" No. The old commit still needs it.
 

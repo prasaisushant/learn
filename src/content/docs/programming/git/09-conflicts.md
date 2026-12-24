@@ -371,7 +371,7 @@ Why such a special option? Because the ordinary commands show less than you expe
 
 | Command | What it shows for a merge commit |
 | --- | --- |
-| `git show MERGE` | Only files that differ from **both** parents. After a merge without conflicts, this is nothing at all |
+| `git show MERGE` | Only places that differ from **both** parents. After a merge without conflicts, this is usually nothing (two changes that lie very close together can still appear) |
 | `git log -p` | Nothing, for any merge |
 | `git diff MERGE^1 MERGE`, or `git show -m MERGE` | Everything that the merge has brought. `-m` shows it once per parent |
 | `git show --remerge-diff MERGE` | Only what a person has decided |

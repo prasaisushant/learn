@@ -318,7 +318,7 @@ Now there is `i/lf` everywhere. `--renormalize` puts all tracked files through t
 
 **The last fitting line wins,** for each attribute separately. So the general rule `* text=auto` stands at the top, and the exceptions below it. A folder can have its own `.gitattributes`, and the closest one wins. And `!text` means "as if no rule had fitted", while `-text` is a clear no.
 
-And `core.autocrlf`? This is the old way, as a setting of each person: `true` means "CRLF in the folder, LF in the archive", and is chosen by the installer on Windows. `input` means "LF in the archive, and change nothing in the folder", for Linux and macOS. If there is a `.gitattributes`, it wins. So you never have to discuss this setting again. (`core.safecrlf true` makes Git refuse a translation that could not be taken back exactly. The default is only the warning that you have seen.)
+And `core.autocrlf`? This is the old way, as a setting of each person: `true` means "CRLF in the folder, LF in the archive", and is chosen by the installer on Windows. `input` means "LF in the archive, and change nothing in the folder", for Linux and macOS. If there is a `.gitattributes`, it wins. So you never have to discuss this setting again. (`core.safecrlf true` makes Git refuse a translation that could not be taken back exactly. The default is only a warning, such as `in the working copy of 'menu.txt', LF will be replaced by CRLF the next time Git touches it`.)
 
 :::caution[One large commit]
 In an old repository, `--renormalize` changes many files at once. Do it in **its own** commit, at a quiet moment, and write its hash into `.git-blame-ignore-revs`. Then `git blame` skips it: [Searching history](/programming/git/19-investigation/).

@@ -79,13 +79,13 @@ exit code: 1
 No commit. `grep` found the line and printed it, the hook ended with 1, and Git stopped. Repair it:
 
 ```bash
-sed -i 's/0.42/4.20/' menu.txt
+sed -i 's/0.42/4.40/' menu.txt
 git add menu.txt
 git commit -m "Sell cappuccino"
 ```
 
 ```text
-[main 3ce46c0] Sell cappuccino
+[main e93caac] Sell cappuccino
  1 file changed, 1 insertion(+)
 ```
 
@@ -160,7 +160,7 @@ post-update.sample	   pre-push.sample	    sendemail-validate.sample
 pre-applypatch.sample	   pre-rebase.sample	    update.sample
 ```
 
-With the ending `.sample`, they do nothing. Without it, and executable, they would work. (The names that are not in the table are for patches by e-mail and for special servers. You can skip them.)
+With the ending `.sample`, they do nothing. Without it, and executable, they would work. (Most names that are not in the table are for patches by e-mail and for special cases. You can skip them. Only one is worth knowing: a merge without a conflict does not start `pre-commit`, but `pre-merge-commit`. The example `pre-merge-commit.sample` simply calls your `pre-commit`.)
 
 A hook can be written in any language: the first line says which one. It runs in the top folder of the repository, on a server in the bare repository. During a commit, Git sets variables such as `GIT_INDEX_FILE`. This becomes important as soon as your hook works with **another** repository. On a server, `GIT_DIR` is `.`, and it stays so after a `cd`. Then the next `git` says `fatal: not a git repository: '.'`, although the folder is right. So first forget all these variables:
 
@@ -192,10 +192,10 @@ git show HEAD:menu.txt
 ```
 
 ```text
-[main c8bcaeb] Sell tea
+[main f09b70d] Sell tea
  1 file changed, 1 insertion(+)
 Coffee 3.70
-Cappuccino 4.20
+Cappuccino 4.40
 Tea 0.31
 ```
 
@@ -288,10 +288,10 @@ git reset -q --hard HEAD~1
 ```
 
 ```text
-[main 98c7b9f] wip
+[main de4c72a] wip
 ```
 
-`--no-verify` skips `pre-commit` and `commit-msg`. At `git push`, it skips `pre-push`. Be careful with the short form `-n`: it means `--no-verify` only for `git commit`. For `git push`, `-n` is a dry run: it looks like a success, but **nothing is sent**. This is not a hole, but intended: at three in the morning, a rescue must be possible, also if the spell checker does not like it. What must **never** happen has to be checked on the server.
+`--no-verify` skips `pre-commit` and `commit-msg`. At `git push`, it skips `pre-push`. That checks can be skipped is not a hole, but intended: at three in the morning, a rescue must be possible, also if the spell checker does not like it. What must **never** happen has to be checked on the server. (Be careful with the short form `-n`: it means `--no-verify` only for `git commit`. For `git push`, `-n` is a dry run: it looks like a success, but **nothing is sent**.)
 
 ### Share hooks with a team
 
@@ -331,10 +331,10 @@ Since Git 2.54, a hook can also be a setting, for all your repositories at once,
 ```ini
 [hook "secrets"]
   event = pre-commit
-  command = gitleaks git --pre-commit --staged --redact
+  command = gitleaks protect --staged --redact
 ```
 
-`git hook list pre-commit` then shows which ones would run, and `git config hook.secrets.enabled false` turns one off. This was not tested here, because Ubuntu 26.04 has Git 2.53.
+`git hook list pre-commit` then shows which ones would run, and `git config hook.secrets.enabled false` turns one off. (From gitleaks 8.19 on, its command is `gitleaks git --pre-commit --staged --redact`.) This was not tested here, because Ubuntu 26.04 has Git 2.53.
 :::
 
 ### Hooks on the server
@@ -366,7 +366,7 @@ Enumerating objects: 6, done.
 Counting objects: 100% (6/6), done.
 Delta compression using up to 4 threads
 Compressing objects: 100% (5/5), done.
-Writing objects: 100% (5/5), 822 bytes | 822.00 KiB/s, done.
+Writing objects: 100% (5/5), 821 bytes | 821.00 KiB/s, done.
 Total 5 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
 remote: No force push to main, please. Use git revert.
 remote: error: hook declined to update refs/heads/main
@@ -413,7 +413,7 @@ Enumerating objects: 4, done.
 Counting objects: 100% (4/4), done.
 Delta compression using up to 4 threads
 Compressing objects: 100% (3/3), done.
-Writing objects: 100% (3/3), 8.86 KiB | 238.00 KiB/s, done.
+Writing objects: 100% (3/3), 8.86 KiB | 221.00 KiB/s, done.
 Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
 remote: video.mp4 has 9 MB. At most 5 MB are allowed.
 remote: Large files: use Git LFS.
@@ -465,9 +465,9 @@ Delta compression using up to 4 threads
 Compressing objects: 100% (2/2), done.
 Writing objects: 100% (3/3), 315 bytes | 315.00 KiB/s, done.
 Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
-remote: The website is now at 46b4e29.
+remote: The website is now at 83bd7d8.
 To /home/you/menu.git
-   fe5f6e0..46b4e29  main -> main
+   fee04a0..83bd7d8  main -> main
 Cocoa 3.90
 ```
 
@@ -692,9 +692,9 @@ git log --oneline
 ```text
 Juice 0
 pre-commit: this price is 0
-825d986 (HEAD -> main) Correct the price of tea, repair the hook
-e8b0ba4 Sell tea
-0dfc405 Add the menu and a hook
+60f6c2b (HEAD -> main) Correct the price of tea, repair the hook
+9dc7b9c Sell tea
+a31d45a Add the menu and a hook
 ```
 
 Test every hook with something that it **must** refuse. A guard who never says no may be asleep.

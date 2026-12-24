@@ -292,7 +292,7 @@ A  shop.txt
 `--no-commit` stops before the last step. You can look, test, and then either commit or run `git merge --abort`, which brings back the state before the merge.
 
 :::caution[Commit first]
-Start a merge only with a clean `git status`. If you have changes that are not committed, `--abort` cannot always bring them back. Git itself is a little more patient: it merges anyway if your changes are in **other** files. If they are in the way, it stops with `Your local changes to the following files would be overwritten by merge`, and does nothing.
+Start a merge only with a clean `git status`. If you have changes that are not committed, `--abort` cannot always bring them back. Git itself is a little more patient: it merges anyway if your changes are in **other** files and not added yet. If they are staged or in the way, it stops with `Your local changes to the following files would be overwritten by merge`, and does nothing.
 :::
 
 ### "No conflict" does not mean "correct"
@@ -315,7 +315,7 @@ git log --oneline -1
 7246071 (HEAD -> main) Merge branch 'lunch'
 ```
 
-Before each merge and each reset, Git writes the present place under the name `ORIG_HEAD`. So this is the state of `main` directly before the merge. (`git reset --merge ORIG_HEAD` goes back, too, but keeps your uncommitted changes in files that the merge did not touch.) Do it at once, because the next reset or merge overwrites the name.
+Before each merge and each reset, Git writes the present place under the name `ORIG_HEAD`. So this is the state of `main` directly before the merge. (`git reset --merge ORIG_HEAD` goes back, too, but keeps your changes in files that the merge did not touch, as long as they are **not staged**. Staged changes are thrown away.) Do it at once, because the next reset or merge overwrites the name.
 
 Often you read `git reset --hard HEAD~1` for this. It is right only if there **is** a merge commit: then, `HEAD~1` is its first parent. After a fast-forward with two commits, it would take back only the second one.
 

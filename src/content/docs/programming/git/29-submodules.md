@@ -154,7 +154,7 @@ What if you forget `submodule`, and simply clone a repository **into** yours, fo
 warning: adding embedded git repository: inner
 ```
 
-Take this seriously. Git has stored only the gitlink, but no address. All others get an empty folder that nobody can fill. Take it out with `git rm --cached inner`. Then decide: a real submodule (`git submodule add ADDRESS inner`), or normal files (delete `inner/.git`, then `git add inner`).
+Take this seriously. Git has stored only the gitlink, but no address. All others get an empty folder that nobody can fill. Take it out with `git rm --cached -f inner`. (The folder on the disk stays. Without `-f`, Git refuses as long as the entry is not committed.) Then decide: a real submodule (`git submodule add ADDRESS inner`), or normal files (delete `inner/.git`, then `git add inner`).
 
 ### Clone one
 
@@ -367,7 +367,7 @@ And a fourth way: **one** repository for everything, a *monorepo*. If the 14 web
 
 ## Demo lab
 
-The files are in [`labs/programming/git/29-submodules`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/29-submodules). If you have followed the page, the submodule is already on the server with two versions. Otherwise: `setup.sh`, then the sections "Add one" and "Get a new version".
+The files are in [`labs/programming/git/29-submodules`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/29-submodules). If you have followed the page, the submodule is already on the server with two versions. Otherwise: `setup.sh`, then the sections "Add one", "Clone one" and "Get a new version".
 
 1. `website.git` contains the submodule `styles`, first with `v1.0.0`, then in a second commit with `v1.1.0`. All is pushed.
 2. Now you make a new version of the styles **yourself**, from your folder `website`. Go into the submodule, onto the branch `main`, add a line to `cup.css`, commit, set the tag `v1.2.0`, and push the branch and the tag. Then note the new version in the website, and push this, too. Think about the order.

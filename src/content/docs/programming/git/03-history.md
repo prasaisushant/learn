@@ -535,7 +535,7 @@ git lg -3
 
 ## Worked example
 
-**Problem:** the script `check.sh` prints nothing, although today the tea is missing on the menu. Mira thinks that the script once also checked the tea. Is that true? First, look at the script:
+**Problem:** the script `check.sh` says nothing about the tea. Mira thinks that the script once also checked it. Is that true? First, look at the script:
 
 ```bash
 cat check.sh

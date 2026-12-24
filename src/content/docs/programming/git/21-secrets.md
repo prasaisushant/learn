@@ -207,7 +207,7 @@ Fingerprint: 3e7b15b65599c9dbfebb9eb1ec2823b03a71ea9b:notes.txt:github-pat:1
 10:42AM WRN leaks found: 1
 ```
 
-Found, with rule, file, line and commit. `Entropy` measures how random a text looks: the higher, the more it looks like a key and not like a word. `Fingerprint` is the name of this finding. If you have made a secret invalid and leave it in the history, write its fingerprint into the file `.gitleaksignore`, and it is not reported again. Do the same with a false alarm: allow exactly this **one** finding, write the reason beside it, and let somebody review it. Do not turn off the scanner or a whole folder. `--redact` hides the secret in the output, so that it does not also end up in the log of the pipeline. `-v` shows the details. In newer versions, the command is called `gitleaks git`.
+Found, with rule, file, line and commit. `Entropy` measures how random a text looks: the higher, the more it looks like a key and not like a word. `Fingerprint` is the name of this finding. If you have made a secret invalid and leave it in the history, write its fingerprint into the file `.gitleaksignore`, and it is not reported again. Do the same with a false alarm: allow exactly this **one** finding, write the reason on a line of its own above it, beginning with `#`, and let somebody review it. Do not turn off the scanner or a whole folder. `--redact` hides the secret in the output, so that it does not also end up in the log of the pipeline. `-v` shows the details. In newer versions, the command is called `gitleaks git`.
 
 It is not pushed yet, so the simple way is enough:
 
@@ -279,7 +279,7 @@ The report is long. These lines matter:
 | Line | Meaning |
 | --- | --- |
 | `You rewrote 5 (of 6) commits` | The first commit is older than the secret, so it stays as it was |
-| `First Changed Commit(s)` | The first commit that has a new hash. The support of GitHub asks for it |
+| `First Changed Commit(s)` | The first commit that was changed or removed, with its **old** hash. The support of GitHub asks for it |
 | `NOTE: LFS ...` | About a system for large files, which this repository does not use. Skip it |
 | `NEXT STEPS` | What a program cannot do for you |
 

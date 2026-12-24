@@ -217,7 +217,7 @@ How do you make a big change small?
 1. **Prepare first.** Moving and renaming files in one pull request, new behaviour in the next one. A move of 900 lines is checked in one minute, if nothing else is in it.
 2. **Along the layers:** first the table, then the interface, then the page.
 3. **Hidden:** the unfinished function is already in `main`, but switched off. This is a *feature flag*, see [Team workflows](/programming/git/16-workflows/).
-4. **Stacked:** the second branch starts at the first. In its pull request, choose the first branch as the **base**, not `main`. So the page shows only the new part. When the first one is merged, the base becomes `main`. This is fast, but it has a trap that you will solve in the break-fix scenario.
+4. **Stacked:** the second branch starts at the first. In its pull request, choose the first branch as the **base**, not `main`. So the page shows only the new part. When the first one is merged **and its branch is deleted**, GitHub changes the base to `main` by itself. If the old branch stays, change the base by hand (**Edit** beside the title). Otherwise, your work goes into the old branch. This is fast, but it has a trap that you will solve in the break-fix scenario.
 
 ### Give a review
 
@@ -382,7 +382,7 @@ git push -u origin fix-typo
 
 The names `origin` (yours) and `upstream` (the original) are only a custom, but everybody keeps to it. Always start from `upstream/main`: the `main` of your fork gets older from day to day.
 
-Because `fix-typo` follows `upstream/main`, a plain `git push` might want to go there. `git config remote.pushDefault origin` says once: whatever I push goes to my fork. And if you are afraid of a slip, take the push address of the original away: `git remote set-url --push upstream no-push`. `fetch` still works.
+Before this first push, `fix-typo` follows `upstream/main`, and Git refuses a plain `git push`, because the two names differ. The `-u` changes that: now the branch follows your fork. If you do not want to think of it for each new branch, `git config remote.pushDefault origin` says once: whatever I push goes to my fork. And if you are afraid of a slip, take the push address of the original away: `git remote set-url --push upstream no-push`. `fetch` still works.
 
 If the switch *Allow edits by maintainers* is on in your pull request, the people of the project may push small corrections to your branch. So look for new commits before you go on working.
 

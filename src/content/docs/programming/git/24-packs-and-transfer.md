@@ -200,14 +200,14 @@ ls .git/objects/info
 commit-graph  packs
 ```
 
-You should know `git gc --prune=now`, and hardly ever use it. It drops the two weeks, and deletes at once what has no sign and no diary entry: a deleted stash, a file that was only added.
+You should know `git gc --prune=now`, and hardly ever use it. It drops the two weeks, and deletes at once what has no sign and no diary entry: a deleted stash, or a version of a file that was added, but then replaced by another `git add` and never committed.
 
 What counts as a sign here? Branches, tags, the notes `origin/...`, the newest stash, all diaries, the index, and the `HEAD` of each worktree. **Not** `ORIG_HEAD`. So a commit after `reset --hard` survives, but only because it is in the diary.
 
 And why the two weeks at all? When Git makes a commit, it first writes the contents, then the trees, then the commit, and only at the very end it moves the sign. For a moment, everything new hangs in the air. If another process cleans up with `--prune=now` in exactly this moment, it deletes the half-finished commit under its hands. So: never while somebody works in this repository.
 
 :::danger[Two commands that you will find together]
-`git reflog expire --expire=now --all` and then `git gc --prune=now`: this is the way to **really** delete something. But the list of stashes is a diary, too. So the first command also empties `git stash list`, and the second one deletes all stashes but the newest. Type `git stash list` before, and make branches out of what you still need (`git stash branch NAME`).
+`git reflog expire --expire=now --all` and then `git gc --prune=now`: this is the way to **really** delete something. But the list of stashes is a diary, too. So the first command also empties `git stash list`, and the second one deletes all stashes but the newest. Type `git stash list` before, and make branches out of what you still need: for each one `git stash branch NAME`, then `git add -A` and `git commit`, before you take the next one.
 :::
 
 And `git gc --aggressive` calculates for a long time and usually brings little.
@@ -354,7 +354,7 @@ The first five lines come from the **partial** clone, although it has a `-q`. Fi
 | Without network | ✓ | ✓ | ✗ sometimes |
 | Good for | Daily work, small projects | Builds that throw everything away afterwards | Daily work with large projects |
 
-Two relatives: `--filter=tree:0` leaves out the trees, too. This is even smaller, and only good for builds that need the list of commits. And if you need exactly **one** old commit: `git fetch --depth 1 origin FULL-HASH`, then `git switch --detach FETCH_HEAD`. (The large platforms allow this. An own server needs `uploadpack.allowAnySHA1InWant`.)
+Two relatives: `--filter=tree:0` leaves out the trees, too. This is even smaller, and only good for builds that need the list of commits. And if you need exactly **one** old commit: `git fetch --depth 1 origin FULL-HASH`, then `git switch --detach FETCH_HEAD`. (This works with protocol version 2, the default today. Only with the old version 0, an own server needs `uploadpack.allowAnySHA1InWant`.)
 
 Look at how a partial clone fetches something later:
 

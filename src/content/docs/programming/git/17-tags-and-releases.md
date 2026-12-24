@@ -458,7 +458,7 @@ bee6fbc feat: add the option --no-prices
 <details>
 <summary>Solution</summary>
 
-A repair and a new option: MINOR wins. And look at the message with the `!`: it stands in **single** quotes. In double quotes, Bash takes `!:` for a command of its history and answers `event not found`. Then no commit is made, and the tag would land on the wrong one.
+A repair and a new option: MINOR wins. And look at the message with the `!`: it stands in **single** quotes. In double quotes, Bash takes `!:` for a command of its history and answers `unrecognized history modifier`. Then no commit is made, and the tag would land on the wrong one.
 
 ```bash
 git tag -a v1.1.0 -m "Version 1.1.0" -m "New: the option --no-prices. Repaired: the empty line at the end."
