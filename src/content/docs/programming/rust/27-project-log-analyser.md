@@ -1105,5 +1105,5 @@ Select or type your answers, then check them. Aim for at least 8 of 10. Explain 
 ```next
 win You have read 824 megabytes with the memory of a single photo, and found out what happened in R.'s last night. Stage 4 is done: your code has rooms, bells, guards and clear doors.
 hook Your laptop has eight cores. `loglens` used one of them. The other seven were bored. How do you let eight workers write into the same table, without them getting in each other's way?
-/programming/rust/#stage-5-concurrency-and-async | Stage 5: Concurrency and async
+/programming/rust/28-threads-and-channels/ | Threads and channels
 ```

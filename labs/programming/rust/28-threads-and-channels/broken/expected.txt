@@ -1,0 +1,4 @@
+airport: 540
+harbour: 290
+market: 300
+total: 1130

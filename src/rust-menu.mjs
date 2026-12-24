@@ -48,4 +48,16 @@ export const rustGroups = [
       '27-project-log-analyser',
     ],
   },
+  {
+    label: 'Concurrency and async',
+    pages: [
+      '28-threads-and-channels',
+      '29-shared-state',
+      '30-atomics',
+      '31-how-async-works',
+      '32-tokio',
+      '33-async-in-depth',
+      '34-project-health-checker',
+    ],
+  },
 ];

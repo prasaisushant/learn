@@ -101,13 +101,13 @@ Many things at the same time, without data races.
 
 | Lesson | What you learn |
 | --- | --- |
-| Threads and channels | Starting, joining, scoped threads, sending values |
-| Shared state | `Arc`, `Mutex`, `RwLock`, `Condvar`, `Send` and `Sync`, deadlocks |
-| Atomics and memory ordering | Counters without locks, orderings, building a lock |
-| How async works | Futures, polling, wakers, your own small executor |
-| Tokio | Tasks, timers, `select!`, channels, limits, blocking work |
-| Async in depth | Cancellation, `Pin`, streams, typical faults |
-| Project: a health checker | An async service that tests many addresses |
+| [Threads and channels](/programming/rust/28-threads-and-channels/) | Starting, joining, scoped threads, sending values |
+| [Shared state](/programming/rust/29-shared-state/) | `Arc`, `Mutex`, `RwLock`, `Condvar`, `Send` and `Sync`, deadlocks |
+| [Atomics and memory ordering](/programming/rust/30-atomics/) | Counters without locks, orderings, building a lock |
+| [How async works](/programming/rust/31-how-async-works/) | Futures, polling, wakers, your own small executor |
+| [Tokio](/programming/rust/32-tokio/) | Tasks, timers, `select!`, channels, limits, blocking work |
+| [Async in depth](/programming/rust/33-async-in-depth/) | Cancellation, `Pin`, streams, typical faults |
+| [Project: a health checker](/programming/rust/34-project-health-checker/) | An async service that tests many addresses |
 
 ### Stage 6: Tools and services
 
