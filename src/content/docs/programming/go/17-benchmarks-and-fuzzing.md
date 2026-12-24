@@ -111,6 +111,8 @@ Read one line from left to right:
 | `B/op` | Bytes of new memory for one round |
 | `allocs/op` | How many times new memory was asked for |
 
+Why not simply `time.Now()` before and `time.Since` after it? For something that takes a millisecond or more, that's fine. But if a call takes 20 ns, looking at the clock takes as long as the call itself, and the first call is always slow, because nothing is in the cache yet. The benchmark spreads all this over a million rounds.
+
 The feeling is now a number. `Plus` needs more than five **million** bytes for a text with 10,000. `Library` asks for memory only once, because `strings.Join` first counts and then copies.
 
 ### Inventing

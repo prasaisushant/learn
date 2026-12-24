@@ -173,7 +173,7 @@ In code: `sem := semaphore.NewWeighted(100)`, then `sem.Acquire(ctx, 3)` and lat
 
 **The pool that waits for itself.** Four workers, each has a large order. Each splits its order into small ones, gives them to **the same** pool and waits for them. All four wait now, and nobody is left to do the small ones. Everything stands still, with 0% computing time and without a message. More workers only move the day. Cures: a second pool for the small ones, or do them yourself if nobody is free.
 
-**One large customer, many small ones.** In a single queue, the 10,000 orders of the airport stand before the two of the harbour. More workers don't change that. Give each customer a queue of their own, and let the workers take one from each in turn. This isn't free: you need a lock around a list of queues, must remove empty ones, and each queue needs a limit with a clear "no". The simpler way: at most 10 of the 50 workers for one customer, with a semaphore each. Its price: if only one customer is there, 40 workers sit idle.
+**One large customer, many small ones.** In a single queue, the 10,000 orders of the airport stand before the two of the harbour. More workers don't change that. Give each customer a queue of their own, and let the workers take one from each in turn. This isn't free: you need a lock around a list of queues, must remove empty ones, and each queue needs a limit with a clear "no". The simpler way: at most 10 of the 50 workers for one customer, with a semaphore each. Take the place **before** the order goes into the common queue. If a worker takes the order first and then waits for a place, soon all 50 are waiting for the airport. Its price: if only one customer is there, 40 workers sit idle.
 
 ### Pipeline: one hands to the next
 
@@ -295,6 +295,8 @@ The first three go at once (the sprint, called **burst**), then one every 20 ms.
 
 There is a third method, `Reserve`: it takes a token in advance and tells you how long you must wait (`r.Delay()`), and with `r.Cancel()` you give it back.
 
+**Several at once:** `lim.WaitN(ctx, n)` takes `n` tokens in one go. This is how you limit bytes per second. But `n` may not be larger than the sprint: `rate: Wait(n=50) exceeds limiter's burst 10`. So cut your data into pieces of at most `lim.Burst()`. (One token per byte works too, and makes millions of tiny writes.)
+
 **It only counts for this one process.** If your service runs three times, three times as many get through. Either each copy gets a third, which is simple and a bit unfair. Or all ask a common counter, for example in Redis or in the gateway: exact, but one more way, and one more thing that can fail.
 
 ### Try again, but politely
@@ -410,7 +412,7 @@ func (b *Breaker) Do(f func() error) error {
 			b.mu.Unlock()
 			return ErrOpen
 		}
-		b.openAt = time.Now() // half open: this one may try, the others still wait
+		b.openAt = time.Now() // half open: this one may try, the others wait for another pause
 	}
 	b.mu.Unlock()
 
@@ -461,6 +463,10 @@ real calls: 3
 ```
 
 The gain is double: **you** get your answer at once ("not available at the moment") and can show an older price. And the **other side** gets quiet, and can get up again.
+
+**What counts as an error?** Only what says "the other side is sick": time over, connection refused, 5xx, perhaps 429. **Not** a 404 or 400, that's a healthy answer to a bad question. And not `context.Canceled`, if your own guest has left. Our small breaker counts everything that isn't `nil`. So hand it only the real failures, or one user with wrong inputs switches off the supplier for all.
+
+(In ours, there is one more simplification: if the one try takes longer than `pause`, a second one is let through beside it.)
 
 ### Batching: the dishwasher
 
@@ -524,7 +530,7 @@ save [100]
 save [200]
 ```
 
-A `time.NewTimer` rings **once**, in its channel `C`. `Reset` winds it up again. So after each packet, the waiting starts from the beginning.
+A `time.NewTimer` rings **once**, in its channel `C`. `Reset` winds it up again. (Since Go 1.23, no old ring can be left in the channel after `Reset` or `Stop`. The code for emptying it, which you see in older programs, is no longer needed.) So after each packet, the waiting starts from the beginning.
 
 The first packet was full, the second one came because of the time, and the last one because the channel was closed. `buf = nil` after `flush` is important: the receiver may keep the old slice. If you reused it with `buf[:0]`, it would be overwritten under his nose.
 

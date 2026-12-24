@@ -630,6 +630,8 @@ With the full table, every line was used: 100 percent. With only one case, 67 pe
 ! Coverage says only that a line **has run**. Not that somebody looked at the result. A test without any `if` can reach 100 percent. Use the number the other way round: red lines were certainly **not** tested. Is there something important among them?
 ```
 
+One more trap with several packages: `go test -cover ./...` counts for each package only what its **own** tests have run. If your tests for `shop` run through half of `price`, `price` still shows 0 percent. `go test -coverpkg=./... ./...` counts everything together.
+
 ### Several tests at once
 
 `t.Parallel()` at the beginning of a test says: "I can run at the same time as others." This saves time if tests wait, for example for a network. But then they must not share anything: no fixed port, no common file, no global variable. `t.Setenv` and `t.Parallel` together are refused.

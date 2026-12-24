@@ -93,9 +93,9 @@ go run main.go && cat new.json
 What happened:
 
 1. **`os.ReadFile`** gives you the whole file as `[]byte`.
-2. **`json.Unmarshal(data, &menu)`** fills your value. It needs the address (`&`), or it could only fill a copy. (If you forget it, you get an error, `json: Unmarshal(non-pointer main.Menu)`, and `go vet` warns too.)
+2. **`json.Unmarshal(data, &menu)`** fills your value. It needs the address (`&`), or it could only fill a copy. (If you forget it, you get an error, `json: Unmarshal(non-pointer []main.Item)`, and `go vet` warns too.)
 3. **The tags** say which name in the JSON belongs to which field. The fields themselves must begin with a **capital letter**: the package `encoding/json` is another package and sees only exported fields.
-4. **`json.MarshalIndent`** goes the other way, with line breaks for people. `json.Marshal` writes it in one line. If the result isn't for a web page, one thing disturbs: `<`, `>` and `&` become `\u003c`, `\u003e` and `\u0026`. An encoder can switch that off: `e := json.NewEncoder(w)`, then `e.SetEscapeHTML(false)`, and for the line breaks `e.SetIndent("", "  ")`.
+4. **`json.MarshalIndent`** goes the other way, with line breaks for people. `json.Marshal` writes it in one line. If the result isn't for a web page, one thing disturbs: `<`, `>` and `&` become `\u003c`, `\u003e` and `\u0026`. An encoder can switch that off: `e := json.NewEncoder(w)`, then `e.SetEscapeHTML(false)`, and for the line breaks `e.SetIndent("", "  ")`. An encoder also puts a line break after each value, so no `Println` is needed.
 5. **`0o644`** are the rights of a new file: the owner may write, all others read.
 
 ```boxes
@@ -224,9 +224,59 @@ line by line under 80 KB: true
 copy under 80 KB: true
 ```
 
-- **`bufio.NewWriter`** collects small pieces and writes them together. Without it, there would be two million calls to the system. It has room for 4096 bytes and writes when it is full. `bufio.NewWriterSize(f, 1<<20)` gives it more.
+- **`bufio.NewWriter`** collects small pieces and writes them together. Without it, there would be two million calls to the system. It has room for 4096 bytes and writes when it is full. `bufio.NewWriterSize(f, 1<<20)` gives it more. (`fmt.Println` on the screen has no such buffer: each call is one call to the system. That is why a tool that prints millions of lines wants a `bufio.NewWriter(os.Stdout)` and a `Flush` at the end.)
 - **`w.Flush()` at the end, and look at its error.** Whoever forgets it loses the last piece of the file. A short file then has 0 bytes, a longer one stops at a multiple of 4096. This is how you recognise the mistake.
 - **`s.Err()` after the loop.** The loop also ends if the disk is broken or a line is over 64 KB. More room: `s.Buffer(nil, 1<<20)` before the first `Scan`. For lines of any length, take `bufio.NewReader(f)` and `r.ReadString('\n')`.
+
+**Tables as CSV.** An export from a spreadsheet looks simple, one line per row and commas in between. But don't cut it with `strings.Split`: a field may contain commas and even line breaks, if it stands in quotes, and a doubled quote inside means one real quote. The package `encoding/csv` knows all that:
+
+```go title="csvread/main.go"
+package main
+
+import (
+	"encoding/csv"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+const file = `name,note,cents
+latte,"hot, with foam",450
+tea,"the ""good"" one",300
+`
+
+func main() {
+	r := csv.NewReader(strings.NewReader(file))
+	for {
+		row, err := r.Read()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			fmt.Println("broken table:", err)
+			return
+		}
+		fmt.Printf("%d %q\n", len(row), row)
+	}
+
+	w := csv.NewWriter(os.Stdout)
+	w.Write([]string{"cake", "sweet, very", "520"})
+	w.Flush()
+	fmt.Println("error:", w.Error())
+}
+```
+
+```text
+3 ["name" "note" "cents"]
+3 ["latte" "hot, with foam" "450"]
+3 ["tea" "the \"good\" one" "300"]
+cake,"sweet, very",520
+error: <nil>
+```
+
+`Read` gives one row after the other, so 5 GB are no problem (`ReadAll` would take everything into memory). Each row must have as many fields as the first one, otherwise you get an error with the number of the line. When writing, `Flush` belongs at the end, and only `w.Error()` tells you whether all of it arrived.
 
 ### Lines of any length, and the place in the file
 
@@ -501,6 +551,121 @@ And if a directory is missing: `os.MkdirAll("out/2026/07", 0o755)` makes it with
 
 It isn't only for reading: `root.Create`, `root.Mkdir`, `root.Rename`, `root.Remove` exist as well. Why isn't it enough to check the path first and then call `os.Remove(path)`? Because between the check and the deleting, somebody can swap a directory for a link. With `os.Root`, there is no such gap.
 
+**An archive, there and back.** `tar` puts many files into one stream: a small head (name, size, rights), then the content, then the next head. `gzip` around it makes it a `.tar.gz`. Such an archive from outside is the most frequent place for the trick with `../`. So this is where `os.Root` belongs:
+
+```go title="archive/main.go"
+package main
+
+import (
+	"archive/tar"
+	"compress/gzip"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path"
+)
+
+func pack(w io.Writer, files map[string]string, order []string) error {
+	zw := gzip.NewWriter(w)
+	tw := tar.NewWriter(zw)
+	for _, name := range order {
+		h := &tar.Header{Name: name, Mode: 0o644, Size: int64(len(files[name]))}
+		if err := tw.WriteHeader(h); err != nil {
+			return err
+		}
+		if _, err := io.WriteString(tw, files[name]); err != nil {
+			return err
+		}
+	}
+	// The inner one first, then the outer one.
+	return errors.Join(tw.Close(), zw.Close())
+}
+
+const maxTotal = 100 << 20 // 100 MB unpacked, for all files together
+
+func unpack(r io.Reader, dir string) error {
+	root, err := os.OpenRoot(dir)
+	if err != nil {
+		return err
+	}
+	defer root.Close()
+	zr, err := gzip.NewReader(r)
+	if err != nil {
+		return err
+	}
+	tr := tar.NewReader(zr)
+	left := int64(maxTotal)
+	for {
+		h, err := tr.Next() // to the next head
+		if errors.Is(err, io.EOF) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		switch h.Typeflag {
+		case tar.TypeDir:
+			if err := root.MkdirAll(path.Clean(h.Name), 0o755); err != nil {
+				return err
+			}
+		case tar.TypeReg:
+			if left -= h.Size; left < 0 {
+				return errors.New("archive is too large")
+			}
+			if err := one(root, h.Name, tr); err != nil {
+				return fmt.Errorf("unpack: %w", err)
+			}
+			fmt.Println("unpacked", h.Name)
+		default:
+			return fmt.Errorf("%s: neither file nor directory", h.Name)
+		}
+	}
+}
+
+func one(root *os.Root, name string, r io.Reader) error {
+	if err := root.MkdirAll(path.Dir(name), 0o755); err != nil {
+		return err
+	}
+	f, err := root.Create(name)
+	if err != nil {
+		return err
+	}
+	_, err = io.Copy(f, r) // ends by itself at the end of this file
+	return errors.Join(err, f.Close())
+}
+
+func main() {
+	files := map[string]string{"menu/hot.txt": "latte\n", "../evil.txt": "gotcha\n"}
+	f, err := os.CreateTemp("", "menu-*.tar.gz")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer os.Remove(f.Name())
+	defer f.Close()
+	fmt.Println("packed:", pack(f, files, []string{"menu/hot.txt", "../evil.txt"}))
+
+	f.Seek(0, io.SeekStart) // back to the beginning
+	dir, _ := os.MkdirTemp("", "out-*")
+	defer os.RemoveAll(dir)
+	fmt.Println(unpack(f, dir))
+}
+```
+
+```text
+packed: <nil>
+unpacked menu/hot.txt
+unpack: mkdirat ..: path escapes from parent
+```
+
+- **`tr.Next()`** goes to the next head. After it, `tr` itself is a reader that ends exactly at the end of this one file. So 40 GB need only a few KB of memory.
+- **`Typeflag`**: only files and directories are allowed. Links and devices from a stranger have no business here.
+- **The limit counts what comes out**, not what comes in. A few KB can become many GB ("zip bomb").
+- For **zip**, `archive/zip` works alike: `z := zip.NewWriter(w)`, `f, err := z.Create("a.txt")`, write into `f`, and `z.Close()` at the end. The list of contents stands at the very end, so without `Close`, the file is useless.
+
+**Deleting is quicker than thinking.** `os.RemoveAll(path)` deletes everything below, asks nothing, and returns `nil` even if there was nothing. Now remember that `Join` drops empty parts: with an empty `name`, `filepath.Join("/srv/data", name)` is `/srv/data` itself. So check `name == ""` before, or delete with `root.RemoveAll(name)`.
+
 ### What the JSON does not say
 
 Now the traps. Look closely at what is **not** reported:
@@ -578,6 +743,12 @@ json: unknown field "tabel"
    (With `UseNumber`, it becomes a `json.Number`, a text that keeps all digits, with methods `Int64` and `Float64`.)
 8. **An embedded struct** without a tag gives its fields to the outer level: `{"total":2,"items":[...]}`. With a tag, it gets a drawer of its own. If inside and outside have the same name, the outer one wins, without a message.
 
+Three more that hardly anybody expects:
+
+- **Two fields with the same name in the JSON:** both are ignored, when reading and when writing, without an error. `go vet` finds it (`struct field B repeats json tag "a"`).
+- **After an error, the value may be half full.** If one field has the wrong type, all others are still filled in. So read into a fresh variable, and take it over only if `err` is `nil`.
+- **An embedded type with a `MarshalJSON`** passes it to the outer struct. Then your whole struct is written like the inner one, and all other fields are missing. This often happens with an embedded `time.Time`.
+
 ### More surprises, one by one
 
 ```go title="surprises/main.go"
@@ -645,7 +816,9 @@ true {"name":"Tom\u0000\u0007"}
 
 1. **`Offset`** says how many bytes were read when it went wrong. Count the line breaks before it, and you have the line. Your users will thank you.
 2. **In an `any`**, a list becomes `[]any` and an object `map[string]any`. So `m["tags"].([]string)` fails, even if there are only texts inside. Go through the list and unpack each one.
-3. **A map keeps what it had**, and only gets new or changed pairs. **A slice is replaced completely.** So defaults in a map survive, in a list they don't. And `null` empties both.
+3. **A map keeps what it had**, and only gets new or changed pairs. **A slice gets the new length.** So defaults in a map survive, in a list they don't. And `null` empties both.
+
+   And a trap: the old places of the slice are **filled again**. If the list was `{tea 300}` and `[{"name":"x"}]` comes, you get `{x 300}`. The new thing has the price of the tea. The same goes for structs: what isn't in the JSON keeps its old value. So in a loop, declare the variable **inside**, a fresh one for each `Decode`.
 4. **Not everything can become JSON.** Functions and channels never. "Not a number" (`NaN`, for example 0.0/0.0) and infinity neither, and this only shows with the real values. So look at the error of `Marshal`, always.
 5. **A `[]byte` becomes base64**, a code of letters for any bytes: `aGk=` is `hi`. Reading turns it back. And keys are always text in JSON, so the number 10 stands in quotes.
 6. **`%q` writes a Go text, not a JSON text.** Mostly they look the same, and one day a name has a strange sign in it. Take a struct or a map and `Marshal`.
@@ -766,6 +939,11 @@ true 1 false
 | As a number? | `Unix()` gives the seconds since 1970, `UnixMilli()` the milliseconds. Back with `time.Unix(s, 0)` |
 | What does the clock show elsewhere? | `t.In(zone)`. **The moment stays the same**, only the hands differ. `time.LoadLocation("Europe/Oslo")` knows summer time, `time.FixedZone` doesn't |
 | Was it ever set? | `t.IsZero()` |
+| Midnight, three days ago? | `y, m, d := t.Date()`, then `time.Date(y, m, d-3, 0, 0, 0, 0, t.Location())`. A day 0 or -2 is allowed, Go goes back into the last month |
+
+Don't subtract `3*24*time.Hour` for that. When the clocks change, a day has 23 or 25 hours.
+
+**A `time.Time` from `time.Now()` carries two clocks.** One is the clock on the wall. It can be set, even backwards. The other one is a stopwatch that only ever runs forward (**monotonic**). `Sub` and `time.Since` take the stopwatch, so a measured time is never negative. But the stopwatch gets lost as soon as you make a number or a text out of it: `UnixMilli`, `Format`, JSON. So never measure how long something took with the difference of two `UnixMilli`.
 
 Three traps:
 
@@ -1077,6 +1255,8 @@ Three habits make this reading robust:
 
 YAML has traps of its own: `version: 1.10` is the number 1.1, and `no` is the value "false" for some programs. If the field is a `string` in Go, you get what is written there. And indentation counts.
 
+And `#`: with a space before it, it begins a comment, in the middle of the line too. So `channel: #alerts` is empty, and `pass: ab #12` becomes `ab`, without any message. (`ab#12` stays whole.) Put such values in quotes.
+
 More that you should know, before you read other people's files:
 
 - **Give every field a `yaml` tag.** Without it, `MaxConns` is only found under `maxconns`. A name that doesn't fit is ignored, unless you are strict.
@@ -1237,15 +1417,19 @@ func main() {
 - **`fstest.MapFS`** is a file system in memory: the name of the file, then its content. For tests, nothing else is needed.
 - **`path`, not `filepath`:** inside an `fs.FS`, the separator is always `/`, on Windows too.
 - **More from `path`:** `path.Dir("a/b.txt")` is the directory (`a`, and for `b.txt` alone it's `.`), `path.Base` the last part, `path.Join` puts together.
-- **Which names are allowed?** No `/` at the beginning or end, no `..`, no `//`. A single `.` is the root. `fs.ValidPath(name)` checks it, and a wrong name gives `invalid argument`.
+- **Which names are allowed?** No `/` at the beginning or end, no `..`, no `//`. A single `.` is the root. `fs.ValidPath(name)` checks it. A wrong name gives an error: `invalid argument` with `os.DirFS`, `file does not exist` with `MapFS` and embedded files.
 - **Large files:** `fsys.Open(name)` gives you a file that you read piece by piece, for example with `io.Copy(hash, f)`, and must close. `fs.ReadFile` takes the whole one at once.
 - **`os.DirFS("/var/reports")`** makes an `fs.FS` out of a real directory.
+- **Your own `fs.FS`** is easy. The interface has a single method, `Open(name string) (fs.File, error)`, and an `fs.File` can do `Stat`, `Read` and `Close`. So a type that embeds an `fs.FS` and replaces `Open` can count, log or refuse.
+- **`os.ReadDir`** sorts by name, but as text: `disk10` stands before `disk9`.
 
 ## Worked example: one mistake in 2 GB
 
 A supplier sends a file with two million orders, one JSON per line. Somewhere in it, something is broken. **What must the program be able to do?** Little memory. Not stop at the first mistake. And say **where** it is.
 
 **Step 1: line by line or `Decoder`?** After a broken value, the `Decoder` does not know where the next one begins. With one JSON per line, a broken line harms only itself. So: scanner. **Step 2: count the lines** for the message. **Step 3: a limit for mistakes.** If each line is broken, it's the wrong file.
+
+(With a `Decoder` in a loop, there is a trap: after broken JSON, **every** further `Decode` returns the same error. `continue` then runs in a circle for ever, with a whole processor core. Only after a `*json.UnmarshalTypeError`, the wrong kind of value, may you go on, because this value was read to its end.)
 
 ```go title="import/main.go"
 package main

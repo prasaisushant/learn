@@ -181,6 +181,10 @@ d--------- /tmp/station/web/img
 
 Your function gets three things: the **path**, the entry **`d`** (name and kind), and an **`err`** if something could not be read. The first column shows the kind: `d` is a directory, `L` a symbolic link, only dashes mean a normal file.
 
+**Search for a pattern:** `filepath.Match("*.log", d.Name())` says whether a name fits. In `WalkDir`, this finds logs at **any** depth. `filepath.Glob("/srv/*/*.log")` only looks at exactly the levels that you wrote down.
+
+**Special rights**, for example "runs as root" (setuid), are bits of their own in Go: `info.Mode()&fs.ModeSetuid != 0`. They aren't in `Mode().Perm()`, and not at the place where `chmod 4755` has them.
+
 `web/etc` is a link to `/etc`, and `WalkDir` did **not** follow it. That's good. Otherwise it would count things that are not here, and with a link to the parent directory, it would walk in circles forever.
 
 This also counts for the **beginning**: if you call `WalkDir` with a link, you get only the link and nothing else. If you want to allow a link there, first find out where it leads: `root, err = filepath.EvalSymlinks(root)`. Our program does it more simply: it refuses a link with a clear message.
@@ -202,7 +206,7 @@ Look at `if err != nil { return err }`. With this line, **one** forbidden direct
 
 ## Step 2: how big is it really?
 
-`d.Info()` gives you `fs.FileInfo` with `Size()`. Name and kind were free, because they stand in the directory itself. `Info` costs one more question to the system for each file. (The older `filepath.Walk` always asks it, so `WalkDir` is faster.) This is the size that `ls` shows. For the space on the disk, we have to ask Linux itself:
+`d.Info()` gives you `fs.FileInfo` with `Size()`. This is the size that `ls` shows. Name and kind were free, because they stand in the directory itself. `Info` costs one more question to the system for each file. (The older `filepath.Walk` always asks it, so `WalkDir` is faster.) For the space on the disk, we have to ask Linux itself:
 
 ```go title="dr/size1/main.go"
 package main
@@ -786,7 +790,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Watch the trend, not only the number.** "Full in 20 hours" is a better alarm than "90 percent".
-- **Inodes can run out too**, while there is still space: `df -i`. Millions of tiny files do it. In Go, you ask a file system with `var st syscall.Statfs_t` and `syscall.Statfs("/srv", &st)`: `st.Files` and `st.Ffree` are all and free inodes, `st.Bavail * uint64(st.Bsize)` is the free space in bytes.
+- **Inodes can run out too**, while there is still space: `df -i`. Millions of tiny files do it. In Go, you ask a file system with `var st syscall.Statfs_t` and `syscall.Statfs("/srv", &st)`: `st.Files` and `st.Ffree` are all and free inodes, `st.Blocks * uint64(st.Bsize)` is the whole space in bytes, and `st.Bavail * uint64(st.Bsize)` what is still free for you. (`Bfree` also counts the reserve that only root may use.)
 - **Be careful with network disks.** A scan there can load the server for everybody. `st.Dev` keeps you on your own disk.
 - **Cleaning up is another tool.** One that shows and one that deletes should never be the same program without a clear question in between.
 

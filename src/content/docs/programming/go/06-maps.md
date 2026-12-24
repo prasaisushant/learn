@@ -349,7 +349,7 @@ func main() {
 badkey/main.go:4:11: invalid map key type []string
 ```
 
-There is a back door, and it is dangerous. With `map[any]string` ([`any`](/programming/go/10-interfaces/) takes every type), the compiler can't look inside. If a slice arrives as a key, the program crashes while running, even if you only look something up: `panic: runtime error: hash of unhashable type []string`. This happens with data from outside, for example from JSON. So make a text or a number out of it first.
+There is a back door, and it is dangerous. With `map[any]string` ([`any`](/programming/go/10-interfaces/) takes every type), the compiler can't look inside. If a slice arrives as a key, the program crashes while running, even if you only look something up: `panic: hash of unhashable type: []string`. This happens with data from outside, for example from JSON. So make a text or a number out of it first.
 
 If you need two things as a key, for example branch **and** day, use an array or a struct:
 

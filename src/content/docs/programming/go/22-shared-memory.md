@@ -87,6 +87,8 @@ func main() {
 
 It is the key to the bathroom. `Lock` takes it, and if it is not there, you wait. `Unlock` hangs it back. Between the two, you are alone. (The code between them is called the **critical section**.) There is also `TryLock`, which returns `false` instead of waiting. It fits only for work that you may skip because somebody else is just doing it. In a loop, it would be a bad `Lock`.
 
+Is it fair? Not quite. Somebody who is just passing by may take the key before the one who is being woken up. That's faster for all. But whoever has waited for more than a millisecond then gets it handed over directly. So nobody waits for ever.
+
 ```scene
 title One key for the list
 l person 0,0 "Lena" "wants to write"
@@ -439,7 +441,7 @@ true false
 ```
 
 - **`Add`, `Load`, `Store`**: change, read, set. `Add` returns the new value. And **`Swap(x)`** sets a new value and returns the **old** one, in one step: "give me the number of guests since the last time, and begin again at 0".
-- **`atomic.Pointer[Config]`** is a treasure for services: the whole configuration is exchanged at once. Who has loaded the old one works on with it in peace. **Never change** a loaded one, always make a new one.
+- **`atomic.Pointer[Config]`** is a treasure for services: the whole configuration is exchanged at once. Who has loaded the old one works on with it in peace. **Never change** a loaded one, always make a new one. (In older code, you see `atomic.Value`. It takes any type, but always the **same** one: storing two different kinds of errors in it is a panic.)
 
   Two rules for this. Call `Load` **once** per request and hand the pointer on, or one request mixes two configurations. And things that were **built** from it, an open port, a pool of connections, an HTTP client, don't change by themselves. Build them anew, or say in the log "this needs a restart".
 - **`CompareAndSwap(old, new)`**: "if it is still `old`, make it `new`, and tell me if it worked". Here, only the first one gets `true`. All clever lock-free programs are built from this. (Clever, and hard: under load, the failed attempts repeat and burn computing time, and only a single value changes at once. Take a lock unless a measurement forces you.)
@@ -579,7 +581,7 @@ It has weaknesses: it can't be used in a `select`, and knows no time limit and n
 
 ### `sync.Map` and `sync.Pool`
 
-- **`sync.Map`**: a map with a built-in lock. It has no types and is made for special cases: keys that are written once and read often. Otherwise, take a normal map with a `Mutex`. Its most useful method is `LoadOrStore(key, value)`: look and enter in one step.
+- **`sync.Map`**: a map with a built-in lock. It has no types and is made for special cases: keys that are written once and read often. Otherwise, take a normal map with a `Mutex`. Its second special case: several goroutines that each look after their **own** keys. `Store(k, v)` writes, `Load(k)` gives value and `ok`, and there is no length. Its most useful method is `actual, loaded := m.LoadOrStore(key, value)`: look and enter in one step. If `loaded` is true, somebody was faster, and `actual` is theirs. If you have opened a connection for it, close yours.
 - **`sync.Pool`**: a box with used buffers, so that not each request makes new ones. It takes work from the [garbage collector](/programming/go/37-garbage-collector/). The content can disappear at any time. Use it only if a profile shows that you need it.
 
 ### The memory model in plain words
@@ -742,7 +744,7 @@ func main() {
 2 calls in 100ms
 ```
 
-400 requests, 2 calls, and both at the same time. The big lock is held only for the look into the map. Each entry has its own `Once`: whoever comes second waits there until the first one has finished loading. The module `golang.org/x/sync/singleflight` offers the first half ready made: requests at the same time share one call. It does not **keep** the result, so you still need the map.
+400 requests, 2 calls, and both at the same time. The big lock is held only for the look into the map. Each entry has its own `Once`: whoever comes second waits there until the first one has finished loading. The package `singleflight` from the module `golang.org/x/sync` offers the first half ready made: requests at the same time share one call. It does not **keep** the result, so you still need the map.
 
 **Step 4: what is missing?** Errors are remembered forever, and nothing ever expires. And if `load` panics and somebody recovers, the `Once` counts as done: later calls get the value 0 without an error. (`sync.OnceValues` is safer here, it repeats the panic.) For the real one, combine it with the time from lesson 12.
 
@@ -876,7 +878,7 @@ Time: 25 minutes.
 4. A struct with `mu` and `map[string]int`. In `Top`, go through the map under the lock and remember the best one.
 5. `var level atomic.Int32`, `level.Store(int32(l))`, `level.Load()`.
 6. `first, second := from, to`, `if first.id > second.id { first, second = second, first }`, then lock `first`, then `second`. Attention if both are the same account: then lock only once.
-7. No, it is a `fatal error` and not a panic. Protect the map with a lock.
+7. No, it is a `fatal error` and not a panic. Protect the map with a lock. (The trace shows only the goroutine that **noticed** it, perhaps a harmless reader. `-race` shows both.)
 8. `Unlock` was called twice, or on a copy of the struct, or in a way that did not lock before.
 9. Hold it for a shorter time, split it (*sharding*: for example 64 pairs of a lock and a map. The key decides, by a hash, which pair it belongs to. Counting all then goes from pair to pair, and is no picture of one moment. Take a fixed number, a few times as many as you have cores, and measure. If everybody wants the **same** key, it gains nothing: this key lies in one drawer), atomic values, collect in each goroutine and join at the end, or `RWMutex` for long reading.
 10. `atomic.Pointer` to a map that is never changed. For a change: clone, change, store.

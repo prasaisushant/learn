@@ -163,6 +163,10 @@ Some people then write `time.Sleep(time.Second)`. This is hope, not waiting: too
 2. **Somebody waits for it.** `wg.Wait()`, or a channel, or a context.
 3. **Two goroutines never write to the same thing without protection.** This is the subject of [lesson 22](/programming/go/22-shared-memory/).
 
+4. **In a package for others, let the caller decide.** Offer a normal function, `Lookup(ctx, name) (Result, error)`, and start nothing behind their back. Whoever wants to have it at the same time writes `go` or `errgroup` around it. The other way round doesn't work: nobody can take a hidden goroutine out again.
+
+(And may several goroutines print? One `fmt.Println` hands over its line in one piece, so on the screen lines normally stay whole. But into a `bytes.Buffer` or a `bufio.Writer`, it's a data race.)
+
 ### Collect results
 
 A goroutine cannot `return` anything to you. The simplest way: a slice with a place for each one.
@@ -355,7 +359,7 @@ A hundred thousand goroutines, in a fraction of a second, with a few kilobytes f
 
 ### Not all at once: a limit
 
-40,000 questions at the same moment? You can do it. But the server on the other side can't. And your system has a limit for open files. A limit is nearly always needed. The short way is the module `golang.org/x/sync/errgroup`, which everybody uses:
+40,000 questions at the same moment? You can do it. But the server on the other side can't. And your system has a limit for open files. A limit is nearly always needed. The short way is the package `errgroup` from the module `golang.org/x/sync`, which everybody uses:
 
 ```bash
 mkdir -p ~/code/group && cd ~/code/group

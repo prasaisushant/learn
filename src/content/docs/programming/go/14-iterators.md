@@ -183,7 +183,7 @@ station harbour market
 | `slices.Values(s)`, `slices.All(s)` | from a slice to an iterator |
 | `maps.Keys(m)`, `maps.Values(m)`, `maps.All(m)` | from a map |
 | `maps.Collect(seq2)` | makes a map of pairs |
-| `strings.SplitSeq`, `strings.Lines`, `strings.FieldsSeq` | parts of a text, without a slice |
+| `strings.SplitSeq`, `strings.Lines`, `strings.FieldsSeq` | parts of a text, without a slice. `Lines` **keeps** the `\n` at the end of each line, `SplitSeq` removes the separator |
 | `slices.Backward(s)` | position and value, from the end to the beginning |
 | `slices.Chunk(s, n)` | groups of n, good for "delete 100 at a time" |
 

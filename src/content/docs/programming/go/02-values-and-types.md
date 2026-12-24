@@ -209,6 +209,8 @@ b, err := strconv.Atoi("5") // b is new, err is the same as above
 
 **Names.** Go people write `orderCount`, not `order_count`. Abbreviations keep one size: `userID`, `httpURL`, `ServeHTTP`, not `userId` or `getHttpUrl`. At the beginning of a small name, the whole abbreviation is small: `urlPath`, `idList`. Short names are fine if they are used only for a few lines (`i`, `n`). The longer the way between making and using, the clearer the name should be. A name must not start with a digit, and words such as `func` or `if` are taken.
 
+A name may contain letters, digits and `_`. The letters may come from any language, so `größe` is allowed. A minus is not: `web-port` means "`web` minus `port`".
+
 ### Zero values: no box is ever empty
 
 What is in a box if you don't put anything in? In some languages, it is rubbish that was left in memory. In Go, there is a fixed answer for each type, the **zero value**:
@@ -571,7 +573,7 @@ func main() {
 Three things to see here:
 
 1. `float64(cups) * price` gives 10.5. `cups * int(price)` gives 9. The place of the conversion changes the result.
-2. `int(exact)` is 3. It cuts off, it does not round. Use `math.Round` before, if you want to round.
+2. `int(exact)` is 3. It cuts off, it does not round. Use `math.Round` before, if you want to round (2.5 gives 3). `math.Floor` always goes down (-2.5 gives -3), `math.Ceil` always up.
 3. `uint8(big)` is 44. The number does not fit, the upper bits are cut off, and **there is no error**. Before a conversion into a smaller type, check the size yourself. With a decimal number that is much too large, or with the result of 0/0, `int(x)` gives **some** number, and which one depends on the processor.
 
 With a constant, the compiler does see the loss. `int(3.99)` or `uint8(300)`, written directly, does not build: `cannot convert 3.99 (untyped float constant) to type int`. With a variable, it cannot know the value in advance, so it trusts you.
@@ -808,6 +810,7 @@ seg f | a float | orange
 | `%t` | `true` or `false` |
 | `%T` | The **type** of the value. Good for looking around |
 | `%x`, `%b` | Whole number in hexadecimal, in binary. With a text, `%x` shows its bytes: `hi` gives `6869` |
+| `%o` | Whole number in octal. `%O` writes `0o` in front |
 | `%6d`, `%-10s` | At least 6 wide. A minus sets it to the left |
 | `%05d` | Filled with zeros |
 | `%%` | A percent sign |
@@ -865,6 +868,8 @@ false true
 | `<<`, `>>` | shift | Moves all switches to the left or right. One step left doubles the number |
 
 You can also write numbers in other systems: `0b101` is binary, `0o755` octal (for file permissions), `0xff` hexadecimal. And `1_000_000` with underscores is easier to read.
+
+**Careful with a 0 in front:** `010` is octal too, even without the `o`, and means 8. The opposite mistake is more frequent: `os.WriteFile(name, data, 600)`. Without the `0o`, this is the normal number 600, in octal 1130, and then not even you may read the file. The rights of files always begin with `0o`: `0o600`.
 
 Two details about shifting. What is pushed over the edge is lost without a message, and `x << 64` of a 64-bit number is 0. And `>>` always rounds **down**: `-5 >> 1` is -3, but `-5 / 2` is -2.
 

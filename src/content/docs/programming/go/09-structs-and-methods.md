@@ -316,7 +316,7 @@ func main() {
 
 Note the `int(c)` inside. With `%d`, it would also work without, because `%d` never calls `String`. But with `%v` or `%s`, `Sprintf` would call `String` again, which would call `Sprintf` again, without end. So converting always is a safe habit.
 
-If your output suddenly contains `%!v(PANIC=String method: ...)`, then your `String` method has crashed, often because the pointer was `nil`. `fmt` catches this, so the program goes on. The bug is in `String`, not in the `Printf`.
+If your output suddenly contains `%!v(PANIC=String method: ...)`, then your `String` method has crashed, for example because a pointer in one of the fields was `nil`. (If the value itself is a `nil` pointer, you only see `<nil>`.) `fmt` catches this, so the program goes on. The bug is in `String`, not in the `Printf`.
 
 You can only add methods to types of your own package. You cannot give `int` a new method, but you can make your own type from it.
 

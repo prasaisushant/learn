@@ -450,6 +450,7 @@ In many languages this is fine. In Go, the `{` must stand at the end of the line
 | --- | --- |
 | `newline in string` | A quote `"` is missing at the end |
 | `imported and not used` | Remove the import, or use it |
+| `non-declaration statement outside function body` | A command such as `fmt.Println(...)` stands outside of `main`. Out there, only `import`, `const`, `var`, `type` and `func` are allowed |
 | `undefined: something` | A typing mistake in a name, or a missing import |
 | `syntax error: unexpected ...` | A bracket or comma is missing, often in the line **before** |
 | `expected 'package'` | The file is empty or does not start with `package` |

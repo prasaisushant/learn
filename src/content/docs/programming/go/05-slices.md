@@ -610,6 +610,7 @@ true
 | `Delete(s, i, j)` | Removes from i, before j |
 | `DeleteFunc(s, f)` | Removes all values for which `f` says `true` |
 | `Equal(a, b)` | Same length and same values? `a == b` is not allowed for slices |
+| `Clone(s)`, `Reverse(s)`, `Concat(a, b)` | Copy, turn around, join |
 
 Three things that the table doesn't say:
 
@@ -643,7 +644,6 @@ func main() {
 ```
 
 **Why is `BinarySearch` so quick?** You do it with a dictionary: open it in the middle. Is your word before or after? Half of the book is gone at once. Then the middle of the rest, and so on. Ten million sorted values need only 24 looks, 100,000 need 17. (In books: O(log n).) You get the place, and "found or not". From this place, you can walk on, for example from 8000 to 9000. But the slice must be sorted, or the answer is nonsense.
-| `Clone(s)`, `Reverse(s)`, `Concat(a, b)` | Copy, turn around, join |
 
 Functions that make the slice shorter or longer **return** the result, so store it, as with `append`. `Sort` and `Reverse` change the values in place and return nothing.
 
@@ -707,7 +707,7 @@ func main() {
 [1 3 4 5]
 ```
 
-- `copy(to, from)` copies as many values as fit, and tells you how many. The target must have the length already. `copy` into an empty slice copies nothing.
+- `copy(to, from)` copies as many values as fit, and tells you how many. The target must have the length already. `copy` into an empty slice copies nothing. Both may lie on the same shelf and overlap: `copy(s[1:], s)` moves everything one place to the right (the last one drops out), and nothing gets mixed up.
 - The strange line with `append` removes index 1. It joins the part before it and the part after it. `slices.Delete` does the same.
 
 If the order does not matter, there is a quicker way to remove: put the last value into the hole, and shorten the slice by one: `s[i] = s[len(s)-1]`, then `s = s[:len(s)-1]`.

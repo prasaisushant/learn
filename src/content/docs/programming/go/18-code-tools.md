@@ -324,8 +324,62 @@ shop.go:10:1 Close method: true
 shop.go:7:2 don't sleep here
 ```
 
-- The tree consists of small types: `FuncDecl` is a function, `CallExpr` a call, `SelectorExpr` something with a dot (`time` and `Sleep`), `Ident` a single name. The comment was not found, only the real call. (To read a file from the disk, pass `nil` instead of `src`.)
-- What it overlooks: `import t "time"` and then `t.Sleep`. It only sees names, not meanings. For meanings, there is the package `golang.org/x/tools/go/analysis`. You write a function `Run` that also gets the types, and `singlechecker.Main` makes a finished tool of it, which `go vet -vettool=./nosleep ./...` can run. All checks of `staticcheck` are built like this.
+- The tree consists of small types: `file.Name.Name` is the package, `file.Decls` are the things at the top level. `FuncDecl` is a function, `GenDecl` a `type`, `var`, `const` or `import` (a struct lies in there as `TypeSpec`, then `StructType`, and its `Fields.List`), `CallExpr` a call, `SelectorExpr` something with a dot (`time` and `Sleep`), `Ident` a single name. The comment was not found, only the real call. (To read a file from the disk, pass `nil` instead of `src`.)
+- What it overlooks: `import t "time"` and then `t.Sleep`. It only sees names, not meanings. For meanings, there is the package `golang.org/x/tools/go/analysis`. All checks of `staticcheck` are built with it. The same rule again, this time with meanings:
+
+```bash
+mkdir -p ~/code/nosleep2 && cd ~/code/nosleep2
+go mod init example.com/nosleep2 2> /dev/null
+cat > main.go <<'END'
+package main
+
+import (
+	"go/ast"
+	"go/types"
+
+	"golang.org/x/tools/go/analysis"
+	"golang.org/x/tools/go/analysis/singlechecker"
+)
+
+var check = &analysis.Analyzer{
+	Name: "nosleep",
+	Doc:  "reports calls of time.Sleep",
+	Run: func(pass *analysis.Pass) (any, error) {
+		for _, file := range pass.Files {
+			ast.Inspect(file, func(n ast.Node) bool {
+				sel, ok := n.(*ast.SelectorExpr)
+				if !ok {
+					return true
+				}
+				// What is this name really?
+				if f, ok := pass.TypesInfo.Uses[sel.Sel].(*types.Func); ok && f.FullName() == "time.Sleep" {
+					pass.Reportf(sel.Pos(), "don't sleep here")
+				}
+				return true
+			})
+		}
+		return nil, nil
+	},
+}
+
+func main() { singlechecker.Main(check) }
+END
+go mod tidy 2> /dev/null && go build -o nosleep .
+mkdir -p demo && cat > demo/demo.go <<'END'
+package demo
+
+import t "time"
+
+func Order() { t.Sleep(t.Second) }
+END
+./nosleep ./demo 2>&1 | sed "s#$PWD/##"
+```
+
+```text
+demo/demo.go:5:16: don't sleep here
+```
+
+It isn't deceived by the other name. With `go vet -vettool=$PWD/nosleep ./...`, it runs like a normal check of `vet`.
 
 ### When the machine is wrong
 
@@ -474,7 +528,9 @@ these vulnerabilities.
 
 Other scanners only compare lists of versions, and shout at each hole. `govulncheck` follows the calls. So what it reports is really urgent. It also works on finished programs: `govulncheck -mode=binary ./shop`.
 
-It gets its list of holes from `vuln.go.dev`. On a server without internet, copy this database once and name it: `govulncheck -db file:///srv/vulndb ./...`.
+It gets its list of holes from `vuln.go.dev`. On a server without internet, copy this database there **regularly** (an old copy doesn't know the new holes) and name it: `govulncheck -db file:///srv/vulndb ./...`.
+
+And "nothing found" is no proof. It doesn't see calls through `reflect`, it looks only at the system for which you build, and it knows nothing about the other things in your container image, such as OpenSSL. So also raise the versions with holes that your code "doesn't reach", just not at three in the morning.
 
 Holes in the standard library count too. Then the cure is a newer Go version. That's why you should not stay behind with it.
 
@@ -500,11 +556,15 @@ package disk
 
 With your own words, you turn things on and off: a test file with `//go:build integration` runs only with `go test -tags integration ./...`. Besides `!` for "not" there are `&&`, `||` and brackets. The other half needs the opposite line, `!pro` beside `pro`. Otherwise both files are built, and the same name exists twice. `go list -tags pro -f '{{.GoFiles}}' .` shows which files are chosen.
 
+Three details. **No space** after `//`: `// go:build integration` is a normal comment, and the file is always built, without a warning. The line must stand **above** `package`. And there are words for the Go version: `//go:build go1.27` means "this version or newer", with `//go:build !go1.27` in the file for the older ones.
+
 If a file has such a name **and** such a line, both must be true. So `disk_linux.go` with `//go:build darwin` is never built, anywhere.
 
 Attention: files that are not built are not checked either. Run `GOOS=windows go vet ./...` if you promise Windows.
 
 The same goes for changes on purpose. If you change the parameters of a function, let the compiler find all places: `go vet ./...` is better for this than `go build ./...`, because it also looks at the test files. Neither of them finds files for other systems, and code in other repositories.
+
+And three kinds of places that no compiler finds at all: names in templates and settings, calls through `reflect`, and calls that still **fit** although they are wrong now. If `move(from, to string)` becomes `move(to, from string)`, everything compiles. So change the name of the function too in such a case, then each place must be looked at.
 
 For a new **name**, take the language server that your editor uses anyway: "Rename Symbol" (F2 in VS Code), or on the command line `gopls rename -w main.go:12:6 NewName`, with line and column. It changes all uses by **meaning**: a variable with the same name in another function stays as it is, and so does the word in a text. "Search and replace" can't do that.
 
@@ -561,7 +621,15 @@ all good
 
 ```yaml
 name: check
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
+concurrency:
+  group: check-${{ github.ref }}
+  cancel-in-progress: true
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -576,12 +644,29 @@ jobs:
 
 The file lies in `.github/workflows/`, and its name is free. Read it from top to bottom:
 
-- **`on`**: when does it run? **`runs-on`**: on which kind of computer?
+- **`permissions`**: this job may only read. **`concurrency`**: if you push again while the old check is still running, the old one is stopped. Nobody needs its answer any more.
+- **`on`**: when does it run? For each pull request, and for what lands on `main`. **`runs-on`**: on which kind of computer?
 - **`steps`**: one after the other. If one fails, the rest is skipped and the change turns red.
 - **`uses`**: a ready step of somebody else, here "get the code" and "install Go". **`with`** are its settings.
 - **`run`**: a command, as in your terminal.
 
 `go-version-file: go.mod` takes the version from your project, so it stands in only one place. And `staticcheck` has a **fixed** version. With `@latest`, your build could turn red over night, although nobody changed anything.
+
+**Or with a `Makefile`.** Many Go projects have one: a list of short names for long commands. `make` alone runs the first one:
+
+```makefile norun
+VERSION := $(shell git describe --tags --always --dirty)
+
+.PHONY: check build
+check:
+	go vet ./...
+	go test -race ./...
+
+build:
+	go build -ldflags "-X main.version=$(VERSION)" -o bin/ ./cmd/...
+```
+
+Three traps: the commands begin with a real **tab**. A command whose output you need is called `$(shell ...)`; `$(git ...)` is simply empty. And `.PHONY` says "these are no files". Without it, `make build` does nothing as soon as a directory called `build` exists.
 
 ## Demo lab: clean up the review
 

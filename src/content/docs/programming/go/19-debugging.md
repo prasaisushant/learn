@@ -235,9 +235,11 @@ time=2030-05-06T07:30:00.000Z level=ERROR msg="order lost" order=7731 err="disk 
 - After the text come **pairs**: name, value, name, value. So you can later search for `order=7731`, and not for a sentence that somebody has reworded.
 - **Levels.** `Debug`: details, only for searching a mistake. `Info`: something important and normal ("shop open"). `Warn`: strange, but the work goes on ("second attempt needed"). `Error`: something failed, and somebody should look. The handler decides from which level on something is written, in production usually from `Info`. If everything is an `Error`, soon nobody looks any more.
 - **`TextHandler`** for people, **`JSONHandler`** for a log system such as Loki or Elasticsearch.
+- **What becomes of the values in JSON?** An error becomes its text. A struct loses its private fields, without a word. And a `time.Duration` becomes a bare number of nanoseconds: `1500000000` (in the `TextHandler`, it's `1.5s`). So write the unit into the name, `"took_ms", d.Milliseconds()`.
+- **`slog.SetDefault(logger)`** makes this one the logger for `slog.Info` and all its sisters. It also catches the old package `log`: each `log.Printf` in some library now comes out here, as `INFO`. If you only let lines from `Warn` on through, they are gone. `slog.SetLogLoggerLevel` gives them another level.
 - **`With`** gives all further lines these pairs. (It returns a **new** logger, the old one stays as it was.) `WithGroup("db")` puts all later pairs into a drawer: `db.rows=3`, or `"db":{"rows":3}` in JSON.
 - **`slog.Group("guest", ...)`** puts several pairs under one name. In JSON, this becomes the nested part `"guest":{...}`.
-- (`ReplaceAttr` is only here because this page needs a fixed time. It is also the place to hide secrets. Another option, `AddSource: true`, writes the file and line of the log call into each line.)
+- (`ReplaceAttr` is only here because this page needs a fixed time. It is also the place to hide secrets. Another option, `AddSource: true`, writes the file and line of the log call into each line. If you call `slog` through a small helper of your own, it always shows the line in the **helper**. So better call the logger directly.)
 
 What belongs into a log? **What happened, to which thing, with which result**, and the number of the request. What does not: passwords, tokens, whole addresses of guests. And no log line in a loop with a million rounds.
 
@@ -476,6 +478,8 @@ For services, there is a way that ends nothing: the package `net/http/pprof` sho
 
 Delve can also enter a running process: `dlv attach PID`. Attention: **it stops the whole program** while you look. Never do this to a service with guests in it. (On many systems, you need `sudo`, because of the setting `kernel.yama.ptrace_scope`.) If the process runs in a pod, start Delve there without a screen, `dlv attach 1 --headless --listen=127.0.0.1:4000 --api-version=2`, open a way with `kubectl port-forward pod/shop 4000`, and connect from your laptop: `dlv connect 127.0.0.1:4000`.
 
+In there, `bt` shows the stack, `frame 2` goes to the third of its lines, and `locals` shows the variables **of this place**. At `exit`, Delve asks whether it should kill the process. Answer `n`, and it goes on running.
+
 ### After the crash: core files
 
 A program that crashes once a week at night cannot be watched. It can leave a picture of its memory:
@@ -487,6 +491,8 @@ dlv core ./board core.12345
 ```
 
 `GOTRACEBACK=crash` means: print everything and then let the system write a **core file**. Where it lands is decided by `/proc/sys/kernel/core_pattern`. On Ubuntu, `coredumpctl` often manages it. In Delve, you can look at all variables as they were at this moment. Such a file contains the whole memory, **with all secrets**. Handle it like a password.
+
+There is a smaller step before it. Normally, a panic shows only the goroutine that crashed. **`GOTRACEBACK=all`** in the environment of the process shows the stacks of all of them, without a core file. That costs nothing, so you can set it in every container.
 
 ### Since when is it broken? `git bisect`
 

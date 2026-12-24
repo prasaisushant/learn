@@ -1280,7 +1280,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/43-streams/):** usually one uses it through a client (`etcd3`, `kazoo` for ZooKeeper) and doesn't build it.
-- **Rust:** `raft-rs` in TiKV is a port of the Go code from etcd. The same functions, the same names.
+- **[Rust](/programming/rust/55-replicated-store/):** `raft-rs` in TiKV is a port of the Go code from etcd. The same functions, the same names.
 - **Everywhere:** the algorithm is a paper, not a library. Paxos (1989) was earlier, solves the same thing, and drove generations of students to despair. That's how Raft came about.
 
 ## Oral questions

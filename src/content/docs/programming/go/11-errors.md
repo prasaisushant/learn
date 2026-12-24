@@ -34,6 +34,8 @@ if err != nil {
 }
 ```
 
+The `if` is not only habit. `fmt.Errorf` **never** returns `nil`. If you write `return fmt.Errorf("saving: %w", save())` to be short, a success becomes an error with the text `saving: %!w(<nil>)`.
+
 `error` is an [interface](/programming/go/10-interfaces/) with one method:
 
 ```go norun
@@ -573,6 +575,10 @@ recovered: oven on fire
 
 `recover()` works only **directly inside a deferred function**. It stops the panic and gives you its value. `nil` means that there was no panic.
 
+The value is what somebody gave to `panic`. For the faults of Go itself (index out of range, `nil` pointer, division by zero), it is a real `error`. So `if err, ok := v.(error); ok` lets you wrap it with `%w`.
+
+**A panic while tidying up:** if a deferred function crashes too, the trace shows both, the oldest first. `recover` only gives you the **newest**, and that hides the true cause. So read the trace from the top.
+
 **Where does it go on?** Not after the line that panicked. The function with the `defer` is over, and returns to its caller. What does it return? What stands in its results at that moment, so usually the zero values: `0` and `nil`. For the caller, this looks like success! So give the error result a name, and set it in the deferred function, as here.
 
 Use it at one place: at the border where independent work begins. A web server answers one request with "500" and goes on with the others. Do not use it as a replacement for error handling. A crash is often the **safer** end: after a panic, shared data may be half changed, and a fresh start by systemd or Kubernetes has clean data. And everybody sees it.
@@ -845,7 +851,7 @@ Time: 25 minutes. The tool reads a file with settings, `name = value`, and repor
 8. Each level logs the error **and** returns it. Only the outermost one should log.
 9. A panic can only be caught in the goroutine in which it happens. Each goroutine needs its own deferred `recover` at its beginning, if it may panic.
 10. Only those to which callers must react, for example `ErrNotFound`. Everything else is text. Public errors are hard to change later.
-11. The guest sees a friendly sentence and a short number of the request. The log gets the whole chain with the same number. Details such as paths and addresses help attackers.
+11. The guest sees a friendly sentence and a short number of the request. The log gets the whole chain with the same number. Details such as paths and addresses help attackers. At a login, even the **choice** of the answer gives something away: "unknown user" and "wrong password" must look the same, with the same status 401, and take about the same time.
 12. Missing template: stop at the start, a `Must` function is fine. File of the user: an error with a clear message. Own wrong index: a panic, it is a bug.
 
 </details>

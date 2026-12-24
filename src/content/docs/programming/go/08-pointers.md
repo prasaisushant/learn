@@ -210,7 +210,7 @@ func main() {
 
 `Println` shows a pointer to a struct as `&{7 2}`, so that you see the content and not only a number.
 
-This works only if the pointer itself is what you print. If it's a **field** in another struct, you see just its address, `{Ann 0xc000012345}`, with `%+v` too. So in a log, print the inner value separately, or give the type a `String` method ([lesson 9](/programming/go/09-structs-and-methods/)).
+This works only if the pointer itself is what you print. If it's a **field** in another struct, you see just its address, `{Ann 0xc000012345}`, with `%+v` too. So in a log, print the inner value separately, or give the **outer** type a `String` method ([lesson 9](/programming/go/09-structs-and-methods/)). (One on the inner type helps only if the field begins with a capital letter.)
 
 ### May a function return the address of its own variable?
 
@@ -384,7 +384,7 @@ flowchart TD
 
 **Take a pointer** if the function should change something, if the thing has an identity ("this one order"), or if a copy would be wrong.
 
-**No pointer needed** for slices, maps, functions and channels (lesson 21). They contain a reference already. A `*[]int` or `*map[string]int` is nearly always a mistake.
+**No pointer needed** for slices, maps, functions and channels (lesson 21). They contain a reference already. A `*[]int` or `*map[string]int` is nearly always a mistake. The only reason would be that the function must exchange the whole thing: make the map if it is still `nil`, or lengthen the slice so that the caller sees it. But then it is nicer to **return** the new one, as `append` does.
 
 "Pointers are faster" is a popular error. A pointer often moves the value to the heap, and then the garbage collector has work. For small structs, copying is usually quicker.
 

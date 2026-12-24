@@ -206,6 +206,8 @@ Table 5: 10.80
 
 The four functions of the story are gone. `receipt` works with a screen, a file, a text, and with two targets at once. `io.MultiWriter` takes several writers and **is** a writer itself. In this way, small parts can be plugged together like toy bricks. (Its counterpart is `io.TeeReader(r, w)`: a reader that also writes everything that is read through it to `w`.)
 
+One `Fprintf` makes its text ready first and calls `Write` exactly **once**. So if several goroutines write lines, one call per line and a lock in `Write` keep each line in one piece. With two calls per line, somebody can get in between.
+
 In a test, you use the `strings.Builder` and look at the text. No printer needed.
 
 A check sum is a writer too. With `h := sha256.New()`, one walk through the data is enough to copy a file **and** to calculate its sum, even if it has 50 GB:
@@ -232,6 +234,52 @@ type Reader interface {
 **The trap when you call `Read` yourself:** it may return bytes **and** an error in the same call, for example the last 40 bytes together with `io.EOF`. So first use `buf[:n]`, and only then look at the error. Otherwise the end of the file is missing, without any message. `io.Copy` and `bufio.Scanner` do it right.
 
 **And when you write a `Write` yourself:** return `len(p), nil` if all went well, even if you have made something shorter or longer out of it. If the number is smaller, `io.Copy` stops with `short write`.
+
+And the most important rule: **don't keep `p`.** It belongs to the caller, who fills the same slice with the next line as soon as your `Write` returns. `slog`, `log` and `bufio` all do that. Look what happens to somebody who collects them:
+
+```go title="keeper/main.go"
+package main
+
+import (
+	"bytes"
+	"fmt"
+)
+
+type keeper struct{ lines [][]byte }
+
+func (k *keeper) Write(p []byte) (int, error) {
+	k.lines = append(k.lines, p) // wrong: keeps the caller's slice
+	return len(p), nil
+}
+
+type copier struct{ lines [][]byte }
+
+func (c *copier) Write(p []byte) (int, error) {
+	c.lines = append(c.lines, bytes.Clone(p)) // right: a copy of its own
+	return len(p), nil
+}
+
+func main() {
+	var k keeper
+	var c copier
+	buf := make([]byte, 5) // one buffer, used again and again
+	for _, s := range []string{"latte", "mocha"} {
+		copy(buf, s)
+		k.Write(buf)
+		c.Write(buf)
+	}
+	fmt.Printf("%s\n%s\n", k.lines, c.lines)
+}
+```
+
+```text
+[mocha mocha]
+[latte mocha]
+```
+
+The latte is gone. So whoever stores `p` or sends it to another goroutine takes `bytes.Clone(p)`.
+
+(For a `Read` of your own: never return `0, nil`. "Nothing there, but no error" makes the caller ask again and again. `bufio` gives up after 100 times with `io.ErrNoProgress`.)
 
 You rarely call `Read` yourself. You hand the reader to somebody who can work with it:
 
@@ -461,6 +509,8 @@ exit status 2
 `w.(*os.File)` means: "I think there is an `*os.File` in it. Give it to me." With two results, `ok` tells you if you were right. If not, the first one is the zero value (`nil`, 0, `""`), and the program goes on. With only one result, a wrong guess is a **panic**. So always take the form with `ok`, unless a wrong type would be a bug in your own program.
 
 You can also ask for another **interface**: `if s, ok := w.(io.StringWriter); ok`. This means: "can you do this too?" That is how `fmt` asks for your `String` method. And `io.Copy` asks whether one side can do the copying itself (`io.ReaderFrom`). A network connection can: then the kernel sends the file, and it never passes through your program. If you wrap the connection in a type of your own, this ability gets lost.
+
+The web server does this too. It asks its connection "are you a `*tls.Conn`?". If you count bytes with a wrapper around the encrypted connection, the server no longer notices the encryption: `r.TLS` is `nil`, and HTTP/2 is gone. So the wrapper goes **inside**, around the TCP connection, and TLS on the outside.
 
 The opposite trap: **an ability that you didn't want.** You embed a `*strings.Reader` in your own type and write a `Read` that counts the bytes. But the embedded one also has `WriteTo`, and `io.Copy` prefers that. It goes past your `Read`, and the counter stays 0:
 

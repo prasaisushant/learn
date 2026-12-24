@@ -89,6 +89,8 @@ Learn the table above, and [who closes](#who-closes). Then `select`, which you w
 
 If two goroutines need the same data, there are two ways. They can both reach into the same pot, and must take care that they don't burn their fingers. That is [the next lesson](/programming/go/22-shared-memory/). Or they **hand over**: at each moment, exactly one of them has the thing.
 
+Sending **copies**, like `=`. A number or a small struct is then really a second one. But a slice, a map or a pointer inside still leads to the same data. So the rule belongs to it: after sending, keep your hands off. Or send a clone.
+
 The famous sentence of the Go people, which you have already printed with `rsc.io/quote`, means this: *"Don't communicate by sharing memory, share memory by communicating."*
 
 ## Objectives
@@ -334,6 +336,8 @@ airport: no answer in time
 
 `select` looks like a `switch`, but each case is a send or a receive. It waits until **one** of them can go. If several can, it takes one **by chance**. With `default`, it does not wait at all (you have seen this at the full buffer).
 
+(You may meet an empty `select {}` at the end of a `main`. It waits for ever, without any work. For a clean end, `<-ctx.Done()` is better.)
+
 Two details that cost people hours:
 
 - **`break` inside a `case` only leaves the `select`**, not the loop around it. Take `return`, or a loop with a name.
@@ -390,7 +394,7 @@ really stopped
 
 - **`struct{}`** is a value without content. It says: only the signal counts.
 - **`close(stop)`** says "please stop". **`<-done`** waits until it has really happened. You need both.
-- A **ticker** sends the time again and again. It must be stopped with `Stop` when you don't need it any more. That is good manners, though Go now also cleans up forgotten ones.
+- A **ticker** sends the time again and again. It must be stopped with `Stop` when you don't need it any more. That is good manners, though Go now also cleans up forgotten ones. But `Stop` does **not** close the channel. So `for range t.C` waits for ever afterwards. You need a second way out, in a `select`, as here.
 
 - **A ticker doesn't wait for you, and doesn't catch up either.** Its channel holds one tick at most. If your work takes 25 seconds and the ticker comes every 10, the work starts at 10, 35 and 60, and the ticks between them are simply gone. There are never two at once, but there are fewer than planned, and nobody tells you.
 

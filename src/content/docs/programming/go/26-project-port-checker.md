@@ -165,7 +165,7 @@ type State int
 const (
 	Open     State = iota // somebody listens
 	Closed                // the host said no
-	Filtered              // no answer at all, probably a firewall
+	Filtered              // no answer, or a firewall that refuses
 	Failed                // we could not even ask, see Result.Err
 )
 
@@ -667,7 +667,7 @@ All 65,535 doors in about a second, on your own computer, where every "no" comes
 <details>
 <summary>Solutions</summary>
 
-1. Closed: the host says "no" at once. Filtered: silence until the timeout.
+1. Closed: the host says "no" at once. Filtered: silence until the timeout, or a firewall that says "no route to host".
 2. The loop in `Check` must receive while the workers are still sending. If it waited itself, nobody would receive: a deadlock.
 3. So that our own problems (such as too many open files) do not count as an answer of the other side.
 4. In `one`: if the state is `Filtered` and `ctx.Err() == nil`, ask again. A single lost packet otherwise gives a wrong alarm.
@@ -802,7 +802,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Timeout while reading? | `errors.Is(err, os.ErrDeadlineExceeded)` |
 | Any free port for tests | `net.Listen("tcp", "127.0.0.1:0")` |
 | Connection in memory | `a, b := net.Pipe()` |
-| Limit for open files | `ulimit -n` |
+| Limit for open files | `ulimit -Hn`, for a running program `/proc/PID/limits` |
 
 ## Primary sources
 

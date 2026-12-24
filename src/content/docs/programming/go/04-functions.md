@@ -714,6 +714,31 @@ func main() {
 0 nested too deeply
 ```
 
+New signs, which lessons 5 and 7 explain: `s[0]` is the first sign of the text, `'['` in single quotes is one single sign, and `s[1:]` is the text without its first sign.
+
+A function that lives in a variable can't simply call itself. `sum := func(n int) int { ... sum(n-1) }` gives `undefined: sum`, because the name exists only after the whole line. Make the variable first, then fill it:
+
+```go title="self/main.go"
+package main
+
+import "fmt"
+
+func main() {
+	var sum func(int) int
+	sum = func(n int) int {
+		if n == 0 {
+			return 0
+		}
+		return n + sum(n-1)
+	}
+	fmt.Println(sum(4))
+}
+```
+
+```text
+10
+```
+
 ### The call stack
 
 While `main` waits for `serve`, and `serve` waits for `Println`, Go must remember where to go back to. It keeps the rooms on a pile, the **call stack**. When a program crashes, it shows this pile:

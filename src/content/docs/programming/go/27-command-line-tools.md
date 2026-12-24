@@ -537,6 +537,7 @@ Something is wrong in this example, and you can see it if you look closely: `ret
 ```
 
 - **`getenv` is a parameter**, so the test needs no real environment.
+- **Missing or empty?** `os.Getenv` gives `""` for both. If "set to empty" means something of its own (`HTTP_PROXY=` as "no proxy, please"), take `v, ok := os.LookupEnv("HTTP_PROXY")`. `ok` is true even for an empty value.
 - **Name the variable in the help.** Otherwise nobody knows about it.
 - **A file** belongs in between. You read it in [Files, JSON and YAML](/programming/go/28-files-and-json/). `os.UserConfigDir()` gives the right directory for each system (on Linux `$XDG_CONFIG_HOME` or `~/.config`). For things that may be deleted at any time, there is `os.UserCacheDir()` (`$XDG_CACHE_HOME` or `~/.cache`). In both, make a directory with the name of your tool.
 
@@ -945,7 +946,11 @@ If you want to read while it is still running, `cmd.StdoutPipe()` gives you a re
 
 **4. `cmd.Env` replaces everything.** If you set it, the program has **only** these variables, not even `PATH`. So nearly always `append(os.Environ(), "SHOP=harbour")`.
 
-**5. Where does it run?** In the directory in which your own program stands. `cmd.Dir = "/srv/shop"` chooses another one. That's better than changing your own with `os.Chdir`, which would hit all goroutines.
+**5. Where does it run?** In the current directory of your own program: the one from which it was **started**, not the one in which its file lies. With cron or systemd, that's often `/`. `cmd.Dir = "/srv/shop"` chooses another one. That's better than changing your own with `os.Chdir`, which would hit all goroutines.
+
+**6. Each `Cmd` works only once.** A second `Run` returns `exec: already started`. If you want to try again, make a new `exec.Command` in each round.
+
+(And if your tool only prepares something and then wants to **become** another program? `syscall.Exec(path, args, os.Environ())` replaces your process completely: the same number, the same terminal, and no line of yours runs afterwards, no `defer` either. If you stay the parent and start something interactive, hand over all three: `cmd.Stdin, cmd.Stdout, cmd.Stderr = os.Stdin, os.Stdout, os.Stderr`. Without `Stdin`, the child reads from an empty input.)
 
 **And when the time is up?** With `CommandContext`, the program is shot at once, with `SIGKILL`, and the error only says `signal: killed`. So look at `ctx.Err()` to see whether it was you. Two fields make it more polite, and one trap comes with it:
 

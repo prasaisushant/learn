@@ -73,7 +73,7 @@ result: context canceled
 - **`context.Background()`** is the root: never cancelled. It is made in `main`.
 - **`context.WithCancel(parent)`** makes a child and a function `cancel`. Whoever calls it says: "never mind".
 - **`ctx.Done()`** is a [channel](/programming/go/21-channels/) that is closed at this moment. So it works in every `select`.
-- **`ctx.Err()`** says why: `context canceled` or `context deadline exceeded`.
+- **`ctx.Err()`** says why: `context canceled` or `context deadline exceeded`. The first reason stays, even if the time runs out later as well.
 
 By convention, the context is the **first parameter** and is called `ctx`.
 
@@ -442,6 +442,7 @@ func main() {
 ```
 
 - **The key is an own, private type.** So no other package can use the same key by chance.
+- **Each `WithValue` is a new link in a chain**, and `ctx.Value` searches it link by link. So never write `ctx = context.WithValue(ctx, ...)` in a loop: the chain gets longer in each round, and the memory too. In the loop, take a new variable: `one := context.WithValue(ctx, ...)`.
 - **Two small functions** around it, and nobody has to see the key.
 - **No parameters in disguise!** The database, the amount, the options do not belong here. In the signature, one could no longer see what the function needs, and the compiler could not help.
 

@@ -30,8 +30,6 @@ A computer stores only numbers. So for text, people needed a list: which number 
 
 **Today there is Unicode**, one large list for all writing systems of the world, with more than 150,000 signs. Each one has a number, its **code point**. It is written as `U+` and the number in hexadecimal: A is `U+0041`, é is `U+00E9`, ☕ is `U+2615`. (`fmt.Printf("%U\n", 'é')` prints it in this form.)
 
-When Go compares texts with `<` and `>`, it compares these bytes, from left to right, and the first difference decides. So `"10" < "9"` is true (the sign 1 comes before 9), and `"Zebra" < "ant"` too, because all capital letters have smaller numbers than the small ones. A text that is only the beginning of another one is the smaller one.
-
 **How do you store such a large number?** Four bytes for each sign would be a waste for simple English text. So there is **UTF-8**, a clever packing: frequent signs need one byte, others two, three or four.
 
 ```boxes
@@ -51,6 +49,10 @@ seg 9F | | purple
 seg 98 | | purple
 seg 80 | 4 bytes | purple
 ```
+
+**A useful rule:** every byte of a larger sign is 128 or more. A byte below 128 is **always** a real simple sign. So when you cut at a comma or a line break, you never cut a letter in two, and you need no runes for it.
+
+When Go compares texts with `<` and `>`, it compares these bytes, from left to right, and the first difference decides. So `"10" < "9"` is true (the sign 1 comes before 9), and `"Zebra" < "ant"` too, because all capital letters have smaller numbers than the small ones. A text that is only the beginning of another one is the smaller one.
 
 UTF-8 was invented by Ken Thompson and Rob Pike, in 1992. Fifteen years later, the same two people (with Robert Griesemer) began to design Go. So it is no surprise that in Go, everything is UTF-8.
 
@@ -288,6 +290,7 @@ Tom
 - `name[:11]` cuts at a **byte**. Here, it hits the middle of a letter. The rest is no valid UTF-8, so the screen shows `�`, the sign for "I cannot read this". `%q` shows the lonely byte.
 - `[]rune(name)` unpacks everything into a slice of runes. Then you can cut by letters, and `string(...)` packs it again. It is short, but it copies the whole text. And it panics if there are fewer than 10.
 - `firstRunes` uses the index of `range`, which always stands at the beginning of a letter. It copies nothing, and it works for short texts too.
+- For a whole file or a connection, there is `bufio.NewReader(f).ReadRune()`. It gives one sign after the other and needs only a few KB, even if the file has no line breaks at all.
 
 ### The tool box `strings`
 
@@ -496,7 +499,7 @@ template: letter:1:7: executing "letter" at <.Name>: map has no entry for key "N
 - `{{.Name}}` puts a value in, `{{range .Items}} ... {{end}}` repeats a part for each one (the dot is then the current one), `{{if .Late}}` chooses.
 - **Without `missingkey=error`**, a missing value of a map becomes `<no value>` in the finished text, and nobody notices.
 - If `Execute` fails, half a text may be in the builder already. So look at the error first, and send nothing if there is one.
-- Templates can lie in files too: `template.ParseFS(files, "*.tmpl")` reads several, and `t.ExecuteTemplate(&b, "mail.tmpl", data)` fills one of them.
+- Templates can lie in files too: `template.ParseFS(files, "*.tmpl")` reads several, and `t.ExecuteTemplate(&b, "mail.tmpl", data)` fills one of them. The name is only the **last** part of the path: `pages/mail.tmpl` is called `mail.tmpl` too. If two have the same last part, the second one replaces the first without a word. And `*` doesn't look into subdirectories.
 - For web pages, there is a twin with the same signs, `html/template`. It makes foreign text harmless. **Never** use `text/template` for HTML.
 
 ### Strings and `[]byte`
@@ -602,6 +605,7 @@ Call ***-****
 
 - In `ReplaceAllString(s, "...")`, `${1}` inserts what the first pair of brackets has found. Always write the curly brackets: `$1_old` would look for a group with the name `1_old`, and insert nothing.
 - `^` and `$` mean the beginning and the end of the **whole** text. With `(?m)` at the front of the pattern, they count for every line. `(?i)` ignores capital letters, and with `(?s)`, the dot also matches the end of a line.
+- With `|` ("or"), the **first** word that fits wins, not the longest: `err|error` finds only `err` in `error`. Write the longer one first, or set word borders: `\b(err|error)\b`.
 
 More from the same box:
 
@@ -643,10 +647,27 @@ false
 - `FindAllString(text, n)` gives all matches, at most `n`. **-1 means all.** Without a match, you get an empty (`nil`) slice.
 - `(?P<count>...)` gives a pair of brackets a name. `SubexpIndex("count")` says which number it has, so nothing breaks when somebody adds a pair in front. `SubexpNames` lists all names. Place 0 is the whole match and has none.
 - **`QuoteMeta`** puts a backslash before each special sign. Use it whenever a text from a user goes into a pattern. Without it, the dot in `4.20` fits every sign, so it even finds 4520.
+- `re.Split(text, -1)` cuts at every match. If the text begins or ends with a separator, the first or last part is empty.
 
 Go's engine is called RE2. It guarantees a run time that grows only in step with the length of the text. In other languages, a clever input can keep a pattern busy for hours. The price: two things from other languages are missing. **Backreferences** ("the same word again") and **lookahead** ("only if X follows").
 
-**Use `strings` where you can.** `strings.HasPrefix` is easier to read than `^`, and many times faster. And for many things there is something better than a pattern: `netip.ParseAddr(s)` checks an IP address, old and new kind, and refuses `999.1.1.1`.
+**Use `strings` where you can.** `strings.HasPrefix` is easier to read than `^`, and many times faster. And for many things there is something better than a pattern: `netip.ParseAddr(s)` checks an IP address, old and new kind, and refuses `999.1.1.1`. The same package answers "is this one of ours?":
+
+```go
+office, err := netip.ParsePrefix("10.0.0.0/8")
+fmt.Println(office, err)
+guest, err := netip.ParseAddrPort("[::ffff:10.1.2.3]:4000")
+fmt.Println(guest.Addr(), guest.Port(), err)
+fmt.Println(office.Contains(guest.Addr()), office.Contains(guest.Addr().Unmap()))
+```
+
+```text
+10.0.0.0/8 <nil>
+::ffff:10.1.2.3 4000 <nil>
+false true
+```
+
+The strange address is an old one in a new coat: this is what you see when a server listens on IPv6 and somebody comes with IPv4. `Unmap` takes the coat off. Without it, the answer is wrong.
 
 ## Worked example: a clean receipt
 
