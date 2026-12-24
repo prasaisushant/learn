@@ -223,6 +223,10 @@ The numbers are for x86 and ARM. A few differ on other machines, so scripts shou
 
 **Threads of a Java program.** `jstack PID` prints what each thread is doing. `kill -3 PID` does the same, but the list appears in the output of the Java program itself (for a service, in the journal). `nid=` is the number of the thread, the same one that `top -H -p PID` shows. New versions of Java print it as a normal number, `nid=8123`. Old ones (before 18, for example 8 and 11) print it in hexadecimal, `nid=0x1fbb`. For those, `printf '%x\n' 8123` translates: `1fbb`.
 
+**A signal can mean something special for one program.** For nginx: `HUP` reads the configuration again, `USR1` opens the logs again, `QUIT` stops after the running requests are finished, and `TERM` stops at once.
+
+**`free(): invalid pointer` or `double free or corruption`,** and then SIGABRT: the C library has seen that the program has damaged its own memory. The mistake was often made much earlier, in another place. Tools such as `valgrind` or AddressSanitizer find it.
+
 ### Send signals
 
 | Command | Sends |
@@ -261,6 +265,8 @@ $ timeout 1 sleep 5; echo $?
 1. `kill PID`, and wait some seconds. The program can finish its work, close files and remove its lock.
 2. Still there? Look why: `ps -o pid,stat,wchan:30,cmd -p PID`. State `D` means that it waits for a disk, and `T` that it is paused.
 3. Only then `kill -9 PID`. It gets no chance to clean up. Half-written files, lock files and temporary files may stay.
+
+**Never type `kill -9 -1` to try it.** `-1` in the place of the PID means "all processes that I may reach". As a normal user, you end your whole login. As root, you end nearly the whole system.
 
 ### Exit codes: who ended the program?
 

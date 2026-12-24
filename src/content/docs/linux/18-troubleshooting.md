@@ -134,6 +134,8 @@ These commands change nothing. Run them in this order and read each result befor
 - When did it last work?
 - Can you repeat it? Find **one command** that shows the fault. You will use it after every change.
 
+**Three alarms, and only one of you?** Ask two questions for each: **How many people** does it hit, and how badly? And **does it get worse**, or is there a way around it? A printer for one person waits. A disk that is full in twenty minutes does not.
+
 ### 2. What changed?
 
 ```story
@@ -175,6 +177,8 @@ Dec 23 16:01:07 web1 myapp[4711]: user anna: SSL routines::wrong version number 
 Search only for the part that is the same for everybody, in quotes, together with the program: `"wrong version number" openssl curl`. Leave out the time, the process ID, the host, the user and the address. They exist only at your place, so nobody else has them. And they are nobody's business.
 
 Then look at the results in this order: the official documentation, the list of known faults of the project, and only then forums. Compare the version and the date. An answer from 2014 can be wrong today. Never run a command that you do not understand.
+
+**Eighty alarms in one minute** are not eighty faults. Do not start at the top of the list. Look for the **first** alarm, and ask what all these machines share: a switch, a rack, a storage, the DNS server, a host for virtual machines. Test the idea: do machines **without** this part work well? Then call the team that is responsible, and check at the end that all alarms are gone.
 
 ### 4 and 5. One hypothesis, one cheap test
 
@@ -390,6 +394,20 @@ The first one works too much, and the second one cannot work at all.
 
 *Our machine is a virtual one, so we ran none of this.*
 
+| Message or sign | Meaning and first step |
+| --- | --- |
+| `rejecting I/O to offline device` | After many errors, the kernel has given the disk up. First bring the device back (cable, controller, storage), then save the data, and only then run `fsck` |
+| `ata5: ...` Which disk is this? | `ls -l /sys/block/` shows links, and one of them contains `ata5`. Or compare the model with `lsblk -o NAME,MODEL,SERIAL` |
+| The network goes away and comes back, all the time | The connection *flaps*. Check the cable, the plug and the port of the switch first |
+| `PCIe Bus Error: severity=Corrected` | A card had transmission errors, and the hardware has repaired them. No data is lost. Check the seat of the card, the slot and the firmware. `pci=noaer` only hides the message |
+| `sha256sum` of one file gives another result each time | Bad **memory**. It damages the data on the way to the disk, and RAID and backup then store the wrong data faithfully. After the exchange, compare your data with old checksums |
+
+**How long does the kernel wait for a disk?** `cat /sys/block/sda/device/timeout` shows it, usually 30 seconds. After this, it begins to repair or gives up. For disks from a storage network, the maker often recommends a higher number.
+
+**After a power cut, the server stays off.** Linux cannot decide this. It is a setting in the firmware: *Restore on AC power loss*. Set it to "always on" or "last state". Over the management card: `ipmitool chassis policy always-on`.
+
+**When is a restart not enough?** A normal restart does not take the power away. A card that hangs, or a new firmware, often needs a real power cycle: off, wait, on.
+
 ### Errors and their first suspects
 
 | Error text | First suspects | Page |
@@ -471,6 +489,10 @@ Prevention:  Separate volume for metrics. Alert at 80% for space and inodes.
 Write about systems, not people. "The script had no check for an empty variable" can be
 fixed. "Sam made a mistake" cannot.
 
+**Ask "why?" five times.** The disk was full. Why? The logs were not turned. Why? The rule was missing. Why? It was forgotten when the server was built. Why? The server was built by hand. Now you have something that you can really change: build servers with a script. The first answer would only have given you a clean disk.
+
+**Write a runbook.** This is a short page for **one** known alarm: how do I check it, how urgent is it, what can I do safely, what must I **not** do, and whom do I call? The person who reads it at 3 o'clock in the night will thank you.
+
 ### Before a change: write a plan
 
 Most outages come from changes. A pilot with 20 years of experience still reads a checklist before each start. A **change plan** is this checklist. It fits on one page:
@@ -504,6 +526,17 @@ A small change needs only a small plan. But the questions "what if it fails?" an
 | --- | --- | --- |
 | **In place**: change the running one | Simple. Good for small changes and for servers with a lot of data | The way back is work |
 | **Blue/green**: build a second one beside it, test it, then send the guests there | The way back takes a second: send them back | Everything twice, and both must share the data |
+
+**Switch off a whole rack.** The order goes from the users to the ground: web servers, applications, databases, other guests, the DNS server, then the hosts of the virtual machines, and the storage at the very end. Switch on in the opposite order, and check each step. Look for circles before: does a host need a DNS server that runs as its own guest? Then write the addresses of the base into `/etc/hosts`.
+
+**Update two servers that stand in for each other** (active and passive):
+
+1. Check that both are healthy and have the same data.
+2. Update the **passive** one, restart it, and check it.
+3. Switch over. There is a short break.
+4. Update the other one.
+
+If something goes wrong after step 3, switch back to the server that is not updated yet. So never update both at once.
 
 ### Working while others watch
 
@@ -552,6 +585,14 @@ diff -r good bad
 **Give a file to a service.** If a service runs as its own user, it must be able to read its files.
 `chown USER:GROUP FILE` changes the owner, and `chgrp GROUP FILE` only the group. Mode 640 with the
 group of the service is usually right for a configuration file.
+
+**What was changed in the night?** `-newermt` also takes a time. For a time window, you need it twice, the second time with `!` (not):
+
+```bash
+sudo find / -xdev -type f -newermt '2026-12-20 22:00' ! -newermt '2026-12-21 02:00' -ls
+```
+
+`-newerct` asks for the ctime in place of the mtime. So it also finds files whose time was turned back with `touch`.
 
 ## Worked example
 

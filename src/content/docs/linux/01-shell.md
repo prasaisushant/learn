@@ -219,6 +219,8 @@ A trap: with only **one** source, `cp a.txt backup` works even without the direc
 
 **Show what you do.** `-v` (*verbose*) lets `cp`, `mv`, `rm` and `mkdir` print the name of each file that they handle.
 
+`head -n -1 FILE` prints everything **except** the last line. (A minus in front of the number means "without the last ones".)
+
 ### How a command is found
 
 When you type a command, the shell first asks: can I do this myself, or do I have to
@@ -368,6 +370,8 @@ ls: /usr/bin/ls /usr/share/man/man1/ls.1.gz
 
 **The problem in one sentence:** the shell uses spaces to separate words, but file names
 can contain spaces too. Quotes tell the shell which spaces belong to a name.
+
+**The sign `~` and quotes.** The shell replaces `~` by your home directory only when it stands without quotes at the beginning of a word. In quotes, it is a normal sign. So write `~/"my docs"` or `"$HOME/my docs"`, but not `"~/my docs"`.
 
 #### Spaces separate arguments
 
@@ -534,6 +538,10 @@ $ echo 'scale=2; 17/5' | bc
 ```
 
 `scale=2` means two digits after the point. `awk` can do it without another package: `awk 'BEGIN {print 17/5}'` prints `3.4`.
+
+**Which names are allowed?** Letters, digits and `_`, and the first sign is not a digit. `backup_host` and `host2` are right. `backup-host` and `2nd_host` are wrong.
+
+`$PPID` contains the process number of the parent, that is, the program that started your shell.
 
 #### Environment variables: `export`
 
@@ -812,6 +820,8 @@ Bash also has `[[ ... ]]`. It is safer, because it does not split variables, and
 
 **What is `$( )` called?** *Command substitution*. The shell runs the command inside and puts its output in this place. Old scripts write it with backticks: `` `date` ``. Both do the same, but `$( )` can stand inside another `$( )`.
 
+One more test for the table: `[ -x path ]` is true if you may **execute** the file, or enter the directory.
+
 #### Read a file line by line
 
 `for` works with a list of words or names. For the lines of a file, use `while read`. The file `t` has two lines with three words each:
@@ -901,6 +911,8 @@ A script is a text file with commands. You need three steps.
 `bash hello.sh Mia` works without step 2, because then you start `bash`, and it only reads the file.
 
 **`sh` is not `bash`.** `/bin/sh` is another program on every system: on Debian and Ubuntu it is `dash`, a small and fast shell. On Red Hat it is Bash. A script with `#!/bin/sh` that uses `[[ ]]` or lists (arrays) therefore works on Rocky and fails on Ubuntu. Write `#!/bin/bash` if you use what Bash can do. With `#!/bin/sh`, use only the basic language that all shells have in common, called **POSIX**.
+
+**Run your script on another machine without copying it:** `ssh web1 'bash -s' < check.sh`. `bash -s` reads the commands from its input, and this is your file. Arguments come at the end: `ssh web1 'bash -s' -- one two < check.sh`. A `read` in such a script does not wait for you: it takes the next line of the script.
 
 #### Arguments of a script
 
@@ -1068,6 +1080,15 @@ step Turned around, `2>&1` comes first. At that moment, exit 1 still ends on the
 
 Who reads from `/dev/null` gets "end of input" at once. So the job can never wait for your keyboard, and it cannot take keys that you meant for something else.
 
+**Two short forms of Bash:**
+
+| Short | The same as |
+| --- | --- |
+| `cmd &> FILE` | `cmd > FILE 2>&1` |
+| <code>cmd &#124;& less</code> | <code>cmd 2>&1 &#124; less</code> |
+
+Use them only in Bash. The simple `sh` reads `cmd &> FILE` in another way: "run `cmd` in the background, and make an empty `FILE`". We tried it: the text came to the screen, and the file had 0 bytes.
+
 #### Pipes connect programs
 
 A pipe is a conveyor belt in a kitchen. Everybody does one small thing and pushes the plate on. Build one yourself:
@@ -1096,6 +1117,8 @@ is left. A pipe carries only stream 1. Errors still go to the screen.
 
 `tee` sits in a pipe and writes to a file **and** to the screen: `cmd | tee out.txt`. `tee -a`
 adds to the end.
+
+**All parts of a pipe run at the same time.** They do not wait for each other. `sleep 5 | echo done` prints `done` at once. But the prompt comes back only after five seconds, because the shell waits until **all** parts have ended.
 
 #### Who opens the file?
 
@@ -1380,6 +1403,8 @@ $ sed -i 's/\r$//' w.sh
 The last command repairs the file. `\r` is the carriage return, and `$` is the end of the line, so
 it means "replace a carriage return at the end with nothing".
 
+**Another gift from Windows: the BOM.** Some editors write three invisible bytes (`ef bb bf`) at the beginning of a file. Then the first line does not begin with `#!`, and Linux does not understand it. JSON and configuration files break, too. `file NAME` says `with BOM`. Remove it with `sed -i '1s/^\xEF\xBB\xBF//' FILE`, or in vim with `:set nobomb`.
+
 ### A safe start for scripts
 
 By default, a script **continues after an error**. This one tries to enter a directory
@@ -1547,6 +1572,12 @@ So `wc -l notes.txt` fits: one option, one file. After it come `DESCRIPTION` wit
 **Which files does it use?** Look for the heading `FILES` near the end of a manual page. It lists the configuration files.
 
 **`info`: a third place.** Some GNU programs have a complete book, for example `info coreutils` (package `info`). It is made of pages with links. Move to a link with the arrow keys, and Enter opens it. `u` goes one level up, `n` to the next page, `/` searches, and `q` leaves.
+
+**Search inside a help page.** The search in `man` and `less` understands patterns. `/-x` finds each place where `-x` is mentioned. `/^ *-x` finds the place where it is **explained**, because there it stands at the beginning of a line.
+
+**Help inside of programs.** `h` in `less` and in `top` shows all keys. In vim, `:help` opens the manual, `:help :w` the page about one command, and `:q` closes it.
+
+`apropos -a disk usage` finds only pages with both words. `apropos -s 8 disk` searches only in section 8, the commands for administrators.
 
 ## Worked example
 

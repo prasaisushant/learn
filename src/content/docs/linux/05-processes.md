@@ -705,6 +705,8 @@ nice: warning: setpriority: Permission denied
 ran
 ```
 
+**Children take the value of their parent** at the moment when they are started. So `nice -n 15 make` is enough for all its compilers. But `renice -p PID` changes only this one process. Children that already run keep their value. `renice -g NUMBER` changes a whole process group, and `renice -u USER` all processes of a user.
+
 ### How the kernel shares the CPU
 
 You have 2 CPUs and 200 processes. How does it look as if all of them run?
@@ -865,6 +867,8 @@ The **soft** limit applies now, and the process can raise it by itself up to the
 
 **Who can read what?** Everybody can see the **arguments** of every process with `ps`. The **environment** (`/proc/PID/environ`) can be read only by the same user and by root. So a password in the environment is better hidden than one in the command line. But it is not a safe: every child inherits it, and it can turn up in error reports. A file that only the service may read is better.
 
+In `/proc/PID/status`, `VmHWM` is the largest amount of real memory that the process has ever used (*high water mark*). It answers "was it larger at night?", even if it is small now.
+
 ### Which program is it really?
 
 A process can choose the name that `ps` shows. The kernel knows better:
@@ -947,6 +951,10 @@ A `|` at the beginning means: hand the dump to this program. The signs with `%` 
 **Write your own pattern.** With `kernel.core_pattern = /var/crash/core.%e.%p.%t`, the name contains the program (`%e`), the process ID (`%p`) and the time in seconds (`%t`). The kernel does not create the directory. And the user of the crashed program must be allowed to write there.
 
 **In a container**, such a path means a file **inside** the container. When the container is deleted, the dump is gone. With a `|`, the dump goes to a program of the host. The pattern is **one** setting for the whole kernel. A container cannot have its own, and the value of the host counts for all.
+
+**`truncated` in the list.** The picture of the memory was cut off, because it was larger than `ProcessSizeMax=` or `ExternalSizeMax=` in `/etc/systemd/coredump.conf`, or because the disk was full. It says nearly nothing. Raise the limit, and wait for the next crash.
+
+**They need much space.** You may delete the files in `/var/lib/systemd/coredump` with `rm`. Keep one for the search. In the same configuration file, `MaxUse=` limits all of them together, `KeepFree=` is the space that must stay free, and `Storage=none` keeps only the line in the log.
 
 ## Worked example
 

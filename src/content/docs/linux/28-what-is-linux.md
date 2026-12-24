@@ -304,6 +304,8 @@ a -- x
 
 **Linux without a screen.** Your router, a cash register and a car can run Linux, too. This is called an **embedded system**: small, made for one job, often with BusyBox instead of the normal commands.
 
+**Kali Linux** is a distribution that films like. It is a toolbox full of attack programs for people who test security. It is neither a normal system for every day nor a specially safe server.
+
 ### Which version? LTS and interim
 
 A new Ubuntu comes out every six months. The number is the year and the month: 26.04 is April 2026, and 25.10 was October 2025. There are two kinds:
@@ -585,7 +587,7 @@ Linux was made for many people on one machine. Each has a **user account** and c
 
 One account is different: **root**, the administrator. The kernel says yes to nearly everything that root asks. Root can also delete the whole system with one line, and nobody asks "are you sure?".
 
-So you work as a normal user. When one command needs more rights, you write **`sudo`** in front of it, which means "do this as root". It asks for **your** password. While you type it, nothing appears on the screen, not even stars. That is normal. (Many cloud machines, also those of Multipass, do not ask for a password at all.)
+So you work as a normal user. When one command needs more rights, you write **`sudo`** in front of it, which means "do this as root". It asks for **your** password. While you type it, Ubuntu 26.04 shows a star for each character. Older versions and Red Hat show nothing at all, not even stars. Both are normal: just type on and press Enter. (Many cloud machines, also those of Multipass, do not ask for a password at all.)
 
 ```console
 $ cat /etc/shadow

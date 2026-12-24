@@ -394,6 +394,10 @@ echo "installed by kickstart" > /etc/motd
 
 *We did not run this part.*
 
+**The EFI partition was not mounted at an update.** The firmware does not care: it finds the partition by itself. But the update of GRUB writes through `/boot/efi`. If nothing is mounted there, the update fails or writes into the empty directory. Then the machine still starts the old loader with its known holes. Repair the line in `/etc/fstab`, mount it, and run `sudo grub-install` again.
+
+**The menu suddenly waits 30 seconds.** Ubuntu notes in a small file (`grubenv`) that a start has begun, and the running system takes this note away again. If a start was broken off, the note is still there (`recordfail`), and GRUB shows its menu to help you. This is no fault. `GRUB_RECORDFAIL_TIMEOUT=5` in `/etc/default/grub` and `sudo update-grub` make the time shorter.
+
 ### Kernel parameters
 
 ```boxes
@@ -463,6 +467,12 @@ grep -oE 'nosmt[^ ]*|mitigations=[^ ]*' /proc/cmdline
 
 `nosmt` or `mitigations=auto,nosmt` in the kernel line is the reason.
 
+**`Unknown kernel command line parameters "...", will be passed to user space`.** The kernel does not know this word, and hands it on to the first program. Often, it is a typing error. It is harmless if the word is meant for another program.
+
+**The root disk needs some seconds to appear** (USB, a slow controller). `rootdelay=15` makes the start wait 15 seconds. Put it into `GRUB_CMDLINE_LINUX` in `/etc/default/grub`, then run `sudo update-grub`. `rootwait` waits as long as it takes, for systems without an initramfs.
+
+**One disk of a Btrfs mirror is missing at the start.** Btrfs refuses then, to protect you. `rootflags=degraded` on the line `linux` allows it for this one start. Replace the disk soon.
+
 ### The initramfs
 
 ```guess
@@ -530,6 +540,19 @@ The two `virtio` drivers are for the disks of virtual machines. `--no-hostonly` 
 **Only the newest one.** `sudo update-initramfs -u` builds the initramfs of the newest kernel. The older kernels in the menu keep the old one. If your change must also be there when you boot an older kernel, use `sudo update-initramfs -u -k all`. On Red Hat, this is `sudo dracut --regenerate-all --force`. But first test the change with one kernel. As long as an old image is untouched, you have a way back.
 
 (Old guides say `mkinitrd`. It did the same work. Today it is `dracut`, or `update-initramfs` on Debian and Ubuntu.)
+
+**The names on other systems:**
+
+| | Ubuntu 26.04 | Older Ubuntu, Debian | Red Hat |
+| --- | --- | --- | --- |
+| Tool | dracut | initramfs-tools | dracut |
+| File | `/boot/initrd.img-VERSION` | `/boot/initrd.img-VERSION` | `/boot/initramfs-VERSION.img` |
+| Stop inside of it | `rd.break` | `break=mount` or `break=premount` | `rd.break` |
+| Add a module | A file in `/etc/dracut.conf.d/` | A line in `/etc/initramfs-tools/modules`, then `sudo update-initramfs -u -k all` | A file in `/etc/dracut.conf.d/` |
+
+In the small shell that you get, `exit` goes on with the start.
+
+**The right password of the disk is refused.** The initramfs may still use the English (US) keyboard. Then `y` and `z` are exchanged, and signs such as `#` lie elsewhere. Now: type as if you had a US keyboard. For good: set the keyboard with `sudo dpkg-reconfigure keyboard-configuration` (Red Hat: `localectl set-keymap`), and build the initramfs again. Or add a second password made of letters that are in the same place on both.
 
 ### systemd takes over
 
@@ -601,6 +624,18 @@ These commands are gone in new versions: since systemd 258, so also on Ubuntu 26
 **`shutdown` with a time tells the others by itself.** `sudo shutdown -r 22:00 'New kernel'` writes to all terminals, and it repeats the message when the time comes near. `sudo shutdown -c` cancels it. `wall -g ops 'text'` writes only to the members of the group `ops`.
 
 **Who listens to the power button?** `systemd-logind` does. In `/etc/systemd/logind.conf`, `HandlePowerKey=ignore` switches the button off, and `HandleLidSwitch=ignore` lets a laptop run with a closed lid. Then run `sudo systemctl reload systemd-logind`, or the change counts only after a restart. An old program for the same job was `acpid`.
+
+**Three keys that restart a server.** Ctrl+Alt+Del on the console restarts Linux in the normal, orderly way, and nobody has to log in. The reason is `ctrl-alt-del.target`, which is another name for `reboot.target`. For a server with a shared screen, switch it off:
+
+```bash
+sudo systemctl mask ctrl-alt-del.target
+```
+
+Somebody who presses the keys more than seven times in two seconds forces an immediate restart. `CtrlAltDelBurstAction=none` in `/etc/systemd/system.conf` switches this off, too.
+
+**A restart without a restart.** `sudo systemctl soft-reboot` ends all programs and starts them anew, with a new systemd. The hardware and the kernel go on. It is quick, and enough for a new C library. It is not enough for a new kernel.
+
+**My programs end when I log out.** Look at `KillUserProcesses=` in `/etc/systemd/logind.conf`. The page about the terminal explains it, together with tmux.
 
 ### Measuring: why does the boot take so long?
 
@@ -781,6 +816,12 @@ After the restart, there must be a dump in `/var/crash`.
 
 *We did not run this part.*
 
+**Three more points about kdump:**
+
+- `crashkernel=2G-4G:320M,4G-32G:512M` means: with 2 to 4 GB of memory, reserve 320 MB, and with 4 to 32 GB, 512 MB. A machine with 1 GB fits nowhere, so nothing is reserved, and kdump cannot start. Give a fixed size then, such as `crashkernel=256M`.
+- If the disk itself has failed, nothing can be saved on it. Choose another place in `/etc/kdump.conf` (Red Hat): `nfs server:/path`, or `ssh user@host` with `sshkey`. Restart kdump, and test it again.
+- In the program `crash`, `ps` shows the processes at the moment of the crash.
+
 ### Change what the machine starts
 
 `default.target` decides how far a normal boot goes. `multi-user.target` is a server without graphics,
@@ -935,7 +976,8 @@ and a lost password can also keep you out. Then use GRUB:
    ```
 
 4. Edit `/etc/fstab`, or set a password with `passwd USER`.
-5. Write everything to disk and restart: `sync`, then `echo b > /proc/sysrq-trigger`. `systemctl reboot` cannot work here, because there is no systemd.
+5. On a system with SELinux (Red Hat), run `touch /.autorelabel` now. Otherwise, the changed `/etc/shadow` has a wrong label, and nobody can log in after the restart.
+6. Write everything to disk and restart: `sync`, then `echo b > /proc/sysrq-trigger`. `systemctl reboot` cannot work here, because there is no systemd.
 
 `/proc/sysrq-trigger` is a direct line to the kernel. You write one letter, and the kernel does it at once: `b` restarts, without stopping programs and without saving anything. This is why `sync` must come first. Never use it on a healthy system.
 
@@ -947,6 +989,10 @@ Anyone who can reach the console can do this. Disk encryption is the real protec
 4. Run `sudo update-grub`, and test it while you still have a way back.
 
 **`(recovery mode)` on Ubuntu.** Under *Advanced options*, each kernel has such an entry. It starts very little and shows a menu: `fsck` checks the disks, `dpkg` repairs packages, `clean` makes space, `grub` renews the boot loader, `network` switches on the network, `root` opens a shell, and `resume` goes on normally.
+
+**`bad shim signature`, then `you need to load the kernel first`.** Secure Boot has refused a kernel without a signature that it trusts. This happens with a kernel that you have built yourself. Sign it with your own key, `sudo sbsign --key MOK.priv --cert MOK.pem --output vmlinuz-X vmlinuz-X`, and make the key known with `sudo mokutil --import MOK.der`. Until then, start an older kernel from the menu. *We did not run these two commands.*
+
+**A GRUB password is not enough alone.** Whoever stands in front of the machine starts from a USB stick instead. So also set a password in the firmware, and fix the boot order there.
 
 ### Repair from a rescue system
 
@@ -1014,6 +1060,8 @@ chroot /mnt/sysroot
 ```
 
 *We did not run this.*
+
+**An encrypted disk: use the same name.** When you open it from the rescue system, take exactly the name that stands in the `/etc/crypttab` of the installed system: `sudo cryptsetup open /dev/sda3 sda3_crypt`. With another name, the tools do not recognise the root disk when they build the initramfs. They leave the unlocking out, and the next start fails.
 
 
 ## Demo lab

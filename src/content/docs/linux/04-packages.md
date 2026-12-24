@@ -248,6 +248,13 @@ SHA2-256(stdin)= dff3c723b9589f1d0df2bc33be08d3a3f03885b5c77ad99da501283c4279151
 
 (In real life, the secret does not belong on the command line, because `ps` shows it.)
 
+| Command | What it does |
+| --- | --- |
+| `apt changelog NAME` | What does the waiting version change? With the CVE numbers, before you install it |
+| `sudo apt-get -d upgrade` | Only load everything now, and install it later, for example at night. Red Hat: `sudo dnf upgrade --downloadonly` |
+
+**`purge` does not delete your data.** `sudo apt purge mysql-server` removes the program and its settings. The databases in `/var/lib/mysql` normally stay, because they do not belong to the package. For a really clean start, make a backup, and then delete this directory yourself.
+
 ### Sources: where packages come from
 
 Ubuntu's own sources are in `/etc/apt/sources.list.d/ubuntu.sources`. Each other source has its own file there:
@@ -299,6 +306,17 @@ c>p
 The way of a package through the internet does not have to be safe.
 The seal is on the list, not on the road. And the list knows the fingerprint of every single parcel. If somebody changes one single byte on the way, the check fails and `apt` refuses.
 ```
+
+**The four side doors of a release:**
+
+| Ending | What comes from there |
+| --- | --- |
+| `-security` | Repairs for security. Always on |
+| `-updates` | Tested repairs for other faults |
+| `-backports` | Newer versions from later releases. They are only taken when you ask for them |
+| `-proposed` | Still being tested. Not for production |
+
+**`Hash Sum mismatch`** means that the list does not fit the signed checksum, so apt refuses it. Usually, this is harmless: the mirror is just being updated, or a proxy gives you an old file. Wait some minutes and try again. If it stays, empty `/var/lib/apt/lists`, or take another mirror.
 
 ### Asking dpkg
 
@@ -612,6 +630,10 @@ Three differences matter in daily work. Snaps update themselves, several times p
 
 **When may it update?** By default, snaps look for updates four times a day. This allows it only on Sunday morning: `sudo snap set system refresh.timer=sun,04:00-06:00`.
 
+**Channels.** `snap info kubectl` lists them. A name such as `1.33/stable` has two parts: the line of versions (*track*) and how brave you are: `stable`, `candidate`, `beta`, `edge`. `sudo snap refresh kubectl --channel=1.33/stable` changes it.
+
+**Deleted by mistake?** `snap remove` keeps a copy of the data for about 31 days. `snap saved` lists these copies, and after a new installation, `sudo snap restore NUMBER` brings one back. With `--purge`, there is no copy.
+
 ### Flatpak
 
 **In plain words:** Flatpak is the same idea as snap, but from other people, and mostly for programs with windows. Red Hat 10 delivers some of its desktop programs this way. You may choose the shop yourself. The best known shop is **Flathub**.
@@ -735,6 +757,12 @@ library is one of them.
 **Release a held package.** `apt-mark hold NAME` stops updates of a package, `apt-mark showhold` lists
 the held ones, and `sudo apt-mark unhold NAME` releases it.
 
+**`trying to overwrite '/usr/bin/tool', which is also in package ...`** One file may belong to only one package. `dpkg -S /usr/bin/tool` says who has it. Remove this package, or do without the new one. `--force-overwrite` makes the message go away, but a later update of one breaks the other.
+
+**A package cannot be removed.** Its own script for the removal fails. First make a copy of `/var/lib/dpkg`. Read `/var/lib/dpkg/info/NAME.prerm`, and repair the line that fails, or write `exit 0` in the second line. Then `sudo apt purge NAME` again, and check with `sudo dpkg --audit`. The last way is `sudo dpkg --remove --force-remove-reinstreq NAME`.
+
+**apt hangs at `Connecting to ... [2001:...]`.** The machine has an IPv6 address, but no working way out. `sudo apt -o Acquire::ForceIPv4=true update` uses only IPv4 for this one time. For good, write `Acquire::ForceIPv4 "true";` into a file in `/etc/apt/apt.conf.d/`, but the better repair is that of the network.
+
 ### What is in a package
 
 A `.deb` file is an archive. You can look into it without installing it:
@@ -786,6 +814,8 @@ Reverse Depends:
 
 `apt-get install --no-install-recommends NAME` leaves the recommended packages out, which is common in containers.
 `sudo apt-get -s remove NAME` (`-s` is simulate) shows what would happen, without doing it.
+
+**A package that does not exist.** Many programs need "something that sends mail", and it does not matter which. So they ask for `mail-transport-agent`. No package has this name. But `postfix` and `exim4` say `Provides: mail-transport-agent`. This is a **virtual package**. You install one of the providers.
 
 ### Shared libraries
 
@@ -865,6 +895,8 @@ apt-cache policy NAME
 All three have the same catch: `apt upgrade` does not know them. **You** must bring the security updates. And never run them with `sudo`, because each package may run its own code during the installation.
 
 **What is inside? The SBOM.** Every program is made of many foreign parts. In 2024, somebody hid a back door in `xz`, a small library that nearly every Linux uses. The first question on such a day is: "Where do we have it?" A **Software Bill of Materials** is the list of ingredients of a program or an image. Tools such as `syft` write it, and `grype` or `trivy` compare it with the list of known holes. What helps against such attacks (**supply chain**): few sources, signed packages, fixed versions.
+
+**Never let `/usr/bin/python3` point to another version.** apt and many tools of the system are written in Python, and they need exactly this version with its modules. After such a change, you see `ModuleNotFoundError: No module named 'apt_pkg'`. The way back: set the link to the old version again, for example `sudo ln -sfn python3.14 /usr/bin/python3` (`ls /usr/bin/python3.*` shows which one is there). Put a newer Python **beside** it, for example into `/opt`, and use a `venv` for your projects.
 
 #### Build a program from its source
 
@@ -973,6 +1005,8 @@ bad  bad.orig  bad.rej
 `bad.orig` is the file before the patch. A *hunk* is one piece of the patch.
 
 **Copy, owner and mode in one step.** `sudo install -m 755 -o root -g root tool /usr/local/bin/` copies the file, gives it to root, and sets the mode. `install -d DIR` makes a directory. Many a `make install` uses exactly this.
+
+**Which parts were built in?** `nginx -V` shows the options of its `./configure`, and many programs have something similar. If a part is missing, such as `--with-http_ssl_module`, there is no switch for it later. It must be built again.
 
 ### Red Hat systems
 

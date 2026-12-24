@@ -191,6 +191,10 @@ The first command reads as "`.tmp`, or (`.bak` and print)", so it prints one fil
 
 **Two old names.** `egrep` is `grep -E`, and `fgrep` is `grep -F` (search for exactly this text, without patterns). Use the forms with the option. The original GNU grep prints a warning for the old names since version 3.8. Ubuntu and Debian have switched this warning off.
 
+**Three small things about `find`.** Without a place, it searches here: `find -name X` is `find . -name X`. The place must come first, or you see `paths must precede expression`. And `-mindepth 1` leaves out the start directory itself. This is important before `-exec rm -rf`, which could otherwise delete it as a whole.
+
+**Where does `locate` get its answers?** From a list that `updatedb` makes once a day. `/etc/updatedb.conf` says what it leaves out: `PRUNEFS` has kinds of filesystems, and `PRUNEPATHS` directories. On a server with large network mounts, `nfs nfs4` must be in `PRUNEFS`, or all servers search through the same storage every night. The package `plocate` brings a timer for it, and `sudo systemctl disable --now plocate-updatedb.timer` switches it off.
+
 #### A trap with `-size`
 
 `find` counts in whole units and rounds **up**. A file with 9,500 bytes needs 10 units of 1 KiB, so for `find` it is "10k". We made three files, with 0, 9,000 and 9,500 bytes:
@@ -244,6 +248,16 @@ right.
 | `-printf '%s %TY-%Tm-%Td %p\n'` | Prints only what you ask for: `%s` size in bytes, `%TY` `%Tm` `%Td` year, month and day of the last change, `%p` path, `\n` new line |
 
 The biggest files of a disk: `sudo find / -xdev -type f -printf '%s %p\n' | sort -rn | head`.
+
+**Several commands for each file.** Start a small shell, and give it the name as an **argument**:
+
+```bash
+find . -name '*.log' -exec sh -c 'wc -l "$1" && gzip "$1"' _ {} \;
+```
+
+The first word after the text (`_`) becomes `$0`. It is only a filler. The next one, the file name, becomes `$1`. **Never write `{}` into the text itself.** A file with the name `$(rm -rf ~)` would then run as a command, perhaps as root.
+
+**Did it work?** `find` ends with 0, even when a command after `-exec ... \;` has failed. With `-exec ... +`, it ends with another number if a call failed.
 
 ### grep: which lines?
 
@@ -319,6 +333,18 @@ tail -f app.log | grep --line-buffered ERROR | cut -d' ' -f1
 if [ -t 1 ]; then echo "a human is looking"; fi     # 1 is the standard output
 ```
 
+**More options of `grep`:**
+
+| Option | Meaning |
+| --- | --- |
+| `-r --include='*.py'` | Search only in these files. `--exclude-dir=.git` leaves out a directory |
+| `-x` | The pattern must fit the **whole** line |
+| `-h`, `-H` | Never, or always, print the name of the file in front. Without them, it appears only with several files |
+| `-e one -e two` | Several patterns. (Or `'one\|two'` with GNU grep) |
+| `-f FILE` | Take the patterns from a file. An empty line in it fits **everything** |
+
+**`grep -q` in a pipe.** It ends at the first hit and closes the pipe. The program in front of it may then die with SIGPIPE (141). With `set -o pipefail`, the test is then "false", although the word was found. Safer in scripts: `cmd | grep WORD > /dev/null`.
+
 #### Patterns
 
 A pattern is a description of a person whom you have never seen: "tall, red hat, starts with M". You describe the line, and `grep` finds everybody who fits:
@@ -379,6 +405,8 @@ This line removes the empty space at the beginning and at the end of each line:
 ```bash
 sed -E 's/^[[:space:]]+//; s/[[:space:]]+$//' file
 ```
+
+**Search for a tab.** `grep '\t'` does not find it, because normal patterns do not know `\t`. Take `grep $'\t' FILE` (Bash makes the tab) or `grep -P '\t' FILE`. The same is true for `\d` (a digit): only `grep -P` knows it. `[0-9]` works everywhere.
 
 #### Extended patterns: repeat and group
 
@@ -552,6 +580,10 @@ With `-i` in front, `sed` changes the file itself.
 
 **Only the second match.** A number at the end chooses which match in each line is replaced: `echo a-b-c | sed 's/-/:/2'` prints `a-b:c`.
 
+**Print only the lines in which something was replaced:** `sed -n 's/.*id=\([0-9]*\).*/\1/p' FILE`. `-n` prints nothing by itself, and the `p` at the end prints only where the replacement worked. Without the two, all other lines also come out, unchanged.
+
+**In a container, `sed -i` on `/etc/hosts` fails** with `Device or resource busy`. `sed -i` writes a new file and renames it, but this file is mounted from outside. Write into the old file instead: `cat new > /etc/hosts`.
+
 ### awk: columns and sums
 
 `awk` splits each line into columns. `$1` is the first, `$2` the second, `$NF` the last, and
@@ -679,6 +711,8 @@ awk '{print > ($1 ".log")}' all.txt
 
 Each line goes into a file with the name of its first field. An old file with this name is emptied at the first write. After that, `awk` adds to it.
 
+**Columns with tabs or commas.** Without `-F`, awk cuts at each run of spaces and tabs. Then an empty field disappears, and a field with a space falls into two. For columns with tabs, write `awk -F'\t'`. For CSV files, `-F,` is right only in simple cases, because it also cuts inside of `"Smith, John"`. Use a program that knows CSV: `mlr`, `csvkit`, Python, or `gawk --csv` from version 5.3 on.
+
 ### sort, uniq, cut, tr, wc
 
 ```guess
@@ -756,6 +790,8 @@ First by column 2 as text, and inside each group by column 3 as a number (`n`).
 
 **Delete characters.** `tr -d` removes them. This repairs a text file from Windows: `tr -d '\r' < win.txt > clean.txt`. `tr` knows no file names, so give it the file with `<`.
 
+**Three traps.** `sort -u -k1,1` compares only column 1, and throws away lines that differ later. `cut` prints a line without the separator completely (`-s` leaves it out). And `wc -m` of the GNU tools counts letters by the language setting: with `LC_ALL=C`, `ü` counts as two. (The new `wc` of Ubuntu 26.04 counted it as one in our test, with each setting.)
+
 ### xargs: from a list to a command
 
 ```scene
@@ -810,6 +846,10 @@ The same trick asks many servers at once: `xargs -P 5 -I{} ssh -n {} uptime < ho
 **Ask first.** `xargs -p` shows each command and waits for your `y`. (`-t` only shows it.)
 
 **What if one of them fails?** `xargs` goes on with the others. At the end, its own exit code is 123 if a command ended with an error (1 to 125). It does not tell you which one. Three things make it stop at once: a command ends with 255, a command is killed by a signal (`xargs` then ends with 125), or the command is not found (127).
+
+**Long lists.** If the list is long, `xargs` starts the command **several times**. For `tar -c`, this is bad: each start overwrites the archive of the one before. Let `tar` read the list itself: `find . -name '*.log' -print0 | tar --null -T - -czf logs.tar.gz`.
+
+`xargs -d '\n'` cuts only at the end of each line. Then spaces and quotes in a line do no harm.
 
 ### column, comm, paste, split, xxd
 
@@ -1236,6 +1276,16 @@ sudo tar -xzf tool-1.4.tgz -C /opt/tool --strip-components=1
 
 **Has something changed since the backup?** `tar -df backup.tgz` compares the archive with the disk and prints lines such as `Size differs`. Start it in the same directory in which the archive was made.
 
+| Question | Answer |
+| --- | --- |
+| Why does `tar -cfz x.tar.gz DIR` make a file named `z`? | `f` takes what comes directly after it. So `f` must be the **last** letter: `-czf` |
+| How do I unpack without destroying newer files? | `--skip-old-files` leaves all existing files alone. `--keep-newer-files` leaves those that are newer |
+| Can I add something to an archive? | `tar -rf a.tar FILE`, but only when it is **not** compressed. So compress at the end |
+| What about symbolic links? | `tar` stores the link, not the target. `-h` packs the target instead. After unpacking, the links are then real files |
+| `Unexpected EOF in archive`? | The archive is cut off: the disk was full, or the copy was broken off. Copy it again, and test with `gzip -t` |
+
+**Compress and encrypt:** first compress, then encrypt. Encrypted data looks like noise, and noise cannot be made smaller: `tar -czf - DIR | gpg -c -o DIR.tgz.gpg`.
+
 #### More about rsync
 
 **What `-a` does not copy.** Its name is *archive*, but some things are missing:
@@ -1288,6 +1338,12 @@ rsync -am --include='*/' --include='*.conf' --exclude='*' /etc/ /backup/etc/
 
 **Do not use the whole line.** `--bwlimit=2M` limits the speed to 2 MiB per second.
 
+**One colon or two?** `HOST:PATH` goes over SSH. `HOST::MODULE` (or `rsync://HOST/MODULE`) speaks to an rsync service on port 873, **without encryption**. Over the internet, use the first form.
+
+**Set owner and mode on the way:** `rsync -a --chown=www-data:www-data --chmod=D755,F644 site/ web1:/srv/site/`. To change the owner, rsync must be root on the other side. `--rsync-path='sudo rsync'` does this, but the needed `sudo` rule is nearly full root.
+
+**To a USB stick with FAT**, rsync copies everything again each time. FAT keeps times only in steps of two seconds, and knows no owners. Use `rsync -rt --modify-window=1` in place of `-a`.
+
 #### More about curl
 
 | Option | Effect |
@@ -1309,6 +1365,12 @@ rsync -am --include='*/' --include='*.conf' --exclude='*' /etc/ /backup/etc/
 `--limit-rate 2M` limits the speed.
 
 **And `wget`?** It is made for downloads. It saves into a file by itself and follows redirections. `curl` prints to the screen and needs `-O` and `-L` for the same. `wget -r` loads a whole tree of pages. For questions to an API, `curl` is better.
+
+**Send data.** `-d` alone already makes a POST, and it says that the data comes from a form. For JSON, write `curl --json '{"a":1}' URL`. (In old versions: `-H 'Content-Type: application/json' -d ...`.)
+
+**A proxy on the way.** `curl` and many programs read the variables `http_proxy` and `https_proxy`. `no_proxy=localhost,10.0.0.5,.lab.internal` lists the exceptions. For one test without the proxy: `curl --noproxy '*' URL`. `curl -v` shows with whom it really talks.
+
+**Load only what is new:** `curl -z FILE -o FILE URL` asks "has it changed since the time of my file?". The server answers 304 if not.
 
 #### More about jq
 
@@ -1349,6 +1411,8 @@ Inside a text, `\( )` is replaced by the value.
 **A number from the shell.** `--arg` always hands over a text, and a text is never equal to a number. `--argjson id 42` hands over a number.
 
 **The three biggest:** `jq -r 'sort_by(.size) | reverse | .[0:3] | .[].name' files.json`. `.[0:3]` takes the first three items.
+
+`jq -c` prints each object on one line. `jq -n` reads no input, which is good for making new JSON. To find a field at any depth: `jq '.. | objects | select(has("name")) | .name'`. `..` walks through all levels. A `?` after `[]` ignores places where there is no list.
 
 ## Worked example
 

@@ -124,7 +124,7 @@ Three words are often mixed up:
 
 It is like a phone call: the phone (terminal), the person at the other end (shell), and the colleague whom this person calls for you (command). If the phone breaks, the person notices that nobody is there and hangs up. That is what happens to your programs when the SSH connection is lost. `tmux` is an answering service that stays on the line for you.
 
-Why are the devices called `/dev/pts/0`? `pts` means pseudo terminal: a terminal without hardware. `tty` prints the name of yours, and `who` shows who uses which one.
+Why are the devices called `/dev/pts/0`? `pts` means pseudo terminal: a terminal without hardware. `tty` prints the name of yours, and `w` shows who uses which one.
 
 ```fact
 "tty" stands for "teletypewriter": a real typing machine with paper.
@@ -132,6 +132,8 @@ It was connected by a telephone line. That is why the signal for a lost connecti
 ```
 
 **Write on the terminal of somebody else?** Each terminal window is a file, for example `/dev/pts/3`. `echo hello > /dev/pts/3` only makes the text **appear** there. Nothing is run. The file belongs to the user who is logged in there, with the group `tty` and usually mode 620. So other normal users may not write to it.
+
+**A door that always leads to you: `/dev/tty`.** This name means "the terminal of this process". `ssh` and `sudo` open it directly when they ask for a password. That is why the question appears even when you redirect the output into a file, and why `echo secret | ssh ...` does not work.
 
 ### Type less
 
@@ -153,6 +155,8 @@ These keys work in Bash, in Python, in `mysql`, and in many other programs:
 press Enter. The line is now a comment. Nothing happens, but it is in your history.
 
 **Tab knows even more.** The package `bash-completion` teaches Tab the parts, options and names that belong to a command. Then `systemctl restart ng` and Tab completes the name of the service. Without the package, Tab completes only commands, files and variables.
+
+After Ctrl+X Ctrl+E (edit the line in an editor), Bash runs the text **at once** when you save and leave. To cancel, delete all the text before you leave. Bash looks at the variable `VISUAL` first, and then at `EDITOR`.
 
 ### Find an old command
 
@@ -189,6 +193,16 @@ Use single quotes: `echo 'Hello!now'`. Scripts do not have this problem.
 2. `history -d 512` deletes line 512 from memory.
 3. `history -w` writes the list to the file.
 4. Change the password anyway. Somebody may have seen it already.
+
+**More about the history:**
+
+| You write | What happens |
+| --- | --- |
+| `HISTSIZE=10000` | So many commands are kept in memory |
+| `HISTFILESIZE=20000` | So many lines are kept in the file `~/.bash_history`. Raise both |
+| `HISTCONTROL=ignoreboth` | Two rules together: a line that begins with a space is not saved (`ignorespace`), and a command that you repeat directly is saved only once (`ignoredups`) |
+| `!523` | Runs line 523 again **at once**, without a question. `!523:p` only shows it. Do this first |
+| `^old^new` | Runs the last command again, with the first `old` replaced by `new` |
 
 ### Make the shell yours
 
@@ -301,6 +315,14 @@ a A b B
 ```
 
 `C` is the plain language of the machine: it compares the numbers of the characters, and all capital letters come first. A real language sorts as a person does. So a script can give another result on another server. `LC_ALL=C sort` is the same everywhere and also faster. `locale` shows your settings, and `locale -a` the installed languages.
+
+**Read the name of a language setting.** `de_AT.UTF-8` has three parts: the language (`de`, German), the country (`AT`, Austria) and the encoding.
+
+**It must exist first.** `locale -a` lists those that are there. On Ubuntu, `sudo locale-gen de_DE.UTF-8` makes a new one, and `sudo localectl set-locale LANG=de_DE.UTF-8` sets it for the system. On Red Hat, install it with `sudo dnf install glibc-langpack-de`.
+
+**`setlocale: LC_ALL: cannot change locale`.** You see this often after an SSH login. Your own computer has sent its language, and the server does not have it. Make it there, or use one that every system has: `C.UTF-8`.
+
+**The keyboard.** Over SSH, the keyboard setting of **your** computer counts. Only at the console of the server, its own setting counts: `sudo localectl set-keymap de`.
 
 ### Edit a file with nano
 
@@ -441,6 +463,20 @@ copies the result back. A shell that you start from the editor is then not a roo
 
 **You landed in emacs?** This is another big editor. Ctrl+X Ctrl+S saves, and Ctrl+X Ctrl+C leaves. `export EDITOR=nano` decides which editor other programs open.
 
+**A second helping of vim:**
+
+| Keys | What they do |
+| --- | --- |
+| `dw`, `cw` | Delete a word. `cw` also starts the insert mode, so that you can write the new word |
+| `.` | Repeat the last change. For example: `/web1`, then `cw`, `web7`, Esc. Then `n` for the next place and `.` to do it again |
+| `/error\c` | Search without looking at large and small letters. `:set ignorecase` does it for all searches |
+| `:noh` | Take away the colours of the last search |
+| `:r FILE`, `:r !date` | Insert a file, or the output of a command, below the cursor |
+| `qa` ... `q`, then `@a` | Record what you type under the letter `a`, and play it. `50@a` plays it 50 times. Let the recording end on the next line |
+| `:.,$s/^/# /` | From this line (`.`) to the last (`$`): put `# ` in front |
+
+**A danger in web directories.** Editors leave copies beside the file: `.config.php.swp` (vim) or `config.php~`. Their names do not end with `.php`. So the web server does not run them, but sends them as text, with the passwords in them. Do not edit there, and keep secrets outside of the web directory.
+
 ### Jobs: foreground and background
 
 Only one program can have your keyboard, just as only one guest can stand at the counter. The others may sit at the tables and go on eating:
@@ -526,6 +562,8 @@ $ ps -o pid,stat,cmd -C python3
 
 **`There are stopped jobs.`** You typed `exit`, but a job is waiting after Ctrl+Z. The shell warns you once. If you type `exit` a second time, it leaves, and the stopped jobs are ended. So look at `jobs` first.
 
+**Commands over SSH are read twice.** `ssh HOST COMMAND` glues all words together to one text, and the shell **on the server** reads it again. Your own quotes are gone by then. So put the whole command into quotes: `ssh web1 "sudo sh -c 'echo 1 > /root/flag'"`.
+
 ### Keep work alive without the connection
 
 **The best way: `tmux`.** It is a terminal that lives on the server.
@@ -604,6 +642,15 @@ For the last case, it is easier to give one of them another key: `set -g prefix 
 
 On Red Hat, it is only in EPEL. There, take `tmux`.
 
+**More about tmux:**
+
+- Each user has their own tmux. `sudo tmux ls` asks the one of root and says `no server running`, although yours is well. So call it without `sudo`.
+- The window is suddenly small, with dots around it? A second, smaller terminal shows the same session. `tmux attach -d -t NAME` throws the others out.
+- `tmux capture-pane -p -S - > out.txt` writes everything that has scrolled by into a file. By default, tmux remembers 2000 lines (`history-limit`). `tmux pipe-pane -o 'cat >> log.txt'` writes down everything from now on.
+- Ctrl+B, then `:setw synchronize-panes on` sends your keys to **all** parts of the window. This is good for five servers at the same time. But a mistake also hits all five, so switch it off directly afterwards (`off`).
+
+**The session ends, although you use tmux?** Then `KillUserProcesses=yes` is set in `/etc/systemd/logind.conf`: at the logout, all your programs are ended. The default on Ubuntu is `no`. If it must stay on, `sudo loginctl enable-linger USER` and `systemd-run --user --scope tmux` help.
+
 ### When the terminal behaves strangely
 
 | What you see | Cause | Solution |
@@ -651,6 +698,12 @@ u8.txt: text/plain; charset=utf-8
 **X11 and Wayland.** With X11, each program can see the windows and the keys of all others. Wayland separates them. **Xwayland** lets old programs run in it. The settings of X11 are in `/etc/X11/xorg.conf.d/`, and usually nobody must touch them. RHEL 10 has no X.Org server any more.
 
 **Help for people who see, hear or move differently.** GNOME has a menu *Accessibility*: a screen reader (Orca), a magnifier, high contrast, a keyboard on the screen, and *sticky keys*, so that Ctrl and C can be pressed one after the other.
+
+**The Backspace key prints `^H` or `^?`.** Your terminal sends another sign than the one that is set for deleting. Type `stty erase`, a space, then press the Backspace key, and then Enter. `stty -a` shows the present setting.
+
+**ASCII and UTF-8.** ASCII is the old table with 128 signs: English letters, digits and punctuation, one byte each. UTF-8 uses exactly the same bytes for them, and two to four bytes for everything else. So each ASCII file is also a right UTF-8 file.
+
+**File names with wrong letters.** For the kernel, a name is only a row of bytes. All are allowed except `/` and the zero byte. `ls` shows what it cannot read as `$'\374'`, and you can also type it like this: `mv $'M\374ller' Müller`. For a whole directory, `convmv -f ISO-8859-1 -t UTF-8 -r DIR` shows what it would do, and with `--notest` it does it.
 
 ### Look at long output
 

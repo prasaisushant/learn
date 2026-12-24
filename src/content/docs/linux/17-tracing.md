@@ -248,6 +248,8 @@ strace stops the program two times for each call. A busy database can become 10 
 - **`passwd` fails under strace.** If a normal user watches a set-UID program, the kernel ignores the special right. Otherwise you could steal the secrets of root. Watch it as root: `sudo strace -u mia passwd`.
 - **strace has a price.** It uses the system call `ptrace`, as debuggers such as `gdb` do. With `ptrace`, one process may stop another one and look inside. The kernel stops the program **twice** for each call, at the beginning and at the end. A server in a cluster can miss its regular "I am alive" because of this, and the others throw it out. Be careful in production.
 
+**`EPIPE` in a network service.** The other side has hung up before the answer was written. Some are normal, because people close their browser. Many mean that the clients lose their patience: your answers come too late.
+
 ### strace: where is the time?
 
 ```console
@@ -516,6 +518,20 @@ sudo bpftrace -e 'tracepoint:syscalls:sys_exit_write /args.ret > 0/ { @[comm] = 
 
 `/args.ret > 0/` is a filter: only calls that worked. `sum()` adds up the bytes for each program name (`comm`). Stop it with Ctrl+C, and it prints the list.
 
+**Be careful on a busy server.** Let the kernel count (`count()`, `hist()`), and print only the result. A line for each event can mean 200,000 lines per second. This costs much CPU time, and events get lost. Filter early, and stop after some seconds.
+
+**Two hills in a histogram** mean two kinds of work, for example answers from the cache and answers from the real disk. The average lies in the valley between them, and describes no real request.
+
+**More ready tools of the collection `bcc`:**
+
+| Tool | Shows |
+| --- | --- |
+| `tcpretrans` | Each network packet that must be sent again |
+| `biosnoop` | Each request to a disk, with its time |
+| `runqlat` | How long programs wait for a CPU |
+
+**eBPF is not only for watching.** Cilium and XDP use it for fast networks, and Falco and Tetragon for security: they see, or prevent, suspicious actions.
+
 ### Open file limits
 
 *For services and logins, the limit comes from another place than your shell: see [Limits come from three places](#limits-come-from-three-places).*
@@ -598,6 +614,14 @@ The first number is what is open now, and the last is the limit. The middle one 
 
 **The stack of a service.** Each thread has a stack for its function calls. The limit is usually 8 MiB. If a program calls itself too deep, it ends with `SIGSEGV`. For a service, set `LimitSTACK=16M` in the unit. This helps for a while. Often the program calls itself without end, and then a larger stack only hides it until the memory is full. The real repair is in the program: a loop instead of calls, or a limit for the depth.
 
+**The highest limit for one process** is `fs.nr_open`. Also root cannot go higher. The kernel begins with 1048576, but systemd raises it at the start. (We saw 2147483584.) `fs.file-max` is the total for the whole machine.
+
+**`Too many open files`, but `lsof` shows only few?** It can also come from watching directories. `fs.inotify.max_user_instances` (128 on our machine) limits how many watchers one user may have. Raise it in a file in `/etc/sysctl.d/`.
+
+**Old programs with `select()`** can only handle numbers below 1024, whatever limit you set. The program must be changed (`poll` or `epoll`), or you start several of them.
+
+**nginx has its own limit.** `worker_processes auto` starts one worker for each CPU. `worker_connections` is the largest number of connections for **one** worker. If nginx passes requests on to another server, each visitor needs two. When you raise it, also raise `worker_rlimit_nofile`.
+
 ### sysctl: settings of the kernel
 
 The kernel has more than 1000 settings. Each one is a file below `/proc/sys`, and `sysctl` is a comfortable way to read and write them. A point in the name is a directory: `vm.swappiness` is `/proc/sys/vm/swappiness`.
@@ -645,6 +669,10 @@ So if you wrote a file into `/etc/sysctl.d`, `sysctl -p` does not see it. Use `-
 **The file is ignored, without a message.** In `/etc/sysctl.d`, only names that end in `.conf` are read. A file `90-tuning` does nothing. The same is true for `/etc/modules-load.d` and `/etc/modprobe.d`.
 
 **Panic instead of the OOM killer.** With `vm.panic_on_oom = 1`, the kernel does not choose a victim when the whole machine has no memory left. It panics. With `kernel.panic = 10`, it restarts after 10 seconds. This is useful in a cluster, where another server takes over at once. If only one group reaches its limit (`MemoryMax=`), nothing panics.
+
+**`cannot stat /proc/sys/...: No such file or directory`.** The running kernel does not have this setting. There are three usual reasons: a typing error, a module that is not loaded yet (such as `nf_conntrack`), or an old guide. The famous `net.ipv4.tcp_tw_recycle` no longer exists since kernel 4.12, because it broke connections of people behind the same router. Delete such lines.
+
+**`somaxconn` alone may change nothing.** How many finished connections may wait for the program? The **smaller** of two numbers counts: `net.core.somaxconn`, and the number that the program itself gives to `listen()`. So also look for `backlog` in its configuration.
 
 ### Kernel log and modules
 
@@ -812,6 +840,10 @@ insmod: ERROR: could not insert module ...: Unknown symbol in module
 
 `Unknown symbol` means: this module calls functions from another one that is not there. `modprobe btrfs` loads the others first. In the same way, `rmmod NAME` removes exactly one module, and `modprobe -r NAME` also those that nobody needs any more. If you have copied a new `.ko` file into the directory, run `sudo depmod -a`, so that `modprobe` knows it.
 
+**Build a module: the headers must fit exactly.** `/lib/modules/VERSION/build: No such file or directory` means that they are missing. On Ubuntu: `sudo apt install linux-headers-$(uname -r)`. On Red Hat: `sudo dnf install kernel-devel-$(uname -r)`.
+
+**DKMS works in three steps:** `dkms add` makes the source known, `dkms build` builds it for one kernel, and `dkms install` copies the module to `/lib/modules`. `install` also does the step before if it is missing.
+
 ### Build your own kernel
 
 *You will hardly ever need this. The distribution builds the kernel for you and brings the security repairs. But it shows how a kernel is made, and some exams ask for it. We did not run this part, because it takes hours on our small machine.*
@@ -882,6 +914,14 @@ prlimit --pid 2031 --nofile                      # check it
 ```
 
 This is good for tonight. Write it into the unit as well, or it is gone after the next restart.
+
+**More about `limits.conf`:**
+
+- `-` in the second column sets the soft and the hard limit together: `render - nofile 65536`.
+- The files in `/etc/security/limits.d/` are read **after** it, in the order of their names. The last fitting line wins.
+- `render - nice -5` allows this user a nice value down to -5. It counts from the next login on.
+
+**Lock memory without root.** A database wants to keep its memory out of the swap, and hits the limit `memlock`. For a service, there are two ways: `LimitMEMLOCK=infinity`, or `AmbientCapabilities=CAP_IPC_LOCK`.
 
 ## Worked example
 

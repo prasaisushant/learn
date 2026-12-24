@@ -455,6 +455,8 @@ So without `fsync`, the last 30 to 35 seconds can be missing.
 
 **How do databases stay fast, although they use `fsync` for every order?** With two tricks. They first write only a short line at the end of one file, the **write-ahead log**, because writing in a row is fast. And they collect several orders and confirm them together with one `fsync`.
 
+**The price of smaller limits.** Example values for a server with much memory: `vm.dirty_background_bytes` 256 MB, and `vm.dirty_bytes` 1 GB. Now the pauses are shorter. But the memory catches short bursts less well. Programs must wait for the disk earlier, and copying a large file **looks** slower.
+
 ### Memory without a process
 
 ```guess
@@ -640,6 +642,25 @@ NAME         TYPE      SIZE USED PRIO
 
 `mkswap` destroys what is on the device. Look twice at the name.
 
+**Switch on zswap.** Now: `echo 1 | sudo tee /sys/module/zswap/parameters/enabled`. For each start: `zswap.enabled=1` on the line of the kernel. `max_pool_percent` (20) says how much of the memory the compressed pages may use at most.
+
+**Change the size of zram.** While it is in use, you get `Device or resource busy`. So: `sudo swapoff /dev/zram0`, then `sudo zramctl --reset /dev/zram0`, then make it anew with the new size. If a file does it at each start (`/etc/systemd/zram-generator.conf`), it looks like this:
+
+```ini
+[zram0]
+zram-size = min(ram / 2, 4096)
+compression-algorithm = zstd
+swap-priority = 100
+```
+
+The size is in MB: half of the memory, but at most 4 GB. A high priority means that this swap is used before the one on the disk.
+
+**A swap file on Btrfs** has special needs, because the kernel writes directly to fixed places on the disk: no copy-on-write, no compression, no holes, and no snapshots of its subvolume. One command does everything right: `sudo btrfs filesystem mkswapfile --size 4g /swap/swapfile`. *We did not run it.*
+
+**Java and swap do not like each other.** From time to time, Java cleans up its memory (*garbage collection*). For this, it walks through **all** of it. Pages that lie in the swap must all come back, and meanwhile the program stands still. So keep such programs out of the swap: `MemorySwapMax=0` in the unit.
+
+**The program stops for seconds, although there is enough memory.** This can also be the garbage collection: many of these programs stop all threads for it. The log proves it. Start Java with `-Xlog:gc`, or watch it with `jstat -gcutil PID 1000`. If the times fit, change the size of its memory or the kind of the collector.
+
 ### Overcommit: more promises than memory
 
 ```fact
@@ -688,6 +709,8 @@ Where does the limit of 1518 MB come from? `vm.overcommit_ratio` is 50 by defaul
 although the memory was free. Some database guides recommend this mode. Use it only after a test with your real programs.
 
 **An exact limit.** `vm.overcommit_ratio` is a percentage. On a very large server, one percent is already a lot. `vm.overcommit_kbytes` sets the same part as an exact number in KiB. 240 GiB are `251658240`. If one of the two is set, the other one becomes 0.
+
+**What is counted in `Committed_AS`?** Private memory that may be written counts completely, whether it is used or not. Shared memory without a file also counts. Files that are only read, such as programs and libraries, do not count, because they can be read again from the disk at any time.
 
 ### Huge pages
 
@@ -749,6 +772,10 @@ always defer defer+madvise [madvise] never
 
 **PostgreSQL and huge pages.** `huge_pages = try` takes normal pages if the reserved pool is too small, and you only notice it if you look. `huge_pages = on` refuses to start then. For a planned database server, `on` is more honest.
 
+**Large pages and `fork`.** Redis saves its data with a trick: it makes a child with `fork`, and both share the memory. When the parent changes one byte, the kernel copies the page. With normal pages, this is 4 KB. With transparent huge pages, it is 2 MB. So the memory grows fast during a backup, and answers are late. This is why the documentation of Redis asks you to switch them off, or to set `madvise`. `AnonHugePages` in `/proc/meminfo` shows how much memory uses them now. The page about systemd shows how to make the setting permanent with a line for `tmpfiles.d`.
+
+**Pages of 1 GB** need the line of the kernel: `default_hugepagesz=1G hugepagesz=1G hugepages=16`. This reserves 16 GB at the start.
+
 ### NUMA: near and far memory
 
 Servers with two processors have two memory banks. Each processor reaches its own bank quickly and the other
@@ -808,6 +835,10 @@ High numbers in the last two mean long ways.
 
 **Free memory far away, or empty the cache here?** `vm.zone_reclaim_mode` decides it. With `0`, the usual value, a program takes free memory from another node. With `1`, the kernel first empties the cache of its own node. For a file server or a database, `1` is bad, because the cache is what makes them fast.
 
+**Two sockets, but only one node?** Then *node interleaving* is on in the firmware (or `numa=off` on the line of the kernel). The memory is spread over both sockets, so about half of it is far away for everybody. `numactl` cannot help then. Change it in the firmware.
+
+**Cards also have a home.** `cat /sys/class/net/NAME/device/numa_node` says to which node a network card belongs. For the highest speed, run the program on the same node, and let the CPUs of this node handle the interrupts of the card.
+
 ### Is this server short of memory?
 
 Do not answer with one number. Ask in this order:
@@ -848,6 +879,8 @@ A **major** page fault means that the page had to come from a disk. A **minor** 
 **`page allocation failure: order:4`.** The kernel itself needed several pages **in one piece** and did not find them. The order is a power of two: 2⁴ = 16 pages, so 64 KiB. There may be enough free memory, but only in small pieces. `cat /proc/buddyinfo` shows it: the first column counts free pieces of 1 page, the next 2 pages, then 4, and so on. Zeros on the right side mean that there are no large pieces.
 
 `GFP_ATOMIC` in the message means that the request could not wait, for example from a network driver. A single message is often harmless: a packet was lost and is sent again. If it comes often, let the kernel keep more memory free, with a higher `vm.min_free_kbytes` (45056 on our machine), or look for a newer driver. Go up in small steps, for example to the double. With a value that is much too high, the machine has no memory left at once.
+
+**`/proc/pressure` does not exist?** Red Hat builds it in, but leaves it switched off. `sudo grubby --update-kernel=ALL --args=psi=1` and a restart switch it on.
 
 ## Worked example
 

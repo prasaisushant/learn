@@ -189,6 +189,23 @@ seg /bin/bash | first program | purple
 
 **`$SHELL` is not always your shell.** This variable holds the login shell from `/etc/passwd`. If you start `zsh` by hand, `$SHELL` still says `/bin/bash`. `ps -p $$` shows what really runs.
 
+**Everything in one command, with the numbers you want:**
+
+```bash
+sudo groupadd -g 1050 staff
+sudo useradd -m -u 1455 -g staff -G wheel -s /bin/bash -c "Harry Lime" harry
+```
+
+| Option | Meaning |
+| --- | --- |
+| `groupadd -g 1050` | The number of the group (GID). Useful when files with this number are already there |
+| `-u 1455` | The number of the user (UID) |
+| `-g staff` | The **primary** group: new files belong to it |
+| `-G wheel` | More groups, with commas between them. On Ubuntu, the group for sudo is `sudo`, not `wheel` |
+| `-m`, `-s`, `-c` | Make the home directory, set the shell, and the full name (also later with `usermod -c`) |
+
+Without `-g`, `useradd` makes a group with the name of the user. If such a group already exists, it refuses. Then write `-g NAME`.
+
 ### Mode bits: r, w, x
 
 Every file and directory has nine bits. The letters mean different things for files and for directories, and this is the part that most people get wrong:
@@ -318,6 +335,8 @@ cd / && sudo setfacl --restore=/root/modes.txt      # must run in /, with the fu
 
 On Red Hat, `rpm --setperms PACKAGE` puts back the modes of a package.
 
+**`chown -R` as root in a directory of somebody else is dangerous.** The other person can put a hard link to an important file there, and you give this file away. `chown -R` does not follow symbolic links by default, but a hard link looks like a normal file. The kernel prevents most of these links today (`fs.protected_hardlinks`).
+
 ### Special bits
 
 ```story
@@ -387,6 +406,10 @@ $ stat -c %a tool
 
 Think why: a program that runs as `mia` would suddenly run as `leo2`, and nobody has decided that. So set the owner first and the special bit after it.
 
+**The `s` of a directory does not go away so easily.** We gave the mode 755 to a directory with 2775, and the `s` stayed: `drwxr-sr-x`. For directories, a normal number leaves these bits alone. `chmod g-s DIR` or `chmod 00755 DIR` removes them.
+
+**The trap with `PATH`.** A set-UID program calls `tar` without its full path. An attacker writes their own program named `tar`, and puts its directory at the front of `PATH`. Now it runs as root. So such programs, and all scripts for root, must use full paths and set their own `PATH`.
+
 ### umask: the mode of new files
 
 ```boxes
@@ -426,6 +449,8 @@ $ touch f1; mkdir d1; stat -c '%a %n' f1 d1
 - It clears bits and does not subtract. 666 with umask 027 is 640, not 639.
 - New files never get `x` from `touch`, because the program did not ask for it.
 - The umask belongs to the shell and its children. For good, put `umask 027` into `~/.profile`. For a service, use `UMask=0027` in its unit.
+
+**On Red Hat,** `~/.profile` has no effect, because Bash finds `~/.bash_profile` first. Put `umask 027` into `~/.bashrc` for one user, or into a file such as `/etc/profile.d/umask.sh` for all. Log in again, and test it: `umask; touch f; mkdir d; ls -ld f d`. In `/etc/login.defs`, `UMASK` and `HOME_MODE` decide about the mode of new home directories.
 
 ### Access control lists
 
@@ -493,6 +518,12 @@ So `user:bob:---` locks out Bob, even if his group may read. With several groups
 | `tar --acls`, at both ends | plain `tar` |
 
 **Remove only the default part.** `setfacl -k DIR` deletes the default ACL, so new files no longer inherit it. The normal entries of the directory stay. (`-b` deletes everything.)
+
+**The mask comes back.** Each `setfacl -m` calculates the mask anew, so that all entries count again. If you had made it smaller on purpose, this is lost. `setfacl -n -m ...` leaves the mask alone, or you write it with the rest: `setfacl -m u:bob:r,m::r FILE`.
+
+**Copy an ACL to another file:** `getfacl a.txt | setfacl --set-file=- b.txt`.
+
+**A new file in a directory with a default ACL.** The umask does not count there, but the wish of the program does. `touch` asks for 666, without `x`. So an entry `user:lea:rwx` becomes `rw-` in the end, and `getfacl` shows `#effective:rw-`.
 
 ### Root and capabilities
 
@@ -762,6 +793,19 @@ On Red Hat, `adduser` is only another name for `useradd`. It asks nothing.
 
 **A restricted shell is not a wall.** With `sudo usermod -s /bin/rbash guest`, the user cannot use `cd`, cannot write a `/` in a command, and cannot change `PATH`. This looks safe. But in `vim`, `:!bash` opens a normal shell, and `ssh HOST bash` goes around it as well. If somebody may do only one thing, use `ForceCommand` or a chroot in the [SSH server](/linux/12-ssh/).
 
+**Whose password is asked?** This is the main difference between the two:
+
+| Command | Password of |
+| --- | --- |
+| `su - tom` | **Tom**. (If root types it, nobody is asked) |
+| `sudo -u tom -i` | **You**. A rule for sudo must allow it |
+
+**The defaults of `useradd`.** `useradd -D` shows them, for example the shell for new users. They are in `/etc/default/useradd`. The ranges of the numbers are in `/etc/login.defs`, together with `HOME_MODE`. This is 0750 on Ubuntu since 21.04, so others cannot enter a new home directory. On older systems, and after an upgrade from them, homes often still have 755.
+
+**A group with its own administrator.** `sudo gpasswd -A eva web` makes Eva responsible for the group `web`. From then on, she adds and removes members without sudo: `gpasswd -a tom web` and `gpasswd -d tom web`.
+
+**`userdel` refuses?** The user still has running processes. End them first. `userdel -f` deletes anyway, and then programs run on under a number without a name. A new user could get this number later.
+
 ### More about sudo
 
 ```text
@@ -863,6 +907,15 @@ In words: if somebody asks for the action "manage units", and it is about nginx,
 | `systemctl restart cron` | Works | Works |
 | `systemctl stop cron`, `systemctl restart ssh` | `Access denied` | Allowed as well |
 | `systemd-run --wait --pipe id` | `Access denied` | `uid=0(root)` |
+
+**Four things for daily work:**
+
+- `sudo -n COMMAND` never asks. If a password is needed, it fails at once. This is right for scripts.
+- sudo remembers your password **for each terminal**. So a second window asks again.
+- A file in `/etc/sudoers.d` must belong to root and have the mode 0440. sudo ignores a file that others may write, because they could make themselves root with it.
+- For many machines, there is also a name for hosts: `Host_Alias DBS = db01, db02`, and then `eva DBS=(ALL) ALL`.
+
+**Why does sudo not find my program in `/opt/bin`?** Because of `secure_path`. sudo uses its own list of directories and not your `PATH`. Otherwise, somebody who can change your `PATH` could make root start a wrong program. Write the full path, `sudo /opt/bin/mytool`. Or add the directory to `Defaults secure_path=...` with `visudo`, but only if root alone may write there.
 
 ## Worked example
 

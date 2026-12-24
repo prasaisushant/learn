@@ -168,7 +168,7 @@ You find the same message in both places. The journal is better for searching. T
 
 | Question | Command |
 | --- | --- |
-| Who is logged in now? | `loginctl`, or `who` |
+| Who is logged in now? | `w`, or `loginctl` |
 | Who logged in over SSH, and from where? | `sudo journalctl _COMM=sshd-session -g Accepted --since yesterday` |
 | Which logins failed? | `sudo journalctl _COMM=sshd-session -g 'Failed\|Invalid' --since yesterday` |
 | When did sessions begin and end? | `sudo journalctl -u systemd-logind` |
@@ -182,6 +182,16 @@ Dec 23 04:03:47 lab sshd-session[15325]: Accepted publickey for student from 10.
 You see the user, the address, the method and the fingerprint of the key. `-g` searches in the text of the messages, and `-n 1` shows only the newest. On older systems and on Red Hat, `last` lists logins and reboots, and `sudo lastb` failed logins.
 
 **One more relative.** `syslog-ng` does the same job as `rsyslog`, with its own language in `/etc/syslog-ng/syslog-ng.conf`.
+
+**Logins have files of their own.** They are not text, so `cat` shows only noise:
+
+| File | Contains | Read it with |
+| --- | --- | --- |
+| `/var/log/wtmp` | Logins, logouts and restarts | `last` |
+| `/var/log/btmp` | **Failed** logins | `sudo lastb` |
+| `/run/utmp` | Who is logged in now | `who`, `w` |
+
+On Ubuntu 26.04, `last` and `lastb` are not installed, and `/run/utmp` no longer exists. In our test, `who` printed **nothing**, although we were logged in. `w` and `loginctl` showed the login, because they ask the service `systemd-logind`. For earlier logins, use `journalctl -u ssh`. In exams and on other systems, you still need the three names.
 
 ### Read one line
 
@@ -685,6 +695,12 @@ A **template** is a pattern for a name. `%HOSTNAME%` is replaced for each messag
 
 **A message on all screens.** `*.emerg  :omusrmsg:*` is a line in many configurations of rsyslog. It writes messages of the highest level to the terminals of all users who are logged in. (`om` stands for *output module*, `usrmsg` for *user message*, and `*` for everybody.)
 
+**Test the way to the log server:** `logger -n logs.example.com -P 514 -T "test from beans"` sends one message directly there, without the local rsyslog. `-T` is TCP, `-d` is UDP.
+
+**Throw noise away.** Write into a file with a low number, such as `/etc/rsyslog.d/10-drop.conf`: `:msg, contains, "GSSAPI keepalive ok" stop`. `stop` means "forget this message, and do not look at the next rules".
+
+**How long does the queue last?** `queue.maxDiskSpace` is the limit of the messages that wait on the disk while the log server is away. With 30 MB per hour, 1 GB is full after about 34 hours. After that, messages are lost. `queue.saveOnShutdown="on"` also writes those in the memory to the disk when rsyslog stops.
+
 ### Is the clock right?
 
 ```scene
@@ -846,6 +862,12 @@ This alone does not wait for anything. Something must hold the target back until
 
 **Much more exact: PTP.** NTP reaches about a millisecond. That is not enough for telephone networks or stock exchanges. **PTP** (*Precision Time Protocol*) lets the network card write the time on the packet and reaches less than a microsecond. `ethtool -T ens3` shows whether a card can do it. The programs are in the package `linuxptp`: `ptp4l` sets the clock of the card, and `phc2sys` takes it over into the system.
 
+**A server of time for the whole world?** If `chrony.conf` has an `allow` line, others may ask your machine. Attackers use open time servers to send large answers to a victim (*amplification*). A normal server has no `allow` line. `sudo ss -ulnp` should show nothing on `0.0.0.0:123`.
+
+**Three more words:** `driftfile` remembers how much this clock goes wrong, so that it is right sooner after a restart. `chronyc waitsync 6` waits up to a minute until the clock is right, good for scripts. And a **leap second** is sometimes added to the world time. Some servers do this in one step, and others spread it over hours (*smearing*). Do not mix the two kinds in one configuration.
+
+**Linux and Windows on one computer, and one of them is always wrong by some hours.** Both read the clock in the hardware. Linux expects world time (UTC) there, and Windows the local time. The quick way is `sudo timedatectl set-local-rtc 1`, but then there is trouble twice a year, when the clock changes. Better tell Windows to use UTC. `set-local-rtc 0` is the way back.
+
 ### Rotate text files
 
 ```scene
@@ -932,6 +954,12 @@ postrotate
     chattr +a /var/log/shop.log
 endscript
 ```
+
+**`parent directory has insecure permissions`.** logrotate runs as root. If other users may write into the directory of the log, they could trick it with links. So it refuses. Write `su USER GROUP` into the rule, and it works with these rights. Or make the permissions of the directory tighter.
+
+**`duplicate log entry`.** Two rules name the same file, often one with a `*` and one without. logrotate then leaves out the second one, or the whole file with the rules. Look for it with `grep -r 'NAME' /etc/logrotate.d /etc/logrotate.conf`, and take one away.
+
+**Dates in the names:** `dateext` writes `app.log-20261224` in place of `app.log.1`. `dateformat -%Y%m%d-%H` changes the form. For a rule with `hourly`, you need the hour in it. Otherwise, the second file of the day would have the same name.
 
 #### `tail -f` or `tail -F`: the log was rotated
 
@@ -1078,6 +1106,14 @@ ExecStart=/usr/local/bin/send-alarm "%i has failed"
 `%n` is the name of the unit, and `%i` is what stands after the `@`. (`send-alarm` stands for your own script, for example a mail or a chat message.)
 
 But `OnFailure=` has a hole: if the timer is disabled or the machine is off, nothing fails, and nobody hears anything. So the better way is the other one. `ExecStartPost=` runs only after success and reports to a monitor. The **monitor** raises the alarm when the report does **not** arrive in time.
+
+**On the last day of the month:** `OnCalendar=*-*~01 02:00`. The sign `~` counts from the end. cron has nothing like this, so people let it start on four days and test the date:
+
+```text
+0 2 28-31 * * [ "$(date -d tomorrow +\%d)" = 01 ] && /usr/local/sbin/month-end
+```
+
+`WakeSystem=true` in the part `[Timer]` even wakes up a sleeping machine, if the hardware can do it.
 
 ### cron
 
@@ -1282,6 +1318,16 @@ flock -n 9 || exit 1              # take the lock on number 9. Somebody else has
 **"Do it when the machine is not busy."** The package `at` also has the command `batch`. `at 22:00` starts a job once at a fixed time. `batch` starts it as soon as the load falls below a limit.
 
 **Who may use `at`?** `/etc/at.allow` and `/etc/at.deny` work like the files of cron: if the first one exists, only the names in it may. If neither exists, only root may. Ubuntu has an `at.deny` with the names of system accounts.
+
+**The last line needs an end.** If the file does not end with a line break, cron does not take it. We saw: `new crontab file is missing newline before EOF, can't install`. The old table stays.
+
+**All servers at the same second.** The same line on 100 servers starts 100 jobs at once. With cron, wait for a random time first: `sleep $((RANDOM \% 3600)) && job`. `RANDOM` needs the line `SHELL=/bin/bash` at the top, and `%` needs the backslash.
+
+**`/etc/anacrontab`** has four columns: every how many days, how many minutes to wait after the start of anacron, a name, and the command. `START_HOURS_RANGE` says in which hours it may start, and `RANDOM_DELAY` adds some minutes by chance.
+
+**Never delete the lock file of `flock`.** The lock belongs to the inode and not to the name. If you delete the file, a waiting job gets the lock of the old one, and the next job makes a new file and locks that. Now both run. An empty lock file does no harm.
+
+**Two jobs with two locks** can wait for each other for ever: each has one lock and wants the other one. So take them in the same order everywhere, or use `flock -w 60`, which gives up after a minute.
 
 ## Worked example
 

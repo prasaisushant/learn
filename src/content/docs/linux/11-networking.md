@@ -320,6 +320,18 @@ sudo ip route del 10.8.0.0/16
 
 **Test with another sender.** A machine with two addresses can choose: `ping -I 10.0.5.20 HOST`, `curl --interface 10.0.5.20 URL`, `nc -s 10.0.5.20 HOST PORT`. In a route of Netplan, `from: 10.0.5.20` sets the sender.
 
+**`RTNETLINK answers: File exists`.** You want to add a route, and one with the same target and the same metric is already there. `replace` works in both cases: it changes the old one, or makes a new one.
+
+```bash
+sudo ip route replace default via 10.0.2.2
+```
+
+**A route into nothing.** `sudo ip route add blackhole 203.0.113.0/24` makes the kernel throw away everything for this network, silently and before it reaches the card. So `tcpdump` on the card shows nothing. (`unreachable` and `prohibit` in the same place answer with an error.) `sudo ip route del blackhole 203.0.113.0/24` takes it away.
+
+**Cable and Wi-Fi at the same time.** There are two default routes, for example with metric 100 (cable) and 600 (Wi-Fi). The smaller number wins. If you pull the cable, its route disappears, and new connections take the Wi-Fi. Open ones break, because your address is now another one.
+
+**Watch changes live:** `ip monitor` prints each change of cards, addresses and routes until you press Ctrl+C.
+
 ### Your neighbours: `ip neigh`
 
 The IP address says which machine. But on the cable, a packet needs a MAC address. So the kernel shouts to all: "Who has 10.0.2.2?" The owner answers with its MAC address. This is **ARP**. The answers are kept in a table:
@@ -353,6 +365,8 @@ sudo arping -D -I ens3 -c 3 10.0.8.15       # package iputils-arping
 ```
 
 `-D` means "look for a double". If somebody answers, you see the MAC address, and with it you can find the port on the switch. A MAC address can also be changed: `sudo ip link set dev ens4 address 02:00:00:00:00:01` (when the card is down). Attackers use this to look like another machine. So a MAC address proves nothing. Switches can limit which addresses may appear at a port (*port security*).
+
+**`tentative dadfailed` beside an IPv6 address.** Before the kernel uses an address, it asks the network: "does anybody already have it?" (*duplicate address detection*). Here, somebody has answered. The address is not used. Find the other machine, or take another address. Then delete the entry and add it again.
 
 ### Permanent configuration on Ubuntu
 
@@ -612,6 +626,28 @@ sudo nmcli connection up bond0
 | `arp -a` | `ip neigh` |
 | `netstat -tulpn` | `ss -tulpn` |
 
+**`renderer`: who does the work?** Netplan only writes the plan. One of two programs carries it out:
+
+```yaml
+network:
+  version: 2
+  renderer: NetworkManager   # or: networkd
+```
+
+`networkd` is the usual one on servers, and `NetworkManager` on desktops. After `sudo netplan apply`, `nmcli device` no longer says `unmanaged`. **Never let both look after the same card.** Then addresses change or appear twice. Choose one, and switch the other service off, or tell it to leave this card alone.
+
+**Seven smaller traps:**
+
+| You see | Reason and way out |
+| --- | --- |
+| The gateway is in no network of yours (address with `/32`) | The kernel refuses it. `on-link: true` at the route says "it can be reached directly on this card" |
+| A bridge that you deleted from the file is still there | `netplan apply` does not reliably remove such cards. `sudo ip link delete br0`, or restart |
+| Your file for `networkd` has no effect | For each card, only the **first** `.network` file that fits counts. Write into this file, or into a directory beside it: `10-base.network.d/dns.conf`. Then `sudo networkctl reload` |
+| The bridge gets another address than the card before | A bridge can have a MAC address of its own, so the reservation in the DHCP server no longer fits. Set `macaddress:` for `br0` |
+| `Wired connection 1` appears in NetworkManager | It makes this profile by itself for a card without one, and it uses DHCP. Delete it, or set `autoconnect no`. With several profiles, `connection.autoconnect-priority` decides |
+| The hostname is the old one after each restart | On cloud machines, cloud-init sets it again. `preserve_hostname: true` in a file in `/etc/cloud/cloud.cfg.d/` stops this |
+| The cards are called `eth0` and `eth1` | `net.ifnames=0` is on the line of the kernel. These names follow the order in which the cards are found, so they can be exchanged after a change |
+
 ### What the error tells you
 
 ```scene
@@ -758,11 +794,24 @@ The first number is the count. `TcpRetransSegs` counts packets that had to be se
 
 `-a` shows the count since the boot. Without it, `nstat` shows only what is new since you called it last. `-z` also shows counters that are 0.
 
-Why can the port be in use although you stopped the service? Two programs cannot listen on the same address and port: `Address already in use`. Find the other one with `sudo ss -tlnp 'sport = :80'`.
+Why can the port be in use although you stopped the service? Normally, only one program can listen on an address and port, and the second one gets `Address already in use`. Find the other one with `sudo ss -tlnp 'sport = :80'`.
 
 **A name instead of a port number.** Without `-n`, `ss` prints `http-alt` instead of 8080. It only looks into the list `/etc/services`. This list says what a port is **usually** used for. It does not prove which program is really there. Only `-p` shows the program.
 
 **`@` in front of a name.** In `ss -xl` you find entries such as `@/org/kernel/linux/storage/multipathd`. This is an *abstract* socket. It is only a name in the kernel and not a file. So there are no file rights: every process in the same network namespace may try to connect.
+
+**When two programs may share a port.** If both set the option `SO_REUSEPORT` and belong to the same user, the kernel allows it, and spreads new connections over them. We tried it with a small program, and `ss -tln` showed two equal lines:
+
+```text
+LISTEN 0      128        127.0.0.1:7777       0.0.0.0:*
+LISTEN 0      128        127.0.0.1:7777       0.0.0.0:*
+```
+
+Web servers use this on purpose. But it can also hide a fault: an **old** process still runs beside the new one, and half of your visitors get the old version.
+
+**`Address family not supported by protocol`** at the start of a server: it wants to listen on IPv6 (`[::]:80`), but IPv6 was switched off completely with `ipv6.disable=1` on the line of the kernel. Take out one of the two.
+
+**`localhost` and MySQL.** Its client takes the word `localhost` as "use the Unix socket", and only `127.0.0.1` as a network connection. So one can work and the other not. Then look at `ss -tlnp`, and at `bind-address` and `skip-networking` in its configuration.
 
 ### Name resolution: from a name to an address
 
@@ -926,6 +975,14 @@ localhost has IPv6 address ::1
 
 `nslookup NAME` does the same. It is also on Windows, so it helps when you support somebody by telephone. `Non-authoritative answer` in its output is normal: the answer comes from a cache. `nslookup -type=MX example.com 192.0.2.53` asks one certain server.
 
+**The order in `/etc/hosts` matters.** The first name after the address is the main name, and all others are nicknames. `hostname -f` prints the first one. So the full name comes first:
+
+```text
+10.0.0.25  mx1.corp.example  mx1
+```
+
+**Short names and the dot.** `search` can list several domains. For a short name, they are tried one after the other, until one exists. A dot at the end (`intranet.`) says "this name is complete", and then nothing is added.
+
 ### Reading packets with tcpdump
 
 ```story
@@ -1015,7 +1072,7 @@ sudo tcpdump -nn -i ens3 -s 128 -C 100 -W 50 -w /var/tmp/ring.pcap port 443
 | `-s 128` | Keep only the first 128 bytes of each packet. The header is there, the data is not |
 | `-G 3600` | Another way: a new file each hour (then put the time into the name, `-w /var/tmp/%H.pcap`) |
 
-(On Ubuntu, tcpdump gives up its root rights for writing, so choose a directory where it may write.)
+(On Ubuntu, tcpdump gives up its root rights for writing, and AppArmor also limits the names. In `/tmp`, `/var/tmp` and home directories, every name is allowed. In all other places, the name must end in `.pcap` or `.cap`.)
 
 **`and` and `or` in one filter.** Both have the same rank and are read from left to right. So use brackets, and put quotes around everything, because the shell knows brackets, too:
 
@@ -1024,6 +1081,14 @@ sudo tcpdump -nn -i ens3 'host 10.0.0.5 and (port 80 or port 443)'
 ```
 
 **You talk to your own address, and `tcpdump` sees nothing.** You test `curl http://10.0.2.15` on the machine that **has** this address. The kernel does not send such packets to the card. They go over `lo`. Capture with `-i lo` or `-i any`.
+
+**Only the beginning of connections:** `sudo tcpdump -nn 'tcp[tcpflags] & tcp-syn != 0'` shows only packets with the flag SYN.
+
+**`dropped by kernel` at the end.** Only the **copies** for tcpdump were lost, because it was too slow. The real packets arrived. For a complete picture: a narrower filter, `-n`, `-w FILE` in place of the screen, `-s 128` (only the beginning of each packet), and more buffer with `-B 4096`.
+
+**Packets of 30,000 bytes, although the MTU is 1500?** This is no fault. The kernel hands large pieces to the card, and the card cuts them (*segmentation offload*: TSO, GSO). In the other direction, small ones are joined (GRO). tcpdump looks before the cut. If you want to see the real packets, watch from another machine.
+
+**It cannot write the file, although you are root.** We tried `-w /srv/x.dat` on 26.04 and got `Couldn't change ownership of savefile`, and there was no file. `-w /srv/x.pcap` worked. This is AppArmor again: outside of `/tmp`, `/var/tmp` and the home directories, the name must end in `.pcap` or `.cap`. Other versions say `Permission denied`. Use the right ending, or let the shell open the file: `sudo tcpdump -w - > out.dat`.
 
 ### Network namespaces
 
@@ -1080,6 +1145,8 @@ sudo ip netns exec lab ip link set eth1 netns 1       # 1: the namespace of proc
 ```
 
 Then it needs its addresses again.
+
+**The two ends of a `veth` cable belong together.** If you delete one, the other one also disappears.
 
 ### More tests you will need
 
@@ -1417,6 +1484,8 @@ Our card is a virtual one, so it has no firmware. `bus-info` is the place on the
 
 **A fast card in a slow slot.** `sudo lspci -vv -s 00:03.0` shows two lines on a real server. `LnkCap` is what the card **can** do, and `LnkSta` is what card and slot have agreed on. `(downgraded)` means that they use less than possible. `x16` or `x4` is the number of lanes, and `8GT/s` the speed of one lane, here about 1 GB per second. So `8GT/s, x4` gives about 4 GB per second, which is 32 Gbit/s. A network card for 100 Gbit/s can never reach its speed there. Then look at the slot, at the seat of the card, and at the settings in the firmware.
 
+**Which of the eight sockets is it?** `sudo ethtool -p enp65s0f1 30` makes the light of this card blink for 30 seconds. *We did not run it, because a virtual card has no light.*
+
 ### Bridges: a switch in software
 
 ```scene
@@ -1470,6 +1539,13 @@ da:f1:36:42:12:8f dev vb master br0
 
 The second list is what the switch has learned: which MAC address is behind which port. Clean up with `sudo ip netns del a`, `sudo ip
 netns del b` and `sudo ip link del br0`.
+
+**Four traps with bridges:**
+
+- **`NO-CARRIER` and `DOWN`** on a bridge without any member that is up. This is normal. It changes with the first one.
+- **The address on the card stops working.** As soon as a card belongs to the bridge, the bridge takes everything that arrives. So move the address and the default route to `br0`. Over SSH, do it in one step: with a script, or with `sudo netplan try`.
+- **Two cables from one bridge to the same switch** make a circle. Broadcasts run round and multiply, until the whole network stands still (*broadcast storm*). STP is the protocol that prevents this, and on a Linux bridge, it is off by default. Pull one cable. If you want two, make a bond first, and put the bond into the bridge.
+- **With STP on, a new member is silent for 30 seconds.** It first listens for 15 seconds, then learns for 15 seconds. A virtual machine that asks for its address in this time gets none. If no circle is possible, switch STP off: `sudo ip link set br0 type bridge stp_state 0`.
 
 ### VLANs and bonds
 

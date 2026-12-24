@@ -321,6 +321,8 @@ sudo ipset save > bad.save             # a copy. Load it with: sudo ipset restor
 
 **`/etc/hosts.allow` and `/etc/hosts.deny`** are the older idea (TCP wrappers): lists in which some programs look before they accept a guest. Red Hat has removed them since version 8, and most programs no longer read them. But on Ubuntu and Debian, **`sshd` still does**. A line `sshd: ALL` in `hosts.deny` locks you out. So if SSH closes the connection at once, look there, too. For new rules, use the firewall.
 
+**The target `RETURN`** leaves your own chain early. The packet goes back to the place from which it was sent there, and the next rule is asked. In one of the built-in chains, `RETURN` means that the policy decides.
+
 ### Address translation (NAT)
 
 ```scene
@@ -391,6 +393,11 @@ sudo ip6tables -A FORWARD -s 2001:db8:1::/64 -m conntrack --ctstate NEW -j ACCEP
 The second line is important. IPv6 cannot work without its ICMP messages.
 
 These rules only **allow**. They protect nothing until everything else is forbidden: `sudo ip6tables -P FORWARD DROP`. This matters more than with IPv4. Without NAT, each machine inside has a public address, and strangers could reach it directly. In `nftables`, a table of the family `inet` counts for both, so you write each rule only once. NAT is normally not needed with IPv6, because there are enough addresses.
+
+**It works from outside, but not from inside.** Your router forwards port 443 of its public address to `10.0.0.20`. A computer in the **same** network opens the public address. The router sends it to `10.0.0.20`. But the server sees a neighbour and answers it **directly**. The computer waits for an answer from the public address, gets one from `10.0.0.20`, and throws it away. This is the problem of the *hairpin* (the way goes in and turns back like a hairpin). Two ways out:
+
+- The router also changes the **sender** for connections from the own network to the server (masquerade). Then the answer comes back through the router. The forwarding rule must also be valid for the inner side.
+- The DNS server gives the inner address to inner computers (*split DNS*). Then the router is not needed at all.
 
 ### nftables
 
@@ -542,6 +549,42 @@ tcp dport 22 ct state new add @blocked { ip saddr limit rate over 5/minute } dro
 `dynamic` allows a rule to put addresses in, and `timeout 10m` removes each one after ten minutes.
 
 **And what goes out?** Most rules look at what comes in. Blocking outgoing traffic, too, makes life hard for a burglar: no loading of tools, no sending of your data. The difficulty: programs need mirrors and services whose addresses change all the time. Usual answers are a proxy that decides by the **name**, or a mirror of your own.
+
+**`ip saddr` sees only IPv4**, also in a table of the family `inet`. IPv6 needs a rule of its own:
+
+```text
+ip  saddr 10.0.0.0/24        tcp dport 22 accept
+ip6 saddr 2001:db8:10::/48   tcp dport 22 accept
+```
+
+**`conflicting intervals specified`.** Two ranges in one set overlap. With the line `auto-merge` in the set, nft joins them.
+
+**Do not remember every packet.** A busy DNS server can fill the table of connections. For such traffic, you can switch the memory off. The rules must run very early, with the priority `raw`:
+
+```text
+table inet dns_fast {
+    chain pre {
+        type filter hook prerouting priority raw;
+        udp dport 53 notrack
+    }
+    chain out {
+        type filter hook output priority raw;
+        udp sport 53 notrack
+    }
+}
+```
+
+From then on, `ct state established` no longer fits these packets. So allow port 53 openly.
+
+**The trap with the service `nftables` on Ubuntu.** The file `/etc/nftables.conf` begins with `flush ruleset`, which deletes everything. After that come three empty chains that allow everything. If you use ufw and type `sudo systemctl enable --now nftables`, all rules of ufw are gone, and all ports are open. Repair it like this:
+
+```bash
+sudo systemctl disable nftables
+sudo ufw disable && sudo ufw enable
+sudo nft list ruleset | head      # are the rules of ufw back?
+```
+
+One computer, one firewall tool.
 
 ### Several chains on one hook
 
@@ -745,6 +788,30 @@ sudo firewall-cmd --reload
 ```
 
 The first two lines describe the service. Only the third one opens it.
+
+**Send one port to another.** Visitors come to 80, and your program listens on 8080:
+
+```bash
+sudo firewall-cmd --permanent --zone=public \
+  --add-forward-port=port=80:proto=tcp:toport=8080
+sudo firewall-cmd --reload
+```
+
+You need not open 8080 itself. `:toaddr=10.0.0.20` at the end sends it to another machine.
+
+| Command | What it does |
+| --- | --- |
+| `--panic-on`, `--panic-off` | **Everything** is blocked at once, in both directions, also your SSH. Only for an emergency, and at the console |
+| `--reload` | Read the rules again. Open connections stay |
+| `--complete-reload` | Also load the kernel modules again. Open connections break. Never as a routine |
+
+**Write some packets into the log** with a rich rule. `limit` prevents a flood:
+
+```bash
+sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.0.0.0/8" service name="ssh" log prefix="ssh-int " level="info" limit value="3/m" accept'
+```
+
+*We did not run the commands of this part.*
 
 ### Which tool should I use?
 

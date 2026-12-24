@@ -390,10 +390,20 @@ The number after `.so.` changes when the library is no longer compatible. `.so.1
 
 **A directory that can move.** A program brings its own libraries: `app/bin/tool` and `app/lib/libx.so`. In its RUNPATH it does not say `/opt/app/lib`, but `$ORIGIN/../lib`. `$ORIGIN` means "the directory of the program itself". So the whole tree can be moved to another place. `readelf -d FILE | grep RUNPATH` shows the value.
 
+**Two endings for one library.** `libfoo.so` is shared: the program looks for it at each start. `libfoo.a` is **static**: its code is copied into the program when it is built, and later, nobody needs the file any more. `foo.h` is the third file. It only describes the functions for the compiler.
+
+**``undefined reference to `sqrt'``** when you build a program. The compiler was content. But the next step, the *linker*, does not find the code of `sqrt`. Name the library, and name it at the **end**: `gcc calc.c -o calc -lm`. `-lm` means "`libm`, the library for mathematics".
+
+**The C library is gone.** Somebody has deleted or damaged `libc.so.6`. Now nearly no program starts any more, not even `ls`. **Do not close your root shell.** Everything that is built into Bash still works, for example `echo /lib64/*` in place of `ls`. If the file itself is still there and only the link is missing, a static program can help: `busybox ln -s ...`. If not, start a rescue system, and install the C library again from there.
+
 ### Almost everything is a file
 
 Linux shows many things as files, so that the same calls (`open`, `read`, `write`) work for all of them.
 The first letter of `ls -l` tells you what it really is.
+
+**One question, many answers.** How can `cat` read a file from ext4, from a USB stick and from another computer in the same way? The kernel has a layer in between, the **VFS** (*virtual filesystem*). Programs always ask it the same: open, read, write. The VFS looks which filesystem is mounted at this place, and hands the question to the right driver.
+
+**A filesystem as a normal program: FUSE.** Here, the driver is not in the kernel, but a program such as `sshfs` or `rclone`. The kernel only passes the questions on. The good side: a fault does not hurt the kernel, and a normal user can mount it. The bad side: it is slower, because each question goes from the kernel to the program and back.
 
 #### Devices
 
@@ -529,6 +539,8 @@ NAME          PID PROCESS         USER            CONNECTION    UNIT            
 
 `Failed to connect to bus` is a well-known message. It means that `systemctl` did not find this post office. This is normal in a container, or with `systemctl --user` after `sudo su - mia`, because no real login has happened.
 
+**Forgotten semaphores.** A *semaphore* is a counter with which programs wait for each other. The old kind stays in the kernel, even if its program was killed. `ipcs -s` lists them, `ipcs -ls` shows the limits, and `sudo ipcrm -s ID` removes one. If all are used up, a program says `No space left on device`, although the disk has room.
+
 #### /proc and /sys
 
 These two directories use no space on the disk. When you read a file there, the kernel writes the
@@ -653,6 +665,10 @@ virtio_pci
 
 **The list of the dependencies.** Next to `modules.alias`, there is `modules.dep`. Each line has a module, and after the colon the modules that it needs. `sudo depmod -a` writes both lists again. You need it only after you have copied a `.ko` file into the directory by hand.
 
+**The installer shows no disk, but the firmware does.** Often, the storage is set to "RAID" or "Intel VMD" in the firmware. Then the disk hides behind a controller for which the installer has no driver. Choose AHCI or NVMe there. Careful: on a system that is already installed, this change can stop it from starting.
+
+**A USB device that comes and goes,** again and again `USB disconnect` and `new high-speed USB device`: too little power, a bad cable, a bad socket or hub, or the energy saving. A disk often gets a new letter each time, because the old name is still in use.
+
 #### Write your own udev rule
 
 Why? A name such as `/dev/sdb` can change at the next boot. A program that needs one certain device, such as a USB serial adapter or a backup disk, wants a name that never changes. You may also want to give a group access to a device.
@@ -697,6 +713,14 @@ ACTION=="add", ENV{ID_FS_LABEL}=="backup", TAG+="systemd", ENV{SYSTEMD_WANTS}+="
 ```
 
 **Two directories, one order.** The rules of the packages are in `/usr/lib/udev/rules.d`, and yours in `/etc/udev/rules.d`. udev mixes both and reads all files in the order of their **names**. So `99-my.rules` comes late, wherever it is. If a file has the same name in both places, only the one in `/etc` counts. In this way you replace a rule of a package without changing its file.
+
+**A rule for one kind of USB device.** `lsusb` shows two numbers, for example `ID 1234:5678`: the maker and the product.
+
+```text
+SUBSYSTEM=="usb", ATTR{idVendor}=="1234", ATTR{idProduct}=="5678", GROUP="lab", MODE="0660"
+```
+
+If the rule is for something **behind** the USB device, for example its serial port, write `ATTRS` with an S. Then udev also looks at the parents.
 
 ### What machine is this?
 
@@ -786,6 +810,10 @@ Total offline memory:               0B
 You gave a virtual machine more memory, and it does not see it? Perhaps the new blocks are `offline`. `sudo chmem -e 2G` switches 2 GB on.
 
 (`lsdev` in old guides listed interrupts and ports. Read `/proc/interrupts` and `/proc/ioports` instead.)
+
+**Without root:** `cat /sys/class/dmi/id/sys_vendor /sys/class/dmi/id/product_name` shows the maker and the model. `dmidecode` needs root.
+
+**A new CPU in a running virtual machine** is often still switched off. `sudo chcpu -e 2` switches on CPU number 2. The long way is `echo 1 | sudo tee /sys/devices/system/cpu/cpu2/online`.
 
 ### Sharing the CPU: who runs now?
 

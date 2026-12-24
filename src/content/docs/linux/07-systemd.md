@@ -553,6 +553,8 @@ ExecStartPre=+/usr/bin/chown shop /run/shop
 
 **Several commands.** Only `Type=oneshot` may have several `ExecStart=` lines. They run one after the other. If one fails, the rest is skipped, and the unit is `failed`. With a `-` in front, a failure does not count.
 
+**No comments at the end of a line.** `Restart=always   # keep it alive` looks good, but the whole text becomes the value. systemd writes `Failed to parse ... ignoring` into the log, and there is no restart. A comment needs a line of its own, with `#` at the beginning.
+
 ### Restart: which ends count?
 
 | `Restart=` | Exit code 0 | Exit code not 0 | Killed by a signal, timeout |
@@ -664,6 +666,8 @@ if it had ended at once.
 
 **A job that hangs forever.** For `Type=oneshot`, there is no time limit at the start (`TimeoutStartSec=infinity`). If such a job hangs, it stays `activating`, and its timer never starts it again. Nobody gets an error. So set a limit yourself, for example `TimeoutStartSec=1h`. (`RuntimeMaxSec=` does not work for this type.)
 
+**A program that goes to the background by itself, with `Type=simple`.** Its first process ends, and systemd thinks that the service has ended. Then it also kills all processes that remain in the group, so your daemon is dead. Switch the background mode off in the program (often `--foreground` or `daemon off`), or use `Type=forking`.
+
 ### Dependencies and order are separate
 
 ```guess
@@ -753,6 +757,8 @@ If A is after B, B after C, and C after A, there is no possible order. systemd t
 
 **Start only if ...** `ConditionPathExists=/etc/shop.conf` checks something before the start. If it is not true, the start is **skipped quietly**, and the unit is `inactive`. `AssertPathExists=` checks the same, but then the start **fails** with an error. If a service "does not start and there is no error", look for a line with `Condition`.
 
+**A service that waits for itself.** `prepare.service` has `After=`-relations, so that `app` comes after it. Its script calls `systemctl restart app`. This command waits until `app` runs, and `app` waits until `prepare` has finished. Nothing goes on. Remove the call, or write `systemctl --no-block restart app`.
+
 ### Start, enable, mask
 
 | Command | Now | At the next boot |
@@ -805,6 +811,16 @@ Removed '/etc/systemd/system/uuidd.service'.
 (The two lines in the middle are a hint: a socket that would start this service is still active.) After the `unmask`, the service is allowed again, but it does not run yet. Start it, and enable it if you want it at every boot.
 
 **Old guides say `service nginx restart`.** Before systemd, each service had a script in `/etc/init.d`. This command still works, but today you write `systemctl restart nginx`.
+
+**Why do `ssh` and `sshd` both work on Ubuntu?** The unit contains `Alias=sshd.service` in the part `[Install]`. `enable` makes a link with this second name. On Red Hat, `sshd.service` is the real name.
+
+**Is it active? For scripts:** `systemctl is-active NAME` ends with 0 if yes, and with 3 if it is stopped or has failed. For a name that does not exist, we got 4.
+
+**`start` on a service that already runs** does nothing, prints nothing, and ends with 0. So after a change of its configuration, you need `reload` or `restart`.
+
+**A unit file in `/opt`.** `systemctl enable /opt/app/app.service` makes only a link to it. If `/opt` is a filesystem of its own, it is not there yet when systemd reads its units at the boot, and the service does not start. Copy the file to `/etc/systemd/system`.
+
+**A signal only for the main process:** `sudo systemctl kill --kill-whom=main -s HUP NAME`. Without `--kill-whom`, all processes of the service get it.
 
 ### Changing units: the three directories
 
@@ -869,6 +885,8 @@ If you forget the first one, `status` warns you: `The unit file, source configur
 `systemd-delta` without an option shows everything that differs from the original: extended units, units that are replaced completely by a copy in `/etc`, and masked ones.
 
 **`daemon-reload` or `daemon-reexec`?** The first one reads the unit files again. The second one starts the program systemd **itself** again, for example after an update of its libraries. The services keep running in both cases.
+
+**The lines of `systemctl edit`.** The editor shows the present unit as comments. Write your lines at the top, **between** the two marker comments. Everything below `### Edits below this comment will be discarded` is thrown away.
 
 ### Restarts and limits
 
@@ -1022,6 +1040,12 @@ If it says `Read-only file system` or `Permission denied`, it needs one more `Re
 sudo systemd-run --pty -p ProtectSystem=strict -p PrivateTmp=yes bash
 ```
 
+| Line | Effect |
+| --- | --- |
+| `ProtectKernelModules=yes` | The service cannot load kernel modules, not even as root. If it needs one, let the system load it at the boot, with a file in `/etc/modules-load.d/` |
+| `RestrictSUIDSGID=yes` | It cannot make files with set-UID or set-GID |
+| `TemporaryFileSystem=/srv:ro` and `BindReadOnlyPaths=/srv/public` | An empty `/srv`, in which only this one directory is visible |
+
 ### More systemctl commands
 
 ```bash
@@ -1162,6 +1186,8 @@ SocketMode=0660
 ```
 
 The three last lines say who may connect: here `api` and the group `www-data`. Do not forget them. The default mode is 0666, so everybody on the machine could connect.
+
+**On which address does a socket unit listen?** `ListenStream=9000` listens on **all** addresses, and `ListenStream=127.0.0.1:9000` only for this machine. The address in the configuration of the service itself no longer counts, because systemd opens the port.
 
 ### Units for one user, and one-time timers
 

@@ -337,6 +337,14 @@ Then load the profile again. A bind mount to the old place works too.
 
 **The word `owner`.** In a profile you find rules such as `owner /tmp/.X[0-9]*-lock wl,`. `owner` makes the rule smaller: it counts only for files that belong to the user of the process. The files of others stay closed. (`@{HOME}` alone does not do this. It stands for **all** home directories, not only for that of the user.)
 
+**A profile without a path.** A profile can have only a name, for example `billing`. Then nothing starts it by itself. You name it in the unit: `AppArmorProfile=billing` in the part `[Service]`. Then `daemon-reload` and restart.
+
+**`deny` always wins,** wherever the line stands. And it is silent: nothing appears in the log. `audit deny` also refuses, but writes it down.
+
+**`systemctl stop apparmor` does not switch it off.** The profiles are in the kernel, and the service only loads them. So refusals go on. For a test, set the **one** profile to complain mode. `sudo aa-teardown` takes all profiles away.
+
+**Where may a program write?** The profile of the DNS server BIND allows only reading in `/etc/bind`. Zones that change belong into `/var/lib/bind`, where the profile allows writing. It is better to follow such a plan than to change the profile.
+
 ### Ubuntu and user namespaces
 
 A **user namespace** lets a normal user be "root" inside a small closed world ([Containers](/linux/24-containers/#root-inside-root-outside) shows it). Browsers use this to lock up web pages: a **sandbox**. But it also gives attackers more ways into the kernel.
@@ -454,6 +462,19 @@ On the Red Hat family the policy name is `targeted`.
 | --- | --- |
 | `enforcing=0` | One start in **permissive** mode. SELinux writes down everything and gives labels to new files. Good for a repair |
 | `selinux=0` | Completely off. New files get **no** label. When you switch it on again, the whole disk must be labelled |
+
+**The two lines of `/etc/selinux/config`:**
+
+| Line | Meaning |
+| --- | --- |
+| `SELINUX=enforcing` | The mode at the start: `enforcing`, `permissive` or `disabled` |
+| `SELINUXTYPE=targeted` | The **name of the policy**. Never write a mode here |
+
+If you mix up the two, the system finds no policy and stops at the start: `Failed to load SELinux policy, freezing`. In the GRUB menu, add `enforcing=0` to the line of the kernel. If this is not enough, `selinux=0`. Then repair the file.
+
+**`disabled` no longer means completely off.** Since Red Hat 9, the kernel starts SELinux also with `SELINUX=disabled`, only without a policy. Completely off is only `selinux=0` on the line of the kernel. But the right answer is nearly always `permissive`, and only for a short time.
+
+**Who switched it off?** `sudo ausearch -m MAC_STATUS -i` shows each change, with the time and the user. `enforcing=0 old_enforcing=1` means: from strict to permissive.
 
 ### The four usual problems
 
@@ -638,6 +659,31 @@ sudo sealert -a /var/log/audit/audit.log
 ```
 
 It reads the denials and says what happened, how sure it is, and which command could help. The journal also contains lines with `run: sealert -l ID`, for one single denial. Read the proposal, but do not simply run it. It often proposes a new rule with `audit2allow`, where only a label is wrong. *We did not run this.*
+
+**Useful types, to look up:**
+
+| Type | For |
+| --- | --- |
+| `httpd_sys_content_t` | Files that the web server may read |
+| `httpd_sys_rw_content_t` | Files that it may also write |
+| `httpd_sys_script_exec_t` | Programs that it may start (CGI) |
+| `httpd_log_t` | Its log files |
+| `var_log_t` | Other log files. Logs under `/opt` need it, or logrotate may not turn them |
+| `virt_image_t` | Disks of virtual machines outside of the usual directory |
+| `syslogd_port_t` | Another port for rsyslog: `sudo semanage port -a -t syslogd_port_t -p tcp 30514` |
+
+**Links do not count.** The rules of `semanage fcontext` are valid for the **real** path. If `/var/www/app` is a link to `/srv/app`, then write the rule for `/srv/app(/.*)?`, and run `restorecon -Rv /srv/app`. `restorecon -R` does not go through the link.
+
+**Two values in `semanage boolean -l`.** `(on , off)` means: on **now**, and off after the next start. So somebody has used `setsebool` without `-P`.
+
+**Two ways to search:**
+
+```bash
+find /srv -context '*:default_t:*'
+sesearch --allow -s httpd_t -t httpd_sys_rw_content_t -c file -p write
+```
+
+The first one finds files with a certain type. `default_t` means "no rule fits this path". The second one asks the policy: may `httpd_t` (`-s`, the source) **write** (`-p`) files (`-c`) of this type (`-t`, the target)? If a line comes back, yes. Nothing is really tried. It is in the package `setools-console`. *We did not run it.*
 
 ## Worked example
 

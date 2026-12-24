@@ -287,6 +287,8 @@ $ readlink -f /usr/bin/editor
 
 `find -L` follows **every** link in the tree. Be careful: it can leave your tree, or meet the same file twice.
 
+**`Too many levels of symbolic links`** normally means a circle: `a` points to `b`, and `b` to `a`. The kernel gives up after 40 links. `namei -l PATH` shows the way, step by step.
+
 ### What cp, mv and rm really do
 
 ```guess
@@ -315,6 +317,8 @@ With names and inodes, you can predict each command:
 **A copy that needs no space.** On XFS and Btrfs, `cp` can make a **reflink**: a new file with its own inode that shares the data blocks with the old one. Only when one of the two changes, the changed part gets new blocks. So a change in one is **not** seen in the other. That is the difference to a hard link. `cp --reflink=always` insists on it. `cp` does it by itself where it is possible. (`du` counts both files completely, although the space is used only once.)
 
 **`Text file busy`.** The kernel does not let anybody write into a program that is running. Put a new file beside it, and move it over the old name with `mv`. The running program keeps the old inode, and the next start takes the new one.
+
+**`rm: remove write-protected regular file?`** `rm` asks this when you have no `w` on the file. If you answer `y`, it works anyway, because only the directory counts. `-f` does not ask.
 
 ### Replace a file safely
 
@@ -418,6 +422,8 @@ sudo cp /proc/2031/fd/3 /srv/rescued.db
 1. Keep this root shell open.
 2. Copy what is left to another machine, first the data: `/home`, `/srv`, the databases in `/var`.
 3. Then build the machine new, and bring the data back from the backup. Do not try to patch the old one. You would never know what is still missing.
+
+**An empty answer proves nothing without `sudo`.** `lsof +L1` as a normal user sees only your own processes. So ask again with `sudo`.
 
 ### Size against space used
 
@@ -542,6 +548,8 @@ user only.
 When `/var/log` is its own filesystem, a log that grows without end can fill only that one. The
 database on another filesystem keeps working.
 
+**The price.** The space is divided. `/var` can be full while `/home` has much room. LVM makes this softer, because you can move space later. And `/etc` must stay on the root filesystem: `fstab` lies there, and the system needs it before it can mount anything else.
+
 ### Main directories
 
 ```tree
@@ -580,6 +588,16 @@ You do not need to learn this table by heart. But if you know the idea behind it
 
 **Where does what belong?** The list of the directories is a standard with a name: the **FHS** (*Filesystem Hierarchy Standard*). `man hier` explains each directory on your own machine, and it works without the internet.
 
+**Three directories below `/var` that people mix up:**
+
+| Directory | May I empty it? |
+| --- | --- |
+| `/var/cache` | Yes. Everything can be made again |
+| `/var/spool` | **No.** Work waits here: mails, print jobs, crontabs |
+| `/var/lib` | **Never.** Databases and the memory of the package manager |
+
+In your home directory, it is similar: `~/.cache` may be deleted, `~/.config` has your settings, and `~/.local/share` the data of your programs.
+
 ### How the kernel finds a file
 
 You type `cat /var/log/syslog`. The kernel walks through the path, one part at a time:
@@ -607,6 +625,10 @@ a>b
 b>c
 c>f "read" blue
 ```
+
+**The permissions are checked only once, when the file is opened.** If you take the rights away with `chmod` afterwards, a process that already has it open reads on. Only the next `open` fails. To stop it at once, end or restart the process.
+
+**A directory with millions of files.** `ls` seems to hang, because it first reads all names, sorts them, and asks for the data of each file for the colours. `ls -f` prints the names at once, without sorting.
 
 ### Which process uses a file? lsof
 

@@ -389,6 +389,44 @@ running
 
 `sudo podman stats --no-stream` prints one table and ends. Our small server used `262.1kB / 3.111GB` of memory: what it uses, and the limit. There was no limit, so this is the memory of the whole machine.
 
+**Three more lines for the recipe:**
+
+| Line | Meaning |
+| --- | --- |
+| `WORKDIR /app` | The current directory for **all** later lines. `RUN cd /app` is forgotten after its own step |
+| `COPY --chown=app:app . /app` | Copy, and set the owner at the same time. `RUN chown -R` in a later step would store every file a second time |
+| `ADD` | Like `COPY`, but it also unpacks archives and loads from the internet. So take `COPY` for your own files, and nothing surprising happens |
+
+**Several containers together: Docker Compose.** Nobody wants to type five long `docker run` lines. The file `compose.yaml` describes all services, networks and volumes:
+
+```yaml
+services:
+  web:
+    image: nginx:1.28
+    ports: ["8080:80"]
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_PASSWORD: example-only
+    volumes: ["dbdata:/var/lib/postgresql"]
+volumes:
+  dbdata:
+```
+
+| Command | What it does |
+| --- | --- |
+| `docker compose up -d` | Make and start everything, in the background |
+| `docker compose down` | Stop, and remove the containers and networks. **The volumes stay** |
+| `docker compose down -v` | Also delete the volumes, **with all data** |
+
+Inside of this network, `web` reaches the database simply under the name `db`.
+
+**Useful options of `docker logs`:** `--since 10m` (only the last ten minutes), `--tail 50` (only the last 50 lines), `-t` (with the time), `-f` (go on reading).
+
+**More memory without a new container:** `docker update --memory 1g --memory-swap 1g web`.
+
+*We did not run the commands of this part.*
+
 ### Layers: which files it has
 
 ```scene
@@ -522,6 +560,10 @@ RUN --mount=type=secret,id=token cat /run/secrets/token | ./download.sh
 Build with `docker build --secret id=token,src=token.txt .`
 
 **`exec format error`.** The image was built on a new Mac (`arm64`), and the server has `amd64`. Build it for the server: `docker build --platform linux/amd64 .`
+
+**`du` counts too much here.** Below `/var/lib/docker/overlay2`, the directories `merged` show the files of the layers a second time. `df` says the truth. **Never delete anything there by hand.** Several containers share the layers, and Docker still has them in its lists. `docker system df` shows what uses the space, and `docker system prune` cleans up.
+
+**Files that are mounted one by one.** `/etc/hosts`, `/etc/hostname` and `/etc/resolv.conf` come from outside. That is why `sed -i` on them fails with `Device or resource busy`.
 
 ### Build a container by hand
 
@@ -678,6 +720,14 @@ The columns are: `NS` the number of the namespace, `TYPE` its kind, `NPROCS` how
 Then restart Docker: `sudo systemctl restart docker` (careful: this stops running containers, and only those with a restart policy such as `--restart always` start again by themselves. The setting `"live-restore": true` in the same file keeps them running). It counts only for containers that are created after that.
 
 **Which mounts does it see?** `cat /proc/PID/mountinfo` shows the mounts as this process sees them. Does a new mount on the host appear in the container? This is called **propagation**: `shared` in both directions, `slave` only from the host into the container, `private` not at all.
+
+**A second container with tools.** The image of your program has no `strace` and no `ps`. Start another one beside it, and let both see the same processes and the same network:
+
+```bash
+docker run -it --rm --pid container:api --network container:api --cap-add SYS_PTRACE IMAGE
+```
+
+In it, you find the files of the first one under `/proc/1/root/`. *We did not run it.*
 
 ### What a container does not hide
 
@@ -910,6 +960,10 @@ Failed to enable unit: Unit /run/systemd/generator/web.service is transient or g
 ```
 
 `generated` says that systemd made this unit from your file. The page came from `/srv/www` on the host. In `podman ps`, the container has the name `systemd-web`. If there is no `web.service` after `daemon-reload`, your file has a mistake, and `/usr/libexec/podman/quadlet -dryrun` says which one. The logs are where all logs are: `journalctl -u web`.
+
+**Files that belong to `nobody`.** You are root inside, but some files belong to `nobody` (65534), and you may not touch them. Their real owner is a number of the host that has no partner in `uid_map`. The kernel shows all such numbers as 65534.
+
+**Read `CapEff` without a tool.** The number is a row of switches, written in hexadecimal. Switch number 10 is `cap_net_bind_service`, and `0x400` means: only this switch is on. `capsh --decode=0000000000000400` does the work for you.
 
 ### How containers reach the network
 
@@ -1223,6 +1277,30 @@ virsh domstats web1                     # what does it use?
 **With windows.** `virt-manager` is the graphical program for all this. It can also manage a server far away: `virt-manager -c qemu+ssh://mia@host/system`. `virt-viewer web1` shows only the screen of one guest.
 
 *We did not run this part.*
+
+**Do a live migration.** Four conditions: both hosts reach the disk under the same path (or you add `--copy-storage-all`), a network with the same name exists on both, the CPU model fits both, and the target has enough memory. Then:
+
+```bash
+virsh migrate --live --persistent --undefinesource --verbose \
+  web1 qemu+ssh://host2/system
+```
+
+| Part | Meaning |
+| --- | --- |
+| `--live` | The guest goes on working |
+| `--persistent` | Store its description on the new host, so that it is still there after a restart |
+| `--undefinesource` | Delete the description on the old host, so that nobody starts it twice |
+| `qemu+ssh://host2/system` | The libvirt of `host2`, reached over SSH |
+
+In a second window, `virsh domjobinfo web1` shows how much is left. *We did not run it, because it needs two hosts.*
+
+**Which address has the guest?** `virsh domifaddr web1` looks into the list of the DHCP server of libvirt. With `--source agent`, it asks the guest itself.
+
+**`Failed to get "write" lock`.** Somebody else has this disk image open: another guest, a second QEMU, or a tool such as `guestmount`. `sudo lsof IMAGE` finds them. Never switch the lock off. Two writers destroy the image.
+
+**`CPU does not support x86-64-v3`.** Distributions build their programs for a certain age of CPUs. The levels are called `x86-64-v1` to `v4`. Red Hat 10 needs level 3. On an older CPU, or in a guest with an old CPU model, nothing starts. For a guest, choose the CPU model `host-passthrough`. On old hardware, stay on version 9, or take a distribution with a lower level.
+
+**A real card only for one guest** (*PCI passthrough*). The firmware and the kernel need the IOMMU (VT-d or AMD-Vi). The driver `vfio-pci` takes the card away from the host. All cards of one IOMMU group must go together. A live migration is normally no longer possible.
 
 ## Worked example
 

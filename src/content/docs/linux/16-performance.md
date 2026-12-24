@@ -411,6 +411,13 @@ The result (shortened): 6226 operations per second (**IOPS**) are only 24 MiB/s,
 
 These settings are gone after a restart. `/etc/hdparm.conf` keeps them on Debian and Ubuntu. Leave the options with `--security` alone: they can erase or lock the disk. For SAS disks, `sdparm --get=WCE /dev/sda` shows the write cache (*write cache enable*), and `sudo sdparm --set=WCE=1 --save /dev/sda` switches it on for ever. *Our disks are virtual, so we did not run this.*
 
+**Do not add up `sda` and `dm-0`.** `dm-0` is a volume that lies **on** `sda`. The same write is counted once for each of them. `lsblk` shows what lies on what. The line `dm-0` still helps you to see **which** volume makes the work.
+
+**Two traps in tests with `fio`:**
+
+- `--ioengine=psync` sends one request and waits for it. So `--iodepth=32` has no effect. For a real queue, use `libaio` or `io_uring`, together with `--direct=1`.
+- Blocks that have never been written are answered with zeros, without a look at the disk. So write the whole test area once before you measure reading. And a new SSD is faster at the beginning than later. Measure when the number stands still.
+
 ### Memory
 
 In plain words: the kernel uses all free memory as a cache for files. Free memory is wasted memory. So a small number at `free` is no problem. The problem begins when programs need more than there is.
@@ -691,6 +698,8 @@ sudo perf script | ./FlameGraph/stackcollapse-perf.pl | ./FlameGraph/flamegraph.
 
 **Before and after.** `perf diff old.data new.data` compares two recordings and shows which function takes more time now.
 
+**A normal user may see little.** `kernel.perf_event_paranoid` decides it (4 on our Ubuntu 26.04: nearly nothing). The reason: such data can tell something about the kernel and about other people. Use `sudo`, or set a lower number with `sysctl` for a short time.
+
 ### Waiting is invisible in a CPU profile
 
 `perf` shows where a program **uses** the CPU. Many slow programs do the opposite: they wait. For a disk, a lock, or a database. Then
@@ -787,6 +796,10 @@ Turn it around, and you get the limit: **workers ÷ time per job**. 100 ÷ 0.25 
 - separate workers for this service
 - after several failures, do not ask for a while (a **circuit breaker**, like a fuse)
 - an older answer from a cache, if that is good enough
+
+**Everybody tries again at the same moment.** A server was away for a second. Now 5000 clients repeat their question at once, it falls over again, and so on (*retry storm*). Good programs wait longer after each failure (1, 2, 4, 8 seconds), and add a random piece, so that they do not come together. The name is *exponential backoff with jitter*. And after some tries, they give up.
+
+**Never take the average of percentiles.** Server A has a p99 of 100 ms with a million requests, and server B one of 900 ms with ten. The average, 500 ms, describes nobody. Put all single times together, and then calculate the p99 of the whole.
 
 ### Compare with normal
 

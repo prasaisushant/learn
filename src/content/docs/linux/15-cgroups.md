@@ -412,6 +412,8 @@ There are two limits, like the yellow and the red light:
 
 A good practice is to set `MemoryHigh` about 10 to 20% below `MemoryMax`, and an alert on the counter `high` in `memory.events`.
 
+**In percent:** `MemoryMax=25%` means a quarter of the real memory of the machine. With 32 GB, this is 8 GB. If the machine gets more memory later, the limit grows with it.
+
 ### Reading `free`
 
 ```console
@@ -512,6 +514,8 @@ The table under `Tasks state` has one line for each process in the group. `rss` 
 | `kill` | The kernel ends all processes of the group at the same time |
 
 **Earlier than the kernel: `systemd-oomd`.** It watches the pressure of a group. If it stays above a limit for some time, it ends the group before the whole machine stands still. In the unit, `ManagedOOMMemoryPressure=kill` switches this on, and `ManagedOOMMemoryPressureLimit=60%` sets the limit. Without the first line, the second one does nothing.
+
+**How much does `oom_score_adj` count?** One point is one thousandth of all memory (with swap). So `+500` works as if the process used half of the memory in addition. `-900` takes 90% away. That is why a small process with `+500` dies before a large one without it.
 
 ### Swap
 

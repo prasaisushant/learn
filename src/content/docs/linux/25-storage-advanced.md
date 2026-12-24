@@ -188,6 +188,16 @@ unused devices: <none>
 
 Now use `/dev/md0` like any disk: `mkfs.ext4 /dev/md0`, then mount it.
 
+**`not large enough to join array`.** Two disks with "4 TB" on the box differ by some megabytes. A new member must be at least as large as the space that is used on the others. So make the partitions for a RAID a little smaller than the disk from the beginning, for example by 100 MB.
+
+**From one disk to a mirror, without a third disk.** Make a mirror with an empty place. The word `missing` stands for the disk that comes later:
+
+```bash
+sudo mdadm --create /dev/md0 --level=1 --raid-devices=2 missing /dev/sdc1
+```
+
+Then make the filesystem, copy the data, change `fstab`, restart, and check the copy. Only then give it the old disk: `sudo mdadm /dev/md0 --add /dev/sdb1`. **This overwrites the old disk.**
+
 ### RAID: a disk dies
 
 ```scene
@@ -318,6 +328,8 @@ sudo lvextend -r -l +100%FREE vg0/data    # -r: grow the filesystem, too
 
 Does `mdadm` refuse because of a **bitmap**? This is a small list of the places that were just written, and it makes a repair after a crash faster. Our version grew the array with it. The manual page says that some arrays need it to be removed first: `sudo mdadm --grow /dev/md0 --bitmap=none`, then the new size, and at the end `--bitmap=internal`.
 
+**Why is `--replace` better than `--fail`?** With `--replace`, the old disk goes on working until the new one is ready. Its data is copied directly, and only what it cannot read any more comes from the other disks. With `--fail`, the old disk is out at once, and during the whole rebuild you have no protection.
+
 ### Is the disk dying? SMART
 
 Disks count their own errors. *(Not tested here, because a virtual machine has no real disk.)*
@@ -395,6 +407,22 @@ When this sector is written again, the disk takes a reserve sector for it. The o
 **A disk in a USB case.** The small chip in the case stands between you and the disk. `sudo smartctl -d sat -a /dev/sde` asks it to hand the question on. (`sat` is the name of the translation from USB to SATA.)
 
 *We did not run these commands, because our machine has only virtual disks.*
+
+**Is SMART switched on?** `sudo smartctl -i /dev/sdb` has two lines, `SMART support is: Available` and `SMART support is: Enabled`. `sudo smartctl -s on /dev/sdb` switches it on.
+
+**Read the list of the tests** (`sudo smartctl -l selftest /dev/sdb`):
+
+| Column | Example | Meaning |
+| --- | --- | --- |
+| `Status` | `Completed: read failure` | The test met a place that cannot be read, and stopped there |
+| `Remaining` | `70%` | This part of the disk was **not** tested |
+| `LBA_of_first_error` | `182736` | The number of the bad sector |
+
+The short test looks at the electronics and only at a small part of the surface. So it can pass on a disk on which the long test fails. After a `read failure`, save the data and replace the disk.
+
+**Does the mail of `smartd` arrive?** Add `-M test` to the line in `/etc/smartd.conf` and restart the service. It sends a test mail at once. Then take the word out again. If nothing comes: is there a program for mail? And is there a line `DEVICESCAN` above yours? `smartd` ignores everything after it.
+
+*We did not run these commands, because our test machine has no real disk.*
 
 ### LVM snapshots: go back in time
 
@@ -535,6 +563,8 @@ If `-u` never comes, all programs that write there hang in state D. So never fre
 On Red Hat 9 and later, LVM looks only at disks that it knows (they are listed in `/etc/lvm/devices/system.devices`). Make the foreign disks known **before** step 5: `sudo vgimportdevices vg0`. (We did not run this one.)
 
 Is there already a `vg0` on the new server? Then the UUID says which one you mean: `sudo vgs -o vg_name,vg_uuid` shows it, and `sudo vgrename UUID vg1` gives it a new name.
+
+**Careful with a new name for the group of the root disk.** After `vgrename`, the old name still stands in three places: in `fstab`, on the line of the kernel (`root=/dev/mapper/OLD-...`), and in the initramfs. If you restart now, the machine does not find its root disk. So before the restart, change `fstab`, run `sudo update-grub` (Red Hat: `grubby`), and build the initramfs again.
 
 ### Encrypt a disk with LUKS
 
@@ -705,6 +735,17 @@ We did this with a small practice disk, and all files were still there. XFS cann
 
 **An encrypted disk that can be missing**, for example a USB disk. It needs `nofail` in **both** files: in column 4 of `/etc/crypttab` and in the options of `/etc/fstab`. If it is missing in one of them, the boot waits for the disk. `noauto` means: do not open it at the boot at all.
 
+**Is the password right? Without opening anything:** `sudo cryptsetup open --test-passphrase /dev/sda3` ends with 0 if it is. `--key-slot 2` tests only this slot, and `-v` says which slot fitted.
+
+**LUKS1 and LUKS2.** The second version makes guessing much more expensive (`argon2id`). It keeps a second copy of the header, and can unlock with a TPM or a security key. But many builds of GRUB cannot open it completely. So `/boot` stays unencrypted, or it uses LUKS1.
+
+**What the encryption does not protect.** It protects your **data** when the disk is stolen. It does not protect the **start**. The files in `/boot` are open. A person who is alone with your machine for ten minutes could change them, so that they write down your password the next time (*evil maid*, the bad chambermaid in the hotel). Secure Boot alone does not notice a changed initramfs, because normally nobody has signed it. What helps:
+
+- A *unified kernel image*: kernel and initramfs in **one** signed file.
+- A TPM that gives the key only to an unchanged system, together with a PIN.
+- A password for the firmware.
+- Not leaving the machine alone.
+
 ### Repair a filesystem
 
 We overwrote the start of an ext4 filesystem. Now it does not mount:
@@ -799,6 +840,15 @@ sudo xfsrestore -r -f /backup/x1.dump /restore                   # then the next
 
 `-l` is the level, from 0 to 9. `-L` and `-M` are labels for the session and the medium, and without them it asks. `-r` is for a chain of backups. It leaves the directory `xfsrestorehousekeepingdir` in `/restore`, with its notes about the chain. Delete it after the last level, not before. (A very old command, `xfs_check`, is gone. Use `xfs_repair -n`.)
 
+**Two messages you may see:**
+
+| Message | Meaning and next step |
+| --- | --- |
+| `Structure needs cleaning` | The inner order of ext4 or XFS is damaged. Read `dmesg`, unmount, then `e2fsck` or `xfs_repair` |
+| `Corruption of in-memory data detected. Shutting down filesystem` | XFS has found something wrong and has switched **itself** off, so that the damage cannot grow. Now even `ls` gives `Input/output error`. This does not prove a dead disk |
+
+For the second one: stop the services, unmount, mount once and unmount again. (This plays the journal.) Then `sudo xfs_repair -n` only looks, and `sudo xfs_repair` repairs. If it comes back, test the memory with memtest86+, update the kernel, and check the controller.
+
 ### Quotas: a limit for each user
 
 ```console
@@ -884,6 +934,8 @@ bash: echo: write error: Disk quota exceeded
 ```
 
 `space` is what the user has now, `quota` the soft limit, `limit` the hard limit, and `grace` the time that is left. The same four columns then come again for the number of files. The `*` says that the user is over the limit. Now `student` can only read and delete. This often happens after a restore as root.
+
+**The numbers in `edquota` are blocks of 1 KB.** So `500` means 500 KB, and 500 MB are `512000`. Change only the columns `soft` and `hard`. The columns `blocks` and `inodes` show what is used now.
 
 ### NFS: share a directory
 
@@ -1117,6 +1169,21 @@ a
 
 **The first `ls` shows nothing, and this is right.** autofs mounts only when somebody asks for the name. So never test with `ls /shares`. Ask for the full path, and then look with `findmnt`. `sudo automount -m` prints all maps as autofs has understood them. autofs makes the directories itself. The mount goes away after 300 seconds without use.
 
+**Many small files are slow, although the network is fast.** Each file needs several questions one after the other: does it exist, make it, write it, close it. Each question travels to the server and back. An example: 80,000 files, with 5 to 10 questions of 0.8 milliseconds each. This is 5 to 11 minutes, even if every file is tiny. With `sync`, the disk of the server comes on top. What helps: unpack the archive on the server itself, send one large file, or copy several at the same time.
+
+**Which version?** `nfsstat -m` shows it, together with `rsize` and `wsize`, the largest piece for reading and writing. `vers=4.2` in `fstab` demands this version, and then an older one is no longer taken silently. If you get version 3 without wanting it, then 4 is switched off on the server, or `vers=3` stands in `fstab` or `/etc/nfsmount.conf`.
+
+**The firewall on Red Hat.** Version 4 needs only one service. Version 3 and `showmount` need two more:
+
+```bash
+sudo firewall-cmd --permanent --add-service={nfs,rpc-bind,mountd}
+sudo firewall-cmd --reload
+```
+
+**`fsid=1` in `/etc/exports`** gives the share a fixed number that does not depend on the disk. Clients go on without an error when the **same** filesystem moves to another server. After a restore with `rsync`, it does not help, because all inodes are new.
+
+**A share from Windows (CIFS): who owns the files?** Windows does not send Linux owners. So your machine invents them, from the mount options: `uid=tom,gid=web,file_mode=0640,dir_mode=0750`. `chown` and `chmod` change nothing. And on the side of Windows, everything is done by the one account in the credentials file. This account needs the right to write there.
+
 ### Backups: the copy that saves you
 
 ```story
@@ -1276,6 +1343,21 @@ tar --listed-incremental=data.snar -czf monday.tgz /srv/data     # Monday: only 
 | Very secret data | Encrypt from the first day, or let a company destroy the disk |
 
 `shred -u FILE` destroys a single file. On an SSD, on a filesystem with a journal or with snapshots, this is not reliable, and it does nothing about the copies in your backup.
+
+**A picture of the disk, or a copy of the files?**
+
+| | Image (`dd`, `partclone`) | Files (`rsync`, `tar`, restic) |
+| --- | --- | --- |
+| Good for | Bringing back a whole server quickly | Single files, and older versions |
+| Contains the partitions and the boot loader | Yes | No, you make them new |
+| Other hardware | A disk of the same size or larger | Any |
+| Size | Large | Small |
+
+Never take an image of a filesystem that is in use. Start from a USB stick, or take a snapshot.
+
+**Is the backup still readable?** `restic check` looks only at the order of the store, not at the data. `restic check --read-data` reads everything, and `--read-data-subset=10%` a part of it. For Borg, it is `borg check --verify-data`. This matters, because each piece of data is stored only once. One broken piece damages **all** backups that use it. So have a second copy that does not depend on the first.
+
+**Deleting has two steps.** `restic forget` takes old backups off the list. Only `restic prune` frees the space (or both at once: `restic forget --prune`). For Borg, the second step is `borg compact`.
 
 ### Other kinds of storage
 
@@ -1468,6 +1550,8 @@ If the storage box does not answer, the kernel waits 120 seconds (`node.session.
 
 **Look at a Windows share without mounting it:** `smbclient -L //files01 -U anna` lists the shares, and `smbclient //files01/team -U anna` opens one, with commands such as `ls`, `get` and `put`. And for NFS, `rpcinfo -p SERVER` lists the services that have registered on port 111, with their ports.
 
+**iSCSI after a restart.** Two things are needed. The target must be on `node.startup = automatic`, and the service must be enabled: `sudo systemctl enable --now iscsid open-iscsi` (Red Hat: `iscsid iscsi`).
+
 #### Btrfs and ZFS: some words you will meet
 
 **A copy in no time.** `cp --reflink` on XFS and Btrfs shares the blocks between two files. Changed parts get new blocks. It is no backup: every block exists only once. If this sector dies, both files are damaged.
@@ -1526,6 +1610,21 @@ sudo zfs snapshot tank/www@before-upgrade
 
 **From ext4 to Btrfs without copying.** `sudo btrfs-convert /dev/sdb1` turns an unmounted ext4 into Btrfs. The old state stays in a subvolume named `ext2_saved`, and `btrfs-convert -r` goes back. But everything that you changed after the conversion is then lost. After `btrfs balance`, or after deleting `ext2_saved`, there is no way back. The filesystem also gets a new UUID and another type. So correct its line in `/etc/fstab` (the UUID, `btrfs`, the options, and 0 as the last number) **before** the next restart, or the boot stops. Make a backup first. *We did not run this.*
 
+**More about Btrfs.** Red Hat has not had it in its kernel since version 8. Fedora and openSUSE use it by default, and Ubuntu supports it. A snapshot stops at the border of a subvolume: inside the snapshot, you find only an empty directory in its place. People use this on purpose. `/home` and `/var/log` get their own subvolumes, so that going back with the system does not also take them back.
+
+**More about ZFS:**
+
+| Word | Meaning |
+| --- | --- |
+| `zpool replace tank OLD NEW` | Exchange a disk. The rebuild is called **resilver**. It copies only used blocks, while mdadm copies the whole disk |
+| `REFER` in `zfs list` | What is in the dataset now |
+| `USED` in `zfs list` | Everything that belongs to it, with snapshots and children. A large difference: snapshots hold old data |
+| ARC | The read cache in the memory. `arc_summary` shows how often it helps |
+| L2ARC | A second read cache on an SSD. If it dies, nothing is lost |
+| SLOG | A fast disk only for writes that must be safe **at once** (`sync`), as with databases and NFS. If it dies in the same moment as the machine, the last writes are lost, so use two |
+
+*We did not run the ZFS commands.*
+
 
 #### TRIM: tell the disk what is free
 
@@ -1556,6 +1655,10 @@ vda            0      512B       2G         0
 ```
 
 `lsblk --discard` shows whether a disk understands it. If `DISC-GRAN` and `DISC-MAX` are 0, it does not, or a layer between (LUKS, a RAID controller) stops the message.
+
+**A nearly full SSD becomes slow.** An SSD can only erase large blocks. If hardly any empty ones are left, it must first move the valid data together. So one write becomes several inside (*write amplification*), which also wears it out. Leave 10 to 20% free, and let TRIM run.
+
+**The second `fstrim -v` says `0 B`.** ext4 remembers what it has already reported since the mount. The number is the free space that was reported to the disk. No file is touched.
 
 ## Worked example
 

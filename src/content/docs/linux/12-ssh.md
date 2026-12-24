@@ -373,6 +373,8 @@ $ ssh-add -l
 
 **Agent forwarding** (`ssh -A`) lets the server use the agent on your laptop, so that you can go on from there to a third machine. The danger: while you are connected, **root on that server can use your keys too**. Use a jump host instead (see below).
 
+**The agent is gone in tmux.** You log in with agent forwarding, and work in tmux. Tomorrow, you log in again and go back to the old session. There, `SSH_AUTH_SOCK` still points to the door of yesterday, which no longer exists. Open a new window in tmux: new windows get the new value.
+
 ### Is it the right server? known_hosts
 
 ```scene
@@ -442,6 +444,8 @@ sudo systemctl restart ssh
 Better: delete them in the template, before you copy. On Ubuntu, `sudo dpkg-reconfigure openssh-server` creates new ones too.
 
 **Change a host key without frightening everybody.** Add the new key as a second `HostKey` beside the old one. Clients with `UpdateHostKeys yes` learn it at their next login. After some weeks, remove the old one.
+
+**Two ports of one address are two servers.** For another port, the entry looks like this: `[web1.example.com]:2222`. So both have their own key, and there is no warning.
 
 ### The client configuration
 
@@ -513,7 +517,7 @@ Host oldswitch
     PubkeyAcceptedAlgorithms +ssh-rsa
 ```
 
-`+` means "in addition to the normal list". The second line is only for an old key of your own.
+`+` means "in addition to the normal list". The second line is needed when you log in with an RSA key, and the old server knows only signatures with SHA-1. (`ssh-rsa` is the name of this old **signature**, not of the kind of the key. RSA keys themselves still work everywhere, with the newer signatures `rsa-sha2-256` and `rsa-sha2-512`. The best way out is always an update of the old side.)
 
 **Which user name?** If you type only `ssh app-1`, `ssh` takes the name that you have on **your own** machine. You are `anna` at home, and the server knows only `deploy`? Then you get `Permission denied`, although the key is right. There are three ways to say another name: `ssh deploy@app-1`, `ssh -l deploy app-1`, or `User deploy` in `~/.ssh/config`. `ssh -G app-1 | grep '^user '` shows which one it would use.
 
@@ -692,6 +696,14 @@ A typical notice for the first two: `Only for authorized users. All access is lo
 
 **Windows from far away: three words about X11.** With `ssh -X`, the program runs on the server and draws on **your** screen. The variable `DISPLAY` tells it where: `:0` is the first screen of this machine, and `localhost:10.0` is the tunnel that SSH made. `cannot open display` usually means that `DISPLAY` is empty: you connected without `-X`, the server has `X11Forwarding no` (as in our example of a safe configuration above), or the package `xauth` is missing on the server. `xauth` keeps the secret word for the screen, in `~/.Xauthority`. An old guide says `xhost +`? Do not do it: this lets **everybody** draw on your screen and read your keys. (An even older way was XDMCP, a login screen over the network without encryption.)
 
+**Keys in one central place.** `AuthorizedKeysFile /etc/ssh/keys/%u` means: one file for each user, in a directory that belongs to root. (`%u` is the name of the user.) Then nobody can add a key secretly, also not an attacker who has taken over the account. `~/.ssh/authorized_keys` no longer counts, and `ssh-copy-id` has no effect.
+
+This also solves another problem. If a home directory is **encrypted** and opens only at the login, sshd cannot read the keys in it before the login. So logging in with a key fails, except when you are already logged in somewhere else.
+
+**One more value for `PermitRootLogin`:** `forced-commands-only`. root may then log in only with a key that has a fixed command (`command="..."`), for example for a backup.
+
+**An old client needs SHA-1?** Do not switch it on for everybody. Write `PubkeyAcceptedAlgorithms +ssh-rsa` into a `Match` block for this one user or address.
+
 ### Limit a single key
 
 In `authorized_keys`, options can stand in front of a key:
@@ -792,6 +804,8 @@ Forwarding goes around firewalls. This is useful for you, and also for attackers
 
 **Who looks up the name?** With `ssh -D 1080 HOST` you have a proxy. `curl --socks5 localhost:1080 http://intranet/` asks **your own** name server for `intranet`. It does not know the name, and now it knows what you were looking for. With `--socks5-hostname`, the far end looks it up.
 
+**To a socket file instead of a port.** A database often listens only on a Unix socket. `ssh -N -L 3307:/run/mysqld/mysqld.sock db2` connects your port 3307 to it. Your user on `db2` needs the right to write to the socket.
+
 ### Copying files
 
 | Tool | Good for |
@@ -813,6 +827,16 @@ For `rsync`: `-a` keeps modes, times and links, `-v` prints names, `-n` only sho
 **A colon in the file name.** `scp report-10:30.txt host:` thinks that `report-10` is a machine. Everything before the first colon is a host name for `scp`. Put a slash before it: `scp ./report-10:30.txt host:`.
 
 **And the old FTP?** FTP and SFTP have only the letters in common. Classic FTP sends the password and the data as readable text. It uses port 21, and more connections for the data. SFTP runs inside SSH, over port 22, and everything is encrypted.
+
+**A command in the background, and `ssh` does not come back.** `ssh web1 'prog &'` waits, because the program still holds the output of the connection. Redirect all three channels:
+
+```bash
+ssh web1 'nohup prog > prog.log 2>&1 < /dev/null &'
+```
+
+A systemd service is better for everything that must run longer.
+
+**FTP hangs at the list, although the login works.** You still meet FTP, the old way to copy files. The login goes over port 21. But for each list and each file, the server names a second, random port (*passive mode*), and the firewall blocks it. If the connection is encrypted (FTPS), the firewall cannot read along and help. So set a fixed range in the server, for example `pasv_min_port=40000` and `pasv_max_port=40100` in vsftpd, and open it. Or use SFTP, which needs only port 22.
 
 ### Certificates for many people and servers
 
@@ -1022,6 +1046,15 @@ sftp> ls /
 The partner sees `/upload` directly below `/`. The rest of the server does not exist for this user.
 
 **Why must root own the jail?** In the `chroot`, the directory looks like `/`. If the user could write there, they could create their own `etc` and `lib` in it. A program with more rights could then trust these files, and the user would be out. So sshd refuses the login if anybody except root may write to the top directory.
+
+**Two useful options of the SFTP server.** Write them on the line `Subsystem sftp ...` or behind `ForceCommand internal-sftp`:
+
+| Option | Meaning |
+| --- | --- |
+| `-l INFO` | Write each opened, renamed and deleted file into the log. (`VERBOSE` says more) |
+| `-u 0002` | The umask for uploaded files. Together with a set-GID directory, the whole group can write them |
+
+Then test with `sudo sshd -t`, and reload the service.
 
 ### A session that hangs
 

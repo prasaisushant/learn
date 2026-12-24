@@ -173,6 +173,8 @@ sudo dnf clean all
 
 *We did not run the commands of this part.*
 
+**Do not jump over versions.** Somebody replaces the repository files of version 7 by those of 9 and starts an update. This breaks the system in the middle, because everything changes at the same time. The tools Leapp and ELevate go one main version at a time: 7 to 8, then 8 to 9. For such a large step, a new server is usually the better way.
+
 ### The name of a package
 
 ```boxes
@@ -344,6 +346,8 @@ dnf download --resolve --alldeps nginx
 
 *We did not run these four.*
 
+**Careful with `dnf remove`.** It also removes all packages that **need** this one. (`rpm -e` refuses in such a case.) So read the list before you say yes, or look first with `sudo dnf remove --assumeno NAME`.
+
 ### Ask rpm about what is installed
 
 `rpm -q` means "query". One more letter says what you want to know:
@@ -418,6 +422,8 @@ We unpacked in a new directory. In the old one, `cpio` leaves files alone that a
 
 `cpio -p DIR` copies a tree without an archive.
 
+**Source packages.** A file `NAME.src.rpm` contains the source, the changes of the distribution, and a recipe (*spec file*). `rpmbuild --rebuild NAME.src.rpm` builds a normal package from it.
+
 ### Were files changed? rpm -V
 
 ```guess
@@ -491,6 +497,8 @@ diff /etc/nginx/nginx.conf /etc/nginx/nginx.conf.rpmnew
 ```
 
 If you did not change a file, it is simply replaced. If the new package has the same file as the old one, nothing happens.
+
+The recipe of the package decides which of the two happens. With `%config(noreplace)`, your changed file stays, and the new one comes as `.rpmnew`. With only `%config`, the new one takes the place, and yours is kept as `.rpmsave`.
 
 ### Repositories
 

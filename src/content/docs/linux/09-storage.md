@@ -286,6 +286,14 @@ TARGET    SOURCE       FSTYPE OPTIONS
 
 **Two sizes of a sector.** Modern disks write in pieces of 4096 bytes (the **physical** sector). But many still pretend to have pieces of 512 bytes (the **logical** sector), because old programs want that. If somebody writes 512 bytes, the disk must read the big piece, change a part of it, and write it back. That is slow.
 
+**What is `dm-3`?** `iostat` and the kernel use such names for LVM and encrypted disks. Three ways to the real name:
+
+```bash
+ls -l /dev/mapper                  # links such as  vg1-data -> ../dm-3
+cat /sys/block/dm-3/dm/name        # only the name
+lsblk -s /dev/dm-3                 # the tree upside down: what lies below it?
+```
+
 ### Partitions
 
 The partition table is a small list at the start of the disk: "part 1 goes from here to there".
@@ -463,6 +471,12 @@ The partition table has been altered.
 
 `sudo sgdisk -p /dev/sdb` prints the table in one command, good for scripts. (On old MBR disks, the type `fd` meant "Linux raid autodetect". Today, `mdadm` finds its members without it.)
 
+**In a script:** after `parted` or `sgdisk`, the file `/dev/sdb1` appears a moment later. So write `sudo udevadm settle` before `mkfs`. It waits until all devices are ready. This is better than a blind `sleep`.
+
+**`Main partition table CORRUPT, but backup appears OK`.** GPT has a second copy at the end of the disk, and `gdisk` uses it now. Your data was not touched. Look at the list with `p`. If it is right, `w` writes both copies new.
+
+**After the installation of Ubuntu Server, half of the disk seems to be missing.** The installer often makes a volume group of the whole disk, but the root volume uses only a part of it. `sudo vgs` shows the rest in the column `VFree`. Take it: `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`. (`-r` also makes the filesystem larger.) Or leave it as a reserve for snapshots.
+
 ### Filesystems: ext4 and XFS
 
 ```scene
@@ -595,6 +609,8 @@ TARGET   SOURCE       FSTYPE OPTIONS
 **One program with several names.** `mkfs.ext4` is really `mke2fs -t ext4`. Its default values are in `/etc/mke2fs.conf`.
 
 **Is an XFS in many pieces?** `sudo xfs_db -r -c 'frag -f' DEVICE` prints a percentage. `xfs_db` looks deep into the structure, so always use `-r` (only read). `sudo xfs_fsr -v /srv/data` puts files together while the filesystem is in use.
+
+**Never switch off the barriers.** The disk has a small memory of its own. *Write barriers* make sure that the journal is really written before the rest. Old guides recommend `nobarrier` for more speed. A power cut can then destroy the filesystem. XFS does not have this option any more.
 
 ### Mounting and fstab
 
@@ -768,7 +784,30 @@ genisoimage -o out.iso -J -R -V LAB iso/
 | `-V LAB` | The name of the disc |
 | `iso/` | The directory with the files |
 
-Without `-R` and `-J`, all names are cut to the old short form. Two more words you may read: **UDF** is the filesystem of DVDs, and **El Torito** is the standard that makes a disc bootable.
+Without `-R` and `-J`, all names are cut to the old short form. Two more words you may read: **UDF** is the filesystem of DVDs, and **El Torito** is the standard that makes a disc bootable. **HFS+** is the old filesystem of the Mac (today, it is APFS). Linux can read it with the module `hfsplus`.
+
+This is the command for a disc that can start a computer. *We did not run it.*
+
+```bash
+genisoimage -o boot.iso -R -J -b isolinux/isolinux.bin -c boot.cat \
+  -no-emul-boot -boot-load-size 4 -boot-info-table DIR
+```
+
+| Part | Meaning |
+| --- | --- |
+| `-b isolinux/isolinux.bin` | The boot program, as a path inside of `DIR` |
+| `-c boot.cat` | The list of the boot programs. The command makes this file |
+| `-no-emul-boot` | Start the program directly. (Early discs pretended to be a floppy disk) |
+| `-boot-load-size 4` | Load four sectors of 512 bytes at the beginning |
+| `-boot-info-table` | Write into the boot program where its data lies on the disc |
+
+**A normal user may mount it:** the option `user` in `/etc/fstab`. Then anybody can mount this filesystem, but only the same person can unmount it. With `users`, everybody can do both. The two options also switch on `noexec`, `nosuid` and `nodev`, unless you write the opposite behind them.
+
+**Square brackets in `findmnt`:** `/dev/sdb1[/web]` means that not the whole filesystem is mounted here, but only its directory `/web`. So it is a bind mount, or a subvolume of Btrfs.
+
+**Two mounts on one directory.** They lie on top of each other like two sheets of paper. You see only the upper one. `umount` takes it away, and the lower one appears again. `findmnt /data` shows both.
+
+**A limit for `/tmp`.** On Ubuntu 26.04, `/tmp` lies in the memory (tmpfs), and may take half of it. For another limit, run `sudo systemctl edit tmp.mount`, and write a part `[Mount]` with `Options=mode=1777,strictatime,nosuid,nodev,size=2G`. The line replaces all options, so repeat the others. It counts from the next start on.
 
 ### LVM: a pool of space
 
@@ -1004,6 +1043,8 @@ We asked for a volume with 100 MB in this group. LVM answered `Rounding up size 
 
 **`pvs` or `pvscan`?** `pvs`, `vgs` and `lvs` are for reading. `pvscan`, `vgscan` and `lvscan` look for LVM on the disks again, for example after you have connected one. The settings of LVM are in `/etc/lvm/lvm.conf`, and `sudo lvmconfig` prints them. There, a **filter** can tell LVM to leave some disks alone, for example those that belong to virtual machines. On Red Hat 9 and later, there is a list of allowed disks instead (`lvmdevices`).
 
+**A small fast disk in front of a large slow one:** `lvmcache`. In the mode `writethrough`, each write goes to both, and a dead SSD loses nothing. In `writeback`, writing is faster, but if the SSD dies, the newest data is lost. It does not help for one long copy, and not when the busy data is much larger than the SSD.
+
 ### RAID in one table
 
 **RAID** joins several disks so that they work like one. There are two reasons: one disk may die without a stop, or many disks together are faster. The **level** says how the data is spread. Level 0 only makes it fast and large: if one disk dies, everything is gone, so take it only for data that you can lose. The [next page](/linux/25-storage-advanced/#raid-a-disk-dies) builds a RAID and lets a disk die.
@@ -1068,6 +1109,8 @@ until the process ends. It does not solve the cause.
 | Is it shared with NFS? | `sudo exportfs -v` |
 
 **`umount` worked, but the disk is still in use?** For example, `mkfs` or `lvremove` says so. Then a container or a service with its own view of the mounts may still hold it. `sudo grep -l /srv/data /proc/[0-9]*/mountinfo` names them, and the numbers are process IDs. Ask this only **after** the `umount`. Before it, every process is in the list.
+
+**The disk was away for a moment** (a loose cable) and came back with another name: `sdc` is now `sdd`. The mount still belongs to the old, dead device, and each access gives `Input/output error`. It does not repair itself. Stop the programs, unmount (if needed with `umount -l`), check the filesystem on the new device, and mount it again. With `UUID=` in `fstab`, `mount /data` finds it under each name. And then look for the reason.
 
 ### Snapshot, replica, backup
 
