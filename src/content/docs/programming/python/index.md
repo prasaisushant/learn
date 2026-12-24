@@ -63,12 +63,12 @@ A lesson with a link is ready to read. The others follow in this order.
 
 | Lesson | What you learn |
 | --- | --- |
-| Command-line tools | Arguments, exit codes, standard input and output, `argparse` |
-| Running other programs | `subprocess`, timeouts, output, why `shell=True` is dangerous |
-| JSON, YAML, TOML and CSV | Safe loading, validation, large files |
-| HTTP and APIs | Requests, authentication, paging, retries with growing pauses |
-| Servers, cloud and Kubernetes | SSH, the AWS SDK, the Kubernetes client |
-| Databases | Connections, parameters against SQL injection, transactions |
+| [Command-line tools](/programming/python/22-command-line-tools/) | Arguments, exit codes, standard input and output, `argparse` |
+| [Running other programs](/programming/python/23-other-programs/) | `subprocess`, timeouts, output, why `shell=True` is dangerous |
+| [JSON, YAML, TOML and CSV](/programming/python/24-data-formats/) | Safe loading, validation, large files |
+| [HTTP and APIs](/programming/python/25-http-and-apis/) | Requests, authentication, paging, retries with growing pauses |
+| [Servers, cloud and Kubernetes](/programming/python/26-servers-and-cloud/) | SSH, the AWS SDK, the Kubernetes client |
+| [Databases](/programming/python/27-databases/) | Connections, parameters against SQL injection, transactions |
 
 ### Stage 5: Doing many things at once
 

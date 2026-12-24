@@ -820,5 +820,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 Your programs can be installed anywhere, are tested, checked, and tell you about their night. Others can trust them, and so can you.
 Lena wants to use your report herself: "But with another month. And only for the harbour. And I do not want to open the file and change something in it." Time to build real tools for real people.
-/programming/python/ | The course overview
+/programming/python/22-command-line-tools/ | Command-line tools
 ```

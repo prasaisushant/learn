@@ -5,5 +5,5 @@ in the lab, and `broken.py` or `break.sh` belongs to the break-fix scenario.
 
     python3 check.py ~/python/YOUR_PROGRAM.py
 
-You need Python 3.12 or newer. The labs 17, 18 and 20 also need packages from PyPI, which you
+You need Python 3.12 or newer. The labs 17, 18, 20, 24, 25 and 26 also need packages from PyPI, which you
 install in an environment, as the lessons explain.

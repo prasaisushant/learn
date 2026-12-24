@@ -37,4 +37,15 @@ export const pythonGroups = [
       '21-logging',
     ],
   },
+  {
+    label: 'Automation for infrastructure',
+    pages: [
+      '22-command-line-tools',
+      '23-other-programs',
+      '24-data-formats',
+      '25-http-and-apis',
+      '26-servers-and-cloud',
+      '27-databases',
+    ],
+  },
 ];
