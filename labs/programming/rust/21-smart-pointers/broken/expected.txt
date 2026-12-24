@@ -1,0 +1,8 @@
+Latte for table 1
+Tea for table 1
+0 still open
+table 1 is free
+Cake for table 2
+Mocha for table 2
+1 still open
+table 2 is free

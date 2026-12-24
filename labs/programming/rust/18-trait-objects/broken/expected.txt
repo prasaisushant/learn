@@ -1,0 +1,3 @@
+small: 11.20 0460
+wedding: 700.00 cannot be exported: 700.00 is more than 655.35
+machine: 2499.00 cannot be exported: 2499.00 is more than 655.35

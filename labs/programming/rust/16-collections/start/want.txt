@@ -1,0 +1,6 @@
+web-1 2.4
+web-2 2.4
+cache 7.2
+shop 1.9
+mail 3.0
+web-3 2.4

@@ -542,7 +542,7 @@ row Rust: 8
 seg b | 4 | green | 4
 seg a | | blue
 seg c | | orange
-seg padding | 2 | gray | 2
+seg pad | 2 | gray | 2
 seg | | gray | 4
 ```
 

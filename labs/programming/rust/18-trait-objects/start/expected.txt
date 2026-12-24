@@ -1,0 +1,6 @@
+3 latte at 9: ok
+3 latte at 12: broken: not latte from 11 o'clock
+12 tea at 15: broken: at most 10 cups
+1 cola at 8: broken: one of latte, tea, espresso, mocha
+10 mocha at 23: ok
+bad number "many"

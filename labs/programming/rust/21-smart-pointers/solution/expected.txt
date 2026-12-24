@@ -1,0 +1,10 @@
+1116 1110
+/ /var /var/log/nginx
+1616 1600
+var is still in the tree: 1616
+gone: /
+gone: var
+gone: etc
+?/log 1600
+gone: log
+gone: nginx

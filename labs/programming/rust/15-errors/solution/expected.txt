@@ -1,0 +1,5 @@
+good: 1255
+word: line 2: "forty" is not a number
+short: line 3: sugar has no amount, expected "name amount"
+twice: line 2: beans is there twice
+none: cannot read data/none.txt: No such file or directory (os error 2)

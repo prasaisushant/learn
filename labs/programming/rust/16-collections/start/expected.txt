@@ -1,0 +1,7 @@
+create cache 7.2
+create web-3 2.4
+change shop 1.8 -> 1.9
+change web-2 2.3 -> 2.4
+delete old-db 9.6
+delete test-7 0.1
+2 create, 2 change, 2 delete, 2 unchanged

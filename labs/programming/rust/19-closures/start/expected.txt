@@ -1,0 +1,14 @@
+sold
+  sold for 420
+  2 called
+sold
+  sold for 280
+  2 called
+rain
+  0 called
+closed
+  good night, it is 18 o'clock
+  1 called
+closed
+  0 called
+sum 700

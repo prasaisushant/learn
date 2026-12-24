@@ -1,0 +1,3 @@
+beans 1200
+milk 40
+sugar 15

@@ -420,7 +420,7 @@ Nothing at all. Holidays?
 
 Such a table is easier to check than three nested `if`. And here, too, the compiler counts: four combinations, four arms.
 
-`match` can do much more. Its full strength comes with your own types, in the page about [enums](/programming/rust/#stage-3-types-and-traits).
+`match` can do much more. Its full strength comes with your own types, in the page about [enums](/programming/rust/14-enums/).
 
 ### if or match?
 

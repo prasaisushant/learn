@@ -1,0 +1,4 @@
+deleted a.log
+deleted b.log
+2 comments, 90 seconds
+1 comments, but a bad line: invalid digit found in string

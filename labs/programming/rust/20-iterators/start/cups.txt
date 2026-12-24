@@ -1,0 +1,11 @@
+09 latte 31
+09 espresso 25
+10 latte 34
+10 tea 12
+10 mocha 36
+11 tea 11
+13 latte 30
+13 mocha 41
+14 espresso 24
+14 espresso 28
+16 tea 14

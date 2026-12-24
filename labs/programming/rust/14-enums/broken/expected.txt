@@ -1,0 +1,7 @@
+closed
+Push: open
+Close: closed
+TurnKey: locked
+Push: locked
+Forced: ALARM
+Push: ALARM

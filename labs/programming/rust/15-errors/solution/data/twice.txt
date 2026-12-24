@@ -1,0 +1,2 @@
+beans 1200
+beans 300

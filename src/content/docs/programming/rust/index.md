@@ -73,15 +73,15 @@ Types that can hold only good values, and code that works for many types.
 
 | Lesson | What you learn |
 | --- | --- |
-| Enums and pattern matching | States that cannot be wrong, `Option`, matching deeply |
-| Errors | `Result`, the `?` operator, your own errors, when to panic |
-| Collections | `Vec`, `HashMap`, `BTreeMap`, `HashSet`, `VecDeque`, choosing one |
-| Traits and generics | Shared behaviour, bounds, associated types |
-| Trait objects and conversions | `dyn`, static and dynamic calls, `From`, `Deref`, operators |
-| Closures | Functions that remember, `Fn`, `FnMut`, `FnOnce` |
-| Iterators | Lazy chains, your own iterators, speed |
-| Smart pointers | `Box`, `Rc`, `RefCell`, `Weak`, `Drop` |
-| Project: a small grep | A tool with files, errors, options and tests |
+| [Enums and pattern matching](/programming/rust/14-enums/) | States that cannot be wrong, `Option`, matching deeply |
+| [Errors](/programming/rust/15-errors/) | `Result`, the `?` operator, your own errors, when to panic |
+| [Collections](/programming/rust/16-collections/) | `Vec`, `HashMap`, `BTreeMap`, `HashSet`, `VecDeque`, choosing one |
+| [Traits and generics](/programming/rust/17-traits/) | Shared behaviour, bounds, associated types |
+| [Trait objects and conversions](/programming/rust/18-trait-objects/) | `dyn`, static and dynamic calls, `From`, `Deref`, operators |
+| [Closures](/programming/rust/19-closures/) | Functions that remember, `Fn`, `FnMut`, `FnOnce` |
+| [Iterators](/programming/rust/20-iterators/) | Lazy chains, your own iterators, speed |
+| [Smart pointers](/programming/rust/21-smart-pointers/) | `Box`, `Rc`, `RefCell`, `Weak`, `Drop` |
+| [Project: a small grep](/programming/rust/22-project-grep/) | A tool with files, errors, options and tests |
 
 ### Stage 4: Code that others can trust
 

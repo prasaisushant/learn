@@ -1,0 +1,6 @@
+95
+LATTE, LATTE, MOCHA, MOCHA
+Some(Cup { hour: 13, drink: "latte", seconds: 30 })
+None
+{9: 2, 10: 3, 11: 1, 13: 2, 14: 2, 16: 1}
+Some(2)

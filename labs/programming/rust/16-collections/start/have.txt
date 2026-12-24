@@ -1,0 +1,6 @@
+mail 3.0
+old-db 9.6
+web-2 2.3
+web-1 2.4
+shop 1.8
+test-7 0.1

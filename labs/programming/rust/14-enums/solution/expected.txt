@@ -1,0 +1,11 @@
+Tick -> Red, drive: false
+VanWaiting -> RedYellow, drive: false
+Tick -> Green { seconds: 3 }, drive: true
+Tick -> Green { seconds: 2 }, drive: true
+Tick -> Green { seconds: 1 }, drive: true
+VanWaiting -> Green { seconds: 3 }, drive: true
+Tick -> Green { seconds: 2 }, drive: true
+Tick -> Green { seconds: 1 }, drive: true
+Tick -> Yellow, drive: false
+Tick -> Red, drive: false
+Tick -> Red, drive: false

@@ -1,0 +1,8 @@
+  the price service is asked for Latte
+Latte: 500
+  the price service is asked for Tea
+Tea: 300
+Latte: 500
+Latte: 500
+Tea: 300
+2 calls

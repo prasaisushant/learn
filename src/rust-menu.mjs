@@ -24,4 +24,18 @@ export const rustGroups = [
       '13-borrow-checker',
     ],
   },
+  {
+    label: 'Types and traits',
+    pages: [
+      '14-enums',
+      '15-errors',
+      '16-collections',
+      '17-traits',
+      '18-trait-objects',
+      '19-closures',
+      '20-iterators',
+      '21-smart-pointers',
+      '22-project-grep',
+    ],
+  },
 ];

@@ -915,5 +915,5 @@ The compiler of Python, Go or Java accepts Lena's first version. There, the garb
 ```next
 The hardest stage lies behind you. You ask who owns what before you type, and this makes you better in every language.
 Now comes the reward. In stage 3, you build types in which a wrong state cannot even be **written down**. Bruna can be heating or brewing, but never both at once, and never number 4 without a name.
-/programming/rust/#stage-3-types-and-traits | Types and traits
+/programming/rust/14-enums/ | Enums and pattern matching
 ```
