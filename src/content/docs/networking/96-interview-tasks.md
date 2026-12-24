@@ -625,7 +625,7 @@ ip nat inside source list 1 interface g0/1 overload
 - The default route.
 - At the end: `copy running-config startup-config`.
 
-**They may ask next:** "The guests can still open the login of the router, 10.10.20.1. How do you prevent it?" With an access list at the `vty` lines (`access-class`), or one more `deny` line for SSH before line 30.
+**They may ask next:** "The guests can still open the login of the router, 10.10.20.1. How do you prevent it?" With an access list at the `vty` lines (`access-class`) that permits only the network of the administrators. It counts for **every** address of the router. One more `deny` line for 10.10.20.1 in GUEST-IN is not enough: the guests could still try the outside address 203.0.113.2.
 
 </details>
 
@@ -650,8 +650,10 @@ There is no single right answer. This is a good one.
 
 ```mermaid
 flowchart TD
-  p1["Provider A, fibre"] --- fw1["Firewall 1"]
-  p2["Provider B, another way<br/>into the house"] --- fw2["Firewall 2"]
+  p1["Provider A, fibre"] --- fw1["Firewall 1,<br/>active"]
+  p1 --- fw2["Firewall 2,<br/>standby"]
+  p2["Provider B, another way<br/>into the house"] --- fw1
+  p2 --- fw2
   fw1 ---|"shared state"| fw2
   fw1 --- c1["Core switch 1"]
   fw1 --- c2["Core switch 2"]
@@ -668,7 +670,7 @@ flowchart TD
 | Part | Decision | Why |
 | --- | --- | --- |
 | Internet | Two providers, different ducts and entries | "One day is a catastrophe" |
-| Firewall | Two devices, active and standby, with shared connections | One may die or be updated |
+| Firewall | Two devices, active and standby, which share the list of open connections. **Both** providers reach **both** devices, through a small switch for each provider | One may die or be updated, and both internet lines still work |
 | Core | Two layer 3 switches (*collapsed core*) | A third layer is not worth it for one building |
 | Floors | Two access switches with 48 ports and PoE, each with one fibre to **each** core switch | Phones and access points need power. One fibre may break |
 | Wi-Fi | About 4 to 6 access points on each floor, exact number after a measurement | Almost all laptops work by Wi-Fi. The number of devices counts, not only the area |

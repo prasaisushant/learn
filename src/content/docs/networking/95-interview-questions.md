@@ -369,7 +369,7 @@ These 57 questions are typical for interviews for support, network, system and D
 
 **Short answer.** The ports or the table entries of the NAT run out. Each connection to the same target needs an own port, and closed connections still occupy theirs for a while. I look at the counters of the router and at who opens so many connections.
 
-**Go deeper.** On Linux: `conntrack -C` against `nf_conntrack_max`, and the message `table full, dropping packet`. On Cisco: `show ip nat statistics`, the misses. Cures: more public addresses, IPv6, connections that are used again, and searching for a PC with malware. [NAT](/networking/23-nat/).
+**Go deeper.** On Linux: `conntrack -C` against `nf_conntrack_max`, and the message `table full, dropping packet`. On Cisco: `show ip nat statistics` with the number of active translations and, if there is a pool, the `misses` in the line of the **pool**. (The `Misses` at the top are normal: every new connection counts there.) Cures: more public addresses, IPv6, connections that are used again, and searching for a PC with malware. [NAT](/networking/23-nat/).
 
 **They may ask next.** "Why do old connections go on working?" (They already have their entry.)
 
@@ -527,7 +527,7 @@ These 57 questions are typical for interviews for support, network, system and D
 
 **Short answer.** Site-to-site connects two networks, always, by the two gateways. Remote access connects one person's computer. In phase 1, the two ends prove who they are and build a protected channel. In phase 2, they agree on how the data are encrypted and which networks go through.
 
-**Go deeper.** The classic faults: different methods or a wrong key (phase 1), networks that are not mirror images (phase 2), and a missing NAT exception (all is up, but no data). UDP 500 and 4500 must be open. [IPsec and OpenVPN](/networking/34-ipsec-and-openvpn/).
+**Go deeper.** The classic faults: different methods or a wrong key (phase 1), networks that are not mirror images (phase 2), and a missing NAT exception (all is up, but no data). UDP 500, UDP 4500 and the IP protocol 50 (ESP) must be open. If only ESP is blocked, and there is no NAT on the way, the tunnel comes up, but no data pass. [IPsec and OpenVPN](/networking/34-ipsec-and-openvpn/).
 
 **They may ask next.** "Full or split tunnel?" (Everything through the company, or only its networks: safety against speed.)
 

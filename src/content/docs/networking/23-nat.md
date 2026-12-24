@@ -445,7 +445,7 @@ The first line is a dynamic entry of PAT, with ports. The second one is static: 
 | Check | Shows |
 | --- | --- |
 | `show ip nat translations` | The table |
-| `show ip nat statistics` | Which interfaces are inside and outside, hits, misses, how full the pool is |
+| `show ip nat statistics` | Which interfaces are inside and outside, how many translations are active, how full the pool is. `Hits` and `Misses` at the top: packets that found an entry, and packets that needed a new one, so misses are normal there. The `misses` in the line of the **pool** are bad: no address was free |
 | `clear ip nat translation *` | Empty it. Needed before you change a rule |
 | `debug ip nat` | Live. Careful |
 

@@ -15,6 +15,8 @@ case "${1:-}" in
   works "pc opens the web page of the server" says pc http://10.2.0.10/ "hello from server"
   ;;
 2)
+  works "r1 has the first address of the /25 on lan" sh -c 'ip -n r1 -4 addr show lan | grep -q "inet 192\.168\.50\.1/25 "'
+  works "r1 has the first address of the /26 on dmz" sh -c 'ip -n r1 -4 addr show dmz | grep -q "inet 192\.168\.50\.129/26 "'
   works "pc has a /25 address" sh -c 'ip -n pc -4 addr show eth0 | grep -q "inet 192\.168\.50\..*/25"'
   works "server has a /26 address" sh -c 'ip -n server -4 addr show eth0 | grep -q "inet 192\.168\.50\..*/26"'
   target=$(ip -n server -4 -o addr show eth0 | awk '{sub("/.*", "", $4); print $4}')
