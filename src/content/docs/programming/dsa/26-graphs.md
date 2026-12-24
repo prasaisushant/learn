@@ -122,7 +122,7 @@ print(groups(5, [[0, 1], [1, 2], [3, 4]]))
 
 **Cost:** each node goes on the pile once, each link is looked at twice. **O(nodes + links).** This is the best possible, because you must look at everything at least once.
 
-"Each link is looked at twice" is a useful rule of its own: if you add up the number of neighbours of all nodes, you get **exactly two times the number of links**, because each link is counted at both of its ends. This has a surprising consequence: at a party, the number of people who have shaken an **odd** number of hands is always even.
+"Each link is looked at twice" is a useful rule of its own: if you add up the number of neighbours of all nodes, you get **exactly two times the number of links**, because each link is counted at both of its ends. This has a surprising consequence: at a party, the number of people who have shaken an **odd** number of hands is always even. Why? The sum of all handshakes is even. The people with an even number add up to something even. So the odd numbers must also add up to something even, and that only works if there is an even number of them.
 
 :::tip[First visit?]
 Learn to build the list of neighbours, and the BFS below, until you can write both without looking. They are the most frequent building blocks in interviews. "Words as nodes" shows what the pattern can do.
@@ -437,7 +437,7 @@ In directed graphs, it is different, see lesson 28.
 
 This version assumes at most one street between two places. If there are **two** streets between a and b, they form a circle, but `other == before` ignores the second one. Then give the streets numbers, and ignore only the **number** on which you came.
 
-(The **shortest** circle needs more: one BFS from each node. If a link that is not the way back connects two nodes that have both been reached, with d1 and d2 steps, there is a circle with **at most** d1 + d2 + 1 links. At most, because the first part of both ways may be the same, and would be counted twice. The smallest of these numbers over all starts is the answer: if the start itself lies on the shortest circle, nothing is counted twice.)
+(The **shortest** circle needs more. It waits [at the end of the page](#the-shortest-circle).)
 
 ### Recursion or a stack?
 
@@ -528,6 +528,64 @@ print(word_ladder("hit", "cog", ["hot", "dot", "dog", "lot", "log", "cog"]))
 6. **Faster:** BFS from both ends at once, always from the smaller side. Water that spreads from two points meets in the middle, and has covered much less area. This is called **bidirectional BFS**.
 
 No word in the problem said "graph". **If there are states and steps between them, and the smallest number is wanted, it is BFS.** Rubik's cube, sliding puzzles, the lock with four wheels (752), the smallest number of coins: the nodes are the states.
+
+## For the second visit
+
+### The shortest circle
+
+> How many links does the shortest circle of a graph have? (On LeetCode: 2608, Shortest Cycle in a Graph. Hard.)
+
+Run a BFS from **each** node. If a link that is not the way back connects two nodes that have both been reached, with d1 and d2 steps, there is a circle with **at most** d1 + d2 + 1 links. Why "at most"? The first part of both ways may be the same, and is then counted twice:
+
+```algo
+title BFS from S. The link c-d closes a circle
+node s 5,1 "S"
+node a 35,1 "a"
+node c 70,0 "c"
+node d 70,2 "d"
+link s a
+link a c
+link a d
+link c d
+step c and d are both reached after 2 steps. Together with the link between them: 2 + 2 + 1 = 5. | mark blue s,a,c,d | edge orange c-d
+step But the piece from S to a belongs to both ways. The circle has only 3 links. | mark green a,c,d; gray s | edge green a-c a-d c-d
+step The BFS that begins at a counts right: 1 + 1 + 1 = 3. | mark orange a; green c,d | edge green a-c a-d c-d | note the smallest number of all starts
+```
+
+So the smallest number over all starts is the answer. If the start itself lies on the shortest circle, nothing is counted twice.
+
+```python title="shortest_circle.py"
+from collections import deque
+
+def shortest_circle(n, links):
+    near = [[] for _ in range(n)]
+    for a, b in links:
+        near[a].append(b)
+        near[b].append(a)
+    best = float("inf")
+    for start in range(n):
+        steps, came_from = {start: 0}, {start: -1}
+        line = deque([start])
+        while line:
+            node = line.popleft()
+            for other in near[node]:
+                if other not in steps:
+                    steps[other], came_from[other] = steps[node] + 1, node
+                    line.append(other)
+                elif other != came_from[node]:
+                    best = min(best, steps[node] + steps[other] + 1)
+    return best if best < float("inf") else -1
+
+print(shortest_circle(4, [[0, 1], [1, 2], [1, 3], [2, 3]]), shortest_circle(3, [[0, 1], [1, 2]]))
+```
+
+```text
+3 -1
+```
+
+One BFS costs O(nodes + links), and there is one per node: O(nodes · (nodes + links)).
+
+## Demo lab
 
 ## Demo lab
 

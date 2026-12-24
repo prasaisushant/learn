@@ -97,7 +97,7 @@ print(slowest_speed([3, 6, 7, 11], 8))
 
 **What if you do not know a `hi` that surely works?** Double: try 1, 2, 4, 8, ... until the check says yes. After log(answer) steps you have a border that is at most twice too large, and the last "no" is a good `lo`.
 :::tip[First visit?]
-Learn the recipe and solve "speed" and "truck". Then read "The other way round", because it needs one small change that everybody gets wrong once.
+Learn the recipe and solve "speed" and "truck". Then read "The other way round", because it needs one small change that everybody gets wrong once. "Cutting a circle" at the end of the page is much harder than all the rest, and can wait.
 :::
 
 ## Why this matters
@@ -319,66 +319,6 @@ print(best_median([3, 1, 4, 1, 5], 3), best_median([1, 2, 3, 2, 1], 2))
 
 O(n log n). The smallest value is always possible, so there is always a "yes" in front.
 
-### Cutting a circle
-
-> The parcels lie in a **circle**. Divide them into k groups of neighbours, so that the heaviest group is as light as possible. `[3, 6, 3]`, k = 2: as a row, 9 (`[3, 6]`, `[3]`). As a circle, 6: `[6]` and `[3, 3]` over the end.
-
-Searching the answer stays the same. Only the check is harder: "are k groups enough with this limit?" In a row, one begins on the left and fills greedily. In a circle, **nobody knows where the first cut must be**. Trying all n beginnings, with up to n groups each, costs n² for every single check.
-
-Two ideas. First: write the list **twice**. Then every circle is a piece of length n: `3 6 3 3 6 3`. Now write down, for each place, where the next cut would be if a group begins here:
-
-```algo
-title [3, 6, 3] twice, limit 6. Where does the group end that begins here?
-grid 3 6 3 3 6 3 / 1 2 4 4 5 6
-cols 0 1 2 3 4 5
-names weight next_cut
-step From place 0, only the 3 fits. The next group begins at 1. | mark blue 0:0; green 1:0
-step From place 2, two parcels fit: 3 + 3. The next group begins at 4. | mark blue 0:2,0:3; green 1:2
-step Begin at 0: 0, 1, 2. After two groups I am at 2. A whole circle would be 3. Not enough. | mark orange 1:0,1:1
-step Begin at 1: 1, 2, 4. After two groups I am at 4 = 1 + 3. Once round: it works. | mark green 1:1,1:2 | note limit 6 is enough
-```
-
-Second: do not make k single jumps. **Two jumps, one after the other, are again a table of jumps:** `next[next[i]]`. From it come 4 jumps, 8 jumps, and k is put together from these, as in `power` from lesson 4:
-
-```python title="lightest_circle.py"
-def lightest_circle(weights, k):
-    n, twice = len(weights), weights * 2
-
-    def works(limit):
-        jump, end, total = [], 0, 0
-        for i in range(2 * n):                       # a window: where does the group from i end?
-            while end < 2 * n and total + twice[end] <= limit:
-                total += twice[end]
-                end += 1
-            jump.append(end)
-            total -= twice[i]
-        jump.append(2 * n)                           # behind the end, nobody moves any more
-        place, left = list(range(2 * n + 1)), k
-        while left:
-            if left % 2:
-                place = [jump[p] for p in place]
-            jump = [jump[j] for j in jump]           # twice as many jumps at once
-            left //= 2
-        return any(place[i] >= i + n for i in range(n))
-
-    low, high = max(weights), sum(weights)
-    while low < high:
-        middle = (low + high) // 2
-        if works(middle):
-            high = middle
-        else:
-            low = middle + 1
-    return low
-
-print(lightest_circle([3, 6, 3], 2), lightest_circle([1, 2, 3, 4, 5], 3))
-```
-
-```text
-6 6
-```
-
-**The signal:** "circle" together with "divide into k parts" or "cover with as few as possible". (Another way out, if the parts are short: every division has a cut inside or at the end of any piece that is too heavy for one group. So take the shortest such piece, and try only the beginnings in it.)
-
 ### The k-th smallest without a list
 
 > A multiplication table with 20,000 rows and 30,000 columns has 600 million cells. What is the k-th smallest number in it? (On LeetCode: 668, Kth Smallest Number in Multiplication Table. Hard.)
@@ -453,6 +393,80 @@ print(time_for_trips([1, 2, 3], 5), time_for_trips([2], 1))
 7. **Cost:** at most 47 checks (log of 10^14) times the number of buses.
 
 **What to say in an interview:** "Calculating it directly is hard, but I can check a given time in O(n), and more time is never worse. So I search the time."
+
+## For the second visit
+
+### Cutting a circle
+
+> The parcels lie in a **circle**. Divide them into k groups of neighbours, so that the heaviest group is as light as possible. `[3, 6, 3]`, k = 2: as a row, 9 (`[3, 6]`, `[3]`). As a circle, 6: `[6]` and `[3, 3]` over the end.
+
+Searching the answer stays the same. Only the check is harder: "are k groups enough with this limit?" In a row, one begins on the left and fills greedily. In a circle, **nobody knows where the first cut must be**. Trying all n beginnings, with up to n groups each, costs n² for every single check.
+
+Two ideas. First: write the list **twice**. Then every circle is a piece of length n: `3 6 3 3 6 3`. Now write down, for each place, where the next cut would be if a group begins here:
+
+```algo
+title [3, 6, 3] twice, limit 6. Where does the group end that begins here?
+grid 3 6 3 3 6 3 / 1 2 4 4 5 6
+cols 0 1 2 3 4 5
+names weight next_cut
+step From place 0, only the 3 fits. The next group begins at 1. | mark blue 0:0; green 1:0
+step From place 2, two parcels fit: 3 + 3. The next group begins at 4. | mark blue 0:2,0:3; green 1:2
+step Begin at 0: 0, 1, 2. After two groups I am at 2. A whole circle would be 3. Not enough. | mark orange 1:0,1:1
+step Begin at 1: 1, 2, 4. After two groups I am at 4 = 1 + 3. Once round: it works. | mark green 1:1,1:2 | note limit 6 is enough
+```
+
+Second: do not make k single jumps. **Two jumps, one after the other, are again a table of jumps:** `next[next[i]]`. From it come 4 jumps, 8 jumps, and k is put together from these, as in `power` from lesson 4. For k = 5, which is 4 + 1:
+
+| `left` | What happens | `jump` now makes | Everybody has made |
+| --- | --- | --- | --- |
+| 5, odd | everybody makes the jump once | 1 jump | 1 |
+| 2, even | nothing, only double the table | 2 jumps | 1 |
+| 1, odd | everybody makes the jump once | 4 jumps | 1 + 4 = 5 |
+
+In the program, `place[i]` says where somebody stands who began at place i. At first, everybody stands at their own beginning. `[jump[p] for p in place]` lets all of them jump at the same time.
+
+```python title="lightest_circle.py"
+def lightest_circle(weights, k):
+    n, twice = len(weights), weights * 2
+
+    def works(limit):
+        jump, end, total = [], 0, 0
+        for i in range(2 * n):                       # a window: where does the group from i end?
+            while end < 2 * n and total + twice[end] <= limit:
+                total += twice[end]
+                end += 1
+            jump.append(end)
+            total -= twice[i]
+        jump.append(2 * n)                           # behind the end, nobody moves any more
+        place, left = list(range(2 * n + 1)), k
+        while left:
+            if left % 2:
+                place = [jump[p] for p in place]
+            jump = [jump[j] for j in jump]           # twice as many jumps at once
+            left //= 2
+        return any(place[i] >= i + n for i in range(n))
+
+    low, high = max(weights), sum(weights)
+    while low < high:
+        middle = (low + high) // 2
+        if works(middle):
+            high = middle
+        else:
+            low = middle + 1
+    return low
+
+print(lightest_circle([3, 6, 3], 2), lightest_circle([1, 2, 3, 4, 5], 3))
+```
+
+```text
+6 6
+```
+
+One check costs O(n · log k) for the doubling. The search needs log(sum) checks. Together O(n · log k · log(sum)), in place of n² for each check.
+
+**The signal:** "circle" together with "divide into k parts" or "cover with as few as possible". (The heaviest part can also be searched for in a **tree** that is cut into k pieces: guess the limit, walk from the leaves up, and let each child report the weight that still hangs on it. As long as a node is too heavy, cut off its heaviest child, and count the cuts.)
+
+(Another way out for the circle, if the parts are short: every division has a cut inside or at the end of any piece that is too heavy for one group. So take the shortest such piece, and try only the beginnings in it.)
 
 ## Demo lab
 
@@ -648,7 +662,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Capacity:** the smallest number of servers, the largest batch, the shortest interval that a system still stands.
 - **Compression and pictures:** "the best quality with a file below 200 KB" is a search over the quality.
-- **Percentiles from histograms:** monitoring systems do not store all times, but counts "at most x". They find the 99th percentile with "the first x with at least 99% up to it". And beware with several servers: the average of their 99th percentiles means nothing. **Histograms can be added, percentiles cannot.** So add the counts of all servers, border by border, and ask the sum. This only works if all use the same borders. If each border is 1.1 times the one before, the error stays below about 5%, and about 120 borders reach from 1 millisecond to 100 seconds.
+- **Percentiles from histograms:** monitoring systems do not store all times, but counts "at most x". They find the 99th percentile with "the first x with at least 99% up to it". And beware with several servers: the average of their 99th percentiles means nothing. **Histograms can be added, percentiles cannot.** So add the counts of all servers, border by border, and ask the sum. This only works if all use the same borders. If each border is 1.1 times the one before, the answer is at most 10% too high (or about 5% off, if you name the middle of the last step), and about 120 borders reach from 1 millisecond to 100 seconds.
 - **Real tests waver.** Repeat them, and don't trust one measurement.
 
 ## The same idea in other languages

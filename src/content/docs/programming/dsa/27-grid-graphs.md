@@ -96,7 +96,7 @@ The tick is set in the grid itself: visited land becomes water. This saves memor
 **Cost:** each cell is visited a fixed number of times: O(rows × cols).
 
 :::tip[First visit?]
-Learn `islands` by heart, and the fire. With these two patterns, you solve about twenty well-known problems. The maze with broken walls is for the second visit.
+Learn `islands` by heart, and the fire. With these two patterns, you solve about twenty well-known problems. The maze with broken walls is for the second visit, and so are the shapes, the two waves, and "exactly t steps" at the end of the page.
 :::
 
 ## Why this matters
@@ -165,36 +165,6 @@ The new colour is the tick. If it is the same as the old one, there is no tick, 
 
 If you want the **largest** island (695), count the cells taken from the pile for each one, and remember the maximum.
 
-**How many different shapes?** (LeetCode 694, Number of Distinct Islands. Medium.) Two islands have the same shape if one can be pushed onto the other. So write down all cells **relative to the first one**: `(r - r0, c - c0)`. Equal shapes give equal lists, and a set counts them:
-
-```python title="island_shapes.py"
-def island_shapes(grid):
-    rows, cols, seen, shapes = len(grid), len(grid[0]), set(), set()
-    for r0 in range(rows):
-        for c0 in range(cols):
-            if grid[r0][c0] == 0 or (r0, c0) in seen:
-                continue
-            seen.add((r0, c0))
-            stack, shape = [(r0, c0)], []
-            while stack:
-                r, c = stack.pop()
-                shape.append((r - r0, c - c0))
-                for r2, c2 in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
-                    if 0 <= r2 < rows and 0 <= c2 < cols and grid[r2][c2] == 1 and (r2, c2) not in seen:
-                        seen.add((r2, c2))
-                        stack.append((r2, c2))
-            shapes.add(tuple(sorted(shape)))
-    return len(shapes)
-
-print(island_shapes([[1, 1, 0, 1, 1], [1, 0, 0, 1, 0], [0, 0, 0, 0, 0], [0, 1, 1, 0, 1]]))
-```
-
-```text
-3
-```
-
-The first cell is always the topmost one, and of these the one on the left, since the two loops arrive there first. So it is the same corner for equal shapes. In the same walk, you can also keep the smallest and largest row and column. Then you know the frame of the island: if it has as many cells as its frame, it is a rectangle.
-
 ### Fire: many starts at once
 
 > 2 is a burning tree, 1 a tree, 0 is empty. Each minute, the fire jumps to all neighbours. After how many minutes does everything burn? (On LeetCode: 994, Rotting Oranges. Medium.)
@@ -247,54 +217,6 @@ print(fire_minutes([[2, 1, 1], [1, 1, 0], [0, 1, 1]]), fire_minutes([[2, 1, 1], 
 - `trees` tells at the end whether some were never reached.
 
 This is called **multi-source BFS**. Imagine one invisible extra node that is connected with all fires. BFS from it is an ordinary BFS again. This is why it is correct.
-
-**Two waves, one after the other.**
-
-> The fire spreads by one cell per minute. You walk by one cell per minute. Can you get from the top left to the bottom right? A cell is only allowed if you are there **before** the fire. (Relative on LeetCode: 2258, Escape the Spreading Fire. Hard.)
-
-Do not let both run at the same time. The fire does not care about you. So first calculate for each cell **when the fire arrives**. That is the program from above, only with the times written down. Then run a second BFS for yourself, with one more condition: my time must be smaller.
-
-```algo
-title Fire times in the lower table. A step is allowed only before the fire
-grid 0 _ _ _ / _ _ _ _ / f _ _ _ / 2 3 4 5 / 1 2 3 4 / 0 1 2 3
-cols 0 1 2 3
-names r0 r1 r2 fire0 fire1 fire2
-step First wave: the fire starts at the bottom left. The lower table shows its time for each cell. | mark red 2:0,3:0-5:3
-step Second wave: you. At (0, 1) you arrive after 1 minute, the fire after 3. Allowed. At (1, 0) both arrive after 1 minute: too late. | set 0:1=1 | mark green 0:0,0:1; red 1:0,2:0
-step Along the top: 2 before 4, 3 before 5. | set 0:2=2 0:3=3 | mark green 0:0-0:3; red 1:0,2:0
-step Down on the right: at (1, 3) after 4 minutes, but the fire is there after 4 as well. No way out. | mark green 0:0-0:3; red 1:3,1:0,2:0 | note not possible
-```
-
-```python title="escape.py"
-from collections import deque
-
-def escape(grid):                                     # 0 free, 1 fire, 2 wall
-    rows, cols, far = len(grid), len(grid[0]), float("inf")
-
-    def wave(starts, before):
-        time = {cell: 0 for cell in starts}
-        line = deque(starts)
-        while line:
-            r, c = line.popleft()
-            for cell in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
-                if (0 <= cell[0] < rows and 0 <= cell[1] < cols and cell not in time
-                        and grid[cell[0]][cell[1]] != 2 and time[r, c] + 1 < before.get(cell, far)):
-                    time[cell] = time[r, c] + 1
-                    line.append(cell)
-        return time
-
-    fire = wave([(r, c) for r in range(rows) for c in range(cols) if grid[r][c] == 1], {})
-    me = wave([(0, 0)], fire)
-    return (rows - 1, cols - 1) in me
-
-print(escape([[0, 0, 0, 0], [0, 0, 0, 0], [1, 0, 0, 0]]), escape([[0, 0, 0], [2, 2, 0], [1, 0, 0]]))
-```
-
-```text
-False False
-```
-
-**The signal:** something spreads by itself, and somebody moves. Calculate first what does not depend on the other one.
 
 ### How far to the nearest water?
 
@@ -410,7 +332,7 @@ print(both_oceans([[1, 2, 3], [8, 9, 4], [7, 6, 5]]))
    step Break the wall below at once. You are now on the right floor, and at the left end of the third row after only 2 steps. | mark blue 0:0; orange 1:4,2:4
    step But the next wall is closed for you. Without a hammer, this floor ends here. | mark orange 2:4; red 3:4-3:6
    step The long way on the left floor needs no hammer, but 6 steps to the same place. It already has a tick on the right floor, but not on this one. | mark blue 0:0-0:2,1:2,2:0-2:2; gray 2:4
-   step Now break the wall below. Three more free steps, and you are at the goal after 11 steps. With only one tick per place, this way would have been refused. | mark blue 0:0-0:2,1:2,2:0-2:2; green 3:4,4:4,5:4-5:6 | note 11 steps
+   step Now break the wall below: step 7. Four more free steps, and you are at the goal after 11 steps. With only one tick per place, this way would have been refused. | mark blue 0:0-0:2,1:2,2:0-2:2; green 3:4,4:4,5:4-5:6 | note 11 steps
    ```
 
 4. **Links:** to a free neighbour: the same number is left. To a wall: one less, if there is one left.
@@ -449,7 +371,101 @@ print(maze([[0, 0, 0], [1, 1, 0], [0, 0, 0], [1, 1, 1], [0, 1, 1], [0, 0, 0]], 1
 
 6. **Cost:** cells × (breaks + 1).
 
-**A second example: exactly t steps.** "Is there a walk from A to B with **exactly** t steps? t is up to 10⁹." Counting off the steps is hopeless. But you may walk a road there and back again as often as you like, and that wastes exactly **2** steps. So only two numbers matter for each place: the shortest walk with an **even** number of steps, and the shortest one with an **odd** number. If the right one of the two is at most t, the rest can be wasted. So the state is (place, steps modulo 2):
+**Remember this:** if a problem has extra rules (keys and doors, one free ticket, fuel, day and night), put them **into the state**. The algorithm stays the same, only the graph grows.
+
+## For the second visit
+
+### How many different shapes?
+
+(LeetCode 694, Number of Distinct Islands. Medium.) Two islands have the same shape if one can be pushed onto the other. So write down all cells **relative to the first one**: `(r - r0, c - c0)`. Equal shapes give equal lists, and a set counts them:
+
+```python title="island_shapes.py"
+def island_shapes(grid):
+    rows, cols, seen, shapes = len(grid), len(grid[0]), set(), set()
+    for r0 in range(rows):
+        for c0 in range(cols):
+            if grid[r0][c0] == 0 or (r0, c0) in seen:
+                continue
+            seen.add((r0, c0))
+            stack, shape = [(r0, c0)], []
+            while stack:
+                r, c = stack.pop()
+                shape.append((r - r0, c - c0))
+                for r2, c2 in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+                    if 0 <= r2 < rows and 0 <= c2 < cols and grid[r2][c2] == 1 and (r2, c2) not in seen:
+                        seen.add((r2, c2))
+                        stack.append((r2, c2))
+            shapes.add(tuple(sorted(shape)))
+    return len(shapes)
+
+print(island_shapes([[1, 1, 0, 1, 1], [1, 0, 0, 1, 0], [0, 0, 0, 0, 0], [0, 1, 1, 0, 1]]))
+```
+
+```text
+3
+```
+
+The first cell is always the topmost one, and of these the one on the left, since the two loops arrive there first. So it is the same corner for equal shapes. In the same walk, you can also keep the smallest and largest row and column. Then you know the frame of the island: if it has as many cells as its frame, it is a rectangle.
+
+### Two waves, one after the other
+
+> The fire spreads by one cell per minute. You walk by one cell per minute. Can you get from the top left to the bottom right? A cell is only allowed if you are there **before** the fire. (Relative on LeetCode: 2258, Escape the Spreading Fire. Hard.)
+
+Do not let both run at the same time. The fire does not care about you. So first calculate for each cell **when the fire arrives**. That is the [program for the fire](#fire-many-starts-at-once), only with the times written down. (Here, 1 is fire and 2 is a wall.) Then run a second BFS for yourself, with one more condition: my time must be smaller.
+
+```algo
+title Fire times in the lower table. A step is allowed only before the fire
+grid 0 _ _ _ / _ _ _ _ / f _ _ _ / 2 3 4 5 / 1 2 3 4 / 0 1 2 3
+cols 0 1 2 3
+names r0 r1 r2 fire0 fire1 fire2
+step First wave: the fire starts at the bottom left. The lower table shows its time for each cell. | mark red 2:0,3:0-5:3
+step Second wave: you. At (0, 1) you arrive after 1 minute, the fire after 3. Allowed. At (1, 0) both arrive after 1 minute: too late. | set 0:1=1 | mark green 0:0,0:1; red 1:0,2:0
+step Along the top: 2 before 4, 3 before 5. | set 0:2=2 0:3=3 | mark green 0:0-0:3; red 1:0,2:0
+step Down on the right: at (1, 3) after 4 minutes, but the fire is there after 4 as well. At (1, 1) and (1, 2), both also arrive at the same time. No way out. | mark green 0:0-0:3; red 1:3,1:0,2:0 | note not possible
+```
+
+```python title="escape.py"
+from collections import deque
+
+def escape(grid):                                     # 0 free, 1 fire, 2 wall
+    rows, cols, far = len(grid), len(grid[0]), float("inf")
+
+    def wave(starts, before):
+        time = {cell: 0 for cell in starts}
+        line = deque(starts)
+        while line:
+            r, c = line.popleft()
+            for cell in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+                if (0 <= cell[0] < rows and 0 <= cell[1] < cols and cell not in time
+                        and grid[cell[0]][cell[1]] != 2 and time[r, c] + 1 < before.get(cell, far)):
+                    time[cell] = time[r, c] + 1
+                    line.append(cell)
+        return time
+
+    fire = wave([(r, c) for r in range(rows) for c in range(cols) if grid[r][c] == 1], {})
+    me = wave([(0, 0)], fire)
+    return (rows - 1, cols - 1) in me
+
+print(escape([[0, 0, 0, 0], [0, 0, 0, 0], [1, 0, 0, 0]]), escape([[0, 0, 0], [2, 2, 0], [1, 0, 0]]))
+print(escape([[0, 0, 0], [2, 2, 0], [1, 2, 0]]))
+```
+
+```text
+False False
+True
+```
+
+In the last example, walls enclose the fire, so you escape.
+
+- **`wave` is used twice.** It is a BFS with many starts, and returns a dictionary: cell → time of arrival.
+- **`before`** says for each cell until when one must have arrived. For the fire, it is empty: nothing stops it. `before.get(cell, far)` then always returns `far`, which is infinite, and the condition is always true. For me, it holds the times of the fire. A cell that the fire never reaches is again "infinite".
+- **`time[r, c]`** is the same as `time[(r, c)]`: the key is the pair.
+
+**The signal:** something spreads by itself, and somebody moves. Calculate first what does not depend on the other one.
+
+### Exactly t steps
+
+In the [worked example](#worked-example), a place was not enough as a state. Here is a second example of this. "Is there a walk from A to B with **exactly** t steps? t is up to 10⁹." Counting off the steps is hopeless. But you may walk a road there and back again as often as you like, and that wastes exactly **2** steps. So only two numbers matter for each place: the shortest walk with an **even** number of steps, and the shortest one with an **odd** number. If the right one of the two is at most t, the rest can be wasted. So the state is (place, steps modulo 2):
 
 ```python title="exact_steps.py"
 from collections import deque
@@ -480,8 +496,6 @@ True False
 ```
 
 In a square, you can only get to the opposite corner with an even number of steps.
-
-**Remember this:** if a problem has extra rules (keys and doors, one free ticket, fuel, day and night), put them **into the state**. The algorithm stays the same, only the graph grows.
 
 ## Demo lab
 

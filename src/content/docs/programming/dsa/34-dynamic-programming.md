@@ -278,37 +278,6 @@ print(best_piece([-2, 1, -3, 4, -1, 2, 1, -5, 4]), best_piece([-3, -1, -2]))
 
 This is Kadane's algorithm. In plain words: if what I carry with me is negative, I throw it away. (By the way: "best share profit" from lesson 3 is this problem, with the daily changes.)
 
-**If one piece may be changed,** look only at the change. "You may triple the numbers of one piece. How large can the total get?" Tripling x adds 2x. So run `best_piece` on the list of the changes `2x`, and add the result to the old total (or leave everything as it is, if the result is negative). The **smallest** piece is the same program with `min` in place of `max`.
-
-**If the list is a ring** (LeetCode 918), the best piece may go over the end and continue at the front. Then what it **leaves out** is one normal piece in the middle, and this one must be as small as possible:
-
-```algo
-title [5, -3, 5] as a ring
-grid 5 -3 5
-step Without the ring, all three together are best: 5 - 3 + 5 = 7. | mark blue 0:0-0:2
-step Over the end: the last 5 and the first 5. Left out is the piece -3. | mark green 0:0,0:2; red 0:1
-step Total 7, minus the smallest piece -3: 7 - (-3) = 10. | mark green 0:0,0:2 | note 10
-```
-
-```python title="best_ring.py"
-from solutions.best_piece import best_piece
-
-def best_ring(nums):
-    normal = best_piece(nums)
-    if normal < 0:
-        return normal                                  # all are negative: at least one must stay
-    smallest = -best_piece([-x for x in nums])         # the smallest piece: turn all the signs
-    return max(normal, sum(nums) - smallest)
-
-print(best_ring([5, -3, 5]), best_ring([1, -2, 3, -2]), best_ring([-3, -1, -2]))
-```
-
-```text
-10 3 -1
-```
-
-The trap is the list with only negative numbers: "total minus the smallest piece" would be 0, and this is the empty piece.
-
 (In a **table** with numbers, the best rectangle is the same problem after one trick: fix the top and the bottom row, and press everything between them into one row of sums. Then run this program on it. You saw the pressing in [lesson 10](/programming/dsa/10-prefix-sums/).)
 
 ### Read the code
@@ -413,8 +382,6 @@ print(cheapest_boxes([1, 2, 3, 10, 11, 12, 13], 3), cheapest_boxes([1, 5, 9], 1)
 
 **The signal:** "divide the list into pieces" and a sum or a maximum over the pieces. First write the simple O(n²) version. Then ask: **can the cost be separated into a part with j and a part with i?** Then one variable is enough. (If j may also be too old, "at most k weights", it is the window minimum from lesson 15.)
 
-**Exactly k groups** need one more number in the state. "Split the list into exactly k pieces so that the largest sum is as small as possible": `best[g][i] = min over j of max(best[g - 1][j], sum of the places j to i - 1)`. That is O(k · n²). [Searching for the answer](/programming/dsa/17-search-the-answer/) is quicker for this, but only because filling greedily is right there. With negative numbers, or if the pieces are judged in another way (for example, the **sum** of all their costs), it no longer is. Then the table remains.
-
 ### Find the way, too
 
 "Two coins" is good. "Which ones?" is often the real question. There are two ways: remember in a second table **which** decision was the best. Or walk back at the end, and ask at each point where the value comes from:
@@ -516,6 +483,43 @@ You only need to know what these are for.
 
 - **The best j only ever moves to the right.** In some problems with k groups, the best beginning of the last group never moves to the left when i grows. Then solve the **middle** i first. Its best j is a border for both halves: everything on the left only looks at beginnings up to it, everything on the right only from it on. This is called *divide and conquer optimisation*: O(k · n log n) in place of O(k · n²).
 - **The cost multiplies something from j with something from i:** `best[i] = min over j of best[j] + b[j] * x[i]`. For each j, this is a **straight line**, with the slope b[j] and the height best[j]. Wanted is the lowest line at the place x[i]. Structures for this are called *convex hull trick* and *Li Chao tree*: O(n log n).
+
+### The best piece may be changed, or lie in a ring
+
+**If one piece may be changed,** look only at the change. "You may triple the numbers of one piece. How large can the total get?" Tripling x adds 2x. So run `best_piece` on the list of the changes `2x`, and add the result to the old total (or leave everything as it is, if the result is negative). The **smallest** piece is the same program with `min` in place of `max`.
+
+**If the list is a ring** (LeetCode 918), the best piece may go over the end and continue at the front. Then what it **leaves out** is one normal piece in the middle, and this one must be as small as possible:
+
+```algo
+title [5, -3, 5] as a ring
+grid 5 -3 5
+step Without the ring, all three together are best: 5 - 3 + 5 = 7. | mark blue 0:0-0:2
+step Over the end: the last 5 and the first 5. Left out is the piece -3. | mark green 0:0,0:2; red 0:1
+step Total 7, minus the smallest piece -3: 7 - (-3) = 10. | mark green 0:0,0:2 | note 10
+```
+
+```python title="best_ring.py"
+from solutions.best_piece import best_piece
+
+def best_ring(nums):
+    normal = best_piece(nums)
+    if normal < 0:
+        return normal                                  # all are negative: at least one must stay
+    smallest = -best_piece([-x for x in nums])         # the smallest piece: turn all the signs
+    return max(normal, sum(nums) - smallest)
+
+print(best_ring([5, -3, 5]), best_ring([1, -2, 3, -2]), best_ring([-3, -1, -2]))
+```
+
+```text
+10 3 -1
+```
+
+The trap is the list with only negative numbers: "total minus the smallest piece" would be 0, and this is the empty piece.
+
+### Exactly k groups
+
+need one more number in the state. "Split the list into exactly k pieces so that the largest sum is as small as possible": `best[g][i] = min over j of max(best[g - 1][j], sum of the places j to i - 1)`. That is O(k · n²). [Searching for the answer](/programming/dsa/17-search-the-answer/) is quicker for this, but only because filling greedily is right there. With negative numbers, or if the pieces are judged in another way (for example, the **sum** of all their costs), it no longer is. Then the table remains.
 
 ## Demo lab
 

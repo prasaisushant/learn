@@ -70,6 +70,7 @@ export const dsaGroups = [
       '35-dp-grids-and-texts',
       '36-knapsack',
       '37-dp-advanced',
+      '37b-dp-harder-states',
     ],
   },
   {
@@ -77,8 +78,10 @@ export const dsaGroups = [
     pages: [
       '38-bits',
       '39-mathematics',
+      '39b-geometry',
       '40-string-search',
       '41-range-trees',
+      '41b-segment-trees-advanced',
       '42-design-problems',
       '43-structures-in-systems',
     ],

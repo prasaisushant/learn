@@ -245,51 +245,6 @@ For "abcabcabc", k = 6, the shift is 3, and 9 % 3 = 0. A famous one-liner for th
 
 **Is b a rotation of a?** "erbecoffe" cut and joined differently (LeetCode 796). All rotations of a are contained in `a + a`. So: `len(a) == len(b) and b in a + a`. The first half is the trap: without it, "ab" would be a "rotation" of "abcabc".
 
-**Can a word cover the whole text?** Think of a stamp whose prints may overlap. What is the shortest stamp for "ababaaba"?
-
-```algo
-title The stamp "aba" prints ababaaba
-grid a b a b a a b a / a b a _ _ _ _ _ / _ _ a b a _ _ _ / _ _ _ _ _ a b a
-cols 0 1 2 3 4 5 6 7
-names text print_1 print_2 print_3
-step The first print begins at place 0 and reaches up to place 2. | mark green 1:0-1:2
-step The next one may overlap, but it must not leave a hole. It begins at 2. | mark green 1:0-1:2; blue 2:2-2:4
-step It reached up to place 4. The third one begins at 5, directly behind it. No hole. | mark green 1:0-1:2; blue 2:2-2:4; orange 3:5-3:7 | note from one beginning to the next: at most 3, the length of the stamp
-```
-
-**Which stamps come into question?** The first print stands at the beginning, the last one at the end. So the stamp must be a beginning that is also the end. The prefix table gives you all of these: the last entry is the longest one, and `table[k - 1]` always leads to the next shorter one. Here: 3 ("aba"), then `table[2]` = 1 ("a"), then 0. And the whole text itself is always possible.
-
-**Does one stamp cover everything?** Go through its places in the text. Each print must begin at the latest where the one before it ended:
-
-```python title="shortest_stamp.py"
-from solutions.prefix_table import prefix_table
-
-def covers(stamp, text):
-    reached, place = 0, 0                          # everything in front of `reached` is printed
-    while place != -1 and place <= reached:
-        reached = place + len(stamp)
-        place = text.find(stamp, place + 1)        # the next place, or -1
-    return reached == len(text)
-
-def shortest_stamp(text):
-    table = prefix_table(text)
-    lengths, k = [len(text)], table[-1]
-    while k:
-        lengths.append(k)
-        k = table[k - 1]
-    for length in reversed(lengths):               # the shortest one first
-        if covers(text[:length], text):
-            return text[:length]
-
-print(shortest_stamp("ababaaba"), shortest_stamp("abcabc"), shortest_stamp("abcd"))
-```
-
-```text
-aba abc abcd
-```
-
-If there are very many candidates, one more observation saves time: if a stamp fails, you can skip every candidate that is at most twice as long. The failed stamp is both the beginning and the end of such a longer one, so it covers it. If the longer one covered the text, the failed one would, too.
-
 > You may only add letters in front. What is the shortest mirror text? "abcd" → "dcbabcd". (On LeetCode: 214, Shortest Palindrome. Hard.)
 
 The question is: how long is the longest **beginning** that is already a mirror text? The rest must be put in front, turned round. A beginning is a mirror text if it is also the end of the text turned round. Beginning = end: that is the prefix function of `text + separator + text turned round`. For "aacecaaa":
@@ -389,6 +344,135 @@ For real letters, take a large base (instead of the 10) and the remainder modulo
 
 **Cost** of the search: O(n + m) on average, because a false alarm is rare. In the worst case O(n · m): if there are very many finds, for example "aaa" in "aaaaaaaa", and each one is compared letter by letter.
 
+## Worked example
+
+**Problem: The longest part that occurs twice.** For "banana", it is "ana", so 3. (On LeetCode: 1044, Longest Duplicate Substring. Hard.)
+
+1. **Simple:** all parts into a set: n² parts with up to n letters each. For 5,000 letters, 12 million parts: too much memory and time.
+2. **An observation:** if a part of length 3 occurs twice, then also one of length 2 (just leave out the last letter). So "is there one of length L?" is first yes, and from some point on no. This calls for **binary search over the answer** (lesson 17).
+3. **For a fixed length L:** a window of length L slides over the text, and its number goes into a set. If it is already there: found (probably).
+4. **Base and modulus:** a prime with 61 bits, `2**61 - 1`, and a random base. With a few thousand windows, a chance collision is then practically impossible.
+
+```python title="longest_twice.py"
+import random
+
+def longest_twice(text):
+    p = 2 ** 61 - 1
+    base = random.randrange(256, p)
+    letters = [ord(c) for c in text]
+
+    def exists(length):
+        first = pow(base, length - 1, p)          # what the first digit is worth
+        number = 0
+        for x in letters[:length]:
+            number = (number * base + x) % p
+        seen = {number}
+        for i in range(length, len(letters)):
+            number = ((number - letters[i - length] * first) * base + letters[i]) % p
+            if number in seen:
+                return True
+            seen.add(number)
+        return False
+
+    low, high = 0, len(text)
+    while high - low > 1:
+        middle = (low + high) // 2
+        if exists(middle):
+            low = middle
+        else:
+            high = middle
+    return low
+
+print(longest_twice("banana"), longest_twice("abcd"), longest_twice("aaaa"))
+```
+
+```text
+3 0 3
+```
+
+5. **Cost:** O(n log n). Say aloud that the answer is right only "with a probability that borders on certainty", and how you would make it certain: compare the letters after each find.
+6. **An alternative** without chance is the suffix array from [All endings in order](#all-endings-in-order-the-suffix-array): the answer is the largest number of letters that two neighbours have in common.
+
+## For the second visit
+
+**The smallest rotation of a long text.** "cabab" can be cut and joined in five ways. Which one comes first in the dictionary? Trying all costs O(n²). Keep two candidates i and j, and compare them letter by letter. If k letters are equal, and then the letter of i is larger, then i has lost. And not only i: also i + 1, i + 2, up to i + k, because each of these loses in the same way against j + 1, j + 2, and so on. So i jumps by k + 1 at once. Every comparison is paid for by a jump: O(n).
+
+```python title="smallest_turn.py"
+def smallest_turn(text):
+    n, i, j, k = len(text), 0, 1, 0
+    while i < n and j < n and k < n:
+        a, b = text[(i + k) % n], text[(j + k) % n]
+        if a == b:
+            k += 1
+            continue
+        if a > b:
+            i += k + 1
+        else:
+            j += k + 1
+        if i == j:                       # two different candidates are needed
+            j += 1
+        k = 0
+    start = min(i, j)
+    return text[start:] + text[:start]
+
+print(smallest_turn("cabab"), smallest_turn("bbabb"), smallest_turn("aaaa"))
+```
+
+```text
+ababc abbbb aaaa
+```
+
+(Relatives on LeetCode: 899 with k = 1, and 1163.)
+
+**Does the beginning also occur in the middle?** Another way to read the prefix table: the beginning of length k stands at the end **and** somewhere inside exactly if an earlier entry of the table is at least k. This answers the question "how long is the longest piece that is the beginning, the end, and also in the middle?"
+
+### Can a word cover the whole text?
+
+Think of a stamp whose prints may overlap. What is the shortest stamp for "ababaaba"?
+
+```algo
+title The stamp "aba" prints ababaaba
+grid a b a b a a b a / a b a _ _ _ _ _ / _ _ a b a _ _ _ / _ _ _ _ _ a b a
+cols 0 1 2 3 4 5 6 7
+names text print_1 print_2 print_3
+step The first print begins at place 0 and reaches up to place 2. | mark green 1:0-1:2
+step The next one may overlap, but it must not leave a hole. It begins at 2. | mark green 1:0-1:2; blue 2:2-2:4
+step It reached up to place 4. The third one begins at 5, directly behind it. No hole. | mark green 1:0-1:2; blue 2:2-2:4; orange 3:5-3:7 | note from one beginning to the next: at most 3, the length of the stamp
+```
+
+**Which stamps come into question?** The first print stands at the beginning, the last one at the end. So the stamp must be a beginning that is also the end. The prefix table gives you all of these: the last entry is the longest one, and `table[k - 1]` always leads to the next shorter one. Here: 3 ("aba"), then `table[2]` = 1 ("a"), then 0. And the whole text itself is always possible.
+
+**Does one stamp cover everything?** Go through its places in the text. Each print must begin at the latest where the one before it ended:
+
+```python title="shortest_stamp.py"
+from solutions.prefix_table import prefix_table
+
+def covers(stamp, text):
+    reached, place = 0, 0                          # everything in front of `reached` is printed
+    while place != -1 and place <= reached:
+        reached = place + len(stamp)
+        place = text.find(stamp, place + 1)        # the next place, or -1
+    return reached == len(text)
+
+def shortest_stamp(text):
+    table = prefix_table(text)
+    lengths, k = [len(text)], table[-1]
+    while k:
+        lengths.append(k)
+        k = table[k - 1]
+    for length in reversed(lengths):               # the shortest one first
+        if covers(text[:length], text):
+            return text[:length]
+
+print(shortest_stamp("ababaaba"), shortest_stamp("abcabc"), shortest_stamp("abcd"))
+```
+
+```text
+aba abc abcd
+```
+
+If there are very many candidates, one more observation saves time: if a stamp fails, you can skip every candidate that is at most twice as long. The failed stamp is both the beginning and the end of such a longer one, so it covers it. If the longer one covered the text, the failed one would, too.
+
 ### All endings in order: the suffix array
 
 Sort all endings of a text alphabetically, and write down where each one begins. For "banana":
@@ -463,55 +547,6 @@ print(order, common, 6 * 7 // 2 - sum(common))
 ```
 
 O(n log² n) for the order, O(n) for the common letters. In an interview, the table and the three uses are enough.
-
-## Worked example
-
-**Problem: The longest part that occurs twice.** For "banana", it is "ana", so 3. (On LeetCode: 1044, Longest Duplicate Substring. Hard.)
-
-1. **Simple:** all parts into a set: n² parts with up to n letters each. For 5,000 letters, 12 million parts: too much memory and time.
-2. **An observation:** if a part of length 3 occurs twice, then also one of length 2 (just leave out the last letter). So "is there one of length L?" is first yes, and from some point on no. This calls for **binary search over the answer** (lesson 17).
-3. **For a fixed length L:** a window of length L slides over the text, and its number goes into a set. If it is already there: found (probably).
-4. **Base and modulus:** a prime with 61 bits, `2**61 - 1`, and a random base. With a few thousand windows, a chance collision is then practically impossible.
-
-```python title="longest_twice.py"
-import random
-
-def longest_twice(text):
-    p = 2 ** 61 - 1
-    base = random.randrange(256, p)
-    letters = [ord(c) for c in text]
-
-    def exists(length):
-        first = pow(base, length - 1, p)          # what the first digit is worth
-        number = 0
-        for x in letters[:length]:
-            number = (number * base + x) % p
-        seen = {number}
-        for i in range(length, len(letters)):
-            number = ((number - letters[i - length] * first) * base + letters[i]) % p
-            if number in seen:
-                return True
-            seen.add(number)
-        return False
-
-    low, high = 0, len(text)
-    while high - low > 1:
-        middle = (low + high) // 2
-        if exists(middle):
-            low = middle
-        else:
-            high = middle
-    return low
-
-print(longest_twice("banana"), longest_twice("abcd"), longest_twice("aaaa"))
-```
-
-```text
-3 0 3
-```
-
-5. **Cost:** O(n log n). Say aloud that the answer is right only "with a probability that borders on certainty", and how you would make it certain: compare the letters after each find.
-6. **An alternative** without chance is the suffix array from [All endings in order](#all-endings-in-order-the-suffix-array): the answer is the largest number of letters that two neighbours have in common.
 
 ### Many words at once
 
@@ -641,39 +676,6 @@ print(texts_without("aab", 3, "abc"), texts_without("aab", 4, "abc"))
 ```
 
 3 letters: 27 texts, minus "aab" itself. 4 letters: 81, minus 3 (aab at the front) and 3 (at the back).
-
-## For the second visit
-
-**The smallest rotation of a long text.** "cabab" can be cut and joined in five ways. Which one comes first in the dictionary? Trying all costs O(n²). Keep two candidates i and j, and compare them letter by letter. If k letters are equal, and then the letter of i is larger, then i has lost. And not only i: also i + 1, i + 2, up to i + k, because each of these loses in the same way against j + 1, j + 2, and so on. So i jumps by k + 1 at once. Every comparison is paid for by a jump: O(n).
-
-```python title="smallest_turn.py"
-def smallest_turn(text):
-    n, i, j, k = len(text), 0, 1, 0
-    while i < n and j < n and k < n:
-        a, b = text[(i + k) % n], text[(j + k) % n]
-        if a == b:
-            k += 1
-            continue
-        if a > b:
-            i += k + 1
-        else:
-            j += k + 1
-        if i == j:                       # two different candidates are needed
-            j += 1
-        k = 0
-    start = min(i, j)
-    return text[start:] + text[:start]
-
-print(smallest_turn("cabab"), smallest_turn("bbabb"), smallest_turn("aaaa"))
-```
-
-```text
-ababc abbbb aaaa
-```
-
-(Relatives on LeetCode: 899 with k = 1, and 1163.)
-
-**Does the beginning also occur in the middle?** Another way to read the prefix table: the beginning of length k stands at the end **and** somewhere inside exactly if an earlier entry of the table is at least k. This answers the question "how long is the longest piece that is the beginning, the end, and also in the middle?"
 
 ## Demo lab
 

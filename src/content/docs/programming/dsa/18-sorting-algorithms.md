@@ -136,7 +136,7 @@ for n in (100, 1_000, 10_000):
 In real programs, you use `sorted()`. So why learn the others? Because their **ideas** solve other problems: merging, splitting around a value, and counting. And because interviewers ask.
 
 :::tip[First visit?]
-Merge sort is the most important one. Understand it fully. Then read the splitting in quicksort, and the table with the comparison. Counting wrong pairs is for the second visit.
+Merge sort is the most important one. Understand it fully. Then read the splitting in quicksort, and the table with the comparison. Counting wrong pairs, and all that stands under "For the second visit", can wait.
 :::
 
 ## Why this matters
@@ -342,7 +342,7 @@ print(wrong_pairs([2, 4, 1, 3]))
 
 This number says how unsorted a list is, and how many steps insertion sort needs. It also compares two rankings: "how differently do two people order the same ten films?"
 
-**Exchanges of neighbours, or of any two?** The number of wrong pairs is also the smallest number of exchanges, if only **neighbours** may be exchanged: each such exchange repairs exactly one wrong pair. If **any** two places may be exchanged, fewer are enough: n minus the number of circles ([lesson 5](/programming/dsa/05-arrays/#the-position-as-a-memory)). For `[4, 3, 1, 2, 5]`: 5 with neighbours, 3 with any two.
+**Exchanges of neighbours, or of any two?** The number of wrong pairs is also the smallest number of exchanges, if only **neighbours** may be exchanged: each such exchange repairs exactly one wrong pair. If **any** two places may be exchanged, often fewer are enough: n minus the number of circles, if all values are different ([lesson 5](/programming/dsa/05-arrays/#how-few-exchanges-sort-a-list)). For `[4, 3, 1, 2, 5]`: 5 with neighbours, 3 with any two.
 
 **A trap with a relative.** On LeetCode 493 (Reverse Pairs. Hard.), a pair counts only if the left value is more than **twice** the right one. Then you cannot count while merging, because merging compares by another rule. So walk through both sorted halves twice: first a walk with two fingers only for counting, then the normal merging.
 
@@ -403,36 +403,6 @@ print(radix_sort([170, 45, 75, 90, 2, 24]))
 Cost: O(digits × (n + 10)). For numbers up to a billion, that is 10 rounds. The 10 is the **base**, and you may choose it: with base 1,000, there are only 4 rounds, but 1,000 buckets. With a base of about n, numbers below n² need two rounds, below n³ three. That is O(n) as long as the numbers do not become enormous. If they do (say, with n digits), the number of rounds grows as well, and nothing is won. This version is for numbers from 0 up. (With negative numbers, first subtract the smallest number from all, and add it again at the end. The same for counting sort. Without this, `count[-1]` silently counts in the last box.) It works only because each round **keeps the order of the round before** among equal digits. That property is so important that it has a name.
 
 (A relative is **bucket sort**: values that are spread evenly go into n buckets by size, and each bucket is sorted by itself. O(n) on average, but O(n²) if everything lands in one bucket. And if you sort **texts** by comparing, remember that one comparison can cost as many steps as the texts are long.)
-
-**The largest gap, without sorting.**
-
-> How large is the largest gap between two neighbours, if the list were sorted? In O(n). `[3, 6, 9, 1]`: 3. (On LeetCode: 164, Maximum Gap. Medium.)
-
-Here buckets show what they are really good for. There are n numbers, so n - 1 gaps, from the smallest to the largest number. They cannot all be small: **the largest gap is at least the average**, `(max - min) / (n - 1)`. So make the buckets exactly this wide. Two numbers in the same bucket are less than this apart. So the largest gap never lies **inside** a bucket, but always between the largest of one bucket and the smallest of the next one that is not empty. Two numbers per bucket are enough, and nothing needs to be sorted inside:
-
-```python title="largest_gap.py"
-def largest_gap(nums):
-    low, high, n = min(nums), max(nums), len(nums)
-    if low == high:
-        return 0
-    lowest, highest = [None] * n, [None] * n
-    for x in nums:
-        b = (x - low) * (n - 1) // (high - low)          # bucket 0 to n - 1
-        lowest[b] = x if lowest[b] is None else min(lowest[b], x)
-        highest[b] = x if highest[b] is None else max(highest[b], x)
-    best, before = 0, low
-    for a, b in zip(lowest, highest):
-        if a is not None:
-            best = max(best, a - before)
-            before = b
-    return best
-
-print(largest_gap([3, 6, 9, 1]), largest_gap([10, 1000, 990, 12]))
-```
-
-```text
-3 978
-```
 
 ### Stable: equal ones keep their order
 
@@ -511,6 +481,18 @@ print(list_values(sort_chain(make_list([4, 2, 1, 3]))))
 5. **Cost:** O(n log n), and O(log n) for the recursion.
 6. **And with really O(1) extra memory?** This is the usual follow-up. Then without recursion, from the bottom up: first merge neighbouring runs of length 1, then of length 2, 4, 8, and so on. Three things need care in each step: cut off both runs with None, remember the rest **before** that, and tie the merged run to the end of the finished part.
 
+```algo
+title 4 2 5 1 3, the first round with width 1
+array 4 2 5 1 3
+row finished:
+step Cut off a, one node, and b, one node. Remember the rest: 5 1 3. | mark blue 0; orange 1; gray 2-4
+step Merge a and b: 2 4. Tie them to the finished part. Then walk with tail to its end. | set 0=2 1=4 | mark green 0,1; gray 2-4 | row finished: 2 4
+step The next two: a = 5, b = 1. The rest is 3. | mark green 0,1; blue 2; orange 3; gray 4 | row finished: 2 4
+step Merge: 1 5. | set 2=1 3=5 | mark green 0-3; gray 4 | row finished: 2 4 1 5
+step a = 3, and b is empty. The 3 is tied on as it is. The round is over. | mark green 0-4 | row finished: 2 4 1 5 3
+step The next round has width 2: 2 4 with 1 5, then 3 alone. Then width 4. | set 0=1 1=2 2=4 | mark blue 0-3; gray 4 | row finished: 1 2 4 5 3
+```
+
 ```python title="sort_chain_loop.py"
 from structures import ListNode, make_list, list_values
 
@@ -559,6 +541,49 @@ print(list_values(sort_chain_loop(make_list([4, 2, 5, 1, 3]))))
 - **Merging without a second list** is possible, but slower: take the middle of the longer block, find its place in the other one with binary search, exchange the two pieces in between by turning them round three times (as in [rotate a list](/programming/dsa/05-arrays/#problem-rotate-a-list)), and do the same with the left and the right part. O(n log n) per merge.
 - **Radix sort for texts** begins better with the **first** letter: put the texts into groups, and go on only inside the groups with more than one text. Texts that have ended form a group of their own at the front. For small groups, change to insertion sort. Beginning from the last letter would read all places of the longest text.
 - **Sorting on 100 computers:** take a random sample, sort it, and take 99 values at equal distances as borders. Each number is sent once to the computer that is responsible for its range. Then each one sorts for itself, and nothing needs to be merged.
+
+### The largest gap, without sorting
+
+> How large is the largest gap between two neighbours, if the list were sorted? In O(n). `[3, 6, 9, 1]`: 3. (On LeetCode: 164, Maximum Gap. Medium.)
+
+Here buckets show what they are really good for. There are n numbers, so n - 1 gaps, from the smallest to the largest number. They cannot all be small: **the largest gap is at least the average**, `(max - min) / (n - 1)`. So make the buckets exactly this wide. Two numbers in the same bucket are less than this apart. So the largest gap never lies **inside** a bucket, but always between the largest of one bucket and the smallest of the next one that is not empty. Two numbers per bucket are enough, and nothing needs to be sorted inside:
+
+```algo
+title [3, 6, 9, 1]: from 1 to 9, three gaps, so buckets with the width 8 / 3 = 2.67
+grid _ _ _ _ / _ _ _ _
+cols 1_to_3.6 3.7_to_6.3 6.4_to_8.9 9
+names smallest largest
+step The 3 lies in the first bucket, the 6 in the second one, the 9 in the last one. | set 0:0=3 1:0=3 0:1=6 1:1=6 0:3=9 1:3=9 | mark blue 0:0,1:0,0:1,1:1,0:3,1:3
+step The 1 also belongs to the first one. It is its new smallest number. | set 0:0=1 | mark orange 0:0
+step Now walk over the buckets. From the largest of the first one, 3, to the smallest of the next one, 6: a gap of 3. | mark green 1:0,0:1
+step The third bucket is empty: skip it. From 6 to 9: also 3. | mark green 1:1,0:3; gray 0:2,1:2 | note 3
+```
+
+Which bucket gets x? It lies `(x - low) / width` widths behind the smallest number. The width is `(high - low) / (n - 1)`, and dividing by a fraction means multiplying with its reverse. So `(x - low) * (n - 1) // (high - low)`, without any rounding error:
+
+```python title="largest_gap.py"
+def largest_gap(nums):
+    low, high, n = min(nums), max(nums), len(nums)
+    if low == high:
+        return 0
+    lowest, highest = [None] * n, [None] * n
+    for x in nums:
+        b = (x - low) * (n - 1) // (high - low)          # bucket 0 to n - 1
+        lowest[b] = x if lowest[b] is None else min(lowest[b], x)
+        highest[b] = x if highest[b] is None else max(highest[b], x)
+    best, before = 0, low
+    for a, b in zip(lowest, highest):
+        if a is not None:
+            best = max(best, a - before)
+            before = b
+    return best
+
+print(largest_gap([3, 6, 9, 1]), largest_gap([10, 1000, 990, 12]))
+```
+
+```text
+3 978
+```
 
 ## Demo lab
 

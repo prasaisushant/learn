@@ -85,7 +85,7 @@ print(numbers[0], heapq.nlargest(2, numbers))
 A line in which the most urgent one goes first is called a **priority queue**. The heap is how you build it.
 
 :::tip[First visit?]
-Learn the rule, `heapq`, and "top k with a small heap". Those three are enough for most problems. Building a heap yourself, and the median, are for the second visit.
+Learn the rule, `heapq`, and "top k with a small heap". Those three are enough for most problems. Then read [merging many lists](#merge-many-sorted-lists), and go straight to the worked example. Building a heap yourself, the median, and the heap that corrects mistakes are for the second visit, and so are the Hard problems under this heading.
 :::
 
 ## Why this matters
@@ -349,44 +349,6 @@ The number `which` in the middle has a second job. If two values are equal, Pyth
 
 This is how a 500 GB file is sorted: sorted pieces on the disk, and one heap that merges them. `heapq.merge` does it lazily.
 
-**With one number more, it answers another question.** "What is the smallest range that contains at least one value from each of k sorted lists?" (LeetCode 632. Hard.) Keep one value of each list in the heap, as when merging, and also remember the **largest** of them. The range goes from the top of the heap to this largest one. How can it get smaller? Only by moving the **smallest** one up, to the next value of its list. Stop when this list is empty, because then the range can never contain a value from it again:
-
-```algo
-title One value from each list. Which range is the smallest?
-grid 4 10 15 / 1 9 12 / 6 18 _
-names list_1 list_2 list_3
-step The first ones: 4, 1, 6. The range is 1 to 6, width 5. | mark blue 0:0,1:0,2:0 | row best: 1 6
-step The smallest is 1. Move on to 9. Now 4, 9, 6: from 4 to 9, width 5. Not better. | mark blue 0:0,1:1,2:0 | row best: 1 6
-step The smallest is 4. Move on to 10. Now 10, 9, 6: from 6 to 10, width 4. Better! | mark green 0:1,1:1,2:0 | row best: 6 10
-step 6 becomes 18: from 9 to 18. Then 9 becomes 12, and 10 becomes 15. The range only gets better if the 18 goes away, but it is never the smallest. | mark blue 0:2,1:2,2:1 | row best: 6 10
-step The smallest is 12, and its list has no more values. Stop. | mark blue 0:2,2:1; red 1:2 | row best: 6 10 | note 6 to 10
-```
-
-```python title="smallest_range.py"
-import heapq
-
-def smallest_range(lists):
-    heap = [(row[0], which, 0) for which, row in enumerate(lists)]
-    heapq.heapify(heap)
-    largest = max(row[0] for row in lists)
-    best = [heap[0][0], largest]
-    while True:
-        low, which, i = heap[0]
-        if largest - low < best[1] - best[0]:
-            best = [low, largest]
-        if i + 1 == len(lists[which]):
-            return best
-        new = lists[which][i + 1]
-        largest = max(largest, new)
-        heapq.heapreplace(heap, (new, which, i + 1))       # take out the smallest, put in the next one
-
-print(smallest_range([[4, 10, 15], [1, 9, 12], [6, 18]]))
-```
-
-```text
-[6, 10]
-```
-
 **The k smallest values of a heap that already exists,** without destroying it: only the root can be the smallest. After that, only its two children come into question. So take a second small heap of candidates. It begins with the root. Whenever you take one out, put in its two children. O(k log k), however large the first heap is.
 
 ### A median that moves
@@ -431,111 +393,6 @@ class RunningMedian:
 The three lines in `add` avoid every special case: each new number goes through `low`, its largest one goes to `high`, and if `high` has become larger, one comes back. So `low` always has the same number, or one more.
 
 `(high[0] - low[0]) / 2` looks wrong, but `low` holds negative numbers: minus minus is plus.
-
-### The median of a window
-
-> A window of k values slides over a list. Return the median for each position. (On LeetCode: 480, Sliding Window Median. Hard.)
-
-New values are no problem for the two heaps. But an old one must **leave**, and it lies somewhere in the middle of a heap, where nobody can find it. The way out: let it lie, and throw it away only when it comes to the **top**. Up there, it can do harm. Further down, nobody asks for it. This is called **lazy deletion**.
-
-One thing changes with it: `len(heap)` now also counts the dead ones. So the two halves need counters of their own for the **living** values:
-
-```algo
-title nums = 5 2 8 1, k = 3. The 5 leaves
-array 5 2 8 1
-step The window 5 2 8. low holds 2 and 5, high holds 8. The top of low is the median: 5. | mark blue 0-2 | row low: 5 2 | row high: 8 | row living: 2 1
-step The 5 leaves. It lies on top of low, so it can be thrown away at once. low has only one living value now. | mark gray 0; blue 1,2 | row low: 2 | row high: 8 | row living: 1 1
-step 1 comes. It is not larger than the top of low, so it goes into low. | mark gray 0; blue 1-3 | row low: 2 1 | row high: 8 | row living: 2 1 | note median 2
-```
-
-```python title="window_medians.py"
-import heapq
-
-def window_medians(nums, k):
-    low, high = [], []                              # (-value, place) and (value, place)
-    where, living = {}, [0, 0]                      # place -> 0 (low) or 1 (high)
-    result = []
-
-    def clean(first):                               # dead ones may not lie on top
-        while low and low[0][1] < first:
-            heapq.heappop(low)
-        while high and high[0][1] < first:
-            heapq.heappop(high)
-
-    for i, x in enumerate(nums):
-        first = i - k + 1                           # where the window begins now
-        if first > 0:
-            living[where[first - 1]] -= 1           # this one leaves
-        clean(first)
-        side = 0 if low and x <= -low[0][0] else 1
-        if side == 0:
-            heapq.heappush(low, (-x, i))
-        else:
-            heapq.heappush(high, (x, i))
-        where[i] = side
-        living[side] += 1
-
-        want = (sum(living) + 1) // 2               # so many belong into low
-        while living[0] < want:                     # one over, from high to low
-            value, place = heapq.heappop(high)
-            heapq.heappush(low, (-value, place))
-            where[place] = 0
-            living[0] += 1; living[1] -= 1
-            clean(first)
-        while living[0] > want:
-            value, place = heapq.heappop(low)
-            heapq.heappush(high, (-value, place))
-            where[place] = 1
-            living[0] -= 1; living[1] += 1
-            clean(first)
-        if first >= 0:
-            result.append(-low[0][0] if k % 2 else (high[0][0] - low[0][0]) / 2)
-    return result
-
-print(window_medians([5, 2, 8, 1, 4], 3), window_medians([1, 4, 2, 3], 2))
-```
-
-```text
-[5, 2, 4] [2.5, 3.0, 2.5]
-```
-
-Three rules keep it right: **clean** the tops before you look at them, **count** only the living, and remember for each place **in which half** it lies, because one day it will leave there. O(n log n), since each entry goes in and out only a few times.
-
-### The shortest interval around a moment
-
-> Intervals, and many questions: "how long is the **shortest** interval that contains the time q?" (On LeetCode: 1851, Minimum Interval to Include Each Query. Hard.)
-
-In [lesson 19](/programming/dsa/19-sorting-to-solve/#how-many-rooms), you sorted the questions as well, and answered them in one walk over time. Here, counting is not enough: at each moment, you need the **shortest** of all intervals that are running. "Always the smallest, and new ones keep coming" is a heap. In it lie pairs `(length, end)`. Python compares pairs by the first value, so the shortest is on top.
-
-And intervals that have ended? Again lazy deletion: only the top is of interest. If it has ended, throw it away, for ever, because all later questions are even later. An ended one deeper in the heap does no harm until it comes to the top.
-
-```python title="shortest_around.py"
-import heapq
-
-def shortest_around(intervals, questions):
-    intervals = sorted(intervals)
-    answers = [-1] * len(questions)
-    running, i = [], 0                                         # (length, end)
-    for place in sorted(range(len(questions)), key=lambda p: questions[p]):
-        q = questions[place]
-        while i < len(intervals) and intervals[i][0] <= q:     # all that have begun
-            begin, end = intervals[i]
-            heapq.heappush(running, (end - begin + 1, end))
-            i += 1
-        while running and running[0][1] < q:                   # over for ever
-            heapq.heappop(running)
-        if running:
-            answers[place] = running[0][0]
-    return answers
-
-print(shortest_around([[1, 4], [2, 4], [3, 6], [4, 4]], [5, 2, 4, 9]))
-```
-
-```text
-[4, 3, 1, -1]
-```
-
-The loop goes through the **places** of the questions, sorted by their time: 1 (time 2), 2 (time 4), 0 (time 5), 3 (time 9). So each answer lands where its question stood. O((n + q) log n).
 
 ### A heap that corrects mistakes
 
@@ -664,6 +521,8 @@ print(smallest_sums([5, 1, 2], 6))
 [0, 1, 2, 3, 5, 6]
 ```
 
+**And LeetCode 2386?** There, the k-th **largest** sum is wanted, and numbers may be negative. The largest sum is easy: all positive numbers. Every other selection loses something: leaving out a positive number costs its value, and taking a negative one costs its absolute value. So the losses are the sums of a selection of the **absolute values**, and the k-th largest sum is "largest sum minus k-th smallest loss".
+
 **The idea behind it:** give every candidate exactly **one** parent that is not larger. Then a heap can walk through a set that is much too large to be built.
 
 ### Rain on a map
@@ -671,6 +530,19 @@ print(smallest_sums([5, 1, 2], 6))
 > A table of heights. It rains. How much water stays on the map? (On LeetCode: 407, Trapping Rain Water II. Hard.)
 
 In one dimension ([lesson 8](/programming/dsa/08-two-pointers/#problem-rain)), two fingers came from both ends, and the **lower** one was allowed to go on. Here, the "ends" are the whole border. All border cells go into a heap. The lowest one is the place where water would run out first, so it decides for its neighbours: a neighbour that is lower fills up to this height, and then becomes a wall itself, as high as the water.
+
+**Why exactly to this height?** Higher is impossible: the water would run out over this wall. And could it run out somewhere lower? Every other way out leads over another cell of the border, and they are all at least as high, because this one is the **lowest**. If the neighbour is higher than the wall, it stays dry, and is a wall with its own height. So `max(wall, own height)`.
+
+```algo
+title A map with one low place in the border
+grid 5 5 5 5 / 5 1 4 5 / 5 2 1 3 / 5 5 5 5
+row water: 0
+step The whole border goes into the heap. Its lowest cell is the 3 on the right. | mark blue 0:0-0:3,1:0,1:3,2:0,3:0-3:3; orange 2:3
+step Its neighbour is 1, lower. It fills up to 3: 2 units of water. From now on it is a wall with the height 3. | set 2:2=3 | mark blue 0:0-0:3,1:0,1:3,2:0,3:0-3:3; gray 2:3; green 2:2 | row water: 2
+step The lowest wall is now this new 3. Upwards lies a 4: higher, so it stays dry, and becomes a wall with the height 4. | mark blue 0:0-0:3,1:0,1:3,2:0,3:0-3:3; gray 2:3; orange 2:2; purple 1:2 | row water: 2
+step To its left lies the 2. It fills up to 3: 1 more. | set 2:1=3 | mark blue 0:0-0:3,1:0,1:3,2:0,3:0-3:3; gray 2:3,2:2; purple 1:2; green 2:1 | row water: 3
+step Again the lowest wall is a 3. Above it lies the 1: 2 more. The heap goes on, but nothing is left inside. | set 1:1=3 | mark blue 0:0-0:3,1:0,1:3,2:0,3:0-3:3; gray 2:3,2:2,2:1; purple 1:2; green 1:1 | row water: 5 | note 5
+```
 
 ```python title="rain_on_map.py"
 import heapq
@@ -703,9 +575,189 @@ Around the two ones, the lowest wall is the 2, so both fill up to 2: 1 + 1.
 
 ### Three short ones
 
-- **Make a list never fall, with as few steps of 1 as possible.** `[3, 1, 2]`: 2 steps give `[2, 2, 2]`. Put each x into a max-heap. If the largest number t so far is larger than x, the two must meet somewhere between x and t. That costs t - x, wherever they meet. So add t - x, take t out, and put x in **once more**: x leaves the most freedom for everything that follows.
-- **Two heaps become one.** As lists: put them together and `heapify`, O(n). If this happens often, always push the smaller one into the larger one. There are also heaps made of linked nodes that can be joined in O(log n) (*leftist* or *pairing heaps*).
+- **Make a list never fall, with as few steps of 1 as possible.** The program stands directly below.
+
+- **Two heaps become one.** As lists: put them together and `heapify`, O(n). Much less is not possible, because the result must lie in one list, so the values of one heap must move. If this happens often, always push the smaller one into the larger one. There are also heaps made of linked nodes that can be joined in O(log n). A *leftist heap*, for example, merges only along the right edges of the two trees, and keeps these edges short by exchanging children.
 - **How large can a heap with old entries grow?** With "mark it and push the new one", one entry comes in with every change, and the old ones stay until they reach the top. If more than half are old, build the heap anew from the living ones with `heapify`. That is O(n), but rare.
+
+### Make a list never fall
+
+> One step changes one number by 1. How few steps make a list that never falls? `[3, 1, 2]`: 2 steps give `[2, 2, 2]`. (Relative on LeetCode: 2263. Hard.)
+
+A new number x is a problem only if a larger one, t, came before it. Then the two must meet somewhere between x and t. That costs t - x **wherever** they meet: what the one saves, the other one pays. So pay now, and decide later. Note for both the **lowest** possible height, x. If a larger number follows, it does not disturb. If a smaller one, y, follows, both go down a little further, and the next round charges for exactly that.
+
+```python title="never_fall.py"
+import heapq
+
+def never_fall(nums):
+    heap, steps = [], 0                            # a max-heap, so with a minus
+    for x in nums:
+        heapq.heappush(heap, -x)
+        largest = -heap[0]
+        if largest > x:
+            steps += largest - x
+            heapq.heapreplace(heap, -x)            # the largest goes, x comes a second time
+    return steps
+
+print(never_fall([3, 1, 2]), never_fall([5, 4, 3]))
+```
+
+```text
+2 2
+```
+
+| Number | Heap before | Largest | Cost | Heap afterwards |
+| --- | --- | --- | --- | --- |
+| 3 | empty | 3 itself | 0 | 3 |
+| 1 | 3 | 3 | 2 | 1 1 |
+| 2 | 1 1 | 2 itself | 0 | 2 1 1 |
+
+### The smallest range
+
+[Merging many lists](#merge-many-sorted-lists) with a heap answers another question, if you remember one number more. "What is the smallest range that contains at least one value from each of k sorted lists?" (LeetCode 632. Hard.) Keep one value of each list in the heap, as when merging, and also remember the **largest** of them. The range goes from the top of the heap to this largest one. How can it get smaller? Only by moving the **smallest** one up, to the next value of its list. Stop when this list is empty, because then the range can never contain a value from it again:
+
+```algo
+title One value from each list. Which range is the smallest?
+grid 4 10 15 / 1 9 12 / 6 18 _
+names list_1 list_2 list_3
+step The first ones: 4, 1, 6. The range is 1 to 6, width 5. | mark blue 0:0,1:0,2:0 | row best: 1 6
+step The smallest is 1. Move on to 9. Now 4, 9, 6: from 4 to 9, width 5. Not better. | mark blue 0:0,1:1,2:0 | row best: 1 6
+step The smallest is 4. Move on to 10. Now 10, 9, 6: from 6 to 10, width 4. Better! | mark green 0:1,1:1,2:0 | row best: 6 10
+step The smallest is 6. Move on to 18. Now 10, 9, 18: from 9 to 18, width 9. | mark blue 0:1,1:1,2:1 | row best: 6 10
+step The smallest is 9. Move on to 12. Now 10, 12, 18: from 10 to 18, width 8. | mark blue 0:1,1:2,2:1 | row best: 6 10
+step The smallest is 10. Move on to 15. Now 15, 12, 18: from 12 to 18, width 6. | mark blue 0:2,1:2,2:1 | row best: 6 10
+step The smallest is 12, and its list has no more values. Stop. | mark blue 0:2,2:1; red 1:2 | row best: 6 10 | note 6 to 10
+```
+
+```python title="smallest_range.py"
+import heapq
+
+def smallest_range(lists):
+    heap = [(row[0], which, 0) for which, row in enumerate(lists)]
+    heapq.heapify(heap)
+    largest = max(row[0] for row in lists)
+    best = [heap[0][0], largest]
+    while True:
+        low, which, i = heap[0]
+        if largest - low < best[1] - best[0]:
+            best = [low, largest]
+        if i + 1 == len(lists[which]):
+            return best
+        new = lists[which][i + 1]
+        largest = max(largest, new)
+        heapq.heapreplace(heap, (new, which, i + 1))       # take out the smallest, put in the next one
+
+print(smallest_range([[4, 10, 15], [1, 9, 12], [6, 18]]))
+```
+
+```text
+[6, 10]
+```
+
+### The median of a window
+
+> A window of k values slides over a list. Return the median for each position. (On LeetCode: 480, Sliding Window Median. Hard.)
+
+New values are no problem for the two heaps. But an old one must **leave**, and it lies somewhere in the middle of a heap, where nobody can find it. The way out: let it lie, and throw it away only when it comes to the **top**. Up there, it can do harm. Further down, nobody asks for it. This is called **lazy deletion**.
+
+One thing changes with it: `len(heap)` now also counts the dead ones. So the two halves need counters of their own for the **living** values:
+
+```algo
+title nums = 5 2 8 1, k = 3. The 5 leaves
+array 5 2 8 1
+step The window 5 2 8. low holds 2 and 5, high holds 8. The top of low is the median: 5. | mark blue 0-2 | row low: 5 2 | row high: 8 | row living: 2 1
+step The 5 leaves. It lies on top of low, so it can be thrown away at once. low has only one living value now. | mark gray 0; blue 1,2 | row low: 2 | row high: 8 | row living: 1 1
+step 1 comes. It is not larger than the top of low, so it goes into low. | mark gray 0; blue 1-3 | row low: 2 1 | row high: 8 | row living: 2 1 | note median 2
+```
+
+```python title="window_medians.py"
+import heapq
+
+def window_medians(nums, k):
+    low, high = [], []                              # (-value, place) and (value, place)
+    where, living = {}, [0, 0]                      # place -> 0 (low) or 1 (high)
+    result = []
+
+    def clean(first):                               # dead ones may not lie on top
+        while low and low[0][1] < first:
+            heapq.heappop(low)
+        while high and high[0][1] < first:
+            heapq.heappop(high)
+
+    for i, x in enumerate(nums):
+        first = i - k + 1                           # where the window begins now
+        if first > 0:
+            living[where[first - 1]] -= 1           # this one leaves
+        clean(first)
+        side = 0 if low and x <= -low[0][0] else 1
+        if side == 0:
+            heapq.heappush(low, (-x, i))
+        else:
+            heapq.heappush(high, (x, i))
+        where[i] = side
+        living[side] += 1
+
+        want = (sum(living) + 1) // 2               # so many belong into low
+        while living[0] < want:                     # one over, from high to low
+            value, place = heapq.heappop(high)
+            heapq.heappush(low, (-value, place))
+            where[place] = 0
+            living[0] += 1; living[1] -= 1
+            clean(first)
+        while living[0] > want:
+            value, place = heapq.heappop(low)
+            heapq.heappush(high, (-value, place))
+            where[place] = 1
+            living[0] -= 1; living[1] += 1
+            clean(first)
+        if first >= 0:
+            result.append(-low[0][0] if k % 2 else (high[0][0] - low[0][0]) / 2)
+    return result
+
+print(window_medians([5, 2, 8, 1, 4], 3), window_medians([1, 4, 2, 3], 2))
+```
+
+```text
+[5, 2, 4] [2.5, 3.0, 2.5]
+```
+
+Three rules keep it right: **clean** the tops before you look at them, **count** only the living, and remember for each place **in which half** it lies, because one day it will leave there. O(n log n), since each entry goes in and out only a few times.
+
+### The shortest interval around a moment
+
+> Intervals, and many questions: "how long is the **shortest** interval that contains the time q?" (On LeetCode: 1851, Minimum Interval to Include Each Query. Hard.)
+
+In [lesson 19](/programming/dsa/19-sorting-to-solve/#how-many-rooms), you sorted the questions as well, and answered them in one walk over time. Here, counting is not enough: at each moment, you need the **shortest** of all intervals that are running. "Always the smallest, and new ones keep coming" is a heap. In it lie pairs `(length, end)`. Python compares pairs by the first value, so the shortest is on top.
+
+And intervals that have ended? Again lazy deletion: only the top is of interest. If it has ended, throw it away, for ever, because all later questions are even later. An ended one deeper in the heap does no harm until it comes to the top.
+
+```python title="shortest_around.py"
+import heapq
+
+def shortest_around(intervals, questions):
+    intervals = sorted(intervals)
+    answers = [-1] * len(questions)
+    running, i = [], 0                                         # (length, end)
+    for place in sorted(range(len(questions)), key=lambda p: questions[p]):
+        q = questions[place]
+        while i < len(intervals) and intervals[i][0] <= q:     # all that have begun
+            begin, end = intervals[i]
+            heapq.heappush(running, (end - begin + 1, end))
+            i += 1
+        while running and running[0][1] < q:                   # over for ever
+            heapq.heappop(running)
+        if running:
+            answers[place] = running[0][0]
+    return answers
+
+print(shortest_around([[1, 4], [2, 4], [3, 6], [4, 4]], [5, 2, 4, 9]))
+```
+
+```text
+[4, 3, 1, -1]
+```
+
+The loop goes through the **places** of the questions, sorted by their time: 1 (time 2), 2 (time 4), 0 (time 5), 3 (time 9). So each answer lands where its question stood. O((n + q) log n).
 
 ## Demo lab
 

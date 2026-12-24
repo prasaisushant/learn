@@ -310,7 +310,9 @@ print(window_max([4, 2, 1, 5, 3, 2, 1], 3))
 
 Positions, not values, are in the line, otherwise you would not know when the front is too old. Each position comes in once and goes out once: O(n), no matter how large k is.
 
-**The smallest selection in order.** "Choose k values without changing their order, so that the resulting list comes first in a dictionary." The first value counts most, so make it as small as possible. But enough values must be left behind it: the first one may stand at most at place n - k, the second at most at n - k + 1, and so on. Among the allowed ones, take the smallest, and of equal ones the leftmost. That is a window whose right end moves by one each time, and whose left end jumps behind the last choice: the window minimum from above, with a deque, O(n).
+**The smallest selection in order.** "Choose k values without changing their order, so that the resulting list comes first in a dictionary." The first value counts most, so make it as small as possible. But enough values must be left behind it: the first one may stand at most at place n - k, the second at most at n - k + 1, and so on. Among the allowed ones, take the smallest, and of equal ones the leftmost. That is a window whose right end moves by one each time, and whose left end jumps behind the last choice: the window minimum from above, with a deque, O(n). (On LeetCode: 1673, Find the Most Competitive Subsequence. Medium.)
+
+An example: `[3, 5, 2, 6]`, k = 2. The first one may stand at the places 0 to 2: the smallest there is the 2. The second one may stand behind it up to place 3: only the 6 is left. Result: `[2, 6]`. Did you notice? "Choose k of n" is the same as "remove n - k", and this was [Remove digits](/programming/dsa/14-monotonic-stack/) with the monotonic stack. The program there is shorter.
 
 ## Worked example
 

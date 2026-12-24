@@ -309,7 +309,7 @@ for s in range(1 << len(names)):
 
 This replaces the recursion from lesson 32, if you only need the simple case.
 
-**All parts of a set** are needed when a set is to be divided (lesson 37). The next smaller part of s is `(part - 1) & s`:
+**All parts of a set** are needed when a set is to be divided (lesson 37b). The next smaller part of s is `(part - 1) & s`:
 
 ```python
 s = 0b1011
@@ -325,44 +325,7 @@ while part:
 
 Subtracting 1 turns the lowest 1 off and all places below it on. `& s` throws out what does not belong to s. Doing this for **all** sets of n things costs 3ⁿ steps in total, because each thing is either not in s, or in s only, or also in the part.
 
-**A sum over all parts, for all sets.** (For the second visit.) "For each x from the list: how many **others** have no common 1 with it?" With 100,000 numbers below 2²⁰, all pairs are too many. Having no common 1 with x means: being a part of the places in which x has **zeros**. So calculate for each mask how many numbers are a part of it.
-
-At the beginning, `parts[mask]` only counts the numbers that are exactly `mask`. Then allow **one bit after the other** to be missing. A mask with bit k on also takes in what the mask **without** bit k has collected:
-
-```algo
-title [1, 2, 3, 4, 4, 0] with 3 bits: how many numbers are a part of the mask?
-grid 1 1 1 1 2 0 0 0 / _ _ _ _ _ _ _ _ / _ _ _ _ _ _ _ _ / _ _ _ _ _ _ _ _
-cols 000 001 010 011 100 101 110 111
-names exact bit_0 bit_1 bit_2
-step How often does exactly this number occur? The 4 (100) twice. | mark blue 0:0-0:7
-step Bit 0 may be missing. 001 takes in 000, 011 takes in 010, 101 takes in 100. | set 1:0=1 1:1=2 1:2=1 1:3=2 1:4=2 1:5=2 1:6=0 1:7=0 | mark blue 0:0,0:2,0:4,0:6; green 1:1,1:3,1:5,1:7
-step Bit 1 may be missing too. 010 takes in 000, 011 takes in 001, and so on. | set 2:0=1 2:1=2 2:2=2 2:3=4 2:4=2 2:5=2 2:6=2 2:7=2 | mark blue 1:0,1:1,1:4,1:5; green 2:2,2:3,2:6,2:7
-step And bit 2. The right half takes in the left half. | set 3:0=1 3:1=2 3:2=2 3:3=4 3:4=3 3:5=4 3:6=4 3:7=6 | mark blue 2:0-2:3; green 3:4-3:7
-step How many numbers have no common 1 with 1 (001)? Look at the opposite mask, 110: the 0, the 2 and both 4s. | mark orange 3:6 | note 4
-```
-
-**What is true after round k:** `parts[mask]` counts the numbers in which only the bits 0 to k may be missing, and all higher bits are the same as in the mask. Nobody is counted twice, since each number arrives at a mask in exactly one way: its missing bits are switched off in the order of the rounds.
-
-```python title="no_common_bit.py"
-def no_common_bit(nums, bits):
-    parts = [0] * (1 << bits)                 # first: how often does exactly this number occur?
-    for x in nums:
-        parts[x] += 1
-    for k in range(bits):
-        for mask in range(1 << bits):
-            if mask >> k & 1:
-                parts[mask] += parts[mask ^ (1 << k)]      # those in which bit k is off
-    full = (1 << bits) - 1
-    return [parts[full ^ x] - (x == 0) for x in nums]      # a 0 also finds itself, but is no OTHER
-
-print(no_common_bit([1, 2, 3, 4, 4, 0], 3))
-```
-
-```text
-[4, 4, 3, 4, 4, 5]
-```
-
-(`x == 0` is True or False, and Python counts True as 1.) That takes `bits` · 2^bits steps: 20 million for 20 bits. **The signal:** all pairs, a condition with `&` or `|`, and values that are not larger than about a million.
+(With such parts, one can even count for **all** numbers of a list at once who has no common 1 with whom: [How many have no common 1?](#how-many-have-no-common-1))
 
 ### All sums at once
 
@@ -498,51 +461,6 @@ print(largest_xor([3, 10, 5, 25, 2, 8]))
 
 6. **Cost:** 31 rounds with n steps each: O(n). `^` binds more tightly than `in`, so `p ^ wish in beginnings` means `(p ^ wish) in beginnings`.
 
-### Counting pairs below a limit
-
-> How many pairs have `a ^ b` **smaller than** `limit`? And how many between low and high? (On LeetCode: 1803, Count Pairs With XOR in a Range. Hard.)
-
-"Smaller than" is decided at **one** place: at the first bit where two numbers differ. Above it, they are the same. At this bit, the limit has a 1, and `a ^ b` has a 0. Below it, everything is allowed. So go through all places where the limit has a **1**, and count the pairs that fall below the limit exactly there:
-
-```algo
-title limit = 6 = 110. When is a ^ b smaller?
-grid 1 1 0 / 0 _ _ / 1 0 _
-cols 4 2 1
-names limit first second
-step First 1 of the limit: a ^ b has a 0 here. Whatever comes behind it, it is smaller. These are the values 0 to 3. | mark orange 0:0; green 1:0; gray 1:1,1:2
-step Second 1: before it, a ^ b is the same as the limit. Here it has a 0. These are 4 and 5. | mark blue 0:0,2:0; orange 0:1; green 2:1; gray 2:2
-step The last bit of the limit is 0. Nothing can be smaller than 0 here. | mark gray 0:2 | note 0 to 3 and 4 to 5: all below 6, none counted twice
-```
-
-So for each x, the partner's **beginning** is known completely: `(x >> k) ^ (limit >> k) ^ 1`. The `^ 1` turns the 1 of the limit into a 0. And counting how often a beginning has already occurred is the dictionary from lesson 6:
-
-```python title="pairs_below.py"
-from collections import Counter
-
-def pairs_below(nums, limit):
-    pairs = 0
-    for k in range(limit.bit_length()):
-        if limit >> k & 1:
-            seen = Counter()
-            for x in nums:
-                pairs += seen[(x >> k) ^ (limit >> k) ^ 1]
-                seen[x >> k] += 1
-    return pairs
-
-def pairs_between(nums, low, high):
-    return pairs_below(nums, high + 1) - pairs_below(nums, low)
-
-print(pairs_below([1, 4, 2, 7], 6), pairs_between([1, 4, 2, 7], 2, 6))
-```
-
-```text
-4 6
-```
-
-O(n · bits). A trie with a counter in each node does the same. If the numbers arrive one by one, or if some leave again, keep one `Counter` for each k (or the trie), and add or subtract 1.
-
-**For pieces of a list,** nothing new is needed: the XOR of a piece is the XOR of **two prefix values** (`before[j] ^ before[i]`, since the common part cancels out). So "how many pieces have a XOR below the limit?" is `pairs_below` with the list of prefix values, and "the piece with the largest XOR" is `largest_xor` with it.
-
 ## For the second visit
 
 ### The largest XOR of any selection
@@ -610,7 +528,7 @@ The cost is n · bits. **The signal:** "XOR" and "any selection", with far more 
 
 > Several piles of coins. The two players take turns. Each takes as many coins as they like from **one** pile, at least one. Whoever takes the last coin wins. Who wins with 3, 4 and 5? (This is *Nim*.)
 
-In [lesson 37](/programming/dsa/37-dp-advanced/#a-piece-from-i-to-j), a table told whether a pile wins. With three piles of a million, no table is possible. But there is a wonderful rule: **XOR all piles. If the result is 0, whoever is next loses. Otherwise, they win.**
+In [lesson 37](/programming/dsa/37-dp-advanced/#games), a table told whether a pile wins. With three piles of a million, no table is possible. But there is a wonderful rule: **XOR all piles. If the result is 0, whoever is next loses. Otherwise, they win.**
 
 ```algo
 title 3, 4 and 5 coins in binary
@@ -646,6 +564,92 @@ With two equal piles, you can feel why: whatever the other one does to one pile,
 ### A row in which only one bit changes
 
 All numbers with n bits, ordered so that neighbours differ in exactly one bit: the **Gray code** (LeetCode 89). For 2 bits: 00, 01, 11, 10. In [lesson 4](/programming/dsa/04-recursion/), it is built with recursion. There is also a formula: place i holds `i ^ (i >> 1)`. Turning knobs use this code, so that a sensor that reads exactly between two positions is wrong by one step at most.
+
+### How many have no common 1?
+
+**A sum over all parts, for all sets.** (For the second visit.) "For each x from the list: how many **others** have no common 1 with it?" With 100,000 numbers below 2²⁰, all pairs are too many. Having no common 1 with x means: being a part of the places in which x has **zeros**. So calculate for each mask how many numbers are a part of it.
+
+At the beginning, `parts[mask]` only counts the numbers that are exactly `mask`. Then allow **one bit after the other** to be missing. A mask with bit k on also takes in what the mask **without** bit k has collected:
+
+```algo
+title [1, 2, 3, 4, 4, 0] with 3 bits: how many numbers are a part of the mask?
+grid 1 1 1 1 2 0 0 0 / _ _ _ _ _ _ _ _ / _ _ _ _ _ _ _ _ / _ _ _ _ _ _ _ _
+cols 000 001 010 011 100 101 110 111
+names exact bit_0 bit_1 bit_2
+step How often does exactly this number occur? The 4 (100) twice. | mark blue 0:0-0:7
+step Bit 0 may be missing. 001 takes in 000, 011 takes in 010, 101 takes in 100. | set 1:0=1 1:1=2 1:2=1 1:3=2 1:4=2 1:5=2 1:6=0 1:7=0 | mark blue 0:0,0:2,0:4,0:6; green 1:1,1:3,1:5,1:7
+step Bit 1 may be missing too. 010 takes in 000, 011 takes in 001, and so on. | set 2:0=1 2:1=2 2:2=2 2:3=4 2:4=2 2:5=2 2:6=2 2:7=2 | mark blue 1:0,1:1,1:4,1:5; green 2:2,2:3,2:6,2:7
+step And bit 2. The right half takes in the left half. | set 3:0=1 3:1=2 3:2=2 3:3=4 3:4=3 3:5=4 3:6=4 3:7=6 | mark blue 2:0-2:3; green 3:4-3:7
+step How many numbers have no common 1 with 1 (001)? Look at the opposite mask, 110: the 0, the 2 and both 4s. | mark orange 3:6 | note 4
+```
+
+**What is true after round k:** `parts[mask]` counts the numbers in which only the bits 0 to k may be missing, and all higher bits are the same as in the mask. Nobody is counted twice, since each number arrives at a mask in exactly one way: its missing bits are switched off in the order of the rounds.
+
+```python title="no_common_bit.py"
+def no_common_bit(nums, bits):
+    parts = [0] * (1 << bits)                 # first: how often does exactly this number occur?
+    for x in nums:
+        parts[x] += 1
+    for k in range(bits):
+        for mask in range(1 << bits):
+            if mask >> k & 1:
+                parts[mask] += parts[mask ^ (1 << k)]      # those in which bit k is off
+    full = (1 << bits) - 1
+    return [parts[full ^ x] - (x == 0) for x in nums]      # a 0 also finds itself, but is no OTHER
+
+print(no_common_bit([1, 2, 3, 4, 4, 0], 3))
+```
+
+```text
+[4, 4, 3, 4, 4, 5]
+```
+
+(`x == 0` is True or False, and Python counts True as 1.) That takes `bits` · 2^bits steps: 20 million for 20 bits. **The signal:** all pairs, a condition with `&` or `|`, and values that are not larger than about a million.
+
+### Counting pairs below a limit
+
+> How many pairs have `a ^ b` **smaller than** `limit`? And how many between low and high? (On LeetCode: 1803, Count Pairs With XOR in a Range. Hard.)
+
+"Smaller than" is decided at **one** place: at the first bit where two numbers differ. Above it, they are the same. At this bit, the limit has a 1, and `a ^ b` has a 0. Below it, everything is allowed. So go through all places where the limit has a **1**, and count the pairs that fall below the limit exactly there:
+
+```algo
+title limit = 6 = 110. When is a ^ b smaller?
+grid 1 1 0 / 0 _ _ / 1 0 _
+cols 4 2 1
+names limit first second
+step First 1 of the limit: a ^ b has a 0 here. Whatever comes behind it, it is smaller. These are the values 0 to 3. | mark orange 0:0; green 1:0; gray 1:1,1:2
+step Second 1: before it, a ^ b is the same as the limit. Here it has a 0. These are 4 and 5. | mark blue 0:0,2:0; orange 0:1; green 2:1; gray 2:2
+step The last bit of the limit is 0. Nothing can be smaller than 0 here. | mark gray 0:2 | note 0 to 3 and 4 to 5: all below 6, none counted twice
+```
+
+So for each x, the partner's **beginning** is known completely: `(x >> k) ^ (limit >> k) ^ 1`. The `^ 1` turns the 1 of the limit into a 0. And counting how often a beginning has already occurred is the dictionary from lesson 6:
+
+```python title="pairs_below.py"
+from collections import Counter
+
+def pairs_below(nums, limit):
+    pairs = 0
+    for k in range(limit.bit_length()):
+        if limit >> k & 1:
+            seen = Counter()
+            for x in nums:
+                pairs += seen[(x >> k) ^ (limit >> k) ^ 1]
+                seen[x >> k] += 1
+    return pairs
+
+def pairs_between(nums, low, high):
+    return pairs_below(nums, high + 1) - pairs_below(nums, low)
+
+print(pairs_below([1, 4, 2, 7], 6), pairs_between([1, 4, 2, 7], 2, 6))
+```
+
+```text
+4 6
+```
+
+O(n · bits). A trie with a counter in each node does the same. If the numbers arrive one by one, or if some leave again, keep one `Counter` for each k (or the trie), and add or subtract 1.
+
+**For pieces of a list,** nothing new is needed: the XOR of a piece is the XOR of **two prefix values** (`before[j] ^ before[i]`, since the common part cancels out). So "how many pieces have a XOR below the limit?" is `pairs_below` with the list of prefix values, and "the piece with the largest XOR" is `largest_xor` with it.
 
 ## Demo lab
 

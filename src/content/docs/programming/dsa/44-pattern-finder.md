@@ -87,9 +87,9 @@ The author of a problem has chosen the limits so that the wanted way just fits. 
 | "is it a subsequence", letters in this order, gaps allowed | one finger in each text | [08](/programming/dsa/08-two-pointers/#one-finger-in-each-text) |
 | the median, or "at least half of them", over all pieces | search the answer, turn each value into +1 or -1 | [10](/programming/dsa/10-prefix-sums/) |
 | rectangles in a table | fix two rows, press them into one list | [10](/programming/dsa/10-prefix-sums/) |
-| numbers with 18 digits, a condition on the digits | digit DP | [37](/programming/dsa/37-dp-advanced/#digit-by-digit) |
+| numbers with 18 digits, a condition on the digits | digit DP | [37b](/programming/dsa/37b-dp-harder-states/#digit-by-digit) |
 | the answer for **every** node of a tree | walk twice: up, then down | [21](/programming/dsa/21-tree-problems/#an-answer-for-every-node) |
-| up to 15 things, into as few groups as possible | DP over sets, a whole group per step | [37](/programming/dsa/37-dp-advanced/#whole-groups-at-once) |
+| up to 15 things, into as few groups as possible | DP over sets, a whole group per step | [37b](/programming/dsa/37b-dp-harder-states/#whole-groups-at-once) |
 | divide a list into pieces, each with a cost | `best[j] + cost(j, i)`, then separate j from i | [34](/programming/dsa/34-dynamic-programming/#cut-into-groups) |
 | "divisible by one of", few conditions, huge n | inclusion and exclusion, with the lcm | [39](/programming/dsa/39-mathematics/#not-twice-inclusion-and-exclusion) |
 | huge board, few holes | all ways, minus the bad ones by their first hole | [39](/programming/dsa/39-mathematics/#a-huge-board-with-few-holes) |
@@ -309,61 +309,6 @@ print(first_day([1, 10, 3, 10, 2], 3, 1), first_day([7, 7, 7, 7, 12, 7, 7], 2, 3
 4. **Solve it slowly**, and look at what is calculated twice.
 5. **Turn it round:** from the end, from the right, "which ones may I throw away" instead of "which ones may I keep".
 
-### More situations, for the second visit
-
-Each of these ideas makes a problem easy that otherwise looks hopeless. Read only the left column, and ask yourself which question you would ask first.
-
-**Lists, texts, and counting**
-
-| The situation | The idea | Where |
-| --- | --- | --- |
-| "k elements side by side with as few moves as possible", the smallest sum of distances | meet at the median; subtract the position from each place | [19](/programming/dsa/19-sorting-to-solve/#where-do-we-meet) |
-| condition with two positions, such as `a[i] + a[j] == i + j` | bring all about i to one side, then look for the partner | [06](/programming/dsa/06-hash-tables/) |
-| "each letter at least k times", the window does not know when to shrink | also fix how many different letters are allowed | [09](/programming/dsa/09-sliding-window/#when-it-does-not-work) |
-| "how many places in this range have the property?", many questions | write 1 or 0 for each place, then prefix sums | [10](/programming/dsa/10-prefix-sums/#count-places-with-a-property) |
-| rows and columns can be switched | the decision for the first row fixes everything else | [11](/programming/dsa/11-matrices/#the-first-row-decides-everything) |
-| brackets with a joker | do not try all cases, carry the smallest and largest possible number | [13](/programming/dsa/13-stacks/#brackets-with-a-joker) |
-| a structure that doubles in each step, one single place is wanted | follow only this one place back through the steps | [04](/programming/dsa/04-recursion/#where-does-one-element-end-up) |
-| a circle has to be cut, or covered | allow every beginning, and double the jumps: 1, 2, 4, ... | [17](/programming/dsa/17-search-the-answer/#cutting-a-circle) |
-| only the move at the edge can still repair the edge | nothing to choose: each step is forced | [33](/programming/dsa/33-greedy/#the-first-unfinished-place-decides) |
-| "the next free one from here on", nothing becomes free again | union-find that points to the right | [30](/programming/dsa/30-union-find/#the-next-free-place) |
-
-**Trees and graphs**
-
-| The situation | The idea | Where |
-| --- | --- | --- |
-| "is a above b?", or changes to whole subtrees | number the nodes in the order of the walk, then a subtree is a range | [21](/programming/dsa/21-tree-problems/#a-subtree-becomes-a-range) |
-| the sum over all pairs of the largest link on their way | sort the links; each join connects size · size new pairs | [30](/programming/dsa/30-union-find/#the-cheapest-network) |
-| exactly t steps, t is huge | going there and back costs 2, so only even or odd matters | [27](/programming/dsa/27-grid-graphs/) |
-| something spreads, and somebody flees | two waves, first the one that does not care | [27](/programming/dsa/27-grid-graphs/#fire-many-starts-at-once) |
-| a game with circles, a draw is possible | from the end backwards, with counters | [28](/programming/dsa/28-topological-sort/#games-that-can-go-round-in-circles) |
-| "which tasks have the same place in every order?" | sets of predecessors as large numbers | [28](/programming/dsa/28-topological-sort/#is-the-place-of-a-task-fixed) |
-| many conditions `x - y <= c` | each condition is a road, a negative circle is a contradiction | [29](/programming/dsa/29-shortest-paths/#negative-costs-bellman-ford) |
-| two sides with lists of favourites | ask, hold, and let go when a better one comes | [31](/programming/dsa/31-advanced-graphs/#nobody-wants-to-exchange) |
-
-**Decisions**
-
-| The situation | The idea | Where |
-| --- | --- | --- |
-| two players, both play perfectly | I win if one move leads to a place where the other one loses | [37](/programming/dsa/37-dp-advanced/#a-piece-from-i-to-j) |
-| the same with several piles | XOR of all piles | [38](/programming/dsa/38-bits/#the-game-with-several-piles) |
-| choose exactly k connected nodes in a tree | each node reports a row: the best for 1, 2, 3, ... nodes | [37](/programming/dsa/37-dp-advanced/#a-tree) |
-| cover a narrow board without gaps | cell by cell, the state is the edge as bits | [37](/programming/dsa/37-dp-advanced/#covering-a-board) |
-| each cell may come from **every** cell of the row above | one walk from the left, one from the right | [35](/programming/dsa/35-dp-grids-and-texts/#when-every-cell-of-the-row-above-is-allowed) |
-| the k-th arrangement of very many | count whole blocks, and skip them | [32](/programming/dsa/32-backtracking/) |
-| only the best is wanted, and trying is too slow | an optimistic estimate of the rest; if it does not win, go back | [32](/programming/dsa/32-backtracking/#cut-early) |
-
-**Numbers and ranges**
-
-| The situation | The idea | Where |
-| --- | --- | --- |
-| "choose k numbers with the greatest common divisor" | go through the divisors, not the numbers | [39](/programming/dsa/39-mathematics/#all-multiples-of-all-numbers) |
-| the largest XOR of any selection | keep at most one number per highest bit | [38](/programming/dsa/38-bits/#the-largest-xor-of-any-selection) |
-| "the first place with at least x", and changes | walk down the tree, first ask the left child | [41](/programming/dsa/41-range-trees/#down-the-tree-the-first-place-that-is-large-enough) |
-| a chain of steps such as "+3", "at most 10", one of which changes | each block reports its rule instead of a number | [41](/programming/dsa/41-range-trees/#a-block-may-also-report-a-rule) |
-| the k smallest sums, far too many candidates | give each candidate exactly one parent, then use a heap | [23](/programming/dsa/23-heaps/#the-k-smallest-sums) |
-| "who is near me?" on a map | a grid with cells as wide as the radius, 9 lookups | [43](/programming/dsa/43-structures-in-systems/#who-is-near-me) |
-
 ## Worked example
 
 **Problem: Cars in one lane.** Cars drive to a goal, each with a place and a speed. Nobody can overtake. Whoever catches up drives on behind the slower one, in a group. In how many groups do they arrive? (On LeetCode: 853, Car Fleet. Medium.)
@@ -405,6 +350,63 @@ print(car_groups(12, [10, 8, 0, 5, 3], [2, 4, 1, 1, 3]))
 ```
 
 6. **What was it?** Sorting, and one number that is remembered. On the internet, this problem is listed under "stack". You can do it with one, but you never need more than the top. The label is not important. The question in point 5 is.
+
+## For the second visit
+
+### More situations, for the second visit
+
+Each of these ideas makes a problem easy that otherwise looks hopeless. Read only the left column, and ask yourself which question you would ask first.
+
+**Lists, texts, and counting**
+
+| The situation | The idea | Where |
+| --- | --- | --- |
+| "k elements side by side with as few moves as possible", the smallest sum of distances | meet at the median; subtract the position from each place | [19](/programming/dsa/19-sorting-to-solve/#where-do-we-meet) |
+| condition with two positions, such as `a[i] + a[j] == i + j` | bring all about i to one side, then look for the partner | [06](/programming/dsa/06-hash-tables/) |
+| "each letter at least k times", the window does not know when to shrink | also fix how many different letters are allowed | [09](/programming/dsa/09-sliding-window/#when-it-does-not-work) |
+| "how many places in this range have the property?", many questions | write 1 or 0 for each place, then prefix sums | [10](/programming/dsa/10-prefix-sums/#count-places-with-a-property) |
+| rows and columns can be switched | the decision for the first row fixes everything else | [11](/programming/dsa/11-matrices/#the-first-row-decides-everything) |
+| brackets with a joker | do not try all cases, carry the smallest and largest possible number | [13](/programming/dsa/13-stacks/#brackets-with-a-joker) |
+| a structure that doubles in each step, one single place is wanted | follow only this one place back through the steps | [04](/programming/dsa/04-recursion/#where-does-one-element-end-up) |
+| a circle has to be cut, or covered | allow every beginning, and double the jumps: 1, 2, 4, ... | [17](/programming/dsa/17-search-the-answer/#cutting-a-circle) |
+| only the move at the edge can still repair the edge | nothing to choose: each step is forced | [33](/programming/dsa/33-greedy/#the-first-unfinished-place-decides) |
+| "the next free one from here on", nothing becomes free again | union-find that points to the right | [30](/programming/dsa/30-union-find/#the-next-free-place) |
+
+**Trees and graphs**
+
+| The situation | The idea | Where |
+| --- | --- | --- |
+| "is a above b?", or changes to whole subtrees | number the nodes in the order of the walk, then a subtree is a range | [21](/programming/dsa/21-tree-problems/#a-subtree-becomes-a-range) |
+| the sum over all pairs of the largest link on their way | sort the links; each join connects size · size new pairs | [30](/programming/dsa/30-union-find/#the-cheapest-network) |
+| exactly t steps, t is huge | going there and back costs 2, so only even or odd matters | [27](/programming/dsa/27-grid-graphs/) |
+| something spreads, and somebody flees | two waves, first the one that does not care | [27](/programming/dsa/27-grid-graphs/#fire-many-starts-at-once) |
+| a game with circles, a draw is possible | from the end backwards, with counters | [28](/programming/dsa/28-topological-sort/#games-that-can-go-round-in-circles) |
+| "which tasks have the same place in every order?" | sets of predecessors as large numbers | [28](/programming/dsa/28-topological-sort/#is-the-place-of-a-task-fixed) |
+| many conditions `x - y <= c` | each condition is a road, a negative circle is a contradiction | [29](/programming/dsa/29-shortest-paths/#negative-costs-bellman-ford) |
+| two sides with lists of favourites | ask, hold, and let go when a better one comes | [31](/programming/dsa/31-advanced-graphs/#nobody-wants-to-exchange) |
+
+**Decisions**
+
+| The situation | The idea | Where |
+| --- | --- | --- |
+| two players, both play perfectly | I win if one move leads to a place where the other one loses | [37](/programming/dsa/37-dp-advanced/#games) |
+| the same with several piles | XOR of all piles | [38](/programming/dsa/38-bits/#the-game-with-several-piles) |
+| choose exactly k connected nodes in a tree | each node reports a row: the best for 1, 2, 3, ... nodes | [37b](/programming/dsa/37b-dp-harder-states/#when-a-node-must-report-a-whole-row) |
+| cover a narrow board without gaps | cell by cell, the state is the edge as bits | [37b](/programming/dsa/37b-dp-harder-states/#covering-a-board) |
+| each cell may come from **every** cell of the row above | one walk from the left, one from the right | [35](/programming/dsa/35-dp-grids-and-texts/#when-every-cell-of-the-row-above-is-allowed) |
+| the k-th arrangement of very many | count whole blocks, and skip them | [32](/programming/dsa/32-backtracking/) |
+| only the best is wanted, and trying is too slow | an optimistic estimate of the rest; if it does not win, go back | [32](/programming/dsa/32-backtracking/#cut-early) |
+
+**Numbers and ranges**
+
+| The situation | The idea | Where |
+| --- | --- | --- |
+| "choose k numbers with the greatest common divisor" | go through the divisors, not the numbers | [39](/programming/dsa/39-mathematics/#all-multiples-of-all-numbers) |
+| the largest XOR of any selection | keep at most one number per highest bit | [38](/programming/dsa/38-bits/#the-largest-xor-of-any-selection) |
+| "the first place with at least x", and changes | walk down the tree, first ask the left child | [41b](/programming/dsa/41b-segment-trees-advanced/#down-the-tree-the-first-place-that-is-large-enough) |
+| a chain of steps such as "+3", "at most 10", one of which changes | each block reports its rule instead of a number | [41b](/programming/dsa/41b-segment-trees-advanced/#a-block-may-also-report-a-rule) |
+| the k smallest sums, far too many candidates | give each candidate exactly one parent, then use a heap | [23](/programming/dsa/23-heaps/#the-k-smallest-sums) |
+| "who is near me?" on a map | a grid with cells as wide as the radius, 9 lookups | [43](/programming/dsa/43-structures-in-systems/#who-is-near-me) |
 
 ## Demo lab
 

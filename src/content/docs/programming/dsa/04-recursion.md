@@ -121,7 +121,7 @@ Two questions are enough to check it: Is the base case right? Is the step right,
 (You would not write a sum like this at work. A loop is quicker and easier. It is a small example to practise on.)
 
 :::tip[First visit?]
-You need the two parts, the two directions, and the leap of faith. [One call becomes two](#one-call-becomes-two) is important for later. The formula in "Halve and combine" can wait until the lesson on sorting.
+You need the two parts, the two directions, and the leap of faith. All that stands under "For the second visit" can wait. [One call becomes two](#one-call-becomes-two) is important for later. The formula in "Halve and combine" can wait until the lesson on sorting.
 :::
 
 ## Why this matters
@@ -345,58 +345,6 @@ This idea, **cut the problem into parts, solve each of them, and combine the res
 This is the **master theorem**, told without formulas.
 
 A famous case is the multiplication of two very long numbers. By hand, each digit meets each other one: n². If you split both numbers into halves, you need four products of half the size, and that is n² again. In 1960, Karatsuba found that **three** products are enough: `a·c`, `b·d` and `(a+b)·(c+d)`, because the last one minus the other two gives exactly the missing middle part. One call less on each level, and n² becomes n^1.58. Python does this with very long numbers.
-
-### Where does one element end up?
-
-> Words are built from smaller words. Word 1 is "a", word 2 is "b". Each further word is **the word before the last one, followed by the last one written backwards**. Which letter stands at place k of word 60? (Relatives on LeetCode: 779, 1545, 880.)
-
-| Word | Built from | Result | Length |
-| --- | --- | --- | --- |
-| 1 | | a | 1 |
-| 2 | | b | 1 |
-| 3 | "a" + "b" backwards | ab | 2 |
-| 4 | "b" + "ab" backwards | bba | 3 |
-| 5 | "ab" + "bba" backwards | ababb | 5 |
-
-Word 60 has more than a thousand billion letters. Nobody can build it. But we do not want the word. We want **one** letter, so we follow only this one. For this, the **lengths** are enough, and they are quickly calculated: each is the sum of the two before.
-
-Trust the smaller answer again: "if somebody can tell me every letter of the smaller words, what do I ask?" I only have to find out in which part my place lies, and which place it has there:
-
-```algo
-title Which letter stands at place 4 of word 5?
-grid a b a b b / b b a _ _ / b _ _ _ _
-cols 0 1 2 3 4
-names word_5 word_4 word_2
-step Word 5 begins with word 3, which has length 2. Place 4 lies behind it, so in word 4. | mark gray 0:0-0:1; blue 0:2-0:4; orange 0:4
-step There it would be place 4 - 2 = 2, counted from the left. But this part was written backwards. So count from its end: 3 - 1 - 2 = 0. | mark orange 0:4,1:0
-step Word 4, place 0. It begins with word 2, which has length 1. Place 0 lies in it. | mark green 1:0; gray 1:1-1:2
-step Word 2 is "b". Finished. | mark green 2:0,0:4 | note b
-```
-
-```python title="letter_at.py"
-def letter_at(n, place):
-    length = [0, 1, 1]
-    while len(length) <= n:
-        length.append(length[-2] + length[-1])
-    while n > 2:
-        first = length[n - 2]                       # so many letters come from the first part
-        if place < first:
-            n -= 2                                  # in the first part, the same place
-        else:
-            n -= 1
-            place = length[n] - 1 - (place - first) # in the second one, counted from its end
-    return "a" if n == 1 else "b"
-
-print("".join(letter_at(5, k) for k in range(5)), letter_at(60, 10**12))
-```
-
-```text
-ababb b
-```
-
-At most 60 steps. Each step asks three things: **In which part does my element lie? Which place does it have there** (minus those that come before the part)**? And was the part turned round** (then length - 1 - place)?
-
-**The signal:** the row is far too large to build, but each step is a simple rule, and only one place is asked for.
 
 ### Data that contains itself
 
@@ -627,7 +575,7 @@ print(gray(2), gray(3))
 
 > A board with 8 × 8 cells has one hole somewhere. Cover all other cells with pieces in the form of an L (three cells). Is this always possible?
 
-Cut the board into four quarters. Only one of them has a hole, the other three do not. So the smaller questions are not of the same kind. **Make them alike:** put one L in the middle, so that it covers one corner of each of the three quarters without a hole. These corners now count as holes. So there are four boards with one hole each, and trust does the rest:
+Cut the board into four quarters. Only one of them has a hole, the other three do not. So the smaller questions are not of the same kind. **Make them alike:** put one L in the middle, so that it covers one corner of each of the three quarters without a hole. These corners now count as holes. So there are four boards with one hole each, and trust does the rest. Here it is on a small board, 4 × 4:
 
 ```algo
 title The first L makes four equal questions
@@ -641,7 +589,83 @@ It is always possible for boards with 2ᵏ cells on each side, with (4ᵏ - 1) /
 
 ### Two halves, and something between them
 
-The **closest pair** of many points is found in the same way as in merge sort: solve both halves, and then look only at the pairs that cross the border. Why there are only few of these is an idea of its own. You will find it, with the program, in the lesson about [mathematics](/programming/dsa/39-mathematics/#the-two-closest-points).
+The **closest pair** of many points is found by cutting them in two halves, as merge sort does (lesson 18): solve both halves, and then look only at the pairs that cross the border. Why there are only few of these is an idea of its own. You will find it, with the program, in the lesson [Points in the plane](/programming/dsa/39b-geometry/#the-two-closest-points).
+
+### Where does one element end up?
+
+> Words are built from smaller words. Word 1 is "a", word 2 is "b". Each further word is **the word before the last one, followed by the last one written backwards**. Which letter stands at place k of word 60? (Relatives on LeetCode: 779, 1545, 880.)
+
+| Word | Built from | Result | Length |
+| --- | --- | --- | --- |
+| 1 | | a | 1 |
+| 2 | | b | 1 |
+| 3 | "a" + "b" backwards | ab | 2 |
+| 4 | "b" + "ab" backwards | bba | 3 |
+| 5 | "ab" + "bba" backwards | ababb | 5 |
+
+Word 60 has more than a thousand billion letters. Nobody can build it. But we do not want the word. We want **one** letter, so we follow only this one. For this, the **lengths** are enough, and they are quickly calculated: each is the sum of the two before.
+
+Trust the smaller answer again: "if somebody can tell me every letter of the smaller words, what do I ask?" I only have to find out in which part my place lies, and which place it has there:
+
+```algo
+title Which letter stands at place 4 of word 5?
+grid a b a b b / b b a _ _ / b _ _ _ _
+cols 0 1 2 3 4
+names word_5 word_4 word_2
+step Word 5 begins with word 3, which has length 2. Place 4 lies behind it, so in word 4. | mark gray 0:0-0:1; blue 0:2-0:4; orange 0:4
+step There it would be place 4 - 2 = 2, counted from the left. But this part was written backwards. So count from its end: 3 - 1 - 2 = 0. | mark orange 0:4,1:0
+step Word 4, place 0. It begins with word 2, which has length 1. Place 0 lies in it. | mark green 1:0; gray 1:1-1:2
+step Word 2 is "b". Finished. | mark green 2:0,0:4 | note b
+```
+
+Written down exactly like this, the function calls itself:
+
+```python title="letter_at_trust.py"
+length = [0, 1, 1]
+while len(length) <= 60:
+    length.append(length[-2] + length[-1])
+
+def letter_at(n, place):
+    if n <= 2:
+        return "ab"[n - 1]
+    first = length[n - 2]
+    if place < first:                                          # in the first part
+        return letter_at(n - 2, place)
+    return letter_at(n - 1, length[n - 1] - 1 - (place - first))   # counted from its end
+
+print("".join(letter_at(5, k) for k in range(5)))
+```
+
+```text
+ababb
+```
+
+There is only one call, and it is the very last thing that the function does. Nothing waits for its result. Then the call can be replaced with a loop: instead of calling with new values, change `n` and `place`, and go round again:
+
+```python title="letter_at.py"
+def letter_at(n, place):
+    length = [0, 1, 1]
+    while len(length) <= n:
+        length.append(length[-2] + length[-1])
+    while n > 2:
+        first = length[n - 2]                       # so many letters come from the first part
+        if place < first:
+            n -= 2                                  # in the first part, the same place
+        else:
+            n -= 1
+            place = length[n] - 1 - (place - first) # in the second one, counted from its end
+    return "a" if n == 1 else "b"
+
+print("".join(letter_at(5, k) for k in range(5)), letter_at(60, 10**12))
+```
+
+```text
+ababb b
+```
+
+At most 60 steps. Each step asks three things: **In which part does my element lie? Which place does it have there** (minus those that come before the part)**? And was the part turned round** (then length - 1 - place)?
+
+**The signal:** the row is far too large to build, but each step is a simple rule, and only one place is asked for.
 
 ## Demo lab
 

@@ -137,138 +137,6 @@ Look at the line with `min`: on the right side, `best[c]` is still the old numbe
 
 In the interview: write the full table first. Then say "I only need the row above", and change it if asked.
 
-### When every cell of the row above is allowed
-
-> Take one number from each row. Between two rows, you may change the column as far as you like, but each column further costs 1. What is the greatest total? (On LeetCode: 1937, Maximum Number of Points with Cost. Medium.)
-
-`f(r, c) = grid[r][c] + max over all columns k of f(r - 1, k) - |c - k|`. If each cell looks at the whole row above, this costs O(rows · columns²). For 100,000 cells in two rows, that is too slow.
-
-Look at the row above from the **left** first. The best value that arrives at c from the left is either the one standing exactly above, or the one that has arrived at my left neighbour, minus 1. One walk is enough for the whole row. Then the same from the right:
-
-```algo
-title The row above is 9 0 0 5
-grid 9 0 0 5 / _ _ _ _ / _ _ _ _ / _ _ _ _
-names above from_left from_right best
-step From the left: 9 arrives at column 0. One further costs 1: 8. Then 7. | set 1:0=9 1:1=8 1:2=7 | mark blue 0:0; green 1:0-1:2
-step Column 3: 6 arrives from the left, and 5 stands above. The 6 is larger. | set 1:3=6 | mark blue 1:2,0:3; green 1:3
-step From the right in the same way: 5, 4, 3. In column 0, the 9 above is larger than 2. | set 2:3=5 2:2=4 2:1=3 2:0=9 | mark green 2:0-2:3; blue 0:0,0:3
-step The larger of the two is the answer for each column. Three short walks in place of a loop in a loop. | set 3:0=9 3:1=8 3:2=7 3:3=6 | mark green 3:0-3:3
-```
-
-```python title="most_points.py"
-def most_points(grid):
-    above = [0] * len(grid[0])
-    for row in grid:
-        n = len(row)
-        left, right = above[:], above[:]
-        for c in range(1, n):
-            left[c] = max(left[c], left[c - 1] - 1)
-        for c in range(n - 2, -1, -1):
-            right[c] = max(right[c], right[c + 1] - 1)
-        above = [x + max(a, b) for x, a, b in zip(row, left, right)]
-    return max(above)
-
-print(most_points([[9, 0, 0], [0, 0, 10], [0, 8, 0]]))
-```
-
-```text
-24
-```
-
-9 + 10 + 8 = 27, minus 2 for the first change and 1 for the second: 24.
-
-**The signal:** in the decision stands "over the whole row above". Then ask which **running** minimum or maximum says the same. If a cell may come from the ranges "0 to c" and "c to the end" of the row above, keep the smallest value of all beginnings and of all ends. If only the **same column** is forbidden (LeetCode 1289), the smallest and the second smallest value of the row above are enough.
-
-### Backwards, if there is a limit on the way
-
-> Each cell gives or takes health. You go right or down. Your health must never fall below 1. With how much must you start at least? (On LeetCode: 174, Dungeon Game. Hard.)
-
-From the **start**, this does not work. Two ways lead to a cell. One has the higher total now, the other one was never so deep in the red before. Which one is better? You cannot say, two numbers compete. From the **end**, one number is enough: **how much health do I need when I enter this cell, in order to reach the goal alive?**
-
-`need = max(1, min(need below, need on the right) - cell)`
-
-```algo
-title Health: what must I have when I enter?
-grid -2 -3 3 / -5 -10 1 / 10 30 -5
-step The goal takes 5. To still have 1 afterwards, you need 6. | mark blue 2:2 | array 6
-step Table of the needs, from the back. In the bottom row, 30 gives more than enough, but at least 1 is always needed. | grid _ _ _ / _ _ 5 / 1 1 6 | mark green 1:2,2:0,2:1,2:2
-step Top right: only the way down is left, so 5 - 3 = 2. In the middle: the smaller one of 1 and 5, plus 10, is 11. | grid _ _ 2 / _ 11 5 / 1 1 6 | mark green 0:2,1:1
-step The rest: 6 on the left, 5 above the middle, and 7 at the start. | grid 7 5 2 / 6 11 5 / 1 1 6 | mark green 0:0; blue 0:1,0:2,1:2,2:2 | note start with 7
-```
-
-```python title="needed_health.py"
-def needed_health(grid):
-    cols = len(grid[0])
-    need = [float("inf")] * (cols + 1)
-    need[cols - 1] = 1                            # behind the goal: 1 must be left
-    for row in reversed(grid):
-        for c in range(cols - 1, -1, -1):
-            # need[c] is still the value from below, need[c + 1] already the one on the right
-            need[c] = max(1, min(need[c], need[c + 1]) - row[c])
-    return need[0]
-
-print(needed_health([[-2, -3, 3], [-5, -10, 1], [10, 30, -5]]))
-```
-
-```text
-7
-```
-
-**The signal:** a limit that must hold **at every moment on the way** ("never below ..."). Then ask from the end: "what do I need from here on?"
-
-### Two ways at once
-
-> Go from the top left to the bottom right and pick up cherries, and then back again (up and left). Each cherry can be picked only once. How many at most? (On LeetCode: 741, Cherry Pickup. Hard. Relative: 1463.)
-
-The obvious idea is wrong: the best way there, and then the best way through what is left. The first one may take cherries in such a way that the second one gets nothing at all. The two ways must be planned **together**. So let **two walkers start at the same time**, both from the top left. (The way back, read backwards, is also a way there.) They always take a step at the same moment:
-
-```algo
-title Two walkers at once (1: cherry, x: thorns)
-grid 0 1 x / 1 0 x / 1 1 1
-step Both begin at the top left. | mark green 0:0; red 0:2,1:2
-step One goes right, one goes down. Each picks a cherry: 2. | mark blue 0:1; orange 1:0; red 0:2,1:2
-step The first goes down to the middle (nothing), the second down to the corner: 3. | mark blue 1:1; orange 2:0; red 0:2,1:2
-step The first goes down, the second to the right. They stand in the same cell, so this cherry counts once: 4. | mark green 2:1; red 0:2,1:2
-step Both go to the goal: 5. | mark green 2:2; blue 0:1,1:1; orange 1:0,2:0; red 0:2,1:2 | note all 5 cherries
-```
-
-After each move, both have made the same number of steps, so `r1 + c1` and `r2 + c2` are equal. If I know r1, c1 and r2, I also know c2 = r1 + c1 - r2. Three numbers are enough for the state:
-
-```python title="two_walkers.py"
-from functools import cache
-
-def two_walkers(grid):                               # 1: cherry, 0: nothing, -1: thorns
-    n = len(grid)
-
-    @cache
-    def f(r1, c1, r2):
-        c2 = r1 + c1 - r2
-        if max(r1, c1, r2, c2) == n or grid[r1][c1] == -1 or grid[r2][c2] == -1:
-            return float("-inf")
-        if r1 == c1 == n - 1:
-            return grid[r1][c1]
-        here = grid[r1][c1] + (grid[r2][c2] if r1 != r2 else 0)      # the same cell counts once
-        return here + max(f(r1 + 1, c1, r2 + 1),                     # both go down
-                          f(r1 + 1, c1, r2),                         # the first down, the second right
-                          f(r1, c1 + 1, r2 + 1),                     # the first right, the second down
-                          f(r1, c1 + 1, r2))                         # both go right
-
-    return max(0, f(0, 0, 0))
-
-print(two_walkers([[0, 1, -1], [1, 0, -1], [1, 1, 1]]))
-```
-
-```text
-5
-```
-
-O(n³) states with four decisions each. Can they meet at the same cell only at the same time? Yes: each cell is always reached after r + c steps. That is why counting once is as simple as `r1 != r2`.
-
-Two small things in the program:
-
-- **`-inf` means "this is impossible":** outside the field, or in the thorns. Whatever you add to it, it stays `-inf`, so `max` never chooses it as long as another way exists.
-- **`max(0, ...)` at the end:** if thorns block every way, the result is `-inf`. The problem wants 0 then.
-
 ### The largest square
 
 > A table of 0 and 1. How large is the largest square of only 1s? (On LeetCode: 221, Maximal Square. Medium.)
@@ -486,6 +354,138 @@ The first line of the function writes the border: `i + j`, where one of them is 
 **The common letters themselves, with little memory.** One row is enough for the length. For the letters, you need the way back, so the full table. For two texts of a million letters, that would be 10¹² cells. *Hirschberg's* trick: cut the first text in the middle. Calculate the last row for its first half forwards, and for its second half backwards. Where the sum of both rows is largest, the best way crosses the middle. Now the problem is split into two smaller ones, with together half as many cells. All in all, this takes twice the time, and memory for only one row. `git diff` uses a relative of this idea.
 
 **A price for opening a gap.** When comparing texts, one long gap is often more likely than ten short ones. So **opening** a gap costs much, and **going on** with it costs little. Then the cell must also know in which situation it is: "the last letters are a pair", "a gap is open in the first text", "a gap is open in the second text". So you have three tables, and the arrows between them are a picture of situations, as for the shares in [lesson 37](/programming/dsa/37-dp-advanced/).
+
+### When every cell of the row above is allowed
+
+> Take one number from each row. Between two rows, you may change the column as far as you like, but each column further costs 1. What is the greatest total? (On LeetCode: 1937, Maximum Number of Points with Cost. Medium.)
+
+`f(r, c) = grid[r][c] + max over all columns k of f(r - 1, k) - |c - k|`. If each cell looks at the whole row above, this costs O(rows · columns²). For 100,000 cells in two rows, that is too slow.
+
+Look at the row above from the **left** first. The best value that arrives at c from the left is either the one standing exactly above, or the one that has arrived at my left neighbour, minus 1. One walk is enough for the whole row. Then the same from the right:
+
+```algo
+title The row above is 9 0 0 5
+grid 9 0 0 5 / _ _ _ _ / _ _ _ _ / _ _ _ _
+names above from_left from_right best
+step From the left: 9 arrives at column 0. One further costs 1: 8. Then 7. | set 1:0=9 1:1=8 1:2=7 | mark blue 0:0; green 1:0-1:2
+step Column 3: 6 arrives from the left, and 5 stands above. The 6 is larger. | set 1:3=6 | mark blue 1:2,0:3; green 1:3
+step From the right in the same way: 5, 4, 3. In column 0, the 9 above is larger than 2. | set 2:3=5 2:2=4 2:1=3 2:0=9 | mark green 2:0-2:3; blue 0:0,0:3
+step The larger of the two is the answer for each column. Three short walks in place of a loop in a loop. | set 3:0=9 3:1=8 3:2=7 3:3=6 | mark green 3:0-3:3
+```
+
+```python title="most_points.py"
+def most_points(grid):
+    above = [0] * len(grid[0])
+    for row in grid:
+        n = len(row)
+        left, right = above[:], above[:]
+        for c in range(1, n):
+            left[c] = max(left[c], left[c - 1] - 1)
+        for c in range(n - 2, -1, -1):
+            right[c] = max(right[c], right[c + 1] - 1)
+        above = [x + max(a, b) for x, a, b in zip(row, left, right)]
+    return max(above)
+
+print(most_points([[9, 0, 0], [0, 0, 10], [0, 8, 0]]))
+```
+
+```text
+24
+```
+
+9 + 10 + 8 = 27, minus 2 for the first change and 1 for the second: 24.
+
+**The signal:** in the decision stands "over the whole row above". Then ask which **running** minimum or maximum says the same. If a cell may come from the ranges "0 to c" and "c to the end" of the row above, keep the smallest value of all beginnings and of all ends. If only the **same column** is forbidden (LeetCode 1289), the smallest and the second smallest value of the row above are enough.
+
+### Backwards, if there is a limit on the way
+
+> Each cell gives or takes health. You go right or down. Your health must never fall below 1. With how much must you start at least? (On LeetCode: 174, Dungeon Game. Hard.)
+
+From the **start**, this does not work. Two ways lead to a cell. One has the higher total now, the other one was never so deep in the red before. Which one is better? You cannot say, two numbers compete. From the **end**, one number is enough: **how much health do I need when I enter this cell, in order to reach the goal alive?**
+
+`need = max(1, min(need below, need on the right) - cell)`
+
+```algo
+title Health: what must I have when I enter?
+grid -2 -3 3 / -5 -10 1 / 10 30 -5
+step The goal takes 5. To still have 1 afterwards, you need 6. | mark blue 2:2 | array 6
+step Table of the needs, from the back. In the bottom row, 30 gives more than enough, but at least 1 is always needed. | grid _ _ _ / _ _ 5 / 1 1 6 | mark green 1:2,2:0,2:1,2:2
+step Top right: only the way down is left, so 5 - 3 = 2. In the middle: the smaller one of 1 and 5, plus 10, is 11. | grid _ _ 2 / _ 11 5 / 1 1 6 | mark green 0:2,1:1
+step The rest: 6 on the left, 5 above the middle, and 7 at the start. | grid 7 5 2 / 6 11 5 / 1 1 6 | mark green 0:0; blue 0:1,0:2,1:2,2:2 | note start with 7
+```
+
+```python title="needed_health.py"
+def needed_health(grid):
+    cols = len(grid[0])
+    need = [float("inf")] * (cols + 1)
+    need[cols - 1] = 1                            # behind the goal: 1 must be left
+    for row in reversed(grid):
+        for c in range(cols - 1, -1, -1):
+            # need[c] is still the value from below, need[c + 1] already the one on the right
+            need[c] = max(1, min(need[c], need[c + 1]) - row[c])
+    return need[0]
+
+print(needed_health([[-2, -3, 3], [-5, -10, 1], [10, 30, -5]]))
+```
+
+```text
+7
+```
+
+**The signal:** a limit that must hold **at every moment on the way** ("never below ..."). Then ask from the end: "what do I need from here on?"
+
+### Two ways at once
+
+> Go from the top left to the bottom right and pick up cherries, and then back again (up and left). Each cherry can be picked only once. How many at most? (On LeetCode: 741, Cherry Pickup. Hard. Relative: 1463.)
+
+The obvious idea is wrong: the best way there, and then the best way through what is left. The first one may take cherries in such a way that the second one gets nothing at all. The two ways must be planned **together**. So let **two walkers start at the same time**, both from the top left. (The way back, read backwards, is also a way there.) They always take a step at the same moment:
+
+```algo
+title Two walkers at once (1: cherry, x: thorns)
+grid 0 1 x / 1 0 x / 1 1 1
+step Both begin at the top left. | mark green 0:0; red 0:2,1:2
+step One goes right, one goes down. Each picks a cherry: 2. | mark blue 0:1; orange 1:0; red 0:2,1:2
+step The first goes down to the middle (nothing), the second down to the corner: 3. | mark blue 1:1; orange 2:0; red 0:2,1:2
+step The first goes down, the second to the right. They stand in the same cell, so this cherry counts once: 4. | mark green 2:1; red 0:2,1:2
+step Both go to the goal: 5. | mark green 2:2; blue 0:1,1:1; orange 1:0,2:0; red 0:2,1:2 | note all 5 cherries
+```
+
+After each move, both have made the same number of steps, so `r1 + c1` and `r2 + c2` are equal. If I know r1, c1 and r2, I also know c2 = r1 + c1 - r2. Three numbers are enough for the state:
+
+```python title="two_walkers.py"
+from functools import cache
+
+def two_walkers(grid):                               # 1: cherry, 0: nothing, -1: thorns
+    n = len(grid)
+
+    @cache
+    def f(r1, c1, r2):
+        c2 = r1 + c1 - r2
+        if max(r1, c1, r2, c2) == n or grid[r1][c1] == -1 or grid[r2][c2] == -1:
+            return float("-inf")
+        if r1 == c1 == n - 1:
+            return grid[r1][c1]
+        here = grid[r1][c1] + (grid[r2][c2] if r1 != r2 else 0)      # the same cell counts once
+        return here + max(f(r1 + 1, c1, r2 + 1),                     # both go down
+                          f(r1 + 1, c1, r2),                         # the first down, the second right
+                          f(r1, c1 + 1, r2 + 1),                     # the first right, the second down
+                          f(r1, c1 + 1, r2))                         # both go right
+
+    return max(0, f(0, 0, 0))
+
+print(two_walkers([[0, 1, -1], [1, 0, -1], [1, 1, 1]]))
+```
+
+```text
+5
+```
+
+O(n³) states with four decisions each. Can they meet at the same cell only at the same time? Yes: each cell is always reached after r + c steps. That is why counting once is as simple as `r1 != r2`.
+
+Two small things in the program:
+
+- **`-inf` means "this is impossible":** outside the field, or in the thorns. Whatever you add to it, it stays `-inf`, so `max` never chooses it as long as another way exists.
+- **`max(0, ...)` at the end:** if thorns block every way, the result is `-inf`. The problem wants 0 then.
 
 ## Demo lab
 

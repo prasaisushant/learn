@@ -98,41 +98,10 @@ print(fewest_clips([[0, 4], [2, 8], [3, 6], [7, 10]], 10), fewest_clips([[0, 2],
 
 **The signal:** "as few ranges as possible", and each place must be covered.
 
-**And if each place needs k ranges?** "In each hour, k people must be on duty. Here are the shifts that are offered. How few must be booked?" The thought is the same. Go from hour to hour. As long as this hour has too few people, book the shift that lasts **longest**, among all that have begun. Now a shift that was not booked can still become useful later, so the offers wait in a heap, the latest end on top (lesson 23):
-
-```python title="fewest_shifts.py"
-import heapq
-
-def fewest_shifts(shifts, hours, k):                # shift [a, b]: on duty in the hours a to b - 1
-    shifts = sorted(shifts)
-    offers, i = [], 0                               # the ends, stored negative: the latest on top
-    leaves = [0] * (hours + 1)                      # how many booked ones stop at this hour
-    on_duty = booked = 0
-    for hour in range(hours):
-        on_duty -= leaves[hour]
-        while i < len(shifts) and shifts[i][0] <= hour:
-            heapq.heappush(offers, -shifts[i][1])
-            i += 1
-        while on_duty < k:
-            if not offers or -offers[0] <= hour:
-                return -1                           # nobody is left who is still here now
-            end = -heapq.heappop(offers)
-            leaves[min(end, hours)] += 1
-            on_duty += 1
-            booked += 1
-    return booked
-
-print(fewest_shifts([[0, 3], [0, 2], [1, 5], [2, 5], [3, 4]], 5, 2))
-```
-
-```text
-4
-```
-
-By hand: hour 0 needs the first two. In hour 2, the one until 2 has left: book `[1, 5]` or `[2, 5]`. In hour 3, the other one. Together 4.
+(And if each place needs **k** ranges at the same time? See [the end of the page](#and-if-each-place-needs-k-ranges).)
 
 :::tip[First visit?]
-Take `fewest_jumps`, the proof by exchange, and the habit of looking for a counterexample. The sweets and the short code are for the second visit.
+Take `fewest_jumps`, the proof by exchange, and the habit of looking for a counterexample. The sweets and the short code are for the second visit. The first unfinished place, greedy with regret, and work on two machines come after that.
 :::
 
 ## Why this matters
@@ -271,46 +240,6 @@ print(cut_text("ababcbacadefegdehijhklij"))
 
 `{c: i for i, c in enumerate(text)}` overwrites earlier places, so the last one remains. Why greedy? Cutting as early as possible never harms: what is left is longer, and can be cut at least as often.
 
-### The first unfinished place decides
-
-> A row of numbers must become all 0. One move subtracts 1 from k neighbours at once. How few moves? `[1, 2, 2, 1]`, k = 3: 2. (Relatives on LeetCode: 995, 1526.)
-
-It looks as if many orders were possible. But look at the **first** place. Only one move can change it: the one that begins there. (A move that begins earlier does not exist.) So the number of these moves is **forced**. After that, the first place is finished, and the second one is the first: the same again. If a number falls below 0, or a move no longer fits into the row, it is impossible.
-
-```algo
-title [1, 2, 2, 1], k = 3
-array 1 2 2 1
-step Place 0 needs 1. Only the move from place 0 can do it: once. | mark orange 0; blue 1,2
-step Then 1 and 1 are left behind it. | array 0 1 1 1 | mark green 0; blue 1,2
-step Place 1 needs 1: once from here. | mark green 0; orange 1; blue 2,3
-step Everything is 0. | array 0 0 0 0 | mark green 0-3 | note 2 moves
-```
-
-Subtracting from k numbers each time would cost n · k. But a move only affects places **further on**. So one variable says how much is being subtracted right now, and a list says where it ends. That is the difference array of lesson 10, written and read in the same walk:
-
-```python title="fewest_presses.py"
-def fewest_presses(nums, k):
-    ends = [0] * (len(nums) + k + 1)          # how many moves stop working at this place
-    now = moves = 0                           # now: so many moves work on the present place
-    for i, x in enumerate(nums):
-        now -= ends[i]
-        need = x - now
-        if need < 0 or need > 0 and i + k > len(nums):
-            return -1
-        now += need
-        ends[i + k] += need
-        moves += need
-    return moves
-
-print(fewest_presses([1, 2, 2, 1], 3), fewest_presses([1, 1, 1, 1], 3))
-```
-
-```text
-2 -1
-```
-
-**The signal:** the order of the moves does not matter, and only one of them can still repair the place at the edge. Then nothing has to be chosen: every step is forced.
-
 ### Pay every amount
 
 > You have some coins. How few must you add, so that every amount from 1 to n can be paid? `[1, 5, 10]`, n = 20: 2. (On LeetCode: 330, Patching Array. Hard.)
@@ -371,80 +300,6 @@ print(sweets([1, 0, 2, 3, 1]), sweets([1, 2, 2]))
 ```
 
 After the first walk, the left rule holds with as few as possible. The second one repairs the right rule, and `max` never destroys the left one. "From the left and from the right" is an old friend from lesson 10.
-
-### Greedy with regret
-
-> Each course has a length in days and a last day by which it must be finished. You can only do one at a time. How many can you complete? `[[3, 4], [4, 7], [2, 8], [2, 9]]` (length, last day): 3. (On LeetCode: 630, Course Schedule III. Hard.)
-
-In which order? By the last day, the earliest first: if a selection can be done at all, it can be done in this order. But **which ones** to take? "Always the shortest" and "always the next one" both have counterexamples. A choice that looks good today may block two others tomorrow.
-
-The way out: **take each one first. If it becomes too much, throw out the worst of all taken so far.** The worst is the longest one, and a max-heap knows it:
-
-```algo
-title Courses (length, last day): (3, 4) (4, 7) (2, 8) (2, 9)
-array 3 4 2 2
-row last day: 4 7 8 9
-step Take 3 days. The clock is at 3, allowed is 4. | mark green 0 | row last day: 4 7 8 9 | row clock: 3
-step Take 4 days. The clock is at 7, allowed is 7. | mark green 0,1 | row last day: 4 7 8 9 | row clock: 7
-step Take 2 days. The clock would be at 9, but only 8 is allowed. | mark green 0,1; red 2 | row last day: 4 7 8 9 | row clock: 9
-step Regret: throw out the longest, the 4. Still two courses, but the clock is only at 5 now. | mark green 0,2; gray 1 | row last day: 4 7 8 9 | row clock: 5
-step Take 2 days: 7, allowed is 9. | mark green 0,2,3; gray 1 | row last day: 4 7 8 9 | row clock: 7 | note three courses
-```
-
-```python title="most_courses.py"
-import heapq
-
-def most_courses(courses):
-    taken, clock = [], 0                          # a max-heap of lengths
-    for length, last_day in sorted(courses, key=lambda c: c[1]):
-        heapq.heappush(taken, -length)
-        clock += length
-        if clock > last_day:
-            clock += heapq.heappop(taken)         # the longest one goes out (it is stored negative)
-    return len(taken)
-
-print(most_courses([[3, 4], [4, 7], [2, 8], [2, 9]]))
-```
-
-```text
-3
-```
-
-**Why is it right?** The invariant is: after each course, I have the **largest possible number**, and among all selections with this number the one with the **least time used**. Throwing out the longest keeps the number and saves the most time. More free time is never a disadvantage for what comes later. This is the proof by exchange again.
-
-**How do you recognise it?** Three signs together:
-
-- Things come in a **fixed order** (by time, by place, by last day).
-- There is a **stock** that must not go below zero or above a limit (time, money, fuel, ladders).
-- You ask for "as many as possible" or "as little as possible", and a choice may turn out wrong **later**.
-
-Then ask: "Which of my earlier choices would I most like to exchange now?" This one must lie on top of a heap. Some relatives:
-
-- **Fuel on the way** (871, Minimum Number of Refueling Stops. Hard.): drive past every station, but put its fuel into a max-heap: "I could have filled up there." Only when the tank is empty, do it afterwards, with the largest one.
-- **Bricks and ladders** (1642): give each climb a ladder. If there are too few, exchange the smallest climb for bricks. (A min-heap of the climbs with ladders.)
-
-**A share with regret.** Each day, you may buy one share, sell one, or do nothing. You may hold many. With 200,000 days, a DP over "how many do I have?" is too slow. So: remember all prices at which I **could** have bought, in a min-heap. If today is dearer than the smallest of them, take the profit. But perhaps tomorrow is even better? Then I want to undo today's sale. The trick: put today's price into the heap **a second time**. Whoever later "buys" at this price has in truth only taken back the sale: (6 - 2) + (9 - 6) = 9 - 2.
-
-```python title="share_with_regret.py"
-import heapq
-
-def share_with_regret(prices):
-    could_buy, profit = [], 0
-    for price in prices:
-        heapq.heappush(could_buy, price)
-        if could_buy[0] < price:
-            profit += price - heapq.heappop(could_buy)
-            heapq.heappush(could_buy, price)          # so that this sale can be taken back
-    return profit
-
-print(share_with_regret([2, 6, 9]), share_with_regret([2, 3, 6, 9]))
-```
-
-```text
-7 10
-```
-
-In the first list, 2 → 9 is 7, and the 6 was only a stop on the way. In the second one, (9 - 2) + (6 - 3) = 10.
 
 ## Worked example
 
@@ -511,7 +366,231 @@ This code is in ZIP, gzip, PNG and JPEG. The same pattern "always the two smalle
 - **As few sets as possible that together contain everything** ("which 5 of 100 languages reach all guests?"): always take the one that brings the most **new** ones. This is not always the best. But one can prove how bad it is at worst. If k sets are enough, one of them contains at least 1/k of what is still missing. So each step makes the rest smaller by this share, and after about k · ln(n) steps, everything is covered. Finding the exact answer is NP-hard.
 - **As few exchanges of neighbours as possible until the text is a mirror text** (LeetCode 2193): take the leftmost letter, find its partner that stands furthest to the right, and bring it to the right end. Then both ends are finished. A letter without a partner belongs in the middle. The outermost pair first is right, because these two must pass all the others anyway.
 - **Duels** (LeetCode 870): your strongest against their strongest, if you win. If not, sacrifice your weakest there.
-- **From the goal back** (LeetCode 991, "double or subtract 1"): forwards, there are two choices at every step. Backwards, the step is often forced: an even number was doubled, an odd one was not.
+- **From the goal back** (LeetCode 991, "double or subtract 1"): forwards, there are two choices at every step. Backwards, the step is forced as long as the goal is **larger** than the start: halve an even number, add 1 to an odd one. (An odd number cannot have been doubled.) As soon as it is not larger any more, only adding 1 is left: `start - goal` further steps.
+
+### And if each place needs k ranges?
+
+"In each hour, k people must be on duty. Here are the shifts that are offered. How few must be booked?" The thought is the same. Go from hour to hour. As long as this hour has too few people, book the shift that lasts **longest**, among all that have begun. Now a shift that was not booked can still become useful later, so the offers wait in a heap, the latest end on top (lesson 23):
+
+```python title="fewest_shifts.py"
+import heapq
+
+def fewest_shifts(shifts, hours, k):                # shift [a, b]: on duty in the hours a to b - 1
+    shifts = sorted(shifts)
+    offers, i = [], 0                               # the ends, stored negative: the latest on top
+    leaves = [0] * (hours + 1)                      # how many booked ones stop at this hour
+    on_duty = booked = 0
+    for hour in range(hours):
+        on_duty -= leaves[hour]
+        while i < len(shifts) and shifts[i][0] <= hour:
+            heapq.heappush(offers, -shifts[i][1])
+            i += 1
+        while on_duty < k:
+            if not offers or -offers[0] <= hour:
+                return -1                           # nobody is left who is still here now
+            end = -heapq.heappop(offers)
+            leaves[min(end, hours)] += 1
+            on_duty += 1
+            booked += 1
+    return booked
+
+print(fewest_shifts([[0, 3], [0, 2], [1, 5], [2, 5], [3, 4]], 5, 2))
+```
+
+```text
+4
+```
+
+```algo
+title k = 2 people in each hour
+grid _ _ _ _ _ / _ _ _ _ _ / _ _ _ _ _ / _ _ _ _ _ / _ _ _ _ _
+cols h0 h1 h2 h3 h4
+names 0-3 0-2 1-5 2-5 3-4
+row on_duty: 0 0 0 0 0
+step Hour 0: only the first two shifts have begun. Both are needed. | mark green 0:0-0:2,1:0,1:1 | row on_duty: 2 2 1 0 0
+step Hour 1: two are here. The offer 1-5 goes into the heap. | mark green 0:0-0:2,1:0,1:1; gray 2:1-2:4 | row on_duty: 2 2 1 0 0
+step Hour 2: only one is left. Book an offer that lasts longest: until 5. | mark green 0:0-0:2,1:0,1:1,2:1-2:4; gray 3:2-3:4 | row on_duty: 2 3 2 1 1
+step Hour 3: again only one. The offers are 2-5 and 3-4. The longer one is better: it also covers hour 4. | mark green 0:0-0:2,1:0,1:1,2:1-2:4,3:2-3:4; gray 4:3 | row on_duty: 2 3 3 2 2 | note 4 shifts
+```
+
+### The first unfinished place decides
+
+> A row of numbers must become all 0. One move subtracts 1 from k neighbours at once. How few moves? `[1, 2, 2, 1]`, k = 3: 2. (Relatives on LeetCode: 995, 1526.)
+
+It looks as if many orders were possible. But look at the **first** place. Only one move can change it: the one that begins there. (A move that begins earlier does not exist.) So the number of these moves is **forced**. After that, the first place is finished, and the second one is the first: the same again. If a number falls below 0, or a move no longer fits into the row, it is impossible.
+
+```algo
+title [1, 2, 2, 1], k = 3
+array 1 2 2 1
+step Place 0 needs 1. Only the move from place 0 can do it: once. | mark orange 0; blue 1,2
+step Then 1 and 1 are left behind it. | array 0 1 1 1 | mark green 0; blue 1,2
+step Place 1 needs 1: once from here. | mark green 0; orange 1; blue 2,3
+step Everything is 0. | array 0 0 0 0 | mark green 0-3 | note 2 moves
+```
+
+Subtracting from k numbers each time would cost n · k. But a move only affects places **further on**. So one variable says how much is being subtracted right now, and a list says where it ends. That is the difference array of lesson 10, written and read in the same walk:
+
+```python title="fewest_presses.py"
+def fewest_presses(nums, k):
+    ends = [0] * (len(nums) + k + 1)          # how many moves stop working at this place
+    now = moves = 0                           # now: so many moves work on the present place
+    for i, x in enumerate(nums):
+        now -= ends[i]
+        need = x - now
+        if need < 0 or need > 0 and i + k > len(nums):
+            return -1
+        now += need
+        ends[i + k] += need
+        moves += need
+    return moves
+
+print(fewest_presses([1, 2, 2, 1], 3), fewest_presses([1, 1, 1, 1], 3))
+```
+
+```text
+2 -1
+```
+
+The two relatives: in 995, a move turns 0 into 1 and back, so a place is wrong if an odd number of moves works on it right now. In 1526, a move may have **any** length. Then only the rises cost something: where the row goes up from 2 to 5, three new moves must begin. So add up all rises.
+
+**The signal:** the order of the moves does not matter, and only one of them can still repair the place at the edge. Then nothing has to be chosen: every step is forced.
+
+### Greedy with regret
+
+> Each course has a length in days and a last day by which it must be finished. You can only do one at a time. How many can you complete? `[[3, 4], [4, 7], [2, 8], [2, 9]]` (length, last day): 3. (On LeetCode: 630, Course Schedule III. Hard.)
+
+In which order? By the last day, the earliest first: if a selection can be done at all, it can be done in this order. But **which ones** to take? "Always the shortest" and "always the next one" both have counterexamples. A choice that looks good today may block two others tomorrow.
+
+The way out: **take each one first. If it becomes too much, throw out the worst of all taken so far.** The worst is the longest one, and a max-heap knows it:
+
+```algo
+title Courses (length, last day): (3, 4) (4, 7) (2, 8) (2, 9)
+array 3 4 2 2
+row last day: 4 7 8 9
+step Take 3 days. The clock is at 3, allowed is 4. | mark green 0 | row last day: 4 7 8 9 | row clock: 3
+step Take 4 days. The clock is at 7, allowed is 7. | mark green 0,1 | row last day: 4 7 8 9 | row clock: 7
+step Take 2 days. The clock would be at 9, but only 8 is allowed. | mark green 0,1; red 2 | row last day: 4 7 8 9 | row clock: 9
+step Regret: throw out the longest, the 4. Still two courses, but the clock is only at 5 now. | mark green 0,2; gray 1 | row last day: 4 7 8 9 | row clock: 5
+step Take 2 days: 7, allowed is 9. | mark green 0,2,3; gray 1 | row last day: 4 7 8 9 | row clock: 7 | note three courses
+```
+
+```python title="most_courses.py"
+import heapq
+
+def most_courses(courses):
+    taken, clock = [], 0                          # a max-heap of lengths
+    for length, last_day in sorted(courses, key=lambda c: c[1]):
+        heapq.heappush(taken, -length)
+        clock += length
+        if clock > last_day:
+            clock += heapq.heappop(taken)         # the longest one goes out (it is stored negative)
+    return len(taken)
+
+print(most_courses([[3, 4], [4, 7], [2, 8], [2, 9]]))
+```
+
+```text
+3
+```
+
+**Why is it right?** The invariant is: after each course, I have the **largest possible number**, and among all selections with this number the one with the **least time used**. Throwing out the longest keeps the number and saves the most time. More free time is never a disadvantage for what comes later. This is the proof by exchange again.
+
+**How do you recognise it?** Three signs together:
+
+- Things come in a **fixed order** (by time, by place, by last day).
+- There is a **stock** that must not go below zero or above a limit (time, money, fuel, ladders).
+- You ask for "as many as possible" or "as little as possible", and a choice may turn out wrong **later**.
+
+Then ask: "Which of my earlier choices would I most like to exchange now?" This one must lie on top of a heap. Some relatives:
+
+- **Fuel on the way** (871, Minimum Number of Refueling Stops. Hard.): drive past every station, but put its fuel into a max-heap: "I could have filled up there." Only when the tank is empty, do it afterwards, with the largest one.
+- **Bricks and ladders** (1642): give each climb a ladder. If there are too few, exchange the smallest climb for bricks. (A min-heap of the climbs with ladders.)
+- **Coupons:** each thing has a price and a cheaper price with a coupon, and there are k coupons. Always buy the next thing in the cheapest of two ways: the normal price, or the coupon price of something plus "one free coupon". A free coupon costs nothing at first. Later, it costs what it takes to give it back: price minus coupon price of something that uses one. So three heaps: normal prices, coupon prices, and costs of a coupon.
+- **A certain stock before, a cost afterwards:** a room needs at least the strength `need`, and costs `cost`. In how many rooms can you win, beginning with the strength s? First take all rooms that **give** strength, the smallest need first. The others look like a new problem, but they have a hidden last day: this room can only be done if the cost of everything up to and including it is at most `s - need + cost`. So it is `most_courses` with the length `cost` and the last day `s - need + cost`.
+
+**A share with regret.** Each day, you may buy one share, sell one, or do nothing. You may hold many. With 200,000 days, a DP over "how many do I have?" is too slow. So: remember all prices at which I **could** have bought, in a min-heap. If today is dearer than the smallest of them, take the profit. But perhaps tomorrow is even better? Then I want to undo today's sale. The trick: put today's price into the heap **a second time**. Whoever later "buys" at this price has in truth only taken back the sale: (6 - 2) + (9 - 6) = 9 - 2.
+
+```python title="share_with_regret.py"
+import heapq
+
+def share_with_regret(prices):
+    could_buy, profit = [], 0
+    for price in prices:
+        heapq.heappush(could_buy, price)
+        if could_buy[0] < price:
+            profit += price - heapq.heappop(could_buy)
+            heapq.heappush(could_buy, price)          # so that this sale can be taken back
+    return profit
+
+print(share_with_regret([2, 6, 9]), share_with_regret([2, 3, 6, 9]))
+```
+
+```text
+7 10
+```
+
+In the first list, 2 → 9 is 7, and the 6 was only a stop on the way. In the second one, (9 - 2) + (6 - 3) = 10.
+
+### Two machines, one after the other
+
+> Each cake must first be mixed, `m` minutes, and then baked, `b` minutes. There is one mixer and one oven. In which order is everything finished earliest? `[[3, 6], [5, 2], [1, 2]]` (mix, bake): 12.
+
+The oven should get work early, and should not have to wait at the end. So: cakes that are **mixed quickly** go to the front, cakes that are **baked quickly** go to the back. This is *Johnson's rule*:
+
+1. Cakes with m < b first, the smallest m first.
+2. Then the others, the **largest** b first.
+
+```python title="mix_and_bake.py"
+def mix_and_bake(cakes):
+    front = sorted(c for c in cakes if c[0] < c[1])
+    back = sorted((c for c in cakes if c[0] >= c[1]), key=lambda c: -c[1])
+    mixer = oven = 0
+    for m, b in front + back:
+        mixer += m                                 # the mixer never waits
+        oven = max(oven, mixer) + b                # the oven waits for the mixer
+    return oven
+
+print(mix_and_bake([[3, 6], [5, 2], [1, 2]]))
+```
+
+```text
+12
+```
+
+A trap: from exchanging two neighbours, one gets the comparison `min(m1, b2) < min(m2, b1)`. It is right, but as a sort order it contradicts itself when values are equal. The two groups do not have this problem.
+
+**And with several machines of each kind?** n equal loads of laundry, washing machines with different speeds, then dryers with different speeds, and nobody has to wait in line. When is all of it dry?
+
+- The washing alone is a heap: always give the next load to the machine that will be finished first. This gives n finishing times, from early to late.
+- The drying is the same problem, **seen backwards from the end**. So the same program gives n times, how long before the end a load must be put into the dryer.
+- Now pair them: the load that is washed **last** needs the **shortest** time after it. So the earliest with the longest, and so on. The largest sum is the answer.
+
+```python title="laundry.py"
+import heapq
+
+def finish_times(n, speeds):
+    heap = [(s, s) for s in speeds]                # (finished with the next load, speed)
+    heapq.heapify(heap)
+    times = []
+    for _ in range(n):
+        done, s = heap[0]
+        times.append(done)
+        heapq.heapreplace(heap, (done + s, s))
+    return times
+
+def laundry(n, washers, dryers):
+    return max(w + d for w, d in zip(finish_times(n, washers), reversed(finish_times(n, dryers))))
+
+print(finish_times(3, [2, 3]), finish_times(3, [4]), laundry(3, [2, 3], [4]))
+```
+
+```text
+[2, 3, 4] [4, 8, 12] 14
+```
+
+**Pair the smallest with the largest** whenever the largest sum is to be as small as possible. (Exchange two pairs: the largest one never gets better if two large ones meet.)
+
+## Demo lab
 
 ## Demo lab
 

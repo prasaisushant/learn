@@ -497,37 +497,6 @@ True False True
 "Is it one?" is this simple walk. Only questions such as "the longest common one" or "how many ways?" need a table (lesson 35).
 :::
 
-**One long text, very many short ones.** With 100,000 short words, walking through the long text each time is too slow. Prepare it once: for each letter, a list of the places where it stands. These lists are sorted. For the next letter of a word, you need the first place **behind** the last one, and `bisect_right` finds it (more about it in [lesson 16](/programming/dsa/16-binary-search/)):
-
-```python title="many_inside.py"
-from bisect import bisect_right
-
-def many_inside(long, words):
-    places = {}
-    for i, c in enumerate(long):
-        places.setdefault(c, []).append(i)
-
-    def inside(word):
-        last = -1
-        for c in word:
-            row = places.get(c, [])
-            i = bisect_right(row, last)              # how many places are not behind `last`?
-            if i == len(row):
-                return False
-            last = row[i]
-        return True
-
-    return sum(inside(word) for word in words)
-
-print(many_inside("abcacb", ["acb", "bb", "cba", "aab"]))
-```
-
-```text
-3
-```
-
-Now a word costs only (its length) · log n.
-
 **And from both sides.** The same walk can answer more. Write down for each beginning of the short text **where in the long text it is finished at the earliest**. And from the right, for each end of the short text, **where it can begin at the latest**. With both lists, you can join any beginning with any end:
 
 > You may cut **one block** (a piece without gaps) out of `short`. How short can this block be, so that the rest is a subsequence of `long`? `short = "abcde"` and `long = "xabzde"`: cut out the "c", and "abde" fits. So 1. (Similar on LeetCode: 2565, Subsequence With the Minimum Score. Hard.)
@@ -601,6 +570,56 @@ print(affordable_pairs([1, 2, 3, 4], 5))
 
 5. **Check:** left=0, right=3: 5 fits, count 3. left=1, right=3: 6 is too much. right=2: 2+3=5 fits, count 4. left=2: end.
 6. **Compare with "find a pair".** The movement is the same. Only what you do when it fits is new: count a whole row, in place of one pair. **Counting whole groups at once** is the way to count n² things in n steps.
+
+## For the second visit
+
+### One long text, very many short ones
+
+(This part uses a function that you will understand better after lesson 16.) The problem is the one from [One finger in each text](#one-finger-in-each-text): can a word be found in a long text by striking out letters? With 100,000 short words, walking through the long text each time is too slow. Prepare it once: for each letter, a list of the places where it stands. These lists are sorted. For the next letter of a word, you need the first place **behind** the last one, and `bisect_right` finds it (more about it in [lesson 16](/programming/dsa/16-binary-search/)):
+
+```python title="many_inside.py"
+from bisect import bisect_right
+
+def many_inside(long, words):
+    places = {}
+    for i, c in enumerate(long):
+        places.setdefault(c, []).append(i)
+
+    def inside(word):
+        last = -1
+        for c in word:
+            row = places.get(c, [])
+            i = bisect_right(row, last)              # how many places are not behind `last`?
+            if i == len(row):
+                return False
+            last = row[i]
+        return True
+
+    return sum(inside(word) for word in words)
+
+print(many_inside("abcacb", ["acb", "bb", "cba", "aab"]))
+```
+
+```text
+3
+```
+
+Follow the word "acb" in "abcacb":
+
+```algo
+title "abcacb": where does each letter stand?
+array a b c a c b
+row a: 0 3
+row b: 1 5
+row c: 2 4
+step a: the first place behind -1 in the row 0 3. No entry is at most -1, so i = 0, and row[0] = 0. | mark green 0
+step c: the first place behind 0 in the row 2 4. Again i = 0: place 2. | mark gray 0,1; green 2
+step b: the first place behind 2 in the row 1 5. One entry, the 1, is not behind 2. So i = 1, and row[1] = 5. | mark gray 0-4; green 5 | note found
+```
+
+`bisect_right(row, last)` says how many entries are at most `last`. So exactly this number is the index of the first one behind it. And `sum` counts the words, because `True` counts as 1 and `False` as 0.
+
+Now a word costs only (its length) · log n.
 
 ## Demo lab
 

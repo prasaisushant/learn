@@ -286,90 +286,6 @@ Two relatives:
 - `nums[i] - i == nums[j] - j`: here the keys must be **equal**. So ask for `key` in place of `-key`.
 - **With an absolute value,** `|x - y| = k`: from 5 and k = 2, both 3 and 7 fit. So look up two partners, `x + k` and `x - k`. (For k = 0, both are the same one: look it up only once.)
 
-**And nearly equal values?** (For the second visit.)
-
-> Are there two values that differ by at most `t`, at places that are at most `k` apart? `[1, 5, 9, 2]`, k = 3, t = 1: yes, 1 and 2. (On LeetCode: 220, Contains Duplicate III. Hard.)
-
-A dictionary only finds equal keys. So make a key that is **nearly always equal for near values**: drawers with the width t + 1. For t = 3, the drawer 0 holds 0 to 3, drawer 1 holds 4 to 7, and so on.
-
-- **The same drawer:** the difference is at most t. A hit at once. That is why the width is t + 1, and one value per drawer is enough.
-- **The drawer next to it:** perhaps. 3 and 4 are close, 0 and 7 are not. So compare.
-- **Further away:** never.
-
-```python title="near_and_close.py"
-def near_and_close(nums, k, t):
-    drawers = {}
-    for i, x in enumerate(nums):
-        d = x // (t + 1)
-        if d in drawers:
-            return True
-        if d - 1 in drawers and x - drawers[d - 1] <= t:
-            return True
-        if d + 1 in drawers and drawers[d + 1] - x <= t:
-            return True
-        drawers[d] = x
-        if i >= k:
-            del drawers[nums[i - k] // (t + 1)]        # too far away from the next one
-    return False
-
-print(near_and_close([1, 5, 9, 2], 3, 1), near_and_close([1, 5, 9, 2], 2, 1), near_and_close([4, 4], 1, 0))
-```
-
-```text
-True False True
-```
-
-O(n). `//` always rounds down in Python, so negative values work too. (In languages that round towards zero, -1 and 1 would both land in drawer 0.)
-
-**What does removing each one save?** A last pattern with groups: "which value, if I delete all its occurrences, makes the result best?" Do not try each value in a walk of its own. Walk once, and add up in a dictionary, **for each value**, what its removal would save.
-
-### Pattern 3: remember the last position
-
-> Does a value occur twice within a distance of k?
-
-```python title="near_duplicate.py"
-def near_duplicate(items, k):
-    last = {}
-    for i, x in enumerate(items):
-        if x in last and i - last[x] <= k:
-            return True
-        last[x] = i
-    return False
-
-print(near_duplicate([1, 2, 3, 1], 3), near_duplicate([1, 2, 3, 1], 2))
-```
-
-```text
-True False
-```
-
-(On LeetCode: 219, Contains Duplicate II.) Overwrite the old position each time. The nearest one is always the latest one, so older positions are useless. **Throwing away what can never help again** is a thought that you should have often.
-
-### Pattern 4: two tables, for both directions
-
-> Can you replace the characters of `first` so that `second` comes out? Each character always becomes the same one, and no two become the same. `egg` and `add`: yes. `foo` and `bar`: no. `ab` and `aa`: no. (On LeetCode: 205, Isomorphic Strings. Easy.)
-
-One dictionary checks "always the same". But for `ab` and `aa`, both a and b become a, and one dictionary does not notice it. You need the other direction, too:
-
-```python title="same_pattern.py"
-def same_pattern(first, second):
-    if len(first) != len(second):
-        return False
-    there, back = {}, {}
-    for a, b in zip(first, second):
-        if there.setdefault(a, b) != b or back.setdefault(b, a) != a:
-            return False
-    return True
-
-print(same_pattern("egg", "add"), same_pattern("foo", "bar"), same_pattern("ab", "aa"))
-```
-
-```text
-True False False
-```
-
-`d.setdefault(k, v)` returns the value of `k` if it exists. If not, it stores `v` and returns it. So "note it if new, then compare" becomes one step.
-
 ### How it works inside
 
 Now build one. This version puts all entries of a bucket into a small list. This is called **chaining**:
@@ -451,11 +367,11 @@ step Search for cocoa, whose place is also 3: tea, milk, juice, and then 6 is em
 step Delete tea. If 3 became simply empty, the search for milk would stop there and miss it. So a mark stays: "somebody was here, go on". | set 3=x | mark gray 3; green 4
 ```
 
+The mark in the last step is called a **tombstone**. A new entry may use its place. Many tombstones make searches long, so the table is rebuilt from time to time.
+
 **Which rules are allowed?** A rule must not miss a free place for ever. "First 1 further, then 4, then 9, then 16" jumps over some buckets again and again. With a prime number of buckets, and at most half of them taken, it always finds a free one. A prime also helps against **keys with a pattern**: if all keys are multiples of 10, and there are 10 buckets, everything lands in bucket 0. With 11 buckets, they are spread. The other way is to mix the hash thoroughly first.
 
-Python's `dict` works like this, with a cleverer rule than "the next one". So do the tables of Go and Rust, with tricks to check several places at once.
-
-Such a mark is called a **tombstone**. A new entry may use its place. Many tombstones make searches long, so the table is rebuilt from time to time.
+Python's `dict` uses open addressing, with a cleverer rule than "the next one". So do the tables of Go and Rust, with tricks to check several places at once.
 
 (A Python `dict` does keep the order in which you put things in. It stores the entries in a list beside the table, and the table only holds their positions.)
 
@@ -537,6 +453,91 @@ Turn a list into a key with `tuple(a)`, and a set with `frozenset(s)`. For your 
 6. **The cost:** O(n) for the walk, and O(u log u) to sort the u names. Memory: at worst, each line is new, O(n).
 
 The step to remember is number 4. **Choose the structure from the question, not from habit:** a count needs a number per key, "different" needs a set per key, "in which order" needs a list per key.
+
+## For the second visit
+
+### And nearly equal values?
+
+> Are there two values that differ by at most `t`, at places that are at most `k` apart? `[1, 5, 9, 2]`, k = 3, t = 1: yes, 1 and 2. (On LeetCode: 220, Contains Duplicate III. Hard.)
+
+A dictionary only finds equal keys. So make a key that is **nearly always equal for near values**: drawers with the width t + 1. For t = 3, the drawer 0 holds 0 to 3, drawer 1 holds 4 to 7, and so on.
+
+```algo
+title [1, 5, 9, 2] with t = 1: drawers with the width 2
+array _ _ _ _ _
+row drawer_holds: 0-1 2-3 4-5 6-7 8-9
+step 1 goes into drawer 0. | set 0=1 | mark blue 0
+step 5: drawer 2. The drawers beside it, 1 and 3, are empty. | set 2=5 | mark blue 2; gray 1,3
+step 9: drawer 4. Its neighbour 3 is empty. | set 4=9 | mark blue 4; gray 3
+step 2: drawer 1. On its left, in drawer 0, lies the 1. The difference is 1: a hit. | set 1=2 | mark green 0,1 | note yes
+```
+
+- **The same drawer:** the difference is at most t. A hit at once. That is why the width is t + 1, and one value per drawer is enough.
+- **The drawer next to it:** perhaps. 3 and 4 are close, 0 and 7 are not. So compare.
+- **Further away:** never.
+
+```python title="near_and_close.py"
+def near_and_close(nums, k, t):
+    drawers = {}
+    for i, x in enumerate(nums):
+        d = x // (t + 1)
+        if d in drawers:
+            return True
+        if d - 1 in drawers and x - drawers[d - 1] <= t:
+            return True
+        if d + 1 in drawers and drawers[d + 1] - x <= t:
+            return True
+        drawers[d] = x
+        if i >= k:
+            del drawers[nums[i - k] // (t + 1)]        # too far away from the next one
+    return False
+
+print(near_and_close([1, 5, 9, 2], 3, 1), near_and_close([1, 5, 9, 2], 2, 1), near_and_close([4, 4], 1, 0))
+```
+
+```text
+True False True
+```
+
+O(n). `//` always rounds down in Python, so negative values work too. (In languages that round towards zero, -1 and 1 would both land in drawer 0.)
+
+### What does removing each one save?
+
+> Delete **all** occurrences of one single value, so that the sum of the rest is as large as possible. `[4, -3, 2, -3]`: delete the -3, and 6 is left.
+
+Trying each value with a walk of its own costs O(n · number of values). Walk once instead, and add up in a dictionary, **for each value**, what its removal changes. Here: how much it contributes to the sum.
+
+```python title="best_removal.py"
+from collections import defaultdict
+
+def best_removal(nums):
+    share = defaultdict(int)
+    for x in nums:
+        share[x] += x                              # what this value contributes altogether
+    return sum(nums) - min(share.values())
+
+print(best_removal([4, -3, 2, -3]))
+```
+
+```text
+6
+```
+
+### The same after renaming the letters
+
+`abab` and `xyxy` are the same word, if letters may be renamed. Pattern 4 compares two such words. But to **group** thousands of them, you need a key. Forget which letter it is, and write down only **how far back the same letter stood last** (0 if never):
+
+| Word | Distances |
+| --- | --- |
+| `abab` | 0 0 2 2 |
+| `xyxy` | 0 0 2 2 |
+| `xyyx` | 0 0 1 3 |
+
+Equal rows of distances, same word after renaming. This key has a second advantage: it also works for a piece in the middle of a long text. Only one rule is added: a distance that reaches out of the piece counts as 0. So the methods for searching in texts ([lesson 40](/programming/dsa/40-string-search/)) can look for renamed words, too.
+
+**And "equal except for one place"?** Put a joker in each place once: `hot` gives `*ot`, `h*t`, `ho*`. Two words with a common key differ at this place at most. (Equal words meet at every place, so take duplicates out first.)
+
+## Demo lab
 
 ## Demo lab
 

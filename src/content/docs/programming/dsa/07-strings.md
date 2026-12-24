@@ -404,11 +404,13 @@ anana bb
 
    Keep **positions** in `best`, and cut the text only once at the end. Each cut would be a copy.
 
-**Even O(n) is possible.** The method is called Manacher. The idea in short: inside a large mirror text, the right half is a copy of the left one. So if you stand in its right half, the mirror place on the left already knows how far you can grow at least, but only up to the border of the large one. You compare only what lies beyond this border, and the border only moves to the right. (A separator such as `#` between all letters makes even lengths odd.) Nobody expects the code in an interview. The sentence is enough.
+**Even O(n) is possible.** The method is called Manacher. The idea in short: inside a large mirror text, the right half is a copy of the left one. So if you stand in its right half, the mirror place on the left already knows how far you can grow at least, but only up to the border of the large one. You compare only what lies beyond this border, and the border only moves to the right. (A separator such as `#` between all letters makes even lengths odd.) Nobody expects the code in an interview. The sentence is enough. (It waits [at the end of the page](#mirror-texts-in-on-and-at-every-border).)
 
 ## For the second visit
 
-> Which pairs of words, written one after the other, give a mirror text? `["bat", "tab", "cat", "lls", "s", "sssll"]`: "bat" + "tab", "s" + "lls", and others. (On LeetCode: 336, Palindrome Pairs. Hard.)
+### Two words that make a mirror text
+
+> Which two words, written one after the other, give a mirror text? Return their positions in the list as pairs. `["abcd", "dcba", "lls", "s", "sssll"]`: for example (3, 2), which is "s" + "lls". (On LeetCode: 336, Palindrome Pairs. Hard.)
 
 Trying all pairs costs n². Look at one word instead, and ask what its **partner** must look like. Cut the word "lls" into "ll" and "s". The front part is a mirror text by itself. So if a word stands in front of it that mirrors the rest, everything fits: "s" + "lls". In the same way, if the **back** part is a mirror text, the partner comes behind, and mirrors the front part.
 
@@ -446,7 +448,64 @@ print(mirror_pairs(["bat", "tab", "cat"]), mirror_pairs(["abcd", "dcba", "lls", 
 [(1, 0), (0, 1)] [(1, 0), (0, 1), (3, 2), (2, 4)]
 ```
 
-O(n · L²) for words of length L. `if right` avoids counting the cut "nothing" twice: for "bat" and "tab", it would come up on both sides. And `j != i` forbids that a word is its own partner.
+O(n · L²) for words of length L. `if right` avoids counting the cut "nothing" twice: for "bat" and "tab", it would come up on both sides. And if there is no partner, `get` returns `i`, the word's own place. So the one test `j != i` excludes both cases: "not found", and "a word as its own partner".
+
+### Mirror texts in O(n), and at every border
+
+The worked example grows a mirror text from each middle, O(n²) in the worst case. Here is the program for the idea of Manacher from there:
+
+```python title="mirror_reach.py"
+def mirror_reach(text):
+    """For each middle of '#a#b#': the length of the longest mirror text in `text` around it."""
+    s = "#" + "#".join(text) + "#"
+    reach = [0] * len(s)
+    middle = border = 0                          # the mirror text that ends furthest to the right
+    for m in range(len(s)):
+        if m < border:
+            reach[m] = min(border - m, reach[2 * middle - m])     # its mirror place knows this much
+        while (m - reach[m] > 0 and m + reach[m] < len(s) - 1
+               and s[m - reach[m] - 1] == s[m + reach[m] + 1]):
+            reach[m] += 1
+        if m + reach[m] > border:
+            middle, border = m, m + reach[m]
+    return reach
+
+if __name__ == "__main__":
+    print(mirror_reach("abba"))
+```
+
+```text
+[0, 1, 0, 1, 4, 1, 0, 1, 0]
+```
+
+The 4 in the middle is the whole word. (The test `if __name__ == "__main__"` keeps the `print` quiet when the next program imports this one.) O(n), because `border` only moves to the right, and each successful comparison moves it.
+
+**Cut a text into two mirror texts** (or find two neighbouring ones that are as long as possible together): for this, you need for each place **the longest mirror text that ends there**. Do not grow anew. Note each mirror text only at its outer end. Then pass it on inwards: whoever has length 7 and ends at place 9 contains one with the same middle that has length 5 and ends at place 8.
+
+```python title="two_mirrors.py"
+from mirror_reach import mirror_reach
+
+def two_mirrors(text):
+    """The greatest total length of two mirror texts that stand directly side by side."""
+    n = len(text)
+    ends, begins = [1] * n, [1] * n
+    for m, length in enumerate(mirror_reach(text)):
+        if length:
+            begin = (m - length) // 2
+            begins[begin] = max(begins[begin], length)
+            ends[begin + length - 1] = max(ends[begin + length - 1], length)
+    for i in range(n - 1, 0, -1):
+        ends[i - 1] = max(ends[i - 1], ends[i] - 2)
+    for i in range(n - 1):
+        begins[i + 1] = max(begins[i + 1], begins[i] - 2)
+    return max(ends[i] + begins[i + 1] for i in range(n - 1))
+
+print(two_mirrors("abacdcx"), two_mirrors("abbaxyx"), two_mirrors("ab"))
+```
+
+```text
+6 7 2
+```
 
 ## Demo lab
 

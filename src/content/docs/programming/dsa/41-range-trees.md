@@ -6,7 +6,7 @@ sidebar:
   order: 41
 ---
 
-*Tested with Python 3.14.6. Time: about 185 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 130 minutes with the lab.*
 
 ```story
 If Lena writes down only the days, "March to May" is long work. If she writes down running totals, each correction is.
@@ -116,7 +116,7 @@ step left = 3 and right = 3: nothing is left between them. Finished. | mark gree
 If the left finger stands on a **right** child, the parent contains too much (its left child does not belong to the range). So take the node itself, and move one to the right. The same on the other side. Otherwise, the parent does the work of both. At most two nodes per level: O(log n).
 
 :::tip[First visit?]
-The picture, the table at the beginning and `RangeMin` are enough. In interviews, "I would take a segment tree or a Fenwick tree, O(log n) for both" is often already the wanted answer. The Fenwick tree is shorter to write. "Lazy" is for fans.
+Now: `RangeMin`, [the Fenwick tree](#the-fenwick-tree), [counting smaller ones](#counting-smaller-ones), and the lab. In interviews, "I would take a segment tree or a Fenwick tree, O(log n) for both" is often already the wanted answer, and the Fenwick tree is shorter to write. The worked example ("lazy") is for later. Blocks that report more than one number have a lesson of their own, the [next one](/programming/dsa/41b-segment-trees-advanced/).
 :::
 
 ## Why this matters
@@ -158,256 +158,6 @@ A company: each manager knows the total of their department. If an employee sell
 **How you recognise it:** "after each change", "any range", limits of about 10⁵ for changes **and** questions. Or "how many smaller ones are behind it".
 
 ## In depth
-
-### What must a block report?
-
-Until now, each node held one number. It may hold several. That makes the segment tree much stronger, and there is one question that leads you there: **what must two neighbouring blocks tell me, so that I can calculate the answer for both together?**
-
-> Which piece has the largest sum? And numbers change in between. (Kadane from lesson 34, but "after each change".)
-
-The best piece of two blocks lies completely on the left, or completely on the right, or it **crosses the border**. In the last case, it is an end of the left block and a beginning of the right one. So a block must report four things: its sum, its best beginning, its best end, its best piece.
-
-```algo
-title Two blocks: 3 -5 4 and 2 -1 6
-array 3 -5 4 2 -1 6
-step Left block: sum 2, best beginning 3, best end 4, best piece 4. | mark blue 0-2 | row block: 1 1 1 2 2 2
-step Right block: sum 7, best beginning 7, best end 7, best piece 7. | mark blue 0-2; green 3-5 | row block: 1 1 1 2 2 2
-step Best piece of both: 4, or 7, or end + beginning = 4 + 7 = 11. | mark orange 2-5 | row block: 1 1 1 2 2 2 | note 11
-step Best beginning of both: 3, or the whole left block and the beginning of the right one: 2 + 7 = 9. | mark orange 0-5 | row block: 1 1 1 2 2 2
-```
-
-```python title="BestPieceTree.py"
-def one(x):
-    return (x, x, x, x)                            # sum, best beginning, best end, best piece
-
-def join(a, b):
-    if a is None or b is None:
-        return a or b                              # an empty block changes nothing
-    return (a[0] + b[0],
-            max(a[1], a[0] + b[1]),
-            max(b[2], b[0] + a[2]),
-            max(a[3], b[3], a[2] + b[1]))
-
-class BestPieceTree:
-    def __init__(self, nums):
-        self.n = 1
-        while self.n < len(nums):
-            self.n *= 2                            # fill up to a power of two: the order matters here
-        self.tree = [None] * (2 * self.n)
-        for i, x in enumerate(nums):
-            self.tree[self.n + i] = one(x)
-        for i in range(self.n - 1, 0, -1):
-            self.tree[i] = join(self.tree[2 * i], self.tree[2 * i + 1])
-
-    def change(self, i, x):
-        i += self.n
-        self.tree[i] = one(x)
-        while i > 1:
-            i //= 2
-            self.tree[i] = join(self.tree[2 * i], self.tree[2 * i + 1])
-
-    def best(self):
-        return self.tree[1][3]
-
-t = BestPieceTree([3, -5, 4, 2, -1, 6])
-print(t.best())
-t.change(3, -9)
-print(t.best())
-```
-
-```text
-11
-6
-```
-
-Two warnings. For a sum or a minimum, it does not matter in which order you join. Here it does: left is left. That is why the leaves are filled up to a power of two. And in a question about a range (`smallest` above), you would need two partial results, one for the left and one for the right side, and join them in the correct order at the end.
-
-**The same thought for brackets:** "Is this row of brackets still correct after each change?" A block reports how many `)` are left over on its left, and how many `(` on its right. When joining, `min(open of the left, closed of the right)` pairs disappear. Correct means: at the top, both are 0.
-
-(With several kinds of brackets, two numbers are too few. What is left of a block is a row of closing ones, followed by a row of opening ones, and when joining, the kinds must fit.)
-
-### A block may also report a rule
-
-> A price goes through a row of steps: "add 5", "at most 20", "at least 3", ... Questions: what becomes of the price x, if it goes through the steps l to r? And the steps change in between.
-
-Now a block must not report a number, because the result depends on x, and x is only known when the question is asked. It must report **what it does with every x**. Can that be short, even for a thousand steps? Try it with two: "add 5", then "at most 20".
-
-| x | 0 | 10 | 14 | 15 | 16 | 100 |
-| --- | --- | --- | --- | --- | --- | --- |
-| Result | 5 | 15 | 19 | 20 | 20 | 20 |
-
-First it rises with x, then it is cut off at the top. With "at least" there is also a floor. However many such steps you put one after the other, the form stays the same: **move by d, then not below `low`, and not above `high`.** So three numbers describe a whole block.
-
-How are two rules joined? First (d1, low1, high1), then (d2, low2, high2). The movements add up. The old borders go through the second rule like any other number:
-
-```python title="RuleTree.py"
-INF = float("inf")
-
-def apply(rule, x):
-    move, low, high = rule
-    return min(high, max(low, x + move))
-
-def join(first, second):
-    move, low, high = first
-    return move + second[0], apply(second, low), apply(second, high)
-
-def add(v):      return v, -INF, INF
-def at_most(v):  return 0, -INF, v
-def at_least(v): return 0, v, INF
-
-class RuleTree:
-    def __init__(self, rules):
-        self.n = 1
-        while self.n < len(rules):
-            self.n *= 2
-        nothing = add(0)
-        self.tree = [nothing] * self.n + list(rules) + [nothing] * (self.n - len(rules))
-        for i in range(self.n - 1, 0, -1):
-            self.tree[i] = join(self.tree[2 * i], self.tree[2 * i + 1])
-
-    def change(self, i, rule):
-        i += self.n
-        self.tree[i] = rule
-        while i > 1:
-            i //= 2
-            self.tree[i] = join(self.tree[2 * i], self.tree[2 * i + 1])
-
-    def run(self, l, r, x):
-        """Send x through the steps l to r."""
-        front = back = add(0)
-        l, r = l + self.n, r + self.n + 1
-        while l < r:
-            if l % 2:
-                front = join(front, self.tree[l])          # further behind the front part
-                l += 1
-            if r % 2:
-                r -= 1
-                back = join(self.tree[r], back)            # in front of the back part
-            l //= 2
-            r //= 2
-        return apply(join(front, back), x)
-
-t = RuleTree([add(5), at_most(20), add(-10), at_least(3)])
-print(t.run(0, 3, 2), t.run(0, 3, 100), t.run(2, 2, 100))
-t.change(1, at_most(12))
-print(t.run(0, 3, 100))
-```
-
-```text
-3 10 90
-3
-```
-
-Here you also see the two partial results from the warning above: `front` grows to the right, `back` to the left, and at the end they are joined in this order.
-
-**The signal:** "do the steps l to r with x", and the steps can change. Ask: if I do two steps one after the other, is the result again a step of the **same form**? Then a block can report it. (For steps such as "times a, plus b", two numbers are enough.)
-
-### Down the tree: the first place that is large enough
-
-> Tables in a row, with the number of free seats. "Give me the **first** table with at least x free seats." And the numbers change all the time.
-
-"The largest of a range" does not say **where**. Binary search with `highest(0, m)` would work, and costs O(log² n). But the tree itself is already a binary search. Each node knows the maximum of its range. Begin at the top, and ask the **left** child first:
-
-```algo
-title The first number that is at least 6
-node r 50,1 "9"
-node a 25,2 "5"
-node b 75,2 "9"
-node c 12,3 "3"
-node d 38,3 "5"
-node e 62,3 "7"
-node f 88,3 "9"
-link r a
-link r b
-link a c
-link a d
-link b e
-link b f
-step The root says 9: there is one. If it said less than 6, the answer would be "none". | mark blue r
-step The left child says 5. Nobody there has 6. So go to the right. | mark red a; blue r,b
-step There, the left child says 7: large enough. It is further left than the 9, so go there. | mark red a; blue r,b; green e
-step A leaf: place 2. Only one child was asked on each level. | mark green e | note place 2
-```
-
-```python title="FirstFree.py"
-class FirstFree:
-    def __init__(self, nums):
-        self.n = 1
-        while self.n < len(nums):
-            self.n *= 2
-        self.top = [0] * self.n + list(nums) + [float("-inf")] * (self.n - len(nums))
-        for i in range(self.n - 1, 0, -1):
-            self.top[i] = max(self.top[2 * i], self.top[2 * i + 1])
-
-    def change(self, i, value):
-        i += self.n
-        self.top[i] = value
-        while i > 1:
-            i //= 2
-            self.top[i] = max(self.top[2 * i], self.top[2 * i + 1])
-
-    def first(self, x):
-        """The first place with a number of at least x, or -1."""
-        if self.top[1] < x:
-            return -1
-        i = 1
-        while i < self.n:
-            i *= 2                                 # the left child
-            if self.top[i] < x:
-                i += 1                             # nobody there: the right one
-        return i - self.n
-
-tables = FirstFree([3, 5, 7, 9])
-print(tables.first(6), tables.first(4), tables.first(10))
-tables.change(1, 8)
-print(tables.first(6))
-```
-
-```text
-2 1 -1
-1
-```
-
-**The signal:** "the first one from the left that is large enough", with changes in between. (Without changes: prefix maximum and binary search.) If you look for the first one from place a on, go up from the leaf a, until a right neighbour is large enough, and then down as above. In the same way, a tree of **counts** finds the k-th smallest: go to the left if there are at least k, otherwise subtract the left count, and go to the right.
-
-### If nothing changes: the sparse table
-
-Is there never a change, but very many questions about the minimum? Then even O(1) per question is possible. Calculate beforehand the minimum of each piece whose length is a **power of two**: 1, 2, 4, 8. Each piece is put together from two halves that are already known:
-
-```algo
-title The minimum of the places 1 to 6
-array 5 2 8 4 7 3 9 6
-step Six numbers. The greatest power of two that fits is 4. | mark blue 1-6
-step One piece with length 4 from the front: places 1 to 4, minimum 2. | mark green 1-4
-step One with length 4 from the back: places 3 to 6, minimum 3. | mark orange 3-6
-step Together they cover everything. The places 3 and 4 are counted twice, but for a minimum that does no harm. | mark green 1,2; purple 3,4; orange 5,6 | note min(2, 3) = 2
-```
-
-```python title="FixedMin.py"
-class FixedMin:
-    def __init__(self, nums):
-        self.table = [list(nums)]                       # table[k][i]: minimum of 2**k numbers from i on
-        half = 1
-        while 2 * half <= len(nums):
-            last = self.table[-1]
-            self.table.append([min(last[i], last[i + half]) for i in range(len(nums) - 2 * half + 1)])
-            half *= 2
-
-    def smallest(self, a, b):
-        k = (b - a + 1).bit_length() - 1                # the greatest power of two that fits
-        return min(self.table[k][a], self.table[k][b - 2 ** k + 1])
-
-f = FixedMin([5, 2, 8, 4, 7, 3, 9, 6])
-print(f.table)
-print(f.smallest(1, 6), f.smallest(2, 4), f.smallest(6, 6))
-```
-
-```text
-[[5, 2, 8, 4, 7, 3, 9, 6], [2, 2, 4, 4, 3, 3, 6], [2, 2, 3, 3, 3], [2]]
-2 4 9
-```
-
-It needs n log n numbers. For sums it does not work, because the numbers in the middle would be counted twice. But for sums you have the prefix sums.
 
 ### The Fenwick tree
 
@@ -528,119 +278,6 @@ print(smaller_behind([5, 2, 6, 1]))
 
 O(n log n). The same thing solves "wrong pairs" from lesson 18 (there with merge sort), and gives you the place in a ranking list.
 
-**Triples: stand in the middle.** "How many triples i < j < k have a[i] < a[j] < a[k]?" (Relatives on LeetCode: 1395, 2179.) From the ends, it is a mess. But if I stand at the **middle** one, both sides are independent: (smaller ones on my left) · (larger ones on my right). Each factor is a question for the Fenwick tree:
-
-```python title="rising_triples.py"
-def rising_triples(nums):                            # all numbers different
-    order = sorted(nums)
-    rank = {x: i + 1 for i, x in enumerate(order)}
-    n = len(nums)
-    tree = [0] * (n + 1)
-    total = 0
-    for i, x in enumerate(nums):
-        r = j = rank[x]
-        smaller_left = 0
-        while j:
-            smaller_left += tree[j]
-            j -= j & -j
-        smaller_right = (r - 1) - smaller_left       # all smaller ones, minus those on the left
-        larger_right = (n - 1 - i) - smaller_right
-        total += smaller_left * larger_right
-        while r <= n:
-            tree[r] += 1
-            r += r & -r
-    return total
-
-print(rising_triples([2, 1, 3, 5, 4]))
-```
-
-```text
-4
-```
-
-**And if the middle one is not the one in between?** For "small, large, medium" (a[i] < a[k] < a[j]), stand at i. After i, there are g larger ones, and any two of them make a pair: g(g - 1)/2. Each pair is either in rising order or in falling order. The rising ones you can already count: added up over all i, they are exactly the result of `rising_triples`. So subtract them, and the falling ones are left. For `[2, 1, 3, 5, 4]`: g is 3, 3, 2, 0, 0. That gives 3 + 3 + 1 = 7 pairs. Minus 4 rising triples: 3. (They are 2 5 4, 1 5 4 and 3 5 4.) The trick is general: **count more than you want, then subtract what you can count.** (With equal values, their pairs must go out as well.)
-
-**The k-th smallest from a Fenwick tree.** The tree counts how often each rank occurs, as in `smaller_behind`. Which rank is the k-th smallest one? Do not search with `first` again and again. Walk along the bars, from the longest step to the shortest. "Are there fewer than k under this bar? Then I jump over it, and subtract its number from k."
-
-```algo
-title Ranks 1 to 8: which one is the 5th smallest?
-grid 1 0 2 0 1 1 0 3 / 1 1 2 3 1 2 0 8
-cols 1 2 3 4 5 6 7 8
-names how_often tree
-step Eight numbers: 1 3 3 5 6 8 8 8. Step 8: under this bar are 8, that is not fewer than 5. Do not jump. | mark red 1:7
-step Step 4: under this bar are only 3. Jump to place 4. Still to be found: 5 - 3 = 2. | mark green 1:3; blue 0:0-0:3 | row k: 2
-step Step 2: the bar of place 6 covers 5 and 6, and contains 2. Not fewer than 2. Do not jump. | mark red 1:5; blue 0:0-0:3 | row k: 2
-step Step 1: the bar of place 5 contains 1, fewer than 2. Jump to 5. Still to be found: 1. | mark green 1:4; blue 0:0-0:4 | row k: 1
-step No step is left. I stand directly in front of the answer: rank 6. | mark orange 0:5; blue 0:0-0:4 | note 6
-```
-
-```python title="kth_rank.py"
-def kth_rank(tree, k):
-    """tree: a Fenwick tree with counts. Which rank is the k-th smallest?"""
-    place = 0
-    step = 1 << (len(tree) - 1).bit_length() - 1      # the largest power of two that fits
-    while step:
-        if place + step < len(tree) and tree[place + step] < k:
-            place += step
-            k -= tree[place]
-        step //= 2
-    return place + 1
-
-print([kth_rank([0, 1, 1, 2, 3, 1, 2, 0, 8], k) for k in range(1, 9)])
-```
-
-```text
-[1, 3, 3, 5, 6, 8, 8, 8]
-```
-
-Why do the bars fit together? I stand at 4 and try the step 2: the bar of place 6 covers exactly 5 and 6, the two numbers directly behind me. In general, the lowest bit of `place + step` is `step`, because all earlier steps were larger. So its bar always begins where I stand. O(log n).
-
-### Growing sequences with weights or limits
-
-> Strike out numbers until the rest grows strictly. Now each number has a **weight**, and the greatest total weight is wanted. Or: from one number to the next, it may only rise by at most 3. (On LeetCode: 2407, Longest Increasing Subsequence II. Hard.)
-
-The quick way from [lesson 37](/programming/dsa/37-dp-advanced/#growing-sequences-quick) kept only the smallest end for each length. That was right because a smaller end was always better. With weights or a limit, it no longer is. But the simple formula still holds:
-
-`f(i) = weight[i] + the largest f(j)` over all earlier j with a **value** in the allowed range.
-
-And "the largest over a range of values" is a question for a segment tree. Its leaves are not the places in the list, but the **values** (or their ranks): leaf v holds the best sequence so far that ends with the value v.
-
-```python title="heaviest_growing.py"
-def heaviest_growing(nums, weights, limit):
-    """Strictly growing, each step at most `limit`. Values from 0 on."""
-    n = max(nums) + 1
-    best = [0] * (2 * n)                                 # a tree of maxima over the VALUES
-
-    def largest(a, b):                                   # as in RangeMin
-        result, l, r = 0, a + n, b + n + 1
-        while l < r:
-            if l % 2:
-                result = max(result, best[l])
-                l += 1
-            if r % 2:
-                r -= 1
-                result = max(result, best[r])
-            l //= 2
-            r //= 2
-        return result
-
-    for x, weight in zip(nums, weights):
-        total = weight + largest(max(0, x - limit), x - 1)
-        i = x + n
-        while i and best[i] < total:                     # further up, too, as long as it is larger
-            best[i] = total
-            i //= 2
-    return max(best)
-
-print(heaviest_growing([4, 2, 1, 4, 3, 4, 5, 8, 15], [1] * 9, 3))
-print(heaviest_growing([1, 9, 2, 3], [1, 50, 1, 1], 100))
-```
-
-```text
-5
-51
-```
-
 ### Which tree when?
 
 | | Fenwick | Segment tree |
@@ -650,6 +287,45 @@ print(heaviest_growing([1, 9, 2, 3], [1, 50, 1, 1], 100))
 | Memory | n | 2n to 4n |
 | Change ranges | only with tricks | yes, with lazy |
 | In the interview | quick to write | easier to explain |
+
+### If nothing changes: the sparse table
+
+Is there never a change, but very many questions about the minimum? Then even O(1) per question is possible. Calculate beforehand the minimum of each piece whose length is a **power of two**: 1, 2, 4, 8. Each piece is put together from two halves that are already known:
+
+```algo
+title The minimum of the places 1 to 6
+array 5 2 8 4 7 3 9 6
+step Six numbers. The greatest power of two that fits is 4. | mark blue 1-6
+step One piece with length 4 from the front: places 1 to 4, minimum 2. | mark green 1-4
+step One with length 4 from the back: places 3 to 6, minimum 3. | mark orange 3-6
+step Together they cover everything. The places 3 and 4 are counted twice, but for a minimum that does no harm. | mark green 1,2; purple 3,4; orange 5,6 | note min(2, 3) = 2
+```
+
+```python title="FixedMin.py"
+class FixedMin:
+    def __init__(self, nums):
+        self.table = [list(nums)]                       # table[k][i]: minimum of 2**k numbers from i on
+        half = 1
+        while 2 * half <= len(nums):
+            last = self.table[-1]
+            self.table.append([min(last[i], last[i + half]) for i in range(len(nums) - 2 * half + 1)])
+            half *= 2
+
+    def smallest(self, a, b):
+        k = (b - a + 1).bit_length() - 1                # the greatest power of two that fits
+        return min(self.table[k][a], self.table[k][b - 2 ** k + 1])
+
+f = FixedMin([5, 2, 8, 4, 7, 3, 9, 6])
+print(f.table)
+print(f.smallest(1, 6), f.smallest(2, 4), f.smallest(6, 6))
+```
+
+```text
+[[5, 2, 8, 4, 7, 3, 9, 6], [2, 2, 4, 4, 3, 3, 6], [2, 2, 3, 3, 3], [2]]
+2 4 9
+```
+
+It needs n log n numbers. For sums it does not work, because the numbers in the middle would be counted twice. But for sums you have the prefix sums.
 
 ## Worked example
 
@@ -734,203 +410,92 @@ step Back up: max(1, -2) = 1, plus the own note 5 = 6. Then the root: max(6, 0) 
 ```
 
 6. **Cost:** O(log n) for both, since on each level at most two nodes are only "partly" in the range.
-7. **For sums,** `max` becomes `+`. And three places change, because five more **for each leaf** is not five more in total. "Completely inside": `sum += value * (high - low + 1)`. On the way back in `_add`: `sum = left + right + note * (high - low + 1)`. And in a question that is only partly in the range, the note counts for those leaves that are asked for: `note * (min(b, high) - max(a, low) + 1)` instead of `note`. The whole program for sums comes in the next section.
+7. **For sums,** `max` becomes `+`, and "completely outside" returns 0 in place of minus infinity. And three more places change, because five more **for each leaf** is not five more in total. "Completely inside": `sum += value * (high - low + 1)`. On the way back in `_add`: `sum = left + right + note * (high - low + 1)`. And in a question that is only partly in the range, the note counts for those leaves that are asked for: `note * (min(b, high) - max(a, low) + 1)` instead of `note`. The whole program for sums stands in the [next lesson](/programming/dsa/41b-segment-trees-advanced/#worked-example), together with a second command, "set".
 
 8. **Why `4 * n` places?** The tree has at most one level more than a full one. If n is not a power of two, the lowest level can be nearly empty, but its places are numbered all the same. 4n is always enough.
 9. **For My Calendar III,** the times go up to 10⁹, and nobody makes a list that long. Replace the times by their ranks (see above), if all of them are known beforehand. If they arrive one by one, keep `top` and `note` in dictionaries: only the nodes that were really visited exist. (For small numbers of appointments, the differences of lesson 10 (+1 at each beginning, -1 at each end, sorted by time) are enough.)
 
-### Passing the notes on: set and add
-
-> Now two commands: "add v to the whole range", and "**set** the whole range to v". And sums are asked for. (Relatives on LeetCode: 699, Falling Squares; 715.)
-
-In `RangeAdd`, a note could stay where it was, because with adding, the order does not matter. With **setting**, it does: "set to 7, then add 2" gives 9, "add 2, then set to 7" gives 7. So an old note must never lie **below** a newer one and still come later. The way out: before you go below a node, **pass its note on** to both children, and clear it.
-
-Each node gets two notes, `set` and `add`, with a fixed meaning: **first set, then add.** So a new command changes the notes like this:
-
-| Note on the node | A new command comes | Afterwards |
-| --- | --- | --- |
-| set -, add 3 | add 2 | set -, add 5 |
-| set -, add 5 | set 7 | set 7, add 0 (the old add has been painted over) |
-| set 7, add 0 | add 2 | set 7, add 2 |
-
-```python title="RangeSetAdd.py"
-class RangeSetAdd:
-    def __init__(self, nums):
-        self.n = 1
-        while self.n < len(nums):
-            self.n *= 2
-        self.sum = [0] * self.n + list(nums) + [0] * (self.n - len(nums))
-        for i in range(self.n - 1, 0, -1):
-            self.sum[i] = self.sum[2 * i] + self.sum[2 * i + 1]
-        self.set_note = [None] * (2 * self.n)              # None: no set. 0 would be a real value!
-        self.add_note = [0] * (2 * self.n)
-
-    def _command(self, node, size, new, more):
-        """Give a node with `size` leaves the command: first set to `new`, then add `more`."""
-        if new is not None:
-            self.set_note[node], self.add_note[node] = new, 0
-            self.sum[node] = new * size
-        self.add_note[node] += more
-        self.sum[node] += more * size
-
-    def _pass_on(self, node, size):
-        for child in (2 * node, 2 * node + 1):
-            self._command(child, size // 2, self.set_note[node], self.add_note[node])
-        self.set_note[node], self.add_note[node] = None, 0
-
-    def change(self, a, b, new=None, more=0):
-        self._change(1, 0, self.n - 1, a, b, new, more)
-
-    def _change(self, node, low, high, a, b, new, more):
-        if b < low or high < a:
-            return
-        if a <= low and high <= b:
-            self._command(node, high - low + 1, new, more)
-            return
-        self._pass_on(node, high - low + 1)                # before anybody goes below this node
-        mid = (low + high) // 2
-        self._change(2 * node, low, mid, a, b, new, more)
-        self._change(2 * node + 1, mid + 1, high, a, b, new, more)
-        self.sum[node] = self.sum[2 * node] + self.sum[2 * node + 1]
-
-    def total(self, a, b):
-        return self._total(1, 0, self.n - 1, a, b)
-
-    def _total(self, node, low, high, a, b):
-        if b < low or high < a:
-            return 0
-        if a <= low and high <= b:
-            return self.sum[node]
-        self._pass_on(node, high - low + 1)
-        mid = (low + high) // 2
-        return self._total(2 * node, low, mid, a, b) + self._total(2 * node + 1, mid + 1, high, a, b)
-
-r = RangeSetAdd([1, 2, 3, 4])
-r.change(0, 3, more=5)
-print(r.total(0, 3), r.total(1, 1))
-r.change(0, 1, new=7)
-r.change(1, 2, more=2)
-print(r.total(0, 3), [r.total(i, i) for i in range(4)])
-```
-
-```text
-30 7
-35 [7, 9, 10, 9]
-```
-
-Follow the second part. After "+5 for all", the numbers are 6, 7, 8, 9, but only the root knows it: one note. "Set 0 to 1 to 7" goes below the root. So the +5 is first passed on to both halves, and then the left half gets "set 7", which clears its +5. "+2 for 1 to 2" goes below both halves, so their notes move down to the leaves. The result: 7, 9, 10, 9.
-
-- **`_command` is the heart.** It is used for the command from outside, and for passing on. That is why the order can never be mixed up.
-- **Only add?** Then leave out everything with `set`. **Maximum in place of the sum?** Then leave out `* size`.
-
-**Only sums, but whole ranges change?** Then two Fenwick trees are enough, and the code is short. Let D be the differences (lesson 10). The number at place j is D[0] + ... + D[j]. In the sum of the places 0 to k, D[j] is contained k + 1 - j times. So: sum = (k + 1) · (sum of D[j]) - (sum of j · D[j]). One tree holds D[j], the other one j · D[j]. Adding v to the range a to b changes both at a, and at b + 1.
-
-### Questions that are all known beforehand
-
-**If all questions are known beforehand,** you often need no large tree. "How many **different** values are in the range a to b?", 100,000 times. Two standard ways, both offline (lesson 19):
-
-- **Sort the questions by their end b.** Walk from left to right. A Fenwick tree has a 1 at the **last** place so far of each value. When a value comes again, move its 1. Then the answer for a to b is the sum from a to b. O((n + q) log n).
-- **Mo's algorithm:** a window from a to b with a dictionary of counts can be pushed by one place in O(1). So answer the questions in an order in which the window moves little: sort by the block of a (blocks of √n places), and within a block by b. Why is that little? Within a block, b only moves forward, so at most n steps per block, and there are √n blocks: n · √n. And a stays within its block, so it moves by at most √n per question: q · √n. In total O((n + q) · √n). It works for everything in which one can add and remove an element, for example "how many values occur exactly three times?"
-
-```python title="different_in_range.py"
-def different_in_range(nums, questions):
-    n = len(nums)
-    tree, last = [0] * (n + 1), {}
-
-    def add(i, v):
-        i += 1
-        while i <= n:
-            tree[i] += v
-            i += i & -i
-
-    def first(count):
-        total = 0
-        while count:
-            total += tree[count]
-            count -= count & -count
-        return total
-
-    answers, i = [0] * len(questions), 0
-    for q in sorted(range(len(questions)), key=lambda q: questions[q][1]):
-        a, b = questions[q]
-        while i <= b:
-            if nums[i] in last:
-                add(last[nums[i]], -1)               # only the last place counts
-            last[nums[i]] = i
-            add(i, 1)
-            i += 1
-        answers[q] = first(b + 1) - first(a)
-    return answers
-
-print(different_in_range([1, 2, 1, 3, 2], [[0, 4], [0, 2], [2, 4], [3, 3]]))
-```
-
-```text
-[3, 2, 3, 1]
-```
-
 ## For the second visit
 
-### The area of overlapping rectangles
+### Triples: stand in the middle
 
-> Rectangles lie on a table, some of them on top of each other. How large is the covered area? (On LeetCode: 850, Rectangle Area II. Hard.)
+"How many triples i < j < k have a[i] < a[j] < a[k]?" (Relatives on LeetCode: 1395, 2179.) From the ends, it is a mess. But if I stand at the **middle** one, both sides are independent: (smaller ones on my left) · (larger ones on my right). Each factor is a question for the Fenwick tree:
 
-Push a vertical line from left to right over the table (the sweep line from [lesson 19](/programming/dsa/19-sorting-to-solve/)). It only has to stop where a rectangle begins or ends. Between two stops, the picture does not change: the area is **width of the strip · covered height**.
+```python title="rising_triples.py"
+def rising_triples(nums):                            # all numbers different
+    order = sorted(nums)
+    rank = {x: i + 1 for i, x in enumerate(order)}
+    n = len(nums)
+    tree = [0] * (n + 1)
+    total = 0
+    for i, x in enumerate(nums):
+        r = j = rank[x]
+        smaller_left = 0
+        while j:
+            smaller_left += tree[j]
+            j -= j & -j
+        smaller_right = (r - 1) - smaller_left       # all smaller ones, minus those on the left
+        larger_right = (n - 1 - i) - smaller_right
+        total += smaller_left * larger_right
+        while r <= n:
+            tree[r] += 1
+            r += r & -r
+    return total
 
-So the line needs a structure for: "cover from y1 to y2", "take this cover away again", and "how much is covered in total?" Its leaves are not points, but the **pieces between two neighbouring y values**. Each node stores two things:
-
-- `cover`: how many rectangles cover this node **completely** (and were noted here).
-- `length`: how much of it is covered. If `cover` > 0: everything. Otherwise, the sum of the two children.
-
-Why is no passing on needed? Because each cover is taken away later by exactly the same call as it was added. So it finds its +1 at exactly the same nodes.
-
-```python title="covered_area.py"
-def covered_area(rectangles):
-    ys = sorted({y for x1, y1, x2, y2 in rectangles for y in (y1, y2)})
-    place = {y: i for i, y in enumerate(ys)}
-    cover, length = [0] * (4 * len(ys)), [0] * (4 * len(ys))
-
-    def change(node, low, high, a, b, by):              # low to high: leaves, pieces between two ys
-        if b < low or high < a:
-            return
-        mid = (low + high) // 2
-        if a <= low and high <= b:
-            cover[node] += by
-        else:
-            change(2 * node, low, mid, a, b, by)
-            change(2 * node + 1, mid + 1, high, a, b, by)
-        if cover[node]:
-            length[node] = ys[high + 1] - ys[low]
-        elif low == high:
-            length[node] = 0
-        else:
-            length[node] = length[2 * node] + length[2 * node + 1]
-
-    events = []
-    for x1, y1, x2, y2 in rectangles:
-        events.append((x1, 1, y1, y2))
-        events.append((x2, -1, y1, y2))
-    area, before = 0, 0
-    for x, by, y1, y2 in sorted(events):
-        area += length[1] * (x - before)                # the strip since the last stop
-        before = x
-        change(1, 0, len(ys) - 2, place[y1], place[y2] - 1, by)
-    return area
-
-print(covered_area([(0, 0, 4, 2), (1, 1, 3, 5)]), covered_area([(0, 0, 2, 2), (0, 0, 2, 2)]))
+print(rising_triples([2, 1, 3, 5, 4]))
 ```
 
 ```text
-14 4
+4
 ```
 
-8 + 8 - 2 = 14 for the first one: the two rectangles have an area of 2 in common.
+**And if the middle one is not the one in between?** For "small, large, medium" (a[i] < a[k] < a[j]), stand at i. After i, there are g larger ones, and any two of them make a pair: g(g - 1)/2. Each pair is either in rising order or in falling order. The rising ones you can already count: added up over all i, they are exactly the result of `rising_triples`. So subtract them, and the falling ones are left. For `[2, 1, 3, 5, 4]`: g is 3, 3, 2, 0, 0. That gives 3 + 3 + 1 = 7 pairs. Minus 4 rising triples: 3. (They are 2 5 4, 1 5 4 and 3 5 4.) The trick is general: **count more than you want, then subtract what you can count.** (With equal values, their pairs must go out as well.)
 
-### Good to know
+### Whole ranges change, only sums are asked for
 
-- **Which operations fit the sparse table?** Those that do not mind counting something twice: minimum, maximum, greatest common divisor, `&` and `|`. Not: sum, product, XOR, number of.
-- **What does an empty block report?** The value that changes nothing: 0 for a sum, infinity for a minimum, 0 for the greatest common divisor. And some things cannot be joined at all from small reports, such as the median.
-- **The k-th smallest number in the range a to b,** for many ranges: build a tree of counts over the ranks, and keep **all its old versions**, one after each number. One more number changes only one way from the root to a leaf. So a new version needs only about log n new nodes, and shares all others with the old one. The version after b minus the version before a contains exactly the numbers of the range. (*Persistent segment tree*.)
+Two Fenwick trees are enough, and the code is short. Let D be the differences (lesson 10). The number at place j is D[0] + ... + D[j]. In the sum of the places 0 to k, D[j] is contained k + 1 - j times. So: sum = (k + 1) · (sum of D[j]) - (sum of j · D[j]). One tree holds D[j], the other one j · D[j]. Adding v to the range a to b changes two differences: +v at a, and -v at b + 1. So:
+
+| | at a | at b + 1 |
+| --- | --- | --- |
+| First tree, D[j] | +v | -v |
+| Second tree, j · D[j] | +v · a | -v · (b + 1) |
+
+```python title="RangeAddSum.py"
+class RangeAddSum:
+    def __init__(self, n):                               # n zeros
+        self.plain, self.times = [0] * (n + 2), [0] * (n + 2)
+
+    def _difference(self, j, v):                         # D[j] grows by v
+        i = j + 1                                        # the trees count from 1
+        while i < len(self.plain):
+            self.plain[i] += v
+            self.times[i] += v * j
+            i += i & -i
+
+    def add(self, a, b, v):
+        self._difference(a, v)
+        self._difference(b + 1, -v)
+
+    def _first(self, count):                             # the places 0 to count - 1
+        d = jd = 0
+        i = count
+        while i:
+            d += self.plain[i]
+            jd += self.times[i]
+            i -= i & -i
+        return count * d - jd
+
+    def total(self, a, b):
+        return self._first(b + 1) - self._first(a)
+
+r = RangeAddSum(4)
+r.add(1, 2, 5)
+print([r.total(i, i) for i in range(4)], r.total(0, 3), r.total(2, 3))
+```
+
+```text
+[0, 5, 5, 0] 10 5
+```
 
 ## Demo lab
 
@@ -1231,6 +796,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You can change and ask at the same time, and neither of the two has to wait.
-The guest puts a small box on the table. Five compartments, not one more. "These are the recipes that lie within reach. If a new one comes, the one goes that nobody has used for longest. And looking up, putting in, throwing out: all of it at once, without searching." Lena thinks of the dictionary. Then of the chain. Then of both at the same time.
-/programming/dsa/42-design-problems/ | Design a data structure
+"What were our three best weeks in a row?" asks Mira. "And what if I correct March again?" Lena goes from boss to boss through her tree. Each one knows their own best stretch. But the best one of all lies exactly on the border between two departments, and neither of the two has reported it.
+/programming/dsa/41b-segment-trees-advanced/ | Advanced segment trees
 ```

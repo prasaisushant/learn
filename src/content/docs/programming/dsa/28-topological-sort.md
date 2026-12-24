@@ -82,7 +82,7 @@ The last line is the check for circles, for free: whoever is in a circle never b
 There is often more than one correct order. "eggs" and "tin" can be exchanged.
 
 :::tip[First visit?]
-`build_order` is the core. If you can write it, you have solved the most important problem of this lesson. Then read "How long does it take?" The unknown alphabet is a classic for the second visit.
+`build_order` is the core. If you can write it, you have solved the most important problem of this lesson. Then read "How many rounds?", "How long does it take?" and "Circles by DFS". The unknown alphabet in the worked example is a classic: try it when `build_order` is easy. All that stands under "For the second visit" can wait for weeks. Take one part per day then, in any order.
 :::
 
 ## Why this matters
@@ -215,37 +215,6 @@ The longest chain that decides the time is called the **critical path**. The pro
 
 It is already dynamic programming (lesson 34): the topological order guarantees that everything you need is calculated before you need it.
 
-**How much time do the others have?** Walk through the order once more, **backwards**. A job must be finished at the latest when the first of its followers has to begin: `latest end = the smallest latest start of all followers` (or the end of the project). The difference between the latest and the earliest start is the **slack**. Whoever has slack 0 lies on the critical path:
-
-```python title="slack.py"
-from solutions.build_order import build_order
-
-def slack(minutes, rules):
-    n = len(minutes)
-    before, after = [[] for _ in range(n)], [[] for _ in range(n)]
-    for a, b in rules:
-        after[a].append(b)
-        before[b].append(a)
-    order = build_order(n, rules)
-    start = [0] * n
-    for x in order:                                      # forwards: the earliest start
-        start[x] = max((start[p] + minutes[p] for p in before[x]), default=0)
-    end = max(start[x] + minutes[x] for x in range(n))
-    latest = [0] * n
-    for x in reversed(order):                            # backwards: the latest start
-        latest[x] = min((latest[f] for f in after[x]), default=end) - minutes[x]
-    return [latest[x] - start[x] for x in range(n)]
-
-#       build lint test image deploy
-print(slack([4, 1, 3, 2, 2], [[0, 2], [0, 3], [1, 4], [2, 4], [3, 4]]))
-```
-
-```text
-[0, 6, 0, 1, 0]
-```
-
-Lint may begin up to 6 minutes later, image 1 minute later, without anybody noticing.
-
 **Why does the longest way work here at all?** Only because there are no circles. Then there is an order, and "the longest way to me" depends only on nodes before me. In a graph **with** circles, one would have to remember which nodes have already been used. "The longest way that visits no place twice" is one of the problems for which nobody knows a quick method (it is NP-hard).
 
 ### Circles by DFS, and print them
@@ -318,7 +287,154 @@ If you write down each node when it turns black, and turn the list around, you a
 
 (Whoever searches in depth and writes down the time of entering can name all four kinds of arrows. *Tree*: to a white node. *Back*: to a grey one, and only this kind means a circle. *Forward*: to a black one that was entered after me. *Cross*: to a black one that was entered before me.)
 
-**From the outside to the middle.** Kahn's idea also works in a tree without directions. Take away all leaves, then all new leaves, and so on. What is left at the end, one or two nodes, is the **middle** of the tree: the best place for a root if the tree is to be as low as possible. (On LeetCode: 310, Minimum Height Trees. Medium.)
+### Safe places
+
+> From which nodes does **every** way come to an end? (On LeetCode: 802, Find Eventual Safe States. Medium.)
+
+A node is safe if all its successors are safe. A node without successors is safe. Do you see it? It is Kahn's method **backwards**: begin with those that have no **outgoing** arrow, and remove their incoming ones:
+
+```python title="safe_nodes.py"
+from collections import deque
+
+def safe_nodes(near):
+    before = [[] for _ in near]
+    open_ways = [len(ways) for ways in near]
+    for a, ways in enumerate(near):
+        for b in ways:
+            before[b].append(a)
+    line = deque(i for i, count in enumerate(open_ways) if count == 0)
+    safe = []
+    while line:
+        node = line.popleft()
+        safe.append(node)
+        for other in before[node]:
+            open_ways[other] -= 1
+            if open_ways[other] == 0:
+                line.append(other)
+    return sorted(safe)
+
+print(safe_nodes([[1, 2], [2, 3], [5], [0], [5], [], []]))
+```
+
+```text
+[2, 4, 5, 6]
+```
+
+**Is it the only possible order?** Exactly if in the finished order each two **neighbours** are joined by an arrow. If two neighbours are not, you may swap them. (With Kahn: there must never be more than one node ready.)
+
+## Worked example
+
+**Problem: An unknown alphabet.** The words are sorted, in an alphabet that you don't know: `wrt, wrf, er, ett, rftt`. In which order do the letters stand? `wertf`. (On LeetCode: 269, Alien Dictionary. Hard.)
+
+1. **What does one pair of neighbouring words tell me?** Compare `wrt` and `wrf`: the first **different** letter decides. t before f. The letters after it say nothing.
+2. **All pairs:** wrt/wrf: t → f. wrf/er: w → e. er/ett: r → t. ett/rftt: e → r.
+3. **These are arrows.** w → e → r → t → f. A topological order!
+4. **Traps:**
+   - Letters without any rule must be in the answer as well. So collect all letters first.
+   - `abc` before `ab` is impossible in every alphabet: the shorter one must come first. Return nothing.
+   - A circle: a contradiction. Return nothing.
+   - The same rule twice (t → f from two pairs) must not be counted twice. So take sets.
+
+```python title="letter_order.py"
+from collections import deque
+
+def letter_order(words):
+    after = {c: set() for word in words for c in word}
+    waits_for = dict.fromkeys(after, 0)
+    for first, second in zip(words, words[1:]):
+        for a, b in zip(first, second):
+            if a != b:
+                if b not in after[a]:
+                    after[a].add(b)
+                    waits_for[b] += 1
+                break
+        else:
+            if len(first) > len(second):
+                return ""
+
+    free = deque(c for c in after if waits_for[c] == 0)
+    order = []
+    while free:
+        c = free.popleft()
+        order.append(c)
+        for other in after[c]:
+            waits_for[other] -= 1
+            if waits_for[other] == 0:
+                free.append(other)
+    return "".join(order) if len(order) == len(after) else ""
+
+print(letter_order(["wrt", "wrf", "er", "ett", "rftt"]), repr(letter_order(["abc", "ab"])))
+```
+
+```text
+wertf ''
+```
+
+- `zip(words, words[1:])` gives all neighbouring pairs.
+- `for ... else`: the part after `else` runs only if the loop was **not** left with `break`. So here: no different letter was found, and one word is the beginning of the other.
+
+5. **Cost:** O(number of all letters).
+
+In the interview, the difficult part is not the order. It is to see the arrows. Take the first two words, and say aloud what they tell you.
+
+## For the second visit
+
+### How much time do the others have?
+
+Walk through the order once more, **backwards**. A job must be finished at the latest when the first of its followers has to begin: `latest end = the smallest latest start of all followers` (or the end of the project). The difference between the latest and the earliest start is the **slack**. Whoever has slack 0 lies on the critical path:
+
+```python title="slack.py"
+from solutions.build_order import build_order
+
+def slack(minutes, rules):
+    n = len(minutes)
+    before, after = [[] for _ in range(n)], [[] for _ in range(n)]
+    for a, b in rules:
+        after[a].append(b)
+        before[b].append(a)
+    order = build_order(n, rules)
+    start = [0] * n
+    for x in order:                                      # forwards: the earliest start
+        start[x] = max((start[p] + minutes[p] for p in before[x]), default=0)
+    end = max(start[x] + minutes[x] for x in range(n))
+    latest = [0] * n
+    for x in reversed(order):                            # backwards: the latest start
+        latest[x] = min((latest[f] for f in after[x]), default=end) - minutes[x]
+    return [latest[x] - start[x] for x in range(n)]
+
+#       build lint test image deploy
+print(slack([4, 1, 3, 2, 2], [[0, 2], [0, 3], [1, 4], [2, 4], [3, 4]]))
+```
+
+```text
+[0, 6, 0, 1, 0]
+```
+
+Lint may begin up to 6 minutes later, image 1 minute later, without anybody noticing.
+
+### From the outside to the middle
+
+Kahn's idea also works in a tree without directions. Take away all leaves, then all new leaves, and so on. What is left at the end, one or two nodes, is the **middle** of the tree: the best place for a root if the tree is to be as low as possible. (On LeetCode: 310, Minimum Height Trees. Medium.)
+
+```algo
+title Peel the tree from the outside
+node a 5,0 "0"
+node b 27,0 "1"
+node c 50,0 "2"
+node d 72,0 "3"
+node e 95,0 "4"
+node f 50,1 "5"
+link a b
+link b c
+link c d
+link d e
+link c f
+step The leaves are the nodes with only one neighbour: 0, 4 and 5. | mark orange a,e,f
+step Take them away. Now 1 and 3 are leaves. | mark gray a,e,f; orange b,d
+step Take these away, too. One node is left: the middle. | mark gray a,e,f,b,d; green c | note root 2: the tree is 2 high
+```
+
+**Why is that the best root?** Look at the longest way in the tree, here from 0 to 4. Each round takes away exactly one node at each of its two ends. So its middle remains: one node, or two if it has an even number of nodes. And no root can do better, because from every root, one must reach both ends of this longest way.
 
 ```python title="middle_places.py"
 def middle_places(n, links):
@@ -345,7 +461,9 @@ print(middle_places(6, [[0, 1], [1, 2], [2, 3], [3, 4], [2, 5]]), middle_places(
 [2] [1, 2]
 ```
 
-**At most one arrow leaves each node.** This is a special case that comes up often: "each person has one favourite", "each place sends you to one other place". Then every group looks simple: at most **one ring**, and chains that lead into it:
+### At most one arrow leaves each node
+
+This is a special case that comes up often: "each person has one favourite", "each place sends you to one other place". Then every group looks simple: at most **one ring**, and chains that lead into it:
 
 ```algo
 title Everybody points to one other
@@ -393,42 +511,9 @@ Each node gets its number once: O(n). (Lesson 12 has the same for a single start
 
 (Count also how many arrows **arrive** at each node. If it is exactly one everywhere, the graph consists only of pure rings. Question of this kind: "how few arrows must be changed so that everything becomes one single ring?" Each node can keep one arriving arrow. So change one for each node at which nobody arrives, and one more for each pure ring, because it must be opened. If it is already one single ring: 0.)
 
-### Safe places
+### What if one task disappears?
 
-> From which nodes does **every** way come to an end? (On LeetCode: 802, Find Eventual Safe States. Medium.)
-
-A node is safe if all its successors are safe. A node without successors is safe. Do you see it? It is Kahn's method **backwards**: begin with those that have no **outgoing** arrow, and remove their incoming ones:
-
-```python title="safe_nodes.py"
-from collections import deque
-
-def safe_nodes(near):
-    before = [[] for _ in near]
-    open_ways = [len(ways) for ways in near]
-    for a, ways in enumerate(near):
-        for b in ways:
-            before[b].append(a)
-    line = deque(i for i, count in enumerate(open_ways) if count == 0)
-    safe = []
-    while line:
-        node = line.popleft()
-        safe.append(node)
-        for other in before[node]:
-            open_ways[other] -= 1
-            if open_ways[other] == 0:
-                line.append(other)
-    return sorted(safe)
-
-print(safe_nodes([[1, 2], [2, 3], [5], [0], [5], [], []]))
-```
-
-```text
-[2, 4, 5, 6]
-```
-
-**Is it the only possible order?** Exactly if in the finished order each two **neighbours** are joined by an arrow. If two neighbours are not, you may swap them. (With Kahn: there must never be more than one node ready.)
-
-**What if one task disappears?** "How long would the pipeline take without `test`? And without `build`?", for **each** task. (With its arrows gone, whoever waited for it need not wait for it any more.) Calculating everything anew for each task costs O(n · (n + arrows)). Better: calculate two numbers for each task, once.
+"How long would the pipeline take without `test`? And without `build`?", for **each** task. (With its arrows gone, whoever waited for it need not wait for it any more.) Calculating everything anew for each task costs O(n · (n + arrows)). Better: calculate two numbers for each task, once. (The tasks and minutes are the ones from [How long does it take?](#how-long-does-it-take))
 
 - `upto[v]`: the longest chain that **ends** with v, v included. For the pipeline: build 4, lint 1, test 7, image 6, deploy 9.
 - `onward[v]`: the longest chain that **begins** with v. build 9, lint 3, test 5, image 4, deploy 2.
@@ -453,11 +538,11 @@ def without_each(minutes, rules):                # rule [a, b]: a before b
     order = build_order(n, rules)
     place = {v: i for i, v in enumerate(order)}
 
-    before, onward = [0] * n, [0] * n
+    begin, onward = [0] * n, [0] * n             # begin: the earliest possible beginning
     for v in order:
         for w in after[v]:
-            before[w] = max(before[w], before[v] + minutes[v])
-    upto = [before[v] + minutes[v] for v in range(n)]
+            begin[w] = max(begin[w], begin[v] + minutes[v])
+    upto = [begin[v] + minutes[v] for v in range(n)]
     for v in reversed(order):
         onward[v] = minutes[v] + max((onward[w] for w in after[v]), default=0)
 
@@ -484,13 +569,15 @@ print(without_each([4, 1, 3, 2, 2], [[0, 2], [0, 3], [1, 4], [2, 4], [3, 4]]))
 [5, 9, 8, 9, 7]
 ```
 
-Without build, only 5 minutes are left: this is the job that pays off most. This part is for the second visit.
+Without build, only 5 minutes are left: this is the job that pays off most.
 
 ### Games that can go round in circles
 
 > Two players move a stone along the arrows, in turns. Whoever cannot move loses. Both play perfectly. Who wins from which place? There may be circles, so a game can also go on for ever: a draw. (Relatives on LeetCode: 913, Cat and Mouse; 1728. Hard.)
 
-Without circles, a table is enough ([lesson 37](/programming/dsa/37-dp-advanced/#a-piece-from-i-to-j)): I win if one of my moves leads to a place at which the other one loses. With circles, there is no order in which to fill the table. So begin where everything is certain, at the **end**, and go backwards, like Kahn:
+In "Cat and Mouse", two figures move. How does this become one stone? A place of the stone is there the **whole situation**: (where is the mouse, where is the cat, whose turn is it). An arrow is one move. The certain ends are "mouse in its hole" and "cat has caught the mouse". Then everything goes on as follows.
+
+Without circles, a table is enough ([lesson 37](/programming/dsa/37-dp-advanced/#games)): I win if one of my moves leads to a place at which the other one loses. With circles, there is no order in which to fill the table. So begin where everything is certain, at the **end**, and go backwards, like Kahn:
 
 - A place without an arrow: **lost**.
 - Whoever has an arrow to a lost place: **won**, at once.
@@ -559,7 +646,7 @@ print(stone_game([[1], [2], [3], [], [5], [4]]))         # without the arrow fro
 
 "Is this the **only** possible order?" is quickly answered: at every moment, only one is free. A finer question: "**which tasks** stand at the same place in every possible order?" The task x has a fixed place exactly if everybody else must come before it or after it, directly or through others. So: number of all predecessors + number of all successors = n - 1.
 
-For this, we need the set of **all** predecessors of each node. A set fits into one large number, with one bit per node ([lesson 38](/programming/dsa/38-bits/#a-number-as-a-set)). Walk through the topological order, and hand on everything that you have:
+For this, we need the set of **all** predecessors of each node. Walk through the topological order, and hand on everything that you have:
 
 ```python title="fixed_places.py"
 from solutions.build_order import build_order
@@ -568,14 +655,14 @@ def fixed_places(n, rules):
     after = [[] for _ in range(n)]
     for a, b in rules:
         after[a].append(b)
-    before = [0] * n                                    # before[x]: bit y is on if y must come before x
+    before = [set() for _ in range(n)]                  # before[x]: all who must come before x
     for a in build_order(n, rules):
         for b in after[a]:
-            before[b] |= before[a] | 1 << a             # everybody before a, and a itself
-    known = [mask.bit_count() for mask in before]       # predecessors ...
-    for mask in before:
-        for y in range(n):
-            known[y] += mask >> y & 1                   # ... and successors
+            before[b] |= before[a] | {a}                # everybody before a, and a itself
+    known = [len(group) for group in before]            # predecessors ...
+    for group in before:
+        for y in group:
+            known[y] += 1                               # ... and successors
     return [x for x in range(n) if known[x] == n - 1]
 
 print(fixed_places(4, [[0, 1], [0, 2], [1, 3], [2, 3]]))
@@ -585,69 +672,57 @@ print(fixed_places(4, [[0, 1], [0, 2], [1, 3], [2, 3]]))
 [0, 3]
 ```
 
-Never add up the **numbers** of predecessors: with two ways to the same node, it would be counted twice. A union of sets counts it once.
+Never add up the **numbers** of predecessors: with two ways to the same node, it would be counted twice. A union of sets counts it once. (`|` is the union of two sets.) If the sets become large, store each one in a single large number, with one bit per node: `|` then handles 64 nodes in one step. [Lesson 38](/programming/dsa/38-bits/#a-number-as-a-set) shows how.
 
-### Three more
+### Two different meanings of "the small ones first"
 
-- **The free ones may be taken in any order.** So the line in Kahn's method can be a heap ("the smallest first"), or one pile per machine: work on the present machine until its pile is empty, and only then change. Taking a free task of the present machine at once never does harm.
-- **An arrow is new. Is the order still right?** For u → v, nothing must be done if u already stands before v. Otherwise only the part between the two is wrong: search from v, only within this part. If you find u, there is a circle. If not, move everything found behind u.
-- **Everything without me** (above): "the best arrow that jumps over v" can be found for all v in one walk. Go through the order, push each arrow into a max-heap together with the place where it lands, and throw away the top as long as it lands at v or before.
+If several orders are possible, a problem often asks for a certain one. Two wishes sound the same, and are not:
 
-## Worked example
+1. **The order that comes first in a dictionary:** the first place gets the smallest possible number, then the second place, and so on. Take a heap in place of the line, and always take the **smallest free** task.
+2. **Task 0 as early as possible, then task 1 as early as possible, and so on.** Here the question is not "who stands at the first place?", but "where does task 0 stand?"
 
-**Problem: An unknown alphabet.** The words are sorted, in an alphabet that you don't know: `wrt, wrf, er, ett, rftt`. In which order do the letters stand? `wertf`. (On LeetCode: 269, Alien Dictionary. Hard.)
+One rule is enough to see the difference: 3 before 0.
 
-1. **What does one pair of neighbouring words tell me?** Compare `wrt` and `wrf`: the first **different** letter decides. t before f. The letters after it say nothing.
-2. **All pairs:** wrt/wrf: t → f. wrf/er: w → e. er/ett: r → t. ett/rftt: e → r.
-3. **These are arrows.** w → e → r → t → f. A topological order!
-4. **Traps:**
-   - Letters without any rule must be in the answer as well. So collect all letters first.
-   - `abc` before `ab` is impossible in every alphabet: the shorter one must come first. Return nothing.
-   - A circle: a contradiction. Return nothing.
-   - The same rule twice (t → f from two pairs) must not be counted twice. So take sets.
+| Wish | Order | |
+| --- | --- | --- |
+| First in the dictionary | 1 2 3 0 | 1 is free and smaller than 3 |
+| Task 0 as early as possible | 3 0 1 2 | the 0 only waits for the 3 |
 
-```python title="letter_order.py"
-from collections import deque
+For the second wish, "take the smallest free one" does not see that the 3 is urgent. But look from the **back**: who may stand at the very last place? Somebody whom nobody waits for. Of these, take the one with the **largest** number, because the large numbers are the ones that should wait. So turn all arrows round, always take the largest free one, and fill the places from the back:
 
-def letter_order(words):
-    after = {c: set() for word in words for c in word}
-    waits_for = dict.fromkeys(after, 0)
-    for first, second in zip(words, words[1:]):
-        for a, b in zip(first, second):
-            if a != b:
-                if b not in after[a]:
-                    after[a].add(b)
-                    waits_for[b] += 1
-                break
-        else:
-            if len(first) > len(second):
-                return ""
+```python title="early_as_possible.py"
+import heapq
 
-    free = deque(c for c in after if waits_for[c] == 0)
+def early_as_possible(n, rules):                      # [a, b]: a before b
+    before, waiting = [[] for _ in range(n)], [0] * n
+    for a, b in rules:
+        before[b].append(a)
+        waiting[a] += 1                               # b must be placed (further back) first
+    free = [-x for x in range(n) if waiting[x] == 0]  # nobody waits for these
+    heapq.heapify(free)
     order = []
     while free:
-        c = free.popleft()
-        order.append(c)
-        for other in after[c]:
-            waits_for[other] -= 1
-            if waits_for[other] == 0:
-                free.append(other)
-    return "".join(order) if len(order) == len(after) else ""
+        x = -heapq.heappop(free)
+        order.append(x)
+        for a in before[x]:
+            waiting[a] -= 1
+            if waiting[a] == 0:
+                heapq.heappush(free, -a)
+    return order[::-1]
 
-print(letter_order(["wrt", "wrf", "er", "ett", "rftt"]), repr(letter_order(["abc", "ab"])))
+print(early_as_possible(4, [[3, 0]]), early_as_possible(5, [[4, 1], [2, 0]]))
 ```
 
 ```text
-wertf ''
+[3, 0, 1, 2] [2, 0, 4, 1, 3]
 ```
 
-- `zip(words, words[1:])` gives all neighbouring pairs.
-- `for ... else`: the part after `else` runs only if the loop was **not** left with `break`. So here: no different letter was found, and one word is the beginning of the other.
+**The signal:** "the smallest number as early as possible" or "number the nodes so that node 0 gets the smallest possible number". One of the [interview tasks](/programming/dsa/96-interview-tasks/) uses it.
 
-5. **Cost:** O(number of all letters).
+### Two more
 
-In the interview, the difficult part is not the order. It is to see the arrows. Take the first two words, and say aloud what they tell you.
-
+- **The free ones may be taken in any order.** So the line in Kahn's method can be a heap ("the smallest first"), or one pile per machine: work on the present machine until its pile is empty, and only then change. Taking a free task of the present machine at once never does harm.
+- **An arrow is new. Is the order still right?** For u → v, nothing must be done if u already stands before v. Otherwise only the part between the two is wrong: search from v, only within this part. If you find u, there is a circle. If not, move everything found behind u.
 ## Demo lab
 
 1. Solve `build_order`, `rounds_needed` and `shortest_time` with the judge.

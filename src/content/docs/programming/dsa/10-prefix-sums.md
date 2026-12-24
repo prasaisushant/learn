@@ -6,7 +6,7 @@ sidebar:
   order: 10
 ---
 
-*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 115 minutes with the lab.*
 
 ```story
 Mira asks for sums all day. "From the 3rd to the 17th? From the 5th to the 9th? From the 1st to the 30th?" Each time, Lena adds up again.
@@ -102,7 +102,7 @@ Many books store the sum **including** position i. Then the range from 0 needs a
 Python has it ready: `list(itertools.accumulate(numbers, initial=0))`.
 
 :::tip[First visit?]
-Learn `before` with the zero, and the subtraction. Then study "How many pieces have the sum k", slowly. It is the most important combination of two ideas in this stage.
+Learn `before` with the zero, and the subtraction. Then study "How many pieces have the sum k", slowly. It is the most important combination of two ideas in this stage. The sections up to "Many changes at once" belong to it. All that stands under "For the second visit" is for a month later: the median, the random numbers, the weights.
 :::
 
 ## Why this matters
@@ -234,55 +234,7 @@ The positions here count "how many values were read", so `first = {0: 0}`, and t
 
 The same trick solves "a sum that can be divided by k": two readings with the **same remainder** differ by a multiple of k. So put `now % k` into the table (LeetCode 974, and 523). The question is always: **what must be equal or known about two readings, so that the piece between them is good?**
 
-**The same trick finds a median.** The median (the middle value after sorting) of a piece looks as if you had to sort each piece. But turn the question round: "Is the median **at least x**?" Write +1 for each value that is at least x, and -1 for each smaller one. If the sum of a piece is greater than 0, then more than half of its values are at least x, so its middle one is, too:
-
-```algo
-title Is the median of 3 1 4 1 5 at least 3? And at least 4?
-grid 3 1 4 1 5 / 1 -1 1 -1 1
-names value sign
-step Guess x = 3: 3, 4 and 5 are at least 3, so +1. The two ones get -1. | mark green 1:0,1:2,1:4; red 1:1,1:3
-step The sum is 1, greater than 0. So the median is at least 3. (Sorted: 1 1 3 4 5.) | mark green 0:0,0:2,0:4
-step Guess x = 4: now the 3 gets -1, too. The sum is -1. So no. | set 1:0=-1 | mark green 1:2,1:4; red 1:0,1:1,1:3 | note the median is 3
-```
-
-So the question "is there a piece whose median is at least x?" becomes "is there a piece with a sum greater than 0?", and this you can do with prefix sums. Finding the **best** x is then a second step. It needs the search over the answer, so this problem waits for you in [lesson 17](/programming/dsa/17-search-the-answer/#the-greatest-median).
-
-**The signal:** "median", "at least half of them", "more ... than ...". You do not need the values any more, only on which side of a border they lie.
-
-**Two more things about the table of readings.** If the pieces must have a certain length, say between 3 and 10: an old reading enters the table only 3 steps later, and is taken out again after 10. And a reading need not be a number. "Equally many zeros and ones, **and** the number of twos divisible by 3" has the reading `(balance, twos % 3)`, a pair. Equal pairs, good piece.
-
-**Many values at once, as one number.** 
-
-> How many pieces are there in which **every** value occurs a multiple of 3 times? (Also: an even number of times.) `[1, 1, 1, 2, 2, 2]`: 3 pieces.
-
-The meter would now have to show, for each value, its count modulo 3. Two equal readings mean: between them, each value came a multiple of 3 times. But a reading with 100,000 numbers is much too long as a key for a dictionary.
-
-So give each value a **large random number**, and as the reading take only one sum: count modulo 3, times the random number, added up over all values. When a value comes in, only its own part changes. Equal readings give equal sums. And different readings give the same sum only by an incredible coincidence, because the numbers have 60 random bits.
-
-```python title="multiples_of.py"
-import random
-
-def multiples_of(nums, m):
-    number = {x: random.getrandbits(60) for x in set(nums)}
-    count = dict.fromkeys(nums, 0)
-    reading, result = 0, 0
-    seen = {0: 1}
-    for x in nums:
-        reading -= count[x] * number[x]              # take the old part out
-        count[x] = (count[x] + 1) % m
-        reading += count[x] * number[x]              # and put the new one in
-        result += seen.get(reading, 0)
-        seen[reading] = seen.get(reading, 0) + 1
-    return result
-
-print(multiples_of([1, 1, 1, 2, 2, 2], 3), multiples_of([1, 2, 1, 2], 2))
-```
-
-```text
-3 1
-```
-
-**The signal:** "every value occurs ... times", any number of different values, all pieces. Such a short number in place of a long description is called a **fingerprint** or a hash.
+(More of these readings, for medians and for values that occur a certain number of times, wait [at the end of the page](#more-readings-for-the-table).)
 
 ### From the left and from the right
 
@@ -442,31 +394,6 @@ print(can_be_cancelled(6, [[0, 3], [2, 5], [4, 5]]))
 
 **The signal:** "which one is superfluous?", "what if exactly this one is left out?"
 
-### When the weight begins at 1 in every question
-
-> Many questions l, r: what is `1 * a[l] + 2 * a[l + 1] + 3 * a[l + 2] + ...` up to place r?
-
-The weights begin anew for each question, so they do not fit into a fixed table. But look at the fixed weights `i * a[i]`. For l = 2, they are 2, 3, 4 in place of 1, 2, 3 (if places count from 0). So each number has been counted **l - 1 times too often**, all by the same amount. And "the same amount for all" is a plain sum:
-
-`wanted = (sum of i * a[i]) - (l - 1) * (sum of a[i])`
-
-```python title="weighted_sums.py"
-from itertools import accumulate
-
-def weighted_sums(a, questions):
-    plain = [0] + list(accumulate(a))
-    weighted = [0] + list(accumulate(i * x for i, x in enumerate(a)))
-    return [weighted[r + 1] - weighted[l] - (l - 1) * (plain[r + 1] - plain[l]) for l, r in questions]
-
-print(weighted_sums([5, 1, 4, 2], [(0, 3), (2, 3), (1, 1)]))
-```
-
-```text
-[27, 8, 1]
-```
-
-Check the second one: 1 · 4 + 2 · 2 = 8. **The trick in general:** split a weight such as `i - l + 1` into a part with i, which goes into the table, and a part with l, which waits until the question comes.
-
 ### Two dimensions
 
 For a table, `before[r][c]` holds the sum of the rectangle from the top left corner to there. The sum of any rectangle needs four numbers:
@@ -589,6 +516,117 @@ print(balance_point([1, 7, 3, 6, 5, 6]), balance_point([2, -2, 7]), balance_poin
 ```
 
 5. **What did we learn?** Often you do not need the whole list of prefix sums. If you walk from left to right anyway, **one running number** is enough. Build the list only if somebody asks for ranges in any order.
+
+## For the second visit
+
+### More readings for the table
+
+The plus and minus ones from [above](#turn-zeros-into-minus-ones) can do more.
+
+**A warning first.** In a list with other values, too, the ones that are neither + nor - count 0. "As many 3s as 7s" then also holds for a piece without any 3 or 7. If both must occur, subtract those pieces: a stretch of g places without a 3 or 7 contains g(g + 1)/2 of them.
+
+**The same trick finds a median.** The median (the middle value after sorting) of a piece looks as if you had to sort each piece. But turn the question round: "Is the median **at least x**?" Write +1 for each value that is at least x, and -1 for each smaller one. If the sum of a piece is greater than 0, then more than half of its values are at least x, so its middle one is, too:
+
+```algo
+title Is the median of 3 1 4 1 5 at least 3? And at least 4?
+grid 3 1 4 1 5 / 1 -1 1 -1 1
+names value sign
+step Guess x = 3: 3, 4 and 5 are at least 3, so +1. The two ones get -1. | mark green 1:0,1:2,1:4; red 1:1,1:3
+step The sum is 1, greater than 0. So the median is at least 3. (Sorted: 1 1 3 4 5.) | mark green 0:0,0:2,0:4
+step Guess x = 4: now the 3 gets -1, too. The sum is -1. So no. | set 1:0=-1 | mark green 1:2,1:4; red 1:0,1:1,1:3 | note the median is 3
+```
+
+So the question "is there a piece whose median is at least x?" becomes "is there a piece with a sum greater than 0?", and this you can do with prefix sums. Finding the **best** x is then a second step. It needs the search over the answer, so this problem waits for you in [lesson 17](/programming/dsa/17-search-the-answer/#the-greatest-median).
+
+**The signal:** "median", "at least half of them", "more ... than ...". You do not need the values any more, only on which side of a border they lie.
+
+**Two more things about the table of readings.** If the pieces must have a certain length, say between 3 and 10: an old reading enters the table only 3 steps later, and is taken out again after 10. And a reading need not be a number. "Equally many zeros and ones, **and** the number of twos divisible by 3" has the reading `(balance, twos % 3)`, a pair. Equal pairs, good piece.
+
+**Many values at once, as one number.** 
+
+> How many pieces are there in which **every** value occurs a multiple of 3 times? (Also: an even number of times.) `[1, 1, 1, 2, 2, 2]`: 3 pieces.
+
+The meter would now have to show, for each value, its count modulo 3. Two equal readings mean: between them, each value came a multiple of 3 times. But a reading with 100,000 numbers is much too long as a key for a dictionary.
+
+So give each value a **large random number**, and as the reading take only one sum: count modulo 3, times the random number, added up over all values. When a value comes in, only its own part changes. Equal readings give equal sums. And different readings give the same sum only by an incredible coincidence, because the numbers are so large.
+
+With the numbers 500 for the 1 and 70 for the 2 (much too small, but easy to read):
+
+| Values so far | How often modulo 3 | Reading |
+| --- | --- | --- |
+| nothing | 1: 0, 2: 0 | **0** |
+| 1 | 1: 1, 2: 0 | 500 |
+| 1 1 | 1: 2, 2: 0 | 1000 |
+| 1 1 1 | 1: 0, 2: 0 | **0** |
+| 1 1 1 2 | 1: 0, 2: 1 | 70 |
+| 1 1 1 2 2 | 1: 0, 2: 2 | 140 |
+| 1 1 1 2 2 2 | 1: 0, 2: 0 | **0** |
+
+The reading 0 comes three times. Any two of them enclose a good piece: 3 pairs, 3 pieces.
+
+```python title="multiples_of.py"
+import random
+
+def multiples_of(nums, m):
+    number = {x: random.getrandbits(60) for x in set(nums)}
+    count = dict.fromkeys(nums, 0)
+    reading, result = 0, 0
+    seen = {0: 1}
+    for x in nums:
+        reading -= count[x] * number[x]              # take the old part out
+        count[x] = (count[x] + 1) % m
+        reading += count[x] * number[x]              # and put the new one in
+        result += seen.get(reading, 0)
+        seen[reading] = seen.get(reading, 0) + 1
+    return result
+
+print(multiples_of([1, 1, 1, 2, 2, 2], 3), multiples_of([1, 2, 1, 2], 2))
+```
+
+```text
+3 1
+```
+
+`random.getrandbits(60)` returns a random whole number below 2⁶⁰, about a billion billions. `dict.fromkeys(nums, 0)` makes a dictionary with all values as keys, and 0 for each.
+
+**The signal:** "every value occurs ... times", any number of different values, all pieces. Such a short number in place of a long description is called a **fingerprint** or a hash.
+
+### When the weight begins at 1 in every question
+
+> Many questions l, r: what is `1 * a[l] + 2 * a[l + 1] + 3 * a[l + 2] + ...` up to place r?
+
+The weights begin anew for each question, so they do not fit into a fixed table. But look at the fixed weights `i * a[i]`. For l = 2, they are 2, 3, 4 in place of 1, 2, 3 (if places count from 0). So each number has been counted **l - 1 times too often**, all by the same amount. And "the same amount for all" is a plain sum:
+
+`wanted = (sum of i * a[i]) - (l - 1) * (sum of a[i])`
+
+```algo
+title a = 5 1 4 2, question l = 2, r = 3
+grid 5 1 4 2 / 0 1 2 3 / _ _ 1 2
+cols 0 1 2 3
+names a fixed_weight wanted
+step The fixed weights are the places. The table holds 2 * 4 + 3 * 2 = 14 for this piece. | mark blue 0:2,0:3,1:2,1:3
+step The weights 1 and 2 are wanted. Each number was counted 1 time too often: that is l - 1. | mark blue 0:2,0:3; orange 1:2,1:3; green 2:2,2:3
+step So subtract the plain sum once: 14 - 1 * (4 + 2). | mark green 2:2,2:3 | note 8
+```
+
+And at the beginning of the list? For l = 1, the fixed weights fit already: l - 1 is 0. For l = 0, they are 0, 1, 2 in place of 1, 2, 3. So each number was counted once too **few**. l - 1 is -1, and subtracting -1 times the sum adds it. The formula is right there, too.
+
+```python title="weighted_sums.py"
+from itertools import accumulate
+
+def weighted_sums(a, questions):
+    plain = [0] + list(accumulate(a))
+    weighted = [0] + list(accumulate(i * x for i, x in enumerate(a)))
+    return [weighted[r + 1] - weighted[l] - (l - 1) * (plain[r + 1] - plain[l]) for l, r in questions]
+
+print(weighted_sums([5, 1, 4, 2], [(0, 3), (2, 3), (1, 1)]))
+```
+
+```text
+[27, 8, 1]
+```
+
+Check the second one: 1 · 4 + 2 · 2 = 8. **The trick in general:** split a weight such as `i - l + 1` into a part with i, which goes into the table, and a part with l, which waits until the question comes.
 
 ## Demo lab
 

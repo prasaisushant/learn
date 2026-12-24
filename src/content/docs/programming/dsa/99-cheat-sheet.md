@@ -68,7 +68,7 @@ This page explains nothing new. Each block has a link to its lesson. Before an i
 | ranges, and changes in between | Fenwick or segment tree | [41](/programming/dsa/41-range-trees/) |
 | the next free one from here on | union-find that points to the right | [30](/programming/dsa/30-union-find/#the-next-free-place) |
 | exactly t steps, t is huge | BFS over (place, even or odd) | [27](/programming/dsa/27-grid-graphs/) |
-| two players, both perfect | win or lose from the end; several piles: XOR | [37](/programming/dsa/37-dp-advanced/#a-piece-from-i-to-j), [38](/programming/dsa/38-bits/#the-game-with-several-piles) |
+| two players, both perfect | win or lose from the end; several piles: XOR | [37](/programming/dsa/37-dp-advanced/#games), [38](/programming/dsa/38-bits/#the-game-with-several-piles) |
 | many conditions `x - y <= c` | roads, Bellman-Ford | [29](/programming/dsa/29-shortest-paths/#negative-costs-bellman-ford) |
 
 ([Find the right pattern](/programming/dsa/44-pattern-finder/))

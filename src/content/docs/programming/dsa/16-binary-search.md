@@ -138,7 +138,7 @@ A program had worked for months. Since some day, it failed, and nobody knew whic
 
 The answers form a row: good, good, good, bad, bad, bad. Find the first bad one! 12 tests, one hour. Git has this built in: `git bisect` ([Git course](/programming/git/)). It is LeetCode 278, First Bad Version, word for word.
 
-In real life, two things are a bit different. Perhaps a version cannot be tested, because it does not even start. Then test a neighbour (`git bisect skip`), and keep the rule: `lo` is known to be good, `hi` is known to be bad. And with three machines, you test three versions at the same time, at a quarter, a half and three quarters. Then only a quarter is left after each round.
+In real life, two things are a bit different. Perhaps a version cannot be tested, because it does not even start. Then test a neighbour m instead (`git bisect skip` does this). The borders move as always: if m is good, `lo = m + 1`, if it is bad, `hi = m`. Only if the versions directly at the border cannot be tested, a few suspects are left at the end, and not a single one. And with three machines, you test three versions at the same time, at a quarter, a half and three quarters. Then only a quarter is left after each round.
 
 And: every index of a database is a binary search with many branches (lesson 24). If somebody says "the query needs an index", they mean: "at present it looks at every row, instead of halving".
 

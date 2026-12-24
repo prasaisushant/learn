@@ -306,7 +306,19 @@ print(longest_with_changes("AABABBA", 1), longest_with_changes("ABAB", 2))
 4 4
 ```
 
-When letters leave on the left, `top` can be too large for the present window. Why is that no mistake? The window only gets **longer** if `length - top <= k` with a **larger** `top`. And `top` only rises when a letter really has this count in the present window. So each new best length was really reached at that moment. A `top` that is too old can only make the window slide on with the same length. It never makes it longer.
+When letters leave on the left, `top` can be too large for the present window. Why is that no mistake? Follow `AABABBA` with k = 1. The window may be at most `top + k` long:
+
+| Letter | Window | `top` | Allowed: top + 1 | |
+| --- | --- | --- | --- | --- |
+| A | A | 1 | 2 | |
+| A | AA | 2 | 3 | |
+| B | AAB | 2 | 3 | full: the free change is used |
+| A | AABA | **3** | 4 | grows, because `top` grew |
+| B | ABAB | 3 | 4 | slides. Really, no letter comes 3 times here |
+| B | BABB | 3 | 4 | slides. Now the B has come 3 times |
+| A | ABBA | 3 | 4 | slides |
+
+Once the window is full, it can only get longer when `top` grows. And `top` only grows when a letter really has this count in the present window. So each new best length was really reached at that moment. A `top` that is too old, as in row 5, only makes the window slide on with the same length. It never makes it longer.
 
 **Each letter in the piece at least k times.** (LeetCode 395. Medium.) `"ababbc"`, k = 2: `"ababb"`, so 5. Up to now, there was a silent promise: whatever is broken stays broken when it grows. Here it does not hold: `"aba"` is bad because of the single b, but `"abab"` is good. When should the left border move, then?
 
@@ -366,7 +378,40 @@ step Cut from place 1: xte, acu. Nothing either. | mark gray 2:1-2:6
 step Cut from place 2: tea, cup. Both words, each once. | mark green 0:2-0:7,3:2-3:7 | note found at place 2
 ```
 
-A piece may begin anywhere, so there are w ways to cut the text, and each one gets its own window. Each has about n / w blocks. Together these are n steps.
+For each new block, there are three cases:
+
+1. **It is none of the given words.** No window may contain it. Empty the table, and begin anew behind it.
+2. **It is one, but now it comes too often.** Let go of blocks on the left until it fits again.
+3. **Otherwise** it simply comes in. If the window now has as many blocks as there are words, it is a place that we look for. (No word comes too often, and the number is right, so every word is there.)
+
+```python title="all_words_together.py"
+from collections import Counter
+
+def all_words_together(text, words):
+    w, wanted, found = len(words[0]), Counter(words), []
+    for cut in range(w):
+        left, count = cut, Counter()
+        for i in range(cut, len(text) - w + 1, w):
+            block = text[i:i + w]
+            if block not in wanted:
+                left, count = i + w, Counter()
+                continue
+            count[block] += 1
+            while count[block] > wanted[block]:
+                count[text[left:left + w]] -= 1
+                left += w
+            if i + w - left == w * len(words):
+                found.append(left)
+    return sorted(found)
+
+print(all_words_together("axteacupx", ["cup", "tea"]), all_words_together("teateacup", ["cup", "tea"]))
+```
+
+```text
+[2] [3]
+```
+
+A piece may begin anywhere, so there are w ways to cut the text, and each one gets its own window. Each has about n / w blocks. Together these are about n steps, and each cuts out a word with w letters: O(n · w).
 
 ### When it does not work
 

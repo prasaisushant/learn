@@ -359,6 +359,8 @@ step Column 1 is turned. Now the other rows are fixed. | set 0:1=0 1:1=1 2:1=0 |
 step Row 1 is all 1: turn it. Row 2 is all 0. | set 1:0=0 1:1=0 1:2=0 | mark green 0:0-2:2 | note 2 moves
 ```
 
+The second possibility: turn row 0 first. It becomes `1 0 1`, so the columns 0 and 2 must be turned. Then row 1 is all 0, and row 2 is all 1, so it must be turned as well. That is 1 + 2 + 1 = 4 moves. So 2 is the answer.
+
 ```python title="fewest_flips.py"
 def fewest_flips(board):
     best = None
@@ -381,7 +383,7 @@ print(fewest_flips([[0, 1, 0], [1, 0, 1], [0, 1, 0]]), fewest_flips([[0, 1], [1,
 2 None
 ```
 
-`cell ^ 1` turns a 0 into a 1 and back. (`^` gives 1 if the two are different.) The `else` belongs to the `for`: it only runs if there was no `break`. If "all 1" is allowed as well, ask the same question for the board with all cells turned round, and take the better answer.
+`cell ^ 1` turns a 0 into a 1 and back. (`^` gives 1 if the two are different.) So `now` holds the values of this row as they look **after** the columns have been turned. It is a set, so equal values count only once: two elements mean "mixed", one element means "all equal". `pop()` then takes out this only element, 0 or 1, and this is also the number of moves for the row. The `else` belongs to the `for`: it only runs if there was no `break`. If "all 1" is allowed as well, ask the same question for the board with all cells turned round, and take the better answer.
 
 **The signal:** "whole rows and columns", or moves that influence each other. Ask: **if I fix the first line, is the rest forced?**
 

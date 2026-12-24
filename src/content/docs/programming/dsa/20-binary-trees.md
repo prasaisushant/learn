@@ -392,7 +392,9 @@ print(levels(make_tree([8, 3, 10, 1, 6, None, 14])))
 - **The width of a row, gaps included** (662): give the nodes numbers as in a heap, children 2i and 2i + 1. The width is last - first + 1.
 - **Columns** (314): put pairs (node, column) into the line, left -1, right +1. DFS would mix up the order from top to bottom here.
 
-**Level by level without a queue.** The follow-up of LeetCode 116 and 117: each node has an additional link `next`. Connect all nodes of a level from left to right, with O(1) extra memory. The trick: when I connect level 3, level 2 **is already connected**. So walk along level 2 by its `next` links, like along a linked list, and tie the children together:
+**DFS or BFS?** If the answer is **near the root** (the smallest depth, the nearest one), BFS can stop early. If you need information **from below**, take DFS. Memory: DFS needs as much as the tree is high, BFS as much as it is wide. A perfect tree has half of all its nodes in the last level.
+
+**Level by level without a queue** (for the second visit). The follow-up of LeetCode 116 and 117: each node has an additional link `next`. Connect all nodes of a level from left to right, with O(1) extra memory. The trick: when I connect level 3, level 2 **is already connected**. So walk along level 2 by its `next` links, like along a linked list, and tie the children together:
 
 ```algo
 title The upper level is the queue for the lower one
@@ -445,8 +447,6 @@ print(row)
 ```
 
 If the tree has gaps (117), build each new level as a linked list with a dummy node ([lesson 12](/programming/dsa/12-linked-lists/#the-dummy-node)).
-
-**DFS or BFS?** If the answer is **near the root** (the smallest depth, the nearest one), BFS can stop early. If you need information **from below**, take DFS. Memory: DFS needs as much as the tree is high, BFS as much as it is wide. A perfect tree has half of all its nodes in the last level.
 
 ### Two trees at the same time
 

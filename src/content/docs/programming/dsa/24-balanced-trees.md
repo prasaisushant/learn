@@ -66,7 +66,7 @@ The idea of all balanced trees:
 "Too heavy" in the oldest version: the heights left and right differ by more than 1. This is called an **AVL tree**, after its inventors Adelson-Velsky and Landis (1962). With this rule, the height is at most about 1.44 · log n. For a million values, this is less than 30, whatever the order of inserting.
 
 :::tip[First visit?]
-Understand the rotation and the B-tree. The names red-black and AVL, and what they guarantee, belong to general knowledge. The full code of an AVL tree is for the second visit. Hardly any interview asks you to write it.
+Understand the rotation and the B-tree. The names red-black and AVL, and what they guarantee, belong to general knowledge. The full code of an AVL tree and the treap are for the second visit. Hardly any interview asks you to write it.
 :::
 
 ## Why this matters
@@ -193,6 +193,8 @@ step And then the 3 to the right. Finished. | tree 2 1 3 | mark green 2,1,3
 
 **Is one repair enough?** When inserting: yes. The rotation gives the subtree exactly the height that it had before, so nobody further up notices anything. When **deleting**, it is different. The subtree became lower, and after the repair it can still be one level lower than before. Then the parent may be crooked now, and its parent as well. So go on up to the root: up to O(log n) repairs. (Deleting itself works as in lesson 22: a node with two children is replaced by its next larger one.)
 
+**Why is an AVL tree so low?** Ask for the thinnest one. With h levels it needs a root, one side with h - 1 levels, and the other one with only h - 2: N(h) = 1 + N(h-1) + N(h-2). This gives 1, 2, 4, 7, 12, 20, 33. The number at least doubles with every two levels, so the height can only be O(log n).
+
 ### Red-black trees
 
 An AVL tree is very exact, and so it rotates often. **Red-black trees** are a bit more relaxed. Each node has a colour, and there are these rules:
@@ -214,74 +216,6 @@ step Count again: 8, 12, 14, 15 has two black ones, 8 and 14. The other ways, to
 ```
 
 You need not write one. You should know where they are: `TreeMap` in Java, `std::map` in C++, and the process scheduler of the Linux kernel.
-
-**Why is an AVL tree so low?** Ask for the thinnest one. With h levels it needs a root, one side with h - 1 levels, and the other one with only h - 2: N(h) = 1 + N(h-1) + N(h-2). This gives 1, 2, 4, 7, 12, 20, 33. The number at least doubles with every two levels, so the height can only be O(log n).
-
-**A tree that is balanced by luck: the treap.** Each key also gets a **random priority**. By the keys, it is a search tree. By the priorities, it is a heap: the smaller priority stands above. There is exactly one tree that is both. It has the same shape as if the keys had been inserted into a simple search tree in the order of their priorities, so in random order. So on average it is O(log n) deep, whatever order the keys really come in.
-
-```algo
-title Insert the key 4. It draws the priority 1
-tree 6 3 8 - 4
-step The numbers below the nodes are the priorities. First hang in the 4 as in every search tree: as a leaf. | mark orange 4 | label 6=2 3=4 8=5 4=1
-step 1 is smaller than the 4 of its parent. So rotate it up. | tree 6 4 8 3 | mark orange 4 | label 6=2 3=4 8=5 4=1
-step 1 is also smaller than the 2 of the root. Rotate again. Now each parent has a smaller priority than its children. | tree 4 3 6 - - - 8 | mark green 4 | label 6=2 3=4 8=5 4=1 | note no colours, no heights
-```
-
-It can be programmed without any rotation, with two short functions. `split` cuts a tree at a key into two trees. `join` puts two trees together, if all keys of the first are smaller. Each of them only walks down **one** way, so O(log n) on average:
-
-```python title="treap.py"
-import random
-
-class Node:
-    def __init__(self, key):
-        self.key, self.priority = key, random.random()
-        self.left = self.right = None
-
-def split(node, key):
-    """Two trees: all keys smaller than key, and all others."""
-    if node is None:
-        return None, None
-    if node.key < key:                              # the node and its left side go to the left tree
-        node.right, rest = split(node.right, key)
-        return node, rest
-    rest, node.left = split(node.left, key)
-    return rest, node
-
-def join(a, b):
-    """All keys in a are smaller than all keys in b."""
-    if a is None or b is None:
-        return a or b
-    if a.priority < b.priority:                     # a stands on top, b goes into its right side
-        a.right = join(a.right, b)
-        return a
-    b.left = join(a, b.left)
-    return b
-
-def insert(root, key):
-    left, right = split(root, key)
-    return join(join(left, Node(key)), right)
-
-def delete_range(root, low, high):
-    """Take out all keys from low up to, but not including, high."""
-    left, rest = split(root, low)
-    _, right = split(rest, high)
-    return join(left, right)
-
-def keys(node):
-    return keys(node.left) + [node.key] + keys(node.right) if node else []
-
-root = None
-for key in range(1, 11):
-    root = insert(root, key)
-root = delete_range(root, 4, 8)
-print(keys(root))
-```
-
-```text
-[1, 2, 3, 8, 9, 10]
-```
-
-That is the strength of the treap: whole ranges are cut out, or put in elsewhere, in O(log n). A red-black tree cannot do this so easily.
 
 ### Make it straight afterwards
 
@@ -392,13 +326,13 @@ step The root now has two keys and three pages below it. All leaves are still at
 **And deleting?** The same backwards. If a page becomes too empty (less than half full), it first asks its neighbour:
 
 ```algo
-title Every page needs at least 2 keys. Delete 25, then 20
+title At least 2 and at most 4 keys per page. Only the root may have fewer. Delete 25, then 20
 grid _ _ 20 _ _ _ 40 _ _ _ / 5 9 12 _ 25 30 _ 45 50 _
 names parent pages
 step Delete 25. Only the 30 is left on its page: too few. | set 1:4=30 1:5=_ | mark red 1:4
 step The left neighbour has three keys and can spare one. But 12 must not simply move over: the 20 lies between them. So 12 goes UP, and 20 comes DOWN. | set 0:2=12 1:2=_ 1:4=20 1:5=30 | mark orange 0:2; green 1:4,1:5
 step Delete 20. Again only the 30 is left. Now both neighbours have only two keys and cannot spare any. | set 1:4=30 1:5=_ | mark red 1:4; blue 1:0,1:1,1:7,1:8
-step So two pages become one, together with the key between them: 5 9 12 30. The parent loses the 12. | set 0:2=_ 1:2=12 1:3=30 1:4=_ | mark green 1:0-1:3; orange 0:6
+step So two pages become one, together with the key between them: 5 9 12 30. The parent loses the 12. It has only one key left, but it is the root, so this is allowed. | set 0:2=_ 1:2=12 1:3=30 1:4=_ | mark green 1:0-1:3; orange 0:6
 ```
 
 If the parent becomes too empty now, the same happens one level higher. Only when the root loses its last key does the tree become one level lower. So all leaves always stay at the same depth.
@@ -457,15 +391,123 @@ You did not need to know any trick of a database for this. You only had to know 
 
 You will not have to write any of this in an interview. But it is good to know what exists.
 
-- **What may a node store?** Everything that it can calculate **from its two children and its own value**: size, sum, largest value, height. Then it stays right after rotations. The depth cannot be stored, because one rotation changes it for thousands of nodes.
-- **Interval tree:** ranges, sorted by their beginning, and each node also stores the **largest end** below it. "Which range contains the point p?" Go to the left if the largest end there is at least p. Otherwise nobody on the left can contain p, so go to the right.
-- **A treap by position:** take "how many nodes are on my left?" as the key. Then it is a list in which you can cut out a whole block, and put it in somewhere else, in O(log n) (two times `split`, two times `join`). Turning a block round is a note at its top node: "exchange left and right, and pass this on".
+**What may a node store?** Everything that it can calculate **from its two children and its own value**: size, sum, largest value, height. Then it stays right after rotations. The depth cannot be stored, because one rotation changes it for thousands of nodes.
+
+**Interval tree.** An example of this: a tree of ranges, sorted by their beginning. Each node also stores the **largest end** of all ranges in its subtree. "Which range contains the point 4?"
+
+```algo
+title Sorted by the beginning. Below each node: its range, and the largest end in its subtree
+tree 10 5 20 3 7
+step The root is the range 10 to 15. First look at the node itself: 4 does not lie in it. | mark orange 10 | label 10=10-15,max_22 5=5-6,max_12 20=20-22,max_22 3=3-12,max_12 7=7-9,max_9
+step The largest end on the left is 12, at least 4. So go to the left. | mark gray 10; orange 5 | label 10=10-15,max_22 5=5-6,max_12 20=20-22,max_22 3=3-12,max_12 7=7-9,max_9
+step 5 to 6 does not contain the 4 either. The largest end on its left is 12: go to the left again. | mark gray 10,5; orange 3 | label 10=10-15,max_22 5=5-6,max_12 20=20-22,max_22 3=3-12,max_12 7=7-9,max_9
+step 3 to 12 contains the 4. | mark gray 10,5; green 3 | label 10=10-15,max_22 5=5-6,max_12 20=20-22,max_22 3=3-12,max_12 7=7-9,max_9 | note found
+```
+
+Why may the other side be forgotten each time?
+
+- **The largest end on the left is smaller than p:** nobody on the left reaches p. So go to the right.
+- **It is at least p:** go to the left. Perhaps no range there contains p after all, because the one with this large end begins behind p. But then all ranges on the right begin even later, so nobody there contains p either.
+
+The rest are only names that you should have heard once:
+
+- **A treap by position:** take "how many nodes are on my left?" as the key. Then it is a list in which you can cut out a whole block, and put it in somewhere else, in O(log n) (three times `split`, three times `join`, see [below](#a-tree-that-is-balanced-by-luck-the-treap)). Turning a block round is a note at its top node: "exchange left and right, and pass this on".
 - **Join two AVL trees** with a key between them: go down on the inner side of the higher one, until a subtree is about as high as the other tree. Hang the key above both, and repair on the way up.
 - **Deleting in a red-black tree:** a red leaf may simply go. If a black one goes, its ways have one black node too few. If the sibling has a red child, rotate: that is "asking the neighbour" from above. Otherwise the sibling becomes red, and the problem moves one level up: that is "two pages become one".
+
 - **Keep all old versions:** when changing something, copy only the nodes on the way from the root, O(log n), and share all others. Each version has its own root.
 - **B+ trees that never overwrite a page** (LMDB): write new pages for the whole way, and at the end exchange only the root. Whoever is reading keeps the old tree. After a power failure, either the old or the new one is valid.
 - **Splay tree:** each key that was looked for is rotated to the root. Good if a few keys are asked for all the time. But even reading changes the tree, so several threads need a lock.
 - **Without any rotation:** if one child holds more than 70% of the nodes, build this subtree anew, perfectly straight. This is rare enough: O(log n) per insertion on average.
+
+### A tree that is balanced by luck: the treap
+
+Each key also gets a **random priority**. By the keys, it is a search tree. By the priorities, it is a heap: the smaller priority stands above. There is exactly one tree that is both. It has the same shape as if the keys had been inserted into a simple search tree in the order of their priorities, so in random order. So on average it is O(log n) deep, whatever order the keys really come in.
+
+```algo
+title Insert the key 4. It draws the priority 1
+tree 6 3 8 - 4
+step The numbers below the nodes are the priorities. First hang in the 4 as in every search tree: as a leaf. | mark orange 4 | label 6=2 3=4 8=5 4=1
+step 1 is smaller than the 4 of its parent. So rotate it up. | tree 6 4 8 3 | mark orange 4 | label 6=2 3=4 8=5 4=1
+step 1 is also smaller than the 2 of the root. Rotate again. Now each parent has a smaller priority than its children. | tree 4 3 6 - - - 8 | mark green 4 | label 6=2 3=4 8=5 4=1 | note no colours, no heights
+```
+
+It can be programmed without any rotation, with two short functions. `split` cuts a tree at a key into two trees. `join` puts two trees together, if all keys of the first are smaller. Each of them only walks down **one** way, so O(log n) on average.
+
+`split` is the harder one. Split this tree at 7:
+
+```algo
+title Split at 7: all smaller keys to one tree, all others to a second one
+node a 50,0 "4"
+node b 25,1 "2"
+node c 75,1 "8"
+node d 60,2 "6"
+node e 92,2 "9"
+link a>b
+link a>c
+link c>d
+link c>e
+step The root 4 is smaller than 7. So 4 and everything on its left, the 2, belong to the first tree. On its right, there may be both kinds. Split that side. | mark blue a,b
+step There, the 8 is not smaller than 7. So 8 and everything on its right, the 9, belong to the second tree. On its left, there may be both kinds: split that side. | cut a>c | mark blue a,b; orange c,e
+step The 6 is smaller than 7: it belongs to the first tree. It has nothing below it. | cut c>d | mark blue a,b,d; orange c,e
+step On the way back, the part with the smaller keys is hung on the right of the 4. | link a>d | mark blue a,b,d; orange c,e | note two trees: 2 4 6 and 8 9
+```
+
+The priorities need not be looked at. A node only gets children that were below it before, and those had larger priorities anyway:
+
+```python title="treap.py"
+import random
+
+class Node:
+    def __init__(self, key):
+        self.key, self.priority = key, random.random()
+        self.left = self.right = None
+
+def split(node, key):
+    """Two trees: all keys smaller than key, and all others."""
+    if node is None:
+        return None, None
+    if node.key < key:                              # the node and its left side go to the left tree
+        node.right, rest = split(node.right, key)
+        return node, rest
+    rest, node.left = split(node.left, key)
+    return rest, node
+
+def join(a, b):
+    """All keys in a are smaller than all keys in b."""
+    if a is None or b is None:
+        return a or b
+    if a.priority < b.priority:                     # a stands on top, b goes into its right side
+        a.right = join(a.right, b)
+        return a
+    b.left = join(a, b.left)
+    return b
+
+def insert(root, key):
+    left, right = split(root, key)
+    return join(join(left, Node(key)), right)
+
+def delete_range(root, low, high):
+    """Take out all keys from low up to, but not including, high."""
+    left, rest = split(root, low)
+    _, right = split(rest, high)
+    return join(left, right)
+
+def keys(node):
+    return keys(node.left) + [node.key] + keys(node.right) if node else []
+
+root = None
+for key in range(1, 11):
+    root = insert(root, key)
+root = delete_range(root, 4, 8)
+print(keys(root))
+```
+
+```text
+[1, 2, 3, 8, 9, 10]
+```
+
+That is the strength of the treap: whole ranges are cut out, or put in elsewhere, in O(log n). A red-black tree cannot do this so easily.
 
 ## Demo lab
 

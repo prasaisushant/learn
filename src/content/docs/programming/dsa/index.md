@@ -124,7 +124,8 @@ Try all, take the best now, or remember.
 | [Dynamic programming](/programming/dsa/34-dynamic-programming/) | Remember results: from slow recursion to a small table |
 | [Dynamic programming in two dimensions](/programming/dsa/35-dp-grids-and-texts/) | Paths in a grid, comparing two texts |
 | [Knapsack problems](/programming/dsa/36-knapsack/) | Take it or leave it: budgets, coins, equal halves |
-| [Advanced dynamic programming](/programming/dsa/37-dp-advanced/) | Growing sequences, intervals, states, trees, sets as bits |
+| [Advanced dynamic programming](/programming/dsa/37-dp-advanced/) | Growing sequences, intervals, situations, games, trees, sets as bits |
+| [Harder states](/programming/dsa/37b-dp-harder-states/) | Runs, partners, rows per node, digits, whole groups, boards |
 
 ### Stage 8: Expert tools
 
@@ -133,9 +134,11 @@ For hard problems and real systems.
 | Lesson | What you learn |
 | --- | --- |
 | [Bits](/programming/dsa/38-bits/) | XOR, masks, counting, sets in one number |
-| [Mathematics for problems](/programming/dsa/39-mathematics/) | Divisors, primes, powers, remainders, counting possibilities |
+| [Mathematics for problems](/programming/dsa/39-mathematics/) | Divisors, primes, powers, remainders, counting possibilities, averages |
+| [Points in the plane](/programming/dsa/39b-geometry/) | Left or right, the rubber band, inside or outside, the two closest points |
 | [Searching in texts](/programming/dsa/40-string-search/) | KMP, the Z function, rolling hashes |
 | [Fenwick and segment trees](/programming/dsa/41-range-trees/) | Questions about ranges while the data changes |
+| [Advanced segment trees](/programming/dsa/41b-segment-trees-advanced/) | What a block must report, walking down the tree, set and add |
 | [Design a data structure](/programming/dsa/42-design-problems/) | LRU and LFU caches, random sets, structures made of two others |
 | [Structures of large systems](/programming/dsa/43-structures-in-systems/) | Bloom filters, HyperLogLog, consistent hashing, skip lists, LSM trees |
 

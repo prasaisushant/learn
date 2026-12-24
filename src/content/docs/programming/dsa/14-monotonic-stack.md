@@ -94,7 +94,7 @@ print(days_until_warmer([18, 21, 20, 17, 19, 24]))
 Don't count the loops, count what happens to one day. Each day is put on the pile **once**, and taken off **at most once**. So there are at most n `append` and n `pop` in the whole run, together 2n steps. A single day may throw out a thousand others. But those are then gone, and cost nothing any more. It is the same reasoning as with the sliding window (lesson 09).
 
 :::tip[First visit?]
-Learn this one problem until you can write it with closed eyes, and the table with the four variants. The largest rectangle is one of the hardest classic problems. Read it, and come back to it a week later.
+Learn this one problem until you can write it with closed eyes, and the table with the four variants. The largest rectangle is one of the hardest classic problems. Read it, and come back to it a week later. "Search inside the pile" under "For the second visit" needs binary search from lesson 16.
 :::
 
 ## Why this matters
@@ -210,7 +210,7 @@ print(has_132([3, 1, 4, 2]), has_132([1, 2, 3, 4]))
 True False
 ```
 
-The program writes `two = pile.pop()`, without `max`. Is it really always the largest one? Yes. One x throws out values from small to large, so the last one is the largest of them. And whatever is still on the pile was not smaller than the earlier ones that were thrown out, otherwise it would have gone with them. So `two` can only grow.
+The program writes `two = pile.pop()`, without `max`. Is it really always the largest one? Yes. One x throws out values from small to large, so the last one is the largest of them. And whatever is still on the pile was not smaller than the earlier ones that were thrown out, otherwise it would have gone with them. What about a value that is pushed later? It is not smaller than `two` either, otherwise the program would already have returned `True`. So `two` can only grow.
 
 ### In a circle
 
@@ -275,80 +275,6 @@ for price in [100, 80, 60, 70, 60, 75]:
 Look at the last line. The 75 throws out the 60 (1 day) and the 70, which had already swallowed one day (2 days). With today, that makes 1 + 1 + 2 = 4.
 
 A price that throws out another one takes over its days. The thrown-out one is never needed again: whoever is higher than today's price is higher than the old one, too.
-
-### Search inside the pile
-
-The pile is good for more than its top. At every moment, it is a **sorted list**, both by position and by value. So you may search in it with `bisect`.
-
-What does a pile contain, if smaller values throw out larger ones? Exactly the positions behind which **nothing smaller** has come. In other words: all beginnings s for which `nums[s]` is the smallest value of the piece from s to here.
-
-> How many pieces are there in which the **first** value is the smallest and the **last** one the largest? `[1, 3, 2, 4]`: 7.
-
-Stand at the end i. Two conditions for the beginning s:
-
-- `nums[s]` is the smallest up to here: s lies in the pile `low`.
-- `nums[i]` is the largest: s lies behind the previous larger value. This one is given by a second pile.
-
-So count how many entries of `low` lie behind this border. The positions are sorted: one `bisect`.
-
-```algo
-title [1, 3, 2, 4]: all pieces that end with the 4
-array 1 3 2 4
-row low: 0
-step At the 3: both beginnings are possible. | mark blue 0,1 | row low: 0 1
-step The 2 throws out the 3: with 3 in front, the first one would no longer be the smallest. | mark blue 0,2; red 1 | row low: 0 2
-step The 4 throws out nobody, and no larger value lies in front of it. All entries of the pile count: the pieces from 0, from 2 and from 3. | mark green 0,2,3 | row low: 0 2 3 | note 3 pieces end here
-```
-
-```python title="small_to_large.py"
-from bisect import bisect_right
-
-def small_to_large(nums):
-    low, high, total = [], [], 0
-    for i, x in enumerate(nums):
-        while low and nums[low[-1]] > x:           # keeps beginnings with nothing smaller behind
-            low.pop()
-        while high and nums[high[-1]] <= x:        # keeps larger values
-            high.pop()
-        border = high[-1] if high else -1
-        low.append(i)
-        high.append(i)
-        total += len(low) - bisect_right(low, border)
-    return total
-
-print(small_to_large([1, 3, 2, 4]), small_to_large([2, 2]))
-```
-
-```text
-7 3
-```
-
-**The records of a block.** A second example of the same kind: "Go from place l to the right. How many times does a new highest value come, up to place r?" For 100,000 questions. From l, the way leads to the next larger value, from there to the next larger one, and so on. This chain is **exactly the pile**, if you walk from the right to the left and have just put l on it. So sort the questions by l (all are known beforehand), and count by `bisect` how many entries lie up to r:
-
-```python title="records.py"
-from bisect import bisect_left
-
-def records(nums, questions):
-    at = {}
-    for q, (l, r) in enumerate(questions):
-        at.setdefault(l, []).append((r, q))
-    answers, pile = [0] * len(questions), []               # negative positions, so that they rise
-    for l in range(len(nums) - 1, -1, -1):
-        while pile and nums[-pile[-1]] <= nums[l]:
-            pile.pop()
-        pile.append(-l)
-        for r, q in at.get(l, []):
-            answers[q] = len(pile) - bisect_left(pile, -r)
-    return answers
-
-print(records([3, 1, 4, 1, 5, 9, 2, 6], [(0, 7), (1, 4), (6, 7)]))
-```
-
-```text
-[4, 3, 2]
-```
-
-From the 3: 3, 4, 5, 9, so four records. **The signal:** "beginnings with nothing smaller behind them", "the chain of next larger ones", and a number of them is wanted.
 
 ### The largest rectangle
 
@@ -507,6 +433,104 @@ print(without_block("2193", 2), without_block("12345", 2), without_block("5123",
 ```text
 21 123 123
 ```
+
+## For the second visit
+
+### Search inside the pile
+
+The pile is good for more than its top. At every moment, it is a **sorted list**, both by position and by value. So you may search in it with `bisect` (from [lesson 16](/programming/dsa/16-binary-search/), so read this part after it).
+
+What does a pile contain, if smaller values throw out larger ones? Exactly the positions behind which **nothing smaller** has come. In other words: all beginnings s for which `nums[s]` is the smallest value of the piece from s to here.
+
+> How many pieces are there in which the **first** value is the smallest and the **last** one the largest? `[1, 3, 2, 4]`: 7.
+
+Stand at the end i. Two conditions for the beginning s:
+
+- `nums[s]` is the smallest up to here: s lies in the pile `low`.
+- `nums[i]` is the largest: s lies behind the previous larger value. This one is given by a second pile.
+
+So count how many entries of `low` lie behind this border. The positions are sorted: one `bisect`.
+
+```algo
+title [1, 3, 2, 4]: how many good pieces end here?
+grid 1 3 2 4 / _ _ _ _
+cols 0 1 2 3
+names value pieces
+row low:
+step The 1. No larger value stands before it, so there is no border. One entry in low: 1 piece. | set 1:0=1 | mark blue 0:0; green 1:0 | row low: 0
+step The 3: also no larger one before it. Both entries count: 2 pieces. | set 1:1=2 | mark blue 0:0,0:1; green 1:1 | row low: 0 1
+step The 2 throws the 3 out of low: with 3 in front, the first one would no longer be the smallest. | mark blue 0:0,0:2; red 0:1 | row low: 0 2
+step But the previous larger value, the 3, is a border at place 1. Only entries behind it count, so place 2 alone: 1 piece. ([1, 3, 2] is wrong, because the 2 is not the largest.) | set 1:2=1 | mark blue 0:2; red 0:1; gray 0:0; green 1:2 | row low: 0 2
+step The 4 throws out nobody, and no larger value lies in front of it. All entries count: the pieces from 0, from 2 and from 3. | set 1:3=3 | mark blue 0:0,0:2,0:3; green 1:3 | row low: 0 2 3 | note 1 + 2 + 1 + 3 = 7
+```
+
+```python title="small_to_large.py"
+from bisect import bisect_right
+
+def small_to_large(nums):
+    low, high, total = [], [], 0
+    for i, x in enumerate(nums):
+        while low and nums[low[-1]] > x:           # keeps beginnings with nothing smaller behind
+            low.pop()
+        while high and nums[high[-1]] <= x:        # keeps larger values
+            high.pop()
+        border = high[-1] if high else -1
+        low.append(i)
+        high.append(i)
+        total += len(low) - bisect_right(low, border)
+    return total
+
+print(small_to_large([1, 3, 2, 4]), small_to_large([2, 2]))
+```
+
+```text
+7 3
+```
+
+**The records of a block.** A second example of the same kind: "Go from place l to the right. How many times does a new highest value come, up to place r?" For 100,000 questions. From l, the way leads to the next larger value, from there to the next larger one, and so on. This chain is **exactly the pile**, if you walk from the right to the left and have just put l on it. So sort the questions by l (all are known beforehand), and count by `bisect` how many entries lie up to r:
+
+```algo
+title Walk from the right. The pile when place 0 has just been put on
+array 3 1 4 1 5 9 2 6
+row pile: 5 4 2 0
+step From the right, the pile keeps only values that no larger or equal one has thrown out: 9, 5, 4, 3 at the places 5, 4, 2, 0. That is the chain of records from place 0. | mark green 0,2,4,5
+step Question (0, 7): all four places are at most 7. Four records. | mark green 0,2,4,5
+step A question (0, 3) would count only the places up to 3: 2 and 0. Two records: 3 and 4. | mark green 0,2; gray 4,5 | note the places fall from the bottom to the top
+```
+
+The places on the pile **fall**: 5, 4, 2, 0. But `bisect` needs a list that rises. So store them with a minus: -5, -4, -2, 0. "Place at most r" then becomes "entry at least -r", and `bisect_left(pile, -r)` says how many entries lie before the first such one.
+
+```python title="records.py"
+from bisect import bisect_left
+
+def records(nums, questions):
+    at = {}
+    for q, (l, r) in enumerate(questions):
+        at.setdefault(l, []).append((r, q))
+    answers, pile = [0] * len(questions), []               # negative positions, so that they rise
+    for l in range(len(nums) - 1, -1, -1):
+        while pile and nums[-pile[-1]] <= nums[l]:
+            pile.pop()
+        pile.append(-l)
+        for r, q in at.get(l, []):
+            answers[q] = len(pile) - bisect_left(pile, -r)
+    return answers
+
+print(records([3, 1, 4, 1, 5, 9, 2, 6], [(0, 7), (1, 4), (6, 7)]))
+```
+
+```text
+[4, 3, 2]
+```
+
+`at` collects the questions by their beginning l: for each l, the pairs (r, number of the question). `at.get(l, [])` returns an empty list if nobody asks about l. From the 3: 3, 4, 5, 9, so four records. **The signal:** "beginnings with nothing smaller behind them", "the chain of next larger ones", and a number of them is wanted.
+
+### Two more uses
+
+- **The pile gives the steps of a walk.** "You may jump from i to j if everything in between is lower than both." When j arrives, exactly those places come into question that it throws out, and the first one that stays. In total these are only O(n) steps, however long the list is. So "the fewest jumps to the end" needs no loop over all pairs.
+- **The largest value occurs exactly k times.** Keep equal values together in one entry of the pile, with all their places. For k neighbouring equal ones, the piece may begin anywhere behind the equal one before them (or behind the border), and end anywhere in front of the equal one after them (or in front of the border). Multiply the two numbers.
+
+## Demo lab
 
 ## Demo lab
 

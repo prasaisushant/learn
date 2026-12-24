@@ -97,8 +97,10 @@ There are three ways to be wrong, and each has its place in the code:
 
 If there was only one kind of bracket, a counter would do. With several kinds, the pile is needed, because the **order** counts.
 
+In real files, brackets inside a quoted text do not count: `{"smile": ":-)"}` is correct JSON. So keep a note "am I inside a text?", which every `"` switches. While it is on, skip everything else. (And skip the character behind a backslash, because `\"` does not end the text.)
+
 :::tip[First visit?]
-Learn push, pop, top, and the brackets. Then "unpack a text", slowly, because it contains the whole idea. The calculator is a favourite in interviews. Take it on your second visit.
+Learn push, pop, top, and the brackets. Then "unpack a text", slowly, because it contains the whole idea. The [calculator](#a-calculator) is a favourite in interviews. Take it on your second visit, together with the two general methods at the end of the page. One of these two is enough: choose the one that you find easier.
 :::
 
 ## Why this matters
@@ -343,7 +345,7 @@ step pop: 8 is not smaller than m = 3. So it is a real value. | set 2=_ | mark b
 step pop: 1 is smaller than m = 3. So it is a code! The real value is m, 3. And the old m was 2 * 3 - 1 = 5. | set 1=_ | mark green 0 | row m: 5 | note no second pile
 ```
 
-How can one be sure that a code is always smaller than m? x is smaller than the old m, so `x - m` is negative, and `2x - m = x + (x - m)` is smaller than x, the new m. Real values are never smaller than m. In languages with 32 bits, `2x - m` can overflow. That is why the second pile is the better answer in real life.
+How can one be sure that a code is always smaller than m? x is smaller than the old m, so `x - m` is negative, and `2x - m = x + (x - m)` is smaller than x, the new m. Real values are never smaller than m. So `top` must look, too: if a code lies on top (it is smaller than m), the real value is m, and `top` returns m. In languages with 32 bits, `2x - m` can overflow. That is why the second pile is the better answer in real life.
 
 ### Unpack a text
 
@@ -449,109 +451,7 @@ In Python, `-7 // 2` is -4, because it rounds down. The problem wants "cut off t
 
 With brackets (LeetCode 224 and 772), at `(` you put the whole state away, as in `unpack`, and at `)` you pick it up. In real programming languages, this is done by a **parser**, and there is a stack in it, too.
 
-**The general method: a second pile for the operators.** With more operators and brackets, one uses two piles: one for numbers, and one for operators that **still wait**. An operator must wait, because a stronger one may follow: at `2 + 3`, nobody knows yet whether a `*` comes next. The rules:
-
-- **A number** goes onto the pile of numbers.
-- **A new operator** first carries out all waiting ones on top that bind **at least as strongly**. Then it waits itself.
-- **An opening bracket** is a wall on the pile of operators.
-- **A closing bracket** carries out everything down to the wall, and takes the wall away.
-- **At the end,** carry out whatever still waits.
-
-```algo
-title 2 * (3 + 4) - 1
-array 2 * ( 3 + 4 ) - 1
-row numbers:
-row waiting:
-step 2 is a number. * must wait. ( is a wall. 3 is a number. + waits, too: the wall protects the *. | mark blue 0-4 | row numbers: 2 3 | row waiting: * ( +
-step 4 is a number. | mark gray 0-4; blue 5 | row numbers: 2 3 4 | row waiting: * ( +
-step ) carries out everything down to the wall: 3 + 4 = 7. | mark gray 0-5; green 6 | row numbers: 2 7 | row waiting: *
-step - comes. The waiting * binds at least as strongly, so it is carried out: 2 * 7 = 14. Then - waits. | mark gray 0-6; orange 7 | row numbers: 14 | row waiting: -
-step 1 is a number. The end: 14 - 1 = 13. | mark gray 0-7; green 8 | row numbers: 13 | row waiting: _ | note 13
-```
-
-```python title="two_piles.py"
-def two_piles(text):
-    strength = {"+": 1, "-": 1, "*": 2}
-    numbers, waiting = [], []
-
-    def carry_out():
-        b, a, op = numbers.pop(), numbers.pop(), waiting.pop()       # b was pushed last
-        numbers.append(a + b if op == "+" else a - b if op == "-" else a * b)
-
-    for x in text.split():                       # here everything is separated by spaces
-        if x.isdigit():
-            numbers.append(int(x))
-        elif x == "(":
-            waiting.append(x)
-        elif x == ")":
-            while waiting[-1] != "(":
-                carry_out()
-            waiting.pop()
-        else:
-            while waiting and waiting[-1] != "(" and strength[waiting[-1]] >= strength[x]:
-                carry_out()
-            waiting.append(x)
-    while waiting:
-        carry_out()
-    return numbers[0]
-
-print(two_piles("2 * ( 3 + 4 ) - 1"), two_piles("8 - 3 - 2"))
-```
-
-```text
-13 3
-```
-
-Why "at least as strongly" and not only "more strongly"? Because of 8 - 3 - 2: minus works from the left, (8 - 3) - 2 = 3. A power works from the right, 2 ^ 3 ^ 2 is 2 ^ (3 ^ 2). For it, an equally strong old one must go on waiting. (This method is called the shunting yard.)
-
-**The other method: functions that call each other.** Many people find this one easier to read. Say what a calculation consists of, in three sentences:
-
-- An **expression** is a sum of terms: `term + term - term`.
-- A **term** is a product of factors: `factor * factor`.
-- A **factor** is a number, or an expression in brackets.
-
-Each sentence becomes a function. That is all:
-
-```python title="with_functions.py"
-def with_functions(text):
-    parts, place = text.split() + ["end"], 0
-
-    def take():                              # the next part, and go one further
-        nonlocal place
-        place += 1
-        return parts[place - 1]
-
-    def expression():
-        value = term()
-        while parts[place] in ("+", "-"):
-            value = value + term() if take() == "+" else value - term()
-        return value
-
-    def term():
-        value = factor()
-        while parts[place] == "*":
-            take()
-            value *= factor()
-        return value
-
-    def factor():
-        part = take()
-        if part != "(":
-            return int(part)
-        value = expression()                 # everything inside, with all its rules
-        take()                               # the closing bracket
-        return value
-
-    return expression()
-
-print(with_functions("2 * ( 3 + 4 ) - 1"), with_functions("8 - 3 - 2"), with_functions("2 + 3 * 4"))
-```
-
-```text
-13 3 14
-```
-
-Why does `*` bind more strongly here, although no strength is written anywhere? At `2 + 3 * 4`, `expression` asks for a term. `term` takes the 3, sees the `*`, and does not come back before it has finished the whole product. Only then can the `+` add anything. And a bracket simply begins again at the top. The pile is still there: it is the call stack, and it is as deep as the brackets are nested. This is called *recursive descent*, and many real compilers are built like this.
+(With brackets and more operators, there are two general methods. Both wait [at the end of the page](#brackets-and-more-operators-two-piles).)
 
 ### Turned notation
 
@@ -618,8 +518,194 @@ print(run_times(log))
 
 ## For the second visit
 
-- **The value of brackets.** `()` is worth 1, neighbours are added, and a bracket around something doubles it. What is `(()(()))` worth? 6. (LeetCode 856.) With a stack: at `(` put a 0 on it. At `)` take the value v off, and add `max(2 * v, 1)` to the new top. Without a stack: only the pairs `()` that are closed at once count, each with 2 to the power of the number of brackets around it. Here, `()` with one around it gives 2, the other one with two around it gives 4.
+- **The value of brackets.** `()` is worth 1, neighbours are added, and a bracket around something doubles it. What is `(()(()))` worth? 6. (LeetCode 856.) With a stack: begin with one 0 on it, for the result. At `(` put another 0 on it. At `)` take the value v off, and add `max(2 * v, 1)` to the new top. Here is the pile after each character:
+
+  | | ( | ( | ) | ( | ( | ) | ) | ) |
+  | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+  | Pile | 0 0 | 0 0 0 | 0 1 | 0 1 0 | 0 1 0 0 | 0 1 1 | 0 3 | 6 |
+
+  Without a stack: only the pairs `()` that are closed at once count, each with 2 to the power of the number of brackets around it. Here, `()` with one around it gives 2, the other one with two around it gives 4.
+
 - **Two stacks in one array.** One grows from the left end to the right, the other one from the right end to the left. The array is only full when they meet. So each can use the space that the other one does not need.
+
+### A stack that remembers all its old versions
+
+In [lesson 12](/programming/dsa/12-linked-lists/#two-lists-with-a-common-tail), two chained lists had a common tail. This is not only a puzzle. Common tails can be built on purpose:
+
+> `put(version, x)` and `take(version)` each return the number of a **new** version. All old versions can still be used.
+
+Copying the whole stack for each version would be expensive. With links, it costs O(1). Putting something on creates **one** node that points to the old top. The old version does not notice anything. Taking away changes nothing at all: the new version simply points one node lower.
+
+```algo
+title Versions share their lower nodes
+node n 10,2 "empty"
+node a 35,2 "a"
+node b 62,2 "b"
+node c 62,1 "c"
+step Version 1: put a on the empty stack. | link a>n | mark blue a | row top_of_version: 1:a
+step Version 2: put b on version 1. | link b>a | mark blue a,b | row top_of_version: 1:a 2:b
+step Version 3: take from version 2. No node is created. It points to a. | mark green a | row top_of_version: 1:a 2:b 3:a
+step Version 4: put c on version 3. Now b and c both point to a, and version 2 still exists as before. | link c>a | mark orange c; blue a,b | row top_of_version: 1:a 2:b 3:a 4:c | note four versions, three nodes
+```
+
+```python title="VersionStack.py"
+class VersionStack:
+    def __init__(self):
+        self.tops = [None]                         # version 0: empty. A node is (value, below)
+
+    def put(self, version, x):
+        self.tops.append((x, self.tops[version]))
+        return len(self.tops) - 1
+
+    def take(self, version):
+        self.tops.append(self.tops[version][1])
+        return len(self.tops) - 1
+
+    def look(self, version):
+        return self.tops[version][0]
+
+s = VersionStack()
+one = s.put(0, "a")
+two = s.put(one, "b")
+three = s.take(two)
+four = s.put(three, "c")
+print(s.look(two), s.look(three), s.look(four))
+```
+
+```text
+b a c
+```
+
+The picture is a **tree**: every node knows only the one below it. So "the k-th element from the top" is the question "who is my k-th ancestor?", and lesson 21 answers it in O(log n) with [jumps](/programming/dsa/21-tree-problems/). Structures that keep all old versions like this are called *persistent*. Git stores its commits in the same way.
+
+### Brackets and more operators: two piles
+
+With more operators and brackets, one uses two piles: one for numbers, and one for operators that **still wait**. An operator must wait, because a stronger one may follow: at `2 + 3`, nobody knows yet whether a `*` comes next. The rules:
+
+- **A number** goes onto the pile of numbers.
+- **A new operator** first carries out all waiting ones on top that bind **at least as strongly**. Then it waits itself.
+- **An opening bracket** is a wall on the pile of operators.
+- **A closing bracket** carries out everything down to the wall, and takes the wall away.
+- **At the end,** carry out whatever still waits.
+
+```algo
+title 2 * (3 + 4) - 1
+array 2 * ( 3 + 4 ) - 1
+row numbers:
+row waiting:
+step 2 is a number. * must wait. ( is a wall. 3 is a number. + waits, too: the wall protects the *. | mark blue 0-4 | row numbers: 2 3 | row waiting: * ( +
+step 4 is a number. | mark gray 0-4; blue 5 | row numbers: 2 3 4 | row waiting: * ( +
+step ) carries out everything down to the wall: 3 + 4 = 7. | mark gray 0-5; green 6 | row numbers: 2 7 | row waiting: *
+step - comes. The waiting * binds at least as strongly, so it is carried out: 2 * 7 = 14. Then - waits. | mark gray 0-6; orange 7 | row numbers: 14 | row waiting: -
+step 1 is a number. The end: 14 - 1 = 13. | mark gray 0-7; green 8 | row numbers: 13 | row waiting: _ | note 13
+```
+
+```python title="two_piles.py"
+def two_piles(text):
+    strength = {"+": 1, "-": 1, "*": 2}
+    numbers, waiting = [], []
+
+    def carry_out():
+        b, a, op = numbers.pop(), numbers.pop(), waiting.pop()       # b was pushed last
+        if op == "+":
+            numbers.append(a + b)
+        elif op == "-":
+            numbers.append(a - b)
+        else:
+            numbers.append(a * b)
+
+    for x in text.split():                       # here everything is separated by spaces
+        if x.isdigit():
+            numbers.append(int(x))
+        elif x == "(":
+            waiting.append(x)
+        elif x == ")":
+            while waiting[-1] != "(":
+                carry_out()
+            waiting.pop()
+        else:
+            while waiting and waiting[-1] != "(" and strength[waiting[-1]] >= strength[x]:
+                carry_out()
+            waiting.append(x)
+    while waiting:
+        carry_out()
+    return numbers[0]
+
+print(two_piles("2 * ( 3 + 4 ) - 1"), two_piles("8 - 3 - 2"))
+```
+
+```text
+13 3
+```
+
+Why "at least as strongly" and not only "more strongly"? Because of 8 - 3 - 2: minus works from the left, (8 - 3) - 2 = 3. A power works from the right, 2 ^ 3 ^ 2 is 2 ^ (3 ^ 2). For it, an equally strong old one must go on waiting. (This method is called the shunting yard.)
+
+### The same with functions that call each other
+
+Many people find this other method easier to read. Say what a calculation consists of, in three sentences:
+
+- An **expression** is a sum of terms: `term + term - term`.
+- A **term** is a product of factors: `factor * factor`.
+- A **factor** is a number, or an expression in brackets.
+
+Who asks whom, for `2 + 3 * 4`:
+
+```mermaid
+flowchart TB
+  A["expression: 2 + 12 = 14"] --> B["term: 2"]
+  A --> C["term: 3 * 4 = 12"]
+  B --> D["factor: 2"]
+  C --> E["factor: 3"]
+  C --> F["factor: 4"]
+```
+
+Each sentence becomes a function. That is all:
+
+```python title="with_functions.py"
+def with_functions(text):
+    parts, place = text.split() + ["end"], 0
+
+    def take():                              # the next part, and go one further
+        nonlocal place
+        place += 1
+        return parts[place - 1]
+
+    def expression():
+        value = term()
+        while parts[place] in ("+", "-"):
+            if take() == "+":                # take the sign first, then ask for the next term
+                value += term()
+            else:
+                value -= term()
+        return value
+
+    def term():
+        value = factor()
+        while parts[place] == "*":
+            take()
+            value *= factor()
+        return value
+
+    def factor():
+        part = take()
+        if part != "(":
+            return int(part)
+        value = expression()                 # everything inside, with all its rules
+        take()                               # the closing bracket
+        return value
+
+    return expression()
+
+print(with_functions("2 * ( 3 + 4 ) - 1"), with_functions("8 - 3 - 2"), with_functions("2 + 3 * 4"))
+```
+
+```text
+13 3 14
+```
+
+The part `"end"` is there so that `parts[place]` always exists, also behind the last number.
+
+Why does `*` bind more strongly here, although no strength is written anywhere? At `2 + 3 * 4`, `expression` asks for a term. `term` takes the 3, sees the `*`, and does not come back before it has finished the whole product. Only then can the `+` add anything. And a bracket simply begins again at the top. The pile is still there: it is the call stack, and it is as deep as the brackets are nested. This is called *recursive descent*, and many real compilers are built like this.
 
 ## Demo lab
 

@@ -92,7 +92,7 @@ True False
 With **three** colours, the question suddenly becomes hard. For it, nobody knows a method that is quick for all graphs.
 
 :::tip[First visit?]
-Two colours are asked often. Learn them. Of the rest, read the pictures and know what each tool is good for. Bridges, strong groups and flow are asked rarely, mostly for special positions. They pay off on a second visit.
+Two colours are asked often. Learn them. Of the rest, read the pictures and know what each tool is good for. Bridges, strong groups and flow are asked rarely, mostly for special positions. They pay off on a second visit. But do read the worked example about the two teams now. It uses only the two colours.
 :::
 
 ## Why this matters
@@ -409,7 +409,7 @@ print(fits_together(2, [[1, -2], [2, 1]]), fits_together(1, [[1, 1], [-1, -1]]))
 True False
 ```
 
-The first rules: "1 or not 2" and "2 or 1". Guest 1 simply comes. The second ones: "1 or 1" and "not 1 or not 1", a contradiction. O(n + rules), whereas trying all choices would be 2ⁿ.
+In these rules, the guests are counted from 1, because 0 has no minus. The first rules: "1 or not 2" and "2 or 1". Guest 1 simply comes. The second ones: "1 or 1" and "not 1 or not 1", a contradiction. O(n + rules), whereas trying all choices would be 2ⁿ.
 
 ### Every link once
 
@@ -517,8 +517,9 @@ def largest_flow(n, pipes, source, goal):
             room[b][a] += litres              # may be taken back later
         total += litres
 
-pipes = [[0, 1, 3], [0, 2, 2], [1, 2, 1], [1, 3, 2], [2, 3, 3]]
-print(largest_flow(4, pipes, 0, 3))
+if __name__ == "__main__":
+    pipes = [[0, 1, 3], [0, 2, 2], [1, 2, 1], [1, 3, 2], [2, 3, 3]]
+    print(largest_flow(4, pipes, 0, 3))
 ```
 
 ```text
@@ -530,34 +531,6 @@ print(largest_flow(4, pipes, 0, 3))
 **In other clothes:** people and shifts, each person can take one shift. Source → each person (1), person → possible shift (1), shift → goal (1). The maximum flow is the largest number of shifts that can be filled. This is called **matching**.
 
 **Ways that have nothing in common.** How many ways from s to t do not share any **link**? Give each link the capacity 1, and calculate the maximum flow. And if they shall not even share a **place**? A place has no capacity. So make two nodes out of each place, an entrance and an exit, with a pipe of capacity 1 between them. All ways through this place must go through this pipe. The minimum cut then says how many places must fail until s and t are separated.
-
-**Choosing projects.** (From here on, everything is for the second visit.) Project A brings 100, project B brings 30. Both need machine M, which costs 60. Which ones do you take?
-
-```algo
-title Projects on the left, the machine on the right
-node s 3,1 "source"
-node a 38,0 "A"
-node b 38,2 "B"
-node m 70,1 "M"
-node t 98,1 "goal"
-link s>a "100"
-link s>b "30"
-link a>m "∞"
-link b>m "∞"
-link m>t "60"
-step Source to project: its profit. Machine to goal: its price. In between: "needs", which may never be cut. | mark blue s,t; green a,b; orange m
-step Every cut is a decision. Cut the pipe to A: give up 100. Cut the pipe to B: give up 30. | edge red s-a s-b | mark blue s,t | note cut: 130, profit 0
-step Or cut behind M: buy the machine for 60, and keep both projects. | edge red m-t; green s-a s-b | mark green a,b; orange m | note cut: 60, profit 130 - 60 = 70
-```
-
-You begin with all profits, 130, and lose what the cut costs. So the best profit is the sum of all profits minus the **minimum cut**: 130 - 60 = 70. The infinite pipes forbid cheating: whoever keeps a project but does not pay for its machine has not separated source and goal. If the machine cost 150, the minimum cut would be 130: give up both, profit 0. With many projects that share many machines, nobody sees the answer any more, but the program is the same.
-
-**More about matching:**
-
-- **Its cost:** one search per person, so O(people · links). A quicker method (Hopcroft-Karp) finds many improvements in one round: O(links · √people).
-- **Simply taking the first free partner** gives at least half of the maximum. Each pair of a best solution is blocked by a pair that you chose, and each of yours can block at most two, one at each end.
-- **The fewest nodes that touch all links** are exactly as many as the largest matching (König's theorem, only for graphs with two sides). "How few rows and columns cover all ones of a table?" is therefore a matching between rows and columns: each row is a node on the left, each column one on the right, and each 1 is a link. An example: the table `1 1 1 / 1 0 0 / 1 0 0`. The largest matching has 2 pairs (row 0 with column 1, row 1 with column 0). And two lines are really enough: row 0 and column 0.
-- **With costs per pair** ("who does what most cheaply?"), it is the assignment problem. It has methods of its own (Hungarian method, flow with costs).
 
 ## Worked example
 
@@ -617,6 +590,20 @@ A program that explains its "no" is worth much more than one that only says it.
 
 This is not the largest matching. Everybody gets something here anyway. It is about peace. The method of Gale and Shapley (1962) is surprisingly simple: every free student asks the next place on their list. A place says "maybe" to the best one so far. If a better one comes, it lets the old one go, and this one goes on asking further down on their list.
 
+```algo
+title Three students ask, three places decide
+node a 5,0 "student 0"
+node b 5,1 "student 1"
+node c 5,2 "student 2"
+node x 90,0 "place 0"
+node y 90,1 "place 1"
+node z 90,2 "place 2"
+step Student 2 asks their favourite, place 0. It is free: "maybe". | link c>x | mark green c,x
+step Student 1 also asks place 0. It likes 2 better than 1: no. | mark red b; green c,x
+step Student 1 asks the next one on their list, place 2. It is free: "maybe". | link b>z | mark green b,z,c,x
+step Student 0 asks place 0. It likes 2 better: no. So on to place 1, which is free. | link a>y | mark green a,b,c,x,y,z | note nobody is free any more
+```
+
 ```python title="stable_pairs.py"
 def stable_pairs(students, places):
     """Both are lists of favourites, the best first. Returns the place of each student."""
@@ -646,7 +633,11 @@ print(stable_pairs([[0, 1, 2], [0, 2, 1], [0, 1, 2]], [[2, 1, 0], [0, 1, 2], [0,
 [1, 2, 0]
 ```
 
-It ends after at most n² questions, since nobody asks the same place twice. Why is nobody unhappy? Suppose a student would prefer place p. Then they have asked p earlier, and p has let them go for somebody better. And places only ever become happier. So p does not want to exchange. Hospitals choose their young doctors with this method.
+- `rank[p][s]`: on which place does student s stand in the list of place p? 0 is the favourite. So "smaller" means "better", and comparing two students costs O(1).
+- `asked[s]`: how many places on their list student s has already asked. So `students[s][asked[s]]` is the next one.
+- `holds[p]`: whom place p holds at the moment, or `None`.
+
+It ends after at most n² questions, since nobody asks the same place twice. Why is nobody unhappy? Suppose a student would prefer place p. Then they have asked p earlier, and p has let them go for somebody better. And places only ever become happier. So p does not want to exchange. In the USA, young doctors are assigned to hospitals with an extended version of this method.
 
 ### A board becomes a matching
 
@@ -669,8 +660,52 @@ step The cell at the top left is the link 1-a. A tower there takes the row piece
 - **Everybody has a job?** That is possible exactly if every group of k people knows at least k different jobs together (*Hall's theorem*).
 - **As many nodes as possible without a link between them:** in a graph with two sides, this is the number of nodes minus the largest matching. In general graphs, nobody knows a quick method.
 - **How few vehicles for all trips?** Draw an arrow if one vehicle can do the second trip after the first. Each trip stands on the left ("has a follower") and on the right ("has one before it"). Each pair of the matching saves one vehicle: n minus the matching.
-- **Everybody played against everybody.** Then there is always a row in which each one has beaten the next. Insert the players one by one, each directly before the first one whom they have beaten.
+- **Everybody played against everybody.** Then there is always a row in which each one has beaten the next. Insert the players one by one, each directly before the first one whom they have beaten. (The place can also be found with binary search: any place will do at which the left neighbour has beaten the new one, and the new one has beaten the right neighbour. So about n · log n games are enough.)
 - **Walk through every street at least once, and return** (the postman): places with an odd number of streets are the problem. Pair them, and walk the shortest ways between the pairs twice, so that everything becomes even.
+
+### Choosing projects
+
+Project A brings 100, project B brings 30. Both need machine M, which costs 60. Which ones do you take?
+
+```algo
+title Projects on the left, the machine on the right
+node s 3,1 "source"
+node a 38,0 "A"
+node b 38,2 "B"
+node m 70,1 "M"
+node t 98,1 "goal"
+link s>a "100"
+link s>b "30"
+link a>m "∞"
+link b>m "∞"
+link m>t "60"
+step Source to project: its profit. Machine to goal: its price. In between: "needs", which may never be cut. | mark blue s,t; green a,b; orange m
+step Every cut is a decision. Cut the pipe to A: give up 100. Cut the pipe to B: give up 30. | edge red s-a s-b | mark blue s,t | note cut: 130, profit 0
+step Or cut behind M: buy the machine for 60, and keep both projects. | edge red m-t; green s-a s-b | mark green a,b; orange m | note cut: 60, profit 130 - 60 = 70
+```
+
+You begin with all profits, 130, and lose what the cut costs. So the best profit is the sum of all profits minus the **minimum cut**: 130 - 60 = 70. The infinite pipes forbid cheating: whoever keeps a project but does not pay for its machine has not separated source and goal. If the machine cost 150, the minimum cut would be 130: give up both, profit 0. With many projects that share many machines, nobody sees the answer any more, but the program is the same. Here with the nodes 0 (source), 1 (A), 2 (B), 3 (M) and 4 (goal):
+
+```python title="projects.py"
+from largest_flow import largest_flow
+
+never = 10**9                                          # larger than all profits together
+pipes = [[0, 1, 100], [0, 2, 30], [1, 3, never], [2, 3, never], [3, 4, 60]]
+print(100 + 30 - largest_flow(5, pipes, 0, 4))
+```
+
+```text
+70
+```
+
+Which projects are taken? Those that can still be reached from the source after the last round, through pipes with room. (In `largest_flow`, that is `came_from` at the end.)
+
+### More about matching
+
+- **Its cost:** one search per person, so O(people · links). A quicker method (Hopcroft-Karp) finds many improvements in one round: O(links · √people).
+- **Simply taking the first free partner** gives at least half of the maximum. Each pair of a best solution is blocked by a pair that you chose, and each of yours can block at most two, one at each end.
+- **The fewest nodes that touch all links** are exactly as many as the largest matching (König's theorem, only for graphs with two sides). "How few rows and columns cover all ones of a table?" is therefore a matching between rows and columns: each row is a node on the left, each column one on the right, and each 1 is a link. An example: the table `1 1 1 / 1 0 0 / 1 0 0`. The largest matching has 2 pairs (row 0 with column 1, row 1 with column 0). And two lines are really enough: row 0 and column 0.
+- **With costs per pair** ("who does what most cheaply?"), it is the assignment problem. It has methods of its own (Hungarian method, flow with costs).
 
 ## Demo lab
 

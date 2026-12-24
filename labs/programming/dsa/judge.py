@@ -148,7 +148,7 @@ class Problem:
 
 def load_problems():
     for path in sorted((HERE / "problems").glob("[0-9]*.py")):
-        lesson = path.stem[:2]
+        lesson = path.stem
         space = {"P": lambda *a, _n=lesson, **k: Problem(_n, *a, **k), "random": random, "structures": structures}
         exec(compile(path.read_text(), str(path), "exec"), space)
 

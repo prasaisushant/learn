@@ -90,7 +90,7 @@ print(tree_values(insert_value(make_tree([8, 3, 10, 1]), 6)))
 
 `getattr(node, "left")` is the same as `node.left`, but with the name in a variable. `setattr` sets it. This saves us from writing everything twice.
 
-**Where does a new value land?** Always directly below one of its two neighbours in size: the next smaller or the next larger one that is already there, namely the one that lies deeper. So its depth is 1 + the larger depth of the two. An example: into the tree 8, 3, 10, 1, 6 comes a 7. Its neighbours in size are 6 (depth 3) and 8 (depth 1). So it lands below the 6, at depth 4. Why? Whoever looks for 7 must pass both, because only they can say on which side of them it lies. So one of the two lies below the other, and the lower one has a free place on this side. (If there is only one neighbour, because the new value is the smallest or the largest, then this one counts.) This is enough to calculate all depths without building the tree, if you can find the neighbours quickly.
+**Where does a new value land?** Always directly below one of its two neighbours in size: the next smaller or the next larger one that is already there, namely the one that lies deeper. So its depth is 1 + the larger depth of the two. (The root has the depth 1 here.) An example: into the tree 8, 3, 10, 1, 6 comes a 7. Its neighbours in size are 6 (depth 3) and 8 (depth 1). So it lands below the 6, at depth 4. Why? Whoever looks for 7 must pass both, because only they can say on which side of them it lies. So one of the two lies below the other, and the lower one has a free place on this side. (If there is only one neighbour, because the new value is the smallest or the largest, then this one counts.) This is enough to calculate all depths without building the tree, if you can find the neighbours quickly.
 
 **Equal values** are a trap. "Equal ones always to the right" makes a chain out of a thousand equal keys, and a rotation (lesson 24) can bring an equal one to the left. Better: one node per **different** key, with a counter or a list of entries. Then the height depends only on the different keys, and deleting lowers the counter first.
 
@@ -450,6 +450,47 @@ print(tree_values(recover(make_tree([4, 5, 2, 1, 3, None, 6]))))
 5. **Cost:** O(n) time, O(height) space.
 
 The tree was forgotten after step 1. It was a problem about a **sorted list with two wrong values**. With search trees, always ask: "What does the inorder say?"
+
+## For the second visit
+
+### From a sorted chain to a tree
+
+> A sorted **linked list** is to become a balanced search tree. (On LeetCode: 109, Convert Sorted List to Binary Search Tree. Medium.)
+
+With an array, you take the middle one as the root. In a linked list, finding the middle costs a walk each time, together O(n log n). But remember the gift: **inorder is sorted**. So the nodes of the list are needed in exactly the order in which inorder visits the tree. Build the tree in this order: first the left half, then the root, then the right half. Whoever builds a root takes simply the next node of the list. Only the **number** of nodes must be known beforehand:
+
+```python title="chain_to_tree.py"
+from structures import TreeNode, make_list, tree_values
+
+def chain_to_tree(head):
+    n, node = 0, head
+    while node:
+        n, node = n + 1, node.next
+    node = head
+
+    def build(n):
+        """A tree from the next n nodes of the list"""
+        nonlocal node
+        if n == 0:
+            return None
+        left = build(n // 2)                       # uses up the first half
+        root = TreeNode(node.val)                  # now it is the turn of the root
+        node = node.next
+        root.left, root.right = left, build(n - n // 2 - 1)
+        return root
+
+    return build(n)
+
+print(tree_values(chain_to_tree(make_list([1, 3, 6, 8, 10]))))
+```
+
+```text
+[6, 3, 10, 1, None, 8]
+```
+
+O(n), and the recursion is only O(log n) deep, because the tree is balanced.
+
+## Demo lab
 
 ## Demo lab
 

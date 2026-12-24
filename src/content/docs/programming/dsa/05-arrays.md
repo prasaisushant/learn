@@ -104,7 +104,7 @@ end:   0.007 s
 front: 1.181 s
 ```
 
-So Lena should append the newest order at the end, and read the list from behind: `reversed(orders)`.
+So Lena should append the newest order at the end, and read the list from behind: `reversed(orders)`. This makes no copy. It is only a small helper that walks backwards over the same list, with O(1) extra memory. `orders[::-1]` looks similar, but it builds a whole second list: O(n).
 
 :::tip[First visit?]
 Know the table above by heart, and why it is like this. Then learn to turn a list around in place. "The position as a memory" is a trick for later. Come back to it when you meet a Hard problem.
@@ -435,44 +435,6 @@ There is a loop in a loop, but each swap brings one value home **forever**. So t
 
 The idea "**use positions as a memory**" works when the values themselves lie between 0 and n, or 1 and n. Remember this sentence. Without it, the problem is Hard. With it, it is a loop.
 
-**How few exchanges sort a list?** Bringing each value home is not only simple. It is also the best possible. Draw an arrow from each place to the home of the value that lies there. The arrows form **circles**:
-
-```algo
-title [4, 3, 1, 2, 5]: where does each value want to go?
-node a 10,1 "place 0: 4"
-node d 35,1 "place 3: 2"
-node b 60,1 "place 1: 3"
-node c 85,1 "place 2: 1"
-node e 48,2 "place 4: 5"
-step The 4 wants to go to place 3. There lies the 2. | link a>d | mark blue a,d
-step The 2 wants to go to place 1. There lies the 3. The 3 wants to go to place 2. | link d>b ; b>c | mark blue a,d,b,c
-step The 1 there wants to go to place 0: the circle is closed. Four places, and three exchanges bring all four home. | link c>a | mark orange a,b,c,d
-step The 5 is at home already: a circle of its own, no exchange. | mark orange a,b,c,d; green e | note 5 places, 2 circles: 3 exchanges
-```
-
-In the end, each value is at home: n circles with one place each. An exchange can split **one** circle into two at best, never more. So you need at least n minus the number of circles, and bringing the values home reaches exactly this:
-
-```python title="fewest_swaps.py"
-def fewest_swaps(nums):                                   # all values different
-    home = {value: i for i, value in enumerate(sorted(nums))}
-    seen, circles = [False] * len(nums), 0
-    for i in range(len(nums)):
-        if not seen[i]:
-            circles += 1
-            while not seen[i]:                            # once round the circle
-                seen[i] = True
-                i = home[nums[i]]
-    return len(nums) - circles
-
-print(fewest_swaps([4, 3, 1, 2, 5]), fewest_swaps([1, 2, 3]))
-```
-
-```text
-3 0
-```
-
-(If only **neighbours** may be exchanged, the answer is different: then it is the number of pairs in the wrong order, see [lesson 18](/programming/dsa/18-sorting-algorithms/).)
-
 ### Three traps
 
 **Changing a list while a loop walks through it.** The loop counts positions. If you remove an entry, the next one slides under the counter and is skipped:
@@ -538,6 +500,49 @@ print(add_one([9, 9]))
 `range(len(digits) - 1, -1, -1)` counts down from the last position to 0. The end, -1, is not included. `digits[:]` makes a copy, so the list of the caller stays as it was. Time O(n), memory O(n) for the copy.
 
 5. **What is amortised here?** If you call it again and again, most calls change one digit. Only every tenth call carries once, every hundredth twice. The average is about 1.1 digits per call.
+
+## For the second visit
+
+### How few exchanges sort a list?
+
+[The position as a memory](#the-position-as-a-memory) brought each value home by exchanging. For a list with all values different, this is not only simple. It is also the best possible. Draw an arrow from each place to the home of the value that lies there. The arrows form **circles**:
+
+```algo
+title [4, 3, 1, 2, 5]: where does each value want to go?
+node a 10,1 "place 0: 4"
+node d 35,1 "place 3: 2"
+node b 60,1 "place 1: 3"
+node c 85,1 "place 2: 1"
+node e 48,2 "place 4: 5"
+step The 4 wants to go to place 3. There lies the 2. | link a>d | mark blue a,d
+step The 2 wants to go to place 1. There lies the 3. The 3 wants to go to place 2. | link d>b ; b>c | mark blue a,d,b,c
+step The 1 there wants to go to place 0: the circle is closed. Four places, and three exchanges bring all four home. | link c>a | mark orange a,b,c,d
+step The 5 is at home already: a circle of its own, no exchange. | mark orange a,b,c,d; green e | note 5 places, 2 circles: 3 exchanges
+```
+
+In the end, each value is at home: n circles with one place each. An exchange can split **one** circle into two at best, never more. So you need at least n minus the number of circles, and bringing the values home reaches exactly this:
+
+```python title="fewest_swaps.py"
+def fewest_swaps(nums):                                   # all values different
+    home = {value: i for i, value in enumerate(sorted(nums))}
+    seen, circles = [False] * len(nums), 0
+    for i in range(len(nums)):
+        if not seen[i]:
+            circles += 1
+            place = i
+            while not seen[place]:                        # once round the circle
+                seen[place] = True
+                place = home[nums[place]]
+    return len(nums) - circles
+
+print(fewest_swaps([4, 3, 1, 2, 5]), fewest_swaps([1, 2, 3]))
+```
+
+```text
+3 0
+```
+
+(If only **neighbours** may be exchanged, the answer is different: then it is the number of pairs in the wrong order, see [lesson 18](/programming/dsa/18-sorting-algorithms/).)
 
 ## Demo lab
 

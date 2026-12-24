@@ -102,7 +102,7 @@ print(good_nodes(make_tree([3, 1, 4, 3, None, 1, 5])))
 The largest value goes down, the number of good ones comes up. `float("-inf")`, minus infinity, is smaller than every number, so the root is always good.
 
 :::tip[First visit?]
-The two questions, "balanced", and "longest way" are the core. The best path and building a tree again are for the second visit.
+The two questions, "balanced", and "longest way" are the core. The best path, a million questions about ancestors, building a tree again, and an answer for every node are for the second visit. So is all that stands under this heading at the end of the page.
 :::
 
 ## Why this matters
@@ -378,102 +378,6 @@ print(t.common(9, 6), t.common(9, 8), t.common(9, 3), t.common(5, 6))
 
 The preparation costs O(n log n) time and memory, each question O(log n).
 
-**Any fixed jump can be doubled.** Binary lifting is not about trees. It works whenever each place has exactly **one** "next": `jump[k][i] = jump[k - 1][jump[k - 1][i]]`. Two jumps of 4 are a jump of 8.
-
-> A round fence with n posts. Each painter covers a fixed range `(start, length)`. How few painters cover the whole ring?
-
-In a row, this is greedy: from the first gap, always take the one who reaches farthest ([lesson 33](/programming/dsa/33-greedy/)). In a ring, there is no first gap, and a beginning chosen by chance can cost one painter too many. So test **all** beginnings. For each place i, "the farthest reach of all painters who cover i" is a fixed next. Write the ring twice, double the jumps, and ask from each beginning how many jumps are needed for a whole round:
-
-```python title="cover_ring.py"
-def cover_ring(n, painters):
-    reach = list(range(2 * n + 1))                       # nobody: no progress
-    for start, length in painters:
-        for s in (start, start + n):
-            if s <= 2 * n:
-                reach[s] = max(reach[s], min(2 * n, s + length))
-    for i in range(1, 2 * n + 1):                        # whoever began earlier may reach further
-        reach[i] = max(reach[i], reach[i - 1])
-    jump = [reach]
-    while 2 ** len(jump) < n:
-        last = jump[-1]
-        jump.append([last[last[i]] for i in range(2 * n + 1)])
-
-    best = float("inf")
-    for i in range(n):
-        place, used = i, 1
-        for k in reversed(range(len(jump))):             # as many jumps as possible WITHOUT arriving
-            if jump[k][place] < i + n:
-                place, used = jump[k][place], used + 2 ** k
-        if reach[place] >= i + n:                        # one more arrives
-            best = min(best, used)
-    return best if best < float("inf") else -1
-
-print(cover_ring(6, [(0, 3), (2, 3), (4, 3)]), cover_ring(6, [(5, 4), (3, 2)]), cover_ring(6, [(0, 3)]))
-```
-
-```text
-3 2 -1
-```
-
-It is the same "from the largest to the smallest" as with the ancestors, and "one more step is the answer". **The signal:** each place has a fixed next one, and many steps or many questions. (The same trick cuts a [circle into groups](/programming/dsa/17-search-the-answer/#cutting-a-circle).)
-
-### A subtree becomes a range
-
-> A company is a tree. Again and again: "add 5 to the whole department of x", "what is the total of the department of x?"
-
-Trees are awkward, and lists are easy. So number the nodes in the order in which a DFS **enters** them. Then something wonderful happens: all nodes below x get numbers **directly behind x**, without a gap, because the DFS does not leave the subtree before it is finished.
-
-```algo
-title Number on entering. The subtree of B is one block
-node a 45,0 "A 0"
-node b 20,1 "B 1"
-node c 75,1 "C 4"
-node d 5,2 "D 2"
-node e 35,2 "E 3"
-node f 75,2 "F 5"
-link a b
-link a c
-link b d
-link b e
-link c f
-step The DFS enters A, B, D, E, C, F. They get the numbers 0 to 5. | mark blue a,b,d,e,c,f
-step Below B lie D and E. B has the number 1, and there are 3 nodes in its subtree. | mark green b,d,e
-step So the subtree of B is the range from 1 to 1 + 3 - 1 = 3. | mark green b,d,e | note a question about a tree is now a question about a range
-```
-
-```python title="subtree_ranges.py"
-def subtree_ranges(parent):
-    """parent[i] < i, and parent[0] is -1. For each node: its first number, and the first one behind it."""
-    n = len(parent)
-    size = [1] * n
-    for i in range(n - 1, 0, -1):                    # children first
-        size[parent[i]] += size[i]
-    first, free = [0] * n, [1] * n                   # free[i]: the next free number below i
-    for i in range(1, n):
-        p = parent[i]
-        first[i] = free[p]
-        free[p] += size[i]                           # this child takes a whole block
-        free[i] = first[i] + 1
-    return [(first[i], first[i] + size[i]) for i in range(n)]
-
-ranges = subtree_ranges([-1, 0, 0, 1, 1, 2])         # A B C D E F
-print(ranges)
-a, b = ranges[1], ranges[4]
-print(a[0] <= b[0] < a[1])                           # is B above E?
-```
-
-```text
-[(0, 6), (1, 4), (4, 6), (2, 3), (3, 4), (5, 6)]
-True
-```
-
-What you gain:
-
-- **The sum of a subtree** is the sum of a range: prefix sums if nothing changes, a [Fenwick or segment tree](/programming/dsa/41-range-trees/) if it does. O(log n) in place of walking through the department.
-- **"Is x above y?"** in O(1): the number of y lies in the range of x.
-
-If links of the tree itself change, the numbers are no longer right. (This is called an *Euler tour*.)
-
 ### Build a tree again
 
 > Given are preorder and inorder, without duplicates. Build the tree. (On LeetCode: 105, Construct Binary Tree from Preorder and Inorder Traversal. Medium.)
@@ -685,7 +589,124 @@ print(cameras(make_tree([0, 0, None, 0, 0])), cameras(make_tree([0])))
 
 It is again only "what must my children tell me?" This time, three words were enough. In lesson 37, the reports become numbers, and the same thing is called "dynamic programming on trees".
 
-**And if a camera sees k links far?** Then three words are no longer enough, but two numbers are:
+## For the second visit
+
+### Any fixed jump can be doubled
+
+Binary lifting is not about trees. It works whenever each place has exactly **one** "next": `jump[k][i] = jump[k - 1][jump[k - 1][i]]`. Two jumps of 4 are a jump of 8.
+
+> A round fence with n posts. Each painter covers a fixed range `(start, length)`. How few painters cover the whole ring?
+
+In a row, this is greedy: from the first gap, always take the one who reaches farthest ([lesson 33](/programming/dsa/33-greedy/)). In a ring, there is no first gap, and a beginning chosen by chance can cost one painter too many. So test **all** beginnings. For each place i, "the farthest reach of all painters who cover i" is a fixed next. Write the ring twice, double the jumps, and ask from each beginning how many jumps are needed for a whole round.
+
+The table `reach` is made in two walks. Here for n = 6 and the painters (0, 3), (2, 3), (4, 3), written twice:
+
+```algo
+title How far can I get with ONE painter who covers place i?
+grid 0 1 2 3 4 5 6 7 8 9 10 11 12 / 3 1 5 3 7 5 9 7 11 9 12 11 12 / _ _ _ _ _ _ _ _ _ _ _ _ _
+names place first_walk second_walk
+step First walk: only the place where a painter begins knows of them. From 0 to 3, from 2 to 5, from 4 to 7. All others get no further than themselves. | mark blue 1:0,1:2,1:4,1:6,1:8,1:10
+step Second walk: place 1 is covered by the painter who began at 0 and reaches 3. So each place takes over the value of its left neighbour if it is larger. | set 2:0=3 2:1=3 2:2=5 2:3=5 2:4=7 2:5=7 2:6=9 2:7=9 2:8=11 2:9=11 2:10=12 2:11=12 2:12=12 | mark green 2:1,2:3,2:5,2:7,2:9,2:11
+step Begin at 0: jump to 3, from there to 5, from there to 7. That is at least 0 + 6, once round. Three painters. | mark orange 2:0,2:3,2:5; green 0:7 | note 3
+```
+
+```python title="cover_ring.py"
+def cover_ring(n, painters):
+    reach = list(range(2 * n + 1))                       # nobody: no progress
+    for start, length in painters:
+        for s in (start, start + n):
+            if s <= 2 * n:
+                reach[s] = max(reach[s], min(2 * n, s + length))
+    for i in range(1, 2 * n + 1):                        # whoever began earlier may reach further
+        reach[i] = max(reach[i], reach[i - 1])
+    jump = [reach]
+    while 2 ** len(jump) < n:
+        last = jump[-1]
+        jump.append([last[last[i]] for i in range(2 * n + 1)])
+
+    best = float("inf")
+    for i in range(n):
+        place, used = i, 1
+        for k in reversed(range(len(jump))):             # as many jumps as possible WITHOUT arriving
+            if jump[k][place] < i + n:
+                place, used = jump[k][place], used + 2 ** k
+        if reach[place] >= i + n:                        # one more arrives
+            best = min(best, used)
+    return best if best < float("inf") else -1
+
+print(cover_ring(6, [(0, 3), (2, 3), (4, 3)]), cover_ring(6, [(5, 4), (3, 2)]), cover_ring(6, [(0, 3)]))
+```
+
+```text
+3 2 -1
+```
+
+It is the same "from the largest to the smallest" as with the ancestors, and "one more step is the answer". **The signal:** each place has a fixed next one, and many steps or many questions. (The same trick cuts a [circle into groups](/programming/dsa/17-search-the-answer/#cutting-a-circle).)
+
+### A subtree becomes a range
+
+> A company is a tree. Again and again: "add 5 to the whole department of x", "what is the total of the department of x?"
+
+Trees are awkward, and lists are easy. So number the nodes in the order in which a DFS **enters** them. Then something wonderful happens: all nodes below x get numbers **directly behind x**, without a gap, because the DFS does not leave the subtree before it is finished.
+
+```algo
+title Number on entering. The subtree of B is one block
+node a 45,0 "A 0"
+node b 20,1 "B 1"
+node c 75,1 "C 4"
+node d 5,2 "D 2"
+node e 35,2 "E 3"
+node f 75,2 "F 5"
+link a b
+link a c
+link b d
+link b e
+link c f
+step The DFS enters A, B, D, E, C, F. They get the numbers 0 to 5. | mark blue a,b,d,e,c,f
+step Below B lie D and E. B has the number 1, and there are 3 nodes in its subtree. | mark green b,d,e
+step So the subtree of B is the range from 1 to 1 + 3 - 1 = 3. | mark green b,d,e | note a question about a tree is now a question about a range
+```
+
+With a DFS, that is one counter: `first[node]` is the counter on entering, and when leaving the node, the counter shows the first number behind its subtree. But if the tree is given as a list of parents, and each parent has a smaller number than its children, it works without recursion. First count from the back how large each subtree is. Then every node hands out numbers from the front: each child gets a whole **block**, as large as its subtree, and the next child gets the block behind it.
+
+```python title="subtree_ranges.py"
+def subtree_ranges(parent):
+    """parent[i] < i, and parent[0] is -1. For each node: its first number, and the first one behind it."""
+    n = len(parent)
+    size = [1] * n
+    for i in range(n - 1, 0, -1):                    # children first
+        size[parent[i]] += size[i]
+    first, free = [0] * n, [1] * n                   # free[i]: the next free number below i
+    for i in range(1, n):
+        p = parent[i]
+        first[i] = free[p]
+        free[p] += size[i]                           # this child takes a whole block
+        free[i] = first[i] + 1
+    return [(first[i], first[i] + size[i]) for i in range(n)]
+
+ranges = subtree_ranges([-1, 0, 0, 1, 1, 2])         # A B C D E F
+print(ranges)
+a, b = ranges[1], ranges[4]
+print(a[0] <= b[0] < a[1])                           # is B above E?
+```
+
+```text
+[(0, 6), (1, 4), (4, 6), (2, 3), (3, 4), (5, 6)]
+True
+```
+
+What you gain:
+
+- **The sum of a subtree** is the sum of a range: prefix sums if nothing changes, a [Fenwick or segment tree](/programming/dsa/41-range-trees/) if it does. O(log n) in place of walking through the department.
+- **"Is x above y?"** in O(1): the number of y lies in the range of x.
+
+- **The common ancestor of many nodes** is the common ancestor of only two of them: the one with the smallest number and the one with the largest. All others lie between them.
+
+If links of the tree itself change, the numbers are no longer right. (This is called an *Euler tour*.)
+
+### If a camera sees k links far
+
+In the [worked example](#worked-example), a camera saw only its neighbours, and three words were enough as a report. If it sees k links far, three words are no longer enough, but two numbers are:
 
 - `near`: how far is it to the nearest camera below me?
 - `far`: how far is it to the farthest node below me (or me myself) that nobody sees yet? -1 means: all are seen.

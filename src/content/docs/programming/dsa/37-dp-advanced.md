@@ -6,7 +6,7 @@ sidebar:
   order: 37
 ---
 
-*Tested with Python 3.14.6. Time: about 190 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 130 minutes with the lab.*
 
 ```story
 "Thirteen places," says Lena. "If I stand at place 7 and have already been at 2, 5 and 9: does it still matter in which order?"
@@ -26,7 +26,7 @@ sidebar:
 
 ### There are only a few kinds of states
 
-You can already do DP with one place, two places, and a remaining limit. In hard problems, the **method** stays the same. Only the state looks different. There are seven kinds, and this page shows at least one problem for each:
+You can already do DP with one place, two places, and a remaining limit. In hard problems, the **method** stays the same. Only the state looks different. Nearly every problem uses one of these kinds. The first five are on this page. The last three wait in the next lesson, [Harder states](/programming/dsa/37b-dp-harder-states/):
 
 | State | Question | Problem |
 | --- | --- | --- |
@@ -35,9 +35,9 @@ You can already do DP with one place, two places, and a remaining limit. In hard
 | Beginning and end | "The best for the piece from i to j" | Balloons |
 | Node in the tree | "The best in this subtree, with and without the root" | Loot in the tree |
 | Set + place | "These are done, and I stand here" | The courier |
-
 | Digits | "The places on the left are filled, am I still at the limit?" | Numbers with different digits |
 | Set in groups | "These are done, whole groups at a time" | Fewest days |
+| Edge of a board | "Which of the next cells are already covered?" | Domino stones |
 
 ### Growing sequences, the simple way
 
@@ -75,7 +75,7 @@ print(longest_growing([10, 9, 2, 5, 3, 7, 101, 18]))
 O(n²). For 2,000 numbers, this is good. For 100,000, it is too slow. The quicker way comes in the next section.
 
 :::tip[First visit?]
-The slow version above and buying and selling are the useful part for most interviews. Games and trees come next. Balloons, the courier, the digits and whole groups are truly hard: read them as a story the first time, without wanting to be able to write them.
+Read in this order: the slow version above, [the quick one](#growing-sequences-quick), [buying and selling](#situations-buy-sell-wait), [games](#games), and [the tree](#a-tree). That is the useful part for most interviews. The balloons and the courier are truly hard: read them as a story the first time, without wanting to be able to write them. "For the second visit" can wait.
 :::
 
 ## Why this matters
@@ -92,9 +92,7 @@ After this page you can:
 - draw a state machine, and turn it into a few variables
 - solve problems on pieces from i to j, by asking for the **last** step
 - return two values from a subtree
-
 - decide who wins a game in which both play perfectly
-- count numbers with a property, digit by digit
 - pack a set into a number, and use it as a state
 
 ## Prerequisites
@@ -112,7 +110,7 @@ flowchart TB
   A --> D["on a piece i to j: intervals"]
   A --> E["on a subtree: tree"]
   A --> F["on which ones are done: set as bits"]
-  A --> G["on the digits so far: digit by digit"]
+  A --> G["on digits, groups, a board: next lesson"]
 ```
 
 Imagine that you hand over your work to a colleague in the middle. What is the **shortest** note with which they can go on? This note is the state. Everything that you would only tell for fun does not belong to it.
@@ -211,64 +209,7 @@ Python first calculates all three on the right with the **old** values, and then
 
 `-inf` for "I have one" at the beginning: impossible, since nothing has been bought.
 
-**All six share problems** (121, 122, 123, 188, 309, 714) are this picture with small changes: a fee is subtracted on the arrow "sell". 
-
-**"At most k trades"** (123, 188): the situations exist once for **each number of trades**. A trade is counted when buying, so the way leads from `free[t - 1]` to `have[t]`:
-
-```python title="few_trades.py"
-def few_trades(prices, k):
-    free = [0] * (k + 1)                         # free[t]: no share, at most t trades begun
-    have = [float("-inf")] * (k + 1)
-    for price in prices:
-        for t in range(k, 0, -1):
-            free[t] = max(free[t], have[t] + price)            # sell
-            have[t] = max(have[t], free[t - 1] - price)        # buy: one more trade
-    return free[k]
-
-print(few_trades([3, 2, 6, 5, 0, 3], 2), few_trades([3, 2, 6, 5, 0, 3], 1))
-```
-
-```text
-7 4
-```
-
-t runs backwards, so that `free[t - 1]` is still the value from yesterday. You know this from the knapsack.
-
-**If k is very large,** say a million, but there are only 1,000 days: a trade needs two days, a buy and a sell. So if `k >= len(prices) // 2`, the limit is never reached. Then simply add up all rises from one day to the next, in O(n).
-
-**If a situation lasts several days.** 
-
-> `gain[i]` says what day i brings, perhaps something negative. You may work in runs, and each run lasts **at least 3 days**. Between the runs, you rest and get nothing. What is the best total? `[2, -1, 4, -9, 3, 3, -1, 2]` gives 12: days 0 to 2 bring 5, days 4 to 7 bring 7.
-
-Two numbers per day would now be too few: "I am in a run" does not say how long it has lasted. But a whole run can be added at once, when it **ends**. Its gain is a difference of prefix sums, `before[i + 1] - before[s]`, if it goes from day s to day i.
-
-- `ready[d]`: the best total from the first d days, and **no run is going on**. This is the state.
-- Decision on day i: rest, then `ready[i]`. Or a run ends today that began on day s: `ready[s] + before[i + 1] - before[s]`.
-- `before[i + 1]` is the same for all s. So only the largest `ready[s] - before[s]` counts, and it is carried along in one variable, as in [cut into groups](/programming/dsa/34-dynamic-programming/#cut-into-groups).
-- The minimum length only means: a beginning s may take part when 3 days have passed.
-
-```python title="best_runs.py"
-def best_runs(gain, least=3):
-    before = [0]
-    for x in gain:
-        before.append(before[-1] + x)
-    ready = [0] * (len(gain) + 1)
-    begin = float("-inf")                                # the largest ready[s] - before[s] so far
-    for i in range(len(gain)):
-        s = i - least + 1                                # from today on, a run from s is long enough
-        if s >= 0:
-            begin = max(begin, ready[s] - before[s])
-        ready[i + 1] = max(ready[i], before[i + 1] + begin)
-    return ready[-1]
-
-print(best_runs([2, -1, 4, -9, 3, 3, -1, 2]), best_runs([5, 5, -20]))
-```
-
-```text
-12 0
-```
-
-If you must rest for 4 days after each run, look at `ready` from 4 days earlier when beginning a run. If at most k runs are allowed, there is one list `ready` for each number of runs.
+**All six share problems** (121, 122, 123, 188, 309, 714) are this picture with small changes: a fee is subtracted on the arrow "sell", or the picture exists once for each number of trades ([at most k trades](#at-most-k-trades)).
 
 ### A piece from i to j
 
@@ -346,52 +287,13 @@ By hand: 1 first (3·1·5 = 15), then 5 (3·5·8 = 120), 3 (1·3·8 = 24), and 8
 
 O(n³) for up to a few hundred elements. **The order matters:** all shorter pieces must be finished before the longer ones. So the outer loop is the width.
 
-Further problems of this kind: multiplying matrices in the best order (`f(l, r) = min over k of f(l, k) + f(k, r) + d[l] * d[k] * d[r]`, where matrix i has d[i] rows and d[i + 1] columns), longest palindrome with gaps (516), games in which two take turns from the ends (486).
+Further problems of this kind: multiplying matrices in the best order, and the longest palindrome with gaps (516). For the matrices, one only has to know the price: a table of a × b times one of b × c takes a · b · c multiplications. If matrix i has d[i] rows and d[i + 1] columns, that gives `f(l, r) = min over k of f(l, k) + f(k, r) + d[l] * d[k] * d[r]`. The last cut is the decision, as with the balloons.
 
-**Who is my partner?** Beside "the first cut" and "the last balloon", there is a third good question for a piece.
+A third good question, "who is the partner of the first one?", comes in the [next lesson](/programming/dsa/37b-dp-harder-states/#who-is-my-partner).
 
-> A text of brackets, `()` and `[]`. How few must be deleted until it is correct? `([)]`: 2. `(()`: 1.
+### Games
 
-With **one** kind of bracket, counting is enough. With two kinds, a stack fails: at `([)`, it cannot know whether the `[` or the `(` is the wrong one. So look at the **first** letter of the piece i to j. Either it is deleted. Or it gets a partner k, further to the right. Then the brackets i and k are a wall: what lies between them and what lies behind k no longer have anything to do with each other.
-
-```algo
-title The first bracket and its partner k
-array ( [ ] ) [ ) ]
-step The piece from i = 0 to j = 6. What happens to the first bracket? | mark orange 0
-step First possibility: delete it. That costs 1, and the piece from 1 to 6 is left. | mark red 0; blue 1-6
-step Second: its partner is k = 3. The inside (1 to 2) and the rest (4 to 6) are two problems of their own. | mark green 0,3; blue 1-2; purple 4-6 | note inside 0, rest 1
-step Third: its partner is k = 5. Then the inside goes from 1 to 4, and the rest is only the 6. | mark green 0,5; blue 1-4; purple 6 | note inside 2, rest 1
-step The cheapest one counts. | mark green 0,3 | note 0 + 1 = 1
-```
-
-```python title="fewest_deletions.py"
-from functools import cache
-
-def fewest_deletions(text):
-    partner = {"(": ")", "[": "]"}
-
-    @cache
-    def f(i, j):                                        # the piece from i to j, both included
-        if i > j:
-            return 0
-        best = 1 + f(i + 1, j)                          # delete the first one
-        for k in range(i + 1, j + 1):
-            if partner.get(text[i]) == text[k]:
-                best = min(best, f(i + 1, k - 1) + f(k + 1, j))
-        return best
-
-    return f(0, len(text) - 1)
-
-print(fewest_deletions("([)]"), fewest_deletions("(()"), fewest_deletions("([])[)]"))
-```
-
-```text
-2 1 1
-```
-
-**The signal:** things disappear in pairs or together with an equal one, the rest moves together, and it is not certain who belongs to whom. Relatives: 546 (remove boxes) and 664 (strange printer).
-
-**A game from both ends.** Two players take turns. Each takes a number from the left or the right end. Who gets more? Do not store two totals, but only one number: **by how much is the one whose turn it is ahead at the end?** If I take a number, the other one is next, and what they win is my loss. That is the minus:
+**From both ends.** (On LeetCode: 486, Predict the Winner. Medium.) Two players take turns. Each takes a number from the left or the right end. Who gets more? Do not store two totals, but only one number: **by how much is the one whose turn it is ahead at the end?** If I take a number, the other one is next, and what they win is my loss. That is the minus:
 
 ```python title="ahead.py"
 from functools import cache
@@ -451,27 +353,7 @@ print([can_win(n, [1, 3, 4]) for n in range(8)])
 
 `any` is "at least one move", and `not wins[...]` is "the other one loses there". If there is no move, `any` gives False: lost.
 
-**If a rule looks back,** it belongs to the state. "You must not take the same number as the other one just did": then the pile alone does not say which moves are allowed. So the state is (pile, last number):
-
-```python title="can_win_other.py"
-from functools import cache
-
-def can_win_other(n, moves):
-    @cache
-    def wins(pile, last):
-        return any(m <= pile and m != last and not wins(pile - m, m) for m in moves)
-    return wins(n, 0)                                   # 0: nothing has been taken yet
-
-print([can_win_other(n, (1, 2, 3)) for n in range(9)])
-```
-
-```text
-[False, True, True, True, False, True, True, True, False]
-```
-
 **The signal:** "both play perfectly", "whoever cannot move loses", true or false. (On LeetCode: 292, 1510, 464.) If there are many piles at once, bits help: [Nim](/programming/dsa/38-bits/#the-game-with-several-piles). If the game can go round in circles, begin at the end positions: [games with circles](/programming/dsa/28-topological-sort/#games-that-can-go-round-in-circles).
-
-(One more relative: a **search tree with the shortest average way**, if you know how often each key is asked for. The decision for the piece i to j is the root. Everything in the piece then lies one level deeper, so add the sum of all its frequencies once. If a rule connects a child with its parent, the state can stay small: the parent of the piece i to j can only be the key directly to the left of it, i - 1, or directly to the right, j + 1.)
 
 ### A tree
 
@@ -512,140 +394,7 @@ print(loot_tree(make_tree([3, 2, 4, None, 5, None, 1])), loot_tree(make_tree([3,
 
 If I am taken, both children must stay "without". If I am not, each child may do what is better for it. O(n), and no table: the call stack is the table.
 
-**When a node must report a whole row.**
-
-> The people of a company are a tree. Choose **exactly k** people who hang together: each one except the topmost is chosen together with their boss. Each person brings a value. What is the greatest sum?
-
-One or two numbers are no longer enough. The boss must divide the k places among the children: 2 to the left one, 1 to the right one? So each node reports a **row**: `row[j]` is the best sum of exactly j connected people with this node on top. `row[0] = 0` means: nobody from here.
-
-The boss begins with `[0, own value]` and takes in one child after the other. That is a small knapsack: i people from what I have so far, j from this child: `new[i + j] = max(mine[i] + child[j])`.
-
-```algo
-title Each node reports a row: best sum for exactly 0, 1, 2, ... people
-tree 5 1 4 10
-step The leaves: nobody (0), or only themselves. | mark blue 10,4 | label 10=[0,10] 4=[0,4]
-step The 1 takes in the 10. With two people: 1 + 10. | mark green 1; blue 10 | label 1=[0,1,11] 10=[0,10] 4=[0,4]
-step The 5 begins with [0,5] and takes in the row of the 1. Three people: 5 + 11 = 16. | mark green 5; blue 1 | label 5=[0,5,6,16] 1=[0,1,11] 4=[0,4]
-step Then the row of the 4. Two people: 5 + 4 = 9 is better than 6. Four: 16 + 4. | mark green 5; blue 4 | label 5=[0,5,9,16,20] 1=[0,1,11] 4=[0,4]
-step For k = 2, the best is not at the root: 1 and 10 give 11. So look at place k in EVERY row. | mark orange 1,10 | note k = 2: 11, k = 3: 16
-```
-
-```python title="best_crew.py"
-def best_crew(boss, value, k):
-    """boss[v] is always smaller than v, and boss[0] is -1."""
-    rows = [[0, x] for x in value]
-    best = float("-inf")
-    for v in range(len(value) - 1, -1, -1):             # children come before their boss
-        child = rows[v]
-        if len(child) > k:
-            best = max(best, child[k])
-        if v == 0:
-            break
-        mine = rows[boss[v]]
-        size = min(k, len(mine) + len(child) - 2)
-        new = [0] + [float("-inf")] * size
-        for i in range(1, len(mine)):                   # from 1: the boss must be among them
-            for j in range(min(len(child), k - i + 1)):
-                new[i + j] = max(new[i + j], mine[i] + child[j])
-        rows[boss[v]] = new
-        rows[v] = None                                  # no longer needed
-    return best
-
-print([best_crew([-1, 0, 0, 1], [5, 1, 4, 10], k) for k in (1, 2, 3, 4)])
-```
-
-```text
-[10, 11, 16, 20]
-```
-
-**What does it cost?** It looks like O(n · k²), but it is less. A row is never longer than its subtree. If a part with 3 people meets a child with 4, that is about 3 · 4 steps: one for each **pair** (one from here, one from there). And each pair of people in the company meets only once, at the place where their two branches come together. So all merges together take at most about n² steps, and with rows cut off at k, only about n · k.
-
-**The signal:** "exactly k connected nodes in a tree", or "a budget that is divided among branches".
-
 Do you need the answer for **every** node as the root? Then do not start n times, but walk twice: [an answer for every node](/programming/dsa/21-tree-problems/#an-answer-for-every-node).
-
-### Digit by digit
-
-> How many numbers from 1 to N have only **different** digits? N can have 18 digits. (On LeetCode: 2376, Count Special Integers. Hard.)
-
-Counting them one by one is impossible. But a number is only a **row of digits**, and we can fill the places from left to right, like the wheels of a lock. What must I know when I stand at place i?
-
-1. **Am I still at the limit?** If N = 327 and I began with a 3, the next digit may only be 0 to 2. If I began with a 1 or 2, I am already smaller, and everything is allowed, for ever.
-2. **What matters for the property?** Here: which digits have been used (a set as a number with 10 bits, lesson 38). For "the digit sum is divisible by 7", it would be the sum modulo 7.
-3. **Has the number begun?** 27 is written as 027 here. This 0 in front is no digit of the number. It must not count as "used".
-
-```algo
-title All numbers up to 327, place by place
-node r 50,0 "???"
-node a 12,1 "0??"
-node b 40,1 "1??"
-node c 62,1 "2??"
-node d 90,1 "3??"
-node e 62,2 "30?"
-node f 80,2 "31?"
-node g 99,2 "32?"
-link r a
-link r b
-link r c
-link r d
-link d e
-link d f
-link d g
-step The first digit can be 0 to 3. | mark blue r | edge orange r-d
-step With 0, 1 or 2, we are below the limit. The other places are free: 0 to 9. | mark green a,b,c; orange d
-step With 3, we are still at the limit. The next digit can only be 0 to 2. | mark orange d; green e,f
-step Only one single way always stays at the limit: 3, 2, 7. All others become free sooner or later. | mark orange r,d,g | edge orange r-d d-g | note that is why there are so few states
-```
-
-```python title="different_digits.py"
-from functools import cache
-
-def up_to(limit):
-    """How many numbers from 1 to limit have only different digits, and what is their sum?"""
-    digits = str(limit)
-
-    @cache
-    def fill(i, used, at_limit, begun):
-        if i == len(digits):
-            return (1, 0) if begun else (0, 0)
-        count = total = 0
-        worth = 10 ** (len(digits) - 1 - i)                   # what a digit at this place is worth
-        top = int(digits[i]) if at_limit else 9
-        for d in range(top + 1):
-            now_begun = begun or d > 0
-            if now_begun and used >> d & 1:                   # is bit d on?
-                continue                                      # already used
-            now_used = used | 1 << d if now_begun else 0      # switch bit d on
-            c, t = fill(i + 1, now_used, at_limit and d == top, now_begun)
-            count += c
-            total += t + d * worth * c                        # this digit stands in c numbers
-        return count, total
-
-    return fill(0, 0, True, False)
-
-def different_digits(low, high):
-    return up_to(high)[0] - up_to(low - 1)[0]
-
-print(up_to(20), different_digits(10, 327), up_to(10**18)[0])
-```
-
-```text
-(19, 199) 247 8877690
-```
-
-The set of used digits is one number: bit d is on if the digit d has been used. `used >> d & 1` moves bit d to the very end and looks only at this one: 1 means used. `used | 1 << d` is the same set, plus the digit d. For example, after the digits 0 and 2, `used` is 101 in binary. `101 >> 2` is 1, so the 2 is used. (More about this in the [next lesson](/programming/dsa/38-bits/).)
-
-The recipe consists of parts that you can exchange:
-
-- **From low to high:** `up_to(high) - up_to(low - 1)`, as with prefix sums.
-- **Only the number of them:** return one value. **Their sum, too:** return a pair. A digit d at a place worth 100 gives 100 · d to **each** of the c numbers that follow.
-- **If zeros in front do no harm** (the digit sum, for example), leave out `begun`.
-
-- **The property itself may be a set.** "Can the digits be divided into two groups with equal sums?" Then the state is: which differences between the two groups are possible so far? Pack them into the bits of one number. It sounds like a lot, but few different sets really appear.
-
-**Cost:** places · states of the property · 2 · 2 · 10 digits. Here 18 · 1,024 · 40, and most of these states never come up.
-
-**The signal:** "how many numbers from low to high ...", limits like 10¹⁸, and a condition on the **digits**. Its small brother without the third flag is in exercise 11.
 
 ## Worked example
 
@@ -707,138 +456,54 @@ print(shortest_round([[0, 10, 15, 20], [10, 0, 35, 25], [15, 35, 0, 30], [20, 25
 
 ## For the second visit
 
-### Whole groups at once
+### At most k trades
 
-> Tasks take `hours[i]`. One day has `limit` hours. A task must not be split over two days. How few days are enough? Up to 14 tasks. (On LeetCode: 1986, Minimum Number of Work Sessions to Finish the Tasks. Medium.)
+In the problems 123 and 188, only k trades are allowed. The situations exist once for **each number of trades**. A trade is counted when buying, so the way leads from `free[t - 1]` to `have[t]`:
 
-Few things, and you must know **which** have been done: a state per set, as with the courier in the worked example. But here, one step is not a single task, but a **whole group** (one day). So go through all groups that can be taken from what is left:
+```python title="few_trades.py"
+def few_trades(prices, k):
+    free = [0] * (k + 1)                         # free[t]: no share, at most t trades begun
+    have = [float("-inf")] * (k + 1)
+    for price in prices:
+        for t in range(k, 0, -1):
+            free[t] = max(free[t], have[t] + price)            # sell
+            have[t] = max(have[t], free[t - 1] - price)        # buy: one more trade
+    return free[k]
 
-```python title="fewest_days.py"
-def fewest_days(hours, limit):
-    n = len(hours)
-    full = (1 << n) - 1
-    total = [0] * (full + 1)                          # the hours of each set
-    for s in range(1, full + 1):
-        low = s & -s                                  # its lowest member
-        total[s] = total[s ^ low] + hours[low.bit_length() - 1]
-
-    best = [0] + [n] * full
-    for s in range(1, full + 1):
-        low = s & -s
-        group = s
-        while group:                                  # every part of s
-            if group & low and total[group] <= limit:
-                best[s] = min(best[s], best[s ^ group] + 1)
-            group = (group - 1) & s
-    return best[full]
-
-print(fewest_days([1, 2, 3], 3), fewest_days([3, 1, 3, 1, 1], 8), fewest_days([5, 4, 3, 3], 8))
+print(few_trades([3, 2, 6, 5, 0, 3], 2), few_trades([3, 2, 6, 5, 0, 3], 1))
 ```
 
 ```text
-2 2 2
+7 4
 ```
 
-Follow the bits with the set s = 110 (the tasks 1 and 2):
+t runs backwards, so that `free[t - 1]` is still the value from yesterday. You know this from the knapsack.
 
-- **`s & -s` is the lowest 1 alone.** -s has the same bits as s up to the lowest 1, and the opposite ones above it (more in the [next lesson](/programming/dsa/38-bits/)). So only this one is left: 010.
-- **`s ^ low` switches it off:** 110 without 010 is 100. The hours of the smaller set are already known. Add the hours of the one task.
-- **`low.bit_length() - 1` is its number.** 010 without the 0 in front needs 2 binary digits, so it is task 1.
+**If k is very large,** say a million, but there are only 1,000 days: a trade needs two days, a buy and a sell. So if `k >= len(prices) // 2`, the limit is never reached. Then simply add up all rises from one day to the next, in O(n).
 
-And three ideas:
+### Games in which a rule looks back
 
-- **`(group - 1) & s` gives the next smaller part of s.** Subtracting 1 turns the lowest 1 off, and all bits below it on. `& s` keeps only those that belong to s. For s = 101: 101, 100, 001, 000.
-- **`group & low`:** the first task that is left must be done on some day. So let it be this one. Otherwise, the same division into days would be counted in every order.
-- **The cost is 3ⁿ,** and not 4ⁿ: for each task, there are three possibilities: not in s, in s but not in the group, in the group. 3¹⁴ is about 5 million, 3¹⁶ is 43 million. So up to about 15 things.
+If a rule looks back, it belongs to the state. "You must not take the same number as the other one just did": then the pile alone does not say which moves are allowed. So the state is (pile, last number):
 
-**The signal:** "divide a few things into as few groups as possible", or "into exactly k teams", and whether a group is allowed can be checked for each group on its own.
-
-**Even quicker, if a day can be filled one task at a time.** Then the state is only the set, and its value is a pair: (number of days, hours used on the last day). A smaller pair is always better: one day less is worth more than an emptier last day, because you could simply begin a new day. Which task came last?
-
-```python title="fewest_days_quick.py"
-def fewest_days_quick(hours, limit):
-    n = len(hours)
-    best = [(1, 0)]                                       # no task: day 1, nothing used
-    for s in range(1, 1 << n):
-        options = []
-        for k in range(n):
-            if s >> k & 1:                                # task k was the last one
-                days, used = best[s ^ 1 << k]
-                if used + hours[k] <= limit:
-                    options.append((days, used + hours[k]))
-                else:
-                    options.append((days + 1, hours[k]))
-        best.append(min(options))
-    return best[-1][0]
-
-print(fewest_days_quick([1, 2, 3], 3), fewest_days_quick([3, 1, 3, 1, 1], 8), fewest_days_quick([5, 4, 3, 3], 8))
-```
-
-```text
-2 2 2
-```
-
-That is 2ⁿ · n steps: for 14 tasks, 230,000 in place of 5 million. Python compares two pairs by their first number, and only if these are equal by the second one. That is exactly the order we need.
-
-### Covering a board
-
-> A board with 2 rows and 3 columns is to be covered with domino stones, 1 × 2 each. In how many ways? 3. And 8 × 8?
-
-Go through the board **cell by cell**, row by row, like a reader. At each cell, all cells before it are already covered. What must I know about the ones behind it? A stone never reaches further than one row down. So only the next `cols` cells can be partly covered already. That is the state: **one bit for each of the next cells**.
-
-```algo
-title 2 rows, 3 columns. Cell by cell
-grid _ _ _ / _ _ _
-step Cell (0, 0) is free. Two possibilities: lay a stone to the right, or downwards. | mark orange 0:0
-step To the right: the next cell is covered. | mark blue 0:0-0:1; orange 0:2
-step (0, 2): to the right, the board ends. So downwards. The cell 3 places further is covered. | mark blue 0:0-0:1; green 0:2,1:2; orange 1:0
-step (1, 0): downwards, the board ends. To the right. The next cells are already covered: skip them. | mark blue 0:0-0:1; green 0:2,1:2; purple 1:0-1:1 | note one complete way
-```
-
-```python title="tilings.py"
+```python title="can_win_other.py"
 from functools import cache
 
-def tilings(rows, cols):
-    if rows * cols == 0:
-        return 1
-
+def can_win_other(n, moves):
     @cache
-    def ways(cell, covered):
-        """bit 0 of covered: this cell, bit 1: the next one, ..., bit cols: the one below"""
-        if cell == rows * cols:
-            return 1
-        if covered & 1:                                          # already covered: go on
-            return ways(cell + 1, covered >> 1)
-        row, col = divmod(cell, cols)
-        total = 0
-        if col + 1 < cols and not covered & 2:                   # a stone to the right
-            total += ways(cell + 1, (covered | 2) >> 1)
-        if row + 1 < rows:                                       # a stone downwards
-            total += ways(cell + 1, (covered | 1 << cols) >> 1)
-        return total
+    def wins(pile, last):
+        return any(m <= pile and m != last and not wins(pile - m, m) for m in moves)
+    return wins(n, 0)                                   # 0: nothing has been taken yet
 
-    return ways(0, 0)
-
-print(tilings(2, 3), tilings(4, 4), tilings(8, 8), tilings(3, 3))
+print([can_win_other(n, (1, 2, 3)) for n in range(9)])
 ```
 
 ```text
-3 36 12988816 0
+[False, True, True, True, False, True, True, True, False]
 ```
-
-`>> 1` moves all bits by one place, because "the next cell" is now "this cell". There are at most rows · cols · 2^cols states, so lay the board so that the **short** side is `cols`.
-
-Everything else is one more line: a small tile of 1 × 1 is `total += ways(cell + 1, covered >> 1)`. A blocked cell is treated like a covered one. "With at most 3 small tiles" is one more number in the state.
-
-**The signal:** "in how many ways can the board be covered", and one side has at most about 10. (Relatives on LeetCode: 790, 1659.)
-
-### Exactly k pieces, without k in the state
-
-"Divide the list into exactly k pieces, as well as possible" costs a factor of k. Sometimes there is a trick: charge a **fee** for each piece, forget k, and count how many pieces the best solution uses. A high fee gives few pieces, a low fee many. So look for the fee at which exactly k come out, with binary search, and subtract the fees at the end. This only works if each further piece helps less than the one before. You may hear the names *aliens trick* or *Lagrange*.
 
 ## Demo lab
 
-1. Solve all five problems with the judge.
+1. Solve all six problems with the judge: `longest_growing`, `best_trades`, `can_win`, `loot_tree`, `burst`, `shortest_round`.
 2. Change `best_trades` for a fee: each sale costs `fee`, but there is no waiting day. Draw the picture first.
 3. Measure `shortest_round` with 8, 10, 12 and 14 places. By which factor does the time grow with two more places?
 
@@ -882,7 +547,7 @@ Two more places: four times as many sets, and a bit more work for each. So about
 
 **Recall**
 
-1. Name the seven kinds of states on this page.
+1. Name the five kinds of states that this page shows.
 2. In the balloons, why do you ask for the last one, and not for the first?
 3. Which two numbers does a node report in the loot in the tree?
 
@@ -907,7 +572,7 @@ Two more places: four times as many sets, and a bit more work for each. So about
 <details>
 <summary>Solutions</summary>
 
-1. Ends here; place and situation; piece from i to j; subtree; set and place; digits with the limit; sets in whole groups.
+1. Ends here; place and situation; piece from i to j; subtree; set and place. (In the games, the pile is simply a place.)
 2. After the first one, left and right become neighbours, and depend on each other. The last one separates them.
 3. The best with and without itself.
 4. Sort by width, equal widths by height from large to small. So two of the same width can never follow each other in a growing sequence of heights.
@@ -952,7 +617,7 @@ Two more places: four times as many sets, and a bit more work for each. So about
 8. The second line already uses the new `free`, and the third the new `have`. So it buys and sells on the same day, or skips the waiting day. Save the old values first.
 9. `best[k][r]` with k > l is needed, but not calculated yet. The width guarantees that all shorter pieces are finished. (Going through l **backwards** would also work, as in exercise 6.)
 10. Which jobs have been given away: a number with 5 bits. How many people have been served is the number of set bits, so it need not be stored. Decision: which free job does the next person get?
-11. Digit by digit from the left. State: at which digit am I, and am I still exactly at the upper limit (then the next digit may not be larger than that of the limit) or already below it? About 18 · 2 states. This is **digit DP** ([digit by digit](#digit-by-digit)), and it fits all questions of the form "how many numbers up to N have this property?" An example: how many of them do not contain the digit 4?
+11. Digit by digit from the left. State: at which digit am I, and am I still exactly at the upper limit (then the next digit may not be larger than that of the limit) or already below it? About 18 · 2 states. This is **digit DP** (more in the next lesson: [digit by digit](/programming/dsa/37b-dp-harder-states/#digit-by-digit)), and it fits all questions of the form "how many numbers up to N have this property?" An example: how many of them do not contain the digit 4?
 
     ```python title="without_four.py"
     from functools import cache
@@ -1041,8 +706,10 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - k - 1 and k + 1
 + l and r
 
-? How many sets of 10 places are there? Type the number.
-= 1024
+? A pile of 6 sweets, and each player takes 1 or 2. Whoever cannot take any more loses. Who wins, if both play perfectly?
+- The one who begins
++ The other one
+! 0, 3 and 6 lose: from there, every move leads to a pile that wins.
 
 ? Which number describes the set with the places 0 and 3 (bits)? Type it.
 = 9
@@ -1095,12 +762,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Impossible at the beginning | `-inf` |
 | Piece i to j | Width outside, `max over k`, ask for the last step |
 | Tree | `return without, with_me` |
-
-| Exactly k nodes in a tree | Each node reports a row; `new[i + j] = mine[i] + child[j]` |
+| Game with points | my gain minus the best of the other one |
 | Win or lose | `any(not wins[pile - m] for m in moves)` |
-| Partner of the first one | `f(i + 1, k - 1) + f(k + 1, j)` |
-| Digits | Place, property, still at the limit?, begun? |
-| Whole groups | `group = (group - 1) & s`, 3ⁿ |
 | Set as bits | `1 << k`, `done & bit`, `done \| bit` |
 | Limits | n ≤ 20: sets. n ≤ 500: n³. n ≤ 5,000: n². more: n log n |
 
@@ -1111,7 +774,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [Google OR-Tools: routing](https://developers.google.com/optimization/routing)
 
 ```next
-Trying, being greedy, remembering: you have all three ways of making decisions, and you know when to use which.
-"You have written the 548 as if it were nothing," says the guest. "Do you really know what is inside it?" She writes a list of numbers on the napkin. Every one stands there twice, only one is alone. "Find it. Without a dictionary, without sorting, with a single variable." Lena looks at the light switch by the door, and presses it twice.
-/programming/dsa/38-bits/ | Bits
+You can find the shortest note for a colleague who takes over, and fill the table in the right order.
+On the next napkin, there is only one number: 1,000,000,000,000,000,000. "How many numbers up to this one have only different digits?" Lena wants to begin with 1, 2, 3. "At a million per second," says the guest, "you would be finished in 31,700 years." Lena puts the pen down. "Then I will not count the numbers. I will build them."
+/programming/dsa/37b-dp-harder-states/ | Harder states
 ```

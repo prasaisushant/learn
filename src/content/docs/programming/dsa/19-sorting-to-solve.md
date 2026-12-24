@@ -95,7 +95,7 @@ Why `max`? Because of `[1, 9], [2, 3]`: the second one lies **inside** the first
 **Cost:** O(n log n) for sorting, O(n) for the walk.
 
 :::tip[First visit?]
-Learn sorting with a pair as key, the overlap test, merging, and "how many rooms". Your own order with `cmp_to_key` is rarer. Read it on your second visit.
+Learn sorting with a pair as key, the overlap test, merging, and "how many rooms". Your own order with `cmp_to_key` is rarer. Read it on your second visit, together with "Side by side".
 :::
 
 ## Why this matters
@@ -241,6 +241,8 @@ print(guests_at([[1, 4], [2, 4], [3, 6]], [5, 2, 4, 9]))
 [1, 2, 3, 0]
 ```
 
+Why `key=lambda e: (e[0], e[1])`, although tuples sort by themselves? The third entry is `None` for a beginning or an end, and a number for a question. If the first two entries were equal, Python would compare the third ones, and `None < 3` is a `TypeError`. The key leaves them out.
+
 **The signal:** all questions are given at once as a list, and they would be easy if they came sorted. This is called answering **offline**. Always keep the old place of each question with it: that is the third entry of the event here. (In [lesson 23](/programming/dsa/23-heaps/#the-shortest-interval-around-a-moment), the same thought solves a hard problem together with a heap.)
 
 ### By the beginning or by the end?
@@ -377,7 +379,7 @@ print(boats([3, 2, 2, 1], 3), boats([3, 5, 3, 4], 5))
 
 If not even the lightest one fits with the heaviest one, nobody does. So the heaviest one must go alone.
 
-- **Teams of three:** the difference in a team may be at most d. Sort, and look at the smallest one. If it does not fit with the next two, it fits with nobody: leave out only this one, and go on. If it fits, take the three.
+**As many teams of three as possible.** In a team, the largest and the smallest value may differ by at most d. Sort, and look at the smallest one. If it does not fit with the next two, it fits with nobody: leave out only this one, and go on. If it fits, take the three.
 
 ### Where do we meet?
 
@@ -398,38 +400,6 @@ step Another step: now A, B and C walk more, only D and E save. 16 + 3 - 2 = 17.
 How far away somebody lives does not matter at all: if E moves to 1,000, the best place stays 6. With an even number of people, every place between the two middle ones is equally good. In a city with streets like a chessboard, solve x and y separately: the median of all x, and the median of all y. (The **average** is the answer to another question: the smallest sum of the **squares** of the distances.)
 
 "Make all values equal, one move changes one value by 1" is the same question, only in other words.
-
-**Side by side.** Now they do not want to meet at one point, but to stand next to each other: at p, p + 1, p + 2, and so on. In sorted order, person i goes to `p + i`. The distance is `|a[i] - (p + i)|`, and this is the same as `|(a[i] - i) - p|`. So **subtract its number from each place**, and it is the old question again.
-
-> A row of 0 and 1. One move exchanges two neighbours. How few moves bring k ones side by side? (On LeetCode: 1703. Hard.)
-
-The best k ones are neighbours in the list of ones, so go through all windows of k. In each, the median is the middle one, and prefix sums give the total of the distances in O(1): on the right "sum minus median", on the left "median minus sum".
-
-```python title="side_by_side.py"
-from itertools import accumulate
-
-def shortest_total(places):
-    middle = sorted(places)[len(places) // 2]
-    return sum(abs(x - middle) for x in places)
-
-def side_by_side(row, k):
-    ones = [p for p, x in enumerate(row) if x == 1]
-    a = [p - i for i, p in enumerate(ones)]                # never falls, so it is sorted
-    before = [0] + list(accumulate(a))
-    best = float("inf")
-    for l in range(len(a) - k + 1):
-        m, r = l + k // 2, l + k                           # the middle one, and the end
-        left = a[m] * (m - l) - (before[m] - before[l])
-        right = (before[r] - before[m]) - a[m] * (r - m)
-        best = min(best, left + right)
-    return best
-
-print(shortest_total([1, 2, 6, 9, 10]), side_by_side([1, 0, 0, 1, 0, 1], 2), side_by_side([1, 0, 0, 0, 1, 1], 3))
-```
-
-```text
-16 1 3
-```
 
 **The signal:** "everybody moves to one place", "make all equal", the smallest **sum** of ways.
 
@@ -469,11 +439,62 @@ It is marked as "hard". With the right order, it is ten lines.
 
 ## For the second visit
 
-Three more uses of the sweep line, each with its program in another lesson:
+Two more uses of the sweep line, each with its program in another lesson, and a small question about rectangles:
 
-- **The area covered by overlapping rectangles:** the line stops at every left and right side. In between, the area is the width of the strip times the covered height. Simple with O(n²), quick with a [segment tree](/programming/dsa/41-range-trees/#the-area-of-overlapping-rectangles).
-- **The two closest points:** let the line go by x. Throw away points that lie further than d behind it, and compare each new point only with those that are at most d above or below. There are never more than about 8 of them. The [divide and conquer version](/programming/dsa/39-mathematics/#the-two-closest-points) uses the same argument.
+- **The area covered by overlapping rectangles:** the line stops at every left and right side. In between, the area is the width of the strip times the covered height. Simple with O(n²), quick with a [segment tree](/programming/dsa/41b-segment-trees-advanced/#the-area-of-overlapping-rectangles).
+- **The two closest points:** let the line go by x. Throw away points that lie further than d behind it, and compare each new point only with those that are at most d above or below. There are never more than about 8 of them. The [divide and conquer version](/programming/dsa/39b-geometry/#the-two-closest-points) uses the same argument.
 - **Do two rectangles overlap?** They overlap if their x ranges overlap **and** their y ranges overlap. The common area is `(min of the right ends - max of the left ends)` times the same for the heights, or 0 if one of them is not positive.
+
+### One move raises all but one
+
+> One move adds 1 to **all numbers except one**. How few moves make all numbers equal? `[1, 2, 3, 9]`: 11. (On LeetCode: 453, Minimum Moves to Equal Array Elements. Medium.)
+
+Only the **differences** count. And for them, "all others go up by 1" is the same as "this one goes down by 1". So each number is lowered to the smallest one: sum - n · minimum = 15 - 4 · 1 = 11. Compare it with the meeting point: there, one move changes one number, up **or** down, and the median is best. Here it can only go down, so the minimum is the goal.
+
+### Side by side
+
+At the [meeting point](#where-do-we-meet), all people wanted to go to the same place. Now they do not want to meet at one point, but to stand next to each other: at p, p + 1, p + 2, and so on. In sorted order, person i goes to `p + i`. The distance is `|a[i] - (p + i)|`, and this is the same as `|(a[i] - i) - p|`. So **subtract its number from each place**, and it is the old question again.
+
+> A row of 0 and 1. One move exchanges two neighbours. How few moves bring k ones side by side? (On LeetCode: 1703. Hard.)
+
+The best k ones are neighbours in the list of ones, so go through all windows of k. In each, the median is the middle one, and prefix sums give the total of the distances in O(1): on the right "sum minus median", on the left "median minus sum". For `[1, 0, 0, 0, 1, 1]` and k = 3:
+
+| | | |
+| --- | --- | --- |
+| `ones` | 0 4 5 | the places of the ones |
+| `a` | 0 3 3 | each minus its number: 0 - 0, 4 - 1, 5 - 2 |
+| `before` | 0 0 3 6 | prefix sums of `a` |
+| the middle one | `a[1]` = 3 | all three want to go there |
+| `left` | 3 · 1 - (0 - 0) = 3 | one person on the left, at 0 instead of 3 |
+| `right` | (6 - 0) - 3 · 2 = 0 | the two from the middle on are at 3 already |
+
+Together 3 moves.
+
+```python title="side_by_side.py"
+from itertools import accumulate
+
+def shortest_total(places):
+    middle = sorted(places)[len(places) // 2]
+    return sum(abs(x - middle) for x in places)
+
+def side_by_side(row, k):
+    ones = [p for p, x in enumerate(row) if x == 1]
+    a = [p - i for i, p in enumerate(ones)]                # never falls, so it is sorted
+    before = [0] + list(accumulate(a))
+    best = float("inf")
+    for l in range(len(a) - k + 1):
+        m, r = l + k // 2, l + k                           # the middle one, and the end
+        left = a[m] * (m - l) - (before[m] - before[l])
+        right = (before[r] - before[m]) - a[m] * (r - m)
+        best = min(best, left + right)
+    return best
+
+print(shortest_total([1, 2, 6, 9, 10]), side_by_side([1, 0, 0, 1, 0, 1], 2), side_by_side([1, 0, 0, 0, 1, 1], 3))
+```
+
+```text
+16 1 3
+```
 
 ## Demo lab
 
