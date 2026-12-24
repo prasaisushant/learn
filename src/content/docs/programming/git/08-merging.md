@@ -149,7 +149,7 @@ flowchart RL
 ```
 
 - **A merge is not symmetrical.** You stand on `main` and take `trial` in. Only `main` moves. `trial` does not notice anything.
-- **The first parent** is the place where you stood. The second is what came in.
+- **The first parent** is the place where you stood. The second is what came in. `git log` shows both in a line of its own, `Merge: 6ed6d7e b58c922`, in this order.
 - **Git calculates only three states:** the merge base, *ours* (the branch on which you stand) and *theirs* (the branch that comes in). The steps between them do not matter. Whether `trial` has one commit or fifty, the result is the same.
 
 ## In depth
@@ -208,6 +208,8 @@ You can decide it:
 | `--no-ff` | Always a merge commit | You want to see later that these commits belonged together, and take them back as one |
 | `--ff-only` | Fast-forward, or stop with an error | You never want a surprise. Good for `git pull` |
 | `--squash` | All changes go into the index, as if you had made them yourself. **No** merge commit | One clean commit instead of ten small ones |
+
+If you always want the same, make it a setting: `git config merge.ff false` (always a merge commit) or `merge.ff only` (never one). What you type in a command beats the setting. For one branch alone, there is `git config branch.main.mergeOptions --no-ff`.
 
 `--no-ff` in a picture:
 
@@ -290,7 +292,7 @@ A  shop.txt
 `--no-commit` stops before the last step. You can look, test, and then either commit or run `git merge --abort`, which brings back the state before the merge.
 
 :::caution[Commit first]
-Start a merge only with a clean `git status`. If you have changes that are not committed, `--abort` cannot always bring them back.
+Start a merge only with a clean `git status`. If you have changes that are not committed, `--abort` cannot always bring them back. Git itself is a little more patient: it merges anyway if your changes are in **other** files. If they are in the way, it stops with `Your local changes to the following files would be overwritten by merge`, and does nothing.
 :::
 
 ### "No conflict" does not mean "correct"
@@ -313,7 +315,7 @@ git log --oneline -1
 7246071 (HEAD -> main) Merge branch 'lunch'
 ```
 
-Before each merge and each reset, Git writes the present place under the name `ORIG_HEAD`. So this is the state of `main` directly before the merge. Do it at once, because the next reset or merge overwrites the name.
+Before each merge and each reset, Git writes the present place under the name `ORIG_HEAD`. So this is the state of `main` directly before the merge. (`git reset --merge ORIG_HEAD` goes back, too, but keeps your uncommitted changes in files that the merge did not touch.) Do it at once, because the next reset or merge overwrites the name.
 
 Often you read `git reset --hard HEAD~1` for this. It is right only if there **is** a merge commit: then, `HEAD~1` is its first parent. After a fast-forward with two commits, it would take back only the second one.
 
@@ -743,7 +745,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Merge queues** (GitHub, GitLab "merge trains") solve the problem of semantic conflicts: each change is tested **together** with everything that is before it in the queue, and only then merged.
-- **Merge commits as an audit trail:** `git log --first-parent main` shows only the main line. This is one line per finished task, with the number of the pull request.
+- **Merge commits as an audit trail:** `git log --first-parent main` shows only the main line. This is one line per finished task, with the number of the pull request. (`--merges` shows only merge commits, `--no-merges` leaves them out.) With `-p`, you expect the changes below each line, but for merge commits, `git log -p` prints **nothing**: compared with which parent? `git log -p --first-parent` answers "with the main line", and shows what each merge has brought.
 - **Rolling back a feature** of ten commits is one `git revert -m 1`, if it was merged with `--no-ff`. Or a normal `git revert`, if it was squashed.
 - **Terraform and Kubernetes files** merge without conflicts and are wrong afterwards more often than people think: two people take the same IP address or port, in two different files. Check with `terraform plan` or `kubectl diff` after the merge.
 

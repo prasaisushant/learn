@@ -148,6 +148,14 @@ git submodule status
 
 `git add styles` writes the new hash into the index. `git submodule status` shows hash, path, and the nearest tag. A `-` in front of it means "not fetched", a `+` means "another commit is checked out than the one that is noted".
 
+What if you forget `submodule`, and simply clone a repository **into** yours, followed by `git add .`? Git warns:
+
+```text title="Example"
+warning: adding embedded git repository: inner
+```
+
+Take this seriously. Git has stored only the gitlink, but no address. All others get an empty folder that nobody can fill. Take it out with `git rm --cached inner`. Then decide: a real submodule (`git submodule add ADDRESS inner`), or normal files (delete `inner/.git`, then `git add inner`).
+
 ### Clone one
 
 ```bash
@@ -224,6 +232,16 @@ Submodule path 'styles': checked out '03e36f4f87887a57cb9899d10af43dc8d506c7bc'
 
 Trap number three. `git pull` has fetched the new bookmark, but **not** opened the new page. The `+` shows it, and `git status` says ` M styles`. Whoever now types `git commit -a` moves the bookmark **back** to the old version for everybody, without noticing it.
 
+`git status -s` knows three different signs here:
+
+| Sign | Inside the submodule |
+| --- | --- |
+| ` M` (capital) | Another commit is checked out |
+| ` m` (small) | Files are changed, but not committed |
+| ` ?` | There are new files that Git does not know |
+
+Only the first one can be noted outside, with `git add styles`. For the other two, you must go inside.
+
 One setting removes this trap:
 
 ```bash
@@ -240,7 +258,9 @@ Then `pull`, `switch`, `reset` and others take the submodules along. (Not `clone
 | 2. Commits without a branch | `HEAD detached` in the submodule. New commits get lost at the next `update` | First `git switch main` in the submodule, then work |
 | 3. Old state after `pull` | ` M styles`, `+` | `submodule.recurse true` |
 | 4. Not pushed | `not our ref` for all others | `push.recurseSubmodules check` |
-| 5. No access | The build may read the superproject, but not the submodule | A token for both, relative addresses (`../styles.git`) |
+| 5. No access | The build may read the superproject, but not the submodule | A token for both, relative addresses |
+
+A relative address in `.gitmodules` such as `../styles.git` counts from the **address of the superproject**, not from your disk. With `https://git.example.com/team/website.git`, it becomes `https://git.example.com/team/styles.git`. Whoever clones with SSH gets the submodule with SSH as well.
 
 Number four is the worst, because it hits only the **others**. You will see it in the break-fix scenario. This setting makes Git check before each push whether the submodule commits are on their server:
 
@@ -273,6 +293,8 @@ Submodule path 'styles': checked out '03e36f4f87887a57cb9899d10af43dc8d506c7bc'
 ```
 
 `deinit` empties the folder, `git rm` deletes the entry and the lines in `.gitmodules`. If there are changes in the submodule that are not committed, Git refuses. In many instructions, you see `-f` here: this throws such changes away **without asking**. Then you would commit. In `.git/modules/styles` lies the real repository of the submodule. It stays, so that older versions of the website still work. (Here, we took it all back.)
+
+And a surprise with [worktrees](/programming/git/10-stash-and-worktrees/): one with a filled submodule cannot be removed normally, `working trees containing submodules cannot be moved or removed`. Look into the submodule for work that is not pushed, then `git worktree remove --force FOLDER`.
 
 ### Subtree: really bring the files in
 
@@ -427,7 +449,7 @@ First inside, then outside: the bookmark must never point to a page that nobody 
 6. `git show --submodule=log`
 7. They were made on a detached `HEAD`. `update` has checked out the noted commit. `git -C styles reflog` shows them, `git -C styles branch rescue HASH` keeps them.
 8. After a `pull`, they did not update the submodule, and then committed everything with `-a`. So the bookmark went back. Take this line out.
-9. `git submodule sync`: it takes the new address from `.gitmodules` over into the settings of your clone.
+9. `git submodule sync`: it takes the new address from `.gitmodules` over into the settings of your clone. If the old server does not exist any more, even the pull stops with `Errors during submodule fetch`. Then: `git pull --no-recurse-submodules`, `git submodule sync`, `git submodule update --init`.
 10. Package: clean versions, but two package systems. Submodule: an exact state for both, with the traps. One common repository: simplest, if the same team changes everything. For an interface, often: its own repository, from which the pipeline builds one package per language.
 11. No. The result then depends on the time, not on the commit. Let a robot make a pull request with the new hash instead, for example Dependabot or Renovate.
 12. `git clone --recurse-submodules ADDRESS`, for existing clones `git submodule update --init --recursive`, and `git config submodule.recurse true`.

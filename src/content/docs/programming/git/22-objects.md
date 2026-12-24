@@ -308,9 +308,13 @@ Coffee 3.70
 
 The commit exists, but no file has ever been in the folder. So Git believes that you have deleted it (`D`). `restore` brings it out of the archive.
 
+There is a second way that goes through the index, and scripts use it more often. `git update-index --add --cacheinfo 100644,HASH,menu.txt` writes a line into the index without any file, and `git write-tree` makes the trees out of the index and prints the hash of the top one. After that, it goes on with `commit-tree` as above.
+
+The plumbing also has its own diffs: `git diff-tree A B` compares two commits, `git diff-index HEAD` a commit with the folder, `git diff-files` the index with the folder. Their output does not depend on anybody's settings.
+
 ### SHA-1, SHA-256 and safety
 
-SHA-1 has 160 bits, 40 characters. In 2017, researchers made two different PDF files with the same SHA-1, with an enormous effort. Since then, Git uses a version that recognises this kind of attack and refuses it (`SHA1_DC`, *detect collisions*). By chance, two contents never meet: more probably, you are hit by a meteorite on the way to the next commit.
+SHA-1 has 160 bits, 40 characters. In 2017, researchers made two different PDF files with the same SHA-1, with an enormous effort. Since then, Git uses a version that recognises this kind of attack and refuses it (`SHA1_DC`, *detect collisions*). And note what they did: they prepared **both** files. To find a second content for a hash that exists already is a much harder task, and nobody can do it. So your old history is not in danger. By chance, two contents never meet: more probably, you are hit by a meteorite on the way to the next commit.
 
 Nevertheless, Git can also use SHA-256, with 64 characters:
 

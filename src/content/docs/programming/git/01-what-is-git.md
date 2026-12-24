@@ -100,7 +100,7 @@ git config --global init.defaultBranch main
 
 - `git config` writes a setting.
 - `--global` means: for all repositories of this user on this computer. The settings are in the file `~/.gitconfig`.
-- `init.defaultBranch main` sets a name that you will understand on the page about [branches](/programming/git/07-branches/). Without it, `git init` prints a long hint.
+- `init.defaultBranch main` sets a name that you will understand on the page about [branches](/programming/git/07-branches/). Without it, `git init` prints a long hint. It counts only for repositories that you make from now on.
 
 Commands that work are silent. No output is good news. Now make a folder with one file:
 
@@ -119,6 +119,8 @@ git init
 ```text
 Initialized empty Git repository in /home/you/bluecup/.git/
 ```
+
+A second `git init` in the same folder does no harm. It only says `Reinitialized existing Git repository`, and all your commits stay.
 
 **Command 2: choose what goes on the photo.**
 
@@ -405,6 +407,18 @@ server | Your own server | Any Linux machine with SSH can do the same job, witho
 
 Git is **distributed**: everybody has the whole history, not only the last version. If GitHub is down for an hour, you can still commit, look back and compare. Older systems such as Subversion (SVN) keep the history only on a central server, so they need it for nearly everything.
 
+### "Please tell me who you are"
+
+This happens on a new server, or as another user such as `root`:
+
+```text title="Example"
+Author identity unknown
+
+*** Please tell me who you are.
+```
+
+Git does not know your name on this computer. The commit was **not** made, but nothing is lost: everything that you have added is still waiting. Set `user.name` and `user.email` as above, and type `git commit` again.
+
 ### Get help
 
 ```bash norun
@@ -412,7 +426,7 @@ git help commit
 git commit -h
 ```
 
-`git help commit` opens the full manual page, the same as `man git-commit`. `-h` prints a short list of the options in the terminal.
+`git help commit` opens the full manual page, the same as `man git-commit`. `-h` prints a short list of the options in the terminal. `git help -a` lists all commands. `git help -g` lists guides about ideas instead of commands, for example `git help glossary`, a dictionary of all the words of Git.
 
 ## Worked example
 

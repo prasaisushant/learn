@@ -158,7 +158,7 @@ You do not edit commits. You write a **list of instructions**, and Git builds a 
 | `exec` | `x` | Run a command. If it fails, stop |
 | `break` | `b` | Stop here |
 
-If you **change the order of the lines**, the commits change their order. If you delete all lines, Git stops and does nothing.
+If you **change the order of the lines**, the commits change their order. If you delete all lines, Git stops and does nothing. And if you delete **one** line by accident, this commit is gone without a word. Protect yourself with `git config --global rebase.missingCommitsCheck error`. Then Git stops and names the missing commit, and leaving out needs a clear `drop`. (`git rebase --edit-todo` opens the list again.)
 
 ### Which base?
 
@@ -227,9 +227,9 @@ Successfully rebased and updated refs/heads/vouchers.
  1 file changed, 3 insertions(+)
 ```
 
-`--autosquash` writes the list for you: it puts each `fixup!` line below its target and changes the word to `fixup`. You only have to save. `git config --global rebase.autoSquash true` turns it on for always.
+`--autosquash` writes the list for you: it puts each `fixup!` line below its target and changes the word to `fixup`. You only have to save. `git config --global rebase.autoSquash true` turns it on for always, but only for `git rebase -i`. A plain `git rebase main` leaves the `fixup!` commits as they are.
 
-- `git commit --fixup=reword:HASH` changes only the message of an older commit.
+- `git commit --fixup=reword:HASH` changes only the message of an older commit. `--fixup=amend:HASH` changes both, the content and the message.
 - During a review, this is ideal: push `fixup!` commits, so the reviewer sees what is new. Sort them in just before the merge.
 
 ### Split a commit
@@ -284,6 +284,8 @@ Successfully rebased and updated refs/heads/vouchers.
 49813df Explain the rules
 ```
 
+To **change** a commit and not to split it, the stop is even simpler: change the file, `git add FILE`, `git commit --amend`, `git rebase --continue`.
+
 ### Copy one commit: `cherry-pick`
 
 "Pick the cherries" means: take only what you want. `git cherry-pick` takes the **change** of a commit and applies it here, as a new commit. It is the same step that a rebase does many times.
@@ -335,6 +337,12 @@ The price is corrected, and the hours page did not come along. (`git cherry-pick
 | `git cherry-pick A..B` | Everything after A, up to B |
 | `git cherry-pick -n X` | Only change the files and the index, no commit |
 | `--continue`, `--skip`, `--abort` | As in a rebase, if there is a conflict |
+| `--quit` | Stop here, but keep the copies that are already made (`--abort` takes them all back) |
+| `git cherry-pick -m 1 MERGE` | Copy a merge commit: everything that it has brought, as one commit |
+
+Without `-m 1`, Git refuses a merge commit: `is a merge but no -m option was given`. You know this from [revert](/programming/git/08-merging/#take-back-a-merge): "the change" compared with which parent?
+
+And a warning: "no conflict" does not mean "it works". The repair may use a function that only exists on `main`, because an earlier commit has added it. Then the old version is broken by your repair. Either pick this earlier commit first, or write the repair a little differently for the old version. In any case, run the tests **on the release branch**.
 
 A copy has another hash. Git does not know that both are "the same". `git cherry` compares the changes and tells you what is still missing over there:
 

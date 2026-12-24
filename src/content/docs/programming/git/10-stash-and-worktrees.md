@@ -176,6 +176,8 @@ hours.txt  menu.txt  secret.env
 
 `-m` gives the stash a name. (`git stash push -m "..."` is the complete form.) Do it always. In a week, "WIP on main" tells you nothing.
 
+Is there nothing to put away, Git says `No local changes to save`, and makes **no** entry. This is dangerous in a script: the `git stash pop` at its end then takes out an older, strange entry. For scripts, there is `--autostash`, see [In production](#in-production). (And a stash needs a commit to build on. In a brand-new repository, Git says `You do not have the initial commit yet`.)
+
 ### Several drawers
 
 The stash is a pile. The newest one lies on top and has the number 0:
@@ -205,7 +207,7 @@ index 40c5ac5..5853778 100644
 | `git stash apply stash@{1}` | Take out a certain one, and **keep** it in the pile |
 | `git stash drop stash@{1}` | Delete one |
 | `git stash clear` | Delete all. Without a question |
-| `git stash branch NAME` | Make a branch at the place where the stash was made, and put it there |
+| `git stash branch NAME` | Make a branch at the place where the stash was made, and put it there. If it works, the entry is deleted |
 
 Now take out the older one, by its number:
 
@@ -220,6 +222,22 @@ stash@{0}: On main: Ideas for autumn
 Coffee 3.50
 Pumpkin soup ?.??
 ```
+
+The numbers **move up**. After `git stash drop stash@{1}`, the old number 2 is number 1. If you type the same command again, you delete another entry than you think. So type `git stash list` before every `drop`, or begin with the highest number.
+
+What about the box, the index? A plain `pop` brings changes back as **not** staged, even if you had staged them. `git stash pop --index` restores this, too. Git can do it, because a stash is made of ordinary commits:
+
+```boxes
+title What is in one stash
+row The entry
+seg stash@{0} | tracked files as they were on the disk | blue
+row Its parents
+seg ^1 | the commit where you stood | gray
+seg ^2 | what was in the index | orange
+seg ^3 | the new files, only with -u | green
+```
+
+So you can look into each part. `git show 'stash@{0}^2:menu.txt'` prints the version that was staged.
 
 A stash belongs to no branch. You can fill the drawer on `main` and empty it on `autumn`. This is useful if you have started on the wrong branch.
 
@@ -270,6 +288,11 @@ Dropped refs/stash@{0} (e8db9f96f6ab40cbcd2cef92e972aebe3e668528)
 The names at the markers are different from those of a merge. "Updated upstream" is what is in your folder now, so the newest commit. "Stash base" is the file as it was when you put your work away (you see this part because `zdiff3` from the [last page](/programming/git/09-conflicts/) is on). "Stashed changes" is what comes out of the drawer.
 
 (`git restore --staged` marks the file as solved, without preparing it for a commit.) If there are many conflicts, there is an easier way: `git stash branch autumn`. It goes back to the commit where you made the stash. There, it always fits. You then bring the branch together with `main` when you have time.
+
+Two more messages from this corner:
+
+- `Your local changes to the following files would be overwritten by merge`: the folder does not have to be clean for a `pop`, but there are changes in **the same file**. Git has done nothing, and the entry is still there. Commit first, then `pop`.
+- `menu.txt: needs merge`: you wanted to stash in the middle of a conflict. This is not possible. Finish the merge, or stop it with `--abort`, or take a second desk (below).
 
 ### The drawer is not an archive
 
@@ -326,11 +349,25 @@ bf38925 (release) Correct the coffee price
 
 The commit was made in the second folder, and the first one knows it immediately, without `push` or `pull`. Both use the same archive. This is the difference to a second clone.
 
-- **One branch can only be open in one worktree.** Otherwise, two desks would move the same sign.
+- **One branch can only be open in one worktree.** Otherwise, two desks would move the same sign. In `git branch`, a `+` marks a branch that is open on another desk.
+- `git worktree add ../login`, without a branch, takes the last part of the path as the name: it opens the branch `login`, or makes it if there is none.
 - `git worktree add -b fix/hours ../fix main` makes a new branch, starting from `main`, and a folder for it.
 - `git worktree add --detach ../old HEAD~3` opens an old commit in a second folder, without a branch.
 - Ignored files, such as `.env` or `node_modules`, are not in the new folder. You must create them there.
 - Remove it with `git worktree remove ../desk-release`. The branch and its commits stay. If you have already deleted the folder by hand, `git worktree prune` tidies up.
+- Move it with `git worktree move ../old ../new`, not with `mv`. If somebody has moved a desk by hand, `git worktree list` says `prunable`, and if the **main** folder was moved, the others say `not a git repository`. Nothing is lost. `git worktree repair` in the main folder (with the new path of the desk behind it, if the desk was moved) connects them again.
+- Is a desk on a USB disk that is not always there? `git worktree lock --reason "on usb" ../DESK` protects it from tidying up.
+- Branches, tags and the stash are shared. A running merge, rebase or bisect belongs to one desk alone.
+
+:::danger[What `remove` deletes without a word]
+If there are changed or untracked files on the desk, `git worktree remove` refuses: `contains modified or untracked files, use --force to delete it`. Good. But it does **not** count ignored files. The `.env` that you have written by hand there is deleted with the folder, without a warning, and Git cannot bring it back, because it never knew it. Look before:
+
+```bash norun
+git -C ../desk-release status -s --ignored
+```
+
+Lines with `!!` are ignored files. Copy what you still need.
+:::
 
 ```bash
 git worktree remove ../desk-release
@@ -652,7 +689,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Build servers** use worktrees to check out many branches from one archive. This saves time and disk space for large repositories.
-- **`git pull` with local changes:** `git pull --autostash` and `git rebase --autostash` put your changes aside and take them out again at the end. `git config --global rebase.autoStash true` makes it permanent.
+- **`git pull` with local changes:** `git pull --autostash` and `git rebase --autostash` put your changes aside and take them out again at the end. `git config --global rebase.autoStash true` makes it permanent. `git merge --autostash` exists, too. If your changes do not fit at the end, Git says `Applying autostash resulted in conflicts`: the markers are already in your files. Solve them there, `git restore --staged FILE`, and then `git stash drop`. A second `pop` would only fail.
 - **Automatic helpers and coding agents** often get a worktree each, so that several of them can work in the same repository without disturbing each other.
 - **On a server** that is configured from Git, a stash list with entries means: somebody has changed something by hand and hidden it. This is a finding, not a convenience.
 

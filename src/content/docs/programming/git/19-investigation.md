@@ -191,7 +191,7 @@ git blame -s -L 4,6 till.sh
 ^6169dc8 6) done
 ```
 
-`%H` is the full hash. GitHub reads the file with exactly this name, too.
+`%H` is the full hash. GitHub reads the file with exactly this name, too. (If you see `00000000 (Not Committed Yet` in a `blame`: this line is changed in your folder, and in no commit yet.)
 
 To look **before** a commit, blame its parent: `git blame 31ab2e3~1 -- till.sh`. So you go back step by step, "and before that?". On GitHub, this is the small button beside each block.
 
@@ -366,6 +366,16 @@ Proven: `31ab2e3`. The script lies in `/tmp`, **outside** the repository, for a 
 :::caution[Your test must be able to say "good"]
 Always run it at both ends before you start: at the good commit it must give 0, at the bad one not 0. A test with a typing mistake is always "bad", and then `bisect` convincingly blames the first commit after the good one.
 :::
+
+Bisect believes three things. If one of them is wrong, it names an innocent commit, and sounds just as sure:
+
+- **There is one change from good to bad.** If the mistake came, went and came again, you land at one of these places. Then choose a smaller range.
+- **Only the commit is different.** Old build results, a cache, a database from the step before, a package that is a different one today: all of this is not in the commit. So clean up in the script, for example with `git clean -fdx` in a clone that you can throw away.
+- **Your answers were right.** One wrong one can be repaired: `git bisect log > /tmp/log`, delete the wrong line and everything after it, then `git bisect replay /tmp/log`.
+
+So always test the named commit **and** its parent once more, from a clean state. And if Git says `Some good revs are not ancestors of the bad rev`, you have mixed up good and bad, or the good commit lies on another branch.
+
+You know in which folder the fault must be? `git bisect start BAD GOOD -- network/` tests only commits that touch it. This is quicker, and wrong if the cause is somewhere else.
 
 ### Commits that cannot be tested
 

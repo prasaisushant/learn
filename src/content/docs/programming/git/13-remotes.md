@@ -93,6 +93,8 @@ The warning only says that there is nothing in it yet. Then comes the report of 
 
 Lines with `remote:` in front come from the other side.
 
+Two things about `clone`. It never writes into a folder that has content: `fatal: destination path 'you' already exists and is not an empty directory`. So nothing is overwritten. Look what is in there, perhaps an older clone with work of yours, or give a second name: `git clone server.git you2`. And the button "Download ZIP" on GitHub is **not** a clone. You get the files of one moment, without `.git`: no history, no pull, no push.
+
 Lena clones it, too:
 
 ```bash
@@ -249,7 +251,7 @@ index 964090b..3a299b5 100644
 +Cocoa 3.90
 ```
 
-(`origin/HEAD` is one more note: which branch is the main one over there.) The line `d..e  main -> origin/main` says: the note has moved from the first to the second commit. Your files are unchanged. So you can read first what is coming, and decide then. `main..origin/main` is what they have and you do not. The other way round, `origin/main..main`, is what you have not sent yet.
+(`origin/HEAD` is one more note: which branch is the main one over there.) The line `d..e  main -> origin/main` says: the note has moved from the first to the second commit. Your files are unchanged. So you can read first what is coming, and decide then. `main..origin/main` is what they have and you do not. The other way round, `origin/main..main`, is what you have not sent yet. Only the two numbers: `git rev-list --left-right --count origin/main...main` prints first what you are missing, then what you have not sent.
 
 `behind by 1 commit` means: they have one more. `ahead` means: you have more. Both together is **diverged**.
 
@@ -308,7 +310,7 @@ branch 'terrace' set up to track 'origin/terrace'.
 * terrace 4bff2d3 [origin/terrace] Plan the terrace
 ```
 
-(From here on, this page leaves out the progress lines, from "Enumerating" to "Total" and "Unpacking". On your screen, they still come.) In square brackets, you see what each branch follows. From now on, `git push` and `git pull` are enough on this branch. If you never want to see this question again: `git config --global push.autoSetupRemote true`.
+(From here on, this page leaves out the progress lines, from "Enumerating" to "Total" and "Unpacking". On your screen, they still come.) In square brackets, you see what each branch follows. After the next `fetch`, it also says how far apart they are, for example `[origin/main: ahead 1, behind 2]`. From now on, `git push` and `git pull` are enough on this branch. If you never want to see this question again: `git config --global push.autoSetupRemote true`.
 
 Lena gets the branch like this:
 
@@ -326,6 +328,10 @@ Switched to a new branch 'terrace'
 ```
 
 There is no local `terrace` at her place, but exactly one remote has one. So `switch` makes a local branch that follows it.
+
+- `git switch origin/terrace` is refused: `a branch is expected, got remote branch 'origin/terrace'`. A note is not a branch on which one can work. Leave out `origin/`. (Only looking: `git switch --detach origin/terrace`.)
+- If **two** remotes have a `terrace`, Git does not guess: `git switch --track origin/terrace` names one. `git config checkout.defaultRemote origin` answers it for always.
+- You are on another branch and only want a fresh `main`? `git fetch origin main:main` moves it forwards, without a switch. Git refuses if you are standing on `main`, or if it would not be a move forwards.
 
 ### Why was my push rejected?
 
@@ -453,7 +459,7 @@ error: failed to push some refs to '/home/you/exchange/server.git'
 `stale info`: your note is old, there is something new. With `--force`, Lena's umbrellas would be gone.
 
 :::danger[A trap: fetch before the push]
-If you run `git fetch` first, or your editor does it in the background, the note is fresh, and `--force-with-lease` lets you through, although you have never looked at Lena's commit. Add `--force-if-includes`: then Git also checks that you have really taken in what is there. You can turn it on for always: `git config --global push.useForceIfIncludes true`.
+If you run `git fetch` first, or your editor does it in the background, the note is fresh, and `--force-with-lease` lets you through, although you have never looked at Lena's commit. Add `--force-if-includes`: then Git also checks that you have really taken in what is there. You can turn it on for always: `git config --global push.useForceIfIncludes true`. In a script, say the expected hash yourself: `git push --force-with-lease=terrace:HASH origin terrace`. Then it does not matter who has fetched what.
 :::
 
 Take her work in, then it goes without any force problem:
@@ -518,6 +524,10 @@ From /home/you/exchange/server
 
 `-r` shows only the notes (**r**emote-tracking branches). `--prune` deletes notes for branches that no longer exist over there. Her own `terrace` stays, marked with `gone`. She can delete it with `git branch -d terrace`. Put `git config --global fetch.prune true` into your settings, so that it happens by itself.
 
+Somebody who wants to look first: `git fetch --prune --dry-run` only says which notes would go. This can matter, because an old note is sometimes the last sign that leads to a commit.
+
+One note is never updated by itself: `origin/HEAD`, the main branch over there. If the server changes from `master` to `main`, ask once: `git remote set-head origin -a`.
+
 ### The rule behind it: refspecs
 
 How does Git know that `main` over there is called `origin/main` here? It is written in the settings of the repository. Here are Lena's:
@@ -562,7 +572,8 @@ seg refs/remotes/origin/* | to: your notes here | green
 
 You need not open the file to read or change this rule:
 
-- `git config --get-all remote.origin.fetch` prints it. (`--get-all`, because a remote can have several.)
+- `git config --get-all remote.origin.fetch` prints it. (`--get-all`, because a remote can have several.) Git uses **all** of these lines, and not only the last one, as with other settings. A line with `^` in front leaves something out: with `fetch = ^refs/heads/bot/*` as a second line, the hundred branches of a robot stay away.
+- `git clone -b NAME` takes the name of a branch or tag, but no hash (`Remote branch ... not found`). For one exact commit: clone, then `git switch --detach HASH`. Newer versions also know `git clone --revision=HASH ADDRESS`.
 - `git remote set-branches origin '*'` writes the usual rule "all branches". With a name instead of the `*`, only this branch is fetched. `git clone --single-branch` and `git clone --depth 1` make such a narrow rule by themselves.
 
 With this, you also understand some strange commands:
@@ -599,11 +610,14 @@ b463f1589d181f5fb7e3b8a9163dfd93183f80d3	refs/heads/main
 
 `git ls-remote` asks a server directly which branches and tags it has, without fetching anything. You see the full hash and the long name. `HEAD` is the main branch of that server. It is also the fastest test of address and access.
 
+(If you ask for tags, an annotated one appears twice: `refs/tags/v1.0.0` is the tag itself, and `refs/tags/v1.0.0^{}` is the commit behind it. To compare with a commit, take the second line.)
+
 | Task | Command |
 | --- | --- |
 | Change the address | `git remote set-url origin ADDRESS` |
 | Another name | `git remote rename origin old` |
-| Remove | `git remote remove backup` |
+| Remove. Its notes and the upstream settings go with it, your own branches stay | `git remote remove backup` |
+| Another address only for the push | `git remote set-url --push origin ADDRESS` |
 | Everything about one remote | `git remote show origin` |
 | Get from all | `git fetch --all` |
 
@@ -963,11 +977,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **`--force` as the answer to `rejected`.** Force is for your own rebased branch, never for a branch that others use.
 - **`git pull` with half-finished work.** Commit or stash first, then you can always go back.
 - **Working for a week and then pushing.** A commit that exists only on your laptop is lost with your laptop. Push your branch every evening, also when it is not finished.
-- **Pushing into a repository with a working tree.** Git refuses it (`refusing to update checked out branch`). Servers need `--bare`.
+- **Pushing into a repository with a working tree.** Git refuses it (`refusing to update checked out branch`). The branch would move, but the files and the index over there would stay as they are. For the next person on that computer, `git status` would then look as if they had taken your work back. The line that you see is `[remote rejected] main -> main (branch is currently checked out)`. Servers need `--bare`. (`receive.denyCurrentBranch updateInstead` allows it: the files are changed, too, but only if the folder there is clean.)
 
 ## In production
 
-- **Mirrors:** `git clone --mirror` and `git push --mirror` copy all branches and tags exactly. Good for backups and for moving to another server. Careful: `--mirror` also deletes on the other side.
+- **Mirrors:** `git clone --mirror` and `git push --mirror` copy all branches and tags exactly. Good for backups and for moving to another server. A mirror has the rule `+refs/*:refs/*`, so a `git remote update` every night brings it up to date. **Not** `git clone --bare`: this one writes no `fetch` line at all. A nightly `git fetch` in it ends without an error and changes no branch, and one day you notice that your "backup" is a year old. Careful: `--mirror` also deletes on the other side.
 - **Build systems** clone with `--depth 1`, only the last commit. Then `git describe` and `git merge-base` do not work as expected. [Large repositories](/programming/git/30-large-repositories/) explains the choices.
 - **Do not use `git pull` on production servers** to deliver software. Local changes, conflicts and a visible `.git` folder are the usual accidents. Build a package once, and deliver that.
 - **Go modules, Python packages and Rust crates** can be fetched directly from Git addresses. Then a moved branch changes your build. Use tags or hashes: [Tags and releases](/programming/git/17-tags-and-releases/).

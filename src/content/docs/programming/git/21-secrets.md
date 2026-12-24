@@ -129,6 +129,8 @@ You control two of five places. That is why the lock comes first. Cleaning up is
 - **Look at the logs** from the time of the commit on: logins from unknown places, new users, new keys. Attackers like to make themselves a second entrance.
 - **Tell somebody.** For personal data, there are legal deadlines in many countries, often 72 hours. Hiding it is worse than the mistake.
 
+If it was the private key of a certificate (TLS), a renewal is not enough. Make a **new** pair of keys and a new certificate, and have the old one revoked by the office that has signed it.
+
 ### Is cleaning worth it?
 
 After step 1, the text in the history is only a word without power. Rewriting has a price: **all** hashes from there on change, all open pull requests and all clones must be renewed. GitHub itself advises it only if the data cannot be made invalid.
@@ -205,7 +207,7 @@ Fingerprint: 3e7b15b65599c9dbfebb9eb1ec2823b03a71ea9b:notes.txt:github-pat:1
 10:42AM WRN leaks found: 1
 ```
 
-Found, with rule, file, line and commit. `Entropy` measures how random a text looks: the higher, the more it looks like a key and not like a word. `Fingerprint` is the name of this finding. If you have made a secret invalid and leave it in the history, write its fingerprint into the file `.gitleaksignore`, and it is not reported again. `--redact` hides the secret in the output, so that it does not also end up in the log of the pipeline. `-v` shows the details. In newer versions, the command is called `gitleaks git`.
+Found, with rule, file, line and commit. `Entropy` measures how random a text looks: the higher, the more it looks like a key and not like a word. `Fingerprint` is the name of this finding. If you have made a secret invalid and leave it in the history, write its fingerprint into the file `.gitleaksignore`, and it is not reported again. Do the same with a false alarm: allow exactly this **one** finding, write the reason beside it, and let somebody review it. Do not turn off the scanner or a whole folder. `--redact` hides the secret in the output, so that it does not also end up in the log of the pipeline. `-v` shows the details. In newer versions, the command is called `gitleaks git`.
 
 It is not pushed yet, so the simple way is enough:
 
@@ -287,6 +289,7 @@ And this is what we have typed:
 - `--replace-text FILE` replaces texts in all files of all commits. Each line is `OLD==>NEW`. The list lies outside of the repository, for good reasons.
 - `--sensitive-data-removal` also fetches references that a normal clone does not bring, and prints what still has to be done.
 - `--no-local` in the clone makes a real copy, although the server is only a folder here. Without it, `filter-repo` complains that this is not a fresh clone.
+- `filter-repo` writes a list of all old and new hashes into `.git/filter-repo/commit-map`. (Forty zeros mean: this commit is gone.) Copy it before you delete the clone. With it, you can answer later which commit a link in an old ticket meant.
 
 Check it before anybody else gets it:
 
@@ -357,9 +360,9 @@ To /home/you/secret-lab/server.git
 
 | Place | What to do |
 | --- | --- |
-| Old commits on the server without a sign | On your own server: `git reflog expire --expire=now --all` ends **all** entries of **all** diaries now. Then `git gc --prune=now` deletes at once everything to which no sign leads. This is exactly what must never happen by mistake ([Recovering lost work](/programming/git/18-recovery/)). Here, you want it. It cannot be undone |
+| Old commits on the server without a sign | On your own server: `git reflog expire --expire=now --all` ends **all** entries of **all** diaries now. Then `git gc --prune=now` deletes at once everything to which no sign leads. **Look at `git stash list` before:** this list is a diary, too, so all stashes but the newest are deleted with it. This is exactly what must never happen by mistake ([Recovering lost work](/programming/git/18-recovery/)). Here, you want it. It cannot be undone |
 | GitHub: old commits can still be opened by their hash, and pull requests show them | Ask the support, with the first changed commit that `filter-repo` prints |
-| Forks | Belong to others. Only by asking |
+| Forks | Belong to others. Only by asking. On GitHub, all forks of a project share **one** store: a commit from a deleted fork, even from a private one, may still be opened by its hash. So deleting the fork does not help |
 | Packages, container images, build caches, logs | Delete and build again |
 
 ### Keep them out: four lines of defence
@@ -402,6 +405,8 @@ A  notes.txt
 The commit was refused, the `A` shows that the file is only prepared. How to give a hook to the whole team is in [Hooks](/programming/git/27-hooks/).
 
 **4. On the server.** GitHub has *secret scanning* and *push protection*: a push with a known pattern is refused before it is visible. It is free for public repositories. For your own pushes to public repositories, it is already on. It is the most important line, because nobody can forget to install it.
+
+**Base64 is no protection.** `cGFzc3dvcmQ=` looks secret, but `echo cGFzc3dvcmQ= | base64 -d` makes `password` out of it, without any key. A Kubernetes file of the kind `Secret` contains exactly this. So if you find one in Git, it counts as **published**, like plain text.
 
 If you really have to store encrypted secrets in Git, for example for GitOps, there are tools such as SOPS or Sealed Secrets. Then the repository has only the closed safe, and the key for it is somewhere else.
 

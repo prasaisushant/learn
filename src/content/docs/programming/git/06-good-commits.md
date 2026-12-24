@@ -190,7 +190,7 @@ One spelling mistake, one repaired bug (the script went on although the director
 | --- | --- |
 | `y`, `n` | Yes, stage this hunk; no |
 | `s` | **Split** it into smaller ones. This works if there is an unchanged line between the changes |
-| `e` | **Edit** the hunk by hand, if it cannot be split |
+| `e` | **Edit** the hunk by hand, if it cannot be split (see below) |
 | `q` | Quit. What you have staged so far stays staged |
 | `a`, `d` | This hunk and all others in this file; or none of them |
 | `j`, `k` | Leave this one undecided, go to the next or the previous one. Only shown if there are several |
@@ -291,6 +291,7 @@ ebefe28 Add a script that lists old reports
 
 Three commits from one untidy file.
 
+- `e` opens the hunk in your editor. Two rules are enough. A `+` line that you do not want in this commit: **delete** it. A `-` line that you do not want: replace the `-` by a **space**. Your file on the disk stays as it is, you only edit the picture that goes into the index.
 - New files are untracked, so `-p` does not show them. `git add -N FILE` ("intent to add") announces a file. After that, `-p` works for it, too.
 - With `e`, your editor opens with the hunk. You need it if two changes stand in **neighbouring** lines, because `s` cannot separate those. Delete each `+` line that you do not want yet. Replace the `-` at the beginning of a line by a space if the old line shall stay. Leave all other lines alone, save and close. If the result does not fit, Git asks again, and nothing is broken. The buttons of an editor such as VS Code do the same more comfortably.
 - The opposite is `git restore --staged -p`: take a part out of the index again.
@@ -339,13 +340,15 @@ Not every commit needs one. "Correct a spelling mistake" is complete. Write a bo
 - What will surprise people?
 - Where is more? A ticket, a link, the name of an incident.
 
-If you type `git commit` without `-m`, your editor opens. There, you have space for more than one line. Lines with `#` are only for you and are not saved. `git commit -v` also shows the diff below, so that you can see what you are writing about. An empty message stops the commit.
+If you type `git commit` without `-m`, your editor opens. There, you have space for more than one line. Lines with `#` are only for you and are not saved. `git commit -v` also shows the diff below, so that you can see what you are writing about. It is not saved either. An empty message stops the commit.
 
 Which editor? Git takes the first one that it finds: the variable `GIT_EDITOR`, the setting `core.editor`, then `VISUAL`, then `EDITOR`, and at the end `vi`. For example:
 
 ```bash
 git config --global core.editor nano
 ```
+
+A graphical editor needs one more word. VS Code opens its window and returns at once, so Git thinks that you are done, finds an empty message, and says `Aborting commit due to empty commit message`. Tell it to wait: `git config --global core.editor "code --wait"`.
 
 (If you are caught in vi: press Esc, type `:wq`, Enter. This saves and leaves. `:cq` leaves with an error, and Git stops the commit.)
 
@@ -358,6 +361,14 @@ Co-authored-by: Lena <lena@example.com>
 ```
 
 `Co-authored-by` is understood by GitHub: both people are shown as authors. GitLab only links the person in the text of the message.
+
+Trailers only count in the **last** paragraph. One more sentence below them, and they are ordinary text. A list of all tickets in your last commits is then one command:
+
+```bash norun
+git log -10 --format='%h %s | %(trailers:key=Refs,valueonly)'
+```
+
+A second one you will meet in open source: `git commit -s` adds the line `Signed-off-by: Lena <lena@example.com>`. With it, you state that you have the right to give this code away. Many projects refuse a contribution without it (they call it *DCO*, Developer Certificate of Origin). It is only a line of text, not a signature. A real signature comes in [Signed commits](/programming/git/28-signing/). Forgotten it? `git commit --amend -s --no-edit` for the last commit, `git rebase --signoff HEAD~3` for the last three.
 
 ### Fixed forms: Conventional Commits
 

@@ -211,7 +211,7 @@ Unmerged paths:
 no changes added to commit (use "git add" and/or "git commit -a")
 ```
 
-"Unmerged paths" are the open questions. "both modified" is the kind of the conflict. If ten files are affected, nine may be under "Changes to be committed", because Git could solve them alone. Do not touch those.
+"Unmerged paths" are the open questions. "both modified" is the kind of the conflict. If ten files are affected, nine may be under "Changes to be committed", because Git could solve them alone. Do not touch those. In a script, `git diff --name-only --diff-filter=U` prints only the names of the open files (`U` for unmerged).
 
 In the index, Git keeps all three versions of an open file. You can look at each of them:
 
@@ -280,7 +280,7 @@ Recreated 1 merge conflict
 1
 ```
 
-**4. With a tool.** `git mergetool` opens a program with three or four windows: base, ours, theirs, and the result. VS Code shows buttons above each conflict: "Accept Current Change" is ours, "Accept Incoming Change" is theirs, and "Accept Both Changes" puts both blocks one below the other. This last one is rarely right. Here, it would put two coffees on the menu.
+**4. With a tool.** `git mergetool` opens a program with three or four windows: base, ours, theirs, and the result. VS Code shows buttons above each conflict: "Accept Current Change" is ours, "Accept Incoming Change" is theirs, and "Accept Both Changes" puts both blocks one below the other. This last one is rarely right. Here, it would put two coffees on the menu. `git mergetool` leaves a copy with the markers behind, `menu.txt.orig`. Do not commit it. `git config --global mergetool.keepBackup false` turns it off.
 
 :::note[`-X ours` and `-s ours`]
 `git merge -X ours trial` merges normally, and takes our side only where there is a **conflict**. `git merge -s ours trial` takes **nothing** at all from `trial`, and only writes down that it was merged. One letter, a huge difference. Both answer a question without reading it, so use them only if you know for sure.
@@ -299,7 +299,7 @@ git diff --check
 menu.txt:4: leftover conflict marker
 ```
 
-`git diff --check` finds leftover markers, and spaces at the end of a line. It compares the disk with the index, so use it **before** `git add`. After that, it needs `--cached`: `git diff --cached --check`.
+`git diff --check` finds leftover markers, and spaces at the end of a line. It compares the disk with the index, so use it **before** `git add`. After that, it needs `--cached`: `git diff --cached --check`. If something is found, the command ends with an exit code other than 0. So it fits into a script or a [hook](/programming/git/27-hooks/).
 
 Now write the file as it should be, and look at the result compared with **both** sides:
 
@@ -367,6 +367,24 @@ index 0fa8135..53aa503 100644
 
 Everything with `-` is what Git would have left for a person: the markers and both versions. The `+` line is what the person wrote. If a merge has no such output, nobody has decided anything by hand. If you see that somebody has simply thrown away one side, you have found the place where a change was lost.
 
+Why such a special option? Because the ordinary commands show less than you expect from a merge:
+
+| Command | What it shows for a merge commit |
+| --- | --- |
+| `git show MERGE` | Only files that differ from **both** parents. After a merge without conflicts, this is nothing at all |
+| `git log -p` | Nothing, for any merge |
+| `git diff MERGE^1 MERGE`, or `git show -m MERGE` | Everything that the merge has brought. `-m` shows it once per parent |
+| `git show --remerge-diff MERGE` | Only what a person has decided |
+
+There is a second trap in the search. `git log -- menu.txt` tidies up the history: if the merge has taken the file completely from one side, Git follows only this side and does not mention the other one. So exactly the commit whose change was **lost** does not appear! `--full-history` shows it:
+
+```bash norun
+git log --oneline --full-history -- menu.txt
+git log -p --remerge-diff --merges -- menu.txt
+```
+
+The second command shows the decisions in all merges that touched this file.
+
 ### One side has deleted the file
 
 ```bash
@@ -399,6 +417,14 @@ git status -s
 
 If the file was **renamed** on one side, Git normally notices it and puts the change into the file with the new name. If it did not, you see "deleted by us" and must bring the change into the new file by hand.
 
+If a whole **folder** was renamed on one side, and the other side has put a new file into the old folder, Git thinks along:
+
+```text title="Example"
+CONFLICT (file location): lib/new.txt added in HEAD inside a directory that was renamed in one, suggesting it should perhaps be moved to src/new.txt.
+```
+
+The file is already in the new folder. Git only wants you to agree: `git add src/new.txt`. Then look whether something still uses the old path. And if both sides gave the **same** file two different names, you see three lines: the old name is "both deleted", and each new name is "added". Keep one with `git add`, and take the others out with `git rm`.
+
 ### All kinds in one table
 
 | `git status` says | What happened | What you do |
@@ -407,7 +433,7 @@ If the file was **renamed** on one side, Git normally notices it and puts the ch
 | both added (`AA`) | Both created a file with this name | The same. Perhaps give one of them another name |
 | deleted by us (`DU`) | We deleted it, they changed it | `git add` (keep) or `git rm` (delete) |
 | deleted by them (`UD`) | They deleted it, we changed it | The same |
-| both modified, for an image or another binary file | Git cannot put markers into it | `git checkout --ours` or `--theirs`, then `git add` |
+| both modified, for an image or another binary file | Git cannot put markers into it. Your folder has **our** version, complete | `git checkout --ours` or `--theirs`, then `git add` |
 
 ### Have fewer conflicts
 

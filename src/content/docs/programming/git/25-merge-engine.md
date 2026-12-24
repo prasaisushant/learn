@@ -247,12 +247,12 @@ git diff --staged --name-status
 R094	till.sh	cashier.sh
 ```
 
-`R` stands for *renamed*, the number is the similarity in percent. `-M80%` changes the limit, `--no-renames` turns the detection off. `-C` also looks for copies.
+`R` stands for *renamed*, the number is the similarity in percent. `-M80%` changes the limit, `--no-renames` turns the detection off. `-C` also looks for copies. It only looks among the files that were changed in the same commit. `-C -C` looks at all files, which takes long in a large project.
 
 What follows from this for you:
 
 - **Rename in its own commit,** without changing the content. Then the similarity is 100 percent, and `git log --follow` and `blame` work for ever, because they go from commit to commit. A **merge** is different. It compares only the common ancestor with the two ends. If the file was strongly rewritten in a later commit, it still does not recognise it.
-- With very many renamed files, Git gives up at some point and says so: `rename detection was skipped`. Then raise `merge.renameLimit`.
+- With very many renamed files, Git gives up at some point and says so: `rename detection was skipped`. Then raise `merge.renameLimit`. This one is for merges. For a `diff` or `show`, it is called `diff.renameLimit`, or the option `-l9000`.
 
 ### The common ancestor
 
@@ -290,7 +290,9 @@ flowchart RL
   lena(["lena"]) -.-> M2
 ```
 
-`main` and `lena` both contain A **and** B, and neither of the two is older than the other. So which one is the common beginning? Git makes one out of both.  The strategy `ort` first merges these ancestors with each other, and takes the result as the basis. For this reason, there is an "r" in its name: *recursive*. (`ort` stands for "Ostensibly Recursive's Twin". The old one was called `recursive`.)
+`main` and `lena` both contain A **and** B, and neither of the two is older than the other. So which one is the common beginning? Git makes one out of both. The strategy `ort` first merges these ancestors with each other, and takes the result as the basis. For this reason, there is an "r" in its name: *recursive*. (`ort` stands for "Ostensibly Recursive's Twin". The old one was called `recursive`.)
+
+If the two ancestors do not fit together themselves, you see markers **inside** the middle part, with the names `Temporary merge branch 1` and `2`. This looks terrible, but nothing is broken. Decide only from ours and theirs, and delete all markers, also the inner ones.
 
 | Strategy or option | Meaning |
 | --- | --- |
@@ -424,7 +426,7 @@ Tea 3.10
 
 `Resolved 'menu.txt' using previous resolution.` The same conflict came again, and Git has put in 3.65 by itself. It still stops, so that you can look at it. After `git add` and `git commit`, it is done.
 
-The memory is in `.git/rr-cache`, only on your computer. If you taught it a wrong solution: `git rerere forget menu.txt`. For always: `git config --global rerere.enabled true`.
+The memory is in `.git/rr-cache`, only on your computer. If you taught it a wrong solution: `git rerere forget menu.txt`. There is also `rerere.autoupdate true`, which does the `git add` for you. Leave it off: then the conflict looks solved, and a wrong solution goes into the commit without a look. For always: `git config --global rerere.enabled true`.
 
 ### Special files: merge drivers
 
@@ -434,8 +436,18 @@ Did you notice that `CHANGES.md` had no conflict, although both wrote a line at 
 | --- | --- |
 | `merge=union` | Take both sides, without a question. For lists in which the order hardly matters |
 | `merge=binary`, or `-merge` | Never join line by line, always a conflict. For generated files |
-| `merge=NAME` | A program of your own, set with `git config merge.NAME.driver` |
+| `merge=NAME` | A program of your own, set with `git config merge.NAME.driver`. It gets three files: `%O` (base), `%A` (ours), `%B` (theirs). It writes the result into `%A`, and ends with another code than 0 if there is a conflict |
 | `-diff` | Do not show a diff, only "binary files differ" |
+
+**"For this file, always keep our version."** Many people write `config.yaml merge=ours` into `.gitattributes`, and it has no effect. There is no built-in driver `ours`. Each clone must define it once:
+
+```bash norun
+git config merge.ours.driver true
+```
+
+`true` is a program that does nothing and is always successful. So our version stays as it is. Without this line, Git merges as always, and you get the conflict. And notice: the driver is only asked if **both** sides have changed the file. If only they have changed it, their version comes in.
+
+For encrypted files (SOPS, Ansible Vault), take `-merge`. Joining them line by line makes rubbish. Decrypt both versions outside the repository, join the readable text, encrypt it again, `git add`.
 
 `union` is dangerous for everything with a structure: with JSON or YAML, you easily get a broken file without any conflict. For `package-lock.json` and similar lock files, the right way is: take one side, and let the package manager make it anew.
 
@@ -736,9 +748,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Structured files:** for notebooks there is `nbdime`, For programs, there are tools that know the grammar of the language: `difftastic` shows differences, and `mergiraf` joins not lines, but parts of the program.
+- **Structured files:** for notebooks there is `nbdime`. For programs, there are tools that know the grammar of the language: `difftastic` shows differences, and `mergiraf` joins not lines, but parts of the program.
 - **Generated files** (lock files, compiled code) belong either not in Git, or they are made anew after each merge. Never join them by hand.
-- **Merge commits can hide something:** "evil merge" is the name for a merge that contains changes that are in neither side. `git show --remerge-diff HASH` repeats the merge and shows only what a person has done differently.
+- **Merge commits can hide something:** "evil merge" is the name for a merge that contains changes that are in neither side. `git show --remerge-diff HASH` repeats the merge and shows only what a person has done differently. It is easily overlooked, because `git log -p` shows **no** changes at all for merge commits. `git log -p --remerge-diff --merges` goes through all of them.
 
 ## Oral questions
 

@@ -156,7 +156,7 @@ Think of a restaurant with one kitchen language. The guests order as they like, 
 | 1 | `system` | `/etc/gitconfig` | `git config --system`, needs `sudo` |
 | 2 | `global` | `~/.gitconfig` or `~/.config/git/config` | `git config --global` |
 | 3 | `local` | `.git/config` | `git config` |
-| 4 | `worktree` | `.git/config.worktree` | `git config --worktree`, if turned on |
+| 4 | `worktree` | `.git/config.worktree` | `git config --worktree`, if turned on once with `git config extensions.worktreeConfig true` |
 | 5 | `command` | `git -c`, variables `GIT_CONFIG_...` | |
 
 In addition, some environment variables are even stronger, for example `GIT_AUTHOR_NAME`, `GIT_EDITOR`, or `GIT_SSH_COMMAND`. If a setting "does not work", think of them.
@@ -177,7 +177,7 @@ other@example.com
 lena@example.com
 ```
 
-`--get-all` shows all values one after the other. `-c` applies to one call. `--unset` deletes the line, and the next level appears again.
+`--get-all` shows all values one after the other. `-c` applies to one call. `--unset` deletes the line, and the next level appears again. Git does not check whether a setting exists: `git config user.emial ...` is stored without a word, and never used. If a setting has no effect, look for a typing mistake with `git config --list --show-origin`. (Upper and lower case do not matter, except in the middle part: `branch.Main.remote` belongs to another branch than `branch.main.remote`.)
 
 Newer versions of Git also know a clearer way of writing: `git config list`, `git config get NAME`, `git config set NAME VALUE`, `git config unset NAME`. The old way continues to work, and you will meet it in most instructions.
 
@@ -211,11 +211,13 @@ The long name `includeIf.gitdir:~/work/.path` looks like a hidden file, but it h
 
 Everything below `~/work/` now has the address of the company **and** the right SSH key (see [Authentication](/programming/git/14-authentication/)). The slash at the end is important: `gitdir:~/work/` means "every repository below it". Without the slash, nothing matches at all, because Git compares the pattern with the path of the `.git` folder, for example `~/work/shop/.git`. `git -C PATH` runs a command as if you were there.
 
+Where in the file does the block stand? Git reads the other file **at this place**. So a `[user]` further down in your `~/.gitconfig` wins over the address of the company. Put `includeIf` at the end. (Without any condition, it is `[include]` with `path = FILE`, for example for aliases that you share.)
+
 There are other conditions, too:
 
 - `gitdir/i:` ignores upper and lower case.
 - `onbranch:release/` applies on certain branches.
-- `hasconfig:remote.*.url:` applies if the repository has a certain remote address, for example `git@github.com:bluecup/**`. This one does not depend on where you clone.
+- `hasconfig:remote.*.url:` applies if the repository has a certain remote address, for example `git@github.com:bluecup/**`. This one does not depend on where you clone. For everything on one server, write `git@git.example.com:*/**`; with only `**` after the colon, it does not fit. And in a new repository without a remote, the condition is not true yet.
 
 ### Defaults that are worth it
 
@@ -257,7 +259,7 @@ cd ~/first
 /home/you/first
 ```
 
-With `!` at the beginning, it is not a Git command, but a line for the shell. It runs in the top folder of the repository, as `git root` shows. You cannot rename existing commands: `alias.commit` is ignored.
+With `!` at the beginning, it is not a Git command, but a line for the shell. It runs in the top folder of the repository, as `git root` shows. (Without an alias, `git rev-parse --show-toplevel` prints this folder. This is useful in scripts, and if you are not sure in which repository you are.) You cannot rename existing commands: `alias.commit` is ignored.
 
 ### Line endings, properly
 
@@ -314,7 +316,9 @@ Now there is `i/lf` everywhere. `--renormalize` puts all tracked files through t
 | `-text` | Do not translate |
 | `binary` | Short for `-text -diff -merge`: do not translate, compare, or join |
 
-And `core.autocrlf`? This is the old way, as a setting of each person: `true` means "CRLF in the folder, LF in the archive", and is chosen by the installer on Windows. If there is a `.gitattributes`, it wins. So you never have to discuss this setting again.
+**The last fitting line wins,** for each attribute separately. So the general rule `* text=auto` stands at the top, and the exceptions below it. A folder can have its own `.gitattributes`, and the closest one wins. And `!text` means "as if no rule had fitted", while `-text` is a clear no.
+
+And `core.autocrlf`? This is the old way, as a setting of each person: `true` means "CRLF in the folder, LF in the archive", and is chosen by the installer on Windows. `input` means "LF in the archive, and change nothing in the folder", for Linux and macOS. If there is a `.gitattributes`, it wins. So you never have to discuss this setting again. (`core.safecrlf true` makes Git refuse a translation that could not be taken back exactly. The default is only the warning that you have seen.)
 
 :::caution[One large commit]
 In an old repository, `--renormalize` changes many files at once. Do it in **its own** commit, at a quiet moment, and write its hash into `.git-blame-ignore-revs`. Then `git blame` skips it: [Searching history](/programming/git/19-investigation/).
@@ -347,6 +351,10 @@ tools/run.sh: eol: lf
 
 `git check-attr -a` answers "which rules apply to this file?", as `git check-ignore -v` does for ignored files. The files do not even have to exist. `set` means: the word stands there alone (`text`). `unset` means: with a minus (`-merge`), so a clear "no", and not "no rule". Otherwise, you see the value after the `=`.
 
+:::caution[Folders work differently here]
+In `.gitignore`, `vendor/` means everything in the folder. In `.gitattributes`, `vendor/ -diff` has **no** effect on the files in it. Write `vendor/** -diff`. Only `export-ignore` also works with the name of a folder.
+:::
+
 | Attribute | Effect |
 | --- | --- |
 | `-diff` | Shows only "Binary files differ" |
@@ -374,7 +382,11 @@ git diff prices.gz | tail -3
 +Coffee 3.80
 ```
 
-The same way works for PDF or Word files, with a program that extracts the text. The attribute is in the repository, but the command must be set by each person. This is again the rule of safety.
+The same way works for PDF or Word files, with a program that extracts the text. The attribute is in the repository, but the command must be set by each person. This is again the rule of safety. (Such a diff is only for reading. You cannot apply it as a patch.)
+
+If you give the same three attributes to many files, make a name for them, in the top `.gitattributes`: `[attr]generated -diff -merge`, and then `*.lock generated`. `binary` is nothing else than such a name, only built in.
+
+And a `filter` of your own should have the setting `filter.NAME.required true`. If the program is missing, Git then stops, and does not store the file unfiltered.
 
 ### Safety: whose repository is this?
 

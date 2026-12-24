@@ -113,10 +113,14 @@ Git can be **in the middle** of six things. `git status` names them in the first
 | `interactive rebase in progress` | `git rebase --continue` | `git rebase --abort` | [Rebase](/programming/git/11-rebase/) |
 | `currently cherry-picking` | `git cherry-pick --continue` | `git cherry-pick --abort` | [Rewriting](/programming/git/12-rewriting/) |
 | `currently reverting` | `git revert --continue` | `git revert --abort` | [Undoing](/programming/git/05-undo/) |
-| `in the middle of an am session` | `git am --continue` | `git am --abort` | Taking in changes that were sent as e-mails. Most people never meet it |
+| `in the middle of an am session` | `git am --continue`, `--skip` | `git am --abort` | [Patches](/programming/git/15-pull-requests/#without-any-website-patches) |
 | `currently bisecting` | `git bisect good` or `bad` | `git bisect reset` | [Finding the cause](/programming/git/19-investigation/) |
 
 `--abort` brings you back to where you were before. (Only `bisect` has another word for it, `reset`.) **Careful:** what you have already solved by hand in the conflicts is lost with it. So look at `git diff` first, and copy what you want to keep. If you do not remember what you were doing on Friday, and nothing there is worth keeping, `--abort` is the right choice.
+
+:::caution[Do not end a merge with `git reset`]
+A plain `git reset` in the middle of a merge looks harmless: the files stay. But it also deletes the note that a merge is running. Your next commit then has only **one** parent. The content is there, but for Git, the branch was never merged, and the same conflicts come back next time. (`git merge --quit` does the same on purpose.) So end it with `git commit` or `git merge --abort`.
+:::
 
 How does Git know it? There are simply files in `.git`: `MERGE_HEAD`, `rebase-merge/`, `CHERRY_PICK_HEAD`. Do you want to see the state in your prompt all the time? Git brings a script for it. On Ubuntu, put these lines at the end of `~/.bashrc`, and open a new terminal:
 
@@ -171,6 +175,16 @@ new mode 100755
 | `old mode 100644`, `new mode 100755` | Permissions | Set them right, or `git config core.fileMode false` |
 | The same lines as `-` and `+`, or `^M` at the end | Line endings of Windows (CRLF) and Unix (LF) | A `.gitattributes` with `* text=auto`: [Configuration](/programming/git/26-configuration/) |
 | Really other content | A formatter in the editor, or another branch | **First save your own work:** `git add` the files that you have changed yourself. Then `git restore .` discards all other changes, **for ever**. Check the settings of the editor |
+
+And the opposite? You **have** changed a file, and `git status` says nothing. Or `git pull` complains about local changes, and `git stash` finds none. First `git check-ignore -v FILE`. If this is silent, somebody has hidden the file with a mark:
+
+```bash norun
+git ls-files -v | grep -v '^H'
+```
+
+`H` is the normal case. A small `h` means *assume-unchanged*, `S` means *skip-worktree*. Copy the file away first. Then take the mark off with `git update-index --no-assume-unchanged FILE` or `--no-skip-worktree FILE`, look at `git diff`, and decide. Why people do this, and what is better, is in [Ignoring files](/programming/git/04-ignoring-files/).
+
+One more riddle of this kind: "It runs on my laptop, and the pipeline does not find the file." Look at upper and lower case. For macOS and Windows, `Util.py` and `util.py` are the same, for Linux they are not. `git ls-files` shows the name that Git knows. Rename it with `git mv Util.py util.py`.
 
 **Line endings:** at the end of each line stand invisible characters. On Linux and macOS, it is one, *LF* ("line feed"). On Windows, there are two, *CR* and *LF* ("carriage return"). If an editor on Windows saves the file, every line gets one more character, and for Git, every line is different. Git shows the additional CR as `^M`.
 

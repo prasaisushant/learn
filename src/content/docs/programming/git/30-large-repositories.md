@@ -156,9 +156,21 @@ nothing to commit, working tree clean
 - `--sparse` begins with only the files at the top.
 - `set` chooses folders, `add` adds more, `list` shows them.
 - `disable` brings everything back.
+- You always choose whole folders. With `set shop/till`, you get `shop/till` with everything in it, and also the files that lie **directly** in `shop` and at the top. The neighbour `shop/office` stays away.
 - `git status` says how much you see of it.
 
 The commits still contain **everything**. You see less, but you do not have another repository. Merges of parts that you do not see run in the archive, without files. If there is a conflict in there, Git brings exactly this file out.
+
+`git ls-files -t` shows the state of each file: `H` lies on the disk, `S` (*skip*) belongs to the commit, but is not written out. And if you add a file in a folder that you have not chosen, Git refuses:
+
+```text title="Example"
+The following paths and/or pathspecs matched paths that exist
+outside of your sparse-checkout definition, so will not be
+updated in the index:
+b/new
+```
+
+Either you add the folder (`git sparse-checkout add b`), or, for this one time, `git add --sparse b/new`.
 
 Compare the sizes:
 
@@ -253,7 +265,7 @@ First `git lfs track` and `.gitattributes`, **then** `git add`. A file that is a
 
 - **It needs a server that speaks LFS.** GitHub, GitLab and others can do it. The store often costs extra, by size and by download. A build that fetches 5 GB 60 times a day becomes visible on the bill.
 - **It needs an installed program** for everybody. If it is missing, people see the pointer instead of the picture.
-- **Files are not joined.** Two people change the same picture: one version wins. For this, there is `git lfs lock FILE`: "I am working on it".
+- **Files are not joined.** Two people change the same picture: one version wins. For this, there is `git lfs lock FILE`: "I am working on it". `git lfs track --lockable "*.psd"` makes this safer: such files are read-only on purpose, until you lock them. After the push, `git lfs unlock FILE` gives the lock back. (The server must support locks.)
 - **Limits:** on GitHub, a file in LFS may have 2 to 5 GB, depending on the plan. Without LFS, the end is at 100 MB.
 - **Backup:** a mirror of the Git repository contains only the pointers. `git lfs fetch --all` gets the films.
 
@@ -265,6 +277,12 @@ git lfs pull --include="images/logo*"
 This is the way for builds: first clone only pointers, then get only what is needed.
 
 And if the large files are already in the history: `git lfs migrate import --include="*.mp4" --everything` rewrites all commits. This has the same price as in [Secrets](/programming/git/21-secrets/): new hashes for everybody.
+
+Look before you rewrite: `git lfs migrate info --everything` changes nothing, and shows how much each kind of file takes. Often one kind is guilty of nearly all of it. Do you only want to change the **present**, without new hashes for everybody? `git lfs migrate import --no-rewrite FILE` makes one new commit in which the file is a pointer (the rule must already be in `.gitattributes`). The past stays large. And the way back: `git lfs untrack "*.psd"`, then `git add --renormalize .` and a commit.
+
+:::note[The pointer is there, the film is not]
+`Smudge error: Error downloading film.mp4 ... remote missing object` means: somebody pushed the pointer, but the film never reached the store. Find a person who still has it (`git lfs ls-files` shows a star there). This person runs `git lfs push --all origin`. If you read about `lfs.allowincompletepush`: it only silences the warning at the push, and the next one gets this error.
+:::
 
 ### Is it for Git at all?
 
@@ -292,9 +310,11 @@ commit-graph
 | --- | --- |
 | `core.untrackedCache true` | Remembers which folders contained nothing new |
 | `core.fsmonitor true` | A small helper watches the folder, so that `git status` need not look everywhere. Built in on Windows and macOS, on Linux only in newer versions |
-| `commit-graph`, with `--changed-paths` | A list of all commits. Speeds up `log --graph`, `merge-base`, and `git log -- FILE` |
+| `commit-graph`, with `--changed-paths` | A list of all commits with parents, tree, date and a number for their depth. So Git need not unpack each commit, and knows when it can stop searching. Speeds up `log --graph`, `merge-base`, `branch --contains`, and `git log -- FILE` |
 | `index.version 4` | A smaller index with long paths |
 | `feature.manyFiles true` | Several of these settings at once |
+
+One thing is easily overlooked: the index itself. With 900,000 files, it is a file of many megabytes, and nearly each command reads it, also in a sparse checkout. `git sparse-checkout set --cone --sparse-index FOLDER` writes only **one** line for each folder that you do not see.
 
 The easiest way is `scalar`, a program that comes with Git. `scalar clone ADDRESS` makes a partial, sparse clone, sets all of these, and turns on the maintenance in the background. `scalar register` does it for an existing one.
 
@@ -310,6 +330,8 @@ The easiest way is `scalar`, a program that comes with Git. `scalar clone ADDRES
 | Danger | Slow, everything gets entangled | Copies, nine blues |
 
 There is no right answer, only one that fits. Ask: **what changes together?** This belongs together. Large companies do both successfully. What really does not work is a monorepo without a build that builds only the changed parts.
+
+And if a folder should move out? Take a fresh clone, and then `git filter-repo --subdirectory-filter billing`. Only this folder remains, with its history, and its content is now at the top. Push it to a new, empty repository. All hashes are new, so keep the old repository for old references.
 
 And this one is simple with Git, because each folder has a hash:
 
@@ -568,7 +590,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Build caches:** keep a mirror near the machines, and use `git clone --reference-if-able /cache/mono.git --dissociate`. Then only the difference is fetched.
+- **Build caches:** keep a mirror near the machines, and use `git clone --reference-if-able /cache/mono.git --dissociate`. Then only the difference is fetched. `--reference` means: borrow the objects from there. The clone then has only a path, in `.git/objects/info/alternates`. If the cache is deleted or cleaned, you get `fatal: bad object HEAD`. `--dissociate` copies what was borrowed, so the clone stands on its own feet. (Is it too late already? Put the mirror back to the same place, `git repack -a -d`, then delete the file `alternates`.)
 - **Merge queue and monorepo** belong together: with many changes per hour, everybody would otherwise be updating their branch all the time. See [Pull requests](/programming/git/15-pull-requests/).
 - **Watch the growth:** a weekly job that writes down `size-pack` and the ten largest new files finds the party video in the first week.
 - **Files in an object store:** turn on versions there, and store the SHA-256 in Git. Then a build can prove that it used exactly this file.

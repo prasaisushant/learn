@@ -200,7 +200,27 @@ ls .git/objects/info
 commit-graph  packs
 ```
 
-You should know `git gc --prune=now`, and hardly ever use it: it also deletes what was lost five minutes ago. And `git gc --aggressive` calculates for a long time and usually brings little.
+You should know `git gc --prune=now`, and hardly ever use it. It drops the two weeks, and deletes at once what has no sign and no diary entry: a deleted stash, a file that was only added.
+
+What counts as a sign here? Branches, tags, the notes `origin/...`, the newest stash, all diaries, the index, and the `HEAD` of each worktree. **Not** `ORIG_HEAD`. So a commit after `reset --hard` survives, but only because it is in the diary.
+
+And why the two weeks at all? When Git makes a commit, it first writes the contents, then the trees, then the commit, and only at the very end it moves the sign. For a moment, everything new hangs in the air. If another process cleans up with `--prune=now` in exactly this moment, it deletes the half-finished commit under its hands. So: never while somebody works in this repository.
+
+:::danger[Two commands that you will find together]
+`git reflog expire --expire=now --all` and then `git gc --prune=now`: this is the way to **really** delete something. But the list of stashes is a diary, too. So the first command also empties `git stash list`, and the second one deletes all stashes but the newest. Type `git stash list` before, and make branches out of what you still need (`git stash branch NAME`).
+:::
+
+And `git gc --aggressive` calculates for a long time and usually brings little.
+
+Five more things that you may meet in a large repository:
+
+- **Many packs are slow,** because Git must look into the list of each one. `git multi-pack-index write` makes **one** list for all packs. `git repack -d --geometric=2` joins the small ones and leaves the big one alone.
+- `pack-HASH.keep` beside a pack means: do not touch this one. Good for a huge old pack.
+- `pack-HASH.mtimes` belongs to a pack of things that nobody needs any more, but that are too young to be deleted. The file remembers how old each one is.
+- `tmp_pack_...` is left over from an interrupted job, and `count-objects` calls it `garbage`. If no Git is running, you may delete **these** files. A repack writes the new pack completely before it deletes the old ones. So it needs space for both.
+- The background job fetches in advance, but into `refs/prefetch/`, and not into `origin/main`. So your view of the server only changes when **you** fetch.
+
+`git repack` has two controls: `--window` (with how many neighbours is each object compared? Normally 10) and `--depth` (how long may a chain be? Normally 50). More window costs time when packing, more depth costs time when reading.
 
 ### Find what is large
 
@@ -293,6 +313,10 @@ fetch> done
 
 `>` is what your Git says, `<` is the answer. You see the version of the protocol, the question for the signs (`ls-refs`), the answer with the hash of `main`, and then `want` with exactly this hash. `ref-prefix` means "tell me only about this sign". `deepen 1` is the `--depth 1`. `done` means "I have nothing more to say, please send". (There is no `have`, because this repository is still empty. The filter with `grep` leaves out technical lines.) `GIT_TRACE_PACKET=1` shows this conversation for every remote.
 
+The older protocol, version 0, began differently: the server always sent the list of **all** its signs first, also if you wanted only one. With 200,000 branches, these were many megabytes for each small fetch. This is why the question with `ref-prefix` was invented.
+
+One more trick: the server may send a delta whose basis is not in the pack, because it knows that you already have it (a *thin pack*). Your Git adds the missing piece when it stores the pack, because on the disk, a pack must be complete.
+
 The lines that you see at each clone now have a meaning, too: *Enumerating* (which objects are needed?), *Counting*, *Compressing* (looking for deltas), *Receiving*, *Resolving deltas* (your computer calculates the names of all objects anew, so it checks everything).
 
 ### Three ways to clone less
@@ -319,7 +343,7 @@ partial: 44 commits, 2.2M
 
 The first five lines come from the **partial** clone, although it has a `-q`. First it got all commits and trees, without contents. Then it wanted to fill the folder and noticed: three contents are missing. So Git sent a second request for exactly these 3 objects, and this is its report. You are watching the trick at work.
 
-(For a folder on the same disk, `file://` is necessary. Otherwise Git copies the files directly and ignores these options.)
+(For a folder on the same disk, `file://` is necessary. Otherwise Git ignores these options and makes hard links: a second name for the same data on the disk. This is quick, needs no space, and is safe, because these files never change. But it is no backup. `--no-hardlinks` makes real copies.)
 
 | | Full | Shallow, `--depth 1` | Partial, `--filter=blob:none` |
 | --- | --- | --- | --- |
@@ -329,6 +353,8 @@ The first five lines come from the **partial** clone, although it has a `-q`. Fi
 | `git blame`, `git log -p` | ✓ | ✗ | ✓, but loads something each time |
 | Without network | ✓ | ✓ | ✗ sometimes |
 | Good for | Daily work, small projects | Builds that throw everything away afterwards | Daily work with large projects |
+
+Two relatives: `--filter=tree:0` leaves out the trees, too. This is even smaller, and only good for builds that need the list of commits. And if you need exactly **one** old commit: `git fetch --depth 1 origin FULL-HASH`, then `git switch --detach FETCH_HEAD`. (The large platforms allow this. An own server needs `uploadpack.allowAnySHA1InWant`.)
 
 Look at how a partial clone fetches something later:
 
@@ -456,7 +482,7 @@ ok     partial is small
 5. `git clone --filter=blob:none ADDRESS`
 6. `git rev-list --objects --all | git cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' | grep '^blob' | sort -k2 -n -r | head -5`
 7. The Photoshop file is compressed, so versions have hardly anything in common, and deltas do not help. Texts are similar line by line.
-8. The old objects are still in the diaries, or younger than two weeks: `git reflog expire --expire=now --all`, `git gc --prune=now`. (A normal run of `filter-repo` does this by itself. The server needs it separately.)
+8. The old objects are still in the diaries, or younger than two weeks: first `git stash list`, because the next command empties this list, too. Then `git reflog expire --expire=now --all`, `git gc --prune=now`. (A normal run of `filter-repo` does this by itself. The server needs it separately.)
 9. The common commit is not in the clone. `git fetch --unshallow`, or fetch deeper.
 10. With all commits: full or `--filter=blob:none`. With `--depth 1`, the common ancestor is missing.
 11. For example partial clones, sparse checkout, machine images that already contain a clone from the night (then only `fetch`), a mirror near the machines, moving large files out.

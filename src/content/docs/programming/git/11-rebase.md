@@ -284,10 +284,13 @@ e198a58 (breakfast) Add eggs
 
 **Not** `git commit`, but `git rebase --continue`. When you have closed the editor, Git makes the commit and goes on with the next one. (`GIT_EDITOR=true git rebase --continue` keeps the message without asking. `true` is a command that does nothing, so this "editor" closes at once.)
 
+If your solution looks exactly like the new base (so you took everything from `main`), nothing is left of your commit. Then `--continue` drops it. This is correct, but do not be surprised that one commit is missing afterwards.
+
 | Command | Meaning |
 | --- | --- |
 | `git rebase --continue` | Solved, go on |
 | `git rebase --skip` | Leave out this commit **completely**. Its change is lost. Only right if `main` has the same change already |
+| `git rebase --quit` | Rarely wanted: ends the rebase, but does **not** go back. You stand on a detached `HEAD` in the middle. `git switch -f BRANCH` brings you back |
 | `git rebase --abort` | Back to the state before the rebase, as if nothing had happened |
 | `git rebase --show-current-patch` | Which commit is this about? |
 
@@ -749,7 +752,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **`git pull --rebase`** puts your commits, which are not pushed yet, on top of the news from the server. It avoids merge commits that say only "I was not quick enough". See [Remote repositories](/programming/git/13-remotes/).
 - **GitHub's button "Rebase and merge"** makes copies on `main`. Your local branch still has the originals, so delete it afterwards.
 - **Signatures** are lost when others rebase your commits: the copies are not signed by you. See [Signed commits](/programming/git/28-signing/).
-- **Stacks of small pull requests** (the second one builds on the first) are held together with rebase. `git rebase --update-refs` moves all signs in between, too.
+- **Stacks of small pull requests** (the second one builds on the first) are held together with rebase. `git rebase --update-refs` moves all signs in between, too. (Except a branch that is open in another worktree. Switch away there first.)
 
 ## Oral questions
 

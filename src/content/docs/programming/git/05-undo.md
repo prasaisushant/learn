@@ -193,6 +193,9 @@ There are two kinds of undo, and they feel completely different:
 | `git restore --staged FILE` | Last commit | Index |
 | `git restore --staged --worktree FILE` | Last commit | Index and disk. Everything since the last commit is gone |
 | `git restore --source=HEAD~2 FILE` | An older commit | Disk |
+| `git restore --source=HEAD~2 --staged --worktree FOLDER` | An older commit | Index and disk, for a whole folder |
+
+The last line makes the folder **exactly** as it was then: tracked files that did not exist yet are deleted, too. With a point instead of the folder, it is the whole project, and the next commit says "as in March again", without touching the history. This is a good way back for a folder with settings.
 
 The first line has a consequence that few people know. If you have run `git add`, `git restore FILE` goes back to **this** version, not to the last commit:
 
@@ -238,6 +241,8 @@ The menu with the cake is on the disk as a normal change. You can look at it, st
 
 :::note[And `git checkout`?]
 Older instructions use `git checkout -- FILE` instead of `git restore FILE`, and `git reset HEAD FILE` instead of `git restore --staged FILE`. They still work. `checkout` does two very different things, changing files and changing branches, and people mixed them up. So since Git 2.23 (2019), there are two new commands: `restore` for files and `switch` for branches.
+
+With an old commit, there are two small differences. `git checkout COMMIT -- FILE` writes the old version onto the disk **and** into the index, so it is staged at once. And for a folder, it only writes the files that existed then. Newer ones stay, so the folder becomes a mixture of old and new.
 :::
 
 ### `git commit --amend`
@@ -365,7 +370,7 @@ seg Disk | goes back | red
 | throw everything away and be like an older commit | `git reset --hard COMMIT` |
 
 :::danger[`--hard` asks nothing]
-Changes that were not committed are overwritten without a question. Files that Git does not track normally stay. But if the older commit has a file with the same name, yours is overwritten, too. Type `git status` before each `--hard`. If it lists something, think. `git stash` puts it aside ([Stash](/programming/git/10-stash-and-worktrees/)).
+Changes that were not committed are overwritten without a question. Files that Git does not track normally stay. But if the older commit has a file with the same name, yours is overwritten, too. Type `git status` before each `--hard`. If it lists something, think. `git stash` puts it aside ([Stash](/programming/git/10-stash-and-worktrees/)). And there is a careful sister: `git reset --keep COMMIT` goes back, too, but keeps your changes that are not committed. If they are in the way, it stops with an error and does nothing.
 :::
 
 ### The net under the net: the reflog
@@ -434,7 +439,7 @@ e8de3da Sell muffins
 Only the muffin is gone. The opening hours, which came **later**, are still there. This is the great difference to `reset`: `reset` goes back to a time, and `revert` takes back **one change**.
 
 - If later commits have changed the same lines, Git cannot simply calculate the opposite, and there is a **conflict**. You solve it like every other one ([Conflicts](/programming/git/09-conflicts/)), or stop with `git revert --abort`.
-- Several commits: `git revert OLDEST^..NEWEST` makes one new commit for each. With `-n` (`--no-commit`), all of them go into the index, and you make one commit.
+- Several commits: `git revert OLDEST^..NEWEST` makes one new commit for each. (`A..B` alone would leave out `A` itself.) Git begins with the **newest**, as you take plates from a stack from the top. Do the same if you name single commits by hand: the newest first. Otherwise you get conflicts for nothing. With `-n` (`--no-commit`), all of them go into the index, and you make one commit.
 - Taking back a **merge commit** needs `-m 1`. It has a trap, which is explained on the page about [merging](/programming/git/08-merging/).
 - You can revert a revert. Then the change is there again.
 

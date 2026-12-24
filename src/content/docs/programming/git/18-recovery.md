@@ -172,7 +172,7 @@ With `--date=iso`, you see the time instead of the number. You can also ask for 
 Three limits that you must know:
 
 - It is only on **your** computer. A fresh clone begins with an empty one, and nobody gets yours by `push` or `fetch`.
-- Entries end: after 90 days, and after 30 days if the commit cannot be reached any more.
+- Entries end: after 90 days, and after 30 days if the commit cannot be reached any more. (The settings are `gc.reflogExpire` and `gc.reflogExpireUnreachable`. If you want half a year, set **both** to `"180 days"`. Entries in the list of stashes do not end by themselves.)
 - If you delete a branch, **its** diary is deleted, too. The one of `HEAD` stays.
 
 ### Without a diary: `git fsck`
@@ -301,6 +301,10 @@ Checking object directories: 100% (256/256), done.
 
 The commits are in `.git/lost-found/commit`, the contents in `other`.
 
+**More about stashes.** `git reflog` never shows a dropped one, because it shows the diary of `HEAD`, and the list of stashes is another one. Only `fsck` finds it. Once you have the hash, there are two ways: `git stash apply HASH` brings the changes into your files, and `git stash store -m "rescued" HASH` only puts it back into the list.
+
+With `git fsck --unreachable`, you see up to three commits for **one** stash: `WIP on` or `On` is the stash itself, `index on` is what was staged, `untracked files on` holds the new files (from `git stash -u`). Take the first one, the others come along. And do not be afraid if a new file seems to be missing: `git show --stat HASH` does not list it. `git show --stat HASH^3` does.
+
 :::note[Why does `fsck` say "nothing", although a commit is lost?]
 By default, the reflogs count as signs. A commit that still stands in a diary is not "dangling". With `git fsck --no-reflogs`, you see also these. And only the **end** of a lost chain is reported, not each commit in it. That is enough: the end leads to all the others.
 :::
@@ -346,6 +350,7 @@ cp -a ~/project ~/project-rescue
   1. `git reflog show origin/main`. The line `forced-update` is the accident. The hash in the line **below** it is the state before.
   2. Look at it: `git log --oneline -5 HASH`. Is it complete?
   3. `git push --force-with-lease origin HASH:main` puts the `main` of the server back to it. This time, force is right, because the server has the wrong state. Tell all others first, so that nobody pushes in between. If somebody has pushed good commits after the accident, bring them over with `cherry-pick`.
+- **A branch is gone on the server, but you still have the note** `origin/feat`: do not run `git fetch --prune` now, it would delete the note, too. Send it back with the long name: `git push origin origin/feat:refs/heads/feat`. With the short one, `origin/feat:feat`, Git complains (`not a full refname`), because it cannot know whether you want a branch or a tag.
 - **A branch was deleted on GitHub:** on the page of its pull request, there is a button *Restore branch*.
 - **Your own `git push --force`** shows a line `+ a1b2c3d...e4f5a6b main -> main (forced update)`. The first hash is the old state. Scroll up in your terminal before you do anything else.
 
@@ -358,8 +363,11 @@ Go from the outside to the inside:
 | Broken | Message | Repair |
 | --- | --- | --- |
 | The index | `index file smaller than expected`, `bad signature` | Delete `.git/index`, then `git reset`. Your files are not touched |
+| The file `.git/HEAD` | `not a git repository`, although `.git` is there | `echo 'ref: refs/heads/main' > .git/HEAD` |
 | A branch file | `No commits yet`, `your current branch appears to be broken` | Take the last hash from `.git/logs/refs/heads/NAME` |
 | An object | `object file ... is empty`, `loose object ... is corrupt` | Delete the empty file, then get it again from another clone: `git fetch --refetch` |
+| The list of a pack (`.idx`) | `bad tree object HEAD`, the `.pack` is still there | `git index-pack .git/objects/pack/pack-HASH.pack` makes it again. All data is in the `.pack` |
+| A pack itself | `packfile ... cannot be accessed`, `bad object` | Move the bad pack out of `.git/objects/pack`. Then `git fetch --refetch`, or copy the packs of a good clone, and `git fsck` |
 
 You will do all three in the break-fix scenario. Every object is checked by its hash. So Git cannot give you wrong content without noticing it: it is right, or there is a message.
 

@@ -390,6 +390,16 @@ seg ,10 | 10 lines are shown | green
 
 Git shows three unchanged lines around each change, the **context**. Changes that are close together share one hunk, as here. If they are far apart, each gets a hunk of its own. The two lengths are equal here, because one line went away (juice) and one came (muffin). If they are different, the file became longer or shorter in this place.
 
+Sometimes there is a strange line below a change:
+
+```text title="Example"
+-Water 2.00
+\ No newline at end of file
++Water 2.00
+```
+
+Both lines look the same, and still Git shows a change. The backslash line belongs to the line above it, and says: at the end of this version, the last line has no line break. Somebody's editor has added it. This is harmless, and no error. Let your editor always write the last line break, then you will not see it again.
+
 In long lines, it is hard to see which word is different. `--word-diff` shows it within the line, as `[-old-]` and `{+new+}`:
 
 ```bash
@@ -415,6 +425,8 @@ Coffee [-3.50-]{+3.70+}
 - `-8 +7,0`: length 0 on the new side. One line was here, and now there is none. With length 0, the number is the line **after which** the place is: after the new line 7.
 - `-10,0 +10`: the same the other way round. After the old line 10 there was nothing, and now a new line 10 is there.
 - `Water 2.00` behind the second `@@`: Git repeats a line from above the hunk that looks like a heading or the start of a function, so you know where you are. In a program, this is very useful. In a menu, it is not.
+
+Did somebody move a whole block to the right, and 80 lines are red and green? `git diff -w` hides changes that are only spaces, and the one real change is left. `-w` also works with `git show` and `git log -p`. But be careful with YAML and Python: there, the spaces at the beginning have a meaning. So read such a diff without `-w`, too.
 
 And if you need only a summary:
 
@@ -466,7 +478,7 @@ seg ? | untracked | gray
 | `R ` | Renamed, staged |
 | `??` | Untracked |
 
-`git status -sb` adds a first line with the branch. If a script reads the output, use `git status --porcelain`. This form is promised to stay the same in future versions.
+`git status -sb` adds a first line with the branch. It always reports on the whole repository, also if you stand in a folder below. Then the paths begin with `../`, seen from you. If a script reads the output, use `git status --porcelain`. This form is promised to stay the same in future versions.
 
 ### Add several things
 
@@ -512,6 +524,8 @@ git status -s
 ```
 
 `-a` stands for "all": first add all changed files **that are already tracked**, then commit. The two options can be joined: `git commit -am "MESSAGE"` is the same as `-a -m`. It is fine for small changes to one file. Notice what it did not take: `hours.txt` and `notes.txt` are untracked, so they stay. "I committed with `-a`, but my new file is missing" is a very common question.
+
+You can also name files directly: `git commit -m "Change the hours" hours.txt` commits only this file, as it is on the disk now. It goes past the box. What else is in there stays in there, and waits for a later commit. The file must be tracked already.
 
 ### Why is there a box at all?
 

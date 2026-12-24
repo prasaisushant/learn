@@ -158,7 +158,7 @@ git status -s -uall
 
 | Rule | Meaning | What it did here |
 | --- | --- | --- |
-| `# ...` | A comment | |
+| `# ...` | A comment. Only at the **beginning** of a line | |
 | `*.log` | Each file with this ending, in every directory | `app.log` and `branches/harbour/today.log` are gone from the list |
 | `!keep.log` | An exception: do **not** ignore this one | `keep.log` is there |
 | `build/` | With `/` at the end: only directories of this name, in every depth | Also `docs/build/` is gone |
@@ -200,6 +200,10 @@ data/*
 data/archive/*
 !data/archive/index.txt
 ```
+
+A comment behind a rule is a trap. `*.log # all logs` is **one** long pattern for a file with this strange name, so it fits nothing. Write comments on a line of their own.
+
+If there are several `.gitignore` files, the one closest to the file wins. An exception in `docs/.gitignore` beats a rule at the top, but only for `docs`.
 
 ### Which rule is it?
 
@@ -250,7 +254,7 @@ folder project
     file info/exclude | only for you, only in this repository. It is not committed
 ```
 
-The rubbish of **your** editor does not belong into the `.gitignore` of the project. Others have other editors. Put it into your own file once, and it is done for all projects:
+The rubbish of **your** editor does not belong into the `.gitignore` of the project. Others have other editors. Put it into your own file once, and it is done for all projects (many instructions use `~/.gitignore_global` and the setting `core.excludesFile`; this is the same thing with another name, and then the file below is **not** read):
 
 ```bash
 mkdir -p ~/.config/git
@@ -315,6 +319,17 @@ git status -s
 
 If the list is long, this does it for all files that are tracked **and** ignored: `git ls-files -ci --exclude-standard` lists them. (`-c` means tracked files, `-i` only the ignored ones among them, and `--exclude-standard` reads all the usual rule files.)
 
+### A trick that is no solution
+
+On the internet, you will find `git update-index --assume-unchanged config.yaml`, "so that Git ignores my changes". It hides the changes of a tracked file from `git status`. `--skip-worktree` does nearly the same. The problem comes later: you forget it, and weeks after, you are stopped by a change that no command shows you. If something like this happens, look for the marks:
+
+```bash norun
+git ls-files -v | grep -E '^[a-z]|^S'
+git update-index --no-assume-unchanged config.yaml
+```
+
+`ls-files -v` puts a letter before each file: `H` is normal, a **small** letter means *assume-unchanged*, and `S` means *skip-worktree*. The second command takes the mark away (`--no-skip-worktree` for the other one). The clean way for your own settings: commit an example file, and ignore the real one.
+
 ### Delete and rename
 
 ```bash
@@ -337,6 +352,8 @@ R  stafff.txt -> staff.txt
 - `git mv OLD NEW` renames it and stages this.
 
 You can do the same with `rm` and `mv`, followed by `git add -A`. The result is identical. Git does not store "renamed". It sees that one file went, another one came, and both have the same content, so it shows `R`.
+
+One case needs `git mv`. For macOS and Windows, `README` and `readme` are the **same** file, for Linux and Git they are two. If you rename it in the file manager, Git there does not notice anything. `git mv README readme` does it properly.
 
 If a tracked file has changes that are not committed, `git rm` refuses, because they would be lost:
 

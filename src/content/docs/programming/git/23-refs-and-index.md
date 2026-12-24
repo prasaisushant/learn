@@ -161,6 +161,22 @@ main, last commit on 2026-03-02
 
 If you write only `main`, Git searches in this order: `.git/main`, `refs/main`, `refs/tags/main`, `refs/heads/main`, `refs/remotes/main`. The first hit wins, so tags win over branches. This is the solution of Lena's riddle in [Troubleshooting](/programming/git/20-troubleshooting/#break-fix-scenario).
 
+### Move a sign without a race
+
+A nightly job reads `main`, calculates for a minute, and then moves `main` to its new commit. In this minute, Lena has pushed. If the job simply writes, her work is gone. `git update-ref` has a third value for this, the **expected old one**:
+
+```bash norun
+git update-ref refs/heads/main NEW OLD
+```
+
+"Put `main` to NEW, but only if it still is at OLD." Git checks and writes in **one** step, so nobody can come in between. If somebody was quicker, you read:
+
+```text title="Example"
+fatal: update_ref failed for ref 'refs/heads/main': cannot lock ref 'refs/heads/main': is at 31299b4... but expected 26f3b4b...
+```
+
+Then the job reads `main` again and starts from the beginning. It never forces. Forty zeros as OLD mean "this name must not exist yet". (This is the same idea as `--force-with-lease`, only on your own disk.) Several signs at once, all or none? `git update-ref --stdin` reads the lines `start`, `create REF NEW`, `update REF NEW OLD`, `delete REF`, `commit`. If one of them fails, none is changed.
+
 ### Many signs in one file: `packed-refs`
 
 A repository with 20,000 tags would have 20,000 tiny files. So Git packs them together from time to time:
@@ -178,7 +194,7 @@ cat .git/packed-refs
 673631e922ea5a7855657d4c24c53ca935e75f9e refs/tags/v1.0.0
 ```
 
-The folder is empty, and all are in one list. (The first line is a note for Git about the format. "peeled" means: for an annotated tag, the commit behind it is written down, too.) If a branch moves afterwards, there is a new single file, and it wins over the old line in the list. This is important for scripts: never read `.git/refs/heads/main` directly. Ask `git rev-parse main`.
+The folder is empty, and all are in one list. (The first line is a note for Git about the format. "peeled" means: for an annotated tag, the commit behind it is written down, too. It then stands in the line below, with a `^` in front.) If a branch moves afterwards, there is a new single file, and it wins over the old line in the list. This is important for scripts: never read `.git/refs/heads/main` directly. Ask `git rev-parse main`.
 
 A newer way of storing them is the **reftable**, a small binary database for very many references. It has no strange cases with upper and lower case on Windows and macOS:
 
@@ -215,7 +231,8 @@ Every place where a commit is needed understands these forms:
 | `:/Sell tea` | The newest commit whose message contains this |
 | `HEAD:menu.txt` | The file in this commit |
 | `:menu.txt` | The file in the **index** |
-| `A..B` | In B, but not in A |
+| `@{push}` | Where a plain `git push` would go. With a fork, this is another place than `@{u}` |
+| `A..B` | In B, but not in A. If one side is empty, `HEAD` is meant: `@{u}..` is what you have not pushed yet |
 | `A...B` | In one of the two, but not in both |
 
 ```bash
@@ -307,6 +324,22 @@ git ls-files -s deliver.sh
 
 `--chmod=+x` makes the script executable in the commit, also on Windows, where files do not have this property.
 
+**A second index.** A script wants to take a picture of your whole folder, new files included, but must not touch your index or your branch. It simply uses another file as the index:
+
+```bash norun
+export GIT_INDEX_FILE=/tmp/other-index
+git read-tree HEAD
+git add -A
+tree=$(git write-tree)
+unset GIT_INDEX_FILE
+commit=$(git commit-tree "$tree" -p HEAD -m "Snapshot")
+git update-ref refs/snapshots/now "$commit"
+```
+
+`read-tree` fills the index from a commit, `write-tree` makes a tree out of it. Afterwards, `git status` looks exactly as before, and the picture lies under a sign of its own.
+
+**Two marks in the index.** With `git update-index --assume-unchanged FILE`, you **promise** Git: "I will not change this file, you need not look." This is for slow disks. `--skip-worktree` says: "The file on the disk is different or missing, and this is intended." Sparse checkout uses it. Neither is made for hiding your own settings: `pull` and `switch` can then stop because of a change that nobody sees ([Ignoring files](/programming/git/04-ignoring-files/#a-trick-that-is-no-solution)).
+
 ### What does which command move?
 
 Now the table that explains everything in stage 1 and 2:
@@ -322,6 +355,8 @@ Now the table that explains everything in stage 1 and 2:
 | `git restore FILE` | | | ✓ from the index |
 | `git restore --staged FILE` | | ✓ from `HEAD` | |
 | `git branch -f NAME X` | NAME to X | | |
+
+The last one is refused if NAME is open somewhere, also at the place where you stand: `cannot force update the branch 'main' used by worktree at ...`. Otherwise, folder and index would no longer fit to the sign.
 
 `reset` moves the **branch** on which you stand. `switch` moves **`HEAD`** to another branch. This is the whole difference between the two, and one of the most popular interview questions.
 
@@ -372,6 +407,19 @@ fatal: cannot lock ref 'refs/heads/feature/tea': 'refs/heads/feature' exists; ca
 ```
 
 The same message appears in a `fetch` if somebody has deleted `feature` on the server and made `feature/tea` instead. Then your old note is in the way: `git fetch --prune`.
+
+**Two files that are one.** Somebody on Linux has added `README.md` and `Readme.md`. On Windows and macOS, both have only **one** place on the disk. There, one of them is always shown as changed, and no `git restore` helps. Find such pairs, and take one of them out:
+
+```bash norun
+git ls-files | sort -f | uniq -di
+git rm --cached Readme.md
+```
+
+`sort -f` and `uniq -i` ignore upper and lower case, `-d` prints only what is there twice. Compare the two contents before (`git show :README.md`, `git show :Readme.md`), then commit and push.
+
+### Another object in place of this one: `git replace`
+
+`git replace OLD NEW` says: "Whenever somebody asks for OLD, show NEW." The hash stays the same, and the history looks different. With it, you can hang an old archive in front of a new repository, for example. It is a sign as well, under `refs/replace/`, and a normal clone does not get it. If something looks strange, `git --no-replace-objects log` shows the truth, and `git replace -d OLD` ends it.
 
 ## Worked example
 
@@ -673,6 +721,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | On which branch am I? | `git branch --show-current`, `git symbolic-ref HEAD` |
 | List all signs | `git for-each-ref --format='%(refname) %(objectname:short)'` |
 | Set a sign | `git update-ref refs/heads/NAME HASH` |
+| Only if it still is at OLD | `git update-ref refs/heads/NAME HASH OLD` |
+| Show another object instead | `git replace OLD NEW`, end it with `git replace -d OLD` |
 | Delete a sign | `git update-ref -d refs/heads/NAME` |
 | Show the index | `git ls-files -s` |
 | File from the index | `git show :FILE` |

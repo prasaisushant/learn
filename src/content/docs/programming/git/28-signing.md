@@ -155,6 +155,10 @@ Correct the bank account
 
 The signature is **in** the commit, as its own field `gpgsig`. So it also counts for the hash: you cannot add it afterwards without a new commit.
 
+:::caution[Small s, capital S]
+`git commit -S` signs with a key. `git commit -s` only adds a line of text to the message: `Signed-off-by: Lena <lena@example.com>`. With it, some projects ask you to confirm that you may give them this code. Anybody can type such a line. It proves nothing.
+:::
+
 ### Who belongs to which key?
 
 ```bash
@@ -264,6 +268,8 @@ git log --format='%G? %h %an <%ae> signed by: %GS | %s' | grep -v '^G'
 N 38244e0 Mira <mira@example.com> signed by:  | Change the bank account
 ```
 
+Git can also refuse on its own: `git merge --verify-signatures BRANCH` only merges if the **newest** commit of the branch has a good signature. It does not look at the ones before. For all of them: `git log --format='%G? %h' main..BRANCH`.
+
 And one more question, which `G` does **not** answer: is the signer also the author? Ben can sign with his real key and enter Mira as the author. The signature is good, for Ben. So compare `%ae` with `%GS`. You will need this in the break-fix scenario.
 
 ### GPG, the older way
@@ -295,12 +301,19 @@ What you see here:
 unset GNUPGHOME
 ```
 
+Two messages that you will meet with GPG:
+
+- `Inappropriate ioctl for device`: `gpg` wants to ask for the passphrase and does not know in which terminal. This happens over SSH. Put `export GPG_TTY=$(tty)` into your `~/.bashrc`.
+- `No secret key`: `user.signingKey` names a key whose private half is not here. Often it is on the old computer. `gpg --list-secret-keys --keyid-format long` shows what you have. (`--list-keys` only shows public ones, so it does not help.)
+
 | | SSH | GPG | Sigstore (`gitsign`) |
 | --- | --- | --- | --- |
 | Key | The one you know | Its own, with sub-keys and an expiry date | None that stays: a short certificate for your login |
 | Who belongs to it? | List `allowed_signers`, or the platform | *Web of trust*, or the platform | The login at Google, GitHub, Microsoft |
 | Expiry, withdrawal | Only in the list | Built in | Not necessary, valid for ten minutes, with a public log |
 | Good for | Most teams | Distributions, old projects | Automatic builds, open source |
+
+Why does Sigstore need a public log, if its certificate only lives for ten minutes? The log records signature, certificate and **time**. So also in a year, one can check that the certificate was valid when the signature was made. And if somebody signs in your name, you can see it there.
 
 If you have no reason for anything else: SSH.
 

@@ -310,7 +310,7 @@ Data. If version 1.4.0 has changed the database, the old program does not fit it
 
 ### What does not belong in it
 
-- **Secrets in plain text.** Only encrypted (*SOPS*, *Sealed Secrets*), or just a reference to a safe place (*External Secrets*, *Vault*). See [Secrets](/programming/git/21-secrets/).
+- **Secrets in plain text.** The `Secret` of Kubernetes is plain text, too! `cGFzc3dvcmQ=` looks secret, but it is only *base64*, another way of writing. `echo cGFzc3dvcmQ= | base64 -d` prints `password`. If such a file was pushed, the password counts as leaked: change it. Only encrypted (*SOPS*, *Sealed Secrets*), or just a reference to a safe place (*External Secrets*, *Vault*). See [Secrets](/programming/git/21-secrets/). Encrypted files are simple: one place, with a history, no further service. But whoever gets the key can read all old versions as well. A manager can exchange passwords centrally and writes down who read what. For this, it must always be running.
 - **The state of Terraform** (`terraform.tfstate`). It contains passwords in plain text, and two people would overwrite each other's. It belongs into a store with a lock. But `.terraform.lock.hcl` **does** belong in: these are the exact versions with checksums.
 - **What somebody else changes automatically.** If an autoscaler changes the number of copies, and Git says 3, the two will fight each other every minute. So leave out this line in Git.
 
@@ -333,6 +333,8 @@ crash.log
 | Drift | Is noticed at the next run | Is noticed at once |
 | Fits | Cloud resources, few targets, simple start | Clusters, many targets, networks that are closed from outside |
 | "Is it done?" | The pipeline says it | You must ask the agent |
+
+How does the agent notice a change? It can **ask regularly**, for example every three minutes. This never misses anything, and nobody needs a way in from outside, but it is a little late. Or Git calls it with a *webhook*. This is immediate, but the agent must be reachable, and a call can get lost. Most people use both: the call for the speed, the regular question for safety.
 
 Both are "infrastructure from Git". Only the second one fulfils all four principles of GitOps: declarative, versioned, pulled automatically, continuously reconciled.
 
@@ -407,6 +409,8 @@ Build robot: Test: menu 1.5.0 [skip ci]
 ```
 
 `[skip ci]` prevents the commit of the robot from starting the same pipeline again, for ever. GitHub and GitLab know this text. (`reset --hard` is allowed here because the clone belongs to the robot alone.) And why the strange line with `sleep`? `RANDOM` is a new number each time, and `% 3` makes 0, 1 or 2 out of it. Two robots that wait equally long would collide again and again. So each waits for a random time, and a little longer after each attempt.
+
+Sometimes you want the opposite, and nothing starts: a push with the automatic `GITHUB_TOKEN` of a job does **not** start a new workflow on GitHub, exactly because of such endless loops. If you need the start, push with the token of a GitHub App or with a deploy key.
 
 **4. Do not overtake each other.** Two deliveries at the same time are dangerous. The pipeline should do them one after the other: `concurrency` in GitHub Actions, `resource_group` in GitLab.
 
@@ -696,8 +700,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Preview:** the pipeline writes into the pull request what **would** change: `terraform plan`, `argocd app diff`, `kubectl diff`. So people review the effect and not only the text.
-- **Many clusters:** *App of apps* or *ApplicationSet* (Argo CD) and *Kustomization* (Flux) describe which clusters get which folders.
+- **Preview:** the pipeline writes into the pull request what **would** change: `terraform plan`, `argocd app diff`, `kubectl diff`. So people review the effect and not only the text. With Terraform: `terraform plan -out=FILE`, and later `terraform apply FILE`. Then exactly the plan is carried out that somebody has read. If the state has changed since then, Terraform refuses, and you plan anew.
+- **Many clusters:** *App of apps* or *ApplicationSet* (Argo CD) and *Kustomization* (Flux) describe which clusters get which folders. Never change all of them at once: let each group point to its own tag of the common part, move the groups one after the other, wait in between, and stop as soon as one of them is ill.
 - **Signed commits:** Argo CD and Flux can demand that only commits with a known signature are delivered. This closes the circle to [Signing](/programming/git/28-signing/).
 - **Bots for updates:** Renovate and Dependabot make pull requests for new images and modules. With good tests, small ones may be merged automatically.
 

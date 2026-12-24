@@ -162,7 +162,14 @@ pre-applypatch.sample	   pre-rebase.sample	    update.sample
 
 With the ending `.sample`, they do nothing. Without it, and executable, they would work. (The names that are not in the table are for patches by e-mail and for special servers. You can skip them.)
 
-A hook can be written in any language: the first line says which one. It runs in the top folder of the repository, on a server in the bare repository. During a commit, Git sets variables such as `GIT_INDEX_FILE`. This becomes important as soon as your hook works with **another** repository: then `unset` them first.
+A hook can be written in any language: the first line says which one. It runs in the top folder of the repository, on a server in the bare repository. During a commit, Git sets variables such as `GIT_INDEX_FILE`. This becomes important as soon as your hook works with **another** repository. On a server, `GIT_DIR` is `.`, and it stays so after a `cd`. Then the next `git` says `fatal: not a git repository: '.'`, although the folder is right. So first forget all these variables:
+
+```bash norun
+unset $(git rev-parse --local-env-vars)
+cd /srv/www && git pull
+```
+
+`git rev-parse --local-env-vars` prints the names of all variables that belong to one repository. And if you use worktrees: they all share the hooks of the common repository. Each hook then runs in the top folder of the worktree in which you commit.
 
 ### Check the index, not the folder
 
@@ -259,6 +266,20 @@ Correct the price of tea
 
 The message is not lost if it is refused: it is in `.git/COMMIT_EDITMSG`. `git commit -e -F .git/COMMIT_EDITMSG` opens it again.
 
+### Before the push
+
+`pre-push` gets one line per sign from its input: my name, my hash, the name over there, the hash over there. So "nobody pushes to `main` by mistake" needs few lines:
+
+```bash norun
+#!/usr/bin/env bash
+while read -r my_ref my_hash server_ref server_hash; do
+  if [ "$server_ref" = refs/heads/main ]; then
+    echo "Please make a pull request instead of pushing to main."
+    exit 1
+  fi
+done
+```
+
 ### Skip, and why this is right
 
 ```bash
@@ -300,7 +321,9 @@ So that nobody forgets it, the line goes into the command that everybody needs a
 | Husky, lint-staged | For JavaScript projects, installed with `npm install` |
 | Lefthook | One program without dependencies, runs checks at the same time |
 
-In [Python: Style and checks](/programming/python/20-style-and-checks/), you see `pre-commit` at work. The same list can be run in the pipeline: `pre-commit run --all-files`. Then it does not matter who has skipped something. What such a list can check for other languages is in [Go: code tools](/programming/go/18-code-tools/), [Rust: tools](/programming/rust/25-tools/) and [Bash: structure and style](/programming/bash/24-structure-and-style/).
+In [Python: Style and checks](/programming/python/20-style-and-checks/), you see `pre-commit` at work. Each person runs `pre-commit install` once in their clone. It writes a small `.git/hooks/pre-commit`. If somebody forgets this, no check runs, and no message appears. The same list can be run in the pipeline: `pre-commit run --all-files`. Then it does not matter who has skipped something. What such a list can check for other languages is in [Go: code tools](/programming/go/18-code-tools/), [Rust: tools](/programming/rust/25-tools/) and [Bash: structure and style](/programming/bash/24-structure-and-style/).
+
+For your own computer only, there is `init.templateDir`: Git copies the hooks from this folder into each **new** repository, at `init` and at `clone`. Repositories that already exist do not get them, and later changes do not arrive.
 
 :::note[From Git 2.54: hooks in the configuration]
 Since Git 2.54, a hook can also be a setting, for all your repositories at once, and with several for the same moment:
@@ -400,6 +423,15 @@ error: failed to push some refs to '/home/you/menu.git'
 ```
 
 (`HEAD@{1}` takes back the changed commit from before.) `--not --all` is the trick: only objects that are **not** yet reachable from any sign on the server, so only the new ones. During the check, the new objects lie in a waiting room (*quarantine*). If the hook says no, they are thrown away, and the server stays clean.
+
+Does your hook ask another service, for example for the number of a ticket? Then decide **before** what happens when this service is down:
+
+| | Means | For |
+| --- | --- | --- |
+| *Fail closed* | If in doubt, refuse | Real safety rules |
+| *Fail open* | If in doubt, accept, write it down, check later | Everything that is only useful |
+
+In both cases: a time limit (`curl --max-time 5`), and a message that says that the **service** is down, and not that the push is wrong.
 
 On GitHub, you cannot install programs of your own (except on GitHub Enterprise Server). There, the same rules are clicked together: *rulesets* for force pushes, names and required checks, and *push rules* for paths and sizes in some plans. GitLab has *push rules* and, on your own servers, *server hooks*.
 

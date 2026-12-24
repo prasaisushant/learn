@@ -67,6 +67,8 @@ eye | By content | `git log -S"Cocoa 3.60"`: only if this text came or went
 list | By number | `git log -3`: only the last three
 ```
 
+`git log --reverse` turns the list around, the oldest first. Git first takes the number, and turns afterwards. So `git log --reverse -2` shows the **newest** two, the older one on top, and not the first two of the project.
+
 For example, everything about cocoa:
 
 ```bash
@@ -288,7 +290,7 @@ Tea 2.70
 Cocoa 3.60
 ```
 
-Commit, colon, path from the top of the repository. Nothing on your disk is changed. If you want to keep the old version beside the new one, use `>`:
+Commit, colon, path from the top of the repository. (This also holds if you stand in a folder below. `git show HEAD:./menu.txt`, with `./`, counts from where you are.) Nothing on your disk is changed. If you want to keep the old version beside the new one, use `>`:
 
 ```bash
 git show HEAD~10:menu.txt > /tmp/old-menu.txt
@@ -372,6 +374,14 @@ git shortlog -sn HEAD
 
 `git shortlog` groups by person. `-s` prints only the numbers, and `-n` sorts by them. `HEAD` says where to begin. In a terminal, you may leave it out. In a script, you must write it, or the command waits for input.
 
+Does Lena appear twice, once with an old address? A file `.mailmap` in the top folder joins them, without touching any commit:
+
+```text title=".mailmap"
+Lena <lena@example.com> <lena@home.example>
+```
+
+First the right name and address, then the old one. `git shortlog` reads the file by itself.
+
 `--grep` searches the messages. Useful additions: `-i` ignores upper and lower case, `--invert-grep` shows those that do **not** match, and `-E` allows extended patterns. In such a pattern, `|` means "or": coffee **or** tea. The quotes are necessary, because without them, the shell would make a pipe out of it:
 
 ```bash
@@ -383,7 +393,7 @@ git log --oneline -i -E --grep="coffee|tea"
 e5e0ec2 Raise coffee, beans became more expensive
 ```
 
-If you use `--author` and `--grep` together, both must fit.
+If you use `--author` and `--grep` together, both must fit. But with two `--grep`, one of them is enough. `--all-match` demands both.
 
 ### By content: the pickaxe
 

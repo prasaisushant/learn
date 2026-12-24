@@ -120,7 +120,7 @@ restrict ssh-ed25519 AAAA... lena
 restrict ssh-ed25519 AAAA... ben
 ```
 
-`restrict` turns off everything that is not needed: forwarding of ports and agents, a terminal. With `command="..."`, a line can even be bound to one program. You did this in [Authentication](/programming/git/14-authentication/), where `serve.sh` decided who may read and who may write. Gitolite works in exactly this way, only much better tested.
+`restrict` turns off everything that is not needed: forwarding of ports and agents, a terminal. With `command="..."`, a line can even be bound to one program. You did this in [Authentication](/programming/git/14-authentication/), where `serve.sh` decided who may read and who may write. (The user `git` then needs a normal shell, because `git-shell` refuses everything that is not Git. `restrict` and `command` together keep the door just as closed.) Gitolite works in exactly this way, only much better tested.
 
 ### Several people, one folder
 
@@ -139,6 +139,17 @@ drwxrwsr-x
 ```
 
 `--shared=group` makes everything writable for the group. (In the settings, this is written as `1`.) The `s` in the rights lets new files belong to the group of the folder ([Permissions](/linux/03-permissions/) explains it). It also forbids force pushes, `denyNonFastforwards`. But one user `git` for everybody is simpler, and safer.
+
+And a repository that already exists? The setting alone does not change old files:
+
+```bash norun
+sudo chgrp -R dev menu.git
+sudo chmod -R g+rwX menu.git
+sudo find menu.git -type d -exec chmod g+s {} +
+git -C menu.git config core.sharedRepository group
+```
+
+First the group, then its rights (`X`: only folders and programs become executable), then the `s` for all folders, and last the setting for all files to come.
 
 ### Settings for a server
 
@@ -164,13 +175,22 @@ uploadpack.allowfilter=true
 
 | Setting | Why |
 | --- | --- |
-| `receive.fsckObjects` | Checks each object on arrival, so damaged ones do not get in |
+| `receive.fsckObjects` | Checks each object on arrival. So damaged ones do not get in, and no malicious ones, for example a file with the name `.git/config`. A push takes a little longer, and very old repositories may be refused because of small faults |
+| `receive.maxInputSize` | The largest size of **one push**, not of one file. Too large? Send it in parts: `git push origin OLDER-HASH:refs/heads/main`, then the rest |
 | `receive.denyNonFastForwards`, `receive.denyDeletes` | Nobody can throw something away |
 | `core.logAllRefUpdates` | A diary (reflog) on the server, too. By default, a bare repository has **none** |
 | `uploadpack.allowFilter` | Allows partial clones |
 | `gc.reflogExpire` | How long the diary is kept |
 
 For all repositories on this server: with `git config --global` as the user `git`, or in `/etc/gitconfig`.
+
+If all people log in as `git`, who has pushed? The name in the commit does not say it, anybody can type it. But the server knows the key. So bind a name to each key, and write it down in a `post-receive` hook:
+
+```text title="/srv/git/.ssh/authorized_keys"
+restrict,environment="GIT_PERSON=lena" ssh-ed25519 AAAA... lena
+```
+
+SSH only accepts this if `/etc/ssh/sshd_config` contains `PermitUserEnvironment GIT_PERSON`. The hook then finds `$GIT_PERSON` and can add a line with date, person, sign, old and new hash to a log. Gitolite does the same.
 
 A server also needs care: `git maintenance` or a weekly `git gc`, and `git fsck` once a month. Watch the free space on the disk. A full disk in the middle of a push does not destroy anything, but nobody can work.
 
@@ -179,8 +199,8 @@ A server also needs care: `git maintenance` or a weekly `git gc`, and `git fsck`
 | Way | Good for | Remark |
 | --- | --- | --- |
 | `git@host:path` (SSH) | Writing and reading, few people | The simplest safe one |
-| `https://` | Many people, company networks with a proxy | Needs a web server with `git http-backend`, or a platform |
-| `git://` (`git daemon`) | Only reading, in a trusted network | No encryption, no login. Rather not |
+| `https://` | Many people, company networks with a proxy | Needs a web server with `git http-backend`, or a platform. The login is the job of the web server: without a user that it has checked, `http-backend` refuses each push. Never "repair" this with `http.receivepack true`, because then everybody may write |
+| `git://` (`git daemon`) | Only reading, in a trusted network | No encryption, no login. Rather not. It only offers repositories that contain an empty file `git-daemon-export-ok` |
 | A folder in the network (NFS, SMB) | Nothing | Several computers write into the same files: slow and dangerous |
 
 ### Backups that can be restored
@@ -232,7 +252,7 @@ Checking objects: 100% (11/11), done.
 restored and good
 ```
 
-The second tool is a **mirror**: `git clone --mirror`, and then regularly `git remote update`. Compare:
+The second tool is a **mirror**: `git clone --mirror`, and then regularly `git remote update`. (Not `git clone --bare`: this copies once, and a later fetch does not move its branches. `--mirror` writes the rule `+refs/*:refs/*` into the settings, so everything follows.) Compare:
 
 | | Bundle | Mirror |
 | --- | --- | --- |
@@ -248,6 +268,7 @@ What a Git backup does **not** contain:
 - hooks, `config`, and descriptions of the repository (only a copy of the folder has them)
 - LFS files, wikis (these are own repositories), releases with their files
 - pull requests, issues, comments, rights: only over the interface of the platform, or with special tools
+- with an own GitLab: the file `gitlab-secrets.json` and the settings. Its backup command leaves them out on purpose. Without them, stored variables of the pipelines cannot be read any more. Keep them separately
 
 The rule for the storage place is **3-2-1**: three copies, on two kinds of storage, one of them in another building. The USB stick in the same box is none of these.
 
@@ -316,14 +337,30 @@ the same
 
 `push --mirror` makes the target exactly like the source, also by deleting. So use it only with an **empty** target. (From GitHub, a mirror brings `refs/pull/...` along. The new server may refuse them. Then push only `refs/heads/*` and `refs/tags/*`.)
 
+:::danger[With LFS, this is only half of it]
+A mirror contains only the pointers. The films stay behind, and are lost when the old server is switched off. Nobody notices it on the day of the move. For each repository with LFS:
+
+```bash norun
+git clone --mirror OLD tmp.git
+cd tmp.git
+git lfs fetch --all
+git lfs push --all NEW
+git push --mirror NEW
+```
+
+Then test it with a **fresh** clone from the new server, on another computer: the old one still has the films in its own store.
+:::
+
 The technical part takes minutes. A good move has a plan around it:
 
-1. **Before:** list of the repositories, of all people, and of all **machines**: builds, deploy keys, webhooks, submodules, LFS.
+1. **Before:** list of the repositories, of all people, and of all **machines**: builds, deploy keys, webhooks, submodules, LFS. And think of the **SSH host key**: if the new server has another one, every computer reports `REMOTE HOST IDENTIFICATION HAS CHANGED`. Take the old host keys along, or announce the new fingerprint before. Then each person removes only this one line, `ssh-keygen -R HOST`, and never the whole `known_hosts`.
 2. **Rehearse** with one repository.
 3. **On the day:** lock the old one for writing. Otherwise, somebody will push there, and this commit is lost.
 4. **Copy and compare:** the same signs with the same hashes. More proof is not needed, because the hash vouches for the content.
 5. **Change the addresses.** The old one stays readable for some weeks.
 6. **The way back** is known, until the first person has pushed to the new one.
+
+For the time in between, one push can go to both: `git remote set-url --add --push origin OLD`, and the same with `NEW`. Name both, because the first line replaces the normal address. But these are two pushes, one after the other. If the second one fails, the servers are different. So this is a help for a few days, not a backup.
 
 Locking an own server takes one hook:
 

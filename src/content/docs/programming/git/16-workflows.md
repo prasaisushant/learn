@@ -50,6 +50,8 @@ gear | Gitflow | Two permanent branches and three kinds of temporary ones. Branc
 4. After the merge, it is delivered.
 5. If something is wrong, you go back or repair it in the same way.
 
+What if `main` turns red? Agree on it **before** it happens. Repairing `main` comes before all other work. Nobody merges anything else in the meantime. The one who has merged takes the change back first (`git revert`), and looks for the reason afterwards. This keeps the red time short, and sentence 1 stays true.
+
 You know every step already. If you deliver a web page or a service and there is only **one** version of it in the world, stop here. You need no more.
 
 :::tip[First visit?]
@@ -103,6 +105,7 @@ What you need for it:
 - Tests that run in minutes and that people trust.
 - Unfinished work can be in `main` without being seen: feature flags.
 - Reviews on the same day, or programming in pairs.
+- Automatic delivery, a quick way back, and somebody or something that watches whether all is well afterwards.
 
 The advantage: nobody has a surprise after six weeks. What makes it hard is not Git. You must learn to cut work into pieces that do no harm.
 
@@ -132,11 +135,13 @@ Total: 7.40
 Loyalty points: 7
 ```
 
-`${LOYALTY:-off}` means: the value of `LOYALTY`, and if there is none, `off`. The unfinished part is delivered, but it sleeps. When it is ready, you turn it on, first for the station only, then for all. If there is trouble, you turn it off, **without a new delivery**.
+`${LOYALTY:-off}` means: the value of `LOYALTY`, and if there is none, `off`. The unfinished part is delivered, but it sleeps. There are two words for this. **Deployed**: the code is on the servers. **Released**: the guests can use it. The switch separates the two. When it is ready, you turn it on, first for the station only, then for all. If there is trouble, you turn it off, **without a new delivery**.
 
 :::caution[Switches go bad like milk]
 Each switch doubles the number of possible combinations. Write down when it will be removed. A switch that has been on for a year is a line that nobody dares to delete.
 :::
+
+A switch hides, but it does not protect. The code behind it has been delivered. In a web page or an app, everybody can read it. So put no passwords and nothing confidential behind a switch.
 
 ### Branch by abstraction: rebuild without a long branch
 
@@ -191,6 +196,8 @@ Three times 100 should be 300, and `TODO` must not be delivered. You will solve 
 
 **Why main first?** If you repair only the old version, the mistake comes back with the next one. Guests forgive a mistake. They do not forgive the same one twice. The rule is called *upstream first*. There is one exception: if the old code no longer exists in `main`, you repair only the old version, and write that into the message.
 
+A second exception is a **hole in the security** of a public project. A normal pull request would show the hole to the whole world before anybody can update. So the repair is made in private: GitHub offers a *security advisory* for this, with a private copy of the repository. Then everything is published at the same moment: the repair, the new versions for all supported series, and the warning.
+
 | Question | Usual answer |
 | --- | --- |
 | When do I make the branch? | As late as possible, when the version is nearly finished |
@@ -232,7 +239,7 @@ In 2020, the author himself put a note above his article: whoever delivers a web
 
 An **environment** is a place where the program runs. Most teams have at least three: `dev` to try things out, `staging`, a copy of the real one for the last test, and `production`, where the guests are. (`staging` has nothing to do with the staging area of Git.)
 
-Some teams have a branch for each of them and deliver by merging from one to the next. It looks logical, but it has a catch: each environment gets its **own build** of its own commit. So what you have tested is not exactly what you deliver.
+Some teams have a branch for each of them and deliver by merging from one to the next. (If it only goes in one direction, from `main` to `staging` to `production`, and repairs also begin in `main`, this is called *GitLab flow*.) It looks logical, but it has a catch: each environment gets its **own build** of its own commit. So what you have tested is not exactly what you deliver.
 
 Better: build **once**, and carry the same package from environment to environment. Which version runs where stands in a configuration, not in a branch:
 

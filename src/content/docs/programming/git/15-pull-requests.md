@@ -117,7 +117,7 @@ ok  menu.txt
 All checks have passed.
 ```
 
-On GitHub, you would now see a yellow bar, "Compare & pull request". You click on it and write what it is about. Our script shows the most important parts: the commits, the files, and the result of the check. (An alias is a short name for a long command. `web` stands for "website".)
+On GitHub, you would now see a yellow bar, "Compare & pull request". You click on it and write what it is about. Above it stand two names: **base** is the branch that receives the change, here `main`, and only this one moves at the end. **compare** is the branch with your work. Our script shows the most important parts: the commits, the files, and the result of the check. (An alias is a short name for a long command. `web` stands for "website".)
 
 Press the button, and update your side:
 
@@ -197,7 +197,7 @@ Risk
 Only the display. To go back: revert this pull request.
 ```
 
-- A `Closes #42` in the text closes issue 42 when the pull request is merged.
+- A `Closes #42` in the text (also `Fixes` or `Resolves`) closes issue 42 when the pull request is merged into the **default branch**, usually `main`. If it goes into another branch, the issue stays open. `Refs #42` only makes a link.
 - For things that one can see: a picture before and after.
 - With a file `.github/pull_request_template.md`, every new pull request begins with your headings.
 - Look through your **own** diff on the website first. You will find a forgotten test line in half of all cases.
@@ -217,7 +217,7 @@ How do you make a big change small?
 1. **Prepare first.** Moving and renaming files in one pull request, new behaviour in the next one. A move of 900 lines is checked in one minute, if nothing else is in it.
 2. **Along the layers:** first the table, then the interface, then the page.
 3. **Hidden:** the unfinished function is already in `main`, but switched off. This is a *feature flag*, see [Team workflows](/programming/git/16-workflows/).
-4. **Stacked:** the second branch starts at the first. This is fast, but it has a trap that you will solve in the break-fix scenario.
+4. **Stacked:** the second branch starts at the first. In its pull request, choose the first branch as the **base**, not `main`. So the page shows only the new part. When the first one is merged, the base becomes `main`. This is fast, but it has a trap that you will solve in the break-fix scenario.
 
 ### Give a review
 
@@ -309,7 +309,7 @@ Read it from the bottom:
 | **Squash and merge** | **One** new commit with everything | One line for each pull request. Easy to take back. Untidy commits do no harm | Your single steps are gone. A large pull request becomes a large lump |
 | **Rebase and merge** | **Copies** of your commits, without a merge commit | A straight line with the single steps | You do not see any more what belonged together. New hashes |
 
-There is no "right" one. A good rule: if your team tidies up its commits, take merge or rebase. If not, take squash. The important thing is that everybody takes the same, and GitHub lets you switch off the others.
+There is no "right" one. (GitLab also has a mixture, *semi-linear history*: the branch must be up to date first, and still gets a merge commit. So exactly the tested state arrives, and you see what belonged together.) A good rule: if your team tidies up its commits, take merge or rebase. If not, take squash. The important thing is that everybody takes the same, and GitHub lets you switch off the others.
 
 ### Why does Git not want to delete my branch?
 
@@ -352,7 +352,7 @@ After the squash, the branch is finished. If you make new commits on it and open
 
 - `git fetch`, then `git rebase origin/main` (if only you work on the branch) or `git merge origin/main`.
 - The rule *Require branches to be up to date* forces this. But then, in a busy team, everybody waits for everybody.
-- A **merge queue** solves it: the button puts you into a queue, and the server tests each one together with all those in front of it. On GitHub, it exists for repositories of organisations: the public ones, and with Enterprise Cloud also the private ones. In GitHub Actions, the workflow then also needs the event `merge_group`, otherwise the check never comes.
+- A **merge queue** solves it: the button puts you into a queue, and the server tests each one together with all those in front of it. On GitHub, it exists for repositories of organisations: the public ones, and with Enterprise Cloud also the private ones. In GitHub Actions, the workflow then also needs the event `merge_group`, otherwise the check never comes. If one is red, it leaves the queue and goes back to its author. Those in front of it are merged, those behind it are tested again without it. Several can be tested as a group. This is faster, but if the group is red, nobody knows yet whose fault it is.
 
 If the page says "Expected, waiting for status to be reported" and nothing happens, the rule waits for a check that nobody has started. In GitHub Actions, a *workflow* is a file in `.github/workflows/` with one or more *jobs*. Its part `on:` lists the *events* that start it, such as a push or a pull request. Three usual reasons:
 
@@ -382,6 +382,63 @@ git push -u origin fix-typo
 
 The names `origin` (yours) and `upstream` (the original) are only a custom, but everybody keeps to it. Always start from `upstream/main`: the `main` of your fork gets older from day to day.
 
+Because `fix-typo` follows `upstream/main`, a plain `git push` might want to go there. `git config remote.pushDefault origin` says once: whatever I push goes to my fork. And if you are afraid of a slip, take the push address of the original away: `git remote set-url --push upstream no-push`. `fetch` still works.
+
+If the switch *Allow edits by maintainers* is on in your pull request, the people of the project may push small corrections to your branch. So look for new commits before you go on working.
+
+### Without any website: patches
+
+The Linux kernel, PostgreSQL and Git itself do not use pull requests. There, changes travel as **e-mails**, and this works because Git can turn each commit into a file and back again. You will also need it if somebody sends you a file `fix.patch`.
+
+You are on a branch with two commits. One file for each of them:
+
+```bash norun
+git format-patch main
+```
+
+```text
+0001-Write-the-coffee-price-with-two-decimals.patch
+0002-Write-the-tea-price-with-two-decimals.patch
+```
+
+Each one is a complete e-mail, with sender, date, subject and the diff:
+
+```text title="0001-Write-the-coffee-price-with-two-decimals.patch"
+From: Lena <lena@example.com>
+Date: Mon, 2 Mar 2026 09:11:00 +0000
+Subject: [PATCH 1/2] Write the coffee price with two decimals
+
+---
+ menu.txt | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/menu.txt b/menu.txt
+```
+
+On the other side, there are two commands, and people mix them up:
+
+| | `git apply FILE` | `git am FILE` |
+| --- | --- | --- |
+| Reads | Any diff, also from `git diff > fix.diff` | Only mails from `format-patch` ("**a**pply **m**ail") |
+| Does | Changes the files. No commit | Makes one commit for each mail |
+| Author, date, message | Are not in a plain diff | Are taken over: Lena stays the author, you are the committer |
+
+```bash norun
+git am 000*.patch
+```
+
+```text
+Applying: Write the coffee price with two decimals
+Applying: Write the tea price with two decimals
+```
+
+- **Test first:** `git apply --check fix.diff` only says whether it fits. `git apply --stat fix.diff` shows which files it touches.
+- **Take it back:** `git apply -R fix.diff` does the opposite, and leaves your other changes in the same files alone.
+- **Into the index:** `--index` changes files and index together, `--cached` only the index.
+- `Patch format detection failed`: you gave a plain diff to `git am`. Use `git apply` and make the commit yourself.
+- **It does not fit?** `git am` stops, as a rebase does, with `--continue`, `--skip` and `--abort`. `git am -3` tries a real merge and gives you the usual conflict markers.
+- Merge commits are left out by `format-patch`. To carry over an exact history, take a [bundle](/programming/git/13-remotes/#no-network-at-all-a-bundle).
+
 :::caution[If you run the project]
 A pull request from a fork contains **foreign code**. If your pipeline runs it with your secrets, you have given them away. GitHub therefore gives no secrets to such runs of `pull_request`. Never get around it with `pull_request_target` plus a checkout of the foreign branch.
 :::
@@ -395,12 +452,15 @@ On GitHub, you find them under **Settings**, **Rules**, **Rulesets** (the older 
 | Require a pull request before merging | Nobody pushes directly |
 | Required approvals: 1 | A second pair of eyes. Two only for dangerous parts |
 | Dismiss stale approvals | New commits after the approval must be looked at again |
+| Require approval of the most recent reviewable push | The last push needs the yes of **another** person. Otherwise, a reviewer could push something and then approve it alone |
 | Require status checks to pass | Red tests cannot go in |
 | Require conversation resolution | No question gets lost |
 | Block force pushes, restrict deletions | The history of `main` is safe |
 | Require linear history | Only if you use squash or rebase |
 
-A rule that administrators may skip is only a request. Look at the list "Bypass". For real emergencies, one exception that is written down is better than a key that everybody has.
+A rule that administrators may skip is only a request. Look at the list "Bypass". For real emergencies, one exception that is written down is better than a key that everybody has. Each use of it should be visible: who, when, why, and somebody looks at it the next day.
+
+Rulesets can do more than the older form: several apply at once, and the strictest wins. They also work for tags and for a whole organisation, and everybody with read access can see them. One trap is in the name patterns: the star does not go over a `/`. `release/*` protects `release/1.4`, but not `release/eu/1.4`. This needs `release/**/*`.
 
 The file `CODEOWNERS` says who has to look at what. The **last** line that fits counts:
 
@@ -409,6 +469,8 @@ The file `CODEOWNERS` says who has to look at what. The **last** line that fits 
 /payment/       @bluecup/payment
 *.tf            @bluecup/platform
 ```
+
+GitHub reads this file from the branch **into** which you merge. So nobody can weaken it in the same pull request. But give the file itself an owner, too. And a name in it only counts if the person or team has **write access** to the repository. Otherwise GitHub skips the line, and nobody is asked. If you open the file on the website, it shows such mistakes.
 
 Our practice server does the same with a small program that Git runs before it accepts something. It is a *hook*, and you will write your own ones in [Hooks](/programming/git/27-hooks/):
 
@@ -755,6 +817,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | After the merge | `git switch main`, `git pull --prune`, `git branch -D TOPIC` |
 | Stack after a squash | `git rebase --onto origin/main LAST-OLD-COMMIT TOPIC` |
 | Contribute to a foreign project | Fork, `git remote add upstream ADDRESS` |
+| Commits as files, and back | `git format-patch main`, `git am 000*.patch` |
+| Try a plain diff | `git apply --check FILE`, then `git apply FILE` |
 
 ## Primary sources
 

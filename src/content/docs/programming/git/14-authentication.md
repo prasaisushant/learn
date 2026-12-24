@@ -280,6 +280,10 @@ EOT
 | `IdentityFile` | Which private key to use |
 | `IdentitiesOnly yes` | **Only** this key. Otherwise, SSH may offer all others that it finds first |
 
+In this file, the **first** value that SSH finds counts. This is the opposite of Git's settings, where the last one wins. So put special blocks at the top, and `Host *`, for everybody else, at the bottom.
+
+(Lost the `.pub` file? It can be calculated from the private key: `ssh-keygen -y -f ~/.ssh/lab_you`. The other way round is impossible.)
+
 ```bash
 ssh -T lab-git
 cd ~/ssh-lab
@@ -337,6 +341,8 @@ echo Agent pid 30276 killed;
 ```
 
 `ssh-agent -s` prints a few settings, and `eval` runs them in your shell, so that SSH finds the agent. `ssh-add` gives it a key, `ssh-add -l` lists them, `ssh-agent -k` ends it. On a desktop, an agent usually runs already, and `ssh-add` is enough. `ssh-add -t 8h` forgets the key after eight hours.
+
+Many keys in the agent can lock you out: SSH offers one after the other, each one counts as an attempt, and after a few the server says `Too many authentication failures`. The right key was perhaps number seven. `IdentityFile` together with `IdentitiesOnly yes` for this server solves it.
 
 :::caution
 `ForwardAgent yes` lends your agent to the server on which you log in. Whoever is the administrator there can use your key while you are connected. Never put it under `Host *`.
@@ -409,15 +415,31 @@ Which one do you take?
 - **On a server without a desktop:** `git config --global credential.helper 'cache --timeout=3600'`. After one hour, it has forgotten everything.
 - **On Windows and macOS**, the usual installations of Git bring the right helper along.
 
+Five details that save an afternoon:
+
+- **401 or 403?** With 401, the server does not know you. Git then makes the helper forget the token and asks again next time. With 403, it knows you, but you may not do this. The token stays stored.
+- **403, although the browser works?** Some companies on GitHub demand their own login (*single sign-on*). A classic token or an SSH key must then be released once for this company, in your settings, beside the key or token: **Configure SSO**.
+- **Two tokens for the same server?** Git remembers them only by the name of the server. `git config --global credential.useHttpPath true` keeps them apart by the path, too.
+- **Several helpers** are asked one after the other. An empty line `helper =` forgets all that were named before it. This is what `-c credential.helper=` did above.
+- **In a script, nobody can type.** With `GIT_TERMINAL_PROMPT=0`, Git does not wait for a password until the end of time, but stops at once with an error.
+
+A helper can also be a line of your own, with `!` in front. This is a clean way for machines, because the settings contain only the **name** of the variable, and never the token:
+
+```bash norun
+git config credential.helper '!f() { echo username=ci; echo "password=$TOKEN"; }; f'
+```
+
+`f` is a small function that prints two lines, and Git reads them. Do not write the token into the command itself, as in `git -c http.extraHeader="..."`: other users of the machine can see it in the list of processes.
+
 ### SSH or HTTPS?
 
 | Situation | Choice |
 | --- | --- |
 | Your own computer | SSH key with a passphrase, or `gh auth login` |
 | The network lets only web traffic through | HTTPS. Or SSH through port 443: GitHub offers `ssh.github.com` for this |
-| A pipeline (a list of commands, such as test and build, that a machine runs after each push). At GitHub, this service is called GitHub Actions. *CI* is another word for it | The built-in `GITHUB_TOKEN`. It ends with the job |
+| A pipeline (a list of commands, such as test and build, that a machine runs after each push). At GitHub, this service is called GitHub Actions. *CI* is another word for it | The built-in `GITHUB_TOKEN`. It ends with the job. (At GitLab: `CI_JOB_TOKEN`. To read a second project with it, this project must allow it in its list) |
 | Another machine that needs one repository | A deploy key |
-| A machine or a bot that needs several | A GitHub App: rights for each repository, and tokens that live for one hour |
+| A machine or a bot that needs several | A GitHub App: rights for each repository, and tokens that live for one hour. The older way is a *machine user*, an account without a person. It also needs somebody who is responsible, few rights, and an end |
 
 ### Two accounts on one computer
 
@@ -775,16 +797,18 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Copying the private key to a second computer.** Make a new key there. If one computer is lost, you delete only its key.
 - **A token in the address.** `https://TOKEN@github.com/...` stands in `.git/config`, in the shell history and in logs.
-- **A deploy key with write access "just in case".**
+- **A deploy key with write access "just in case".** If one really must write: look whether it stands in the list of exceptions for `main`, and whether it can push a branch or a tag that starts a delivery. Then it can do much more than you think.
 - **Deleting the `known_hosts` file at every warning.** Ask first why the server has another key.
-- **`StrictHostKeyChecking no` in pipelines.** It switches off exactly the check that protects you. Put the known key of the server into the pipeline instead.
+- **`StrictHostKeyChecking no` in pipelines.** It switches off exactly the check that protects you. Put the known key of the server into the pipeline instead. `ssh-keyscan HOST >> known_hosts` in every run is no better: it asks whoever answers "who are you?", and believes it. Run it **once**, compare the fingerprint, and store this line.
 
 ## In production
 
 - **Two-factor login** protects your account in the browser, but not a stolen key or token. So look through your lists once a year, and delete what you do not know. GitHub shows for each key when it was last used.
 - **SSH certificates:** larger companies do not upload keys at all. An internal office signs each key for a few hours. OpenSSH can do this, and GitHub Enterprise Cloud supports it.
 - **Keys in hardware:** `ssh-keygen -t ed25519-sk` makes a key that only works together with a security key in the USB port.
-- **OIDC instead of stored secrets:** a pipeline can prove itself to a cloud with a signed statement, "I am the workflow X in the repository Y", and gets access for some minutes. Nothing is stored, so nothing can be stolen from the settings. More about it in the DevOps section.
+- **OIDC instead of stored secrets:** a pipeline can prove itself to a cloud with a signed statement, "I am the workflow X in the repository Y", and gets access for some minutes. Nothing is stored, so nothing can be stolen from the settings. But the cloud must check exactly **who** is speaking (which repository, which branch) and **for whom** the statement was made. If the rule there only says "somebody from GitHub", strangers get in. More about it in the DevOps section.
+- **Stars in the log are only a small protection.** The pipeline replaces a secret by `***` only where exactly the same text appears. In base64, cut into pieces, or in a file that is stored, it gets through.
+- **Your own build machines** (*self-hosted runners*) keep files, tokens and programs of the last job, if you do not make them new each time. Never share one between a public and a private project: otherwise, a pull request of a stranger runs on a machine where your secrets lie.
 - **If a secret has been published,** first make it invalid, then clean up. The order is important: [Secrets in the history](/programming/git/21-secrets/).
 
 ## Oral questions

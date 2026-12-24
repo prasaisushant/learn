@@ -184,7 +184,7 @@ Look at the changes since the last version and take the **highest** step that yo
 The numbers on the right begin at 0 again. Special cases:
 
 - `0.x` means: "we are still trying things out." Everything may change.
-- `2.0.0-rc.1` is a **pre-release**, a candidate. It comes **before** `2.0.0`.
+- `2.0.0-rc.1` is a **pre-release**, a candidate. It comes **before** `2.0.0`. Several of them are sorted like this: letters by the alphabet (`beta` before `rc`), numbers as numbers (`rc.2` before `rc.10`). On GitHub, mark such a release as *pre-release*. Then people can load it, but it is not shown as "Latest".
 - `1.4.3+build.77` is additional information. It does not count in the order.
 - The `v` in front is a custom of Git tags, the version itself is `1.4.3`. The Go tools insist on the `v`: see [Packages and modules](/programming/go/13-packages-and-modules/).
 
@@ -247,7 +247,7 @@ seg g | stands for Git | purple
 seg hash | exactly this commit | orange
 ```
 
-Exactly on a tag, only its name is shown. `git describe --dirty` adds `-dirty` if tracked files have changes that are not in any commit. (New, untracked files do not count.) Build it into every program, for `--version`:
+Exactly on a tag, only its name is shown. `git describe --dirty` adds `-dirty` if tracked files have changes that are not in any commit. (New, untracked files do not count.) `git describe --exact-match` gives the name only if there is a tag exactly here, and an error otherwise: a good question at the beginning of a release script. And if one repository holds several programs with their own numbers, such as `api/v1.2.0` and `till/v3.0.0`, `git describe --match 'api/v*'` looks only at the right ones. Build it into every program, for `--version`:
 
 ```bash
 cat > version.sh <<'EOT'
@@ -283,7 +283,7 @@ You (1):
       Sell tea
 ```
 
-`git shortlog` groups by author. But a list of commits is not a text for users. Mira does not want to read "refactor parser". Three headings are enough: **New**, **Repaired**, **You must do something**. The last one belongs at the top.
+`git shortlog` groups by author. (`--no-merges` leaves out the merge commits, in both commands.) But a list of commits is not a text for users. Mira does not want to read "refactor parser". Three headings are enough: **New**, **Repaired**, **You must do something**. The last one belongs at the top.
 
 If the commits follow a pattern such as `feat:` and `fix:` ([Good commits](/programming/git/06-good-commits/)), tools can choose the number and write a draft. GitHub can make the draft from the titles of the pull requests. Which label goes under which heading stands in a file:
 
@@ -318,7 +318,9 @@ menu-1.0.0/menu.txt
 
 `git archive` packs the files of a state **without** `.git`, and without anything that only lies around in your folder. `--prefix` is the folder in the package, `-o` the output file. In `tar -tzf`, `t` lists the content, `z` stands for gzip, and `f` names the file.
 
-If something should not come along, for example the tests, write the line `tests/ export-ignore` into the file `.gitattributes`. This file stands in the top folder, gives rules for paths, and is committed like `.gitignore`. `git archive` reads it from the state that it packs, so it must be in there **before** you make the tag. ([Configuration](/programming/git/26-configuration/) tells more about it.)
+If something should not come along, for example the tests, write the line `tests/ export-ignore` into the file `.gitattributes`. This file stands in the top folder, gives rules for paths, and is committed like `.gitignore`. `git archive` reads it from the state that it packs, so it must be in there **before** you make the tag. For a tag that exists already, there is `--worktree-attributes`: then it takes the file from your folder. ([Configuration](/programming/git/26-configuration/) tells more about it.)
+
+There is no Git in the package, so it does not know which commit it is. `git archive` can write it in. In `.gitattributes`: `VERSION export-subst`. And in the file `VERSION` stands only `$Format:%H$`. In the package, you will find the full hash there.
 
 ### Send, get and delete
 
@@ -328,12 +330,17 @@ If something should not come along, for example the tests, write the line `tests
 | Push the branch with all annotated tags that belong to it | `git push --follow-tags` |
 | Push all, also the private notes | `git push --tags`. Better not |
 | Get all | `git fetch --tags` |
+| List all, with the first line of the message | `git tag -n` |
 | Delete here | `git tag -d v1.1.0` |
 | Delete on the server | `git push origin --delete v1.1.0` |
 
 With `git config --global push.followTags true`, a normal `git push` takes the annotated tags along.
 
 `git fetch` brings tags that lie on the fetched commits by itself. But it **never** changes a tag that you already have. This is important in a moment.
+
+A deleted tag likes to come back. It is gone here and on the server, but Lena still has it, types `git push --tags`, and there it is again. So everybody deletes it at home first: `git tag -d v1.1.0`, or `git fetch --prune --prune-tags` (this deletes **all** tags that the server does not have, also private ones). Then once more on the server.
+
+Did you delete one by mistake? Git prints a hash: `Deleted tag 'v9' (was 4095fb0)`. For an annotated tag, this is the tag itself, not the commit. `git tag v9 4095fb0` brings it back, with its author and its message.
 
 ### Never move a published tag
 
@@ -351,7 +358,7 @@ Tools such as Dependabot and Renovate understand this comment, and propose new h
 
 On GitHub, you can enforce it, too:
 
-- A **ruleset** for tags such as `v*`: forbid updating and deleting.
+- A **ruleset** for tags such as `v*`: forbid updating and deleting. If a tag starts your delivery, also say **who may create** one. Otherwise, everybody who may push can deliver.
 - **Immutable releases:** if this is turned on, neither the tag nor the attached files can be changed after publishing. So first make a draft, attach everything, then publish. GitHub also makes a signed statement, with which others can check what they have downloaded.
 
 ### A repair for an old version
@@ -371,7 +378,7 @@ git tag -a v1.0.1 -m "Version 1.0.1"
 git push origin release/1.0 v1.0.1
 ```
 
-The branch can also be made years later. The tag has kept the place.
+The branch can also be made years later. The tag has kept the place. Which version has a certain commit in it? `git tag --contains HASH`. Which branches? `git branch -a --contains HASH`.
 
 ## Worked example
 
@@ -687,7 +694,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **The tag starts the release:** most pipelines run on `push` of a tag `v*`: test, build, sign, publish. More in the DevOps module.
+- **The tag starts the release:** most pipelines run on `push` of a tag `v*`: test, build, sign, publish. Keep to the order: first `main` is green, **then** the tag is put on exactly this commit. If you tag first and the tests fail, the number is used up, because you do not move a tag. More in the DevOps module.
 - **Container images:** the same story. `menu:latest` moves. `menu:1.4.1` could move. `menu@sha256:...` cannot. In production, deliver the last one.
 - **Support:** say how long an old version will get repairs, and write it down publicly.
 - **Reproducible builds:** the aim is that anybody who builds the tag gets exactly the same package, byte for byte. Then you no longer have to trust the builder. Dates in the package are the most common obstacle.
