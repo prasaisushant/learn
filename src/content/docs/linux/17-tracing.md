@@ -818,18 +818,24 @@ insmod: ERROR: could not insert module ...: Unknown symbol in module
 
 **In plain words:** the source of the kernel is a very large box of bricks. A file with the name `.config` says for each brick: build it in, make a module out of it, or leave it out. Then `make` builds.
 
+**Before you begin,** look at two things. The build needs about 30 GB of free space (`df -h . /boot`). And **with Secure Boot, your own kernel does not start**, because nobody has signed it (`bad shim signature`). `mokutil --sb-state` says whether it is on. The ways out are on the [boot page](/linux/10-boot/): sign the kernel with your own key, or switch Secure Boot off.
+
 ```bash
 sudo apt install build-essential flex bison bc libssl-dev libelf-dev libncurses-dev
 tar -xf linux-7.0.5.tar.xz                   # from kernel.org
 cd linux-7.0.5
 cp /boot/config-$(uname -r) .config          # begin with the settings of your present kernel
+scripts/config --set-str SYSTEM_TRUSTED_KEYS ""      # these two name files that only Ubuntu has
+scripts/config --set-str SYSTEM_REVOCATION_KEYS ""   # without this, make stops at canonical-certs.pem
 make olddefconfig                            # new questions get their default answer
 make menuconfig                              # change something in a menu
 make -j$(nproc)                              # build, with all CPUs
-sudo make modules_install                    # copy the modules to /lib/modules/VERSION
+sudo make INSTALL_MOD_STRIP=1 modules_install   # copy the modules to /lib/modules/VERSION
 sudo make install                            # copy the kernel to /boot, build the initramfs, write the GRUB menu
 sudo reboot
 ```
+
+`INSTALL_MOD_STRIP=1` leaves out the data for debugging. Without it, the modules take several GB, and the initramfs can fill `/boot`.
 
 In `make menuconfig`, there is a sign in front of each line. `[*]` or `<*>` (in the file: `=y`) means built in. `<M>` (`=m`) means a module. Empty means left out. Built in is needed for things without which the system cannot find its disk, if you use no initramfs.
 

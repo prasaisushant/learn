@@ -312,12 +312,14 @@ In nftables, this is `meta skuid "www-data" tcp dport { 25, 465, 587 } reject`.
 sudo ipset create bad hash:net
 sudo ipset add bad 203.0.113.0/24
 sudo iptables -I INPUT -m set --match-set bad src -j DROP
-sudo ipset save > bad.save             # for the next start
+sudo ipset save > bad.save             # a copy. Load it with: sudo ipset restore < bad.save
 ```
 
 `hash:net` is the kind of the list: networks. `src` compares the sender. `sudo ipset list bad` shows what is in it, with the number of entries. `nftables` has such lists built in, and there they are called *sets*.
 
-**`/etc/hosts.allow` and `/etc/hosts.deny`** are the older idea (TCP wrappers): lists in which some programs look before they accept a guest. Red Hat has removed them since version 8, and most programs no longer read them. Use the firewall.
+**Careful at the next start.** The list lives in memory, so it is gone after a restart. If you save the iptables rules, but not the list, something bad happens: a rule names a list that does not exist, `iptables-restore` refuses the **whole** file (`Set bad doesn't exist`), and the machine starts without a firewall. On Ubuntu, install the package `ipset-persistent` next to `iptables-persistent`. Then `sudo netfilter-persistent save` saves both, and at the start the lists come first. Restart once, and check with `sudo iptables -S`.
+
+**`/etc/hosts.allow` and `/etc/hosts.deny`** are the older idea (TCP wrappers): lists in which some programs look before they accept a guest. Red Hat has removed them since version 8, and most programs no longer read them. But on Ubuntu and Debian, **`sshd` still does**. A line `sshd: ALL` in `hosts.deny` locks you out. So if SSH closes the connection at once, look there, too. For new rules, use the firewall.
 
 ### Address translation (NAT)
 
@@ -376,7 +378,9 @@ Three traps:
 - Packets that a program on **this** machine sends do not pass `PREROUTING`. So `curl localhost:8000` on the firewall itself does not test your port forward. Test from another machine.
 - The answer must come back through the same firewall. If 10.0.0.5 uses another gateway, the client gets an answer from an address that it never asked, and throws it away.
 
-**A router for IPv6.** The setting has another name: `net.ipv6.conf.all.forwarding = 1`. IPv6 also needs its own rules, because `iptables` sees only IPv4:
+**A router for IPv6.** The setting has another name: `net.ipv6.conf.all.forwarding = 1`. Careful: with this setting, the kernel itself no longer listens to the announcements of other routers. If this machine gets its own IPv6 address and default route in that way, it loses them after a while, and you lose your connection. So set a fixed address and route first. Or write `net.ipv6.conf.ens3.accept_ra = 2` for the card to the outside: "listen, although I am a router".
+
+IPv6 also needs its own rules, because `iptables` sees only IPv4:
 
 ```bash
 sudo ip6tables -A FORWARD -m conntrack --ctstate ESTABLISHED,RELATED -j ACCEPT
@@ -384,7 +388,9 @@ sudo ip6tables -A FORWARD -p ipv6-icmp -j ACCEPT
 sudo ip6tables -A FORWARD -s 2001:db8:1::/64 -m conntrack --ctstate NEW -j ACCEPT
 ```
 
-The second line is important. IPv6 cannot work without its ICMP messages. In `nftables`, a table of the family `inet` counts for both, so you write each rule only once. NAT is normally not needed with IPv6, because there are enough addresses.
+The second line is important. IPv6 cannot work without its ICMP messages.
+
+These rules only **allow**. They protect nothing until everything else is forbidden: `sudo ip6tables -P FORWARD DROP`. This matters more than with IPv4. Without NAT, each machine inside has a public address, and strangers could reach it directly. In `nftables`, a table of the family `inet` counts for both, so you write each rule only once. NAT is normally not needed with IPv6, because there are enough addresses.
 
 ### nftables
 

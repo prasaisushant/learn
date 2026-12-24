@@ -363,7 +363,7 @@ docker image ls                                        # which images are here?
 | --- | --- |
 | `docker container prune` | All containers that have ended |
 | `docker image prune -a` | All images that no container uses |
-| `docker volume prune` | Volumes that nobody uses. **There may be data in them!** |
+| `docker volume prune` | Unused volumes **without a name**. With `-a`, also those with a name. **There may be data in them!** Podman takes all unused volumes, also without `-a` |
 | `docker system prune` | Ended containers, unused networks, and leftovers of builds |
 
 **The same with Podman.** Nearly every command is the same: write `podman` in place of `docker`. We tried this with a tiny image of our own, which contains only a small web server:
@@ -954,11 +954,11 @@ In Kubernetes, all containers of a **Pod** share one network namespace. That is 
 
 ```bash
 docker network create shop
-docker run -d --name db  --network shop postgres:18
+docker run -d --name db  --network shop -e POSTGRES_PASSWORD=CHANGE-ME postgres:18
 docker run -d --name web --network shop -p 8080:80 myapp:1.0     # reaches the database as "db"
 ```
 
-The database has no `-p`, and this is right: only `web` must reach it, not the whole world.
+Without `POSTGRES_PASSWORD`, this image ends at once. The database has no `-p`, and this is right: only `web` must reach it, not the whole world.
 
 | Command | What it does |
 | --- | --- |
@@ -979,8 +979,11 @@ The database has no `-p`, and this is right: only `web` must reach it, not the w
 | `ipvlan` | The same, but all share the MAC address of the card. Good if the switch allows only one |
 
 ```bash
-docker network create -d macvlan --subnet 10.0.5.0/24 --gateway 10.0.5.1 -o parent=ens3 lan
+docker network create -d macvlan --subnet 10.0.5.0/24 --gateway 10.0.5.1 \
+  --ip-range 10.0.5.192/27 -o parent=ens3 lan
 ```
+
+`--ip-range` is the part of the network that Docker may give out, here 32 addresses. `parent` is the card of the host. Docker does not ask your DHCP server. So choose addresses that nobody else uses, and take them out of the range of the DHCP server. Otherwise two machines may get the same address.
 
 *We did not run the commands with `docker` here, but we did the main part with Podman:* after `sudo podman network create shop`, and with two containers in this network, `sudo podman exec web wget -qO- http://db/` got the page of the other container by its name. `podman network inspect shop` showed the network `10.89.0.0/24` and `"dns_enabled": true`. This last value is the reason why the names work.
 
@@ -1206,15 +1209,16 @@ Never do this while the guest is running. Two systems that write to one disk des
 **More CPUs or memory for a guest:**
 
 ```bash
-virsh setvcpus web1 4 --config          # from the next start
+virsh setvcpus web1 4 --config --maximum  # first the maximum,
+virsh setvcpus web1 4 --config          # then the number. Both from the next start
 virsh setmem web1 4G --live             # now, up to the maximum
-virsh setmaxmem web1 8G --config        # the maximum itself. The guest must be off
+virsh setmaxmem web1 8G --config        # the maximum itself, from the next start
 virsh domstats web1                     # what does it use?
 ```
 
 `--live` counts now, `--config` for the next start. You can write both. The states in `virsh list --all` are `running`, `paused`, `shut off` and `crashed`.
 
-**A larger disk.** Switch the guest off, and remove its snapshots. Then `qemu-img resize disk.qcow2 +10G`. In the guest, make the partition and the filesystem larger ([growpart](/linux/09-storage/#partitions), then `resize2fs` or `xfs_growfs`). While the guest runs, use `virsh blockresize` instead. Never use `--shrink` without a backup: what is behind the new end is lost.
+**A larger disk.** Switch the guest off, and remove its snapshots. Then `qemu-img resize disk.qcow2 +10G`. In the guest, make the partition and the filesystem larger ([growpart](/linux/09-storage/#partitions), then `resize2fs` or `xfs_growfs`). While the guest runs, use `virsh blockresize web1 vda 50G` instead. Here you write the **new whole size**, not the extra, and always with the unit. **A smaller number than now cuts the disk and destroys data.** So look first with `virsh domblkinfo web1 vda`. (New versions of libvirt have the option `--extend`, which refuses to make a disk smaller.) Never use `--shrink` without a backup: what is behind the new end is lost.
 
 **With windows.** `virt-manager` is the graphical program for all this. It can also manage a server far away: `virt-manager -c qemu+ssh://mia@host/system`. `virt-viewer web1` shows only the screen of one guest.
 

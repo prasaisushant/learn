@@ -189,7 +189,7 @@ The first command reads as "`.tmp`, or (`.bak` and print)", so it prints one fil
 
 **The fast brother: `locate`.** `locate nginx.conf` answers at once, because it does not search the disk. It looks into a list that is rebuilt only from time to time. So it does not know new files, and it still shows deleted ones. `sudo updatedb` refreshes the list. The package is `plocate`. `find` is slower, but it looks at the real tree, now.
 
-**Two old names.** `egrep` is `grep -E`, and `fgrep` is `grep -F` (search for exactly this text, without patterns). Use the forms with the option. New versions of GNU grep print a warning for the old names.
+**Two old names.** `egrep` is `grep -E`, and `fgrep` is `grep -F` (search for exactly this text, without patterns). Use the forms with the option. The original GNU grep prints a warning for the old names since version 3.8. Ubuntu and Debian have switched this warning off.
 
 #### A trap with `-size`
 

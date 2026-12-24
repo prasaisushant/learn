@@ -334,10 +334,11 @@ Number of days of warning before password expires       : 7
 2. Ask the directory by hand first. `ldapsearch` is to LDAP what `dig` is to DNS:
 
    ```bash
-   ldapsearch -x -H ldaps://ldap.example.com -b dc=example,dc=com '(uid=lena)'
+   LDAPTLS_CACERT=/etc/ssl/certs/company-ca.pem \
+     ldapsearch -x -H ldaps://ldap.example.com -b dc=example,dc=com '(uid=lena)'
    ```
 
-   `-x` is a simple login, here without a name. `-H` is the server, `-b` the place in the tree where the search begins, and the last word is the question. With `-D NAME -W`, you log in and are asked for the password.
+   `LDAPTLS_CACERT` names the certificate of your company. Without it, you see `Can't contact LDAP server`, although the server is well. `-x` is a simple login, here without a name. `-H` is the server, `-b` the place in the tree where the search begins, and the last word is the question. With `-D NAME -W`, you log in and are asked for the password.
 3. Write `/etc/sssd/sssd.conf`:
 
    ```ini
@@ -354,13 +355,13 @@ Number of days of warning before password expires       : 7
    cache_credentials = true
    ```
 
-4. `sudo chown root:root /etc/sssd/sssd.conf` and `sudo chmod 600` on it. With another mode, SSSD does not start.
-5. Red Hat: `sudo authselect select sssd with-mkhomedir`. Ubuntu: `sudo pam-auth-update --enable mkhomedir`.
-6. `sudo systemctl enable --now sssd`, and then test: `getent passwd lena` and `id lena`.
+4. `sudo chown root:root /etc/sssd/sssd.conf` and `sudo chmod 600` on it. Others must never be able to read or write it. (From SSSD 2.10 on, for example on Red Hat 10, the service itself changes this to `root:sssd` and mode 640. That is right, so leave it.)
+5. Keep a root shell open now, because this step changes PAM. Red Hat: `sudo dnf install oddjob-mkhomedir`, then `sudo authselect select sssd with-mkhomedir`, then `sudo systemctl enable --now oddjobd`. Ubuntu: `sudo pam-auth-update --enable mkhomedir`.
+6. `sudo systemctl enable sssd` and `sudo systemctl restart sssd` (it may already run with the old settings). Then test: `getent passwd lena` and `id lena`.
 
 `id_provider` answers "who is this?", and `auth_provider` checks the password.
 
-**Active Directory** is easier, because `realm` writes everything for you:
+**Active Directory** is easier, because `realm` writes everything for you. Install it with `sudo apt install realmd` (Red Hat: `sudo dnf install realmd`). `realm discover` then lists the other packages that are missing:
 
 ```bash
 realm discover example.com              # is it there? What is missing here?
@@ -615,7 +616,15 @@ session  optional  pam_exec.so  /usr/local/sbin/notify-login
 
 The script finds the user in `PAM_USER`, the other machine in `PAM_RHOST`, and in `PAM_TYPE` whether a session begins (`open_session`) or ends (`close_session`). `optional` is important: then an error of the script does not refuse the login. **But PAM waits until the script has ended.** If it hangs, for example because a mail server does not answer, nobody can log in by SSH any more. So give each command that uses the network a limit, such as `timeout 5 curl ...`, and keep a root shell open while you test.
 
-**More small things about PAM.** `pam_listfile` lets in only the names in a file: `auth required pam_listfile.so item=user sense=allow file=/etc/allowed onerr=fail`. The single file `/etc/pam.conf` is from old days, and it is ignored when the directory `/etc/pam.d` exists. Two modules have new names: `pam_cracklib` is now `pam_pwquality`, and `pam_tally2` is now `pam_faillock`.
+**More small things about PAM.** `pam_listfile` lets in only the names in a file. For SSH, this line goes into `/etc/pam.d/sshd`:
+
+```text
+account required pam_listfile.so item=user sense=allow file=/etc/allowed onerr=fail
+```
+
+Take `account` and not `auth`, because a login with an SSH key skips the `auth` lines. **Everybody who is not in the file is locked out, also root and you. If the file is missing, everybody is.** So write the file first, with your own name in it, and keep a root shell open while you test.
+
+The single file `/etc/pam.conf` is from old days, and it is ignored when the directory `/etc/pam.d` exists. Two modules have new names: `pam_cracklib` is now `pam_pwquality`, and `pam_tally2` is now `pam_faillock`.
 
 **Passwords that are already known.** Attackers try lists of passwords that were stolen elsewhere. `pwquality` compares a new password with a dictionary, and you can put your own words into it, for example the name of the company. The service *Have I Been Pwned* knows many stolen ones. A program sends it only the first five signs of a checksum, never the password.
 
@@ -1142,7 +1151,7 @@ The first one: check everything that begins with `/etc`, with the set of tests n
 
 **Two more searchers.** `rkhunter` and `chkrootkit` look for traces of known root kits. `sudo rkhunter --propupd` remembers the present state (do it only on a clean machine, and after each planned update), and `sudo rkhunter --check --sk` looks (`--sk` does not wait for a key). Expect many false alarms. And they run on the machine that may be lying to them.
 
-**A virus scanner for Linux?** `clamav` finds mainly viruses for **Windows**. This is useful on mail servers and file servers. `sudo freshclam` loads the newest list, and `clamscan -r -i /srv/upload` searches. `-r` is for all directories, and `-i` prints only infected files.
+**A virus scanner for Linux?** `clamav` finds mainly viruses for **Windows**. This is useful on mail servers and file servers. On Ubuntu, the service `clamav-freshclam` loads the newest list by itself (`systemctl status clamav-freshclam`). If you call `sudo freshclam` by hand at the same time, it complains that its log is locked. `clamscan -r -i /srv/upload` searches. `-r` is for all directories, and `-i` prints only infected files.
 
 **Who watches what?**
 
@@ -1241,11 +1250,11 @@ There is one exception: if data is leaving **right now**, isolate first.
 **Signs of a known attack (IOC).** After a big attack, experts publish its traces: checksums of files, addresses, file names. Each is an *indicator of compromise*. Search for them:
 
 ```bash
-sudo find / -xdev -type f -size -1024k -exec sha256sum {} + | grep -f bad-hashes.txt
+sudo find / -xdev -type f -exec sha256sum {} + | grep -i -F -f bad-hashes.txt
 sudo journalctl --since "30 days ago" | grep -F -f bad-addresses.txt
 ```
 
-`grep -f FILE` takes all lines of the file as patterns. If you find nothing, this does not prove that you are clean.
+`grep -f FILE` takes all lines of the file as patterns, `-F` takes them as plain text, and `-i` ignores large and small letters. The file must have no empty line, because this fits everything. `-xdev` stays on one filesystem, so repeat the command for `/home` or `/var` if they are separate. The search reads every file completely, and this takes a long time. If you find nothing, this does not prove that you are clean.
 
 ## Worked example
 

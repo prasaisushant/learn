@@ -348,15 +348,17 @@ sudo fwupdmgr update       # install. Updates of the UEFI are written at the nex
 | **SYSLINUX** and its family | `isolinux` on CDs and DVDs, `extlinux` on ext4 or Btrfs, `pxelinux` for the network |
 | **U-Boot** | Small boards with ARM or RISC-V. Its settings are variables: `printenv` shows them, `setenv` changes one, `saveenv` saves. It loads the kernel, the initramfs, and a **device tree** (`.dtb`), a description of the board |
 
-**PXE, one step deeper.** The DHCP server sends two more values: the address of the server with the files (`next-server`) and the name of the file. An old BIOS loads `pxelinux.0`. This looks for its menu in `pxelinux.cfg/`, first in a file named after the MAC address, and at the end in the file `default`:
+**PXE, one step deeper.** The DHCP server sends two more values: the address of the server with the files (`next-server`) and the name of the file. An old BIOS loads `pxelinux.0`. This looks for its menu in `pxelinux.cfg/`, from special to general: first a file for the UUID of the machine, then one for the MAC address (`01-52-54-00-12-34-56`, with `01-` in front, small letters and hyphens), then for the IP address, and at the end the file `default`:
 
 ```text
 DEFAULT install
 LABEL install
   KERNEL vmlinuz
   INITRD initrd.img
-  APPEND ip=dhcp inst.ks=http://10.0.5.10/web.ks
+  APPEND ip=dhcp inst.repo=http://10.0.5.10/rhel10/ inst.ks=http://10.0.5.10/web.ks
 ```
+
+Over PXE come only the kernel and the initramfs. All the rest must come from somewhere, too: `inst.repo` is the address of the unpacked installation DVD, and `inst.ks` that of the file with the answers (see below).
 
 A machine with UEFI loads `shimx64.efi`, then `grubx64.efi`, and this reads a `grub.cfg`.
 
@@ -373,6 +375,7 @@ After each installation, Red Hat writes the answers into `/root/anaconda-ks.cfg`
 ```text
 lang en_US.UTF-8
 rootpw --lock
+user --name=mia --groups=wheel --iscrypted --password=$6$...
 autopart --type=lvm
 %packages
 @^minimal-environment
@@ -383,7 +386,9 @@ echo "installed by kickstart" > /etc/motd
 %end
 ```
 
-`autopart` divides the disk, `%packages` lists the packages (a name with `@` is a whole group), and `%post` is a script that runs at the end. `ksvalidator FILE` checks the file.
+`rootpw --lock` closes the account of root. So you **need** the line `user`, or nobody can log in after the installation. `openssl passwd -6` makes the hash of the password, which begins with `$6$`. The group `wheel` may use sudo.
+
+`autopart` divides the disk, but it uses only free space. (`clearpart --all` makes space first: it deletes **all disks** of the machine without asking.) `%packages` lists the packages: `@^` is the basic environment, and `@` alone a group. `%post` is a script that runs at the end. `ksvalidator FILE` (package `pykickstart`) checks the file.
 
 **When even the entry is lost: the UEFI shell.** Some firmware offers a small prompt, `Shell>`. `map -r` lists the filesystems, `FS0:` goes to the first one, and `\EFI\ubuntu\shimx64.efi` starts the loader by its name. After that, repair the entry with `efibootmgr` or `grub-install`.
 
@@ -595,7 +600,7 @@ These commands are gone in new versions: since systemd 258, so also on Ubuntu 26
 
 **`shutdown` with a time tells the others by itself.** `sudo shutdown -r 22:00 'New kernel'` writes to all terminals, and it repeats the message when the time comes near. `sudo shutdown -c` cancels it. `wall -g ops 'text'` writes only to the members of the group `ops`.
 
-**Who listens to the power button?** `systemd-logind` does. In `/etc/systemd/logind.conf`, `HandlePowerKey=ignore` switches the button off, and `HandleLidSwitch=ignore` lets a laptop run with a closed lid. An old program for the same job was `acpid`.
+**Who listens to the power button?** `systemd-logind` does. In `/etc/systemd/logind.conf`, `HandlePowerKey=ignore` switches the button off, and `HandleLidSwitch=ignore` lets a laptop run with a closed lid. Then run `sudo systemctl reload systemd-logind`, or the change counts only after a restart. An old program for the same job was `acpid`.
 
 ### Measuring: why does the boot take so long?
 

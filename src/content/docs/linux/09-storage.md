@@ -459,6 +459,8 @@ The partition table has been altered.
 | `ef00` | The EFI partition |
 | `fd00` | Linux RAID |
 
+**Careful with an old MBR disk:** `gdisk` turns the table into GPT in memory, and `w` writes that to the disk. A machine with BIOS may then no longer boot from it. If `gdisk` says `MBR: MBR only` at the start, leave with `q` and use `fdisk`.
+
 `sudo sgdisk -p /dev/sdb` prints the table in one command, good for scripts. (On old MBR disks, the type `fd` meant "Linux raid autodetect". Today, `mdadm` finds its members without it.)
 
 ### Filesystems: ext4 and XFS
@@ -564,8 +566,10 @@ $ sudo blkid /dev/loop0p2
 `-F 32` is the kind (FAT32), and `-n` the name. The UUID is short, with only eight signs. The line in `/etc/fstab`:
 
 ```text
-UUID=AF4E-03B3  /mnt/usb  vfat  defaults,uid=1000,umask=022  0  0
+UUID=AF4E-03B3  /mnt/usb  vfat  defaults,nofail,uid=1000,umask=022  0  0
 ```
+
+**`nofail` is important for a stick.** Without it, the machine waits for the stick at the next start, does not find it, and stops in emergency mode, without SSH.
 
 After `sudo systemctl daemon-reload` and `sudo mount /mnt/usb`, everything belongs to the user 1000:
 

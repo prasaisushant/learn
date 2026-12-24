@@ -841,18 +841,28 @@ Failed to restart cron.service: Access denied as the requested operation require
 
 (Other versions say `Interactive authentication required`.) In a script, use `sudo` with a fitting rule.
 
-**A rule for polkit.** The group `ops` shall restart services without a password. This is a file in `/etc/polkit-1/rules.d/`, for example `50-ops.rules`:
+**A rule for polkit.** The group `ops` shall restart nginx without a password. This is a file in `/etc/polkit-1/rules.d/`, for example `50-ops.rules`:
 
 ```js
 polkit.addRule(function(action, subject) {
   if (action.id == "org.freedesktop.systemd1.manage-units" &&
+      action.lookup("unit") == "nginx.service" &&
+      action.lookup("verb") == "restart" &&
       subject.isInGroup("ops")) {
     return polkit.Result.YES;
   }
 });
 ```
 
-In words: if somebody asks for the action "manage units" and is in the group `ops`, say yes. `pkaction` lists the names of all actions. `pkexec COMMAND` runs one command as root and asks polkit, not sudo. Be careful: whoever may manage **all** units is nearly root. *We did not test this rule.*
+In words: if somebody asks for the action "manage units", and it is about nginx, and the wish is "restart", and the person is in the group `ops`, say yes. `pkaction` lists the names of all actions. `pkexec COMMAND` (package `pkexec`, not on a normal server) runs one command as root and asks polkit, not sudo.
+
+**Do not leave out the lines `unit` and `verb`.** Without them, the group may manage **all** units and also start new ones with `systemd-run --pty bash`. This is a root shell without a password. We tried both rules with `cron.service` and a user in `ops`:
+
+| The user tries | With all four lines | Without `unit` and `verb` |
+| --- | --- | --- |
+| `systemctl restart cron` | Works | Works |
+| `systemctl stop cron`, `systemctl restart ssh` | `Access denied` | Allowed as well |
+| `systemd-run --wait --pipe id` | `Access denied` | `uid=0(root)` |
 
 ## Worked example
 

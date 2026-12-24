@@ -718,8 +718,10 @@ sudo mount -o context="system_u:object_r:httpd_sys_content_t:s0" nas1:/web /srv/
 ```bash
 testparm -s                           # is the file right? Prints what counts
 sudo smbpasswd -a sam                 # the Linux user sam must already exist
-sudo systemctl restart smbd           # Red Hat: smb
+sudo systemctl restart smbd           # Red Hat: sudo systemctl enable --now smb
 ```
+
+On Red Hat, the directory also needs the label `samba_share_t` (see above), and the firewall must let Samba in.
 
 Samba keeps its own list of passwords, so `smbpasswd` is a separate step. `-a` adds somebody to it. Now test it, on the same machine or from another one (package `smbclient`). It asks for the password each time:
 

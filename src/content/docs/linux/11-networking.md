@@ -574,7 +574,7 @@ iface eth0 inet static
     gateway 10.0.8.1
 ```
 
-`auto` means "at the boot", and `inet static` "a fixed IPv4 address". `sudo ifdown eth0` and `sudo ifup eth0` switch it off and on. Be careful over SSH.
+`auto` means "at the boot", and `inet static` "a fixed IPv4 address". `sudo ifdown eth0` and `sudo ifup eth0` switch it off and on. Over SSH, never type `ifdown` alone: the connection is gone, and you cannot type `ifup` any more. Use the console of the machine.
 
 **Wi-Fi.** On a laptop with NetworkManager:
 
@@ -593,8 +593,11 @@ sudo nmcli connection add type bond con-name bond0 ifname bond0 \
   bond.options mode=active-backup,miimon=100
 sudo nmcli connection add type ethernet con-name p1 ifname ens4 controller bond0
 sudo nmcli connection add type ethernet con-name p2 ifname ens5 controller bond0
+sudo nmcli connection modify bond0 connection.autoconnect-ports 1
 sudo nmcli connection up bond0
 ```
+
+`autoconnect-ports 1` also starts the two cards (in older versions, it is `autoconnect-slaves`). Without it, only the empty bond may come up. The cards lose their old addresses, and the bond asks DHCP for a new one. So do this at the console, not over SSH through one of these cards.
 
 `miimon=100` checks the cables every 100 milliseconds. Older versions say `master` in place of `controller`. *We did not run this.*
 
@@ -913,7 +916,7 @@ These two commands last until the card goes down. *We did not run them.*
 
 **Do not call your network `.local`.** This ending is reserved for another way, *multicast DNS*, in which machines in the same room ask each other. So `systemd-resolved` does not send such names to your DNS server, unless the domain is configured for it. Use another name, for example `home.arpa`, or a part of your own domain.
 
-**Two shorter questions than `dig`.** `host NAME` prints only the addresses, and `host -t MX example.com` the mail servers:
+**Two shorter questions than `dig`.** `host NAME` prints the addresses and, if there are any, the mail servers. `host -t MX example.com` asks only for the mail servers:
 
 ```console
 $ host localhost
@@ -1135,7 +1138,7 @@ For the test, we asked our own machine, and a firewall rule threw the packets fo
 | --- | --- |
 | `open` | A program answers |
 | `closed` | The machine answers "nobody here". So the port is reachable, but empty |
-| `filtered` | No answer at all. A firewall throws the packets away |
+| `filtered` | No answer, or only an error message from a firewall. Something is in the way, so nmap cannot say whether a program listens |
 
 | Option | Meaning |
 | --- | --- |

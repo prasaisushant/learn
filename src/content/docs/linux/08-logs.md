@@ -261,7 +261,7 @@ student  pts/0    10.0.2.2         16:05    4:10   0.66s  0.02s vim notes.txt
 
 (We wrote the last line by hand, so that each column has a value.) `FROM` is the other machine, and `IDLE` the time since the last key, here 4 minutes and 10 seconds. `JCPU` is the CPU time of all processes on this terminal, `PCPU` that of the current command, and `WHAT` is this command. `who` is the short list without the command.
 
-**When was each account used last?** Old guides say `lastlog`. New systems no longer have it, because it can count the time only until 2038. `lslogins -u` lists the normal accounts with their last login.
+**When was each account used last?** Old guides say `lastlog`. New systems no longer have it, because it can count the time only until 2038. `lslogins -u` lists the normal accounts with their last login. An empty field means only that nothing was recorded, not that nobody logged in. So do not delete an account for this reason alone. The successor of `lastlog` is `lastlog2` (packages `lastlog2` and `libpam-lastlog2`). It counts from the day when you install it.
 
 ### Priorities: how serious is it?
 

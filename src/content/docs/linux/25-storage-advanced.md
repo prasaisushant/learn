@@ -797,7 +797,7 @@ sudo xfsrestore -r -f /backup/x.dump /restore                    # first the ful
 sudo xfsrestore -r -f /backup/x1.dump /restore                   # then the next level
 ```
 
-`-l` is the level, from 0 to 9. `-L` and `-M` are labels for the session and the medium, and without them it asks. `-r` is for a chain of backups. (A very old command, `xfs_check`, is gone. Use `xfs_repair -n`.)
+`-l` is the level, from 0 to 9. `-L` and `-M` are labels for the session and the medium, and without them it asks. `-r` is for a chain of backups. It leaves the directory `xfsrestorehousekeepingdir` in `/restore`, with its notes about the chain. Delete it after the last level, not before. (A very old command, `xfs_check`, is gone. Use `xfs_repair -n`.)
 
 ### Quotas: a limit for each user
 
@@ -1255,11 +1255,11 @@ tar --listed-incremental=data.snar -czf monday.tgz /srv/data     # Monday: only 
 
 | Command | Effect |
 | --- | --- |
-| `sudo tar -cvf /dev/nst0 /etc` | Write an archive at the current place |
+| `sudo tar -cvf /dev/nst0 /etc` | Write an archive at the current place. **Everything behind this place on the tape is lost.** To add an archive to a used tape, first go to the end of the data (`eom`) |
 | `sudo mt -f /dev/nst0 status` | Where is the tape? |
 | `sudo mt -f /dev/nst0 rewind` | Back to the beginning |
 | `sudo mt -f /dev/nst0 fsf 1` | One file forward |
-| `sudo mt -f /dev/nst0 eod` | To the end of the data |
+| `sudo mt -f /dev/nst0 eom` | To the end of the data. (`eod` is the same, but only the `mt` of the package `mt-st` knows this word) |
 | `sudo mt -f /dev/nst0 offline` | Give the tape out |
 
 *We have no tape drive, so this was not run.*
@@ -1270,8 +1270,8 @@ tar --listed-incremental=data.snar -czf monday.tgz /srv/data     # Monday: only 
 
 | What is it? | How |
 | --- | --- |
-| A hard disk that turns | `sudo shred -v -n 1 /dev/sdX` writes random data over everything. This takes hours |
-| An SSD | `sudo blkdiscard /dev/sdX`, or for NVMe `sudo nvme format -s1 /dev/nvme0n1`. Writing over it is not enough, because an SSD keeps old copies in places that you cannot reach |
+| A hard disk that turns | `sudo gnushred -v -n 1 /dev/sdX` (Red Hat: `sudo shred ...`) writes random data over everything. This takes hours. The normal `shred` of Ubuntu 26.04 is a new program, and it refuses a disk with `Not a file` |
+| An SSD | NVMe: `sudo nvme format -s1 /dev/nvme0n1`. SATA: the *secure erase* of the maker or of the firmware, or `sudo blkdiscard --secure /dev/sdX` if the disk supports it. A plain `blkdiscard` only marks the blocks as free, so it is **no safe wipe**. Writing over it is not enough either, because an SSD keeps old copies in places that you cannot reach |
 | A disk with LUKS | `sudo cryptsetup erase /dev/sdX` destroys only the keys. This takes one second, and the rest is worthless noise |
 | Very secret data | Encrypt from the first day, or let a company destroy the disk |
 
@@ -1388,7 +1388,7 @@ The checksum of the file is the same as before the damage. Btrfs saw that one co
 
   **Multipath:** for safety, a server has two or four cables to the storage. Linux sees the same LUN once for each way, as `/dev/sdb`, `/dev/sdc`, `/dev/sdd` and `/dev/sde`. These are **not** four disks. **device-mapper multipath** joins them into one device, `/dev/mapper/mpatha`. If a cable fails, it uses the others, and it can also share the work between them. **Always use `/dev/mapper/mpatha`** for LVM, `mkfs` and `fstab`. If you take `/dev/sdb`, you have only one cable, and everything stops when it fails. `sudo multipath -ll` lists each path with its state: `active ready` is good, `failed faulty` is a dead cable.
 
-**One disk, one number that never changes.** `/dev/sdb` can be `/dev/sdc` tomorrow. The **WWN** (or WWID) is fixed in the disk at the factory. `lsblk -o NAME,SIZE,WWN` shows it, and `/dev/disk/by-id/wwn-...` is a link to the device. Multipath uses this number to see that two paths lead to the same disk. (`/usr/lib/udev/scsi_id -g -u /dev/sda` asks the disk directly.)
+**One disk, one number that never changes.** `/dev/sdb` can be `/dev/sdc` tomorrow. The **WWN** (or WWID) is fixed in the disk at the factory. `lsblk -o NAME,SIZE,WWN` shows it, and `/dev/disk/by-id/wwn-...` is a link to the device. Multipath uses this number to see that two paths lead to the same disk. (`sudo /usr/lib/udev/scsi_id -g -u /dev/sda` asks the disk directly.)
 
 Two more names for networks of disks: **FCoE** is Fibre Channel over normal network cables, and **AoE** (ATA over Ethernet) is a simple form that works only inside one network.
 
@@ -1449,7 +1449,12 @@ $ sudo nbd-client -d /dev/nbd0
 
    `TRAN` says how the disk is connected. The last number of `HCTL` is the **LUN**, the number of the disk inside the target.
 6. From here, it is a normal disk: partition, filesystem, mount. In `/etc/fstab`, take the UUID and add `_netdev`, so that the machine waits for the network.
-7. Log in again after each start. On Ubuntu, this is **not** the default (`node.startup = manual` in `/etc/iscsi/iscsid.conf`). Switch it on for this target: `$T --op update -n node.startup -v automatic`.
+7. Log in again after each start. On Ubuntu, this is **not** the default (`node.startup = manual` in `/etc/iscsi/iscsid.conf`). Switch it on for this target:
+
+   ```bash
+   sudo iscsiadm -m node -T iqn.2026-01.lab.test:disk1 -p 10.0.5.20 \
+     --op update -n node.startup -v automatic
+   ```
 
 | Part of the command | Meaning |
 | --- | --- |
@@ -1519,7 +1524,7 @@ sudo zfs snapshot tank/www@before-upgrade
 
 *We did not run the commands of this part.*
 
-**From ext4 to Btrfs without copying.** `sudo btrfs-convert /dev/sdb1` turns an unmounted ext4 into Btrfs. The old state stays in a subvolume named `ext2_saved`, and `btrfs-convert -r` goes back. Make a backup first. *We did not run this.*
+**From ext4 to Btrfs without copying.** `sudo btrfs-convert /dev/sdb1` turns an unmounted ext4 into Btrfs. The old state stays in a subvolume named `ext2_saved`, and `btrfs-convert -r` goes back. But everything that you changed after the conversion is then lost. After `btrfs balance`, or after deleting `ext2_saved`, there is no way back. The filesystem also gets a new UUID and another type. So correct its line in `/etc/fstab` (the UUID, `btrfs`, the options, and 0 as the last number) **before** the next restart, or the boot stops. Make a backup first. *We did not run this.*
 
 
 #### TRIM: tell the disk what is free

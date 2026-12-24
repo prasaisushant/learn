@@ -852,7 +852,7 @@ tuned had noticed by itself that this is a virtual machine. After the change, th
 | `virtual-guest`, `virtual-host` | Inside a virtual machine, or the machine below it |
 | `powersave` | Save power |
 
-`tuned` must keep running (`systemctl is-enabled tuned`). It can also overwrite a value that you set in `/etc/sysctl.d`. So if a value is not what you wrote, ask `tuned-adm active`. Your own profile is a directory in `/etc/tuned/profiles/`, with a file `tuned.conf`. It can begin with `include=throughput-performance` in the part `[main]`, and then you write only what is different. (On older versions, the directory is directly in `/etc/tuned/`.)
+`tuned` must keep running (`systemctl is-enabled tuned`). Your own values in `/etc/sysctl.d` win: `tuned` applies them again after its profile (`reapply_sysctl = 1` in `/etc/tuned/tuned-main.conf`). But it does replace the values that the distribution brings, and those that you set only with `sysctl -w`. So if a value surprises you, ask `tuned-adm active`. Your own profile is a directory in `/etc/tuned/profiles/`, with a file `tuned.conf`. It can begin with `include=throughput-performance` in the part `[main]`, and then you write only what is different. (On older versions, the directory is directly in `/etc/tuned/`.)
 
 ### A load test that you can trust
 

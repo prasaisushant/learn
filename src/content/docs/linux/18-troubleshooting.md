@@ -379,11 +379,11 @@ The first one works too much, and the second one cannot work at all.
    | --- | --- |
    | `sudo ipmitool chassis status` | Is it on? Why did it switch off the last time? |
    | `sudo ipmitool sel list` | The diary of the hardware: power supplies, memory errors, temperature |
-   | `sudo ipmitool chassis power on` | Switch it on. `cycle` is off and on again, `soft` asks the system to shut down |
+   | `sudo ipmitool chassis power on` | Switch it on. `soft` asks the system to shut down properly, so try this first. **Careful:** `cycle` (off and on again) and `off` cut the power at once, like pulling the plug. Data that is not yet written is lost |
    | `sudo ipmitool lan print` | The address of the BMC |
    | `ipmitool -I lanplus -H BMC -U admin sel list` | The same from another machine. It asks for the password |
 
-3. **What is on its screen?** `ipmitool ... sol activate` brings the serial console over the network. (`~.` ends it.) The web page of the BMC often shows the screen, too.
+3. **What is on its screen?** `ipmitool ... sol activate` brings the serial console over the network. (Enter and then `~.` ends it. If you are connected over SSH, type `~~.`, because a single `~.` ends your SSH session.) The web page of the BMC often shows the screen, too.
 4. **It has booted, but nobody reaches it.** Then it is the network. Test from a machine in the same network.
 
 **Temperatures.** `sensors` (package `lm-sensors`) prints them. Run `sudo sensors-detect` once before. `+78.0°C (high = +80.0°C, crit = +100.0°C)` means: now 78, a warning from 80, and at 100 the machine protects itself.

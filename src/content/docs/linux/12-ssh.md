@@ -690,7 +690,7 @@ They show the **built-in** values. These are in force as long as nobody sets som
 
 A typical notice for the first two: `Only for authorized users. All access is logged.` Do not write the version of the system there. This helps only attackers.
 
-**Windows from far away: three words about X11.** With `ssh -X`, the program runs on the server and draws on **your** screen. The variable `DISPLAY` tells it where: `:0` is the first screen of this machine, and `localhost:10.0` is the tunnel that SSH made. `cannot open display` means that `DISPLAY` is empty: you connected without `-X`, or the package `xauth` is missing on the server. `xauth` keeps the secret word for the screen, in `~/.Xauthority`. An old guide says `xhost +`? Do not do it: this lets **everybody** draw on your screen and read your keys. (An even older way was XDMCP, a login screen over the network without encryption.)
+**Windows from far away: three words about X11.** With `ssh -X`, the program runs on the server and draws on **your** screen. The variable `DISPLAY` tells it where: `:0` is the first screen of this machine, and `localhost:10.0` is the tunnel that SSH made. `cannot open display` usually means that `DISPLAY` is empty: you connected without `-X`, the server has `X11Forwarding no` (as in our example of a safe configuration above), or the package `xauth` is missing on the server. `xauth` keeps the secret word for the screen, in `~/.Xauthority`. An old guide says `xhost +`? Do not do it: this lets **everybody** draw on your screen and read your keys. (An even older way was XDMCP, a login screen over the network without encryption.)
 
 ### Limit a single key
 

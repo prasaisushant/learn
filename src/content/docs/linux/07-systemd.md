@@ -413,7 +413,9 @@ srv-my\x2ddata.mount
 
 `-p` means that it is a path. Then `sudo systemctl daemon-reload` and `sudo systemctl enable --now srv-web.mount`.
 
-**Mount only when somebody comes.** Write a second file with the same name and the ending `.automount`, and enable **this one** instead:
+A name with a backslash needs quotes in the shell: `sudo systemctl enable --now 'srv-my\x2ddata.mount'`. Without them, the shell removes the backslash, and systemd looks for another name.
+
+**Mount only when somebody comes.** Write a second file with the same name and the ending `.automount`, and enable **this one** instead. First switch off the mount from above with `sudo systemctl disable --now srv-web.mount`, because systemd does not start an automount where something is already mounted (`already a mount point, refusing start`). The file:
 
 ```ini
 # /etc/systemd/system/srv-web.automount
@@ -427,7 +429,7 @@ WantedBy=multi-user.target
 
 We tried it. Before the first `ls /srv/web`, nothing was mounted. After it, `findmnt` showed two lines: `autofs`, the guard who waits at the door, and `ext4`, the real filesystem.
 
-**A printer.** Printing is done by the service **CUPS** (`cups.service`). Its web page is `http://localhost:631`, the settings are in `/etc/cups/`, and the logs in `/var/log/cups/`.
+**A printer.** Printing is done by the service **CUPS** (`cups.service`). On a server, install it first: `sudo apt install cups cups-bsd` (`cups-bsd` brings the commands `lpr`, `lpq` and `lprm`). Its web page is `http://localhost:631`, the settings are in `/etc/cups/`, and the logs in `/var/log/cups/`.
 
 | Task | Command |
 | --- | --- |

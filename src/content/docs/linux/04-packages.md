@@ -635,7 +635,7 @@ A program has a long name, the **application ID**: `org.gimp.GIMP` is a domain b
 | `flatpak info ID` | Version, size, and which runtime it needs |
 | `flatpak remote-ls flathub` | Everything in this shop |
 | `sudo flatpak update` | New versions of all. With an ID, only of this one |
-| `sudo flatpak uninstall ID` | Remove. `--delete-data` also deletes its data in your home directory |
+| `sudo flatpak uninstall ID` | Remove. Its data in `~/.var/app/ID` stays. To delete this as well, run it **without** `sudo`: `flatpak uninstall --delete-data ID` (you may be asked for your password). With `sudo`, it would look in the home directory of root |
 | `sudo flatpak uninstall --unused` | Remove runtimes that nobody needs any more |
 | `sudo flatpak remote-delete flathub` | Forget the shop |
 
@@ -673,6 +673,8 @@ sub   cv25519 2026-12-23 [E] [expires: 2027-12-23]
 | `[ultimate]` | How much you trust it. For your own key, completely |
 
 **2. Exchange the public keys.** `gpg --armor --export mia@lab.test > mia.asc` writes yours into a file. `--armor` makes readable text of it. The other person runs `gpg --import mia.asc`.
+
+Then the other person compares the fingerprint (`gpg --fingerprint mia@lab.test`) with you by telephone, and confirms the key with `gpg --lsign-key mia@lab.test`. This means: "I have checked this key myself." Without it, gpg asks at every encryption whether you really want to use the key, and `--verify` shows `[unknown]` and a warning that the key is not certified. A script with `--batch` simply fails.
 
 **3. Use them:**
 

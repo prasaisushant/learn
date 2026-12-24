@@ -399,8 +399,15 @@ site
 site/a.txt
 site/index.html
 1 block
-$ cpio -idmv < a.cpio
+$ mkdir out && cd out
+$ cpio -idmv < ../a.cpio
+site
+site/a.txt
+site/index.html
+1 block
 ```
+
+We unpacked in a new directory. In the old one, `cpio` leaves files alone that are already there and not older.
 
 | Option | Meaning |
 | --- | --- |

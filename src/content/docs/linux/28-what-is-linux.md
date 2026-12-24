@@ -340,7 +340,7 @@ A fixed release is like a printed menu: you know what you get. A rolling one is 
 
 **Server or Desktop?** Both images install the same system with the same package sources. The server image has no graphical desktop and fewer programs. With the missing packages (`ubuntu-desktop`, `nginx`), one can do the work of the other.
 
-**The numbers of the kernel.** `7.0.0-48-generic` reads like this: `7` is the main version, the next `0` the new functions, and the third number the repairs. `48` counts the builds of Ubuntu. On kernel.org, you find three kinds: **mainline** is the newest work, **stable** is the last finished one with repairs, and **longterm** (LTS) gets repairs for years. A server gets its kernel from the distribution, and the distribution brings the repairs into it.
+**The numbers of the kernel.** `7.0.0-48-generic` reads like this: `7` is the main version, the next `0` the new functions, and the third number the repairs. Ubuntu always writes `0` there. Its own number, `48`, grows with its updates and repairs. On kernel.org, you find three kinds: **mainline** is the newest work, **stable** is the last finished one with repairs, and **longterm** (LTS) gets repairs for years. A server gets its kernel from the distribution, and the distribution brings the repairs into it.
 
 ### Shell and terminal
 
