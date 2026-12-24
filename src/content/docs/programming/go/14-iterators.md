@@ -457,7 +457,7 @@ func main() {
 
 `iter.Pull` gives you two functions: `next` brings one value and an `ok`, `stop` says "I need no more". **Always `defer stop()`**, or the other side waits forever, and its files stay open.
 
-Merging sorted sources is the heart of many databases. You will build one in A storage engine.
+Merging sorted sources is the heart of many databases. You will build one in [A storage engine](/programming/go/41-storage-engine/).
 
 `Pull` is slower than `range`, because there is a switch to and fro for every value. Use it only when you need it.
 

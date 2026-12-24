@@ -74,6 +74,13 @@ page /programming/go/36-memory/ | Memory | Who decides if a value lives for long
 page /programming/go/37-garbage-collector/ | The garbage collector | Who takes the rubbish out while the shop is open?
 page /programming/go/38-profiling/ | Profiling | Which one of 20,000 lines is the slow one?
 page /programming/go/39-cgo-and-unsafe/ | cgo and unsafe | What is behind the door with the warning sign?
+stage tower | Complex systems | Build the kind of software that you only know from outside
+page /programming/go/40-network-protocols/ | Network protocols | How do you talk to a server without HTTP?
+page /programming/go/41-storage-engine/ | A storage engine | The power fails in the middle of a write. What is left?
+page /programming/go/42-message-queue/ | A message queue | Is it worse to lose an order, or to cook it twice?
+page /programming/go/43-load-balancer/ | A load balancer | One of three servers is dying. Who notices first?
+page /programming/go/44-consensus/ | Consensus | Five machines, one truth. Who has it?
+page /programming/go/45-job-scheduler/ | A distributed scheduler | Who does the work of a dead worker?
 ```
 
 ## How to use these notes
@@ -89,17 +96,6 @@ inside the directory `~/code`. Go there, and run it with `go run NAME/main.go`.
 Everything was run with Go 1.27.5 on Linux. The outputs on the pages are real.
 
 ## Further topics of this course
-
-### Complex systems
-
-| Lesson | What you learn |
-| --- | --- |
-| Network protocols | TCP servers, framing, your own protocol |
-| A storage engine | Write-ahead log, checksums, compaction |
-| A message queue | Acknowledgements, retries, idempotency |
-| A load balancer | Health checks, circuit breakers, rate limits |
-| Consensus | Raft: elections, logs, majorities |
-| A distributed scheduler | Leases, leader election, fencing, capstone design |
 
 ### Cloud native Go
 

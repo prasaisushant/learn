@@ -590,5 +590,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 The card reader from 2009 now lives in a small process of its own. Once a week it crashes, is restarted, and nobody except the log knows.
 You have seen how Go is built inside. Enough looked under the floor. Up to now, you have used the big things: a database, a queue, a load balancer. Others have built them, and they seemed like magic. In the next stage, you build them yourself. We begin at the very bottom, with two programs, a wire, and the question of where one message ends and the next begins.
-/programming/go/ | Overview of the Go course
+/programming/go/40-network-protocols/ | Network protocols
 ```

@@ -70,4 +70,15 @@ export const goGroups = [
       { page: '39-cgo-and-unsafe', label: 'cgo and unsafe' },
     ],
   },
+  {
+    label: 'Complex systems',
+    pages: [
+      { page: '40-network-protocols', label: 'Network protocols' },
+      { page: '41-storage-engine', label: 'A storage engine' },
+      { page: '42-message-queue', label: 'A message queue' },
+      { page: '43-load-balancer', label: 'A load balancer' },
+      { page: '44-consensus', label: 'Consensus' },
+      { page: '45-job-scheduler', label: 'A distributed scheduler' },
+    ],
+  },
 ];

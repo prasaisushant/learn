@@ -384,7 +384,7 @@ func main() {
 ```
 
 - **The new file must be in the same directory.** `/tmp` is often another file system, and `rename` does not work across the border (`invalid cross-device link`).
-- **`f.Sync()`** waits until the disk has it. Without it, after a power failure you may have the new name with an empty file. It costs some milliseconds. For settings, that does not matter. For a thousand orders per second, it does: more on this in A storage engine.
+- **`f.Sync()`** waits until the disk has it. Without it, after a power failure you may have the new name with an empty file. It costs some milliseconds. For settings, that does not matter. For a thousand orders per second, it does: more on this in [A storage engine](/programming/go/41-storage-engine/).
 - **`err` has a name** in the signature, so that the `defer` can see it and clean up.
 - If the file was a symbolic link, the link is now replaced by a real file.
 

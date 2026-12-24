@@ -823,7 +823,7 @@ Time: 20 minutes. You see what "all or nothing" is worth.
 
 2. Without a transaction, cents disappear, and they don't come back. With it, the sum stays right, wherever the blow hits.
 
-3. `kill -9` on a program that writes. How does the database know, after the restart, what was half? It has written it into a journal **beforehand**. You will build exactly this yourself, in A storage engine.
+3. `kill -9` on a program that writes. How does the database know, after the restart, what was half? It has written it into a journal **beforehand**. You will build exactly this yourself, in [A storage engine](/programming/go/41-storage-engine/).
 
 ## Exercises
 
@@ -863,7 +863,7 @@ Time: 20 minutes. You see what "all or nothing" is worth.
 7. The pool is empty: `rows` or `tx` were not closed, or `db` is used inside a transaction. `db.Stats().InUse` and the goroutine profile show the place.
 8. 12 × `MaxOpenConns` + all others < `max_connections` minus a few for the administrators. With 100: at most about 7 per copy. Or PgBouncer in between, which shares few connections among many.
 9. `tx` was used after `Commit` or `Rollback`. Often the context has ended in the meantime: then `database/sql` has rolled back by itself.
-10. No common transaction. Take small steps with a memory: "taken, on the way, arrived", each step in its own transaction, repeatable, and somebody who finishes what got stuck. More on this in A message queue.
+10. No common transaction. Take small steps with a memory: "taken, on the way, arrived", each step in its own transaction, repeatable, and somebody who finishes what got stuck. More on this in [A message queue](/programming/go/42-message-queue/).
 11. For simple SQL as a quick first test, yes. But locks, types and errors are different. For the truth, take a real PostgreSQL in a container (Testcontainers), at least in the pipeline.
 12. Add the column, empty, without a default that is calculated. Fill it in packets of some thousand rows, with pauses. The new program writes the value for new rows already. Then `NOT NULL`, via a `CHECK ... NOT VALID` and `VALIDATE`.
 

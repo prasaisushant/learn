@@ -548,7 +548,7 @@ func main() {
 
 **Step 3: the trick with `chan chan int`.** The one who asks sends a channel along: "put the answer in here". It is like an envelope with a stamp for the reply.
 
-**Step 4: was it worth it?** For a single number: no. With a lock, this is five lines. But if the owner has much state, and things happen in a certain order, this pattern is wonderful: inside `run`, everything happens one after the other, and there is nothing to protect. Raft, in lesson 44, is built like this.
+**Step 4: was it worth it?** For a single number: no. With a lock, this is five lines. But if the owner has much state, and things happen in a certain order, this pattern is wonderful: inside `run`, everything happens one after the other, and there is nothing to protect. Raft, in [lesson 44](/programming/go/44-consensus/), is built like this.
 
 ## Demo lab: the hatch under pressure
 

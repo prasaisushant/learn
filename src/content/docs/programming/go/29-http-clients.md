@@ -409,7 +409,7 @@ You know [retry with backoff](/programming/go/24-patterns/#try-again-but-politel
 | connection refused | yes: the request never arrived |
 | timeout | nobody knows whether it was done |
 
-For `POST`, many APIs accept a header such as `Idempotency-Key` with a random value. You choose the key **once per order**, not once per attempt. How the server deals with it, you will build in A message queue.
+For `POST`, many APIs accept a header such as `Idempotency-Key` with a random value. You choose the key **once per order**, not once per attempt. How the server deals with it, you will build in [A message queue](/programming/go/42-message-queue/).
 
 ### Things that all requests need: your own `RoundTripper`
 

@@ -357,7 +357,7 @@ Four things make a good retry:
 3. **An end**, by number and by context.
 4. **Only if it makes sense.** "Unknown item" will still be unknown in ten seconds.
 
-And a fifth one, the most dangerous: **is it allowed to happen twice?** "Read the price": yes. "Take 20 euros from the card": the answer may have been lost **after** the money was taken. Then you need a number for each payment, by which the other side recognizes the second try. This is called **idempotency** and comes back in A message queue.
+And a fifth one, the most dangerous: **is it allowed to happen twice?** "Read the price": yes. "Take 20 euros from the card": the answer may have been lost **after** the money was taken. Then you need a number for each payment, by which the other side recognizes the second try. This is called **idempotency** and comes back in [A message queue](/programming/go/42-message-queue/).
 
 ### Circuit breaker: leave the sick one alone
 
