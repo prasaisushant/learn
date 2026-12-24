@@ -60,4 +60,14 @@ export const goGroups = [
       { page: '34-project-exporter', label: 'Project: metrics exporter' },
     ],
   },
+  {
+    label: 'How Go works inside',
+    pages: [
+      { page: '35-scheduler', label: 'The scheduler' },
+      { page: '36-memory', label: 'Memory' },
+      { page: '37-garbage-collector', label: 'The garbage collector' },
+      { page: '38-profiling', label: 'Profiling' },
+      { page: '39-cgo-and-unsafe', label: 'cgo and unsafe' },
+    ],
+  },
 ];

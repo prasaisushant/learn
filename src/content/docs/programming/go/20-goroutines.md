@@ -126,7 +126,7 @@ flowchart LR
   W -.->|"answer is here"| G
 ```
 
-Goroutines are orders on slips of paper. The threads are the cooks. If an order has to wait for the oven, the slip is put aside, and the cook takes the next one. Who gets what and when is decided by the **scheduler**, a part of every Go program. Later, you will look inside it.
+Goroutines are orders on slips of paper. The threads are the cooks. If an order has to wait for the oven, the slip is put aside, and the cook takes the next one. Who gets what and when is decided by the **scheduler**, a part of every Go program. Later, you will [look inside it](/programming/go/35-scheduler/).
 
 ## In depth
 
@@ -739,7 +739,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** `asyncio` with `async` and `await` for waiting work, processes for thinking work. In Go, one tool does both, and functions need no special colour.
+- **[Python](/programming/python/30-asyncio/):** `asyncio` with `async` and `await` for waiting work, processes for thinking work. In Go, one tool does both, and functions need no special colour.
 - **Rust:** `std::thread` for threads of the system, `tokio::spawn` for light tasks. The compiler refuses unprotected sharing completely.
 - **Java:** since version 21, there are virtual threads, which are very close to goroutines.
 - **Shell:** `cmd & cmd & wait` is the same idea with whole processes.

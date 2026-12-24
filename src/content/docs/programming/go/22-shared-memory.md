@@ -460,7 +460,7 @@ loading the menu ...
 ### `sync.Map` and `sync.Pool`
 
 - **`sync.Map`**: a map with a built-in lock. It has no types and is made for special cases: keys that are written once and read often. Otherwise, take a normal map with a `Mutex`.
-- **`sync.Pool`**: a box with used buffers, so that not each request makes new ones. It takes work from the garbage collector. The content can disappear at any time. Use it only if a profile shows that you need it.
+- **`sync.Pool`**: a box with used buffers, so that not each request makes new ones. It takes work from the [garbage collector](/programming/go/37-garbage-collector/). The content can disappear at any time. Use it only if a profile shows that you need it.
 
 ### The memory model in plain words
 
@@ -843,12 +843,12 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Run the race detector in your pipeline**, and once in a while on one copy of the service with test traffic.
-- **Waiting for locks can be measured:** the mutex profile of pprof shows where.
+- **Waiting for locks can be measured:** the mutex profile of [pprof](/programming/go/38-profiling/) shows where.
 - **`GOMAXPROCS=1` hides races.** A small test container finds less than your laptop. In production, with 32 cores, they come out.
 
 ## The same idea in other languages
 
-- **Python:** `threading.Lock` with `with lock:`. The GIL makes single steps safe, but not `x += 1`. And versions without the GIL exist now.
+- **[Python](/programming/python/28-threads/):** `threading.Lock` with `with lock:`. The GIL makes single steps safe, but not `x += 1`. And versions without the GIL exist now.
 - **Rust:** `Mutex<T>` **contains** the data. Without the lock, there is no way to get to it, and the compiler finds data races before the start.
 - **Databases:** a transaction is the same idea for tables. `SELECT ... FOR UPDATE` is a lock.
 

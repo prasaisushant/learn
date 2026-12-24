@@ -846,7 +846,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/18-testing/):** `pytest` with `assert` and `@pytest.mark.parametrize`, which is the table. Fixtures play the role of helpers with `Cleanup`.
-- **Rust:** `#[test]` functions lie in the same file, and examples in the documentation are tested too.
+- **[Rust](/programming/rust/24-testing/):** `#[test]` functions lie in the same file, and examples in the documentation are tested too.
 - **Java:** JUnit with annotations and many libraries around it. Go needs only `if`.
 
 ## Oral questions

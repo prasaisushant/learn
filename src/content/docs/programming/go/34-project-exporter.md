@@ -900,5 +900,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 Thursday, 14:05. A message: "harbour: out of beans in an hour." Lena brings beans. The harbour sells coffee, and nobody there knows that something almost went wrong. That is the best kind of work.
 You can now build tools and services that others rely on. And yet, there is a black box in the middle of all of it. You write `go`, and somebody runs it. You write `make`, and somebody cleans up later. Who? On how many processors? And why does your service sometimes hold its breath for a millisecond? Let's lift the floor.
-/programming/go/ | Overview of the Go course
+/programming/go/35-scheduler/ | The scheduler
 ```

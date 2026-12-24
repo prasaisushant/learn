@@ -903,7 +903,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Retry with a limit, a backoff and some chance.** If 1,000 machines wait exactly the same time, they all come back in the same moment. So a random part is added, called **jitter**. The lesson [HTTP clients](/programming/go/29-http-clients/) builds it.
 - **Kubernetes does the same.** `CrashLoopBackOff` means: the container keeps failing, and the pause before the next start doubles, up to five minutes.
 - **Loops that delete or restart** need a limit for how many things they may touch in one run.
-- **A core at 100 percent** in a program that should only wait is nearly always a loop without a pause. The lesson Profiling shows how to find the line.
+- **A core at 100 percent** in a program that should only wait is nearly always a loop without a pause. The lesson [Profiling](/programming/go/38-profiling/) shows how to find the line.
 
 ## The same idea in other languages
 

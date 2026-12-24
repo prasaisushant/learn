@@ -873,7 +873,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/11-modules-and-packages/):** `pip` and `pyproject.toml`, with one environment for each project. Go needs no such environments, because versions lie side by side in the cache.
-- **Rust:** `Cargo.toml` and `Cargo.lock`. Cargo takes the newest fitting version, and the lock file freezes it.
+- **[Rust](/programming/rust/23-modules/):** `Cargo.toml` and `Cargo.lock`. Cargo takes the newest fitting version, and the lock file freezes it.
 - **JavaScript:** `package.json` and `node_modules`, one copy for each project.
 - **Linux:** `apt` checks signatures of the distribution. Go checks fingerprints in a public book.
 

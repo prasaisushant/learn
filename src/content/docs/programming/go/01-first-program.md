@@ -308,7 +308,7 @@ b>p "" green
 c>p "" orange
 ```
 
-The file contains **everything that the program needs**: your code, the parts of the library that you use, and the **runtime**. The runtime is a helper that travels inside each Go program. For example, it cleans up memory that is no longer needed. You will meet it properly in the lesson The scheduler.
+The file contains **everything that the program needs**: your code, the parts of the library that you use, and the **runtime**. The runtime is a helper that travels inside each Go program. For example, it cleans up memory that is no longer needed. You will meet it properly in the lesson [The scheduler](/programming/go/35-scheduler/).
 
 Prove it. `ldd` shows which other files a program needs from the system:
 

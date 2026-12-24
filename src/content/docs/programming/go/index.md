@@ -68,6 +68,12 @@ page /programming/go/31-grpc/ | gRPC | Two programs, one contract. Who writes it
 page /programming/go/32-databases/ | Databases | Two guests, one last cake. Who gets it?
 page /programming/go/33-metrics-and-traces/ | Metrics and traces | Is it slow, or does it only feel slow?
 page /programming/go/34-project-exporter/ | Project: metrics exporter | What would the coffee machine say?
+stage chip | How Go works inside | Lift the floor and look
+page /programming/go/35-scheduler/ | The scheduler | 100,000 goroutines, 4 processors. Who decides?
+page /programming/go/36-memory/ | Memory | Who decides if a value lives for long?
+page /programming/go/37-garbage-collector/ | The garbage collector | Who takes the rubbish out while the shop is open?
+page /programming/go/38-profiling/ | Profiling | Which one of 20,000 lines is the slow one?
+page /programming/go/39-cgo-and-unsafe/ | cgo and unsafe | What is behind the door with the warning sign?
 ```
 
 ## How to use these notes
@@ -83,16 +89,6 @@ inside the directory `~/code`. Go there, and run it with `go run NAME/main.go`.
 Everything was run with Go 1.27.5 on Linux. The outputs on the pages are real.
 
 ## Further topics of this course
-
-### How Go works inside
-
-| Lesson | What you learn |
-| --- | --- |
-| The scheduler | Goroutines, threads, processors, `GOMAXPROCS` |
-| Memory | Stack and heap, escape analysis, struct layout |
-| The garbage collector | `GOGC`, `GOMEMLIMIT`, pauses |
-| Profiling | pprof, execution traces, goroutine leaks |
-| cgo and unsafe | What they cost, and how to avoid them |
 
 ### Complex systems
 

@@ -692,7 +692,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/20-style-and-checks/):** `ruff` formats and checks in one tool, `mypy` or `pyright` check the types, `pip-audit` looks for holes.
-- **Rust:** `cargo fmt`, `cargo clippy`, `cargo audit`. The compiler itself does much of what `vet` does.
+- **[Rust](/programming/rust/25-tools/):** `cargo fmt`, `cargo clippy`, `cargo audit`. The compiler itself does much of what `vet` does.
 - **Shell:** `shellcheck`. If you write scripts, install it today.
 
 ## Oral questions

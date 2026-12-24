@@ -229,7 +229,7 @@ ampstruct/main.go:19:14: *a escapes to heap
 ampstruct/main.go:19:18: *b escapes to heap
 ```
 
-`-gcflags=-m` means "tell me about your decisions about memory". `moved to heap: o` is exactly what I described. You don't need this in daily work. The lesson Memory comes back to it.
+`-gcflags=-m` means "tell me about your decisions about memory". `moved to heap: o` is exactly what I described. You don't need this in daily work. The lesson [Memory](/programming/go/36-memory/) comes back to it.
 
 ### `nil`: an address that leads nowhere
 
@@ -471,7 +471,7 @@ true
 
 ### What Go does not allow
 
-In C, you can calculate with addresses: "the house behind this one". Many attacks on programs are based on it. Go has no such calculation. You cannot turn a number into an address, and a pointer to an `int` can never be used as one to a text. The package `unsafe` opens this door, and its name is meant seriously. It has its own lesson.
+In C, you can calculate with addresses: "the house behind this one". Many attacks on programs are based on it. Go has no such calculation. You cannot turn a number into an address, and a pointer to an `int` can never be used as one to a text. The package `unsafe` opens this door, and its name is meant seriously. It has [its own lesson](/programming/go/39-cgo-and-unsafe/).
 
 ## Worked example: move guests to another table
 

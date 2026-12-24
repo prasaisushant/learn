@@ -324,7 +324,7 @@ star | Is it worth it? | From 50 ns to 25 ns sounds great. If it is called ten t
 
 ### Where is the time spent?
 
-A benchmark says **how long**. **Where** is said by the profile: `go test -bench=Plus -cpuprofile=cpu.out`, then `go tool pprof -top cpu.out`. This gets its own lesson, Profiling. The order is always the same: first the profile, then the benchmark for the found place, then the change.
+A benchmark says **how long**. **Where** is said by the profile: `go test -bench=Plus -cpuprofile=cpu.out`, then `go tool pprof -top cpu.out`. This gets its own lesson, [Profiling](/programming/go/38-profiling/). The order is always the same: first the profile, then the benchmark for the found place, then the change.
 
 ### What must always be true?
 
@@ -781,7 +781,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Fuzz before you release a parser**, for one night. It costs nothing.
 - **Watch the 99th percentile**, not the average. A benchmark shows the average of a quiet world.
-- **Allocations are often the better number.** They hardly spread, and each one is work for the garbage collector. `testing.AllocsPerRun` can check them in a normal test.
+- **Allocations are often the better number.** They hardly spread, and each one is work for the [garbage collector](/programming/go/37-garbage-collector/). `testing.AllocsPerRun` can check them in a normal test.
 
 ## The same idea in other languages
 
