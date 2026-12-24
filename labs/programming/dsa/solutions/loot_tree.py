@@ -1,3 +1,5 @@
+from structures import make_tree
+
 def loot_tree(root):
     def go(node):
         if node is None:

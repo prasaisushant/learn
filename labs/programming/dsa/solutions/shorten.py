@@ -1,19 +1,11 @@
-def shorten(roots, sentence):
-    trie = {}
-    for root in roots:
-        node = trie
-        for c in root:
-            node = node.setdefault(c, {})
-        node["end"] = root
-
-    def replace(word):
-        node = trie
-        for c in word:
-            if c not in node:
-                return word
-            node = node[c]
-            if "end" in node:
-                return node["end"]
-        return word
-
-    return " ".join(replace(word) for word in sentence.split())
+def shorten(text):
+    parts = []
+    start = 0
+    while start < len(text):
+        end = start
+        while end < len(text) and text[end] == text[start]:
+            end += 1
+        parts.append(text[start] + str(end - start))
+        start = end
+    new = "".join(parts)
+    return new if len(new) < len(text) else text

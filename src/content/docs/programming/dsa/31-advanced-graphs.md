@@ -158,6 +158,46 @@ step 1 looks at 3: low 3 is larger than 1. So 1–3 is a bridge, too. | edge red
 step 0 looks at 1: low 0 is not larger than 0. No bridge, the ring protects this link. | edge red d-e b-d; green a-b b-c c-a | mark blue a,b,c,d,e | label b=low_0 | note 1-3 and 3-4
 ```
 
+The short version with recursion shows the idea best. Number me, look at each neighbour, ask the child, then compare:
+
+```python title="weak_links_short.py"
+def weak_links_short(n, links):
+    near = [[] for _ in range(n)]
+    for a, b in links:
+        near[a].append(b)
+        near[b].append(a)
+    number, low = [None] * n, [None] * n
+    result, count = [], 0
+
+    def walk(node, parent):
+        nonlocal count
+        number[node] = low[node] = count
+        count += 1
+        for other in near[node]:
+            if other == parent:
+                continue                                    # only the thread
+            if number[other] is None:
+                walk(other, node)                           # a child: ask it
+                low[node] = min(low[node], low[other])
+                if low[other] > number[node]:               # no way back up
+                    result.append(sorted([node, other]))
+            else:
+                low[node] = min(low[node], number[other])   # a way back up
+
+    for node in range(n):
+        if number[node] is None:
+            walk(node, None)
+    return sorted(result)
+
+print(weak_links_short(5, [[0, 1], [1, 2], [2, 0], [1, 3], [3, 4]]))
+```
+
+```text
+[[1, 3], [3, 4]]
+```
+
+Learn this one. It fails only for long chains, because of the recursion limit. The second version does the same with a pile of its own:
+
 ```python title="weak_links.py"
 def weak_links(n, links):
     near = [[] for _ in range(n)]
@@ -199,9 +239,10 @@ print(weak_links(5, [[0, 1], [1, 2], [2, 0], [1, 3], [3, 4]]))
 [[1, 3], [3, 4]]
 ```
 
-`iter(near[node])` remembers how far this node has got with its neighbours. So the pile can do exactly what recursion does: go on where it was interrupted. With recursion, the program is half as long, but it breaks down at a chain of a thousand nodes.
+`iter(near[node])` remembers how far this node has got with its neighbours. So the pile can do exactly what recursion does: go on where it was interrupted. 
+One walk, O(N + L). Both versions assume **at most one link between two nodes**. If there is a double cable, the second one is a real way back, but `other != parent` ignores it. For this case, remember the number of the link on which you came, and not the parent.
 
-One walk, O(N + L). With a similar condition you find **nodes** that must not fail ("articulation points").
+With a similar condition you find **nodes** that must not fail ("articulation points"): a node is one if some child has `low[child] >= number[node]`, so if the child gets back to me, but not past me. The start of the walk is a special case: it is one if it has at least two children in the walk.
 
 ### Strong groups in one-way streets
 
@@ -212,6 +253,28 @@ In an undirected graph, one walk is enough: whoever I reach can reach me. With o
 1. Walk through the graph, and write down each node when it is **finished**.
 2. Turn all arrows around.
 3. Take the nodes in the order "last finished first". From each one that is still free, walk through the turned graph: everything you reach is one strong group.
+
+Why does the order matter? The node that is finished **last** has reached everything it can reach. So it lies in a group into which **no other group leads**. Now turn the arrows: all ways that led **out** of this group now lead in. So from this node you cannot leave the group any more, and what you reach is exactly the group. Take it away, and the same is true for the next one.
+
+```algo
+title Links 0>1, 1>2, 2>0, 2>3, 3>4
+node a 8,0 "0"
+node b 36,0 "1"
+node c 22,1 "2"
+node d 58,1 "3"
+node e 92,1 "4"
+link a>b
+link b>c
+link c>a
+link c>d
+link d>e
+row finished:
+step First walk: 0, 1, 2, 3, 4. The 4 has no way on, so it is finished first. Then 3, 2, 1, 0. | mark blue a,b,c,d,e | row finished: 4 3 2 1 0
+step Turn all arrows around. | cut a>b ; b>c ; c>a ; c>d ; d>e | link b>a ; c>b ; a>c ; d>c ; e>d | mark gray a,b,c,d,e
+step Last finished first: begin at 0. We reach 2 and 1. The arrow between 2 and 3 now points INTO this group, so we cannot get out. | mark green a,b,c; gray d,e
+step The next free one is 3. It leads only to 2, which is taken. So 3 is alone. | mark green a,b,c; orange d; gray e
+step And 4 is alone, too. | mark green a,b,c; orange d; blue e | note 0 1 2, then 3, then 4
+```
 
 ```python title="strong_groups.py"
 def strong_groups(n, links):
@@ -266,7 +329,12 @@ print(strong_groups(5, [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4]]))
 
 > You have tickets, each from one place to another. Use **all** of them, each once. (On LeetCode: 332, Reconstruct Itinerary. Hard.)
 
-That is the riddle "draw the house without lifting the pen". Leonhard Euler solved it in 1736 for the bridges of Königsberg. A round trip over all links exists if, at each place, as many arrive as leave.
+That is the riddle "draw the house without lifting the pen". Leonhard Euler studied it in 1736 for the bridges of Königsberg. When does such a way exist? All links must hang together, and:
+
+| Links | Round trip, back to the start | Way that ends somewhere else |
+| --- | --- | --- |
+| One-way | At each place, as many arrive as leave | The start has one more leaving, the end one more arriving |
+| Both directions | Each place has an even number of links | Exactly two places have an odd number: the start and the end |
 
 The method (Hierholzer): go on as long as there is a ticket. **Whoever is stuck is the last one in the row.** Write the place down, go one back, and use tickets that are left there. At the end, turn the list around:
 
@@ -306,6 +374,24 @@ The method (Ford-Fulkerson, with BFS: Edmonds-Karp):
 3. Repeat until there is no such way.
 
 The brilliant part: when you send 3 litres from a to b, you allow at the same time that 3 litres may flow **back** from b to a. That means: "take back an earlier decision". Without it, a clumsy first way would block the best solution.
+
+```algo
+title Each pipe can carry 1 litre
+node s 5,1 "source"
+node a 45,0 "a"
+node b 45,2 "b"
+node t 90,1 "goal"
+link s>a
+link s>b
+link a>b
+link a>t
+link b>t
+row flow: 0
+step A clumsy first way: source, a, b, goal. 1 litre. Now these three pipes are full. | mark blue s,a,b,t | edge orange s-a a-b b-t | row flow: 1
+step The source still has room to b. But the pipe from b to the goal is full. And a has a free pipe to the goal, but nobody can get to a. Stuck at 1? | edge gray s-a a-b b-t; blue s-b a-t | mark orange a,b
+step No: from a to b, 1 litre flows. We may send it back. So there is a way from b to a now. | cut a>b | link b>a | edge green b-a; gray s-a b-t
+step The second way: source, b, a, goal. The litres from a to b cancel out, and each pipe carries what is best. | mark blue s,a,b,t | edge green s-b b-a a-t; gray s-a b-t | row flow: 2 | note maximum flow 2
+```
 
 ```python title="largest_flow.py"
 from collections import deque
@@ -347,7 +433,7 @@ print(largest_flow(4, pipes, 0, 3))
 5
 ```
 
-**Minimum cut:** at the end, look at all nodes that can still be reached from the source. The full pipes between them and the rest are the **bottleneck**. Their sum is exactly the maximum flow. If you want to send more, you must widen one of these pipes, and no other. This is a famous theorem (max-flow min-cut), and very practical.
+**Minimum cut:** at the end, look at all nodes that can still be reached from the source. The full pipes between them and the rest are a **bottleneck**. Their sum is exactly the maximum flow. If you want to send more, you must widen at least one of these pipes: widening only others brings nothing. It may not be enough, because a second bottleneck can lie behind it. In the example above, the cut is 0→1 and 0→2 (3 + 2 = 5), but the two pipes into the goal also carry only 5. So calculate again after each change. This is a famous theorem (max-flow min-cut), and very practical.
 
 **In other clothes:** people and shifts, each person can take one shift. Source → each person (1), person → possible shift (1), shift → goal (1). The maximum flow is the largest number of shifts that can be filled. This is called **matching**.
 
@@ -419,6 +505,7 @@ def slow(n, links):
     before = groups(n, links)
     return sorted(link for i, link in enumerate(links) if groups(n, links[:i] + links[i + 1:]) > before)
 
+# two different nodes, sorted, so that 1-2 and 2-1 are the same. The set removes duplicates
 r = Random(7)
 for _ in range(300):
     n = r.randint(2, 7)

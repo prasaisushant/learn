@@ -6,7 +6,7 @@ def about_how_many(items, bits=12):
     longest = [0] * groups
     for item in items:
         h = int.from_bytes(hashlib.blake2b(item.encode(), digest_size=8).digest())
-        group, rest = h & groups - 1, h >> bits
+        group, rest = h & (groups - 1), h >> bits      # the last 12 bits, and the others
         run = (rest & -rest).bit_length() if rest else 64 - bits + 1    # place of the lowest 1
         longest[group] = max(longest[group], run)
 

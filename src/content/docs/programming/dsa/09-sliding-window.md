@@ -226,6 +226,15 @@ The line `del count[out]` is easy to forget. Without it, kinds with the number 0
 
 Count, for each `right`, the pieces that **end there**. If the window from `left` to `right` is allowed, then so are all shorter ones that end at `right`. These are `right - left + 1` pieces:
 
+| `right` | Window | Pieces that end here | How many |
+| --- | --- | --- | --- |
+| 0 | `[10]` | `[10]` | 1 |
+| 1 | `[10, 5]`, product 50 | `[10, 5]`, `[5]` | 2 |
+| 2 | 100 is too much, the 10 goes out: `[5, 2]` | `[5, 2]`, `[2]` | 2 |
+| 3 | `[5, 2, 6]`, product 60 | `[5, 2, 6]`, `[2, 6]`, `[6]` | 3 |
+
+1 + 2 + 2 + 3 = 8. A window with three values has three pieces that end at its right border, one for each place where they can begin.
+
 ```python title="count_products_below.py"
 def count_products_below(numbers, limit):
     if limit <= 1:
@@ -270,13 +279,16 @@ With negative values, you need prefix sums (the next lesson), for some questions
 ```algo
 title need A, B, C. missing falls to 0 when the window is good
 array A D O B E C O D E B A N C
+row need: A:1 B:1 C:1
 row missing: 3
 row best:
-step A, B and C have come in. missing is 0: the window is good. Length 6. | at left=0 right=5 | mark blue 0-5 | row missing: 0 | row best: ADOBEC
-step Shrink: the A goes out. One is missing again. | at left=1 right=5 | mark gray 0; blue 1-5 | row missing: 1
-step right runs on to the next A. Good again. Shrink as long as it stays good: D, O, B, E can go, because another B is inside. | at left=5 right=10 | mark gray 0-4; blue 5-10 | row missing: 0
-step The C goes out, something is missing. | at left=6 right=10 | mark gray 0-5; blue 6-10 | row missing: 1
-step The last C comes in. Shrink down to BANC. Length 4. | at left=9 right=12 | mark gray 0-8; green 9-12 | row missing: 0 | row best: BANC
+step A, B and C have come in. need is 0 for all three, and missing is 0: the window is good. Length 6. | at left=0 right=5 | mark blue 0-5 | row need: A:0 B:0 C:0 | row missing: 0 | row best: ADOBEC
+step Shrink: the A goes out. We need one A again, so missing is 1. | at left=1 right=5 | mark gray 0; blue 1-5 | row need: A:1 B:0 C:0 | row missing: 1
+step right runs on. A second B comes in: need for B becomes -1. That means: one B more than we want. missing does not change. | at left=1 right=9 | mark gray 0; blue 1-8; orange 9 | row need: A:1 B:-1 C:0
+step The next A comes in. Good again. | at left=1 right=10 | mark gray 0; blue 1-10 | row need: A:0 B:-1 C:0 | row missing: 0
+step Shrink: D, O, then the first B. need for B goes from -1 to 0. It is not above 0, so nothing is missing! E goes, too. | at left=5 right=10 | mark gray 0-4; blue 5-10 | row need: A:0 B:0 C:0
+step The C goes out: need for C is 1, something is missing. | at left=6 right=10 | mark gray 0-5; blue 6-10 | row need: A:0 B:0 C:1 | row missing: 1
+step The last C comes in. Shrink down to BANC. Length 4. | at left=9 right=12 | mark gray 0-8; green 9-12 | row need: A:0 B:0 C:0 | row missing: 0 | row best: BANC
 ```
 
 ```python title="smallest_cover.py"
@@ -310,7 +322,7 @@ print(smallest_cover("ADOBECODEBANC", "ABC"))
 BANC
 ```
 
-A negative number in `need` means "there are more in the window than wanted". Such a character can go out without harm. Characters that nobody wants are always negative or 0, so they never touch `missing`. Take a small example and follow the table once by hand. This is the only way to really understand it.
+A negative number in `need` means "there are more in the window than wanted". Such a character can go out without harm. Characters that nobody wants are always negative or 0, so they never touch `missing`. Now cover the picture and follow the table once by hand, for `"ABBC"` and `"BC"`. This is the best test of whether you have understood it.
 
 Time O(n), memory O(different characters).
 
@@ -350,7 +362,7 @@ print(longest_streak([1, 1, 0, 0, 1, 1, 1, 0, 1], 1))
 
 1. Solve `best_week`, `longest_different` and `shortest_enough` with the judge.
 2. In `shortest_enough`, move the measuring behind the `while`, as in the form for "longest". Which answers come out? Why?
-3. Build the limit for requests from "Why this matters". It allows `limit` requests in any span of `seconds`:
+3. Build the limit for requests from "Why this matters". It is a class, because the limit and the times belong together: `__init__` runs at `Limiter(...)`, and `self` is the object that keeps them ([short explanation](/programming/dsa/01-what-is-an-algorithm/#python-that-you-will-meet)). It allows `limit` requests in any span of `seconds`:
 
    ```python title="limiter.py"
    from collections import deque
@@ -475,13 +487,13 @@ def longest_different(text):
     return best
 ```
 
-Test it with `python3 judge.py longest_different broken/09.py`. Two mistakes. For one of them, the text needs at least three characters. Find the text first.
+Test it with `python3 judge.py longest_different broken/09.py`. Two mistakes. For one of them, the text needs at least four characters. Find the text first.
 
 <details>
 <summary>Solution</summary>
 
 1. The length of a window from `left` to `right`, both included, is `right - left + 1`. For `"a"`, the function says 0.
-2. `if` must be `while`. For `"abb"`: when the second b comes, only the a goes out. The b is still inside twice, and the piece `"bb"` counts as good. **Repair until it is right**, not once.
+2. `if` must be `while`. For `"abbc"`: when the second b comes, only the a goes out. The first b is still in the window, but the set knows only one b. Then the c comes, and the piece `"bbc"` counts as good: 3 in place of 2. **Repair until it is right**, not once.
 
 </details>
 

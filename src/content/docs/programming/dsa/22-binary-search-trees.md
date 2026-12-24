@@ -120,7 +120,7 @@ def height_after(values):
 
 n = 1000
 print("sorted:", height_after(range(n)))
-print("random:", height_after(Random(1).sample(range(n), n)))
+print("random:", height_after(Random(1).sample(range(n), n)))   # all n numbers, shuffled
 print("best possible:", n.bit_length())
 ```
 
@@ -132,13 +132,14 @@ best possible: 10
 
 **The order of inserting decides everything.** Random order is good enough. Sorted order, the most frequent one in real life (dates, numbers of orders), is the worst. In lesson 24 you will see trees that straighten themselves.
 
+(`Random(1)` gives the same "random" numbers in each run, so you see the same result. `sample(range(n), n)` draws all n numbers in a mixed order. `n.bit_length()` says how often n can be halved until 0 is left. That is the number of full levels you need for n nodes.)
 :::tip[First visit?]
 Learn the rule, searching, and "inorder is sorted". Then do the check, with its famous trap. Deleting has three cases. Read it slowly once, and come back to it.
 :::
 
 ## Why this matters
 
-"Give me all orders between the 1st and the 7th of March", "the next free number after 1,000", "the cheapest dish above 5 euros": a dictionary cannot answer any of them. It knows only "is exactly this key there?" A search tree answers them all in O(log n).
+"Give me all orders between the 1st and the 7th of March", "the next order number after 1,000", "the cheapest dish above 5 euros": a dictionary cannot answer any of them. It knows only "is exactly this key there?" A search tree answers them all in O(log n).
 
 So each database stores its indexes in trees, and not in hash tables, unless you ask for it. If you know the search tree, you know why `WHERE date > ...` can use an index, and why `WHERE name LIKE '%son'` cannot: with an unknown beginning, you don't know whether to go left or right.
 
@@ -236,7 +237,22 @@ print(kth_in_tree(make_tree([8, 3, 10, 1, 6]), 3))
 6
 ```
 
-O(h + k). If this question comes often, store in each node how many nodes its subtree has. Then you know at each fork whether to go left or right: O(h).
+O(h + k). If this question comes often, store in each node how many nodes its subtree has, itself included. Then you know at each fork where to go: O(h).
+
+```python norun
+def kth(node, k):
+    while True:
+        left = node.left.size if node.left else 0
+        if k <= left:                 # it is among the smaller ones
+            node = node.left
+        elif k == left + 1:           # the left ones, then me: it is me
+            return node.val
+        else:
+            k -= left + 1             # skip the left ones and me
+            node = node.right
+```
+
+Example: the left side has 3 nodes, and you want the 6th. 3 + 1 = 4 are smaller or me. So look for the 2nd one on the right. The question the other way round, "in which place is the value x?", works the same: go down to x, and each time you turn **right**, add `left + 1`.
 
 ### Delete
 
@@ -328,7 +344,7 @@ print(in_range(tree, 5, 10))
 [6, 8, 10]
 ```
 
-`in_range` only enters branches in which something can be found. With k hits it takes O(h + k). This is what a database does with `BETWEEN`.
+`in_range` only enters branches in which something can be found: with k hits, it visits O(h + k) nodes. (Joining the lists at each level copies the hits again and again. For large results, let all calls append to **one** common list.) This is what a database does with `BETWEEN`.
 
 In a search tree, even the lowest common ancestor (235) is easy: go down as long as both values lie on the **same** side. Where they part, it is.
 
@@ -377,6 +393,14 @@ Python has no tree in its library. In practice, one uses `bisect` with a list (i
 
 1. **Which property helps?** Inorder must be sorted. Here it is `1 2 3 4 5 6`, with two values exchanged: `1 5 3 4 2 6`.
 2. **Where do you notice it?** At places where the value goes down: 5 → 3 and 4 → 2. The first wrong one is the **larger** one at the first place, 5. The second one is the **smaller** one at the last place, 2.
+
+   ```algo
+   title Inorder with two exchanged values
+   array 1 5 3 4 2 6
+   step The 5 is too large and stands too EARLY. So there is a drop right after it: the 5 is the larger one of this pair. | mark red 1; orange 2
+   step The 2 is too small and stands too LATE. So there is a drop right before it: the 2 is the smaller one of this pair. | mark orange 3; red 4
+   step Exchange them, and everything rises again. | set 1=2 4=5 | mark green 1,4 | note 1 2 3 4 5 6
+   ```
 3. **What if both were neighbours?** `1 3 2 4`: only one place goes down, 3 → 2. The same rule gives 3 and 2. Good, so no special case.
 4. **Write it:** walk inorder, remember the node before.
 
@@ -443,7 +467,7 @@ Step 3 is the best way to test a data structure: do random things, and check aft
 
 **Troubleshoot**
 
-7. A search tree finds only half of the customers. They were inserted sorted by name in capital letters, and are searched in small letters. Explain.
+7. A search tree finds none of its customers. They were inserted with names in capital letters, and are searched in small letters. Explain.
 8. A program changes `node.val` of a node in the tree directly. Why is this dangerous? How is it done right?
 9. A check with `low <= node.val <= high` accepts the tree `[2, 2]`. Is that wrong?
 

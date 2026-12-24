@@ -6,8 +6,8 @@ P("merge_sort", "def merge_sort(nums):",
   small=_mixed, big=lambda r: ([r.randint(0, 10**6) for _ in range(50_000)],), seconds=3)
 
 P("quick_sort", "def quick_sort(nums):",
-  "Sort the list in place. Do not use sorted() or sort(). The large tests contain a sorted list and one with only equal values.",
-  [(([5, 2, 4, 1, 3],), [1, 2, 3, 4, 5]), (([],), []), (([2, 1, 2],), [1, 2, 2]), ((list(range(20_000)),), list(range(20_000))), (([1] * 20_000,), [1] * 20_000)],
+  "Sort the list in place. Do not use sorted() or sort(). The tests contain long lists that are sorted, sorted the wrong way round, and full of equal values.",
+  [(([5, 2, 4, 1, 3],), [1, 2, 3, 4, 5]), (([],), []), (([2, 1, 2],), [1, 2, 2]), ((list(range(20_000)),), list(range(20_000))), ((list(range(20_000, 0, -1)),), list(range(1, 20_001))), (([1] * 20_000,), [1] * 20_000)],
   small=_mixed, big=lambda r: ([r.randint(0, 10**6) for _ in range(50_000)],), inplace=0, seconds=3)
 
 P("counting_sort", "def counting_sort(nums, top):",

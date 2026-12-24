@@ -156,18 +156,21 @@ def previous_and_next_larger(nums):
         while stack and nums[stack[-1]] < x:
             following[stack.pop()] = x
         if stack:
-            previous[i] = nums[stack[-1]]
+            top = stack[-1]
+            previous[i] = previous[top] if nums[top] == x else nums[top]
         stack.append(i)
     return previous, following
 
 print(previous_and_next_larger([4, 1, 3, 6, 2]))
+print(previous_and_next_larger([5, 5, 6]))
 ```
 
 ```text
 ([-1, 4, 4, -1, 6], [6, 3, 6, -1, -1])
+([-1, -1, -1], [6, 6, -1])
 ```
 
-Why does the one under it give the "previous larger"? Everything that was smaller has just been thrown out. What remains on top is larger, and it is the nearest such one.
+Why does the one under it give the "previous larger"? Everything that was smaller has just been thrown out. What remains on top is larger or equal. If it is larger, it is the nearest larger one. If it is **equal**, its own previous larger value is the answer for the new one, too. (If you want only the "previous larger", take the line from the table: pop while smaller **or equal**. Then nothing equal is left.)
 
 **Equal values** are the classic trap. With `<`, equal ones stay on the pile, and only a really larger value answers them. With `<=`, an equal one throws them out, too. Take the word of the problem literally: "warmer" means `<`, "at least as warm" means `<=`.
 
@@ -218,7 +221,22 @@ class PriceSpan:
             days += self.stack.pop()[1]
         self.stack.append((price, days))
         return days
+
+span = PriceSpan()
+for price in [100, 80, 60, 70, 60, 75]:
+    print(price, "->", span.next(price), span.stack)
 ```
+
+```text
+100 -> 1 [(100, 1)]
+80 -> 1 [(100, 1), (80, 1)]
+60 -> 1 [(100, 1), (80, 1), (60, 1)]
+70 -> 2 [(100, 1), (80, 1), (70, 2)]
+60 -> 1 [(100, 1), (80, 1), (70, 2), (60, 1)]
+75 -> 4 [(100, 1), (80, 1), (75, 4)]
+```
+
+Look at the last line. The 75 throws out the 60 (1 day) and the 70, which had already swallowed one day (2 days). With today, that makes 1 + 1 + 2 = 4.
 
 A price that throws out another one takes over its days. The thrown-out one is never needed again: whoever is higher than today's price is higher than the old one, too.
 
@@ -317,7 +335,7 @@ This is also a **greedy** solution: take the best step now, and never regret it.
 
 ## Demo lab
 
-1. Solve `days_until_warmer` with the judge. Then test the slow one: `python3 judge.py days_until_warmer solutions/days_until_warmer_slow.py`.
+1. Solve `days_until_warmer` with the judge. Then save the slow one from this page as `~/dsa/days_until_warmer_slow.py`, call its function `days_until_warmer`, and test it: `python3 judge.py days_until_warmer ~/dsa/days_until_warmer_slow.py`.
 2. Count: how often does the `while` loop run in total for 1,000 random days? And for 1,000 days that get colder, and 1,000 that get warmer?
 3. Solve `largest_area`. If you get stuck, draw bars on paper, and write down the pile for each one.
 
@@ -384,7 +402,7 @@ It is never more than 1,000, whatever the days look like. When it gets colder ea
 3. A smaller one. A larger one leaves enough room for the height.
 4. See [In a circle](#in-a-circle).
 5. See [Worked example](#worked-example).
-6. Go from right to left. Each person sees all those whom they throw out, and one more, if somebody is left:
+6. Go from right to left. Each person sees all those whom they throw out, and one more, if somebody is left. If that one is equally tall, it can go now: whoever stands further left cannot see past the new person anyway.
 
    ```python title="who_sees.py"
    def who_sees(heights):
@@ -415,7 +433,7 @@ It is never more than 1,000, whatever the days look like. When it gets colder ea
 9. The answer is a distance, `i - day`. From the value alone you don't know the day.
 10. The pile of "previous larger" values, with time. In the worst case (values fall all the time) it grows without limit. In practice, cut it off at the bottom at a maximum age: "highest value in more than 30 days". For that you take off at the bottom, too, which leads to the next lesson.
 11. The pile goes down. When a higher column comes, the popped one is the floor. The one under it is the left wall, the new one the right wall. Add (lower wall - floor) times the width.
-12. Ask each value: in how many pieces are you the smallest? It is (steps to the previous smaller one) times (steps to the next smaller one). Then add value times number. For equal values, one of the two sides must use "smaller or equal", otherwise pieces are counted twice:
+12. Ask each value: in how many pieces are you the smallest? A piece is a choice of a beginning and an end. The beginning can be at each place after the previous smaller value, up to you. The end can be at each place from you to just before the next smaller value. Each beginning goes with each end, so the number is (steps to the previous smaller one) **times** (steps to the next smaller one). For the 1 in `[3, 1, 2]`: 2 beginnings, 2 ends, 4 pieces: `[1]`, `[3, 1]`, `[1, 2]`, `[3, 1, 2]`. Then add value times number. For equal values, one of the two sides must use "smaller or equal", otherwise pieces are counted twice:
 
    ```python title="sum_of_minimums.py"
    def sum_of_minimums(nums):
@@ -558,7 +576,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | --- | --- |
 | Next larger | `while s and a[s[-1]] < x: ans[s.pop()] = x` then `s.append(i)` |
 | Next smaller | The same with `>` |
-| Previous larger | After the `while`: `s[-1]` if there is one, then push |
+| Previous larger | `while s and a[s[-1]] <= x: s.pop()`, then the answer is `s[-1]` if there is one, then push |
 | Circle | `for step in range(2 * n)`, `step % n`, push only while `step < n` |
 | Live | Pairs `(value, days swallowed)` |
 | Rectangle | `h * (i - left - 1)`, `left = s[-1] if s else -1`, add `[0]` |

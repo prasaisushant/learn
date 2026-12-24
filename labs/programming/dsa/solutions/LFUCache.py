@@ -10,8 +10,10 @@ class LFUCache:
     def _use(self, key):
         n = self.uses[key]
         del self.groups[n][key]
-        if not self.groups[n] and self.least == n:
-            self.least = n + 1
+        if not self.groups[n]:
+            del self.groups[n]                       # otherwise empty groups pile up
+            if self.least == n:
+                self.least = n + 1
         self.uses[key] = n + 1
         self.groups[n + 1][key] = None
 
@@ -27,6 +29,8 @@ class LFUCache:
         else:
             if len(self.value) == self.capacity:
                 old, _ = self.groups[self.least].popitem(last=False)
+                if not self.groups[self.least]:
+                    del self.groups[self.least]
                 del self.value[old], self.uses[old]
             self.uses[key] = self.least = 1
             self.groups[1][key] = None

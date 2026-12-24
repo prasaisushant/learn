@@ -1,6 +1,6 @@
 ---
 title: Sorting algorithms
-description: Insertion sort, merge sort, quicksort, heapsort, counting sort, and what Python really does. How they work, what they cost, and what else they are good for.
+description: Insertion sort, merge sort, quicksort, counting sort, radix sort, and what Python really does. How they work, what they cost, and what else they are good for.
 sidebar:
   label: Sorting algorithms
   order: 18
@@ -178,12 +178,36 @@ flowchart TB
 
 Choose any value, the **pivot**. Bring the smaller ones to the left, the larger ones to the right, and the equal ones into the middle. The pivot now has its final place. Then do the same with the left and the right part:
 
+The idea first, with new lists. Take any value as the **pivot**. Everything smaller goes to the left, everything larger to the right. Then both sides are smaller problems of the same kind:
+
+```python title="quick_sort_lists.py"
+def quick_sort_lists(nums):
+    if len(nums) <= 1:
+        return nums
+    pivot = nums[len(nums) // 2]
+    smaller = [x for x in nums if x < pivot]
+    equal = [x for x in nums if x == pivot]
+    larger = [x for x in nums if x > pivot]
+    return quick_sort_lists(smaller) + equal + quick_sort_lists(larger)
+
+print(quick_sort_lists([4, 7, 1, 4, 9, 2]))
+```
+
+```text
+[1, 2, 4, 4, 7, 9]
+```
+
+These are the lines to remember. The real quicksort does the same **in place**, without new lists:
+
 ```algo
 title Split around 4
 array 4 7 1 4 9 2
-step Pivot: 4. This is the "three colours" of lesson 08: smaller, equal, larger. | mark orange 0
-step After splitting: smaller ones left, equal ones in the middle, larger ones right. | set 0=1 1=2 2=4 3=4 4=9 5=7 | mark blue 0,1; green 2,3; red 4,5
-step The green ones are finished for ever. Repeat with the blue and the red ones. | mark blue 0,1; green 2,3; red 4,5
+step Pivot: 4. This is the "three colours" of lesson 08: smaller, equal, larger. The first 4 is equal, so only i goes on. | at low=0 i=1 high=5 | mark green 0
+step 7 is larger: swap it with high. The 2 comes to its place. | set 1=2 5=7 | at low=0 i=1 high=4 | mark green 0; red 5
+step 2 is smaller: swap it with low. | set 0=2 1=4 | at low=1 i=2 high=4 | mark blue 0; green 1; red 5
+step 1 is smaller: swap it with low. | set 1=1 2=4 | at low=2 i=3 high=4 | mark blue 0,1; green 2; red 5
+step 4 is equal: go on. 9 is larger: it stays at the end. Now i has passed high. | at low=2 i=4 high=3 | mark blue 0,1; green 2,3; red 4,5
+step The green ones are finished for ever. Repeat with the blue and the red ones. Neither part is sorted yet. | mark blue 0,1; green 2,3; red 4,5
 ```
 
 ```python title="quick_sort.py"
@@ -303,7 +327,7 @@ This number says how unsorted a list is, and how many steps insertion sort needs
 
 ### Can it be faster than n log n?
 
-With comparisons: **no.** Think of a guessing game. Three cards can lie in 6 orders. Each comparison has two results, so at best it excludes half of the orders. 6, 3, 2, 1: you need 3 questions. Ten cards have 3,628,800 orders, that is at least 22 questions. In general, it is about n log n. Nobody can ever find a better algorithm **that compares**.
+With comparisons: **no.** Think of a guessing game. Three cards can lie in 6 orders. Each comparison has two results, so at best it excludes half of the orders. 6, 3, 2, 1: you need 3 questions. Ten cards have 3,628,800 orders, that is at least 22 questions. In general, it is about n log n: n cards have n! = 1 · 2 · ... · n orders, and halving a product until 1 is left takes log 1 + log 2 + ... + log n halvings. The larger half of these numbers are each at least log(n/2), so the sum grows like n log n. Nobody can ever find a better algorithm **that compares**.
 
 ### Without comparing: counting sort
 
@@ -326,7 +350,36 @@ print(counting_sort([3, 1, 0, 3, 2], 3))
 [0, 1, 2, 3, 3]
 ```
 
-O(n + top). Great for ages, marks or letters, and useless for numbers up to a billion. For those, there is **radix sort**: sort by the last digit, then by the one before it, and so on. This works only because each round keeps the order of the round before. That property is so important that it has a name.
+O(n + top). Great for ages, marks or letters, and useless for numbers up to a billion. For those, there is **radix sort**: sort by the last digit, then by the one before it, and so on. Beginning with the **last** digit sounds wrong. Watch why it is right:
+
+```algo
+title Radix sort: ones, tens, hundreds
+array 170 45 75 90 2 24
+step Sort only by the last digit: 0, 5, 5, 0, 2, 4. Equal digits keep their order: 170 stays before 90, and 45 before 75. | array 170 90 2 24 45 75 | mark blue 0-5
+step Now only by the tens: 7, 9, 0, 2, 4, 7. | array 2 24 45 170 75 90 | mark orange 0-5
+step 170 and 75 both have a 7. They keep the order of the round before: 0 before 5. So the last TWO digits are sorted now. | mark green 3,4
+step Now by the hundreds: only 170 has one. All others keep their order, and that was already right. | array 2 24 45 75 90 170 | mark green 0-5 | note sorted, without one comparison
+```
+
+```python title="radix_sort.py"
+def radix_sort(nums):
+    place = 1
+    while nums and max(nums) // place > 0:
+        buckets = [[] for _ in range(10)]
+        for x in nums:
+            buckets[x // place % 10].append(x)       # the digit at this place
+        nums = [x for bucket in buckets for x in bucket]
+        place *= 10
+    return nums
+
+print(radix_sort([170, 45, 75, 90, 2, 24]))
+```
+
+```text
+[2, 24, 45, 75, 90, 170]
+```
+
+Cost: O(digits × (n + 10)). For numbers up to a billion, that is 10 rounds. This version is for numbers from 0 up. It works only because each round **keeps the order of the round before** among equal digits. That property is so important that it has a name.
 
 ### Stable: equal ones keep their order
 
@@ -405,13 +458,13 @@ print(list_values(sort_chain(make_list([4, 2, 1, 3]))))
 ## Demo lab
 
 1. Solve `merge_sort`, `quick_sort` and `kth_largest` with the judge. The tests contain a sorted list and one with only equal values.
-2. In your quicksort, take `pivot = nums[lo]` instead of the random one. What does the judge say?
+2. In your quicksort, take `pivot = nums[hi]`, always the last value, instead of the random one. What does the judge say?
 3. Run `race.py`. How does the time change when n becomes ten times larger? Compare with the theory: n² against n log n.
 
 <details>
 <summary>What you should see</summary>
 
-Step 2: with the sorted list of 20,000 values, the time limit is exceeded. With our version the depth stays small, so there is no crash, but the 200 million steps remain.
+Step 2: with the sorted list of 20,000 values, the time limit is exceeded: the last value is always the largest, so each round finishes only one value. (Always taking the first value, `nums[lo]`, is just as dangerous: there, a list in **reversed** order is the bad one.) With our version the depth stays small, so there is no crash, but the 200 million steps remain.
 
 Step 3: insertion sort takes 100 to 200 times longer, merge sort only 15 to 25 times. `sorted()` is many times faster than your merge sort, because it is written in C.
 

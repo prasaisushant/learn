@@ -159,7 +159,7 @@ flowchart LR
   A --> T
 ```
 
-DFS and BFS are **the same program**. Only the place where you take the next one differs: from the end (stack, deep) or from the front (queue, wide). With a heap, which takes the nearest one, you get Dijkstra (lesson 29).
+DFS and BFS are **nearly the same program**. Only the place where you take the next one differs: from the end (stack, deep) or from the front (queue, wide). For "who can be reached?" that is enough. (Where the exact order of a deep walk matters, as with circles in lesson 28, use recursion, or a stack that remembers how far each node has got.) With a heap, which takes the nearest one, you get Dijkstra (lesson 29).
 
 **Water:** BFS is like water that spreads from a point: after one second it is at all places with distance 1, after two seconds at all with distance 2. This is why it finds the fewest steps.
 
@@ -238,6 +238,8 @@ def way(start, goal):
             if other not in came_from:
                 came_from[other] = node
                 line.append(other)
+    if goal not in came_from:
+        return []                        # it was never reached
     result = []
     node = goal
     while node is not None:
@@ -252,6 +254,7 @@ print(way("café", "station"))
 ['café', 'bakery', 'bridge', 'station']
 ```
 
+`came_from` is also the tick: whoever is in it has been seen. If the goal is not in it, there is no way. Without this check, going back would end in a `KeyError`.
 ### Can I get everywhere?
 
 > Room 0 is open. In each room lie keys for others. Do you get into all of them? (On LeetCode: 841, Keys and Rooms. Medium.)
@@ -306,7 +309,37 @@ print(is_tree(5, [[0, 1], [0, 2], [0, 3], [1, 4]]), is_tree(4, [[0, 1], [1, 2], 
 True False
 ```
 
-**To find a circle in an undirected graph:** if you meet a neighbour with a tick that is **not** the one you just came from, there is a circle. In directed graphs, it is different, see lesson 28.
+**To find a circle in an undirected graph:** if you meet a neighbour with a tick that is **not** the one you just came from, there is a circle. Why this exception? Take only two places, a and b, and one street. From a you come to b, and b sees a, which has a tick. That is the way back, and no circle. So put a pair on the pile: the node, and from where you came:
+
+```python title="circle_undirected.py"
+def has_circle(near):
+    seen = set()
+    for start in near:
+        if start in seen:
+            continue
+        seen.add(start)
+        stack = [(start, None)]
+        while stack:
+            node, before = stack.pop()
+            for other in near[node]:
+                if other == before:
+                    continue                  # only the way back
+                if other in seen:
+                    return True
+                seen.add(other)
+                stack.append((other, node))
+    return False
+
+print(has_circle({"a": ["b"], "b": ["a", "c"], "c": ["b"]}))
+print(has_circle({"a": ["b", "c"], "b": ["a", "c"], "c": ["a", "b"]}))
+```
+
+```text
+False
+True
+```
+
+In directed graphs, it is different, see lesson 28.
 
 ### Recursion or a stack?
 
@@ -338,6 +371,31 @@ But a chain of 100,000 nodes is no problem for the stack, and a `RecursionError`
 2. **How do I find the neighbours?** Compare each with each: 5,000 words, 25 million comparisons. Better the other way: change each letter of the word into each of the 26, and look whether the result is in the **set**. For five letters, these are 130 attempts.
 3. **Ticks:** remove a word from the set as soon as it is in the line.
 4. **Count:** words, not steps. So begin with 1.
+
+```algo
+title Words are places, one changed letter is a street
+node hit 5,1 "hit"
+node hot 25,1 "hot"
+node dot 45,0 "dot"
+node lot 45,2 "lot"
+node dog 70,0 "dog"
+node log 70,2 "log"
+node cog 93,1 "cog"
+link hit hot
+link hot dot
+link hot lot
+link dot lot
+link dot dog
+link lot log
+link dog log
+link dog cog
+link log cog
+step Word 1: hit. Its only neighbour in the list is hot. | mark blue hit
+step Word 2: hot. | mark gray hit; blue hot
+step Word 3: dot and lot, both one letter away from hot. | mark gray hit,hot; blue dot,lot
+step Word 4: dog and log. | mark gray hit,hot,dot,lot; blue dog,log
+step Word 5: cog. The water has reached the goal. | mark gray hit,hot,dot,lot,dog,log; green cog | note 5 words
+```
 
 ```python title="word_ladder.py"
 from collections import deque
@@ -378,7 +436,7 @@ No word in the problem said "graph". **If there are states and steps between the
 3. Print the way in `word_ladder`, and not only its length.
 
 <details>
-<summary>Solution for step 2</summary>
+<summary>Solutions for steps 2 and 3</summary>
 
 ```python title="late_tick.py"
 from collections import deque
@@ -407,6 +465,8 @@ early: 12  late: 67
 ```
 
 With the early tick, each node goes in once. With the late one, it is once per link. The result is the same here, but the memory is not. And without the check `if node in done`, the program would work through whole branches again and again.
+
+Step 3: `came_from = {start: None}` at the beginning, and `came_from[other] = word` in the line below `left.remove(other)`. At the goal, go back as in `way`: `hit, hot, dot, dog, cog`. The removed words are the ticks, so each word gets exactly one entry.
 
 </details>
 

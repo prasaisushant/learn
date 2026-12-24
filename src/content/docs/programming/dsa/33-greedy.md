@@ -156,7 +156,7 @@ The second line should be `[3, 3]`, the third `[3, 3, 3]`. With euros or dollars
 
 First idea: try each start, O(n²). Two observations make one walk out of it:
 
-1. **If there is less fuel than cost in total, it is impossible.** Otherwise there is always a start.
+1. **If there is less fuel than cost in total, it is impossible.** Otherwise there is always a start (the reason comes below).
 2. **If I start at a and run dry on the way to b + 1, then no station between a and b is a good start either.** Why? I arrived at each of them with a tank that was not negative. Whoever starts there has an empty tank, and so gets no further than I did.
 
 So jump at once behind the place where it failed:
@@ -179,6 +179,9 @@ print(where_to_start([1, 2, 3, 4, 5], [3, 4, 5, 1, 2]), where_to_start([2, 3, 4]
 ```text
 3 -1
 ```
+
+
+**Why is there always a start, if the total is enough?** Look at the differences `fuel - cost` of the first example: -2, -2, -2, +3, +3. The walk tears three times, and each piece that it throws away has a **negative** sum: together -6. The total is not negative, so the rest, from `start` to the end, must bring in at least what the thrown away pieces cost: +6. Beginning at `start`, the car first collects this +6 without ever running dry (otherwise the walk would have torn again), and then it pays for the -6. That is why one walk is enough, and nobody has to drive past the end and round again.
 
 The code is trivial. The second observation is the solution. In an interview, say it aloud before you write.
 
@@ -252,6 +255,22 @@ After the first walk, the left rule holds with as few as possible. The second on
 1. **A simple solution:** 2 bits for each letter. 9 letters, 18 bits.
 2. **Idea:** A = `0`, D = `10`, B = `110`, C = `111`. 5 · 1 + 2 · 2 + 1 · 3 + 1 · 3 = 15 bits.
 3. **How do you find this in general?** Draw it as a tree: left 0, right 1, letters only in the leaves. Rare letters may lie deep.
+
+   ```algo
+   title From the bottom up: always join the two rarest
+   node B 58,3 "B 1"
+   node C 88,3 "C 1"
+   node D 45,2 "D 2"
+   node A 22,1 "A 5"
+   node x 73,2 "2"
+   node y 58,1 "4"
+   node z 40,0 "9"
+   step Four letters with their frequencies. The two rarest are B and C. | mark blue A,B,C,D
+   step Join them: a new "letter" with 1 + 1 = 2. | link x>B "0" ; x>C "1" | mark green x; gray B,C; blue A,D
+   step The two rarest are now D (2) and the new one (2). Join them: 4. | link y>D "0" ; y>x "1" | mark green y; gray B,C,D,x; blue A
+   step Only A (5) and the 4 are left. Join them: 9. This is the root. | link z>A "0" ; z>y "1" | mark green z; gray A,B,C,D,x,y
+   step Read the codes from the top: A = 0, D = 10, B = 110, C = 111. No code is the beginning of another one, because letters are only at the ends. | mark blue A,B,C,D | note 2 + 4 + 9 = 15 bits
+   ```
 4. **Greedy step (Huffman, 1952):** the **two rarest** must lie at the very bottom, side by side. So put them together into one new "letter" with the sum of their frequencies. Repeat until one is left.
 5. **Why is this allowed?** Exchange: if somebody else lay at the bottom, exchange them with the rarest one. The frequent one moves up, the rare one down, and the text becomes shorter, or stays the same.
 6. **"Always the two smallest":** a heap.
@@ -288,7 +307,42 @@ This code is in ZIP, gzip, PNG and JPEG. The same pattern "always the two smalle
 3. Print the codes for the letters of a text, not only the length. For this, put trees into the heap.
 
 <details>
-<summary>Solution for step 2</summary>
+<summary>Solutions for steps 2 and 3</summary>
+
+Step 3 first. An entry in the heap is `(count, number, tree)`. The running number decides if two counts are equal, so that Python never has to compare two trees. A tree is either one letter or a pair:
+
+```python title="codes.py"
+import heapq
+from collections import Counter
+
+def codes(text):
+    heap = [(count, i, letter) for i, (letter, count) in enumerate(sorted(Counter(text).items()))]
+    heapq.heapify(heap)
+    number = len(heap)
+    while len(heap) > 1:
+        count1, _, left = heapq.heappop(heap)
+        count2, _, right = heapq.heappop(heap)
+        heapq.heappush(heap, (count1 + count2, number, (left, right)))
+        number += 1
+
+    result = {}
+    def walk(tree, code):
+        if isinstance(tree, str):
+            result[tree] = code or "0"         # "0" if there is only one letter
+        else:
+            walk(tree[0], code + "0")
+            walk(tree[1], code + "1")
+    walk(heap[0][2], "")
+    return result
+
+print(codes("AAAAABCDD"))
+```
+
+```text
+{'D': '00', 'B': '010', 'C': '011', 'A': '1'}
+```
+
+The codes can look different from those above (0 and 1 exchanged), but the total length is the same. Step 2:
 
 ```python title="hunt.py"
 def best(coins, amount):
@@ -336,7 +390,7 @@ The function `best` is the topic of the next lesson. Such a hunt takes five minu
 
 **Troubleshoot**
 
-7. `fewest_jumps([1, 2, 3])` returns 3 in the version of a colleague, whose loop runs to `len(jumps)`. Why is it one too many?
+7. `fewest_jumps([1, 1, 1])` returns 3 in the version of a colleague, whose loop runs to `len(jumps)`. Why is it one too many?
 8. "Take the item with the best value per kilogram first" for a backpack that holds 10 kg. Items: 6 kg worth 30, 5 kg worth 24, 5 kg worth 24. What does greedy take, and what is best?
 9. A colleague proves their greedy method with 1,000 random tests on large inputs, without comparing with anything. What does this prove?
 
@@ -379,11 +433,11 @@ The function `best` is the topic of the next lesson. Such a hunt takes five minu
    True False
    ```
 
-7. When you stand on the last place, you need no further jump. The loop must end one before it.
+7. When you stand on the last place, you need no further jump. But here, the border of the second jump lies exactly on the last place, so the program counts one more. The loop must end one before it. (For `[1, 2, 3]`, the mistake does not show, because the border is somewhere else.)
 8. Value per kilogram: 5.0, 4.8, 4.8. Greedy takes the 6 kg (30), and nothing else fits. The best is 5 + 5 kg, worth 48. If things can be **divided** (flour, gold dust), greedy is right.
 9. Only that it does not crash. Without a comparison with the true best answer, nothing is shown.
 10. Sort by size, largest first, and put each file on the disk that is emptiest at the moment (a heap). It is not always the best, but it is proved that it is never more than a third above the optimum. For most purposes, this is good enough.
-11. Sort by penalty, largest first. Put each task as late as possible before its deadline. (Proof by exchange.) Union-find finds the next free unit quickly.
+11. Sort by penalty, largest first. Put each task as late as possible before its deadline. (Proof by exchange.) If no unit before the deadline is free, pay the penalty. Example: A (deadline 2, penalty 9), B (deadline 2, penalty 7), C (deadline 1, penalty 5). A gets unit 2, B gets unit 1, and for C nothing is left: pay 5. Union-find finds the free unit quickly: when a unit is taken, it gets the unit **before** it as its boss. `find(deadline)` then gives the last free one, and 0 means "none".
 12. If the best solution takes too long to calculate, if the future is not known, or if the difference costs less than the calculation.
 
 </details>
@@ -411,7 +465,7 @@ Test it with `python3 judge.py cut_text broken/33.py`. When is the last place of
 <details>
 <summary>Solution</summary>
 
-Only when the whole text has been read. Here, `last` is filled **during** the walk, so it holds only the last place until now. Somebody noticed that something was wrong, and "repaired" it with a strange `rfind` and a 9, until the example was right. That is not a repair. It is a second mistake that hides the first.
+Only when the whole text has been read. Here, `last` is filled **during** the walk, so it holds only the last place until now. Somebody noticed that something was wrong, and "repaired" it with a strange `rfind` and a 9, until the example was right. (`text.rfind(c, 0, k)` returns the last place of `c` among the first k letters, or -1 if there is none. So this program looks a few letters ahead, but only up to `begin + 8`.) That is not a repair. It is a second mistake that hides the first.
 
 `last = {c: i for i, c in enumerate(text)}` before the loop, and `end = max(end, last[c])`.
 

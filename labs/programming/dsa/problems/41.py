@@ -21,7 +21,7 @@ P("RangeMin", "class RangeMin:\n    def __init__(self, nums): ...\n    def chang
 P("RangeAdd", "class RangeAdd:\n    def __init__(self, nums): ...\n    def add(self, a, b, value): ...\n    def highest(self, a, b): ...",
   "add(a, b, value) adds the value to all places a to b. highest(a, b) returns the largest number of the places a to b. Both ends are included, and both are O(log n).",
   [([("RangeAdd", ([1, 2, 3, 4],)), ("highest", (0, 3)), ("add", (0, 1, 5)), ("highest", (0, 3)), ("highest", (2, 2)), ("add", (1, 3, -4)), ("highest", (1, 3))], [None, 4, None, 7, 3, None, 3])],
-  small=lambda r: _calls(r, "RangeAdd", r.randint(1, 9), 12), big=lambda r: _calls(r, "RangeAdd", 20_000, 10_000, True), design=True, seconds=4)
+  small=lambda r: _calls(r, "RangeAdd", r.randint(1, 9), 12), big=lambda r: _calls(r, "RangeAdd", 50_000, 20_000, True), design=True, seconds=4)
 
 P("smaller_behind", "def smaller_behind(nums):",
   "For each number: how many numbers to the right of it are smaller? Return the list.",

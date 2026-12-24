@@ -226,7 +226,13 @@ Before you run the code, follow it with a pencil. Make a table with one column f
 
 This is called a **dry run**. In an interview, you have often no computer that runs your code, and this table is your test. Do it with a small example, and with one edge.
 
-What you really want to know is why the loop is right, not only that it is right for one example. There is a tool for this: a sentence that is **true after each round**. Here: "`best` is the longest streak in the days that I have seen". It is true at the start (no days, 0). If it is true before a round, it is true after it. So it is also true at the end, when all days have been seen. Such a sentence is called a **loop invariant**. With it, you prove that a solution is right, and it also shows you what a line has to do.
+What you really want to know is why the loop is right, not only that it is right for one example. There is a tool for this: a sentence that is **true after each round**. Here: "`current` is the length of the streak that ends at the last day I have seen, and `best` is the longest streak in all days I have seen".
+
+- **At the start** it is true: no days, both are 0.
+- **If it is true before a round, it is true after it.** A good day makes the streak that ends here one longer, so `current` grows by 1. A bad day ends it, so `current` is 0. A new longest streak must end today, so comparing `best` with `current` is enough.
+- **So it is also true at the end**, when all days have been seen.
+
+Such a sentence is called a **loop invariant**. With it, you prove that a solution is right, and it also shows you what a line has to do. It must speak about **every** variable that the round uses, here also about `current`.
 
 ### When you are stuck
 
@@ -355,7 +361,20 @@ def most_wanted(orders):
     return candidate
 ```
 
-Each different drink removes one of the candidate. As the most wanted one has more than half, all others together cannot remove it completely. This is the **Boyer-Moore majority vote**. It is right only because the text guarantees a majority. Without this promise, you must count the candidate once more at the end.
+Read the line with `strength` as: add 1 if the drink is the candidate, otherwise add -1.
+
+```algo
+title The vote for tea, milk, latte, latte, latte
+array tea milk latte latte latte
+row candidate:
+row strength:
+step strength is 0, so tea becomes the candidate. | mark blue 0 | row candidate: tea | row strength: 1
+step milk is different: strength falls to 0. Think of it as a pair that leaves the room: one tea, one milk. | mark red 0,1 | row candidate: tea | row strength: 0
+step strength is 0, so latte becomes the candidate. | mark gray 0,1; green 2 | row candidate: latte | row strength: 1
+step Two more. Nobody is left to remove them. | mark gray 0,1; green 2-4 | row candidate: latte | row strength: 3 | note latte
+```
+
+Why does the wrong candidate at the start do no harm? Each time `strength` falls, a **pair of two different drinks** leaves the room. At most one of the two is the most wanted one. So it loses at most one of every two that leave, and as it had more than half before, it has more than half of the rest, too. At the end, only it can be left. This is the **Boyer-Moore majority vote**. It is right only because the text guarantees a majority. Without this promise, you must count the candidate once more at the end.
 
 </details>
 

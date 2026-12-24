@@ -96,6 +96,8 @@ step Mirror along the diagonal: rows become columns. table[r][c] and table[c][r]
 step Now turn each row around. 1 2 3 stands in the last column, from top to bottom. | grid 7 4 1 / 8 5 2 / 9 6 3 | mark green 0:2,1:2,2:2
 ```
 
+Why does this work for every table? Follow one cell. In a quarter turn, row 0 becomes the last column, so the cell (r, c) must go to row c, column n-1-r. The diagonal mirror brings it from (r, c) to (c, r). Turning the row around changes its column r into n-1-r. Together: (c, n-1-r). Exactly right. For a turn to the **other** side, the cell must go to (n-1-c, r). So mirror along the diagonal, to (c, r), and then swap the **rows** from top to bottom: row c becomes n-1-c.
+
 ```python title="quarter_turn.py"
 def quarter_turn(table):
     n = len(table)
@@ -257,7 +259,18 @@ def clear_lines(table):
                 row[c] = 0
 ```
 
-O(rows + cols) memory. This is a good answer. "And with O(1) memory?" Then the marks must go **into the table**: the first cell of a row notes "this row", the first cell of a column notes "this column". The first row and the first column themselves need two extra variables:
+O(rows + cols) memory. This is a good answer. "And with O(1) memory?" Then the marks must go **into the table**: the first cell of a row notes "this row", the first cell of a column notes "this column". The first row and the first column themselves need two extra variables, because the cell (0, 0) would have to stand for both: is it the mark of row 0 or of column 0?
+
+```algo
+title The border as a notebook
+grid 1 0 1 1 / 1 1 1 1 / 1 1 0 1
+step Before anything else: is there a zero in the first row? Yes. In the first column? No. Note both in variables. | mark orange 0:1
+step Look only at the inside. The 0 at (2, 2) notes itself at the start of its row and at the top of its column. | set 2:0=0 0:2=0 | mark red 2:2; blue 2:0,0:2
+step Clear the inside: a cell becomes 0 if its row or its column has a mark. | set 1:1=0 1:2=0 2:1=0 2:3=0 | mark blue 2:0,0:1,0:2; green 1:1,1:2,2:1-2:3
+step Only now the first row, because its variable says so. The first column stays: nobody asked for it. | set 0:0=0 0:3=0 | mark green 0:0-0:3
+```
+
+This is why both loops over the inside begin at 1: the border is the notebook, and must not be overwritten while it is still being read.
 
 ```python title="clear_lines.py"
 def clear_lines(table):
@@ -485,7 +498,7 @@ False
 3. (1, 4) and (3, 2): both have r + c = 5. (2, 4) has 6, and its r - c is -2, as with no other one.
 4. See [Mark first, change later](#mark-first-change-later).
 5. See [Two states in one number](#two-states-in-one-number).
-6. Value number i stands in row `i // cols`, column `i % cols`:
+6. Value number i stands in row `i // cols`, column `i % cols`. (Read the line with two `for` from left to right: for each row in the table, for each x in this row, take x.)
 
    ```python title="reshape.py"
    def reshape(table, rows, cols):

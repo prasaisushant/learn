@@ -10,3 +10,5 @@ def pages_read(page, key):
             return [True, count]
         page = children[i] if children else None
     return [False, count]
+
+# a page is [its keys, its children]. A leaf has no children: []

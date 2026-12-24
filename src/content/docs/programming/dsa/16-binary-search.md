@@ -250,8 +250,8 @@ title At most 12?
 array 15 18 2 3 6 12
 row at most 12: F F T T T T
 step The left part is larger than the last value, the right part is not. Find the first True. | at lo=0 hi=6 mid=3 | mark red 0,1; green 2-5
-step 3: True. hi = 3. | at lo=0 hi=3 mid=1 | mark gray 4,5; orange 1
-step 18: False. lo = 2. | at lo=2 hi=3 mid=2 | mark gray 0,1,4,5; orange 2
+step The middle is place 3, the value 3: True. So hi = 3. The next look goes to the 18. | at lo=0 hi=3 mid=1 | mark gray 4,5; orange 1
+step 18: False. lo = 2. The next look goes to the 2. | at lo=2 hi=3 mid=2 | mark gray 0,1,4,5; orange 2
 step 2: True. hi = 2. The smallest value is at place 2, and here is the cut. | mark blue 0,1; green 2-5 | note cut = 2
 ```
 
@@ -354,6 +354,17 @@ b:  2  3 | 4 10         right: 9 4 10     the median is 3
 
 If you take `i` numbers from a, you **must** take `half - i` from b. So there is only one unknown, i. If you take too few from a, then the next one of a is smaller than the last one that you took from b. So the question is: "Is `a[i]` at least `b[half - i - 1]`?" F F T T again:
 
+```algo
+title Move the cut. Blue: the left half, always 4 numbers
+grid 1 1 9 _ / 2 3 4 10
+names a b
+step i = 1: one number from a, three from b. The next one of a is 1, the last blue one of b is 4. 1 is smaller than 4, but stands on the right. Too few from a. | mark blue 0:0,1:0-1:2; red 0:1
+step i = 2: two from each. The next one of a is 9, the last blue one of b is 3. Good: 9 is at least 3. | mark blue 0:0-0:1,1:0-1:1; green 0:2
+step The other direction: the next one of b is 4, the last blue one of a is 1. Good as well. The largest blue number is the median. | mark blue 0:0,0:1,1:0; green 1:1 | note 3
+```
+
+A right cut needs **both** directions, but we only search for the first one. Why is the second one always right, too? We take the **first** i with True. For i - 1, the answer was False: `a[i - 1] < b[half - i]`. And this says exactly: the last one from a is smaller than the next one of b.
+
 ```python title="median_of_two.py"
 def median_of_two(a, b):
     if len(a) > len(b):
@@ -367,7 +378,7 @@ def median_of_two(a, b):
         else:
             lo = i + 1
     i, j = lo, half - lo
-    left = max(a[i - 1:i] + b[j - 1:j] if j else a[i - 1:i])
+    left = max(a[i - 1:i] + b[j - 1:j])
     if (len(a) + len(b)) % 2:
         return left
     right = min(a[i:i + 1] + b[j:j + 1])
@@ -382,7 +393,7 @@ print(median_of_two([1, 1, 9], [2, 3, 4, 10]), median_of_two([1, 2], [3, 4]))
 
 - `half` rounds up, so with an odd number of values, the middle one is on the left.
 - We search in the shorter list. So `half - i - 1` is always a valid place in b.
-- `a[i - 1:i]` is a list with the last value on the left, or an empty one if i is 0. (`a[-1:0]` is empty.) That saves many `if`.
+- `a[i - 1:i]` is a list with the last value on the left, or an empty one if i is 0. (`a[-1:0]` is empty.) The same holds for b and j. That saves many `if`.
 
 If you need fifteen minutes for this section, that is normal. Take the two short lists, a pencil, and move the cut.
 
@@ -427,7 +438,7 @@ Prometheus, and each database that can show you "the state as of yesterday at no
 
 ## Demo lab
 
-1. Solve `binary_search`, `first_and_last` and `find_rotated` with the judge.
+1. Solve `binary_search`, `first_and_last` and `find_rotated` with the judge. In this lesson, it does not only measure the time. In the large tests it also counts how many places of the list you read, and allows 200. So whoever finds one 7 and then walks to the left and right, gets "Too many reads".
 2. Write a game: the computer guesses your number between 1 and 1,000. Count its questions. It must never need more than 10.
 3. Write a binary search with a mistake on purpose: `lo = mid` instead of `lo = mid + 1`. Search for 3 in `[1, 3]`. What happens? Stop it with `Ctrl` + `C`.
 
@@ -474,7 +485,7 @@ In step 3, `lo` is 0 and `hi` is 1, so `mid` is 0. `nums[0]` is too small, so `l
 **Troubleshoot**
 
 7. `at(5)` returns the newest value, although nothing was known at time 5. Why?
-8. A colleague runs a binary search over a list of names in capital and small letters, sorted for people: Ana, ben, Cem. It does not find "ben". Why?
+8. A colleague runs a binary search over a list of names in capital and small letters, sorted for people: Ana, ben, Cem. It does not find "Cem". Why?
 9. In Java, C or Go, `(lo + hi) / 2` can be wrong for very long arrays. Why, and how do you write it instead? Why not in Python?
 
 **Design**
@@ -608,7 +619,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## Common mistakes
 
 - **The input is not sorted**, or sorted by a different order.
-- **`lo = mid`** without rounding up: endless loop.
+- **`lo = mid`:** endless loop, if `lo` and `hi` stand side by side. Then `mid` is `lo`, and nothing moves.
 - **`hi = len(nums) - 1` although "nowhere" is possible.**
 - **Not checking at the end** whether the value was really found.
 - **Mixing two forms.** Either `lo <= hi` with `mid ± 1`, or the one from this page. Never half of each.

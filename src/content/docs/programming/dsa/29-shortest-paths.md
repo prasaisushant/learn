@@ -165,7 +165,32 @@ print(cheapest_flight(4, flights, 0, 3, 1), cheapest_flight(4, flights, 0, 3, 2)
 
 Sometimes a link gives something back: a discount, energy when driving downhill. Then the thought from the beginning fails: "the smallest open number is final" is no longer true, because a later link can make something cheaper.
 
-If you let the rounds run without a limit, that is the **Bellman-Ford** algorithm. The shortest way has at most n - 1 links (otherwise it would visit a place twice). So after n - 1 rounds, nothing may change any more. **If something does change in round n, there is a circle in which one gets cheaper with every lap.** Then there is no shortest way.
+If you let the rounds run without a limit, that is the **Bellman-Ford** algorithm. It needs no copy, because nobody counts the flights any more:
+
+```python title="bellman_ford.py"
+def with_discounts(n, roads, start):
+    best = [float("inf")] * n
+    best[start] = 0
+    for number in range(1, n):                     # n - 1 rounds
+        for a, b, cost in roads:
+            best[b] = min(best[b], best[a] + cost)
+        print("round", number, best)
+    return best
+
+with_discounts(4, [[1, 3, 2], [2, 1, -3], [0, 1, 4], [0, 2, 5]], 0)
+```
+
+```text
+round 1 [0, 4, 5, inf]
+round 2 [0, 2, 5, 6]
+round 3 [0, 2, 5, 4]
+```
+
+Round 1 finds the direct way to 1, with cost 4. Round 2 finds the better one: by way of 2, with 5 - 3 = 2. Round 3 brings the good news on to 3. Dijkstra would have declared the 4 final.
+
+Why are n - 1 rounds enough? The shortest way has at most n - 1 links (otherwise it would visit a place twice), and each round makes at least one more link right. So after n - 1 rounds, nothing may change any more. **If something does change in round n, there is a circle in which one gets cheaper with every lap.** Then there is no shortest way.
+
+If you only want to know **whether** there is such a circle, begin with 0 everywhere: then you also find circles that cannot be reached from one certain start.
 
 ```python title="endless_gain.py"
 def endless_gain(n, roads):
@@ -197,7 +222,7 @@ The old routing protocol RIP is a distributed Bellman-Ford: each router tells it
 
 > A grid with heights. The effort of a way is its **largest** single difference in height. Which way has the smallest effort? (On LeetCode: 1631, Path With Minimum Effort. Medium.)
 
-Dijkstra works for this, too. Only one line changes: instead of `time + minutes`, it is `max(effort, step)`. It is allowed because the value along a way **never gets smaller**. That is the true condition for Dijkstra:
+Dijkstra works for this, too. Only one line changes: instead of `time + minutes`, it is `max(effort, step)`. It is allowed because the value along a way **never gets smaller**, and because whoever arrives with a better value also goes on with one that is at least as good. These are the two true conditions for Dijkstra:
 
 ```python title="least_effort.py"
 import heapq
@@ -235,6 +260,19 @@ The same in other clothes: 778 (Swim in Rising Water), 1514 (largest probability
 
 Three loops, and one idea. Allow more and more nodes as a **place to change**. First none, then only node 0, then 0 and 1, and so on. Each time ask: "Is it shorter from i to j by way of the new one?"
 
+```algo
+title Links 0-1: 4, 1-2: 1, 0-2: 7
+grid 0 4 7 / 4 0 1 / 7 1 0
+cols 0 1 2
+names 0 1 2
+step Without changing anywhere: only the direct links. | mark gray 0:0,1:1,2:2
+step Allow 0 as a place to change. From 1 to 2 by way of 0: 4 + 7 = 11. The direct 1 is better. Nothing changes. | mark orange 1:0,0:2; blue 1:2
+step Allow 1 as well. From 0 to 2 by way of 1: 4 + 1 = 5. Better than 7! | set 0:2=5 2:0=5 | mark orange 0:1,1:2; green 0:2,2:0
+step Allow 2 as well. From 0 to 1 by way of 2: 5 + 1 = 6. Not better than 4. Finished. | mark orange 0:2,2:1; blue 0:1 | note 0 to 2: 5
+```
+
+The sentence that is true after each round: **`d[i][j]` is the shortest way from i to j that changes only at places 0 to `via`.** For the next round, both halves, i to via and via to j, are already right in this sense. That is why `via` must be the outer loop.
+
 ```python title="all_distances.py"
 def all_distances(n, roads):
     far = float("inf")
@@ -258,7 +296,7 @@ print(all_distances(3, [[0, 1, 4], [1, 2, 1], [0, 2, 7]]))
 [[0, 4, 5], [4, 0, 1], [5, 1, 0]]
 ```
 
-O(n³): good for up to about 400 nodes. `via` must be on the **outside**. If you put it inside, some ways are calculated before their parts are finished. This is the only mistake that one can make here, and nearly everybody makes it once.
+O(n³): good for up to about 200 nodes in Python (400 take some seconds), and for more in C++ or Java. `via` must be on the **outside**. If you put it inside, some ways are calculated before their parts are finished. This is the only mistake that one can make here, and nearly everybody makes it once.
 
 ### Which one when?
 
@@ -274,7 +312,7 @@ O(n³): good for up to about 400 nodes. `via` must be on the **outside**. If you
 
 (N = nodes, L = links.)
 
-**A\*** ("A star") is Dijkstra with a compass. The heap is ordered by "way until here + estimated rest", for example as the crow flies. As long as the estimate is never too large, the answer is correct, and the search does not run in the wrong direction. Navigation devices and games use it.
+**A\*** ("A star") is Dijkstra with a compass. The heap is ordered by "way until here + estimated rest", for example as the crow flies. As long as the estimate is never too large, and never falls by more than the length of a link when you go along it, the answer is correct, and the search does not run in the wrong direction. Both are true for the distance as the crow flies. Navigation devices and games use it.
 
 ## Worked example
 
@@ -442,7 +480,7 @@ print(way(near, "café", "hall"))
 
 ## Break-fix scenario
 
-Time limit: 10 minutes. A program for the shortest times is correct for small maps. On large ones it is slow, and sometimes it is even wrong: for the roads `[[0, 1, 4], [0, 2, 1], [2, 1, 2], [1, 3, 5]]`, it says 9 for node 3, not 8.
+Time limit: 10 minutes. A program for the shortest times is quick, and correct for many small maps. But for the roads `[[0, 1, 4], [0, 2, 1], [2, 1, 2], [1, 3, 5]]`, it says 9 for node 3, not 8.
 
 ```python title="broken.py"
 import heapq

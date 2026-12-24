@@ -56,9 +56,9 @@ There it is, F F F T T T. Find the first True, with exactly the form of lesson 1
 title The smallest speed that is enough
 array 1 2 3 4 5 6 7 8 9 10 11
 step The answer lies between 1 and 11 (the largest box: then each box takes one hour). | at lo=0 hi=10 mid=5 | mark blue 0-10; orange 5
-step Speed 6: 6 hours. Enough. Everything above is out, 6 itself remains. | at lo=0 hi=5 mid=2 | mark gray 6-10; blue 0-5; orange 2
-step Speed 3: 10 hours. Too slow. 1 to 3 are out. | at lo=3 hi=5 mid=4 | mark gray 0-2,6-10; blue 3-5; orange 4
-step Speed 5: 8 hours. Enough. | at lo=3 hi=4 mid=3 | mark gray 0-2,5-10; blue 3,4; orange 3
+step Speed 6: 6 hours. Enough. Everything above is out, 6 itself remains. The next try is the orange one, speed 3. | at lo=0 hi=5 mid=2 | mark gray 6-10; blue 0-5; orange 2
+step Speed 3: 10 hours. Too slow. 1 to 3 are out. Next: speed 5. | at lo=3 hi=5 mid=4 | mark gray 0-2,6-10; blue 3-5; orange 4
+step Speed 5: 8 hours. Enough. Next: speed 4. | at lo=3 hi=4 mid=3 | mark gray 0-2,5-10; blue 3,4; orange 3
 step Speed 4: 8 hours. Enough. lo and hi meet. | mark green 3 | note speed 4
 ```
 
@@ -255,7 +255,7 @@ print(int(n ** 0.5), isqrt(n))
 
 ### Decimal numbers
 
-For decimal numbers, there is no `mid + 1`. Take a fixed number of rounds instead. After 100 halvings, nothing more can be gained:
+For decimal numbers, there is no `mid + 1`. Take a fixed number of rounds instead. 100 halvings divide the range by about 10³⁰, so for ranges of a usual size, nothing more can be gained:
 
 ```python title="decimal_root.py"
 def root(n):
@@ -283,6 +283,15 @@ print(round(root(2), 6))
 
 You cannot list them. But a **counting question** is easy: "How many numbers are at most x?" In row i stand i, 2i, 3i and so on. Of these, `x // i` are at most x, but no more than there are columns:
 
+```algo
+title How many numbers are at most x?
+grid 1 2 3 / 2 4 6 / 3 6 9
+names i=1 i=2 i=3
+step x = 3. Row 1: 3 // 1 = 3 numbers. Row 2: 3 // 2 = 1. Row 3: 3 // 3 = 1. Together 5. | mark green 0:0-0:2,1:0,2:0 | note 5 numbers are at most 3
+step x = 2. Row 1: 2. Row 2: 1. Row 3: 2 // 3 = 0. Together 3. | mark blue 0:0,0:1,1:0 | note 3 numbers are at most 2
+step Which is the 5th smallest? With 2, we have only 3 numbers. With 3, we have 5. So the 5th is a 3. | mark green 0:2,2:0; blue 0:0,0:1,1:0 | note 3
+```
+
 ```python title="kth_product.py"
 def kth_product(rows, cols, k):
     lo, hi = 1, rows * cols
@@ -305,7 +314,10 @@ The table 3 × 3 sorted: 1, 2, 2, 3, 3, 4, 6, 6, 9. The fifth is 3. Correct.
 
 But is the found `lo` really **in** the table? Yes: it is the first x with at least k numbers up to it. At x - 1 there were fewer. So at x, at least one was added, and that one is x itself.
 
-Remember the sentence "**find the first x with at least k values up to it**". It also solves: the k-th smallest in a table with sorted rows and columns (LeetCode 378), and the k-th smallest distance of all pairs (719).
+Remember the sentence "**find the first x with at least k values up to it**". It also solves: the k-th smallest in a table with sorted rows and columns (LeetCode 378), and the k-th smallest distance of all pairs (719). Only the counting is different:
+
+- **378:** begin in the lower left corner, as in `find_in_table` of lesson 11. If the number there is at most x, then so are all above it in this column: add them all, and go one to the right. Otherwise go one up. O(rows + columns) for one count.
+- **719:** sort. For each right end, move the left end until the distance is at most x (lesson 9). Then add `right - left` pairs.
 
 ## Worked example
 
@@ -399,7 +411,7 @@ Step 3: the answer is one too large, always. If your result is wrong by exactly 
        def enough(day):
            made = row = 0
            for b in bloom:
-               row = row + 1 if b <= day else 0
+               row = (row + 1) if b <= day else 0
                if row == size:
                    made += 1
                    row = 0

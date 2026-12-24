@@ -52,7 +52,7 @@ print(digits, -7 % 5, divmod(17, 5))
 
 ### The greatest common divisor
 
-The largest number that divides both: for 12 and 18, it is 6. Euclid's idea: if a number divides both a and b, it also divides the remainder `a % b`. So `(a, b)` can be replaced with `(b, a % b)`, again and again:
+The largest number that divides both: for 12 and 18, it is 6. Euclid's idea: if a number divides both a and b, it also divides the remainder `a % b`. And back: a is some times b plus the remainder, so what divides b and the remainder also divides a. So both pairs have exactly the same common divisors, and `(a, b)` can be replaced with `(b, a % b)`, again and again:
 
 ```algo
 title The greatest common divisor of 48 and 18
@@ -64,6 +64,7 @@ step a = 12, b = 6. The remainder is 0. | set 0:0=12 0:1=6 0:2=0 | mark blue 0:0
 step b would now be 0. So a = 6 is the answer. | set 0:0=6 0:1=0 0:2=_ | mark green 0:0 | note 6
 ```
 
+**How many rounds?** The remainder `a % b` is always less than half of a. Either b is at most half of a, and the remainder is smaller than b. Or b is more than half, then it fits only once, and less than half is left. So after two rounds, the larger number is less than half: O(log a). Even for numbers with 18 digits, that is at most about 90 rounds.
 > Jobs run every `periods[i]` minutes, and have all just started together. When will this happen again for the first time?
 
 This is the **least common multiple**: `a * b // gcd(a, b)`. What both contain is divided out, so that it is not counted twice. With several numbers, one after the other:
@@ -96,7 +97,7 @@ The remainder, the greatest common divisor, and the sieve for primes are enough.
 ## Why this matters
 
 - A cron job `*/7` and one with `*/10` disturb each other only when they start together. How often is that? Every 70 minutes, if they counted on like this.
-- Your browser has just agreed on a key with this website. For this, it raised a number to a power with hundreds of digits, and kept only the remainder.
+- Two computers that have never met can agree on a secret key, although everybody can listen. The classic way (Diffie and Hellman, 1976) raises a number to a power with hundreds of digits, and keeps only the remainder. Your browser uses younger relatives of it for this website, and they calculate with remainders too.
 - 23 people are in a room. With a probability of more than one half, two of them share a birthday. This also tells you when two random identifiers in your system will be the same.
 - A "random" order that is not fair has already cost lotteries and online casinos a lot of money.
 
@@ -170,11 +171,38 @@ print(count_primes(10), count_primes(100))
 4 25
 ```
 
-`prime[p * p::p]` means: from p² to the end, in steps of p. All of these are set to 0 in one go: `bytes(k)` is a row of k zeros. A loop would be the same, only slower.
+`prime[p * p::p]` means: from p² to the end, in steps of p. All of these are set to 0 in one go: `bytes(k)` is a row of k zeros. There must be exactly as many zeros as places, and `range(p * p, n, p)` goes through exactly these places. So its length is the right number. This loop does the same, only slower:
+
+```python norun
+for m in range(p * p, n, p):
+    prime[m] = 0
+```
 
 Why from p² on? All smaller multiples, such as 2p and 3p, were already struck out by smaller primes. The cost is O(n log log n), in practice nearly O(n).
 
-**Take a number apart into primes:** divide by 2 as long as possible, then by 3, and so on up to √n. What is left at the end, if larger than 1, is a prime itself.
+**Take a number apart into primes:** divide by 2 as long as possible, then by 3, and so on up to √n. What is left at the end, if larger than 1, is a prime itself:
+
+```python title="prime_factors.py"
+def prime_factors(n):
+    factors = []
+    p = 2
+    while p * p <= n:
+        while n % p == 0:
+            factors.append(p)
+            n //= p
+        p += 1
+    if n > 1:
+        factors.append(n)                # the last prime
+    return factors
+
+print(prime_factors(360), prime_factors(97), prime_factors(2 * 1_000_003))
+```
+
+```text
+[2, 2, 2, 3, 3, 5] [97] [2, 1000003]
+```
+
+Why is nobody caught who is not a prime, such as 4 or 6? Because the 2s and 3s are already gone when their turn comes. And why only up to √n? If n had two factors that are both larger than √n, their product would be larger than n. This also gives the test **"is n a prime?"**: yes, if `prime_factors(n) == [n]`. O(√n).
 
 ### Digits without zero
 
@@ -203,7 +231,7 @@ Without `- 1`, this is the normal way into any number system: `divmod(n, 2)` for
 
 > How many zeros are at the end of n! = 1 · 2 · ... · n? (On LeetCode: 172, Factorial Trailing Zeroes. Medium.)
 
-Do not calculate it. For n = 10¹⁵, the number would not fit into any memory in the world. Where does a zero come from? From 10 = 2 · 5. There are plenty of 2s. So **count the fives**: each 5th number has one, each 25th a second one, each 125th a third one:
+Do not calculate it. For n = 10¹⁵, the number alone would need about 6 million gigabytes. Where does a zero come from? From 10 = 2 · 5. There are plenty of 2s. So **count the fives**: each 5th number has one, each 25th a second one, each 125th a third one:
 
 ```python title="zeros_at_end.py"
 def zeros_at_end(n):
@@ -252,7 +280,7 @@ print((7 * 8) % 5, ((7 % 5) * (8 % 5)) % 5)
 
 The last one is instructive: each way consists of the same steps, only in another order. So choose at which places "down" stands. That is lesson 35 without a table, if there are no walls. In Python: `math.comb(n, k)`, `math.perm(n, k)`, `math.factorial(n)`.
 
-**The birthday trick:** with N possible values, the first two equal ones are to be expected after about √N random attempts. That is why 23 people are enough for 365 days. And a random number with 32 bits (4 billion) as an identifier already collides after about 80,000 pieces. This is why UUIDs have 122 random bits.
+**The birthday trick:** with N possible values, the first two equal ones are to be expected after about √N random attempts. Why the root? Count the **pairs**: k people form k(k-1)/2 pairs, and each pair is equal with the probability 1/N. So it becomes likely when k² is about as large as N. 23 people already form 253 pairs. That is why they are enough for 365 days (more likely than not). And a random number with 32 bits (4 billion) as an identifier already collides after about 80,000 pieces. This is why UUIDs have 122 random bits.
 
 ### Fair random
 
@@ -275,9 +303,30 @@ print(mix([1, 2, 3, 4, 5]))
 [1, 2, 4, 3, 5]
 ```
 
-From the back: draw one card from all that are left, and put it away. n · (n-1) · ... · 1 = n! equally likely results (Fisher and Yates). The popular mistake `j = randint(0, n - 1)` makes nⁿ results. These cannot be distributed evenly among n! orders, so some come more often.
+From the back: draw one card from all that are left, and put it away. n · (n-1) · ... · 1 = n! equally likely results (Fisher and Yates). The popular mistake `j = randint(0, n - 1)` in each of n rounds makes nⁿ results. From 3 cards on, these cannot be distributed evenly among n! orders, so some come more often.
 
-**Fairly from a stream** of unknown length, with memory for only one: keep the k-th element with probability 1/k. (382, "reservoir sampling".) For the third one: it is taken with 1/3. Each of the first two had 1/2, and survives with 2/3: also 1/3.
+**Fairly from a stream** of unknown length, with memory for only one: keep the k-th element with probability 1/k. (382, "reservoir sampling".) For the third one: it is taken with 1/3. Each of the first two had 1/2, and survives with 2/3: also 1/3. In general: an older one had 1/(k-1), and survives with (k-1)/k. Multiplied, that is 1/k again.
+
+```python title="fair_pick.py"
+import random
+from collections import Counter
+
+def fair_pick(stream):
+    chosen = None
+    for k, x in enumerate(stream, 1):
+        if random.randrange(k) == 0:        # one of k cases: 0 to k - 1
+            chosen = x
+    return chosen
+
+random.seed(1)
+print(sorted(Counter(fair_pick("abcd") for _ in range(40_000)).items()))
+```
+
+```text
+[('a', 9974), ('b', 9790), ('c', 10197), ('d', 10039)]
+```
+
+About 10,000 for each letter: fair.
 
 ## Worked example
 
@@ -338,9 +387,11 @@ for wrong in (False, True):
 
 def until_twice(size):
     seen = set()
-    while (x := random.randrange(size)) not in seen:
+    while True:
+        x = random.randrange(size)
+        if x in seen:
+            return len(seen) + 1
         seen.add(x)
-    return len(seen) + 1
 
 print("average:", sum(until_twice(1_000_000) for _ in range(200)) // 200)
 ```

@@ -17,11 +17,15 @@ P("LFUCache", "class LFUCache:\n    def __init__(self, capacity): ...\n    def g
 
 def _random_ok(calls, got, want):
     if not isinstance(got, list) or len(got) != len(calls): return False
-    now = set()
+    now, picked = set(), []
     for (m, a), g, w in zip(calls[1:], got[1:], want[1:]):
         if m == "pick":
             if g not in now: return False
-        elif g is not w: return False
+            picked.append(g)
+            if len(picked) == 2_000 and any(not 0.5 < picked.count(x) * len(now) / 2_000 < 1.6 for x in now): return False
+            continue
+        picked = []
+        if g is not w: return False
         elif m == "add": now.add(a[0])
         else: now.discard(a[0])
     return True
@@ -37,7 +41,8 @@ def _random_calls(r, keys, n):
 
 P("RandomSet", "class RandomSet:\n    def __init__(self): ...\n    def add(self, x): ...\n    def remove(self, x): ...\n    def pick(self): ...",
   "add and remove return True if something has changed, otherwise False. pick returns any element, each one with the same probability; it is only called if there is one. All in O(1).",
-  [([("RandomSet", ()), ("add", (1,)), ("add", (1,)), ("remove", (2,)), ("add", (2,)), ("remove", (1,)), ("pick", ())], [None, True, False, False, True, True, 2])],
+  [([("RandomSet", ()), ("add", (1,)), ("add", (1,)), ("remove", (2,)), ("add", (2,)), ("remove", (1,)), ("pick", ())], [None, True, False, False, True, True, 2]),
+   ([("RandomSet", ())] + [("add", (i,)) for i in range(10)] + [("pick", ())] * 2_000, [None] + [True] * 10 + ["any, equally often"] * 2_000)],
   small=lambda r: _random_calls(r, 6, 20), big=lambda r: _random_calls(r, 50_000, 120_000), design=True, accept=_random_ok, seconds=3)
 
 def _time_calls(r, keys, n):
@@ -67,4 +72,4 @@ P("NewsFeed", "class NewsFeed:\n    def __init__(self): ...\n    def post(self, 
   "feed returns the at most 10 newest messages of the user and of all whom the user follows, newest first. Following oneself changes nothing.",
   [([("NewsFeed", ()), ("post", (1, 101)), ("feed", (1,)), ("follow", (1, 2)), ("post", (2, 102)), ("feed", (1,)), ("unfollow", (1, 2)), ("feed", (1,)), ("feed", (3,))],
     [None, None, [101], None, None, [102, 101], None, [101], []])],
-  small=lambda r: _feed_calls(r, 4, 30), big=lambda r: _feed_calls(r, 300, 30_000), design=True, seconds=4)
+  small=lambda r: _feed_calls(r, 4, 30), big=lambda r: _feed_calls(r, 300, 60_000), design=True, seconds=4)

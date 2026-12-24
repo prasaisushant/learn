@@ -209,6 +209,18 @@ print(fewest_coins([1, 3, 4], 6), fewest_coins([3, 5], 9), fewest_coins([2], 3))
 
 Only the last two results are ever needed, so two variables are enough:
 
+```algo
+title The best result from the first houses
+grid _ 2 7 9 3 1 / 0 _ _ _ _ _
+cols 0 1 2 3 4 5
+names value best
+step No house: 0. One house: take it, 2. | set 1:1=2 | mark blue 1:0; green 1:1
+step House 2: leave it (2), or take it: 0 + 7. | set 1:2=7 | mark blue 1:0,0:2; orange 1:1; green 1:2
+step House 3: leave it (7), or take it: 2 + 9 = 11. | set 1:3=11 | mark blue 1:1,0:3; orange 1:2; green 1:3
+step House 4: leave it (11), or take it: 7 + 3 = 10. Leave it. | set 1:4=11 | mark blue 1:2,0:4; orange 1:3; green 1:4
+step House 5: leave it (11), or take it: 11 + 1 = 12. | set 1:5=12 | mark blue 1:3,0:5; orange 1:4; green 1:5 | note 12
+```
+
 ```python title="best_loot.py"
 def best_loot(values):
     before, now = 0, 0                 # f(i - 2), f(i - 1)
@@ -235,6 +247,17 @@ The state "best piece among the first i numbers" does not help: if I do not know
 2. **Decision:** add my number to the piece before me, or begin anew: `f(i) = max(f(i-1) + x, x)`.
 3. **Beginning:** the first number.
 4. **Answer:** the largest of **all** f(i), since the best piece may end anywhere.
+
+```algo
+title Add it, or begin anew?
+grid -2 1 -3 4 -1 2 1 / _ _ _ _ _ _ _
+names number ends_here
+step The first number: the piece that ends here is only the -2. | set 1:0=-2 | mark blue 1:0
+step The 1: -2 + 1 = -1, or begin anew with 1. The -2 only does harm. Throw it away. | set 1:1=1 | mark red 1:0; green 1:1
+step The -3: 1 - 3 = -2, or -3 alone. Better go on. | set 1:2=-2 | mark blue 1:1,1:2
+step The 4: -2 + 4 = 2, or 4 alone. Begin anew. | set 1:3=4 | mark red 1:2; green 1:3
+step Now it goes on: 3, 5, 6. What came before is always positive, so it always helps. | set 1:4=3 1:5=5 1:6=6 | mark green 1:3-1:6 | note best = 6
+```
 
 ```python title="best_piece.py"
 def best_piece(nums):
@@ -312,7 +335,7 @@ print(which_coins([1, 3, 4], 6), which_coins([1, 3, 4], 11), which_coins([5, 9],
 [3, 3] [3, 4, 4] None
 ```
 
-This is the same trick as in the shortest paths: remember where you came from (lesson 28).
+This is the same trick as in the shortest paths: remember where you came from ("Print the way" in lesson 26).
 
 ## Worked example
 
@@ -438,9 +461,37 @@ amount 25  calls: 229970  states: 26
 
 6. A negative number turns the smallest into the largest: `-6 * -2 = 12`. So remember both, the largest and the smallest product that ends here.
 7. It begins with 0, which means "take nothing". But at least one number is required. Begin with the first number.
-8. Write it as a table. Or call `f(1000)`, `f(2000)` and so on first, so that the memory is already filled. Raising the limit with `sys.setrecursionlimit` works only up to a point.
+8. Write it as a table. Or call `f(300)`, `f(600)`, `f(900)` and so on first, so that the memory is already filled, and no single call goes deep. Raising the limit with `sys.setrecursionlimit` works only up to a point.
 9. The state is the whole way, and this never comes twice. Ask yourself what the rest really depends on: probably only on the place and a sum.
-10. Yes: two values become the next two by a small calculation (a 2 x 2 matrix), and "do it n times" is possible with repeated squaring, as in `power` from lesson 4. About 60 steps.
+10. Yes, if only a remainder is wanted, for example modulo 1,000,000,007. (The full number would have about 2 · 10¹⁷ digits.) The two values `(now, before)` become `(now + before, now)`. Write this step as a small table, a 2 × 2 **matrix**: the first row `1 1` says "one times now plus one times before", the second row `1 0` says "only now". Two steps one after the other are again such a table. So you can do 1, 2, 4, 8, ... steps at once, and put n together from them, as in `power` from lesson 4: about 60 rounds for 10¹⁸.
+
+    ```python title="far_stairs.py"
+    P = 1_000_000_007
+
+    def after(a, b):
+        """First the step b, then the step a: row of a times column of b."""
+        return [[(a[r][0] * b[0][c] + a[r][1] * b[1][c]) % P for c in (0, 1)] for r in (0, 1)]
+
+    def climb_ways_far(n):
+        result = [[1, 0], [0, 1]]               # "change nothing"
+        step = [[1, 1], [1, 0]]                 # one step
+        while n:
+            if n % 2:
+                result = after(result, step)
+            step = after(step, step)            # twice as many steps at once
+            n //= 2
+        return result[0][0]
+
+    print([climb_ways_far(n) for n in range(8)])
+    print(climb_ways_far(10**18))
+    ```
+
+    ```text
+    [1, 1, 2, 3, 5, 8, 13, 21]
+    680057396
+    ```
+
+    This works for every state with a few numbers in which each new number is a fixed sum of the old ones.
 11. Three states per day: I **have** a share, I have **just sold**, I am **free**. For each one, write from which it can come. This is DP with a state machine (lesson 37).
 12. `f(node)` = own time + the largest f of its predecessors. The order in which you calculate is the topological order. Every DP is a walk through such a graph of states.
 

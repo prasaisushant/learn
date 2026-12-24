@@ -208,7 +208,7 @@ Until now, each call made one new call. That is a chain. It becomes exciting whe
 ```python title="climb_ways_slow.py"
 def climb_ways_slow(steps):
     if steps <= 1:
-        return 1
+        return 1     # one step: one way. No step: also one way, to stand still
     return climb_ways_slow(steps - 1) + climb_ways_slow(steps - 2)
 
 print([climb_ways_slow(n) for n in range(8)])
@@ -252,7 +252,7 @@ step Look for the 3. It is calculated twice, with everything below it. | mark or
 step And the 2 three times. For larger numbers, this explodes. | mark red 2,2b,2c
 ```
 
-Each level has up to twice as many calls as the one above it. This makes about O(2ⁿ) calls. (More exactly, it grows by a factor of 1.6 with each step.) For 30 steps, it is more than a million calls. For 100, you would wait longer than the universe has existed.
+Each level has up to twice as many calls as the one above it. This makes about O(2ⁿ) calls. (More exactly, it grows by a factor of 1.6 with each step.) For 30 steps, it is more than a million calls. For 100, you would wait for millions of years.
 
 **The repair: write down what you have calculated.** The tree has many nodes, but only n **different** questions:
 
@@ -320,7 +320,7 @@ print(power(2, 10), power(3, 5), power(2, -2))
 1024 243 0.25
 ```
 
-Follow it for n = 10: 10, 5, 2, 1, 0. Four halvings, O(log n) calls. For a billion, 30 calls are enough.
+Follow it for n = 10: 10, 5, 2, 1, 0. Four halvings, so five calls: O(log n). For a billion, 30 halvings are enough.
 
 :::caution[One small change makes it slow]
 Write `return power(x, n // 2) * power(x, n // 2)`, and it is O(n) again. Each call then makes two calls, and all savings are lost. Call once, keep the result in a variable.
@@ -413,10 +413,21 @@ print(depth_back([1, [2, [3]], []]), depth_down([1, [2, [3]], []]))
 3 3
 ```
 
-- **On the way back:** the function **returns** its result. The parent combines. Often shorter.
-- **On the way down:** the function gets extra **parameters** that say what has happened above. A variable outside collects the result. `nonlocal` says that `best` belongs to the outer function.
+The one line in `depth_back` is short for this:
 
-(`default=0` is the answer of `max` if there is nothing to compare.) If you are stuck with a tree problem later, ask: "Does the parent need something from the child, or the child something from the parent?" The answer chooses the style.
+```python norun
+deepest = 0
+for x in items:
+    if isinstance(x, list):
+        deepest = max(deepest, depth_back(x))
+return 1 + deepest
+```
+
+For `[]`, nothing is deeper, so the answer is 1 + 0. This is what `default=0` does in the short form.
+- **On the way back:** the function **returns** its result. The parent combines. Often shorter.
+- **On the way down:** the function gets extra **parameters** that say what has happened above. A variable outside collects the result. `nonlocal` says that `best` belongs to the outer function. You need it only if the inner function gives the **name** a new value (`best = ...`). Reading it needs nothing. Changing a list or a dictionary in place (`known[n] = ...`, as in `climb_ways`) needs nothing either, because the name still belongs to the same object.
+
+If you are stuck with a tree problem later, ask: "Does the parent need something from the child, or the child something from the parent?" The answer chooses the style.
 
 ### Every recursion can become a loop
 
@@ -460,6 +471,18 @@ In some languages, a function whose last action is the call to itself costs no s
 3. **So there are three steps:** bring n-1 discs to pole 2. Move the largest. Bring the n-1 discs on top of it.
 4. **Leap of faith:** "bring n-1 discs" is the same problem, only smaller, and with other poles. Trust it. The larger disc below does not disturb, because everything may lie on it.
 5. **Base case:** 0 discs, nothing to do.
+
+```algo
+title Three discs from A to C
+grid 1 _ _ / 2 _ _ / 3 _ _
+cols A B C
+step The start. 3 is the largest disc and lies at the bottom of A. | mark blue 0:0-2:0
+step First job: discs 1 and 2 to B. C is the spare pole here. (Three moves, but we trust that they work.) | set 0:0=_ 1:0=_ 1:1=1 2:1=2 | mark green 1:1,2:1
+step Now the way is free. Move the largest disc from A to C. | set 2:0=_ 2:2=3 | mark orange 2:2
+step Last job: discs 1 and 2 from B to C, on top of it. Now A is the spare pole. | set 1:1=_ 2:1=_ 0:2=1 1:2=2 | mark green 0:2,1:2,2:2 | note 3 + 1 + 3 = 7 moves
+```
+
+In the program, the pole names change their roles. For the first call, the target is the pole that was the spare one: `tower(n - 1, start, spare, target)`. For the second one, the start is this pole: `tower(n - 1, spare, target, start)`.
 
 ```python title="tower.py"
 def tower(n, start, target, spare):
@@ -626,7 +649,7 @@ For the directory: do not follow symbolic links (`path.is_symlink()`), or rememb
 8. `contains(items[:middle], x)` without `return`. The inner call finds the answer, and nobody hands it on. This is the most frequent mistake in recursive functions.
 9. Each value is calculated once, but the first call goes 5000 levels deep before the first one returns. Use a loop from small to large, or call it for growing numbers (`for i in range(n): ways(i)`), so that each call finds its answers in the cache. Raising the limit is the third way.
 10. Your own stack, or a limit for the depth. Somebody could send 100,000 nested replies and crash your service with one request. Python's own `json` module also raises a `RecursionError` for input that is nested too deep.
-11. Remember the pair of device number and inode number of each visited directory (`st_dev`, `st_ino` of `path.stat()`) in a set, and skip known ones. Different names of the same directory have the same pair.
+11. Remember the pair of device number and inode number of each visited directory (`st_dev`, `st_ino` of `path.stat()`) in a set, and skip known ones. Different names of the same directory on one mounted file system have the same pair. A network drive that is mounted twice can show two device numbers. So also set a limit for the depth, or stay on one file system, as `du -x` does.
 12. ways(n) = 0 if n is broken or negative. ways(0) = 1. Otherwise ways(n-1) + ways(n-2) + ways(n-3), with a memo.
 
 </details>

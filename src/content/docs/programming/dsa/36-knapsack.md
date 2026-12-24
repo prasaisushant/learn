@@ -54,6 +54,17 @@ Look at the blue cells: both numbers come from the row **above**. So one row is 
 
 If you have only one row, and go through it from left to right, then `best[w - weight]` has already been changed in this round. It may already contain the same thing. You would take it twice.
 
+```algo
+title One thing: 2 kg, value 3. Limit 6
+grid 0 0 0 0 0 0 0
+cols 0 1 2 3 4 5 6
+step From left to right. Place 2: best[0] + 3 = 3. Right. | set 0:2=3 | mark blue 0:0; green 0:2
+step Place 4: best[2] + 3 = 6. But best[2] already contains the thing! It is taken a second time. | set 0:3=3 0:4=6 | mark red 0:2,0:4
+step At the end: 9 at place 6. Three times the same thing, although there is only one. | set 0:5=6 0:6=9 | mark red 0:2,0:4,0:6
+step Now from right to left. Place 6: best[4] is still the old 0. 0 + 3 = 3. | grid 0 0 0 0 0 0 3 | mark blue 0:4; green 0:6
+step Places 5, 4, 3 and 2 in the same way: each looks at a place that has not been changed yet. | grid 0 0 3 3 3 3 3 | mark green 0:2-0:6 | note 3, only once
+```
+
 ```python title="best_pack.py"
 def best_pack(weights, values, limit):
     best = [0] * (limit + 1)
@@ -235,10 +246,15 @@ With "fewest coins" (lesson 34), both orders give the same result, because the m
 
 ### When the table is too large
 
-The cost is O(things · limit). That sounds like n², but it is not harmless: with a limit of a billion (grams, cents), the table has a billion boxes. The knapsack problem is one of the **NP-complete** ones: nobody knows a method that is quick for **all** inputs. What helps:
+The cost is O(things · limit). That sounds like n², but it is not harmless: with a limit of a billion (grams, cents), the table has a billion boxes. Two words for this:
+
+- **Polynomial** means: n to a fixed power, such as n² or n³, where n is the **length** of the input. But the limit is a **value**. Written down, 1,000,000 is only 7 digits long. Add one more digit, and the table becomes ten times as large. So the cost grows exponentially with the length of this number. Such methods are called **pseudo-polynomial**: fine as long as the numbers are small.
+- The knapsack problem is one of the **NP-complete** ones: nobody knows a method that is quick for **all** inputs.
+
+What helps:
 
 - **Coarser units:** kilograms instead of grams. The result is then nearly the best.
-- **Few things** (up to about 40): meet in the middle (lesson 32).
+- **Few things** (up to about 40): meet in the middle. All sums of each half, then look for partners. The program is `two_halves.py` in the [solutions of lesson 32](/programming/dsa/32-backtracking/#exercises), number 11.
 - **Small values, large weights:** turn the table round: "the smallest weight for the value v".
 - **Good is enough:** greedy by value per kilogram, and the best single thing. The better one of the two is always at least half as good as the best.
 
@@ -248,7 +264,7 @@ The cost is O(things · limit). That sounds like n², but it is not harmless: wi
 
 1. **First idea:** always the two heaviest, with a heap. That was a different problem (1046), where this was the rule. Here you may choose, and it is not always the best: `[31, 26, 33, 21, 40]` gives 9 with this rule. Possible is 5.
 2. **By hand with letters:** (a - b) - (c - d) = a + d - b - c. In the end, there is a **+ or -** in front of each stone! Some are added, some are subtracted.
-3. **So:** divide the stones into two groups whose sums are as close together as possible. The result is the difference.
+3. **So:** divide the stones into two groups whose sums are as close together as possible. The result is the difference. (Can it really be reached by knocking? Yes. Always knock a stone of one group against one of the other. What is left goes back to the group of the heavier one. The difference of the two sums stays the same, until only one group has something left. At the end, that is the difference.)
 4. **Knapsack:** which sums up to half of the total are possible? Take the largest one, s. Result: `total - 2 * s`.
 
 ```python title="last_stone.py"
@@ -377,7 +393,7 @@ print(what_to_pack(things, 12))
 8. The loop runs from left to right. So the 2 is taken twice: 2 + 2 = 4.
 9. Calculate in larger units (whole euros, or tens of euros). Or use a dictionary with only the sums that really occur.
 10. That is bin packing: several boxes. Even harder. In practice: largest first, into the first one that fits. For exact results, use a solver.
-11. Copy it k times. Better: packages of 1, 2, 4, 8, ... pieces, since every number up to k can be put together from these (lesson 38). So log k things instead of k.
+11. Copy it k times. Better: packages of 1, 2, 4, 8, ... pieces, and a last one with the rest, so that all together are exactly k. For k = 5: packages of 1, 2 and 2. Every number up to k can be put together from these (lesson 38), and never more. So about log k things instead of k.
 12. Form groups: for each group, decide between "nothing", "only the pot", "pot and lid". One decision per group instead of one per thing.
 
 </details>
@@ -487,7 +503,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 2. *Why from right to left?* Strong answer: the value from the round before; small example with one thing. ([From right to left](#from-right-to-left))
 3. *How is "equal halves" a knapsack?* Strong answer: sum exactly half; odd; possible instead of max. ([Two equal halves](#two-equal-halves))
 4. *Selections or orders?* Strong answer: which loop is outside, with the example 1, 2 and 3. ([How many ways to pay](#how-many-ways-to-pay))
-5. *Is O(n · limit) polynomial?* Strong answer: no, the limit is a value, and doubles with each additional digit ("pseudo-polynomial"); NP-complete; ways out. ([When the table is too large](#when-the-table-is-too-large))
+5. *Is O(n · limit) polynomial?* Strong answer: no, the limit is a value, and grows tenfold with each additional digit ("pseudo-polynomial"); NP-complete; ways out. ([When the table is too large](#when-the-table-is-too-large))
 
 ## Cheat sheet
 

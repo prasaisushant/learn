@@ -230,7 +230,17 @@ def merge_lists(a, b):
     return dummy.next
 ```
 
-`tail` is the last node of the finished list. `a or b` gives the one that is not `None`: the rest is tied on with **one** link, and does not have to be copied. This is where linked lists are really elegant.
+`dummy = tail = ListNode()` gives **one** node two names. `dummy` stays at the front, `tail` moves along: it is always the last node of the finished list.
+
+`tail.next, a = a, a.next` looks as if it broke the rule "first remember, then change". It does not, because Python reads the whole right side first. It is short for:
+
+```python norun
+after = a.next       # remember
+tail.next = a        # tie the node to the finished list
+a = after            # and go on
+```
+
+`a or b` gives the one that is not `None`: the rest is tied on with **one** link, and does not have to be copied. This is where linked lists are really elegant.
 
 ### Slow and fast
 
@@ -263,7 +273,7 @@ def middle_value(head):
     return slow.val
 ```
 
-The condition `fast and fast.next` must have this order, and both parts. With an odd length, `fast` stops on the last node. With an even length, it runs onto `None`.
+The condition `fast and fast.next` must have this order, and both parts. With an odd length, `fast` stops on the last node. With an even length, it runs onto `None`. Then there are two middles, and `slow` stands on the **second** one: on 3 for `1 2 3 4`. If you need the first one, for example to cut the list into halves (lesson 18), let `fast` start at `head.next`.
 
 ### Is there a circle?
 
@@ -301,11 +311,35 @@ None
 
 `is` asks whether it is **the same node**, not only the same value. The second part finds the **start** of the circle (LeetCode 142, Medium): put one finger back to the head, and move both by one step. They meet at the start.
 
+```algo
+title 5 points back to 3
+node a 5,0 "1"
+node b 30,0 "2"
+node c 55,0 "3"
+node d 92,0 "4"
+node e 74,1 "5"
+link a>b
+link b>c
+link c>d
+link d>e
+link e>c
+step Both begin at 1. | label a=slow,_fast | mark blue a
+step One step and two steps. | label a= b=slow c=fast | mark blue b; orange c
+step Again. fast is now inside the circle, ahead of slow. | label b= c=slow e=fast | mark blue c; orange e
+step slow goes to 4. fast goes 5, 3, 4. They meet: there is a circle. | label c= e= d=both | mark red d
+step Second part: slow goes back to the head. From now on, both take ONE step. | label d=fast a=slow | mark blue a; orange d
+step slow at 2, fast at 5. | label a= d= b=slow e=fast | mark blue b; orange e
+step Both at 3. This is where the circle begins. | label b= e= c=both | mark green c
+```
+
 :::note[Why do they meet there?]
-Let the way from the head to the start of the circle be `a` steps long, and from there to the meeting point `b` steps. The slow one went a + b steps, the fast one twice as many. So the difference, again a + b, is a number of full rounds in the circle. If you now go `a` more steps from the meeting point, you have gone a + b beyond the start of the circle, so full rounds: you stand on the start. And somebody who goes `a` steps from the head stands there, too.
+Let the way from the head to the start of the circle be `a` steps long, and from there to the meeting point `b` steps. (In the picture: a = 2, from 1 to 3, and b = 1, from 3 to 4.) The slow one went a + b steps, the fast one twice as many. So the difference, again a + b, is a number of full rounds in the circle. If you now go `a` more steps from the meeting point, you have gone a + b beyond the start of the circle, so full rounds: you stand on the start. And somebody who goes `a` steps from the head stands there, too.
 :::
 
-This is **Floyd's algorithm**. It also works without a list, whenever each thing has exactly one successor. LeetCode 287 (Find the Duplicate Number) and 202 (Happy Number) are circles in disguise.
+This is **Floyd's algorithm**. It also works without a list, whenever each thing has exactly one successor. Two LeetCode problems are circles in disguise:
+
+- **287, Find the Duplicate Number.** The list holds n + 1 numbers from 1 to n. Read it as "position i points to position `nums[i]`". For `[1, 3, 4, 2, 2]`: 0 → 1 → 3 → 2 → 4 → 2 → 4 and so on. Two positions hold the value 2, so two arrows point to position 2. This is exactly the start of the circle, and the answer.
+- **202, Happy Number.** Each number points to the sum of the squares of its digits: 19 → 82 → 68 → 100 → 1. Either you reach 1, or you run in a circle. Slow and fast tell you which.
 
 ### A fixed distance
 
@@ -359,6 +393,23 @@ def turn_part(head, left, right):
     return dummy.next
 ```
 
+```algo
+title Turn the nodes 2 to 4
+node a 5,0 "1"
+node b 28,0 "2"
+node c 51,0 "3"
+node d 74,0 "4"
+node e 97,0 "5"
+link a>b
+link b>c
+link c>d
+link d>e
+step anchor stands before the part. | label a=anchor | mark orange a; blue b,c,d
+step After the loop, the arrows inside point backwards. The 2 points to nothing. The 1 still points to the 2. | cut b>c ; c>d ; d>e | link c>b ; d>c | label d=before e=node | mark orange a; blue b,c,d
+step First tie: anchor.next is still the 2. Let it point to node, the 5. | link b>e | mark orange a; green b,e | edge green b>e
+step Second tie: the anchor points to before, the 4. | cut a>b | link a>d | mark orange a; green d | edge green a>d | note 1 4 3 2 5
+```
+
 The two last lines are the difficult ones. `anchor.next` still points to the **old** first node of the part. This is lucky, because we need it. So the order matters again. LeetCode 25 (Reverse Nodes in k-Group, Hard) is this function in a loop.
 
 ### Links in both directions
@@ -407,7 +458,15 @@ def mirror_list(head):
 6. **`while right`,** not `while left`: the turned half is at most as long as the first one, and ends cleanly with `None`.
 7. **A good engineer adds:** "The list is changed now. If somebody else uses it, I turn the second half back before I return."
 
-Most linked list problems of the Medium level are like this: **three small tools, one after the other.** LeetCode 143 (Reorder List) needs the same three.
+Most linked list problems of the Medium level are like this: **three small tools, one after the other.** LeetCode 143 (Reorder List) needs the same three. **How you recognise which one:**
+
+| The text says | Tool |
+| --- | --- |
+| "middle", "second half" | Slow and fast |
+| "n-th from the end" | Two fingers with a fixed distance |
+| "backwards", "mirror", "palindrome" | Turn (a part of) the list |
+| The head may be removed, or a new list is built | Dummy node |
+| "never ends", or each thing has exactly one follower | Slow and fast, until they meet |
 
 ## Demo lab
 
@@ -505,7 +564,7 @@ Most linked list problems of the Medium level are like this: **three small tools
        carry = 0
        while a or b or carry:
            total = carry + (a.val if a else 0) + (b.val if b else 0)
-           carry, digit = divmod(total, 10)
+           carry, digit = divmod(total, 10)      # total // 10 and total % 10
            tail.next = ListNode(digit)
            tail = tail.next
            a = a.next if a else None
@@ -629,7 +688,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **The Linux kernel** keeps processes, open files and waiting tasks in doubly linked lists.
+- **The Linux kernel** keeps processes and waiting tasks in doubly linked lists.
 - **LRU caches** use a dictionary plus a doubly linked list (lesson 42).
 - **Memory allocators** keep the free pieces of memory in linked lists.
 - **Git and blockchains:** each commit points to its parent. `git log` is a walk along the links, and nobody can change an old one without changing all that follow.

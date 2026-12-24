@@ -24,7 +24,7 @@ P("find_in_table", "def find_in_table(table, wanted):",
   "Each row is sorted from left to right, and each column from top to bottom. Return True if wanted is in the table, otherwise False. Do not look at every value.",
   [(([[1, 4, 7], [2, 5, 8], [3, 6, 9]], 5), True), (([[1, 4, 7], [2, 5, 8], [3, 6, 9]], 10), False), (([[1]], 0), False)],
   small=lambda r: (lambda t: (list(map(list, zip(*[sorted(c) for c in zip(*[sorted(row) for row in t])]))), r.randint(0, 20)))(_table(r, high=20)),
-  big=lambda r: ([[i + j for j in range(700)] for i in range(700)], -1))
+  big=lambda r: ([[i + j for j in range(700)] for i in range(700)], r.choice([-1, 2_000])), reads=10_000)
 
 P("next_day", "def next_day(field):",
   "The game of life. field holds 1 (alive) and 0 (dead). All cells change at the same time: a living cell with 2 or 3 living neighbours (of 8) stays alive, a dead cell with exactly 3 becomes alive, all others are dead. Change field in place and return nothing.",

@@ -35,7 +35,7 @@ Up to now, every answer was right. In very large systems, one often asks another
 | HyperLogLog | How many different ones? | by about 1% |
 | Count-min sketch | How often was this there? | only too much, never too little |
 
-The other three on this page are exact, and answer a different question: how do I distribute data among many servers or disks?
+The other three are exact, and have other tasks: the **hash ring** says which server is responsible for a key, the **skip list** is a sorted list in which you can search quickly, and the **LSM tree** is made for very many writes to a disk.
 
 ### The Bloom filter
 
@@ -51,6 +51,30 @@ step Add "Lena": 4, 6 and 11. The 4 is already on, and stays on. | set 6=1 11=1 
 step Is "Tom" there? Places 2, 6, 9. The 2 is 0: certainly not. | mark red 2; blue 6,9 | note certainly no
 step Is "Anna" there? Places 1, 6, 11. All are on, but by others! | mark orange 1,6,11 | note maybe: a false alarm
 ```
+
+**Where do the places come from?** From a hash. One call of a hash function gives a number that looks random, but is always the same for the same text. In Python, this takes three steps:
+
+```python
+import hashlib
+
+data = "Mira".encode()                                   # 1. text -> bytes
+digest = hashlib.blake2b(data, digest_size=16).digest()  # 2. bytes -> 16 random-looking bytes
+print(data, len(digest), list(digest[:4]))
+print(int.from_bytes(digest[:8]))                        # 3. the first 8 bytes -> one large number
+```
+
+```text
+b'Mira' 16 [237, 7, 198, 157]
+17079838493560628940
+```
+
+- `.encode()` turns a text into bytes, because hash functions calculate with bytes.
+- `blake2b` is the hash function. `digest_size=16` says how many bytes you want, and `.digest()` hands them out.
+- `int.from_bytes` reads bytes as one whole number. 8 bytes are 64 bits, so it lies between 0 and about 18 million million million.
+
+And we do not need seven hash functions for seven places. Two numbers a and b are enough: the places are `a`, `a + b`, `a + 2b`, `a + 3b` and so on, each modulo the size. That is as good in practice, and costs only one hash.
+
+**Where does bit 21 lie?** A `bytearray` is a list of bytes with 8 bits each. `21 // 8` is 2, so byte 2, and `21 % 8` is 5, so bit 5 in it.
 
 ```python title="BloomFilter.py"
 import hashlib
@@ -69,10 +93,10 @@ class BloomFilter:
 
     def add(self, text):
         for p in self._places(text):
-            self.bits[p // 8] |= 1 << p % 8
+            self.bits[p // 8] |= 1 << (p % 8)
 
     def maybe(self, text):
-        return all(self.bits[p // 8] >> p % 8 & 1 for p in self._places(text))
+        return all((self.bits[p // 8] >> (p % 8)) & 1 for p in self._places(text))
 
 f = BloomFilter(1_000_000, 0.01)
 print(f.size // 8 // 1024, "KB,", f.hashes, "places per text")
@@ -92,7 +116,7 @@ Take the Bloom filter and consistent hashing. Both come up in almost every conve
 
 ## Why this matters
 
-You already use all of them. In its early years, Chrome checked dangerous websites with a Bloom filter. Cassandra asks one before each look at the disk. Redis has `PFCOUNT` (HyperLogLog), and its sorted sets are skip lists. Consistent hashing decides on which server your data lies in DynamoDB. RocksDB, inside dozens of databases, is an LSM tree.
+You already use all of them. In its early years, Chrome checked dangerous websites with a Bloom filter. Cassandra asks one before each look at the disk. Redis has `PFCOUNT` (HyperLogLog), and its sorted sets are skip lists. Consistent hashing decides on which server your data lies in Cassandra. RocksDB, inside dozens of databases, is an LSM tree.
 
 And if an interviewer asks "design a web crawler", "design a cache for many servers" or "count unique visitors", this page is the vocabulary.
 
@@ -131,9 +155,25 @@ A Bloom filter is a doorman with a bad memory for faces: "You, I have never seen
 
 ### How many different ones?
 
-A hash turns each visitor into a random-looking number, always the same for the same visitor. Half of all numbers end with a 0 bit, a quarter with two, one in a thousand with ten. So the longest run r says: there were **about 2ʳ different ones**.
+A hash turns each visitor into a random-looking number, always the same for the same visitor. Half of all numbers end with a 0 bit, a quarter with two, one in a thousand with ten. So whoever has seen a run of ten zeros has probably seen about a thousand different numbers. A longest run of r says: there were **about 2ʳ different ones**.
 
-A single lucky one ruins this estimate. So divide all visitors into 4,096 groups (by the first bits of the hash), remember the longest run in each group, and take a suitable average, one that is not impressed by outliers:
+It is like tossing a coin. If someone tells you "I once had ten heads in a row", you know that they have been at it for a long time.
+
+A single lucky one ruins this estimate. So divide all visitors into 4,096 groups (by the last 12 bits of the hash), and look at the run in the rest of the number. Remember the longest one in each group. Here with four groups, so the last 2 bits choose the group:
+
+```algo
+title Four groups, and only one small number in each
+grid 0 0 0 0 / 2 1 3 0 / _ _ _ _
+cols 0 1 2 3
+names Monday Tuesday both
+step Mira's number ends with ...1000 01. The last two bits, 01, say: group 1. In front of them are three zeros, so the lowest 1 stands at place 4. | set 0:1=4 | mark orange 0:1
+step Lena: ...0111 10. Group 2, no zero, so place 1. | set 0:2=1 | mark orange 0:2
+step Tom: ...0100 01. Group 1, place 3. The 4 is larger, so nothing changes. | mark blue 0:1
+step Mira comes again. The same number, the same group, the same place: nothing changes. This is why nobody is counted twice. | mark blue 0:1
+step Tuesday had its own four numbers. Both days together: take the larger one in each column. | set 2:0=2 2:1=4 2:2=3 2:3=0 | mark green 2:0-2:3 | note as if all had come on the same day
+```
+
+The program stores this place, so the number of zeros plus 1. (0 is free for "nobody has come yet".) Then it calculates a suitable average, one that is not impressed by outliers:
 
 ```python title="about_how_many.py"
 import hashlib
@@ -144,7 +184,7 @@ def about_how_many(items, bits=12):
     longest = [0] * groups
     for item in items:
         h = int.from_bytes(hashlib.blake2b(item.encode(), digest_size=8).digest())
-        group, rest = h & groups - 1, h >> bits
+        group, rest = h & (groups - 1), h >> bits      # the last 12 bits, and the others
         run = (rest & -rest).bit_length() if rest else 64 - bits + 1    # place of the lowest 1
         longest[group] = max(longest[group], run)
 
@@ -162,7 +202,13 @@ print(about_how_many(visits), "of really 50000")
 48935 of really 50000
 ```
 
-4,096 numbers below 64 fit into 3 KB. The error is about `1.04 / √groups`, so 1.6% here. Redis takes 16,384 groups: 12 KB and 0.8%. The formula contains correction values from the authors' publication. Nobody has to know them by heart.
+4,096 numbers below 64 fit into 3 KB. The error is about `1.04 / √groups`, so 1.6% here. Redis takes 16,384 groups: 12 KB and 0.8%. 
+What do the two formulas do?
+
+- **`sum(2.0 ** -r ...)`:** a group with the place r stands for about 2ʳ visitors. Adding up `1 / 2ʳ` instead of `2ʳ` makes the lucky groups with a very large r nearly disappear from the sum. (This is the harmonic mean.) `groups ** 2 / sum` is then the estimate for all groups together. The factor with 0.7213 comes from the authors' publication. It balances the remaining error, also that we store the zeros plus 1.
+- **`groups * math.log(groups / empty)`:** with few visitors, many groups are still empty, and their number says more than the runs. It is like throwing balls into boxes: if half of all boxes are still empty, about 0.69 balls per box have been thrown, and `math.log(2)` is 0.69.
+
+Nobody has to know them by heart. In exercise 4, copy these lines, and write the rest yourself.
 
 **The best thing about it:** two of these can be **put together**. Take the larger number in each group, and you have the visitors of Monday **or** Tuesday, without counting anyone twice. With normal counters, this is impossible.
 
@@ -233,7 +279,9 @@ moved: 0.1177
 
 About one ninth, instead of 89%. And only to the new one: between the old servers, nothing moves.
 
-For copies of the data, simply go on clockwise, and take the next two **different** servers as well. That is what Cassandra and DynamoDB do.
+A detail in `where`: the ring contains pairs `(place, server)`, so we must search with a pair too. Pairs are compared from the left, and only if the places are equal does the text decide. `"\uffff"` is a character that comes after all letters and digits. So with an equal place, we land behind the server, whatever its name is.
+
+For copies of the data, simply go on clockwise, and take the next two **different** servers as well. That is what Cassandra does, and what Amazon's Dynamo did, the system in whose publication this method became famous. (DynamoDB, the service that can be rented today, only has the name in common: it divides a table into parts, and keeps a list of where each part lies.)
 
 ### Skip lists
 
@@ -427,7 +475,7 @@ A Bloom filter that is too full says "maybe" to nearly everything. So you must k
 
 **Apply**
 
-4. **Medium: How many different ones.** `python3 judge.py about_how_many`.
+4. **Medium: How many different ones.** `python3 judge.py about_how_many`. You may copy the two formulas.
 5. **Hard: A skip list.** `python3 judge.py SkipList`.
 6. **Count-min sketch:** a table with 4 rows and 1,000 columns. Each text increases one counter per row (a different hash each time). The answer is the **smallest** of the four counters. Write it. Why the smallest?
 

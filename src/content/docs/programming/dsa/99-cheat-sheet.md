@@ -19,7 +19,7 @@ This page explains nothing new. Each block has a link to its lesson. Before an i
 | Linked list | O(n) | O(n) | O(1) at a known node | O(1) at a known node | dummy node |
 | Stack, queue (`deque`) | - | O(n) | O(1) | O(1) at the ends | never `list.pop(0)` |
 | Heap (`heapq`) | smallest O(1) | O(n) | O(log n) | smallest O(log n) | building O(n) |
-| Balanced search tree | O(log n) with counts | O(log n) | O(log n) | O(log n) | sorted, ranges |
+| Balanced search tree | O(log n), if each node stores the size of its subtree | O(log n) | O(log n) | O(log n) | sorted, ranges |
 | Trie | - | O(length) | O(length) | O(length) | beginnings |
 | Union-find | - | O(1)* | O(1)* | impossible | groups |
 | Fenwick, segment tree | - | - | change O(log n) | - | ranges O(log n) |
@@ -46,8 +46,28 @@ This page explains nothing new. Each block has a link to its lesson. Before an i
 | 1,000,000 | n log n, n |
 | larger | log n, √n, formula |
 
-([Find the right pattern](/programming/dsa/44-pattern-finder/))
+## From the words to the tool
 
+| Words in the text | First idea | Lesson |
+| --- | --- | --- |
+| longest, shortest piece without gaps | sliding window; negative numbers: prefix sums | [9](/programming/dsa/09-sliding-window/), [10](/programming/dsa/10-prefix-sums/) |
+| pair with a sum | hash table; sorted: two fingers | [6](/programming/dsa/06-hash-tables/), [8](/programming/dsa/08-two-pointers/) |
+| next larger one, how long until | monotonic stack | [14](/programming/dsa/14-monotonic-stack/) |
+| brackets, nested | stack | [13](/programming/dsa/13-stacks/) |
+| the k largest, always the smallest | heap | [23](/programming/dsa/23-heaps/) |
+| smallest value for which it works | binary search over the answer | [17](/programming/dsa/17-search-the-answer/) |
+| overlap, from ... to ... | sort, then sweep | [19](/programming/dsa/19-sorting-to-solve/) |
+| fewest steps | BFS | [26](/programming/dsa/26-graphs/) |
+| cheapest way | Dijkstra | [29](/programming/dsa/29-shortest-paths/) |
+| must come before | topological sort | [28](/programming/dsa/28-topological-sort/) |
+| belong together, one after the other connected | union-find | [30](/programming/dsa/30-union-find/) |
+| return all | backtracking | [32](/programming/dsa/32-backtracking/) |
+| how many ways, the most, the fewest | DP; greedy only with a reason | [34](/programming/dsa/34-dynamic-programming/) |
+| begins with, many words | trie | [25](/programming/dsa/25-tries/) |
+| all twice, only one once | XOR | [38](/programming/dsa/38-bits/) |
+| ranges, and changes in between | Fenwick or segment tree | [41](/programming/dsa/41-range-trees/) |
+
+([Find the right pattern](/programming/dsa/44-pattern-finder/))
 ## The seven steps
 
 1. Say it in your own words. 2. Two examples by hand. 3. Edges and limits. 4. Simple solution and its cost. 5. Find the waste. 6. Words, then code. 7. Follow it by hand, test, say the cost. ([How to solve a problem](/programming/dsa/03-solving-method/))
@@ -132,6 +152,47 @@ print(count_sums([1, 2, 3, -3, 3], 3))
 5
 ```
 
+**Add to whole ranges, look only at the end** ([lesson 10](/programming/dsa/10-prefix-sums/))
+
+```python
+def add_ranges(n, orders):                     # [a, b, value]: both ends included
+    change = [0] * (n + 1)
+    for a, b, value in orders:
+        change[a] += value
+        change[b + 1] -= value
+    result, now = [], 0
+    for x in change[:n]:
+        now += x
+        result.append(now)
+    return result
+
+print(add_ranges(5, [[0, 2, 10], [1, 4, 5]]))
+```
+
+```text
+[10, 15, 15, 5, 5]
+```
+
+**Longest beginning that is also the end** ([lesson 40](/programming/dsa/40-string-search/))
+
+```python
+def prefix_table(p):
+    table, k = [0] * len(p), 0
+    for i in range(1, len(p)):
+        while k and p[k] != p[i]:
+            k = table[k - 1]                   # the next shorter one
+        if p[k] == p[i]:
+            k += 1
+        table[i] = k
+    return table
+
+print(prefix_table("ababc"))
+```
+
+```text
+[0, 0, 1, 2, 0]
+```
+
 **Best piece** ([lesson 34](/programming/dsa/34-dynamic-programming/))
 
 ```python
@@ -161,7 +222,10 @@ class ListNode:
 def mirrored(head):
     before = None
     while head:
-        head.next, before, head = before, head, head.next
+        after = head.next                      # remember the way
+        head.next = before
+        before = head
+        head = after
     return before
 
 def middle(head):
@@ -274,6 +338,34 @@ def levels(root):
     return result
 ```
 
+**Is it a search tree?** ([lesson 22](/programming/dsa/22-binary-search-trees/))
+
+```python
+def is_search_tree(node, low=float("-inf"), high=float("inf")):
+    if node is None:
+        return True
+    return low < node.val < high and is_search_tree(node.left, low, node.val) and is_search_tree(node.right, node.val, high)
+```
+
+**Trie** ([lesson 25](/programming/dsa/25-tries/))
+
+```python
+def make_trie(words):
+    root = {}
+    for word in words:
+        node = root
+        for c in word:
+            node = node.setdefault(c, {})
+        node["end"] = True
+    return root
+
+print(make_trie(["he", "hi"]))
+```
+
+```text
+{'h': {'e': {'end': True}, 'i': {'end': True}}}
+```
+
 **The k largest** ([lesson 23](/programming/dsa/23-heaps/))
 
 ```python
@@ -292,6 +384,37 @@ print(k_largest([5, 1, 9, 3, 7], 2))
 
 ```text
 [9, 7]
+```
+
+**The median of a stream: two heaps** ([lesson 23](/programming/dsa/23-heaps/))
+
+```python
+import heapq
+
+class RunningMedian:
+    def __init__(self):
+        self.small, self.large = [], []         # small holds negative values: the largest on top
+
+    def add(self, x):
+        heapq.heappush(self.small, -x)
+        heapq.heappush(self.large, -heapq.heappop(self.small))
+        if len(self.large) > len(self.small):
+            heapq.heappush(self.small, -heapq.heappop(self.large))
+
+    def median(self):
+        if len(self.small) > len(self.large):
+            return -self.small[0]
+        return (self.large[0] - self.small[0]) / 2
+
+m = RunningMedian()
+for x in (5, 1, 9, 3):
+    m.add(x)
+    print(m.median(), end=" ")
+print()
+```
+
+```text
+5 3.0 5 4.0
 ```
 
 ## Graphs
@@ -451,6 +574,77 @@ print(subsets([1, 1, 2]))
 
 **Greedy:** only with a proof (exchange the first step), and after looking for a counterexample. ([Lesson 33](/programming/dsa/33-greedy/))
 
+**The most appointments that do not overlap:** sort by the end, take each one that begins at or after the end of the last one taken.
+
+## Tools for hard problems
+
+**Fenwick tree: sums with changes** ([lesson 41](/programming/dsa/41-range-trees/))
+
+```python
+class Fenwick:
+    def __init__(self, n):
+        self.tree = [0] * (n + 1)
+
+    def add(self, i, value):                    # i counts from 1
+        while i < len(self.tree):
+            self.tree[i] += value
+            i += i & -i
+
+    def first(self, i):                         # the sum of 1 to i
+        total = 0
+        while i:
+            total += self.tree[i]
+            i -= i & -i
+        return total
+
+f = Fenwick(5)
+f.add(2, 10)
+f.add(4, 5)
+print(f.first(3), f.first(5), f.first(5) - f.first(2))
+```
+
+```text
+10 15 5
+```
+
+**LRU cache** ([lesson 42](/programming/dsa/42-design-problems/))
+
+```python
+from collections import OrderedDict
+
+class LRU:
+    def __init__(self, capacity):
+        self.capacity, self.data = capacity, OrderedDict()
+
+    def get(self, key):
+        if key not in self.data:
+            return -1
+        self.data.move_to_end(key)              # just used
+        return self.data[key]
+
+    def put(self, key, value):
+        self.data[key] = value
+        self.data.move_to_end(key)
+        if len(self.data) > self.capacity:
+            self.data.popitem(last=False)       # the oldest
+
+c = LRU(2)
+c.put("a", 1), c.put("b", 2), c.get("a"), c.put("c", 3)
+print(list(c.data))
+```
+
+```text
+['a', 'c']
+```
+
+| For very large systems | Answers | Lesson |
+| --- | --- | --- |
+| Bloom filter | seen before? "No" is certain, "yes" is not | [43](/programming/dsa/43-structures-in-systems/) |
+| HyperLogLog | how many different ones, by about 1% | 43 |
+| Count-min sketch | how often, never too little | 43 |
+| Hash ring | which server, and few keys move | 43 |
+| Skip list | a sorted list with quick search | 43 |
+| LSM tree | very many writes | 43 |
 ## Bits and numbers
 
 | Goal | Code |
@@ -473,7 +667,7 @@ print(subsets([1, 1, 2]))
 | Count | `collections.Counter(x).most_common(k)` |
 | Dictionary with lists | `collections.defaultdict(list)` |
 | Queue | `collections.deque`, `.popleft()` |
-| Heap | `heapq.heappush`, `heappop`, `heapify`, `merge`; negative values for the largest |
+| Heap | `heapq.heappush`, `heappop`, `heapify`, `merge`; negative values for the largest, or `heappush_max`, `heappop_max` (since 3.14) |
 | Binary search | `bisect.bisect_left`, `bisect_right`, `insort` |
 | Remember results | `@functools.cache` |
 | Own order | `functools.cmp_to_key` |

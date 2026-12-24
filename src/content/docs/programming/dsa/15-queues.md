@@ -311,12 +311,28 @@ Positions, not values, are in the line, otherwise you would not know when the fr
 
 **Problem: The shortest piece with a sum of at least `target`. Numbers may be negative.** `[4, -3, 5, 2]` with 6 gives 2 (5 + 2). (On LeetCode: 862, Shortest Subarray with Sum at Least K. Hard.)
 
-1. **What do we have already?** Without negative numbers, a sliding window does it (lesson 09). With them, it does not: if a piece becomes too small, that does not mean that a longer one is too small as well.
+1. **What do we have already?** Without negative numbers, a sliding window does it (lesson 09). With them, it does not. The window stops shrinking as soon as the sum is too small. But with negative numbers, a **shorter** piece inside it can still be large enough: in `[5, -10, 8]` with goal 8, the whole sum is only 3, and the 8 alone would do.
 2. **Which tool makes sums simple?** Prefix sums (lesson 10). The sum from i to j is `total[j] - total[i]`. Totals here: `0, 4, 1, 6, 8`.
 3. **New question:** for each j, find the latest i before it with `total[j] - total[i] >= target`.
 4. **Who can never be a good i again?**
    - If a later total is **smaller or equal**, the older one is useless: the later one gives a larger sum and a shorter piece. Here, the 4 dies when the 1 comes. So the line goes up.
    - If i has just given an answer for j, then every later j gives a longer piece with it. So it leaves at the front.
+
+5. **Whom do we ask?** The line goes up from front to back, so the front holds the smallest total: with it, the sum is the largest. If the front does not reach the target, nobody does. If it does, take it out, note the length, and ask the next one, who gives a shorter piece. The last one that is large enough is the latest i, the one we wanted.
+
+```algo
+title Totals, target 6. The line holds places
+grid 0 4 1 6 8
+cols 0 1 2 3 4
+names total
+row line:
+row best:
+step Total 0 at place 0 goes into the line. | mark blue 0:0 | row line: 0
+step Total 4: 4 - 0 is less than 6. Put it in line. | mark blue 0:0,0:1 | row line: 0 1
+step Total 1: 1 - 0 is less than 6. But the 4 behind is larger than 1: it is useless now. Out. | mark blue 0:0,0:2; gray 0:1 | row line: 0 2
+step Total 6: 6 - 0 = 6. Enough! Length 3 - 0 = 3. Place 0 leaves at the front. Next: 6 - 1 = 5 is not enough. | mark gray 0:0,0:1; blue 0:2; green 0:3 | row line: 2 3 | row best: 3
+step Total 8: 8 - 1 = 7. Enough! Length 4 - 2 = 2. Place 2 leaves. Next: 8 - 6 = 2 is not enough. | mark gray 0:0-0:2; blue 0:3; green 0:4 | row line: 3 4 | row best: 2 | note 2
+```
 
 ```python title="shortest_with_sum.py"
 from collections import deque
@@ -341,8 +357,8 @@ print(shortest_with_sum([4, -3, 5, 2], 6))
 2
 ```
 
-5. **By hand:** totals 0, 4. Then 1 throws out the 4: the line is 0, 1. Then 6: 6 - 0 is at least 6, length 3, the 0 leaves. Then 8: 8 - 1 = 7, length 4 - 2 = 2. The best is 2.
-6. **Cost:** O(n). Each total goes in once and out once.
+6. **By hand:** totals 0, 4. Then 1 throws out the 4: the line is 0, 1. Then 6: 6 - 0 is at least 6, length 3, the 0 leaves. Then 8: 8 - 1 = 7, length 4 - 2 = 2. The best is 2.
+7. **Cost:** O(n). Each total goes in once and out once.
 
 It is a hard problem, but you had every part: prefix sums, "throw out the useless ones", and a line with two ends. **Hard problems are often two or three known ideas in a row.**
 

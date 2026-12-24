@@ -16,7 +16,8 @@ solve nearly all of them. This course teaches every pattern from zero: what it i
 works, **how you recognise it**, and how you write it without a mistake.
 
 You need the first stage of the [Python course](/programming/python/), up to
-[functions](/programming/python/08-functions/). From lesson 12 on, also
+[functions](/programming/python/08-functions/). For some parts from lesson 5 on, and for
+all lessons from 12 on, also
 [classes](/programming/python/13-classes/). You need no mathematics beyond school.
 
 ```mermaid

@@ -11,7 +11,7 @@ sidebar:
 ```story
 Mira types a recipe into the till: `({coffee [large} + milk])`. The till says "error" and nothing more.
 Lena counts the brackets. Three open ones, three closed ones. "It should be right," she says.
-The guest from table 7 takes three sugar cubes. For each bracket that opens, she puts one on the pile. For each one that closes, she takes the top one off and looks at it. At the third movement, she stops: "Here."
+The guest from table 7 takes three sugar cubes. For each bracket that opens, she puts one on the pile. For each one that closes, she takes the top one off and looks at it. At the fourth movement, she stops: "Here."
 ```
 
 ```guess
@@ -267,6 +267,8 @@ print(unpack("3[ab]c"), unpack("2[a3[b]]"))
 abababc abbbabbb
 ```
 
+In the program, `current` is not a text but a **list of letters** that is joined at the end (lesson 7). For lists, `["b"] * 3` gives `["b", "b", "b"]`, and `+` ties two lists together. The empty text in the picture is the empty list `[]` in the program.
+
 You see what a function call does: it puts away its variables, begins with empty ones, and picks them up again when the inner one returns. You could write it with recursion just as well. Do it as an exercise.
 
 ### A calculator
@@ -274,6 +276,20 @@ You see what a function call does: it puts away its variables, begins with empty
 > `3 + 2 * 4` gives 11. Whole numbers, `+ - * /`, no brackets. (On LeetCode: 227, Basic Calculator II. Medium.)
 
 The problem: when you see `3 + 2`, you may not add yet, because a `*` could follow. So put aside what may have to **wait**. Plus and minus wait. Times and divided by are done at once, with the top of the pile:
+
+```algo
+title sign is the operator BEFORE the number
+array 3 + 2 * 4 +
+row sign: +
+row number:
+row pile:
+step Read the 3. The sign before it: we begin with a plus. | mark blue 0 | row number: 3
+step A + comes, so the 3 is complete. The OLD sign was +: put 3 on the pile. Remember the new sign. | mark orange 1 | row pile: 3 | row number: | row sign: +
+step Read the 2, then a * comes. The old sign was +: the 2 goes on the pile, and waits. | mark blue 2; orange 3 | row pile: 3 2 | row sign: *
+step Read the 4. | mark blue 4 | row number: 4
+step The extra + at the end comes. The old sign was *: take the 2 from the pile, 2 * 4 = 8, put it back. | mark orange 5 | row pile: 3 8 | row number: | row sign: +
+step Add up the pile. | mark green 0-4 | note 3 + 8 = 11
+```
 
 ```python title="calculate.py"
 def calculate(text):
@@ -320,7 +336,12 @@ def evaluate(parts):
         if part in ("+", "-", "*"):
             b = stack.pop()              # the second number is on top!
             a = stack.pop()
-            stack.append(a + b if part == "+" else a - b if part == "-" else a * b)
+            if part == "+":
+                stack.append(a + b)
+            elif part == "-":
+                stack.append(a - b)
+            else:
+                stack.append(a * b)
         else:
             stack.append(int(part))
     return stack.pop()

@@ -176,9 +176,34 @@ entry 33: now 376 bytes, room for 40
 
 (`sys.getsizeof` gives the size of the list itself. 56 bytes are its head, and each box takes 8.)
 
-The new piece is always larger **in proportion** to the old one. This is the important idea. Suppose that we double the size: 1, 2, 4, 8, ..., n. All copies together are 1 + 2 + 4 + ... + n/2, which is **less than n**. So n appends cost less than n copies: on average less than one each. A single append can cost O(n), but the average over all of them is guaranteed to be O(1). This is **amortised O(1)**.
+The new piece is always larger **in proportion** to the old one. This is the important idea. Suppose that we double the size: 1, 2, 4, 8, and so on. All copies together are 1 + 2 + 4 + ... up to the last size below n. Each number is one more than the sum of all before it (8 = 1 + 2 + 4 + 1), so the sum is less than twice the last one: **less than 2n**. So n appends cost fewer than 2n copies: on average less than two each. A single append can cost O(n), but the average over all of them is guaranteed to be O(1). This is **amortised O(1)**.
 
-What if the list grew by 100 boxes each time? Then there would be n/100 copies, each of them up to n long. That is O(n²). A fixed factor of growth is what makes it work. (CPython takes about one eighth more, and not double. That saves memory and is still a proportion.)
+What if the list grew by 100 boxes each time? Then there would be n/100 copies, each of them up to n long. That is O(n²). A fixed factor of growth is what makes it work. (CPython takes about one eighth more, and not double. That saves memory and is still a proportion.) But the output above grows by 8 again and again! That is only because the list is short: one eighth of 40 is 5, and it is rounded up to a few boxes. Look at a longer one:
+
+```python title="grow_long.py"
+import sys
+
+a = []
+room = 0
+for i in range(1, 20_001):
+    a.append(None)
+    now = (sys.getsizeof(a) - 56) // 8
+    if now != room:
+        if i > 10_000:
+            print(f"entry {i}: room for {now}, {now - room} more")
+        room = now
+```
+
+```text
+entry 10641: room for 11976, 1336 more
+entry 11977: room for 13480, 1504 more
+entry 13481: room for 15172, 1692 more
+entry 15173: room for 17072, 1900 more
+entry 17073: room for 19212, 2140 more
+entry 19213: room for 21620, 2408 more
+```
+
+The steps themselves grow. This is the proportion.
 
 If you know the size beforehand, create the list at once: `[0] * n`. Then there is no copy at all.
 
@@ -336,6 +361,8 @@ step It holds -1. Everything else is at home. | array 1 -1 3 4 | at i=1 | mark g
 step Walk along: 1 is there. At position 1, a 2 should be. It is missing. | at i=1 | mark green 0,2,3; red 1 | note first_missing = 2
 ```
 
+One trap in the exchange: Python first reads everything on the **right** of `=`, but works out the places on the **left** one after the other. After `numbers[i]` has its new value, `numbers[numbers[i] - 1]` would be a different place. So calculate `home` first and keep it.
+
 ```python title="first_missing.py"
 def first_missing(numbers):
     n = len(numbers)
@@ -433,7 +460,7 @@ print(add_one([9, 9]))
 2. Write `rotate_right` in the simplest way: k times `items.insert(0, items.pop())`. What does the judge say?
 3. Write it with three turns. Test again.
 4. Write `first_missing` with a set first. It will be accepted, because the judge does not measure memory. Then write it in place.
-5. Build your own dynamic array, to see that there is no magic:
+5. Build your own dynamic array, to see that there is no magic. It is a class, because the boxes and the counter belong together. `__init__` runs at `MyList()`, `self` is the object itself, and `a.append(i)` calls `append` with `self = a`. ([Classes in short](/programming/dsa/01-what-is-an-algorithm/#python-that-you-will-meet))
 
    ```python title="my_list.py"
    class MyList:
@@ -467,7 +494,7 @@ print(add_one([9, 9]))
 <details>
 <summary>Solutions</summary>
 
-The simple rotation gets `Time limit exceeded`: up to 100,000 rounds, each of which moves 200,000 entries. The solutions with three turns and with bringing values home are on this page.
+The simple rotation first gets a `Runtime error`: `pop from empty list`, for the example `[]`. Return at once if the list is empty. Then it gets `Time limit exceeded`: up to 100,000 rounds, each of which moves 200,000 entries. The solutions with three turns and with bringing values home are on this page.
 
 With 10 more boxes each time, there are 100 enlargements with 1, 11, 21, ..., 991 copies, together 49,600. The number of copies grows like a square. With 10,000 values, it is about 5 million, while doubling needs about 16,000.
 
@@ -509,7 +536,7 @@ With 10 more boxes each time, there are 100 enlargements with 1, 11, 21, ..., 99
 <summary>Solutions</summary>
 
 1. The address is calculated: start + position × size. The computer goes there directly.
-2. It gets a larger piece of memory, in proportion to the old size, and copies everything. This happens rarely: with doubling, n appends cause fewer than n copies.
+2. It gets a larger piece of memory, in proportion to the old size, and copies everything. This happens rarely: with doubling, n appends cause fewer than 2n copies.
 3. O(1) extra memory: the input itself is changed. The function returns nothing, and the judge looks at the list that it handed over.
 4. See [Read from behind](#read-from-behind).
 5. Turn the first k around, then the rest, then the whole list. Or rotate right by `n - k % n`.

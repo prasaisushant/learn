@@ -39,6 +39,30 @@ step Sum of positions 1 to 3: everything before 4, minus everything before 1. | 
 step 9 - 3 = 6. Check: 1 + 4 + 1 = 6. | mark orange 1:1,1:4; green 0:1-0:3 | note 9 - 3 = 6
 ```
 
+As two functions:
+
+```python title="meter.py"
+def build(numbers):
+    before = [0]
+    for x in numbers:
+        before.append(before[-1] + x)     # the last reading plus one value
+    return before
+
+def between(before, i, j):
+    return before[j + 1] - before[i]
+
+before = build([3, 1, 4, 1, 5])
+print(before)
+print(between(before, 1, 3))
+```
+
+```text
+[0, 3, 4, 8, 9, 14]
+6
+```
+
+The list `before` has to be handed to `between` every time. A **class** keeps it for you. LeetCode asks for this form, and so does the judge:
+
 ```python title="RangeSum.py"
 class RangeSum:
     def __init__(self, numbers):
@@ -59,6 +83,13 @@ print(r.between(1, 3), r.between(0, 4), r.between(2, 2))
 
 (On LeetCode: 303, Range Sum Query, Immutable. Easy.)
 
+What is new in it, if this is your first class:
+
+- `RangeSum([3, 1, 4, 1, 5])` creates an **object** and calls `__init__` with the list. `__init__` does the work of `build`.
+- `self` is this object. `self.before` is a variable that the object keeps for later.
+- `r.between(1, 3)` calls `between` with `self = r`, `i = 1` and `j = 3`. You never write the `self` when you call it.
+
+For a class, `python3 judge.py new RangeSum` writes only the line with `class` and the text of the problem. You write `__init__` and `between` yourself.
 - Building costs O(n) once, and O(n) memory.
 - Each question costs O(1), no matter how long the range is.
 
@@ -167,6 +198,19 @@ You walk along a road, and your phone shows the height. You want to know how oft
 
 Count a 1 as +1 and a 0 as -1. Then "as many" means: **the sum is 0**. And a sum of 0 means that the meter shows the same value at the start and at the end. For the longest piece, remember the **first** position of each reading:
 
+```algo
+title Up for a 1, down for a 0
+grid 0 0 1 1 0 _ / 0 _ _ _ _ _
+cols 0 1 2 3 4 5
+names day before
+row first:
+step The meter begins at 0. Reading 0 was first seen before position 0. | mark blue 1:0 | row first: 0:0
+step Two zeros: down to -1, then to -2. Both readings are new, so note where. | set 1:1=-1 1:2=-2 | mark blue 1:1,1:2 | row first: 0:0 -1:1 -2:2
+step A 1: up to -1. This reading is known from place 1. What lies between is balanced: length 3 - 1 = 2. | set 1:3=-1 | mark green 1:1,1:3,0:1,0:2
+step Another 1: up to 0. Known from place 0. Length 4 - 0 = 4. | set 1:4=0 | mark green 1:0,1:4,0:0-0:3
+step A 0: down to -1. Known from place 1. Length 5 - 1 = 4. Not better. | set 1:5=-1 | mark gray 1:1,1:5 | note 4
+```
+
 ```python title="longest_balance.py"
 def longest_balance(days):
     first = {0: 0}
@@ -227,7 +271,7 @@ Why not the total product divided by each value? Because of zeros. One zero in t
 
 You used this idea already in "rain" (lesson 08): the highest wall to the left and to the right. It works with sums, products, minima, maxima and counts.
 
-But the **subtraction** works only for sums, products without zeros, counts and XOR, because these can be taken back. A maximum cannot: if you know the maximum of days 1 to 9 and of days 1 to 4, you do not know the one of days 5 to 9.
+But the **subtraction** works only for sums, products without zeros, counts and the XOR of lesson 38, because these can be taken back. A maximum cannot: if you know the maximum of days 1 to 9 and of days 1 to 4, you do not know the one of days 5 to 9.
 
 ### Many changes at once: the difference array
 
@@ -278,6 +322,18 @@ For a table, `before[r][c]` holds the sum of the rectangle from the top left cor
 > whole - top - left + corner
 
 The corner was subtracted twice, so it is added once:
+
+```algo
+title The sum of 5, 6, 8 and 9
+grid 1 2 3 / 4 5 6 / 7 8 9
+step We want the green part. | mark green 1:1-2:2
+step The whole, from the top left corner to the 9: 45. That is too much. | mark blue 0:0-2:2
+step Take away the top, all rows above: 1 + 2 + 3 = 6. | mark red 0:0-0:2; green 1:1-2:2
+step Take away the left, all columns before: 1 + 4 + 7 = 12. | mark red 0:0,1:0,2:0; green 1:1-2:2
+step The 1 in the corner was in both, so it is gone twice. Put it back once. | mark orange 0:0; green 1:1-2:2 | note 45 - 6 - 12 + 1 = 28
+```
+
+The table itself is built with the same thought, the other way round. The rectangle that ends at a cell is **own cell + area above + area to the left - the part that both of them hold**. For the 5: 5 + (1 + 2) + (1 + 4) - 1 = 12, and indeed 1 + 2 + 4 + 5 = 12. So `before` gets a row and a column of zeros in front, as in one dimension:
 
 ```python title="table_sum.py"
 def prepare(table):

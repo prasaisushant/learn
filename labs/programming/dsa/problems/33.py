@@ -1,12 +1,12 @@
 P("fewest_jumps", "def fewest_jumps(jumps):",
   "You stand at place 0. From place i, you may jump up to jumps[i] places forward. Return the smallest number of jumps to the last place, or -1.",
   [(([2, 3, 1, 1, 4],), 2), (([3, 2, 1, 0, 4],), -1), (([0],), 0), (([1, 2, 3],), 2)],
-  small=lambda r: ([r.randint(0, 3) for _ in range(r.randint(1, 9))],), big=lambda r: ([1] * 100_000,))
+  small=lambda r: ([r.randint(0, 3) for _ in range(r.randint(1, 9))],), big=lambda r: ([50_000 - i for i in range(50_000)] if r.random() < 0.5 else [r.randint(20_000, 30_000) for _ in range(50_000)],))
 
 P("where_to_start", "def where_to_start(fuel, cost):",
   "Filling stations stand in a circle. At station i you get fuel[i] litres, and the way to the next one costs cost[i]. The tank is empty at the beginning. Return the first station from which you get all the way round, or -1. ",
   [(([1, 2, 3, 4, 5], [3, 4, 5, 1, 2]), 3), (([2, 3, 4], [3, 4, 3]), -1), (([5], [4]), 0)],
-  small=lambda r: (lambda n: ([r.randint(0, 6) for _ in range(n)], [r.randint(0, 6) for _ in range(n)]))(r.randint(1, 7)), big=lambda r: ([1] * 99_999 + [2], [1] * 100_000),
+  small=lambda r: (lambda n: ([r.randint(0, 6) for _ in range(n)], [r.randint(0, 6) for _ in range(n)]))(r.randint(1, 7)), big=lambda r: ([1] * 99_998 + [0, 2], [1] * 100_000),
   accept=lambda a, got, want: got == want or (type(got) is int and 0 <= got < len(a[0]) and want != -1 and _round(a, got)))
 
 def _round(a, s):

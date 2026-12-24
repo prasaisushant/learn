@@ -182,7 +182,30 @@ print(subsets([1, 1]))
 [[], [1], [1, 1]]
 ```
 
-The line with `continue` is the famous trick against duplicates. After sorting, equal ones stand side by side. `i > start` means: "it is not the first choice on this level". So the second 1 may come **after** the first (`[1, 1]`), but not **instead of** it (that would be `[1]` a second time).
+The line with `continue` is the famous trick against duplicates. After sorting, equal ones stand side by side. `i > start` means: "it is not the first choice on this level". So the second 1 may come **after** the first (`[1, 1]`), but not **instead of** it (that would be `[1]` a second time). With `[1, 2, 2]`, you see the difference between "on the same level" and "one level lower":
+
+```algo
+title The selections of 1, 2, 2
+node r 45,0 "[]"
+node a 18,1 "1"
+node b 58,1 "2"
+node x 90,1 "2'"
+node ab 8,2 "1 2"
+node ax 34,2 "1 2'"
+node bx 62,2 "2 2'"
+node abx 8,3 "1 2 2'"
+link r>a
+link r>b
+link r>x
+link a>ab
+link a>ax
+link b>bx
+link ab>abx
+step First level: begin with 1, with the first 2, or with the second one (2'). | mark blue a,b,x
+step The second 2 INSTEAD OF the first one: this branch would give the same selections once more. Strike it out: i > start, and equal to the one before. | mark red x; blue a,b
+step Below the first 2, the second one is allowed: it comes AFTER it. Here i is equal to start. | mark green bx; blue b; red x
+step The same below the 1: 2 is fine, 2' instead of it is not. And below "1 2", the 2' is allowed again. | mark green ab,abx,bx; red x,ax | note [] 1, 1 2, 1 2 2, 2, 2 2
+```
 
 ### Pay an exact amount
 
@@ -221,7 +244,9 @@ print(pay_exactly([2, 3, 6, 7], 7))
 | Each once (78, 77) | `i + 1` | there are none |
 | Each as often as you like (39) | `i` | there are none |
 | Equal ones in the input (90, 40) | `i + 1` | `if i > start and a[i] == a[i-1]: continue` |
-| Orders (46) | all that are free | 47: sort, and take the same number only once per level |
+| Orders (46) | all that are free | 47: sort, then `if i > 0 and a[i] == a[i-1] and not used[i-1]: continue` |
+
+The last line needs a word. Orders have no `start`, only ticks in `used`. If the equal number before me is **free**, then it stood in this place a moment ago and was taken back. So with me, the same orders would come again: skip. If it is **used**, it stands further in front, and I may follow it.
 
 ### Brackets that fit
 
@@ -353,10 +378,12 @@ def sudoku(board):
         empty.remove(cell)
         for x in possible(cell):
             board[r][c] = x
-            rows[r].add(x), cols[c].add(x), boxes[b].add(x)
+            for group in (rows[r], cols[c], boxes[b]):
+                group.add(x)
             if go():
                 return True
-            rows[r].remove(x), cols[c].remove(x), boxes[b].remove(x)
+            for group in (rows[r], cols[c], boxes[b]):
+                group.remove(x)
         board[r][c] = 0
         empty.append(cell)
         return False
@@ -432,7 +459,7 @@ And if you also allowed two queens in the same column, there would be 8⁸, abou
 
 **Troubleshoot**
 
-7. A program for the queens finds only 1 solution for n = 4 instead of 2. There are three `add` and two `remove`. Explain.
+7. A program for the queens finds no solution for n = 4 instead of 2. There are three `add` and two `remove`. Explain.
 8. `pay_exactly` returns `[2, 2, 3]`, `[2, 3, 2]` and `[3, 2, 2]`. What must be changed?
 9. A word search in a table of letters (lesson 25) finds words that use the same cell twice. Which step is missing?
 
@@ -440,7 +467,7 @@ And if you also allowed two queens in the same column, there would be 8⁸, abou
 
 10. Cut the text `"aab"` into pieces that all read the same backwards: `a|a|b` and `aa|b`. What is a decision, when are you finished, what is hopeless? (LeetCode 131)
 11. n = 40 numbers, is there a selection with the sum exactly s? 2⁴⁰ is too much. Is there a trick with two halves?
-12. A regular expression such as `^(a+)+$` takes minutes for `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!`. Why?
+12. A regular expression such as `^(a+)+$` takes minutes for `aaaaaaaaaaaaaaaaaaaaaaaaaaaaaa!`. (`a+` means one or more a. `( )+` means the group one or more times. `^` and `$` are the beginning and the end of the text.) Why?
 
 <details>
 <summary>Solutions</summary>
@@ -479,14 +506,35 @@ And if you also allowed two queens in the same column, there would be 8⁸, abou
 8. Choose only forward: hand on `start`, and let the loop begin there.
 9. Mark the cell before going deeper, and remove the mark afterwards.
 10. Decision: how long is the next piece? Finished: the text is used up. Hopeless: the piece is not a palindrome.
-11. "Meet in the middle": calculate all 2²⁰ sums of the first half and all of the second, about a million each. Put one into a set, and look for `s - x` for each x of the other. Two million steps instead of a trillion.
+11. "Meet in the middle": calculate all 2²⁰ sums of the first half and all of the second, about a million each. Put one into a set, and look for `s - x` for each x of the other. Two million steps instead of a trillion. **The signal is n of about 40.**
+
+    ```python title="two_halves.py"
+    def all_sums(numbers):
+        sums = {0}                                   # take nothing
+        for x in numbers:
+            sums |= {s + x for s in sums}            # each old sum, without x and with x
+        return sums
+
+    def can_reach(numbers, goal):
+        middle = len(numbers) // 2
+        left, right = all_sums(numbers[:middle]), all_sums(numbers[middle:])
+        return any(goal - s in right for s in left)
+
+    print(can_reach([3, 34, 4, 12, 5, 2], 9), can_reach([3, 34, 4, 12, 5, 2], 30))
+    ```
+
+    ```text
+    True False
+    ```
+
+    `sums |= ...` adds all values of the second set to the first one.
 12. The engine tries every way to divide the a's among the inner and outer `+`. That is backtracking without cutting, 2 to the power of the length. It is a known attack: ReDoS. Engines without going back (Go, Rust, RE2) do not have this problem.
 
 </details>
 
 ## Break-fix scenario
 
-Time limit: 10 minutes. This function should return all selections without duplicates. For `[1, 2, 3]` everything is fine. For `[2, 1, 2]`, `[1, 2]` appears twice.
+Time limit: 10 minutes. This function should return all selections without duplicates. For `[1, 2, 3]` everything is fine. For `[2, 1, 2]`, `[2]` appears twice, and so does the selection of 1 and 2: as `[2, 1]` and as `[1, 2]`.
 
 ```python title="broken.py"
 def subsets(nums):
@@ -577,7 +625,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Dependencies:** pip, Cargo and others search with backtracking, combined with learning from conflicts ("PubGrub").
+- **Dependencies:** pip and Cargo search with backtracking for versions that fit together. uv and Poetry combine it with learning from conflicts ("PubGrub").
 - **Rosters and planning:** use a solver (OR-Tools, Z3) that cuts much more cleverly than anything you could write in an afternoon.
 - **Tests:** `itertools.product`, `permutations` and `combinations` give you all cases without your own code.
 - **Set a time limit** for everything that tries. In the worst case, it never comes back.

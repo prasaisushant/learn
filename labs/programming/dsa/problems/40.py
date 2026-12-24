@@ -1,12 +1,12 @@
 _t = lambda r, letters, low, high: "".join(r.choice(letters) for _ in range(r.randint(low, high)))
 
 P("find_text", "def find_text(text, pattern):",
-  "Return the first place where the pattern begins in the text, or -1. The pattern has at least one letter. Do not use find, index or in.",
+  "Return the first place where the pattern begins in the text, or -1. The pattern has at least one letter. Read the text letter by letter, without find, index, in or slices.",
   [(("teatime", "time"), 3), (("aaab", "ab"), 2), (("abc", "x"), -1), (("ab", "abc"), -1), (("aabaaabaaac", "aabaaac"), 4)],
   small=lambda r: (_t(r, "ab", 0, 14), _t(r, "ab", 1, 4)), big=lambda r: ("a" * 100_000 + "b", "a" * 50_000 + "b"))
 
 P("all_places", "def all_places(text, pattern):",
-  "Return all places where the pattern begins in the text. They may overlap. The pattern has at least one letter.",
+  "Return all places where the pattern begins in the text. They may overlap. Read the text letter by letter, without slices. The pattern has at least one letter.",
   [(("aaaa", "aa"), [0, 1, 2]), (("abcabc", "bc"), [1, 4]), (("abc", "d"), [])],
   small=lambda r: (_t(r, "ab", 0, 14), _t(r, "ab", 1, 3)), big=lambda r: ("a" * 100_000, "a" * 50_000))
 

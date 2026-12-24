@@ -69,6 +69,11 @@ The author of a problem has chosen the limits so that the wanted way just fits. 
 | "connected", "belongs to the same group" | union-find, DFS | 30 |
 | "all possibilities", "return every ..." | backtracking | 32 |
 | "how many ways", "the most / the fewest" with choices | dynamic programming | 34 to 37 |
+| "the most", and one next step is clearly the best | greedy, with a reason | 33 |
+| "connect everything as cheaply as possible" | minimum spanning tree | 30 |
+| "two teams", "neighbours must be different" | two colours with BFS | 31 |
+| linked list: "the middle", "a circle", "the k-th from the end" | slow and fast, dummy node | 12 |
+| tree: "height", "longest way", "is it balanced?" | report to the parent | 21 |
 | "begins with", many words | trie | 25 |
 | "once, all others twice", "without memory" | XOR | 38 |
 | "after each change", ranges | Fenwick or segment tree | 41 |
@@ -108,6 +113,9 @@ flowchart TB
   B -->|"a selection"| B2["sort + greedy, or DP"]
   B -->|"a pair, a partner"| B3["hash table, two fingers"]
   B -->|"for each: the nearest ..."| B4["monotonic stack"]
+  B -->|"something in sorted data"| B5["binary search, two fingers"]
+  B -->|"the k largest"| B6["heap"]
+  A -->|"I can check a given answer easily"| G["binary search over the answer"]
   A -->|"tree"| C["what does a child report?"]
   A -->|"grid, connections, states"| D{"What is wanted?"}
   D -->|"fewest steps"| D1["BFS, with costs Dijkstra"]
@@ -118,6 +126,8 @@ flowchart TB
 ```
 
 A doctor does not go through all diseases. They ask three questions, have two suspicions, and do the examination that separates the two. A pattern is only a **suspicion**, until a small example has confirmed it.
+
+**Once through the tree:** "A ship can carry a certain weight per day. The packages must leave in the given order. How large must the ship be so that everything is gone in 5 days?" No word from the table helps. What is the input? A list. What is wanted? Not a piece, not a pair, not the nearest something. The days are pieces without gaps, but I do not know where to cut. So go to the other branch: can I **check** a given answer easily? If somebody says "ship with 20 tonnes", I load package after package and count the days. Yes. And if 20 is enough, 21 is enough too. So binary search over the answer (lesson 17).
 
 ## In depth
 
@@ -170,6 +180,19 @@ Forbidden numbers simply count as already seen. This idea, "**the state is the n
 - The test: the limits. The word may have 10,000 letters. 10,000! orders are out of the question. Backtracking is dead.
 - For the window: does the length vary? No, it is always as long as the word. When are two pieces equal "in any order"? If they have the same number of each letter (lesson 06).
 
+Two values go along: `missing` says for each letter how many are still missing (a negative number means: too many), and `wrong` says for how many letters this is not 0:
+
+```algo
+title Is a mix of "tea" in "steam"?
+array s t e a m
+step At the beginning, one t, one e and one a are missing. Three letters are not right. | row missing: t:1 e:1 a:1 s:0 | row wrong: 3
+step s comes in. There is one too many of it now. It has left 0, so one more is wrong. | mark orange 0 | row missing: t:1 e:1 a:1 s:-1 | row wrong: 4
+step t comes in, and is right now. | mark blue 0; orange 1 | row missing: t:0 e:1 a:1 s:-1 | row wrong: 3
+step e comes in, and is right now. The window has three letters. | mark blue 0,1; orange 2 | row missing: t:0 e:0 a:1 s:-1 | row wrong: 2
+step a comes in, and is right. | mark blue 0-2; orange 3 | row missing: t:0 e:0 a:0 s:-1 | row wrong: 1
+step The window would be too long, so the s leaves. It goes back to 0, and is right too. | mark gray 0; green 1-3 | row missing: t:0 e:0 a:0 s:0 | row wrong: 0 | note nothing is wrong: found
+```
+
 ```python title="hidden_mix.py"
 from collections import Counter
 
@@ -202,6 +225,18 @@ True False
 
 `wrong` avoids comparing all 26 counters in each step. When a counter becomes 0, one letter is right. When it leaves 0, one becomes wrong.
 
+### Greedy or DP?
+
+This is the most frequent doubt of all, because both belong to "the most" and "the fewest". Look at two problems that seem to be twins:
+
+| | As many meetings as possible in one room | Jobs with a pay, as much money as possible |
+| --- | --- | --- |
+| Suspicion | always take the one that ends first | always take the one that ends first |
+| Look for a counterexample | none found | `[1, 2]` pays 1, `[1, 9]` pays 100. Taking the first one costs 99 |
+| Reason | whoever ends first leaves the most time, and all count the same | the pay decides too, and one cannot see at the beginning what it costs later |
+| Result | greedy (lesson 33) | DP: take it or leave it (lessons 36 and 46) |
+
+So the procedure is: write down the greedy rule in one sentence. Then try for two minutes to break it with three or four small elements, best with one that looks good now and is bad later. If it breaks, it is DP. If not, look for the reason: "exchanging the first step for mine never makes it worse". And if you find neither, take DP. It is slower, but it is right.
 ### When the question can be turned round
 
 > Flower i blooms from day `blooms[i]` on. A bunch needs `size` flowers side by side. On which day can you make `bunches` bunches for the first time? (On LeetCode: 1482, Minimum Number of Days to Make m Bouquets. Medium.)
@@ -361,7 +396,7 @@ Fewer than nine right? Then you know which lessons are waiting for you.
 4. See [Two suspicions, one test](#two-suspicions-one-test).
 5. See [Strip off the story](#strip-off-the-story).
 6. See [When the question can be turned round](#when-the-question-can-be-turned-round).
-7. The window relies on this: longer means a larger sum. With negative numbers, this is wrong. So prefix sums, and something more (a sorted structure or a monotonic queue).
+7. The window relies on this: longer means a larger sum. With negative numbers, this is wrong. So prefix sums, and one idea more. A piece is all right if `total now - total before it <= k`, so if the total before it was **at least** `total now - k`. The earlier such a total occurred, the longer the piece. So for each end we look for the **first** place at which the total reached this value. For this, also write down the largest total so far. This row never falls, so the place can be found with binary search: O(n log n). (A relative on LeetCode: 862, Shortest Subarray with Sum at Least K. Hard.)
 8. Look for a counterexample: coins 1, 3, 4 and the amount 6. Greedy without a proof is only a suspicion. DP is safe.
 9. BFS counts **steps**. "Fewest steps" and "cheapest" are different questions, as soon as the steps cost different amounts: Dijkstra.
 10. Nodes: services. Links: "needs". Wanted: an order in which each one comes after everything it needs. Topological sort, and a cycle must be reported.

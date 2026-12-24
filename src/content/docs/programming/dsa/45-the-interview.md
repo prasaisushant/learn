@@ -50,7 +50,7 @@ Only one of the four is "knows the algorithm". And all four can be practised.
 | 32 to 38 | **Check:** follow an example, edge cases, cost | "With an empty list, we get here ..." |
 | 38 to 45 | Follow-up question, your questions | "With 1,000 calendars, I would ..." |
 
-Two things surprise nearly everybody: **you should not write any code in the first ten minutes.** And **testing has its own place**, it is not "if there is time left".
+Two things surprise nearly everybody: **you should not write any code in the first fifteen minutes.** And **testing has its own place**, it is not "if there is time left".
 
 ### Seven sentences that always help
 
@@ -238,6 +238,18 @@ print(all_free([[[1, 3], [6, 7]], [[2, 4]], [[2, 5], [9, 12]]]))
 [[5, 6], [7, 9]]
 ```
 
+```algo
+title All appointments, sorted by beginning
+grid x x _ _ _ _ _ _ _ _ _ / _ x x _ _ _ _ _ _ _ _ / _ x x x _ _ _ _ _ _ _ / _ _ _ _ _ x _ _ _ _ _ / _ _ _ _ _ _ _ _ x x x
+cols 1 2 3 4 5 6 7 8 9 10 11
+names 1-3 2-4 2-5 6-7 9-12
+step 1 to 3: the latest end so far is 3. | mark blue 0:0,0:1 | row end: 3
+step 2 to 4 and 2 to 5 begin before the end. No gap, and the end moves to 5. | mark blue 1:1,1:2,2:1-2:3 | row end: 5
+step 6 to 7 begins after 5: a gap from 5 to 6. | mark blue 3:5; green 0:4,1:4,2:4,3:4,4:4 | row end: 7
+step 9 to 12 begins after 7: a gap from 7 to 9. | mark blue 4:8-4:10; green 0:6,1:6,2:6,3:6,4:6,0:7,1:7,2:7,3:7,4:7 | row end: 12 | note [5, 6] and [7, 9]
+```
+
+**Lena (check):** "What if an appointment lies completely inside another one? `[1, 10]` and `[2, 3]`: the end is 10, and then comes a 3. If I simply took the new end, I would report a gap from 3 on, although somebody is busy until 10. So `max`. And all empty: I return at once, because `busy[0]` would fail."
 The guest looks at the watch. 41 minutes. She writes one last line in her notebook, tears out the page, and gives it to Lena. It says: *"Asks. Decides. Checks. When can she start?"*
 
 Mira, behind the counter, has been polishing the same glass for 41 minutes.
@@ -321,7 +333,7 @@ def common_gap(a, b, length):
     return []
 ```
 
-Test it with `python3 judge.py common_gap broken/45.py`. Find an example with two pieces per person for which it fails, before you look.
+Test it with `python3 judge.py common_gap broken/45.py`. Find an example with at most two pieces per person for which it fails, before you look.
 
 <details>
 <summary>Solution</summary>

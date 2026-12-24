@@ -11,7 +11,7 @@ P("two_teams", "def two_teams(n, dislikes):",
 
 P("weak_links", "def weak_links(n, links):",
   "The network is connected in both directions, without double links. Return all links whose failure would split a connected part of it into two. Each as [smaller, larger], the list sorted.",
-  [((5, [[0, 1], [1, 2], [2, 0], [1, 3], [3, 4]]), [[1, 3], [3, 4]]), ((3, [[0, 1], [1, 2], [2, 0]]), []), ((2, [[0, 1]]), [[0, 1]])],
+  [((5, [[0, 1], [1, 2], [2, 0], [1, 3], [3, 4]]), [[1, 3], [3, 4]]), ((3, [[0, 1], [1, 2], [2, 0]]), []), ((2, [[0, 1]]), [[0, 1]]), ((5, [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 2]]), [])],
   small=lambda r: (lambda n: (n, _und(r, n, r.randint(0, n + 2))))(r.randint(1, 7)), big=lambda r: (50_000, [[i, i + 1] for i in range(49_999)] + [[0, 25_000]]))
 
 P("strong_groups", "def strong_groups(n, links):",
@@ -32,5 +32,6 @@ P("use_all_tickets", "def use_all_tickets(tickets, start):",
 
 P("largest_flow", "def largest_flow(n, pipes, source, goal):",
   "Each pipe [a, b, litres] lets at most that many litres per second flow from a to b. How much can flow from source to goal at most?",
-  [((4, [[0, 1, 3], [0, 2, 2], [1, 2, 1], [1, 3, 2], [2, 3, 3]], 0, 3), 5), ((2, [], 0, 1), 0), ((2, [[0, 1, 7]], 0, 1), 7)],
+  [((4, [[0, 1, 3], [0, 2, 2], [1, 2, 1], [1, 3, 2], [2, 3, 3]], 0, 3), 5), ((2, [], 0, 1), 0), ((2, [[0, 1, 7]], 0, 1), 7),
+   ((8, [[0, 1, 1], [1, 2, 1], [2, 7, 1], [0, 3, 1], [3, 4, 1], [4, 2, 1], [1, 5, 1], [5, 6, 1], [6, 7, 1]], 0, 7), 2)],
   small=lambda r: (lambda n: (n, [[a, b, r.randint(1, 9)] for a, b in _dir(r, n, r.randint(0, 3 * n))], 0, n - 1))(r.randint(2, 6)), big=lambda r: (80, [[a, b, r.randint(1, 50)] for a, b in _dir(r, 80, 900)], 0, 79), seconds=4)

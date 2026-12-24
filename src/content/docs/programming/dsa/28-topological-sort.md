@@ -199,7 +199,19 @@ print(shortest_time([3, 2, 5], [[0, 2], [1, 2]]))
 8
 ```
 
-The longest chain that decides the time is called the **critical path**. If your pipeline takes 40 minutes, it is useless to speed up a job that does not lie on it. That is the most useful sentence of this lesson for your daily work.
+```algo
+title A pipeline on a clock. One column is one minute
+grid # # # # _ _ _ _ _ / # _ _ _ _ _ _ _ _ / _ _ _ _ # # # _ _ / _ _ _ _ # # _ _ _ / _ _ _ _ _ _ _ # #
+names build lint test image deploy
+cols 0 1 2 3 4 5 6 7 8
+step build (4 minutes) and lint (1) wait for nobody. Both begin at 0. | mark blue 0:0-0:3,1:0
+step test (3) and image (2) wait for build. Both begin at 4. | mark gray 0:0-0:3,1:0; blue 2:4-2:6,3:4-3:5
+step deploy (2) waits for lint, test and image. The last of them is test, finished after 7. | mark gray 0:0-0:3,1:0,2:4-2:6,3:4-3:5; blue 4:7-4:8
+step Who decided the time? Go back from the end: deploy waited for test, and test waited for build. 4 + 3 + 2 = 9. | mark red 0:0-0:3,2:4-2:6,4:7-4:8; gray 1:0,3:4-3:5
+step Make image twice as quick: still 9. Make test one minute quicker: 8. | mark red 0:0-0:3,2:4-2:6,4:7-4:8; gray 1:0,3:4-3:5 | note critical path: build, test, deploy
+```
+
+The longest chain that decides the time is called the **critical path**. The program finds it if you note, for each step, **which** one before it gave the largest `done`. Then go back from the step that is finished last, just as you print a way in lesson 26. If your pipeline takes 40 minutes, it is useless to speed up a job that does not lie on it. That is the most useful sentence of this lesson for your daily work.
 
 It is already dynamic programming (lesson 34): the topological order guarantees that everything you need is calculated before you need it.
 
@@ -267,7 +279,7 @@ None
 
 `dict.fromkeys(after, "white")` makes a dictionary with the same keys, and `"white"` for each. A good error message shows the circle, and not only "there is one".
 
-If you write down each node when it turns black, and turn the list around, you also get a topological order. That is the second common method.
+If you write down each node when it turns black, and turn the list around, you also get a topological order. Why? A node turns black only when **everything behind it** is black. So it is written down after all that depend on it. Turned around, it stands before them. For the picture with a, b, c and d: the nodes turn black in the order d, b, c, a. Turned around: a, c, b, d. That is the second common method.
 
 ### Safe places
 
@@ -381,7 +393,7 @@ In the interview, the difficult part is not the order. It is to see the arrows. 
        print("circle of", len(error.args[1]) - 1)
    ```
 
-   Here, each key names what it **waits for**. So the arrows are stored the other way round.
+   In a `CycleError`, `args[1]` is the list with the circle. Its first name stands in it again at the end, so we subtract 1. Here, each key names what it **waits for**. So the arrows are stored the other way round.
 
 <details>
 <summary>What you should see</summary>
@@ -468,7 +480,7 @@ In your own programs use `graphlib`. In interviews, write it yourself.
 
 ## Break-fix scenario
 
-Time limit: 10 minutes. A deployment tool calculates how many minutes a roll-out takes. For steps `[3, 2, 5]`, where step 2 waits for both others, the right answer is 8. It says 7 if the rules are given in the order `[[0, 2], [1, 2]]`.
+Time limit: 10 minutes. A deployment tool calculates how many minutes a roll-out takes. For steps `[3, 2, 5]` and the rules `[[0, 2], [1, 2]]`, step 2 waits for both others, and the right answer is 8. The program says 7.
 
 ```python title="broken.py"
 from collections import deque
@@ -502,7 +514,7 @@ Test it with `python3 judge.py shortest_time broken/28.py`. For which of the two
 
 `begin[other] = done` overwrites. So the one that was handled **last** counts (2 minutes), and not the one that takes longest (3 minutes). It must be `max(begin[other], done)`: you can only begin when **all** are finished.
 
-With the rules in the other order, the example would have been right by accident. That is why the judge uses random tests.
+With the steps `[2, 3, 5]`, the example would have been right by accident: then the longer one is handled last. That is why the judge uses random tests.
 
 </details>
 

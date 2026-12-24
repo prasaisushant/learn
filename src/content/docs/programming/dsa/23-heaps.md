@@ -75,7 +75,7 @@ print(numbers[0], heapq.nlargest(2, numbers))
 1 [9, 8]
 ```
 
-- A heap in Python is a **normal list**, and the functions of `heapq` keep its rule. Never use `append` or `sort` on it in between.
+- A heap in Python is a **normal list**, and the functions of `heapq` keep its rule. Never use `append` on it, and never change an entry directly. (`sort` does no harm: a sorted list is a heap, too.)
 - `heapify` turns a list into a heap in O(n).
 - `heap[0]` is the smallest one. The others are **not** sorted.
 - Pairs are compared from left to right, as in lesson 19: first by urgency.
@@ -175,7 +175,49 @@ Why must it swap with the **smaller** child? Because the one that rises becomes 
 
 **Why is `heapify` only O(n), and not O(n log n)?** It lets the nodes sink, beginning at the bottom. Half of all nodes are leaves: they don't sink at all. A quarter sinks at most one level, an eighth at most two. Added up, this is less than 2n steps.
 
-**Heapsort:** `heapify` with the largest on top, then take the top n times and put it at the end. O(n log n), always, without extra memory.
+### Heapsort
+
+Build a heap with the **largest** on top. Exchange the top with the last place: now the largest one is where it belongs, at the end. The heap is one place shorter, and the new top must sink. Repeat:
+
+```algo
+title The heap shrinks, the sorted part grows
+array 9 5 6 1 3
+step A heap with the largest on top. | mark blue 0-4
+step Exchange the first and the last place. The 9 is finished. | set 0=3 4=9 | mark orange 0; blue 1-3; green 4
+step The 3 sinks: the larger child is the 6. | set 0=6 2=3 | mark blue 0-3; green 4
+step Exchange the 6 with the last place of the heap, the 1. | set 0=1 3=6 | mark orange 0; blue 1,2; green 3,4
+step The 1 sinks, below the 5. Then on in the same way. | set 0=5 1=1 | mark blue 0-2; green 3,4
+step At the end, everything is sorted, in the same list. | array 1 3 5 6 9 | mark green 0-4
+```
+
+```python title="heap_sort.py"
+def heap_sort(a):
+    def sink(i, end):                       # the heap ends before `end`
+        while 2 * i + 1 < end:
+            child = 2 * i + 1
+            if child + 1 < end and a[child + 1] > a[child]:
+                child += 1                  # the larger one of the two children
+            if a[i] >= a[child]:
+                return
+            a[i], a[child] = a[child], a[i]
+            i = child
+
+    for i in range(len(a) // 2 - 1, -1, -1):
+        sink(i, len(a))                     # heapify, from the bottom
+    for end in range(len(a) - 1, 0, -1):
+        a[0], a[end] = a[end], a[0]
+        sink(0, end)
+
+numbers = [5, 9, 1, 3, 6]
+heap_sort(numbers)
+print(numbers)
+```
+
+```text
+[1, 3, 5, 6, 9]
+```
+
+O(n log n), always, and without extra memory. In practice it is slower than quicksort, because it jumps far through the memory.
 
 ### Top k: the small heap
 
@@ -187,6 +229,18 @@ You keep a heap with only **k** entries. When a new one comes, the worst of the 
 - the k **largest**: min-heap (the smallest of them on top)
 
 That sounds the wrong way round, until you think of a club with k places: at the door, you must quickly find the one who is thrown out.
+
+```algo
+title The 2 smallest of 10, 8, 18, 5, 9. The largest one stands at the door
+array 10 8 18 5 9
+row club:
+step The club has 2 places. The first two may simply go in. | mark blue 0,1 | row club: 10 8
+step 18 comes. The worst one inside is the 10. 18 is worse than that: refused at the door. | mark red 2; blue 0,1
+step 5 comes. It is better than the 10. So the 10 leaves, and the 5 goes in. | mark gray 0,2; blue 1; green 3 | row club: 8 5
+step 9 comes. The worst one inside is now the 8. 9 is worse: refused. | mark gray 0,2; blue 1,3; red 4 | note 8 and 5
+```
+
+`heapq` always has the **smallest** on top, and we need the largest. So store the distances as negative numbers: -10 is smaller than -8, and stands on top. Then "8 is nearer than 10" becomes `-8 > -10`. This is the `item > heap[0]` in the program: the new one is better than the worst one inside.
 
 ```python title="closest_points.py"
 import heapq
@@ -213,6 +267,28 @@ print(sorted(closest_points([[3, 3], [5, -1], [-2, 4]], 2)))
 - The root is not necessary: if a distance is smaller, its square is smaller, too.
 - `heapreplace` takes the top off and puts the new one in, in one step.
 
+**The k most frequent** (347): count first, then the same club with pairs `(count, value)`. Here the k **largest** are wanted, so no minus is needed:
+
+```python title="most_frequent.py"
+import heapq
+from collections import Counter
+
+def most_frequent(values, k):
+    heap = []
+    for value, count in Counter(values).items():
+        heapq.heappush(heap, (count, value))
+        if len(heap) > k:
+            heapq.heappop(heap)              # the rarest one leaves
+    return [value for count, value in heap]
+
+print(sorted(most_frequent([1, 1, 1, 2, 2, 3], 2)))
+```
+
+```text
+[1, 2]
+```
+
+For **words** (692) there is a trap: with equal counts, the word that comes **first** in the alphabet wins. The count should be large, the word small, and you cannot put a minus before a word. The simple way out is sorting: `sorted(count, key=lambda w: (-count[w], w))[:k]`.
 | Way | Time | Space | When |
 | --- | --- | --- | --- |
 | Sort | O(n log n) | O(n) | Small n, simple |
@@ -319,6 +395,18 @@ The three lines in `add` avoid every special case: each new number goes through 
 3. And those that are pausing? They wait in a line, until their time comes. They become free in the order in which they entered: a normal queue (lesson 15).
 4. **Write it:** a clock that goes from unit to unit:
 
+| Time | Ready (letters left to do) | Runs | Pausing (free again at) |
+| --- | --- | --- | --- |
+| 0 | A 3, B 3 | A | A 2 (at 3) |
+| 1 | B 3 | B | A 2 (at 3), B 2 (at 4) |
+| 2 | nobody | pause | A 2 (at 3), B 2 (at 4) |
+| 3 | A 2 | A | B 2 (at 4), A 1 (at 6) |
+| 4 | B 2 | B | A 1 (at 6), B 1 (at 7) |
+| 5 | nobody | pause | A 1 (at 6), B 1 (at 7) |
+| 6, 7 | A 1, then B 1 | A, B | nobody. Finished after 8 units |
+
+The numbers in the heap are negative, because the largest one should be on top. So `heappop(ready) + 1` turns -3 into -2: one less to do. At 0, the letter is finished and does not come back.
+
 ```python title="shortest_plan.py"
 import heapq
 from collections import Counter, deque
@@ -348,7 +436,15 @@ print(shortest_plan("AAABBB", 2), shortest_plan("AAA", 2), shortest_plan("ACABDB
 5. **Why does one `if` for `pausing` suffice, and no `while`?** In each unit, at most one task was started, so at most one becomes free.
 6. **Cost:** O(units · log 26), so practically O(units).
 
-There is also a formula: `max(len(tasks), (most - 1) * (pause + 1) + how many letters are that frequent)`. It is shorter, but the plan with heap and queue also tells you **what** runs when. Schedulers in operating systems and clusters are built like this: a heap by urgency, and a line of those that have to wait.
+There is also a formula: `max(len(tasks), (most - 1) * (pause + 1) + how many letters are that frequent)`. Draw it for `AAABBB` and pause 2, with rows of the width pause + 1:
+
+```text
+A B _
+A B _
+A B
+```
+
+The most frequent letter begins each row, 3 times. All rows except the last are full: (3 - 1) × 3 = 6 places. The last one holds only the letters that are as frequent as A: 2. Together 8. Other letters fill the gaps. If there are more letters than gaps, the rows simply become longer, nobody has to pause any more, and the answer is `len(tasks)`. The formula is shorter, but the plan with heap and queue also tells you **what** runs when. Schedulers in operating systems and clusters are built like this: a heap by urgency, and a line of those that have to wait.
 
 ## Demo lab
 

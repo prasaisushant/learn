@@ -316,13 +316,13 @@ print(no_neighbours("aab"), no_neighbours("aabbcc"), repr(no_neighbours("aaab"))
 aba abcabc ''
 ```
 
-It is impossible exactly if one letter needs more than half of the places (rounded up). A second way without a heap: sort by frequency, and fill the places 0, 2, 4, ... first, then 1, 3, 5.
+It is impossible exactly if one letter needs more than half of the places (rounded up). Why? k equal letters need at least k - 1 others between them. So with n places, k can be at most (n + 1) / 2. And as long as this holds, always taking the most frequent one keeps it true for the rest: the letter that is nearest to the limit is the one that becomes fewer. A second way without a heap: sort by frequency, and fill the places 0, 2, 4, ... first, then 1, 3, 5.
 
 </details>
 
 ### 6. Coins in a tree
 
-> A tree with n nodes contains n coins altogether. One move brings one coin over one link. How few moves are needed until each node has exactly one?
+> A tree with n nodes contains n coins altogether. One move brings one coin over one link. How few moves are needed until each node has exactly one? A root with 0 coins and two children with 3 and 0: 3 moves.
 
 <details>
 <summary>Hint 1</summary>
@@ -343,6 +343,19 @@ A subtree with 5 nodes and 2 coins needs 3 from above. What must a child report 
 
 Each subtree reports its surplus (coins minus nodes). Exactly this many coins cross the link to the parent, in one direction or the other (lesson [21](/programming/dsa/21-tree-problems/)):
 
+```algo
+title 0 at the root, 3 on the left, 0 on the right
+node r 50,0 "0"
+node a 25,1 "3"
+node b 75,1 "0"
+link r a
+link r b
+step The left child has 3 coins, and needs 1. Surplus: +2. | mark orange a | label a=+2 | row moves: 0
+step So 2 coins cross the left link, upwards. | mark blue r | label a=+2 | edge green r-a | row moves: 2
+step The right child has 0 and needs 1. Surplus: -1. So 1 coin crosses the right link, downwards. | mark orange b | label a=+2 b=-1 | edge green r-b | row moves: 3
+step The root: 0 + 2 - 1 - 1 = 0. Everything fits. | mark green r,a,b | label a=+2 b=-1 r=0 | row moves: 3 | note 2 + 1 = 3 moves
+```
+
 ```python title="share_coins.py"
 def share_coins(root):
     moves = 0
@@ -357,6 +370,14 @@ def share_coins(root):
 
     surplus(root)
     return moves
+
+from structures import make_tree
+
+print(share_coins(make_tree([0, 3, 0])), share_coins(make_tree([3, 0, 0])))
+```
+
+```text
+3 2
 ```
 
 O(n). The trick, "count per link and not per coin", is worth remembering: it turns a planning problem into a sum.
@@ -365,7 +386,7 @@ O(n). The trick, "count per link and not per coin", is worth remembering: it tur
 
 ### 7. The frog
 
-> Stones in a river. The first jump has length 1. After a jump of length k, the next one has length k - 1, k or k + 1. Does the frog reach the last stone?
+> Stones in a river. The first jump has length 1. After a jump of length k, the next one has length k - 1, k or k + 1. Does the frog reach the last stone? You get the places of the stones, sorted, beginning with 0. `[0, 1, 3, 5, 6, 8, 12, 17]`: yes, with the jumps 1, 2, 2, 3, 4, 5. `[0, 1, 2, 3, 4, 8, 9, 11]`: no, the gap from 4 to 8 is too wide.
 
 <details>
 <summary>Hint 1</summary>
@@ -410,7 +431,7 @@ O(n²): on stone number i, a jump can be at most i long, since it only grows by 
 
 ### 8. Paid jobs
 
-> Each job has a beginning, an end and a pay. Only one at a time. What is the greatest pay?
+> Each job has a beginning, an end and a pay. Only one at a time. What is the greatest pay? If one job ends at 3, the next one may begin at 3. You get three lists: `begins = [1, 2, 3, 3]`, `ends = [3, 4, 5, 6]`, `pays = [50, 10, 40, 70]`. The best is the first and the last one: 120.
 
 <details>
 <summary>Hint 1</summary>
@@ -456,7 +477,7 @@ O(n log n). `bisect_right(list, x, 0, i)` searches only among the first i. Three
 
 ### 9. One bridge
 
-> Grid of water and land. You may turn one water cell into land. How large can the largest island become?
+> Grid of water and land. You may turn one water cell into land. How large can the largest island become? 1 is land, 0 is water, and cells belong together if they touch at a side. `[[1, 0], [0, 1]]`: 3. If there is only land, nothing needs to be turned.
 
 <details>
 <summary>Hint 1</summary>
@@ -524,18 +545,15 @@ O(n²) cells, each looked at a few times. The set prevents an island that touche
 
 ### 10. The outline of a city
 
-> Houses as `[left, right, height]`. Return the outline: a point `[x, height]` for each change of the height.
+> Houses as `[left, right, height]`. Return the outline: a point `[x, height]` for each change of the height. The three houses `[2, 9, 10]`, `[3, 7, 15]` and `[5, 12, 12]` give `[[2, 10], [3, 15], [7, 12], [12, 0]]`: from 2 on it is 10 high, from 3 on 15, from 7 on 12, and from 12 on there is only the ground.
 
 ```algo
-title Three houses. Which height is the greatest one right now?
-grid _ 15 15 _ _ _ / 10 15 15 12 12 _ / 10 15 15 12 12 _
+title The three houses. The column x2 means: from 2 up to the next column
+grid 10 10 10 10 _ _ / _ 15 15 _ _ _ / _ _ 12 12 12 _
 cols x2 x3 x5 x7 x9 x12
-step At 2, a house with height 10 begins. | mark green 1:0,2:0 | row active: 10 | row outline: 2:10
-step At 3, one with 15 begins. The greatest height changes. | mark green 0:1-2:1 | row active: 15 10 | row outline: 2:10 3:15
-step At 5, one with 12 begins. The greatest one is still 15: no point. | mark blue 0:2-2:2 | row active: 15 12 10 | row outline: 2:10 3:15
-step At 7, the 15 ends. Now 12 is the greatest. | mark orange 1:3,2:3 | row active: 12 10 | row outline: 2:10 3:15 7:12
-step At 9, the 10 ends. Nobody sees that. | mark gray 1:4,2:4 | row active: 12 | row outline: 2:10 3:15 7:12
-step At 12, the last one ends: the ground. | row active: | row outline: 2:10 3:15 7:12 12:0
+names 2-9 3-7 5-12
+step One row for each house, with its height. | mark blue 0:0-0:3; green 1:1,1:2; orange 2:2-2:4
+step What does one see from far away? In each column only the greatest height: 10, 15, 15, 12, 12, 0. | mark green 0:0,1:1,1:2,2:3,2:4 | note a new point only where it changes
 ```
 
 <details>
@@ -556,6 +574,19 @@ You always need the greatest height of all houses standing at the moment. They c
 <summary>Solution</summary>
 
 A walk over the events (lesson [19](/programming/dsa/19-sorting-to-solve/)) and a heap from which finished houses are removed only when they lie on top (lesson [23](/programming/dsa/23-heaps/)):
+
+```algo
+title Which height is the greatest one right now?
+grid _ 15 15 _ _ _ / _ 15 15 12 12 _ / 10 15 15 12 12 _
+cols x2 x3 x5 x7 x9 x12
+names up_to_15 up_to_12 up_to_10
+step At 2, a house with height 10 begins. | mark green 2:0 | row active: 10 | row outline: 2:10
+step At 3, one with 15 begins. The greatest height changes. | mark green 0:1-2:1 | row active: 15 10 | row outline: 2:10 3:15
+step At 5, one with 12 begins. The greatest one is still 15: no point. | mark blue 0:2-2:2 | row active: 15 12 10 | row outline: 2:10 3:15
+step At 7, the 15 ends. Now 12 is the greatest. | mark orange 1:3,2:3 | row active: 12 10 | row outline: 2:10 3:15 7:12
+step At 9, the 10 ends. Nobody sees that. | mark orange 1:4,2:4 | row active: 12 | row outline: 2:10 3:15 7:12
+step At 12, the last one ends: the ground. | row active: | row outline: 2:10 3:15 7:12 12:0
+```
 
 ```python title="skyline.py"
 import heapq
@@ -660,7 +691,28 @@ Choose one of these three ways, for the next four weeks:
    8 10
    ```
 
-5. BFS over the states (stone, last jump), or a dictionary "length → fewest jumps" per stone in place of the set.
+5. In place of the set, each stone gets a dictionary "length of the last jump → fewest jumps to get here":
+
+   ```python title="frog_jumps.py"
+   def frog_jumps(stones):
+       arrive = {s: {} for s in stones}
+       arrive[0][0] = 0
+       for s in stones:
+           for k, count in arrive[s].items():
+               for jump in (k - 1, k, k + 1):
+                   if jump > 0 and s + jump in arrive:
+                       there = arrive[s + jump]
+                       there[jump] = min(there.get(jump, count + 1), count + 1)
+       return min(arrive[stones[-1]].values(), default=-1)
+
+   print(frog_jumps([0, 1, 3, 5, 6, 8, 12, 17]), frog_jumps([0, 1, 2, 3, 4, 8, 9, 11]))
+   ```
+
+   ```text
+   6 -1
+   ```
+
+   `min(..., default=-1)` returns -1 if there is nothing to compare, so if the frog never arrives. A BFS over the states (stone, last jump) also works: the first time it reaches the last stone is the answer.
 6. Sort by frequency, the most frequent one first, and lay them out:
 
    ```python title="without_heap.py"
@@ -671,7 +723,12 @@ Choose one of these three ways, for the next four weeks:
        if Counter(text)[order[0]] > (len(text) + 1) // 2:
            return ""
        result = [""] * len(text)
-       result[::2], result[1::2] = order[:(len(text) + 1) // 2], order[(len(text) + 1) // 2:]
+       place = 0
+       for c in order:
+           result[place] = c
+           place += 2
+           if place >= len(text):           # the places 0, 2, 4, ... are full
+               place = 1                    # go on with 1, 3, 5, ...
        return "".join(result)
 
    print(without_heap("aabbcc"), without_heap("aab"))
@@ -685,7 +742,7 @@ Choose one of these three ways, for the next four weeks:
 8. The water cell touches the same island from four sides, 4 · 8 + 1 = 33. The set of island numbers is missing.
 9. `list.remove` destroys the order of the heap (and costs O(n)). Remove lazily, or call `heapify` afterwards.
 10. A sorted list of the points. A new house changes only the points between its left and right side. Or a segment tree over the places with "maximum of the range" (lesson 41).
-11. The first i jobs, and until when the **other** one is busy. So two dimensions, or a network with flow (lesson 31). For k workers in general, the latter.
+11. The first i jobs, and until when the **other** one is busy. In full: sort the jobs by their beginning. State: (number of the next job, end of the first worker, end of the second one). For each job there are three ways: leave it, or give it to one of the two, if they are free. The order of the two does not matter, so sort the two ends, and remember the states with `@cache`. For k workers, there are too many ends. For this, one takes a network in which each way also has a price ("flow with costs"). It is a relative of the flow in lesson 31, but this course does not cover it. The program from lesson 31 would only maximise the **number** of jobs, not the pay.
 12. If you find no quick solution: you have invented a real problem. Those are allowed too.
 
 </details>
@@ -785,7 +842,7 @@ Ten signals. Which tool comes to your mind first? Aim for at least 9 of 10.
 
 ## In production
 
-Hardly any of these ten will ever stand in a ticket like this. But "removed only when it lies on top" is how timers in a kernel are cancelled. "Count per link and not per coin" is how one estimates traffic between data centres. "One sentence for what the box means" is what separates a table that everybody understands from one that nobody dares to touch.
+Hardly any of these ten will ever stand in a ticket like this. But "removed only when it lies on top" is how Python's `asyncio` gets rid of cancelled timers. "Count per link and not per coin" is how one estimates traffic between data centres. "One sentence for what the box means" is what separates a table that everybody understands from one that nobody dares to touch.
 
 ## The same idea in other languages
 

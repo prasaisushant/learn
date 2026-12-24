@@ -72,8 +72,8 @@ Do the paths and the edit distance with pencil and paper: draw the table, and fi
 
 ## Why this matters
 
-- `git diff` shows which lines were deleted and which were added. It looks for the smallest number of changes between two texts.
-- "Did you mean `status`?" Git, Python and pip compare your typing mistake with all known words, and take the closest one.
+- `git diff` shows which lines were deleted and which were added. It looks for a small number of changes between two texts (with `--minimal`, for the smallest one).
+- "Did you mean `status`?" Git and Python compare your typing mistake with the words that they know, and take the closest one.
 - In biology, two pieces of DNA are compared like this: where have letters been added, lost or exchanged?
 - Search engines find "Restaurnat" as well.
 
@@ -181,10 +181,23 @@ print(largest_square([[1, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 1]]))
 
 1. **State:** `f(i, j)`: the longest common rest of the first i letters of a and the first j of b.
 2. **Decision:** look at the last two letters.
-   - **Equal:** both belong to it. `f(i-1, j-1) + 1`: diagonally.
+   - **Equal:** both belong to it. `f(i-1, j-1) + 1`: diagonally. (May I always take this pair? Yes, by exchange: if a best solution uses one of the two letters with another partner further in front, let these two be partners instead. It is just as long.)
    - **Different:** at least one of them must go. `max(f(i-1, j), f(i, j-1))`: from above or from the left.
 3. **Beginning:** an empty text has nothing in common with anything: 0.
 4. **Answer:** `f(len(a), len(b))`.
+
+```algo
+title The longest common rest of abcde and ace
+grid _ _ _ / _ _ _ / _ _ _ / _ _ _ / _ _ _
+cols a c e
+names a b c d e
+step Row a: a and a are equal: 1. The other cells take the 1 from the left. | set 0:0=1 0:1=1 0:2=1 | mark green 0:0; blue 0:1,0:2
+step Row b: nothing is equal. Take the larger one from above or from the left. | set 1:0=1 1:1=1 1:2=1 | mark blue 1:0-1:2
+step Row c: c and c are equal: the diagonal 1, plus 1. | set 2:0=1 2:1=2 2:2=2 | mark orange 1:0; green 2:1
+step Row d: nothing is equal. | set 3:0=1 3:1=2 3:2=2 | mark blue 3:0-3:2
+step Row e: e and e are equal: the diagonal 2, plus 1. | set 4:0=1 4:1=2 4:2=3 | mark orange 3:1; green 4:2
+step The way back from the last cell. Where the letters were equal, go diagonally and write the letter down. Otherwise go to the larger neighbour. | mark green 0:0,2:1,4:2; gray 1:0,3:1 | note a c e
+```
 
 ```python title="common_letters.py"
 def common_letters(a, b):
@@ -260,7 +273,44 @@ print(edit_distance("kitten", "sitting"), edit_distance("tea", "eat"))
 ```
 
 5. **Cost:** O(n · m). For two texts with 1,000 letters, a million cells: well below a second. For two books, too much.
-6. **Which changes?** Keep the whole table, and walk back from the lower right. In the lab, you do that.
+6. **Which changes?** Keep the whole table, and walk back from the lower right. At each cell, ask: from which neighbour did this number come?
+
+```python title="edits.py"
+def edits(a, b):
+    f = [[i + j if i == 0 or j == 0 else 0 for j in range(len(b) + 1)] for i in range(len(a) + 1)]
+    for i in range(1, len(a) + 1):
+        for j in range(1, len(b) + 1):
+            if a[i - 1] == b[j - 1]:
+                f[i][j] = f[i - 1][j - 1]
+            else:
+                f[i][j] = 1 + min(f[i - 1][j - 1], f[i - 1][j], f[i][j - 1])
+
+    changes = []
+    i, j = len(a), len(b)
+    while i or j:
+        if i and j and a[i - 1] == b[j - 1]:
+            i, j = i - 1, j - 1                                   # nothing to do
+        elif i and j and f[i][j] == f[i - 1][j - 1] + 1:
+            changes.append(f"replace {a[i - 1]} by {b[j - 1]}")
+            i, j = i - 1, j - 1
+        elif i and f[i][j] == f[i - 1][j] + 1:
+            changes.append(f"delete {a[i - 1]}")
+            i -= 1
+        else:
+            changes.append(f"insert {b[j - 1]}")
+            j -= 1
+    return changes[::-1]
+
+print(edits("kitten", "sitting"))
+print(edits("tea", "eat"))
+```
+
+```text
+['replace k by s', 'replace e by i', 'insert g']
+['delete t', 'insert t']
+```
+
+The first line of the function writes the border: `i + j`, where one of them is 0. In the lab, you do the same for the simpler table of `diff`.
 
 ## Demo lab
 

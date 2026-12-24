@@ -10,7 +10,7 @@ def median_of_two(a, b):
         else:
             lo = i + 1
     i, j = lo, half - lo
-    left = max(a[i - 1:i] + b[j - 1:j] if j else a[i - 1:i])
+    left = max(a[i - 1:i] + b[j - 1:j])
     if (len(a) + len(b)) % 2:
         return left
     right = min(a[i:i + 1] + b[j:j + 1])

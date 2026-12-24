@@ -1,6 +1,6 @@
 ---
 title: Searching in texts
-description: KMP and what a text knows about itself, the Z function, and rolling hashes. Never compare a letter twice.
+description: KMP and what a text knows about itself, the Z function, and rolling hashes. Never go back in the text.
 sidebar:
   label: Searching in texts
   order: 40
@@ -182,7 +182,7 @@ print(find_text("ABABABC", "ABABC"), find_text("teatime", "time"), find_text("ab
 
 `i` never goes back. So KMP also works for a stream that you can only read once, for example from the network.
 
-**All places, also overlapping:** after a find, do not begin again, but go on with `k = table[k - 1]`. There is an elegant trick for this: write the pattern, a separator that occurs nowhere, and the text one after the other, and calculate **one** table for it. Wherever `len(pattern)` stands, there was a find:
+**All places, also overlapping:** after a find, do not begin again, but go on with `k = table[k - 1]`. There is an elegant trick for this: write the pattern, a separator that occurs nowhere (`"\0"` is the character with the number 0, which normal texts do not contain), and the text one after the other, and calculate **one** table for it. Wherever `len(pattern)` stands, there was a find:
 
 ```python title="all_places.py"
 def all_places(text, pattern):
@@ -211,7 +211,21 @@ A find that ends at i in the joined text begins at `i - m + 1`. Subtract the pat
 
 > Does the text consist of one shorter text, written several times? "abcabcabc": yes. (On LeetCode: 459, Repeated Substring Pattern. Easy.)
 
-Let k be the last value of the table. Then the first k letters are equal to the last k. So the text is equal to itself, **pushed by n - k**. If n - k divides the length evenly, it is a repetition:
+Let k be the last value of the table. Then the first k letters are equal to the last k. So the text is equal to itself, **pushed by n - k**:
+
+```algo
+title "abcabcabc" and the same text, pushed by 3
+grid a b c a b c a b c _ _ _ / _ _ _ a b c a b c a b c
+cols 0 1 2 3 4 5 6 7 8 _ _ _
+names text pushed
+step The last value of the table is 6. So the last 6 letters are equal to the first 6. | mark green 0:3-0:8,1:3-1:8
+step Look at the first piece of the pushed text. It lies under the second piece of the text, so these two are equal. | mark blue 1:3-1:5; green 0:3-0:5
+step But the pushed text is the same text. So its first piece is "abc" from the beginning. First piece = second piece. | mark blue 0:0-0:2,1:3-1:5; green 0:3-0:5
+step In the same way, second piece = third piece. The chain reaches the end exactly, because 3 divides 9. | mark blue 0:0-0:2; green 0:3-0:5; orange 0:6-0:8 | note abc, three times
+step Now "ababa": k is 3, so the shift is 2. Again each piece is equal to the next one, but the last piece is cut off: 5 is not divisible by 2. | grid a b a b a _ _ / _ _ a b a b a | mark blue 0:0,0:1; green 0:2,0:3; red 0:4 | note no repetition of whole pieces
+```
+
+So if n - k divides the length evenly, it is a repetition:
 
 ```python title="is_repeated.py"
 from solutions.prefix_table import prefix_table
@@ -227,11 +241,23 @@ print(is_repeated("abcabcabc"), is_repeated("aba"))
 True False
 ```
 
-For "abcabcabc", k = 6, the shift is 3, and 9 % 3 = 0. A famous one-liner for the same thing: `text in (text + text)[1:-1]`.
+For "abcabcabc", k = 6, the shift is 3, and 9 % 3 = 0. A famous one-liner for the same thing: `text in (text + text)[1:-1]`. Write the text twice, and it occurs at the beginning and in the middle, always. Cutting off the first and the last letter destroys exactly these two. If it is **still** to be found, then the text is equal to itself when pushed by less than its whole length and wrapped round, and only repetitions can do that.
 
 > You may only add letters in front. What is the shortest mirror text? "abcd" → "dcbabcd". (On LeetCode: 214, Shortest Palindrome. Hard.)
 
-The question is: how long is the longest **beginning** that is already a mirror text? The rest must be put in front, turned round. A beginning is a mirror text if it is also the end of the text turned round. Beginning = end: that is the prefix function of `text + separator + text turned round`:
+The question is: how long is the longest **beginning** that is already a mirror text? The rest must be put in front, turned round. A beginning is a mirror text if it is also the end of the text turned round. Beginning = end: that is the prefix function of `text + separator + text turned round`. For "aacecaaa":
+
+```algo
+title Which beginning of the text is also the end of its mirror?
+grid a a c e c a a a / a a a c e c a a
+names text turned
+step The text, and below it the text turned round. | mark blue 0:0-0:7
+step The last 7 letters of the turned text are equal to the first 7 of the text. So the table ends with 7. | mark green 0:0-0:6,1:1-1:7
+step Read these 7 forwards and backwards: "aacecaa". A mirror text. | mark green 0:0-0:6
+step Only one letter is left over at the end. Turn the rest round, and put it in front. | mark green 0:0-0:6; orange 0:7 | note a + aacecaaa
+```
+
+In the program, `text[k:]` is this rest, and `[::-1]` turns it round:
 
 ```python title="mirror_in_front.py"
 from solutions.prefix_table import prefix_table
@@ -249,7 +275,43 @@ aaacecaaa dcbabcd
 
 ### The Z function
 
-A close relative, which some people find easier: `z[i]` says how many letters from place i on are equal to the beginning of the text. For "aabaab": 0, 1, 0, 3, 1, 0. It can also be calculated in O(n). With `pattern + "\0" + text`, each place with `z[i] == len(pattern)` is a find. One of the two is enough. If you know the prefix function, you can solve everything on this page.
+A close relative, which some people find easier: `z[i]` says how many letters from place i on are equal to the beginning of the text. For "aabaab": 0, 1, 0, 3, 1, 0. (Place 0 would be the whole text, and is set to 0.)
+
+Calculated the simple way, this is O(n²). The saving is again: do not compare what you already know. Remember the piece `[left, right)` that fits the beginning and reaches furthest to the right. Inside it, the letters are a copy of the beginning, so the answer was already calculated there:
+
+```algo
+title z for "aabaab"
+array a a b a a b
+names _
+step At place 3, compare letter by letter: a, a, b fit. z[3] = 3. The known piece now reaches from 3 up to the end. | at i=3 | mark blue 0-2; green 3-5 | row z: _ 1 0 3 _ _
+step Place 4 lies inside the known piece. It is the copy of place 4 - 3 = 1. | at i=4 | mark orange 1,4; green 3,5 | row z: _ 1 0 3 _ _
+step So take over z[1] = 1, without comparing anything. | at i=4 | mark orange 1,4 | row z: _ 1 0 3 1 _
+step Place 5 is the copy of place 2, and z[2] = 0. | at i=5 | mark orange 2,5 | row z: _ 1 0 3 1 0 | note each letter is compared successfully only once
+```
+
+```python title="z_table.py"
+def z_table(text):
+    z = [0] * len(text)
+    left = right = 0                                  # text[left:right] fits the beginning
+    for i in range(1, len(text)):
+        if i < right:
+            z[i] = min(right - i, z[i - left])        # copy, but not beyond the known piece
+        while i + z[i] < len(text) and text[z[i]] == text[i + z[i]]:
+            z[i] += 1
+        if i + z[i] > right:
+            left, right = i, i + z[i]
+    return z
+
+print(z_table("aabaab"), z_table("aaaa"))
+print([i - 3 for i, k in enumerate(z_table("bc" + "\0" + "abcabc")) if k == 2])
+```
+
+```text
+[0, 1, 0, 3, 1, 0] [0, 3, 2, 1]
+[1, 4]
+```
+
+It is O(n), because each successful comparison pushes `right` further, and there is at most one unsuccessful comparison per place. The last line searches: with `pattern + "\0" + text`, each place with `z[i] == len(pattern)` is a find. One of the two methods is enough. If you know the prefix function, you can solve everything on this page.
 
 ### A number instead of a text: rolling hash
 
@@ -265,7 +327,16 @@ step Take away the first digit: 314 - 300 = 14. Push to the left: 140. Add the n
 step 141 - 100 = 41. Then 410. Then 415. | mark gray 0,1; blue 2-4; orange 4 | row number: 415 | note three calculations per step, however long the window is
 ```
 
-For real letters, take a large base and the remainder modulo a large prime, so that the numbers stay small. This is the method of Rabin and Karp.
+For real letters, take a large base (instead of the 10) and the remainder modulo a large prime, so that the numbers stay small. This is the method of Rabin and Karp. In the program below, the three calculations stand in one line:
+
+| By hand | In the program |
+| --- | --- |
+| Take away the first digit: 314 - 3 · 100 | `number - letters[i - length] * first` |
+| Push to the left: · 10 | `* base` |
+| Add the new one: + 1 | `+ letters[i]` |
+| Keep the number small | `% p` |
+
+`first` is what the first digit is worth: 100 with three decimal digits, otherwise `base ** (length - 1)`. The bracket can become negative because of the remainders. That does no harm: in Python, `%` with a positive number on the right always gives a result from 0 to p - 1. (In C, Java and Go you would have to add p.)
 
 **Equal texts have equal numbers. But not the other way round:** different texts can have the same number by chance. So compare the letters themselves after a find, or use a number space so large that it practically never happens. If strangers may choose the texts, take a random base. Otherwise somebody can construct collisions.
 
@@ -316,7 +387,38 @@ print(longest_twice("banana"), longest_twice("abcd"), longest_twice("aaaa"))
 ```
 
 5. **Cost:** O(n log n). Say aloud that the answer is right only "with a probability that borders on certainty", and how you would make it certain: compare the letters after each find.
-6. **An alternative** is the suffix array: sort all ends of the text. The longest common beginning of two neighbours is the answer. This is precise, and takes more code.
+6. **An alternative** is the suffix array: sort all ends of the text. For "banana": `a`, `ana`, `anana`, `banana`, `na`, `nana`. A part that occurs twice is the beginning of two different ends, and sorted, these two stand side by side. So the longest common beginning of two **neighbours** is the answer: `ana` and `anana` share 3 letters. This is precise. Sorting the ends quickly for long texts takes more code.
+
+### Many words at once
+
+> Which of these words occur in the text, and where? With 10,000 words, and the text read only once.
+
+Put the words into a [trie](/programming/dsa/25-tries/) (lesson 25), and give each node a link like in the prefix table: **if it does not go on here, which shorter beginning have I also just read?** This is the method of Aho and Corasick (1975). With the words `he`, `she` and `hers`, and the text "shers":
+
+```algo
+title Text "shers": the words he, she, hers
+node r 5,1 "."
+node h 28,0 "h"
+node e 50,0 "he"
+node q 72,0 "her"
+node u 95,0 "hers"
+node s 28,2 "s"
+node t 50,2 "sh"
+node v 72,2 "she"
+link r>h
+link h>e
+link e>q
+link q>u
+link r>s
+link s>t
+link t>v
+step Read s, h, e: at the end of the word "she". | mark blue s,t; green v | row found: she
+step Whoever has just read "she" has also just read "he". The fallback link knows this. "he" is a word too: found. | link v>e | mark green v,e | edge orange v>e | row found: she he
+step The next letter is r. "she" has no way on with r. Go over the link to "he": there it goes on. | mark blue e; orange q | row found: she he
+step The s completes "hers". The text was never read twice. | mark green u | row found: she he hers
+```
+
+The links are calculated with a BFS (lesson 26), from short beginnings to long ones, just as the table uses its own earlier values. The search costs O(length of the text + number of finds), however many words there are. Virus scanners and filters for log files work like this.
 
 ## Demo lab
 
@@ -395,7 +497,10 @@ In the novel, the simple way is as good as KMP. With the bad text, it takes abou
        seen, twice = set(), set()
        for i in range(len(text) - 9):
            part = text[i:i + 10]
-           (twice if part in seen else seen).add(part)
+           if part in seen:
+               twice.add(part)
+           else:
+               seen.add(part)
        return sorted(twice)
 
    print(repeated_dna("AAAAACCCCCAAAAACCCCCCAAAAAGGGTTT"))
@@ -409,7 +514,7 @@ In the novel, the simple way is as good as KMP. With the bad text, it takes abou
 7. At place 5: "aabaaa" has the value 2, but with `k = 0` you get 1. The shorter possibility "a" is skipped.
 8. k is 0, so `n - k` is n, and n % n is 0. "One repetition" is no repetition.
 9. With only 1,009 different numbers, two of about 40 windows already share one by chance (birthday trick, lesson 39).
-10. A trie of all words, with links like in the prefix function: "if it does not go on here, which other beginning still fits?" This is the method of Aho and Corasick. It goes through the message only once, no matter how many words there are.
+10. A trie of all words, with links like in the prefix function: "if it does not go on here, which other beginning still fits?" This is the method of Aho and Corasick ([Many words at once](#many-words-at-once)). It goes through the message only once, no matter how many words there are.
 11. The receiver sends the numbers of all its blocks (a cheap rolling one and a safe one). The sender lets a window slide over its file, byte by byte, and finds equal blocks at **any** place. Only what is missing is sent.
 12. Short patterns, normal texts, one single search, or if the library already offers it. That is nearly always.
 
@@ -512,7 +617,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **`grep`** searches for the **rarest** letter of the pattern with special processor commands, and jumps ahead (ideas by Boyer and Moore). It looks at only a fraction of the text.
+- **GNU `grep`** looks first at the place where the **last** letter of the pattern would have to be, and jumps ahead if another letter stands there (ideas by Boyer and Moore). If this letter does not occur in the pattern at all, it can jump by the whole length. So it looks at only a fraction of the text. **`ripgrep`** picks out the letter of the pattern that is usually the **rarest**, and searches for it with special processor commands, many bytes at once.
 - **Python's `find`** combines such jumps with a method that cannot become quadratic for long patterns.
 - **Search engines** do not search at all, they look up: an index says for each word in which documents it occurs.
 - **`rsync`, `restic` and `borg`** use rolling hashes to find equal blocks or to decide where a block ends.
@@ -530,7 +635,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 2. *Why is the calculation of the table linear?* Strong answer: k grows by at most 1 per step, and can only fall as often as it grew. ([The prefix function](#the-prefix-function))
 3. *What is a rolling hash?* Strong answer: letters as digits, take away, push, add; collisions and what to do about them. ([A number instead of a text](#a-number-instead-of-a-text-rolling-hash))
 4. *How do you find the longest part that occurs twice?* Strong answer: binary search over the length, set of hashes; alternative suffix array. ([Worked example](#worked-example))
-5. *How does a real program search?* Strong answer: `find` jumps, grep looks for rare letters, search engines use an index. ([In production](#in-production))
+5. *How does a real program search?* Strong answer: `find` jumps, grep looks at the last letter and jumps, ripgrep looks for the rarest letter, search engines use an index. ([In production](#in-production))
 
 ## Cheat sheet
 

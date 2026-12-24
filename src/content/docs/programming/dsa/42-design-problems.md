@@ -53,6 +53,25 @@ step D goes to the front. | set 0=D 1=B 2=A | mark green 0 | row dictionary: A B
 
 With a dummy at the beginning and one at the end (lesson 12), there are no special cases:
 
+```algo
+title What get(B) does with the links
+node f 6,0 "first"
+node a 35,0 "A"
+node b 65,1 "B"
+node l 94,0 "last"
+link f>a
+link a>b
+link b>l
+step The arrows show `after`. In the other direction, each node also has `before`. "first" and "last" are the dummies. | mark gray f,l; blue a,b
+step Take out, first change: the one before B now points to the one behind B. (`node.before.after = node.after`) | cut a>b | link a>l | mark orange b; blue a; gray f,l | edge green a>l
+step Second change: the way back, from last to A. (`node.after.before = node.before`) B still points to others, but nobody points to B any more. | mark orange b; blue a; gray f,l | edge green a>l
+step Put in front: first B learns its two new neighbours, "first" and A. (`node.before, node.after = ...`) | cut b>l | link b>a | mark orange b; blue a; gray f,l | edge green b>a
+step Then A learns its new predecessor. (`node.after.before = node`) | mark orange a; blue b; gray f,l | edge green b>a
+step And only at the end, "first" points to B. (`self.first.after = node`) | cut f>a | link f>b | mark green b; blue a; gray f,l | edge green f>b | note two changes to take out, four to put in
+```
+
+Why must `self.first.after = node` come **last**? Because the lines before it still ask `self.first.after` who has been at the front until now. If you overwrite this first, the answer is "B itself", and B points to itself: a circle, and A is lost.
+
 ```python title="LRUCache.py"
 class Node:
     def __init__(self, key=None, value=None):
@@ -267,7 +286,7 @@ print(t.get("price", 3), t.get("price", 4), repr(t.get("price", 0)))
 3.20 3.50 ''
 ```
 
-This is how databases with MVCC work: several versions of a row exist at the same time, and each transaction sees the last one before its own beginning. And `git show main@{yesterday}` asks the same question.
+This is how databases with MVCC work: several versions of a row exist at the same time, and each transaction (or, depending on the isolation level, each single statement) sees the last one that was completed before its own beginning. And `git show main@{yesterday}` asks the same question.
 
 ### The news feed
 
@@ -334,6 +353,17 @@ A good question for the interview: put it together **when reading** (as here), o
 4. **So, one group per number of uses,** and in each group the order of use. A group is a small LRU: a dictionary that keeps the order.
 5. **Which is the smallest non-empty group?** Remember it in `least`. When does it change? If its last member moves up, it becomes `least + 1` (the member is there now). With a new key, it is 1. There is nothing else, so no searching.
 
+```algo
+title Capacity 2: put 1, put 2, get 1, put 3, get 3
+grid 1 2 / _ _ / _ _
+names 1_use 2_uses 3_uses
+step put 1, put 2: both are new, so they stand in the group "1 use". On the left is the oldest. | mark blue 0:0,0:1 | row least: 1
+step get 1: the key 1 moves to the group "2 uses". The first group is not empty, so least stays. | set 0:0=2 0:1=_ 1:0=1 | mark orange 1:0; blue 0:0 | row least: 1
+step put 3: full. Who goes? The oldest one in the group `least`: the 2. | mark red 0:0; blue 1:0 | row least: 1
+step The 3 is new, so it goes into the group "1 use", and least is 1. | set 0:0=3 | mark green 0:0; blue 1:0 | row least: 1
+step get 3: it moves up, behind the 1. Now the group "1 use" is empty, and it was the smallest one. So least becomes 2. | set 0:0=_ 1:1=3 | mark orange 1:1; blue 1:0 | row least: 2 | note no searching
+```
+
 ```python title="LFUCache.py"
 from collections import OrderedDict, defaultdict
 
@@ -347,8 +377,10 @@ class LFUCache:
     def _use(self, key):
         n = self.uses[key]
         del self.groups[n][key]
-        if not self.groups[n] and self.least == n:
-            self.least = n + 1
+        if not self.groups[n]:
+            del self.groups[n]                       # otherwise empty groups pile up
+            if self.least == n:
+                self.least = n + 1
         self.uses[key] = n + 1
         self.groups[n + 1][key] = None
 
@@ -364,6 +396,8 @@ class LFUCache:
         else:
             if len(self.value) == self.capacity:
                 old, _ = self.groups[self.least].popitem(last=False)
+                if not self.groups[self.least]:
+                    del self.groups[self.least]
                 del self.value[old], self.uses[old]
             self.uses[key] = self.least = 1
             self.groups[1][key] = None
@@ -380,6 +414,8 @@ print(c.get(2), c.get(3), c.get(1))
 ```text
 -1 30 10
 ```
+
+**Why are empty groups deleted?** One key that is read 200,000 times walks through 200,000 groups. If the empty ones stayed, a cache with a single entry would need more than 80 MB in the end. A cache that promises a fixed size must keep this promise for its own bookkeeping as well.
 
 `popitem(last=False)` takes the oldest entry. The 2 had to go: one use, whereas the 1 had two.
 
@@ -448,7 +484,7 @@ LFU is better here, because it knows which keys are popular all the time. The sc
 **Troubleshoot**
 
 7. An LRU cache grows and grows, although the chain never has more than 100 nodes. What was forgotten?
-8. A random set returns elements that have long been deleted. In `remove`, there is `del self.place[x]` first, and then `self.place[last] = i`. In which case does this go wrong?
+8. In a random set, `add(x)` sometimes returns False, although x was removed long ago. In `remove`, there is `del self.place[x]` first, and then `self.place[last] = i`. In which case does this go wrong?
 9. In an LRU cache, the values are right, but useful entries disappear too early. `get` returns the value, and does nothing else. Explain.
 
 **Design**
@@ -484,16 +520,17 @@ LFU is better here, because it knows which keys are popular all the time. The sc
            q.append(time)
            return True
 
-   l = Limiter(2, 10)
-   print([l.allow("mira", t) for t in (1, 2, 3, 11, 12, 13)])
+   limiter = Limiter(2, 10)
+   print([limiter.allow("mira", t) for t in (1, 2, 3, 11, 12, 13)])
    ```
 
    ```text
    [True, True, False, True, True, False]
    ```
 
+   Look at the border: at time 11, the request from time 1 no longer counts, because the window has 10 seconds and covers the times 2 to 11. That is why everything `<= time - window` is thrown out, with the equals sign.
 7. Deleting the entry in the dictionary. The nodes are no longer in the chain, but the dictionary still holds them.
-8. If x is the last one itself. Then `last` is x, and the entry that has just been deleted is written again.
+8. If x is the last one itself. Then `last` is x, and the entry that has just been deleted is written again. From then on, `add(x)` returns False although x is not in the list, and a second `remove(x)` throws out a wrong element or stops with an `IndexError`.
 9. `get` must also count as use, so move the node to the front. As it is, this is a queue (FIFO): the one goes that came first.
 10. Store the time of expiry with the value. In `get`, treat an expired entry as missing, and delete it ("lazy"). Additionally, clear up now and then: a heap by expiry time, or a few random samples, as Redis does.
 11. Two threads change links at the same time, and the chain breaks or becomes a circle. A lock around each operation. For many threads: several independent caches, chosen by `hash(key)`, each with its own lock.
@@ -593,7 +630,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Changing only one of the two structures.**
 - **Not treating "key already exists"** as a case of its own.
 - **`get` without moving to the front.**
-- **Capacity 0 or 1** not tested.
+- **Capacity 1** not tested, and not asked whether 0 is possible. (The solutions here rely on at least 1. With 0, `put` would have to do nothing.)
 - **Coding at once,** without a table of the operations.
 
 ## In production

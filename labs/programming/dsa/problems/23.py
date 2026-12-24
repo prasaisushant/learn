@@ -17,7 +17,7 @@ P("closest_points", "def closest_points(points, k):",
   [(([[1, 3], [-2, 2]], 1), [[-2, 2]]), (([[3, 3], [5, -1], [-2, 4]], 2), [[3, 3], [-2, 4]]), (([[0, 0]], 1), [[0, 0]])],
   small=lambda r: (lambda p: (p, r.randint(1, len(p))))([[r.randint(-5, 5), r.randint(-5, 5)] for _ in range(r.randint(1, 9))]),
   big=lambda r: ([[r.randint(-10**4, 10**4), r.randint(-10**4, 10**4)] for _ in range(100_000)], 20),
-  accept=lambda a, got, want: isinstance(got, (list, tuple)) and all(list(p) in a[0] for p in got[:50]) and sorted(x * x + y * y for x, y in got) == sorted(x * x + y * y for x, y in a[0])[:a[1]])
+  accept=lambda a, got, want: isinstance(got, (list, tuple)) and all([list(q) for q in got].count(list(p)) <= a[0].count(list(p)) for p in got[:50]) and sorted(x * x + y * y for x, y in got) == sorted(x * x + y * y for x, y in a[0])[:a[1]])
 
 P("merge_sorted", "def merge_sorted(lists):",
   "Each list is sorted. Return one sorted list with all values. With n values in k lists: O(n log k).",

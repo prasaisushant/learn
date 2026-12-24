@@ -262,7 +262,7 @@ sta
 
 This looks at each character at most once: O(all characters together). If you must ask such questions often for many words, there is a structure for it, the trie (lesson 25).
 
-A trick for experts: sort the words. Then only the **first** and the **last** must be compared, because everything in between begins at least as similar as these two.
+A trick for experts: sort the words. Then only the **first** and the **last** must be compared, because everything in between shares their beginning. Sorted: `stadium`, `station-1`, `station-22`. The first and the last begin with `sta`. A word that stands between them in alphabetical order cannot begin with anything else: `sun` would stand behind them, and `sea` before them.
 
 ### Words and their order
 
@@ -279,7 +279,16 @@ print(" ".join(reversed(line.split())))
 words two
 ```
 
-The last line is the solution for LeetCode 151, Reverse Words in a String. An interviewer then asks: "And in place, on a list of characters?" You know the answer from the rotation in lesson 05: **turn the whole list around, then turn each word around.** `yad doog` becomes `good day` step by step.
+The last line is the solution for LeetCode 151, Reverse Words in a String. An interviewer then asks: "And in place, on a list of characters?" You know the answer from the rotation in lesson 05: **turn the whole list around, then turn each word around.** Why does this work? The first turn puts the words into the right order, but each of them is now written backwards. The second turn repairs each word:
+
+```algo
+title Turn everything, then each word
+array d a y _ g o o d
+step The words are in the wrong order. | mark blue 0-2; green 4-7
+step Turn the whole list around. good stands in front now, but backwards. | set 0=d 1=o 2=o 3=g 4=_ 5=y 6=a 7=d | mark green 0-3; blue 5-7
+step Turn the first word around. | set 0=g 1=o 2=o 3=d | mark green 0-3
+step Turn the second word around. Finished, with O(1) extra memory. | set 5=d 6=a 7=y | mark blue 5-7 | note good day
+```
 
 ### Two texts, one counter
 
@@ -399,7 +408,7 @@ There is an algorithm in O(n), Manacher's algorithm. Interviewers do not expect 
        for f in (add, collect):
            started = time.perf_counter()
            f(n)
-           row += f"  {f.__name__} {time.perf_counter() - started:.3f} s"
+           row += f"  {f.__name__} {time.perf_counter() - started:.3f} s"   # the function's name as text
        print(row)
    ```
 
@@ -485,7 +494,7 @@ The first way takes about four times as long when n doubles: O(n²). The second 
    Bring the letter to 0 to 25, add, take the remainder of 26, bring it back. In Python, `%` also works for negative k. In Go, Java and C, the result can be negative there.
 
 7. `i < n` is missing in the loop over the spaces, or it stands after `text[i]`. After the last space, there is no `text[i]`.
-8. `"abbc"` itself: the borders are one step too far on both sides. The right piece is `text[left + 1:right]`.
+8. `"abb"`. For the middle between the two b, the loop ends with left = 0 and right = 3. Only the left border is one step too far, because the end of a slice is not included anyway. The right piece is `text[left + 1:right]`.
 9. A space at the end, capital letters, a different Unicode form of é, or a character that only looks the same (a Cyrillic а in place of a Latin a). `print(ascii(name))` shows all of them.
 10. Sort both files with `sort`, which works on disk, and compare. Or without sorting: add up a good hash of each line (modulo a large number). The sum does not depend on the order. Equal sums mean "equal with overwhelming probability".
 11. `line.split(" ", 2)` cuts at most twice and gives three pieces. (`split(None, 2)` does the same for any amount of white space.)

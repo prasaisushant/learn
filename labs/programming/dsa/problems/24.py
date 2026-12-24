@@ -17,12 +17,13 @@ def _set_ok(calls, got, want):
         if name == "insert": inside.add(values[0])
         if name == "height":
             if type(g) is not int or not math.log2(len(inside) + 1) <= g <= 2 * math.log2(len(inside) + 1) + 1: return False
+            if len(inside) == 3 and g != 2: return False
         elif g != w: return False
     return True
 
 P("BalancedSet", "class BalancedSet:",
-  "A search tree that keeps itself balanced. insert(x) adds x (nothing happens if it is there already), contains(x) returns True or False, height() returns the number of nodes on the longest way down. The height must stay below 2 * log2(n + 1) + 1, whatever the order.",
-  [(([("BalancedSet", ())] + [("insert", (i,)) for i in range(1, 8)] + [("height", ()), ("contains", (4,)), ("contains", (9,))]), [None] * 8 + [3, True, False])],
+  "A search tree that keeps itself balanced. insert(x) adds x (nothing happens if it is there already), contains(x) returns True or False, height() returns the number of nodes on the longest way down. The height must stay below 2 * log2(n + 1) + 1, whatever the order. With three values it must be 2.",
+  [(([("BalancedSet", ())] + [("insert", (i,)) for i in range(1, 8)] + [("height", ()), ("contains", (4,)), ("contains", (9,))]), [None] * 8 + [3, True, False]), ([("BalancedSet", ()), ("insert", (3,)), ("insert", (1,)), ("insert", (2,)), ("height", ())], [None] * 4 + [2])],
   small=lambda r: _set_calls(r, 14) + [("height", ())], big=lambda r: [("BalancedSet", ())] + [("insert", (i,)) for i in range(20_000)] + [("height", ())] + [("contains", (i,)) for i in range(20_000)],
   design=True, seconds=3, accept=_set_ok)
 

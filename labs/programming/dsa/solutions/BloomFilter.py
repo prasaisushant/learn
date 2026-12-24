@@ -14,7 +14,7 @@ class BloomFilter:
 
     def add(self, text):
         for p in self._places(text):
-            self.bits[p // 8] |= 1 << p % 8
+            self.bits[p // 8] |= 1 << (p % 8)
 
     def maybe(self, text):
-        return all(self.bits[p // 8] >> p % 8 & 1 for p in self._places(text))
+        return all((self.bits[p // 8] >> (p % 8)) & 1 for p in self._places(text))

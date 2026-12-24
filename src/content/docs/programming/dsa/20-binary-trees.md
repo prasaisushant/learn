@@ -59,6 +59,18 @@ print(root.val, root.left.val, root.left.right.val, root.right.left)
 
 `None` means: there is no child here. LeetCode writes this tree in **level order**, row by row, with `null` for gaps: `[8, 3, 10, 1, 6, null, 14]`. Our lab has a function that builds a tree from it: `make_tree([8, 3, 10, 1, 6, None, 14])` from `structures.py`.
 
+One rule is easy to miss: **a missing node has no children, so nothing is written for them.** Read such a list like this: go through the nodes in order, and give each **real** node the next two entries.
+
+```algo
+title Read [1, 2, None, 3, 4, 5, None, None, 6]
+tree 1
+step The first entry is the root. | mark green 1
+step 1 takes the next two entries: 2 on the left, None on the right. | tree 1 2 - | mark orange 1; green 2
+step The next REAL node is the 2. It takes 3 and 4. The None gets nothing. | tree 1 2 - 3 4 | mark orange 2; green 3,4
+step 3 takes 5 and None. | tree 1 2 - 3 4 5 - | mark orange 3; green 5
+step 4 takes None and 6. So the 6 is its right child. The list is used up. | tree 1 2 - 3 4 5 - - 6 | mark orange 4; green 6
+```
+
 ### How high is it?
 
 > How many nodes are on the longest way down? (On LeetCode: 104, Maximum Depth of Binary Tree. Easy.)
@@ -154,9 +166,16 @@ tree 8 3 10 1 6 - 14
 row preorder:
 row inorder:
 row postorder:
-step Preorder: first the node, then left, then right. 8, then the whole left tree, then the right one. | mark blue 8,3,1,6,10,14 | row preorder: 8 3 1 6 10 14
-step Inorder: first left, then the node, then right. In this tree, the values come out sorted! That is no accident, see lesson 22. | mark green 1,3,6,8,10,14 | row inorder: 1 3 6 8 10 14
-step Postorder: first both children, then the node. The root comes last. | mark orange 1,6,3,14,10,8 | row postorder: 1 6 3 14 10 8
+step Arrive at 8. Preorder writes a node down on ARRIVAL. | mark blue 8 | row preorder: 8
+step Go left. Arrive at 3. | mark blue 3; gray 8 | row preorder: 8 3
+step Arrive at 1. It has no left child, so inorder writes it at once. No right child either, so we leave it: postorder writes a node when we LEAVE. | mark green 1; gray 8,3 | row preorder: 8 3 1 | row inorder: 1 | row postorder: 1
+step Back at 3, from the left. Inorder writes a node BETWEEN its two children. | mark orange 3; gray 8 | row inorder: 1 3
+step Arrive at 6. No children: all three write it. | mark green 6; gray 8,3 | row preorder: 8 3 1 6 | row inorder: 1 3 6 | row postorder: 1 6
+step Leave 3 for good. | mark red 3; gray 8 | row postorder: 1 6 3
+step Back at 8, between left and right. | mark orange 8 | row inorder: 1 3 6 8
+step Arrive at 10. No left child. | mark blue 10; gray 8 | row preorder: 8 3 1 6 10 | row inorder: 1 3 6 8 10
+step Arrive at 14, a leaf. | mark green 14; gray 8,10 | row preorder: 8 3 1 6 10 14 | row inorder: 1 3 6 8 10 14 | row postorder: 1 6 3 14
+step Leave 10, then 8. In postorder, the root comes last. And inorder came out sorted! That is no accident, see lesson 22. | mark red 8,10 | row postorder: 1 6 3 14 10 8
 ```
 
 ```python title="three_orders.py"
@@ -196,8 +215,42 @@ One walk, three moments. The names say where the node stands: **pre** = before, 
 
 > Return the inorder, without recursion. (On LeetCode: 94, Binary Tree Inorder Traversal. Easy.)
 
-If the tree is a chain of 60,000 nodes, recursion crashes in Python. So take a stack of your own (lesson 13). For **preorder**, it is simple: take one, put its children on the pile, the right one first, so that the left one is on top.
+If the tree is a chain of 60,000 nodes, recursion crashes in Python. So take a stack of your own (lesson 13). For **preorder**, it is simple: take one, put its children on the pile, the right one first, so that the left one is on top:
 
+```python title="other_orders.py"
+from structures import make_tree
+
+def preorder(root):
+    answer, stack = [], [root]
+    while stack:
+        node = stack.pop()
+        if node:
+            answer.append(node.val)
+            stack.append(node.right)
+            stack.append(node.left)
+    return answer
+
+def postorder(root):
+    answer, stack = [], [root]
+    while stack:
+        node = stack.pop()
+        if node:
+            answer.append(node.val)
+            stack.append(node.left)          # now the right one is on top
+            stack.append(node.right)
+    return answer[::-1]
+
+root = make_tree([8, 3, 10, 1, 6, None, 14])
+print(preorder(root))
+print(postorder(root))
+```
+
+```text
+[8, 3, 1, 6, 10, 14]
+[1, 6, 3, 14, 10, 8]
+```
+
+**Postorder** is a small trick (LeetCode 145): write down node, right, left. Read from behind, this is left, right, node.
 **Inorder** needs a little more. Go left as far as possible, and remember everybody on the way. Then take the last one, handle it, and do the same with its right child:
 
 ```algo
@@ -296,7 +349,7 @@ print(same_tree(make_tree([1, 2, 3]), make_tree([1, 2, 3])), same_tree(make_tree
 True False
 ```
 
-`a is b` is True only if both are `None` here. Small changes give more problems: compare `a.left` with `b.right`, and you know whether a tree is a **mirror** of itself (101, Symmetric Tree). For "is b somewhere inside a?" (572), ask `same_tree` at each node.
+`a is b` is True only if both are `None` here. Small changes give more problems: compare `a.left` with `b.right`, and you know whether a tree is a **mirror** of itself (101, Symmetric Tree). There you get only **one** tree, but the question compares two nodes. So write a helper with two parameters, and start it with `helper(root.left, root.right)`. This step is needed in many tree problems. For "is b somewhere inside a?" (572), ask `same_tree` at each node.
 
 ### Turn a tree around
 
@@ -361,7 +414,7 @@ print(tree_values(load(text)))
 5. **Edges:** the empty tree is `-`. Negative numbers work, because a lone `-` is something else than `-5`.
 6. **Cost:** O(n), if the parts are collected in a list and joined at the end. Our short `save` copies the text of each subtree into that of the parent. For a chain, this would be O(n²). In an interview, mention it.
 
-Why does preorder work, and inorder not? While loading, the node must be known **before** its children. In preorder, it comes first.
+Why does preorder work, and inorder not? In inorder, two different trees can give the same text, even with the gaps. A 1 with the right child 2 gives `- 1 - 2 -`, and a 2 with the left child 1 gives `- 1 - 2 -` as well. Nobody can say which one it was. In preorder, the root always comes first, so it is always clear what the next part is.
 
 ## Demo lab
 
@@ -424,7 +477,7 @@ In step 2 you see a `RecursionError`: each node of the chain is one more open ca
 **Design**
 
 10. How do you store a tree of categories (each with a parent) in a database table? How do you read a whole branch?
-11. A complete tree has n nodes. How high is it? How many nodes are in the last level?
+11. In a tree with n nodes, every level is completely full (a **perfect** tree). How high is it? How many nodes are in the last level?
 12. You must find the first directory with the name `logs`, as near to the top as possible, in millions of directories. DFS or BFS?
 
 <details>

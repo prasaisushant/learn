@@ -286,6 +286,34 @@ XOXX
 
 Whenever a problem contains "not", "surrounded" or "can't escape", try the opposite question.
 
+**Water to both oceans** (417) uses the same trick twice. The rule: rain on a cell flows to neighbours that are **equally high or lower**. The left and the upper edge touch one ocean, the right and the lower edge the other. Following the water from each cell is slow. So go **up** from each ocean: from an edge cell to neighbours that are at least as high. Everything you reach can send its water to this ocean. The answer is what both walks have ticked:
+
+```python title="both_oceans.py"
+def both_oceans(heights):
+    rows, cols = len(heights), len(heights[0])
+
+    def climb(cells):
+        seen, stack = set(cells), list(cells)
+        while stack:
+            r, c = stack.pop()
+            for r2, c2 in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+                if (0 <= r2 < rows and 0 <= c2 < cols and (r2, c2) not in seen
+                        and heights[r2][c2] >= heights[r][c]):          # uphill
+                    seen.add((r2, c2))
+                    stack.append((r2, c2))
+        return seen
+
+    first = [(0, c) for c in range(cols)] + [(r, 0) for r in range(rows)]
+    second = [(rows - 1, c) for c in range(cols)] + [(r, cols - 1) for r in range(rows)]
+    return sorted(climb(first) & climb(second))                         # in both sets
+
+print(both_oceans([[1, 2, 3], [8, 9, 4], [7, 6, 5]]))
+```
+
+```text
+[(0, 2), (1, 0), (1, 1), (1, 2), (2, 0), (2, 1), (2, 2)]
+```
+
 ## Worked example
 
 **Problem: A maze with a hammer.** 0 is free, 1 a wall. From the upper left to the lower right corner, with as few steps as possible. You may break through at most `breaks` walls. (On LeetCode: 1293, Shortest Path in a Grid with Obstacles Elimination. Hard.)
@@ -293,6 +321,17 @@ Whenever a problem contains "not", "surrounded" or "can't escape", try the oppos
 1. **Without a hammer** it is a plain BFS.
 2. **What changes?** You can come to the same cell twice: once with 0 broken walls after a long way, once with 1 broken wall after a short one. Which one is better? Nobody can say. The short one could lack the hammer later.
 3. **So the cell alone is not the whole state.** The state is **(row, column, how many breaks are left)**. This is the node.
+   Think of a building with two floors. Both have the same plan. Upstairs, you still have your hammer. If you break a wall, you fall to the floor below, where you have none. The same place on two floors is two different places:
+
+   ```algo
+   title Left: one break left. Right: no break left. # is a wall
+   grid . . . _ . . . / # # . _ # # . / . . . _ . . . / # # # _ # # # / . . . _ . . .
+   step Start at the upper left, with the hammer. The goal is at the lower right. | mark blue 0:0
+   step Break the wall below at once. You are now on the right floor, and in the third row after only 2 steps. | mark blue 0:0; orange 1:4,2:4
+   step But the next wall is closed for you. Without a hammer, this floor ends here. | mark red 2:4-2:6
+   step The long way on the left floor needs no hammer: 4 steps to the end of the third row. This place already has a tick on the right floor, but not on this one. | mark blue 0:0-0:2,1:2,2:2; gray 2:6
+   step Now break the wall, and you are at the goal after 6 steps. With only one tick per place, this way would have been refused. | mark blue 0:0-0:2,1:2,2:2; green 3:6,4:6 | note 6 steps
+   ```
 4. **Links:** to a free neighbour: the same number is left. To a wall: one less, if there is one left.
 5. **Everything else** stays an ordinary BFS:
 
@@ -359,7 +398,7 @@ On your computer, a `RecursionError`: the way goes through up to 160,000 cells i
 **Troubleshoot**
 
 7. `fire_minutes` returns 1 for `[[2, 2]]`, instead of 0. Which condition is missing?
-8. On some maps, `islands` finds too few. The program compares `if 0 <= y2 < cols and 0 <= x2 < rows`. Explain.
+8. On some maps, `islands` finds too many. The program compares `if 0 <= y2 < cols and 0 <= x2 < rows`. Explain.
 9. A maze solver with a hammer has ticks only for `(r, c)`. Why can it answer -1 although a way exists?
 
 **Design**
@@ -398,7 +437,7 @@ On your computer, a `RecursionError`: the way goes through up to 160,000 cells i
    ```
 
 7. `while line and trees`. With `while line`, one more round is counted, in which nobody new catches fire.
-8. Rows and columns are exchanged. On square maps, nobody notices. On wide ones, part of the map is ignored, or an `IndexError` comes. Always test with a grid that is not square.
+8. Rows and columns are exchanged. On square maps, nobody notices. On others, the walk does not spread into a part of the map, so one island is counted several times, or an `IndexError` comes. Always test with a grid that is not square.
 9. A cell is reached first by the short way with a broken wall, and gets a tick. The longer way without a broken wall is then refused, although only this one could still break the next wall.
 10. Two rows are enough: give each piece of land in the new row the number of the land above or to the left. If both have different numbers, these islands are one. To put them together, you need union-find, lesson 30.
 11. One BFS from the **goal**. It gives each cell its distance. Each figure then goes to the neighbour with the smallest number. This is called a flow field.

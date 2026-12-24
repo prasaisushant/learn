@@ -160,7 +160,20 @@ What happens if you subtract 1? The last 1 becomes 0, and all zeros behind it be
 - **Power of two?** Exactly one bit is on: `x > 0 and x & (x - 1) == 0` (231).
 - **How many are on?** Repeat until 0 is left. The number of rounds is the number of ones (191).
 
-And its counterpart: **`x & -x`** leaves **only** the lowest bit that is on: `12 & -12 = 4`. You need this for the Fenwick tree (lesson 41).
+And its counterpart: **`x & -x`** leaves **only** the lowest bit that is on: `12 & -12 = 4`. You need this for the Fenwick tree (lesson 41). For this, you must know how a **negative number** looks: `-x` is `~x + 1`. Turn all bits round, then add 1:
+
+```algo
+title Why 12 and -12 share only one bit
+grid 0 1 1 0 0 / _ _ _ _ _ / _ _ _ _ _ / _ _ _ _ _
+cols 16 8 4 2 1
+names 12 ~12 -12 12&-12
+step 12 in five bits. | mark blue 0:1,0:2
+step Turn all bits round. The two zeros at the end become ones. | set 1:0=1 1:1=0 1:2=0 1:3=1 1:4=1 | mark orange 1:0,1:3,1:4
+step Add 1. The ones at the end fall over like dominoes, until the first 0 becomes a 1. | set 2:0=1 2:1=0 2:2=1 2:3=0 2:4=0 | mark green 2:2; gray 2:3,2:4
+step Compare. Left of this place, everything is turned round. To its right, there are only zeros. So only this one bit is on in both. | set 3:0=0 3:1=0 3:2=1 3:3=0 3:4=0 | mark green 0:2,2:2,3:2 | note 4
+```
+
+(In front of the 1 on the left, a negative number has more and more ones. In Python there is no end to them. In other languages, they go up to bit 31 or 63.)
 
 > For each number from 0 to n: how many ones? (On LeetCode: 338, Counting Bits. Easy.)
 
@@ -219,7 +232,7 @@ Take the last bit away 32 times, and push it into the result from the right:
 def turn_bits(n):
     result = 0
     for _ in range(32):
-        result = result << 1 | n & 1
+        result = (result << 1) | (n & 1)          # make room, then put in the last bit of n
         n >>= 1
     return result
 
@@ -266,6 +279,45 @@ for s in range(1 << len(names)):
 
 This replaces the recursion from lesson 32, if you only need the simple case.
 
+### Adding without a plus sign
+
+> Add two numbers without `+` and `-`. (On LeetCode: 371, Sum of Two Integers. Medium.)
+
+Think of adding on paper. In each column you write down one digit, and sometimes carry a one to the next column. With bits, both parts are operations that you know:
+
+- **Without the carry:** 0 + 1 = 1, 1 + 0 = 1, 0 + 0 = 0, and 1 + 1 = 0 (carry one). That is exactly `a ^ b`.
+- **The carry:** it arises where **both** are 1, and belongs one column further to the left: `(a & b) << 1`.
+
+Then the carry still has to be added. That is the same problem again, so repeat it until there is no carry left:
+
+```algo
+title 5 + 3
+grid 0 1 0 1 / 0 0 1 1
+cols 8 4 2 1
+names a b
+step 5 and 3. In the last column, both are 1. | mark orange 0:3,1:3
+step a ^ b = 0110 is the sum without the carry. (a & b) << 1 = 0010 is the carry. | set 0:2=1 0:3=0 1:2=1 1:3=0 | mark blue 0:0-0:3; orange 1:2 | row sum: 6 | row carry: 2
+step Again: 0110 ^ 0010 = 0100. Both have a 1 in column 2, so the carry goes to column 4. | set 0:2=0 1:2=0 1:1=1 | mark blue 0:0-0:3; orange 1:1 | row sum: 4 | row carry: 4
+step Again: 0100 ^ 0100 = 0000, and the carry goes to column 8. | set 0:1=0 1:1=0 1:0=1 | mark blue 0:0-0:3; orange 1:0 | row sum: 0 | row carry: 8
+step Again: 0000 ^ 1000 = 1000. No carry is left. | set 0:0=1 1:0=0 | mark green 0:0-0:3 | row sum: 8 | row carry: 0 | note 5 + 3 = 8
+```
+
+```python title="add_bits.py"
+def add_bits(a, b):
+    mask = 0xFFFFFFFF                       # 32 ones
+    while b & mask:                         # as long as there is a carry within 32 bits
+        a, b = a ^ b, (a & b) << 1
+    a &= mask
+    return a if a < 2 ** 31 else a - 2 ** 32
+
+print(add_bits(5, 3), add_bits(-5, 3), add_bits(-1, 1))
+```
+
+```text
+8 -2 0
+```
+
+The mask is only needed for negative numbers. In languages with 32 bits, the carry falls out at the left end at some point. In Python, numbers have no left end, so it would move on for ever. The last line turns the 32 bits back into a number with a sign: whatever has the topmost bit set is negative. A processor adds in the same way, only that its circuits pass on the carry in one go.
 ### Python's peculiarities
 
 ```python
@@ -280,6 +332,7 @@ print(-1 & 0xFFFFFFFF, (200 + 100) & 0xFF)
 
 - **`~x` is `-x - 1`.** Python's numbers have no fixed length, so there are infinitely many ones on the left of a negative number.
 - **`&` binds more weakly than `==`** in C, Java and JavaScript, and that is a famous trap. In Python, `5 & 3 == 1` means `(5 & 3) == 1`, since comparisons come last. Put brackets anyway, for the reader.
+- **What comes first?** `+` and `-`, then `<<` and `>>`, then `&`, then `^`, then `|`, then comparisons such as `==`, then `not`, `and`, `or`. So `x >> k & 1` means `(x >> k) & 1`, and `1 << k - 1` means `1 << (k - 1)`. If you have to think about it, put brackets.
 - **32 bits:** languages such as C, Java and Go have fixed lengths, and numbers "overflow". In Python, you cut off with a mask: `& 0xFFFFFFFF` keeps the lowest 32 bits.
 
 ## Worked example
@@ -292,12 +345,25 @@ print(-1 & 0xFFFFFFFF, (200 + 100) & 0xFF)
 4. **"Beginning"** is the keyword: a trie (lesson 25), with only two branches, 0 and 1.
 5. **Even simpler:** for each length of the beginning, a set. Ask: "Can the answer have a 1 at this place?" If p is a beginning and `p ^ wish` is also one, yes. (From `p ^ q = wish` follows `q = p ^ wish`. The trick from lesson 6: calculate the partner, and look for it.)
 
+`x >> k` cuts off the last k bits. What is left is the **beginning** of the number. `best` is also only the beginning of the answer, just as long as the beginnings in the set:
+
+```algo
+title 5 = 00101 and 25 = 11001, bit by bit from the left
+grid 0 0 1 0 1 / 1 1 0 0 1 / _ _ _ _ _
+names 5 25 best
+step Beginnings of length 1: 0 and 1. Wish: 1. Is there a pair with 0 ^ 1 = 1? Yes. | set 2:0=1 | mark blue 0:0,1:0; green 2:0
+step Length 2: 00 and 11. Wish: 11. 00 ^ 11 = 11. Yes. | set 2:1=1 | mark blue 0:0-0:1,1:0-1:1; green 2:0-2:1
+step Length 3: 001 and 110. Wish: 111. Yes. | set 2:2=1 | mark blue 0:0-0:2,1:0-1:2; green 2:0-2:2
+step Length 4: 0010 and 1100. Wish: 1111. The partner of 0010 would be 1101. It is not there. So this bit is 0. | set 2:3=0 | mark blue 0:0-0:3,1:0-1:3; red 2:3
+step Length 5: the wish 11101 does not come true either. | set 2:4=0 | mark blue 0:0-0:4,1:0-1:4; red 2:4 | note 11100 = 28
+```
+
 ```python title="largest_xor.py"
 def largest_xor(nums):
     best = 0
     for k in range(30, -1, -1):
         beginnings = {x >> k for x in nums}
-        wish = best << 1 | 1                       # the next bit should be 1
+        wish = (best << 1) | 1                     # the next bit should be 1
         if any(p ^ wish in beginnings for p in beginnings):
             best = wish
         else:
@@ -352,6 +418,15 @@ broadcast 192.168.7.191
 0o750 group may write: False
 ```
 
+Line by line:
+
+- `n << 8 | int(part)`: an address consists of four numbers with 8 bits each. Push what you have 8 places to the left, and lay the next number into the free places.
+- `n >> shift & 255`: 255 is `11111111`, eight ones. So this pushes the wanted part to the right end, and keeps only its 8 bits.
+- `(0xFFFFFFFF << (32 - length)) & 0xFFFFFFFF`: 32 ones, pushed to the left by 6 places. What sticks out beyond 32 bits is cut off. This leaves 26 ones and 6 zeros.
+- `~mask & 0xFFFFFFFF`: the mask turned round, so ones exactly at the 6 places that are left for the devices. Switched on in the address, this gives the last address of the network, the **broadcast address**: whatever is sent to it goes to all devices of the network.
+- `rights << 1 | (letter != "-")`: the comparison gives True or False, and these count as 1 and 0 in calculations. So each letter hangs one bit on at the right.
+- `0o020` is 000 010 000: only the write bit of the group.
+
 More about addresses and masks is in the [networking notes](/networking/).
 
 </details>
@@ -380,7 +455,7 @@ More about addresses and masks is in the [networking notes](/networking/).
 
 10. A service has 12 permissions, and each user has a set of them. Compare: a list of texts, a set, a number with bits. What about the database and readable logs?
 11. How do you store for 100 million users whether each has read the news? Calculate the memory.
-12. RAID 5 has several data disks and one parity disk: the XOR of all others. Why can any **one** disk be restored, and not two?
+12. In RAID 5, the data are cut into stripes over several disks. In each stripe, one disk holds the parity: the XOR of the blocks on all others. (From stripe to stripe, it is a different disk.) Why can any **one** disk be restored, and not two?
 
 <details>
 <summary>Solutions</summary>

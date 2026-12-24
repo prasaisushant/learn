@@ -145,6 +145,11 @@ If one step takes 10 nanoseconds (a hundred million steps in a second), this is 
 | **O(2ⁿ)** | 10 µs | longer than the universe exists | | |
 | **O(n!)** | 36 ms | even longer | | |
 
+Where do the last two come from?
+
+- **2ⁿ groups.** Each guest is either in the group or not: 2 choices. For 3 guests that is 2 × 2 × 2 = 8 groups, the empty one included.
+- **n! orders** (say "n factorial"). For the first place in a row there are 3 guests, for the second one 2 are left, for the last place 1: 3 × 2 × 1 = 6 orders. This is written 3!. And 10! is already 3,628,800.
+
 Look at the column for 100,000. Between O(n log n) and O(n²) lies the difference between "at once" and "go for a coffee". Between O(n²) and O(2ⁿ) lies the difference between "coffee" and "never".
 
 ### What is a logarithm?
@@ -169,6 +174,8 @@ for n in [8, 1000, 1_000_000, 1_000_000_000]:
       1000000: 19
    1000000000: 29
 ```
+
+In lesson 1, 1000 cards needed up to 10 guesses, and here it says 9. Both are right: after 9 halvings **one** card is left, and the last guess turns it over. Big O does not care about this one step.
 
 A billion can be halved only 29 times. So if each step throws away half of the work, even a billion is nothing. This answers the question on the napkin: for the number game, 30 guesses are enough for a billion. In informatics, `log` always means this "logarithm to the base 2". As the base changes the result only by a fixed factor, nobody writes it.
 
@@ -214,9 +221,9 @@ for x in items:
 ```
 
 - **A is O(n).** The inner loop always runs 10 times. Fixed factors are dropped.
-- **B is O(n²).** It does n-1, then n-2, then n-3 and so on: together n(n-1)/2. This is half of a square, and a half is a fixed factor.
+- **B is O(n²).** It does n-1, then n-2, then n-3 and so on, down to 1: together n(n-1)/2. Why? Put the first and the last number together, the second and the last but one, and so on: each pair gives n. For n = 5: 4 + 3 + 2 + 1 = (4 + 1) + (3 + 2) = 10 = 5 · 4 / 2. This is half of a square, and a half is a fixed factor.
 - **C is O(n log n)**, if `n` is the length of the list: log n rounds with n steps each.
-- **D is O(n²)** if `other_items` is a **list**, and O(n) if it is a **set**. You see only one loop. The second one hides in the word `in`.
+- **D has two inputs**, so it gets two letters: a for `items`, b for `other_items`. It is **O(a · b)** if `other_items` is a **list**, and O(a) if it is a **set**. If both have about n entries, that is O(n²) against O(n). You see only one loop. The second one hides in the word `in`.
 
 ### Hidden loops in Python
 
@@ -300,7 +307,7 @@ Problems tell you the largest input. This is a hint for the solution. A judge gi
 | --- | --- | --- |
 | up to 10 or 11 | O(n!) | Try all orders |
 | up to 20 or 25 | O(2ⁿ) | Try all subsets, backtracking |
-| up to 500 | O(n³) | Three loops, dynamic programming on intervals |
+| up to 500 | O(n³) | Three loops, dynamic programming on intervals. In Python only with very simple steps: up to about 200 is safe |
 | up to 5,000 | O(n²) | All pairs, a table |
 | up to 100,000 or 1,000,000 | O(n log n) or O(n) | Sort, heap, binary search, hash table, two pointers |
 | 1,000,000,000 and more | O(log n) or O(1) | Binary search on the answer, a formula |
@@ -317,7 +324,7 @@ Read it in both directions. If n is at most 20, nobody expects a clever linear s
 
 ### When Big O is not the whole truth
 
-- **For small n, simple wins.** For 20 entries, a loop over a list can beat a set, because it does less work per step. Python's own sort uses the "slow" insertion sort for short pieces, for exactly this reason.
+- **For small n, simple wins.** For one or two searches among 20 entries, a walk through the list beats building a set first. Python's own sort uses the "slow" insertion sort for short pieces, for the same reason: less work per step.
 - **The fixed factor can be large.** `sum(a)` runs in C, and is much quicker than your own loop. Both are O(n).
 - **Memory is not equally quick everywhere.** Values that lie side by side are read much faster than values spread over the whole memory. The [Rust page on stack and heap](/programming/rust/07-stack-and-heap/) shows why.
 
@@ -427,7 +434,7 @@ You measure how a program grows, without looking at its code. This works for any
 
 2. Look at the factor each time n doubles. About **2** means O(n). About **4** means O(n²). About 8 means O(n³). If it stays near 1, it is O(1) or O(log n).
 3. Where is the second loop? Replace one thing, so that the factor becomes 2.
-4. Run `python3 judge.py has_duplicate` with each of the three solutions of the worked example (copy each one to `~/dsa/has_duplicate.py`). What does the judge say to the first one?
+4. Run `python3 judge.py has_duplicate` with each of the three solutions of the worked example (copy each one to `~/dsa/has_duplicate.py`, and call the function `has_duplicate` each time, because the judge looks for this name). What does the judge say to the first one?
 
 <details>
 <summary>Solution</summary>
@@ -634,7 +641,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Slow queries:** a database without an index reads the whole table, O(n). With an index, it is O(log n). `EXPLAIN` shows you which one happens. ([Databases from Python](/programming/python/27-databases/))
 - **The N+1 problem:** a page loads 100 orders and then sends one query for each customer. This is a loop, in which each step costs a trip over the network.
 - **Load tests:** test with ten times the data of today, not only with ten times the users. Quadratic programs show themselves only then.
-- **Regular expressions** can take O(2ⁿ) for unlucky texts. One such expression took down a large part of the Cloudflare network in 2019.
+- **Regular expressions** can take O(n²) or even O(2ⁿ) for unlucky texts. An expression whose work grew like a square took down a large part of the [Cloudflare network in 2019](https://blog.cloudflare.com/details-of-the-cloudflare-outage-on-july-2-2019/).
 
 ## The same idea in other languages
 

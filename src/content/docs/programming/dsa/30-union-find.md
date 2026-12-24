@@ -43,7 +43,7 @@ step In the beginning, each one is their own boss: six groups. | mark blue 0-5
 step join(0, 1): the boss of 1 is now 0. | mark green 0,1 | row boss: 0 0 2 3 4 5
 step join(2, 3), join(4, 3): the boss of 3 is 2, so 4 also gets the boss 2. | mark green 0,1; orange 2,3,4 | row boss: 0 0 2 2 2 5
 step join(1, 4): find(1) = 0, find(4) = 2. Only the 0 gets a new boss: 2. | mark orange 0-4 | row boss: 2 0 2 2 2 5
-step find(1): 1 says 0, 0 says 2, 2 says 2. So the boss is 2. Two groups are left. | mark orange 0-4; blue 5 | note find(1) = 2
+step find(1): 1 says 0, 0 says 2, 2 says 2. So the boss is 2. On the way, 1 notes the 2 directly: next time, it is one step. | mark orange 0-4; blue 5 | row boss: 2 2 2 2 2 5 | note find(1) = 2, two groups are left
 ```
 
 ```python title="UnionFind.py"
@@ -89,8 +89,18 @@ True False 3
 
 Two small tricks make it so quick:
 
-1. **The smaller group goes below the larger one.** So the chains of bosses stay short: at most log n.
-2. **Shorten the way** (path compression). While searching, each one gets the boss of their boss. The next question is then faster.
+1. **The smaller group goes below the larger one.** So the chains of bosses stay short: at most log n. Why? A node gets one step further away from the top only when its group is the smaller one. Then its new group is at least twice as large. From 1 to n, you can double only log n times.
+2. **Shorten the way** (path compression). While searching, each one gets the boss of their boss. The next question is then faster:
+
+   ```algo
+   title find(4) in a chain
+   array 0 1 2 3 4
+   row boss: 0 0 1 2 3
+   step A bad chain: 4 says 3, 3 says 2, 2 says 1, 1 says 0. | mark orange 4
+   step At 4: the boss is 3, and the boss of 3 is 2. So 4 now says 2, and we jump to 2. | mark green 4; orange 2 | row boss: 0 0 1 2 2
+   step At 2: the boss is 1, and the boss of 1 is 0. So 2 now says 0, and we jump to 0. | mark green 2,4; orange 0 | row boss: 0 0 0 2 2
+   step 0 is its own boss: the answer. The way from 4 was 4 steps long. Now it is 2 steps: 4, 2, 0. | mark green 4,2,0 | row boss: 0 0 0 2 2 | note find(4) = 0
+   ```
 
 Together, an action costs practically O(1). (Exactly: the inverse Ackermann function, which is at most 4 for every number that can occur in this universe.)
 
@@ -234,7 +244,31 @@ print(cheapest_network(4, [[0, 1, 1], [1, 2, 2], [0, 2, 3], [2, 3, 4]]))
 
 Cost: O(L log L) for sorting.
 
-**Prim's method** begins at one node and always takes the cheapest cable that leads **out of the group so far**. This is Dijkstra with one change: in the heap lies only the cost of the cable, not the sum of the way. If each point is connected with each other one, Prim is simpler, because you need not store all pairs.
+**Prim's method** begins at one node and always takes the cheapest cable that leads **out of the group so far**. This is Dijkstra with one change: in the heap lies only the cost of the cable, not the sum of the way. 
+Often you get **points** and no cables (1584, Min Cost to Connect All Points): each point can be connected with each other one, at the cost `abs(x1 - x2) + abs(y1 - y2)`. 1,000 points have about 500,000 such cables. Here Prim is simpler, because you need not store them. For each point outside, keep one number: its cheapest cable into the group.
+
+```python title="connect_points.py"
+def connect_points(points):
+    cable = {i: float("inf") for i in range(len(points))}     # the points outside
+    cable[0] = 0
+    total = 0
+    while cable:
+        i = min(cable, key=cable.get)                         # the nearest one comes in
+        total += cable.pop(i)
+        x, y = points[i]
+        for j in cable:
+            x2, y2 = points[j]
+            cable[j] = min(cable[j], abs(x - x2) + abs(y - y2))
+    return total
+
+print(connect_points([[0, 0], [2, 2], [3, 10], [5, 2], [7, 0]]))
+```
+
+```text
+20
+```
+
+`min(cable, key=cable.get)` gives the key with the smallest value. O(n²) time, O(n) memory.
 
 **Do not confuse them:** the cheapest network is not a collection of shortest ways. From A to C, it may take a long way round.
 
@@ -320,6 +354,7 @@ print(merge_accounts([["Ana", "a@x", "b@x"], ["Ana", "c@x"], ["Ana", "b@x", "d@x
 - `(_, *addresses)` takes the list apart: the first part goes into `_` (we don't need it), all the rest into the list `addresses`.
 - Note `boss[find(i)] = ...`: the **top boss** gets a new boss, never the node itself. Otherwise i would leave its old group and leave the others behind.
 
+- We return only the addresses. LeetCode also wants the name at the front of each list: that is `accounts[boss][0]`.
 6. **Cost:** practically O(number of addresses), plus sorting.
 
 The step "remember the first owner of a property, and join with it" turns every "they share something" into a few lines. The largest group of numbers with a common factor (952) and stones in the same row or column (947) work like this.

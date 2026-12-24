@@ -280,6 +280,18 @@ True False False
 
 Now build one. This version puts all entries of a bucket into a small list. This is called **chaining**:
 
+```algo
+title Eight hooks. The hash of tea is 3, of milk 11, of juice 5
+grid _ _ _ _ _ _ _ _ / _ _ _ _ _ _ _ _
+cols 0 1 2 3 4 5 6 7
+step tea: 3 % 8 = 3. Into bucket 3. juice: 5 % 8 = 5. | set 0:3=tea 0:5=juice | mark blue 0:3,0:5
+step milk: 11 % 8 = 3. Taken! A collision. Both now hang in bucket 3, one behind the other. | set 1:3=milk | mark orange 0:3,1:3
+step Search for milk: 11 % 8 = 3, so look only there. First entry: tea. Is it the key that I want? No. | mark red 0:3
+step Second entry: milk. Yes. Two comparisons, and six buckets were never touched. | mark green 1:3
+```
+
+This is the first larger class of the course. If `__init__` and `self` are new to you, read the [short explanation in lesson 1](/programming/dsa/01-what-is-an-algorithm/#python-that-you-will-meet) first. `_bucket` and `_grow` begin with an underscore: they are only for use inside the class.
+
 ```python title="my_dict.py"
 class MyDict:
     def __init__(self):
@@ -325,14 +337,26 @@ seven 999 None
 1000 entries, 2048 buckets, longest: True
 ```
 
+The line with two `for` is read from left to right: for each bucket, for each entry in it, take the entry. `map(len, d.buckets)` gives the length of each bucket.
 Look at the four ideas in it:
 
 1. **`hash(key) % number of buckets`** gives the place.
 2. **The key is stored together with the value**, and is compared. Two different keys can land in the same bucket. This is a **collision**. Without the comparison, you would get the value of somebody else.
-3. **The table grows** when it is too full. Entries divided by buckets is the **load factor**. Here, the limit is 0.75. With twice as many buckets, `%` gives other places, so **every** entry must move. This is expensive but rare: amortised O(1), as with the list.
+3. **The table grows** when it is too full. Entries divided by buckets is the **load factor**. Here, the limit is 0.75. With twice as many buckets, `%` gives other places, so **every** entry must move. Tea and milk from the picture shared bucket 3. With 16 buckets, 3 % 16 = 3 and 11 % 16 = 11: now each has its own. This is expensive but rare: amortised O(1), as with the list.
 4. **There is no order.** The place depends on the hash, not on the size of the key.
 
-The second way to deal with collisions is **open addressing**: each bucket holds only one entry, and if it is taken, you try another place by a fixed rule. Python's `dict` works like this, and so do the tables of Go and Rust, with clever tricks to check several places at once.
+The second way to deal with collisions is **open addressing**: each bucket holds only one entry, and if it is taken, you try another place by a fixed rule. The simplest rule is "the next one":
+
+```algo
+title One entry per bucket
+array _ _ _ tea _ juice _ _
+step milk wants bucket 3 as well. It is taken. Go to the next one: 4 is free. | set 4=milk | mark red 3; green 4
+step Search for milk: begin at 3. That is tea, so go on. 4: found. | mark orange 3; green 4
+step Search for cocoa, whose place is also 3: tea, milk, juice, and then 6 is empty. Stop: it is not here, otherwise it would lie there. | mark orange 3,4,5; blue 6
+step Delete tea. If 3 became simply empty, the search for milk would stop there and miss it. So a mark stays: "somebody was here, go on". | set 3=x | mark gray 3; green 4
+```
+
+Python's `dict` works like this, with a cleverer rule than "the next one". So do the tables of Go and Rust, with tricks to check several places at once.
 
 (A Python `dict` does keep the order in which you put things in. It stores the entries in a list beside the table, and the table only holds their positions.)
 
@@ -425,8 +449,8 @@ The step to remember is number 4. **Choose the structure from the question, not 
 <details>
 <summary>Solutions</summary>
 
-2. For `[5, 1]` with target 10, the 5 finds itself: the answer is `[0, 0]`, but two different positions were wanted.
-3. Without growing, there are 2,500 entries in each of the 8 buckets. Each `set` walks through one of them, so all together it is O(n²). It takes several seconds in place of a few hundredths.
+2. The example `[5, 5]` with target 10 fails: the first 5 finds itself, and the answer is `[0, 0]`, but two different positions were wanted. (`[5, 1]`, which has no pair, would also give `[0, 0]`.)
+3. Without growing, there are 2,500 entries in each of the 8 buckets. Each `set` walks through one of them, so all together it is O(n²). It takes about a second in place of a few hundredths, and four times as long for twice as many entries.
 4. All names have 7, 8 or 9 letters. So at most three buckets are used, and the longest holds 900 entries (`guest 100` to `guest 999`). A bad hash function turns the table into a list.
 
 </details>

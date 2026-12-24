@@ -22,6 +22,18 @@ These 59 questions are typical for the part of an interview in which nobody writ
 
 **Basic** is for a first job. **Intermediate** is for people who write programs every day. **Advanced** is for difficult positions and large systems.
 
+Not all at once: there are nine sections, so take one per day, and mark the questions at which you got stuck.
+
+```mermaid
+flowchart LR
+  A["read the question"] --> B["answer aloud, 30 seconds"]
+  B --> Ccompare: are the facts there?
+  C -->|yes| D["say the cost and one example too"]
+  C -->|no| E["read the lesson behind the link"]
+  E --> F["ask yourself again tomorrow"]
+  F --> B
+```
+
 **Three rules:**
 
 - **Name the cost without being asked.** Time and memory belong to every answer.
@@ -31,7 +43,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 ## Costs and basics
 
 <details>
-<summary><strong>Basic</strong> · What does O(n log n) mean, in plain words?</summary>
+<summary>1. <strong>Basic</strong> · What does O(n log n) mean, in plain words?</summary>
 
 **Short answer.** It says how the work grows with the size of the input. With twice as much data, an O(n log n) program needs a little more than twice as long. It is the typical cost of good sorting.
 
@@ -42,18 +54,18 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Basic</strong> · What is the difference between worst case, average and amortised cost?</summary>
+<summary>2. <strong>Basic</strong> · What is the difference between worst case, average and amortised cost?</summary>
 
 **Short answer.** Worst case is the most expensive possible input. Average is the expected cost over typical inputs. Amortised is the average over many operations in a row, guaranteed, even if single ones are expensive.
 
-**Go deeper.** Examples: a hash table finds in O(1) on average, O(n) in the worst case. `append` on a list is O(1) amortised, because the list doubles only rarely. [Best, worst and average](/programming/dsa/02-big-o/#best-worst-and-average).
+**Go deeper.** Examples: a hash table finds in O(1) on average, O(n) in the worst case. `append` on a list is O(1) amortised, because the list is made larger only rarely, and then in proportion to its size (in CPython by about one eighth). [Best, worst and average](/programming/dsa/02-big-o/#best-worst-and-average).
 
 **They may ask next.** "Where does the difference matter?" (In systems with a time limit for each single request. One expensive resize can be too late there, although the average is excellent.)
 
 </details>
 
 <details>
-<summary><strong>Basic</strong> · What does <code>x in list</code> cost, and why is this a frequent mistake?</summary>
+<summary>3. <strong>Basic</strong> · What does <code>x in list</code> cost, and why is this a frequent mistake?</summary>
 
 **Short answer.** O(n), because Python must look at each element. Inside a loop, this gives O(n²), although one sees only one loop.
 
@@ -64,7 +76,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Basic</strong> · How do you tell from the limits which solution is wanted?</summary>
+<summary>4. <strong>Basic</strong> · How do you tell from the limits which solution is wanted?</summary>
 
 **Short answer.** I count on about 10⁷ simple steps per second in Python. n up to 20 allows 2ⁿ, up to a few thousand n², up to a million n log n, and beyond that only log n or a formula.
 
@@ -75,7 +87,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · What does recursion cost in memory?</summary>
+<summary>5. <strong>Intermediate</strong> · What does recursion cost in memory?</summary>
 
 **Short answer.** Each open call lies on the call stack. So the memory is O(depth). For a balanced tree, this is log n, for a chain n.
 
@@ -86,7 +98,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · How do you prove that a loop is right?</summary>
+<summary>6. <strong>Intermediate</strong> · How do you prove that a loop is right?</summary>
 
 **Short answer.** With a sentence that is true before and after each round, an invariant. At the end, this sentence together with the condition for stopping gives the result.
 
@@ -97,7 +109,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Advanced</strong> · A program is O(n), but much slower than an O(n log n) one. How can this be?</summary>
+<summary>7. <strong>Advanced</strong> · A program is O(n), but much slower than an O(n log n) one. How can this be?</summary>
 
 **Short answer.** Constant factors and the memory. Going through an array in order uses the processor's cache well. Jumping through a linked list or a large hash table misses it at nearly every step.
 
@@ -110,7 +122,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 ## Arrays, texts and hash tables
 
 <details>
-<summary><strong>Basic</strong> · Array or linked list: when which?</summary>
+<summary>8. <strong>Basic</strong> · Array or linked list: when which?</summary>
 
 **Short answer.** An array gives access by position in O(1) and is friendly to the cache. A linked list allows inserting and removing in O(1), if I already have the node. In practice, nearly always the array.
 
@@ -121,7 +133,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Basic</strong> · How does a hash table work?</summary>
+<summary>9. <strong>Basic</strong> · How does a hash table work?</summary>
 
 **Short answer.** A function turns the key into a number, and this number gives the place in an array. If two keys get the same place, both are kept there, or the next free place is used. On average, everything is O(1).
 
@@ -132,7 +144,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Basic</strong> · How do you find two numbers with a given sum?</summary>
+<summary>10. <strong>Basic</strong> · How do you find two numbers with a given sum?</summary>
 
 **Short answer.** Unsorted: go through the list once, and for each number look in a dictionary for the partner `target - x`. O(n) time and memory. Sorted: one finger at each end, O(1) memory.
 
@@ -143,7 +155,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Basic</strong> · When does a sliding window work, and when not?</summary>
+<summary>11. <strong>Basic</strong> · When does a sliding window work, and when not?</summary>
 
 **Short answer.** For pieces without gaps, if a longer window makes the value only larger or only smaller. Then both ends only move forward, and it is O(n).
 
@@ -154,7 +166,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · How many pieces of a list have the sum k?</summary>
+<summary>12. <strong>Intermediate</strong> · How many pieces of a list have the sum k?</summary>
 
 **Short answer.** I keep the running total, and count in a dictionary how often each total has occurred. For each position, I add the number of earlier totals `total - k`. O(n).
 
@@ -165,7 +177,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · Find the most frequent elements in a very large file.</summary>
+<summary>13. <strong>Intermediate</strong> · Find the most frequent elements in a very large file.</summary>
 
 **Short answer.** Count with a hash table, and keep the k best in a heap of size k: O(n log k). If the different values do not fit into memory, I split by hash into several files, and count each one on its own.
 
@@ -176,7 +188,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · How do you check whether two texts have the same letters?</summary>
+<summary>14. <strong>Intermediate</strong> · How do you check whether two texts have the same letters?</summary>
 
 **Short answer.** Count the letters of one, subtract those of the other, and all must be 0. O(n). Sorting both is shorter to write, and O(n log n).
 
@@ -187,20 +199,20 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Advanced</strong> · Find the smallest missing positive number, with O(1) extra memory.</summary>
+<summary>15. <strong>Advanced</strong> · Find the smallest missing positive number, with O(1) extra memory.</summary>
 
 **Short answer.** I use the list itself as a table. Each value v from 1 to n is exchanged to place v - 1. Then the first place with a wrong value gives the answer.
 
 **Go deeper.** It is O(n), because each exchange brings one value to its final place. The answer lies between 1 and n + 1, so all others can be ignored. [The position as a memory](/programming/dsa/05-arrays/#the-position-as-a-memory).
 
-**They may ask next.** "And if you may not change the list?" (A set with O(n) memory, or binary search over the answer with counting.)
+**They may ask next.** "And if you may not change the list?" (A set with O(n) memory. If all values are different, also binary search over the answer with counting: fewer than m values in 1 to m means that one of them is missing. With duplicates this is wrong, for example with 1, 1, 3.)
 
 </details>
 
 ## Lists, stacks and queues
 
 <details>
-<summary><strong>Basic</strong> · What is a stack, and where have you used one?</summary>
+<summary>16. <strong>Basic</strong> · What is a stack, and where have you used one?</summary>
 
 **Short answer.** The last one in is the first one out. Calls of functions, undo, checking brackets, walking through a tree in depth without recursion.
 
@@ -211,7 +223,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Basic</strong> · Why should one not use a Python list as a queue?</summary>
+<summary>17. <strong>Basic</strong> · Why should one not use a Python list as a queue?</summary>
 
 **Short answer.** `pop(0)` moves all other elements by one place, so it is O(n). `collections.deque` does it in O(1) at both ends.
 
@@ -222,7 +234,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Basic</strong> · Turn a linked list around.</summary>
+<summary>18. <strong>Basic</strong> · Turn a linked list around.</summary>
 
 **Short answer.** Go through it with two pointers, `before` and `node`. In each step: remember the next one, turn the link round, move both on. O(n) time, O(1) memory.
 
@@ -233,7 +245,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · How do you find out whether a linked list has a circle?</summary>
+<summary>19. <strong>Intermediate</strong> · How do you find out whether a linked list has a circle?</summary>
 
 **Short answer.** Slow and fast: one pointer goes one step at a time, the other two. If they meet, there is a circle. If the fast one reaches the end, there is none. O(1) memory.
 
@@ -244,7 +256,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · What is a monotonic stack?</summary>
+<summary>20. <strong>Intermediate</strong> · What is a monotonic stack?</summary>
 
 **Short answer.** A stack whose values are always sorted, for example falling. Before a new one is put on top, all smaller ones are removed, and for them, the new one is the "next larger". O(n) altogether.
 
@@ -255,7 +267,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Advanced</strong> · Design an LRU cache with O(1) for all operations.</summary>
+<summary>21. <strong>Advanced</strong> · Design an LRU cache with O(1) for all operations.</summary>
 
 **Short answer.** A dictionary leads from the key to the node, and a doubly linked list keeps the order of use. Reading or writing moves the node to the front. If it is full, the last one goes, and its key is deleted from the dictionary.
 
@@ -268,7 +280,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 ## Searching and sorting
 
 <details>
-<summary><strong>Basic</strong> · Explain binary search, and its most frequent mistakes.</summary>
+<summary>22. <strong>Basic</strong> · Explain binary search, and its most frequent mistakes.</summary>
 
 **Short answer.** In sorted data, I look at the middle, and throw away the half in which the answer cannot be. O(log n). Frequent mistakes: endless loops, being off by one at the borders, and unsorted data.
 
@@ -279,7 +291,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Basic</strong> · Which sorting algorithms do you know, and what do they cost?</summary>
+<summary>23. <strong>Basic</strong> · Which sorting algorithms do you know, and what do they cost?</summary>
 
 **Short answer.** Merge sort: always O(n log n), stable, needs O(n) memory. Quicksort: O(n log n) on average, O(n²) in the worst case, in place. Insertion sort: O(n²), but excellent for short or nearly sorted lists. Heapsort: O(n log n) in place, not stable.
 
@@ -290,7 +302,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · Can one sort more quickly than n log n?</summary>
+<summary>24. <strong>Intermediate</strong> · Can one sort more quickly than n log n?</summary>
 
 **Short answer.** Not if one only compares: there are n! orders, and each comparison halves them at best. With whole numbers from a small range, counting sort does it in O(n + k).
 
@@ -301,7 +313,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · Find the k-th largest number of an unsorted list.</summary>
+<summary>25. <strong>Intermediate</strong> · Find the k-th largest number of an unsorted list.</summary>
 
 **Short answer.** A heap of size k: O(n log k). Or quickselect: divide as in quicksort, but go on only in one half: O(n) on average.
 
@@ -312,7 +324,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · What is "binary search over the answer"?</summary>
+<summary>26. <strong>Intermediate</strong> · What is "binary search over the answer"?</summary>
 
 **Short answer.** If I can check a guessed answer easily, and if from some value on all are possible, then I search for this border. Example: the smallest truck with which everything is delivered in 5 days.
 
@@ -323,18 +335,18 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · How do you merge overlapping times?</summary>
+<summary>27. <strong>Intermediate</strong> · How do you merge overlapping times?</summary>
 
-**Short answer.** Sort by beginning. Then go through: if the next one begins before the end of the last one, extend it to the larger of the two ends. Otherwise begin a new one. O(n log n).
+**Short answer.** Sort by beginning. Then go through: if the next one begins before or exactly at the end of the last one, extend it to the larger of the two ends. Otherwise begin a new one. O(n log n).
 
-**Go deeper.** The frequent mistake is to take the end of the new one instead of the maximum. [Merge ranges](/programming/dsa/19-sorting-to-solve/#merge-ranges).
+**Go deeper.** The frequent mistake is to take the end of the new one instead of the maximum. Ask whether ranges that only touch belong together. [Merge ranges](/programming/dsa/19-sorting-to-solve/#merge-ranges).
 
 **They may ask next.** "How many rooms are needed at the same time?" (Sort beginnings and ends as events, and count +1 and -1. The maximum is the answer.)
 
 </details>
 
 <details>
-<summary><strong>Advanced</strong> · How do you sort 1 TB with 16 GB of memory?</summary>
+<summary>28. <strong>Advanced</strong> · How do you sort 1 TB with 16 GB of memory?</summary>
 
 **Short answer.** External sorting: read pieces that fit into memory, sort each, and write them to disk. Then merge all pieces at the same time, with a heap that holds the first element of each.
 
@@ -347,7 +359,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 ## Trees and heaps
 
 <details>
-<summary><strong>Basic</strong> · What is the difference between a binary tree and a binary search tree?</summary>
+<summary>29. <strong>Basic</strong> · What is the difference between a binary tree and a binary search tree?</summary>
 
 **Short answer.** A binary tree only has at most two children per node. In a search tree, everything on the left is smaller, and everything on the right is larger. So finding costs O(height).
 
@@ -358,7 +370,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Basic</strong> · Name the ways to go through a tree.</summary>
+<summary>30. <strong>Basic</strong> · Name the ways to go through a tree.</summary>
 
 **Short answer.** In depth: preorder (node first), inorder (left, node, right), postorder (children first). In breadth: level by level with a queue.
 
@@ -369,7 +381,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Basic</strong> · What is a heap, and what is it good for?</summary>
+<summary>31. <strong>Basic</strong> · What is a heap, and what is it good for?</summary>
 
 **Short answer.** A tree in which each parent is smaller than its children, stored in a plain array. The smallest is at the top. Look: O(1), push and pop: O(log n).
 
@@ -380,18 +392,18 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · Find the lowest common ancestor of two nodes.</summary>
+<summary>32. <strong>Intermediate</strong> · Find the lowest common ancestor of two nodes.</summary>
 
 **Short answer.** Recursively: if the node is one of the two, return it. Ask left and right. If both return something, I am the answer. Otherwise, I hand on what came. O(n).
 
 **Go deeper.** In a search tree, it is easier: go down as long as both are on the same side. [The lowest common ancestor](/programming/dsa/21-tree-problems/#the-lowest-common-ancestor).
 
-**They may ask next.** "And with a million questions about the same tree?" (Prepare jumps in powers of two, then each costs O(log n).)
+**They may ask next.** "And with a million questions about the same tree?" (Write down for each node its ancestor 1, 2, 4, 8 steps above. Bring the deeper node up to the same depth, then let both jump as long as they stay different. Each question costs O(log n).)
 
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · Why do databases use B-trees and not binary trees?</summary>
+<summary>33. <strong>Intermediate</strong> · Why do databases use B-trees and not binary trees?</summary>
 
 **Short answer.** A disk reads in pages of several kilobytes. A B-tree node fills one page and has hundreds of children. So three or four reads are enough for a billion rows.
 
@@ -402,18 +414,18 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · How do you calculate the median of a stream of numbers?</summary>
+<summary>34. <strong>Intermediate</strong> · How do you calculate the median of a stream of numbers?</summary>
 
 **Short answer.** Two heaps: the smaller half in a max heap, the larger half in a min heap, sizes differing by at most one. The median is at the tops. O(log n) per number.
 
-**Go deeper.** In Python, store negative numbers for the max heap. [A median that moves](/programming/dsa/23-heaps/#a-median-that-moves).
+**Go deeper.** In Python, store negative numbers for the max heap, or use `heappush_max` and `heappop_max` (since 3.14). [A median that moves](/programming/dsa/23-heaps/#a-median-that-moves).
 
 **They may ask next.** "And over a sliding window?" (Lazy removal from the heaps, or a sorted list with binary search.)
 
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · What is a trie, and when is it better than a hash table?</summary>
+<summary>35. <strong>Intermediate</strong> · What is a trie, and when is it better than a hash table?</summary>
 
 **Short answer.** A tree in which each way from the root spells the beginning of words. It answers "which words begin with ...", which a hash table cannot.
 
@@ -424,7 +436,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Advanced</strong> · How does a self-balancing tree stay flat?</summary>
+<summary>36. <strong>Advanced</strong> · How does a self-balancing tree stay flat?</summary>
 
 **Short answer.** After inserting or deleting, it checks a rule on the way up, and repairs it with rotations. AVL: the heights of the children differ by at most one. Red-black: colours guarantee that no way is more than twice as long as another.
 
@@ -437,7 +449,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 ## Graphs
 
 <details>
-<summary><strong>Basic</strong> · BFS or DFS: when which?</summary>
+<summary>37. <strong>Basic</strong> · BFS or DFS: when which?</summary>
 
 **Short answer.** BFS goes in rings and finds the fewest steps. DFS goes deep, and is simple for connected parts, circles and orders. Both O(nodes + links).
 
@@ -448,7 +460,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Basic</strong> · How do you store a graph?</summary>
+<summary>38. <strong>Basic</strong> · How do you store a graph?</summary>
 
 **Short answer.** Usually as a list of neighbours per node: memory for nodes plus links. A matrix needs n², but answers "is there a link?" at once. It is good for small or dense graphs.
 
@@ -459,7 +471,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · How do you find an order for tasks that depend on each other?</summary>
+<summary>39. <strong>Intermediate</strong> · How do you find an order for tasks that depend on each other?</summary>
 
 **Short answer.** Topological sort: count for each task how many others must come first. Begin with all zeros, take one, and reduce the count of its followers. O(nodes + links).
 
@@ -470,7 +482,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · Explain Dijkstra, and its limits.</summary>
+<summary>40. <strong>Intermediate</strong> · Explain Dijkstra, and its limits.</summary>
 
 **Short answer.** Always take the unfinished node with the smallest distance from a heap. Its distance is final. Improve its neighbours. O((V + E) log V).
 
@@ -481,7 +493,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · What can union-find do, and what not?</summary>
+<summary>41. <strong>Intermediate</strong> · What can union-find do, and what not?</summary>
 
 **Short answer.** It joins groups, and says whether two belong together, in practically O(1). It cannot separate groups, and does not know the way between two nodes.
 
@@ -492,7 +504,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · How do you find the cheapest network that connects everything?</summary>
+<summary>42. <strong>Intermediate</strong> · How do you find the cheapest network that connects everything?</summary>
 
 **Short answer.** Sort all cables by price, and take each one that connects two separate groups (Kruskal, with union-find). Or grow from one node, always with the cheapest cable outwards (Prim, with a heap).
 
@@ -503,7 +515,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Advanced</strong> · How do you find links whose failure divides a network?</summary>
+<summary>43. <strong>Advanced</strong> · How do you find links whose failure divides a network?</summary>
 
 **Short answer.** One DFS. For each node, I remember when it was found, and the earliest node that can be reached from its subtree by another way. If a child does not get back to me or before me, the link is a bridge. O(V + E).
 
@@ -516,7 +528,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 ## Decisions
 
 <details>
-<summary><strong>Basic</strong> · What is dynamic programming?</summary>
+<summary>44. <strong>Basic</strong> · What is dynamic programming?</summary>
 
 **Short answer.** Solving a problem from smaller ones that come up again and again, and calculating each one only once. Either recursion with a memory, or a table from small to large.
 
@@ -527,7 +539,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Basic</strong> · When may one be greedy?</summary>
+<summary>45. <strong>Basic</strong> · When may one be greedy?</summary>
 
 **Short answer.** When it can be shown that some best solution begins with the greedy step. The proof is usually an exchange: put my step into any best solution, and it gets no worse.
 
@@ -538,7 +550,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · What is backtracking, and how do you make it quick?</summary>
+<summary>46. <strong>Intermediate</strong> · What is backtracking, and how do you make it quick?</summary>
 
 **Short answer.** Trying all decisions in depth: choose, go deeper, take it back. It becomes quick by cutting off hopeless branches early, sorting, and beginning with the most difficult decision.
 
@@ -549,7 +561,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · How do you calculate the edit distance?</summary>
+<summary>47. <strong>Intermediate</strong> · How do you calculate the edit distance?</summary>
 
 **Short answer.** A table: cell (i, j) is the cost of turning the first i letters into the first j. Equal letters: take the diagonal. Otherwise, one plus the smallest of the three neighbours: replace, delete, insert. O(n · m).
 
@@ -560,7 +572,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · Explain the knapsack problem. Why does the loop run backwards?</summary>
+<summary>48. <strong>Intermediate</strong> · Explain the knapsack problem. Why does the loop run backwards?</summary>
 
 **Short answer.** For each thing and each amount of space: leave it, or take it. With only one row, I go from right to left, so that the value on the left still comes from the time before this thing. Otherwise, I would take it several times.
 
@@ -571,7 +583,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · Find the piece with the largest sum.</summary>
+<summary>49. <strong>Intermediate</strong> · Find the piece with the largest sum.</summary>
 
 **Short answer.** Go through once. The best sum that ends here is either my number alone, or added to the best that ended just before me. Remember the maximum of all. O(n).
 
@@ -582,7 +594,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Advanced</strong> · How do you find the longest growing sequence in O(n log n)?</summary>
+<summary>50. <strong>Advanced</strong> · How do you find the longest growing sequence in O(n log n)?</summary>
 
 **Short answer.** For each length, I remember the smallest number with which such a sequence can end. This list is sorted. With binary search, each new number replaces one entry, or makes the list longer.
 
@@ -595,7 +607,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 ## Tools for hard problems and large systems
 
 <details>
-<summary><strong>Basic</strong> · How do you test, set and delete a single bit?</summary>
+<summary>51. <strong>Basic</strong> · How do you test, set and delete a single bit?</summary>
 
 **Short answer.** Test: `x >> k & 1`. Set: `x | 1 << k`. Delete: `x & ~(1 << k)`.
 
@@ -606,7 +618,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · You need sums over ranges, and the values change constantly. What do you use?</summary>
+<summary>52. <strong>Intermediate</strong> · You need sums over ranges, and the values change constantly. What do you use?</summary>
 
 **Short answer.** A Fenwick tree or a segment tree: changing and asking both cost O(log n). Prefix sums would be O(n) per change.
 
@@ -617,7 +629,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · What is a Bloom filter?</summary>
+<summary>53. <strong>Intermediate</strong> · What is a Bloom filter?</summary>
 
 **Short answer.** A row of bits and several hash functions. It says "certainly not" or "maybe". About 10 bits per element are enough for 1% false alarms, independently of the size of the elements.
 
@@ -628,7 +640,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · Why does one use consistent hashing?</summary>
+<summary>54. <strong>Intermediate</strong> · Why does one use consistent hashing?</summary>
 
 **Short answer.** With `hash % n`, nearly all keys move when a server is added. On a ring, each key belongs to the next server clockwise, and only about one n-th moves.
 
@@ -639,7 +651,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Advanced</strong> · Count the different visitors of a billion requests, with little memory.</summary>
+<summary>55. <strong>Advanced</strong> · Count the different visitors of a billion requests, with little memory.</summary>
 
 **Short answer.** HyperLogLog: hash each visitor, and remember the longest run of zeros in many groups. 12 KB give an error of about 1%.
 
@@ -650,7 +662,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Advanced</strong> · Search for a text in a large text. What does KMP do better?</summary>
+<summary>56. <strong>Advanced</strong> · Search for a text in a large text. What does KMP do better?</summary>
 
 **Short answer.** It never goes back in the text. A table for the pattern says how much of the beginning still fits after a mismatch. O(n + m) even in the worst case.
 
@@ -663,7 +675,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 ## The conversation itself
 
 <details>
-<summary><strong>Basic</strong> · How do you approach a problem that you have never seen?</summary>
+<summary>57. <strong>Basic</strong> · How do you approach a problem that you have never seen?</summary>
 
 **Short answer.** I say it in my own words, ask about limits and edge cases, and do a small example by hand. Then I say a simple solution with its cost, look for the waste, and only write after we agree.
 
@@ -674,7 +686,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · How do you test your solution if you cannot run it?</summary>
+<summary>58. <strong>Intermediate</strong> · How do you test your solution if you cannot run it?</summary>
 
 **Short answer.** I read it line by line, follow a small example with a table of the variables, and then go through the edges: empty, one element, all equal, no solution.
 
@@ -685,7 +697,7 @@ These 59 questions are typical for the part of an interview in which nobody writ
 </details>
 
 <details>
-<summary><strong>Intermediate</strong> · When would you deliberately not use the quickest algorithm?</summary>
+<summary>59. <strong>Intermediate</strong> · When would you deliberately not use the quickest algorithm?</summary>
 
 **Short answer.** When the data is small, when the simple version is easier to read and maintain, or when a library already solves it. I would measure first.
 

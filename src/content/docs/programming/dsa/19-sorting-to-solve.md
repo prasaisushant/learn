@@ -216,6 +216,8 @@ In other words: **keep as many as possible.** One room, and as many meetings as 
 - The shortest one? Bad: it could lie exactly between two others and destroy both.
 - **The one that ends first.** It leaves the most room for everything that follows.
 
+(`float("-inf")` is minus infinity, a number smaller than every other. So the first meeting always fits.)
+
 ```python title="fewest_removed.py"
 def fewest_removed(ranges):
     kept = 0
@@ -268,8 +270,11 @@ print(largest_number([3, 30, 34, 5, 9]), largest_number([0, 0]))
 
 - `compare(a, b)` returns a negative number if a comes first, a positive one if b comes first, and 0 if it does not matter. `cmp_to_key` makes a key out of it.
 - `"0"`: with two zeros, "00" would come out.
+- `map(str, nums)` uses `str` on each number, like `[str(x) for x in nums]`.
 
 An order of your own must be **free of contradictions**: if a comes before b, and b before c, then a must come before c. Rock, paper, scissors is not an order. With it, `sorted` returns nonsense, without an error.
+
+Is our order free of contradictions? Yes, and you can see it if you write each text again and again: 3 becomes 3333..., 34 becomes 343434..., 30 becomes 303030.... The larger of these endless numbers comes first. (`a + b > b + a` asks exactly this.) So each text has **one fixed value**, and values that are compared as numbers cannot run in a circle.
 
 ### Sort, then two pointers
 
@@ -277,7 +282,7 @@ Many problems become short with this pair:
 
 - **Smallest difference between any two numbers:** sort, compare only neighbours. O(n log n) instead of O(n²).
 - **Children and biscuits** (LeetCode 455): each child wants at least a certain size. Sort both. Give the smallest biscuit that is enough.
-- **Boats for two people** (LeetCode 881): sort. The heaviest one goes with the lightest one, if both fit. Otherwise alone.
+- **Boats for two people** (LeetCode 881): sort. The heaviest one goes with the lightest one, if both fit. Otherwise alone. Why the lightest, and not the heaviest that still fits? Exchange again: suppose that in the best plan the heaviest H goes with X, and the lightest L with Y. Swap X and L. H with L fits, because L is at most as heavy as X. X with Y fits, because Y is at most as heavy as H, and H with X did fit. So it costs nothing.
 
 ```python title="boats.py"
 def boats(weights, limit):
@@ -313,7 +318,10 @@ If not even the lightest one fits with the heaviest one, nobody does. So the hea
 def common_free(people):
     free = []
     busy_until = None
-    for begin, end in sorted(m for meetings in people for m in meetings):
+    everything = []
+    for meetings in people:
+        everything += meetings           # one common list
+    for begin, end in sorted(everything):
         if busy_until is not None and begin > busy_until:
             free.append([busy_until, begin])
         busy_until = end if busy_until is None else max(busy_until, end)
@@ -374,7 +382,7 @@ Save it in `labs/programming/dsa`, next to `judge.py`. The first line takes the 
 **Troubleshoot**
 
 7. `merge_ranges` returns `[[1, 3]]` for `[[1, 9], [2, 3]]`. Which word is missing?
-8. `rooms_needed([[1, 5], [5, 8]])` returns 2 in the version of a colleague. They sort only by time: `key=lambda m: m[0]`. Explain.
+8. `rooms_needed([[5, 8], [1, 5]])` returns 2 in the version of a colleague. They sort only by time: `key=lambda m: m[0]`. Explain.
 9. After calling `merge_ranges(data)`, a program finds that the lists in `data` have changed. In our version this does not happen. Which line would cause it?
 
 **Design**

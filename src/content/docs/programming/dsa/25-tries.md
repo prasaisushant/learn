@@ -175,7 +175,7 @@ print(complete(["tea", "team", "toast", "tart", "ten"], "tea"))
 
 **Store in the nodes what you will be asked for.** Not only an end mark, but the best three, the number of words below, or the most frequent search. That is how search engines can answer after each key press.
 
-An honest comparison: a **sorted list with binary search** solves this one, too. All words with "te" stand side by side, and `bisect_left(words, "te")` finds the first one. For a fixed list of words, this is simpler and smaller. In an interview, name both.
+An honest comparison: a **sorted list with binary search** solves this one, too. All words with "te" stand side by side, and `bisect_left(words, "te")` finds the first one. From there, go on as long as the word begins with "te" (here at most three steps). For a fixed list of words, this is simpler and smaller. In an interview, name both.
 
 ### With gaps
 
@@ -256,7 +256,31 @@ The same thing decides in a web server which part of the program answers `/api/u
 
 > A table of letters. Which of these words can be read by going from neighbour to neighbour? No cell twice in one word. (On LeetCode: 212, Word Search II. Hard.)
 
-**One word** (LeetCode 79): begin at each cell with its first letter. From there, try each neighbour with the next letter, and so on. Mark the cells on your way, so that you don't use them twice. When you go back, remove the mark.
+**One word** (LeetCode 79): begin at each cell with its first letter. From there, try each neighbour with the next letter, and so on. Mark the cells on your way, so that you don't use them twice. When you go back, remove the mark:
+
+```python title="one_word.py"
+def one_word(grid, word):
+    def walk(r, c, k):                             # can word[k:] begin at (r, c)?
+        if not (0 <= r < len(grid) and 0 <= c < len(grid[0])) or grid[r][c] != word[k]:
+            return False
+        if k == len(word) - 1:
+            return True
+        grid[r][c] = "#"                           # used on this way
+        found = (walk(r + 1, c, k + 1) or walk(r - 1, c, k + 1)
+                 or walk(r, c + 1, k + 1) or walk(r, c - 1, k + 1))
+        grid[r][c] = word[k]                       # free again
+        return found
+    return any(walk(r, c, 0) for r in range(len(grid)) for c in range(len(grid[0])))
+
+table = [["t", "e", "a"], ["o", "n", "m"], ["x", "x", "s"]]
+print(one_word(table, "team"), one_word(table, "tee"))
+```
+
+```text
+True False
+```
+
+`tee` is not there: the only e would be used twice. If "mark, try, unmark" is still hard, read on and come back after lesson 32, which is all about it.
 
 **Thousands of words:** searching each one alone repeats the same ways again and again: "tea", "team", "teas" all begin with the same steps. So put all words into a trie, and walk through table and trie **at the same time**. If the trie has no way on, stop: no word at all goes on like this.
 
@@ -339,8 +363,8 @@ The memory is the price: in Python, each letter can become a dictionary of its o
 3. **Trie of the roots.** For each word, walk down. At the **first** end mark, stop: that is the shortest root. If there is no way on, keep the word.
 4. **What is different from routing?** There, the **last** mark counted. Here, the first one does.
 
-```python title="shorten.py"
-def shorten(roots, sentence):
+```python title="replace_words.py"
+def replace_words(roots, sentence):
     trie = {}
     for root in roots:
         node = trie
@@ -360,7 +384,7 @@ def shorten(roots, sentence):
 
     return " ".join(replace(word) for word in sentence.split())
 
-print(shorten(["cat", "bat", "rat"], "the cattle was rattled by the battery"))
+print(replace_words(["cat", "bat", "rat"], "the cattle was rattled by the battery"))
 ```
 
 ```text
@@ -451,10 +475,11 @@ When you press the `Tab` key in the shell, it answers the same question.
    ```python title="count_begins.py"
    class CountingTrie:
        def __init__(self):
-           self.root = {}
+           self.root = {"count": 0}
 
        def add(self, word):
            node = self.root
+           node["count"] += 1               # each word begins with the empty text
            for c in word:
                node = node.setdefault(c, {"count": 0})
                node["count"] += 1
@@ -465,7 +490,7 @@ When you press the `Tab` key in the shell, it answers the same question.
                if c not in node:
                    return 0
                node = node[c]
-           return node.get("count", 0)
+           return node["count"]
 
    t = CountingTrie()
    for word in ("tea", "team", "ten", "to"):

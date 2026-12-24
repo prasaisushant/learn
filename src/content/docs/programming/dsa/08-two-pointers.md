@@ -124,7 +124,7 @@ Learn the two forms and the sentence why nothing is missed. The problem with thr
 
 Two systems each wrote a sorted file with 40 million account numbers. A night job had to find the accounts that were missing on one side. The first version loaded both files into sets and needed 9 GB of memory. The machine had 8. The second version opened both files, and read **one line of each**. If they are equal, read on in both. If one is smaller, it is missing on the other side, so read on only there. It needs a few kilobytes of memory, for files of any size.
 
-This is the two pointers pattern, with files in place of lists. `comm`, `join`, `diff` and the merge join of a database work like this.
+This is the two pointers pattern, with files in place of lists. `comm`, `join` and the merge join of a database work like this.
 
 ## Objectives
 
@@ -181,6 +181,8 @@ print(dedupe(a), a)
 3 [1, 2, 3, 3, 3, 3]
 ```
 
+Lesson 5 warned about changing a list while a loop walks through it. Here it is safe: nothing is inserted or removed, and `write` never stands ahead of the place that is being read.
+
 What stands behind the first 3 values does not matter. The judge looks only at the front part. If each value may stay **twice**, compare with `numbers[write - 2]`, and begin comparing at `write >= 2`. That is LeetCode 80. One small change, and a Medium problem is solved.
 
 ### Three colours
@@ -188,6 +190,22 @@ What stands behind the first 3 values does not matter. The judge looks only at t
 > A list holds only 0, 1 and 2. Sort it in place, in one walk. (On LeetCode: 75, Sort Colors. Medium.)
 
 Now with **three** pointers. Zeros are collected at the left, twos at the right, and what is in between is still unknown or a one:
+
+- before `low`: only 0
+- from `low` to `i - 1`: only 1
+- from `i` to `high`: not looked at yet
+- after `high`: only 2
+
+```algo
+title Green 0, orange 1, purple 2, white is unknown
+array 2 0 2 1 1 0
+step a[i] is 2: swap it with high. The 0 from the end comes to the front. | at low=0 i=0 high=4 | set 0=0 5=2 | mark purple 5
+step i did not move, so we now look at this 0. Swap it with low (here: itself). Both go on. | at low=1 i=1 high=4 | mark green 0; purple 5
+step 0 again. | at low=2 i=2 high=4 | mark green 0,1; purple 5
+step a[i] is 2: swap it with high. A 1 comes to the front. | at low=2 i=2 high=3 | set 2=1 4=2 | mark green 0,1; purple 4,5
+step 1: it may stay. Only i goes on. The same for the next one. | at low=2 i=4 high=3 | mark green 0,1; orange 2,3; purple 4,5
+step i has passed high: nothing is unknown any more. | at low=2 i=4 high=3 | mark green 0,1; orange 2,3; purple 4,5 | note sorted
+```
 
 ```python title="three_colours.py"
 def three_colours(a):
@@ -284,7 +302,18 @@ print(most_water([1, 8, 6, 2, 5, 4, 8, 3, 7]))
 49
 ```
 
-Why move the **lower** one? Suppose the left wall is lower. Every other partner of it stands **nearer**, so the distance gets smaller. And the height cannot be more than the left wall, as it is the limit. So with the left wall, no better pair is possible. Throw it away.
+```algo
+title Most water: always move the lower wall
+array 1 8 6 2 5 4 8 3 7
+row best:
+step Walls 1 and 7, distance 8: 1 * 8 = 8. The 1 is the lower one, so it leaves. | mark blue 0,8 | row best: 8
+step Walls 8 and 7, distance 7: 7 * 7 = 49. Now the 7 is the lower one. | mark gray 0; green 1,8 | row best: 49
+step Walls 8 and 3, distance 6: 18. The 3 leaves. | mark gray 0,8; blue 1,7 | row best: 49
+step Walls 8 and 8, distance 5: 40. Equal. Either may go. | mark gray 0,7,8; blue 1,6 | row best: 49
+step The others are nearer and lower. 49 remains. | mark green 1,8 | note 49
+```
+
+Why move the **lower** one? Suppose the left wall is lower. Every other partner of it stands **nearer**, so the distance gets smaller. And the height cannot be more than the left wall, as it is the limit. So with the left wall, no better pair is possible. Throw it away. If both are equal, either may go: both are the limit, and a better pair would need two higher walls.
 
 Two pointers do not need sorted data. They need **an argument that one end can be ruled out**. If you find such an argument, you have the solution. If you do not, two pointers is the wrong tool, even if it "somehow works" for the example.
 
@@ -362,7 +391,47 @@ step Over the 2: 3 - 2 = 1. Over the last 0: 3. Together 3 + 1 + 3 = 7. | mark b
 
 **Step 3, remember.** Calculate the maxima from the left in one walk, and from the right in another. O(n) time, O(n) memory. This is already a good answer.
 
-**Step 4, two pointers.** You do not need both maxima exactly. You need the **smaller** one. If the highest wall so far on the left is lower than the highest on the right, the left one decides, whatever stands in between:
+```python title="rain_lists.py"
+def rain_lists(heights):
+    n = len(heights)
+    from_left, from_right = heights[:], heights[:]
+    for i in range(1, n):
+        from_left[i] = max(from_left[i - 1], heights[i])
+    for i in range(n - 2, -1, -1):
+        from_right[i] = max(from_right[i + 1], heights[i])
+    print(from_left, from_right)
+    return sum(min(from_left[i], from_right[i]) - heights[i] for i in range(n))
+
+print(rain_lists([3, 0, 2, 0, 4]))
+```
+
+```text
+[3, 3, 3, 3, 4] [4, 4, 4, 4, 4]
+7
+```
+
+Here, both maxima include the column itself. Then the water is never negative.
+
+**Step 4, two pointers.** You do not need both maxima exactly. You need the **smaller** one. Let `left` and `right` walk towards each other. `high_left` is the highest wall that the left pointer has passed, `high_right` the same for the right one. Suppose that `high_left` is 3 and `high_right` is 4. Now look at the column at `left`:
+
+- Its highest wall on the left is **exactly** `high_left`: we have seen everything there.
+- Its highest wall on the right is **at least** `high_right`. There may be a higher one in between, but it does not matter.
+- So the smaller one is `high_left`, for certain. This column is finished.
+
+If `high_right` is the lower one, the same holds for the column at `right`.
+
+```algo
+title Rain with two pointers
+array 3 0 2 0 4
+row high_left: 0
+row high_right: 0
+row water: 0
+step Both are 0: take the left column, 3. high_left becomes 3. No water over it. | at left=0 right=4 | mark blue 0 | row high_left: 3
+step high_right (0) is lower now, so take the right column, 4. high_right becomes 4. | at left=1 right=4 | mark blue 4 | row high_right: 4
+step high_left (3) is lower: the column 0 on the left is certain. 3 - 0 = 3. | at left=1 right=3 | mark green 1 | row water: 3
+step Again left: 3 - 2 = 1. | at left=2 right=3 | mark green 2 | row water: 4
+step Again left: 3 - 0 = 3. The pointers meet and pass. | at left=3 right=3 | mark green 3 | row water: 7 | note 7
+```
 
 ```python title="rain.py"
 def rain(heights):
@@ -389,7 +458,7 @@ print(rain([0, 1, 0, 2, 1, 0, 1, 3, 2, 1, 2, 1]))
 6
 ```
 
-O(n) time, O(1) memory. As the maximum is updated **before** the subtraction, the water is never negative. In an interview, go through steps 1 to 3 aloud. Most candidates who jump directly to step 4 learned it by heart, and the interviewer notices.
+What if the column itself is higher than `high_left`? Then `max` first raises `high_left` to its height, and the water is 0: right, nothing stands on top of the highest wall. O(n) time, O(1) memory. As the maximum is updated **before** the subtraction, the water is never negative. In an interview, go through steps 1 to 3 aloud. Most candidates who jump directly to step 4 learned it by heart, and the interviewer notices.
 
 ## Worked example
 
@@ -452,7 +521,7 @@ print(affordable_pairs([1, 2, 3, 4], 5))
    only in second cem
    ```
 
-   `next(a, None)` takes the next value, or gives `None` at the end. An open file can be used in the same way as the lists here.
+   `iter(first)` gives a reader that hands out the values one by one. `next(a, None)` takes the next value from it, or gives `None` at the end. `yield` hands one result to the `for` loop below and then goes on. A longer way: collect the results in a list and return it. The two conditions say: take from the first file if the second one is finished, or if its value is smaller, and the other way round. An open file can be used in the same way as the lists here.
 4. Compare with the tool: `comm -3 first.txt second.txt`. Which memory does `comm` need for large files?
 
 <details>
@@ -479,8 +548,8 @@ print(affordable_pairs([1, 2, 3, 4], 5))
 
 **Troubleshoot**
 
-7. `pair_in_sorted` with `while left <= right` returns `[1, 1]` for `[1, 5, 9]` and target 10. Explain.
-8. In `three_colours`, somebody writes `i += 1` also after the swap with `high`. Find a list with two or three values that goes wrong.
+7. `pair_in_sorted` with `while left <= right` returns `[1, 1]` for `[1, 5, 8]` and target 10. Explain.
+8. In `three_colours`, somebody writes `i += 1` also after the swap with `high`. Find a list with three values that goes wrong.
 9. A colleague uses two pointers for a pair with a given sum in an **unsorted** list. Sometimes it works. Show a list for which it does not.
 
 **Design**
@@ -518,9 +587,9 @@ print(affordable_pairs([1, 2, 3, 4], 5))
    [0, 1, 9, 16, 100]
    ```
 
-6. Step 3 in code: `highest_left[i] = max(highest_left[i-1], heights[i])` from the left, the same from the right, then the sum of `min(...) - heights[i]`. Step 4 is on this page.
+6. Both steps are on this page: `rain_lists` and `rain`. The judge accepts both. Try to explain step 4 aloud, with the two words "exactly" and "at least".
 7. With `<=`, both can stand on the same position, and 5 is added to itself. For a pair, use `<`.
-8. `[2, 0, 2]` or `[1, 2, 0]`. In the second one, the 0 comes to position 1 by the swap, `i` jumps over it, and it stays behind the 1: `[1, 0, 2]`.
+8. `[1, 2, 0]` or `[2, 1, 2]`. In the first one, the 0 comes to position 1 by the swap, `i` jumps over it, and it stays behind the 1: `[1, 0, 2]`.
 9. `[2, 9, 1]` with target 11: 2 + 1 = 3 is too small, so left moves, and the 2 is lost. But 2 + 9 is the answer.
 10. Sort pairs of value and position: `sorted((x, i) for i, x in enumerate(a))`. Or take the dictionary.
 11. In each round, compare `abs(total - target)` with the best until now, and move as before.
@@ -637,7 +706,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Merge join:** if both tables have a sorted index, a database joins them with two pointers. In `EXPLAIN`, it is called `Merge Join`.
-- **`comm`, `join`, `diff`, `sort -m`** on Linux need sorted input and nearly no memory. ([Text tools](/linux/19-text-tools/))
+- **`comm`, `join`, `sort -m`** on Linux need sorted input and nearly no memory. `diff` is different: it accepts any order, and holds both files in memory. ([Text tools](/linux/19-text-tools/))
 - **LSM trees** in databases such as RocksDB and Cassandra merge sorted files in the background all day. Lesson 43 comes back to it.
 - **Cleaning memory:** a compacting garbage collector moves living objects to the front, with a reader and a writer.
 

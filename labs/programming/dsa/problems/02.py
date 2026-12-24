@@ -14,4 +14,4 @@ P("shared_customers", "def shared_customers(first, second):",
   "Return the sorted list of all customer numbers that occur in both lists. Each number appears once in the answer.",
   [(([4, 9, 5, 4], [9, 4, 9, 8]), [4, 9]), (([1], [2]), []), (([], [1]), [])],
   small=lambda r: ([r.randint(0, 9) for _ in range(r.randint(0, 7))], [r.randint(0, 9) for _ in range(r.randint(0, 7))]),
-  big=lambda r: ([r.randint(0, 10**9) for _ in range(100_000)], [r.randint(0, 10**9) for _ in range(100_000)]))
+  big=lambda r: (r.sample(range(150_000), 100_000), r.sample(range(150_000), 100_000)))

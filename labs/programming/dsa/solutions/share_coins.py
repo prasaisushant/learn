@@ -11,3 +11,5 @@ def share_coins(root):
 
     surplus(root)
     return moves
+
+from structures import make_tree

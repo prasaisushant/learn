@@ -10,6 +10,6 @@ def shortest_round(dist):
                 continue
             for there in range(n):
                 bit = 1 << there
-                if not done & bit and so_far + dist[here][there] < best[done | bit][there]:
+                if done & bit == 0 and so_far + dist[here][there] < best[done | bit][there]:
                     best[done | bit][there] = so_far + dist[here][there]
     return min(best[-1][here] + dist[here][0] for here in range(n))

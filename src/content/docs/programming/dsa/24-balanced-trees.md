@@ -32,7 +32,7 @@ title Rotate to the right around 4
 tree 4 2 5 1 3
 step The left side of 4 is heavy. The 2 shall go up. | mark orange 2; blue 4
 step 2 becomes the root. 4 becomes its right child. | tree 2 1 4 - - 3 5 | mark orange 2; blue 4
-step And the 3? It was to the right of 2 and to the left of 4: larger than 2, smaller than 4. Now it hangs on the left of 4. It is the only one that changes its parent. | mark green 3; orange 2; blue 4 | note inorder before and after: 1 2 3 4 5
+step And the 3? It was to the right of 2 and to the left of 4: larger than 2, smaller than 4. Now it hangs on the left of 4. It is the only subtree that moves to the other side. | mark green 3; orange 2; blue 4 | note inorder before and after: 1 2 3 4 5
 ```
 
 ```python title="rotate_tree.py"
@@ -53,7 +53,7 @@ print(tree_values(rotate_tree(make_tree([4, 2, 5, 1, 3]))))
 [2, 1, 4, None, None, 3, 5]
 ```
 
-Three links change, no matter how large the tree is: **O(1)**. The left side becomes shorter by one, the right one longer by one. To the left, it is the mirror image.
+Three links change, no matter how large the tree is: **O(1)**. If the weight lies on the outside, as here, the left side becomes shorter by one, and the right one longer by one. (If it lies on the inside, one rotation does not help. That is the "bend" below.) To the left, it is the mirror image.
 
 ### A tree that straightens itself
 
@@ -201,6 +201,16 @@ An AVL tree is very exact, and so it rotates often. **Red-black trees** are a bi
 
 What follows from this? The shortest way has only black nodes. The longest one has red ones in between, but never two in a row, so it is at most **twice as long**. So the height is at most 2 · log n. When inserting, most changes are only new colours, and at most two rotations are needed.
 
+```algo
+title Red nodes are red, black ones are gray
+tree 8 4 12 2 6 10 14 1
+step Check the rules. The way 8, 12, 10 has two black nodes: 8 and 12 are black, 10 is red. | mark gray 8,12,2,6; red 4,1,10,14
+step The way 8, 4, 2, 1 is twice as long. But 4 and 1 are red, so it has two black nodes as well. All rules hold. | mark gray 8,12,2,6; red 4,1,10,14
+step Insert 15. New nodes are red, so no way gets an additional black one. But now 14 and 15 are red, one below the other. Broken! | tree 8 4 12 2 6 10 14 1 - - - - - - 15 | mark gray 8,12,2,6; red 4,1,10; orange 14,15
+step The repair needs only colours: 10 and 14 become black, their parent 12 becomes red. | mark gray 8,2,6,10,14; red 4,1,12,15
+step Count again: 8, 12, 14, 15 has two black ones, 8 and 14. The other ways, too. No rotation was needed. | mark gray 8,2,6,10,14; red 4,1,12,15 | note balanced
+```
+
 You need not write one. You should know where they are: `TreeMap` in Java, `std::map` in C++, and the process scheduler of the Linux kernel.
 
 ### Make it straight afterwards
@@ -271,13 +281,20 @@ def pages_read(page, key):
         page = children[i] if children else None
     return [False, count]
 
-tree = [[10, 20], [[[3, 7], []], [[12, 15], []], [[25, 30], []]]]
+# a page is [its keys, its children]. A leaf has no children: []
+tree = [[10, 20], [
+    [[3, 7], []],           # child 0: everything below 10
+    [[12, 15], []],         # child 1: between 10 and 20
+    [[25, 30], []],         # child 2: above 20
+]]
 print(pages_read(tree, 25), pages_read(tree, 20), pages_read(tree, 8))
 ```
 
 ```text
 [True, 2] [True, 1] [False, 2]
 ```
+
+Why is `children[i]` the right way down? i keys on this page are smaller than what you look for. So it lies behind key number i - 1 and before key number i, and there hangs exactly child i.
 
 If a page holds 300 keys, how many rows can a tree of a certain height hold?
 
@@ -314,6 +331,17 @@ step The root now has two keys and three pages below it. All leaves are still at
 ## Worked example
 
 **Problem: Which index?** The query `WHERE customer = 7 AND day BETWEEN '2026-03-01' AND '2026-03-07' ORDER BY day` is slow. The table has 200 million rows, each customer has about 1,000. Which index, and what does it cost?
+
+In plain words, for readers who do not know databases yet: a **table** is a long list of rows, here orders, in no particular order. The query asks for the orders of customer 7 from the first week of March, sorted by day. An **index** is a sorted copy of some columns, stored as a B-tree. Each entry has a pointer to its row in the table. An index on `(customer, day)` is sorted like this, first by customer, then by day:
+
+```algo
+title The index on (customer, day)
+grid 6 6 7 7 7 7 8 / 02-27 03-09 02-20 03-02 03-05 03-11 03-01
+names customer day
+step Everything of customer 7 stands side by side, and within it, the days are sorted. | mark blue 0:2-1:5
+step Go down the tree to (7, 03-01). The first entry that is not smaller is (7, 03-02). | mark green 0:3-1:3
+step Walk on until the day is after 03-07. Two hits, already sorted, and nothing else was read. | mark green 0:3-1:4; red 0:5-1:5 | note 2 entries
+```
 
 1. **Index on `(day)`:** the seven days contain perhaps 4 million rows of all customers. All of these must be looked through. Bad.
 2. **Index on `(customer)`:** 1,000 rows, then filter by day, then sort. Good, but it reads up to 1,000 pages of the table, because the rows of one customer lie scattered.
@@ -389,7 +417,13 @@ You did not need to know any trick of a database for this. You only had to know 
 3. Each step down is a read from the disk. With hundreds of ways per page, 4 steps are enough instead of 27.
 4. See [Make it straight afterwards](#make-it-straight-afterwards).
 5. See [An AVL tree](#an-avl-tree).
-6. Two levels if you split evenly: when the tenth arrives, there are for example the root `3 6` or similar with leaves below it. The exact shape depends on which of the middle keys moves up. What counts: all leaves are at the same depth.
+6. Three levels, if a full page is split first and its middle key moves up, as in the picture:
+
+   - `1 2 3` is full. When the 4 comes, the 2 moves up. Later the 4 and the 6 move up in the same way. After the 9: root `2 4 6`, leaves `1`, `3`, `5`, `7 8 9`.
+   - The 10 belongs into the leaf `7 8 9`. It is full, so the 8 moves up. But the root is full, too, and splits: the 4 becomes the new root.
+   - Result: `4` on top, `2` and `6 8` below it, then the leaves `1`, `3`, `5`, `7`, `9 10`.
+
+   If you split only **after** inserting and move the third of four keys up, you get two levels with the root `3 6 9`. Both are correct B-trees: all leaves are at the same depth.
 7. `new.right` was overwritten before it was read. The subtree between them is lost, and `root.left` now points to `root` itself: a circle. As with linked lists: first save, then change.
 8. The index is sorted by status first. The times are sorted only **within** each status. Without a condition on status, it is hardly of use. (Newer versions of PostgreSQL can jump from status to status, if there are only few different ones.)
 9. Each new key hits a random leaf. As long as the index fits into memory, this is fine. Once it becomes larger, nearly each insertion needs a read from the disk first. Use ascending keys.
@@ -486,9 +520,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **PostgreSQL, MySQL, SQLite, Oracle:** B+ trees for tables and indexes. **File systems** (XFS, Btrfs, ext4 in part) as well.
+- **PostgreSQL, MySQL, SQLite, Oracle:** the usual index is a B-tree. MySQL (InnoDB) and SQLite also keep the table itself in such a tree. PostgreSQL and normally Oracle keep the rows beside it, in no order. **File systems** (XFS, Btrfs, ext4 in part) use B-trees as well.
 - **LSM trees** (RocksDB, Cassandra) are the alternative for very many writes. You meet them in lesson 43.
-- **Unused indexes:** `pg_stat_user_indexes` shows how often each one was used. Delete what is never used.
+- **Unused indexes:** `pg_stat_user_indexes` shows how often each one was used. Delete what is never used, but not the ones that guarantee unique values: they work even if nobody reads them. And look at the replicas first, they count separately.
 - **Skip lists** reach the same goal as balanced trees, with random heights instead of rotations. Redis uses them.
 
 ## The same idea in other languages

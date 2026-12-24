@@ -127,7 +127,7 @@ step 7: larger than all. 101: larger than all. | set 2=7 3=101 | mark green 2,3 
 step 18 replaces 101. The length stays 4. | set 3=18 | mark orange 3 | row next: | note length 4
 ```
 
-This list is always sorted. So binary search finds the place:
+This list is always sorted. Why? A growing sequence of length 3 contains one of length 2, without its last number, and this one ends smaller. So the smallest end for length 2 is always smaller than the one for length 3. So binary search finds the place:
 
 ```python title="longest_growing.py"
 from bisect import bisect_left
@@ -149,7 +149,7 @@ print(longest_growing([10, 9, 2, 5, 3, 7, 101, 18]), longest_growing([7, 7, 7]))
 4 1
 ```
 
-O(n log n). **Beware:** at the end, `ends` is usually **not** the sequence itself, only its length is right. If equal numbers are allowed ("does not fall"), take `bisect_right`.
+O(n log n). **Beware:** at the end, `ends` is usually **not** the sequence itself, only its length is right. (If you want the sequence, store **positions** in `ends`, and note for each number the position that stood one place before it, `ends[place - 1]`, at the moment when you put it in. Then go back from the last one, as in `which_coins` of lesson 34.) If equal numbers are allowed ("does not fall"), take `bisect_right`.
 
 In disguise: envelopes that fit into one another (354: sort by width, and equal widths by height **downwards**, then this function on the heights). Fewest numbers to delete until everything grows: `n - length`.
 
@@ -185,14 +185,77 @@ print(best_trades([1, 2, 3, 0, 2]), best_trades([5, 4, 3]))
 3 0
 ```
 
+Follow the three numbers through `[1, 2, 3, 0, 2]`. Each one looks at the column before:
+
+```algo
+title Money tonight, for each situation
+grid 0 0 0 1 2 2 / -inf -1 -1 -1 1 1 / -inf -inf 1 2 -1 3
+cols start 1 2 3 0 2
+names free have sold
+step Before the first day: no share, no money. The other two are impossible. | mark blue 0:0; gray 1:0,2:0
+step Price 1. Buy: 0 - 1 = -1. | mark blue 0:0; green 1:1
+step Price 2. Sell: -1 + 2 = 1. Or keep the share: -1. | mark blue 1:1; green 1:2,2:2
+step Price 3. Sell: -1 + 3 = 2. And free is now 1: sold yesterday, waited today. | mark blue 1:2,2:2; green 2:3,0:3
+step Price 0. Buy with the 1 from free: 1 - 0 = 1. (The 2 from sold is not allowed, it must wait a day.) | mark blue 0:3; green 1:4
+step Price 2. Sell: 1 + 2 = 3. The best of free and sold is the answer. | mark blue 1:4; green 2:5 | note 3
+```
+
 Python first calculates all three on the right with the **old** values, and then stores them. In other languages, you need helper variables.
 
 `-inf` for "I have one" at the beginning: impossible, since nothing has been bought.
 
-**All six share problems** (121, 122, 123, 188, 309, 714) are this picture with small changes: a fee is subtracted on the arrow "sell". "At most k trades": the situations exist once for each number of trades.
+**All six share problems** (121, 122, 123, 188, 309, 714) are this picture with small changes: a fee is subtracted on the arrow "sell". 
+**"At most k trades"** (123, 188): the situations exist once for **each number of trades**. A trade is counted when buying, so the way leads from `free[t - 1]` to `have[t]`:
+
+```python title="few_trades.py"
+def few_trades(prices, k):
+    free = [0] * (k + 1)                         # free[t]: no share, at most t trades begun
+    have = [float("-inf")] * (k + 1)
+    for price in prices:
+        for t in range(k, 0, -1):
+            free[t] = max(free[t], have[t] + price)            # sell
+            have[t] = max(have[t], free[t - 1] - price)        # buy: one more trade
+    return free[k]
+
+print(few_trades([3, 2, 6, 5, 0, 3], 2), few_trades([3, 2, 6, 5, 0, 3], 1))
+```
+
+```text
+7 4
+```
+
+t runs backwards, so that `free[t - 1]` is still the value from yesterday. You know this from the knapsack.
 
 ### A piece from i to j
 
+First an easy one of this kind.
+
+> A stick of the length 7 must be cut at the places 1, 3, 4 and 5. Each cut costs the length of the piece that you are cutting. In which order is it cheapest? 16. (On LeetCode: 1547, Minimum Cost to Cut a Stick. Hard.)
+
+1. **State:** `f(l, r)`: the smallest cost for the piece between the places l and r.
+2. **Decision:** where do I cut this piece **first**? At k. It costs `r - l`, and then two smaller pieces are left, which do not influence each other: `r - l + f(l, k) + f(k, r)`.
+3. **Beginning:** no cut place inside: 0.
+
+```python title="cut_stick.py"
+from functools import cache
+
+def cut_stick(length, cuts):
+    @cache
+    def f(l, r):
+        inside = [k for k in cuts if l < k < r]
+        if not inside:
+            return 0
+        return r - l + min(f(l, k) + f(k, r) for k in inside)
+    return f(0, length)
+
+print(cut_stick(7, [1, 3, 4, 5]))
+```
+
+```text
+16
+```
+
+**The state is a piece, the decision is a place in it.** With this in mind, the famous hard one:
 > Balloons with numbers. If you burst one, you get its number times its two neighbours, and then the neighbours move together. What is the greatest sum? `[3, 1, 5, 8]` gives 167. (On LeetCode: 312, Burst Balloons. Hard.)
 
 "Which one do I burst first?" leads to nothing: afterwards, the left and the right part are neighbours, so they influence each other. Now turn it round: **which one do I burst last?**
@@ -200,6 +263,18 @@ Python first calculates all three on the right with the **old** values, and then
 If k is the last one in the piece between l and r, then all others in the piece have already gone. So its neighbours are l and r. And everything to the left of k was burst with k as a fixed border, independently of the right side. The two halves do not influence each other any more:
 
 `f(l, r) = max over k: f(l, k) + a[l] * a[k] * a[r] + f(k, r)`
+
+```algo
+title 3 1 5 8 between two borders of 1. Row l, column r
+grid _ _ _ _ / _ _ _ _ / _ _ _ _ / _ _ _ _
+cols r=2 r=3 r=4 r=5
+names l=0 l=1 l=2 l=3
+step With the borders, the list is 1 3 1 5 8 1, at the places 0 to 5. First all pieces with ONE balloon between the borders: 1*3*1, 3*1*5, 1*5*8, 5*8*1. | set 0:0=3 1:1=15 2:2=40 3:3=40 | mark green 0:0,1:1,2:2,3:3
+step Two balloons, 3 and 1, between the places 0 and 3. If the 3 is last: 15 for the 1, then 1*3*5 = 15. Together 30. If the 1 is last: 3 + 1*1*5 = 8. | set 0:1=30 | mark blue 1:1,0:0; green 0:1
+step The other two pieces of this width. | set 1:2=135 2:3=48 | mark green 0:1,1:2,2:3
+step Three balloons. | set 0:2=159 1:3=159 | mark green 0:2,1:3
+step All four. If the 8 is last, 3, 1 and 5 are gone, so its neighbours are the two borders: 1*8*1 = 8. Before it, the piece from 0 to 4 gave 159. | set 0:3=167 | mark blue 0:2; green 0:3 | note 159 + 8 = 167
+```
 
 ```python title="burst.py"
 def burst(balloons):
@@ -224,7 +299,7 @@ By hand: 1 first (3·1·5 = 15), then 5 (3·5·8 = 120), 3 (1·3·8 = 24), and 8
 
 O(n³) for up to a few hundred elements. **The order matters:** all shorter pieces must be finished before the longer ones. So the outer loop is the width.
 
-Further problems of this kind: cutting a stick (1547), multiplying matrices in the best order, longest palindrome with gaps (516), games in which two take turns from the ends (486).
+Further problems of this kind: multiplying matrices in the best order, longest palindrome with gaps (516), games in which two take turns from the ends (486).
 
 ### A tree
 
@@ -232,7 +307,18 @@ Further problems of this kind: cutting a stick (1547), multiplying matrices in t
 
 From lesson 21: what must a child report to its parent, so that the parent can decide? Here **two** numbers: the best **without** itself, and the best **with** itself.
 
+```algo
+title (best without me, best with me)
+tree 3 2 4 - 5 - 1
+step The leaves: without 0, with their own value. | mark blue 5,1 | label 5=(0,5) | label 1=(0,1)
+step The 2: without me 5 (the child may do what it likes), with me 2 + 0 = 2. | mark green 2; blue 5 | label 2=(5,2)
+step The 4: without me 1, with me 4 + 0 = 4. | mark green 4; blue 1 | label 4=(1,4)
+step The root: without me max(5, 2) + max(1, 4) = 9. With me 3 + 5 + 1 = 9. | mark green 3; blue 2,4 | label 3=(9,9) | note 9
+```
+
 ```python title="loot_tree.py"
+from structures import make_tree
+
 def loot_tree(root):
     def go(node):
         if node is None:
@@ -244,6 +330,12 @@ def loot_tree(root):
         return without, with_me
 
     return max(go(root))
+
+print(loot_tree(make_tree([3, 2, 4, None, 5, None, 1])), loot_tree(make_tree([3, 2, 3, None, 3, None, 1])))
+```
+
+```text
+9 7
 ```
 
 If I am taken, both children must stay "without". If I am not, each child may do what is better for it. O(n), and no table: the call stack is the table.
@@ -252,7 +344,7 @@ If I am taken, both children must stay "without". If I am not, each child may do
 
 **Problem: The courier.** Begin at place 0, visit each of the n places once, and return. What is the shortest round? (The "travelling salesman problem". On LeetCode: 943 and 847 are relatives. Hard.)
 
-1. **Trying everything:** (n - 1)! orders. For 13 places, 479 million, and for 20, about 10¹⁷.
+1. **Trying everything:** (n - 1)! orders. For the café and 13 more places (n = 14), that is 13! = 6.2 billion, and for n = 20, about 10¹⁷.
 2. **State:** which places are done, and where am I? `f(done, here)`: the shortest way that begins at 0, visits exactly the places in `done`, and ends at `here`.
 3. **The set as a number:** place k is done if bit k is set. `1 << k` is the number with only bit k (that is 2 to the power of k). `done & (1 << k)` tests it, `done | (1 << k)` adds it. The next lesson explains bits in detail.
 4. **Decision:** which place comes next? Any one that is not done yet.
@@ -285,7 +377,7 @@ def shortest_round(dist):
                 continue
             for there in range(n):
                 bit = 1 << there
-                if not done & bit and so_far + dist[here][there] < best[done | bit][there]:
+                if done & bit == 0 and so_far + dist[here][there] < best[done | bit][there]:
                     best[done | bit][there] = so_far + dist[here][there]
     return min(best[-1][here] + dist[here][0] for here in range(n))
 
@@ -295,6 +387,11 @@ print(shortest_round([[0, 10, 15, 20], [10, 0, 35, 25], [15, 35, 0, 30], [20, 25
 ```text
 80
 ```
+
+- `1 << n` is 2 to the power of n: the number of all sets. Counting from 0 to there goes through **every** set once.
+- `done & bit == 0` asks: is the place not in the set yet? In Python, `&` is calculated before `==`.
+- `done | bit` is the same set with one more place.
+- `best[-1]` is the last row: the number with all bits on, so "all are done".
 
 6. **Why is the order right?** Adding a bit always makes the number larger. So simply count upwards.
 7. **Cost:** 2ⁿ · n². For n = 13, about 1.4 million. For 20, about 400 million: at the limit. For 50, impossible. Then you need approximations: they find rounds that are within a few percent of the best, even for thousands of places.
@@ -417,7 +514,34 @@ Two more places: four times as many sets, and a bit more work for each. So about
 8. The second line already uses the new `free`, and the third the new `have`. So it buys and sells on the same day, or skips the waiting day. Save the old values first.
 9. `best[k][r]` with k > l is needed, but not calculated yet. The width guarantees that all shorter pieces are finished. (Going through l **backwards** would also work, as in exercise 6.)
 10. Which jobs have been given away: a number with 5 bits. How many people have been served is the number of set bits, so it need not be stored. Decision: which free job does the next person get?
-11. Digit by digit from the left. State: at which digit am I, and am I still exactly at the upper limit (then the next digit may not be larger than that of the limit) or already below it? About 18 · 2 states. This is "digit DP".
+11. Digit by digit from the left. State: at which digit am I, and am I still exactly at the upper limit (then the next digit may not be larger than that of the limit) or already below it? About 18 · 2 states. This is **digit DP**, and it fits all questions of the form "how many numbers up to N have this property?" An example: how many of them do not contain the digit 4?
+
+    ```python title="without_four.py"
+    from functools import cache
+
+    def without_four(limit):
+        digits = str(limit)
+
+        @cache
+        def count(i, at_limit):
+            """In how many ways can the digits from place i on be filled?"""
+            if i == len(digits):
+                return 1
+            top = int(digits[i]) if at_limit else 9
+            return sum(count(i + 1, at_limit and d == top) for d in range(top + 1) if d != 4)
+
+        return count(0, True)
+
+    print(without_four(1000), sum("4" not in str(x) for x in range(1001)))
+    print(without_four(10**18))
+    ```
+
+    ```text
+    730 730
+    150094635296999122
+    ```
+
+    0 is counted as well. `at_limit` stays True only if every digit up to here was the same as in the limit. If the property needs more, such as "the digit before" (no two equal ones side by side) or the sum of the digits, add it to the state.
 12. State: which tables have already been joined (12 bits). Decision: how is this set split into two smaller ones? The cheapest plan of each set is remembered. For 30 tables, 2³⁰ sets are too many. PostgreSQL changes to a random method from 12 on (`geqo_threshold`).
 
 </details>

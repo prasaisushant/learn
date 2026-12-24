@@ -58,6 +58,17 @@ folder | A sorted card box | Finding is quick, and the order is there. Adding ne
 
 An algorithm and its data structure belong together. Much of this course is one question, asked again and again: **what does this program do most often, and which structure makes exactly that cheap?**
 
+### Where to put the programs
+
+Keep all programs of this course in one folder, `dsa` in your home directory. Each program on these pages has its file name above it. Save it there under this name, and run it from there:
+
+```bash norun
+mkdir -p ~/dsa
+cd ~/dsa
+python3 best_day.py
+```
+
+The first command makes the folder (`-p`: no complaint if it exists), the second one goes into it, and the third one runs a program. One folder matters, because `from best_day import best_day` looks for `best_day.py` beside the program that you run.
 ### A first problem
 
 > A list holds the sales of each day. On which day were they highest?
@@ -357,6 +368,68 @@ print("10000 tests, no difference")
 
 The trick is to use **small** lists with **few different** values. Then equal values, empty lists and all other edges come up by themselves. If the two functions differ, you see a list of three numbers, which you can follow by hand.
 
+Three things in this program are new:
+
+- `random.randint(-3, 3)` gives a random whole number from -3 to 3, **both** included. The inner `random.randint(0, 6)` chooses how many of them the list gets. 0 is possible, so empty lists are tested, too.
+- `all(... for other in sales)` is `all([... for other in sales])` without the square brackets. It does not build the list first, and stops at the first `False`.
+- `assert test, sales` shows the list if the test fails. This is the example that you then go through by hand.
+
+### Python that you will meet
+
+Most lessons need only the first stage of the Python course. A few forms from later stages save a lot of typing, and return all the time. Do not learn them now. Come back when you meet one.
+
+| Form | Meaning | Longer way to write it |
+| --- | --- | --- |
+| `sum(x * x for x in a)` | Values handed over one by one, without a list | `sum([x * x for x in a])` |
+| `[x for row in table for x in row]` | Two loops in one line, read from left to right | `for row in table:`, inside it `for x in row:`, inside it take `x` |
+| `map(len, words)` | Use a function on each value | `len(w) for w in words` |
+| `a if test else b` | `a` if the test is true, otherwise `b` | `if` and `else` on four lines |
+| `divmod(17, 5)` | Quotient and remainder together: `(3, 2)` | `17 // 5, 17 % 5` |
+| `float("inf")`, `float("-inf")` | Larger, or smaller, than every number. A good start for "the smallest until now" | |
+| `max(a, default=0)` | 0 if `a` is empty, in place of an error | `max(a) if a else 0` |
+| `time.perf_counter()` | A stopwatch in seconds. Read it before and after: the difference is the time | |
+
+**Trying something that may fail.** `try` runs its lines. If the named error comes, `except` catches it, and the program goes on. `error` holds the message ([more](/programming/python/10-errors/)).
+
+**A function that hands out values one by one.** `yield` gives one value to the caller and waits. For the next value, the function goes on from there ([more](/programming/python/12-generators/)).
+
+**A class: values and functions that belong together.** `__init__` runs when you create the object. `self` is this one object, and `self.count` is a variable that it keeps ([more](/programming/python/13-classes/)).
+
+```python title="toolbox.py"
+try:
+    print([10, 20][5])
+except IndexError as error:
+    print("caught:", error)
+
+def countdown(n):
+    while n > 0:
+        yield n
+        n -= 1
+
+for x in countdown(3):
+    print(x)
+
+class Tally:
+    def __init__(self, start):
+        self.count = start
+
+    def add(self, n):
+        self.count += n
+
+cups = Tally(5)
+cups.add(2)
+print(cups.count)
+```
+
+```text
+caught: list index out of range
+3
+2
+1
+7
+```
+
+`Tally(5)` makes an object and calls `__init__` with `start = 5`. `cups.add(2)` calls `add` with `self = cups` and `n = 2`. You never hand over `self` yourself. A name that begins with an underscore, such as `self._place`, or a method `_grow`, means: only for use inside the class.
 ## Worked example
 
 **Problem: Second best.** Return the second largest **different** value of a list, or `None` if there is none. `[900, 900, 700]` gives `700`.

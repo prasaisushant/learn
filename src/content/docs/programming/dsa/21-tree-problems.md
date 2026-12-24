@@ -253,11 +253,38 @@ True False
 
 Why do we ask for a leaf, and not for `None`? The second example shows it: at 1, the rest is 0, and the right child is missing. But 1 is not a leaf.
 
-If the way may begin and end anywhere (LeetCode 437, Path Sum III), take the totals up to here, and a dictionary with all totals above you. This is exactly lesson 10, on a tree. Take each total out of the dictionary again when you leave the node.
+If the way may begin and end anywhere (LeetCode 437, Path Sum III), take the total up to here, and a dictionary with all totals above you. This is exactly `count_sums` from lesson 10, on a tree:
+
+```python title="paths_with_sum.py"
+from structures import make_tree
+
+def paths_with_sum(root, goal):
+    seen = {0: 1}                                  # how often each total stands above us
+    def walk(node, total):
+        if node is None:
+            return 0
+        total += node.val
+        count = seen.get(total - goal, 0)          # ways that end at this node
+        seen[total] = seen.get(total, 0) + 1       # visible for everything below
+        count += walk(node.left, total) + walk(node.right, total)
+        seen[total] -= 1                           # we leave: take it out again
+        return count
+    return walk(root, 0)
+
+print(paths_with_sum(make_tree([0, 5, 3]), -2))
+print(paths_with_sum(make_tree([10, 5, -3, 3, 2, None, 11]), 8))
+```
+
+```text
+0
+2
+```
+
+Why take the total out again? Look at the first tree, a 0 with the children 5 and 3, and the goal -2. In the left branch, the total is 5. If it stayed in the dictionary, the right branch with the total 3 would find it: 3 - 5 = -2, one way! But this "way" would lead from the 5 to the 3 without the node between them. **The dictionary may only hold totals that stand above you**, never those of a branch that is finished.
 
 ### The lowest common ancestor
 
-> Two nodes. Which is the lowest one that has both below it? (On LeetCode: 236, Lowest Common Ancestor of a Binary Tree. Medium.)
+> Two nodes. Which is the lowest one that has both below it? A node also counts as below itself. (On LeetCode: 236, Lowest Common Ancestor of a Binary Tree. Medium.)
 
 What must a child report? "I have found one of them", or "I have found nothing". If **both** sides report something, then the ways meet here: it is me. If only one does, pass its report on:
 
@@ -296,6 +323,52 @@ The second case: 2 lies below 5. The function stops at 5 and never sees the 2. T
 
 Git asks the same question: the newest common commit of two branches is `git merge-base`. ([Git course](/programming/git/08-merging/))
 
+**And with a million questions about the same tree?** Then O(n) for each is too much. Prepare the tree once: write down for each node its depth, and its ancestor 1, 2, 4, 8, ... steps above. The ancestor 4 steps above is simply the ancestor 2 steps above the ancestor 2 steps above. This is called **binary lifting**. A question then works in two stages:
+
+```algo
+title The common ancestor of 9 and 6
+tree 0 1 2 3 4 5 6 7 8 - - - - - - 9
+step 9 has the depth 4, and 6 the depth 2. | mark blue 9,6
+step First, the deeper one goes up to the same depth: a jump of 2. | mark blue 3,6; gray 9
+step Is a jump of 2 for both possible? Both would land on 0, the same node. That may already be too high, so do not jump. | mark blue 3,6; red 0
+step A jump of 1: 1 and 2 are different nodes. So jump. | mark blue 1,2; gray 3,6
+step All jumps are tried. Both stand directly below the answer: their parent. | mark green 0; blue 1,2
+```
+
+```python title="many_ancestors.py"
+class Ancestors:
+    def __init__(self, parent):                      # parent[i] < i, and the root 0 is its own parent
+        n = len(parent)
+        self.depth = [0] * n
+        for i in range(1, n):
+            self.depth[i] = self.depth[parent[i]] + 1
+        self.up = [parent]                           # up[k][i]: the ancestor 2**k steps above i
+        while 2 ** len(self.up) < n:
+            last = self.up[-1]
+            self.up.append([last[last[i]] for i in range(n)])
+
+    def common(self, a, b):
+        if self.depth[a] < self.depth[b]:
+            a, b = b, a
+        for k in reversed(range(len(self.up))):      # 1. the same depth
+            if self.depth[a] - 2 ** k >= self.depth[b]:
+                a = self.up[k][a]
+        if a == b:
+            return a
+        for k in reversed(range(len(self.up))):      # 2. both jump, as long as they stay different
+            if self.up[k][a] != self.up[k][b]:
+                a, b = self.up[k][a], self.up[k][b]
+        return self.up[0][a]
+
+t = Ancestors([0, 0, 0, 1, 1, 2, 2, 3, 3, 7])
+print(t.common(9, 6), t.common(9, 8), t.common(9, 3), t.common(5, 6))
+```
+
+```text
+0 3 3 2
+```
+
+The preparation costs O(n log n) time and memory, each question O(log n).
 ### Build a tree again
 
 > Given are preorder and inorder, without duplicates. Build the tree. (On LeetCode: 105, Construct Binary Tree from Preorder and Inorder Traversal. Medium.)
@@ -305,6 +378,20 @@ Preorder `8 3 6 10`, inorder `3 6 8 10`.
 - The first one in preorder is the **root**: 8.
 - Find it in inorder. Everything on its left, `3 6`, is the left tree. On its right, `10`.
 - Now the same for the left tree: the next one in preorder is 3. And so on.
+
+```algo
+title Preorder says WHO comes next, inorder says WHERE
+tree 8
+row preorder: 8 3 6 10
+row inorder: 3 6 [8] 10
+step The next root is 8. In inorder, 3 and 6 stand on its left, 10 on its right. | mark green 8
+step First the left side: 3 6. The next root in preorder is 3. Nothing is on its left, 6 on its right. | tree 8 3 - | mark orange 8; green 3 | row preorder: 3 6 10 | row inorder: [3] 6
+step Left of 3: an empty range. So None, and nobody is taken from preorder. | mark blue 3 | row preorder: 6 10 | row inorder:
+step Right of 3: only 6. The next root is 6. Both sides are empty. | tree 8 3 - - 6 | mark green 6 | row inorder: [6]
+step The left side of 8 is finished. Now the right side: 10. The next root in preorder is exactly the 10. | tree 8 3 10 - 6 | mark green 10 | row preorder: 10 | row inorder: [10]
+```
+
+Why is the next root always the right one? Preorder lists the **whole** left tree before the right one. We also build the whole left tree first. So both walk in step.
 
 Two things make it quick. A dictionary says at once where each value stands in inorder. And we don't cut lists, but hand on borders:
 
@@ -487,8 +574,35 @@ Step 3: `UnboundLocalError: cannot access local variable 'best' where it is not 
 8. A fork: down on both sides and also up to the parent. This is no way, because the node would be used twice.
 9. The left tree would get the roots that belong to the right one. In preorder, the left ones come first. The result is wrong, or `next` finds nothing more.
 10. Three things: the total, the name of the most expensive one, and its cost: `return total, name, cost`. The parent compares both sides and itself.
-11. Store the depth of each node, and its ancestor 1, 2, 4, 8, ... steps above ("binary lifting"). Then each question takes O(log n) jumps instead of a walk through a million nodes. The preparation costs O(n log n).
-12. All with recursion. Use a stack of your own (postorder: visit each node twice, once on the way down, once on the way up). Or raise the limit with `sys.setrecursionlimit`, which only helps as long as the memory for the calls is enough.
+11. Store the depth of each node, and its ancestor 1, 2, 4, 8, ... steps above ("binary lifting"). For a question, first bring the deeper node up to the depth of the other one: 13 steps are the jumps 8 + 4 + 1. Then let both jump together, from the largest jump to the smallest, but only if they land on **different** nodes. At the end, both stand directly below the common ancestor. So each question takes O(log n) jumps instead of a walk through a million nodes. The preparation costs O(n log n).
+12. All with recursion. Use a stack of your own. Each node comes to the top **twice**: the first time, put it back with a tick, and its children on top of it. The second time, both children are finished, and you can combine their answers:
+
+    ```python title="height_loop.py"
+    from structures import make_tree
+
+    def height_loop(root):
+        heights = {None: 0}
+        stack = [(root, False)]
+        while stack:
+            node, children_done = stack.pop()
+            if node is None:
+                continue
+            if children_done:
+                heights[node] = 1 + max(heights[node.left], heights[node.right])
+            else:
+                stack.append((node, True))
+                stack.append((node.left, False))
+                stack.append((node.right, False))
+        return heights[root]
+
+    print(height_loop(make_tree([8, 3, 10, 1, 6, None, 14])))
+    ```
+
+    ```text
+    3
+    ```
+
+    `heights` holds what a recursive call would have returned. Every postorder function of this page can be rewritten like this. Or raise the limit with `sys.setrecursionlimit`, which only helps as long as the memory for the calls is enough.
 
 </details>
 

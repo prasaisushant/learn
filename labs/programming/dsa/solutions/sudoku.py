@@ -26,10 +26,12 @@ def sudoku(board):
         empty.remove(cell)
         for x in possible(cell):
             board[r][c] = x
-            rows[r].add(x), cols[c].add(x), boxes[b].add(x)
+            for group in (rows[r], cols[c], boxes[b]):
+                group.add(x)
             if go():
                 return True
-            rows[r].remove(x), cols[c].remove(x), boxes[b].remove(x)
+            for group in (rows[r], cols[c], boxes[b]):
+                group.remove(x)
         board[r][c] = 0
         empty.append(cell)
         return False

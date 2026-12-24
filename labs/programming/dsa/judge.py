@@ -1,11 +1,11 @@
 #!/usr/bin/env python3
 """A small judge in the style of LeetCode. It needs only Python 3.12 or newer, on Linux or macOS.
 
-    python3 judge.py list            all problems
-    python3 judge.py list 08         the problems of lesson 08
-    python3 judge.py new pair_sum    write an empty solution to ~/dsa/pair_sum.py
-    python3 judge.py pair_sum        test ~/dsa/pair_sum.py
-    python3 judge.py pair_sum FILE   test another file
+    python3 judge.py list                 all problems
+    python3 judge.py list 08              the problems of lesson 08
+    python3 judge.py new pair_with_sum    write an empty solution to ~/dsa/pair_with_sum.py
+    python3 judge.py pair_with_sum        test ~/dsa/pair_with_sum.py
+    python3 judge.py pair_with_sum FILE   test another file
 """
 import contextlib
 import copy
@@ -29,6 +29,48 @@ import structures  # noqa: E402
 PROBLEMS = {}
 
 
+class CountedList(list):
+    """A list that counts how many of its places are read."""
+
+    reads = 0
+
+    def _count(self, n):
+        CountedList.reads += n
+
+    def __getitem__(self, i):
+        self._count(len(range(*i.indices(len(self)))) if isinstance(i, slice) else 1)
+        return super().__getitem__(i)
+
+    def __iter__(self):
+        for value in super().__iter__():
+            CountedList.reads += 1
+            yield value
+
+    def __contains__(self, value):
+        self._count(len(self))
+        return super().__contains__(value)
+
+    def index(self, *values):
+        self._count(len(self))
+        return super().index(*values)
+
+    def count(self, value):
+        self._count(len(self))
+        return super().count(value)
+
+    def __add__(self, other):
+        self._count(len(self))
+        return super().__add__(other)
+
+    def copy(self):
+        self._count(len(self))
+        return super().copy()
+
+
+def counted(value):
+    return CountedList(map(counted, value)) if isinstance(value, list) else value
+
+
 class Problem:
     """One problem: its first line, its text, and how to make tests for it.
 
@@ -41,14 +83,15 @@ class Problem:
     inplace   the function returns nothing and changes this argument
     accept    accept(arguments, answer, expected), if several answers are right
     design    the solution is a class, and a test is a list of calls
+    reads     in a large test, at most this many places of the lists may be read
     """
 
     def __init__(self, lesson, name, head, text, examples, small=None, big=None, seconds=2.0,
-                 takes=(), gives=None, inplace=None, accept=None, design=False, rounds=200):
+                 takes=(), gives=None, inplace=None, accept=None, design=False, rounds=200, reads=None):
         self.lesson, self.name, self.head, self.text = lesson, name, head, text
         self.examples, self.small, self.big, self.seconds = examples, small, big, seconds
         self.takes, self.gives, self.inplace = takes, gives, inplace
-        self.accept, self.design, self.rounds = accept, design, rounds
+        self.accept, self.design, self.rounds, self.reads = accept, design, rounds, reads
         if name in PROBLEMS:
             raise ValueError(f"two problems are called {name}")
         PROBLEMS[name] = self
@@ -74,6 +117,9 @@ class Problem:
                 ready[i] = [structures.make_list(values) for values in ready[i]]
             elif kind == "tree":
                 ready[i] = structures.make_tree(ready[i])
+        if self.reads:
+            ready = [counted(value) for value in ready]
+        CountedList.reads = 0
         started = time.perf_counter()
         answer = solution(*ready)
         took = time.perf_counter() - started
@@ -183,6 +229,10 @@ def judge(problem, path):
             print(f"Wrong answer in test {done + 1} ({label})")
             print(show_input(problem, arguments))
             print(f"  expected: {show(expected)}\n  got:      {show(answer)}")
+            return False
+        if label == "large" and problem.reads and CountedList.reads > problem.reads:
+            print(f"Too many reads in test {done + 1} (large): {CountedList.reads:,} places of the list were read, {problem.reads:,} are allowed")
+            print("  The answer was right, but the way looks at too much.")
             return False
         slowest = max(slowest, took)
         done += 1

@@ -76,7 +76,7 @@ print(top_addresses(log, 2))
 
 `(-errors[a], a)` sorts by number downwards, and by text upwards. `Counter.most_common(k)` is shorter, but with equal numbers it keeps the order of first occurrence, and that is not what is wanted here.
 
-**Good to say.** O(n + m log m), with m different addresses. Broken lines are normal in real logs. In production, I would count them and not only skip them.
+**Good to say.** O(n + m log m), with m different addresses. Broken lines are normal in real logs. In production, I would count them and not only skip them. And say it yourself before the other one finds it: a broken line that happens to have three parts would still stop this program at `int(...)`. Ask whether that can occur. If yes, check `parts[2].isdigit()` as well.
 
 **They may ask next.** "The file has 200 GB." (Read line by line, so that only the counters are in memory. If even those are too many: split by hash of the address.)
 
@@ -115,7 +115,7 @@ print(compare_versions("1.9", "1.10"), compare_versions("1.0", "1"), compare_ver
 
 **Good to say.** As texts, `"1.9" > "1.10"`, because the character 9 is larger than 1. This mistake is in many scripts, and it only shows itself with the tenth version.
 
-**They may ask next.** "What about `2.0-rc1`?" (There are rules for this, semantic versioning: a preliminary version is older than the finished one. In practice, I would use a library, such as `packaging.version`, or `sort -V` in the shell.)
+**They may ask next.** "What about `2.0-rc1`?" (There are rules for this, semantic versioning: a preliminary version is older than the finished one. In practice, I would use a library, such as `packaging.version`, because all special cases are written down there. `sort -V` in the shell is right for plain numbers, but puts `2.0-rc1` after `2.0`.)
 
 </details>
 
@@ -149,6 +149,7 @@ print(quiet_alerts([[1, "disk"], [2, "cpu"], [5, "disk"], [11, "disk"], [12, "cp
 [[1, 'disk'], [2, 'cpu'], [11, 'disk'], [12, 'cpu']]
 ```
 
+`allowed_from.get(name, time)` returns the present time for a name that has never occurred. Then the condition says `time >= time`, so the first alarm is always sent, without a special case.
 **Good to say.** The important question is at the beginning: does the pause count from the last one **sent**, or from the last one that **occurred**? In the second case, an alarm that comes every five seconds would be sent only once and then never again. The text says "sent". O(n).
 
 **They may ask next.** "The program runs for months. What about the memory?" (Names that never come again stay in the dictionary. Now and then, delete the entries whose time has passed.)
@@ -332,7 +333,23 @@ At time 3, b has expired, so a may stay, although it was used longer ago.
 <details>
 <summary>Show the solution</summary>
 
-State: do the first i characters of the name fit the first j of the pattern? ([Two texts](/programming/dsa/35-dp-grids-and-texts/).) With one row per character of the pattern:
+State: do the first i characters of the name fit the first j of the pattern? ([Two texts](/programming/dsa/35-dp-grids-and-texts/).) The two rules:
+
+- **A normal character or `?`:** the last characters must fit each other, and everything before them must fit as well. So look at the cell **diagonally** to the left above.
+- **`*`:** either it is empty, then the cell **above** counts (the pattern without the star). Or it swallows one more character of the name, then the cell **to the left** counts (the same star, a name that is shorter by one).
+
+```algo
+title The name "ab.log" and the pattern "*.log"
+grid 1 _ _ _ _ _ _ / _ _ _ _ _ _ _ / _ _ _ _ _ _ _ / _ _ _ _ _ _ _ / _ _ _ _ _ _ _ / _ _ _ _ _ _ _
+cols empty a b . l o g
+names empty * . l o g
+step 1 means "fits". The empty pattern fits only the empty name. | mark blue 0:0
+step The star: empty fits (from above). And then each cell fits because of its left neighbour. | set 1:0=1 1:1=1 1:2=1 1:3=1 1:4=1 1:5=1 1:6=1 | mark blue 0:0; green 1:0-1:6
+step The point fits only a point. Diagonally above it, there is a 1. | set 2:3=1 | mark blue 1:2; green 2:3
+step l, o and g go down diagonally in the same way. | set 3:4=1 4:5=1 5:6=1 | mark blue 2:3; green 3:4,4:5,5:6 | note the last cell is the answer: it fits
+```
+
+The program keeps only one row, and overwrites it. For the star, `fits[i]` is still the old value (above) and `fits[i - 1]` already the new one (left), so it walks from the left. For a normal character it needs the **old** value on the left (diagonal), so it walks from the right. `p in ("?", name[i - 1])` says: p is a question mark, or exactly this character.
 
 ```python title="fits_pattern.py"
 def fits_pattern(name, pattern):
@@ -375,7 +392,26 @@ True False True
 
 The tempting wrong way: find the cheapest way, and use the voucher on its most expensive road. A counterexample: a direct road costs 80, and a detour costs 30 + 30. The detour is the cheapest way, and costs 45 with the voucher. The direct road costs only 40 with it.
 
-Right: the state is **(place, voucher still there?)**, and Dijkstra goes through these 2n states:
+Right: the state is **(place, voucher still there?)**. Imagine the map twice, one above the other. Above, you still have the voucher. Using it is a road that leads **down** to the other map, at half the price. No road leads up again:
+
+```algo
+title Two maps: above with the voucher, below without it
+node a 10,0 "0"
+node b 50,0 "1"
+node c 90,0 "2"
+node d 10,2 "0'"
+node e 50,2 "1'"
+node f 90,2 "2'"
+link a b "30"
+link b c "30"
+link d e "30"
+link e f "30"
+step Start at the top left. Above, everything costs the full price. (The direct road from 0 to 2 for 80 comes in the next step.) | mark blue a; gray d,e,f
+step Each road also exists as a way down, for half the price. The direct one: 80 / 2 = 40. | link a>f "40" | mark blue a; green f | edge green a-f
+step With the detour: 15 down to 1', then 30. Together 45. | link a>e "15" | mark blue a,e; orange f | edge orange a-e e-f | note 40 is less than 45
+```
+
+Dijkstra goes through these 2n states, and does not even notice that it is two maps:
 
 ```python title="with_voucher.py"
 import heapq
@@ -466,7 +502,7 @@ print(fair_split([3, 2, 3], 3), fair_split([1, 2, 4, 7, 8], 2))
 
 `best = max(load)` needs no comparison: whoever arrives at the bottom was better at each step.
 
-**Good to say.** Two workers with the same load are interchangeable, so I need to try only one of them. This is the strongest of the three cuts. A second good way: sets as bits (DP over which jobs are done), 3ⁿ · workers.
+**Good to say.** Two workers with the same load are interchangeable, so I need to try only one of them. This is the strongest of the three cuts. A second good way: sets as bits (DP over which jobs are done), 3ⁿ · workers. Why 3? For each worker, each job is in one of three situations: given away earlier, given to this worker, or still open.
 
 **They may ask next.** "And for 10,000 jobs?" (Not exactly, but well: the largest first, always to the least busy worker, with a heap. It is never more than a third above the optimum.)
 
@@ -557,4 +593,4 @@ Without `known`, a chain in which each cell contains the one before it **twice**
 | 1 to 7 | You are ready for most interviews |
 | all ten | You could conduct the interview |
 
-Write down for each unsolved one **which thought** was missing, and repeat it after a day and a week. The [cheat sheet](/programming/dsa/99-cheat-sheet/) has all templates on one page.
+Write down for each unsolved one **which thought** was missing, and repeat it after a day and a week. The [cheat sheet](/programming/dsa/99-cheat-sheet/) has the most important templates on one page.

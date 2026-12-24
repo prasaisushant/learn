@@ -48,7 +48,12 @@ step Change the 2 into 6. Only the way from the leaf to the root changes. | tree
 step 5 + 6 = 11. Then 11 + 12 = 23. | tree 23 11 12 5 6 8 4 | mark orange 23,11,6 | note 3 numbers instead of all
 ```
 
-As in the heap (lesson 23), the tree lies in a plain list, without nodes: the children of `i` are at `2 * i` and `2 * i + 1`, the parent is at `i // 2`. The root is at 1, and the leaves are at n to 2n - 1.
+As in the heap (lesson 23), the tree lies in a plain list, without nodes. One thing is different: the heap had its root at place 0, here it is at **place 1**, and place 0 stays empty. This makes the calculation shorter: the children of `i` are at `2 * i` and `2 * i + 1`, the parent is at `i // 2`. The leaves are at n to 2n - 1. The tree from the picture as a list:
+
+| Place | 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| Value | (empty) | 19 | 7 | 12 | 5 | 2 | 8 | 4 |
+| Sum of the numbers | | 0 to 3 | 0 to 1 | 2 to 3 | 0 | 1 | 2 | 3 |
 
 The same tree can do **minimum, maximum, greatest common divisor**: everything in which two partial results give the whole one. Only the `+` is exchanged.
 
@@ -94,7 +99,21 @@ print(r.smallest(0, 2))
 5
 ```
 
-How does `smallest` work? Two fingers begin at the leaves, and go up level by level. If the left finger stands on a **right** child, the parent contains too much (its left child does not belong to the range). So take the node itself, and move one to the right. The same on the other side. Otherwise, the parent does the work of both. At most two nodes per level: O(log n).
+How does `smallest` work? Two fingers begin at the leaves, and go up level by level. Here for the places 1 to 6 out of eight numbers. The numbers in the grid are the **places in the list**:
+
+```algo
+title smallest(1, 6): which nodes are taken?
+grid 1 1 1 1 1 1 1 1 / 2 2 2 2 3 3 3 3 / 4 4 5 5 6 6 7 7 / 8 9 10 11 12 13 14 15
+names root _ _ leaves
+step left = 1 + 8 = 9, right = 6 + 8 + 1 = 15. The range is 9 to 14, the 15 is not included. | mark blue 3:1-3:6 | row taken:
+step 9 is odd, so a right child. Its parent 4 also contains the 8, which does not belong. So take 9 itself, and left moves on to 10. | mark green 3:1; blue 3:2-3:6 | row taken: 9
+step right = 15 is odd too. So 14 is a left child, and its parent 7 would also contain the 15. right moves back to 14, and 14 is taken. | mark green 3:1,3:6; blue 3:2-3:5 | row taken: 9 14
+step One level up: left = 10 // 2 = 5, right = 14 // 2 = 7. The range is now the nodes 5 and 6. | mark green 3:1,3:6; blue 2:2-2:5 | row taken: 9 14
+step 5 is odd: take it, left = 6. right = 7 is odd: right = 6, and take 6. | mark green 3:1,3:6,2:2-2:5 | row taken: 9 14 5 6
+step left = 3 and right = 3: nothing is left between them. Finished. | mark green 3:1,3:6,2:2-2:5 | row taken: 9 14 5 6 | note four nodes for six numbers
+```
+
+If the left finger stands on a **right** child, the parent contains too much (its left child does not belong to the range). So take the node itself, and move one to the right. The same on the other side. Otherwise, the parent does the work of both. At most two nodes per level: O(log n).
 
 :::tip[First visit?]
 The picture, the table at the beginning and `RangeMin` are enough. In interviews, "I would take a segment tree or a Fenwick tree, O(log n) for both" is often already the wanted answer. The Fenwick tree is shorter to write. "Lazy" is for fans.
@@ -140,8 +159,46 @@ A company: each manager knows the total of their department. If an employee sell
 
 ## In depth
 
-### The Fenwick tree
+### If nothing changes: the sparse table
 
+Is there never a change, but very many questions about the minimum? Then even O(1) per question is possible. Calculate beforehand the minimum of each piece whose length is a **power of two**: 1, 2, 4, 8. Each piece is put together from two halves that are already known:
+
+```algo
+title The minimum of the places 1 to 6
+array 5 2 8 4 7 3 9 6
+step Six numbers. The greatest power of two that fits is 4. | mark blue 1-6
+step One piece with length 4 from the front: places 1 to 4, minimum 2. | mark green 1-4
+step One with length 4 from the back: places 3 to 6, minimum 3. | mark orange 3-6
+step Together they cover everything. The places 3 and 4 are counted twice, but for a minimum that does no harm. | mark green 1,2; purple 3,4; orange 5,6 | note min(2, 3) = 2
+```
+
+```python title="FixedMin.py"
+class FixedMin:
+    def __init__(self, nums):
+        self.table = [list(nums)]                       # table[k][i]: minimum of 2**k numbers from i on
+        half = 1
+        while 2 * half <= len(nums):
+            last = self.table[-1]
+            self.table.append([min(last[i], last[i + half]) for i in range(len(nums) - 2 * half + 1)])
+            half *= 2
+
+    def smallest(self, a, b):
+        k = (b - a + 1).bit_length() - 1                # the greatest power of two that fits
+        return min(self.table[k][a], self.table[k][b - 2 ** k + 1])
+
+f = FixedMin([5, 2, 8, 4, 7, 3, 9, 6])
+print(f.table)
+print(f.smallest(1, 6), f.smallest(2, 4), f.smallest(6, 6))
+```
+
+```text
+[[5, 2, 8, 4, 7, 3, 9, 6], [2, 2, 4, 4, 3, 3, 6], [2, 2, 3, 3, 3], [2]]
+2 4 9
+```
+
+It needs n log n numbers. For sums it does not work, because the numbers in the middle would be counted twice. But for sums you have the prefix sums.
+
+### The Fenwick tree
 It can do less (only sums), but consists of two short loops, and needs only n numbers. The idea: place i (counted from 1) is responsible for as many numbers as the **lowest bit** of i is worth:
 
 | Place | Binary | Lowest bit | Is responsible for |
@@ -153,8 +210,22 @@ It can do less (only sums), but consists of two short loops, and needs only n nu
 | 6 | 0110 | 2 | 5 to 6 |
 | 8 | 1000 | 8 | 1 to 8 |
 
-- **The sum of the first i:** take place i, then jump to the front by the lowest bit, until 0. For 7 (111): places 7, 6, 4. That is 7, 5 to 6, 1 to 4. Complete!
-- **Change place i:** all who are responsible for it must know. Jump **backwards** by the lowest bit. For 3: places 3, 4, 8.
+As bars, it looks like this. Each bar covers the numbers for which its place is responsible:
+
+```algo
+title Who is responsible for what?
+grid 8 8 8 8 8 8 8 8 / 4 4 4 4 _ _ _ _ / 2 2 _ _ 6 6 _ _ / 1 _ 3 _ 5 _ 7 _
+cols 1 2 3 4 5 6 7 8
+names bit_8 bit_4 bit_2 bit_1
+step Place 8 covers all eight, place 4 the first four, place 6 the numbers 5 and 6. Odd places cover only themselves. | mark blue 0:0-0:7; green 1:0-1:3; orange 2:0,2:1,2:4,2:5; gray 3:0,3:2,3:4,3:6
+step The sum of the first 7: place 7 covers the 7 ... | mark green 3:6 | row places: 7
+step ... in front of it, place 6 covers 5 and 6 ... | mark green 3:6,2:4,2:5 | row places: 7 6
+step ... and in front of that, place 4 covers 1 to 4. No gap, no overlap. | mark green 3:6,2:4,2:5,1:0-1:3 | row places: 7 6 4
+step Now number 3 changes. Look straight up from column 3: whose bars lie above it? | mark orange 3:2,1:0-1:3,0:0-0:7 | row places: 3 4 8 | note places 3, 4 and 8
+```
+
+- **The sum of the first i: subtract the lowest bit,** again and again, until 0. For 7 (111): places 7, 6 (110), 4 (100). A place covers as many numbers as its lowest bit is worth, so by subtracting it you land exactly in front of its bar.
+- **Change place i: add the lowest bit,** until the end of the list. For 3 (0011): places 3, 4 (0100), 8 (1000). Adding the lowest bit makes a carry, and the result has a larger lowest bit: that is the next longer bar that lies above you. All of these contain the number, and nobody else does.
 
 ```algo
 title Fenwick tree over eight numbers
@@ -322,7 +393,25 @@ print(r.highest(1, 3))
 ```
 
 6. **Cost:** O(log n) for both, since on each level at most two nodes are only "partly" in the range.
-7. **For sums,** the note must be multiplied by the number of leaves: `sum += value * (high - low + 1)`.
+7. **For sums,** two places change, because five more **for each leaf** is not five more in total. "Completely inside": `sum += value * (high - low + 1)`. And in a question that is only partly in the range, the note counts for those leaves that are asked for: `note * (min(b, high) - max(a, low) + 1)` instead of `note`.
+8. **Why `4 * n` places?** The tree has at most one level more than a full one. If n is not a power of two, the lowest level can be nearly empty, but its places are numbered all the same. 4n is always enough.
+9. **For My Calendar III,** the times go up to 10⁹, and nobody makes a list that long. Replace the times by their ranks (see above), if all of them are known beforehand. If they arrive one by one, keep `top` and `note` in dictionaries: only the nodes that were really visited exist. (For small numbers of appointments, the differences of lesson 10 (+1 at each beginning, -1 at each end, sorted by time) are enough.)
+
+Watch the notes at work, with `[1, 2, 3, 4]`. Each box shows the maximum of the node, the row below shows the notes that are not 0:
+
+```algo
+title add(0, 1, 5), then highest(2, 2), then add(1, 3, -4)
+grid 4 4 4 4 / 2 2 4 4 / 1 2 3 4
+cols 0 1 2 3
+names all halves leaves
+step At the beginning: the maximum of each range. | mark blue 0:0-0:3 | row notes: none
+step add(0, 1, 5): the left half lies completely in the range. Its maximum becomes 7, and it gets the note +5. The leaves 1 and 2 are not touched. | set 1:0=7 1:1=7 | mark orange 1:0,1:1 | row notes: left_half:+5
+step On the way back, the root takes the larger one of 7 and 4. | set 0:0=7 0:1=7 0:2=7 0:3=7 | mark orange 0:0-0:3 | row notes: left_half:+5
+step highest(2, 2): root, right half, leaf 2. No note on this way. The answer is 3. | mark green 2:2; blue 1:2,1:3,0:0-0:3 | row notes: left_half:+5
+step add(1, 3, -4): the right half lies completely in it: 4 - 4 = 0, note -4. | set 1:2=0 1:3=0 | mark orange 1:2,1:3 | row notes: left_half:+5 right_half:-4
+step The left half lies in it only partly. So down to leaf 1: 2 - 4 = -2. | set 2:1=-2 | mark orange 2:1 | row notes: left_half:+5 right_half:-4
+step Back up: max(1, -2) = 1, plus the own note 5 = 6. Then the root: max(6, 0) = 6. | set 1:0=6 1:1=6 0:0=6 0:1=6 0:2=6 0:3=6 | mark green 1:0,1:1,0:0-0:3 | row notes: left_half:+5 right_half:-4 | note nobody told the leaves about the +5
+```
 
 ## Demo lab
 
@@ -346,9 +435,59 @@ print(all(r.smallest(a, b) == min([5, 2, 8, 4, 7][a:b + 1]) for a in range(5) fo
 True
 ```
 
-With lengths that are not a power of two, some inner nodes put ranges together that are not neighbours. The two fingers never use these nodes wrongly, so the answers are right anyway. This only works if the order does not matter (minimum, sum). For other cases, fill up to a power of two.
+With lengths that are not a power of two, some inner nodes put ranges together that are not neighbours. The two fingers never use these nodes wrongly, so the answers are right anyway. This only works if the order does not matter (minimum, sum). If it does matter (putting texts together, for example), fill up to a power of two, and collect two separate results in `smallest`: one from the left finger, to which you add on the right, and one from the right finger, to which you add on the left.
 
-In step 3, `sum` is surprisingly good: it is written in C, and 20,000 numbers take about a tenth of a millisecond. The tree wins clearly only from some 100,000 numbers on. Measure before you make things complicated.
+For step 3:
+
+```python title="compare.py" norun
+import random
+import time
+from itertools import accumulate
+from ChangingSums import ChangingSums
+
+for n in (100, 1_000, 20_000):
+    nums = [random.randrange(1000) for _ in range(n)]
+    calls = [(random.randrange(n), random.randrange(1000), *sorted((random.randrange(n), random.randrange(n))))
+             for _ in range(2_000)]
+
+    tree = ChangingSums(nums)
+    start = time.perf_counter()
+    for i, value, a, b in calls:
+        tree.change(i, value)
+        tree.between(a, b)
+    print(f"{n:6} tree   {(time.perf_counter() - start) * 1000:8.1f} ms")
+
+    plain = nums[:]
+    start = time.perf_counter()
+    for i, value, a, b in calls:
+        plain[i] = value
+        sum(plain[a:b + 1])
+    print(f"{n:6} sum    {(time.perf_counter() - start) * 1000:8.1f} ms")
+
+    plain = nums[:]
+    start = time.perf_counter()
+    for i, value, a, b in calls:
+        plain[i] = value
+        before = list(accumulate(plain, initial=0))
+        before[b + 1] - before[a]
+    print(f"{n:6} prefix {(time.perf_counter() - start) * 1000:8.1f} ms")
+```
+
+```text title="Example run"
+   100 tree        2.0 ms
+   100 sum         1.8 ms
+   100 prefix      8.1 ms
+  1000 tree        4.6 ms
+  1000 sum         9.4 ms
+  1000 prefix     56.3 ms
+ 20000 tree        7.6 ms
+ 20000 sum       181.2 ms
+ 20000 prefix   1144.3 ms
+```
+
+`calls` holds for each round a place, a new value, and the two ends of the question. The star in front of `sorted(...)` lays its two results into the tuple one by one.
+
+With 100 numbers, `sum` is as good as the tree: it is written in C. With 1,000, the tree is ahead, and with 20,000, it is far ahead. Prefix sums that are calculated anew after each change are the worst choice. So for a few hundred numbers, or for a few questions, take the plain list. Measure before you make things complicated.
 
 </details>
 
@@ -422,7 +561,7 @@ In step 3, `sum` is surprisingly good: it is written in C, and 20,000 numbers ta
 8. The minimum of the first b + 1 minus the minimum of the first a: a meaningless number. Minimums cannot be subtracted. Take a segment tree.
 9. The number of leaves: `total += value * (high - low + 1)`. Each of them grows by the value.
 10. Summaries on several levels: maximum per minute, hour, day. For a period, take the level at which there are about 1,000 values. That is what Prometheus-like systems with "downsampling" do. It is a segment tree with only the useful levels.
-11. Yes: calculate beforehand the minimum for each start and each length that is a power of two (n log n numbers, "sparse table"). Each range is covered by two such pieces that may overlap. For the minimum, overlapping does no harm.
+11. Yes, with the [sparse table](#if-nothing-changes-the-sparse-table): calculate beforehand the minimum for each start and each length that is a power of two (n log n numbers). Each range is covered by two such pieces that may overlap. For the minimum, overlapping does no harm.
 12. Store the differences: `add(a, b, v)` adds v at a, and subtracts it at b + 1. The value at place i is then the sum of the first i + 1 differences.
 
 </details>
@@ -526,7 +665,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Forgetting to update the stored value.**
 - **Subtracting minimums.**
 - **Mixing up "b included" and "b not included".** Write it into the comment.
-- **A tree where a list would do.** For a few thousand numbers, `sum` is quicker.
+- **A tree where a list would do.** For a few hundred numbers, or a few questions, `sum` is quick enough.
 
 ## In production
 
@@ -545,7 +684,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 1. *Many changes, many sums over ranges. What do you do?* Strong answer: compare the three rows, tree with O(log n) for both. ([Between the extremes](#between-the-extremes))
 2. *How does a segment tree answer a question about a range?* Strong answer: at most two nodes per level, completely inside is taken at once. ([The segment tree](#the-segment-tree))
-3. *Explain the Fenwick tree.* Strong answer: lowest bit is the length, forwards and backwards, only things that can be subtracted. ([The Fenwick tree](#the-fenwick-tree))
+3. *Explain the Fenwick tree.* Strong answer: lowest bit is the length; a sum subtracts it until 0, a change adds it until the end; only things that can be subtracted. ([The Fenwick tree](#the-fenwick-tree))
 4. *How do you count smaller elements to the right?* Strong answer: from the right, ranks, count and ask; alternative merge sort. ([Counting smaller ones](#counting-smaller-ones))
 5. *What is lazy propagation?* Strong answer: note at the topmost complete node, pass on only when needed; example +5. ([Worked example](#worked-example))
 

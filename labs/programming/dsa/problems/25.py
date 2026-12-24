@@ -4,7 +4,7 @@ P("Trie", "class Trie:",
   "add(word) stores a word. has(word) says whether exactly this word was stored. begins(start) says whether any stored word begins with start. Each in O(length).",
   [(([("Trie", ()), ("add", ("tea",)), ("add", ("team",)), ("has", ("tea",)), ("has", ("te",)), ("begins", ("te",)), ("begins", ("to",))]), [None, None, None, True, False, True, False])],
   small=lambda r: [("Trie", ())] + [(r.choice(["add", "add", "has", "begins"]), (_w(r),)) for _ in range(12)],
-  big=lambda r: [("Trie", ())] + [("add", ("a" * 400 + str(i),)) for i in range(2_000)] + [("begins", ("a" * 390,))] * 2_000, design=True)
+  big=lambda r: [("Trie", ())] + [("add", ("a" * 100 + format(i, "05d"),)) for i in range(10_000)] + [("begins", ("a" * 100 + "x",)), ("has", ("a" * 100 + "99999",))] * 5_000, design=True)
 
 P("WordBook", "class WordBook:",
   "add(word) stores a word. find(pattern) says whether a stored word fits the pattern. A dot in the pattern stands for any one letter.",

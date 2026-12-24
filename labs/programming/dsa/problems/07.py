@@ -8,7 +8,7 @@ P("longest_mirror", "def longest_mirror(text):",
   "Return the longest piece of text (without gaps) that reads the same from both sides. If several are equally long, return any of them.",
   [(("banana",), "anana"), (("abbc",), "bb"), (("a",), "a"), (("",), "")],
   small=lambda r: ("".join(r.choice("abc") for _ in range(r.randint(0, 9))),),
-  big=lambda r: ("".join(r.choice("ab") for _ in range(2000)),), seconds=4,
+  big=lambda r: ("".join(r.choice("ab") for _ in range(2000)),), seconds=1,
   accept=lambda a, got, want: isinstance(got, str) and len(got) == len(want) and got in a[0] and got == got[::-1])
 
 P("shorten", "def shorten(text):",
