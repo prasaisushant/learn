@@ -742,5 +742,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You have found what was lost, proven what was broken, and removed what was secret. Stage 4 is done. If something with Git goes wrong in this company, they call you.
 Late in the evening, Lena asks a question to which you have no answer: "The hash of my first commit is the same on your computer as on mine. If I change one letter, it is a completely different one. **Who** gives out these numbers?" Nobody does. And that is the most beautiful idea in Git.
-/programming/git/ | The course overview
+/programming/git/22-objects/ | Blobs, trees and commits
 ```

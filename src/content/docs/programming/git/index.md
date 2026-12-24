@@ -91,10 +91,10 @@ Four kinds of objects and a few text files. After this, no command is magic.
 
 | Lesson | What you learn |
 | --- | --- |
-| Blobs, trees and commits | Content addressing, hashes, a commit built by hand |
-| References and the index | What branches, tags, `HEAD` and the index are on the disk |
-| Packs, garbage collection and transfer | Deltas, `git gc`, what a fetch sends, shallow and partial clones |
-| Diff and merge inside | Diff algorithms, rename detection, three-way merge, `rerere` |
+| [Blobs, trees and commits](/programming/git/22-objects/) | Content addressing, hashes, a commit built by hand |
+| [References and the index](/programming/git/23-refs-and-index/) | What branches, tags, `HEAD` and the index are on the disk |
+| [Packs, garbage collection and transfer](/programming/git/24-packs-and-transfer/) | Deltas, `git gc`, what a fetch sends, shallow and partial clones |
+| [Diff and merge inside](/programming/git/25-merge-engine/) | Diff algorithms, rename detection, three-way merge, `rerere` |
 
 ### Stage 6: Git in production
 

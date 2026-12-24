@@ -318,7 +318,7 @@ size-garbage: 0 bytes
 | Everything | The repository is on a network drive, or in WSL under `/mnt/c` | Move it to the local disk of the system |
 | `git commit` | A slow hook | `git commit --no-verify` as a test. Then repair the hook |
 
-`real` is the time that you waited. `user` and `sys` are the computing time in the program and in the system. If `real` is much larger, Git was waiting, usually for the disk or the network. In `count-objects`, `count` are the loose objects and `size` their size, `in-pack` those in packs and `size-pack` their size. `garbage` should be 0. More about it in Packs.
+`real` is the time that you waited. `user` and `sys` are the computing time in the program and in the system. If `real` is much larger, Git was waiting, usually for the disk or the network. In `count-objects`, `count` are the loose objects and `size` their size, `in-pack` those in packs and `size-pack` their size. `garbage` should be 0. More about it in [Packs](/programming/git/24-packs-and-transfer/).
 
 ## Worked example
 

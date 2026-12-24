@@ -41,4 +41,13 @@ export const gitGroups = [
       '21-secrets',
     ],
   },
+  {
+    label: 'How Git works inside',
+    pages: [
+      '22-objects',
+      '23-refs-and-index',
+      '24-packs-and-transfer',
+      '25-merge-engine',
+    ],
+  },
 ];

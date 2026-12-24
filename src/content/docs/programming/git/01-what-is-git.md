@@ -389,7 +389,7 @@ The first `ls` prints nothing, because the only visible file was gone. Then it i
 
 Git shows you differences all the time, so people think that it stores differences. It is the other way round: **it stores complete states, and calculates the difference when you ask.**
 
-Is this not a waste? If 1 of 500 files has changed, does the next commit store 500 files again? No. For the 499 others, it only notes "the same as before", because equal content has the same hash and is stored once. The page about objects shows it on the disk.
+Is this not a waste? If 1 of 500 files has changed, does the next commit store 500 files again? No. For the 499 others, it only notes "the same as before", because equal content has the same hash and is stored once. The page about [objects](/programming/git/22-objects/) shows it on the disk.
 
 Why do you need to know this? Because it explains a lot later: Git can show any old state immediately, without calculating through all changes from the beginning. And it can compare any two commits, also those that are not neighbours.
 

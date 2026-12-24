@@ -392,7 +392,7 @@ Four weeks old | 80 | a whole afternoon | red
 - **In lists, one entry per line,** in alphabetical order. Then two new entries rarely land in the same place. Many languages allow a comma after the last entry, so the last line does not change either.
 - **Talk to each other.** "I am rebuilding the menu today" costs one line in the chat.
 
-If you must solve the **same** conflict several times, `git rerere` remembers the answer. See Diff and merge inside.
+If you must solve the **same** conflict several times, `git rerere` remembers the answer. See [Diff and merge inside](/programming/git/25-merge-engine/).
 
 ## Worked example
 

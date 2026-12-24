@@ -278,7 +278,7 @@ dangling blob 3fcf234d1751d465d82f1d387e852ce311b01daf
 | `dangling blob` | The **content** of a file, without its name | `git show HASH` |
 | `dangling tree` | A folder list | `git show HASH` |
 
-A blob has no name, because names stand in the folder lists. (You will see why in Blobs, trees and commits.) If you have twenty of them, let Git write them out, and search in the files:
+A blob has no name, because names stand in the folder lists. (You will see why in [Blobs, trees and commits](/programming/git/22-objects/).) If you have twenty of them, let Git write them out, and search in the files:
 
 ```bash
 git fsck --lost-found > /dev/null
