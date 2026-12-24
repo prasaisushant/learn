@@ -83,4 +83,15 @@ export const dsaGroups = [
       '43-structures-in-systems',
     ],
   },
+  {
+    label: 'Interview preparation',
+    pages: [
+      '44-pattern-finder',
+      '45-the-interview',
+      '46-mixed-practice',
+      '95-interview-questions',
+      '96-interview-tasks',
+      '99-cheat-sheet',
+    ],
+  },
 ];

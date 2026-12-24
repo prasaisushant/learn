@@ -240,7 +240,7 @@ For copies of the data, simply go on clockwise, and take the next two **differen
 A sorted linked list has one disadvantage: to find something, you must go through it from the beginning. A **skip list** builds express lanes above it: on level 1, about every second node is present, on level 2 every fourth, and so on. You drive on the highest lane as far as possible, and change down when the next stop would be too far:
 
 ```algo
-title Search the 19
+title Search the 19, then the 12
 grid 3 _ _ _ 19 _ _ / 3 _ 9 _ 19 _ 26 / 3 7 9 12 19 21 26
 names fast middle slow
 step Begin at the top left. The next stop is 19: not too far. | mark green 0:0; blue 0:4
@@ -640,5 +640,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You know what runs behind the great names, and could draw it on a napkin.
 Table 7 is empty this morning. Only an envelope lies there. Inside is a sheet with twelve problems, without a title, without a hint, without the word "tree" or "stack" anywhere. On the back it says: "The most difficult thing is not solving. It is knowing **what** it is."
-/programming/dsa/ | The course overview
+/programming/dsa/44-pattern-finder/ | Find the right pattern
 ```

@@ -44,8 +44,8 @@ title A segment tree for sums
 tree 19 7 12 5 2 8 4
 step The leaves are the numbers. Above them, the sums of two. At the top, the sum of all. | mark blue 5,2,8,4
 step The sum of the places 0 to 2? The left half fits completely: take 7, without looking below it. From the right half, only the 8. | mark green 7,8 | note 7 + 8 = 15
-step Change the 2 into 6. Only the way from the leaf to the root changes. | label 2=6 | mark orange 2
-step 5 + 6 = 11. Then 11 + 12 = 23. | label 7=11 19=23 | mark orange 19,7,2 | note 3 numbers instead of all
+step Change the 2 into 6. Only the way from the leaf to the root changes. | tree 19 7 12 5 6 8 4 | mark orange 6
+step 5 + 6 = 11. Then 11 + 12 = 23. | tree 23 11 12 5 6 8 4 | mark orange 23,11,6 | note 3 numbers instead of all
 ```
 
 As in the heap (lesson 23), the tree lies in a plain list, without nodes: the children of `i` are at `2 * i` and `2 * i + 1`, the parent is at `i // 2`. The root is at 1, and the leaves are at n to 2n - 1.

@@ -41,18 +41,14 @@ What is needed?
 So: the dictionary leads from the key to the **node**, and the nodes hang in a chain with links in both directions:
 
 ```algo
-title Three places. Newest on the left
-node a 10,0 "A"
-node b 45,0 "B"
-node c 80,0 "C"
-node d 45,1 "D"
-link a b
-link b c
-row order:
-step The cache is full. C was used longest ago. | row order: A B C
-step get(B): the dictionary leads directly to the node B. It moves to the front. | mark blue b | row order: B A C
-step put(D): there is no space. Whoever is at the end goes: C. | mark red c | row order: B A
-step Delete it from the dictionary as well! Then D goes to the front. | mark gray c; green d | cut b c | row order: D B A | note nobody was searched for
+title Three places in the chain. Newest on the left
+array A B C
+step The cache is full. C was used longest ago. | row dictionary: A B C
+step get(B): the dictionary leads directly to the node B. | mark blue 1 | row dictionary: A B C
+step It is taken out, and hung in at the front. Only the links of its neighbours change. | set 0=B 1=A | mark blue 0 | row dictionary: A B C
+step put(D): there is no space. Whoever is at the end goes: C. | mark red 2 | row dictionary: A B C
+step Out of the chain, and out of the dictionary as well! | set 2=_ | mark gray 2 | row dictionary: A B
+step D goes to the front. | set 0=D 1=B 2=A | mark green 0 | row dictionary: A B D | note nobody was searched for
 ```
 
 With a dummy at the beginning and one at the end (lesson 12), there are no special cases:

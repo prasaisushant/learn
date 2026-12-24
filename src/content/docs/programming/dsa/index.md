@@ -39,8 +39,6 @@ and name stand beside it, so that you can go on practising there.
 
 ## Course contents
 
-A lesson with a link is ready to read. The others follow in this order.
-
 ### Stage 1: First steps
 
 How problems look, how to measure a solution, and a method that works for all of them.
@@ -146,12 +144,12 @@ Put it all together, against the clock.
 
 | Lesson | What you learn |
 | --- | --- |
-| Find the right pattern | From the words of a problem to the tool that solves it |
-| The coding interview | 45 minutes, minute by minute: talk, code, test, recover |
-| Mixed practice | Problems without a hint which lesson they belong to, with full solutions |
-| Interview questions | Questions with short and deep answers |
-| Interview tasks | Timed tasks with solutions |
-| Cheat sheet | All templates and costs on one page |
+| [Find the right pattern](/programming/dsa/44-pattern-finder/) | From the words of a problem to the tool that solves it |
+| [The coding interview](/programming/dsa/45-the-interview/) | 45 minutes, minute by minute: talk, code, test, recover |
+| [Mixed practice](/programming/dsa/46-mixed-practice/) | Problems without a hint which lesson they belong to, with full solutions |
+| [Interview questions](/programming/dsa/95-interview-questions/) | Questions with short and deep answers |
+| [Interview tasks](/programming/dsa/96-interview-tasks/) | Timed tasks with solutions |
+| [Cheat sheet](/programming/dsa/99-cheat-sheet/) | All templates and costs on one page |
 
 ## When you have finished
 
