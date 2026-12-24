@@ -267,7 +267,7 @@ git stash push --keep-index
 git stash pop
 ```
 
-`stash push` puts all changes away, and `--keep-index` leaves on the disk what is staged. Now you test exactly the next commit. `stash pop` brings the rest back. More about it on the page about stash.
+`stash push` puts all changes away, and `--keep-index` leaves on the disk what is staged. Now you test exactly the next commit. `stash pop` brings the rest back. More about it on the page about [stash](/programming/git/10-stash-and-worktrees/).
 
 Why does it matter that **each** commit works? Because of `git bisect`. It finds a bug by jumping to commits in the middle of the history. If every third one does not even start, it cannot say anything.
 
@@ -373,7 +373,7 @@ eb70967 Ask the card reader three times
 850e1ae Keep reports for 90 days
 ```
 
-For older commits, there is the interactive rebase, on the page about rewriting commits.
+For older commits, there is the interactive rebase, on the page about [rewriting commits](/programming/git/12-rewriting/).
 
 ## Worked example
 
@@ -842,5 +842,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 Your commits can be read, checked and taken back one by one. That is more than most professionals do.
 Mira wants to try new prices, but only on paper. Lena must correct the old menu at the same time, because it is still in use. Two versions of the truth, in one folder. And on the laptop of Tom, `git branch` shows a second name: `do-not-open`.
-/programming/git/ | The course overview
+/programming/git/07-branches/ | Branches
 ```

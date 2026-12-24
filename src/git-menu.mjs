@@ -11,4 +11,15 @@ export const gitGroups = [
       '06-good-commits',
     ],
   },
+  {
+    label: 'Branches',
+    pages: [
+      '07-branches',
+      '08-merging',
+      '09-conflicts',
+      '10-stash-and-worktrees',
+      '11-rebase',
+      '12-rewriting',
+    ],
+  },
 ];

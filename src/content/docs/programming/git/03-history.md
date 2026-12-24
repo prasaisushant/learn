@@ -215,7 +215,7 @@ seg HEAD~3 | three before | purple
 | --- | --- |
 | `HEAD~3` | Three steps back, always to the first parent |
 | `HEAD~`, `HEAD^` | One step back, the same as `HEAD~1` |
-| `HEAD^2` | The **second parent**. Only merge commits have one (Merging) |
+| `HEAD^2` | The **second parent**. Only merge commits have one ([Merging](/programming/git/08-merging/)) |
 | `2097cbf` | The commit whose hash begins like this. At least 4 characters |
 | `main`, `v1.2` | Where a branch or a tag points |
 | `@` | Short for `HEAD` |
@@ -477,7 +477,7 @@ git log --oneline HEAD~3..HEAD
 1278c0f Close at 18 again after the winter
 ```
 
-`A..B` means: everything that you reach from `B`, but not from `A`. In words: "what has B that A does not have?" Without branches, these are simply the commits after `A`. The range becomes really useful with branches: `main..my-work` is "what is new in my work?"
+`A..B` means: everything that you reach from `B`, but not from `A`. In words: "what has B that A does not have?" Without branches, these are simply the commits after `A`. The range becomes really useful with [branches](/programming/git/08-merging/): `main..my-work` is "what is new in my work?"
 
 ### Your own format
 

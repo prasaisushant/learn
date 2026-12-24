@@ -100,7 +100,7 @@ git config --global init.defaultBranch main
 
 - `git config` writes a setting.
 - `--global` means: for all repositories of this user on this computer. The settings are in the file `~/.gitconfig`.
-- `init.defaultBranch main` sets a name that you will understand on the page about branches. Without it, `git init` prints a long hint.
+- `init.defaultBranch main` sets a name that you will understand on the page about [branches](/programming/git/07-branches/). Without it, `git init` prints a long hint.
 
 Commands that work are silent. No output is good news. Now make a folder with one file:
 
@@ -261,7 +261,7 @@ Date:   Mon Mar 2 09:07:00 2026 +0000
 The newest commit is at the top. Each one has:
 
 - `commit` and 40 characters: its full name, called the **hash**.
-- `(HEAD -> main)`: "you are here". More about it with branches.
+- `(HEAD -> main)`: "you are here". More about it with [branches](/programming/git/07-branches/).
 - `Author`: name and address from your `git config`.
 - `Date`: the time. `+0000` is the distance to world time, here none. In Kathmandu, it would be `+0545`.
 - The message, moved to the right by four spaces.

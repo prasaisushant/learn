@@ -55,12 +55,12 @@ Several versions of the truth at the same time, and how they become one again.
 
 | Lesson | What you learn |
 | --- | --- |
-| Branches | What a branch really is, `HEAD`, `git switch`, detached `HEAD` |
-| Merging | Fast-forward, merge commits, the common ancestor |
-| Conflicts | Why they happen, how to read and solve them, how to have fewer |
-| Stash and worktrees | Change the task in the middle of the work |
-| Rebase | Moving commits, a straight history, and the golden rule |
-| Rewriting commits | Interactive rebase, fixup, splitting, `cherry-pick` |
+| [Branches](/programming/git/07-branches/) | What a branch really is, `HEAD`, `git switch`, detached `HEAD` |
+| [Merging](/programming/git/08-merging/) | Fast-forward, merge commits, the common ancestor |
+| [Conflicts](/programming/git/09-conflicts/) | Why they happen, how to read and solve them, how to have fewer |
+| [Stash and worktrees](/programming/git/10-stash-and-worktrees/) | Change the task in the middle of the work |
+| [Rebase](/programming/git/11-rebase/) | Moving commits, a straight history, and the golden rule |
+| [Rewriting commits](/programming/git/12-rewriting/) | Interactive rebase, fixup, splitting, `cherry-pick` |
 
 ### Stage 3: Working with others
 

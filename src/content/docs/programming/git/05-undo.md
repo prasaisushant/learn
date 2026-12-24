@@ -366,7 +366,7 @@ seg Disk | goes back | red
 | throw everything away and be like an older commit | `git reset --hard COMMIT` |
 
 :::danger[`--hard` asks nothing]
-Changes that were not committed are overwritten without a question. Files that Git does not track stay. Type `git status` before each `--hard`. If it lists something, think. `git stash` puts it aside (Stash).
+Changes that were not committed are overwritten without a question. Files that Git does not track stay. Type `git status` before each `--hard`. If it lists something, think. `git stash` puts it aside ([Stash](/programming/git/10-stash-and-worktrees/)).
 :::
 
 ### The net under the net: the reflog
@@ -434,9 +434,9 @@ e8de3da Sell muffins
 
 Only the muffin is gone. The opening hours, which came **later**, are still there. This is the great difference to `reset`: `reset` goes back to a time, and `revert` takes back **one change**.
 
-- If later commits have changed the same lines, Git cannot simply calculate the opposite, and there is a **conflict**. You solve it like every other one (Conflicts), or stop with `git revert --abort`.
+- If later commits have changed the same lines, Git cannot simply calculate the opposite, and there is a **conflict**. You solve it like every other one ([Conflicts](/programming/git/09-conflicts/)), or stop with `git revert --abort`.
 - Several commits: `git revert OLDEST^..NEWEST` makes one new commit for each. With `-n` (`--no-commit`), all of them go into the index, and you make one commit.
-- Taking back a **merge commit** needs `-m 1`. It has a trap, which is explained on the page about merging.
+- Taking back a **merge commit** needs `-m 1`. It has a trap, which is explained on the page about [merging](/programming/git/08-merging/).
 - You can revert a revert. Then the change is there again.
 
 Write into the message **why** you take it back. "This reverts commit 5a2f..." says only what everybody can see.
@@ -736,7 +736,7 @@ ffc2804 Add tea
 2be8af8 Add the menu
 ```
 
-Moving the branch back with `git reset --hard HEAD@{2}` would have brought back the winter, but thrown away the iced tea. This way, the two old commits become one new one. If you want to have both of them back with their messages, you need `git cherry-pick`, on the page about rewriting commits.
+Moving the branch back with `git reset --hard HEAD@{2}` would have brought back the winter, but thrown away the iced tea. This way, the two old commits become one new one. If you want to have both of them back with their messages, you need `git cherry-pick`, on the page about [rewriting commits](/programming/git/12-rewriting/).
 
 </details>
 
