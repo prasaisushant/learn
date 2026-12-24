@@ -164,7 +164,7 @@ export function renderAlgo(source) {
   const treeDepth = (f) => Math.max(0, ...f.tree.nodes.map((d) => d.depth));
   const depth = kind === 'tree' ? Math.max(...frames.map(treeDepth)) : 0;
   const pointers = kind === 'array' && frames.some((f) => Object.keys(f.at).length);
-  const gridSize = kind === 'grid' ? Math.min(44, (W - 70) / Math.max(...frames.flatMap((f) => f.grid.map((r) => r.length)))) : 0;
+  const gridSize = kind === 'grid' ? Math.min(44, (W - 14 - 2 * Math.max(0, ...start.names.map((c) => c.length * 7.5))) / Math.max(...frames.flatMap((f) => f.grid.map((r) => r.length)))) : 0;
   const mainHeight =
     kind === 'array' ? 40 + 18 + (pointers ? 32 : 0)
     : kind === 'tree' ? 44 + depth * 62 + 16
@@ -192,11 +192,11 @@ export function renderAlgo(source) {
     } else if (kind === 'grid') {
       const w = gridSize;
       const h = Math.min(38, w);
-      const left = start.names.length ? 26 : 0;
+      const left = Math.max(0, ...start.names.map((c) => c.length * 7.5));
       const x0 = (W - w * f.grid[0].length + left) / 2;
       const y0 = start.cols.length ? 22 : 4;
       start.cols.forEach((c, i) => { out += text(x0 + (i + 0.5) * w, 15, show(c), shrink(show(c), w, 13), ';opacity:.8'); });
-      start.names.forEach((c, i) => { out += text(x0 - 20, y0 + (i + 0.5) * h + 5, show(c), shrink(show(c), 44, 13), ';opacity:.8'); });
+      start.names.forEach((c, i) => { out += text(x0 - 6, y0 + (i + 0.5) * h + 5, show(c), 12.5, ';opacity:.8;text-anchor:end'); });
       f.grid.forEach((r, i) => r.forEach((v, j) => { out += cell(x0 + j * w, y0 + i * h, w - 2, h - 2, v, f.marks[`${i}:${j}`]); }));
     } else {
       const spots = {};

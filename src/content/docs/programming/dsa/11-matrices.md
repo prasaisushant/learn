@@ -648,5 +648,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You walk through tables in every direction, turn them, and change them without losing the old state.
 With this, you have finished the arrays: everything that lies side by side. The guest takes a pack of sugar cubes, and lays them all over the café: one on the counter, one on the window sill, one under the coffee machine. On each lies a note with **where the next one is**. "This is a list, too," she says. "Now put one in the middle, without moving the others."
-/programming/dsa/ | The course overview
+/programming/dsa/12-linked-lists/ | Linked lists
 ```

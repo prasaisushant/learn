@@ -1,0 +1,641 @@
+---
+title: Stacks
+description: Last in, first out. Brackets, undo, paths, calculators and nested texts, and a stack that always knows its smallest value.
+sidebar:
+  label: Stacks
+  order: 13
+---
+
+*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+
+```story
+Mira types a recipe into the till: `({coffee [large} + milk])`. The till says "error" and nothing more.
+Lena counts the brackets. Three open ones, three closed ones. "It should be right," she says.
+The guest from table 7 takes three sugar cubes. For each bracket that opens, she puts one on the pile. For each one that closes, she takes the top one off and looks at it. At the third movement, she stops: "Here."
+```
+
+```guess
+? You read `( [ { }` from left to right. Which bracket must close next?
+- `)`, because it was opened first
++ `]`
+- Any of them
+! The one that was opened **last** and is still open. The `{` is closed already, so it is the `[`. "Last opened, first closed": this is exactly what a pile does.
+```
+
+## The basics first
+
+### A pile with one open end
+
+A **stack** is a pile. You may only touch the top:
+
+- **push:** put something on top
+- **pop:** take the top one off
+- **top** (or peek): look at the top one
+
+What came last goes out first: **last in, first out**, LIFO. In Python, a normal list is a stack:
+
+```python title="stack.py"
+stack = []
+stack.append("plate 1")
+stack.append("plate 2")
+stack.append("plate 3")
+print(stack[-1])
+print(stack.pop())
+print(stack.pop())
+print(stack)
+```
+
+```text
+plate 3
+plate 3
+plate 2
+['plate 1']
+```
+
+All three are O(1), because at the end of a list nothing has to move (lesson 05). If the stack may be empty, ask before you look: `if stack and stack[-1] == ...`.
+
+### Why is a pile useful?
+
+Because it **remembers what is still open**. You begin something, and in the middle of it something new. When the new one is finished, you go back to the last thing that was interrupted. Calls of functions work like this (lesson 04), and so does nearly everything that is nested.
+
+### Do the brackets fit?
+
+> A text contains only `()[]{}`. Is each bracket closed by one of the same kind, in the right order? (On LeetCode: 20, Valid Parentheses. Easy.)
+
+```algo
+title Check ([)]
+array ( [ ) ]
+row open:
+step ( opens. Put it on the pile. | at i=0 | mark blue 0 | row open: (
+step [ opens. Put it on top. | at i=1 | mark blue 1 | row open: ( [
+step ) closes. On top lies a [. That does not fit. Stop. | at i=2 | mark red 1,2 | note False
+```
+
+```python title="brackets_fit.py"
+def brackets_fit(text):
+    partner = {")": "(", "]": "[", "}": "{"}
+    stack = []
+    for c in text:
+        if c not in partner:
+            stack.append(c)
+        elif not stack or stack.pop() != partner[c]:
+            return False
+    return not stack
+
+print(brackets_fit("([]){}"), brackets_fit("([)]"), brackets_fit("("), brackets_fit(")"))
+```
+
+```text
+True False False False
+```
+
+There are three ways to be wrong, and each has its place in the code:
+
+1. **The wrong kind** closes: `stack.pop() != partner[c]`.
+2. **Something closes that was never opened:** `not stack`. This check must come first, otherwise `pop` crashes.
+3. **Something stays open:** at the end, the pile must be empty. `return not stack` is forgotten most often.
+
+If there was only one kind of bracket, a counter would do. With several kinds, the pile is needed, because the **order** counts.
+
+:::tip[First visit?]
+Learn push, pop, top, and the brackets. Then "unpack a text", slowly, because it contains the whole idea. The calculator is a favourite in interviews. Take it on your second visit.
+:::
+
+## Why this matters
+
+A tool that processed templates called itself for each nested block. A customer had a file with 1,400 nested blocks. It had been created by another program with a mistake. The tool crashed with a `RecursionError`, in the middle of a rollout, with half of the servers configured.
+
+The repair was to keep the open blocks in a stack of its own, in a list, with a clear limit and a clear message: "more than 200 levels at line 5120". A stack is the tool with which you take recursion into your own hands. And whenever you see something nested, such as JSON, HTML, YAML, brackets, or directories, a stack is somewhere inside.
+
+## Objectives
+
+After this page you can:
+
+- say what a stack is good for, and recognise it from the text of a problem
+- check brackets, with all three kinds of mistakes
+- build a stack that knows its smallest value in O(1)
+- shorten paths, and unpack nested texts
+- calculate a term with "multiplication first"
+- replace recursion by a stack of your own
+
+## Prerequisites
+
+- [Recursion](/programming/dsa/04-recursion/): the call stack
+- [Arrays](/programming/dsa/05-arrays/): why the end of a list is cheap
+
+## Mental model
+
+```mermaid
+flowchart LR
+  N["new thing"] -->|push| T["top"]
+  T -->|pop| O["out: the newest"]
+  T --- M["..."] --- B["bottom: the oldest, waits longest"]
+```
+
+**How you recognise it:** nesting, matching pairs, "undo", "the last one before", or when the newest open thing must be handled first. If you catch yourself thinking "now I must go back to where I was", it is a stack.
+
+## In depth
+
+### Undo
+
+> A text contains letters and `#`, which deletes the letter before it. What remains? `"ab#c"` gives `"ac"`. (On LeetCode: 844, Backspace String Compare. Easy.)
+
+```python title="typed.py"
+def typed(keys):
+    stack = []
+    for key in keys:
+        if key != "#":
+            stack.append(key)
+        elif stack:
+            stack.pop()
+    return "".join(stack)
+
+print(typed("ab#c"), typed("a##b"))
+```
+
+```text
+ac b
+```
+
+The stack holds "what is valid now", and the newest is on top. The same form solves LeetCode 1047 (remove equal neighbours until none are left), and 735 (Asteroid Collision): a new thing comes, meets the top, and one of them, or both, disappear.
+
+### Shorten a path
+
+> `/home//mira/./x/../logs/` becomes `/home/mira/logs`. (On LeetCode: 71, Simplify Path. Medium.)
+
+Cut at `/`. Then each piece is a command: nothing or `.` means "stay", `..` means "one up", so pop, everything else is a name, so push:
+
+```python title="clean_path.py"
+def clean_path(path):
+    stack = []
+    for part in path.split("/"):
+        if part == "..":
+            if stack:
+                stack.pop()
+        elif part and part != ".":
+            stack.append(part)
+    return "/" + "/".join(stack)
+
+print(clean_path("/home//mira/./x/../logs/"), clean_path("/../"))
+```
+
+```text
+/home/mira/logs /
+```
+
+This has to do with security. If a web server ties the name from a request to its directory, `../../etc/passwd` leads out of it. This attack is called **path traversal**. Clean the path first, and then check whether it still lies in the allowed directory. (With symbolic links, only `realpath` tells the truth.)
+
+### A stack that knows its smallest value
+
+> `push`, `pop`, `top` and `smallest`, all in O(1). (On LeetCode: 155, Min Stack. Medium.)
+
+A single variable for the minimum is not enough. When the smallest one is taken off, which is the next? You would have to search. The idea: **write beside each plate what the smallest one is up to here.** What lies below a plate cannot change as long as the plate lies on it:
+
+```algo
+title Each entry knows the minimum of everything below it and itself
+grid _ _ _ / _ _ _
+names value smallest
+step push 3. The smallest up to here is 3. | set 0:0=3 1:0=3 | mark blue 0:0; green 1:0
+step push 1. The smallest up to here is 1. | set 0:1=1 1:1=1 | mark blue 0:1; green 1:1
+step push 5. The smallest up to here is still 1. | set 0:2=5 1:2=1 | mark blue 0:2; green 1:2
+step pop. The 5 goes, with its note. The top says: 1. | set 0:2=_ 1:2=_ | mark green 1:1
+step pop. The 1 goes, with its note. Now the top says: 3. No search was needed. | set 0:1=_ 1:1=_ | mark green 1:0
+```
+
+```python title="MinStack.py"
+class MinStack:
+    def __init__(self):
+        self.stack = []
+
+    def push(self, x):
+        low = min(x, self.stack[-1][1]) if self.stack else x
+        self.stack.append((x, low))
+
+    def pop(self):
+        self.stack.pop()
+
+    def top(self):
+        return self.stack[-1][0]
+
+    def smallest(self):
+        return self.stack[-1][1]
+```
+
+The pattern is general: **store with each entry what you need to know when it is on top again.** It works for the maximum, the sum, or the greatest common divisor.
+
+### Unpack a text
+
+> `3[ab]c` means `abababc`, and `2[a3[b]]` means `abbbabbb`. (On LeetCode: 394, Decode String. Medium.)
+
+When you meet `[`, you must interrupt what you are doing. What must you remember to go on later? Two things: the text that you had until now, and the number. Both go on the pile. At `]`, you come back:
+
+```algo
+title 2[a3[b]]
+array 2 [ a 3 [ b ] ]
+row current:
+row waiting:
+step 2[ : put away the text until now (empty) and the number 2. Begin anew. | at i=1 | mark blue 0,1 | row waiting: ""_x2
+step a : a letter. Add it. | at i=2 | mark blue 2 | row current: a
+step 3[ : put away "a" and the number 3. Begin anew. | at i=4 | mark blue 3,4 | row current: | row waiting: ""_x2 "a"_x3
+step b : add it. | at i=5 | mark blue 5 | row current: b
+step ] : take the top. "a" + 3 times "b" = "abbb". | at i=6 | mark green 6 | row current: abbb | row waiting: ""_x2
+step ] : take the top. "" + 2 times "abbb". | at i=7 | mark green 7 | row current: abbbabbb | row waiting: | note abbbabbb
+```
+
+```python title="unpack.py"
+def unpack(text):
+    stack = []
+    current = []
+    number = 0
+    for c in text:
+        if c.isdigit():
+            number = number * 10 + int(c)
+        elif c == "[":
+            stack.append((current, number))
+            current, number = [], 0
+        elif c == "]":
+            before, times = stack.pop()
+            current = before + current * times
+        else:
+            current.append(c)
+    return "".join(current)
+
+print(unpack("3[ab]c"), unpack("2[a3[b]]"))
+```
+
+```text
+abababc abbbabbb
+```
+
+You see what a function call does: it puts away its variables, begins with empty ones, and picks them up again when the inner one returns. You could write it with recursion just as well. Do it as an exercise.
+
+### A calculator
+
+> `3 + 2 * 4` gives 11. Whole numbers, `+ - * /`, no brackets. (On LeetCode: 227, Basic Calculator II. Medium.)
+
+The problem: when you see `3 + 2`, you may not add yet, because a `*` could follow. So put aside what may have to **wait**. Plus and minus wait. Times and divided by are done at once, with the top of the pile:
+
+```python title="calculate.py"
+def calculate(text):
+    stack = []
+    number, sign = 0, "+"
+    for c in text + "+":                 # the extra + finishes the last number
+        if c.isdigit():
+            number = number * 10 + int(c)
+        elif c in "+-*/":
+            if sign == "+":
+                stack.append(number)
+            elif sign == "-":
+                stack.append(-number)
+            elif sign == "*":
+                stack.append(stack.pop() * number)
+            else:
+                top = stack.pop()
+                whole = abs(top) // number
+                stack.append(whole if top >= 0 else -whole)
+            number, sign = 0, c
+    return sum(stack)
+
+print(calculate("3 + 2 * 4"), calculate("14 - 3 / 2"))
+```
+
+```text
+11 13
+```
+
+Follow `3 + 2 * 4`. The variable `sign` always holds the operator **before** the current number. When `+` comes, 3 is put on the pile. When `*` comes, the 2 is put on it (sign was `+`). At the end, `*` is due: take the 2, times 4, put 8 back. The pile holds 3 and 8, together 11.
+
+In Python, `-7 // 2` is -4, because it rounds down. The problem wants "cut off towards zero", -3. So divide with the positive number, and put the sign back.
+
+With brackets (LeetCode 224 and 772), at `(` you put the whole state away, as in `unpack`, and at `)` you pick it up. In real programming languages, this is done by a **parser**, and there is a stack in it, too.
+
+### Turned notation
+
+`3 2 4 * +` means the same as `3 + 2 * 4`. The operator stands **behind** its numbers. In this notation, no brackets are ever needed, and calculating is simple: put numbers on the pile, and for each operator take the two top ones (LeetCode 150, Evaluate Reverse Polish Notation):
+
+```python title="turned.py"
+def evaluate(parts):
+    stack = []
+    for part in parts:
+        if part in ("+", "-", "*"):
+            b = stack.pop()              # the second number is on top!
+            a = stack.pop()
+            stack.append(a + b if part == "+" else a - b if part == "-" else a * b)
+        else:
+            stack.append(int(part))
+    return stack.pop()
+
+print(evaluate(["3", "2", "4", "*", "+"]), evaluate(["5", "8", "-"]))
+```
+
+```text
+11 -3
+```
+
+The order of the two `pop` matters for `-` and `/`: the top one is the **second** number. The bytecode of Python works like this. `import dis; dis.dis("3 + x * 4")` shows it.
+
+## Worked example
+
+**Problem: Who worked how long?** One processor runs functions. The log has lines such as `("a", "start", 0)`, `("b", "start", 2)`, `("b", "end", 5)`, `("a", "end", 7)`. While b runs, a waits. How long did each run **itself**? (On LeetCode in similar form: 636, Exclusive Time of Functions. Medium.)
+
+1. **By hand:** a runs from 0 to 2, then b from 2 to 5, then a again from 5 to 7. So a: 4, b: 3.
+2. **Signals:** one thing interrupts the other, and later the old one goes on. A stack.
+3. **What do I need?** Who is on top (running now), and since when.
+4. **At each line** the time since the last line belongs to the one that was on top. Then the line changes the stack.
+
+```python title="run_times.py"
+def run_times(log):
+    spent, stack, last = {}, [], 0
+    for name, what, time in log:
+        if stack:
+            spent[stack[-1]] = spent.get(stack[-1], 0) + time - last
+        last = time
+        if what == "start":
+            stack.append(name)
+        else:
+            stack.pop()
+    return spent
+
+log = [("a", "start", 0), ("b", "start", 2), ("b", "end", 5), ("a", "end", 7)]
+print(run_times(log))
+```
+
+```text
+{'a': 4, 'b': 3}
+```
+
+5. **Edges:** a function that calls itself: `a, a, a, a`. It works, because the name is counted, and the stack holds it twice. An empty log: an empty dictionary.
+6. **In real life:** a profiler does exactly this, and calls it "own time". The time including all inner calls is the "total time".
+
+## Demo lab
+
+1. Solve `brackets_fit`, `MinStack` and `unpack` with the judge.
+2. Take the brackets and make the function useful: for wrong input, return the **position** of the first mistake, and a message. (What must lie on the pile now, besides the bracket?)
+3. Write `unpack` with recursion. Then test both with 2,000 nested brackets.
+
+<details>
+<summary>Solutions</summary>
+
+2. Put pairs of bracket and position on the pile:
+
+   ```python title="find_mistake.py"
+   def find_mistake(text):
+       partner = {")": "(", "]": "[", "}": "{"}
+       stack = []
+       for i, c in enumerate(text):
+           if c in partner.values():
+               stack.append((c, i))
+           elif c in partner:
+               if not stack:
+                   return f"position {i}: {c} closes, but nothing is open"
+               opened, where = stack.pop()
+               if opened != partner[c]:
+                   return f"position {i}: {c} closes, but {opened} from position {where} is open"
+       return f"position {stack[-1][1]}: {stack[-1][0]} is never closed" if stack else "fine"
+
+   print(find_mistake("({coffee [large} + milk])"))
+   print(find_mistake("(a"))
+   ```
+
+   ```text
+   position 15: } closes, but [ from position 9 is open
+   position 0: ( is never closed
+   ```
+
+   Now Mira's till can say more than "error".
+
+3. ```python title="unpack_recursive.py"
+   def unpack(text):
+       def read(i):
+           result, number = "", 0
+           while i < len(text) and text[i] != "]":
+               if text[i].isdigit():
+                   number = number * 10 + int(text[i])
+               elif text[i] == "[":
+                   inner, i = read(i + 1)
+                   result += inner * number
+                   number = 0
+               else:
+                   result += text[i]
+               i += 1
+           return result, i
+       return read(0)[0]
+
+   print(unpack("2[a3[b]]"))
+   ```
+
+   ```text
+   abbbabbb
+   ```
+
+   With 2,000 levels, this one ends with a `RecursionError`. Your own stack does not care.
+
+</details>
+
+## Exercises
+
+**Recall**
+
+1. What does LIFO mean? Name three things in a computer that work like this.
+2. Which three kinds of mistakes can brackets have?
+3. Why is one variable not enough for the minimum of a stack?
+
+**Apply**
+
+4. **Medium: Calculator.** `python3 judge.py calculate`.
+5. **Medium: Clean path.** `python3 judge.py clean_path`.
+6. What is the smallest number of brackets that must be added so that a text of `(` and `)` fits? `"())("` needs 2. Is a stack necessary? (On LeetCode: 921. Medium.)
+
+**Troubleshoot**
+
+7. `if stack[-1] == "(" and stack:` crashes with an `IndexError`. Repair it, and explain why the order matters.
+8. A calculator returns -3 for `8 5 -`. What was exchanged?
+9. In `unpack`, somebody writes `number = int(c)`. Which input shows the mistake?
+
+**Design**
+
+10. An editor has "undo" and "redo". How many stacks do you need? What happens to them when the user types something new after an undo?
+11. A web server must serve only files below `/srv/www`. A request asks for `/../../etc/passwd`. Which steps do you take before you open the file?
+12. The browser has a "back" button, and it is a stack. Is it, really? What about "forward"?
+
+<details>
+<summary>Solutions</summary>
+
+1. Last in, first out. The call stack, undo, the open tags of an HTML page, the back button.
+2. The wrong kind closes, something closes without being open, something stays open.
+3. After the smallest one is gone, nobody knows the next smallest. With a note at each entry, the top always knows it.
+4. See [A calculator](#a-calculator).
+5. See [Shorten a path](#shorten-a-path).
+6. There is only one kind, so a counter is enough. Count the open ones. If something closes and nothing is open, one `(` must be added. At the end, each open one needs a `)`:
+
+   ```python title="to_add.py"
+   def to_add(text):
+       is_open = added = 0
+       for c in text:
+           if c == "(":
+               is_open += 1
+           elif is_open:
+               is_open -= 1
+           else:
+               added += 1
+       return added + is_open
+
+   print(to_add("())("))
+   ```
+
+   ```text
+   2
+   ```
+
+7. `if stack and stack[-1] == "(":`. Python reads from left to right and stops at the first part that is false. So `stack[-1]` is read only if there is something.
+8. The order of the two `pop`. The top one is the second number: `b = pop()`, `a = pop()`, `a - b`.
+9. `12[x]`: only the last digit counts, 2.
+10. Two. Typing puts the change on "undo". Undo moves it to "redo", and redo moves it back. After typing something new, "redo" must be **emptied**, because its changes no longer fit.
+11. Decode the URL first (`%2e%2e` is `..`, too), join it to `/srv/www`, let `realpath` resolve `..` and symbolic links, then check that the result still begins with `/srv/www/`. Otherwise answer 404. And let the server run with a user who may not read other files.
+12. Back and forward together are two stacks, as with undo and redo. When you click a new link, "forward" is emptied.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 10 minutes. The bracket check of a colleague is in use. A customer sends the text `"())"`, and the program crashes. For `"(("`, it says "fine".
+
+```python title="broken.py"
+def brackets_fit(text):
+    pairs = ["()", "[]", "{}"]
+    stack = []
+    for c in text:
+        if c in "([{":
+            stack.append(c)
+        else:
+            last = stack.pop()
+            if last + c not in pairs:
+                return False
+    return True
+```
+
+Test it with `python3 judge.py brackets_fit broken/13.py`. Repair both mistakes with as little change as possible. Which test would you write for each of them?
+
+<details>
+<summary>Solution</summary>
+
+1. `stack.pop()` on an empty pile: `if not stack: return False` before it. Test: `")"`.
+2. Brackets that stay open: `return not stack` at the end. Test: `"("`.
+
+The two shortest texts of all would have found both. **Test a stack with one opening and one closing thing.**
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? You push 1, 2, 3, then pop once, then push 4. What is on top? Type the number.
+= 4
+! Below it lie 2 and 1.
+
+? What is the cost of push and pop at the end of a Python list?
++ O(1)
+- O(log n)
+- O(n)
+! Amortised O(1), nothing moves.
+
+? Which text has brackets that fit?
+- `(]`
+- `([)]`
++ `{[]()}`
+! The last opened one is always closed first.
+
+? You read `)` and the stack is empty. What does it mean?
+- Everything is fine
++ Something closes that was never opened
+- Something was never closed
+! Check for the empty stack before `pop`.
+
+? What must be true at the end of the text, if all brackets fit?
++ The stack is empty
+- The stack has one entry
+- The stack holds all brackets
+! Otherwise something is still open.
+
+? Type what is left of `"abc##d"`, if `#` deletes the letter before it.
+= ad
+! c and b are deleted.
+
+? In a min stack, the values 5, 2, 7 are pushed, then pop twice. What is the minimum? Type the number.
+= 5
+! 7 and 2 are gone.
+
+? In turned notation, what is `7 2 -`? Type the number.
+= 5
+! The second number was on top: 7 - 2.
+
+? In the calculator, which operators have to wait on the pile?
++ `+` and `-`
+- `*` and `/`
+- All of them
+! A `*` could still follow, and it comes first.
+
+? What can you replace by a stack of your own?
+- Sorting
++ Recursion
+- Hashing
+! The call stack is a stack, too. With your own one, you control the depth.
+```
+
+## Common mistakes
+
+- **`stack[-1]` or `pop()` on an empty stack.**
+- **Not asking at the end whether something is left.**
+- **Taking the two numbers in the wrong order.**
+- **Using `pop(0)`.** This takes from the front, is O(n), and is not a stack.
+- **A stack where a counter is enough:** only one kind of bracket.
+
+## In production
+
+- **Parsers** for JSON, YAML, HTML and every programming language keep the open things in a stack. "Unexpected end of file" means: the stack was not empty.
+- **Stack traces** show the call stack at the moment of the error. Read them from the last call.
+- **Flame graphs** are pictures of many call stacks. The width shows how often a function was in it.
+- **Transactions and `defer`:** in Go, the actions of `defer` run in the opposite order, the last one first. What was opened last is closed first.
+
+## The same idea in other languages
+
+- **[Go](/programming/go/05-slices/):** a slice: `s = append(s, x)`, `x := s[len(s)-1]`, `s = s[:len(s)-1]`.
+- **[Rust](/programming/rust/16-collections/):** `Vec` with `push` and `pop`. `pop` returns an `Option`, so you cannot forget the empty stack.
+- **Java:** use `ArrayDeque`, not the old class `Stack`.
+- **[Python](/programming/python/14-data-model/):** a `with` block inside another one is a stack, too: the inner one is closed first.
+
+## Oral questions
+
+1. *What is a stack, and where does your computer use one right now?* Strong answer: LIFO, push, pop, top in O(1); call stack. ([A pile with one open end](#a-pile-with-one-open-end))
+2. *How do you check nested brackets, and why is counting not enough?* Strong answer: order of different kinds, `([)]` as the example, three kinds of mistakes. ([Do the brackets fit](#do-the-brackets-fit))
+3. *Design a stack with the minimum in O(1).* Strong answer: minimum with each entry; why it stays right; memory. ([A stack that knows its smallest value](#a-stack-that-knows-its-smallest-value))
+4. *How would you write a calculator with `*` before `+`?* Strong answer: operator before the number, waiting sums, multiply at once; brackets by putting the state away. ([A calculator](#a-calculator))
+5. *How do you turn a recursion into a loop?* Strong answer: put away what the call would remember, `while stack`, no limit of depth. ([Unpack a text](#unpack-a-text))
+
+## Cheat sheet
+
+| Task | Code |
+| --- | --- |
+| Push, pop, top | `s.append(x)`, `s.pop()`, `s[-1]` |
+| Safe look | `if s and s[-1] == x:` |
+| Brackets | Opening: push. Closing: empty or wrong partner means False. End: `not s` |
+| Minimum | Push `(x, min(x, s[-1][1]))` |
+| Path | `..` pops, names push |
+| Nested | At `[` push the state and begin anew, at `]` pop and combine |
+| Calculator | `+ -` push, `* /` with the top, at the end `sum(s)` |
+| Turned notation | `b = s.pop(); a = s.pop()` |
+| Signal words | Nested, matching, undo, last, back to |
+
+## Primary sources
+
+- [Python tutorial: using lists as stacks](https://docs.python.org/3/tutorial/datastructures.html#using-lists-as-stacks)
+- [OWASP: path traversal](https://owasp.org/www-community/attacks/Path_Traversal)
+- [Python: `dis`, the bytecode](https://docs.python.org/3/library/dis.html)
+
+```next
+You check what is nested, take things back, calculate, and take recursion into your own hands.
+It is a warm afternoon. The guest looks at the forecast for the next days: 18, 21, 20, 17, 19, 24. "For each day: how long until it gets **warmer**? You have a pile. But it is a special one. Nobody may lie on it who is smaller than the one above."
+/programming/dsa/14-monotonic-stack/ | Monotonic stacks
+```

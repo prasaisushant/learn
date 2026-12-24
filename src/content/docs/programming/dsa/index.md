@@ -72,10 +72,10 @@ Structures that decide what comes next.
 
 | Lesson | What you learn |
 | --- | --- |
-| Linked lists | Nodes and links, turning a list around, finding a circle |
-| Stacks | Last in, first out: brackets, undo, calculating |
-| Monotonic stacks | The next larger value for everybody, in one walk |
-| Queues and deques | First in, first out, circular buffers, the largest value in a window |
+| [Linked lists](/programming/dsa/12-linked-lists/) | Nodes and links, turning a list around, finding a circle |
+| [Stacks](/programming/dsa/13-stacks/) | Last in, first out: brackets, undo, calculating |
+| [Monotonic stacks](/programming/dsa/14-monotonic-stack/) | The next larger value for everybody, in one walk |
+| [Queues and deques](/programming/dsa/15-queues/) | First in, first out, circular buffers, the largest value in a window |
 
 ### Stage 4: Search and sort
 

@@ -21,4 +21,13 @@ export const dsaGroups = [
       '11-matrices',
     ],
   },
+  {
+    label: 'Lists, stacks and queues',
+    pages: [
+      '12-linked-lists',
+      '13-stacks',
+      '14-monotonic-stack',
+      '15-queues',
+    ],
+  },
 ];
