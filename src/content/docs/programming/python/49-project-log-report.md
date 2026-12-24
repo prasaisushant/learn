@@ -98,20 +98,46 @@ head -3 access.log
 10.0.3.185 - - [02/Mar/2027:06:00:00 +0000] "GET /menu HTTP/1.1" 200 675 0.011
 ```
 
-One line, piece by piece:
+(`dice.lognormvariate(0, 0.5)` gives random numbers as the durations of real pages have them: most are near 1, and a few are much larger.)
+
+The second line, piece by piece:
 
 | Part | Meaning |
 | --- | --- |
-| `10.0.1.45` | Who asked |
+| `10.0.2.184` | Who asked |
 | `- -` | Two fields for user names. Nearly always empty |
 | `[02/Mar/2027:06:00:00 +0000]` | When, with the difference to UTC |
 | `"GET /menu HTTP/1.1"` | What: method, path, version |
-| `200` `4711` | Status, size of the answer in bytes |
-| `0.004` | Duration in seconds. In nginx, you must switch this on: `$request_time` in the `log_format` |
+| `200` `3948` | Status, size of the answer in bytes |
+| `0.008` | Duration in seconds. In nginx, you must switch this on: `$request_time` in the `log_format` |
 
-The second line with `\x16\x03\x01` is also real: that is somebody speaking HTTPS to an HTTP port. You will find it in each log on the internet.
+Now and then, the program also writes two broken lines (look at its end). The one with `\x16\x03\x01` is taken from real life: that is somebody speaking HTTPS to an HTTP port. You will find it in each log on the internet.
 
 ## Step 1: understand one line
+
+First a place for the program. It is a [package](/programming/python/11-modules-and-packages/), so a directory with an `__init__.py`:
+
+```bash norun
+cd ~/python
+mkdir -p logreport
+touch logreport/__init__.py
+```
+
+At the end, it will look like this. All commands on this page run in `~/python`, the directory **above** the package, since `python3 -m logreport` looks for it there:
+
+```tree
+title The files at the end
+folder ~/python | here you type the commands
+  file make_log.py | writes the log to practise with
+  file access.log | the log
+  folder logreport | the package
+    file __init__.py | empty
+    file line.py | understands one line
+    file stats.py | counts
+    file read.py | opens files
+    file report.py | shows the result
+    file __main__.py | the command
+```
 
 **The task:** a function `parse(line)` that returns a record, or `None` if the line cannot be understood. No file, no counting. So it can be tested in a second.
 
@@ -125,7 +151,7 @@ from datetime import datetime
 from typing import NamedTuple
 
 LINE = re.compile(
-    r'(?P<address>\S+) \S+ \S+ \[(?P<time>[^\]]+)\] '
+    r'(?P<address>\S+) \S+ \S+ \[(?P<time>\d\d/[A-Z][a-z]{2}/\d{4}(?::\d\d){3} [+-]\d{4})\] '
     r'"(?P<method>[A-Z]+) (?P<path>\S+)[^"]*" (?P<status>\d{3}) (?P<size>\d+|-) (?P<seconds>\d+\.\d+)'
 )
 NUMBER = re.compile(r"/(\d+|[0-9a-f]{8}-[0-9a-f-]{27})(?=/|$)")
@@ -169,6 +195,19 @@ Record(address='10.0.1.45', time='02/Mar/2027:06:00:00 +0000', method='GET', pat
 2027-03-02 06:00:00+00:00
 None
 ```
+
+The pattern `LINE` looks frightening, but it is only the table from above, written down from left to right:
+
+| Piece | Fits |
+| --- | --- |
+| `(?P<address>\S+)` | Everything up to the next space, under the name `address` |
+| `\S+ \S+` | The two fields for user names, without a name, since nobody needs them |
+| `\[(?P<time>\d\d/[A-Z][a-z]{2}/\d{4}(?::\d\d){3} [+-]\d{4})\]` | The time: `02/Mar/2027`, then three times a colon with two digits, then `+0000`. `(?:...)` only holds together, and does not count as a group |
+| `"(?P<method>[A-Z]+) (?P<path>\S+)[^"]*"` | Between the quotation marks: capital letters, the path, and the rest up to the next `"` |
+| `(?P<status>\d{3}) (?P<size>\d+\|-)` | Three digits. The size, or a minus sign if there is none |
+| `(?P<seconds>\d+\.\d+)` | A number with a point |
+
+It is deliberately strict with the time. Otherwise, a line with `[yesterday]` would be accepted here, and crash later in `strptime`.
 
 Three decisions are hidden in it:
 
@@ -302,6 +341,7 @@ from .stats import Stats
 def open_log(name):
     """Open a log for reading, compressed or not. Use it with `with`."""
     if name == "-":
+        sys.stdin.reconfigure(errors="replace")
         return nullcontext(sys.stdin)
     opener = gzip.open if name.endswith(".gz") else open
     return opener(name, "rt", encoding="utf-8", errors="replace")
@@ -323,7 +363,7 @@ def analyse_file(name, since=None):
         return analyse(lines, since)
 ```
 
-- **`errors="replace"`**: strangers write into a log. One byte that is not UTF-8 would otherwise raise a `UnicodeDecodeError` at line 40 million.
+- **`errors="replace"`**: strangers write into a log. One byte that is not UTF-8 would otherwise raise a `UnicodeDecodeError` at line 40 million. The standard input is already open when the program starts, so there we set it afterwards, with `reconfigure`.
 - **`"rt"`** is needed for `gzip.open`, since it returns bytes otherwise.
 - **`nullcontext(x)`** is a `with` that does nothing. It gives back `x`, and does not close `sys.stdin` at the end, because that does not belong to us.
 
@@ -446,6 +486,12 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
+This `main` already contains the process pool, which only pays off in step 5. If you write it yourself, begin with the simple loop: `for name in names: total.merge(analyse_file(name, args.since))`. Then read how the pool fits in:
+
+- `results` yields three things per file: its name, a function, and its arguments. Without a pool, this is `analyse_file` itself. With one, it is `future.result`, which only hands over what a worker has already calculated.
+- So the loop below is the same for both, and in both cases, an error only appears at `get(*arguments)`, inside the `try`.
+- `EOFError` comes from a `.gz` that was cut off, and `zlib.error` from one that is damaged inside. Neither is an `OSError`.
+
 ```bash
 python3 -m logreport access.log
 ```
@@ -512,10 +558,10 @@ four files, one core:    3.36 s, at most  19 MB, exit code 0
 four files, four cores:  1.60 s, at most  22 MB, exit code 0
 ```
 
-(`os.wait4` waits for a child, and says how much memory it used at most. That is what `/usr/bin/time -v` does as well.)
+How does `measure.py` measure the memory of *another* program? With [`subprocess`](/programming/python/23-other-programs/), one does not learn it, so we use the tools beneath it. `os.posix_spawn` starts a program. `file_actions` says what is to happen with its files: number 1, the standard output, is opened on `/dev/null`, so thrown away. `os.wait4(child, 0)` waits for its end, and returns three things: the number of the process, its status, and what it has used. `ru_maxrss` in it is the largest memory, in kilobytes. `waitstatus_to_exitcode` turns the status into the usual exit code. That is what `/usr/bin/time -v` does as well.
 
 - **Four times the lines, the same memory.** This was the goal.
-- **`--since` costs much more** than everything else, because of `strptime` for each line. In exercise 2, you will make this many times quicker.
+- **`--since` costs much more** than everything else, because of `strptime` for each line. In point 2 of "Extend it", you will make exactly this part about five times quicker.
 - **Four files on four cores** are more than twice as quick, not four times. Starting the workers costs time, and on a machine with four cores, other programs want to run as well. The longer the files, the less the start matters. The processes only send their finished `Stats` back, a few kilobytes. If you sent every line to a worker instead, it would be slower than with one core.
 
 `usage` only counts the main process here, so the memory of the last line is not the whole truth.
@@ -553,7 +599,7 @@ Expected: `9 of 9 correct`. It checks:
 <summary>Hints</summary>
 
 1. A `Counter` with `record.time[:14]` as the key. No `strptime` needed. For the block: `"▁▂▃▄▅▆▇█"[count * 7 // most]`.
-2. All lines of one second have the same text. `@functools.lru_cache(maxsize=1000)` around a function that turns the text into a moment. In our log, about five lines fall into each second, so it becomes about four to five times as quick. With a real server at 500 per second, the cost disappears completely.
+2. All lines of one second have the same text. `@functools.lru_cache(maxsize=1000)` around a function that turns the text into a moment. In our log, about five lines fall into each second, so `strptime` costs only about a fifth, and the whole program takes about half the time. With a real server at 500 per second, the cost disappears completely.
 3. Read until the end, sleep, read on. After that, compare `os.stat(name).st_ino` with `os.fstat(file.fileno()).st_ino`: if the numbers differ, the name belongs to a new file. Read the old one to its end first.
 4. `Stats` needs a second `Counter`: addresses with a 404. Do not forget `merge`.
 

@@ -6,7 +6,7 @@ sidebar:
   order: 95
 ---
 
-*For Python 3.14. Everything here is taught in the lessons, and each answer links to its lesson.*
+*For Python 3.14. Almost everything here is taught in the lessons, and each answer links to its lesson.*
 
 These are 112 questions as they are asked in interviews for work with Python: for developers, and for DevOps and platform engineers who write tools, automation and services. The answers are closed, so that you can try first.
 
@@ -276,7 +276,7 @@ print([function() for function in functions])
 
 **Go deeper.** Inheritance couples closely: a change in the parent class can break all children. In Python, you rarely need it for shared interfaces, since a protocol only asks for the right methods. [Composition: something has something](/programming/python/13-classes/#composition-something-has-something), [Protocols: the type of a duck](/programming/python/16-type-hints/#protocols-the-type-of-a-duck)
 
-**They may ask next.** *What is the MRO?* The order in which Python searches the classes for a method. With several parents, it decides who is `super()`. You see it in `Class.__mro__`.
+**They may ask next.** *What is the MRO?* The *method resolution order*: the order in which Python searches the classes for a method. A child comes before its parents, and parents from left to right. With several parents, it decides who is `super()`. You see it in `Class.__mro__`.
 
 </details>
 
@@ -386,7 +386,7 @@ print([function() for function in functions])
 
 **Short answer.** The code below it runs only if the file is started, not if it is imported.
 
-**Go deeper.** Without it, an import would start the program. Tests could not load it, and `multiprocessing` with `spawn` or `forkserver` would even start itself again and again. [Import runs the file](/programming/python/11-modules-and-packages/#import-runs-the-file), [How a process begins](/programming/python/29-processes/#how-a-process-begins)
+**Go deeper.** Without it, an import would start the program. Tests could not load it, and with `spawn` or `forkserver`, `multiprocessing` ends with a `RuntimeError`, because each new process would start the whole program again. [Import runs the file](/programming/python/11-modules-and-packages/#import-runs-the-file), [How a process begins](/programming/python/29-processes/#how-a-process-begins)
 
 **They may ask next.** *Better than that?* A function `main()` that returns an exit code, and a command in `pyproject.toml`.
 
@@ -511,7 +511,7 @@ print([function() for function in functions])
 
 **Go deeper.** During waiting for network or disk, it is released. NumPy and other C libraries release it too for long calculations. Since 3.14, there is an officially supported build without it, which has to be installed separately. [The GIL](/programming/python/28-threads/#the-gil), [Free-threaded Python: for whom?](/programming/python/31-choosing/#free-threaded-python-for-whom)
 
-**They may ask next.** *Does the GIL protect my data?* No. A thread can lose its turn between any two bytecode steps, for example in the middle of `x += 1`. [The GIL does not protect your program](/programming/python/28-threads/#the-gil-does-not-protect-your-program)
+**They may ask next.** *Does the GIL protect my data?* No. It protects the inside of Python, not your logic. Between reading and writing, another thread can have its turn, for example as soon as there is a function call in between. That a bare `x += 1` usually survives in today's version is chance, not a promise. [The GIL does not protect your program](/programming/python/28-threads/#the-gil-does-not-protect-your-program)
 
 </details>
 
@@ -801,7 +801,7 @@ for order in orders:              # 100,000
 
 **Go deeper.** In Kubernetes, new requests still arrive for a few seconds, since the information spreads slowly. So a short pause in `preStop`. And Python must receive the signal at all: `CMD ["python", ...]` as a list, not through a shell. [The clean stop](/programming/python/36-web-services/#the-clean-stop), [Process 1 is different](/programming/python/38-containers/#process-1-is-different)
 
-**They may ask next.** *What is the difference between "alive" and "ready"?* Not alive leads to a restart, not ready only to no traffic. The database belongs in neither "alive" nor, usually, in "ready". [Alive, and ready](/programming/python/36-web-services/#alive-and-ready)
+**They may ask next.** *What is the difference between "alive" and "ready"?* Not alive leads to a restart, not ready only to no traffic. The database never belongs in "alive": a restart does not repair it. It belongs in "ready" only if nothing works without it. Even then there is a price: if all copies share one database, a short break makes all of them unready at the same moment, and the guests see the error page of the load balancer instead of yours. [Alive, and ready](/programming/python/36-web-services/#alive-and-ready)
 
 </details>
 
@@ -977,7 +977,7 @@ for order in orders:              # 100,000
 
 **Short answer.** A full path to the Python of the environment, a time limit, a lock against running twice, logs, an exit code that somebody looks at, and an alarm if it did *not* run.
 
-**Go deeper.** cron has a different `PATH` and different variables than your terminal. The lock with `fcntl.flock` disappears by itself if the process dies, unlike a file. [All important arguments of `run`](/programming/python/23-other-programs/#all-important-arguments-of-run), [What you build](/programming/python/50-project-backup-checker/#what-you-build)
+**Go deeper.** cron has a different `PATH` and different variables than your terminal. The lock with `fcntl.flock` disappears by itself if the process dies, unlike a file. [The modes of `open`](/programming/python/09-files-and-paths/#the-modes-of-open), [All important arguments of `run`](/programming/python/23-other-programs/#all-important-arguments-of-run), [What you build](/programming/python/50-project-backup-checker/#what-you-build)
 
 **They may ask next.** *How do you notice that it no longer runs?* It leaves behind the time of its last success, and a different system alarms if it is too old.
 
@@ -986,7 +986,7 @@ for order in orders:              # 100,000
 <details>
 <summary><strong>Intermediate</strong> · Which traps does YAML have?</summary>
 
-**Short answer.** `no` and `on` become truth values, `1.10` becomes the number 1.1, and `22:30` can become a number of seconds. So put texts in quotes.
+**Short answer.** `no` and `on` become truth values, `1.10` becomes the number 1.1, and `22:30` can become the number 1350, because YAML 1.1 reads it with base 60 (22 × 60 + 30). So put texts in quotes.
 
 **Go deeper.** Load with `yaml.safe_load` and then check the form, for example with pydantic. For your own settings, TOML is the calmer choice, and it is in the standard library for reading. [YAML: friendly, and full of traps](/programming/python/24-data-formats/#yaml-friendly-and-full-of-traps)
 
@@ -1036,7 +1036,7 @@ for order in orders:              # 100,000
 
 **Go deeper.** Without this, there is always a moment between the two writes in which the program can die. The second program sends at least once, so the receivers must be able to cope with repetitions. [The outbox: order and job, both or neither](/programming/python/42-job-queue/#the-outbox-order-and-job-both-or-neither)
 
-**They may ask next.** *And a transaction across both systems?* Two-phase commit exists, but locks for a long time if a participant is missing, and most queues do not support it.
+**They may ask next.** *And a transaction across both systems?* Two-phase commit exists: first ask all participants whether they can do it, and only if all say yes, tell all to do it. But it locks for a long time if a participant is missing, and most queues do not support it.
 
 </details>
 
@@ -1087,7 +1087,7 @@ for order in orders:              # 100,000
 <details>
 <summary><strong>Advanced</strong> · How do you rename a column without downtime?</summary>
 
-**Short answer.** In several steps: add the new column, write both, copy the old data in small pieces, read the new one, stop writing the old one, delete it later. Each step can be taken back.
+**Short answer.** In several steps: add the new column, write both, copy the old data in small pieces, read the new one, stop writing the old one, delete it later. Each step can be taken back, except the last ones: once nobody writes the old column any more, going back means copying back, and once it is deleted, only the backup helps. So wait a few days before each of these two.
 
 **Go deeper.** The reason: during the change, old and new code run at the same time. And `ALTER TABLE` needs a lock. If it waits for a long query, everyone else waits behind it, so set `lock_timeout`. [The recipe: expand and contract](/programming/python/45-changes/#the-recipe-expand-and-contract), [`ALTER TABLE` and the queue that nobody sees](/programming/python/45-changes/#alter-table-and-the-queue-that-nobody-sees)
 
@@ -1120,7 +1120,7 @@ for order in orders:              # 100,000
 <details>
 <summary><strong>Intermediate</strong> · The average response time is 80 ms, and guests complain. Why?</summary>
 
-**Short answer.** The average hides the slow ones. With p99 = 4 s, every hundredth request is terrible, and a page with 30 requests almost always contains one or hits one now and then.
+**Short answer.** The average hides the slow ones. With p99 = 4 s, every hundredth request is terrible, and of the pages that need 30 requests, about every fourth one contains one (1 − 0.99³⁰ = 26 %).
 
 **Go deeper.** Calculated: 1 − 0.99³⁰ ≈ 26 % of such pages are affected. Percentiles of several servers must not be averaged. You add up the boxes of the histograms. [Percentiles, and how to get them wrong](/programming/python/47-observing/#percentiles-and-how-to-get-them-wrong)
 
@@ -1271,7 +1271,7 @@ print(total(row for row in rows))
 
 **Go deeper.** Collect it once: `prices = [order.price for order in orders if order.price > 0]`, and handle the empty case explicitly. The name does not fit either: it is an average. [The trap: a generator is used up](/programming/python/12-generators/#the-trap-a-generator-is-used-up)
 
-**They may ask next.** *Which test would have found this?* One with an empty list, and one with a price of 0. [Which cases?](/programming/python/18-testing/#which-cases)
+**They may ask next.** *Which test would have found this?* One that hands over a generator, as the program does, one with an empty list, and one with a price of 0. [Which cases?](/programming/python/18-testing/#which-cases)
 
 </details>
 
@@ -1295,7 +1295,7 @@ menus = list(pool.map(make_menu, DAYS))
 
 **Short answer.** The outer tasks occupy all 4 threads and wait for inner tasks, which find no free thread. The program stands still forever.
 
-**Go deeper.** A task must not wait for something that needs the same pool. Two pools, or load everything flat in one level. It works with three days, and stands still with four. That is why it only appears in production. [Deadlock](/programming/python/28-threads/#deadlock), [How many threads?](/programming/python/28-threads/#how-many-threads)
+**Go deeper.** A task must not wait for something that needs the same pool. Two pools, or load everything flat in one level. It always works with three days, and from four on it can stand still, depending on who is quicker. That is why it only appears in production. [Deadlock](/programming/python/28-threads/#deadlock), [How many threads?](/programming/python/28-threads/#how-many-threads)
 
 **They may ask next.** *How do you see it?* `py-spy dump`: all threads are in `result()`.
 

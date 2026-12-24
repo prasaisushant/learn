@@ -189,6 +189,19 @@ def t5(m):
         equal(len(stored) <= 10, True, f"after cancelling, it continued, and stored {len(stored)}")
         beat.cancel()
 
+        class Stop(BaseException):
+            """Like CancelledError, this is not an error of one name."""
+
+        async def stop(name, data):
+            raise Stop
+
+        try:
+            answer = await m.copy_all(["a"], fetch, stop, 5)
+        except BaseException as error:
+            equal(isinstance(error, (Stop, BaseExceptionGroup)), True, f"what comes out is {error!r}")
+        else:
+            raise AssertionError(f"an exception that is no Exception has been swallowed, copy_all returned {answer}")
+
     asyncio.run(run())
 
 
@@ -365,7 +378,7 @@ def t10(m):
         def __reduce__(self):
             return os.system, (f"touch {base}/PICKLE",)
 
-    for bad in (pickle.dumps(Evil()), b"", b"\xff\xfe", b"[1, 2]", b'{"tea": "many"}', b'{"tea": -5}', b"7"):
+    for bad in (pickle.dumps(Evil()), b"", b"\xff\xfe", b"[1, 2]", b'{"tea": "many"}', b'{"tea": -5}', b"7", b"[" * 200_000):
         is_error(error_of(m.load_basket, bad), ValueError, f"load_basket {bad[:20]!r}")
     equal((base / "PICKLE").exists(), False, "the cookie has executed a command")
     equal([m.is_admin(*pair) for pair in (("a", "a"), ("b", "a"), (None, None), ("", ""), (None, "a"), ("é", "a"))], [True] + [False] * 5, "is_admin")
@@ -377,6 +390,11 @@ def t11(m):
     equal(m.waves({"shop": ["db", "cache"], "cache": ["db"]}), [["db"], ["cache"], ["shop"]], "the example")
     equal(m.waves({}), [], "nothing")
     equal(m.waves({"c": [], "a": [], "b": ["a"], "d": ["a", "a"]}), [["a", "c"], ["b", "d"]], "sorted waves, and something named twice")
+    many = [f"n{number}" for number in range(12)]
+    equal(m.waves({name: ["a"] for name in many}), [["a"], sorted(many)], "twelve in one wave, sorted")
+    error = error_of(m.waves, {"0x": ["a"], "a": ["b"], "b": ["c"], "c": ["a"]})
+    is_error(error, m.Circle, "a circle, and somebody outside who needs it")
+    equal((len(error.path), "0x" in error.path), (4, False), f"the path {error.path} contains only the circle")
     needs = {"x": ["a"], "a": ["b"], "b": ["c"], "c": ["a"], "y": []}
     error = error_of(m.waves, needs)
     is_error(error, m.Circle, "a circle")
@@ -436,7 +454,23 @@ def t12(m):
     one = m.Store(path)
     equal((one.get("tea"), one.get("new"), one.get("gone")), ("49", "1", None), "after compact, and another set")
     one.close()
-    equal([call for call in ("fsync", "replace") if call not in pathlib.Path(m.__file__).read_text()], [], "missing calls")
+    equal("replace" in pathlib.Path(m.__file__).read_text(), True, "compact exchanges the file in one step")
+    real, calls = os.fsync, []
+
+    def counting(number):
+        calls.append(number)
+        return real(number)
+
+    one = m.Store(path)
+    os.fsync = counting
+    if hasattr(m, "fsync"):  # from os import fsync
+        m.fsync = counting
+    try:
+        one.set("tea", "50")
+    finally:
+        os.fsync = real
+    one.close()
+    equal(len(calls) >= 1, True, "set calls os.fsync before it returns")
     code = ("import importlib.util as u, sys\ns = u.spec_from_file_location('m', sys.argv[1]); m = u.module_from_spec(s); s.loader.exec_module(m)\n"
             "store = m.Store(sys.argv[2])\nnumber = int(store.get('n') or 0)\nprint(number, flush=True)\n"
             "while True:\n    number += 1\n    store.set('n', str(number))\n    print(number, flush=True)\n    if number % 7 == 0: store.compact()\n")

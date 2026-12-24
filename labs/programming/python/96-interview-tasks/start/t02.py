@@ -1,4 +1,4 @@
-"""Task 2: three faults in thirty lines. This program runs, and gives
+"""Task 2: four faults in thirty lines. This program runs, and gives
 wrong results.
 """
 

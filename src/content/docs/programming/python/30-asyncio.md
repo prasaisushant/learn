@@ -92,7 +92,7 @@ db1 is fine
 ```
 
 - `create_task` starts a coroutine **beside** the others. Such a running coroutine is called a **task**. It is the plastic disc.
-- `asyncio.TaskGroup()` holds tasks together. At the end of the `async with` block, all of them are finished. No task gets lost.
+- `asyncio.TaskGroup()` holds tasks together. At the end of the `async with` block, all of them are finished. No task gets lost. This idea has a name, **structured concurrency**: no task lives longer than the block in which it was started.
 
 ### One barista
 

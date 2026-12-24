@@ -60,6 +60,14 @@ Each part gets the time as an argument, `now`, and never asks the clock itself. 
 - [Project: backup checker](/programming/python/50-project-backup-checker/) for the idea of "too old"
 - [Regular expressions](/programming/python/56-regular-expressions/), for the search patterns
 
+Make the package first. All commands on this page run in `~/python`, the directory above it:
+
+```bash norun
+cd ~/python
+mkdir -p lookout
+touch lookout/__init__.py
+```
+
 ## Step 1: the store
 
 **The task:** keep pairs of time and value, for each server and each metric. Find a time range quickly. Throw old things away cheaply.
@@ -206,12 +214,14 @@ def thin(points, start, end, parts):
     return [(start + number * width, min(some), sum(some) / len(some), max(some)) for number, some in sorted(pieces.items())]
 ```
 
+**How `points` finds the right place without reading everything.** All entries are equally long, and in the order of time. So entry number 5,000 begins at byte `5000 * POINT.size`. `bisect_left(range(count), start, key=time_of)` searches as you do in a dictionary: open it in the middle, then decide for the left or right half. `range(count)` stands for the numbers of all entries. For each number it wants to look at, it calls `time_of`, which reads just this one entry. With 100,000 entries, 17 looks are enough. `bisect_left` gives the first entry from `start` on, `bisect_right` the first one after `end`. And `iter_unpack` cuts the bytes in between into entries.
+
 Four decisions are hidden in it:
 
 - **`when <= newest` is ignored, without an error.** So an agent may send the same values again if it has not received an answer. That is the [key against double execution](/programming/python/41-failure/) once more, and here it costs nothing.
 - **A time in the future is an error.** A server whose clock is a year ahead would otherwise block its own series: everything that comes afterwards would be "older".
 - **One file per day.** To delete old values, a file is deleted, not rewritten. `clean` is fast, no matter how much is in there.
-- **No `fsync`.** If the power fails, the last few seconds are missing. For orders, that would be unacceptable. For the CPU of 30 seconds ago, it is a good price. If the *program* crashes, nothing is lost, as the operating system already has the values.
+- **No `fsync`.** If the power fails, about the last half minute is missing, since Linux may keep written data in memory for that long. For orders, that would be unacceptable. For the CPU of 30 seconds ago, it is a good price. If the *program* crashes, nothing is lost, as the operating system already has the values.
 
 `thin` is for drawing: a screen is 1,000 points wide, a week has 60,000 values. Watch what happens if you keep only the average:
 
@@ -363,6 +373,8 @@ def read_rule(entry):
             above = "above" in entry
             limit = entry.pop("above" if above else "below")
             clear = entry.pop("clear", limit)
+            if not all(type(one) in (int, float) for one in (limit, clear)):
+                raise RuleError("the limit and clear must be numbers")
             if (clear > limit) if above else (clear < limit):
                 raise RuleError("clear is on the wrong side of the limit")
             rule = Rule(name, level, seconds(entry.pop("for", "0s")), entry.pop("metric"), above, limit, clear, hint)
@@ -385,6 +397,7 @@ def load(text):
         raise RuleError("two rules have the same name")
     if not data.get("hosts"):
         raise RuleError("'hosts' is missing: which servers should exist?")
+
     return data["hosts"], rules, data.get("notify", {})
 
 
@@ -409,15 +422,17 @@ class Judge:
                         bad = True  # only a real sign of life ends this alarm, not our own restart
                 else:
                     point = self.store.last(host, rule.metric, now, FRESH)
-                    if point is None:
-                        continue  # we know nothing. Neither good nor bad news
+                    if point is None:  # we know nothing. Neither good nor bad news
+                        if old and not old["firing"]:
+                            del self.state[key]  # the time without values does not count for `hold`
+                        continue
                     since, value = now, point[1]
                     bad = rule.is_bad(value, old is not None and old["firing"])
                 if not bad:
                     self.state.pop(key, None)
                     continue
-                entry = old or {"rule": rule.name, "host": host, "level": rule.level, "hint": rule.hint, "since": since, "firing": False}
-                entry["value"] = value
+                entry = old or {"since": since, "firing": False}
+                entry |= {"rule": rule.name, "host": host, "level": rule.level, "hint": rule.hint, "value": value}
                 if not entry["firing"] and now - entry["since"] >= rule.hold:
                     entry |= {"firing": True, "fired": now}
                 self.state[key] = entry
@@ -429,9 +444,23 @@ class Judge:
         return max([self.begin, *times])
 ```
 
+Follow one alarm through `step`, with the rule "cpu busy": above 80, clear at 60, for 10 minutes.
+
+| Time | Value | `old` before | What happens | `state` afterwards |
+| --- | --- | --- | --- | --- |
+| 12:00 | 50 | nothing | 50 is not above 80 | nothing |
+| 12:01 | 85 | nothing | Above 80. A new entry, `since` is 12:01 | pending |
+| 12:05 | 90 | pending | Still above. Only 4 of 10 minutes | pending |
+| 12:11 | 88 | pending | 10 minutes are full, `fired` is 12:11 | **firing** |
+| 12:15 | 70 | firing | Now the border is `clear`, 60. Still bad | **firing** |
+| 12:20 | 55 | firing | Below 60. The entry is deleted | nothing |
+
+Everything that is in `state` and not firing is on probation. The dispatcher only sees those that fire.
+
+
 Read these three places again, they are the difference between a toy and a tool:
 
-- **`continue` if there is no fresh value.** If the disk was full and the server then goes silent, "the disk is OK again" would be a lie. The state is frozen. The rule `server silent` takes care of the rest.
+- **`continue` if there is no fresh value.** If the disk was full and the server then goes silent, "the disk is OK again" would be a lie. So a firing alarm is frozen. One that is only pending begins anew, since nobody knows how the value was in the meantime. The rule `server silent` takes care of the rest.
 - **`hosts` is in the settings.** A server that has *never* sent anything does not appear in the data. Only somebody who knows who should be there can notice who is missing.
 - **`self.begin`.** If the monitoring itself was off for an hour, all the last values are an hour old. Without this line, its first action would be to wake Lena because of all seven servers. The reverse is just as important: if db1 was already reported as silent *before* the restart, our own restart is no sign of life from db1. The alarm stays until a new value arrives.
 
@@ -601,6 +630,53 @@ A whole night with two real faults: five messages. And every one of them says so
 
 **The task:** accept values, let the judge and the dispatcher run every few seconds, save the state, and show everything.
 
+We take the small HTTP server from the standard library, so that `lookout` needs no installation at all. You have not built one with it yet, so first the smallest one that can do something:
+
+```python title="tiny_server.py"
+import threading
+import urllib.request
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+
+
+class Handler(BaseHTTPRequestHandler):
+    def answer(self, text):
+        body = text.encode()
+        self.send_response(200)                            # HTTP/1.0 200 OK
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()                                 # the empty line
+        self.wfile.write(body)
+
+    def do_GET(self):
+        self.answer(f"you asked for {self.path}")
+
+    def do_POST(self):
+        size = int(self.headers["Content-Length"])
+        self.answer(f"you sent {self.rfile.read(size).decode()!r}")
+
+    def log_message(self, text, *values):
+        """Do not write a line for each request."""
+
+
+server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
+threading.Thread(target=server.serve_forever, daemon=True).start()
+address = f"http://127.0.0.1:{server.server_port}"
+print(urllib.request.urlopen(f"{address}/points?host=db1").read().decode())
+print(urllib.request.urlopen(f"{address}/push", data=b"42").read().decode())
+server.shutdown()
+```
+
+```text
+you asked for /points?host=db1
+you sent '42'
+```
+
+- For **each request**, the server creates a new `Handler` object, in a thread of its own. It calls the method whose name is `do_` plus the HTTP method: `do_GET`, `do_POST`.
+- `self.path` is the path with everything after the `?`, and `self.headers` are the headers. `self.rfile` is the file from which one **reads** the body, `self.wfile` the one into which one **writes** the answer.
+- Port `0` means "any free one". `server_port` says which one it was.
+- `urlopen` with `data` sends a `POST`.
+
+Since the server creates the objects itself, you cannot hand anything over to `__init__`. In `serve` below, there is therefore the line `type("OurHandler", (Handler,), {"monitor": monitor, "token": token})`. It creates a subclass while the program is running, with two attributes, and is the short form of `class OurHandler(Handler): monitor = ...; token = ...`.
+
 ```python title="lookout/server.py"
 """HTTP around it: accept values, judge every few seconds, show everything."""
 
@@ -617,7 +693,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
 from .alarms import Dispatcher
-from .rules import Judge
+from .rules import Judge, RuleError
 from .store import Store, thin
 
 log = logging.getLogger("lookout")
@@ -628,6 +704,8 @@ class Monitor:
     """Everything together. All access to judge and dispatcher goes through the lock."""
 
     def __init__(self, hosts, rules, commands, directory, wait=30, now=None):
+        if missing := sorted({rule.level for rule in rules} - commands.keys()):
+            raise RuleError(f"there is no command for {', '.join(missing)} under [notify]")
         self.hosts, self.commands = hosts, commands
         self.store = Store(Path(directory) / "values")
         self.path, self.lock = Path(directory) / "state.json", threading.Lock()
@@ -680,10 +758,18 @@ class Monitor:
             self.save()
 
     def push(self, data, now):
-        """Store {"host": ..., "points": [[metric, time, value], ...]}. Return how many were new."""
+        """Store {"host": ..., "points": [[metric, time, value], ...]}. Bad points do not harm the good ones."""
         if data["host"] not in self.hosts:
             raise ValueError(f"{data['host']!r} is not in the settings")
-        return sum(self.store.add(data["host"], metric, float(when), float(value), now) for metric, when, value in data["points"])
+        new, refused = 0, []
+        for metric, when, value in data["points"]:
+            try:
+                new += self.store.add(data["host"], metric, float(when), float(value), now)
+            except (ValueError, TypeError) as error:
+                refused.append(str(error))
+        if refused and len(refused) == len(data["points"]):
+            raise ValueError(refused[0])
+        return {"new": new} | ({"refused": len(refused), "first": refused[0]} if refused else {})
 
     def page(self, now):
         """A page for people: one line per series, with a small picture of the last hour."""
@@ -742,7 +828,7 @@ class Handler(BaseHTTPRequestHandler):
         try:
             data = json.loads(body)
             if self.path == "/push":
-                return self.answer(200, {"new": self.monitor.push(data, time.time())})
+                return self.answer(200, self.monitor.push(data, time.time()))
             if self.path == "/silence":
                 self.monitor.silence(str(data["host"]), float(data["seconds"]), str(data["reason"]), time.time())
                 return self.answer(200, {"ok": True})
@@ -754,10 +840,10 @@ class Handler(BaseHTTPRequestHandler):
         log.debug(text, *values)
 
 
-def serve(monitor, port, token, every, stop):
+def serve(monitor, address, port, token, every, stop):
     """Run until the event `stop` is set."""
     handler = type("OurHandler", (Handler,), {"monitor": monitor, "token": token})
-    server = ThreadingHTTPServer(("127.0.0.1", port), handler)
+    server = ThreadingHTTPServer((address, port), handler)
     server.daemon_threads = True
     threading.Thread(target=server.serve_forever, daemon=True).start()
     log.info("listening on port %d", server.server_port)
@@ -768,6 +854,8 @@ def serve(monitor, port, token, every, stop):
             log.exception("step failed")  # no "alive" either, so somebody outside notices
     server.shutdown()
 ```
+
+**`Monitor` refuses to start if a level has no command** under `[notify]`. With a typing mistake such as `wakee`, each alarm would otherwise count as delivered, and nobody would get it.
 
 **The path of a request is dangerous** if it becomes the name of a file. `/points?host=../../etc` looks into other directories. `add` checks the names, `points` does not yet. You will repair that in a moment, in the check at the latest. Try to see it yourself first.
 
@@ -781,6 +869,7 @@ def serve(monitor, port, token, every, stop):
 """Measure this computer, and send the values to the server."""
 
 import collections
+import http.client
 import json
 import logging
 import os
@@ -835,7 +924,7 @@ class Agent:
                 log.error("the server refuses: %d %s", error.code, error.read()[:200])
                 if error.code != 400:
                     return
-            except OSError as error:
+            except (OSError, http.client.HTTPException) as error:
                 log.warning("cannot send, %d values are waiting: %s", len(self.waiting), error)
                 return
             for _ in part:
@@ -847,7 +936,9 @@ class Agent:
             self.send()
 ```
 
-Status 400 is thrown away, everything else is kept. Why? 400 means "these data are wrong", and they will not get any better in an hour. If the agent kept them, it would hang on them forever, and never send a new value again. This is the [poison message](/programming/python/42-job-queue/).
+**Two kinds of errors when the server dies.** If it cannot be reached, this is an `OSError`. If it dies in the *middle* of its answer, it is an `http.client.HTTPException`, which is not an `OSError`. Without the second one, a restart of the server at the wrong moment would end the agent, together with everything that is waiting.
+
+Status 400 is thrown away, everything else is kept. Why? 400 means "nothing in here can be used", and it will not get any better in an hour. (Single bad values do not lead to a 400. The server stores the good ones, and answers how many it has refused.) If the agent kept them, it would hang on them forever, and never send a new value again. This is the [poison message](/programming/python/42-job-queue/).
 
 ```python title="lookout/__main__.py"
 """python3 -m lookout server|agent|replay"""
@@ -891,6 +982,7 @@ def main():
     server = commands.add_parser("server", help="store values, and raise alarms")
     server.add_argument("config", type=Path)
     server.add_argument("--data", type=Path, default=Path("lookout-data"))
+    server.add_argument("--listen", default="127.0.0.1", metavar="ADDRESS", help="only this computer by default")
     server.add_argument("--port", type=int, default=9797)
     server.add_argument("--every", type=float, default=10, help="seconds between two looks at the rules")
     server.add_argument("--wait", type=float, default=30, help="seconds to collect alarms for one message")
@@ -920,7 +1012,7 @@ def main():
         else:
             hosts, rules, notify = load(args.config.read_text())
             args.data.mkdir(parents=True, exist_ok=True)
-            serve(Monitor(hosts, rules, notify, args.data, args.wait), args.port, token, args.every, stop)
+            serve(Monitor(hosts, rules, notify, args.data, args.wait), args.listen, args.port, token, args.every, stop)
     except (RuleError, OSError) as error:
         print(f"lookout: {error}", file=sys.stderr)
         return 2
@@ -930,6 +1022,8 @@ def main():
 if __name__ == "__main__":
     sys.exit(main())
 ```
+
+**Agents on other machines** cannot reach the server like this: it only listens on `127.0.0.1`, so on its own computer. `--listen 0.0.0.0` opens it for everybody who can reach the port. But then the token travels through the network **without encryption**. So better: a proxy with TLS in front of it, or an SSH tunnel from each server, `ssh -N -L 9797:127.0.0.1:9797 lookout-server`.
 
 ## Step 6: a small emergency
 
@@ -967,7 +1061,15 @@ ALARM: server silent: db1
 - The server was gone for three seconds, and there is still **no gap** in the values. The agent had kept them.
 - What was on the phone: web2 has never said anything, then db1 has fallen silent. web1 is fine, and is not mentioned.
 
-Now open `http://127.0.0.1:19797/` in the browser while it is running. This is your own dashboard, in 10 lines.
+At the end, the block stops everything. To look at the page, start the server and an agent again:
+
+```bash norun
+export LOOKOUT_TOKEN=tea-towel
+python3 -m lookout server quick.toml --data /tmp/lookout-data --port 19797 &
+python3 -m lookout agent --server http://127.0.0.1:19797 --name db1 --every 2 &
+```
+
+Now open `http://127.0.0.1:19797/` in the browser. This is your own dashboard, in 10 lines. `kill %1 %2` ends both.
 
 ## Step 7: ask the past
 

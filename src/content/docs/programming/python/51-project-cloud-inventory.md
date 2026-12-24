@@ -48,7 +48,7 @@ shield | From lesson 41 | A deadline for everything, partial results
 ```
 
 :::tip[How to work]
-Read a step, write it, start the practice clouds, look. Then compare. The last three lines of each API answer are the most interesting ones: that is where it says how it goes on.
+Read a step, write it, start the practice clouds, look. Then compare. In each answer of an API, look at what stands **around** the list: `next_page_token`, or `total`. That is where it says how it goes on.
 :::
 
 ## Prerequisites
@@ -57,9 +57,17 @@ Read a step, write it, start the practice clouds, look. Then compare. The last t
 - [Living with failure](/programming/python/41-failure/), [Servers, cloud and Kubernetes](/programming/python/26-servers-and-cloud/)
 - An [environment](/programming/python/17-environments/) with `httpx`
 
+Make the package first. All commands on this page run in `~/python`, the directory above it:
+
+```bash norun
+cd ~/python
+mkdir -p inventory
+touch inventory/__init__.py
+```
+
 ## Step 0: three clouds in one file
 
-You do not need any accounts. This program pretends to be three providers, with everything that annoys people about real ones:
+You do not need any accounts. This program pretends to be three providers, with everything that annoys people about real ones. They have 204 servers together, many more than the Blue Cup, so that turning pages is worth it. You only need to copy this file, not to understand it. (`do_GET` is called for each request. You will build such a server yourself in [project 7](/programming/python/55-project-monitoring-system/).)
 
 ```python title="clouds.py"
 """Three invented cloud providers on one port, each with its own peculiarities."""
@@ -206,7 +214,7 @@ from dataclasses import dataclass
 from datetime import UTC, datetime
 
 
-@dataclass(frozen=True, order=True)
+@dataclass(frozen=True)
 class Server:
     cloud: str
     id: str
@@ -245,6 +253,8 @@ def load(text, environment=os.environ):
     missing = [variable for *_, variable in entries if not environment.get(variable)]
     if missing:
         raise ConfigError(f"these variables are not set: {', '.join(missing)}")
+    if strange := [variable for *_, variable in entries if not environment[variable].isascii()]:
+        raise ConfigError(f"these variables contain characters that no token has: {', '.join(strange)}")
     if len({name for name, *_ in entries}) < len(entries):
         raise ConfigError("two clouds have the same name")
     return [Cloud(name, kind, url.rstrip("/"), environment[variable]) for name, kind, url, variable in entries], data.get("prices", {})
@@ -279,7 +289,9 @@ END
 
 In the file is only the **name of the variable** with the secret. So `clouds.toml` may go into Git.
 
-`frozen=True, order=True` makes the servers comparable and usable in sets. You will need this for the difference in step 5.
+`frozen=True` protects the servers from being changed by accident, and makes them usable in sets.
+
+A token with an `ö` or a typographical quotation mark in it was copied wrongly, and cannot be sent in a header at all. So `load` checks this, and names only the variable, not the content.
 
 ## Step 2: one patient question
 
@@ -313,7 +325,7 @@ class Asker:
             try:
                 async with self.door:
                     response = await self.client.get(url, params=params, headers=self.headers)
-            except httpx.TransportError as error:
+            except (httpx.RequestError, httpx.InvalidURL) as error:
                 problem = type(error).__name__
             else:
                 if response.status_code == 200:
@@ -347,6 +359,7 @@ import asyncio
 import csv
 import io
 
+from .ask import CloudError
 from .model import Server, day
 
 
@@ -379,6 +392,8 @@ async def blue(cloud, ask, size=25):
     first = await page(0)
     others = await asyncio.gather(*(page(offset) for offset in range(size, first["total"], size)))
     found = {item["InstanceId"]: _blue_server(cloud, item) for data in (first, *others) for item in data["instances"]}
+    if len(found) < first["total"]:
+        raise CloudError(f"only {len(found)} of {first['total']} servers seen, the list changed in the meantime")
     return list(found.values())
 
 
@@ -402,7 +417,7 @@ KINDS = {
 }
 ```
 
-**Tokens or offsets?** With `offset`, you can fetch all pages at once, which is quicker. But if a server is created while you are turning the pages, everything shifts by one, and one appears twice. That is why there is a dictionary with the ID as the key. With a token, this does not happen, but you must go one after the other.
+**Tokens or offsets?** With `offset`, you can fetch all pages at once, which is quicker. But if a server is created while you are turning the pages, everything shifts by one, and one appears twice. That is why there is a dictionary with the ID as the key. The other direction is worse: if a server is **deleted** in the meantime, everything moves up by one, and one server slips through between two pages. No dictionary helps against this, so we count: fewer than `total` is a problem, and is reported. (One gap remains: if one is deleted and another one created at the same moment, the number is right again.) With a token, all this does not happen, but you must go one after the other.
 
 **Why does `old` look at the head of the table?** If the provider shows a login page one day, there is one line of HTML, and below it not a single row. Without the check, this would be "0 servers, everything fine".
 
@@ -435,7 +450,7 @@ async def one_cloud(cloud, client, limit):
     except CloudError as error:
         return [], str(error)
     except (KeyError, TypeError, ValueError, AttributeError, csv.Error) as error:
-        return [], f"the answer does not look as expected: {error!r}"
+        return [], f"the answer does not look as expected: {type(error).__name__}"
 
 
 async def gather_all(clouds, limit=20.0):
@@ -450,6 +465,8 @@ async def gather_all(clouds, limit=20.0):
 ```
 
 **All or nothing per cloud:** if page 4 of 6 fails, the first three are thrown away. 60 of 120 servers would be the worst of all results, since nobody can tell that it is half.
+
+**Only the type of the error** goes into the report, and not its text. In the text of foreign errors, there may be anything, even the header with the token.
 
 `json.JSONDecodeError` is a `ValueError`, so a page with HTML instead of JSON is covered as well.
 
@@ -611,6 +628,9 @@ Expected: `9 of 9 correct`. The check brings its own three clouds, which behave 
 | --- | --- |
 | `python3 -m inventory FILE [--json] [--compare FILE] [--limit SECONDS]` | Settings as in `clouds.toml`, secrets from the environment |
 | `--json` | `problems` (cloud: reason) and `servers` with the seven fields, sorted by cloud and ID |
+| Without `--json` | A summary. A cloud that is missing is named in it |
+| `--compare` | One line per change, beginning with `+ cloud/id` (new), `- cloud/id` (gone) or `~ cloud/id` (changed) |
+| `created` | The day in UTC, such as `2026-05-01` |
 | Exit code | 0, or 1 if a cloud is missing, 2 for wrong settings |
 | 429 | Respect `Retry-After` |
 | 401, 403 | Ask only once |

@@ -260,6 +260,36 @@ beans -> fine
 
 `future.result(timeout=5)` waits for at most 5 seconds. But this ends only the **waiting**, not the thread. **In Python, a thread cannot be killed from outside.** So every waiting action inside needs its own timeout, as in the page about [HTTP](/programming/python/25-http-and-apis/#timeouts-four-of-them). `future.cancel()` helps only with work that has not begun: it returns `True` for a waiting future, and `False` for one that is already running, which simply goes on.
 
+**One time limit for the whole pool.** Leaving `with ThreadPoolExecutor(...)` waits for all threads, however long they take. If you want to stop waiting after a certain time, work without `with`:
+
+```python title="all_or_time.py"
+import time
+from concurrent.futures import ThreadPoolExecutor, wait
+
+
+def ask(seconds):
+    time.sleep(seconds)
+    return f"answer after {seconds} s"
+
+
+pool = ThreadPoolExecutor(2)
+futures = [pool.submit(ask, seconds) for seconds in (0.1, 1, 0.1, 2, 2)]
+done, not_done = wait(futures, timeout=0.5)
+pool.shutdown(wait=False, cancel_futures=True)
+
+print(len(done), "finished,", len(not_done), "not")
+print([future.cancelled() for future in futures])
+```
+
+```text
+2 finished, 3 not
+[False, False, False, False, True]
+```
+
+- `wait(futures, timeout=0.5)` waits until all are finished, or until the time is up. It returns two sets: the finished ones, and the others. It raises no exception when the time is up.
+- `shutdown(wait=False, ...)` closes the pool without waiting for the threads.
+- `cancel_futures=True` crosses out the work that has not begun. What is running goes on, and at its end, the program still waits for it. In the output, only the last of the five was crossed out, since the fourth had just begun when a thread became free.
+
 ### How many threads?
 
 For waiting work: as many as the **other side** can bear. 10 to 50 is a good start. A pool with 500 threads is an attack on your own database. If you give no number, Python takes the number of cores plus 4, at most 32.

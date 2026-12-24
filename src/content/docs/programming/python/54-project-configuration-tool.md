@@ -1,6 +1,6 @@
 ---
 title: "Project: configuration tool"
-description: A small Ansible in 300 lines. Describe how a server should look, send a program over SSH, change only what differs, show everything beforehand, and do nothing at the second run.
+description: A small Ansible in under 400 lines. Describe how a server should look, send a program over SSH, change only what differs, show everything beforehand, and do nothing at the second run.
 sidebar:
   label: "Project: configuration tool"
   order: 54
@@ -59,6 +59,14 @@ This tool changes files. For practising, only take paths under `/tmp`, a contain
 - [Files and paths](/programming/python/09-files-and-paths/), [Living with failure](/programming/python/41-failure/)
 - [Regular expressions](/programming/python/56-regular-expressions/), for the search patterns
 
+Make the package first. All commands on this page run in `~/python`, the directory above it:
+
+```bash norun
+cd ~/python
+mkdir -p tidy
+touch tidy/__init__.py
+```
+
 ## Step 1: the agent
 
 **The task:** a program in a single file, with the standard library only. It gets a list of tasks, and prints one JSON object per task. There are four kinds:
@@ -116,8 +124,13 @@ def replace(path, text, mode):
         raise
 
 
+def lines_of(text):
+    """Split only at the real line break. splitlines() also cuts at other characters, and would lose them."""
+    return text.removesuffix("\n").split("\n") if text else []
+
+
 def difference(path, old, new):
-    lines = difflib.unified_diff((old or "").splitlines(), (new or "").splitlines(), "before", "after", lineterm="", n=1)
+    lines = difflib.unified_diff(lines_of(old), lines_of(new), "before", "after", lineterm="", n=1)
     return [f"{path}:", *list(lines)[2:]]
 
 
@@ -137,7 +150,7 @@ def write_if_needed(path, old, new, mode, trial):
 def do_file(task, trial):
     path, old = task["path"], read(task["path"])
     if task.get("state") == "absent":
-        if old is None:
+        if not os.path.lexists(path):
             return []
         if not trial:
             os.unlink(path)
@@ -163,7 +176,7 @@ def do_directory(task, trial):
 
 def do_line(task, trial):
     path, line, old = task["path"], task["line"], read(task["path"])
-    lines = (old or "").splitlines()
+    lines = lines_of(old)
     fits = re.compile(task["match"]).search if "match" in task else lambda other: other == line
     places = [number for number, other in enumerate(lines) if fits(other)]
     if places:
@@ -225,9 +238,12 @@ Take your time for these:
 
 - **`write_if_needed` compares before it writes.** If everything is right, the file is not touched, not even its time stamp. That matters: other programs react to changes.
 - **`replace`** creates the new file in the **same directory**, since `os.replace` is only one step within the same file system. `realpath` makes sure that a symbolic link remains a link, and its target is changed.
+- **`difflib.unified_diff`** compares two lists of lines, and writes the result in the form that you know from [Git](/programming/git/). `n=1` shows one unchanged line around each change, and `lineterm=""` adds no line breaks of its own. The first two lines are the names `before` and `after`, and `[2:]` cuts them off. A line such as `@@ -3,2 +3,2 @@` means: from line 3 on, 2 lines, before and afterwards.
+- **`lines_of` instead of `splitlines()`.** This method also cuts at characters such as `\r`, a form feed, or a special line break from Word. When the lines are put together again, these characters would be gone, in the whole file, and the difference would not even show it.
 - **`mode` is set before the exchange.** The other way round, a file with a password would be readable by everybody for a moment.
 - **Handlers:** "restart the service, but only if its settings have changed, and only once at the end, even if three files have changed".
 - **After a failure,** the tasks after it are not executed, but the handlers that are already due are. Otherwise, the settings would be new, the service would still be running with the old ones, and at the next run, nothing has changed any more, so nobody ever restarts it. (Ansible needs the option `--force-handlers` for this.)
+- **One gap remains,** and you should know it: if the handler *itself* fails, or the connection breaks just before it, then the next run sees nothing but `ok`, and does not restart anything. Then do it by hand. A cure would be a small file, "handler due", which the agent writes before the change, and deletes only after the handler has succeeded.
 
 Try it out, on trial and for real, and then once more:
 
@@ -342,6 +358,7 @@ FIELDS = {  # kind: (required, optional)
     "command": ({"command"}, {"creates", "unless"}),
 }
 COMMON = {"name", "kind", "hosts", "notify", "secret"}
+TEXTS = ("name", "path", "content", "source", "line", "match", "command", "creates", "unless", "notify")
 VALUE = re.compile(r"\{\{\s*(\w+)\s*\}\}")
 
 
@@ -371,11 +388,19 @@ def fill(value, variables):
     return VALUE.sub(one, value)
 
 
+def wrong_types(entry):
+    """Yield a problem for each field that should be a text, and is none."""
+    yield from (f"{key!r} must be a text" for key in TEXTS if key in entry and not isinstance(entry[key], str))
+
+
 def problems_of(task, handlers):
     """Yield what is wrong with a task, no matter for which server."""
     kind = task.get("kind")
     if kind not in FIELDS:
         yield f"unknown kind {kind!r}, there are {', '.join(FIELDS)}"
+        return
+    if wrong := list(wrong_types(task)):
+        yield from wrong
         return
     required, optional = FIELDS[kind]
     yield from (f"{key!r} is missing" for key in sorted(required - task.keys()))
@@ -392,9 +417,12 @@ def problems_of(task, handlers):
         yield f"there is no handler {task['notify']!r}"
     if "match" in task:
         try:
-            re.compile(task["match"])
+            found = re.search(task["match"], task.get("line", ""))
         except re.error as error:
             yield f"match is not a pattern: {error}"
+        else:
+            if not found and "{{" not in task["match"] + task.get("line", ""):
+                yield "match does not fit the line itself, so each run would add one more"
 
 
 def load(text, directory="."):
@@ -410,7 +438,14 @@ def load(text, directory="."):
         variables[name] = {"host": name} | data.get("vars", {}) | entry.get("vars", {})
         for group in entry.get("groups", []):
             groups.setdefault(group, []).append(name)
-    handlers = {one.get("name"): one for one in data.get("handler", [])}
+    handlers = {}
+    for number, one in enumerate(data.get("handler", []), 1):
+        title = f"handler {one.get('name', number)!r}"
+        problems += [f"{title}: {problem}" for problem in wrong_types(one)]
+        problems += [f"{title}: {key!r} is missing" for key in ("name", "command") if key not in one]
+        problems += [f"{title}: unknown field {key!r}" for key in sorted(one.keys() - {"name", "command", "creates", "unless"})]
+        if isinstance(one.get("name"), str):
+            handlers[one["name"]] = one
 
     def finish(entry, host, title):
         """Fill in the values of one server."""
@@ -455,6 +490,8 @@ def load(text, directory="."):
     return list(hosts.values())
 ```
 
+**`VALUE.sub(one, value)`** calls the function `one` for each place that fits the pattern, and puts in what it returns. `found[1]` is what stood in the first pair of brackets, so the name between `{{` and `}}`.
+
 **Why `mode = "0640"` as a text?** The number `640` in TOML is six hundred and forty, and `0o640` would be right, but nobody writes that. This exact mistake is a classic in Ansible: `mode: 644` without quotation marks gives files with quite strange rights. So numbers are refused.
 
 ```bash
@@ -483,6 +520,8 @@ tidy.plan.PlanError: task 'settings': mode 644 is not a text such as "0644"
 task 'settings': there is no server or group 'web'
 task 'clean up': unknown kind 'comand', there are file, directory, line, command
 ```
+
+There is a fourth mistake in the file: nobody knows `{{ product }}`. It is only reported at the next run, since the values are filled in once a task itself is right.
 
 ## Step 3: over the wire
 
@@ -529,12 +568,13 @@ def run_host(host, trial, ssh_options=(), limit=600):
 
 
 def run_all(hosts, trial, ssh_options="", at_once=20):
-    """Yield the results of each server as soon as it is finished."""
+    """Yield the results in the order of the servers. All of them work at the same time."""
     options = shlex.split(ssh_options)
     with ThreadPoolExecutor(at_once) as pool:
         yield from pool.map(lambda host: run_host(host, trial, options), hosts)
 ```
 
+- **`pool.map`** gives the results in the order of the servers, so that two runs can be compared easily. The price: if the first server hangs, you see nothing of the others until it is ready. If you prefer to see whoever is finished first, use `as_completed`, as in [project 1](/programming/python/49-project-log-report/).
 - **`!a`** in an f-string means `ascii(...)`: a text with quotation marks, in which everything unusual is replaced by `\u...`. So no content, however strange, can break out of the program. It is [not put together as shell text](/programming/python/39-security/) anywhere.
 - **`{"end": True}`** is the last line. If it is missing, the connection broke off, and you know that you know nothing about the rest. Without it, "three tasks good" would look like success, although there were five.
 - **`-T`**: no terminal. **`BatchMode=yes`**: never wait for a password that nobody types in.
@@ -610,7 +650,11 @@ Only what is **not** as it should be is shown. With 40 servers and 200 tasks, yo
 
 ## Step 5: against real servers
 
-To try it, you need two machines with SSH. Virtual machines or containers are best. Here, for simplicity, it is one computer that appears under two names, with an SSH server of its own on port 18057. That is why each server has its own `room` in the settings:
+To try it, you need two machines with SSH. Virtual machines or containers are best. Here, for simplicity, it is one computer that appears under two names, with an SSH server of its own on port 18057. That is why each server has its own `room` in the settings.
+
+For this, the SSH **server** must be installed. On Ubuntu: `sudo apt install openssh-server`. If you do not want that, leave out this step, and write `address = "local"` under `[hosts.web1]` and `[hosts.web2]`. Then `run.py` starts the agent on your own computer, without SSH.
+
+The options of `sshd`: `-f /dev/null` means no settings file. `-h` is the key with which the server identifies itself, and `-p` the port. `AuthorizedKeysFile` says who may come in: only the owner of our new key. `StrictModes=no` switches off the check of the rights of your home directory, only for this experiment. And into `PidFile`, it writes its process number, so that we can end it later.
 
 ```bash
 rm -rf /tmp/web1 /tmp/web2
@@ -790,8 +834,8 @@ rights: 600
 <details>
 <summary>Solution</summary>
 
-1. The pattern `^max_guests=` does not fit the line that the function itself writes: `max_guests = 60`, with spaces. So at each run, it finds nothing, and appends one more. The pattern must fit both the old and the **new** line: `^max_guests\s*=`. A good tool checks this itself: if `match` does not fit `line`, refuse.
-2. A new file gets the usual rights, 644, and then takes the place of the old one. Take the rights over before `os.replace`: `shutil.copymode(path, new)`.
+1. The pattern `^max_guests=` does not fit the line that the function itself writes: `max_guests = 60`, with spaces. So at each run, it finds nothing, and appends one more. The pattern must fit both the old and the **new** line: `^max_guests\s*=`. A good tool checks this itself, as our `plan.py` does: if `match` does not fit `line`, refuse.
+2. A new file gets the usual rights, 644, and then takes the place of the old one. Take the rights over before `os.replace`: `shutil.copymode(path, new)`. But even then, everybody can read the password in the new file for a moment. So create it with narrow rights **before** anything is in it: `new.touch(mode=0o600)`, then write, then `copymode`, then `os.replace`.
 
 </details>
 

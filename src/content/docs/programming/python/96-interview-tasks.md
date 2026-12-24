@@ -41,7 +41,7 @@ Without a number, all twelve are checked. Only the standard library is needed.
 | Task | Level | Kind | Topic |
 | --- | --- | --- | --- |
 | [1. The busiest addresses](#1-the-busiest-addresses) | Basic | Write | Files, dictionaries, sorting |
-| [2. Three faults in thirty lines](#2-three-faults-in-thirty-lines) | Basic | Repair | Lists, defaults, errors |
+| [2. Four faults in thirty lines](#2-four-faults-in-thirty-lines) | Basic | Repair | Lists, defaults, errors |
 | [3. How full was it?](#3-how-full-was-it) | Basic | Write | Sorting, thinking in events |
 | [4. Ask many, but not all at once](#4-ask-many-but-not-all-at-once) | Intermediate | Write | Threads, time limits |
 | [5. The service that stands still](#5-the-service-that-stands-still) | Intermediate | Repair | asyncio |
@@ -107,7 +107,7 @@ def top(lines, n):
 
 </details>
 
-## 2. Three faults in thirty lines
+## 2. Four faults in thirty lines
 
 **Basic** · Lists, defaults, errors
 
@@ -116,7 +116,7 @@ def top(lines, n):
 **Setup.** The file `~/python/tasks/t02.py`:
 
 ```python norun
-"""Task 2: three faults in thirty lines. This program runs, and gives
+"""Task 2: four faults in thirty lines. This program runs, and gives
 wrong results.
 """
 
@@ -153,7 +153,7 @@ def read_prices(lines):
     return prices
 ```
 
-**Your task.** The three functions run, and give wrong results in certain cases. Their descriptions are right. Repair the code. There is more than one fault in `read_prices`.
+**Your task.** The three functions run, and give wrong results in certain cases. Their descriptions are right. Repair the code. There are four faults, and two of them are in `read_prices`.
 
 **How to check.**
 
@@ -165,7 +165,7 @@ python3 ~/learn/labs/programming/python/96-interview-tasks/check.py ~/python/tas
 <summary>Show the solution</summary>
 
 ```python norun
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 
 
 def add_order(name, price, orders=None):
@@ -188,7 +188,7 @@ def read_prices(lines):
         try:
             name, price = line.strip().split(";")
             prices[name] = int(Decimal(price) * 100)
-        except (ValueError, InvalidOperation) as error:
+        except (ValueError, ArithmeticError) as error:
             raise ValueError(f"wrong line: {line!r}") from error
     return prices
 ```
@@ -197,7 +197,7 @@ def read_prices(lines):
 
 - **`orders=[]`** is created only once, so all callers share one list. Watch out with the repair: `orders or []` would throw away an empty list that somebody hands over. `is None` is the right question.
 - **Removing while walking** skips the next one. `orders[:] = ...` changes the list itself, as promised in the description. `orders = ...` would only move the name.
-- **`int(1.15 * 100)` is 114**, since 1.15 is not exact as a `float`. `Decimal` from the text is.
+- **`int(1.15 * 100)` is 114**, since 1.15 is not exact as a `float`. `Decimal` from the text is. Its errors, for example with `tea;abc` or `tea;inf`, are not `ValueError`, but belong to the family `ArithmeticError`.
 - **`except: pass`** hides every wrong line. In a price list, a missing price is worse than an abort.
 
 **They may ask next.** *Which tool would have found some of this?* ruff with the rules B006 (default value), B909 (changing while walking, still a preview rule), E722 (bare `except`). The rounding is found only by a test. See [Style and checks](/programming/python/20-style-and-checks/).
@@ -289,6 +289,8 @@ def ask_all(function, servers, at_once, timeout):
 
 **Your task.** Write `ask_all`. It is the core of every tool that asks 200 servers.
 
+**A hint.** `with ThreadPoolExecutor(...)` waits for all threads at its end, which does not fit here. Look at [`wait(futures, timeout)` and `shutdown(wait=False, cancel_futures=True)`](/programming/python/28-threads/#results-and-errors).
+
 **How to check.**
 
 ```bash norun
@@ -331,12 +333,12 @@ def ask_all(function, servers, at_once, timeout):
 
 **Intermediate** · asyncio
 
-**Goal.** Know the four classic faults with asyncio.
+**Goal.** Know the five classic faults with asyncio.
 
 **Setup.** The file `~/python/tasks/t05.py`:
 
 ```python norun
-"""Task 5: the service that stands still. Four faults. The functions
+"""Task 5: the service that stands still. Five faults. The functions
 `fetch` and `store` are given to it.
 
 `fetch(name)` is a normal function that waits for the network, for example
@@ -367,7 +369,7 @@ async def copy_all(names, fetch, store, at_once=10):
     return sorted(failed)
 ```
 
-**Your task.** `copy_all` returns immediately, with an empty list, and almost nothing has been copied. Find all four faults, and explain each of them before you repair it.
+**Your task.** `copy_all` returns immediately, with an empty list, and almost nothing has been copied. Find all five faults, and explain each of them before you repair it.
 
 **How to check.**
 
@@ -405,7 +407,8 @@ async def copy_all(names, fetch, store, at_once=10):
 1. **`fetch(name)` blocks the event loop.** It is a normal function that waits. `asyncio.to_thread` moves it into a thread.
 2. **`store(...)` without `await`** does nothing. Python even says so: "coroutine ... was never awaited".
 3. **Nobody waits for the tasks.** `create_task` only starts them. The `TaskGroup` waits, and cancels everything if somebody cancels it.
-4. **`except BaseException`** also swallows `CancelledError`. `except Exception` lets it pass. And `at_once` was not used at all, which is a fifth one if you count strictly.
+4. **`except BaseException`** also swallows `CancelledError`. `except Exception` lets it pass.
+5. **`at_once` was not used at all.** The description promises a limit, and with 10,000 names, 10,000 would begin at once. A `Semaphore` lets only so many through.
 
 **They may ask next.** *What about a million names?* Then a million tasks exist and wait. Take ten workers that fetch from a queue. See [Not too many at once](/programming/python/30-asyncio/#not-too-many-at-once).
 
@@ -504,6 +507,8 @@ def last_lines(path, n):
     """
 ```
 
+**A hint.** `file.seek(0, os.SEEK_END)` puts the finger at the end of the file and returns this position, which is the size in bytes.
+
 **Your task.** Write `last_lines`. The check uses a file of 30 GB. (It consists almost entirely of a hole, and needs no space on the disk.)
 
 **How to check.**
@@ -584,7 +589,7 @@ def report(orders, guests, blocked):
     return text
 ```
 
-**Your task.** `report` gives the right result. With 100,000 orders, it takes several seconds, on our computer 7. Make it at least 50 times faster.
+**Your task.** `report` gives the right result. With 100,000 orders, it takes several seconds, on our computer 7. Make it at least 50 times faster. (The check is already content with half a second.)
 
 **How to check.**
 
@@ -613,7 +618,7 @@ def report(orders, guests, blocked):
 
 **What the other person looks for:**
 
-- **Before:** for each guest, all orders, and in each of them a search through all the blocked ones. 3,000 × 100,000 steps.
+- **Before:** for each guest, all orders. That is 3,000 × 100,000 comparisons. In addition, for each order that fits, a search through the whole list of the blocked ones.
 - **After:** go through the orders once, and collect into a dictionary. A set for the blocked ones. It took 0.02 seconds here.
 - **The trap:** "count > 0", and not "total > 0". An order with 0 cents counts. That is why you keep the old version, and compare the results of both.
 
@@ -802,7 +807,10 @@ def count_lines(path):
 
 
 def load_basket(cookie: bytes):
-    basket = json.loads(cookie)  # its errors are ValueErrors
+    try:
+        basket = json.loads(cookie)
+    except RecursionError as error:  # nested very deeply. All its other errors are ValueErrors
+        raise ValueError("this is not a basket") from error
     if not isinstance(basket, dict) or not all(type(number) is int and number > 0 for number in basket.values()):
         raise ValueError("this is not a basket")
     return basket
@@ -823,7 +831,7 @@ def is_admin(token, right_token):
 1. **SQL:** `x' OR '1'='1` returns all guests. A question mark in the SQL, and the value separately.
 2. **Path:** `../secret.txt`, an absolute path, or a link. First `resolve()`, then `is_relative_to`. Comparing the texts with `startswith` would let `menus-secret` through.
 3. **Shell:** a file with the name `a;rm -rf ~;`. No shell. The file is opened by Python itself, so not even a name such as `-l` can be taken for an option.
-4. **Pickle:** loading executes foreign code. JSON only contains data. And even then: check the form, since `{"tea": -5}` is valid JSON too. The guest can still change their basket. If they must not be able to, sign it with `hmac`.
+4. **Pickle:** loading executes foreign code. JSON only contains data. And even then: check the form, since `{"tea": -5}` is valid JSON too. A cookie of 200,000 times `[` ends in a `RecursionError`, which is not a `ValueError`, so it is translated. The guest can still change their basket. If they must not be able to, sign it with `hmac`.
 5. **Token:** if none is set, `None == None` is true, and everybody is an administrator. And `==` stops at the first different character, which can be measured. `hmac.compare_digest` always takes the same time.
 
 **They may ask next.** *Which of them does a tool find?* `ruff --select S` reports the f-string in SQL, the shell and pickle. It finds neither the path nor the empty token. See [Security](/programming/python/39-security/).
@@ -905,10 +913,11 @@ def waves(needs):
         ready = sorted(following)
 
     if waiting:  # everybody who is left waits for somebody who is left
-        path = [min(waiting)]
-        while path[-1] not in path[:-1]:
+        path, place = [min(waiting)], {}
+        while path[-1] not in place:
+            place[path[-1]] = len(path) - 1
             path.append(min(waiting[path[-1]]))
-        raise Circle(path[path.index(path[-1]):])
+        raise Circle(path[place[path[-1]]:])
     return result
 ```
 
@@ -917,7 +926,7 @@ def waves(needs):
 - **Its name is topological sorting.** Take all that need nothing, remove them from the lists of the others, repeat.
 - **The reverse list `needed_by`** makes it quick. Without it, you would go through everybody for each wave, and with 100,000 in a row, it would never end.
 - **No recursion.** With 100,000 in a row, there would be a `RecursionError`.
-- **A circle:** everybody who is left waits for somebody who is left. So just keep following one, and at some point somebody appears twice. The message shows the path, since "there is a circle" helps nobody.
+- **A circle:** everybody who is left waits for somebody who is left. So just keep following one, and at some point somebody appears twice. The message shows the path, since "there is a circle" helps nobody. The way into the circle does not belong to it and is cut off. The dictionary `place` remembers who stands where. Searching in the list instead would take minutes with a circle of 100,000.
 
 **They may ask next.** *Is there something ready-made?* Yes, `graphlib.TopologicalSorter` in the standard library, also with a list of the circle. In an interview: name it, and offer both. More in [the DSA course](/programming/dsa/).
 
@@ -964,7 +973,7 @@ class Store:
         """Release the file."""
 ```
 
-**Your task.** Write `Store`. The check cuts the file at every single position, changes a bit in the middle, and shoots the program down twelve times with `kill -9`.
+**Your task.** Write `Store`. The check cuts off the last entry at every single position, changes a bit in the middle, and shoots the program down twelve times with `kill -9`.
 
 **How to check.**
 
@@ -993,6 +1002,7 @@ class Store:
         self.path, self.values = Path(path), {}
         self.path.with_name(self.path.name + ".new").unlink(missing_ok=True)
         self.file = open(self.path, "a+b")
+        self.sync_directory()  # the file may be new
         self.file.seek(0)
         good = 0
         for line in self.file:
@@ -1005,6 +1015,14 @@ class Store:
                 raise ValueError(f"{self.path}: damaged at position {good}")
             self.apply(*json.loads(data))
             good += len(line)
+
+    def sync_directory(self):
+        """Make sure that the name of the file survives a power failure, too."""
+        directory = os.open(self.path.parent, os.O_RDONLY)
+        try:
+            os.fsync(directory)
+        finally:
+            os.close(directory)
 
     def apply(self, key, value):
         if value is None:
@@ -1029,13 +1047,9 @@ class Store:
             file.flush()
             os.fsync(file.fileno())
         os.replace(new, self.path)
-        directory = os.open(self.path.parent, os.O_RDONLY)
-        try:
-            os.fsync(directory)  # so that the new name survives a power failure, too
-        finally:
-            os.close(directory)
         self.file.close()
-        self.file = open(self.path, "a+b")
+        self.file = open(self.path, "a+b")  # at once: the old file has no name any more
+        self.sync_directory()
 
     def close(self):
         self.file.close()
@@ -1046,7 +1060,8 @@ class Store:
 - **Append, `flush`, `fsync`, and only then return.** `flush` only hands the data to the operating system.
 - **Half a line at the end is not damage.** Nobody was told that it was stored. It has to be cut off, though, not just ignored: otherwise the next entry would be attached to it.
 - **A whole line with a wrong checksum is damage.** Then an honest error is better than silently missing data.
-- **`compact` works next to the old file,** and exchanges it in one step. A left-over `.new` is deleted when opening.
+- **`compact` works next to the old file,** and exchanges it in one step. A left-over `.new` is deleted when opening. After the exchange, the new file is opened at once. If something failed in between, each later `set` would write into a file without a name, and everything would be lost at the end.
+- **The directory needs `fsync` too.** The name of a file is stored in its directory, not in the file. Without it, a new file can be missing as a whole after a power failure.
 - **JSON makes one line out of everything,** also out of a line break.
 
 **They may ask next.** *What is still missing?* A lock, so that two programs do not open the same file (`fcntl.flock`). And group commits for speed. `kill -9` also does not test a real power failure: the operating system survives, and so does what was not yet on the disk. You find the large version in [the job system](/programming/python/53-project-job-system/).

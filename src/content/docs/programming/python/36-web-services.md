@@ -564,6 +564,8 @@ def ready():
 
 **The most expensive mistake here:** the database is asked in `live`. If the database has a short break, all containers are "dead", and Kubernetes restarts all of them at the same time. The database comes back, and is run over by a hundred starting programs. A restart does not repair a foreign database. So `live` asks nothing except itself.
 
+**And in `ready`?** There, opinions differ, and both sides have a point. Asking the database is right if nothing at all works without it: a copy that cannot reach it, for example because of its own broken network, gets no guests. But if all copies share one database, a short break makes **all** of them unready at the same moment. The load balancer then has nobody left, and the guest sees its bare error page instead of your friendly one. So: ask in `ready` only what this copy cannot do anything without, with a short time limit, and never a service that you could also manage without for a while.
+
 And `live` is `async def` on purpose: this way, it runs on the event loop. If the loop is blocked, it does not answer. That is exactly what it should find out.
 
 ### The clean stop

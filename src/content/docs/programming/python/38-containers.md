@@ -227,6 +227,8 @@ An eighth of the size, no password, no root, and the stop takes half a second. W
 | `COPY --from=build /app /app` | Fetch the finished directory from the first stage |
 | `ENV PATH=/app/.venv/bin:$PATH` | The programs of the environment are found first. This is what `activate` does, too |
 | `PYTHONUNBUFFERED=1` | [Every line of the log at once](#empty-logs) |
+| `PYTHONDONTWRITEBYTECODE=1` (not used here) | Python writes no `.pyc` files. Useful if the file system is read-only. But then each start compiles the code again, unless the `.pyc` files were already made while building |
+| `OMP_NUM_THREADS=1` (not used here) | NumPy and similar libraries start no threads of their own. They count the cores of the machine, not the share of the container. See [processes](/programming/python/29-processes/) |
 | `USER 10001` | From here on, and later when running, not as root |
 | `EXPOSE 8000` | Only a note for humans and tools. It does not open anything, `--publish` does |
 | `CMD ["uvicorn", ...]` | With brackets, so that [Uvicorn itself is process 1](#process-1-is-different) |

@@ -36,7 +36,7 @@ flowchart LR
   S --> D["SQLite<br/>on a volume"]
 ```
 
-Four endpoints, about 300 lines. What makes the difference is everything around them: what happens with two at the same time, when it is killed, when somebody tries out codes, and how a new version gets in.
+Six endpoints, three of them about money, in about 300 lines. What makes the difference is everything around them: what happens with two at the same time, when it is killed, when somebody tries out codes, and how a new version gets in.
 
 ```cards
 server | From lesson 36 | FastAPI, checking input, health
@@ -54,6 +54,14 @@ Begin with `store.py`, and test it, before you write a line of HTTP. Whoever sta
 - [Web services](/programming/python/36-web-services/), [Databases](/programming/python/27-databases/), [Containers](/programming/python/38-containers/)
 - [Security](/programming/python/39-security/), [Observing the whole](/programming/python/47-observing/)
 - An environment with `fastapi`, `uvicorn`, `prometheus-client`, `pytest`, `httpx2`
+
+Make the package first. All commands on this page run in `~/python`, the directory above it:
+
+```bash norun
+cd ~/python
+mkdir -p vouchers tests
+touch vouchers/__init__.py
+```
 
 ## Step 1: the rules about money
 
@@ -191,7 +199,7 @@ class Store:
 
 Go through the decisions:
 
-- **`STRICT`** makes SQLite reject a text in an `INTEGER` column. Without it, it is accepted silently.
+- **`STRICT`** makes SQLite reject a text such as `'abc'` in an `INTEGER` column. Without it, it is accepted silently. (A text that looks like a number, `'12'`, becomes the number 12 in both cases.)
 - **`cents INTEGER`:** never a floating point number for money.
 - **`key ... UNIQUE`:** the database itself guarantees that no request is booked twice. Even if the code above it has a mistake.
 - **`BEGIN IMMEDIATE`:** checking the balance and booking belong together. With a plain `BEGIN`, two tills could both read "30 euros" first, and both book.
@@ -335,7 +343,8 @@ def create_app(path=None, keys=None):
             return response
         finally:
             route = getattr(request.scope.get("route"), "path", "unknown")
-            requests.labels(request.method, route, status).inc()
+            method = request.method if request.method in {"GET", "POST"} else "other"
+            requests.labels(method, route, status).inc()
             duration.labels(route).observe(time.perf_counter() - start)
 
     @app.exception_handler(Unknown)
@@ -400,7 +409,8 @@ What is worth a second look:
 - **`compare_digest` for all of them,** and no early exit. So the time does not reveal anything.
 - **`{till}/{key}`:** two tills may think up the same key without getting in each other's way.
 - **`strict=True, extra="forbid"`:** `"1200"` as text and a misspelled `cent` are errors. With money, one does not guess.
-- **`route` instead of the path** in the metrics. Otherwise, each voucher would be its own series of numbers, **and the codes would be readable in the monitoring.**
+- **`route` instead of the path** in the metrics. Otherwise, each voucher would be its own series of numbers, **and the codes would be readable in the monitoring.** For the same reason, only known methods are written down: a stranger may send any word as a method, `FOO1`, `FOO2`, and each would be a new series.
+- **`@app.exception_handler(Unknown)`:** FastAPI calls this function whenever an endpoint raises `Unknown`, no matter how deep inside. So the endpoints need no `try`, and the store does not need to know what a status code is.
 - **`create_app(...)`** is a function, so that each test gets its own app. `app` at the end is for uvicorn.
 - **The endpoints with a database are `def`,** and so run in a thread. SQLite would block the event loop otherwise.
 
@@ -532,7 +542,7 @@ def test_codes_are_not_in_the_metrics(client):
 ```
 
 ```bash
-VOUCHERS_DB=x VOUCHERS_KEYS=x python3 -m pytest -q tests
+python3 -m pytest -q tests
 ```
 
 ```text title="Example run"
@@ -594,13 +604,13 @@ sys	0m0.011s
 exit code 0
 ```
 
-**One instance, not three.** SQLite is a file, and a file belongs to one machine. For this café, one is enough by far, and simple. If you need several, replace the inside of `Store` with PostgreSQL. `app.py` does not notice, and the tests remain. That is the real benefit of the separation from step 1. In Kubernetes, this means `replicas: 1` and `strategy: Recreate`, so that the old and the new one never use the same volume at the same time.
+**One instance, not three.** SQLite is a file, and a file belongs to one machine. For this café, one is enough by far, and simple. If you need several, replace the inside of `Store` with PostgreSQL. In `app.py`, only one line changes, the handler for `sqlite3.OperationalError`: with `psycopg`, the error is called `psycopg.OperationalError`. The tests remain. That is the real benefit of the separation from step 1. In Kubernetes, this means `replicas: 1` and `strategy: Recreate`, so that the old and the new one never use the same volume at the same time.
 
 And the backup? Not with `cp`, since a copy in the middle of a booking is broken: `sqlite3 vouchers.db ".backup copy.db"`. Your [checker](/programming/python/50-project-backup-checker/) knows what to do with it.
 
 ## Step 5: the pipeline
 
-Each push is tested. Only from `main` does an image come out, with a name that says exactly which state is in it:
+Every push to `main` and every pull request is tested. Only from `main` does an image come out, with a name that says exactly which state is in it:
 
 ```yaml title=".github/workflows/ci.yml"
 name: ci
@@ -614,17 +624,14 @@ jobs:
   test:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
-      - uses: actions/setup-python@v5
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
         with:
           python-version: "3.14"
           cache: pip
       - run: pip install -r requirements.txt pytest httpx2 ruff pip-audit
       - run: ruff check .
       - run: python -m pytest -q tests
-        env:
-          VOUCHERS_DB: unused
-          VOUCHERS_KEYS: unused
       - run: pip-audit -r requirements.txt
   image:
     needs: test
@@ -634,11 +641,20 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - run: echo "${{ secrets.GITHUB_TOKEN }}" | docker login ghcr.io -u "${{ github.actor }}" --password-stdin
       - run: docker build -t ghcr.io/${{ github.repository }}:${{ github.sha }} .
       - run: docker push ghcr.io/${{ github.repository }}:${{ github.sha }}
 ```
+
+`ruff` complains about lines longer than 88 characters by itself. Our lines are up to 160 long, so tell it in the file `pyproject.toml`:
+
+```toml title="pyproject.toml"
+[tool.ruff]
+line-length = 160
+```
+
+And if the name of your repository contains capital letters: names of images may not. Then use `${GITHUB_REPOSITORY,,}` in place of `${{ github.repository }}` in the two last lines. In Bash, the two commas turn a text into small letters.
 
 (This file was not run for this page.) `needs: test` and the `if` are the two lines that everything depends on: no image without green tests, none from a foreign branch. More about it in [Pipelines](/programming/deploying/17-pipelines/).
 
@@ -699,6 +715,25 @@ sent again: balance 1000
 
 1. Between reading the balance and booking, another till can come in. Both see 3000. Checking and booking belong into one transaction that only lets one in: `db.execute("BEGIN IMMEDIATE")` before the `SELECT`.
 2. The key is stored, but nobody looks at it. `key TEXT UNIQUE` in the table, and before booking: is it there already? Then return without booking. Both within the same transaction.
+
+Do not forget the `COMMIT`. With `isolation_level=None`, nobody does it for you, and closing the connection throws an open transaction away. The finished function:
+
+```python norun
+def redeem(code, key, cents):
+    with closing(sqlite3.connect(path, timeout=5, isolation_level=None)) as db:
+        db.execute("BEGIN IMMEDIATE")
+        if db.execute("SELECT 1 FROM bookings WHERE key = ?", (key,)).fetchone():
+            return "booked"
+        enough = balance(db, code) >= cents
+        meeting_point()
+        if not enough:
+            return "refused"
+        db.execute("INSERT INTO bookings VALUES (?, ?, ?)", (code, key, -cents))
+        db.execute("COMMIT")
+        return "booked"
+```
+
+The two early `return`s leave without a `COMMIT`. This is fine here, since nothing was changed.
 
 </details>
 

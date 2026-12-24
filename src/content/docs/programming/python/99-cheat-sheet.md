@@ -168,18 +168,21 @@ with httpx.Client(base_url="https://api.example.com", timeout=httpx.Timeout(10, 
 | --- | --- |
 | 400, 401, 403, 404, 422 | No, the question is wrong |
 | 429, 503 | Yes, look at `Retry-After` |
-| 500, 502, 504 | If it does no harm to do it twice |
+| 502, 504 | If it does no harm to do it twice |
+| 500 | Usually not: the program over there has a fault |
 | Timeout | Unknown whether it was done. Only with a key against double execution |
 
 ## [Databases](/programming/python/27-databases/)
 
 ```python norun
 connection.execute("SELECT name FROM guests WHERE city = ?", (city,))     # sqlite3. With psycopg: %s
-with connection:                                                        # both or nothing
+with connection:                                                        # both or nothing. psycopg: with connection.transaction():
     changed = connection.execute("UPDATE tables SET free = free - 1 WHERE id = ? AND free > 0", (7,)).rowcount
 if changed == 0:
     ...                                                                 # somebody was quicker
 ```
+
+In psycopg, `with connection:` closes the connection at the end. So for a single transaction, write `with connection.transaction():` there.
 
 ## [At the same time](/programming/python/31-choosing/)
 
@@ -246,7 +249,7 @@ Lessons: [Debugging](/programming/python/19-debugging/), [Performance](/programm
 
 | Never with values from outside | Instead |
 | --- | --- |
-| `eval`, `exec` | `ast.literal_eval`, `json.loads` |
+| `eval`, `exec` | `json.loads`. `ast.literal_eval` only for your own data |
 | `pickle.loads` | JSON, and check the form |
 | `shell=True` | a list of arguments |
 | SQL with an f-string | `?` or `%s`, and the values separately |

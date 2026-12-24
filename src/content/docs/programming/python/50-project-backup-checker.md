@@ -53,6 +53,7 @@ This project is written **tests first**. So with each step, look at the test, th
 
 - [Testing](/programming/python/18-testing/), [Files and paths](/programming/python/09-files-and-paths/)
 - [Command-line tools](/programming/python/22-command-line-tools/), [Data formats](/programming/python/24-data-formats/)
+- An [environment](/programming/python/17-environments/) with `pytest`
 - [Regular expressions](/programming/python/56-regular-expressions/), for the search patterns
 
 ## Step 0: what can be wrong with a backup?
@@ -66,12 +67,20 @@ Do not write any code yet. Make a list, and ask others too. Here is ours:
 | It is empty, or nearly | Smaller than a minimum |
 | Half of the data is missing | Much smaller than the ones before |
 | It broke off in the middle | The packed file cannot be read to its end |
-| It is still running | The file is changing, or is called `.part` |
+| It is still running | It is called `.part`, or there is a `.part` file beside it |
 | The disk was not mounted | The **directory** is missing |
 
 And one that no tool finds by looking: **the file is perfect, but nobody can restore it.** We come back to that at the end.
 
 ## Step 1: what is expected
+
+Make the package first. All commands on this page run in `~/python`, the directory above it:
+
+```bash norun
+cd ~/python
+mkdir -p backupcheck tests
+touch backupcheck/__init__.py
+```
 
 **The task:** read `backups.toml`. Any mistake in it must be noticed at the start, with all problems at once. A misspelled `max_age_hour` that is silently ignored would be the next eleven days.
 
@@ -93,7 +102,7 @@ max_age_hours = 170
 END
 ```
 
-Why 26 hours, and not 24? The backup starts every night at 2:00, but takes 40 minutes one day, and 70 the next. With 24, there would be an alarm every few days, and after two weeks nobody would look any more.
+Why 26 hours, and not 24? The backup starts every night at 2:00, but takes 40 minutes one day, and 70 the next. With 24, there would be an alarm every few days, and after two weeks nobody would look any more. For this, the time must be in the name of the file (`cafe-2027-03-12T02-40.sql.gz`). In our practice files, there is only the **date**, and then the age counts from midnight. In this case, allow 28 hours, or let the check run in the morning, well after the backup. We do the second.
 
 ```python title="backupcheck/config.py"
 """What should be there."""
@@ -119,6 +128,9 @@ class Expected:
 KINDS = {"name": str, "directory": str, "pattern": str, "max_age_hours": (int, float), "min_bytes": int, "max_shrink": (int, float)}
 
 
+RANGES = {"max_age_hours": (0.1, 87_600), "min_bytes": (0, 1e15), "max_shrink": (0, 1)}
+
+
 def load(text):
     """Return a list of Expected."""
     try:
@@ -131,12 +143,17 @@ def load(text):
         raise ConfigError("there is no [[backup]] at all")
     result = []
     for number, entry in enumerate(entries, 1):
+        if not isinstance(entry, dict):
+            problems.append(f"backup {number} is not a section")
+            continue
         where = f"backup {entry.get('name', number)}"
         problems += [f"{where}: unknown setting {key!r}" for key in entry if key not in KINDS]
         problems += [f"{where}: {field.name} is missing" for field in fields(Expected) if field.default is MISSING and field.name not in entry]
         for key, kind in KINDS.items():
             if key in entry and (not isinstance(entry[key], kind) or isinstance(entry[key], bool)):
                 problems.append(f"{where}: {key} has the wrong type")
+            elif key in entry and key in RANGES and not RANGES[key][0] <= entry[key] <= RANGES[key][1]:
+                problems.append(f"{where}: {key} must be between {RANGES[key][0]:g} and {RANGES[key][1]:g}")
         if not problems:
             result.append(Expected(**entry))
     names = [one.name for one in result]
@@ -153,7 +170,7 @@ from backupcheck.config import ConfigError, load
 
 print(*load(Path("backups.toml").read_text()), sep="\n")
 try:
-    load('[[backup]]\nname = "db"\npattern = "*"\nmax_age_hour = 26\ndirectory = 7')
+    load('[[backup]]\nname = "db"\npattern = "*"\nmax_age_hour = 26\ndirectory = 7\nmax_shrink = 50')
 except ConfigError as error:
     print("error:", *str(error).split("; "), sep="\n  ")
 ```
@@ -165,7 +182,12 @@ error:
   backup db: unknown setting 'max_age_hour'
   backup db: max_age_hours is missing
   backup db: directory has the wrong type
+  backup db: max_shrink must be between 0 and 1
 ```
+
+**`MISSING`** is the sign with which a data class says "this field has no default". So `field.default is MISSING` finds the settings that must be in the file.
+
+**`RANGES`** catches values that have the right type, and make no sense. Somebody who writes `max_shrink = 50` means 50 percent. Without the check, the comparison would silently be switched off forever.
 
 Two details: `isinstance(True, int)` is `True` in Python, so `bool` is excluded separately. And **no `[[backup]]` at all** is an error, not "everything is fine, nothing to check". This is the empty file from the story, in another place.
 
@@ -357,6 +379,10 @@ def damage(path):
     return None
 ```
 
+- **`DATE`**, piece by piece: a year `20..`, a month, and a day, with or without a minus sign between them (`-?`). After that comes a part that may be missing completely, `(?:...)?`: perhaps a `T`, `_` or `-`, then hour and minute. `groups(default=0)` gives all groups, and a 0 for each one that was missing. So without a time, it is midnight.
+- **The time in the name is read as UTC.** So the backup script must write it with `date -u`. Otherwise, a fresh backup from Berlin comes "from the future", and one from New York looks hours too old.
+- **`X` does not count while there is an `X.part`.** Many programs write into `cafe.sql.gz.part`, and rename it at the end. If both exist, somebody is just writing `cafe.sql.gz` anew.
+- **`damage` only knows `.gz`, `.tgz` and `.tar`.** For all other formats, such as `.zst`, `.xz` or `.dump`, it says nothing, although it has tested nothing! If you use one of them, add its test, for example `zstd --test FILE`, or `pg_restore --list FILE`, with [`subprocess`](/programming/python/23-other-programs/).
 - **`directory.glob` on a missing directory returns nothing,** without an error. That would be "no file" instead of "directory missing": a different cause, another person who must get up. That is why `iterdir` comes first.
 - **`1 << 20`** is 1 MB (1 shifted by 20 places). In pieces, so that a backup of 80 GB does not land in memory.
 - At the end of each `.gz`, there is a checksum of the content. `gzip` compares it when it reaches the end. So reading to the end is a real test.
@@ -419,7 +445,11 @@ def main(argv=None, now=None):
     except (OSError, UnicodeDecodeError, ConfigError) as error:
         print(f"backupcheck: {args.config}: {error}", file=sys.stderr)
         return UNKNOWN
-    results = [check(expected, now, args.deep) for expected in backups]
+    try:
+        results = [check(expected, now, args.deep) for expected in backups]
+    except Exception as error:
+        print(f"backupcheck: could not check: {error!r}", file=sys.stderr)
+        return UNKNOWN
     if args.format == "json":
         rows = [{"name": one.name, "level": WORDS[one.level], "problems": one.problems, "newest": one.newest and one.newest.name} for one in results]
         print(json.dumps(rows, indent=2))
@@ -432,7 +462,7 @@ if __name__ == "__main__":
     sys.exit(main())
 ```
 
-The exit codes are an old agreement that nearly every monitoring system understands: **0** good, **1** warning, **2** critical, **3** "I could not even check". The last one matters: a broken settings file is not a broken backup, but it must not look like "good" either.
+The exit codes are an old agreement that nearly every monitoring system understands: **0** good, **1** warning, **2** critical, **3** "I could not even check". The last one matters: a broken settings file is not a broken backup, but it must not look like "good" either. That is also why there is an `except Exception` here, which you should otherwise avoid: a program that ends with an uncaught error gives exit code 1, and this would mean "warning".
 
 Time for the story. Let us rebuild the directory with the empty files:
 
@@ -552,9 +582,24 @@ Look at `main(argv=None, now=None)`: two parameters that nobody needs in daily u
 
 ## Step 6: run it every day, and watch the watchman
 
-As a systemd timer, as in [the Linux course](/linux/):
+As a systemd timer, as in [the Linux course](/linux/). For this, there are **two** files with the same name. The service says *what* is to run, and the timer says *when*. The package lies in `/opt/backupcheck/backupcheck/`, beside the script `run`:
+
+```ini title="/etc/systemd/system/backupcheck.timer"
+[Unit]
+Description=Check the backups every morning
+
+[Timer]
+OnCalendar=*-*-* 08:00:00
+Persistent=true
+
+[Install]
+WantedBy=timers.target
+```
 
 ```ini title="/etc/systemd/system/backupcheck.service"
+[Unit]
+Description=Check the backups
+
 [Service]
 Type=oneshot
 User=backupcheck
@@ -572,16 +617,35 @@ code=$?
 exit "$code"
 ```
 
+```bash norun
+sudo chmod +x /opt/backupcheck/run
+sudo systemctl daemon-reload
+sudo systemctl enable --now backupcheck.timer
+systemctl list-timers backupcheck.timer
+```
+
+`Persistent=true` catches up on a run that was missed because the machine was switched off. `list-timers` shows when it will run next. If the script is not executable, the service ends with `status=203/EXEC`.
+
 The `node_exporter` of Prometheus reads all `.prom` files in a directory that you name (`--collector.textfile.directory`). With a new file and `mv`, it never sees half of one.
 
-Now one question remains: **who notices if the checker itself does not run any more?** Then the last file stays there, with "0, good", forever. That is what the last metric is for. Two alarms, and the second one matters more:
+Now one question remains: **who notices if the checker itself does not run any more?** Then the last file stays there, with "0, good", forever. That is what the last metric is for. Three alarms, and the last one matters most:
 
-```yaml title="Alarm rules"
-- alert: BackupBad
-  expr: backup_level == 2
-- alert: BackupCheckDead
-  expr: time() - backup_check_timestamp_seconds > 2 * 86400 or absent(backup_check_timestamp_seconds)
+```yaml title="backup-rules.yml"
+groups:
+  - name: backup
+    rules:
+      - alert: BackupBad
+        expr: backup_level == 2
+        labels: {severity: wake}
+      - alert: BackupWarning
+        expr: backup_level == 1
+        labels: {severity: ticket}
+      - alert: BackupCheckDead
+        expr: time() - backup_check_timestamp_seconds > 2 * 86400 or absent(backup_check_timestamp_seconds)
+        labels: {severity: wake}
 ```
+
+The warning wakes nobody, but it must arrive somewhere: "60 % smaller than usual" is one of the cases from step 0.
 
 `absent(...)` fires when the metric does not exist at all. Silence is an alarm, and not good news. (The rules and the service files were not run for this page.)
 
@@ -599,7 +663,7 @@ Expected: `9 of 9 correct`. The check calls your package from the outside, with 
 | Exit code | The worst level: 0, 1, 2. Settings wrong or not readable: 3 |
 | Settings | All mistakes are named, also unknown keys |
 | Time | From the name if there is a date in it, otherwise from the file |
-| Files with `.part` | Do not count |
+| Files with `.part` | Do not count, and neither does `X` as long as `X.part` exists |
 | `max_shrink` | From three older files on, compared with the median of at most seven |
 
 ## Extend it

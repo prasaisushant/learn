@@ -47,13 +47,21 @@ shield | From lesson 41 | Clients that try again, and may do so
 ```
 
 :::tip[How to work]
-The parts are small, 60 to 100 lines each. Build them in this order, and play with each one before you go on. If you get stuck in step 3, go back to step 1: nearly all mistakes in the server are really mistakes in the rules.
+The parts are small, 50 to 150 lines each. Build them in this order, and play with each one before you go on. If you get stuck in step 3, go back to step 1: nearly all mistakes in the server are really mistakes in the rules.
 :::
 
 ## Prerequisites
 
 - [A job queue](/programming/python/42-job-queue/), [Events and streams](/programming/python/43-streams/)
 - [asyncio](/programming/python/30-asyncio/), [Living with failure](/programming/python/41-failure/)
+
+Make the package first. All commands on this page run in `~/python`, the directory above it:
+
+```bash norun
+cd ~/python
+mkdir -p jobsystem
+touch jobsystem/__init__.py
+```
 
 ## Step 1: the rules, without a network and without a disk
 
@@ -313,7 +321,7 @@ class Journal:
         os.fsync(self.file.fileno())
 ```
 
-**Why `rewrite`?** The journal grows forever: five lines per job. At each start, it is therefore replaced by a short one, which only contains the events that are needed for today's state. The old one stays in place until the new one is completely on the disk, and then `os.replace` exchanges the two in one step. That is the trick of [files that are never half](/programming/python/09-files-and-paths/).
+**Why `rewrite`?** The journal grows forever: at least three lines per job (put, take, done). At each start, it is therefore replaced by a short one, which only contains the events that are needed for today's state. The old one stays in place until the new one is completely on the disk, and then `os.replace` exchanges the two in one step. That is the trick of [files that are never half](/programming/python/09-files-and-paths/).
 
 `sync_directory` is a detail that even databases have got wrong: the *name* of a file is stored in the directory, and this has a `fsync` of its own.
 
@@ -333,6 +341,51 @@ class Journal:
 
 With each change, one rule applies: **first the journal, then the answer.** But a `fsync` takes milliseconds on many disks. One per question would mean a few hundred per second at most. The way out is the same as in PostgreSQL: while one `fsync` is running, more questions arrive. They are collected, and **all of them together** get the next one. This is called *group commit*.
 
+```scene
+title Three questions, one fsync
+a laptop 0,0 "till 1" "put"
+b laptop 0,1.1 "till 2" "put"
+c laptop 0,2.2 "worker" "done"
+s server 55,1.1 "server" "state in memory"
+d disk 100,1.1 "journal" "fsync is slow"
+step The first question changes the memory, and is written. The disk is busy now. | a>s "put" blue; s>d "1 event" orange | hi a
+step Two more questions arrive in the meantime. The memory knows them at once, but nobody gets an answer yet. | b>s "put" blue; c>s "done" blue | hi b,c
+step The first fsync is finished. Till 1 gets its answer. | d>s "saved" green; s>a "ok" green | hi a
+step The two that were waiting are written together, with one single fsync. | s>d "2 events" orange | hi d
+step And both get their answers at the same time. | d>s "saved" green; s>b "ok" green; s>c "ok" green | hi b,c
+```
+
+**How does a question wait for a disk?** With a *future*. You know it from [thread pools](/programming/python/28-threads/), and asyncio has it as well. It is an empty box: one side waits for something to be in it, and the other side puts something in.
+
+```python title="box.py"
+import asyncio
+
+
+async def question(name, box):
+    print(name, "is waiting")
+    print(name, "got:", await box)
+
+
+async def main():
+    box = asyncio.get_running_loop().create_future()
+    task = asyncio.create_task(question("till 1", box))
+    await asyncio.sleep(0.1)
+    print("the disk is ready")
+    box.set_result("saved")
+    await task
+
+
+asyncio.run(main())
+```
+
+```text
+till 1 is waiting
+the disk is ready
+till 1 got: saved
+```
+
+`create_future()` makes the box, `await box` waits until it is filled, and `set_result(...)` fills it. In the server, each question puts a box into the list `pending`, and waits for it. The task `writer` takes the whole list, writes everything, and then fills all the boxes.
+
 ```python title="jobsystem/server.py"
 """The queue as a server. One JSON object per line, in both directions."""
 
@@ -340,10 +393,10 @@ import asyncio
 import fcntl
 import json
 import logging
+import math
 import os
 import signal
 import time
-from dataclasses import asdict
 
 from .journal import Journal
 from .state import State
@@ -357,6 +410,15 @@ ALLOWED = {
     "fail": {"id": int, "attempt": int, "error": str},
     "revive": {"id": int},
 }
+
+
+def depth(value):
+    """Return how deeply lists and dictionaries are nested."""
+    level, count = [value], 0
+    while level:
+        count += 1
+        level = [inner for one in level if isinstance(one, (dict, list)) for inner in (one.values() if isinstance(one, dict) else one)]
+    return count
 
 
 class Server:
@@ -379,7 +441,7 @@ class Server:
     def snapshot(self):
         yield {"e": "start", "last_id": self.state.last_id}
         for job in self.state.jobs.values():
-            yield {"e": "job", **asdict(job)}
+            yield {"e": "job", **vars(job)}
 
     async def commit(self, event):
         """Apply an event, and return only when it and all before it are on the disk."""
@@ -423,7 +485,8 @@ class Server:
             pause = min(end, self.state.next_due() or end) - now
             self.news.clear()
             try:
-                await asyncio.wait_for(self.news.wait(), max(pause, 0.001))
+                async with asyncio.timeout(max(pause, 0.001)):
+                    await self.news.wait()
             except TimeoutError:
                 pass
         return None
@@ -435,12 +498,16 @@ class Server:
         if name == "status":
             return self.state.counts()
         if name == "dead":
-            return [asdict(job) for job in self.state.jobs.values() if job.state == "dead"]
+            return [vars(job) for job in self.state.jobs.values() if job.state == "dead"]
         if name not in ALLOWED:
             raise ValueError(f"unknown command {name!r}")
         for field, value in question.items():
             if field not in ALLOWED[name] or not isinstance(value, ALLOWED[name][field]) or isinstance(value, bool) and field != "data":
                 raise ValueError(f"{name}: wrong field {field!r}")
+        if not math.isfinite(question.get("delay", 0)):
+            raise ValueError("put: wrong field 'delay'")
+        if depth(question.get("data")) > 100:
+            raise ValueError("put: the data is nested too deeply")
         event, result = getattr(self.state, name)(time.time(), **question)
         await self.commit(event)
         if event:
@@ -455,11 +522,13 @@ class Server:
                     if not isinstance(question, dict):
                         raise ValueError("not an object")
                     result = {"ok": await self.answer(question)}
-                except (ValueError, TypeError) as error:
+                except (ValueError, TypeError, RecursionError) as error:
                     result = {"error": str(error)}
                 writer.write(json.dumps(result).encode() + b"\n")
                 await writer.drain()
-        except (ConnectionError, ValueError, asyncio.CancelledError):
+        except ValueError:
+            writer.write(b'{"error": "the line is too long, 1 MB is allowed"}\n')
+        except (ConnectionError, asyncio.CancelledError):
             pass
         finally:
             writer.close()
@@ -498,6 +567,7 @@ Now the most important lines, one by one:
 - **`last_id` is in the snapshot,** since otherwise, after forgetting the newest job, its number would be given out again. Then an old worker could finish a new job.
 - **`take` with `wait`:** the question stays open until something comes. So a worker does not have to ask ten times per second. This is called *long polling*.
 - **If a worker dies while it is waiting,** the server does not notice, and gives it a job into the void. The lease collects it again. You see: there are cases that you do not have to handle, because a general one does it.
+- **Whatever comes in is checked before it is applied,** since the journal never forgets. JSON in Python knows the value `NaN`, "not a number". It is a `float`, but each comparison with it is `False`. As a `delay`, it would stand at the top of the heap forever, and nobody would ever get a job again, not even after a restart. The same goes for data that is nested a thousand times: it could be stored, but not be written out again.
 - **`127.0.0.1`:** there is no password here. Whoever can reach the port can store jobs. For several machines, see "Extend it".
 
 ## Step 4: client and worker
@@ -879,7 +949,7 @@ All of them with `fsync` for each confirmation. The more clients, the more of th
 python3 ~/learn/labs/programming/python/53-project-job-system/check.py ~/python/jobsystem
 ```
 
-Expected: `9 of 9 correct`. The check talks to your server over the network, in the language of the table in step 3. Your program may look completely different inside, if it understands:
+Expected: `9 of 9 correct`. The check talks to your server over the network, in the language of the table in step 3. Inside, your program may look different, but three things are fixed. The directory contains exactly **one** file with content, the journal, with one event per line, and the texts in it can be read as they are (so it is not compressed). `dead` returns objects with at least `id` and `error`. And it understands:
 
 ```text title="Commands that are used"
 python3 -m jobsystem --port P serve DIRECTORY --lease S --max-attempts N --base S

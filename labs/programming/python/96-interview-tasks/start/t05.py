@@ -1,4 +1,4 @@
-"""Task 5: the service that stands still. Four faults. The functions
+"""Task 5: the service that stands still. Five faults. The functions
 `fetch` and `store` are given to it.
 
 `fetch(name)` is a normal function that waits for the network, for example
