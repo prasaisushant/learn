@@ -72,6 +72,8 @@ server: open, I am PID 6, settings: --port 8080
 137
 ```
 
+(We have left out the long numbers that `build` and `run` print.)
+
 There are Mira's ten seconds. The server never says "finishing". 137 is 128 + 9: killed by signal 9, KILL.
 
 ### One word makes the difference
@@ -83,7 +85,16 @@ echo "entry: preparing"
 exec /app/server.sh "$@"
 ```
 
-`exec` does not start the server as a child. The script **becomes** the server. With this file as `ENTRYPOINT`:
+`exec` does not start the server as a child. The script **becomes** the server. Now write `entry.sh` instead of `entry-bad.sh` into the `ENTRYPOINT` line of the Dockerfile, remove the old container (its name is still taken), and do the same again:
+
+```bash title="Example run"
+docker rm cup1
+docker build -q -t cup .
+docker run -d --name cup1 cup
+time docker stop cup1
+docker logs cup1
+docker inspect -f '{{.State.ExitCode}}' cup1
+```
 
 ```text
 cup1
@@ -198,7 +209,7 @@ exit "$code"
 ```
 
 ```text
-server: open, I am PID 90, settings: 
+server: open, I am PID 95, settings: 
 server: finishing the last order
 server: closed
 wrapper: writing the last statistics, code 0
@@ -300,6 +311,7 @@ Two limits of this idea. An open port does not mean "ready": a database can acce
 A **pipeline** (CI) runs steps at each change: check, test, build, publish. In GitHub Actions, it looks like this:
 
 ```yaml title=".github/workflows/test.yml"
+on: [push, pull_request]
 jobs:
   test:
     runs-on: ubuntu-latest
@@ -307,10 +319,12 @@ jobs:
       run:
         shell: bash
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@v7      # fetches the files of the repository
       - run: ./ci/check.sh
       - run: ./ci/test.sh
 ```
+
+(The other words in it are explained on the page about [tests](/programming/bash/23-testing/#automatically-with-each-push).)
 
 The system writes each `run` into a file and starts a shell with it. **Which** options this shell gets is in the documentation, and it is a trap:
 
@@ -318,6 +332,8 @@ The system writes each `run` into a file and starts a shell with it. **Which** o
 | --- | --- |
 | nothing about `shell` | `bash -e FILE` |
 | `shell: bash` | `bash --noprofile --norc -eo pipefail FILE` |
+
+(`--noprofile --norc`: do not read the startup files from the page about [your own commands](/programming/bash/34-own-commands/).)
 
 So without `shell: bash`, `pipefail` is missing. You can try this without any pipeline:
 
@@ -412,6 +428,18 @@ It runs **all** steps, also after a failed one, and says at the end what is wron
 
 Each step is a new shell. Variables are gone after it. So one writes them into files whose names the platform hands over:
 
+```scene
+title How a value gets from step 1 to step 2
+a gear 0,0 "Step 1" "a shell"
+b gear 0,1.8 "Step 2" "a new shell"
+c file 55,0.9 "GITHUB_OUTPUT" "a file"
+d server 100,0.9 "The runner" "starts the steps"
+step Step 1 has calculated a version. It could `export` it, but when the shell ends, the variable dies with it. | a>b "export: lost" red | hi a
+step So it appends a line to the file whose name is in `$GITHUB_OUTPUT`. | a>c "version=1.4.0" green | hi a,c
+step The runner reads the file after the step. | c>d "read" blue | hi c,d
+step It hands the value to the next step. | d>b "1.4.0" green | hi d,b
+```
+
 | Write into | Available as |
 | --- | --- |
 | `echo "version=1.4.0" >> "$GITHUB_OUTPUT"` | an output of this step, for other steps and jobs |
@@ -419,6 +447,11 @@ Each step is a new shell. Variables are gone after it. So one writes them into f
 | `echo "### Done" >> "$GITHUB_STEP_SUMMARY"` | text (Markdown) on the page of the run |
 
 If the value comes from outside, a line break in it could add a **second** variable. So check it before, as at each door. And text from strangers (titles, branch names) never goes with `${{ }}` into the text of a script, but over `env:`. This was the exercise on the [security page](/programming/bash/32-security/).
+
+**Foreign code in your pipeline.** A pull request from a stranger may change **everything** in the repository, also `ci/test.sh`. Your pipeline then runs the script of the stranger. So:
+
+- Runs for foreign pull requests get **no secrets**, and only the right to read. (GitHub does this by itself for the event `pull_request` from a fork. Do not switch it off, and do not use `pull_request_target` to get around it.)
+- Publishing is a job of its own, in a workflow that starts only on the protected main branch, after a person has read the change. Only this job has the key.
 
 Secrets are hidden in the log if they appear there in exactly the same form. For a value that is created during the run: `echo "::add-mask::$token"` before it is used for the first time.
 
@@ -473,12 +506,20 @@ Secrets are hidden in the log if they appear there in exactly the same form. For
    version=1.4.0-dev.1.gXXXXXXX
    ```
 
+   The message names the cure. In the workflow file, it looks like this:
+
+   ```yaml
+   - uses: actions/checkout@v7
+     with:
+       fetch-depth: 0      # the whole history, with all tags
+   ```
+
 4. `if ... fi` at the end and not `[[ ... ]] && echo`: otherwise, the script would end with code 1 on the laptop, where the variable is missing.
 
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/36-containers-and-pipelines`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/36-containers-and-pipelines). There are also the server and the Dockerfile from above, if you want to try the ten seconds yourself.
+[`labs/programming/bash/36-containers-and-pipelines`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/36-containers-and-pipelines). There are also the server and the Dockerfile from above, with the good `entry.sh`. If you want to see the ten seconds yourself, write `entry-bad.sh` into its `ENTRYPOINT` line.
 
 Write `~/bash/entrypoint.sh` for the café's program `cup-server`:
 
@@ -488,7 +529,7 @@ Write `~/bash/entrypoint.sh` for the café's program `cup-server`:
 4. `WAIT_FOR=host:port`: if set, wait until something answers there, at most `WAIT_SECONDS` (default 30), then code 1.
 5. Without arguments, or if the first one begins with `-`: start `cup-server` with these arguments. Otherwise start what was given, such as `bash` for a look into the container.
 6. The program takes the place of the script. Nothing but the program writes to the standard output.
-7. Check it: `bash check.sh ~/bash/entrypoint.sh`. (Docker is not needed.) Expected: `8 of 8 correct`.
+7. Check it: `bash /labs/36-containers-and-pipelines/check.sh ~/bash/entrypoint.sh`. (Docker is not needed.) Expected: `8 of 8 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -526,6 +567,8 @@ if (( $# == 0 )) || [[ $1 == -* ]]; then
 fi
 exec "$@"
 ```
+
+Why the question `(( $# == 0 ))`? Without a command, `exec "$@"` becomes a bare `exec`. This does nothing at all, and is successful. The container would end at once, with code 0 and without a word. So give a default, as here, or stop with a message.
 
 `set -- cup-server "$@"` puts the name of the program in front of the arguments. So there is only one `exec`. Many official images do it exactly like this. Look for `docker-entrypoint.sh` in the repository of a database that you use.
 
@@ -578,6 +621,8 @@ exec "$@"
    ```text
    count=9
    ```
+
+   (Your number is another one: it depends on how many scripts are in the directory.)
 7. The memory limit: the kernel has killed it (`docker inspect` shows `OOMKilled: true`). Or somebody or something sent KILL, for example Kubernetes after a failed health check and the time for stopping.
 8. Each step is a new process. `echo "VERSION=1.2" >> "$GITHUB_ENV"`.
 9. The file has no right to be executed in Git: `git update-index --chmod=+x script.sh`, commit. (Or call it with `bash script.sh`.)
@@ -697,7 +742,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **`exec` in the middle.** Nothing after it runs, traps of the script included.
 - **Configuration at build time.** An image should be the same for test and production. Only the environment differs.
-- **Line endings from Windows** in the entrypoint: `exec /app/entry.sh: no such file or directory`, although it is there. Because of the `\r`, Linux looks for the program `bash\r`.
+- **Line endings from Windows** in the entrypoint: `env: 'bash\r': No such file or directory`. Because of the invisible `\r` at the end of the first line, `env` looks for a program `bash\r`. (With `#!/bin/bash`, the message is even stranger: `exec /app/entry.sh: no such file or directory`, although the file is there.)
 - **The script needs Bash, the image has none.** The same error message, another reason.
 - **`set -x` in a pipeline** that has secrets.
 

@@ -45,7 +45,7 @@ seg --colour | a switch, yes or no | green
 seg week | an argument: what to work on | orange
 ```
 
-- **Short**: `-f csv`. One letter, for people who type it each day.
+- **Short**: `-o out.txt`. One letter, for people who type it each day.
 - **Long**: `--form csv` or `--form=csv`. For scripts, notes and documentation.
 - `--` means: "The options end here." Everything behind it is an argument, also if it begins with a minus.
 
@@ -100,7 +100,7 @@ Usage: help.sh [OPTIONS] DIR
 
 Adds up the sales of all branches in DIR.
 
-  -f, --form FORM   table or csv (default: table)
+      --form FORM   table or csv (default: table)
   -c, --colour      print the names in colour
   -h, --help        show this text
 
@@ -168,6 +168,28 @@ The one who is **closest to this one call** wins. The author of the script is th
 
 ### The whole thing
 
+One sign in it is new: `;;&` at the end of a branch of `case`. With `;;`, `case` is finished. With `;;&`, it goes on and tests the **following** branches, too:
+
+```bash title="more.sh"
+#!/usr/bin/env bash
+case $1 in
+  tea | coffee) echo "hot" ;;&
+  tea)          echo "from a pot" ;;
+  coffee)       echo "from a machine" ;;
+esac
+```
+
+```bash
+./more.sh tea
+```
+
+```text
+hot
+from a pot
+```
+
+So one branch can hold what is the same for several options, here: "is there a value at all?"
+
 ```bash title="full.sh"
 #!/usr/bin/env bash
 set -euo pipefail
@@ -192,6 +214,7 @@ output=- number=10 verbose=0
 args=()
 while (( $# > 0 )); do
   case $1 in
+    --verbose=* | --help=*) bad_usage "${1%%=*} takes no value" ;;
     --*=*)                      # --number=3 becomes --number 3
       set -- "${1%%=*}" "${1#*=}" "${@:2}"
       continue ;;
@@ -240,7 +263,7 @@ code 2
 Line by line, what is new:
 
 - `--*=*`: the form with an equals sign. `set -- ...` replaces all arguments: first the part before the `=`, then the part after it, then the rest from place 2. `continue` starts again with the new list.
-- `;;&` (you saw it on the page about decisions) goes on testing the following branches. So the check "is there a value at all?" stands at one place for all options that need one. Without it, `$2` would be missing, and `set -u` would print a message that no user understands.
+- `;;&` goes on testing the following branches. So the check "is there a value at all?" stands at one place for all options that need one. Without it, `$2` would be missing, and `set -u` would print a message that no user understands.
 - `*)` collects arguments, and the loop goes on. So options may also stand **behind** the arguments: `full.sh x -v`.
 - `--)` ends the options. The rest are arguments.
 - `-?*` is a minus with something behind it. A minus **alone** is an argument. Many commands understand it as "standard input".
@@ -290,9 +313,11 @@ number=10 verbose=0 files: a -v
 | `$opt`, `$OPTARG` | The letter, and its value |
 | `$OPTIND` | The place of the next word. `shift $(( OPTIND - 1 ))` leaves only the arguments |
 
+`getopts` remembers its place in `OPTIND`, and never sets it back. In a script with one loop, this does not matter. But in a **function** that is called twice, the second call begins where the first one stopped, and finds no options. So such a function begins with `local OPTIND=1 opt`.
+
 `getopts` knows no long options, and stops at the first argument: in the last call, `-v` stayed a file. In exchange, it works in every `sh`.
 
-There is also a program `getopt` (without `s`). The version on Linux knows long options, but the one on macOS does not. The loop above works everywhere.
+There is also a program `getopt` (without `s`). The version on Linux knows long options, but the one on macOS does not. The loop above needs no extra program, only Bash 4 or newer, because of `;;&`.
 
 | You need | Take |
 | --- | --- |
@@ -345,14 +370,16 @@ die() { echo "conf.sh: $*" >&2; exit 2; }
 declare -A conf=([branch]=station [port]=8080 [name]="Blue Cup")
 
 read_conf() {   # read_conf FILE
-  local line key value nr=0
+  local line key value end nr=0
   while IFS= read -r line || [[ -n $line ]]; do
     nr=$(( nr + 1 ))
     [[ $line =~ ^[[:space:]]*(#|$) ]] && continue
     [[ $line =~ ^[[:space:]]*([a-z_]+)[[:space:]]*=[[:space:]]*(.*)$ ]] ||
       die "$1:$nr: not NAME=VALUE: $line"
     key=${BASH_REMATCH[1]}
-    value=${BASH_REMATCH[2]%"${BASH_REMATCH[2]##*[![:space:]]}"}
+    value=${BASH_REMATCH[2]}
+    end=${value##*[![:space:]]}          # the spaces after the last real character
+    value=${value%"$end"}                # cut them away
     [[ -n ${conf[$key]+x} ]] || die "$1:$nr: unknown name: $key"
     conf[$key]=$value
   done < "$1"
@@ -379,7 +406,17 @@ code 2
 
 - The array `conf` has all defaults, and at the same time it is the list of the allowed names. `prot` is noticed, and is not ignored silently for a year.
 - `$(date)` stays a text. Nothing was run.
-- The long form with `##*[![:space:]]` cuts spaces at the end. You know it from the page about text.
+- Spaces at the end are cut in two steps. `[![:space:]]` is "one character that is no space", so `##*[![:space:]]` throws away everything up to the last real character. What stays are the spaces at the end:
+
+```boxes
+title value = "9000  "
+row ${value##*[![:space:]]}
+seg 9000 | cut away from the front | gray | 4
+seg two spaces | stay, and go into end | orange | 2
+row ${value%"$end"}
+seg 9000 | stays | green | 4
+seg two spaces | cut away from the back | gray | 2
+```
 
 `source` is fine for files that belong to the program itself, such as a `lib.sh`. For files that people edit, read them.
 
@@ -411,6 +448,8 @@ port 9100
 port 9200
 ```
 
+(`sed -n 's/A/B/p'` prints only the lines in which it replaced something: `-n` switches off the normal output, and the `p` at the end prints the changed line.)
+
 One line decides, and you read it from left to right: option, environment, file, default. Give environment variables a prefix such as `CUP_`, so that they do not meet others.
 
 For this, the option must be stored **separately** and not written into `port` at once. The path of the settings file itself may be an option (`--config`), and the file can only be read after all options are known.
@@ -420,7 +459,7 @@ For this, the option must be stored **separately** and not written into `port` a
 | Option | Why |
 | --- | --- |
 | `-h`, `--help` | The first thing that people try |
-| `-n`, `--dry-run` | Shows what would happen. The next page builds it |
+| `-n`, `--dry-run` | Shows what would happen. The next page builds it. (`-n` has a second usual meaning, a number, as in `head -n 5`. A script can have only one of the two) |
 | `-v`, `--verbose` and `-q`, `--quiet` | More or less talk |
 | `-f`, `--force` | Skips a safety check, and never as a default |
 | `--version` | For reports about faults |
@@ -441,8 +480,11 @@ Do not invent your own meaning for well-known letters. `-f` that means "fast" wi
    bad_usage() { echo "report.sh: $*" >&2; exit 2; }
 
    if (( $# == 4 )) && [[ "$1$2$3$4" != *-* ]]; then
-     echo "report.sh: old form, please write: report.sh --form $2$([[ $3 == yes ]] && echo ' --colour') --tries $4 $1" >&2
-     set -- --form "$2" --tries "$4" "$1" $([[ $3 == yes ]] && echo --colour)
+     new=(--form "$2" --tries "$4")
+     if [[ $3 == yes ]]; then new+=(--colour); fi
+     new+=("$1")
+     echo "report.sh: old form, please write: report.sh $(printf '%q ' "${new[@]}")" >&2
+     set -- "${new[@]}"
    fi
 
    form=table tries=1 colour=no dir=""
@@ -472,7 +514,7 @@ Do not invent your own meaning for well-known letters. `-f` that means "fast" wi
    ```
 
    ```text
-   report.sh: old form, please write: report.sh --form csv --colour --tries 3 week
+   report.sh: old form, please write: report.sh --form csv --tries 3 --colour week 
    dir=week form=csv colour=yes tries=3
    dir=week form=csv colour=no tries=1
    report.sh: --form must be table or csv, not 'pdf'
@@ -484,7 +526,7 @@ Do not invent your own meaning for well-known letters. `-f` that means "fast" wi
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/20-options`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/20-options).
+[`labs/programming/bash/20-options`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/20-options), on your computer `/labs/20-options` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/label.sh [OPTIONS] NAME...`. It prints one line for each name: `NAME size=SIZE copies=N border=yes|no`.
 
@@ -495,7 +537,7 @@ Write `~/bash/label.sh [OPTIONS] NAME...`. It prints one line for each name: `NA
 5. The environment variables `LABEL_SIZE` and `LABEL_COPIES`. The order is: option, environment, file, default.
 6. Both forms `--size large` and `--size=large`, options also behind names, and `--`.
 7. `--help` with code 0. All wrong usage: message, code 2.
-8. Check it: `bash check.sh ~/bash/label.sh`. Expected: `9 of 9 correct`.
+8. Check it: `bash /labs/20-options/check.sh ~/bash/label.sh`. Expected: `9 of 9 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -539,9 +581,10 @@ size="" copies="" border=no config=""
 names=()
 while (( $# > 0 )); do
   case $1 in
+    --border=* | --help=*) bad_usage "${1%%=*} takes no value" ;;
     --*=*) set -- "${1%%=*}" "${1#*=}" "${@:2}"; continue ;;
     -s | --size | -n | --copies | -c | --config)
-      (( $# >= 2 )) || bad_usage "$1 needs a value" ;;&
+      (( $# >= 2 )) && [[ -n $2 ]] || bad_usage "$1 needs a value" ;;&
     -s | --size)   size=$2; shift ;;
     -n | --copies) copies=$2; shift ;;
     -c | --config) config=$2; shift ;;
@@ -581,7 +624,7 @@ done
 
 4. Add `--no-colour` to `opts.sh`, so that the last one of the two wins.
 5. Write an option `--exclude NAME` that may be given several times.
-6. Print the help text from the comments at the top of the script, so that both are always the same.
+6. Print the help text from the comments at the top of the script, so that both are always the same. (Hint: `sed -n '2,/^$/p'` prints from line 2 to the first empty line.)
 
 **Troubleshoot**
 
@@ -609,7 +652,7 @@ done
    #
    # Says hello to NAME.
 
-   usage() { awk 'NR == 1 { next } !/^#/ { exit } { sub(/^# ?/, ""); print }' "$0"; }
+   usage() { sed -n '2,/^$/p' "$0" | sed -E 's/^# ?//'; }
    if [[ ${1:-} == -h ]]; then usage; exit 0; fi
    echo "Hello $1"
    ```
@@ -653,12 +696,12 @@ for i in $(seq $n); do
 done
 ```
 
-**What Lena reports:** "`--loud -n 2 Omar` is an endless disaster with `seq`. `-n 2` alone greets somebody with the name 2. `Anna Maria` becomes Maria. `--luod` greets a person called `--luod`. And after `--help`, it says hello anyway."
+**What Lena reports:** "`--loud -n 2 Omar` prints only an error of `seq`, and nobody is greeted. `-n 2` alone greets somebody with the name 2. `Anna Maria` becomes Maria. `--luod` greets a person called `--luod`. And after `--help`, it says hello anyway."
 
 <details>
 <summary>Solution</summary>
 
-1. `$2` is always the second argument of the script, no matter where `-n` stands. The loop needs `shift`.
+1. `$2` is always the second argument of the script, no matter where `-n` stands. Here, `$2` is `-n` itself, and `seq -n` is nonsense. The loop needs `shift`.
 2. The value of `-n` comes around again as an argument, and becomes the name.
 3. `$*` without quotes cuts names.
 4. Unknown options are not refused, and a missing name is not noticed.
@@ -723,7 +766,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - 0
 - 1
 + 2
-! Most commands on Linux do it like this.
+! Bash itself, `grep` and `ls` do it like this. (Others, such as `cp`, use 1 for everything.)
 
 ? What does `getopts 'a:b'` say about `-a`?
 + It needs a value

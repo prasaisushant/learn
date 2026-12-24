@@ -234,6 +234,8 @@ echo "Branch: ${branch:-station}"
 echo "Port:   ${port:-8080}"
 ```
 
+(In the second line below, there is no semicolon and no line break between the two parts. This gives the value to this one start only. "Who else can see a variable?" explains why.)
+
 ```bash
 ./default.sh
 branch=airport ./default.sh
@@ -257,9 +259,11 @@ There are four relatives. They differ in what happens if the value is missing:
 | `${x:?message}` | The value | The script **stops** with the message |
 | `${x:+abc}` | `abc` | Nothing |
 
+The last one is good for an option that is only sometimes there: `backup ${user:+--user "$user"}`. If `user` has a value, the command gets two more words, `--user` and the name. If not, it gets nothing at all. This is one of the few places **without** quotes around the whole. With them, an empty `user` would hand over an empty word.
+
 Leave out the colon, as in `${x-abc}`, and an empty value counts as a value. Only "not set at all" is then replaced.
 
-The third one is the seat belt for dangerous lines:
+The third one is the seat belt for dangerous lines. It ends the script with exit code 1, so whoever called it sees that it failed. The message goes to the error channel, the way for messages that are not a result. (Both terms come in the next pages. For now: the message is not lost, even if somebody saves the normal output in a file.)
 
 ```bash title="clean.sh"
 #!/usr/bin/env bash
@@ -386,6 +390,20 @@ There are three ways to give a value to a program:
 | `port=8080 ./app.sh` | This one start |
 | `env port=8080 ./app.sh` | The same, done by the program `env` |
 
+And if a file has ten settings, and all of them should reach the programs? Then switch on "export everything" for a moment. `set -a` says: from now on, each variable that gets a value is exported. `set +a` ends this. In between, `source` reads the file:
+
+```bash
+printf 'color=green\nsize=large\n' > settings.env
+set -a; source ./settings.env; set +a
+bash -c 'echo "the child sees: $color, $size"'
+```
+
+```text
+the child sees: green, large
+```
+
+Do this only with a file that you trust: `source` runs whatever stands in it.
+
 `env` without anything prints the whole environment. `unset port` removes a variable completely.
 
 :::caution[Passwords in the environment]
@@ -420,7 +438,7 @@ length: 6
 - `declare -p name` prints the variable so that you could type it in again. The best tool of the four. (`--` says that the variable has no special properties.)
 - `%q` of `printf` prints a value as you would have to quote it.
 - `${#name}` is the number of characters.
-- `$'...'` in the first line is a quote in which `\r`, `\n` and `\t` have their special meaning.
+- `$'...'` in the line `name=` is a quote in which `\r`, `\n` and `\t` have their special meaning.
 
 ### Variables that are there already
 
@@ -478,7 +496,7 @@ length: 6
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/02-variables`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/02-variables).
+[`labs/programming/bash/02-variables`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/02-variables), on your computer `/labs/02-variables` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/sign.sh`. It prints the sign for the door of a branch.
 
@@ -502,7 +520,7 @@ Write `~/bash/sign.sh`. It prints the sign for the door of a branch.
    Note: No milk today
    ```
 
-6. Check it: `bash check.sh ~/bash/sign.sh`. Expected: `5 of 5 correct`.
+6. Check it: `bash /labs/02-variables/check.sh ~/bash/sign.sh`. Expected: `5 of 5 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -680,7 +698,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Settings for containers** come through the environment. `docker run -e PORT=80` and `env:` in Kubernetes both end in variables that your start script reads with `${PORT:-8080}`.
-- **CI systems** hand over secrets as environment variables. They hide the value in the log, but only if it appears there unchanged. `echo "$TOKEN" | base64` shows it.
+- **CI systems** hand over secrets as environment variables. They hide the value in the log, but only if it appears there unchanged. `echo "$TOKEN" | base64` shows it: `base64` writes the same text with other letters. The filter does not recognize it, and everybody can turn it back.
 - **`env -i ./script.sh`** starts a script with an empty environment. This is a good test before you give it to cron.
 
 ## The same idea in other languages

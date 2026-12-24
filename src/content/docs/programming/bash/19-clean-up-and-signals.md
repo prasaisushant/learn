@@ -51,7 +51,7 @@ tidied up
 exit code 1
 ```
 
-`trap 'commands' EXIT` is a promise: "Bash, when this script ends, no matter how, run these commands first." The exit code stays the one of the error.
+`trap 'commands' EXIT` is a promise: "Bash, when this script ends, no matter how, run these commands first." The exit code stays the one of the error. (Unless you write `exit 0` into the trap yourself. Then this number wins, and each failure looks like a success. So leave `exit` out of an `EXIT` trap, or hand back the old code, as you will see below.)
 
 ```boxes
 title The line that belongs directly after mktemp
@@ -134,8 +134,8 @@ rm -r "$f" "$d" "$n"
 
 ```text
 -rw-------
-drwx------
 -rw-------
+drwx------
 ./board
 ```
 
@@ -186,9 +186,79 @@ ls: cannot access 'my.lock': No such file or directory
 ```
 
 - The trap is set first, and the variables are empty. The function only removes what is really there. So it is right at every moment.
-- `$?` at the beginning of the function is the code with which the script ends. Save it at once.
+- `$?` at the beginning of the function is the code with which the script ends. Save it at once, because the next command changes it. And give it back at the end with `exit "$code"`.
+- **One exception:** if a signal such as TERM ends the script, and you have no trap for TERM, `$?` in here is only the code of the last command. It may be 0, although the script was stopped in the middle. So never conclude "code 0, so everything is done". Either add the two traps from the section [INT and TERM](#int-and-term), or let the last line of the script set `finished=yes`, and ask for this.
 - `lock=my.lock` comes **after** `mkdir`. If `mkdir` failed because somebody else has the lock, we would otherwise remove **their** lock. This fault is in many scripts.
 - `trap - EXIT` removes the trap, so that the function cannot run twice.
+
+**When there are more things to tidy up.** In a longer script, a list is easier than many variables. Each part of the script hangs its own step on the list, directly after it has made something. At the end, the list is done **backwards**:
+
+```bash title="steps.sh"
+#!/usr/bin/env bash
+set -euo pipefail
+
+steps=()
+at_end() { steps+=("$1"); }
+run_steps() {
+  local i
+  for (( i = ${#steps[@]} - 1; i >= 0; i-- )); do "${steps[i]}"; done
+}
+trap run_steps EXIT
+
+remove_dir()  { rm -rf "$dir"; echo "3. directory removed"; }
+stop_server() { kill "$server"; echo "2. server stopped"; }
+say_goodbye() { echo "1. goodbye"; }
+
+dir=$(mktemp -d);       at_end remove_dir
+sleep 60 & server=$!;   at_end stop_server
+at_end say_goodbye
+echo "working in the directory, with the server"
+```
+
+```bash
+./steps.sh
+```
+
+```text
+working in the directory, with the server
+1. goodbye
+2. server stopped
+3. directory removed
+```
+
+Why backwards? What comes later is built on what came before. The server uses the directory, so the server must go first. It is like getting undressed: the shoes come off before the socks. (The list holds names of functions, not whole commands as text. So there is nothing to split and nothing to quote.)
+
+### Start something and wait for it
+
+For the next examples, you need four small tools. Each program that runs has a number, its **PID** (process ID):
+
+| You write | Means |
+| --- | --- |
+| `sleep 3 &` | Start it in the **background**. The script goes on at once |
+| `$!` | The number of the program that was started last in the background |
+| `wait "$pid"` | Wait until the program with this number has ended, and take over its exit code |
+| `kill "$pid"` | Send it the signal TERM. `kill -INT "$pid"` sends INT |
+
+```bash title="four.sh"
+#!/usr/bin/env bash
+sleep 30 &
+pid=$!
+echo "started, and I am already here"
+kill "$pid"
+wait "$pid"
+echo "it ended with code $?"
+```
+
+```bash
+./four.sh
+```
+
+```text
+started, and I am already here
+it ended with code 143
+```
+
+Nobody waited 30 seconds. `kill` stopped the `sleep`, and `wait` reported 143, which is 128 + 15, the number of TERM. (Bash may also print a line such as `Terminated`.) Background programs have a [page of their own](/programming/bash/28-processes/) later.
 
 ### INT and TERM
 
@@ -204,6 +274,8 @@ sleep 3 & wait $!
 echo "finished"
 ```
 
+We play both roles in one line: start the script in the background, wait a second, send TERM, and ask for its exit code:
+
 ```bash
 ./stop.sh & sleep 1; kill -TERM $!; wait $!; echo "exit code $?"
 ```
@@ -215,7 +287,7 @@ tidied up
 exit code 143
 ```
 
-- The usual exit code is 128 + the number of the signal: 130 for INT, 143 for TERM. The caller can see that it was no error of the script.
+- The usual exit code is 128 + the number of the signal: 130 for INT, 143 for TERM. The caller can see that it was no error of the script. But it must look: a loop in another script that calls yours goes on with the next round after a 130. `./inner.sh || exit` stops it.
 - **Always write `exit`** in such a trap. Without it, the script goes on after the trap with the next line. Ctrl+C would then only skip one step.
 - `trap '' INT` (an empty text) ignores the signal. Use it only for a few lines that may not be interrupted.
 
@@ -241,6 +313,17 @@ fi
 ```text
 trap after 4 s
 trap after 1 s
+```
+
+```scene
+title The bell rings. When does somebody open?
+s server 0,0.6 "System" "sends TERM"
+b person 50,0.6 "Bash" "your script"
+p gear 100,0.6 "sleep 4" "the program"
+step Way 1: the program runs in the foreground. Bash stands next to it and waits. | b>p "run" blue | hi p
+step TERM arrives after one second. Bash notes it, but does nothing before the program has ended. | s>b "TERM" red | hi p
+step After 4 seconds, the program is ready. Only now the trap runs. | p>b "end" gray | hi b
+step Way 2: the program runs in the background, and Bash is in wait. TERM interrupts wait, and the trap runs at once. | s>b "TERM" green | hi b
 ```
 
 (`SECONDS` counts the seconds since the start of the script.) `docker stop` waits 10 seconds, and then sends KILL. So a script with a long program in the foreground never comes to its trap. The cure: start the program in the background with `&`, and `wait` for it. A signal interrupts `wait` at once.
@@ -323,7 +406,7 @@ shop is open again
 code 1
 ```
 
-Set the trap **before** the change, not after it. In between is exactly the moment in which somebody pulls the plug.
+Set the trap **before** the change, not after it. In between is exactly the moment in which somebody presses Ctrl+C.
 
 ### And if the plug is pulled?
 
@@ -390,12 +473,14 @@ After `kill -9` or a power failure, no trap has run. A robust script expects thi
    a.iso
    ```
 
+   (`chmod 644` stands in the script because `mktemp` makes a file that only you can read. 644 means: the owner may read and write, all others may read.)
+
 5. **Read the two lists.** While it ran, there was a file `c.iso.` with six random characters. Afterwards, nothing. And nobody ever saw a `c.iso`.
 
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/19-clean-up`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/19-clean-up).
+[`labs/programming/bash/19-clean-up`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/19-clean-up), on your computer `/labs/19-clean-up` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/with-flag.sh FLAG COMMAND...`. While the command runs, a file FLAG exists. Other programs can see from it that work is going on.
 
@@ -405,9 +490,9 @@ Write `~/bash/with-flag.sh FLAG COMMAND...`. While the command runs, a file FLAG
 4. At the end, FLAG is gone: after success, after an error, after INT and after TERM.
 5. After TERM, the script ends within a second with code 143, and the command is stopped, too. After INT: 130.
 6. Fewer than two arguments: exit code 2.
-7. Check it: `bash check.sh ~/bash/with-flag.sh`. Expected: `9 of 9 correct`.
+7. Check it: `bash /labs/19-clean-up/check.sh ~/bash/with-flag.sh`. Expected: `9 of 9 correct`.
 
-A hint for "create it, but only if it does not exist": with `set -C` (noclobber), `> file` is an error if the file exists. In round brackets, the switch is valid only for this one line.
+A hint for "create it, but only if it does not exist": with `set -C` (noclobber), `> file` is an error if the file exists. In round brackets, the switch is valid only for this one line. (`$$`, the number of the script, stays the same in round brackets.) The exit code 75 is an old custom for "not now, try again later".
 
 <details>
 <summary>Solution</summary>
@@ -435,12 +520,13 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 if ! ( set -C; echo "$$" > "$flag" ) 2>/dev/null; then
+  [[ -e $flag ]] || { echo "with-flag.sh: cannot create $flag" >&2; exit 1; }
   echo "with-flag.sh: $flag exists, somebody is working" >&2
   exit 75
 fi
 mine=$flag
 
-"$@" &
+"$@" <&0 &               # <&0: a command in the background would otherwise get an empty input
 child=$!
 wait "$child"
 code=$?
@@ -520,7 +606,7 @@ sleep 2
 mv /tmp/sort.$$/out "$1"
 ```
 
-**What Lena reports:** "If I start it twice, the second one says that the lock exists. Good. But after this, the lock is gone, although the first one is still running! And Ctrl+C prints `stop`, but does not stop."
+**What Lena reports:** "If I start it twice, the second one says that the lock exists. Good. But after this, the lock is gone, although the first one is still running! And `kill` with its number prints `stop`, but does not stop it."
 
 <details>
 <summary>Solution</summary>
@@ -546,6 +632,7 @@ trap 'exit 143' TERM
 mkdir sort.lock || { echo "somebody else is working" >&2; exit 75; }
 lock=sort.lock
 new=$(mktemp "$file.XXXXXX")
+chmod --reference="$file" "$new"      # mktemp gives rights only to you, take those of the old file
 sort -- "$file" > "$new"
 sleep 2 & wait $!
 mv -- "$new" "$file"

@@ -17,10 +17,14 @@ tab() {
 }
 check "commands" "close|open|print|sell + print" "$(tab till "") + $(tab till p)"
 check "drinks" 'filter|flat\ white + tea|thyme\ tea' "$(tab till sell f) + $(tab till sell t)"
+check "a word that is already protected" 'flat\ white' "$(tab till sell 'flat\ w')"
 check "TILL_MENU" "mocha" "$(TILL_MENU=other.csv tab till sell "")"
 check "missing menu: silent" "" "$(TILL_MENU=/none tab till sell "")"
 check "options and branches" "--branch|--copies + harbour + " "$(tab till print --) + $(tab till print --branch h) + $(tab till print --copies "")"
 check "only CSV files" "march.csv|menu.csv" "$(tab till print m)"
+: > "old menu.csv"
+if [[ $(bash -c 'source "$1"; complete -p till' _ "$s" 2>/dev/null) == *filenames* ]]; then want='old menu.csv'; else want='old\ menu.csv'; fi
+check "a file name with a space" "$want" "$(tab till print ol)"
 check "nothing after open" "" "$(tab till open "")"
 left=$(bash -c 'source "$1"; read -r _ _ f _ < <(complete -p till | sed "s/-o [a-z]*//g")
   COMP_WORDS=(a) COMP_CWORD=0 COMPREPLY=() before= after= w=

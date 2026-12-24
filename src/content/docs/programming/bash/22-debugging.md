@@ -177,6 +177,13 @@ echo "b is $b"
 b is 10
 ```
 
+Take the text apart, from the left to the right:
+
+- `${BASH_SOURCE[0]##*/}` is the name of the script file, without its directory.
+- `$LINENO` is the number of the line that is just running.
+- `${FUNCNAME[0]:-main}` is the name of the function that is just running. Outside of functions there is none, and then `:-main` puts the word `main` there.
+- The **single** quotes are necessary. With double quotes, Bash would fill in the values once, in the line `PS4=`, and you would read the same number in front of every line.
+
 - `set -x` switches the trace on, `set +x` off. So you trace only the ten interesting lines.
 - `{ set +x; } 2>/dev/null` hides the trace of the switch itself. This is only for beauty.
 - The first character of `PS4` is repeated for each level.
@@ -338,7 +345,7 @@ smelly.sh:4:8: note: Double quote to prevent globbing and word splitting. [SC208
 
 - `-f gcc` prints one line per finding: file, line, column, message, number. Without it, you get a longer form with the line itself and suggestions.
 - Each number has a page, for example [SC2086](https://www.shellcheck.net/wiki/SC2086), with the reason and the right form. Reading these pages is a good course of its own.
-- Only this page and only this line is an exception? `# shellcheck disable=SC2086` above it, **with the reason** behind it.
+- Is this one line a real exception? Then write a comment above it, **with the reason**: `# shellcheck disable=SC2086  # OPTS holds several options, they must be split`. It is valid only for the next command, not for the whole file.
 - Install it in your editor. Then you see the wave under the word while you type.
 
 ShellCheck knows the language, but not your intention. The missing header line from above, it cannot find.
@@ -382,7 +389,7 @@ SHLVL=1
 _=/usr/bin/env
 ```
 
-`env -i` starts a program without any variables. `env -i ... ./script.sh` shows most of the faults of the night in the light of the day. The page about scripts that run alone goes on from here.
+`env -i` starts a program without any variables. We gave it only `PATH`. The other three were made by the new Bash itself when it started: `PWD` (the directory), `SHLVL` (shell level: how many shells are nested in each other, here 1), and `_` (the command that was started last). `env -i ... ./script.sh` shows most of the faults of the night in the light of the day. The page about scripts that run alone goes on from here.
 
 ### Below Bash: `strace`
 
@@ -456,14 +463,14 @@ A list for the moment in which you have no idea:
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/22-debugging`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/22-debugging).
+[`labs/programming/bash/22-debugging`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/22-debugging), on your computer `/labs/22-debugging` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 This time, you do not write a script. You find **six faults** in one that somebody else wrote. `till-report.sh DIR` reads the files `*.till` with lines such as `09:12 tea 320` and prints a report.
 
 1. Copy it: `cp till-report.sh ~/bash/`, and run it with the data in `tills/`. The right report is in `expected.txt`.
 2. Find the faults, one after the other. For each one, write one sentence: "I thought ..., but in reality ...".
 3. Repair them in your copy. Do not write it new: in real life, the script has 900 lines.
-4. Check it: `bash check.sh ~/bash/till-report.sh`. Expected: `6 of 6 correct`. The check has other data than the folder.
+4. Check it: `bash /labs/22-debugging/check.sh ~/bash/till-report.sh`. Expected: `6 of 6 correct`. The check has other data than the folder.
 
 <details>
 <summary>Hints, from small to large</summary>
@@ -629,6 +636,7 @@ set -euo pipefail
 (( $# > 0 )) || { echo "usage: fixed.sh NUMBER..." >&2; exit 2; }
 max=$1
 for n in "$@"; do
+  [[ $n =~ ^(0|-?[1-9][0-9]*)$ ]] || { echo "no number: $n" >&2; exit 2; }
   if (( n > max )); then max=$n; fi
 done
 echo "largest: $max"

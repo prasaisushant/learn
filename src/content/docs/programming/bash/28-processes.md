@@ -46,16 +46,16 @@ step `ls` writes and ends. Bash was waiting, and gets the exit code. | d>a "code
 We can watch it. `strace` writes down what a program asks the system for:
 
 ```bash
-strace -f -e trace=clone,execve bash -c 'ls > /dev/null; true' 2>&1 | grep -E 'clone|execve' | cut -c1-60
+strace -f -e trace=clone,execve bash -c 'ls > /dev/null; true' 2>&1 | grep -E 'clone|execve' | cut -d, -f1
 ```
 
 ```text title="Example run"
-execve("/usr/bin/bash", ["bash", "-c", "ls > /dev/null; true
-clone(child_stack=NULL, flags=CLONE_CHILD_CLEARTID|CLONE_CHI
-[pid  1013] execve("/usr/bin/ls", ["ls"], 0x55f0350c9560 /*
+execve("/usr/bin/bash"
+clone(child_stack=NULL
+[pid  1013] execve("/usr/bin/ls"
 ```
 
-`clone` is the modern name of the system call for fork. First Bash starts, then it copies itself, then the copy becomes `ls`.
+Look only at the three names in front. (`cut` keeps the text before the first comma. The rest would be details for the system.) `execve` is exec: a process becomes another program. `clone` is the modern name of the system call for fork. So: first Bash starts, then it copies itself, then the copy, number 1013, becomes `ls`.
 
 **Built-in commands** (`echo`, `cd`, `read`, `[[ ]]`, `printf`) need neither. Bash does them itself. This makes them fast. And `cd` **must** be built in: a copy that changes its directory would be of no use to you.
 
@@ -173,7 +173,7 @@ echo "3: $b, calls=$calls"
 
 `${ command; }` is new. (A space after the bracket, a semicolon before the end, as with `{ }`.) It runs in your own shell, and only its output is caught. In scripts for older servers, you cannot use it yet.
 
-There is also `shopt -s lastpipe`: then the **last** part of a pipe runs in your shell. It works only in scripts, not in the terminal.
+There is also `shopt -s lastpipe`: then the **last** part of a pipe runs in your shell. It works only in scripts, not in the terminal. (The reason: the terminal has **job control**, the thing with Ctrl+Z and `fg`. It wants to stop and continue a whole pipe, and your own shell cannot be a part of that. In scripts, job control is off. More about it [below](#background-jobs).)
 
 ### Numbers: `$$`, `$BASHPID`, `$!`
 
@@ -253,13 +253,15 @@ echo "never"
 ```
 
 ```bash
-./replace.sh | awk '{ print $1, ($2 == last ? "the same number" : "a number"); last = $2 }'
+./replace.sh
 ```
 
-```text
-before: a number
-after: the same number
+```text title="Example run"
+before: 1207
+after:  1207
 ```
+
+The same number. It is still the same process, only the program in it is another one.
 
 It is used at the end of start scripts: prepare the settings, then `exec` the real server. The server then gets the signals directly, and no sleeping Bash stands in between. The page about containers is built on this.
 
@@ -278,16 +280,18 @@ wait 99999; echo "unknown: code $?"
 ```
 
 ```bash
-./jobs.sh 2>/dev/null
+./jobs.sh
 ```
 
 ```text
 quick ended with code 3
 slow ended with code 0
+./jobs.sh: line 7: wait: pid 99999 is not a child of this shell
 unknown: code 127
 ```
 
 - `&` starts a copy, and Bash does not wait.
+- The process 99999 is not a child of this script. So `wait` complains and returns 127.
 - `wait PID` waits for one, and returns **its** exit code. `wait` without a number waits for all, and returns 0, no matter what happened. So collect the numbers.
 - `wait -n` waits until **any** one has finished. The page about parallel work uses it.
 
@@ -388,7 +392,7 @@ code 0
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/28-processes`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/28-processes).
+[`labs/programming/bash/28-processes`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/28-processes), on your computer `/labs/28-processes` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/within.sh SECONDS COMMAND...`: your own small `timeout`, without using `timeout`.
 
@@ -396,10 +400,10 @@ Write `~/bash/within.sh SECONDS COMMAND...`: your own small `timeout`, without u
 2. If the command is not done after SECONDS: send TERM, exit code 124, message `too slow` on the error channel.
 3. If it is still there one second after TERM, send KILL. The exit code is then 137.
 4. If `within.sh` itself gets TERM, the command is stopped, too, and the exit code is 143.
-5. Nothing may be left behind: no command, and no `sleep` of yours.
+5. Nothing may be left behind: not the command, not the programs that the command has started, and no `sleep` of yours. (A hint: `setsid COMMAND` starts a command in a **process group** of its own. The number of the group is the PID of the command, and `kill -- -NUMBER`, with a minus, sends a signal to the whole group.)
 6. The command can read from the standard input. (A hint: Bash gives commands in the background an empty input. `< /dev/stdin` brings it back.)
 7. Wrong usage: code 2.
-8. Check it: `bash check.sh ~/bash/within.sh`. Expected: `8 of 8 correct`.
+8. Check it: `bash /labs/28-processes/check.sh ~/bash/within.sh`. Expected: `10 of 10 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -411,32 +415,38 @@ set -u
 limit=$1
 shift
 
-"$@" < /dev/stdin &
+setsid "$@" < /dev/stdin &
 child=$!
 
 # look again and again, instead of a second background process: so nothing can be left behind
 alive() { kill -0 "$child" 2>/dev/null; }
-trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; exit 143' TERM
-trap 'kill "$child" 2>/dev/null; wait "$child" 2>/dev/null; exit 130' INT
+
+# stop: TERM for the whole group, at most two seconds later KILL. Code 1 if KILL was necessary
+stop() {
+  local end=$(( SECONDS + 2 )) hard=0
+  kill -- "-$child" 2>/dev/null
+  while alive && (( SECONDS < end )); do sleep 0.05; done
+  if alive; then hard=1; fi
+  kill -KILL -- "-$child" 2>/dev/null
+  wait "$child" 2>/dev/null
+  return "$hard"
+}
+trap 'stop; exit 143' TERM
+trap 'stop; exit 130' INT
 
 end=$(( SECONDS + limit ))
 while alive && (( SECONDS < end )); do sleep 0.05; done
 
 if alive; then
   echo "within.sh: too slow" >&2
-  kill "$child"
-  end=$(( SECONDS + 2 ))
-  while alive && (( SECONDS < end )); do sleep 0.05; done
-  if alive; then
-    kill -KILL "$child"
-    wait "$child" 2>/dev/null
-    exit 137
-  fi
-  wait "$child" 2>/dev/null
-  exit 124
+  if stop; then exit 124; else exit 137; fi
 fi
 wait "$child"
 ```
+
+- `setsid` puts the command and everything that it starts into one group. `kill -- "-$child"` reaches all of them. Without this, `within.sh 1 bash -c 'sleep 60; true'` would stop only the `bash`, and the `sleep` would go on alone.
+- KILL is sent to the group in every case. If all have ended after TERM, nobody is there to receive it, and `2>/dev/null` hides the message about that.
+- `SECONDS + 2`: the counter knows only whole seconds. If it is about to jump, `+ 1` could be over after a moment. With `+ 2`, the command has between one and two seconds.
 
 - `kill -0` sends no signal. It only asks: "is this process there, and may I send it something?"
 - The script looks every 0.05 seconds. This is simple, and a signal never has to wait longer than that for its trap.

@@ -11,7 +11,7 @@ sidebar:
 ```story
 Closing time. The four branches have reported how many cups they used: 212, 95, 130, and the airport, which had fog all day, writes `08`.
 Lena's script adds them up. "`08: value too great for base`," answers Bash.
-"Eight is too great?" she asks. Mira laughs. You do not. Scripts all over the world stop with exactly this message, and only in August and September.
+"Eight is too great?" she asks. Mira laughs. You do not. Scripts all over the world stop with exactly this message, many of them only in August and September, or only at eight and nine in the morning.
 ```
 
 ```guess
@@ -109,6 +109,18 @@ Still 3 until the free one
 Coffee number 50 is free!
 ```
 
+With negative numbers, division cuts towards zero, and the rest gets the sign of the first number:
+
+```bash
+echo "$(( -7 / 2 )) and $(( -7 % 2 ))"
+```
+
+```text
+-3 and -1
+```
+
+So the question "is it odd?" is better `(( n % 2 != 0 ))` than `(( n % 2 == 1 ))`. The second one says no to -7.
+
 :::tip[First visit?]
 `$(( ))` to calculate, `(( ))` to compare and count, `%` for the rest, and `10#` for numbers with a leading zero. Take money in cents. This covers nearly every script.
 :::
@@ -176,6 +188,23 @@ Is this reached?
 3. The same way, `0x` means hexadecimal (base 16), and `2#101` a binary number.
 4. `08` contains a digit that does not exist in octal. This is the message from the story.
 
+And in an `if`, it is even worse than a stop. The error counts as "no", and the script goes on with the wrong answer:
+
+```bash title="octal-if.sh"
+#!/usr/bin/env bash
+hour=08
+if (( hour > 5 )); then echo "the café is open"; else echo "it is still night"; fi
+```
+
+```bash
+./octal-if.sh
+```
+
+```text
+./octal-if.sh: line 3: ((: 08: value too great for base (error token is "08")
+it is still night
+```
+
 Leading zeros come from everywhere: `date +%m`, `date +%H`, file names such as `week-08.csv`, forms. So **always** write `10#` when you calculate with a date:
 
 ```bash title="month.sh"
@@ -196,6 +225,20 @@ After month 12 comes 01
 ```
 
 After `10#`, the variable needs its `$`. (Or ask `date` for a number without the zero: `date +%-m`.)
+
+`date` can also calculate, for example `date -d '3 days ago'`. With **months**, there is a trap. It keeps the day number, and if this day does not exist, it runs over into the next month:
+
+```bash
+date -d '2026-03-31 -1 month' +%F
+date -d '2026-03-01 -1 month' +%Y-%m
+```
+
+```text
+2026-03-03
+2026-02
+```
+
+One month before 31 March would be "31 February". This is three days after the 28th, so 3 March. A report "for the last month" would show the same month again, but only at the end of some months. The cure is in the second line: start from the first day. For today: `date -d "$(date +%Y-%m-01) -1 month" +%Y-%m`.
 
 And now look at line 19 of `friday.sh`: `(( n[$drink] += cups ))`. Tom checks in line 18 that `cups` has only digits. But `08` has only digits. **You have found your first real fault in Tom's script.** Write it down. There are more.
 
@@ -226,7 +269,7 @@ Even stranger: if the value is a **name**, Bash looks up this name as well. Afte
 ```bash title="isnum.sh"
 #!/usr/bin/env bash
 is_number() {
-  [[ $1 =~ ^-?[0-9]+$ ]]
+  [[ $1 =~ ^[0-9]+$ ]]
 }
 for x in 42 -7 08 3.5 "" "5 apples"; do
   if is_number "$x"; then echo "[$x] yes"; else echo "[$x] no"; fi
@@ -239,14 +282,14 @@ done
 
 ```text
 [42] yes
-[-7] yes
+[-7] no
 [08] yes
 [3.5] no
 [] no
 [5 apples] no
 ```
 
-`=~` compares with a regular expression: from the beginning `^` to the end `$`, a minus that may be missing, then one or more digits. Patterns like this have their own page. Until then, use the function as it is.
+`=~` compares with a regular expression: from the beginning `^` to the end `$`, only digits, at least one. Patterns like this have their own page. Until then, use the function as it is. It refuses `-7` on purpose: after `10#`, only digits may follow, and `$(( 10#-7 ))` is an error.
 
 ### Money: calculate in cents
 
@@ -338,6 +381,20 @@ fi
 
 ### Print numbers: `printf`
 
+Why not `echo`? It has a weak spot. If the text itself looks like one of its options, `echo` obeys instead of printing:
+
+```bash
+text=-n
+echo "$text"
+printf '%s\n' "$text"
+```
+
+```text
+-n
+```
+
+Only one line came out, and it is from `printf`. So for a text that comes from outside, take `printf '%s\n' "$text"`. `echo` is fine for your own sentences.
+
 `printf` gets a pattern, and then the values for it:
 
 ```bash title="table.sh"
@@ -362,8 +419,19 @@ airport         8       2%
 week-07.csv
 ```
 
+```boxes
+title What %-10s and %6d do with the space
+row %-10s
+seg harbour | the text, on the left | blue | 7
+seg ... | 3 spaces | gray | 3
+row %6d
+seg .... | 4 spaces | gray | 4
+seg 95 | the number, on the right | green | 2
+```
+
 | Pattern | Prints |
 | --- | --- |
+| `%x`, `%X`, `%o` | Hexadecimal in small or large letters, octal |
 | `%d` | A whole number |
 | `%6d`, `%-6d` | At least 6 places wide, right or left |
 | `%05d` | 5 places, filled with zeros |
@@ -374,6 +442,31 @@ week-07.csv
 | `\n` | A line break. `printf` does not add one by itself |
 
 If there are more values than places, `printf` begins the pattern again. This is why the second line prints a whole table. `-v file` puts the result into a variable instead of printing it.
+
+**And if there are too few values?** Then there is no error. `%d` prints 0, and `%s` prints nothing. So a forgotten value looks like a real zero in your report:
+
+```bash
+printf '%s: %d cups, %d cakes\n' station 212
+```
+
+```text
+station: 212 cups, 0 cakes
+```
+
+**The pattern is always your own text**, in single quotes. Never put a variable there. In `printf "$text"`, each `%` in the text is an instruction:
+
+```bash
+text='100% of the cups'
+printf "$text\n"
+printf '%s\n' "$text"
+```
+
+```text
+1000f the cups
+100% of the cups
+```
+
+In the first line, `printf` took `% o` for an instruction ("print an octal number"), found no value, and printed 0.
 
 In line 31 of `friday.sh` you see `printf %x "$c"`. Now you know: it turns a number into its hexadecimal form.
 
@@ -409,13 +502,13 @@ Bash uses 64 bits. After the largest number comes the smallest, without any warn
 
 ### Random numbers
 
-`$(( RANDOM % 6 + 1 ))` throws a die. `$RANDOM` goes from 0 to 32767. Use it for a pause of random length, not for passwords. `$SRANDOM` gives 32 random bits from the system, and for secrets there is `openssl rand -hex 16`.
+`$(( RANDOM % 6 + 1 ))` throws a die. `$RANDOM` goes from 0 to 32767. Use it for a pause of random length, not for passwords. (The numbers only look random. Bash calculates each one from the one before, so somebody who has seen a few can work out the next. And 32768 possibilities are tried out in a second.) `$SRANDOM` gives 32 random bits from the system, and for secrets there is `openssl rand -hex 16`.
 
 ## Worked example
 
 **Problem:** every evening, Lena wants for four branches: the cups, the share in percent, and the total. The numbers come as arguments, and some have a leading zero.
 
-1. **By hand:** 212 + 95 + 130 + 8 = 445. The share of the station is 212 * 100 / 445 = 47.
+1. **By hand:** 212 + 95 + 130 + 8 = 445. The share of the station is 212 * 100 / 445 = 47.6. Cut off, this is 47, as in the table above. A person would say 48, so round it.
 2. **Two rounds are necessary.** The share needs the total, and the total is known only at the end. So first add, then print.
 3. **Check each value.** One wrong number would make all shares wrong. So stop.
 4. **Remove the zero** with `10#`, at one place, directly after the check.
@@ -469,7 +562,7 @@ The shares are rounded with the trick from above. Add them: 48 + 21 + 29 + 2 = 1
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/06-numbers`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/06-numbers).
+[`labs/programming/bash/06-numbers`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/06-numbers), on your computer `/labs/06-numbers` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/bill.sh PRICE CUPS [PERCENT]`. The price is in cents. It prints a bill.
 
@@ -486,7 +579,7 @@ Write `~/bash/bill.sh PRICE CUPS [PERCENT]`. The price is in cents. It prints a 
 
    This is `bill.sh 420 25 10`: 23 cups cost 96.60, minus 10 percent (9.66).
 
-6. Check it: `bash check.sh ~/bash/bill.sh`. Expected: `8 of 8 correct`.
+6. Check it: `bash /labs/06-numbers/check.sh ~/bash/bill.sh`. Expected: `8 of 8 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -552,7 +645,7 @@ printf 'Total: %d.%02d\n' $(( sum / 100 )) $(( sum % 100 ))
 4. ```bash title="hms.sh"
    #!/usr/bin/env bash
    s=$1
-   printf '%02d:%02d:%02d\n' $(( s / 3600 )) $(( s % 3600 / 60 )) $(( s % 60 ))
+   printf '%02d:%02d:%02d\n' $(( 10#$s / 3600 )) $(( 10#$s % 3600 / 60 )) $(( 10#$s % 60 ))
    ```
 
    ```bash
@@ -564,11 +657,31 @@ printf 'Total: %d.%02d\n' $(( sum / 100 )) $(( sum % 100 ))
    ```
 
 5. `awk 'BEGIN { printf "%.1f\n", (210 + 95 + 131) / 3 }'` gives 145.3.
-6. `(( $1 % 2 == 0 ))` as the last line of the script. Its exit code is that of the script.
+6. `(( 10#$1 % 2 == 0 ))` as the last line of the script. Its exit code is that of the script.
 7. `date +%H` gives `08` and `09`, which are not valid octal numbers. `10#$(date +%H)` or `date +%-H`.
 8. `45 / 60` is 0 already. Multiply first: `45 * 100 / 60`.
 9. The load has a decimal point, `0.15`. Compare with `awk`.
-10. Cut the text at the point, and bring the part behind it to two digits. `4.20` gives `4` and `20`, `4.2` gives `4` and `2`, which must become `20`, and `4` has no part behind. The page about text has the tools for it. Be careful: `08` cents need `10#`.
+10. Cut the text at the point, and bring the part behind it to two digits. `4.20` gives `4` and `20`, `4.2` gives `4` and `2`, which must become `20`, and `4` has no part behind. With `IFS=.` in front, `read` cuts at the point instead of at spaces:
+
+    ```bash title="cents.sh"
+    #!/usr/bin/env bash
+    IFS=. read -r units rest <<< "$1"
+    rest=${rest}00                              # 2 becomes 200, nothing becomes 00
+    echo $(( 10#$units * 100 + 10#${rest:0:2} ))   # only the first two digits
+    ```
+
+    ```bash
+    ./cents.sh 4.20; ./cents.sh 4.2; ./cents.sh 4; ./cents.sh 0.08
+    ```
+
+    ```text
+    420
+    420
+    400
+    8
+    ```
+
+    `${rest:0:2}` is on the page about text.
 11. Each value was cut off or rounded by itself. The script could give the rest to the largest one, or print one decimal.
 12. As soon as the calculation is the main thing and not a side matter: statistics, money with taxes, dates over time zones. Python is made for it.
 

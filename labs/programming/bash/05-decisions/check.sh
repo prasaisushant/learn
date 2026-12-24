@@ -14,5 +14,6 @@ check "16" "8 [0]" "$(run 16)"
 check "65" "5 [0]" "$(run 65 Friday)"
 check "30 on Monday" "3 [0]" "$(run 30 Monday)"
 check "70 on monday" "3 [0]" "$(run 70 monday)"
+check "08 is a child" "no entry [1]" "$(run 08)"
 check "12 on Monday" "no entry [1]" "$(run 12 Monday)"
 finish

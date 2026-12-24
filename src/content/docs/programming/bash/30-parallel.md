@@ -117,7 +117,12 @@ These two scripts, and `xargs -P` below. With them, you can do most of the work.
 
 Much of what scripts do is waiting: for the network, for a disk, for another server. While one waits, others can work. Checking 200 servers takes half an hour in a line and less than a minute side by side.
 
-But parallel work brings faults that did not exist before. They do not appear each time, and mostly not on your computer. Errors get lost, outputs are mixed, two jobs write into one file. This page shows the four rules that prevent this.
+But parallel work brings faults that did not exist before. They do not appear each time, and mostly not on your computer. Errors get lost, outputs are mixed, two jobs write into one file. Four rules prevent this, and the page shows them one after the other:
+
+1. **A limit.** Never start more jobs than the machine and the other side can carry.
+2. **Ask each one.** Collect the exit code of every job.
+3. **An own file for each job.** What is not shared cannot be mixed.
+4. **Stop all.** If the script goes, its jobs go, too.
 
 ## Objectives
 
@@ -132,7 +137,7 @@ After this page you can:
 
 ## Prerequisites
 
-- [Processes and subshells](/programming/bash/28-processes/), [Clean up and locks](/programming/bash/19-clean-up-and-signals/), [File descriptors](/programming/bash/29-file-descriptors/)
+- [Processes and subshells](/programming/bash/28-processes/), [Clean up and signals](/programming/bash/19-clean-up-and-signals/), [Change things safely](/programming/bash/21-safe-changes/) (locks with `flock`), [File descriptors](/programming/bash/29-file-descriptors/)
 
 ## Mental model
 
@@ -165,7 +170,7 @@ And a law: only the part that can be shared becomes faster. If 1 of 4 minutes mu
 
 `for f in *; do work "$f" & done` with 10000 files starts 10000 processes. The memory is full, the server hangs. This is one of the classic ways to take down a machine by accident. So: a limit.
 
-`wait -n` waits until **any one** job ends:
+`wait -n` waits until **any one** job ends, and returns its exit code. (If there is no job left, it returns 127 at once. So count your jobs, as here. A loop `while wait -n` would end at the first failed job, and `until` would take the 127 for one more failed job.)
 
 ```bash title="limit.sh"
 #!/usr/bin/env bash
@@ -362,6 +367,8 @@ step Two coffees were sold, only one was counted. No error, no message. | | hi c
 
 Three ways out, the best first:
 
+(Why the `2>/dev/null` behind the first loop? There, a job sometimes reads the file at the moment when another one has just emptied it with `>`. It adds 1 to nothing, or to a half number, and Bash may complain. The second loop never does this.)
+
 1. **Share nothing.** Each job has its own file. No lock, no fault.
 2. **Only append** short lines (`>>`), and count at the end. The system puts each single write at the end.
 3. **A lock** around the whole of "read, change, write". It makes this part run one after the other again.
@@ -375,7 +382,7 @@ If somebody presses Ctrl+C or systemd stops the script, the jobs must go, too. A
 set -uo pipefail
 pids=()
 stop_all() {
-  trap - TERM INT
+  trap '' TERM INT
   (( ${#pids[@]} )) && kill "${pids[@]}" 2> /dev/null
   wait
 }
@@ -411,13 +418,14 @@ after 0 s, still running: 0
 code 1
 ```
 
+- `trap '' TERM INT` at the start of `stop_all`: from now on, both signals are ignored. Otherwise, a second Ctrl+C would interrupt the cleaning up.
 - `jobs -r` lists the running jobs of this shell.
 - The trap **inside** of `work` ends the `sleep`. As you know, a signal goes to one process and not to its children.
 - Outside of scripts, there is a shorter way: `setsid` puts a script into its own group, and `kill -- -NUMBER` reaches the whole group. systemd does this by itself with all processes of a service.
 
 ### Try again, but politely
 
-If 50 jobs ask a server at the same moment and all of them try again after exactly 2 seconds, they come back together. So spread them with a bit of chance (**jitter**): `sleep "$(( RANDOM % 5 + 1 ))"`. You know retries from the page about unattended scripts. In parallel, the jitter is no detail any more.
+If 50 jobs ask a server at the same moment and all of them try again after exactly 2 seconds, they come back together. So spread them with a bit of chance (**jitter**): `sleep "$(( RANDOM % 5 + 1 ))"`. You know retries from the page about [errors](/programming/bash/18-errors/#try-again). In parallel, the jitter is no detail any more.
 
 ### GNU parallel
 
@@ -472,8 +480,8 @@ The program `parallel` does all this in one command: limit, output that is not m
    ```
 
    ```text
-   ok         N ms  http://127.0.0.1:8094/
-   FAILED     N ms  http://127.0.0.1:1/
+   ok          N ms  http://127.0.0.1:8094/
+   FAILED      N ms  http://127.0.0.1:1/
    FAILED      N ms  http://127.0.0.1:8094/none
    code 1
    ```
@@ -484,7 +492,7 @@ The program `parallel` does all this in one command: limit, output that is not m
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/30-parallel`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/30-parallel).
+[`labs/programming/bash/30-parallel`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/30-parallel), on your computer `/labs/30-parallel` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/pmap.sh`, "do this with each line, side by side": `pmap.sh [-j N] COMMAND [ARG...]`
 
@@ -494,9 +502,9 @@ Write `~/bash/pmap.sh`, "do this with each line, side by side": `pmap.sh [-j N] 
 4. Errors of the commands go to the error channel.
 5. Exit code 0 if all worked, 1 if any failed. At the end, a line on the error channel for each failed one: `pmap: failed (CODE): LINE`.
 6. Wrong usage: code 2. An empty input is fine.
-7. After TERM, no job goes on, and no temporary directory is left.
+7. After TERM, no job goes on, also no program that a job has started, and no temporary directory is left. (`setsid`, as on the page about [processes](/programming/bash/28-processes/).)
 8. The last line may lack its line break.
-9. Check it: `bash check.sh ~/bash/pmap.sh`. Expected: `9 of 9 correct`.
+9. Check it: `bash /labs/30-parallel/check.sh ~/bash/pmap.sh`. Expected: `10 of 10 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -530,8 +538,8 @@ trap 'stop; exit 130' INT
 one() {                       # one INDEX LINE COMMAND...
   local i=$1 line=$2 child code
   shift 2
-  trap 'kill "$child" 2> /dev/null; exit 143' TERM
-  "$@" "$line" > "$tmp/$i.out" < /dev/null &
+  trap 'kill -- "-$child" 2> /dev/null; exit 143' TERM
+  setsid "$@" "$line" > "$tmp/$i.out" < /dev/null &
   child=$!
   wait "$child"
   code=$?
@@ -561,7 +569,7 @@ done
 exit "$result"
 ```
 
-`mapfile` also takes a last line without a line break. Each job writes its output **and** its code into its own files, so there is nothing to share and nothing to lock. A job that dies leaves no code file, and this counts as failed.
+`mapfile` also takes a last line without a line break. Each job writes its output **and** its code into its own files, so there is nothing to share and nothing to lock. A job that dies leaves no code file, and this counts as failed. `setsid` gives each command its own process group, and `kill -- "-$child"` reaches the whole group. So also a program that the command has started itself is stopped.
 
 </details>
 

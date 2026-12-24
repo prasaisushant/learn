@@ -57,7 +57,7 @@ I run commands as mira
 not found
 ```
 
-The guest has written `;`, and `eval` read it as the end of a command. In the second script, the same text is one argument in quotes. It is searched for, not found, and that is all.
+The guest has written `;`, and `eval` read it as the end of a command. In the second script, the same text is one argument in quotes. It is searched for, not found, and that is all. (The `#` at the end of the attack turns the rest of the line, `menu.txt`, into a comment. So there is no error that could warn somebody.)
 
 ### Four rules for the beginning
 
@@ -115,8 +115,8 @@ Two walls: the door, and the quotes. If one of them has a hole, the other one st
 | `eval` | `eval "$cmd"` | an array: `"${cmd[@]}"` |
 | A new shell | `bash -c "ls $d"` | `bash -c 'ls -- "$1"' _ "$d"` |
 | SSH | `ssh host "ls $d"` | `ssh host "ls -- ${d@Q}"` |
-| Another language | `awk "/$x/"`, `sed "s/a/$x/"`, `python3 -c "...$x"` | hand it over as a value: `awk -v`, `ENVIRON`, `sys.argv` |
-| SQL | `psql -c "... '$name'"` | variables of `psql`: `-v n="$name"` and `:'n'` in the query on standard input |
+| Another language | `awk "/$x/"`, `sed "s/a/$x/"`, `python3 -c "...$x"` | hand it over as a value: `awk -v`, `ENVIRON`, in Python `sys.argv` |
+| SQL | `psql -c "... '$name'"` | for PostgreSQL: `psql -v n="$name"`, and in the query `:'n'`. Then `psql` itself puts the value in quotes, correctly |
 | JSON | `"{\"n\": \"$x\"}"` | `jq -n --arg n "$x" '{n: $n}'` |
 | Arithmetic | `(( x > 5 ))`, `[[ $x -gt 5 ]]`, `${a:x}`, `a[x]` | check for digits before |
 | Names of variables | `printf -v "$name"`, `read "$name"`, `${!name}`, `declare "$name=1"`, `local -n` | a fixed list of names |
@@ -157,7 +157,7 @@ step To know the number of the field, it must evaluate what is between the brack
 step The command runs. The comparison afterwards does not matter any more. | | hi d
 ```
 
-Quotes do **not** help here, because the text is not split but evaluated. The same is true for `[[ $n -gt 5 ]]`. Only the check at the door helps:
+Quotes do **not** help here, because the text is not split but evaluated. The same is true for `[[ $n -gt 5 ]]`. (The old `[ "$n" -gt 5 ]` does not evaluate. It only accepts a finished number, and says `integer expected` to everything else.) Only the check at the door helps:
 
 ```bash title="count-good.sh"
 #!/usr/bin/env bash
@@ -247,7 +247,7 @@ not allowed
 not allowed
 ```
 
-`realpath` gives the real path without `..` and without links. Only then does one compare. If names are simple, the door is even better: allow no `/` at all.
+`realpath` gives the real path without `..` and without links. With `-e` (exists), it fails if the file does not exist. Only then does one compare. If names are simple, the door is even better: allow no `/` at all.
 
 ### File names as options
 
@@ -258,6 +258,7 @@ touch -- '-n'
 cat *
 echo "--"
 cat ./*
+cd ..
 ```
 
 ```text
@@ -270,7 +271,22 @@ The pattern `*` became `-n tea.txt`, and `cat` saw the option `-n` (number the l
 
 ### Secrets
 
-A secret has many ways out:
+A secret has many ways out. Follow one token through a careless script:
+
+```scene
+title Where the token leaks
+a key 0,1 "token" "abc123"
+b gear 45,1 "your script" "uses it"
+c eye 100,0 "ps" "every user"
+d list 100,1 "the log" "set -x"
+e folder 100,2 "Git" "for ever"
+step The script reads the token. So far, only two know it. | a>b "read" blue | hi a,b
+step It calls `tool --password abc123`. Now everybody on the machine can read it, with `ps`. | b>c "as an argument" red | hi b,c
+step Somebody has written `set -x` to look for a fault. The token is in the log, and in the copy of the log. | b>d "each line" red | hi b,d
+step And the test version of the script, with the token in it, was committed. Git never forgets. | b>e "commit" red | hi b,e
+```
+
+Each way has its own door:
 
 | Way out | Who sees it | Better |
 | --- | --- | --- |
@@ -326,7 +342,7 @@ If a secret has got into Git or a log, deleting is not enough. It counts as know
 
 The special bit "setuid" is ignored by Linux for scripts, for good reasons: between the start and the reading, one could exchange the file.
 
-Look at the `*` with a real rule. Here, `cup` may run `/usr/bin/cat /var/log/*` as root, "only to read logs":
+Look at the `*` with a real rule. (This is the classic `sudo`, which most servers have. Ubuntu 26.04 brings a new one, `sudo-rs`. It does not allow such a `*` in the arguments, for exactly this reason.) Here, `cup` may run `/usr/bin/cat /var/log/*` as root, "only to read logs":
 
 ```bash title="Example run"
 sudo -n cat /var/log/../../etc/shadow | tail -n 1
@@ -363,11 +379,13 @@ used: evil/date
 used: /usr/bin/date
 ```
 
+`type -P` prints only the path of the program that Bash would start. `hash -r` makes Bash forget the paths that it has remembered. Without it, Bash would still know the evil one.
+
 So at the beginning of scripts with rights: `PATH=/usr/bin:/bin` (or your fixed list), `umask 077` or `027`, and `unset` for what you do not want. `sudo` cleans most of it by itself (`env_reset`, `secure_path`).
 
 Never put `.` into the `PATH`: then a file `ls` in a foreign directory is enough.
 
-One thing cannot be healed in the script: `BASH_ENV` names a file which Bash loads **before** the first line. Whoever controls the environment and calls your script directly has won already. So the border must be `sudo` or a service, not the script.
+One thing comes before your first line can protect you: `BASH_ENV` names a file which Bash loads **before** it. (`#!/bin/bash -p` ignores it, but there are other ways of this kind, for example `LD_PRELOAD`.) Whoever controls the environment and calls your script directly has won already. So the border must be `sudo` or a service, not the script.
 
 ### Temporary files
 
@@ -411,6 +429,8 @@ code 1: not running it
 grep -nE 'eval|bash -c|sh -c|source |curl .*\| *(sudo )?(ba)?sh|/tmp/|chmod .*777|password|token' script.sh
 ```
 
+(A small trap in such checks: an **empty** search text fits every line. `grep -q "$sum" file` says "found" if `$sum` is empty, for example because the file with the sum was missing. So a check that should protect you says yes to everything. Ask first: `[[ -n $sum ]] || die "no checksum"`. Or let `sha256sum --check` do it, which fails if something is missing.)
+
 This is a list of places for a closer look, not a list of faults. Then ask of each variable: where does it come from? Who can set it? And does it pass the door? ShellCheck finds missing quotes, but it does not know which values come from an attacker.
 
 ## Worked example
@@ -420,7 +440,7 @@ This is a list of places for a closer look, not a list of faults. Then ask of ea
 1. **What can come?** Everything: empty, very long, `*`, `.*`, `-v`, line breaks.
 2. **Door:** 1 to 30 characters, letters, digits, spaces, and nothing else. It begins with a letter.
 3. **Compare, do not search with patterns.** `.*` in `grep` would find everything. An exact comparison has no special characters.
-4. **Answer without the foreign text.** If the page shows the input of the guest, the browser may read it as code. The same fault, one floor higher.
+4. **Answer without the foreign text.** If the page shows the input of the guest, the browser may read it as code. The same fault, one floor higher. (If you **must** show it, see [below](#foreign-text-on-a-web-page).)
 5. **Rights:** the web server only reads the file of prices.
 
    ```bash title="drink.sh"
@@ -464,10 +484,37 @@ This is a list of places for a closer look, not a list of faults. Then ask of ea
 
 6. The log shows what people try, each on one line. For Mira it is only funny. For you it is a sign.
 
+### Foreign text on a web page
+
+In HTML, `<` begins a command for the browser. So each of these characters gets a code name that is only **shown**: `<` is `&lt;`, `>` is `&gt;`, `"` is `&quot;`. The code names begin with `&`, so a real `&` needs one, too: `&amp;`. And it must be replaced **first**:
+
+```bash title="html.sh"
+#!/usr/bin/env bash
+html() {
+  local s=$1
+  s=${s//&/"&amp;"}          # first!
+  s=${s//</"&lt;"}
+  s=${s//>/"&gt;"}
+  s=${s//\"/"&quot;"}
+  printf '%s\n' "$s"
+}
+html 'fish & chips <script>alert("hi")</script>'
+```
+
+```bash
+./html.sh
+```
+
+```text
+fish &amp; chips &lt;script&gt;alert(&quot;hi&quot;)&lt;/script&gt;
+```
+
+If `&` came last, it would find the `&` of our own `&lt;`, and make `&amp;lt;` of it. The quotes around the new text are necessary since Bash 5.2: a bare `&` there means "the text that was found".
+
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/32-security`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/32-security).
+[`labs/programming/bash/32-security`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/32-security), on your computer `/labs/32-security` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Guests order from their phones. Write `~/bash/order.sh TABLE QUANTITY DRINK`. In the current directory are `menu.csv` (`name;cents`) and a directory `orders`.
 
@@ -477,7 +524,7 @@ Guests order from their phones. Write `~/bash/order.sh TABLE QUANTITY DRINK`. In
 4. Everything else: code 2, exactly one line on the error channel, and nothing is written.
 5. The files in `orders` are readable only for their owner.
 6. A foreign `awk`, `grep` or `cat` at the front of the `PATH` must not be run.
-7. Check it: `bash check.sh ~/bash/order.sh`. It attacks your script with 22 inputs, all of which are harmless for your computer. Expected: `7 of 7 correct`.
+7. Check it: `bash /labs/32-security/check.sh ~/bash/order.sh`. It attacks your script with 22 inputs, all of which are harmless for your computer. Expected: `7 of 7 correct`.
 
 <details>
 <summary>Solution</summary>

@@ -72,6 +72,11 @@ seg A-2 | | blue
 seg B-2 | | blue
 seg *.csv | bare | orange
 seg "*.csv" | in quotes | green
+row after 4, split
+seg A-2 | | blue
+seg B-2 | | blue
+seg *.csv | no space, stays one | orange
+seg "*.csv" | in quotes | green
 row after 5, file names
 seg A-2 | | blue
 seg B-2 | | blue
@@ -245,6 +250,7 @@ show x$e
 ```
 
 - With a visible separator, two in a row give an empty word. Spaces in a row count as one.
+- In the fourth line, `0: []`, there is no word. The brackets come from `printf`, which prints its pattern at least once, also without a value. So look at the number in front.
 - An empty variable without quotes disappears completely: **0** words. In quotes, it is one empty word. This is the reason for `[ $x = a ]: unary operator expected`: the word is missing.
 
 `show` is a tool that you should keep: it prints how many words a command gets, and which ones.
@@ -261,7 +267,7 @@ At some places, there can be only one word. There, steps 4 and 5 are left out, a
 | `(( ))` | `(( n > 3 ))` |
 | `<<<` | `cmd <<< $x` |
 
-Everywhere else: quotes. Whoever always writes them never has to remember this table. For redirections (`> $file`), Bash splits, sees two words and stops: `ambiguous redirect`.
+Everywhere else: quotes. Whoever always writes them never has to remember this table. For redirections (`> $file`), Bash needs exactly **one** word. Everything else gives `ambiguous redirect`: a value with a space (two words), an empty or missing variable (no word), or a pattern that fits several files.
 
 ### Step 5: names of files
 
@@ -350,9 +356,9 @@ The name was data. `eval` made a program out of it. Nearly always, there is a be
 
 It is right only for text that was **made for the shell** by a program that you trust: `eval "$(ssh-agent)"` or `eval "$(direnv hook bash)"`.
 
-And `eval` has hidden relatives. These, too, run a text through all steps again: `bash -c "$x"`, `ssh host "$x"`, `source file`, `trap "$x"`, and `(( ))` with an array index in the value. The page about security has more.
+And `eval` has hidden relatives. These, too, run a text through all steps again: `${x@P}` (it reads the value like a prompt, and runs each `$( )` in it), `bash -c "$x"`, `ssh host "$x"`, `source file`, `trap "$x"`, and `(( ))` with an array index in the value. The page about security has more.
 
-### `${x@P}`, `${x@Q}`: the way back
+### `${x@Q}`: the way back
 
 `${x@Q}` makes a text that gives exactly the same value again after all seven steps. So if you **must** build a line for a shell, for example for `ssh`, then with this. (`printf '%q '` does the same, also in old versions.)
 
@@ -411,12 +417,12 @@ The repair: quotes around the variable, braces and star outside of them. The sec
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/27-expansion`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/27-expansion).
+[`labs/programming/bash/27-expansion`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/27-expansion), on your computer `/labs/27-expansion` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 This lab is a prediction. The file `lines.txt` has 12 lines with commands. They all run in a directory with the files `a.txt`, `b c.txt` and `n1`, and with the variables from the head of the file.
 
 1. Write `~/bash/answers.sh`: for each line, one line `echo NUMBER_OF_WORDS`, only with your head. The command itself (`show`) does not count.
-2. Check it: `bash check.sh ~/bash/answers.sh`. Expected: `12 of 12 correct`. For wrong answers, it shows the words.
+2. Check it: `bash /labs/27-expansion/check.sh ~/bash/answers.sh`. Expected: `12 of 12 correct`. For wrong answers, it shows the words.
 
 ```text title="lines.txt"
 # s='a b'   e=''   p='*.txt'   q='"x y"'   n=2   list=(1 "2 3")

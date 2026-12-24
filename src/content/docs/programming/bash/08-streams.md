@@ -325,6 +325,18 @@ wc -w <<< "$drink"
 2
 ```
 
+One thing to know: `<<<` adds a line break at the end. For counting words, this does no harm. For a checksum or a password, it does, because it is one more character:
+
+```bash
+wc -c <<< abc
+printf '%s' abc | wc -c
+```
+
+```text
+4
+3
+```
+
 ### A command as a file: `<( )`
 
 Some programs want two files. With `<(command)`, Bash gives them the output of a command, under a name like a file:
@@ -341,6 +353,8 @@ echo <(true)
 > cola
 /dev/fd/63
 ```
+
+(In the answer of `diff`, `2c2` means "line 2 is changed". `<` marks a line of the first text, `>` one of the second, and `---` stands between them. These are no redirections.)
 
 `diff` shows the differences: line 2 was **c**hanged into line 2, from `cake` to `cola`. The second command shows the trick. Bash puts the name of a pipe there. This is called **process substitution**. You have used it already, in `while read ...; done < <(command)`.
 
@@ -379,7 +393,37 @@ With `pipefail`, `big-command | head -n 1` can fail with code 141. `head` has se
 
 ### Why nothing appears for a long time
 
-Many programs collect their output if it does not go to a screen, and send it in blocks of some kilobytes. So `tail -f log | grep error | cut -c1-80` may show nothing for minutes. `grep --line-buffered` sends each line at once, and `stdbuf -oL command` does this for many other programs.
+Many programs collect their output if it does not go to a screen, and send it in blocks of some kilobytes. In this script, a line comes every second. The last part writes down at which second it arrives:
+
+```bash title="late.sh"
+#!/usr/bin/env bash
+lines() { for i in 1 2 3; do echo "error $i"; sleep 1; done; }
+arrive() { while read -r line; do echo "after $(( SECONDS - start )) s: $line"; done; }
+
+start=$SECONDS
+lines | grep error | arrive
+echo "--"
+start=$SECONDS
+lines | grep --line-buffered error | arrive
+```
+
+```bash
+./late.sh
+```
+
+```text
+after 3 s: error 1
+after 3 s: error 2
+after 3 s: error 3
+--
+after 0 s: error 1
+after 1 s: error 2
+after 2 s: error 3
+```
+
+First, `grep` kept everything until its input ended. With `--line-buffered`, it hands on each line at once.
+
+This is why `tail -f log | grep error | cut -c1-80` may show nothing for minutes. (`tail -f` keeps waiting for new lines, and `cut -c1-80` lets only the first 80 characters through.) For programs without such an option, put `stdbuf -oL` in front: "send the output line by line".
 
 ## Worked example
 
@@ -446,7 +490,7 @@ Many programs collect their output if it does not go to a screen, and send it in
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/08-streams`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/08-streams).
+[`labs/programming/bash/08-streams`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/08-streams), on your computer `/labs/08-streams` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/menu-card.sh`. It reads lines such as `espresso;250` from its **standard input**, and writes a page.
 
@@ -465,7 +509,7 @@ Write `~/bash/menu-card.sh`. It reads lines such as `espresso;250` from its **st
    1 drinks, 1 problems
    ```
 
-6. Check it: `bash check.sh ~/bash/menu-card.sh`. Expected: `7 of 7 correct`.
+6. Check it: `bash /labs/08-streams/check.sh ~/bash/menu-card.sh`. Expected: `7 of 7 correct`.
 
 <details>
 <summary>Solution</summary>

@@ -71,7 +71,7 @@ if (( $# != 1 )) || [[ ! -r $1 ]]; then
   echo "usage: errors.sh FILE (readable)" >&2
   exit 2
 fi
-awk '$2 == "ERROR" { n[$3]++ } END { for (part in n) print n[part], part }' "$1" | sort -k1,1nr -k2
+awk '$2 == "ERROR" { n[$3]++ } END { for (part in n) print n[part], part }' < "$1" | sort -k1,1nr -k2
 ```
 
 ```bash
@@ -89,6 +89,7 @@ code 2
 ```
 
 - The trap in the data is the fourth line: an INFO line whose text contains ERROR. `grep ERROR | wc -l` would count it. So compare the **column**.
+- `< "$1"` and not `"$1"` as an argument: `awk` takes a name such as `a=b.log` for a variable.
 - `sort -k1,1nr -k2`: by the number, backwards, and with equal numbers by name. So the order is always the same.
 
 **What they look for:** you look at the data first, and you ask what should happen without a hit. More in [Text tools](/programming/bash/15-text-tools/).
@@ -112,7 +113,7 @@ cd ..
 
 **Your task.** `sort-photos.sh [-n] DIR` moves each `YYYY-MM-DD NAME.jpg` into the directory `YYYY-MM`. It never overwrites anything: if there is already a file with this name, it stays, with a message, and the code at the end is 1. `-n` only shows what would happen. Everything else is not touched.
 
-**How to check.** After the run, `notes.txt`, `2031-04 no day.jpg` and `2031-03-15 cake.jpg` are still there, and the "other photo" has its old content.
+**How to check.** (Before each new try, do `rm -rf t2` and the setup again, because the run moves the files.) After the run, `notes.txt`, `2031-04 no day.jpg` and `2031-03-15 cake.jpg` are still there, and the "other photo" has its old content.
 
 <details>
 <summary>Show the solution</summary>
@@ -165,6 +166,7 @@ code 1
 other photo
 ```
 
+- `A && B || { ...; exit; }` in the check of the arguments: you have learned to be careful with this form. Here, it is right, because the block shall run if **either** test fails.
 - The wildcard describes the name exactly, so no second check is needed. `\ ` is the space.
 - `mv -n` is the second wall if a file appears between the check and the move.
 - "Go on with the others, but remember the error" is what people want with many files.
@@ -181,7 +183,7 @@ other photo
 
 **Your task.** `wait-file.sh FILE SECONDS` returns with code 0 as soon as FILE exists and is not empty. If this does not happen within SECONDS, code 1 and a message. Wrong arguments: code 2.
 
-**How to check.** Start it, create the file one second later in the background, and measure the time.
+**How to check.** Remove `t3.txt` from the last try. Start your script, create the file one second later in the background, and measure the time.
 
 <details>
 <summary>Show the solution</summary>
@@ -192,7 +194,7 @@ set -euo pipefail
 (( $# == 2 )) && [[ $2 =~ ^[0-9]{1,5}$ ]] || { echo "usage: wait-file.sh FILE SECONDS" >&2; exit 2; }
 deadline=$(( SECONDS + 10#$2 ))
 until [[ -s $1 ]]; do
-  if (( SECONDS >= deadline )); then
+  if (( SECONDS > deadline )); then
     echo "wait-file: $1 did not come within $2 s" >&2
     exit 1
   fi
@@ -201,6 +203,7 @@ done
 ```
 
 ```bash
+rm -f t3.txt; SECONDS=0
 (sleep 1; echo data > t3.txt) &
 ./wait-file.sh t3.txt 5; echo "code $? after $SECONDS s"
 ./wait-file.sh none.txt 1; echo "code $?"
@@ -216,6 +219,8 @@ code 2
 ```
 
 - `SECONDS` counts by itself. Adding up the pauses would be wrong, because the check takes time, too.
+- `SECONDS=0` in the test sets the counter of your terminal back. Otherwise, it shows how long the terminal has been open.
+- The counter knows only whole seconds. With `>`, the script waits a little too long (less than a second). With `>=`, it would give up a little too early, and break its promise.
 - `-s` instead of `-e`: a file exists as soon as somebody opens it, but may still be empty.
 
 **They may ask next:** *How do you know that the file is complete?* Not at all in this way. The writer must write next to it and rename it at the end. More in [Safe changes](/programming/bash/21-safe-changes/).
@@ -340,9 +345,10 @@ END
 set -euo pipefail
 [[ $# == 1 && -r $1 ]] || { echo "usage: read-conf.sh FILE" >&2; exit 2; }
 
-trim() {                      # result in REPLY
-  REPLY=${1#"${1%%[![:space:]]*}"}
-  REPLY=${REPLY%"${REPLY##*[![:space:]]}"}
+shopt -s extglob
+trim() {                      # without spaces at both ends. Result in REPLY
+  REPLY=${1##+([[:space:]])}
+  REPLY=${REPLY%%+([[:space:]])}
 }
 
 declare -A conf=([PORT]=80 [NAME]= [LEVEL]=warn)      # known keys with defaults
@@ -385,6 +391,7 @@ code 1
 
 - `source t5.conf` would have been one line, and would have run `touch HACKED`.
 - The keys go into an array, not into variables of the same name. So a key `PATH` cannot do any harm, not even if somebody forgets the list.
+- `trim`: `+([[:space:]])` is a pattern of `extglob` and means "one or more spaces or tabs". `##` cuts it away at the front, `%%` at the end. The result is in `REPLY`, so no `$( )` is necessary.
 - `${line%%=*}` cuts at the first `=` from the front, `${line#*=}` keeps everything behind it.
 
 **What they look for:** you say "no `source`" before anybody asks. More in [Options and settings](/programming/bash/20-options/) and [Security](/programming/bash/32-security/).
@@ -412,11 +419,14 @@ file=$1 keep=$2
 [[ -s $file ]] || exit 0
 
 rights=$(stat -c %a -- "$file")
+for old in "$file".[0-9] "$file".[0-9][0-9]; do          # too old, if KEEP was larger before
+  if [[ -e $old ]] && (( ${old##*.} > keep )); then rm -f -- "$old"; fi
+done
 for (( i = keep; i > 1; i-- )); do
   [[ ! -e $file.$((i - 1)) ]] || mv -f -- "$file.$((i - 1))" "$file.$i"
 done
 mv -f -- "$file" "$file.1"
-install -m "$rights" /dev/null "$file"
+install -m "$rights" -- /dev/null "$file"
 ```
 
 ```bash
@@ -435,6 +445,16 @@ wed
 -rw-r-----
 ```
 
+```scene
+title Rotate with KEEP 2
+a file 0,1 "t6.log" "thursday"
+b file 45,1 "t6.log.1" "wednesday"
+c file 90,1 "t6.log.2" "tuesday"
+step Begin at the end. `t6.log.1` takes the place of `t6.log.2`. Tuesday is gone. | b>c "1. rename" orange | hi b,c
+step Now the place 1 is free. The log itself moves there. | a>b "2. rename" blue | hi a,b
+step And a new, empty `t6.log` with the old rights is created. | | hi a
+```
+
 - From the back to the front: 1 to 2 first, then the file to 1. The other way round, everything would end in one file.
 - `install -m RIGHTS /dev/null FILE` creates an empty file with the right rights in one go.
 - A program that has the old file open **goes on writing into `t6.log.1`**, because it holds the number and not the name. It must open the file again: `systemctl reload`, or a signal such as HUP or USR1. If it cannot do this, one copies and empties (`copytruncate`), and may lose lines between the two steps.
@@ -447,7 +467,7 @@ wed
 
 **Intermediate** · jq, CSV
 
-**Goal.** You read JSON safely, with missing fields and difficult texts.
+**Goal.** You read JSON safely, also with missing fields.
 
 **Setup.**
 
@@ -461,7 +481,7 @@ cat > t7.json <<'END'
 END
 ```
 
-**Your task.** `orders.sh FILE` prints CSV with the header `id,table,total`. The total is in euros with two decimals. Without a table, write `take away`. Then, on the error channel, the best-selling item by number.
+**Your task.** `orders.sh FILE` prints CSV with the header `id,table,total`. The total is in euros with two decimals. `table` is always a number, or it is missing. Then write `take away`. An order without `items` costs 0. Then, on the error channel, the best-selling item by number.
 
 **How to check.** Three orders, `7.00` for order 18, and `0.00` for order 19.
 
@@ -476,13 +496,13 @@ jq -e '.orders | type == "array"' "$1" > /dev/null || { echo "orders: no list of
 
 echo "id,table,total"
 jq -r '.orders[]
-  | [.id, (.table // "take away"), ([.items[] | .cents * .n] | add // 0)]
+  | [.id, (.table // "take away"), ([.items[]? | .cents * .n] | add // 0)]
   | @tsv' "$1" |
   while IFS=$'\t' read -r id table cents; do
     printf '%s,%s,%d.%02d\n' "$id" "$table" $(( cents / 100 )) $(( cents % 100 ))
   done
 
-jq -r '[.orders[].items[]] | group_by(.name) | map({name: .[0].name, n: (map(.n) | add)})
+jq -r '[.orders[].items[]?] | group_by(.name) | map({name: .[0].name, n: (map(.n) | add)})
   | max_by(.n) // empty | "best: \(.name) (\(.n))"' "$1" >&2
 ```
 
@@ -503,7 +523,10 @@ code 1
 
 - `// "take away"` is the default for a missing field, and `add // 0` for an empty list.
 - Calculated in cents, and turned into text only at the end.
-- The first `jq -e` checks the structure. An error message of a service is also JSON, and without the check you would get an empty table and code 0.
+- `.items[]?` with a question mark: if there are no items at all, go on without an error.
+- The last `jq` step by step: `[.orders[].items[]?]` puts the items of all orders into one list. `group_by(.name)` makes one small list for each name. `map({name: ..., n: ...})` turns each of them into one object with the name and the sum. `max_by(.n)` takes the largest one, and `// empty` prints nothing if there was no item. (All of this is in [`jq` in scripts](/programming/bash/16-json-and-apis/#jq-in-scripts).)
+- If the texts could contain commas or quotes, let `jq` write the lines with `@csv`.
+- The first `jq -e` checks the structure: `type` gives the kind of a value as a text, and `-e` turns "true" into the code 0. An error message of a service is also JSON, and without the check you would get an empty table and code 0.
 
 **What they look for:** no `grep` on JSON, and the question "what if the field is missing?". More in [JSON and APIs](/programming/bash/16-json-and-apis/).
 
@@ -529,6 +552,8 @@ curl -k -s "https://sms.example/send?token=$TOKEN&text=Table for $NAME"
 chmod 777 /tmp/reservations.log
 ```
 
+(About `mysql`: `-u` is the user, `-p` with the password directly behind it is the password, `cup` is the database, and `-e` is the SQL text to run. `DBPASS` comes from the environment.)
+
 **Your task.** Find at least eight problems. Sort them: which two would you repair today, and which can wait? For each one, one sentence with an example of what can happen.
 
 **How to check.** Compare with the list. Do not only look at the lines, but also at what is missing.
@@ -547,7 +572,7 @@ chmod 777 /tmp/reservations.log
 4. The token is in the script, so in Git and in each copy. It must be replaced, not only moved.
 5. The password is an argument of `mysql` (`-p...`) and visible in `ps`. The user is `root` of the database as well.
 6. `curl -k` switches off the check of the certificate. Then somebody in between can read the token, which is also in the address, and therefore in logs.
-7. `/tmp/reservations.log` has a fixed name in a directory for everyone (a link placed there makes root write elsewhere), and with `777` everyone may change it. Names and numbers of guests are also personal data.
+7. `/tmp/reservations.log` has a fixed name in a directory for everyone. On systems without a special protection (`fs.protected_symlinks`, which Ubuntu has switched on), a link placed there makes root write elsewhere. And with `777` everyone may change it. Names and numbers of guests are also personal data.
 8. A line break in the name invents a line in the log.
 
 **Quality:**
@@ -575,7 +600,7 @@ printf '127.0.0.1 localhost\n\n# by hand\n10.0.0.9 printer\n' > t9.hosts
 printf '10.0.0.1 web1\n10.0.0.2 web2\n' > t9.new
 ```
 
-**Your task.** `block.sh FILE NAME < CONTENT` puts the content between the lines `# BEGIN NAME` and `# END NAME`. If the block exists, it is replaced at its place, otherwise added at the end. Everything outside stays as it is. A second run changes nothing, not even the time of the file, and says `unchanged`. Never half a file, two at the same time do not harm each other, and if there is a BEGIN without an END, stop with code 1 and change nothing.
+**Your task.** `block.sh FILE NAME < CONTENT` puts the content between the lines `# BEGIN NAME` and `# END NAME`. If the block exists, it is replaced at its place, otherwise added at the end. Everything outside stays as it is. A second run changes nothing, not even the time of the file, and says `unchanged`. Never half a file, two at the same time do not harm each other, and if there is a BEGIN without an END, stop with code 1 and change nothing. The same if the content is empty, or contains one of the two marker lines itself.
 
 **How to check.** Run it twice, then with other content, and look at the lines around it.
 
@@ -589,6 +614,8 @@ die() { echo "block: $1" >&2; exit "${2:-1}"; }
 (( $# == 2 )) && [[ -f $1 && $2 =~ ^[A-Za-z0-9_-]+$ ]] || die "usage: block.sh FILE NAME < CONTENT" 2
 file=$(realpath -- "$1") begin="# BEGIN $2" end="# END $2"
 content=$(cat)
+[[ -n $content ]] || die "the content is empty"
+if grep -qxF -e "$begin" -e "$end" <<< "$content"; then die "the content contains a marker line"; fi
 
 exec 9> "$file.lock"
 flock -w 10 9 || die "somebody else is working on $file" 75
@@ -643,8 +670,20 @@ block: '# BEGIN servers' without '# END servers' in t9.hosts
 code 1
 ```
 
+```mermaid
+stateDiagram-v2
+  [*] --> before
+  before --> inside: line is BEGIN, so print the new block
+  inside --> after: line is END
+  before --> before: print the line
+  inside --> inside: old content, print nothing
+  after --> after: print the line
+```
+
 - The braces `{ ... } > "$tmp"` are no subshell, so `state` is known afterwards.
 - `case $state:$line` is a small machine with three states. This is easier to read than three nested `if`.
+- Why refuse a marker line in the content? With `# END servers` in the middle, the next run would believe that the block ends there. The rest would stay outside, and the file would grow with each run.
+- `EUID` is the number of the user with whose rights the script runs. 0 is root, and only root may give a file to somebody else. So only then is `chown` tried.
 - `cmp` before `mv`: no change, no new time, and no restart of a service that watches the file.
 - `realpath` first: if the file is a link, `mv` would otherwise replace the link instead of the file.
 - In a container, `/etc/hosts` itself is mounted, and a `mv` over it fails ("Device or resource busy"). There, one must write into it.
@@ -672,7 +711,7 @@ while true; do sleep 0.1; done
 
 **Your task.** `keep.sh COMMAND [ARG...]` runs the command. Code 0: end with 0. Another code: start it again, with a pause of 1, 2, 4 ... seconds, at most 30. If it ran for more than 60 seconds, the pause begins again at 1. After 5 crashes in a row: give up, with the code of the program. At TERM: hand it on, wait until the program has ended, and end with 0. Also during a pause, it reacts to TERM at once.
 
-**How to check.** Start it in the background, wait 4 seconds, send TERM. You must see three starts and "tidying up".
+**How to check.** Do `rm -f t10.count` before each try, otherwise the program believes that it has crashed often enough. Start your script in the background, wait 4 seconds, send TERM. You must see three starts and "tidying up".
 
 <details>
 <summary>Show the solution</summary>
@@ -706,6 +745,7 @@ while true; do
   (( crashes < 5 )) || { say "5 crashes in a row, giving up"; exit "$code"; }
   say "ended with code $code, again in $pause s"
   sleep "$pause" & child=$!
+  [[ -z $stopping ]] || kill -TERM "$child"      # the same gap before the pause
   wait_child
   [[ -z $stopping ]] || { say "stopped"; exit 0; }
   pause=$(( pause * 2 > 30 ? 30 : pause * 2 ))
@@ -713,6 +753,7 @@ done
 ```
 
 ```bash
+rm -f t10.count
 ./keep.sh ./shaky.sh 2>&1 & pid=$!
 sleep 4; kill -TERM "$pid"; wait "$pid"; echo "code $?"
 ```
@@ -728,11 +769,23 @@ keep: stopped
 code 0
 ```
 
+```scene
+title From the first crash to the clean end
+a person 0,0.8 "systemd" "or you"
+b eye 50,0.8 "keep.sh" "waits"
+c gear 100,0.8 "shaky.sh" "works, or not"
+step `keep.sh` starts the program. | b>c "start 1" blue | hi b,c
+step It crashes. `wait` returns with code 9. | c>b "code 9" red | hi c
+step One second of pause, then again. After the next crash, two seconds. | b>c "start 2, start 3" blue | hi b
+step Somebody sends TERM, but to `keep.sh`. The trap hands it on. | a>b "TERM" orange ; b>c "TERM" orange | hi a,b
+step The program tidies up and ends. Only then does `keep.sh` end, too, with code 0. | c>b "code 0" green ; b>a "code 0" green | hi b,c
+```
+
 - Bash runs a trap only between commands. Therefore both the program and the pause run in the background, and `wait` is interrupted by the signal.
 - After the trap, `wait` returns, although the child is still tidying up. So look with `kill -0` and wait again.
 - Limit and growing pause: a program that crashes at once would otherwise start 50 times per second, and fill the log.
 
-**They may ask next:** *And in real life?* systemd: `Restart=on-failure`, `RestartSec=1`, `StartLimitBurst=5`. Four lines, tested by millions. The task shows whether you understand what is behind them. More in [Clean up](/programming/bash/19-clean-up-and-signals/) and [Containers](/programming/bash/36-containers-and-pipelines/).
+**They may ask next:** *And in real life?* systemd: `Restart=on-failure` (start again after a crash) and `RestartSec=1` (the pause) in the part `[Service]`, and `StartLimitBurst=5` (give up after 5 starts) in the part `[Unit]`. Three lines, tested by millions. The task shows whether you understand what is behind them. More in [Clean up](/programming/bash/19-clean-up-and-signals/) and [Containers](/programming/bash/36-containers-and-pipelines/).
 
 </details>
 

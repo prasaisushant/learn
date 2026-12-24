@@ -140,7 +140,7 @@ If the question can never become false, the loop never ends. Then press Ctrl+C.
 
 ## Why this matters
 
-A script waited for a database: `until nc -z db 5432; do echo waiting; done`. No pause, no limit. One day, the database did not come back. The script asked several hundred times per second and wrote each answer into the log. In four hours, the log had filled the disk, and then the other services on this machine stopped, too. The database was back after ten minutes.
+A script waited for a database: `until nc -z db 5432; do echo waiting; done`. (`nc -z` only asks whether somebody answers at this port of the computer `db`.) No pause, no limit. One day, the database did not come back. The script asked several hundred times per second and wrote each answer into the log. In four hours, the log had filled the disk, and then the other services on this machine stopped, too. The database was back after ten minutes.
 
 A loop multiplies. It multiplies your work, and it multiplies your mistake.
 
@@ -205,7 +205,7 @@ end
 
 - Loop 1 worked on a file with the name `*.csv`, which does not exist.
 - Loop 2 checks, and skips it.
-- `shopt -s nullglob` changes the rule: a pattern without a hit becomes **nothing**. This is line 4 of `friday.sh`. So the script survives a day without a single report.
+- `shopt` switches options of Bash: `-s` (set) on, `-u` (unset) off. `shopt -s nullglob` changes the rule: a pattern without a hit becomes **nothing**. This is line 4 of `friday.sh`. So the script survives a day without a single report.
 
 ### Never loop over `ls`
 
@@ -339,6 +339,7 @@ exit 1
 ```
 
 ```bash
+rm -f tries
 ./wait.sh
 ```
 
@@ -354,6 +355,8 @@ Four things make it good:
 2. **A pause.** `sleep` waits for some seconds and needs no CPU.
 3. **The pause grows:** 1, 2, 4, 8 seconds. A server that is just getting up is not beaten down again. This is called **exponential backoff**.
 4. **A clear end.** A message, and an exit code that is not 0. So the caller knows about it.
+
+(`shop.sh` counts its tries in the file `tries`. The `rm -f tries` at the beginning lets the game start from zero again.)
 
 If you prefer a limit in **time**, use `SECONDS`, which Bash counts by itself:
 
@@ -416,6 +419,17 @@ station
 This opens the file once. With `>> sorted.txt` inside the loop, it would be opened in every round, and at the next start, the old lines would still be there.
 
 ### The trap with the pipe
+
+```scene
+title The loop counts, but in a copy
+b person 0,0.6 "Bash" "count=0"
+c gear 65,0.6 "Copy" "the loop"
+x bad 100,0.6 "Gone" "with its count"
+step A pipe begins. Bash makes a copy of itself for the loop. The copy knows count=0. | b>c "copy" blue | hi c
+step The copy counts correctly: 1, 2, 3. Your Bash does not hear of it. | c>c "count=3" green | hi c
+step The loop is over. The copy ends, and its 3 disappears. | c>x "end" red | hi x
+step Your Bash prints its own count, and this is still 0. | b>b "count=0" orange | hi b
+```
 
 ```bash title="lost.sh"
 #!/usr/bin/env bash
@@ -495,7 +509,7 @@ Bash runs each part of a pipe in its own process, a **copy** of itself. The firs
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/07-loops`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/07-loops).
+[`labs/programming/bash/07-loops`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/07-loops), on your computer `/labs/07-loops` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/retry.sh MAX COMMAND...`. It runs the command until it works, at most `MAX` times.
 
@@ -519,7 +533,7 @@ Write `~/bash/retry.sh MAX COMMAND...`. It runs the command until it works, at m
    try 3 failed
    ```
 
-7. Check it: `bash check.sh ~/bash/retry.sh`. Expected: `7 of 7 correct`.
+7. Check it: `bash /labs/07-loops/check.sh ~/bash/retry.sh`. Expected: `7 of 7 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -532,6 +546,10 @@ if [[ $# -lt 2 ]]; then
   exit 2
 fi
 max=$1
+if [[ ! $max =~ ^[1-9][0-9]*$ ]]; then
+  echo "retry.sh: not a number of tries: $max" >&2
+  exit 2
+fi
 shift
 pause=${RETRY_PAUSE:-1}
 
@@ -777,7 +795,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Files | `shopt -s nullglob; for f in dir/*.csv; do` |
 | Arguments | `for a in "$@"; do` |
 | Numbers | `for n in {1..5}`, `for (( i = 0; i < n; i++ ))` |
-| Lines | `while IFS= read -r line; do ...; done < file` |
+| Lines | `while IFS= read -r line; do ...; done < file` (`IFS=` keeps spaces at both ends, see the page about reading data) |
 | Until it works | `until command; do sleep 1; done` (with a limit!) |
 | End the loop, the round | `break`, `continue` |
 | Time limit for a command | `timeout 10 command` |

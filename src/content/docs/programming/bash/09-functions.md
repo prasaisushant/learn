@@ -224,7 +224,7 @@ code of the script: 4
 - `return` leaves the **function**, `exit` leaves the **script**.
 - But in `$( )`, the function runs in a copy of the shell. There, `exit` ends only the copy. The script goes on. So always look at the code: `x=$(hard) || exit 1`.
 
-The numbers go from 0 to 255. `return 256` arrives as 0. Do not use `return` to give back a number such as a count. Print it.
+The numbers go from 0 to 255. Larger ones begin again at 0, like a clock after 12: `return 256` arrives as 0, `return 300` as 44, and `return -1` as 255. Do not use `return` to give back a number such as a count. Print it.
 
 ### The trap of `local x=$(...)`
 
@@ -278,6 +278,17 @@ show sees: tea
 show sees: nothing
 ```
 
+```scene
+title Who sees the note "drink=tea"?
+m person 0,0.6 "Script" "no drink"
+b book 50,0.6 "bar" "local drink=tea"
+s eye 100,0.6 "show" "looks for drink"
+step bar writes a note on its own table: drink=tea. | m>b "call" blue | hi b
+step bar calls show. show has no drink. It looks at the table of its caller, and finds the note. | b>s "tea" green | hi s
+step bar is finished. Its table is cleared. | b>m "end" gray | hi m
+step Now the script calls show directly. No table has a drink on it. | m>s "nothing" red | hi s
+```
+
 `local` hides the variable from the caller, but not from the functions that **you call**. `show` was called by `bar`, so it sees the `drink` of `bar`. This is called **dynamic scope**. Hardly any other language works like this. The good style is not to rely on it: hand over values as arguments.
 
 ### Give back more than one value
@@ -329,6 +340,25 @@ echo "[$word]"
 ```
 
 After `local -n _target=$1`, `_target` is another name for the variable `word`. Notice the call: `trim word`, without `$`. It needs no copy of the shell, so it is quick. (`${x# }` removes a space at the beginning, `${x% }` one at the end.) The inner name must differ from the outer one, or Bash reports a `circular name reference`. This is why it begins with `_`.
+
+**The same is true for every other `local` in such a function**, and there you get no message at all. Suppose the function also has `local x`, and somebody calls `trim x`. Then `_target` leads to the **inner** `x`, the result lands there, and disappears with the function. The caller's variable stays as it was. So in a function with `local -n`, give **all** local names a `_`.
+
+(`unset _target` would remove the variable behind it, so `word`. Only `unset -n _target` removes the second name itself.)
+
+### Who wins if two have the same name?
+
+Now you know four kinds of commands: aliases, functions, built-in commands such as `cd`, and programs. Bash searches in this order, and the first hit wins:
+
+```boxes
+title First come, first served
+row
+seg 1. alias | only in the terminal | purple
+seg 2. function | your own | blue
+seg 3. built-in | cd, echo, read | green
+seg 4. program | from the PATH, left to right | orange
+```
+
+(Before all of them come the words of the language itself, such as `if` and `[[`.) So a function with the name `cd` replaces the built-in `cd`. `type -a NAME` shows all hits in this order, and `command NAME` leaves out functions and aliases.
 
 ### The three helpers of every script
 
@@ -404,7 +434,9 @@ Three advantages:
 | Usable from other scripts | Only with `source` | Yes |
 | `sudo`, `xargs`, `timeout`, `find -exec` | Cannot call it | Can call it |
 
-The last line surprises everybody once: `sudo my_function` says `command not found`. `sudo` is a program and knows nothing about your shell. A way out is `export -f my_function`, and then `bash -c 'my_function "$@"' _ args`. If you need this often, write a script.
+The last line surprises everybody once: `sudo my_function` says `command not found`. `sudo` is a program and knows nothing about your shell. The good way out: make it a script of its own.
+
+You may meet a second way in other scripts: `export -f my_function`, and then `xargs bash -c 'my_function "$@"' _`. `bash -c TEXT` runs a text as a script. The first word after the text becomes `$0` (nobody needs it, so people write `_`), and the rest becomes `$1`, `$2`. This works for `xargs`, `timeout` and `find -exec`, but not for `sudo`, which throws exported functions away.
 
 ### Look at functions
 
@@ -502,7 +534,7 @@ Without `command`, the function would call itself, again and again, until Bash c
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/09-functions`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/09-functions).
+[`labs/programming/bash/09-functions`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/09-functions), on your computer `/labs/09-functions` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/lib.sh`, a small collection of functions. The check reads it with `source` and calls them.
 
@@ -511,7 +543,7 @@ Write `~/bash/lib.sh`, a small collection of functions. The check reads it with 
 3. `is_number X` returns 0 if `X` consists only of digits, otherwise 1. It prints nothing.
 4. `max N...` prints the largest number. Without arguments, it prints nothing and returns 1.
 5. No function may change a variable of the caller. When the file is read, it prints nothing.
-6. Check it: `bash check.sh ~/bash/lib.sh`. Expected: `9 of 9 correct`.
+6. Check it: `bash /labs/09-functions/check.sh ~/bash/lib.sh`. Expected: `9 of 9 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -566,7 +598,7 @@ max() {
 
 7. `total=$(add 5 3)` contains two lines: `adding 5 and 3` and `8`. What is wrong?
 8. A function works alone. If it is called in a loop `for i in ...`, the loop behaves strangely. The function has a loop with `i` as well. Explain.
-9. `result=$(get_config) || die "no config"` never dies in a function that begins with `local result=$(get_config) || die ...`. Why?
+9. In a function stands `local result=$(get_config) || die "no config"`. It never dies, even if `get_config` fails. Why?
 
 **Design**
 
@@ -617,7 +649,7 @@ max() {
    ```
 
 7. The message goes to stdout, so `$( )` catches it, too. `>&2`.
-8. Both use the same `i`, because `local i` is missing in the function. After the call, the outer loop goes on with a changed value.
+8. Both use the same `i`, because `local i` is missing in the function. After the call, the rest of this round works with the wrong `i`. (`for i in` takes its next word in the next round. A loop `for (( i = 0; ...; i++ ))` goes on with the changed value, and may skip rounds or never end.)
 9. `local` succeeds always, so `||` never sees the failure. Two lines.
 10. Group them: hand over one file or an array, set some of them as constants at the top, or cut the function into two. Seven positions are mixed up by everybody.
 11. Reading arguments: yes. The `echo`: no. The disk check: yes, because it gets a name and can be tested. The pipeline: yes, because its name says what the five commands mean.
@@ -649,7 +681,7 @@ find_best() {
 }
 ```
 
-**What Lena reports:** "First, it does not know its own function. I moved the function up. Now it says `searching in prices.txt` as the most expensive drink, and something about a `numeric argument`."
+**What Lena reports:** "First, it does not know its own function. I moved the function up. Now it says `searching in prices.txt` as the most expensive drink. Then I took away the pipe, and it says something about a `numeric argument`."
 
 <details>
 <summary>Solution</summary>
@@ -750,6 +782,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ? Type the command that tells whether a program exists, without its argument.
 = command -v
+= type
 ! It prints the path or fails.
 
 ? `sudo my_function` says `command not found`. Why?
@@ -762,7 +795,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## Common mistakes
 
 - **Brackets or commas in the call:** `add(5, 3)` is a syntax error. `add 5 3`.
-- **A function with the name `test`, `time` or `kill`.** It hides the real command.
+- **A function with the name `test`, `ls` or `kill`.** It hides the real command.
 - **Everything in functions, but with global variables.** Then nobody knows who changes what. Hand over values, print results.
 - **`function greet() {`** is a mix of two forms. It works in Bash, but not in `sh`. Write `greet() {`.
 
@@ -811,6 +844,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You can read, decide, calculate, repeat, connect and name things. This is the whole core of the language. Everything from now on makes it sharper.
-Open `friday.sh` again. You understand the lines 1 to 12 and 22. But line 25 contains `${least#*$'\t'}`. It looks as if somebody fell onto the keyboard. It cuts a text at exactly one place, without starting a single program.
+Open `friday.sh` again. You understand the lines 1 to 8 and 16 now. Lines 10 to 13 keep their secret until the page about safe changes. But line 25 contains `${least#*$'\t'}`. It looks as if somebody fell onto the keyboard. It cuts a text at exactly one place, without starting a single program.
 /programming/bash/10-text/ | Working with text
 ```

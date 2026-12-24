@@ -184,7 +184,7 @@ There are two ways to say "all", and only one is right for work:
 | You write | You get | Use it |
 | --- | --- | --- |
 | `"$@"` | Each argument as its own word, unchanged | Always, to work with them or to hand them on |
-| `"$*"` | One single text, with spaces between | Only for messages |
+| `"$*"` | One single text, with spaces between (more exactly: with the first character of `IFS`, and this is normally a space) | Only for messages |
 | `$@` or `$*` without quotes | Everything cut again at the spaces | Never |
 
 A very common use is a **wrapper**, a script that does something small and then hands everything on to the real command:
@@ -210,6 +210,18 @@ The line `"$@"` alone means: run the arguments as a command. `ls -d` shows the d
 ### Move along: `shift`
 
 `shift` throws the first argument away. The second becomes the first, the third becomes the second:
+
+```boxes
+title After shift, everybody moves one place to the left
+row Before
+seg $1 harbour | first | orange
+seg $2 milk | second | blue
+seg $3 oat milk | third | green
+row After
+seg $1 milk | was $2 | blue
+seg $2 oat milk | was $3 | green
+seg - | $# is one smaller | gray
+```
 
 ```bash title="shift.sh"
 #!/usr/bin/env bash
@@ -241,7 +253,7 @@ usage() {
   echo "Orders paper cups for a branch. CUPS is a whole number."
 }
 
-if [[ ${1:-} == "--help" || ${1:-} == "-h" ]]; then
+if [[ ${1:-} == "--help" || ${1:-} == "-h" ]]; then     # || inside [[ ]] means "or"
   usage
   exit 0
 fi
@@ -331,6 +343,8 @@ first=one second=two three four
 3. `IFS=';'` in front is valid only for this one `read`.
 4. `< <(command)` gives the output of a command to `read`. Mind the space between the two signs.
 
+If you give `read` no name at all, the whole line lands in the variable `REPLY`. You will see this name in many scripts.
+
 `read` has a **result**, too. At the end of the input, there is no line, and the exit code is not 0. This is what ends the loops with which you will read whole files.
 
 ### Questions for people
@@ -341,7 +355,7 @@ first=one second=two three four
 | `read -r -s -p "Password: " x` | Shows nothing while typing (silent). Print a line break with `echo` afterwards |
 | `read -r -t 10 x` | Waits at most 10 seconds, then fails |
 | `read -r -n 1 x` | Takes one single key, without Enter |
-| `read -r -e -i "harbour" x` | The answer is there already and can be edited |
+| `read -r -e -i "harbour" x` | `-i` puts a text there already, `-e` allows editing it with the arrow keys (`-i` needs `-e`) |
 
 A question with a default answer, as many programs have it:
 
@@ -370,7 +384,7 @@ The capital `N` in the question tells people that Enter alone means "no". The ha
 
 ### Is there a person at all?
 
-A script that asks a question at three in the morning hangs forever, or gets nonsense. `[[ -t 0 ]]` is true if the input is a real terminal:
+A script that asks a question at three in the morning gets no answer. Started by the clock (`cron`), `read` finds the end of the input at once, and the variable stays empty. In a terminal that somebody left open, it waits forever. `[[ -t 0 ]]` is true if the input is a real terminal (0 is the number of the normal input, more on the page about streams):
 
 ```bash title="polite.sh"
 #!/usr/bin/env bash
@@ -430,14 +444,14 @@ Everybody on the machine can read the arguments of all programs with `ps -ef`, a
      exit 2
    fi
 
-   each=$(( cents / $# ))
+   each=$(( 10#$cents / $# ))
    for name in "$@"; do
      echo "$name gets $each"
    done
-   echo "left over: $(( cents % $# ))"
+   echo "left over: $(( 10#$cents % $# ))"
    ```
 
-   `-lt` means "less than". `$(( ))` calculates: `/` divides, and `%` gives the rest.
+   `-lt` means "less than". `$(( ))` calculates: `/` divides, and `%` gives the rest. `10#` says "an ordinary decimal number", so that an amount such as `0450` is not misunderstood. The page about numbers explains it.
 
 4. **Test:** the good case, a name with a space, and each mistake.
 
@@ -467,7 +481,7 @@ After `shift`, `$#` is the number of people. This is why the division is so shor
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/04-input`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/04-input).
+[`labs/programming/bash/04-input`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/04-input), on your computer `/labs/04-input` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/order.sh`: `order.sh BRANCH THING...`. (You may overwrite the example.)
 
@@ -483,7 +497,7 @@ Write `~/bash/order.sh`: `order.sh BRANCH THING...`. (You may overwrite the exam
    2 things
    ```
 
-5. Check it: `bash check.sh ~/bash/order.sh`. Expected: `7 of 7 correct`.
+5. Check it: `bash /labs/04-input/check.sh ~/bash/order.sh`. Expected: `7 of 7 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -525,8 +539,8 @@ echo "$# things"
 
 **Apply**
 
-4. Write `last.sh`, which prints its last argument. (Hint: `"${@: -1}"` gives the last one. Mind the space. Or use a loop.)
-5. Write a wrapper `timed.sh` that prints the time, runs any command that it gets, and prints the time again.
+4. Write `last.sh`, which prints its last argument. (Hint: `"${@: -1}"` gives the last one. Mind the space. Check `$#` first, because without arguments it gives the name of the script. Or use a loop.)
+5. Write a wrapper `timed.sh` that prints the time, runs any command that it gets, and prints the time again. (`date +%T` prints the time.)
 6. Read the line `Omar 17 airport` into three variables, and print them in another order.
 
 **Troubleshoot**
@@ -564,7 +578,7 @@ echo "$# things"
 
 6. `read -r name age branch < <(echo "Omar 17 airport")` and then `echo "$branch: $name, $age"`.
 7. `$@` without quotes is cut at the spaces. `"$@"`.
-8. It waits for an answer from a `read`, or a program in it asks a question. Nobody is there.
+8. Not a simple `read`: under `cron`, it finds the end of the input at once. Look for a loop that repeats a question until the answer is right (it now runs forever), or for a program that waits for the network. Test it with `./script.sh < /dev/null`, which gives it an empty input.
 9. `read` without `-r` treats the backslash as a special character and removes it.
 10. The directory and the age as arguments. A question only if a person is there (`[[ -t 0 ]]`), with "no" as the default. For the night, an explicit option such as `--yes`.
 11. A file that only the owner can read (`chmod 600`), or a variable from a secret store. Forbidden: as an argument, because `ps` shows it.
@@ -590,13 +604,13 @@ done
 echo "Copied $# files to $target"
 ```
 
-**What Lena reports:** "With one file it says it copied 2. With two files, it copies nothing, and says that a file with a very long name does not exist. And our nightly job is always green, even if I forget the arguments."
+**What Lena reports:** "Even with one file, nothing is copied, and it still says that it copied 2. With two files, it copies nothing, and says that a file with a very long name does not exist. And our nightly job is always green, even if I forget the arguments."
 
 <details>
 <summary>Solution</summary>
 
 1. `$#` counts the target, too. Do a `shift` after `target=$1`.
-2. `"$*"` is one single text, so the loop runs once, with all names together. Use `"$@"`.
+2. `"$*"` is one single text, so the loop runs once, with all names together, even that of the target. Use `"$@"`.
 3. After the wrong call it ends with 0. So the job thinks that everything is fine. `exit 2`, and the message to `>&2`.
 4. At least **two** arguments are needed, and the check must come before `$1` is used.
 

@@ -132,7 +132,7 @@ A Linux machine, or Linux in a virtual machine. [Get a machine for practice](/li
 flowchart LR
   Y["You type a line"] --> S["Bash"]
   F["Script: many lines"] --> S
-  S -->|"echo, cd, if"| I["Does it itself (builtin)"]
+  S -->|"echo, cd, type"| I["Does it itself (builtin)"]
   S -->|"date, ls, grep"| P["Starts a program and waits"]
   P --> R["Exit code: 0 is good, the rest is bad"]
   I --> R
@@ -163,10 +163,16 @@ ls -l morning.sh
 ```
 
 ```text title="Example run"
--rwxrwxr-x 1 mira mira 92 Dec 24 09:12 morning.sh
+-rwxrwxr-x 1 mira mira 79 Dec 24 09:12 morning.sh
 ```
 
 `chmod` changes the rights of a file, and `+x` adds the right to **execute**, to run. In the answer of `ls -l`, the three letters `x` show it. The rest of the line is: rights, number of names (1), owner, group, size in bytes, date, name. After that, `./morning.sh` works.
+
+:::note[From now on, for every new script]
+A new file never has the right to run. So do this **once** for each script that you write: `chmod +x NAME.sh`. Without it, `./NAME.sh` answers `Permission denied`. The pages do not repeat it.
+
+And every box begins in the directory `~/bash`. If a box contains a `cd` to another place, go back afterwards with `cd ~/bash`.
+:::
 
 ### The first line: `#!`
 
@@ -180,6 +186,7 @@ echo "I am run by: $BASH_VERSION"
 ```
 
 ```bash
+chmod +x morning2.sh
 ./morning2.sh
 ```
 
@@ -190,6 +197,7 @@ I am run by: 5.3.9(1)-release
 
 - `#!` is called the **shebang**. It must be the very first two characters of the file. The kernel reads the rest of the line and starts this program with your file as its argument.
 - `/usr/bin/env bash` means: look for `bash` in the usual places, and take the first one. You also see `#!/bin/bash`, which names one fixed place. Both are fine on Linux. `env` helps on systems where Bash lives somewhere else, for example a Mac with a newer Bash.
+- After the program, there is room for **one** more word only. Linux hands over everything behind the first space as a single argument. So `#!/usr/bin/env bash -e` makes `env` look for a program with the name `bash -e`, and there is none. If you need options for Bash, write them into the script itself, as you will learn later (`set -e`).
 - The second line begins with `#` and a space. This is a **comment**. Bash ignores it. It is for people.
 - `$BASH_VERSION` is a variable that Bash sets by itself. Variables are the topic of the next page.
 
@@ -266,6 +274,8 @@ in your shell: /home/mira/bash
 in the script: /tmp
 after source:  /tmp
 ```
+
+Your terminal now stands in `/tmp`. Go back with `cd ~/bash`.
 
 `$PWD` holds the current directory. When you run a script, a **new** Bash starts, does its work, and ends. It is like a colleague who walks to the cellar for you: the colleague was in the cellar, you still stand at the bar. Directories, variables, everything the new shell changes for itself is gone with it.
 
@@ -364,6 +374,8 @@ This runs
 halfdone.sh: line 3: unexpected EOF while looking for matching `"'
 ```
 
+**EOF** means "end of file". Bash looked for the second `"`, and the file was over. The signs `` ` `` and `'` around it are only the quotes of the message itself.
+
 `bash -n` reads the script and runs **nothing**. It finds missing quotes and brackets. It cannot find `ecoh`, because that could be a real program.
 
 Notice the second part: without `-n`, the first `echo` ran, before Bash noticed the mistake in line 3. Bash does not read the whole file first.
@@ -374,7 +386,7 @@ Because Bash reads the file bit by bit, a change in the middle of a long run can
 
 ### A fault that you cannot see: Windows line ends
 
-You write a script on Windows, copy it to the server, and get a very strange message:
+You write a script on Windows, copy it to the server, and get a very strange message. (Here we make such a file by hand. `printf` prints a text, `\r` and `\n` in it are invisible characters, and `>` writes the result into the file `win.sh`.)
 
 ```bash
 printf '#!/usr/bin/env bash\r\necho hello\r\n' > win.sh
@@ -387,7 +399,7 @@ env: $'bash\r': No such file or directory
 env: use -[v]S to pass options in shebang lines
 ```
 
-Windows ends each line with two invisible characters, `\r\n`. Linux uses only `\n`. So the kernel looks for a program with the name `bash\r`. Newer versions of `env` even show the `\r`. This removes them:
+Windows ends each line with two invisible characters, `\r\n`. Linux uses only `\n`. So `env` looks for a program with the name `bash\r`. Newer versions of `env` even show the `\r`. (The second line is only a guess of `env`. Ignore it here.) This removes them:
 
 ```bash
 sed -i 's/\r$//' win.sh
@@ -456,12 +468,20 @@ Get the lab files once. You need them for the whole course:
 ```bash norun
 sudo apt install -y git
 git clone https://github.com/prasaisushant/learn ~/learn
-cd ~/learn/labs/programming/bash/01-first-script
 ```
 
 `git clone` copies the whole collection of files from the internet into the directory `~/learn`.
 
-1. Write `~/bash/opening.sh`. Its first line says that it is for Bash. It prints exactly these three lines, and the name of the user comes from the command `whoami`:
+The path to the labs is long. Give it a short name, also once:
+
+```bash norun
+sudo ln -s ~/learn/labs/programming/bash /labs
+ls /labs
+```
+
+`ln -s TARGET NAME` creates a **link**: a second name for a place. From now on, `/labs/01-first-script` is this lab, and all commands on the later pages that begin with `/labs` work on your computer.
+
+1. Go to your directory with `cd ~/bash`, and write `opening.sh`. Its first line says that it is for Bash. It prints exactly these three lines, and the name of the user comes from the command `whoami`:
 
    ```text title="Example run"
    Blue Cup is open
@@ -471,7 +491,7 @@ cd ~/learn/labs/programming/bash/01-first-script
 
 2. Give it the right to run.
 3. Start it in two ways: with `./` and with `bash`.
-4. Run the check from the lab directory: `bash check.sh ~/bash/opening.sh`. Expected: `4 of 4 correct`.
+4. Run the check. It works from every directory: `bash /labs/01-first-script/check.sh ~/bash/opening.sh`. Expected: `4 of 4 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -493,7 +513,7 @@ Then `chmod +x opening.sh`.
 
 1. What is the difference between a terminal and a shell?
 2. What do the two characters `#!` at the beginning of a file do?
-3. Which exit from the café is right: `./go.sh` contains `cd /tmp`. Where is your terminal afterwards?
+3. `./go.sh` contains `cd /tmp`. Where is your terminal after you ran it?
 
 **Apply**
 
@@ -530,7 +550,7 @@ Then `chmod +x opening.sh`.
 5. Write the script, `chmod +x`, copy it to `~/.local/bin/hello`, and log in again if the directory is new.
 6. `echo` is a builtin, `ls` is a program (or an alias on your machine), `if` is a **keyword**, a word of the language itself, and `bash` is a program.
 7. The file has no right to run. `chmod +x report.sh`. With `bash report.sh`, the program that runs is `bash`, and it only has to **read** the file.
-8. Something was opened and never closed: a quote, a bracket, or an `if` without `fi`. Bash searched for the end until the file was over.
+8. A block was opened and never closed: an `if` without `fi`, a `do` without `done`, or a `{` without `}`. Bash searched for the end until the file was over. Bash 5.3 often adds which one. (A missing quote has its own message: `unexpected EOF while looking for matching`.)
 9. `sh` is dash on Ubuntu, and it does not know the lists of Bash. Start it with `./setup.sh` or `bash setup.sh`.
 10. The five commands on Monday, clearly. The one command in your life: no, but write it down. Deleting a customer: yes, if it happens again, because a script can check first and ask. By hand, a typing mistake deletes the wrong one.
 11. Read it first. `bash -n` for the form. Then run it on a practice machine, or copy single harmless lines to the prompt. The page about debugging shows more.
@@ -540,7 +560,7 @@ Then `chmod +x opening.sh`.
 
 ## Break-fix scenario
 
-Time limit: 10 minutes. `broken.sh` should print three lines and the date. Copy it from the lab directory to `~/bash`, and repair it.
+Time limit: 10 minutes. `broken.sh` should print three lines and the date. Copy it with `cp /labs/01-first-script/broken.sh ~/bash/`, and repair it.
 
 ```bash title="broken.sh"
 # Prints the sign for the door.
@@ -647,14 +667,14 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## Common mistakes
 
 - **A space or an empty line before `#!`.** Then it is a comment, and the kernel does not see it.
-- **Calling your script `test` or `time`.** These names exist already in Bash. Yours is never run.
+- **Calling your script `test` or `time`.** These names exist already in Bash. Called by its name, yours is never run. Only `./test` would find it.
 - **Writing much, testing late.** One line, one test.
 - **Trusting a script because it printed "done".** It prints that also after ten errors.
 
 ## In production
 
 - **Container images** often have no Bash. Alpine Linux has only the small shell of BusyBox under `/bin/sh`. A script with `#!/usr/bin/env bash` then fails with `env: can't execute 'bash'`. Install Bash, or write for `sh`.
-- **CI systems** such as GitHub Actions and GitLab run your `run:` or `script:` lines with a shell. They are small scripts, and everything in this course holds for them.
+- **CI systems** (continuous integration: servers that test your work after each change), such as GitHub Actions and GitLab, run your `run:` or `script:` lines with a shell. They are small scripts, and everything in this course holds for them.
 - **Scripts belong into Git.** Then you know who changed which line, and why.
 
 ## The same idea in other languages

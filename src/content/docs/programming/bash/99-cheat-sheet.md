@@ -26,7 +26,7 @@ log() { printf '%(%F %T)T %s\n' -1 "$*" >&2; }
 die() { log "error: $1"; exit "${2:-1}"; }
 
 main() {
-  local dry='' out=/dev/stdout
+  local dry='' out=''
   while (( $# > 0 )); do
     case $1 in
       -h | --help) usage; exit 0 ;;
@@ -43,12 +43,12 @@ main() {
   tmp=$(mktemp -d)                      # global, so that the trap can see it
   trap 'rm -rf "$tmp"' EXIT
 
-  if [[ -n $dry ]]; then log "would write to $out"; return; fi
+  if [[ -n $dry ]]; then log "would write to ${out:-the standard output}"; return; fi
   sort -- "$1" > "$tmp/sorted"
-  cat "$tmp/sorted" > "$out"
+  if [[ -n $out ]]; then cat "$tmp/sorted" > "$out"; else cat "$tmp/sorted"; fi
 }
 
-main "$@"
+main "$@"; exit
 ```
 
 More: [Structure and style](/programming/bash/24-structure-and-style/), [Options](/programming/bash/20-options/), [Errors](/programming/bash/18-errors/).
@@ -180,7 +180,7 @@ until CMD; do sleep 1; done                                        # add a limit
 | Important command | <code>CMD &#124;&#124; die "MESSAGE"</code> |
 | Failure is allowed | <code>CMD &#124;&#124; true</code>, better: `if CMD; then` |
 | Always at the end | `trap 'rm -rf "$tmp"' EXIT` |
-| Where was the error? | `trap 'echo "line $LINENO: $BASH_COMMAND" >&2' ERR` |
+| Where was the error? | `set -E; trap 'echo "line $LINENO: $BASH_COMMAND" >&2' ERR` (`-E`: also inside of functions) |
 | Time limit | `timeout 10 CMD` |
 | React to TERM at once | `CMD & wait $!`, with a trap that hands TERM on |
 
@@ -189,7 +189,7 @@ until CMD; do sleep 1; done                                        # add a limit
 ```bash title="safe-change.sh"
 #!/usr/bin/env bash
 set -euo pipefail
-file=$1
+file=$(realpath -- "$1")                                    # a full path, and not a link
 exec 9> "$file.lock"
 flock -n 9 || { echo "already running" >&2; exit 75; }     # only one at a time
 tmp=$(mktemp "$file.XXXXXX")                                # same directory
@@ -205,7 +205,7 @@ mv -f -- "$tmp" "$file"                                     # one step
 | `mkdir -p DIR` | `mkdir DIR` |
 | `rm -f FILE` | `rm FILE` |
 | <code>grep -qxF LINE FILE &#124;&#124; echo LINE >> FILE</code> | `echo LINE >> FILE` |
-| `ln -s NEW x.tmp`, `mv -T x.tmp current` | `ln -s NEW current` |
+| `ln -sfn NEW x.tmp && mv -T x.tmp current` | `ln -s NEW current` |
 
 ## [Text tools](/programming/bash/15-text-tools/) and [JSON](/programming/bash/16-json-and-apis/)
 
@@ -227,7 +227,7 @@ mv -f -- "$tmp" "$file"                                     # one step
 | Task | Command |
 | --- | --- |
 | In the background, then wait | `CMD & pid=$!`, `wait "$pid"` |
-| At most 4 at a time | `xargs -0 -P 4 -n 1 CMD < LIST0` |
+| At most 4 at a time | <code>find DIR -type f -print0 &#124; xargs -0 -P 4 -n 1 CMD</code> |
 | Change of directory only here | `( cd DIR && CMD )` |
 | Replace the shell by the program | `exec CMD "$@"` |
 | Ask before you stop it | `kill -0 "$pid"` (is it there?), `kill "$pid"` |

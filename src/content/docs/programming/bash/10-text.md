@@ -254,6 +254,22 @@ last 2: 24
 hidden: CH93*****2957
 ```
 
+```boxes
+title Each character has two numbers: from the front, and from the back
+row From the front
+seg 2026 | 0 to 3 | blue | 4
+seg - | 4 | gray | 1
+seg 12 | 5 and 6 | green | 2
+seg - | 7 | gray | 1
+seg 24 | 8 and 9 | orange | 2
+row From the back
+seg 2026 | -10 to -7 | blue | 4
+seg - | -6 | gray | 1
+seg 12 | -5 and -4 | green | 2
+seg - | -3 | gray | 1
+seg 24 | -2 and -1 | orange | 2
+```
+
 `${x:from:length}`. The first character has the number **0**. A negative number counts from the end, and needs a **space** in front. Otherwise it would be the default value `:-`, which you know from the page about variables.
 
 ### Upper and lower case
@@ -443,12 +459,53 @@ The `é` needs two bytes. (The round brackets limit the change to a copy of the 
    'holiday.jpg' -> holiday-holiday.jpg
    ```
 
-5. **The last line shows a problem.** `holiday.jpg` does not have the expected form, and the result is nonsense. So check first: `[[ $f == IMG\ [0-9]*\ *.* ]] || continue`. (The backslashes protect the spaces.) Then replace `echo` by `mv -n --`. `-n` never overwrites an existing file.
+5. **The last line shows a problem.** `holiday.jpg` does not have the expected form, and the result is nonsense. So check the form first, and only then rename:
+
+   ```bash title="rename.sh"
+   #!/usr/bin/env bash
+   set -u
+   new_name() {                              # as above
+     local f=${1##*/} ext stem nr branch
+     ext=${f##*.}; ext=${ext,,}; ext=${ext/%jpeg/jpg}
+     stem=${f%.*}; stem=${stem#IMG }
+     nr=${stem%% *}
+     branch=${stem#* }; branch=${branch,,}
+     echo "${branch// /_}-$nr.$ext"
+   }
+
+   for f in "$@"; do
+     name=${f##*/}                           # the check is about the name only
+     if [[ $name != IMG\ [0-9]*\ *.* ]]; then
+       echo "skipped: ${f@Q}"
+       continue
+     fi
+     dir=.
+     if [[ $f == */* ]]; then dir=${f%/*}; fi      # the photo stays in its directory
+     mv -n -- "$f" "$dir/$(new_name "$f")"
+   done
+   ```
+
+   ```bash
+   mkdir -p in
+   touch "IMG 0042 Harbour.JPEG" "in/IMG 7 Old Town.png" "holiday.jpg"
+   ./rename.sh "IMG 0042 Harbour.JPEG" "in/IMG 7 Old Town.png" "holiday.jpg"
+   ls harbour* in
+   ```
+
+   ```text
+   skipped: 'holiday.jpg'
+   harbour-0042.jpg
+
+   in:
+   old_town-7.png
+   ```
+
+   The backslashes in the pattern protect the spaces. `new_name` gives back only the name, so the directory must be put in front again. `mv -n` never overwrites an existing file.
 
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/10-text`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/10-text).
+[`labs/programming/bash/10-text`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/10-text), on your computer `/labs/10-text` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/urlparts.sh URL`, which takes an address apart. Use only the forms of this page, no other programs.
 
@@ -466,12 +523,14 @@ Write `~/bash/urlparts.sh URL`, which takes an address apart. Use only the forms
 3. Without a path, print `/`. Without a query, leave out this line.
 4. The name of the host is printed in lower case.
 5. If the text does not contain `://`, print `not a URL: ...` to the error channel and end with 2.
-6. Check it: `bash check.sh ~/bash/urlparts.sh`. Expected: `6 of 6 correct`.
+6. Check it: `bash /labs/10-text/check.sh ~/bash/urlparts.sh`. Expected: `6 of 6 correct`.
 
 <details>
 <summary>Hint</summary>
 
 Cut the pieces off one by one, and keep the rest each time: first the scheme, then the query (at the back), then the path, and at the end the port.
+
+In a pattern, `?` fits **any** character. A real question mark is written `\?`.
 
 </details>
 
@@ -697,7 +756,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Image names:** `registry.example/shop:1.4`. `${image##*:}` is the tag, `${image%:*}` the name. Think of a registry with a port, `localhost:5000/shop`, which has a colon and no tag.
-- **Git branches in CI:** `${GITHUB_REF#refs/heads/}` is a classic, and `${branch//\//-}` makes a name for a host or an image out of `feature/new-menu`.
+- **Git branches in CI:** `${GITHUB_REF#refs/heads/}` is a classic, and `${branch//\//-}` makes a name for a host or an image out of `feature/new-menu`. (`\/` is a real slash. A bare one would end the text to look for.)
 - **Secrets in logs:** `${token:0:4}...` shows enough to recognize a token, and not enough to use it.
 
 ## The same idea in other languages

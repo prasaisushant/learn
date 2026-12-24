@@ -26,6 +26,9 @@ bash "$s" a true >/dev/null 2>&1; bash "$s" a true >/dev/null 2>&1
 check "good again: one message" $'a failed, code 3\na is good again' "$(< alarms)"
 JOB_ALARM=$PWD/badalarm.sh bash "$s" b bash -c 'exit 4' >/dev/null 2>&1
 check "alarm fails: code of the job" "4" "$?"
+: > alarms
+bash "$s" b bash -c 'exit 4' >/dev/null 2>&1
+check "the lost alarm is sent at the next failure" "b failed, code 4" "$(< alarms)"
 JOB_TIMEOUT=1 bash "$s" c sleep 20 >/dev/null 2>&1
 check "time limit" "124" "$?"
 : > alarms

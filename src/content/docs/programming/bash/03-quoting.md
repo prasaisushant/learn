@@ -43,6 +43,7 @@ town
 `touch` creates empty files. It got two words, so it made two files. (`ls -1`, with the digit one, prints one name per line.) Quotes say: "this is **one** word, also with the space in it":
 
 ```bash
+cd ~/bash
 mkdir demo2
 cd demo2
 touch "old town"
@@ -52,6 +53,8 @@ ls -1
 ```text
 old town
 ```
+
+Go back with `cd ~/bash` before you continue. All following scripts live there.
 
 ### A tool that shows what a command gets
 
@@ -257,6 +260,15 @@ dir="old town"
 
 This matters for wildcards. The variable must be **in** quotes, the star must be **outside**:
 
+```boxes
+title Who is in the box?
+row Right
+seg "$dir" | protected: stays one word | green | 2
+seg /*.txt | free: the star may work | blue | 2
+row Wrong
+seg "$dir/*.txt" | everything is protected, also the star: it stays a star | red | 4
+```
+
 ```bash title="glob.sh"
 #!/usr/bin/env bash
 dir="old town"
@@ -312,11 +324,21 @@ The price is $5, not Lena
 
 - Single quotes in double quotes are normal characters, and the other way round.
 - `\"` is a double quote in double quotes.
-- `'It'\''s closed'` consists of three parts without a space between them: `'It'`, then `\'` outside of quotes, then `'s closed'`. In single quotes, there is no way to write a single quote.
+- `'It'\''s closed'` consists of three parts without a space between them. In single quotes, there is no way to write a single quote. So close them, write the quote outside, and open them again:
+
+```boxes
+title 'It'\''s closed' is one word made of three parts
+row
+seg 'It' | in quotes | blue
+seg \' | outside: one real quote | orange
+seg 's closed' | in quotes | blue
+```
 
 `$( )` begins a new world. Inside it, you can use double quotes again without a backslash: `"$(basename "$file")"`. It looks wrong, and it is right.
 
 ### Where you do not need quotes
+
+The first row is for today. The other three appear on the next pages, so come back to them later.
 
 | Place | Why |
 | --- | --- |
@@ -417,6 +439,8 @@ For more information:
   https://www.shellcheck.net/wiki/SC2086 -- Double quote to prevent globbing ...
 ```
 
+In the message, **globbing** is the replacing of wildcards, and **word splitting** is the cutting at spaces. `^--^` points at the place. `info` is the weight: `error`, `warning`, `info` or `style`.
+
 `SC2086` is the number of the rule. Each one has a page with an explanation. From today on, run `shellcheck` on every script that you write. It is like a patient colleague who has seen everything.
 
 ## Worked example
@@ -472,7 +496,7 @@ For more information:
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/03-quoting`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/03-quoting).
+[`labs/programming/bash/03-quoting`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/03-quoting), on your computer `/labs/03-quoting` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/label.sh`. It gets three arguments: the name of a drink, a price and a directory. It writes a label into this directory.
 
@@ -487,7 +511,7 @@ Write `~/bash/label.sh`. It gets three arguments: the name of a drink, a price a
 
 5. At the end, print `Saved: ` and the path of the file.
 6. Run `shellcheck label.sh`. It should be silent.
-7. Check it: `bash check.sh ~/bash/label.sh`. Expected: `6 of 6 correct`.
+7. Check it: `bash /labs/03-quoting/check.sh ~/bash/label.sh`. Expected: `6 of 6 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -524,14 +548,14 @@ echo "Saved: $file"
 
 **Troubleshoot**
 
-7. `if [ $answer = yes ]` says `[: =: unary operator expected`. When does this happen?
+7. `if [ $answer = yes ]` says `[: =: unary operator expected`. When does this happen? (`[ a = b ]` is a command that compares two texts. Between the brackets, it wants three words. How many does it get here?)
 8. `cd "~/reports"` says `No such file or directory`, but the directory exists. Why?
 9. `msg="Done. 5 * 3 = 15"; echo $msg` prints file names in the middle of the text. Explain.
 
 **Design**
 
 10. Your team wants to forbid spaces in file names, "then we do not need quotes". What do you answer?
-11. A variable holds options for `rsync`, among them `--exclude "old files"`. Why can no kind of quoting save this, and what do you use instead?
+11. `rsync` copies directories, and its option `--exclude NAME` leaves something out. A variable holds such options, among them `--exclude "old files"`. Why can no kind of quoting save this, and what do you use instead?
 12. How do you make sure that nobody in your team ever publishes a script with a missing quote?
 
 <details>
@@ -561,7 +585,7 @@ echo "Saved: $file"
 
 ## Break-fix scenario
 
-Time limit: 15 minutes. `broken.sh` moves all reports of a branch into an archive. It works for `station`, and not for `old town`.
+Time limit: 15 minutes. `broken.sh` moves all reports of a branch into an archive. For `station`, it gives no error. For `old town`, it does. But where are the files of `station` afterwards?
 
 ```bash title="broken.sh"
 #!/usr/bin/env bash

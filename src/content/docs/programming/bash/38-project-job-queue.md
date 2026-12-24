@@ -64,7 +64,7 @@ Read steps 1 to 3, run them, and look into the directories in between. Step 4 (t
 
 As soon as something takes longer or can fail, you do not want to do it "in between": sending mails, printing, converting pictures, updating other systems. Put it into a queue, and the rest of the program stays quick and quiet.
 
-RabbitMQ, SQS, Kafka, Celery, Sidekiq: big systems with the same questions. What if a worker dies? What if a job always fails? Can it run twice? Whoever has answered them once in 120 lines of Bash reads their documentation with other eyes.
+RabbitMQ, SQS, Kafka, Celery, Sidekiq: big systems with the same questions. What if a worker dies? What if a job always fails? Can it run twice? Whoever has answered them once in 150 lines of Bash reads their documentation with other eyes.
 
 ## Objectives
 
@@ -192,6 +192,45 @@ The braces around `exec` are necessary: `exec {fd}< file 2> /dev/null` would sen
 
 The pause doubles each time: 2, 4, 8 seconds. If the printer is out of paper, 50 jobs do not hammer on it every second. And because the time stands at the beginning of the name, "not before" costs nothing: the worker takes the first job only if its time has come.
 
+So one small function decides where a slip goes. Here it is alone, as a script that gets the name of the job and its exit code:
+
+```bash title="step3.sh"
+#!/usr/bin/env bash
+# step3.sh NAME CODE: the job NAME in work has ended with CODE. Where does it go?
+set -euo pipefail
+q=queue
+IFS=. read -r _ id tries <<< "$1"                  # the name is TIME.ID.TRIES
+tries=$(( tries + 1 ))
+if (( $2 == 0 )); then
+  mv -T "$q/work/$1" "$q/done/$id"
+elif (( tries >= 3 )); then
+  mv -T "$q/work/$1" "$q/dead/$id"
+else
+  pause=$(( 2 ** tries ))                          # 2, 4, 8 seconds
+  when=$(( ${EPOCHREALTIME/[.,]/} + pause * 1000000 ))
+  mv -T "$q/work/$1" "$q/new/$when.$id.$tries"
+fi
+```
+
+We play three jobs: A fails for the first time, B has failed twice already, and C is fine.
+
+```bash
+rm -rf queue; mkdir -p queue/{new,work,done,dead}
+touch queue/work/1000.jobA.0 queue/work/1000.jobB.2 queue/work/1000.jobC.0
+./step3.sh 1000.jobA.0 4
+./step3.sh 1000.jobB.2 4
+./step3.sh 1000.jobC.0 0
+find queue -type f | sort | sed 's/[0-9]\{16\}/TIME/'
+```
+
+```text
+queue/dead/jobB
+queue/done/jobC
+queue/new/TIME.jobA.1
+```
+
+A is back in `new`, with a 1 at the end and a time in the future. B lies in `dead`. C is done. And nobody had to write into any file: the whole memory of the queue is in the names. (`EPOCHREALTIME` has a point before the microseconds, in some languages a comma. `[.,]` removes either.)
+
 ## Step 4: a worker dies
 
 Now the most important question. In `work` lies a job. Is somebody working on it, or did its worker die?
@@ -211,6 +250,46 @@ step Worker 1 is killed, or the power fails. The kernel closes everything. The l
 step Worker 2 tries again, and gets the lock. So nobody is working on job 7. It moves it back to `new`. | b>c "flock -n" green | hi b,c
 ```
 
+Try it. This worker takes the lock and then "works" for some seconds. (`8<&-` closes the file for `sleep`. Why this matters, you will see in a moment.)
+
+```bash title="worker.sh"
+#!/usr/bin/env bash
+# worker.sh NAME: locks a job in work, and holds it
+exec 8< "queue/work/$1"
+flock -n 8 || exit 1
+sleep 5 8<&-
+```
+
+And this is the look around. `flock -n FILE true` tries the lock, and lets it go at once:
+
+```bash title="step4.sh"
+#!/usr/bin/env bash
+# step4.sh: for each job in work, is its worker alive?
+shopt -s nullglob
+for f in queue/work/*; do
+  if flock -n "$f" true; then
+    echo "${f##*/}: the lock is free, the worker is dead"
+  else
+    echo "${f##*/}: locked, somebody is working on it"
+  fi
+done
+```
+
+```bash
+touch queue/work/1000.jobD.0
+./worker.sh 1000.jobD.0 & worker=$!
+sleep 0.3; ./step4.sh
+kill -KILL "$worker"; wait "$worker" 2> /dev/null
+./step4.sh
+```
+
+```text
+1000.jobD.0: locked, somebody is working on it
+1000.jobD.0: the lock is free, the worker is dead
+```
+
+KILL cannot be caught, so the worker had no chance to clean up. It did not have to. The kernel has cleaned up for it.
+
 No waiting time, no guessing. After a restart of the computer, all locks are free, so everything in `work` goes back.
 
 A detail that looks like a mistake: the job itself inherits the open file, and with it the lock. If only the worker dies and the job goes on, the lock is still held. This is what we want: the job is not started a second time while the first one is still running.
@@ -218,6 +297,23 @@ A detail that looks like a mistake: the job itself inherits the open file, and w
 And the crash counts as a try. Otherwise, a job that kills its worker each time would come back forever. This is called a **poison message**.
 
 ## Step 5: the whole tool
+
+You know all the parts now. In the tool, each step has become a function:
+
+```tree
+title Where the steps are in queue.sh
+run cmd_work | the loop: look for dead workers, do one job, start again
+  eye rescue | step 4: is a lock in work free? Then settle it with code 137
+  gear one_job | step 2: take the oldest job, run it with timeout
+    question settle | step 3: done, new again, or dead
+file cmd_add | step 1: write, sync, rename
+person cmd_run | starts several cmd_work side by side, and waits for them
+list cmd_status | counts the files in each directory
+bell cmd_retry | dead jobs get a new name in new, with 0 tries
+key lock, move, now | small helpers for all of them
+```
+
+Read it in this order: `cmd_add`, `lock`, `settle`, `rescue`, `one_job`, `cmd_work`. The rest is wrapping.
 
 ```bash title="queue.sh"
 #!/usr/bin/env bash
@@ -241,7 +337,7 @@ say() { echo "queue: $*" >&2; }
 q=${QUEUE:-$PWD/queue}
 max_tries=${QUEUE_TRIES:-3} pause=${QUEUE_PAUSE:-2} limit=${QUEUE_LIMIT:-60}
 for n in "$max_tries" "$pause" "$limit"; do
-  [[ $n =~ ^[0-9]{1,6}$ ]] || { say "settings must be numbers"; exit 2; }
+  [[ $n =~ ^(0|[1-9][0-9]{0,5})$ ]] || { say "settings must be numbers, without a 0 in front"; exit 2; }
 done
 mkdir -p "$q"/{tmp,new,work,done,dead,log}
 
@@ -395,6 +491,9 @@ Five places that are worth a second look:
 - **`timeout`** starts the job in a process group of its own. So Ctrl+C reaches the worker, but not the job, and it can finish.
 - **`return 1` at the first job in the future:** the wildcard sorts by time.
 - **`-x` also waits for `work`,** not only for `new`. A job that is still running elsewhere may fail and come back.
+- **The double loop in `cmd_run`:** a signal interrupts `wait`, although the worker is still finishing its job. So it asks with `kill -0` whether the worker is still there, and waits again. (The same as in the entrypoint on the page about [containers](/programming/bash/36-containers-and-pipelines/).)
+- **`move`** renames, and then writes the directory of the target to the disk. `${2%/*}` cuts `done/17` down to `done`.
+- **`cmd_retry`** remembers in `found` whether anything fitted. Otherwise, a wrong ID would be silent.
 - **`rescue` before each job.** This costs a look into `work`, where there are never more files than workers.
 
 ## Step 6: pull the plug
@@ -484,7 +583,7 @@ Its place is `/etc/systemd/system/`.
 
 This file was not started for this page, because the test machine has no systemd.
 
-And watch it: `dead` larger than 0, or the oldest file in `new` older than ten minutes. The second one shows that the workers do not keep up, or do not run at all. Clean up as well: `find /var/lib/cup/queue/done /var/lib/cup/queue/log -mtime +14 -delete`.
+And watch it: `dead` larger than 0, or the oldest file in `new` older than ten minutes. The second one shows that the workers do not keep up, or do not run at all. Clean up as well: `find /var/lib/cup/queue/done /var/lib/cup/queue/log -type f -mtime +14 -delete`. (Do not forget `-type f`. Otherwise, `find` also deletes the directory `done` itself when it is empty and old, and then no job can be finished any more.)
 
 ## When is it enough?
 
@@ -552,11 +651,11 @@ Between this and RabbitMQ, there is a middle: a table in the database that you a
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/38-job-queue`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/38-job-queue).
+[`labs/programming/bash/38-job-queue`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/38-job-queue), on your computer `/labs/38-job-queue` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
-Build your own `~/bash/queue.sh` with the commands `add`, `work [-x]`, `status` and `retry`, and the settings from the usage text above. The log of a job is in `$QUEUE/log/ID`. Do it with the picture of the states next to you, not with the code. When you are stuck, read one step again.
+Build your own `~/bash/queue.sh` with the commands `add`, `work [-x]`, `status` and `retry`, and the settings from the usage text above. The log of a job is in `$QUEUE/log/ID`. Wrong usage ends with code 2, and `retry` with an unknown ID with code 1. Do it with the picture of the states next to you, not with the code. When you are stuck, read one step again.
 
-Check it: `bash check.sh ~/bash/queue.sh`. It takes about 15 seconds, uses four workers at a time, and kills one of them. Expected: `10 of 10 correct`.
+Check it: `bash /labs/38-job-queue/check.sh ~/bash/queue.sh`. It takes about 15 seconds, uses four workers at a time, and kills one of them. Expected: `10 of 10 correct`.
 
 ## Break-fix scenario
 

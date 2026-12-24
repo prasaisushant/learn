@@ -67,7 +67,7 @@ main() {
   echo "$(count_old "$1") old files"
 }
 
-main "$@"
+main "$@"; exit
 ```
 
 ```bash
@@ -81,7 +81,7 @@ touch -d '40 days ago' ancient.txt
 
 ```tree
 title Read it from the bottom to the top
-list main "$@" | the last line. Everything begins here
+list main "$@"; exit | the last line. Everything begins here
   question main | reads the arguments, checks, calls the others. A table of contents
     gear count_old | does one thing, and knows nothing about options
     bell log, die, usage | small helpers
@@ -89,7 +89,9 @@ list main "$@" | the last line. Everything begins here
   shield set, shopt | the switches
 ```
 
-**Why `main`?** Bash reads a script piece by piece, while it runs. If somebody changes the file at this moment (an update, for example), Bash goes on reading in the middle of the new text. With `main "$@"` as the last line, everything has been read before the work begins.
+**Why `main`?** Bash reads a script piece by piece, while it runs. If somebody changes the file at this moment (an update, for example), Bash goes on reading in the middle of the new text. With `main "$@"; exit` as the last line, everything has been read before the work begins, and Bash never looks into the file again.
+
+**Why the `exit` behind it?** Without it, Bash comes back from `main` and wants to read the next line. If the file has become longer in the meantime, there **is** a next line, and Bash runs it. Both commands must stand on **one** line, because Bash reads the whole line before it starts `main`. (`exit` without a number keeps the code of `main`.)
 
 ### Three rules for functions
 
@@ -156,13 +158,15 @@ die() { log "$*"; exit 1; }
 ```bash
 ln -s tool/bin/where w
 ./w
-cd / && ~/bash/w | cat
+( cd / && ~/bash/w )
 ```
 
 ```text
 w: I live in tool/bin
 w: I live in /home/mira/bash/tool/bin
 ```
+
+(The round brackets keep the `cd` in a copy of the shell. Your terminal stays in `~/bash`.)
 
 Take the long line apart, from the inside to the outside:
 
@@ -199,7 +203,7 @@ loaded
 
 `return` outside of a function is allowed in a file that was loaded with `source`: it stops reading the file.
 
-**Library or copy?** A library makes a script depend on a second file. A single file can be copied to a server and works. For five scripts of a team in one repository: library. For one script that must run alone everywhere: put the ten lines of helpers into it. Some tools glue both together when they build a release: `cat lib/*.sh bin/main > cup`.
+**Library or copy?** A library makes a script depend on a second file. A single file can be copied to a server and works. For five scripts of a team in one repository: library. For one script that must run alone everywhere: put the ten lines of helpers into it. Some tools glue both together when they build a release: first the line `#!/usr/bin/env bash`, then the libraries, then the main part without its `source` lines. (In this order, because `#!` works only in the first line of the file.)
 
 ### Names
 
@@ -241,6 +245,8 @@ echo "tea?";; esac
 }
 greet "$@"   |   cat
 ```
+
+Install it once with `sudo apt install shfmt`. Then ask it what it would change:
 
 ```bash
 shfmt -i 2 -ci -d ugly.sh | tail -n +4
@@ -347,7 +353,7 @@ echo total $T
 ```
 
 1. **Tests first.** Two directories with small files, save the output (golden master).
-2. **ShellCheck and `shfmt`.** They repair the quotes and the form, without any thinking.
+2. **ShellCheck and `shfmt`.** ShellCheck shows every missing quote. (`shellcheck -f diff before.sh | patch before.sh` even puts many of them in.) `shfmt` repairs the form. Neither needs any thinking.
 3. **Look for the sentences.** "For each file: skip empty ones, count the lines, small or not." The question "how many lines?" is one function, "what to say about a file?" is another.
 4. **Turn `if` pyramids around.** Say goodbye early: `[[ -s $f ]] || continue`. The normal case then stands at the left margin.
 
@@ -364,6 +370,7 @@ echo total $T
    main() {
      local dir=${1:?usage: after.sh DIR}
      local f n total=0
+     [[ -d $dir ]] || { echo "after.sh: no such directory: $dir" >&2; exit 1; }
      for f in "$dir"/*.csv; do
        [[ -s $f ]] || continue
        n=$(count_lines "$f")
@@ -377,7 +384,7 @@ echo total $T
      echo "total $total"
    }
 
-   main "$@"
+   main "$@"; exit
    ```
 
    ```bash
@@ -393,10 +400,21 @@ echo total $T
 
 5. **What did not change?** The output. Rebuilding without changing the behaviour is called **refactoring**. Do it in a commit of its own, never together with a new feature.
 
+### When you read the script of somebody else
+
+Someday, a colleague asks: "Can you look at my script?" This is called a **review**. ShellCheck and `shfmt` have already spoken about quotes and form, so you look for what they cannot see:
+
+| Sort | Examples | Say it like this |
+| --- | --- | --- |
+| **Must change** | Data can be lost, foreign text can become a command, a wrong result looks like a good one | "If `$dir` is empty, line 12 deletes `/*`. `${dir:?}` would stop it." |
+| **Suggestion** | A better name, a shorter way, a missing comment | "Suggestion: `old_files` instead of `x`." |
+
+Keep the two sorts apart, and write the word in front. Otherwise, ten remarks about names hide the one about the lost data. Name the risk and a proposal, and speak about the code, never about the person.
+
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/24-structure`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/24-structure).
+[`labs/programming/bash/24-structure`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/24-structure), on your computer `/labs/24-structure` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Build a small tool out of several files, in the directory `~/bash/cup`:
 
@@ -414,7 +432,7 @@ cup/
 4. `cup --help` lists all commands, by looking into `lib`. Unknown command: code 2.
 5. It must work from every directory, and through a symbolic link.
 6. The files in `lib` only define functions. `die` exists only once. ShellCheck finds nothing.
-7. Check it: `bash check.sh ~/bash/cup`. Expected: `10 of 10 correct`.
+7. Check it: `bash /labs/24-structure/check.sh ~/bash/cup`. Expected: `10 of 10 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -455,7 +473,7 @@ main() {
   "cmd_$name" "$@"
 }
 
-main "$@"
+main "$@"; exit
 ```
 
 ```bash title="cup/lib/common.sh"
@@ -500,7 +518,7 @@ cmd_slug() {
 
 **Recall**
 
-1. Why is `main "$@"` in the last line more than decoration?
+1. Why is `main "$@"; exit` in the last line more than decoration?
 2. What must a file for `source` not do?
 3. Why should your own variables have small letters?
 
@@ -525,7 +543,7 @@ cmd_slug() {
 <details>
 <summary>Solutions</summary>
 
-1. Bash reads the file while running. With `main` at the end, everything was read before the work begins, so a change of the file does not disturb. And functions can be used in any order.
+1. Bash reads the file while running. With `main "$@"; exit` at the end, everything was read before the work begins, and nothing is read afterwards, so a change of the file does not disturb. And functions can be used in any order.
 2. Print, change the directory, set options such as `set -e`, call `exit` while loading.
 3. Many names in capital letters belong to the shell or the system, `PATH` above all.
 4. `here=$(cd -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")" && pwd)`. The name of the file, its real path, its directory, clean.
@@ -535,7 +553,7 @@ cmd_slug() {
    work "$f"
    ```
 
-6. `git ls-files -z '*.sh' | xargs -0 shfmt -d -i 2 -ci && git ls-files -z '*.sh' | xargs -0 shellcheck -x`
+6. `shfmt -d -i 2 -ci . && shfmt -f . | xargs -d '\n' shellcheck -x -P SCRIPTDIR`. `shfmt -f .` lists all shell scripts below this directory. It also finds commands without an ending, such as `bin/cup`, by their first line. (A search for `*.sh` would miss them.) `-x` follows `source`, and `-P SCRIPTDIR` searches the libraries from the directory of the script.
 7. `set -e`. It is valid for the shell that loaded the file, here the terminal.
 8. `USER` is the name of the logged-in user, and child processes read it. `git`, `ssh` and others may behave differently.
 9. It replaces the built-in `test` for everybody who loads the library, and `[` is not the same, but many scripts write `test -f`. Functions win over built-in commands.
@@ -593,7 +611,7 @@ wc -l < "$file"
 ```
 
 ```bash
-seq 3 > "/tmp/my list"; cd /tmp && ~/bash/fixed.sh "my list"
+seq 3 > "/tmp/my list"; ( cd /tmp && ~/bash/fixed.sh "my list" )
 ```
 
 ```text
@@ -648,11 +666,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - Bash refuses it
 ! It is the list of directories for commands.
 
-? What does `main "$@"` protect against?
+? What does `main "$@"; exit` as the last line protect against?
 - Wrong arguments
 + A change of the file while it is running
 - Being loaded with `source`
-! Everything has been read before the work starts.
+! Everything has been read before the work starts, and `exit` stops Bash from reading on afterwards.
 
 ? Two files define a function `log`. Which one counts?
 - The first
@@ -703,7 +721,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Own directory | `here=$(cd -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")" && pwd)` |
 | Load | `source "$here/../lib/common.sh"` |
 | Only once | `[[ -n ${_X_SH:-} ]] && return 0; readonly _X_SH=1` |
-| Start | `main "$@"` as the last line |
+| Start | `main "$@"; exit` as the last line |
 | Early goodbye | `[[ -s $f ]] \|\| continue` |
 | Form | `shfmt -i 2 -ci -w file` |
 | Check with libraries | `shellcheck -x -P SCRIPTDIR bin/tool` |

@@ -34,4 +34,9 @@ sleep 0.6; kill -TERM "$pid" 2>/dev/null
 wait "$pid" 2>/dev/null; sleep 0.3
 check "after TERM: no job, no directory" "0 0" "$(pgrep -fc '^sleep 98[67]$') $(ls -A tmp | wc -l)"
 pkill -f '^sleep 98[67]$'
+echo 985 | bash "$s" bash -c 'sleep "$1"; true' _ > /dev/null 2>&1 & pid=$!
+sleep 0.6; kill -TERM "$pid" 2>/dev/null
+wait "$pid" 2>/dev/null; sleep 0.3
+check "after TERM: also nothing that a job has started" "0" "$(pgrep -fc '^sleep 985$')"
+pkill -f '^sleep 985$'
 finish

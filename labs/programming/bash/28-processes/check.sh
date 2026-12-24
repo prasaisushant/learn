@@ -23,6 +23,12 @@ check "ignores TERM: KILL" "137" "$?"
 bash "$s" 20 sleep 22.7 >/dev/null 2>&1 & pid=$!
 sleep 0.5; kill "$pid"; wait "$pid" 2>/dev/null
 check "TERM for within.sh itself" "143 0" "$? $(left '^sleep 22.7')"
+bash "$s" 1 bash -c 'sleep 23.7; true' >/dev/null 2>&1; code=$?
+check "nothing is left of what the command has started" "124 0" "$code $(left '^sleep 23.7')"
+start=$SECONDS
+bash "$s" 20 bash ./stubborn.sh >/dev/null 2>&1 & pid=$!
+sleep 0.5; kill "$pid"; wait "$pid" 2>/dev/null; code=$?
+check "TERM for within.sh, and the command ignores it" "143 yes 0" "$code $( (( SECONDS - start <= 4 )) && echo yes || echo no) $(left stubborn.sh)"
 check "standard input" "2" "$(printf 'a\nb\n' | bash "$s" 5 wc -l 2>&1 | tr -d ' ')"
 bash "$s" x true >/dev/null 2>&1; a=$?
 bash "$s" 3 >/dev/null 2>&1

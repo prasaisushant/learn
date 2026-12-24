@@ -98,6 +98,16 @@ tea: 320
 
 This is the most useful trick of all. One counter for each word, without knowing the words before:
 
+```scene
+title A counter for each name tag, made when it is needed
+w letter 0,0.6 "Words" "tea, cake, tea"
+t box 60,0.1 "n[tea]" "a counter"
+c box 60,1.1 "n[cake]" "a counter"
+step The word tea arrives. There is no counter with this name tag yet. Bash makes one, and it becomes 1. | w>t "tea: 1" blue | hi t
+step cake arrives. A second counter appears. | w>c "cake: 1" green | hi c
+step tea again. The counter exists already, so it goes up. | w>t "tea: 2" orange | hi t
+```
+
 ```bash title="arr3.sh"
 #!/usr/bin/env bash
 declare -A count
@@ -295,7 +305,8 @@ closed up: 0 1 2 3
 ```
 
 - `${a[@]:from:count}` works as for a text.
-- The forms of the page about text work on all values at once.
+- The forms of the page about text work on all values at once. In `${a[@]/%/.txt}`, the text to look for is empty: "nothing, at the end" fits everywhere, so `.txt` is added to each value.
+- Between the brackets of a normal array, you are in the world of numbers, as in `(( ))`. So `${a[i]}` and `${a[i+1]}` work without a `$`.
 - `unset 'a[1]'` leaves a **hole**. The others keep their numbers. So a loop `for (( i = 0; i < ${#a[@]}; i++ ))` would be wrong now. Go over `"${!a[@]}"`, or close the hole as in the last but one line. The quotes in `unset 'a[1]'` protect the bracket, which is also a wildcard.
 
 ### Is it in there?
@@ -348,11 +359,11 @@ total() {
 }
 remove_empty() {
   local -n _list=$1
-  local x out=()
-  for x in "${_list[@]}"; do
-    if [[ -n $x ]]; then out+=("$x"); fi
+  local _x _out=()
+  for _x in "${_list[@]}"; do
+    if [[ -n $_x ]]; then _out+=("$_x"); fi
   done
-  _list=("${out[@]}")
+  _list=("${_out[@]}")
 }
 
 cups=(212 95 130)
@@ -400,7 +411,7 @@ station
 
 ### Tom's 37 numbers
 
-Line 27 of `friday.sh` is a list of numbers between 32 and 118. Line 31 goes through them, turns each one into a hexadecimal number, and prints `\x` with it. Try it with only three of them:
+Line 27 of `friday.sh` is a list of numbers between 32 and 121. Line 31 goes through them, turns each one into a hexadecimal number, and prints `\x` with it. Try it with only three of them:
 
 ```bash
 x=(84 101 97)
@@ -465,7 +476,7 @@ station;Lena
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/13-arrays`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/13-arrays).
+[`labs/programming/bash/13-arrays`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/13-arrays), on your computer `/labs/13-arrays` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/shelf.sh`. It reads orders from the standard input, one per line: a sign, a number and a thing, for example `+ 5 oat milk` or `- 2 oat milk`.
 
@@ -474,7 +485,7 @@ Write `~/bash/shelf.sh`. It reads orders from the standard input, one per line: 
 3. Lines of another form are ignored, with `line N ignored` on the error channel.
 4. At the end, print all things in alphabetical order: `oat milk: 3`. Things with 0 are printed, too.
 5. With arguments, print only these things, in the order of the arguments, and `NAME: unknown` if one never appeared.
-6. Check it: `bash check.sh ~/bash/shelf.sh`. Expected: `6 of 6 correct`.
+6. Check it: `bash /labs/13-arrays/check.sh ~/bash/shelf.sh`. Expected: `6 of 6 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -508,7 +519,7 @@ done
 if (( $# > 0 )); then
   names=("$@")
 else
-  mapfile -t names < <(printf '%s\n' "${!stock[@]}" | sort)
+  mapfile -t names < <(if (( ${#stock[@]} > 0 )); then printf '%s\n' "${!stock[@]}" | sort; fi)
 fi
 for name in "${names[@]}"; do
   if [[ -n ${stock[$name]+x} ]]; then
@@ -581,7 +592,7 @@ done
 7. `-a` is a normal array. The keys `web` and `db` are read as variables that do not exist, so both are 0. Both values go into place 0. `declare -A`.
 8. `files` is a text, not an array. The brackets are missing: `files=(*.csv)`.
 9. `print_all "${names[@]}"`. Without index, `$names` is only the first value.
-10. Put the second list into a dictionary, and ask for each entry of the first with `+x`. Or `comm -23 <(sort a) <(sort b)`, one line and much faster.
+10. Put the second list into a dictionary, and ask for each entry of the first with `+x`. Or `comm -23 <(sort a) <(sort b)`, one line and much faster: it prints the lines that are only in the first list. The page after next explains it.
 11. If the data are large, if they must survive the end of the script, or if several processes need them.
 12. Keys with several parts: `cups["$branch;$drink;$month"]`. If you must also ask "all months for tea", take `awk`, a small database such as SQLite, or Python.
 
@@ -607,13 +618,13 @@ done
 echo "most frequent: $best (${count[$best]})"
 ```
 
-**What Lena reports:** "`broken.sh tea cake tea \"oat milk\"` says `most frequent:  (4)`. Sometimes also something about a `bad array subscript`."
+**What Lena reports:** "`broken.sh tea cake tea \"oat milk\"` says `most frequent:  (5)`. And something about an `arithmetic syntax error`."
 
 <details>
 <summary>Solution</summary>
 
 1. `words=$@` makes one text. The arguments fall apart at the spaces. Go over `"$@"` directly.
-2. `count=()` is an indexed array. All words count at place 0, so there are 4. `declare -A count=()`.
+2. `count=()` is an indexed array. All words count at place 0, so there are 5 (`oat milk` counts twice, because of number 1). `declare -A count=()`.
 3. The second loop goes over the **values**. It needs the keys: `"${!count[@]}"`.
 4. At the beginning, `best` is empty, and an empty key is not allowed. Remember the largest number in a variable of its own.
 
@@ -622,6 +633,7 @@ echo "most frequent: $best (${count[$best]})"
 set -u
 declare -A count=()
 for w in "$@"; do
+  [[ -n $w ]] || continue               # an empty key is not allowed
   count[$w]=$(( ${count[$w]:-0} + 1 ))
 done
 best="" max=0
@@ -652,7 +664,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ? Which line makes an array with two values?
 - `a="x y"`
 + `a=(x y)`
-- `a=(x, y)`
+- `a=(x,y)`
 ! Spaces separate the values. A comma would belong to the value.
 
 ? Type the number of the first place in an array.

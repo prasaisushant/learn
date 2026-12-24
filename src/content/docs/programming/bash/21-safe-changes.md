@@ -235,7 +235,8 @@ ensure_line() {   # ensure_line FILE LINE
   if grep -qxF -- "$2" "$1" 2>/dev/null; then
     echo "ok, is there: $2"
   else
-    echo "$2" >> "$1"
+    if [[ -s $1 && -n $(tail -c 1 -- "$1") ]]; then echo >> "$1"; fi     # the last line has no end
+    printf '%s\n' "$2" >> "$1"
     echo "added: $2"
   fi
 }
@@ -252,7 +253,7 @@ ok, is there: 10.0.5.17 harbour
 1
 ```
 
-`-x` compares the whole line, `-F` takes the text literally, `-q` prints nothing.
+`-x` compares the whole line, `-F` takes the text literally, `-q` prints nothing. The `tail -c 1` looks at the last character. If a file ends without a line break, the new line would otherwise be glued to the old one. (The short forms in the table and in the cheat sheet do not have this protection.)
 
 The next step is to describe the **goal** and not the way. "The file should look like this", and the script compares:
 
@@ -301,6 +302,7 @@ set -euo pipefail
 dry=yes
 if [[ ${1:-} == --really ]]; then dry=no; shift; fi
 dir=${1:?usage: clean-old.sh [--really] DIR}
+[[ -d $dir ]] || { echo "clean-old.sh: no such directory: $dir" >&2; exit 1; }
 
 run() {
   if [[ $dry == yes ]]; then
@@ -345,7 +347,7 @@ if (( ${#files[@]} > max )) && [[ ${2:-} != --force ]]; then
   echo "This would delete ${#files[@]} files, more than $max. Use --force if this is right." >&2
   exit 3
 fi
-echo "deleting ${#files[@]} files"
+echo "deleting ${#files[@]} files"      # here, the real rm would stand
 ```
 
 ```bash
@@ -403,6 +405,7 @@ After `mv`, the new file is visible to everybody. But it may still be only in th
    echo "Saturday special: $least. Half price!" > "$new"
 
    if cmp -s "$new" "$out"; then
+     chmod 644 "$out"                    # an old board may have wrong rights
      echo "board.sh: no change"
      exit 0
    fi
@@ -421,18 +424,20 @@ After `mv`, the new file is visible to everybody. But it may still be only in th
 
    ```text title="Example run"
          4 board.sh: already running
-      1 board.sh: new special: chai latte
+         1 board.sh: new special: chai latte
    board.sh: no change
    Saturday special: chai latte. Half price!
    -rw-r--r--
    ```
+
+   The long line with `least=` has three stations. The first `awk` adds the cups for each drink, and prints `NUMBER tab DRINK`. `sort` puts the smallest number first, and among equal numbers it takes the alphabet. The second `awk` prints the name in line 1. (`head -n 1` would leave early, and with `pipefail`, `sort` could then end with code 141.)
 
    One made the board, the others went away or found that there was nothing to do. How many of each kind you see is different every time. The board is always right.
 
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/21-safe-changes`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/21-safe-changes).
+[`labs/programming/bash/21-safe-changes`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/21-safe-changes), on your computer `/labs/21-safe-changes` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/setkey.sh [--dry-run] FILE KEY VALUE`. It sets `KEY=VALUE` in a file with settings, and it may be started by many at the same time.
 
@@ -443,7 +448,7 @@ Write `~/bash/setkey.sh [--dry-run] FILE KEY VALUE`. It sets `KEY=VALUE` in a fi
 5. `--dry-run` prints `would change` or `unchanged`, and changes nothing.
 6. Twenty calls at the same time with twenty keys: afterwards, all twenty are in the file. (Waiting for the lock, not giving up.) The lock file is `FILE.lock`.
 7. If FILE does not exist: code 1.
-8. Check it: `bash check.sh ~/bash/setkey.sh`. Expected: `9 of 9 correct`.
+8. Check it: `bash /labs/21-safe-changes/check.sh ~/bash/setkey.sh`. Expected: `9 of 9 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -460,6 +465,7 @@ file=$1 key=$2 value=$3
 [[ $key =~ ^[A-Za-z0-9_.]+$ ]] || die 2 "bad key: '$key'"
 [[ $value != *$'\n'* ]] || die 2 "the value must be one line"
 [[ -f $file ]] || die 1 "no such file: $file"
+file=$(realpath -- "$file")             # if it is a link, change the real file
 
 exec 9> "$file.lock"
 flock -w 60 9 || die 75 "somebody else holds $file.lock"
@@ -531,7 +537,7 @@ The lock is taken **before** the file is read. If it were taken only for writing
 3. Doing it again changes nothing any more. An elevator button: pressing it five times calls the elevator once.
 4. `line='export EDITOR=vim'; grep -qxF "$line" ~/.bashrc || echo "$line" >> ~/.bashrc`
 5. `*/5 * * * * flock -n /run/lock/report.lock /usr/local/bin/report.sh`
-6. A second argument with the command, and before `mv`: `"$check" "$new" || { rm "$new"; echo "refused" >&2; return 1; }`.
+6. The command as further arguments, `ensure_file TARGET COMMAND ARG...`, because such commands often have options (`nginx -t -c`). After `target=$1`, do a `shift`, and before `mv`: `if (( $# > 0 )); then "$@" "$new" || { rm "$new"; echo "refused" >&2; return 1; }; fi`.
 7. Between reading and writing, the lock was free. Somebody else changed the file in this minute. Hold the lock from reading to writing.
 8. The `>` is done by your own shell, without `sudo`. `echo "x" | sudo tee /etc/app.conf > /dev/null`. (Better: write next to it, and `sudo mv`.)
 9. The server inherited the open number 9, and with it the lock. Start it with `9>&-`.

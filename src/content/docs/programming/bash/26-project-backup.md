@@ -91,6 +91,8 @@ with Tom
 | `backup.sh restore STORE VERSION TARGET` | Copies one version back into a new directory |
 | `backup.sh prune STORE KEEP` | Deletes old versions, except for the newest KEEP |
 
+The name of a version is its time, for example `2026-12-24T020000`. For the newest one, you may also write `latest`.
+
 And the list of what will go wrong, **before** the first line of code:
 
 ```cards
@@ -153,6 +155,8 @@ trap - EXIT
 echo "$version"
 ```
 
+The last command of the next block shows the list of checksums. A line in it has 64 signs, two spaces and the name. We show only the first 12 signs and the name: `cut -c1-12,65-` keeps the signs 1 to 12, and everything from 65 on.
+
 ```bash
 mkdir -p pics store1; echo "photo 1" > "pics/day one.jpg"; echo "photo 2" > pics/tom.jpg
 ./step1.sh pics store1 > /dev/null
@@ -214,7 +218,161 @@ backup.sh: only 2 files, last time 7. If this is right: FORCE=yes
 
 (`find -printf .` prints one dot per file, and `wc -c` counts the dots. This also works for names with a line break.)
 
-## Step 3: the whole tool
+## Step 3: can it be read?
+
+A copy that nobody has ever read is only a hope. Reading means: compute all checksums again, and compare them with the list.
+
+```bash title="step3.sh"
+#!/usr/bin/env bash
+# step3.sh VERSION: reads all files of a version again
+set -euo pipefail
+cd -- "$1/data"
+listed=$(wc -l < ../SHA256SUMS)
+there=$(find . -type f -printf . | wc -c)
+if (( there != listed )); then
+  echo "$there files, but $listed in the list"
+  exit 1
+fi
+sha256sum -c --quiet ../SHA256SUMS
+echo "ok, $there files"
+```
+
+`sha256sum -c` (check) reads the list, and compares each file. `--quiet` leaves out the lines for good files. Let us be nasty, and change the copy in two ways:
+
+```bash
+all=(store1/*); v=${all[0]}
+./step3.sh "$v"
+echo "guest" > "$v/data/extra.jpg"
+./step3.sh "$v"; echo "code $?"
+rm "$v/data/extra.jpg"; echo "x" >> "$v/data/tom.jpg"
+./step3.sh "$v"; echo "code $?"
+```
+
+```text
+ok, 2 files
+3 files, but 2 in the list
+code 1
+./tom.jpg: FAILED
+sha256sum: WARNING: 1 computed checksum did NOT match
+code 1
+```
+
+Why do we count first? `sha256sum -c` walks along its **list**. A file that is not in the list, it never sees. Only the number of files shows it.
+
+## Step 4: get it back
+
+Restoring is copying in the other direction, with two protections: never into something that exists, and never from a damaged version.
+
+```bash title="step4.sh"
+#!/usr/bin/env bash
+# step4.sh VERSION TARGET: copies a version into a new directory
+set -euo pipefail
+version=$1 target=$2
+[[ ! -e $target ]] || { echo "$target exists"; exit 1; }
+./step3.sh "$version" || { echo "damaged, nothing restored"; exit 1; }
+new=$(mktemp -d "$target.XXXXXX")
+rsync -a -- "$version/data/" "$new/"
+mv -- "$new" "$target"
+echo "restored to $target"
+```
+
+You know the last lines from step 1: work under another name, and give it the right name in one step.
+
+```bash
+all=(store1/*)
+./step4.sh "${all[0]}" back; echo "code $?"
+./step4.sh "${all[1]}" back; echo "code $?"
+./step4.sh "${all[1]}" back; echo "code $?"
+```
+
+```text
+./tom.jpg: FAILED
+sha256sum: WARNING: 1 computed checksum did NOT match
+damaged, nothing restored
+code 1
+ok, 7 files
+restored to back
+code 0
+back exists
+code 1
+```
+
+The first version is the one that we have damaged. The second one is good. And the third try would write over it.
+
+## Step 5: delete, but carefully
+
+Now the most dangerous part. We take the sorted names, and delete from the front, until only KEEP are left:
+
+```boxes
+title Five versions, KEEP is 3: 5 minus 3 is 2, so the numbers 0 and 1 go
+row versions[ ]
+seg 12-01 | 0, deleted | red
+seg 12-02 | 1, deleted | red
+seg 12-03 | 2, stays | green
+seg 12-04 | 3, stays | green
+seg 12-05 | 4, stays | green
+```
+
+```bash title="step5.sh"
+#!/usr/bin/env bash
+# step5.sh STORE KEEP: deletes all but the newest KEEP versions
+set -euo pipefail
+shopt -s nullglob
+store=$1 keep=$2
+[[ $keep =~ ^[1-9][0-9]{0,4}$ ]] || { echo "KEEP must be 1 or more, not '$keep'"; exit 2; }
+versions=("$store"/[0-9]*)
+for (( i = 0; i < ${#versions[@]} - keep; i++ )); do
+  name=${versions[i]##*/}
+  echo "deleting $name"
+  mv -- "$store/$name" "$store/.new-delete-$name"
+  rm -rf -- "$store/.new-delete-$name"
+done
+```
+
+```bash
+mkdir -p store5/2026-12-0{1,2,3,4,5} store5/my-notes
+./step5.sh store5 3
+./step5.sh store5 3
+./step5.sh store5 0; echo "code $?"
+ls store5
+```
+
+```text
+deleting 2026-12-01
+deleting 2026-12-02
+KEEP must be 1 or more, not '0'
+code 2
+2026-12-03
+2026-12-04
+2026-12-05
+my-notes
+```
+
+- The second call has nothing to do: 3 minus 3 is 0, so the loop does not begin.
+- `0` would delete everything. So it is refused.
+- `my-notes` does not begin with a digit. It is not ours, so it is never touched.
+- The `mv` before the `rm`: deleting 1,914 photos takes a while. If the power fails in the middle, half a version is left. With the name `.new-...`, nobody takes it for a good one.
+
+`prune` counts only **complete** versions, but it does not read them. If the newest three are damaged, it deletes the last good one without a word. So verify first, and prune only after a "good". The script at the [end of this page](#break-fix-scenario) does it in this order.
+
+## Step 6: the whole tool
+
+You have built all the parts. Now they move into one house, each one into a function. This is the map. Look at it first, and keep it next to the long listing:
+
+```tree
+title Who calls whom in backup.sh
+run main | looks at the first word, and calls one of the five
+  box cmd_create | steps 1 and 2: plausible, copy, checksums, one mv
+    lock lock | only one may write
+  list cmd_list | one line for each version
+  eye cmd_verify | step 3
+  run cmd_restore | step 4. It calls cmd_verify first
+  bad cmd_prune | step 5
+    lock lock | the same one
+gear load_versions | fills the array versions. Used by all five
+question choose | turns "latest" into a real name, and checks the others
+shield cleanup | the trap: deletes an unfinished .new-...
+```
 
 ```bash title="backup.sh"
 #!/usr/bin/env bash
@@ -266,6 +424,7 @@ cmd_create() {
   (( $# == 2 )) || bad_usage "create needs SOURCE and STORE"
   local source=${1%/} store=${2%/} version now last=0 link=() old
   [[ -d $source ]] || die "no such directory: $source"
+  source=$(realpath -- "$source")
   mkdir -p -- "$store"
   store=$(realpath -- "$store")
   lock "$store"
@@ -378,12 +537,19 @@ main() {
     *) bad_usage "unknown command: $name" ;;
   esac
 }
-main "$@"
+main "$@"; exit
 ```
 
-It is the longest script of the course so far, and there is nothing new in it. Read it once with a pencil, and write the page next to each part: lock, `EXIT` trap, options, one step, dry checks.
+It is the longest script of the course so far. Do not read it from the top to the bottom. Start at the end, in `main`, take one command, `list` for example, and follow it. Then take the next one.
 
-Some decisions that you should be able to explain:
+Only these things were not in the five steps:
+
+- **`source=$(realpath ...)`:** a full path always begins with `/`. `rsync` takes a name with a colon, such as `trip:rome`, for another computer. `/home/mira/trip:rome` it takes for a directory.
+- **`--link-dest`** is only used if there is a last version. So the option lives in the array `link`, which may be empty.
+- **`sync -f "$new"`** waits until the data has really reached the disk. Only then does the version get its name.
+- **`choose`** gives its result in the variable `chosen`, and `load_versions` in the array `versions`. (`$( )` would be a copy of the shell, and an array cannot come back from there.)
+
+And some decisions that you should be able to explain:
 
 - **`umask 077`:** a backup contains everything, also what others may not read. `rsync -a` keeps the rights of the files, but the directory of the version is closed.
 - **`.new-*` is deleted at the start.** This is allowed only because we hold the lock. Nobody else can be working on it. (If only `backup.sh` is killed with `kill -9`, its `rsync` may still be writing. It has inherited the lock, and holds it until it is done. Here, this is exactly what we want.)
@@ -391,7 +557,7 @@ Some decisions that you should be able to explain:
 - **`restore` never writes over something.** In a panic, people choose the wrong target. A new directory can be looked at in peace, and then moved.
 - **`prune` renames before it deletes.** If it is stopped in the middle, there is no half version in the list, and the next `create` tidies up.
 
-## Step 4: a week in the life of the backup
+## Step 7: a week in the life of the backup
 
 ```bash title="week.sh"
 #!/usr/bin/env bash
@@ -437,7 +603,7 @@ backup.sh: 2026-12-23T020000: ok, 5 files
 backup.sh: 2026-12-24T020000: ok, 6 files
 ```
 
-## Step 5: the day of the restore
+## Step 8: the day of the restore
 
 This is the test that counts. Something has been destroyed. Get it back:
 
@@ -482,17 +648,36 @@ Look closely: **all three** versions are damaged, although we changed only one f
 
 Therefore the old rule **3-2-1**: three copies, on two kinds of media, one of them in another place. The store itself must be copied, for example each night with `rsync -a --delete -H store/ other-server:/backup/`. (`-H` keeps hard links.) And one copy should be out of reach for the server itself, so that somebody who breaks in cannot delete it.
 
-## Step 6: at night
+## Step 9: at night
 
-With the wrapper from the last page:
+With the wrapper from the last page. Copy both scripts to `/usr/local/bin`, and write the full paths, because `cron` may not search there:
 
 ```text title="Example run"
-17 2 * * *  job.sh photos  backup.sh create /srv/photos /backup/photos
-17 4 * * *  job.sh prune   backup.sh prune  /backup/photos 30
-17 5 * * 0  job.sh verify  backup.sh verify /backup/photos
+JOB_ALARM=/usr/local/bin/alarm.sh
+17 2 * * *  /usr/local/bin/job.sh photos  /usr/local/bin/backup.sh create /srv/photos /backup/photos
+17 4 * * *  /usr/local/bin/job.sh prune   /usr/local/bin/backup.sh prune  /backup/photos 30
+17 5 * * 0  /usr/local/bin/job.sh verify  /usr/local/bin/backup.sh verify /backup/photos
 ```
 
 Each night a new version, 30 are kept, and on Sundays, everything is read. If something fails, there is an alarm, and if nothing happens for 26 hours, too. Then, twice a year, somebody practises the restore with a stopwatch in the hand. How long does it take? This number is the answer to the question that your boss will ask on the bad day.
+
+:::caution[An archive of nothing is a valid archive]
+Many backups are not a directory, but a stream: `dump-the-database | gzip > db.gz`. If the first program fails and prints nothing, `gzip` packs the nothing. The result is a perfect archive of 20 bytes, and `gzip -t` (test) says that it is fine:
+
+```bash
+bash -c 'false | gzip > db.gz; echo "code $?"; wc -c < db.gz; gzip -t db.gz && echo "archive is fine"'
+bash -c 'set -o pipefail; false | gzip > db.gz; echo "with pipefail: code $?"'
+```
+
+```text
+code 0
+20
+archive is fine
+with pipefail: code 1
+```
+
+So `gzip -t` answers "is the box closed?", not "is something in it?". Use `pipefail`, look at the size of the result, and compare it with yesterday, as in step 2.
+:::
 
 ## The photos
 
@@ -534,7 +719,7 @@ Lena starts `restore` into an empty directory and compares. 1,914 photos, 0 diff
 3. Three copies, two kinds of media, one in another place.
 4. `choose "$store" "$2"; f=$store/$chosen/data/$3`, then check that the file exists and that `realpath` of it still begins with the directory of the version (otherwise `../../` leads outside), then `cat -- "$f"`.
 5. An array `exclude=()`, in the loop of options `exclude+=(--exclude "$2")`, and `"${exclude[@]}"` for `rsync` and also for the counting.
-6. Hold the lock in the test: `exec 9> "$store/.lock"; flock 9`, then `run -75 ./backup.sh create ...`, and compare the number of versions before and after. (Close the 9 for the called script with `9>&-`, otherwise it inherits yours. It opens its own anyway.)
+6. Hold the lock in the test: `exec 9> "$store/.lock"; flock 9`, then `run -75 ./backup.sh create ...`, and compare the number of versions before and after. (The called script inherits your number 9. This does no harm: it opens its own 9 in its place, and this one is a new question to the lock.)
 7. The store is on a file system without hard links (FAT on USB disks). Or the times or rights of the files change each day, so `rsync` thinks that they are new. Or `--link-dest` has a relative path.
 8. Look at the source, not at the backup. Is the disk mounted? Did somebody move the photos? Never type `FORCE=yes` first.
 9. The rights or the owner. Without root, `rsync` cannot restore other owners. Backups of a system must run as root, or the owners must be set after the restore.
@@ -547,11 +732,20 @@ Lena starts `restore` into an empty directory and compares. 1,914 photos, 0 diff
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/26-backup`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/26-backup).
+[`labs/programming/bash/26-backup`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/26-backup), on your computer `/labs/26-backup` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
-Build your own `~/bash/backup.sh` from the table of the five commands and the list of dangers. The names of the versions may look as you like, but they must sort by time. For tests, the check puts a fake `date` in front, as in step 4, so take the time only from `date`.
+Build your own `~/bash/backup.sh`. Close this page above, except for the table of the five commands. These are the demands:
 
-Check it: `bash check.sh ~/bash/backup.sh`. Expected: `12 of 12 correct`.
+1. **`create SOURCE STORE`** makes the store if it does not exist, and a new version in it. The names of the versions may look as you like, but they must sort by time. Take the time only from the command `date`, and copy with `rsync`, without a full path: the check puts fakes in front of both, as in step 7.
+2. Files that have not changed need no new space (hard links).
+3. An empty source: a message, a code that is not 0, no new version.
+4. If another one is working in the store: code 75, no new version.
+5. A version is in the list only if it is complete. After a stop in the middle, the next `create` works.
+6. **`list STORE`** prints one line for each version to the standard output, and nothing else.
+7. **`verify STORE [VERSION]`**: code 0 if everything is good, otherwise another one.
+8. **`restore STORE VERSION TARGET`**: `VERSION` may be `latest`. If TARGET exists, nothing is changed, and the code is not 0.
+9. **`prune STORE KEEP`** keeps the newest KEEP. It refuses 0, and never touches directories that are not its versions.
+10. Check it: `bash /labs/26-backup/check.sh ~/bash/backup.sh`. Expected: `12 of 12 correct`.
 
 The check also tries what nobody wants: an empty source, a stop in the middle, a second start at the same time, a damaged file, and `prune 0`.
 
@@ -598,7 +792,7 @@ mkdir -p usb; ./fixed.sh usb store2; echo "code $?"
 ```
 
 ```text
-backup.sh: usb has no files. Is the disk mounted?
+backup.sh: /home/mira/bash/usb has no files. Is the disk mounted?
 code 1
 ```
 
@@ -666,8 +860,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ? What must happen before `prune` deletes?
 - The disk must be full
 - Nothing
-+ It must be sure that enough good versions remain
-! And it touches only names that it has made itself.
++ It must be sure that enough complete versions remain
+! And it touches only names that it has made itself. It does not know whether they are readable. That is the job of `verify`.
 ```
 
 ## Common mistakes
@@ -693,10 +887,10 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## Oral questions
 
 1. *How would you make a backup of a directory with a script?* Strong answer: versions, new name first, checks before, checksums, one step, lock, alarm. ([What we build](#what-we-build))
-2. *What are hard links good for here, and where is their limit?* Strong answer: space, deleting is only removing names; damage hits all. ([Many versions](#many-versions-little-space), [Step 5](#step-5-the-day-of-the-restore))
-3. *How do you know that a backup works?* Strong answer: restore and compare, regularly, with a stopwatch; verify in between. ([Step 5](#step-5-the-day-of-the-restore))
-4. *Which protections does your deletion have?* Strong answer: own names only, at least one stays, lock, rename first. ([Step 3](#step-3-the-whole-tool))
-5. *What is 3-2-1?* Strong answer: and why "another place" and "out of reach". ([Step 5](#step-5-the-day-of-the-restore))
+2. *What are hard links good for here, and where is their limit?* Strong answer: space, deleting is only removing names; damage hits all. ([Many versions](#many-versions-little-space), [Step 8](#step-8-the-day-of-the-restore))
+3. *How do you know that a backup works?* Strong answer: restore and compare, regularly, with a stopwatch; verify in between. ([Step 8](#step-8-the-day-of-the-restore))
+4. *Which protections does your deletion have?* Strong answer: own names only, at least one stays, lock, rename first. ([Step 5](#step-5-delete-but-carefully))
+5. *What is 3-2-1?* Strong answer: and why "another place" and "out of reach". ([Step 8](#step-8-the-day-of-the-restore))
 
 ## Cheat sheet
 

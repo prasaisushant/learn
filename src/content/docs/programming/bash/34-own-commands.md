@@ -15,7 +15,7 @@ Omar's terminal looks different from Lena's. When he is on a server with real cu
 ```
 
 ```guess
-? You press the Tab key after `git che`, and `git checkout` appears. Who knows the word `checkout`?
+? You press the Tab key after `git chec`, and `git checkout` appears. Who knows the word `checkout`?
 - The `git` program, which is running in the background
 - The keyboard
 + A Bash function, which is called by the Tab key
@@ -38,6 +38,7 @@ export EDITOR=nano
 shopt -s expand_aliases
 source my.bashrc
 mkcd new/deep/directory && echo "I am in: ${PWD#"$HOME"/}"
+cd ~/bash
 type ll mkcd | head -n 3
 ```
 
@@ -97,6 +98,7 @@ After this page you can:
 flowchart TD
   A["Bash starts"] --> B{"Is a person sitting there?"}
   B -->|"no: script, cron"| C["Reads nothing of this"]
+  B -->|"no: ssh server command, scp"| H["Only ~/.bashrc"]
   B -->|yes| D{"Logged in just now?"}
   D -->|"yes: ssh, console"| E["/etc/profile, then ~/.profile"]
   E --> F["~/.profile loads ~/.bashrc"]
@@ -104,6 +106,8 @@ flowchart TD
 ```
 
 The most important arrow is the first one: **scripts read none of it.** So a script must never rely on something from your `.bashrc`.
+
+And the strangest one is the second: with `ssh server command`, nobody sits there, but Bash reads `~/.bashrc` all the same. `scp` and `rsync` work in this way, too. Remember it, it explains a riddle further down.
 
 ## In depth
 
@@ -158,6 +162,7 @@ alias: gs: not found
 
 - The text is replaced before the line is run. So `alias df='df -h'` does not run in circles: a word is not replaced twice.
 - `\df` or `command df` runs the original.
+- An alias works only for lines that are read **after** it. A function is read as a whole when it is defined. So an alias that is defined inside of a function is not known yet in the same function, and neither on the same line. In scripts and functions, use functions, not aliases.
 - Be careful with `alias rm='rm -i'`. One gets used to the question, and on the next server there is none.
 
 ### History
@@ -189,15 +194,15 @@ You can test it without a new terminal: `${PS1@P}` shows how a prompt would look
 ```bash title="prompt.bashrc"
 __prompt() {
   local code=$?                      # first line, otherwise it is lost
-  local red='\[\e[41;97m\]' dim='\[\e[2m\]' off='\[\e[0m\]' branch=
-  branch=$(git branch --show-current 2> /dev/null)
+  local red='\[\e[41;97m\]' dim='\[\e[2m\]' off='\[\e[0m\]'
+  __branch=$(git branch --show-current 2> /dev/null)
   PS1=
   (( code != 0 )) && PS1+="[error $code] "
   case ${HOSTNAME%%.*} in
     *prod*) PS1+="$red \h $off" ;;
     *) PS1+='\h' ;;
   esac
-  PS1+=" \W${branch:+$dim ($branch)$off} \\$ "
+  PS1+=" \W${__branch:+$dim (\$__branch)$off} \\$ "
 }
 PROMPT_COMMAND=__prompt
 ```
@@ -220,7 +225,13 @@ beans bash $
 - `\[` and `\]` stand around each colour. Without these marks, Bash counts the colour codes as visible characters, and long lines overwrite themselves. This is the most frequent fault in home-made prompts.
 - A `$( )` in the prompt is run at each Enter. In a huge repository or on a network drive, this is noticeable.
 
-`\e[41;97m` is a colour code: `\e[` begins it, 41 is a red background, 97 white letters, `m` the end. `0` switches everything off.
+`\e[41;97m` is a colour code: `\e[` begins it, 41 is a red background, 97 white letters, `m` the end. `2` means pale, and `0` switches everything off.
+
+- `\\$` in double quotes becomes `\$` in `PS1`, and this is the code from the table.
+
+**Why `\$__branch` with a backslash?** Bash reads `PS1` **once more** each time it shows the prompt, and runs each `$( )` in it. The name of a branch is foreign text: somebody else can create a branch with the name `x$(touch${IFS}HACKED)`. Git allows it. If we put the name itself into `PS1`, the command would run in your terminal, only because you have looked at this branch. With the backslash, only the **name of our variable** stands in `PS1`. The prompt fills in its value, and the value is not read again.
+
+**Keep it, or get rid of it:** if you like the prompt, append it to your settings with `cat prompt.bashrc >> ~/.bashrc`. If not, open a new terminal, and everything is as before.
 
 ### Completion: how it works
 
@@ -292,7 +303,7 @@ complete -o filenames -F _cup cup
 | `COMPREPLY` | your answer |
 
 - `complete -F _cup cup`: for the command `cup`, ask the function `_cup`.
-- `-o filenames` treats the answers as file names: spaces get a `\`, and directories get a `/`.
+- `-o filenames` treats the answers as file names: spaces get a `\`, and directories get a `/`. The other way is to put the `\` in yourself, as we will do for the drinks. Take one of the two. Both together would protect twice.
 - `-o default` (not used here) would fall back to file names if there is no suggestion.
 
 ### Test it without pressing a key
@@ -390,6 +401,7 @@ removed from test
 ```
 
 - `-D` creates the missing directories, `-m 755` sets the rights.
+- In `find ... -printf '%m %P\n'`, `%m` is the rights, and `%P` the path below the directory where the search began.
 - **`PREFIX`** is an old agreement: the tree under which everything goes. `~/.local` for you, `/usr/local` for all users of the machine. And a test directory for tests, as here.
 - Running it twice does no harm. This is also the way to update.
 - `:$PATH:` with colons on both sides finds whole entries only, also the first and the last one.
@@ -415,19 +427,19 @@ A Git repository with `bin/`, `completion/` and `install.sh` goes a long way: `g
      COMPREPLY=()
      [[ -r ${CUP_MENU:=menu.csv} ]] || return 0
      while IFS=';' read -r name _; do
-       [[ $name == "$cur"* ]] && COMPREPLY+=("${name// /\\ }")
+       [[ $name == "${cur//\\/}"* ]] && COMPREPLY+=("${name// /\\ }")
      done < "$CUP_MENU"
    }
    complete -F _drinks price
    ```
 
-3. **Why the `\`?** What is completed ends up on the command line. There, a space must be protected, or two words arrive.
+3. **Why the `\`?** What is completed ends up on the command line. There, a space must be protected, or two words arrive. And the way back: if you have already typed `flat\ w`, then `cur` contains the `\`, but the menu does not. So `${cur//\\/}` removes it before the comparison.
 4. **Test:**
 
    ```bash
    printf 'flat white;420\nfilter;250\ntea;280\n' > menu.csv
    source ./drinks-completion.bash
-   for cur in f t x; do
+   for cur in f 'flat\ w' t x; do
      COMP_WORDS=(price "$cur") COMP_CWORD=1; _drinks
      echo "$cur: ${#COMPREPLY[@]} -> ${COMPREPLY[*]}"
    done
@@ -435,6 +447,7 @@ A Git repository with `bin/`, `completion/` and `install.sh` goes a long way: `g
 
    ```text
    f: 2 -> flat\ white filter
+   flat\ w: 1 -> flat\ white
    t: 1 -> tea
    x: 0 ->
    ```
@@ -444,16 +457,16 @@ A Git repository with `bin/`, `completion/` and `install.sh` goes a long way: `g
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/34-own-commands`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/34-own-commands).
+[`labs/programming/bash/34-own-commands`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/34-own-commands), on your computer `/labs/34-own-commands` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/till-completion.sh`: completion for a command `till` which does not need to exist.
 
 1. First word: `open`, `close`, `sell`, `print`.
-2. After `sell`: the drinks from the file `$TILL_MENU` (or `menu.csv`), lines `name;price`. Spaces are protected with `\`. If the file is missing, no suggestion and no message.
-3. After `print`: options `--branch` and `--copies` if the word begins with `-`. After `--branch`: `centre`, `harbour`, `park`, `station`. After `--copies`: nothing. Otherwise: files that end in `.csv`.
+2. After `sell`: the drinks from the file `$TILL_MENU` (or `menu.csv`), lines `name;price`. Spaces are protected with `\`, and it also works if the person has already typed `flat\ w`. If the file is missing, no suggestion and no message.
+3. After `print`: options `--branch` and `--copies` if the word begins with `-`. After `--branch`: `centre`, `harbour`, `park`, `station`. After `--copies`: nothing. Otherwise: files that end in `.csv`, with spaces protected as well.
 4. After `open` and `close`: nothing.
 5. The function prints nothing and leaves no new variables behind.
-6. Check it: `bash check.sh ~/bash/till-completion.sh`. Expected: `8 of 8 correct`. Then load it in your terminal, and try it with the Tab key.
+6. Check it: `bash /labs/34-own-commands/check.sh ~/bash/till-completion.sh`. Expected: `10 of 10 correct`. Then load it in your terminal, and try it with the Tab key.
 
 <details>
 <summary>Solution</summary>
@@ -462,7 +475,7 @@ Write `~/bash/till-completion.sh`: completion for a command `till` which does no
 # shellcheck shell=bash
 _till() {
   local cur=${COMP_WORDS[COMP_CWORD]} prev=${COMP_WORDS[COMP_CWORD-1]}
-  local menu=${TILL_MENU:-menu.csv} name _
+  local menu=${TILL_MENU:-menu.csv} plain=${cur//\\/} name _
   COMPREPLY=()
 
   if (( COMP_CWORD == 1 )); then
@@ -474,7 +487,7 @@ _till() {
     sell)
       [[ -r $menu ]] || return 0
       while IFS=';' read -r name _; do
-        [[ -n $name && $name == "$cur"* ]] && COMPREPLY+=("${name// /\\ }")
+        [[ -n $name && $name == "$plain"* ]] && COMPREPLY+=("${name// /\\ }")
       done < "$menu" ;;
     print)
       if [[ $prev == --branch ]]; then
@@ -484,7 +497,8 @@ _till() {
       elif [[ $cur == -* ]]; then
         mapfile -t COMPREPLY < <(compgen -W "--branch --copies" -- "$cur")
       else
-        mapfile -t COMPREPLY < <(compgen -f -X '!*.csv' -- "$cur")
+        mapfile -t COMPREPLY < <(compgen -f -X '!*.csv' -- "$plain")
+        COMPREPLY=("${COMPREPLY[@]// /\\ }")
       fi ;;
   esac
   return 0

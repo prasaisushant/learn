@@ -83,10 +83,10 @@ flowchart LR
 Four questions, before you type its name for the first time:
 
 ```bash
-cd /labs/friday
-bash -n friday.sh && echo "syntax: ok"
-grep -nE '\b(rm|mv|cp|dd|chmod|chown|curl|wget|ssh|mail|sudo|eval|source)\b|>' friday.sh | cut -c1-70
-shellcheck -f gcc friday.sh; echo "shellcheck: code $?"
+old=/labs/friday/friday.sh
+bash -n "$old" && echo "syntax: ok"
+grep -nE '\b(rm|mv|cp|dd|chmod|chown|curl|wget|ssh|mail|sudo|eval|source)\b|>' "$old" | cut -c1-70
+(cd /labs/friday && shellcheck -f gcc friday.sh); echo "shellcheck: code $?"
 ```
 
 ```text
@@ -308,7 +308,7 @@ echo "7. no space on the disk            code $code  [$(cat board)]"
 | 4, 5 | Nameless things land in the count, or on the board | Fault | Skip, and **count** what was skipped |
 | 6 | Only the owner may read the board. A job from an old crontab changes it a minute later | Fault with a plaster on it | 644, and then the other job can go |
 | 7 | "ok" and an empty board | The worst one: wrong, and proud of it | Check each writing |
-| 8 | A missing branch is not noticed | Mira decides: board yes, but with a warning | Message in the log |
+| 8 | A missing branch is not noticed | Mira decides: board yes, but with a warning | A message in the log, if there are fewer than 4 files |
 | 9 | The special is always the drink that nobody wants | **Purpose** | Stays |
 | 10 | 14 March | **Purpose** | Stays. But written so that one can read it |
 
@@ -337,6 +337,7 @@ set -uo pipefail
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 "$1" "$3" "$tmp/old" 2> /dev/null; a=$?
 "$2" "$3" "$tmp/new" 2> "$tmp/messages"; b=$?
+touch "$tmp/old" "$tmp/new"                 # no board on both sides is also "the same"
 if (( a == b )) && diff "$tmp/old" "$tmp/new"; then
   echo "the same: $(head -n 1 "$tmp/new")"
 else
@@ -364,9 +365,17 @@ DIFFERENT (codes 0 and 0). The new one says:
   ok: mint tea
 ```
 
-In the second week, the market has sold 64 chai lattes more, and the last line has no line break. Tom's script does not see them. The difference is not a fault of the new one. **Look at each difference, and be able to explain it.** Only then switch.
+In the second week, the market has sold 64 chai lattes more, and the last line has no line break. Tom's script does not see them. (The bad line that the new one has skipped is another one: `chai latte;closed`, from the airport. It is there every week.) The difference is not a fault of the new one. **Look at each difference, and be able to explain it.** Only then switch.
 
 Then replace it like each release: the new one next to the old one, a link, a way back. The old one stays in Git, forever, with one sentence about what it was.
+
+**Does really nobody call the old one any more?** Do not guess, measure. Let the old script write one line into the system log at each start:
+
+```bash norun
+logger -t friday-old "started by $USER, parent: $(ps -o args= -p "$PPID")"
+```
+
+(`$PPID` is the number of the process that has started the script, and `ps -o args=` shows its command line.) Wait longer than the longest rhythm in the house, so at least over the end of a month. If the log stays empty, rename the old script for some more weeks. If nobody shouts, delete it.
 
 ## Step 7: when is Bash the wrong tool?
 
@@ -387,7 +396,7 @@ Signs in your own code that you have reached the border:
 - Half of the lines are checks for strange characters.
 - You are afraid of changing something.
 
-`friday.sh`? 34 lines, columns, add up, write a file. **Bash is right.** The [queue](/programming/bash/38-project-job-queue/) with its 170 lines is at the border: right for one computer, a good exercise, and the next wish ("on two servers, please") would be the moment to change.
+`friday.sh`? 34 lines, columns, add up, write a file. **Bash is right.** The [queue](/programming/bash/38-project-job-queue/) with its 150 lines is at the border: right for one computer, a good exercise, and the next wish ("on two servers, please") would be the moment to change.
 
 And also then, you do not lose anything. Exit codes, streams, signals, quoting, atomic changes: each language has them, only with other names. See [choosing a language for a task](/programming/python/31-choosing/) in the Python course.
 
@@ -416,8 +425,8 @@ She opens the new script and writes the comment above the message. It is the bes
 **Apply**
 
 4. Find out for the drinks in `/labs/friday/sales` how many cups the last and the second-last have. How many more must the last one sell, so that the special changes?
-5. Add a warning to the new script if fewer than four files are there.
-6. Turn "Bash" into numbers like Tom, and back again.
+5. The new script warns if a file is missing. But a branch could also send an empty file. Add a warning for this.
+6. Turn "Bash" into numbers like Tom, and back again. (`od -An -tu1` prints each byte as a number: `-An` leaves out the positions at the left, `-tu1` means "as numbers without a sign, one byte each".)
 
 **Troubleshoot**
 
@@ -447,7 +456,7 @@ She opens the new script and writes the comment above the message. It is the bes
    ```
 
    42 more. Then the chai latte has 94, and the mint tea with its 93 is the last one.
-5. After the list of files: `(( ${#files[@]} >= 4 )) || say "warning: only ${#files[@]} files"`. The number belongs into the settings, because one day there will be a fifth branch.
+5. In the loop over the files, before `read_file`: `[[ -s $file ]] || say "warning: ${file##*/} is empty"`. `-s` asks whether there is something in the file.
 6. ```bash
    printf 'Bash' | od -An -tu1
    for c in 66 97 115 104; do printf "\\x$(printf %x "$c")"; done; echo
@@ -474,12 +483,12 @@ Files are in
 Write the successor: `~/bash/special.sh [SOURCE] [BOARD]`, with the same defaults as Tom.
 
 1. On normal data, the board is the same as Tom's, letter for letter. Also on 14 March (take the day from `date +%m-%d`), and with equal numbers.
-2. The faults 1 to 7 from the list are repaired. Lines without a real name or without a number are skipped, and at the end a message on the error channel says how many: `3 bad lines skipped`.
+2. The faults 1 to 8 from the list are repaired. For number 8: with fewer files than branches, a message such as `warning: only 3 of 4 branches`, and the board is written all the same. The number of branches is a setting, `BRANCHES`, with 4 as the default. Lines without a real name or without a number are skipped, and at the end a message on the error channel says how many: `3 bad lines skipped`.
 3. A name begins with a letter and contains only letters, digits, spaces, `'`, `.` and `-`.
 4. The board has the rights 644. If anything goes wrong, the old board stays, and the code is 1.
 5. A second one at the same time ends with 75. No temporary file stays.
 6. Nobody has to decode the message of 14 March.
-7. Check it: `bash check.sh ~/bash/special.sh`. Expected: `12 of 12 correct`. Then run your `friday.bats` with `SCRIPT=~/bash/special.sh`, and `compare.sh`.
+7. Check it: `bash /labs/39-friday/check.sh ~/bash/special.sh`. Expected: `14 of 14 correct`. Then run your `friday.bats` with `SCRIPT=~/bash/special.sh`, and `compare.sh`.
 
 <details>
 <summary>Solution</summary>
@@ -494,11 +503,13 @@ Write the successor: `~/bash/special.sh [SOURCE] [BOARD]`, with the same default
 # SOURCE  directory with one CSV file per branch: day;drink;cups
 # BOARD   file that the screen above the counter shows
 # Codes   0 ok, 1 error (the old board stays), 75 already running
+# BRANCHES in the environment: how many files we expect (4). Fewer: a warning
 set -euo pipefail
 shopt -s nullglob
 
 source_dir=${1:-/srv/cup/sales}
 board=${2:-/srv/cup/board.txt}
+branches=${BRANCHES:-4}
 
 say() { printf '%(%H:%M)T %s\n' -1 "$*" >&2; }
 die() { say "error: $1"; exit "${2:-1}"; }
@@ -527,14 +538,18 @@ least_sold() {                # with equal numbers: the first one in the alphabe
 }
 
 main() {
-  local file special
+  local file files special
+
+  [[ $branches =~ ^[1-9][0-9]?$ ]] || die "BRANCHES must be a number"
 
   exec 9> "$board.lock"
   flock -n 9 || die "already running" 75
   tmp=$(mktemp "$board.XXXXXX")                     # not local: the trap runs after main
   trap 'rm -f "$tmp"' EXIT
 
-  for file in "$source_dir"/*.csv; do read_file "$file"; done
+  files=("$source_dir"/*.csv)
+  (( ${#files[@]} >= branches )) || say "warning: only ${#files[@]} of $branches branches"
+  for file in "${files[@]}"; do read_file "$file"; done
   (( bad == 0 )) || say "$bad bad lines skipped"
   (( ${#cups_of[@]} > 0 )) || die "no sales in $source_dir"
 
@@ -553,7 +568,7 @@ main() {
   say "ok: $special"
 }
 
-main "$@"
+main "$@"; exit
 ```
 
 - `least_sold` uses `sed` instead of `head -n 1`. It reads everything to the end, so `sort` never writes into a closed pipe. With `pipefail` and very long lists, this could otherwise stop the script with 141.
@@ -590,7 +605,7 @@ best=$(cat "$src"/*.csv | awk -F';' '{ n[$2] += $3 } END { for (d in n) print n[
 echo "Saturday special: $best. Half price!" > "$out"
 ```
 
-**What Mira reports:** "On Saturday, the espresso was half price. This has cost us 300 euros."
+**What Mira reports:** "On Saturday, the espresso was half price. This has cost us 40,000 krónur."
 
 <details>
 <summary>Solution</summary>

@@ -66,6 +66,9 @@ clock | It is used by a program | So results and messages must not be mixed
 | --- | --- |
 | Arguments | `DIR`, and optionally `table` (normal) or `csv` |
 | Standard output | Only the report |
+| Form `table` | First line: `drink`, the branches, `total`. Then one line for each drink, and at the end a line `total`, whose last number is the sum of everything |
+| Form `csv` | First line `drink;branch;cups`, then one line for each drink and branch, for example `chai latte;harbour;12`, sorted by drink. No sum |
+| `branches.txt` in `DIR` | If it exists: one name per line. A name without a file `NAME.csv` is a problem |
 | Error channel | One line for each problem: `file:line: reason` |
 | Exit code 0 | Report complete, no problem |
 | Exit code 1 | Report printed, but there were problems |
@@ -196,8 +199,7 @@ dir=${1:?usage: step2.sh DIR}
 
 # check_line LINE: sets day, drink, n. If the line is bad, sets reason and returns 1.
 check_line() {
-  local rest
-  IFS=';' read -r day drink n rest <<< "$1"
+  IFS=';' read -r day drink n _ <<< "$1"
   reason=""
   if [[ ! $day =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
     reason="not a date: ${day@Q}"
@@ -205,7 +207,7 @@ check_line() {
     reason="no name of a drink"
   elif [[ ! $n =~ ^[0-9]{1,9}$ ]]; then
     reason="not a number: ${n@Q}"
-  elif [[ -n $rest ]]; then
+  elif [[ $1 == *\;*\;*\;* ]]; then
     reason="too many columns"
   else
     n=$(( 10#$n ))
@@ -305,7 +307,82 @@ crème brûlée  |
 
 `printf` counts **bytes**, and `è` has two of them. `${#x}` counts letters. So we calculate the missing spaces ourselves: `%*s` takes its width from the arguments, and prints an empty text with this width, which means only spaces. Numbers have no such problem, so they get a simple `%*d`.
 
-## Step 5: the whole script
+## Step 5: the table, with invented numbers
+
+The table needs three parts, and each part goes over all branches:
+
+```boxes
+title Which loop prints what?
+row Header
+seg drink | pad_right | gray | 2
+seg a, b | for each branch | blue | 3
+seg total | | gray
+row Each drink
+seg tea | for each drink | green | 2
+seg 5, 12 | in it: for each branch | blue | 3
+seg 17 | sum of the line | orange
+row Last line
+seg total | | gray | 2
+seg 5, 14 | for each branch: its sum | blue | 3
+seg 19 | sum of everything | red
+```
+
+Build it alone, with four numbers that you can add in your head:
+
+```bash title="step5.sh"
+#!/usr/bin/env bash
+set -u
+declare -A cups=(["a;tea"]=5 ["harbour;tea"]=12 ["harbour;cake"]=2)
+branches=(a harbour)
+names=(cake tea)
+
+pad_right() { printf '%s%*s' "$2" "$(( $1 - ${#2} ))" ""; }
+pad_left() { printf '%*s%s' "$(( $1 - ${#2} ))" "" "$2"; }
+width() { if (( ${#1} > 5 )); then REPLY=${#1}; else REPLY=5; fi; }   # at least 5, result in REPLY
+
+declare -A total=()
+all=0
+
+pad_right 8 drink                                     # the header
+for b in "${branches[@]}"; do width "$b"; printf '  '; pad_left "$REPLY" "$b"; done
+printf '  %6s\n' total
+
+for d in "${names[@]}"; do                            # one line for each drink
+  sum=0
+  pad_right 8 "$d"
+  for b in "${branches[@]}"; do
+    n=${cups["$b;$d"]:-0}                             # nothing sold: 0
+    width "$b"; printf '  %*d' "$REPLY" "$n"
+    sum=$(( sum + n ))
+    total[$b]=$(( ${total[$b]:-0} + n ))
+  done
+  printf '  %6d\n' "$sum"
+  all=$(( all + sum ))
+done
+
+pad_right 8 total                                     # the last line
+for b in "${branches[@]}"; do width "$b"; printf '  %*d' "$REPLY" "${total[$b]}"; done
+printf '  %6d\n' "$all"
+```
+
+```bash
+./step5.sh
+```
+
+```text
+drink         a  harbour   total
+cake          0        2       2
+tea           5       12      17
+total         5       14      19
+```
+
+- A column is as wide as the name of its branch, but at least 5. `width` finds this number, and leaves it in `REPLY`, a variable that people use for such results. So no child process is needed.
+- `pad_left` is the brother of `pad_right`: first the spaces, then the text.
+- While the inner loop prints a line, it collects two sums: `sum` for this line, and `total[$b]` for the column.
+
+## Step 6: the whole script
+
+Now put the pieces together. Nothing in it is new, only the names have changed a little: `read_branch` is the loop of step 2, `print_table` is step 5 with a first column that fits the longest drink.
 
 ```bash title="sales-report.sh"
 #!/usr/bin/env bash
@@ -325,8 +402,7 @@ problem() { echo "$*" >&2; problems=$(( problems + 1 )); }
 
 # check_line LINE: sets day, drink, n. If the line is bad, sets reason and returns 1.
 check_line() {
-  local rest
-  IFS=';' read -r day drink n rest <<< "$1"
+  IFS=';' read -r day drink n _ <<< "$1"
   reason=""
   if [[ ! $day =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}$ ]]; then
     reason="not a date: ${day@Q}"
@@ -334,7 +410,7 @@ check_line() {
     reason="no name of a drink"
   elif [[ ! $n =~ ^[0-9]{1,9}$ ]]; then
     reason="not a number: ${n@Q}"
-  elif [[ -n $rest ]]; then
+  elif [[ $1 == *\;*\;*\;* ]]; then
     reason="too many columns"
   else
     n=$(( 10#$n ))
@@ -365,6 +441,7 @@ check_missing() {
   local name
   [[ -f $1/branches.txt ]] || return 0
   while read -r name || [[ -n $name ]]; do
+    name=${name%$'\r'}
     if [[ -n $name && ! -f $1/$name.csv ]]; then
       problem "$1/branches.txt: no file for $name"
     fi
@@ -372,6 +449,8 @@ check_missing() {
 }
 
 pad_right() { printf '%s%*s' "$2" "$(( $1 - ${#2} ))" ""; }
+pad_left() { printf '%*s%s' "$(( $1 - ${#2} ))" "" "$2"; }
+width() { if (( ${#1} > 5 )); then REPLY=${#1}; else REPLY=5; fi; }
 
 print_table() {
   local d b n sum all=0 wide=5
@@ -379,7 +458,7 @@ print_table() {
   for d in "${names[@]}"; do (( ${#d} > wide )) && wide=${#d}; done
 
   pad_right "$wide" drink
-  for b in "${branches[@]}"; do printf '  %*s' "$(( ${#b} > 5 ? ${#b} : 5 ))" "$b"; done
+  for b in "${branches[@]}"; do width "$b"; printf '  '; pad_left "$REPLY" "$b"; done
   printf '  %6s\n' total
 
   for d in "${names[@]}"; do
@@ -387,7 +466,7 @@ print_table() {
     pad_right "$wide" "$d"
     for b in "${branches[@]}"; do
       n=${cups["$b;$d"]:-0}
-      printf '  %*d' "$(( ${#b} > 5 ? ${#b} : 5 ))" "$n"
+      width "$b"; printf '  %*d' "$REPLY" "$n"
       sum=$(( sum + n ))
       total[$b]=$(( ${total[$b]:-0} + n ))
     done
@@ -396,7 +475,7 @@ print_table() {
   done
 
   pad_right "$wide" total
-  for b in "${branches[@]}"; do printf '  %*d' "$(( ${#b} > 5 ? ${#b} : 5 ))" "${total[$b]}"; done
+  for b in "${branches[@]}"; do width "$b"; printf '  %*d' "$REPLY" "${total[$b]}"; done
   printf '  %6d\n' "$all"
 }
 
@@ -418,7 +497,7 @@ for file in "$dir"/*.csv; do
   branch=${file##*/}
   branch=${branch%.csv}
   branches+=("$branch")
-  read_branch "$file" "$branch"
+  if [[ -r $file ]]; then read_branch "$file" "$branch"; else problem "$file: cannot read"; fi
 done
 check_missing "$dir"
 (( ${#drinks[@]} > 0 )) || die "no usable line in $dir"
@@ -456,7 +535,7 @@ Read the script from the bottom to the top. The last part is a summary of the wh
 - `read_branch` declares `day`, `drink`, `n` and `reason` as local. `check_line` sets them. In Bash, a function that is called sees the local variables of its caller.
 - The messages come from the program, the numbers from the report. Try `2>/dev/null` and `>/dev/null` to see each alone.
 
-## Step 6: is it right?
+## Step 7: is it right?
 
 A table looks right very quickly. Count again **with another tool**, that does not share the thinking of your script:
 
@@ -470,7 +549,7 @@ awk -F';' '$1 ~ /^2026-/ { sum += $3 } END { print sum }' week/*.csv
 473
 ```
 
-(For `awk`, a text such as `closed` counts as 0.) Then a small test script. It has one function, `is`, and one line for each problem on our list:
+(`$1 ~ /^2026-/` asks whether column 1 fits the pattern between the slashes. For `awk`, a text such as `closed` counts as 0.) Then a small test script. It has one function, `is`, and one line for each problem on our list:
 
 ```bash title="test.sh"
 #!/usr/bin/env bash
@@ -500,6 +579,8 @@ is "a minus is refused" "./a.csv:2: not a number: '-3'" "$("$tool" . 2>&1 >/dev/
 is "problems give code 1" 1 $?
 one a '2026-01-01;tea;5\n'; printf 'a\nb\n' > branches.txt
 is "missing branch" "./branches.txt: no file for b" "$("$tool" . 2>&1 >/dev/null | head -n 1)"
+rm branches.txt; one a '2026-01-01;crème brûlée;5\n'
+is "strange name, and only the report on the output" $'drink;branch;cups\ncrème brûlée;a;5' "$("$tool" . csv)"
 one a 'nothing\n'
 "$tool" . > /dev/null 2>&1
 is "no usable line gives code 2" 2 $?
@@ -513,7 +594,7 @@ echo "$good good, $bad bad"
 ```
 
 ```text
-6 good, 0 bad
+7 good, 0 bad
 ```
 
 Now you may change the script without fear. Break something on purpose, for example remove `10#`, and look at what the tests say. A test that never fails, no matter what you do, tests nothing.
@@ -581,12 +662,12 @@ And she asks: "Can Tom's script do this, too? Tell me that a branch is missing?"
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/17-sales-report`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/17-sales-report).
+[`labs/programming/bash/17-sales-report`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/17-sales-report), on your computer `/labs/17-sales-report` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Close this page and write the script again, from the table "The rules for the outside". Look only if you are stuck for more than ten minutes. Yours may look completely different inside.
 
 1. Write `~/bash/sales-report.sh`.
-2. Check it: `bash check.sh ~/bash/sales-report.sh`. Expected: `10 of 10 correct`.
+2. Check it: `bash /labs/17-sales-report/check.sh ~/bash/sales-report.sh`. Expected: `10 of 10 correct`.
 
 The check looks at the numbers, at the exit codes, and at whether the messages contain `file:line:`. It does not look at spaces in the table, and not at your words.
 
@@ -746,8 +827,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 1. *Tell me how you begin with a new script.* Strong answer: outside, problems, test data, smallest version. ([What can go wrong?](#what-can-go-wrong))
 2. *What do you do with broken input?* Strong answer: reason, place, counter, exit code, never silent, stop or go on as a decision. ([Step 2](#step-2-check-with-a-reason))
-3. *How do you know that a sum is right?* Strong answer: small data that you can calculate in your head, a second tool. ([Step 6](#step-6-is-it-right))
-4. *How do you test a shell script without any tools?* Strong answer: a function that compares, own directory, one test per problem, exit code. ([Step 6](#step-6-is-it-right))
+3. *How do you know that a sum is right?* Strong answer: small data that you can calculate in your head, a second tool. ([Step 7](#step-7-is-it-right))
+4. *How do you test a shell script without any tools?* Strong answer: a function that compares, own directory, one test per problem, exit code. ([Step 7](#step-7-is-it-right))
 5. *What would you change for a thousand times more data?* Strong answer: reading in one process, the rest stays; then a database. ([Exercises](#exercises))
 
 ## Cheat sheet

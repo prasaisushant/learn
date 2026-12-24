@@ -41,6 +41,8 @@ shift
 awk -F';' -v d="$drink" '$1 == d { s += $2 } END { print s + 0 }' "$@"
 ```
 
+(A trap of `awk`: it takes an argument such as `a=b.csv` for a variable, not for a file. With a path in front, `./a=b.csv`, it is a file again.)
+
 ```bash title="count.bats"
 #!/usr/bin/env bats
 
@@ -193,7 +195,39 @@ ok 3 several lines of output
 - `$BATS_TEST_DIRNAME` is the directory of the test file. With it in `PATH`, the tests find your scripts, no matter from where you start them.
 - The second test asks three things about a failure: the code, that the standard output is **empty** (so nobody takes a wrong number for a result), and that the message names the file.
 
-A test fails if a command in it fails. But a `!` does not count: `! grep x file` can never make a test red if it is not the last line. Write `run ! grep x file`.
+A test fails if a command in it fails. But a `!` does not count: `! grep x file` can never make a test red if it is not the last line. Write `run ! grep x file`. (Like `run -0`, this form needs the line `bats_require_minimum_version 1.5.0` at the top.)
+
+### `run` works in a copy
+
+`run` starts the command in a **subshell**, a copy of the shell. For a script, this makes no difference. For a function that sets a variable, it does: the change dies with the copy.
+
+```bash title="copy.bats"
+#!/usr/bin/env bats
+set_price() { price=3; }
+
+@test "with run, the variable is lost" {
+  run set_price
+  [ "$status" -eq 0 ]
+  [ -z "${price:-}" ]
+}
+
+@test "called directly, it stays" {
+  set_price
+  [ "$price" -eq 3 ]
+}
+```
+
+```bash
+bats copy.bats
+```
+
+```text
+1..2
+ok 1 with run, the variable is lost
+ok 2 called directly, it stays
+```
+
+So: `run` for the output and the code, a direct call for variables and `cd`. For the same reason, `run ./count.sh tea a.csv | grep 7` is a trap. The whole `run` then stands in a pipe, so in a copy, and `$status` and `$output` stay empty in your test. Write `run`, and ask `$output` in the next line.
 
 ### Which cases?
 
@@ -234,8 +268,11 @@ setup() {
 
 # fake NAME CODE: a command that writes down its arguments and ends with CODE
 fake() {
-  printf '#!/usr/bin/env bash\nprintf "%%s\\n" "$@" >> "$LOG"\nexit %s\n' "$2" \
-    > "$BATS_TEST_TMPDIR/bin/$1"
+  {
+    echo '#!/usr/bin/env bash'
+    echo 'printf "%s\n" "$@" >> "$LOG"'
+    echo "exit $2"
+  } > "$BATS_TEST_TMPDIR/bin/$1"
   chmod +x "$BATS_TEST_TMPDIR/bin/$1"
 }
 
@@ -274,6 +311,16 @@ step The script calls `curl`. The shell searches the directories in `PATH`, from
 step In our directory, there is a file with this name. The search ends here. The real `curl` is never touched. | | hi b,c
 step The fake writes down its arguments, and returns the code that the test wants. | b>d "arguments" green | hi d
 ```
+
+This is the file that `fake curl 7` puts into `$BATS_TEST_TMPDIR/bin/curl`:
+
+```text
+#!/usr/bin/env bash
+printf "%s\n" "$@" >> "$LOG"
+exit 7
+```
+
+A script that writes a script. The first two `echo` have **single** quotes, so `"$@"` and `$LOG` arrive in the file as they are, and are filled in later, when the fake runs. The third has **double** quotes, because the 7 must be filled in now.
 
 So you can also play the bad cases: a full disk, a service that is down, `rm` that fails. In reality, you would wait for them for years.
 
@@ -383,6 +430,8 @@ DIFFERENT: in2
 code 1
 ```
 
+(`2d1` means: line 2 of the old output is **d**eleted in the new one, which now stands at line 1. `<` marks a line of the old side.)
+
 ### Automatically, with each push
 
 A test that somebody must start is forgotten. A pipeline does not forget. For GitHub, this file is enough:
@@ -399,6 +448,18 @@ jobs:
       - run: git ls-files -z '*.sh' | xargs -0 shellcheck
       - run: bats --recursive test
 ```
+
+Read it like a note to a helper who has never seen your computer:
+
+| Line | Tells the helper |
+| --- | --- |
+| `name` | What to call this work on the web page |
+| `on` | **When:** at each `git push`, and for each pull request |
+| `jobs`, `test` | **What:** a list of jobs. We have one, and we call it `test` |
+| `runs-on` | **Where:** a fresh Ubuntu machine, which is thrown away afterwards |
+| `steps` | The steps, one after the other. The first one that fails ends the job, and it is red |
+| `uses: actions/checkout@v7` | A finished step from GitHub: fetch the files of this repository. The new machine is empty |
+| `run` | A command, as you would type it |
 
 (We have not run this file for this page. The commands in it are those from this page and the last one.) `git ls-files -z` prints all files that Git knows, separated by zero bytes.
 
@@ -454,14 +515,14 @@ By hand, a small `Makefile` or a script `./test.sh` with the same two lines is g
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/23-testing`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/23-testing).
+[`labs/programming/bash/23-testing`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/23-testing), on your computer `/labs/23-testing` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 This time, the script is ready, and **you write the tests**. `price.sh CUPS [--member]` prints the price of several cups. Read the comment at its top: it is the contract.
 
 1. Write `~/bash/price.bats`. In your tests, call the script as `"$PRICE"`. For your own tries: `PRICE=/path/to/price.sh bats price.bats`.
 2. Your tests must be green for the right script.
 3. In the directory `faults` are eight versions of the script, each with one fault. For each one, at least one of your tests must be red. Try it first without looking into them: write the tests from the contract.
-4. Check it: `bash check.sh ~/bash/price.bats`. Expected: `9 of 9 correct`.
+4. Check it: `bash /labs/23-testing/check.sh ~/bash/price.bats`. Expected: `9 of 9 correct`.
 
 This way to check tests has a name: **mutation testing**. It answers the question "who tests the tests?".
 
@@ -560,7 +621,7 @@ Look at the second and the third test: 9 cups and 10 cups cost the same. It is r
 
 ## Break-fix scenario
 
-Time limit: 15 minutes. These tests are green for every version of `count.sh`, also for `broken-count.sh`.
+Time limit: 15 minutes. Copy `broken.sh` into `~/bash`, next to `broken-count.sh` from this page. These three tests are green, although they test the broken version.
 
 ```bash title="broken.sh"
 #!/usr/bin/env bats

@@ -24,6 +24,12 @@ check "last line without a line break" "0|Saturday special: latte. Half price!" 
 check "files from Windows" "0|Saturday special: latte. Half price!" "$(t crlf 'd;tea;5\r\nd;latte;3\r\n')"
 check "bad lines are skipped and counted" "0|Saturday special: tea. Half price! + 3" \
   "$(t bad 'd;;1\nd;@;2\nd;latte;closed\nd;tea;5\n') + $(grep -oE '[0-9]+ bad' bad.err | grep -oE '[0-9]+')"
+mkdir three; for b in a b c; do printf 'd;tea;5\nd;latte;3\n' > "three/$b.csv"; done
+bash "$s" three three.txt > /dev/null 2> three.err; code=$?
+check "a missing branch: a warning, and the board all the same" "0 yes Saturday special: latte. Half price!" \
+  "$code $(grep -qi warning three.err && echo yes || echo no) $(cat three.txt)"
+BRANCHES=3 bash "$s" three three.txt > /dev/null 2> three.err
+check "BRANCHES=3: no warning" "no" "$(grep -qi warning three.err && echo yes || echo no)"
 check "no sales: the old board stays" "1|before" "$(t none 'd;tea;closed\n')"
 rm -f new.txt; bash "$s" "$sales" new.txt 2>/dev/null
 check "everybody may read the board" "644" "$(stat -c %a new.txt)"

@@ -28,6 +28,7 @@ The settings are in `.env`. A name with a dot in front. The star walked past it 
 
 ```bash title="make-files.sh"
 #!/usr/bin/env bash
+rm -rf shop              # the practice directory of an earlier page
 mkdir -p shop/img && cd shop
 touch week1.csv week2.csv week10.csv notes.txt "price list.txt" .env img/cup.png
 ```
@@ -40,6 +41,7 @@ echo week?.csv
 echo week[12].csv
 echo *.txt
 echo *
+cd ~/bash
 ```
 
 ```text
@@ -70,7 +72,7 @@ d folder 50,0.6 "shop" "the directory"
 c gear 100,0.6 "cp" "a program"
 step Bash sees the star, and reads the directory. | b>d "which names?" blue | hi d
 step It gets the names, without the hidden ones, and sorts them. | d>b "img, notes.txt, ..." green | hi b
-step Then it starts `cp` with a list of names. `cp` knows nothing about a star. | b>c "5 names" green | hi c
+step Then it starts `cp` with a list of names. `cp` knows nothing about a star. | b>c "6 names" green | hi c
 ```
 
 ### Test a pattern before you use it
@@ -80,6 +82,7 @@ Put `echo` or `ls -d` in front. This costs two seconds, and it has saved many ev
 ```bash
 cd shop
 ls -d *.csv
+cd ~/bash
 ```
 
 ```text
@@ -104,7 +107,7 @@ week1.csv week2.csv week3.csv
 menu.txt menu.txt.bak
 ```
 
-Curly brackets **write out** a list. They do not look at files. None of these files exists. The last form is a well-known trick: `cp menu.txt{,.bak}` becomes `cp menu.txt menu.txt.bak`.
+Curly brackets **write out** a list. They do not look at files. Bash did not ask whether one of these files exists. The last form is a well-known trick: `cp menu.txt{,.bak}` becomes `cp menu.txt menu.txt.bak`.
 
 :::tip[First visit?]
 `*`, `?`, `[ ]`, the hidden files, `nullglob`, and `find ... -print0` with `mapfile`. Extended patterns are comfortable, and you will find them again when you need them.
@@ -208,6 +211,8 @@ cd shop
 echo week*
 GLOBSORT=numeric
 echo week*
+unset GLOBSORT
+cd ~/bash
 ```
 
 ```text
@@ -220,6 +225,7 @@ Hmm. Both are the same, because `numeric` is only for names that consist of digi
 ```bash
 cd shop
 printf '%s\n' week*.csv | sort -V
+cd ~/bash
 ```
 
 ```text
@@ -323,8 +329,10 @@ shop/week2.csv
 | `-name '*.csv'` | The name fits. **In quotes**, otherwise Bash replaces the star first |
 | `-maxdepth 1` | Not into subdirectories |
 | `!` | Not |
-| `-size -1k`, `-size +100M` | Empty files (it rounds up, so 1 byte is already 1k), larger than 100 MB |
-| `-mtime +30`, `-newer FILE` | Changed more than 30 days ago, changed later than this file |
+| `-size +100M`, `-empty` | Larger than 100 MB, empty |
+| `-mtime +30`, `-newer FILE` | Changed more than 30 days ago (it counts full days, so at least 31), changed later than this file |
+
+Before a number, `+` means "more than", `-` means "less than", and nothing means "exactly".
 
 More about it is on the page [find, grep and text tools](/linux/19-text-tools/#find-which-files).
 
@@ -344,7 +352,18 @@ shop/week2.csv
 
 ### Any name at all
 
-How do you get the names from `find` into your script? A file name may contain a **line break**. So "one name per line" is not safe. The only character that is never in a name is the zero byte. `-print0` puts it between the names, and Bash can read it:
+How do you get the names from `find` into your script? A file name may contain a **line break**. So "one name per line" is not safe. The only character that is never in a name is the zero byte. `-print0` puts it after each name, and Bash can read it:
+
+```boxes
+title Two files. How many names does the reader see?
+row Line breaks
+seg notes.txt | name 1 | blue | 2
+seg two | name 2? | red
+seg lines.txt | name 3? | red | 2
+row Zero bytes
+seg notes.txt | name 1 | blue | 2
+seg two (line break) lines.txt | name 2, whole | green | 3
+```
 
 ```bash title="null.sh"
 #!/usr/bin/env bash
@@ -412,7 +431,27 @@ In the first call, the file `-l` became an option: `ls` printed the long form fo
 | `for f in $(ls)` | `for f in *` |
 | `ls \| wc -l` | `files=(*); echo "${#files[@]}"` |
 | `ls -t \| head -n 1` (newest file) | `find . -maxdepth 1 -type f -printf '%T@ %p\0' \| sort -zrn \| head -zn 1`, or a loop with `-nt` |
-| Size from `ls -l` | `stat -c %s FILE` |
+| Size from `ls -l` | `stat -c %s FILE`. The time of the last change, in seconds since 1970: `stat -c %Y FILE` |
+
+The long line for the newest file, piece by piece: `-printf` prints what you choose for each file, `%T@` is its time as a number, `%p` its path, and `\0` a zero byte. Then `sort` with `-z` (zero bytes), `-r` (largest first) and `-n` (as numbers), and `head -z -n 1` lets one entry through. The loop is longer, and easier to read:
+
+```bash title="newest.sh"
+#!/usr/bin/env bash
+newest=""
+for f in shop/*; do
+  if [[ -f $f && ( -z $newest || $f -nt $newest ) ]]; then newest=$f; fi
+done
+echo "$newest"
+```
+
+```bash
+touch shop/week2.csv
+./newest.sh
+```
+
+```text
+shop/week2.csv
+```
 
 ## Worked example
 
@@ -429,6 +468,7 @@ In the first call, the file `-l` became an option: `ls` printed the long form fo
    mode=${2:-}
    [[ -d $dir ]] || { echo "not a directory: $dir" >&2; exit 1; }
 
+   [[ $dir == /* ]] || dir=./$dir          # a name such as -old is no option then
    mapfile -d '' -t old < <(find "$dir" -maxdepth 1 -type f -name '*.csv' -mtime +30 -print0)
 
    for f in "${old[@]}"; do
@@ -453,9 +493,9 @@ In the first call, the file `-l` became an option: `ls` printed the long form fo
    ```
 
    ```text
-   would delete 'r/old one.csv'
+   would delete './r/old one.csv'
    1 old files
-   deleted 'r/old one.csv'
+   deleted './r/old one.csv'
    1 old files
    new.csv
    old.txt
@@ -466,7 +506,7 @@ In the first call, the file `-l` became an option: `ls` printed the long form fo
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/11-files`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/11-files).
+[`labs/programming/bash/11-files`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/11-files), on your computer `/labs/11-files` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/sortfiles.sh DIRECTORY`. It sorts the files of a directory into subdirectories by their extension.
 
@@ -476,7 +516,7 @@ Write `~/bash/sortfiles.sh DIRECTORY`. It sorts the files of a directory into su
 4. Names may contain spaces, line breaks, and a minus at the beginning.
 5. An existing file is never overwritten. In this case, print `exists: NAME` to the error channel, leave the file where it is, and end with 1.
 6. An empty directory is fine: code 0, no message.
-7. Check it: `bash check.sh ~/bash/sortfiles.sh`. Expected: `8 of 8 correct`.
+7. Check it: `bash /labs/11-files/check.sh ~/bash/sortfiles.sh`. Expected: `8 of 8 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -495,6 +535,7 @@ for f in "$dir"/*; do
   if [[ $name == *.* ]]; then
     ext=${name##*.}
     ext=${ext,,}
+    [[ -n $ext ]] || ext="other"          # a name that ends with a dot
   else
     ext="other"
   fi
@@ -503,8 +544,7 @@ for f in "$dir"/*; do
     failed=1
     continue
   fi
-  mkdir -p -- "$dir/$ext"
-  mv -- "$f" "$dir/$ext/$name"
+  mkdir -p -- "$dir/$ext" && mv -- "$f" "$dir/$ext/$name" || failed=1
 done
 exit "$failed"
 ```
@@ -549,7 +589,7 @@ The list of the loop is made once, at the beginning. So the new subdirectories d
 5. `find /etc -type f 2>/dev/null | wc -l`. (Exact also for names with line breaks: `find /etc -type f -printf x 2>/dev/null | wc -c`, one `x` for each file.)
 6. `cp -a shop/. backup/`
 7. On Tuesday, there is more than one `.txt` in the current directory. Bash replaced the star before `find` began. Put it in quotes: `'*.txt'`.
-8. The kernel, when Bash tries to start the program with too many names. `find . -maxdepth 1 -type f -delete`, or `printf '%s\0' * | xargs -0 rm --`. `printf` is a builtin, so the limit does not exist for it.
+8. The kernel, when Bash tries to start the program with too many names. `find . -maxdepth 1 -type f ! -name '.*' -delete` (without `! -name '.*'`, it would also delete the hidden files, which `rm *` leaves alone), or `printf '%s\0' * | xargs -0 rm --`. `printf` is a builtin, so the limit does not exist for it.
 9. There is no log file. The pattern becomes nothing, and `cat` without arguments waits for the keyboard.
 10. A glob in a loop works: the list is made in memory, and no program gets it as arguments. `find -exec ... +` or `-print0` with `xargs` avoids starting one program for each file, and this is what costs the time.
 11. `csv` also fits `csv-notes.txt`. Spaces at the ends and backslashes are lost (`read` without `-r` and `IFS=`). Names with line breaks fall apart. Take `for f in *.csv`.

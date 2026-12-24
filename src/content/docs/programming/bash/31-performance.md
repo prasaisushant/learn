@@ -20,7 +20,7 @@ The yearly report runs for eleven minutes. "Bash is slow," says Lena. "I will wr
 - About 3 seconds
 - About 1 second
 + About 0.002 seconds
-! The first one starts two processes per round. The second one is a change of text inside of Bash. Few lines in your life will bring more than this one.
+! The first one makes a new process in each round, and starts a program in it. The second one is a change of text inside of Bash. Few lines in your life will bring more than this one.
 ```
 
 ## The basics first
@@ -95,7 +95,7 @@ read:  125250
 awk:   125250
 ```
 
-Same result, without the 1000 processes of the first one. (`cut` in each round, and a subshell around it.)
+Same result, without the 1500 processes of the first one. (Three in each of the 500 rounds: a copy of the shell for `$( )`, one for `echo`, and one that becomes `cut`.)
 
 :::tip[First visit?]
 Take home two sentences. No `$( )` and no pipe inside of a big loop. And if a file has more than some thousand lines, give it to `awk`, `sort` or `grep` as a whole. The rest is for the day on which this is not enough.
@@ -193,6 +193,8 @@ strace -f -c -e trace=execve,clone ./slow.sh 2>&1 | grep -E 'calls|execve|clone'
  21.51    0.035013          69       505         3 execve
 ```
 
+You need only two of the columns: `calls` (how often) and `syscall` (what). The others are the share of the time, the seconds, the microseconds for each call, and how many calls have failed.
+
 `-f` follows the children, `-c` counts instead of listing. `clone` makes a new process, `execve` starts a program in it. (The 3 errors are only the search for `bash` in several directories.) 1500 new processes for 500 lines: three for each `$( ... | ... )`. Behind this number stands the slowness.
 
 ### The table of replacements
@@ -223,6 +225,16 @@ strace -f -c -e trace=execve,clone ./slow.sh 2>&1 | grep -E 'calls|execve|clone'
 | `x=$(func)` | 1067 ms |
 | `x=${ func; }` (Bash 5.3 and newer) | 25 ms |
 | the function writes into a variable, `x=$REPLY` | 5 ms |
+
+Put next to what you have seen before, this is the price list of Bash. It is worth more than all rules:
+
+```bars
+title What one thing costs, in thousandths of a second
+a program: $(basename "$f") | 100 | 3.2 ms | red
+a copy of the shell: $(func) | 17 | 0.53 ms | orange
+a function without a copy: ${ func; } | 1 | 0.012 ms | green
+a change of text: ${f##*/} | 1 | 0.002 ms | green
+```
 
 ```bash title="reply.sh"
 #!/usr/bin/env bash
@@ -258,7 +270,9 @@ only counting with grep -c | 1 | 2 ms | blue
 
 With 1000 lines, Bash needs 5 ms, and nobody notices the difference. With 10 million lines, it is almost a minute against 3 seconds. A rule of thumb: up to some thousand lines, take what is easier to read. Above, one `awk`.
 
-Why is `read` so slow? If it reads from a pipe, it fetches **one character at a time**, because it must not take anything that belongs to the next command. From a file, it can jump back, so it reads in blocks. If you need all lines anyway, `mapfile` is the fast way: 100000 lines in 18 ms.
+Why is `while read` so slow, although it starts no process? Because Bash must interpret each round of the loop again: read, split, compare, add. This costs about 5 microseconds a line. `awk` translates its program once, and then only runs it.
+
+From a **pipe**, something else comes on top: `read` fetches one character at a time, because it must not take anything that belongs to the next command. (In a file, it can jump back, so it reads in blocks.) If you need all lines anyway, `mapfile` is the fast way: 100000 lines in 18 ms.
 
 ### Open files once
 
@@ -362,7 +376,7 @@ for branch in $(cat orders.csv | cut -d, -f2 | sort | uniq); do
 done
 ```
 
-1. **Measure with a smaller piece.** 40 lines of data, so that you do not wait:
+1. **Measure with a smaller piece.** 40 lines of data, so that you do not wait. `awk` makes them up for us: `split` cuts a text at its spaces, and puts the four names into the list `b`. `i % 4 + 1` runs through 1, 2, 3, 4, and picks one name after the other. `i % 9 + 1` is an amount from 1 to 9.
 
    ```bash
    awk 'BEGIN { split("centre harbour park station", b); for (i = 1; i <= 2000; i++) print i "," b[i % 4 + 1] "," i % 9 + 1 }' > orders-all.csv
@@ -379,7 +393,7 @@ done
 
    It needed 1.13 s for 40 lines here. So 2000 lines take almost a minute, and the 23000 lines of a year 11 minutes. This is Lena's number.
 
-2. **Look for processes in the loop:** two for each `$(echo | cut)`, and all lines are read again for each branch.
+2. **Look for processes in the loop:** three for each `$(echo | cut)`, and all lines are read again for each branch.
 3. **First change:** split with `read`, calculate with `(( ))`. **Second change:** go through the file only once, with a drawer for each branch.
 
    ```bash title="year.sh"
@@ -417,14 +431,14 @@ done
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/31-performance`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/31-performance).
+[`labs/programming/bash/31-performance`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/31-performance), on your computer `/labs/31-performance` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 The script `slow-visits.sh` reads the log of the web server. For each address it prints how many visits there were, the last page, and whether it is a machine of the café (`10.`) or a guest. It is correct, but terribly slow.
 
 1. Look at it, and run it with the 300 lines of `visits.log`: `time bash slow-visits.sh visits.log`.
-2. Say which processes are started per line.
+2. Say which processes are started per line. (The answer is in the solution.)
 3. Write `~/bash/visits.sh FILE` with **exactly** the same output. Bash or `awk`, as you like.
-4. Check it: `bash check.sh ~/bash/visits.sh`. Expected: `5 of 5 correct`. The check also measures a file with 50000 lines, for which you have 5 seconds. The slow one would need about five months.
+4. Check it: `bash /labs/31-performance/check.sh ~/bash/visits.sh`. Expected: `5 of 5 correct`. The check also measures a file with 50000 lines, for which you have 5 seconds. The slow one would need about five months.
 
 <details>
 <summary>Solution</summary>
@@ -445,6 +459,7 @@ awk '
   }' "$1" | LC_ALL=C sort
 ```
 
+- **What the slow one starts** for each line of the log: a copy of the shell with `echo` and `cut`. If the address fits, also `expr`, and another copy with `echo`, `cut` and `tr`. For each address, once `echo` and `grep`. And all this from the beginning for **each** address.
 - One process for the counting, one for sorting, no matter how many lines there are.
 - The slow script starts from the beginning for each address: a loop in a loop.
 - `LC_ALL=C sort` fixes the order, so that it is the same on each computer. The slow script does it in the same way.
@@ -488,7 +503,7 @@ The check with the small file came first for a reason: a fast script with a wron
 4. `ext=${f##*.}`
 5. `if [[ $line == *ERROR* ]]`. And if this is in a loop over a file: one `grep ERROR file` before the loop.
 6. `printf -v now '%(%F %T)T' -1`
-7. No. It waits. Look at what it waits for: `strace -f -r`, or the lines with `curl`, `ssh`, `sleep`.
+7. No. It waits. Look at what it waits for: `strace -f -r` (`-r` prints how much time has passed since the last call), or the lines with `curl`, `ssh`, `sleep`.
 8. Twice the data, four times the time: a loop in a loop, often hidden: a `grep` over the whole file for each line, or the search in a list.
 9. The comparison of both outputs with `diff`, before and after each change. Best as a test.
 10. No. Unless it blocks something, or it grows quickly. An hour of work and new faults cost more.
@@ -525,6 +540,7 @@ shopt -s nullglob
 for f in *.JPG; do
   new=${f%.JPG}.jpg
   new=${new// /_}
+  [[ ! -e $new ]] || { echo "skipped, $new is already there: $f" >&2; continue; }
   mv -n -- "$f" "$new"
   printf '%(%H:%M)T %s\n' -1 "$new"
 done >> rename.log

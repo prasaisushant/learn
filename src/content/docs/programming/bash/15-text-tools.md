@@ -10,7 +10,7 @@ sidebar:
 
 ```story
 Lena's loop is still running. "What does it do?" asks Omar. "It counts how often each page was opened. Two million lines." Omar nods, opens a second window, and types. After two seconds he has a list.
-"Your loop is not wrong," he says. "It carries each coffee bean to the kitchen by itself. I took the sack."
+"Your loop is not wrong. But for each line, it starts two programs," he says. "It carries each coffee bean to the kitchen by itself. I took the sack."
 Then he shows her the sack. It is called `awk`, it was written in 1977, and the letters stand for three people: Aho, Weinberger and Kernighan.
 ```
 
@@ -94,6 +94,9 @@ seg { print $1, $2 } | the action, if yes | green
 | `NF`, `$NF` | Number of columns (number of fields), the last column |
 | `NR` | Number of the line (number of the record) |
 | `BEGIN { }`, `END { }` | Before the first line, after the last line |
+| `print $1, $2` | A comma puts a space between the two |
+| `print $1 " and " $2` | Texts that stand next to each other are glued together |
+| `/tea/`, `$2 ~ /tea/` | As a question: the line, or only column 2, fits this regular expression |
 | No question | The action runs for every line |
 | No action | The line is printed |
 
@@ -113,7 +116,7 @@ awk '{ n[$2]++; t[$2] += $4 } END { for (p in n) print n[p], t[p] / n[p], p }' s
 1 20 /img/cup.png
 ```
 
-Variables begin at 0, without any preparation. `n[$2]++` is an array with keys, as you know from `declare -A`. And `awk` can calculate with decimals. Two short lines replace a script of 20 lines.
+Variables begin at 0, without any preparation. `n[$2]++` is an array with keys, as you know from `declare -A`. `for (p in n)` goes over its **keys**, in no fixed order, so `sort` comes afterwards. (In Bash, `for x in ...` gives values. This is a difference.) And `awk` can calculate with decimals. Two short lines replace a script of 20 lines.
 
 :::tip[First visit?]
 The belt `sort | uniq -c | sort -rn`, and three forms of `awk`: print columns, a condition, a sum with `END`. The rest is a workshop that you visit when you need a tool.
@@ -121,7 +124,7 @@ The belt `sort | uniq -c | sort -rn`, and three forms of `awk`: print columns, a
 
 ## Why this matters
 
-This is not only about speed, but look at the speed. The same question, "how often does each status code appear?", for 200,000 lines:
+This is not only about speed, but look at the speed. The same question, "how often does each status code appear?", for 200,000 lines (the first long line only invents a log with random numbers, you can skip it):
 
 ```bash title="race.sh" norun
 #!/usr/bin/env bash
@@ -158,6 +161,8 @@ cut in the loop, ONLY 2000 lines: 8.944 s
 loop in Bash, 200000 lines:       1.163 s
 awk, 200000 lines:                0.058 s
 ```
+
+(`rand() < 0.1 ? 500 : 200` is a short question: if the condition before the `?` is true, take the first value, otherwise the one behind the `:`. So one line in ten gets a 500. You will meet this form again in the next project.)
 
 The first form starts two processes for each line. For all 200,000 lines, multiply its time by 100: a quarter of an hour. (On your computer, the numbers are different, and the order is the same.) (`time` measures how long a command takes, and `TIMEFORMAT` says how to print it: `%R` is the real time in seconds.)
 
@@ -279,6 +284,26 @@ printf 'Omar;Reykjavik;2019\nLena;Selfoss;2026\n' | awk -F';' -v OFS=' | ' '{ pr
 2026 | Lena
 ```
 
+**The last five minutes of a log.** Many logs begin each line with the time, in the form `2031-03-14T08:05:00`. In this form, the alphabet and the clock have the same order. So you only have to compare **texts**. Calculate the border once with `date`, in exactly the same form:
+
+```bash title="last-minutes.sh"
+#!/usr/bin/env bash
+# last-minutes.sh MINUTES < LOG
+from=$(date -d "$1 minutes ago" +%FT%T)
+awk -v from="$from" '$1 >= from'
+```
+
+```bash
+{ echo "$(date -d '20 minutes ago' +%FT%T) old"; echo "$(date -d '2 minutes ago' +%FT%T) new"; } > times.log
+./last-minutes.sh 5 < times.log | cut -d' ' -f2
+```
+
+```text
+new
+```
+
+(The time zone must be the same, too. If the log writes in UTC, use `date -u`.)
+
 **A value from Bash.** With `-v`, never by gluing it into the program:
 
 ```bash
@@ -343,6 +368,21 @@ awk 'NR == FNR { price[$1] = $2; next } { total += price[$1] * $2 } END { print 
 | `sed -E` | Extended regular expressions |
 | `sed -i.bak` | Changes the file itself, keeps the old one as `file.bak` |
 
+**`sed` does not tell you that it found nothing.** If the pattern fits nowhere, the file stays as it is, and the exit code is 0 all the same. A script that changes a setting in this way believes that it worked. So look at the result:
+
+```bash
+echo 'port=8080' > app.conf
+sed -i 's/^Port=.*/Port=9090/' app.conf; echo "sed: code $?"
+grep -q '^port=9090$' app.conf || echo "nothing was changed!"
+```
+
+```text
+sed: code 0
+nothing was changed!
+```
+
+And `tr`, its small brother, works with **single characters**, never with words. `tr abc xyz` makes each `a` an `x`, each `b` a `y`, each `c` a `z`, wherever they stand. `echo cab | tr abc xyz` prints `zxy`. To replace a word, take `sed` or `${x//old/new}`.
+
 A setting in a file, set or add:
 
 ```bash title="setconf.sh"
@@ -356,6 +396,7 @@ set_conf() {   # set_conf FILE KEY VALUE
     value=${value//&/\\&}
     sed -i.bak "s|^$key=.*|$key=$value|" "$file"
   else
+    if [[ -s $file && -n $(tail -c 1 "$file") ]]; then echo >> "$file"; fi   # last line without an end
     echo "$key=$value" >> "$file"
   fi
 }
@@ -375,6 +416,18 @@ port=8081
 name=Tea & Cake
 path=/srv/a|b
 ```
+
+```boxes
+title Read ${value//|/\\|} piece by piece
+row
+seg value | in this text | gray
+seg // | replace every | blue
+seg bar | the sign itself | orange
+seg / | by | gray
+seg \\ bar | a backslash and the bar | green | 2
+```
+
+(`\\` is one real backslash, because a single one would protect the next character.)
 
 In the new text of `s`, three characters have a meaning: the backslash, the `&` ("the whole hit"), and your separator, here `|`. All three need a backslash. This is the part that most scripts on the internet forget. (The key has the same problem, but keys are your own.)
 
@@ -409,7 +462,7 @@ wc -c < two.txt
 0
 ```
 
-The file is empty. Bash empties it for `>` **before** `sort` begins to read. Ways out: `sort -o two.txt two.txt`, `sed -i`, or a temporary file and `mv`. The page about safe changes shows this in detail.
+You know this trap from the page about streams: Bash empties the file before `sort` begins to read. Ways out: `sort -o two.txt two.txt` (the output `-o` may be the same file), `sed -i`, or a temporary file and `mv`. The page about safe changes shows this in detail.
 
 ### Which one?
 
@@ -469,6 +522,8 @@ The file is empty. Bash empties it for `>` **before** `sort` begins to read. Way
      sort -rn | awk -v top="$top" 'NR <= top { printf "  %7.1f ms  %s\n", $1, $2 }'
    ```
 
+   `awk` can redirect by itself: `> "/dev/stderr"` behind a `printf` sends this one line to the error channel. The name of the file is a text here, so it stands in quotes.
+
 4. **Test, also with a broken line:**
 
    ```bash
@@ -491,7 +546,7 @@ The file is empty. Bash empties it for `>` **before** `sort` begins to read. Way
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/15-text-tools`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/15-text-tools).
+[`labs/programming/bash/15-text-tools`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/15-text-tools), on your computer `/labs/15-text-tools` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/logstat.sh COMMAND FILE`, for logs in the form of this page. **No `while read` allowed.** The check script looks for it.
 
@@ -500,7 +555,7 @@ Write `~/bash/logstat.sh COMMAND FILE`, for logs in the form of this page. **No 
 3. `logstat.sh errors FILE`: for each address with a code of 500 or more: address and number, sorted by address.
 4. `logstat.sh new FILE KNOWN`: all addresses that are in the log but not in the file KNOWN (one address per line, not sorted). Each one once, sorted.
 5. Everything else: exit code 2.
-6. Check it: `bash check.sh ~/bash/logstat.sh`. Expected: `9 of 9 correct`.
+6. Check it: `bash /labs/15-text-tools/check.sh ~/bash/logstat.sh`. Expected: `9 of 9 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -715,7 +770,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Containers** often have only small versions: BusyBox `awk` and `sed`, `mawk` on Debian. The basic forms on this page work there. `gensub`, `strftime` and `sed -i.bak` with other rules on macOS do not always.
+- **Containers** often have only small versions: BusyBox `awk` and `sed`, `mawk` on Debian. The basic forms on this page work there. `gensub` and `strftime` do not always. On macOS, `sed -i` without a suffix is an error. `sed -i.bak` works in both worlds.
 - **Large logs** are compressed: `zcat`, `zgrep` and `zstdcat` feed the belt without unpacking to the disk.
 - **An emergency:** `awk '{ print $1 }' access.log | sort | uniq -c | sort -rn | head` is the first line that many administrators type when a web server is slow. The [Linux page about text tools](/linux/19-text-tools/) has more of them for the terminal.
 

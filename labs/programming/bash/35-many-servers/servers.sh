@@ -10,7 +10,10 @@ first_port=${FIRST_PORT:-2201}
 stop() {
   local f
   for f in "$root"/*/sshd.pid; do
-    [[ -e $f ]] && kill "$(< "$f")" 2> /dev/null
+    [[ -e $f ]] || continue
+    # after a restart of the computer, the number may belong to another program
+    if grep -qa sshd "/proc/$(< "$f")/cmdline" 2> /dev/null; then kill "$(< "$f")" 2> /dev/null || true; fi
+    rm -f "$f"
   done
   return 0
 }

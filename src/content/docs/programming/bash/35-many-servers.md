@@ -144,7 +144,31 @@ sequenceDiagram
   C-->>A: output, errors, exit code
 ```
 
-SSH does not send a list of words, but **one text**. On the other side, a shell reads it as if you had typed it there.
+SSH does not send a list of words, but **one text**. On the other side, a shell reads it as if you had typed it there. Watch the quotes disappear:
+
+```boxes
+title You type: ssh web1 cat "price list.txt"
+row your shell makes 4 words
+seg ssh | | gray
+seg web1 | | gray
+seg cat | | blue
+seg price list.txt | one word, quotes are gone | green | 2
+row SSH sends 1 text
+seg cat price list.txt | joined with spaces | orange
+row the far shell makes 3 words
+seg cat | | blue
+seg price | a file? | red
+seg list.txt | another one? | red
+```
+
+```boxes
+title You type: ssh web1 "cat ${file@Q}"
+row SSH sends 1 text
+seg cat 'price list.txt' | with new quotes in it | orange
+row the far shell makes 2 words
+seg cat | | blue
+seg price list.txt | one word | green | 2
+```
 
 ## In depth
 
@@ -244,7 +268,7 @@ SSH was made for people. It asks questions, and it waits. In scripts, you must f
 | `-o ConnectTimeout=5` | Not two minutes for a server that is switched off |
 | `-o ServerAliveInterval=15 -o ServerAliveCountMax=3` | Notice after 45 seconds that the other side is gone |
 | `-n` | Leave my standard input alone |
-| `-T` | No terminal. Standard for commands, avoids a warning with `bash -s` |
+| `-T` | No terminal. This is already so if there is a command. It avoids a warning with `ssh host < script` |
 
 They fit into an array: `ssh_options=(-n -o BatchMode=yes -o ConnectTimeout=5)`, then `ssh "${ssh_options[@]}" "$host" ...`. Or into `~/.ssh/config` of the user who runs the script.
 
@@ -336,7 +360,7 @@ step Only when all are finished does the report appear, in the order of the list
 
 ### One connection for many commands
 
-Each `ssh` greets, checks keys, and logs in. That costs time. If a script needs several commands on the same server, keep the connection open:
+Each `ssh` greets, checks keys, and logs in. That costs time. If a script needs several commands on the same server, keep the connection open. (`mktemp -u` only invents a free name, and creates nothing, because `ssh` wants to create this file itself.)
 
 ```bash title="reuse.sh"
 #!/usr/bin/env bash
@@ -396,18 +420,18 @@ version=$1; shift
 update() { ssh -n -o BatchMode=yes "$1" "echo ${version@Q} > app/version"; }
 healthy() { [[ $(ssh -n -o BatchMode=yes "$1" 'cat app/version') == "$version" ]]; }
 
-hosts=("$@") done_so_far=0
+hosts=("$@") finished=0
 for size in 1 $(( ($# - 1) / 2 )) "$#"; do
-  wave=("${hosts[@]:done_so_far:size}")
+  wave=("${hosts[@]:finished:size}")
   (( ${#wave[@]} )) || continue
   echo "wave: ${wave[*]}"
   for h in "${wave[@]}"; do
     if ! update "$h" || ! healthy "$h"; then
-      echo "STOP at $h. Untouched: ${hosts[*]:done_so_far + ${#wave[@]}}" >&2
+      echo "STOP at $h. Untouched: ${hosts[*]:finished + 1}" >&2
       exit 1
     fi
+    finished=$(( finished + 1 ))
   done
-  done_so_far=$(( done_so_far + ${#wave[@]} ))
 done
 echo "all $# have $version"
 ```
@@ -430,6 +454,24 @@ ssh: connect to host 127.0.0.1 port 1: Connection refused
 STOP at broken1. Untouched: web2 web3
 ```
 
+With three servers, each wave has only one. With seven, one sees the idea:
+
+```boxes
+title Seven servers, three waves
+row size 1
+seg web1 | the first one | green
+row size 3
+seg web2 | half of | orange
+seg web3 | the other | orange
+seg web4 | six | orange
+row size 7
+seg web5 | all that | red
+seg web6 | are | red
+seg web7 | left | red
+```
+
+`"${hosts[@]:finished:size}"` cuts a piece out of the list: begin at the number `finished`, take `size` pieces. The third size is 7, although only three are left. This does no harm, because a piece simply ends where the list ends.
+
 The first one is called a **canary**, after the birds that miners took with them: if it falls over, only one is affected. On the page about releases, the check becomes a real one, and there is a way back.
 
 ### If the connection breaks
@@ -437,6 +479,7 @@ The first one is called a **canary**, after the birds that miners took with them
 If the connection breaks while the far command is running, the command may be ended in the middle, or it may go on, without anyone reading its output. You do not know which. So:
 
 - Make the far script repeatable, as you have learned on [Change things safely](/programming/bash/21-safe-changes/). Then "once more" is always a right answer.
+- `ssh web1 'long-job &'` does **not** come back at once. SSH waits until nobody holds the output of the far side open any more, and the job in the background still has it. (It is the same rule as with [`$( )`](/programming/bash/29-file-descriptors/).) Give the job its own streams: `ssh web1 'nohup long-job > job.log 2>&1 < /dev/null &'`.
 - Long jobs should not hang on the connection. On a server with systemd: `ssh web1 sudo systemd-run --unit=reindex /opt/cup/reindex.sh` returns at once, and later you ask with `systemctl status reindex`. (Not run here, the practice servers have no systemd.)
 
 ### When a loop is no longer enough
@@ -504,7 +547,7 @@ If the connection breaks while the far command is running, the command may be en
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/35-many-servers`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/35-many-servers).
+[`labs/programming/bash/35-many-servers`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/35-many-servers), on your computer `/labs/35-many-servers` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/fleet.sh HOSTSFILE COMMAND [ARG...]`:
 
@@ -516,7 +559,7 @@ Write `~/bash/fleet.sh HOSTSFILE COMMAND [ARG...]`:
    `fleet: 2 ok, 1 failed (web2), 0 unreachable`
 6. Exit code 0 if all worked, otherwise 1. Wrong usage: 2.
 7. It never asks anything, and it waits at most 5 seconds for a connection.
-8. Check it: `bash check.sh ~/bash/fleet.sh`. It starts its own practice servers. Expected: `8 of 8 correct`.
+8. Check it: `bash /labs/35-many-servers/check.sh ~/bash/fleet.sh`. It starts its own practice servers. Expected: `8 of 8 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -603,7 +646,7 @@ printf 'fleet: %d ok, %d failed%s, %d unreachable%s\n' "$ok" \
 1. SSH itself has failed. The command has probably not run at all. (Or it ended with 255 itself, which is rare.)
 2. `ssh` reads the standard input, which is the list. `-n`.
 3. Two. Yours expands `$dir`, and the one on web1 splits the result again.
-4. `./group.sh web | ./ask-all.sh 'df -P / | awk "NR == 2 { print \$5 }"'`. Look at the quotes: single ones for your side, double ones and `\$` for the far shell, so that `awk` gets its `$5`.
+4. `./group.sh web | ./ask-all.sh 'df -P / | awk "NR == 2 { print \$4 }"'`. Column 4 is the free space, in units of 1024 bytes. (Column 5 would be the used part in percent.) Look at the quotes: single ones for your side, double ones and `\$` for the far shell, so that `awk` gets its `$4`.
 5. `ssh web1 bash -s -- "'my dir'" < clean.sh`, or with a variable `"${arg@Q}"`.
 6. `./group.sh all | ./ask-all.sh 'test -e site/index.html'`: `ok` or `FAILED`.
 7. `ConnectTimeout`, and `ServerAliveInterval` for connections that die later. In addition, a time limit around the whole script.

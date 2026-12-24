@@ -128,6 +128,20 @@ The lessons build on each other. Read them in order. Each one has explanations, 
 worked example, a lab with an automatic check, exercises, a broken script to repair, and
 a quiz. Solutions are hidden until you open them.
 
+**How long does it take?** A page takes between one and four hours, with its lab. All of
+them together are more than 60 hours, so nobody does this in a week. You do not have to
+finish to get something out of it:
+
+| After stage | You can already |
+| --- | --- |
+| 1 | write small scripts for yourself, with questions, loops and functions |
+| 2 | work with files, tables, logs and web services |
+| 3 | write scripts that others can rely on: options, tests, clean-up, a job at night |
+| 4 | explain what Bash does inside, make scripts fast, and keep them secure |
+| 5 | work on many servers, in containers and pipelines, and take over the scripts of others |
+
+A good place for a first stop is the end of stage 1.
+
 **Type the examples, do not copy them.** The file name above an example is a file in the
 directory `~/bash`. Save it there and make it executable with `chmod +x NAME`.
 
@@ -136,8 +150,11 @@ The labs are in the repository. Get them once:
 ```bash
 sudo apt install -y git
 git clone https://github.com/prasaisushant/learn ~/learn
-cd ~/learn/labs/programming/bash
+sudo ln -s ~/learn/labs/programming/bash /labs
 ```
+
+The last line gives the directory with the labs a short name. Where a page writes
+`/labs`, it means this directory.
 
 Everything was run on Ubuntu 26.04 LTS with Bash 5.3. The outputs on the pages are real.
 Where an older Bash or another system behaves differently, the page says so.

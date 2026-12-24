@@ -94,11 +94,11 @@ seg .name | the name of it | green
 
 ### `curl`: ask the service
 
-We need a service to practise with. The lab folder has a tiny one, `service.py`. You do not need to understand the Python in it. Start it in the background:
+We need a service to practise with. The lab folder has a tiny one, `service.py`. You do not need to understand the Python in it. Start it in the background. (`&` at the end means: start this, and do not wait for its end, so that the terminal is free again.)
 
 ```bash
 python3 /labs/16-json-and-apis/service.py 8099 &
-sleep 1
+sleep 2
 curl -s http://127.0.0.1:8099/health
 ```
 
@@ -106,7 +106,7 @@ curl -s http://127.0.0.1:8099/health
 {"status": "ok"}
 ```
 
-The lab folder is [here on GitHub](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/16-json-and-apis). (`/labs` stands for `labs/programming/bash` in your copy.) `127.0.0.1` is your own computer, and 8099 is the port. `-s` (silent) switches off the progress display. At the end of the page, we stop the service with `pkill -f '[s]ervice.py'`. It ends all your programs whose command line fits this pattern. (The brackets are a trick: the pattern fits `service.py`, but not its own text. Otherwise, a script with this line would end itself.)
+The lab folder is [here on GitHub](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/16-json-and-apis). (If your computer says that there is no `/labs`, make the [short name](/programming/bash/01-first-script/#demo-lab) from the first lesson: `sudo ln -s ~/learn/labs/programming/bash /labs`.) `127.0.0.1` is your own computer, and 8099 is the port. `-s` (silent) switches off the progress display. At the end of the page, we stop the service with `pkill -f '[s]ervice.py'`. It ends all your programs whose command line fits this pattern. (The brackets are a trick: the pattern fits `service.py`, but not its own text. Otherwise, a script with this line would end itself.)
 
 ```bash
 curl -s http://127.0.0.1:8099/orders/2 | jq -r '"\(.customer) pays \(.total)"'
@@ -117,6 +117,33 @@ Hotel Sun, Harbour pays 9800
 ```
 
 `"\( ... )"` puts values into a text. This is `jq`'s form of `${ }`.
+
+### What is in a question and in an answer
+
+A program that asks a web service sends a small letter, and gets one back. Both have the same form: a first line, some lines about the letter (**headers**), and maybe the content (**body**).
+
+```boxes
+title A question, and its answer
+row You send
+seg POST /orders | method and address | blue | 2
+seg Content-Type: application/json | a header: NAME: VALUE | orange | 3
+seg {"customer": ...} | the body | green | 2
+row You get
+seg 201 | a number: how it went | blue | 2
+seg Content-Type: application/json | a header | orange | 3
+seg {"nr": "BC-6", ...} | the body | green | 2
+```
+
+Headers are the notes on the envelope: which form does the content have, who is asking, when may you ask again. And the **method** says what you want:
+
+| Method | Means | Twice by accident? |
+| --- | --- | --- |
+| `GET` | Give me this. Changes nothing | No problem |
+| `POST` | Here is something new, for example an order | **Dangerous:** two orders |
+| `PUT`, `PATCH` | Replace this, change a part of it | `PUT` is no problem, `PATCH` depends |
+| `DELETE` | Remove this | No problem: it is gone in both cases |
+
+`curl` uses `GET` if you say nothing.
 
 ### Every answer has a number
 
@@ -206,6 +233,25 @@ paid
 5. `[ ... ]` collects results into a list, and `add` adds them.
 6. `-e` makes the exit code useful: 1 for `null` or `false`. Take it for "is it there?".
 
+**Groups.** `group_by(.team)` sorts a list into small lists, one for each team. `map(...)` does something with each element of a list. Together, they are the "count per name" that you know from `awk`:
+
+```bash
+echo '[{"team":"bar","n":3},{"team":"kitchen","n":5},{"team":"bar","n":4}]' > shifts.json
+jq -c 'group_by(.team)[]' shifts.json
+jq -r 'group_by(.team)[] | "\(.[0].team) \(map(.n) | add)"' shifts.json
+jq -r 'map(.n) | max' shifts.json
+```
+
+```text
+[{"team":"bar","n":3},{"team":"bar","n":4}]
+[{"team":"kitchen","n":5}]
+bar 7
+kitchen 5
+5
+```
+
+Read the third line from the left: make the groups, take one after the other (`[]`), print the name from its first element (`.[0].team`), and then the sum of all `n` in it. `max` gives the largest one. For whole objects, there is `max_by(.n)`. And `type` tells you what a thing is, as a text: `"array"`, `"object"`, `"string"`, `"number"`, `"null"`.
+
 ### From JSON into variables
 
 Several values at once, without calling `jq` several times:
@@ -257,6 +303,8 @@ jq: parse error: Invalid numeric literal at line 1, column 19
 - `--arg name value` hands over a **text**, `--argjson` a number, `true`, or ready JSON. Inside the program, they are `$name` and `$n`.
 - Therefore the program stands in single quotes, as with `awk`. The same rule again: data are not glued into a program.
 
+Why is `-c` so useful for loops? A line break **inside** a value is written as the two characters `\n`. So one object is always exactly one line, and `while IFS= read -r row` is safe. (With `-r`, the line break would become a real one.)
+
 A list from the lines of a file or the arguments:
 
 ```bash
@@ -270,6 +318,22 @@ jq -cn '$ARGS.positional' --args tea "mint tea"
 ```
 
 `-R` reads lines as text, and `-s` (slurp) collects everything into one list. `--args` takes all following arguments.
+
+**Two objects into one:** default values, and the settings of one branch. `+` takes each name at the top from the right side, completely. `*` also looks into the objects inside:
+
+```bash
+echo '{"port":80,"log":{"level":"info","file":"a.log"}}' > default.json
+echo '{"log":{"level":"debug"}}' > local.json
+jq -cs '.[0] + .[1]' default.json local.json
+jq -cs '.[0] * .[1]' default.json local.json
+```
+
+```text
+{"port":80,"log":{"level":"debug"}}
+{"port":80,"log":{"level":"debug","file":"a.log"}}
+```
+
+With `+`, the name of the log file is lost. For settings, you nearly always want `*`.
 
 To change a file: `jq '.total = 990' order.json > new.json && mv new.json order.json`. (`jq` has no `-i`, and you know why `> order.json` directly would be a bad idea.)
 
@@ -299,15 +363,18 @@ code 28
 | `-L` | Follow to the new address |
 | `-o file` | Save the answer |
 | `-H "Name: value"` | A header line |
-| `--json "$data"` | Sends data as POST, with the right headers |
+| `--json "$data"` | Sends data as POST, with the right headers. In older scripts: `-d` or `--data "$data"` (only sends) and the header by hand |
+| `-d "$data"` | Also sends data as POST, but says that they come from a form (`application/x-www-form-urlencoded`). For JSON, take `--json` |
 | `-X DELETE` | Another method |
 | `--fail-with-body` | Like `-f`, but it still shows the answer, in which the reason often stands |
+
+In `-d`, and in a URL, `&` separates one parameter from the next, and in a URL, `?` begins the list: `/search?drink=tea&size=2`. So a value that contains `&` itself, such as `fish & chips`, would be cut in two. `--data-urlencode "drink=$text"` writes it in a safe way.
 
 Exit codes that you meet: 6 name not found, 7 no connection, 22 error from `-f`, 28 too slow, 60 certificate not valid. (Please do not "repair" 60 with `-k`. This switches off the check of who you are talking to.)
 
 ### Both: the code and the answer
 
-`-f` is enough for many scripts. If you want to react to the code, let `curl` print it at the end:
+`-f` is enough for many scripts. If you want to react to the code, let `curl` print it at the end, with `-w '%{http_code}'`. If it prints `000`, there was no answer at all: the name is wrong, nobody listens, or the time was over. Then the reason is in the exit code of `curl`.
 
 ```bash title="call.sh"
 #!/usr/bin/env bash
@@ -317,7 +384,7 @@ base=http://127.0.0.1:8099
 # call METHOD PATH [JSON]: sets $status and $body. Returns 1 if there was no answer.
 call() {
   local answer opts=(-sS --max-time 10 -X "$1" -w '\n%{http_code}')
-  if (( $# > 2 )); then opts+=(-H 'Content-Type: application/json' --data "$3"); fi
+  if (( $# > 2 )); then opts+=(--json "$3"); fi
   answer=$(curl "${opts[@]}" "$base$2") || return 1
   status=${answer##*$'\n'}
   body=${answer%$'\n'*}
@@ -345,6 +412,8 @@ customer: Omar
 /orders/99 does not exist
 201 {"nr": "BC-6", "customer": "Omar \"O\"", "total": 500, "paid": false}
 ```
+
+(Each run of this script adds one more order. If the numbers on this page do not fit any more, stop the service and start it again.)
 
 `-w` writes something after the answer, here a line break and the code. The two forms from the page about text cut it apart: `##*` takes the last line, `%` takes everything before it.
 
@@ -392,11 +461,13 @@ curl: (22) The requested URL returned error: 503
 {"status": "ok", "try": 3}
 ```
 
-The first two answers were 503, the third one was good. `--retry` repeats only what can get better: too slow, 408, 429 and 5xx. It waits as long as the service says in `Retry-After`. Without `--retry-delay`, it waits 1, 2, 4, 8 seconds: this is better for real services, and we wrote 1 only so that the page is quick. For your own loops, you know the pattern from the [page about loops](/programming/bash/07-loops/).
+The first two answers were 503, the third one was good. `--retry` repeats only what can get better: too slow, 408, 429, 500, 502, 503 and 504. It waits as long as the service says in `Retry-After`. Without `--retry-delay`, it waits 1, 2, 4, 8 seconds: this is better for real services, and we wrote 1 only so that the page is quick. For your own loops, you know the pattern from the [page about loops](/programming/bash/07-loops/).
 
 **Careful with POST.** If the answer gets lost, you do not know whether the order was created. A second try may order twice. Good services accept a number that you make up (`Idempotency-Key`), and do the same order only once.
 
 ### Tokens are keys
+
+Many services want to know who is asking. They give you a **token**, a long secret text, and you send it with each question in a header. Nearly all expect the same fixed form: `Authorization: Bearer TOKEN` ("bearer" is the one who carries it). In the script, `umask 077` means that new files can be read only by you ([more about it](/linux/03-permissions/)).
 
 A **token** is a long secret text that says who you are.
 
@@ -481,7 +552,7 @@ odd: no usable answer
    set -u -o pipefail
    out=${1:?usage: export.sh FILE}
    url=${2:-http://127.0.0.1:8099/orders}
-   tmp=$(mktemp) || exit 1
+   tmp=$(mktemp) || exit 1          # makes an empty file with a new name, and prints the name
    echo 'nr,customer,total' > "$tmp"
 
    while [[ -n $url ]]; do
@@ -520,12 +591,14 @@ odd: no usable answer
    ls: cannot access 'other.csv': No such file or directory
    ```
 
+   In the `jq` line, `select(.paid | not)` keeps the orders that are not paid: `not` turns true and false around, and stands **behind** a pipe.
+
 5. **What is still missing?** The temporary file stays if something goes wrong. The [page about cleaning up](/programming/bash/19-clean-up-and-signals/) solves this for all scripts at once.
 
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/16-json-and-apis`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/16-json-and-apis).
+[`labs/programming/bash/16-json-and-apis`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/16-json-and-apis), on your computer `/labs/16-json-and-apis` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/orders.sh`. The address of the service comes from the environment variable `ORDERS_URL`, and without it, it is `http://127.0.0.1:8099`.
 
@@ -534,7 +607,7 @@ Write `~/bash/orders.sh`. The address of the service comes from the environment 
 3. `orders.sh sum`: the sum of the totals of all orders.
 4. `orders.sh add CUSTOMER TOTAL`: creates an order, prints the new number. It must work for customers with quotes and backslashes. TOTAL must be a whole number, otherwise exit code 2.
 5. If there is no answer, or an unexpected one: a message on the error channel, exit code 1. Wrong usage: exit code 2.
-6. Check it: `bash check.sh ~/bash/orders.sh`. The check starts its own service. Expected: `9 of 9 correct`.
+6. Check it: `bash /labs/16-json-and-apis/check.sh ~/bash/orders.sh`. The check starts its own service. Expected: `9 of 9 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -573,24 +646,25 @@ case ${1:-} in
     [[ $# == 2 && $2 =~ ^[0-9]+$ ]] || usage
     call "$base/orders/$2"
     case $status in
-      200) jq -er '"\(.nr): \(.customer), \(.total)"' <<< "$body" ||
+      200) jq -er 'select(.nr and .customer and .total != null) | "\(.nr): \(.customer), \(.total)"' <<< "$body" ||
              die 1 "unexpected answer" ;;
       404) die 3 "order $2 not found" ;;
       *)   die 1 "unexpected answer: $status" ;;
     esac
     ;;
   list)
-    all '[.nr, .customer] | @tsv'
+    all '"\(.nr)\t\(.customer)"'
     ;;
   sum)
-    all '.total' | awk '{ s += $1 } END { print s + 0 }'
+    totals=$(all '.total') || exit 1        # first everything, then add: no sum of a half list
+    awk '{ s += $1 } END { print s + 0 }' <<< "$totals"
     ;;
   add)
     [[ $# == 3 && -n $2 && $3 =~ ^[0-9]+$ ]] || usage
     data=$(jq -cn --arg c "$2" --argjson t "$(( 10#$3 ))" '{customer: $c, total: $t}')
     call "$base/orders" --json "$data"
     [[ $status == 201 ]] || die 1 "unexpected answer: $status"
-    jq -r '.nr' <<< "$body"
+    jq -er '.nr' <<< "$body" || die 1 "unexpected answer"
     ;;
   *) usage ;;
 esac

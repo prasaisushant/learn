@@ -17,6 +17,7 @@ check "bad lines: messages" $'bad.csv:1: bad line\nbad.csv:2: bad line\nbad.csv:
 check "bad lines: result and code" $'1 sales, total 7\nlast: tea\n1' "$(bash "$s" bad.csv 2>/dev/null; echo $?)"
 check "empty file" $'0 sales, total 0\n0' "$(bash "$s" empty.csv 2>&1; echo $?)"
 check "no such file" $'cannot read none.csv\n2' "$(bash "$s" none.csv 2>&1; echo $?)"
+check "an empty fourth column is too many" $'fourth.csv:1: bad line' "$(printf '09:00;tea;5;\n' > fourth.csv; bash "$s" fourth.csv 2>&1 >/dev/null)"
 bash "$s" >/dev/null 2>&1
 check "no arguments" "2" "$?"
 finish

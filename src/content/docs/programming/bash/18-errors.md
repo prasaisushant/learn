@@ -17,7 +17,7 @@ At three in the night, the disk of the server was full. `sort` said: "No space l
 ```guess
 ? A script has the lines `cd /srv/old` and `rm -f ./*.log`. The directory does not exist. What happens without any protection?
 - The script stops at `cd`
-+ `cd` prints an error, and `rm` deletes the logs in the directory where the script stands
++ `cd` prints an error, and `rm` deletes the logs in the directory from which the script was started
 - Nothing at all
 ! An error is only a message and a number. The next line runs, as if nothing had happened, but in the wrong place.
 ```
@@ -200,7 +200,17 @@ echo "6. < <( ):"
 | 3. `local` itself is a command, and it worked | Two lines: `local x`, then `x=$(...)` |
 | 4. The child process of `$( )` does not have the switch | `shopt -s inherit_errexit`, for Bash 4.4 and newer |
 | 5. Only the outer command counts | First into a variable, then use it |
-| 6. Nobody asks a process substitution | `wait "$!"` directly after it gives its exit code, or use a file |
+| 6. Nobody asks a process substitution | Write the result into a file first, and check the command |
+
+```scene
+title The same function, called in two ways
+c person 0,0.6 "Caller" "the script"
+d gear 55,0.6 "deploy" "line 1, 2, 3"
+r chart 100,0.6 "Result" "what happens"
+step The script calls it alone: deploy. Line 1 fails. Nobody asked, so the net catches it, and the script stops. | c>d "deploy" blue ; d>r "stop at line 1" green | hi r
+step Now somebody writes: if deploy. Bash thinks: "You are looking yourself." It takes the net away for everything inside. | c>d "if deploy" orange | hi d
+step Line 1 fails, and lines 2 and 3 run anyway. The last line works, so deploy reports success. | d>r "success!" red | hi r
+```
 
 Number 1 is the one that hurts. You write a careful function with `set -e`, and test it. A month later, somebody writes `if deploy; then`, and in this moment, all the protection inside of `deploy` is switched off.
 
@@ -235,7 +245,7 @@ echo "4. head leaves early:"
 ```
 
 1. `(( n++ ))` returns the old value 0, and 0 means "false". Write `n=$(( n + 1 ))`.
-2. `grep` returns 1 for "nothing found". This is no error, but an answer. Write `n=$(grep -c cake file) || true`. More exact: 1 is fine, 2 is a real error.
+2. `grep` returns 1 for "nothing found". This is no error, but an answer. Write `n=$(grep -c cake file) || true`. This also hides a missing file. More exact: `n=$(grep -c cake file) || (( $? == 1 )) || die "cannot read file"`. 1 is fine, 2 is a real error.
 3. `[[ ]] && ...` returns 1 if the question is answered with no. With `if ...; then ...; fi`, the result is 0.
 4. `seq` was ended by a signal, because `head` left. 141 is 128 + 13, and 13 is the signal for a broken pipe. Let the last program read everything: `awk 'NR == 1'`.
 
@@ -243,7 +253,7 @@ echo "4. head leaves early:"
 
 This is what experienced teams do, and what this course does from now on:
 
-1. `set -euo pipefail` and `shopt -s inherit_errexit` at the top. It is a net for what you forgot.
+1. `set -euo pipefail` at the top. It is a net for what you forgot. If you write several commands into one `$( )`, add `shopt -s inherit_errexit`.
 2. **In addition**, `|| die "reason"` behind each command whose failure would do damage. This works everywhere, in every function, with every switch.
 3. Never delete, overwrite or publish something without a check directly before it.
 4. If a failure is fine, say so: `|| true` with a comment.
@@ -310,8 +320,8 @@ error 1 in where.sh, line 7: grep -q port "$1"
 exit code 1
 ```
 
-- `$BASH_COMMAND` is the command that is just running, `$LINENO` its line.
-- `-E` makes the trap also valid inside of functions. Without it, you would only see the line of the call.
+- `$BASH_COMMAND` is the command that is just running, `$LINENO` its line. `${BASH_SOURCE[0]}` is the file in which this line stands, also if it was loaded with `source`. (`$0` would always be the main script.)
+- `-E` makes the trap also valid inside of functions. Without it, the script would end inside of the function without any message.
 - The single quotes are important. The variables must be read when the error happens, not when the trap is set.
 - `$1` stands there as it is written in the script, not with its value. If you need the value, `bash -x` shows it.
 
@@ -319,9 +329,9 @@ More about `trap` on the next page.
 
 ### Try again
 
-Networks fail for seconds. Then one more try is right:
+Networks fail for seconds. Then one more try is right. You built this loop as a script of its own in the lab about loops. Here it is a function:
 
-```bash title="retry.sh"
+```bash title="again.sh"
 #!/usr/bin/env bash
 set -euo pipefail
 
@@ -347,7 +357,7 @@ retry 2 ls /none || echo "gave up with code $?"
 ```
 
 ```bash
-./retry.sh
+./again.sh
 ```
 
 ```text
@@ -361,6 +371,8 @@ gave up with code 2
 ```
 
 Only repeat what may get better by waiting, and what may run twice. A wrong password does not become right.
+
+And repeat in **one** place only. If script A tries script B three times, B tries C three times, and C asks a server three times, then the server gets 3 × 3 × 3 = 27 questions, although it is already on its knees. Mostly, the best place is the one directly at the call. All others only hand the error on.
 
 ### A time limit
 
@@ -386,7 +398,8 @@ set -euo pipefail
 report() { echo "tea 5"; echo "cake 3"; }
 
 if report > /dev/full; then echo "saved"; else echo "not saved"; fi
-report > report.tmp && [[ -s report.tmp ]] && mv report.tmp report.txt
+{ report > report.tmp && [[ -s report.tmp ]] && mv report.tmp report.txt; } ||
+  { echo "report not written, the old one is unchanged" >&2; exit 1; }
 cat report.txt
 ```
 
@@ -402,7 +415,7 @@ tea 5
 cake 3
 ```
 
-The form in the last but one line is the important one: write into a new file, check it, and only then move it to the good name. If anything fails, the old file is still there. This is what the script in the story did not do.
+The form before the last line is the important one: write into a new file, check it, and only then move it to the good name. If anything fails, the old file is still there. And the `||` behind it is necessary, although we have `set -e`: commands before `&&` are "asked", so without it, a failure would pass silently. This is what the script in the story did not do.
 
 ## Worked example
 
@@ -432,18 +445,20 @@ echo "done"
    data=${1:?usage: night.sh DATADIR TARGET}
    target=${2:?usage: night.sh DATADIR TARGET}
 
+   [[ $target == /* ]] || target=$PWD/$target      # before the cd, otherwise it would land in DATADIR
    cd -- "$data" || die "no directory $data"
    files=(*.csv)
    (( ${#files[@]} > 0 )) || die "no CSV files in $data, nothing changed"
 
    sort -- "${files[@]}" > "$target.new" || die "cannot write $target.new, nothing deleted"
-   before=$(cat -- "${files[@]}" | wc -l)
+   before=$(awk 'END { print NR }' "${files[@]/#/./}")      # counts a last line without an end, too
    after=$(wc -l < "$target.new")
    [[ $before == "$after" ]] || die "$before lines went in, $after came out, nothing deleted"
 
    mv -- "$target.new" "$target" || die "cannot replace $target, nothing deleted"
-   mkdir -p old || die "cannot create $data/old"
-   mv -- "${files[@]}" old/ || die "$target is complete, but some files are still in $data"
+   keep=old/$(date +%Y%m%d-%H%M%S)                  # a directory for each night: nothing is overwritten
+   mkdir -p old && mkdir "$keep" || die "cannot create $data/$keep, the files are still in $data"
+   mv -- "${files[@]}" "$keep/" || die "$target is complete, but some files are still in $data"
    echo "$after lines in $target"
    ```
 
@@ -451,7 +466,7 @@ echo "done"
 
    ```bash
    mkdir -p data empty
-   echo "b;2" > data/b.csv; echo "a;1" > data/a.csv
+   echo "b;2" > data/b.csv; printf 'a;1' > data/a.csv      # one without a line break at the end
    ./night.sh "$PWD/none" "$PWD/all.csv"
    ./night.sh "$PWD/empty" "$PWD/all.csv"
    ./night.sh "$PWD/data" /none/all.csv
@@ -461,10 +476,10 @@ echo "done"
    ```
 
    ```text
-   ./night.sh: line 9: cd: /home/mira/bash/none: No such file or directory
+   ./night.sh: line 10: cd: /home/mira/bash/none: No such file or directory
    night.sh: no directory /home/mira/bash/none
    night.sh: no CSV files in /home/mira/bash/empty, nothing changed
-   ./night.sh: line 13: /none/all.csv.new: No such file or directory
+   ./night.sh: line 14: /none/all.csv.new: No such file or directory
    night.sh: cannot write /none/all.csv.new, nothing deleted
    a.csv
    b.csv
@@ -474,12 +489,14 @@ echo "done"
    old
    ```
 
+   `${files[@]/#/./}` puts `./` in front of each name, because `awk` would misunderstand a name with a `=` in it.
+
 5. **Each message says what was *not* done.** At three in the night, "nothing deleted" is the most beautiful sentence of all.
 
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/18-errors`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/18-errors).
+[`labs/programming/bash/18-errors`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/18-errors), on your computer `/labs/18-errors` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/publish.sh SOURCE TARGET CHECK...`. It publishes a file, but only if a check command says yes.
 
@@ -489,7 +506,7 @@ Write `~/bash/publish.sh SOURCE TARGET CHECK...`. It publishes a file, but only 
 4. If the check fails, try it again after a second, three tries in total. If it still fails: remove `TARGET.new`, leave TARGET as it was, exit code 4, and a message with the exit code of the check.
 5. If it is good: keep the old TARGET as `TARGET.old` (if there is one), and move the new one into its place. Print `published TARGET`.
 6. The check command may be a shell script with errors, or it may not exist. The script must handle this, too.
-7. Check it: `bash check.sh ~/bash/publish.sh`. Expected: `9 of 9 correct`.
+7. Check it: `bash /labs/18-errors/check.sh ~/bash/publish.sh`. Expected: `9 of 9 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -609,7 +626,7 @@ The old version is **copied**, not moved. With `mv`, there would be a moment wit
 
 ## Break-fix scenario
 
-Time limit: 20 minutes. `broken.sh DIR` packs a directory, checks the archive, and removes the directory.
+Time limit: 20 minutes. `broken.sh DIR` packs a directory, checks the archive, and removes the directory. (The letters of `tar`: `c` creates, `t` lists, `z` packs with gzip, `f` names the file.)
 
 ```bash title="broken.sh"
 #!/usr/bin/env bash
@@ -715,7 +732,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 + The `ERR` trap is also valid in functions
 - It prints all commands
 - Errors are ignored
-! Without it, you see only the line where the function was called.
+! Without it, together with `set -e`, an error in a function ends the script without any message.
 
 ? What is the best order for replacing a file?
 - Delete the old one, write the new one

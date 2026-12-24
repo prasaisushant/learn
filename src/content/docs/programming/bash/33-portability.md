@@ -140,10 +140,10 @@ There are always **two** layers that can differ: the shell itself, and the progr
 | `cmd1 <(cmd2)` | temporary file, or a named pipe |
 | `&> f` | `> f 2>&1` |
 | `function f {` | `f() {` |
-| `source f` | `. ./f` |
+| `source f` | `. ./f`, with the path. For a bare name, `sh` searches only in the `PATH`, as for a command |
 | `$'a\tb'` | `printf 'a\tb'` |
 | `read -p`, `read -a`, `read -d` | `printf` before it, only `read -r` |
-| `trap ... ERR`, `RETURN`, `DEBUG` | only `EXIT` and signals |
+| `trap ... ERR`, `DEBUG` | only `EXIT` and signals |
 | `echo -e`, `echo -n` | `printf` |
 
 What the standard **does** have: `${x:-default}`, `${x#start}`, `${x%end}`, `$(( ))`, `$( )`, `getopts`, `case`, functions, here-documents. Since the version of 2024 also `set -o pipefail`, `$'...'` and `read -d`. But not every installed `sh` knows them already. On Ubuntu 26.04, dash knows `pipefail`, but not `$'...'`.
@@ -182,6 +182,23 @@ file: []
 - `echo` treats `\t` differently. So: `printf`.
 - `{1..3}` is ordinary text for dash.
 - `cmd &> file` means in `sh`: "`cmd` in the background (`&`), and then create an empty `file`".
+
+And the double round brackets? `sh` does not know `(( ))`. It reads two single brackets: a subshell in a subshell, and in it a **command**:
+
+```bash
+dash -c 'i=1; (( i++ )); echo "i is $i"'
+dash -c 'a=5; b=3; (( a > b )) || echo "a is not larger"; [ -e b ] && echo "there is a new file b"'
+```
+
+```text
+dash: 1: i++: not found
+i is 1
+dash: 1: a: not found
+a is not larger
+there is a new file b
+```
+
+The first one searches a program `i++`. The second one is worse: `a > b` means "run the program `a`, and write its output into the file `b`". So the comparison is wrong, **and** there is a new empty file `b`. If you had a file with this name, it is empty now. In `sh`, write `[ "$a" -gt "$b" ]` and `i=$((i + 1))`.
 
 ### Options of `[ ]`
 
@@ -230,12 +247,16 @@ A test with real old versions. "wrong" means: no stop, but a wrong result.
 | `{01..03}` | **wrong**: `1 2 3` | yes | 4.0 |
 | `exec {fd}> f` | no | yes | 4.1 |
 | `printf '%(%F)T'`, `[[ -v x ]]`, `lastpipe` | no | yes | 4.2 |
-| `local -n`, `wait -n`, `${a[-1]}` | no, `${a[-1]}` is empty | yes | 4.3 |
+| `${a[-1]}` | no, it is empty | yes | 4.2 |
+| `local -n`, `wait -n` | no | yes | 4.3 |
 | `"${a[@]}"` with an empty array and `set -u` | error | yes | 4.4 |
 | `${x@Q}`, `inherit_errexit` | no | yes | 4.4 |
 | `EPOCHREALTIME` | **empty** | **empty** | 5.0 |
-| `SRANDOM`, `wait -n -p` | **empty** | **empty** | 5.1 |
+| `SRANDOM` | **empty** | **empty** | 5.1 |
+| `wait -n -p` | no | no | 5.1 |
 | `${ cmd; }` | no | no | 5.3 |
+
+Two notes to this table. For an array that may be empty, under `set -u` in a Bash before 4.4, there is a well-known emergency form: `${a[@]+"${a[@]}"}`. It means: "if `a` has something, then all of it, each in quotes, otherwise nothing". And what the **last** part of a pipe does with variables is different everywhere: zsh and ksh run it in your own shell, Bash and dash in a copy. The standard allows both. So a script for `sh` must not rely on either.
 
 And here is the riddle of Ada's report:
 
@@ -280,7 +301,17 @@ On a Mac: brew install bash
 code 1
 ```
 
-`BASH_VERSINFO` is an array, and without a number you get its first field: 5. dash says it cleanly here, because it reads a script piece by piece and `exit` comes before the line that it cannot read.
+`BASH_VERSINFO` is an array, and without a number you get its first field: 5. The second field is the number after the point. If you need at least 4.4, compare both:
+
+```bash
+if (( BASH_VERSINFO[0] > 4 || (BASH_VERSINFO[0] == 4 && BASH_VERSINFO[1] >= 4) )); then echo "4.4 or newer"; fi
+```
+
+```text
+4.4 or newer
+```
+
+(Not as text: there, `5.10` would come before `5.9`.) dash says it cleanly here, because it reads a script piece by piece and `exit` comes before the line that it cannot read.
 
 With `#!/usr/bin/env bash`, the newly installed Bash is found on a Mac. With `#!/bin/bash`, the old one would be used forever.
 
@@ -294,7 +325,7 @@ The same names, different programs. On Linux you mostly find **GNU** tools (or, 
 | Calculate with dates | `date -d '+1 day'` | not in this form | `date -v+1d` | seconds: `$(( $(date +%s) + 86400 ))` |
 | Size of a file | `stat -c %s f` | the same | `stat -f %z f` | `wc -c < f` |
 | Digits in patterns | `grep -P '\d'` | no `-P` | no `-P` | `grep -E '[0-9]'` |
-| Real path | `realpath`, `readlink -f` | the same | since macOS 12.3 | `cd -- "$dir" && pwd -P` |
+| Real path | `realpath`, `readlink -f` | the same | `readlink -f` since macOS 12.3, `realpath` since 13 | `cd -- "$dir" && pwd -P` |
 | Fields of `find` | `-printf` | no | no | `-exec ... {} +` |
 | Lock | `flock` | `flock` | not there | `mkdir lock` |
 
@@ -324,14 +355,16 @@ if date -d '1 day' +%F > /dev/null 2>&1; then
 elif date -v+1d +%F > /dev/null 2>&1; then
   tomorrow() { date -v+1d +%F; }
 else
-  tomorrow() { awk 'BEGIN { print strftime("%Y-%m-%d", systime() + 86400) }'; }
+  tomorrow() { echo "no date that can calculate" >&2; return 1; }
 fi
-tomorrow | sed 's/[0-9]/N/g'
+tomorrow | sed 's/[0-9]/N/g'      # hides the digits, so that your output looks like ours
 ```
 
 ```bash
 dash feature.sh; busybox sh feature.sh
 ```
+
+(`busybox sh` is the small shell of Alpine and of many routers. If the command is missing: `sudo apt install busybox`. The lab needs it, too.)
 
 ```text
 NNNN-NN-NN
@@ -403,6 +436,8 @@ Often there is a third way: bring Bash along. `apk add bash` in the container im
    exit "$((problems > 0))"
    ```
 
+   In the `awk` line, `NR == 2` skips the header of `df`, `sub("%", "", $5)` replaces the `%` in column 5 by nothing, and what is left is a number. `$((problems > 0))` is 1 if it is true, otherwise 0. So the script ends with 1 if there was at least one problem.
+
 5. **Test with three shells, good and bad:**
 
    ```bash
@@ -437,7 +472,7 @@ Often there is a third way: bring Bash along. `apk add bash` in the container im
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/33-portability`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/33-portability).
+[`labs/programming/bash/33-portability`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/33-portability), on your computer `/labs/33-portability` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 The till has a tiny Linux without Bash. On it, there is a directory with backups: `backup-2031-03-14.tar` and so on. Write `~/bash/keep.sh [-n COUNT] DIR`, for **every** `sh`:
 
@@ -447,7 +482,7 @@ The till has a tiny Linux without Bash. On it, there is a directory with backups
 4. If there are not enough backups, or none, nothing happens, code 0.
 5. Wrong usage: code 2. COUNT must be at least 1. DIR may contain spaces.
 6. First line `#!/bin/sh`, and `shellcheck` finds nothing.
-7. Check it: `bash check.sh ~/bash/keep.sh`. It runs with dash, BusyBox and Bash. Expected: `8 of 8 correct`.
+7. Check it: `bash /labs/33-portability/check.sh ~/bash/keep.sh`. It runs with dash, BusyBox and Bash. Expected: `8 of 8 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -527,7 +562,7 @@ done
 6. `first=${line%% *}`. Or a here-document: `read -r first _ <<END`, then `$line`, then `END`, each on its own line.
 7. `RUN` uses `/bin/sh`, which is dash there. It knows neither `source` nor `[[`. Write `. ./env && [ -n "$X" ]`, or put `SHELL ["/bin/bash", "-c"]` before it.
 8. The `-i` of BSD `sed` needs a value, the ending for a backup copy. It took `s/a/b/` for this value, and `f` for the command. Portable: write into a new file and `mv`.
-9. At the way the script is started (`sh script`), and at line 3, which probably contains `<<<` or `<( )`. Start it with `bash`, or change the line.
+9. At the way the script is started (`sh script`), and at line 3, which probably contains `<<<`. Start it with `bash`, or change the line. (`<( )` would give another message: `"(" unexpected`.)
 10. Do this part in `awk`, which has such arrays. Install Bash in the image (`apk add bash`). Or another language.
 11. `shellcheck` with `#!/bin/sh`, and the tests with dash and BusyBox in the pipeline, for each change.
 12. `env` finds the first Bash in the `PATH`, also on a Mac or on NixOS. `/bin/bash` is fixed, so for scripts with special rights it is one uncertainty less. Both are fine, but be consistent.

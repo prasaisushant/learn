@@ -64,7 +64,7 @@ releases/1.5.0
 
 ### Why not `ln -sfn`?
 
-Most instructions on the internet use `ln -sfn releases/1.5.0 current`. It is shorter, but it consists of **two** steps: delete the old link, create the new one. Between the two, there is no `current`. A visitor in this moment gets an error.
+On the page about [safe changes](/programming/bash/21-safe-changes/), you have learned `ln -sfn`: `-f` replaces an existing link, `-n` does not walk through a link into the directory behind it. It may run a hundred times without harm, and most instructions on the internet use it: `ln -sfn releases/1.5.0 current`. For a live program, it has a small gap. With many versions of `ln`, also the one of Ubuntu 26.04, it consists of **two** steps: delete the old link, create the new one. (Newer GNU versions do it in one. Do not rely on it.) Between the two, there is no `current`. A visitor in this moment gets an error.
 
 `mv -T new current` is **one** step (`rename` in the kernel). At each moment, there is either the old one or the new one. `-T` says: treat the target as a name, and do not move **into** the directory that it points to.
 
@@ -125,6 +125,19 @@ tar --sort=name --owner=0 --group=0 --numeric-owner --mtime='2025-01-01 00:00Z' 
 sha256sum "$file" > "$file.sha256"
 echo "$file"
 ```
+
+The line with `tar` is long, but each word has a reason:
+
+| Word | Means |
+| --- | --- |
+| `--sort=name` | Always the same order of files |
+| `--owner=0 --group=0 --numeric-owner` | Not your name in the package, but the number 0. And only the number, no name |
+| `--mtime='2025-01-01 00:00Z'` | The same time for all files |
+| `-c` without `-f` | Create the archive, and write it to the standard output, so into the pipe |
+| `-C "$2" .` | Go into this directory first, and take its content (`.`). So the package does not contain the name of the directory |
+| `gzip -n` | Do not write the time into the compressed file |
+
+The next line, `sha256sum "$file"`, writes the name of the file into the list, exactly as you give it. With `/home/mira/cup-1.5.0.tar.gz`, the check on another computer would search for `/home/mira`. So go into the directory, and give only the name. For another directory: `(cd /backup && sha256sum db.tgz > db.tgz.sha256)`.
 
 ```bash
 mkdir -p src && echo "Tea 2.80" > src/menu
@@ -249,6 +262,8 @@ for v in "${all[@]}"; do
 done
 ```
 
+The live version counts as one of the KEEP. So after going back to a very old one, one of the newer ones is deleted as well, as you will see here with KEEP 2. If you want "the newest KEEP, **and** the live one in addition", go only through the first `${#all[@]} - KEEP` names of the sorted list, and skip the live one without counting it.
+
 ```bash
 mkdir -p app/releases/{1.9.0,1.10.0,1.2.0,2.0.0} && ln -s releases/1.2.0 app/current
 ./prune.sh app 2
@@ -361,7 +376,7 @@ Not on Friday at 16:40? With a good way back, the hour is less important. But on
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/37-releases`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/37-releases).
+[`labs/programming/bash/37-releases`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/37-releases), on your computer `/labs/37-releases` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/deploy.sh` with these commands:
 
@@ -371,14 +386,14 @@ Write `~/bash/deploy.sh` with these commands:
 
 Settings from the environment: `CUP_ROOT` (default `~/cup`), `CUP_RESTART` (a command for `bash -c`, default `true`), `CUP_HEALTH` (a command for `bash -c`, run in the directory of the live version, default `test -s version`), `KEEP` (default 3).
 
-1. Check the sum, unpack next to the old ones, turn the link in one step, restart, check the health.
+1. Check the sum, unpack next to the old ones, turn the link in one step, restart, check the health. Wrong checksum: code 1, and nothing changes. The same if the link cannot be turned.
 2. If it is healthy: `1.5.0 is live` and code 0.
 3. If not: go back by itself, restart, and end with code 1. The bad version is deleted. If there was none before, no `current` stays.
 4. A version that is already there is refused with code 2, and nothing changes.
 5. After a good deploy, at most KEEP versions stay. The live one and the one for `rollback` are never deleted.
 6. A lock: if another deploy is running, code 75.
 7. Wrong usage or a missing file: code 2.
-8. Check it: `bash check.sh ~/bash/deploy.sh`. Expected: `10 of 10 correct`.
+8. Check it: `bash /labs/37-releases/check.sh ~/bash/deploy.sh`. Expected: `10 of 10 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -407,7 +422,7 @@ versions() { local d; for d in "$root"/releases/*/; do basename "$d"; done | sor
 switch() {                    # switch VERSION: turn, restart, check, or go back
   local new=$1 old
   old=$(live current)
-  point current "$new"
+  point current "$new" || { say "cannot turn the link, $new is not live"; return 1; }
   if restart && healthy; then
     [[ -z $old || $old == "$new" ]] || point previous "$old"
     echo "$new is live"
@@ -527,7 +542,7 @@ esac
 
 ## Break-fix scenario
 
-Time limit: 15 minutes. `broken.sh` worked for months. After last week, nobody uses it any more.
+Time limit: 15 minutes. For months, everybody believed that `broken.sh` works. Then came last week.
 
 ```bash title="broken.sh"
 #!/usr/bin/env bash
@@ -549,7 +564,7 @@ fi
 <summary>Solution</summary>
 
 1. `cd` fails (another user, another `$HOME`), and the script goes on **in the current directory**. There, it deletes `old` and moves `app`. This is why `cd ... || exit` or `set -e` is not a matter of taste.
-2. `mkdir app` is missing: `tar -C app` fails, because `app` was just moved. So the "new" version never exists, and it always "goes back".
+2. `mkdir app` is missing: `tar -C app` fails, because `app` was just moved. So the "new" version never exists, and it always "goes back". For months, it has not published a single version, and because it says nothing, nobody has noticed.
 3. During the unpacking, there is no `app`: a gap for all guests.
 4. If the script is started a second time after a crash, `rm -rf old` deletes the last good version.
 5. `curl -s` without `-f` also accepts an error page as "ok". And in the bad case, the code is 0.

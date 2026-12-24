@@ -6,5 +6,5 @@ if [ $cups > 100 ]; then
 elif [[ $day="Sunday" ]]; then
   echo "closed today"
 else
-  echo "order" && false || echo "order failed"
+  echo "order" && cp order.txt /srv/supplier/ 2>/dev/null || echo "order failed"
 fi

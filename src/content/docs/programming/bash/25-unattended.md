@@ -9,7 +9,7 @@ sidebar:
 *Tested on Ubuntu 26.04 LTS with Bash 5.3. The outputs from `cron` and `systemd-analyze` are real. The unit files were checked, but not run on this page. Time: about 2 hours with the lab.*
 
 ```story
-Two o'clock in the night. In the empty café, the server wakes up, reads a line, and starts Lena's script. It searches for `jq` in two directories, does not find it, says so, and dies. The message goes to a mailbox that nobody has ever opened.
+Two o'clock in the night. In the empty café, the server wakes up, reads a line, and starts Lena's script. It searches for `jq` in two directories. But Lena has put hers into a third one, `~/.local/bin`. The script says "not found", and dies. The message goes to a mailbox that nobody has ever opened.
 At eight, Lena starts the script by hand. It works.
 "It is haunted," she says. "No," says Omar. "At night, it is only *alone*. You bring a lot with you when you type: your paths, your directory, your language. And two eyes that see an error."
 ```
@@ -54,7 +54,7 @@ seg report.sh | the command | purple | 2
 
 ### What is different at night
 
-We asked `cron` itself. This job wrote down everything that it knows:
+We asked `cron` itself. The command in the table was `(env | sort; pwd; tty) > night.txt 2>&1`: all variables, the directory, and the name of the terminal. It wrote down:
 
 ```text title="Example run"
 HOME=/home/mira
@@ -66,7 +66,9 @@ SHELL=/bin/sh
 not a tty
 ```
 
-This is **all**. No `LANG`, none of the variables from your `.bashrc`, a short `PATH` without `/usr/local/bin`, and `sh` instead of Bash for the line in the table. There is no terminal, so nobody can answer a question.
+This is **all**. None of the variables from your `.bashrc`, a short `PATH` without `/usr/local/bin`, no `LANG`, and `sh` instead of Bash for the line in the table. There is no terminal (`not a tty`), so nobody can answer a question.
+
+(We ran this `cron` in a container. An installed Ubuntu gives a little more: a longer `PATH`, and `LANG` from `/etc/default/locale`. Debian keeps the short `PATH`. So the rule is: rely on nothing.)
 
 So a script for the night brings everything itself:
 
@@ -173,13 +175,26 @@ Persistent=true
 WantedBy=timers.target
 ```
 
+`OnFailure=` starts a third unit, and **you must write it**. One file is enough for all jobs, because of the `@` in its name. Whatever stands behind the `@` when it is started arrives in `%i`:
+
+```ini title="alarm@.service"
+[Unit]
+Description=Alarm for %i
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/alarm.sh "%i failed on %H"
+```
+
+`alarm.sh` is your own small script that sends a message to people. (`%H` is the name of the computer.)
+
 | Line | Means |
 | --- | --- |
 | `Type=oneshot` | A job that ends, not a service that stays |
 | `User=cup` | An own user for these jobs, with few rights. Not `root`, and also not `nobody`, which many services share |
 | `TimeoutStartSec` | A job that hangs is stopped after this time |
 | `OnFailure=` | Start this unit if the job fails. `%n` is the full name of this one |
-| `RandomizedDelaySec` | A random pause up to this length, so that 50 servers do not all ask at once |
+| `RandomizedDelaySec` | A random pause up to this length, so that 50 servers do not all ask at once. With `FixedRandomDelay=true`, each server gets one pause and keeps it: the servers are spread, but each one starts at the same time every night. Its logs are easier to compare |
 | `Persistent=true` | Was the computer off at 02:30? Then run it after the start |
 
 Switch it on with `sudo systemctl enable --now report.timer`. (The timer, not the service.) `systemctl list-timers` shows the next and the last run, `systemctl start report.service` runs it once by hand, in the same world as at night. This is the best test. `journalctl -u report.service` shows everything that it said.
@@ -198,6 +213,38 @@ Normalized form: Mon..Fri *-*-* 02:30:00
 ```
 
 It prints the clean form and the next two runs. (24 December is a Thursday, so there is a Friday, and then the weekend is left out.)
+
+The full form is `weekday year-month-day hour:minute:second`. You may leave out what does not matter. `*` means every, `..` means from to, and `/10` means in steps of 10:
+
+| `OnCalendar=` | When |
+| --- | --- |
+| `Mon..Fri 08..17:00/10` | On weekdays, every 10 minutes from 08:00 to 17:50 |
+| `*:0/15` | Every quarter of an hour, day and night |
+| `*-*-01 06:00` | On the first day of each month at six |
+| `Sun 04:30` | Each Sunday |
+
+**The same fixed pause in `cron`.** Compute it from the name of the computer. The same name always gives the same number, and another name gives another one:
+
+```bash title="spread.sh"
+#!/usr/bin/env bash
+for name in beans milk sugar; do
+  sum=$(cksum <<< "$name")
+  echo "$name waits $(( ${sum%% *} % 1800 )) seconds"
+done
+```
+
+```bash
+./spread.sh; ./spread.sh | head -n 1
+```
+
+```text
+beans waits 192 seconds
+milk waits 490 seconds
+sugar waits 293 seconds
+beans waits 192 seconds
+```
+
+`cksum` makes a large number out of any text. (It prints a second number, the length, so `${sum%% *}` keeps only the first.) `% 1800` makes it smaller than half an hour. In your script: the same with `$HOSTNAME`, and then `sleep`.
 
 ### Daylight saving time
 
@@ -227,7 +274,7 @@ log "end, files=$files bad=$bad seconds=$SECONDS"
 ```
 
 - **Time with time zone**, name, number of the process. `printf '%(...)T' -1` is the present time, without a process. Tom uses it in line 8.
-- **One line at the start, one at the end.** If the second one is missing, the script was killed.
+- **One line at the start, one at the end.** If the second one is missing, the script was killed, or `set -e` stopped it after an error. If you want an end line in every case, write it in a [trap for EXIT](/programming/bash/19-clean-up-and-signals/), with the exit code.
 - **Numbers as `name=value`.** Then `grep` and other programs can work with them.
 - Nothing else, unless there is something unusual. A log of 10,000 lines per night is not read by anybody.
 
@@ -377,14 +424,27 @@ run | Again | May run twice, may be stopped
    ALARM: sync failed on beans, code 124
    ```
 
-5. **In the table of `cron`** then stands: `17 2 * * * /usr/local/bin/job.sh report /usr/local/bin/report.sh`. All jobs behave the same, and the watcher looks at `*.ok`.
+5. **In the table of `cron`.** Create the directory once, and give it to the user of the jobs. (`install -d` creates a directory, and `-o` sets its owner.)
+
+   ```bash norun
+   sudo install -d -o "$USER" /var/lib/jobs
+   ```
+
+   Then `crontab -e`. The first line sets a variable for all jobs below it. Without it, nobody is called:
+
+   ```text title="Example run"
+   JOB_ALARM=/usr/local/bin/alarm.sh
+   17 2 * * * /usr/local/bin/job.sh report /usr/local/bin/report.sh
+   ```
+
+   All jobs behave the same, and the watcher looks at `*.ok`.
 
 Two details: `9>&-` closes the lock for the job, so that a program that it leaves in the background does not keep the lock. And `< /dev/null` means: whoever asks a question gets "end of the input" instead of waiting forever.
 
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/25-unattended`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/25-unattended).
+[`labs/programming/bash/25-unattended`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/25-unattended), on your computer `/labs/25-unattended` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 The wrapper from above has a weakness: a job that fails every five minutes sends an alarm every five minutes. Write `~/bash/job2.sh NAME COMMAND...` with a memory:
 
@@ -395,10 +455,10 @@ The wrapper from above has a weakness: a job that fails every five minutes sends
    - `NAME is good again`, when it was broken before
    - nothing in all other cases
 4. The alarm program gets the last 5 lines of the log on its standard input, if the job failed.
-5. If the alarm program itself fails, the exit code of the job stays the same.
-6. `JOB_TIMEOUT` in seconds, default 3600. After it, the code is 124.
+5. If the alarm program itself fails, the exit code of the job stays the same. And the message is not lost: the next failure tries again.
+6. `JOB_TIMEOUT` in seconds, default 3600. After it, the code is 124 (or 137, if the job ignored TERM and had to be killed).
 7. The job must not see your `PATH`: it gets `/usr/local/bin:/usr/bin:/bin`.
-8. Check it: `bash check.sh ~/bash/job2.sh`. Expected: `10 of 10 correct`.
+8. Check it: `bash /labs/25-unattended/check.sh ~/bash/job2.sh`. Expected: `11 of 11 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -419,7 +479,9 @@ broken=$dir/$name.broken
 say() { printf '%(%FT%T%z)T [%s] %s\n' -1 "$name" "$*" >> "$log"; }
 alarm() {
   [[ -n ${JOB_ALARM:-} ]] || return 0
-  "$JOB_ALARM" "$1" || say "the alarm failed: $1"
+  "$JOB_ALARM" "$1" && return
+  say "the alarm failed: $1"
+  return 1
 }
 
 exec 9> "$dir/$name.lock"
@@ -434,13 +496,11 @@ say "end: code=$code seconds=$SECONDS"
 if (( code == 0 )); then
   touch "$dir/$name.ok"
   if [[ -e $broken ]]; then
-    rm "$broken"
-    alarm "$name is good again" < /dev/null
+    if alarm "$name is good again" < /dev/null; then rm "$broken"; fi
   fi
 elif [[ ! -e $broken ]]; then
-  touch "$broken"
   tail -n 5 "$log" > "$dir/$name.tail"
-  alarm "$name failed, code $code" < "$dir/$name.tail"
+  if alarm "$name failed, code $code" < "$dir/$name.tail"; then touch "$broken"; fi
 fi
 exit "$code"
 ```
@@ -575,11 +635,11 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - At 15:06 every day
 ! Minute, hour, day, month, weekday.
 
-? Which `PATH` does a job in `cron` have on Ubuntu?
+? Which `PATH` can you rely on in a job of `cron`, on any system?
 - The same as yours
-+ A short one, `/usr/bin:/bin`
++ Only a short one, `/usr/bin:/bin`
 - None
-! `/usr/local/bin` is missing. Set it in the script.
+! Some systems give more, but not all. Set it in the script.
 
 ? What does `%` mean in a crontab?
 - Percent

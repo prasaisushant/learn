@@ -11,7 +11,7 @@ sidebar:
 ```story
 "Order BC-2026-O417 does not exist," writes the supplier. Lena compares it with her list for ten minutes. The number is right. Then Mira sees it: the O is a letter, not a zero.
 "Can the computer not see this?" It can, if you tell it exactly what a right number looks like. In words, you would say: "The letters BC, a minus, four digits, a minus, four digits, and nothing else."
-There is a language that says exactly this sentence in 27 characters.
+There is a language that says exactly this sentence in 22 characters.
 ```
 
 ```guess
@@ -73,7 +73,7 @@ seg $ | the end of the text | purple
 | `*` | The thing before, any number of times, also zero | `ab*` | `a`, `ab`, `abbb` |
 | `+` | The thing before, at least once | `[0-9]+` | `7`, `2026` |
 | `?` | The thing before, once or not at all | `cups?` | `cup`, `cups` |
-| `{2}`, `{2,4}` | Exactly 2 times, 2 to 4 times | `[0-9]{2}` | `42` |
+| `{2}`, `{2,4}`, `{2,}` | Exactly 2 times, 2 to 4 times, at least 2 times | `[0-9]{2}` | `42` |
 | `^`, `$` | Beginning, end | `^tea$` | Only `tea` |
 | `(a\|b)` | a or b, as a group | `(tea\|cake)` | `tea`, `cake` |
 
@@ -86,9 +86,12 @@ Bash has **two** languages for patterns, and they use the same signs in differen
 | Any text | `*` | `.*` |
 | One character | `?` | `.` |
 | A real dot | `.` | `\.` |
+| None of these | `[!abc]` | `[^abc]` |
 | Compares | The whole text | Any part of it, unless you write `^` and `$` |
 
-The last line is the important one. `[[ abc123 =~ [0-9]+ ]]` is true, because there are digits **somewhere**. To check an input, always write `^` and `$`.
+`^` has two meanings: at the beginning of the pattern it is "the beginning of the text", and directly behind `[` it is "not". Inside `[ ]`, the signs `.`, `+`, `*` and `?` are ordinary characters, and a minus belongs at the end: `[a-z.+-]`.
+
+The last line of the table is the important one. `[[ abc123 =~ [0-9]+ ]]` is true, because there are digits **somewhere**. To check an input, always write `^` and `$`.
 
 :::tip[First visit?]
 The table with the nine signs, `^...$` for checks, the pattern in a variable, and `BASH_REMATCH` for the parts. The three dialects of `grep` and `sed` are a thing to look up.
@@ -150,7 +153,7 @@ re='cup [0-9]+'
 3: yes
 ```
 
-In quotes, the pattern becomes a normal text. Number 2 looks for the characters `[0-9]+`, and does not find them. A space in the pattern would be a problem without quotes. The way out for both: put the pattern into a variable with **single quotes**, and use the variable **without** quotes. This is the only place in Bash where the quotes must be missing.
+In quotes, the pattern becomes a normal text. Number 2 looks for the characters `[0-9]+`, and does not find them. A space in the pattern would be a problem without quotes. The way out for both: put the pattern into a variable with **single quotes**, and use the variable **without** quotes. This is one of the few places where the quotes must be missing. (You know the other one: a file pattern after `==`.)
 
 ### Take parts out: groups
 
@@ -212,8 +215,10 @@ v1.4.2: major 1, minor 4, patch 2
 ```bash title="greedy.sh"
 #!/usr/bin/env bash
 line='<b>tea</b> and <b>cake</b>'
-[[ $line =~ \<b\>(.*)\</b\> ]] && echo "1: ${BASH_REMATCH[1]}"
-[[ $line =~ \<b\>([^\<]*)\</b\> ]] && echo "2: ${BASH_REMATCH[1]}"
+greedy='<b>(.*)</b>'
+modest='<b>([^<]*)</b>'
+[[ $line =~ $greedy ]] && echo "1: ${BASH_REMATCH[1]}"
+[[ $line =~ $modest ]] && echo "2: ${BASH_REMATCH[1]}"
 ```
 
 ```bash
@@ -223,6 +228,19 @@ line='<b>tea</b> and <b>cake</b>'
 ```text
 1: tea</b> and <b>cake
 2: tea
+```
+
+```boxes
+title How far does the group reach?
+row .*
+seg <b> | begin | gray
+seg tea</b> and <b>cake | the group runs to the last end | red | 6
+seg </b> | end | gray
+row [^<]*
+seg <b> | begin | gray
+seg tea | stops before the first < | green
+seg </b> | end | gray
+seg and <b>cake</b> | not touched | gray | 4
 ```
 
 `.*` took as much as it could, up to the **last** `</b>`. The cure is to say what may **not** be inside: `[^<]*`, "anything but a `<`". This trick works in every tool. Take it whenever you want to write `.*`.
@@ -368,6 +386,8 @@ done
 tomorrow: no date
 ```
 
+`date -d TEXT` means "take this date instead of now". If there is no such day, `date` ends with an error, and we only look at its exit code.
+
 Both halves are necessary. `date -d` alone would accept `tomorrow`.
 
 And some things have no simple pattern at all: HTML, JSON, nested brackets, real e-mail addresses. For these, there are programs that understand the format, such as `jq`.
@@ -420,7 +440,7 @@ And some things have no simple pattern at all: HTML, JSON, nested brackets, real
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/12-patterns`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/12-patterns).
+[`labs/programming/bash/12-patterns`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/12-patterns), on your computer `/labs/12-patterns` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/checks.sh`, a file with four functions. Each one returns 0 or 1 and prints nothing.
 
@@ -428,7 +448,7 @@ Write `~/bash/checks.sh`, a file with four functions. Each one returns 0 or 1 an
 2. `is_email X`: simple rule. At least one of letters, digits, `.`, `_`, `-`, `+`, then `@`, then a domain of letters, digits, `-` and dots, with a dot and at least two letters at the end.
 3. `is_ipv4 X`: four numbers with dots between them, each from 0 to 255. (First the form, then the values. Think of `10#`.)
 4. `is_time X`: `00:00` to `23:59`, with two digits each. Try to do it in a pattern alone, with `( | )`.
-5. Check it: `bash check.sh ~/bash/checks.sh`. Expected: `8 of 8 correct`.
+5. Check it: `bash /labs/12-patterns/check.sh ~/bash/checks.sh`. Expected: `8 of 8 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -479,7 +499,7 @@ In a class such as `[._+-]`, the minus stands at the end. In the middle, it woul
 
 **Troubleshoot**
 
-7. `[[ $x =~ \d+ ]]` is never true. Why?
+7. `[[ $x =~ \d+ ]]` does not find the digits in `cup 42`. Why?
 8. `grep 'a|b' file` finds nothing, although there are lines with `a`. Why?
 9. `[[ $port =~ [0-9]{1,5} ]]` accepts `80; reboot`. What is missing?
 

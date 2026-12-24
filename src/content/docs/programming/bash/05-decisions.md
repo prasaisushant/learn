@@ -219,6 +219,10 @@ The alphabet trap: `[[ 9 < 10 ]]` is **false**, because the character `9` comes 
 
 Inside `(( ))` you write as in mathematics: `<`, `<=`, `>`, `>=`, `==`, `!=`. And `&&`, `||`, `!` for "and", "or", "not". Spaces are optional here, and variables need no `$`.
 
+:::caution[One `=` is not a question]
+In `(( ))`, a single `=` **stores** a value. `if (( guests = 0 ))` does not ask whether there are 0 guests. It sends all guests away: `guests` is 0 afterwards. And because the result is 0, the answer is always "no". There is no error message. For the question, write `==`.
+:::
+
 ```bash title="numbers.sh"
 #!/usr/bin/env bash
 hour=$1
@@ -288,7 +292,7 @@ menu.txt: a file with content
 /etc/hostname: a file with content
 ```
 
-`!` turns the answer around. (`menu.txt` is from the first example.) A small trap: for a link that points to nothing, `-e` says "does not exist", although `ls` shows the link. Ask with `-L`.
+`!` turns the answer around. (It also turns the exit code around: after `if ! cp a b; then`, `$?` is 0, and the real code of `cp` is lost. If you need it, write `if cp a b; then ...; else code=$?; ...; fi`.) (`menu.txt` is from the first example.) A small trap: for a link that points to nothing, `-e` says "does not exist", although `ls` shows the link. Ask with `-L`.
 
 ### Combine tests
 
@@ -317,6 +321,8 @@ Not now, tom
 - Inside `[[ ]]`, use `&&` and `||`, and round brackets to group.
 - Between two commands, `&&` and `||` do the same: here, one is `[[ ]]`, the other `(( ))`.
 
+**Mix them only with brackets.** Between two commands, `&&` and `||` have the same rank, and Bash goes from left to right. Inside `[[ ]]` and `(( ))`, it is as in mathematics with times and plus: `&&` binds stronger than `||`. Nobody wants to remember this. So show what you mean: `[[ ( $day == sat || $day == sun ) && $hour -gt 9 ]]`.
+
 Bash is lazy: if the first part of `&&` failed, the second is **not run**. This protects you: `[[ -f $f ]] && (( $(wc -l < "$f") > 100 ))` never reads a file that does not exist.
 
 ### The old form: `[ ]`
@@ -344,13 +350,22 @@ if [[ $name == "lena" ]]; then echo "3"; else echo "3: works, not lena"; fi
 3: works, not lena
 ```
 
-1. `[ $cups > 100 ]` ran the test `[ 3 ]` ("is this text not empty?" Yes.) and wrote its output, which is nothing, into the file `100`. This is Lena's fault from the story.
+```boxes
+title How Bash reads [ $cups > 100 ]
+row You mean
+seg $cups > 100 | is 3 more than 100? | blue | 3
+row Bash reads
+seg [ 3 ] | is "3" a text that is not empty? yes | green | 2
+seg > 100 | write the output into the file 100 | red | 2
+```
+
+1. `[ $cups > 100 ]` ran the test `[ 3 ]` and wrote its output, which is nothing, into the file `100`. This is Lena's fault from the story.
 2. `[ $name == "lena" ]` became `[ == lena ]`, because an empty value without quotes disappears.
 3. `[[ ]]` has none of these problems.
 
 | | `[ ]` | `[[ ]]` |
 | --- | --- | --- |
-| What it is | A command, also in `sh` | Part of the language of Bash |
+| What it is | An ordinary command, also in `sh` | A word of the language: it has an exit code like a command, but Bash itself reads what is inside |
 | Quotes around variables | Necessary | Not necessary on the left side |
 | `<`, `>` | Redirections | Comparison of texts |
 | Patterns, `=~` | No | Yes |
@@ -429,6 +444,7 @@ echo "4: never printed"
 
 - `a && b`: do b **only if** a worked.
 - `a || b`: do b **only if** a failed. "Do this, or else ..."
+- `2>/dev/null` throws the error message of `cd` away, because we print our own. The page about streams explains it.
 - `{ ...; }` groups several commands. The spaces and the last semicolon are necessary.
 
 The third line is worth learning by heart. After every `cd` in a script, somebody must ask whether it worked. Otherwise the next commands run in the wrong directory.
@@ -548,7 +564,7 @@ exit
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/05-decisions`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/05-decisions).
+[`labs/programming/bash/05-decisions`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/05-decisions), on your computer `/labs/05-decisions` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/ticket.sh AGE [DAY]`. It prints the price of a coffee tasting.
 
@@ -557,7 +573,7 @@ Write `~/bash/ticket.sh AGE [DAY]`. It prints the price of a coffee tasting.
 3. Below 16: `no entry`, and the exit code is 1.
 4. From 65 on: `5`. All others: `8`.
 5. If the day is `Monday` or `monday`, everybody with entry pays `3`.
-6. Check it: `bash check.sh ~/bash/ticket.sh`. Expected: `10 of 10 correct`.
+6. Check it: `bash /labs/05-decisions/check.sh ~/bash/ticket.sh`. Expected: `11 of 11 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -576,6 +592,7 @@ if [[ -z $age || $age == *[!0-9]* ]]; then
   echo "not an age: $age" >&2
   exit 2
 fi
+age=$(( 10#$age ))      # 08 is an ordinary 8, see the next page
 if (( age < 16 )); then
   echo "no entry"
   exit 1
@@ -661,7 +678,7 @@ if [ $cups > 100 ]; then
 elif [[ $day="Sunday" ]]; then
   echo "closed today"
 else
-  echo "order" && false || echo "order failed"
+  echo "order" && cp order.txt /srv/supplier/ 2>/dev/null || echo "order failed"
 fi
 ```
 
@@ -672,7 +689,7 @@ fi
 
 1. `>` in `[ ]` is a redirection. Use `(( cups > 100 ))`. Delete the file `100`.
 2. `$day="Sunday"` without spaces is one single text, `Monday=Sunday`, and a text that is not empty is "true". Write `[[ $day == "Sunday" ]]`.
-3. `a && b || c`: here, `false` stands for a command that fails, and then `c` runs, too. Use `if`.
+3. `a && b || c`: the `echo` worked, but the `cp` failed, and then `c` runs, too. Use `if`, and copy first: only somebody who really ordered may say `order`. (In `fixed.sh`, the copying is left out.)
 
 ```bash title="fixed.sh"
 #!/usr/bin/env bash
@@ -773,7 +790,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Health checks** in Docker and Kubernetes are commands, too, and only the exit code counts. `[[ -f /tmp/ready ]]` is a complete readiness check.
+- **Health checks** in Docker and Kubernetes are commands, too, and only the exit code counts. `test -f /tmp/ready` is a complete readiness check. (Not `[[ ]]`, because no Bash reads the line there, unless you write `bash -c '...'`.)
 - **CI systems** mark a step red if the exit code is not 0. If your script finds an error and ends with 0, the pipeline stays green.
 - **Monitoring** tools in the style of Nagios use 0 for OK, 1 for warning, 2 for critical, and 3 for unknown.
 

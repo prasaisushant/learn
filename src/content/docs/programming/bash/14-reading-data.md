@@ -137,22 +137,26 @@ mkdir -p week
 printf '2026-12-25;chai latte;12\n2026-12-25;mint tea;11\n' > week/harbour.csv
 printf '2026-12-25;chai latte;25\n2026-12-25;mint tea;40' > week/market.csv
 
-sum_up() {
-  local -A n=()
-  local f day drink cups
-  for f in week/*.csv; do
-    while IFS=';' read -r day drink cups _ || [[ $1 == all && -n $day ]]; do
-      if [[ $cups =~ ^[0-9]+$ ]]; then
-        n[$drink]=$(( ${n[$drink]:-0} + 10#$cups ))
-      fi
-    done < "$f"
-  done
-  for drink in "${!n[@]}"; do echo "${n[$drink]} $drink"; done | sort -n
-}
+add() { if [[ $2 =~ ^[0-9]+$ ]]; then n[$1]=$(( ${n[$1]:-0} + 10#$2 )); fi; }
+show() { for drink in "${!n[@]}"; do echo "${n[$drink]} $drink"; done | sort -n; }
+
 echo "As Tom reads:"
-sum_up tom
+declare -A n=()
+for f in week/*.csv; do
+  while IFS=';' read -r day drink cups _; do
+    add "$drink" "$cups"
+  done < "$f"
+done
+show
+
 echo "Complete:"
-sum_up all
+n=()
+for f in week/*.csv; do
+  while IFS=';' read -r day drink cups _ || [[ -n $day ]]; do
+    add "$drink" "$cups"
+  done < "$f"
+done
+show
 ```
 
 ```bash
@@ -235,6 +239,8 @@ line 3: harbour on 8081, owner Omar
 line 5: market on 8083, owner Lena
 ```
 
+- A line that begins with `#` is a comment. In a pattern, a bare `#` could begin a comment of Bash itself, so it is written `\#`.
+- `${owner%%#*}` cuts away a comment behind the name, and `${owner%% *}` the spaces that stood before it.
 - Here `IFS` stays as it is. Spaces and tabs separate, and **several in a row count as one**. This is right for tables that people have aligned.
 - With a visible separator such as `;`, two in a row mean an **empty column**. This is right for exported data.
 - A header line: put `read -r _` before the loop, inside the same braces, or skip it with `tail -n +2 file`, "from line 2 on".
@@ -297,6 +303,8 @@ Python:
 3 | The "Old" Mill | 55
 ```
 
+(You do not need to understand the lines of Python. They read the table with a finished tool for CSV, skip the header, and print the columns.)
+
 Real CSV has quotes: a comma inside of quotes is text, and `""` means one quote. A value may even contain a line break. `read` knows nothing of all this.
 
 | Your file | Take |
@@ -317,6 +325,8 @@ name;cups$
 tea;4$
 ```
 
+The `sed` line has two commands, with a `;` between them. `1s/^\xef\xbb\xbf//` works only in line 1 (the `1` in front), and deletes the three bytes at the beginning. `\xef` is a way to write one byte. `s/\r$//` deletes the `\r` at the end of each line.
+
 `cat -A` makes the invisible visible: `$` is the end of a line, `^M` would be the `\r`. It is gone.
 
 ### Somebody eats my input
@@ -335,7 +345,7 @@ echo "right, way 1:"
 while read -r h; do ask "$h" < /dev/null; done < hosts.txt
 
 echo "right, way 2:"
-while read -r h <&3; do ask "$h"; done 3< hosts.txt
+while read -r h <&3; do ask "$h"; done 3< hosts.txt < /dev/null
 ```
 
 ```bash
@@ -376,17 +386,17 @@ echo "${#lines[@]} lines, the last: ${lines[-1]}"
 
 ### Names with everything in them
 
-File names on Linux may contain every character except `/` and the zero byte. Also a line break. So a list with one name per line can lie:
+You know the problem from the page about files: a name may contain a line break, so a list with one name per line can lie. There, `mapfile` was the way out. Here is the same as a loop, which does not have to wait for the whole list:
 
 ```bash title="zero.sh"
 #!/usr/bin/env bash
-mkdir -p odd && touch odd/tea.txt $'odd/two\nlines.txt'
+mkdir -p strange && touch strange/tea.txt $'strange/two\nlines.txt'
 echo "with lines:"
-find odd -type f | while IFS= read -r f; do echo "[$f]"; done | sort
+find strange -type f | while IFS= read -r f; do echo "[$f]"; done | sort
 echo "with zero bytes:"
 while IFS= read -r -d '' f; do
   echo "[${f@Q}]"
-done < <(find odd -type f -print0 | sort -z)
+done < <(find strange -type f -print0 | sort -z)
 ```
 
 ```bash
@@ -396,16 +406,18 @@ done < <(find odd -type f -print0 | sort -z)
 ```text
 with lines:
 [lines.txt]
-[odd/tea.txt]
-[odd/two]
+[strange/tea.txt]
+[strange/two]
 with zero bytes:
-['odd/tea.txt']
-[$'odd/two\nlines.txt']
+['strange/tea.txt']
+[$'strange/two\nlines.txt']
 ```
 
 - `-print0` puts a zero byte after each name instead of a line break.
 - `read -d ''` reads up to a zero byte. (`-d` is the character at which `read` stops.)
-- Its friends: `sort -z`, `grep -z`, `xargs -0`, `mapfile -d ''`, `du --files0-from=-`.
+- Its friends: `sort -z`, `grep -z`, `xargs -0`, `mapfile -d ''`.
+
+(If the output of a `$( )` contains one, Bash leaves it out, and warns: `ignored null byte in input`.)
 
 A variable can never hold a zero byte. For this reason it is the perfect separator, and for the same reason Bash cannot read pictures or programs into variables.
 
@@ -442,7 +454,7 @@ cake costs 450
 
 1. **Look at the data first.** Never write a loop before you have seen the file with `head` and `cat -A`.
 2. **Decide what a good line is:** exactly three columns, an article number, a name that is not empty, a price in krónur as a whole number.
-3. **Count everything.** Good + bad + empty must be the number of lines. This is a check that the script does on itself.
+3. **Count everything.** Good + bad + empty must be the number of lines. The last line prints all four numbers, so everybody can check that nothing disappeared.
 
    ```bash title="import.sh"
    #!/usr/bin/env bash
@@ -457,8 +469,8 @@ cake costs 450
        (( empty++ ))
        continue
      fi
-     IFS=';' read -r id name price rest <<< "$line"
-     if [[ $id =~ ^[0-9]+$ && -n $name && $price =~ ^[0-9]+$ && -z $rest ]]; then
+     IFS=';' read -r id name price _ <<< "$line"
+     if [[ $id =~ ^[0-9]+$ && -n $name && $price =~ ^[0-9]+$ && $line != *\;*\;*\;* ]]; then
        (( good++ ))
        printf '%s\t%s\t%d\n' "$id" "$name" "$(( 10#$price ))"
      else
@@ -489,12 +501,12 @@ cake costs 450
    exit code 1
    ```
 
-5. **Notice three things.** The whole line is read first, and split afterwards. So the message can show the original. The messages have the form `file:line:`, which every editor understands. And the last line of the script is the exit code: a file with broken lines is not a success.
+5. **Notice four things.** Three separators mean a fourth column, even an empty one, and `*\;*\;*\;*` asks for exactly this. The whole line is read first, and split afterwards. So the message can show the original. The messages have the form `file:line:`, which every editor understands. And the last line of the script is the exit code: a file with broken lines is not a success.
 
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/14-reading-data`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/14-reading-data).
+[`labs/programming/bash/14-reading-data`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/14-reading-data), on your computer `/labs/14-reading-data` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/till.sh FILE...`. It reads one or more files of a till with the columns `time;drink;price`.
 
@@ -504,7 +516,7 @@ Write `~/bash/till.sh FILE...`. It reads one or more files of a till with the co
 4. At the end, print two lines: `N sales, total T`, and `last: DRINK`, the drink of the last good line. Without a good line, print only `0 sales, total 0`.
 5. No line may be lost at the end of a file.
 6. Exit code: 0 if all is good, 1 if there was a bad line, 2 without arguments or if a file cannot be read. For an unreadable file, print `cannot read FILE` and stop.
-7. Check it: `bash check.sh ~/bash/till.sh`. Expected: `8 of 8 correct`.
+7. Check it: `bash /labs/14-reading-data/check.sh ~/bash/till.sh`. Expected: `9 of 9 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -530,8 +542,8 @@ for file in "$@"; do
     if [[ -z $line || $line == \#* ]]; then
       continue
     fi
-    IFS=';' read -r time drink price rest <<< "$line"
-    if [[ $time =~ ^[0-9]{2}:[0-9]{2}$ && -n $drink && $price =~ ^[0-9]+$ && -z $rest ]]; then
+    IFS=';' read -r time drink price _ <<< "$line"
+    if [[ $time =~ ^[0-9]{2}:[0-9]{2}$ && -n $drink && $price =~ ^[0-9]+$ && $line != *\;*\;*\;* ]]; then
       (( sales++ ))
       (( total += 10#$price ))
       last=$drink
@@ -793,6 +805,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You can read every line now, also the last one. Mira gets her 40 mint teas.
-Then Lena takes the log of the web shop, 2 million lines, and starts your loop. She makes coffee. She drinks the coffee. The loop is still running. Omar types one short line, and it is done before Lena has put down the cup.
+Then Lena takes the log of the web shop, 2 million lines, and starts a loop that calls `cut` twice for each line. She makes coffee. She drinks the coffee. The loop is still running. Omar types one short line, and it is done before Lena has put down the cup.
 /programming/bash/15-text-tools/ | Text tools in scripts
 ```

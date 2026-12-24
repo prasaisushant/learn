@@ -17,6 +17,8 @@ book | 3. Go deeper | Read the details, and open the lesson if something is new
 clock | 4. Come back | Mark the questions that you missed, and try them again after some days
 ```
 
+There are ten topics. One topic a day is a good pace. After fifteen questions in a row, you only click.
+
 **What does a good answer look like?** First one clear sentence. Then a small example. Then one trap that you know. And then stop talking, and let the other person ask.
 
 ```story
@@ -42,6 +44,8 @@ clock | 4. Come back | Mark the questions that you missed, and try them again af
 After the questions, go on with the [interview tasks](/programming/bash/96-interview-tasks/). There, you write and repair scripts yourself.
 
 ## First things
+
+Lena sits at a small table. The man opposite has a list, and he begins at the top. These questions are easy, and everybody gets them. This is why a clear answer stands out.
 
 <details>
 <summary><strong>Basic</strong> · What does the line <code>#!/usr/bin/env bash</code> do?</summary>
@@ -121,6 +125,22 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 </details>
 
 ## Quoting and expansion
+
+"Now I will write one line on the board," says the man, "and you tell me what happens to it." Keep this picture in mind. Half of the questions here are about one of its steps:
+
+```boxes
+title The way of a line, in seven steps
+row
+seg 1 | words | gray
+seg 2 | { } | blue
+seg 3 | $ | green | 2
+seg 4 | split | red
+seg 5 | * ? | orange
+seg 6 | quotes away | gray
+seg 7 | > < | purple
+```
+
+Double quotes switch off the steps 4 and 5. That is the whole secret of `"$file"`.
 
 <details>
 <summary><strong>Basic</strong> · Why should you write <code>"$file"</code> and not <code>$file</code>?</summary>
@@ -212,6 +232,8 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 
 ## Decisions, loops and text
 
+"How do you read a file?" It sounds like a question for beginners. But the man looks at your hands while you write: `IFS=`, `-r`, the quotes. Each small word tells him whether you have ever lost a space.
+
 <details>
 <summary><strong>Basic</strong> · What is the difference between <code>[ ]</code> and <code>[[ ]]</code>?</summary>
 
@@ -274,7 +296,7 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 
 **Go deeper.** For a single value that is already in a variable, none of them: `${x#...}`, `${x//a/b}` and `[[ =~ ]]` need no process. And JSON never with `grep`, because spaces and order may change. See [Which one?](/programming/bash/15-text-tools/#which-one).
 
-**They may ask next.** *The three largest IP addresses of a log?* `awk '{ n[$1]++ } END { for (i in n) print n[i], i }' log | sort -rn | head -n 3`.
+**They may ask next.** *In a log, the first column is the address of the visitor. Which three addresses come most often?* `awk '{ n[$1]++ } END { for (i in n) print n[i], i }' log | sort -rn | head -n 3`.
 
 </details>
 
@@ -290,6 +312,18 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 </details>
 
 ## Functions, streams and files
+
+Draw it if you may. For most of these questions, three arrows on a piece of paper say more than ten sentences:
+
+```scene
+title cmd > file 2>&1, drawn on a napkin
+a gear 0,0.9 "cmd" "1 and 2"
+b file 100,0.2 "file" "results"
+c terminal 100,1.6 "screen" "messages"
+step At the beginning, both 1 and 2 lead to the screen. | a>c "1 and 2" blue | hi a,c
+step `> file` turns 1 to the file. | a>b "1" green ; a>c "2" orange | hi b
+step `2>&1` makes 2 a copy of what 1 is **now**. So both lead into the file. | a>b "1 and 2" green | hi a,b
+```
 
 <details>
 <summary><strong>Basic</strong> · What does <code>2&gt;&amp;1</code> mean, and why does the order matter?</summary>
@@ -307,7 +341,7 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 
 **Short answer.** It compares the sorted versions without temporary files. `<( )` runs a command and gives a file name from which its output can be read.
 
-**Go deeper.** It is called process substitution, and exists only in Bash, zsh and ksh, not in `sh`. The exit code of the inner command is lost, so it is not for commands whose failure matters. See [A command as a file: `<( )`](/programming/bash/08-streams/#a-command-as-a-file--).
+**Go deeper.** It is called process substitution, and exists only in Bash, zsh and ksh, not in `sh`. Nobody asks for the exit code of the inner command by itself: neither `set -e` nor `pipefail` notices it. Since Bash 4.4, `wait "$!"` directly afterwards gives it. See [A command as a file: `<( )`](/programming/bash/08-streams/#a-command-as-a-file--).
 
 **They may ask next.** *And `>( )`?* The other direction: `cmd > >(tee log)`. What is written goes into the command.
 
@@ -370,6 +404,8 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 
 ## Errors and reliability
 
+The man leans back. "Your script runs at night. Nobody is looking. What can go wrong?" This is the part in which people with experience are recognised. Do not list options. Tell what happened to you once.
+
 <details>
 <summary><strong>Basic</strong> · What does <code>set -euo pipefail</code> do?</summary>
 
@@ -428,7 +464,7 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 <details>
 <summary><strong>Intermediate</strong> · How do you build a retry?</summary>
 
-**Short answer.** A loop with a limit, growing pauses, and only for errors that can pass: `for (( i = 1; i <= 5; i++ )); do cmd && return; sleep $(( 2 ** i )); done; return 1`.
+**Short answer.** A loop with a limit, growing pauses, and only for errors that can pass. In a function: `for (( i = 1; i <= 5; i++ )); do cmd && return; (( i == 5 )) || sleep $(( 2 ** i )); done; return 1`. After the last try, it does not wait.
 
 **Go deeper.** With many clients, add a random part to the pause. Each try needs its own time limit (`timeout`, `curl --max-time`). A request that changes something may only be repeated if it is idempotent. See [Try again](/programming/bash/18-errors/#try-again).
 
@@ -460,6 +496,8 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 
 ## Debugging, testing and style
 
+There is no trick question here. He wants to know whether one can work with you: whether you search with a plan, and whether others can read what you write.
+
 <details>
 <summary><strong>Basic</strong> · How do you debug a Bash script?</summary>
 
@@ -485,9 +523,9 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 <details>
 <summary><strong>Intermediate</strong> · How is a good script of 200 lines built?</summary>
 
-**Short answer.** First line, short description, switches, constants, small functions with `local`, `main "$@"` at the end. Messages go to the error channel, results to the output, and there is a `--help`.
+**Short answer.** First line, short description, switches, constants, small functions with `local`, `main "$@"; exit` as the last line. Messages go to the error channel, results to the output, and there is a `--help`.
 
-**Go deeper.** With `main` at the end, Bash has read the whole file before it starts, so a change of the file while it is running does no harm. ShellCheck and `shfmt` run in the pipeline. See [A script has a face](/programming/bash/24-structure-and-style/#a-script-has-a-face).
+**Go deeper.** With `main "$@"; exit` as the last line, Bash has read everything before the work begins, and never looks into the file again. So a change of the file while it is running does no harm. (Without the `exit`, it reads on after `main`.) ShellCheck and `shfmt` run in the pipeline. See [A script has a face](/programming/bash/24-structure-and-style/#a-script-has-a-face).
 
 **They may ask next.** *When is it too large?* When the data get a structure, when several people work on it, or when I am afraid of changing it.
 
@@ -505,6 +543,19 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 </details>
 
 ## Processes and speed
+
+These are fewer questions, but they go deeper. One picture is behind nearly all of them:
+
+```scene
+title The parent and its copies
+a terminal 0,0.8 "Bash" "n=5"
+b terminal 60,0 "copy 1" "n=5, then 6"
+c gear 60,1.6 "copy 2" "becomes ls"
+step For `( )`, `$( )`, `&` and each part of a pipe, Bash makes a copy of itself. | a>b "fork" blue ; a>c "fork" blue | hi a
+step What a copy changes stays in the copy. | | hi b
+step A copy may turn into another program. | | hi c
+step What comes back is only output and an exit code. | b>a "code" green ; c>a "code" green | hi a
+```
 
 <details>
 <summary><strong>Intermediate</strong> · What is a subshell, and how does it differ from a child process?</summary>
@@ -563,6 +614,8 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 
 ## Security
 
+"I type my name into your form," says the man, and smiles. "My name is `$(reboot)`." In this part, always ask the same question first: **does this text only pass through, or does somebody read it as a program?**
+
 <details>
 <summary><strong>Basic</strong> · What is command injection, and how do you prevent it in Bash?</summary>
 
@@ -570,7 +623,7 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 
 **Go deeper.** Check with what is allowed: `[[ $name =~ ^[a-z][a-z0-9-]{0,30}$ ]]`. A list of bad characters always has a hole. See [Two kinds of text](/programming/bash/32-security/#two-kinds-of-text).
 
-**They may ask next.** *Is `bash -c "ls \"$x\""` safe?* No, a `"` in the value closes the quote. `bash -c 'ls -- "$1"' _ "$x"`.
+**They may ask next.** *Is `bash -c "ls \"$x\""` safe?* No. The value becomes program text. A `"` in it closes the quote, and `$(command)` runs even inside of the quotes. Hand it over as an argument: `bash -c 'ls -- "$1"' _ "$x"`.
 
 </details>
 
@@ -601,7 +654,7 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 
 **Short answer.** Unchecked foreign code runs as root, and if the connection breaks, half of it runs. I download a fixed version, compare it with a checksum from my repository, read it, and then run it.
 
-**Go deeper.** The server can even answer `curl` differently from a browser. For tools that are needed often, a package or an image of your own is better. See [Downloads](/programming/bash/32-security/#downloads).
+**Go deeper.** To read it in the browser first is not enough: the server can recognise `curl`, and send it another text than the browser. For tools that are needed often, a package or an image of your own is better. See [Downloads](/programming/bash/32-security/#downloads).
 
 **They may ask next.** *Does a checksum from the same page help?* Against broken downloads yes, against an attacker no.
 
@@ -612,13 +665,15 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 
 **Short answer.** Who can change the script, its directory, and everything it loads? Whoever can, is root. Then its arguments, its `PATH`, and the rule itself: no wildcards.
 
-**Go deeper.** `/usr/bin/cat /var/log/*` in a rule also allows `/var/log/../../etc/shadow` and further files. The script checks its arguments and sets `PATH` and `umask`. See [`sudo` in scripts](/programming/bash/32-security/#sudo-in-scripts).
+**Go deeper.** With the classic `sudo`, `/usr/bin/cat /var/log/*` in a rule also allows `/var/log/../../etc/shadow` and further files. (The new `sudo-rs` of Ubuntu 26.04 refuses such a `*`.) The script checks its arguments and sets `PATH` and `umask`. See [`sudo` in scripts](/programming/bash/32-security/#sudo-in-scripts).
 
 **They may ask next.** *Why not let the whole script run as root?* The part with rights should be as small as possible: `sudo` for the one command inside.
 
 </details>
 
 ## Servers and operation
+
+From one computer to forty. The answers get longer now, and "it depends" is allowed, if you say on what.
 
 <details>
 <summary><strong>Intermediate</strong> · Why does <code>ssh host rm "my file"</code> not delete the right file?</summary>
@@ -660,7 +715,7 @@ After the questions, go on with the [interview tasks](/programming/bash/96-inter
 
 **Go deeper.** Keep the logic in scripts in the repository, so that one can run them on a laptop. Values for later steps go into the file `$GITHUB_OUTPUT`. See [Bash in a pipeline](/programming/bash/36-containers-and-pipelines/#bash-in-a-pipeline).
 
-**They may ask next.** *`npm test | tee log` is green, although tests fail. Why?* Without `pipefail`, only the code of `tee` counts.
+**They may ask next.** *`./tests.sh | tee log` is green, although tests fail. Why?* Without `pipefail`, only the code of `tee` counts.
 
 </details>
 
@@ -874,6 +929,8 @@ different
 </details>
 
 ## How you work
+
+The list is finished. The man puts it away and asks the questions that he really wanted to ask. Nobody can look up the answers to these. The texts below are examples. Take a story of your own.
 
 <details>
 <summary><strong>Intermediate</strong> · You inherit an unknown script without documentation. How do you proceed?</summary>

@@ -161,7 +161,17 @@ result
 through the pipe: problem
 ```
 
-3 becomes what 1 was (the pipe), 1 becomes what 2 was (the screen), 2 becomes the saved 3 (the pipe). Now the **problem** went through the pipe, and the result did not. Use this if you want to filter only the errors.
+Bash works from left to right. Before the first change, 1 leads into the pipe, and 2 leads to the screen:
+
+| Step | 1 | 2 | 3 |
+| --- | --- | --- | --- |
+| Before | pipe | screen | closed |
+| `3>&1`: 3 becomes what 1 is | pipe | screen | **pipe** |
+| `1>&2`: 1 becomes what 2 is | **screen** | screen | pipe |
+| `2>&3`: 2 becomes what 3 is | screen | **pipe** | pipe |
+| `3>&-`: close the empty glass | screen | pipe | **closed** |
+
+Compare the first row with the last one: 1 and 2 have changed places. Now the **problem** went through the pipe, and the result did not. Use this if you want to filter only the errors.
 
 ### Result, progress, errors
 
@@ -350,6 +360,30 @@ worker: nobody is writing any more, going home
 
 - Opening **waits** until both sides are there. A writer without a reader hangs, and this is the most frequent surprise.
 - The reader gets the end of the input when the **last** writer closes. So we open the pipe once with `exec 3>`, and not anew for each `echo`.
+
+The same rule explains a script that seems to hang in `$( )`. The brackets are a pipe, too, and they read until the last writer closes. A program in the background inherits the writing end:
+
+```bash title="hang.sh"
+#!/usr/bin/env bash
+start_wrong() { sleep 2 & echo "started"; }
+start_right() { sleep 2 > /dev/null 2>&1 & echo "started"; }
+
+SECONDS=0; text=$(start_wrong); echo "wrong: $text after $SECONDS seconds"
+SECONDS=0; text=$(start_right); echo "right: $text after $SECONDS seconds"
+```
+
+```bash
+./hang.sh
+```
+
+```text
+wrong: started after 2 seconds
+right: started after 0 seconds
+```
+
+`sleep` never writes anything. But it holds the output open, so the brackets wait for it. If you start a server in a function that is called with `$( )`, send its output somewhere else.
+
+Two more facts about pipes with a name:
 - A pipe holds about 64 KB. If the reader is slow, the writer waits. This is a brake that costs nothing.
 
 ### Coprocesses: a conversation
@@ -492,11 +526,12 @@ still here
 
 4. **Why `>&4 2>&1` in this order?** First 1 goes to the log, then 2 becomes a copy of it.
 5. **Why `< /dev/null`?** A command that asks a question would wait forever, and nobody would see the question, because it is in the log.
+6. **Why `before + 2`?** We want to show only what **this** command has said. `before` is the number of lines that the log had already, for example 4. Line 5 is our own title with `###`. So the output of the command begins in line 6, and this is `before + 2`. `tail -n +6` prints everything from line 6 on.
 
 ## Demo lab
 
 Files are in
-[`labs/programming/bash/29-file-descriptors`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/29-file-descriptors).
+[`labs/programming/bash/29-file-descriptors`](https://github.com/prasaisushant/learn/tree/main/labs/programming/bash/29-file-descriptors), on your computer `/labs/29-file-descriptors` ([the short name](/programming/bash/01-first-script/#demo-lab) from the first lesson).
 
 Write `~/bash/split.sh OUTFILE ERRFILE COMMAND...`:
 
@@ -507,7 +542,7 @@ Write `~/bash/split.sh OUTFILE ERRFILE COMMAND...`:
 5. When `split.sh` ends, both files are complete. (This is the difficult one.)
 6. The command can read from the standard input.
 7. Files are written new each time. Wrong usage: code 2.
-8. Check it: `bash check.sh ~/bash/split.sh`. Expected: `7 of 7 correct`.
+8. Check it: `bash /labs/29-file-descriptors/check.sh ~/bash/split.sh`. Expected: `7 of 7 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -528,11 +563,28 @@ exec 3>&1
 }
 ```
 
-Read it from the inside:
+Here is the way of the two streams:
+
+```scene
+title One command, two streams, four targets
+c gear 0,1.1 "command" "writes to 1 and 2"
+t eye 45,0.2 "tee OUTFILE" "first pipe"
+u eye 45,2 "tee ERRFILE" "second pipe"
+f file 100,0 "OUTFILE" "results"
+s terminal 100,1.1 "your outputs" "1 and 2"
+g file 100,2.2 "ERRFILE" "errors"
+step The results go through the first pipe to the first `tee`. | c>t "1" green | hi c,t
+step It writes them into the file, and also to the real output, which we have saved as number 3. | t>f "copy" green ; t>s "3" green | hi t,f,s
+step The errors take number 4, past the first pipe, into the second one. | c>u "2, by way of 4" orange | hi c,u
+step The second `tee` writes them into its file, and to the real error channel. | u>g "copy" orange ; u>s "2" orange | hi u,g,s
+```
+
+Read the lines from the inside:
 
 - The command writes its results into the first pipe, to `tee "$out"`. This one writes to 3, the real output.
 - Its errors go to 4. Outside of the inner brackets, 4 is a copy of the 1 of this block, and this leads into the second pipe, to `tee "$err"`, which writes to the real error channel.
 - `PIPESTATUS[0]` is the code of the first part of a pipe. It is handed on twice.
+- `exit` in the inner brackets does not end the script. The brackets are one side of a pipe, and each side of a pipe is a subshell. So `exit` ends only this copy, and its code becomes the `PIPESTATUS[0]` of the outer pipe.
 - A pipeline ends only when **all** its parts have ended. So both `tee` are done, and the files are complete. With `> >(tee ...)`, one would have to wait for them separately.
 - The `3>&-` and `4>&-` close the numbers for programs that do not need them.
 
@@ -610,7 +662,13 @@ result=$(total "$@")
 echo "Total: $result"
 ```
 
-**What Lena reports:** "On the screen: nothing. In the log: `Total: reading a.txt reading b.txt 5`. But errors appear on the screen, not in the log."
+**What Lena reports:** "On the screen: nothing. But errors appear on the screen, not in the log. And in the log, there is this:"
+
+```text
+Total: reading a.txt
+reading b.txt
+5
+```
 
 <details>
 <summary>Solution</summary>
