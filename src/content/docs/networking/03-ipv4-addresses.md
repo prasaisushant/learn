@@ -337,9 +337,11 @@ A home router has both: a private one inside, a public one outside. It replaces 
 
 **A Windows PC talks all the time to 239.255.255.250, port UDP 1900?** This is **SSDP**, a part of UPnP: the PC looks for devices such as printers and TVs. It is normal noise.
 
+**Four lines in the log of a firewall that look strange and are not:** to `239.255.255.250` port 1900 (SSDP), to `224.0.0.251` port 5353 (mDNS, names without a server), to `10.1.1.255` port 137 (NetBIOS, old Windows names) and to `255.255.255.255` port 67 (DHCP). All are UDP, and all come from normal PCs.
+
 **Two details for later:**
 
-- A **directed broadcast** goes to the last address of a *foreign* network, for example 192.168.7.255. Routers could carry it there, and all hosts would answer at once. Attackers used this for the **Smurf attack**: a ping to such an address, with the address of the **victim** as the sender. Hundreds of hosts answer, all to the victim, who never asked. One small packet becomes a flood. So routers today drop it at the last step (Cisco: `no ip directed-broadcast`, the normal setting).
+- A **directed broadcast** goes to the last address of **any** network that you name, for example 192.168.7.255. In your own network, this is harmless: a Windows PC with 10.1.1.20 asks 10.1.1.255 for names. But it can also be a *foreign* network. Routers could carry it there, and all hosts would answer at once. Attackers used this for the **Smurf attack**: a ping to such an address, with the address of the **victim** as the sender. Hundreds of hosts answer, all to the victim, who never asked. One small packet becomes a flood. So routers today drop it at the last step (Cisco: `no ip directed-broadcast`, the normal setting).
 - In clouds, every server finds data about itself at `169.254.169.254`. This range is good for it because it is **never routed**: the same address works in every network and cannot collide with addresses of customers.
 
 ### The old classes
@@ -405,7 +407,7 @@ sudo ip route replace default via 192.168.50.1    # set the gateway
 
 `dev` means device, `via` the next router. `replace` sets the route, whether there was one or not. For permanent settings, Ubuntu uses Netplan: see [Permanent configuration](/linux/11-networking/#permanent-configuration-on-ubuntu).
 
-**Two addresses on one card: which one is the sender?** `ip route get 1.1.1.1` shows it behind `src`. Test the other one with `ping -I 10.1.0.6 1.1.1.1` or `curl --interface 10.1.0.6 http://...`. To fix it for a route: `sudo ip route replace default via 10.1.0.1 src 10.1.0.6`.
+**Two addresses on one card: which one is the sender?** `ip route get 1.1.1.1` shows it behind `src`. Test the other one with `ping -I 10.1.0.6 1.1.1.1` or `curl --interface 10.1.0.6 http://...`. To fix it for a route: `sudo ip route replace default via 10.1.0.1 src 10.1.0.6`. In Netplan, for good: the line `from: 10.1.0.6` at the route, below `to:` and `via:`.
 
 A complete small Netplan file, `/etc/netplan/50-static.yaml`, for a fixed address:
 
@@ -456,7 +458,7 @@ The first line has **no `via`**: direct. The second says `via 192.168.50.1`: to 
 
 - `/renew` works only on a card that uses DHCP (`DHCP Enabled: Yes` in `ipconfig /all`). It never changes an address that somebody typed in.
 - Do you work on this PC **from a distance**? Then never type `ipconfig /release` alone. The address is gone, and so are you.
-- In one line, it works: `ipconfig /release & ipconfig /renew`. The PC does the second part without you.
+- In one line, it works. In the command prompt: `ipconfig /release & ipconfig /renew`. In PowerShell, write `;` in place of `&`. The PC does the second part without you.
 
 With the mouse: Settings, then Network & internet, then your connection, then "IP assignment: Edit". Windows often asks for the **subnet mask** or the **prefix length**. `255.255.255.0` and `24` mean the same.
 
@@ -525,7 +527,7 @@ Ethernet adapter Ethernet:
 
 **No IPv4 address at all, not even 169.254?** Look into the properties of the adapter. There is a list with boxes, and `Internet Protocol Version 4 (TCP/IPv4)` may be **unticked**. Then the PC speaks only IPv6.
 
-**Phones are different from Windows here.** A phone keeps the address settings for **each Wi-Fi name** separately. A fixed address that you type at a Windows adapter counts in **every** network.
+**For which network does a fixed address count?** A phone keeps the address settings for **each Wi-Fi name** separately. Windows 10 and 11 do the same if you type the address in *Settings* at one Wi-Fi network. But an address that you type in the old window of the **adapter** (`ncpa.cpl`) or by command counts in **every** network.
 
 ### Look and set: macOS
 
@@ -783,6 +785,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 `networkctl` works where the service systemd-networkd controls the card, as on Ubuntu Server. On an Ubuntu desktop, NetworkManager does it: `nmcli connection up NAME`, and `nmcli connection show` lists the names.
 
+**`unmanaged` in `nmcli device`?** NetworkManager does not touch this card, because something else controls it: systemd-networkd, the old file `/etc/network/interfaces`, or a line that excludes it. Decide for **one** of them and remove the other. Then `sudo nmcli device set enp3s0 managed yes`, and switch the connection on.
+
 **A fixed address with NetworkManager,** stored so that it survives a restart:
 
 ```bash
@@ -798,8 +802,6 @@ sudo nmcli connection up NAME
 - [RFC 1918: private addresses](https://www.rfc-editor.org/rfc/rfc1918), [RFC 3927: link-local](https://www.rfc-editor.org/rfc/rfc3927), [RFC 6598: 100.64.0.0/10](https://www.rfc-editor.org/rfc/rfc6598), [RFC 5737: documentation](https://www.rfc-editor.org/rfc/rfc5737)
 - [IANA: special-purpose addresses](https://www.iana.org/assignments/iana-ipv4-special-registry/iana-ipv4-special-registry.xhtml)
 - Microsoft: [`ipconfig`](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/ipconfig), [`New-NetIPAddress`](https://learn.microsoft.com/en-us/powershell/module/nettcpip/new-netipaddress)
-
-**`unmanaged` in `nmcli device`?** NetworkManager does not touch this card, because something else controls it: systemd-networkd, the old file `/etc/network/interfaces`, or a line that excludes it. Decide for **one** of them and remove the other. Then `sudo nmcli device set enp3s0 managed yes`, and switch the connection on.
 
 ```next
 You can read an address, a mask and a gateway, and you solved a fault that looks like magic.

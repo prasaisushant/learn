@@ -435,7 +435,7 @@ monitor capture CAP export flash:cap.pcap
 
 `CAP` is a name that you choose, `both` means both directions, `match` is the filter. `flash:` is the storage inside the device. Then copy the file with SCP (copying files over SSH) and open it in Wireshark.
 
-**Only one computer, and look at once:** `monitor capture CAP match ipv4 host 10.1.1.9 any` records only this address. `show monitor capture CAP buffer brief` shows one line per packet on the device itself.
+**Only one computer, and look at once:** `monitor capture CAP match ipv4 host 10.1.1.9 any` records only what this address **sends**. For the answers, too, write an access list with two lines, `permit ip host 10.1.1.9 any` and `permit ip any host 10.1.1.9`, and use `monitor capture CAP access-list NAME` as the filter. `show monitor capture CAP buffer brief` shows one line per packet on the device itself.
 
 A card normally takes only frames for its own MAC address. For listening, it is switched to **promiscuous mode**: take everything. tcpdump does this itself.
 

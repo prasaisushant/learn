@@ -315,9 +315,9 @@ Without a configuration, the cost comes from the speed: **reference ÷ bandwidth
 | 10 Gbit/s | **1** | 10 |
 | 100 Gbit/s | **1** | 1 |
 
-**A tunnel looks terribly slow to OSPF.** On Cisco, a GRE tunnel has the value `bandwidth 100` (kbit/s), if nobody changes it. So its cost is 1000. If the tunnel should be used, set `ip ospf cost` at **both** ends.
-
 So with the old value, everything from 100 Mbit/s up is equal. Set `auto-cost reference-bandwidth 100000` (in Mbit/s) on **all** routers.
+
+**A tunnel looks terribly slow to OSPF.** On Cisco, a GRE tunnel has the value `bandwidth 100` (kbit/s), if nobody changes it. So its cost is 1000 with the old reference, and with 100 Gbit/s even the maximum, 65535. If the tunnel should be used, set `ip ospf cost` at **both** ends.
 
 **Only outgoing ports count.** From pc to server in our lab: r1 to r2 (10) + r2 to r4 (10) + r4 to its lan (10) = **30**. Over r3: 100 + 100 + 10 = 210. Why does the lan cost 10, although nobody set it? The cost is reference ÷ speed. FRR uses a reference of 100 Gbit/s, and virtual cables count as 10 Gbit/s. A Cisco router with its old reference (100 Mbit/s) would say 1.
 
@@ -816,7 +816,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Mask instead of wildcard** in the `network` command.
 - **Redistribution in both directions** between two protocols, without filters. Loops. Two cures: give every redistributed route a **tag** and refuse this tag on the way back (`route-map`), or make the foreign routes less trusted than the original: `distance ospf external 130` is above RIP with 120. (You can change the distance of each protocol.)
 
-**From EIGRP to OSPF without an interruption:** let OSPF run **beside** EIGRP on all routers. EIGRP (AD 90) stays in the table, and OSPF (110) waits behind. Now check that all neighbours and all networks are in the OSPF database. Then remove EIGRP. The OSPF routes step forward.
+**From EIGRP to OSPF without an interruption:** let OSPF run **beside** EIGRP on all routers. EIGRP (AD 90) stays in the table, and OSPF (110) waits behind. **Careful:** external EIGRP routes (`D EX`) have the AD 170, so OSPF would replace them at once. During the change, give OSPF a worse distance: `distance 180` below `router ospf 1`. Now check that all neighbours and all networks are in the OSPF database. Then remove EIGRP. The OSPF routes step forward. At the end, remove the `distance` line.
 
 **The two cures as commands** (typical form, not run by us). With a tag, on **both** routers that connect OSPF and EIGRP:
 

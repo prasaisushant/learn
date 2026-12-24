@@ -653,7 +653,7 @@ sequenceDiagram
 
 If one company trusts the logins of another one in this way, the word is **federation**.
 
-**All cloud applications refuse the login on the same day?** The application checks the signature with the **certificate of your login page**, and it has a stored copy. If you renew this certificate, you must bring the new one into **every** application. Otherwise they say `invalid signature`.
+**All cloud applications refuse the login on the same day?** The application checks the signature with the **signing certificate of your IdP** (not the HTTPS certificate of the login page), and it has a stored copy. If you renew this certificate, you must bring the new one into **every** application. Otherwise they say `invalid signature`.
 
 | Word | For what |
 | --- | --- |

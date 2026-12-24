@@ -171,6 +171,8 @@ Both sides must agree on:
 | **L** | Lifetime. (Only IKEv1 agrees on it. With **IKEv2**, each side decides for itself and renews by its own clock) | 4 hours, option `rekey_time` |
 | **E** | Encryption | `aes256gcm16` |
 
+In IKEv1, the lifetime is the exception: it need not be equal. The two sides take the **shorter** one. The other four and the key must fit.
+
 **PRF** (pseudorandom function): makes the keys out of the common secret. And where is the hash for the data? AES-**GCM** already protects against changes. Only with older methods such as AES-CBC do you need a separate one: `aes256-sha256-ecp384`.
 
 The **group** has a number, and strongSwan has its own names:

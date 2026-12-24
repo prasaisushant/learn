@@ -415,7 +415,7 @@ Vlan    Mac Address       Type        Ports
 
 `Vlan` is the network, `Type` says whether it was learned (`DYNAMIC`) or written by hand (`STATIC`), and `Ports` is the socket. Many MAC addresses behind one port mean: there is another switch or an access point.
 
-**`STATIC` with the port `CPU`** was not written by hand. This is an address of the switch **itself**, for example of its VLAN interface.
+**`STATIC` with the port `CPU`** was not written by hand. Frames to this address go to the switch **itself**. Most are group addresses of its protocols, for example `0100.0ccc.cccc` (CDP) and `0180.c200.0000` (spanning tree). It can also be its own address, for example of a VLAN interface.
 
 `Gi1/0/1` is a port: `Gi` is short for GigabitEthernet, then **switch in the stack / module / port** (a stack is several switches that are joined and work as one; a single switch is number 1). On routers there are often only two numbers: module / port.
 

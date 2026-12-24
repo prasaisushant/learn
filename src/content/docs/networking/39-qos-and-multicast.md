@@ -382,7 +382,7 @@ interface GigabitEthernet0/0
 
 `show policy-map interface GigabitEthernet0/0`: per class packets, bytes, drops, queue. Other words: `bandwidth percent 30` (guaranteed), `police 10000000` (hard limit), `random-detect` (WRED), `set dscp ef` (mark). On switches with IP phones: `auto qos voip cisco-phone` on the port, it makes everything at once. Or only `trust device cisco-phone` (Catalyst 9000; on very old switches `mls qos trust device cisco-phone`).
 
-**Percent of what?** `bandwidth percent 30` means 30 % of the whole line. (If the policy sits **inside** a policy with `shape`, it means 30 % of the shaped speed. So with `shape average 50000000` on a port with 1 Gbit/s, it is 15 Mbit/s.) `bandwidth remaining percent 50` means half of what is **left** after the priority class. Example: 100 Mbit/s, 20 % priority. 80 are left, and half of it is **40 Mbit/s**.
+**Percent of what?** `bandwidth percent 30` means 30 % of the whole line. (If the policy sits **inside** a policy with `shape`, it means 30 % of the shaped speed. So with `shape average 50000000` on a port with 1 Gbit/s, it is 15 Mbit/s. We found no sentence of Cisco that says this for `bandwidth percent`, so check the numbers in `show policy-map interface`.) `bandwidth remaining percent 50` means half of what is **left** after the priority class. Example: 100 Mbit/s, 20 % priority. 80 are left, and half of it is **40 Mbit/s**.
 
 **Marking looks like this.** It is done early, where the packets come in:
 
@@ -420,7 +420,7 @@ A television picture with 8 Mbit/s for 500 rooms: unicast 4 Gbit/s, multicast 8 
 | `239.0.0.0/8` | Private, for your own use |
 | `ff00::/8` | IPv6 |
 
-**Keep a group inside the house:** `ip multicast boundary 10` at an interface, with an access list 10 that forbids `239.0.0.0/8`. Then neither the wishes for these groups nor their packets cross this border.
+**Keep a group inside the house:** `ip multicast boundary 10` at an interface, with an access list 10 of two lines: `access-list 10 deny 239.0.0.0 0.255.255.255` and `access-list 10 permit 224.0.0.0 15.255.255.255`. Then neither the wishes for the groups in `239.0.0.0/8` nor their packets cross this border. Without the second line, **all** multicast stops, because every access list ends with an invisible "deny all".
 
 **"My phone does not find the printer in the other VLAN."** Now you see why: printers and screens announce themselves by mDNS to 224.0.0.251, and this range is never routed. Cure: an **mDNS gateway** (reflector) on the router, switch or Wi-Fi controller (on Linux, the program Avahi can do it), plus a firewall rule only for the needed ports. See [DNS: own zones and DNSSEC](/networking/22-dns-advanced/).
 

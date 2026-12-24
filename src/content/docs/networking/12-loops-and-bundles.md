@@ -598,7 +598,7 @@ Group  Port-channel  Protocol    Ports
 
 **With ports in the calculation:** `port-channel load-balance src-dst-port`, on other models `src-dst-mixed-ip-port`. `?` shows what your model knows.
 
-**Which cable does this connection take?** `test etherchannel load-balance interface port-channel 1 ip 10.1.1.5 10.1.2.9` calculates it for one pair of addresses. So if only one user has trouble, you know which cable to look at: read its error counters, and switch it off for a test.
+**Which cable does this connection take?** On older IOS switches, `test etherchannel load-balance interface port-channel 1 ip 10.1.1.5 10.1.2.9` calculates it for one pair of addresses. Newer models with IOS XE (Catalyst 9000) do not have this command. There, look with `?` behind `show platform software fed switch active etherchannel 1`. So if only one user has trouble, you know which cable to look at: read its error counters, and switch it off for a test.
 
 ## Worked example
 

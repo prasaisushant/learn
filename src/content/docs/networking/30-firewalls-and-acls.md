@@ -423,8 +423,6 @@ interface GigabitEthernet0/2
 
 **Extended, named:**
 
-**The list is too long for the hardware.** Switches keep access lists in the small memory TCAM. If a list does not fit, the result depends on the device: the list is not used at all, or packets go to the slow CPU, or they are lost. So look at the log after every long list. On many Catalyst switches, `show platform hardware fed switch active fwd-asic resource tcam utilization` shows the use.
-
 ```text
 ip access-list extended FROM-DMZ
  10 permit tcp host 10.2.0.80 host 10.1.0.20 eq 5432
@@ -443,6 +441,8 @@ interface GigabitEthernet0/1
 | `fragments` | Only the later pieces of cut packets. They have no ports. A `deny` line with `eq` skips them, and a `permit` line with `eq` lets them through if the addresses and the protocol fit. `deny ip any host 10.1.1.5 fragments`, **before** the `permit` lines, stops them |
 | `log` | Report matches |
 | `in` / `out` | **Seen from the router:** in = the packet comes from the cable into the router |
+
+**The list is too long for the hardware.** Switches keep access lists in the small memory TCAM. If a list does not fit, the result depends on the device: the list is not used at all, or packets go to the slow CPU, or they are lost. So look at the log after every long list. On many Catalyst switches, `show platform hardware fed switch active fwd-asic resource tcam utilization` shows the use.
 
 **Move a line up:** first `no 20`, then `5 permit ...`. The other order does not work: IOS refuses a line that already stands in the list, whatever number it has. Then you delete the old one and have none. (During the change, the line is missing for a moment. For important traffic, build a new list with another name and bind that one.)
 

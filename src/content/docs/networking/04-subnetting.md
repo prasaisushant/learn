@@ -255,7 +255,7 @@ seg free | | gray | 40
 
 Equal parts waste addresses: a cable between two routers needs 2 addresses, not 30. **VLSM** (variable length subnet masking) means: every part gets its own prefix.
 
-**VLSM needs routers that tell the mask.** If the parts have different sizes, a router must say to its neighbour: "network 10.1.4.0 **with /26**". Protocols that send the mask with every route are called **classless**: RIPv2, EIGRP, OSPF, IS-IS and BGP. The very old **RIPv1** is **classful**. It sends no mask, and the neighbour guesses it from the first number. So VLSM does not work with RIPv1.
+**VLSM needs routers that tell the mask.** If the parts have different sizes, a router must say to its neighbour: "network 10.1.4.0 **with /26**". Protocols that send the mask with every route are called **classless**: RIPv2, EIGRP, OSPF, IS-IS and BGP. The very old **RIPv1** is **classful**. It sends no mask, and the neighbour must guess it: from the mask of its own port, or from the class (the first number). So VLSM does not work with RIPv1.
 
 **The rule: begin with the largest.** Then every next one automatically begins at a multiple of its own size.
 
@@ -326,13 +326,13 @@ If the summary contains more than you have, for example only 16, 17 and 18, then
 5. **The DHCP server:** the scope with the new mask, and the new addresses.
 6. **Devices with a fixed address by hand:** printers, servers, cameras. Change the mask on each one.
 
+What happens if you forget a printer? It still believes in `/24`, so for it, a PC at 10.1.5.20 is far away. It sends the answer to the gateway, and the gateway passes it on. It works, by a detour. But the other direction may confuse you in every later search for a fault.
+
 **A quick help when a network is full:** a Cisco router can have two subnets on one port: `ip address 10.1.2.1 255.255.255.0 secondary`, below the normal address. This also helps while you change the addresses step by step. But it stays a help for a short time. Both subnets share one broadcast domain, and traffic between them goes into the router and out again through the same port.
 
 **Do not forget the word `secondary`.** Without it, the second `ip address` command **replaces** the first address at once, without a question. All PCs that still use the old gateway lose the way to other networks.
 
-**Make a subnet smaller, in the right order:** (1) Some days before, cut the DHCP pool to the part that stays. (2) Wait until the leases above it have run out. (3) Change the mask at the gateway. (4) Only now create the second network. Before this, the two would overlap, and the router refuses it.
-
-What happens if you forget a printer? It still believes in `/24`, so for it, a PC at 10.1.5.20 is far away. It sends the answer to the gateway, and the gateway passes it on. It works, by a detour. But the other direction may confuse you in every later search for a fault.
+**Make a subnet smaller, in the right order:** (1) Some days before, cut the DHCP pool to the part that stays, and move devices with a fixed address out of the other part. (2) Wait until the leases above it have run out. (3) Change the mask at the gateway, in the DHCP scope and on every device with a fixed address. (4) Only now create the second network. Before this, the two would overlap, and the router refuses it.
 
 ### Wildcard masks
 

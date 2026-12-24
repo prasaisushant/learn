@@ -326,7 +326,7 @@ Our lab uses a simple number, so that you can see it. A real session number must
 
 The other way, without a memory at the server: a **token** (JWT) in the header `Authorization: Bearer ...`. It contains who you are, signed by the server.
 
-**What stands inside a JWT?** `iss` = who made it, `sub` = for whom, `aud` = for which API, `scope` = what is allowed, `exp` = until when (in seconds since 1970). Three rules for the API: check the **signature**. Check `exp`. Refuse a token whose `aud` is another API. And remember: everybody can **read** a JWT. It is only encoded, not encrypted.
+**What stands inside a JWT?** `iss` = who made it, `sub` = about whom (the user), `aud` = for which API, `scope` = what is allowed, `exp` = until when (in seconds since 1970). Three rules for the API: check the **signature**. Check `exp`. Refuse a token whose `aud` is another API. And remember: everybody can **read** a JWT. It is only encoded, not encrypted.
 
 **A private window (incognito)** only means: when you close it, history and cookies are gone **on this computer**. It does not hide you. The proxy and firewall of the company, the DNS log, the provider and the web site see the same as always.
 

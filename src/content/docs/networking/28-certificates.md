@@ -219,7 +219,7 @@ How much was checked? **DV** (domain validated): only that you control the domai
 | `.der` | The same as binary data |
 | `.p12`, `.pfx` | Everything in one file with a password. Windows, Java |
 
-**Make such a file yourself:** `openssl pkcs12 -export -inkey app.key -in app.crt -certfile chain.crt -out app.pfx`. It asks for a password, which protects the private key inside.
+**Make such a file yourself:** `openssl pkcs12 -export -inkey app.key -in app.crt -certfile chain.crt -out app.pfx`. It asks for a password, which protects the private key inside. Send the file and the password by **two different ways**, and delete every copy after the import, also on the PC in between.
 
 Several certificates can stand one after the other in a PEM file. First the one of the server, then the intermediate.
 

@@ -431,7 +431,7 @@ If the provider changes your public address, name the **interface** in place of 
 
 **Two networks with the same private range,** for example after a company was bought: both have 10.1.0.0/16. For a short time, translate **both** sides into ranges that nobody uses, 1:1 as above. A sees B as 10.201.0.0/16, and B sees A as 10.202.0.0/16. The DNS must give the translated addresses. In the long run, one side gets new addresses.
 
-**Why must both sides be translated?** A PC with 10.1.4.7 wants to reach 10.1.9.20 on the other side. But this address lies in its **own** network. So it asks by ARP on its own cable, and never gives the packet to the router. A tunnel or a one-sided NAT does not help, because the packet does not even get there. The PC needs a **different** address as the target, 10.201.9.20.
+**Why must both sides be translated?** A PC with 10.1.4.7 wants to reach 10.1.9.20 on the other side. But this address also exists in its **own** company. If the PC has the mask /16, it asks by ARP on its own cable and never gives the packet to the router. If it has /24, the router gets the packet, but sends it to its own 10.1.9.0/24. A tunnel or a one-sided NAT does not help, because the packet never leaves the own side. The PC needs a **different** address as the target, 10.201.9.20.
 
 ```text
 R1# show ip nat translations

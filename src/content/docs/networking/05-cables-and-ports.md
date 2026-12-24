@@ -196,7 +196,7 @@ The plug with eight contacts is called **RJ45** (more exactly 8P8C). The narrow 
 
 **The small clip matters.** It holds the plug in the socket. If it is broken, the plug slides out a little, and the link comes and goes. Take a new cord, or put on a new plug.
 
-**An RJ11 plug fits into an RJ45 socket, but do not do it.** It can bend the outer contacts 1 and 8. And an old telephone line rings with a voltage that can damage a network port.
+**An RJ11 plug fits into an RJ45 socket, but do not do it.** No network link comes up with it: it has only 2 or 4 wires in the middle, but Ethernet needs the pairs 1-2 and 3-6. And it can bend the outer contacts 1 and 8. An old telephone line also rings with a voltage that can damage a network port.
 
 There are two standards for the order of the colours. Hold the plug with the contacts up and the cable towards you, and count from the left:
 
@@ -306,6 +306,8 @@ There are two kinds, and **they do not fit together**:
 So old OM1 fibre in a building usually stays at 1 Gbit/s until new fibre is laid. And 25 Gbit/s needs shorter ways than 10.
 
 Most fibre links use **two** fibres: one to send (TX) and one to receive (RX). They must be crossed: TX of one side to RX of the other. If there is no light, exchange the two plugs first. This is the most frequent mistake.
+
+**How many fibres do you order?** Number of links = fibres ÷ 2, so 12 fibres give 6 links. Never plan all of them: keep some for broken ones and for growth. Between buildings, order far more than you need now, for example 24 for each building, because the digging is the expensive part.
 
 Two words from the shop: a **simplex** cord has one fibre, a **duplex** cord has two, one for each direction. Most links need duplex.
 
@@ -760,6 +762,8 @@ The receiver gets -19.4 dBm. This is below the warning (-14.4) and even below th
 | **Network tap** | A box in the cable that copies all traffic for a capture |
 
 **Two tests with different limits:** the **permanent link** is only the cable in the wall, from panel to socket, at most **90 m**. The **channel** is the whole way with the patch cords, at most **100 m**.
+
+**New cables are finished only with the papers.** Demand: a measured report as a file for **every** cable (for fibre: the loss and the OTDR curve from both ends). A label at both ends. A floor plan with a list. Cables that failed are repaired and measured again. And a warranty.
 
 **The toner is silent?** Pull the cable out of the switch first. A connected port swallows the tone. Or use a digital toner, which works with live ports, too.
 

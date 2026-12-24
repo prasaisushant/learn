@@ -415,7 +415,7 @@ It is now the single point of failure. So two of them:
 
 **Hide the real server.** The CDN catches attacks only if they go **through** it. Attackers search for the address of your real server (**origin**): in old DNS records, in other names of the domain, in mail headers, in certificate logs. So: a **new address** after moving to the CDN, and a firewall that lets in only the addresses of the CDN. Better still, a proof with a certificate (mTLS), or a tunnel from inside to outside.
 
-**A link that works only for a while: the signed URL.** The film is only for paying customers, but it lies at the CDN. The application makes a link with an **end time** and a **signature** over path and time. The CDN checks both. Whoever changes the time in the link destroys the signature.
+**A link that works only for a while: the signed URL.** The film is only for paying customers, but it lies at the CDN. The application makes a link with an **end time** and a **signature** over path and time. The CDN checks both. Whoever changes the time in the link destroys the signature. And they cannot make a new one, because the secret key for signing is only in the application.
 
 **The stampede:** the front page runs out in the cache, and in this second 5000 requests go to your server together. Remedies: only **one** request fetches it and the others wait (*request collapsing*). Or the old copy is still given while the new one comes (`stale-while-revalidate`). Or the lifetimes differ a little at random.
 

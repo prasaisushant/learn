@@ -338,7 +338,7 @@ Checklist when it does not work: Does the inner device have a fixed address or a
 
 **The printer prints pages full of strange characters?** First print the **test page of the printer itself**, from its own menu. If this page is good, the printer is fine, and the PC speaks the wrong language to it. The two common languages are **PCL** and **PostScript**. Install the right driver for exactly this model.
 
-**A branch without a print server:** normally each job would travel to headquarters and back. With **branch office direct printing**, the central server gives only the driver and the settings, and the PC sends the job directly to the printer beside it.
+**A branch without a print server:** normally each job would travel to headquarters and back. With **branch office direct printing**, the central server gives only the driver and the settings, and the PC sends the job directly to the printer beside it. Other ways with the same effect: a small print server in the branch, managed from headquarters, or a cloud print service that sends the job locally.
 
 **IoT** means things with a network connection that are no computers: thermostats, locks, cameras. In factories, one speaks of **ICS** or **SCADA**: systems that control machines, pumps and power stations. They are often 20 years old and cannot be updated. So they get their own network, separated by a firewall.
 

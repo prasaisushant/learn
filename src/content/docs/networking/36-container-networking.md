@@ -488,7 +488,7 @@ $ sudo nsenter -t $pid -n tcpdump -ni eth0
 2. **From the host to the container address:** `curl http://172.18.0.2/`.
 3. **The published port on the host:** `curl http://127.0.0.1:8080/`. `docker ps` shows the mapping.
 4. **From outside:** if only this fails: firewall of the host or cloud (security group).
-5. **From inside to outside:** `ping 1.1.1.1`, then a name. Address yes, name no: DNS. A frequent cause: the host has only a DNS server on `127.0.0.1`. A container cannot reach it, so Docker gives it public ones, and these do not know the names of your company. Write your own into `/etc/docker/daemon.json`: `"dns": ["10.1.50.53"]`, and restart Docker.
+5. **From inside to outside:** `ping 1.1.1.1`, then a name. Address yes, name no: DNS. A frequent cause on the **default bridge** `docker0`: the host has only a DNS server on `127.0.0.1`. A container cannot reach it, so Docker gives it public ones, and these do not know the names of your company. (In a network that you made yourself, the DNS server of a current Docker asks the one of the host for you.) Write your own into `/etc/docker/daemon.json`: `"dns": ["10.1.50.53"]`, and restart Docker.
 6. **Overlapping networks:** Docker takes 172.17.0.0/16, 172.18.0.0/16 and so on. If the company VPN uses the same, the host sends the packets into the bridge. Choose other ones in `/etc/docker/daemon.json`:
 
    ```json

@@ -433,7 +433,7 @@ With FTP you copy files. With these two, you work with them **as if they were on
 
 **Signed SMB:** with *SMB signing*, each message carries a proof. So nobody can change it on the way, or take your login and use it at another server (**NTLM relay**; NTLM is the older Windows login method, used where Kerberos does not work). Switch off the very old version **SMBv1**. It has holes through which a program from outside can take over the computer: the worm **WannaCry** spread around the world in this way, over port 445. And it cannot encrypt. But first look for old scanners, printers and disk boxes that know nothing newer.
 
-**The old disk box answers ping, but Windows 11 does not open it?** Then it probably knows only SMB 1, and today's Windows no longer has this switched on. Update the box or replace it. Do not switch SMB 1 on again.
+**The old disk box answers ping, but Windows 11 does not open it?** There are three usual reasons. It knows only SMB 1, which today's Windows no longer has switched on. Or it cannot **sign** SMB messages. Or it lets people in as a **guest** without a password. Windows 11 since version 24H2 refuses the last two by default. So switch on SMB 2 or 3 and signing in the box, and use a real user with a password. If it cannot do this, update or replace it. Do not switch SMB 1 on again.
 
 **Who is allowed, with NFS?** Version 3 believes the client. The client says "I am user number 1001", and the server checks only the address of the computer. So number 1001 on two computers is the same owner, even if they are different people. `root_squash` (the normal setting) turns the root user of the client into a user without rights. Real proof needs Kerberos (`sec=krb5`).
 

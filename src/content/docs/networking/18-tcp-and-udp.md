@@ -372,7 +372,7 @@ tcp   LISTEN 0      5                  *:80              *:*    users:(("python3
 | Peer Address:Port | The other side. `*`: anybody |
 | Process | Program, process number, number of the open file |
 
-**`[::]:22` alone, and IPv4 works, too?** Yes. On Linux, a program that listens on all IPv6 addresses normally also takes IPv4 connections (unless the program or the setting `net.ipv6.bindv6only` forbids it).
+**`*:22` or `[::]:22`?** On Linux, a program that listens on all IPv6 addresses normally also takes IPv4 connections (unless the program or the setting `net.ipv6.bindv6only` forbids it). `ss` shows such a socket as `*:22`. But `[::]:22` in `ss` means **only IPv6**: for IPv4, there must be a second line with `0.0.0.0:22`. (The old `netstat` writes `:::22` in both cases.)
 
 If Recv-Q stays high, your program does not read: it is too slow or hangs. If Send-Q stays high, the other side or the line is too slow.
 

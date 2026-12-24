@@ -534,8 +534,11 @@ R1(config)# ip ssh pubkey-chain
 R1(conf-ssh-pubkey)# username netbot
 R1(conf-ssh-pubkey-user)# key-string
 R1(conf-ssh-pubkey-data)# AAAAB3NzaC1yc2E...
+R1(conf-ssh-pubkey-data)# ...the next part...
 R1(conf-ssh-pubkey-data)# exit
 ```
+
+A line may have at most 254 characters, and a key is longer. So cut it first, `fold -b -w 72 id_rsa.pub`, and paste all the lines.
 
 The **public** key goes into the router. The private one never leaves the server. Give the user `netbot` only the rights that it needs, let it in only from the address of this server (access list at the `vty` lines), and use an own key for each system.
 
@@ -641,7 +644,7 @@ The words after `default` are tried in order: first TACACS+. `local` is used onl
 | Task | Command |
 | --- | --- |
 | Neighbours | `show cdp neighbors`, with addresses and version: `show cdp neighbors detail` |
-| LLDP on | `lldp run`, per port `lldp transmit` and `lldp receive`, then `show lldp neighbors` |
+| LLDP on | `lldp run`, per port `lldp transmit` and `lldp receive`, then `show lldp neighbors`. With address and version: `show lldp neighbors detail` |
 | CDP off | `no cdp run`, per port `no cdp enable` |
 | Version, uptime, model | `show version` |
 | Files | `dir flash:`, `show file systems` |
@@ -711,7 +714,7 @@ Junos works differently in one point: you change a **candidate**, compare it (`s
 1. `show version`: model, system, and how long it runs. "Uptime 4 years" means: 4 years without updates.
 2. `show ip interface brief`: which networks are directly connected? Three ports are up. You draw three lines and write the networks.
 3. `show ip route`: which networks are behind which neighbour? This gives you the far parts.
-4. `show lldp neighbors` (and `show cdp neighbors detail`): names, models, ports and addresses of the neighbours. You write them at the lines.
+4. `show lldp neighbors detail` (and `show cdp neighbors detail`): names, models, ports and addresses of the neighbours. You write them at the lines.
 5. Log in to the neighbours and repeat steps 2 to 4, until no new device appears.
 6. `show running-config`: descriptions, and strange things. You find `transport input telnet` and a user `test`. Both go on your list.
 7. Compare running and startup configuration. On one router there is a difference that nobody can explain. **Do not save and do not restart** before you know why.

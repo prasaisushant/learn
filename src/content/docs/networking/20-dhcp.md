@@ -378,7 +378,7 @@ One DHCP server is a single point of failure. The possibilities:
 | **Failover, hot standby** | One works, the other takes over. They share the leases |
 | **Failover, load sharing** | Both work and share the leases |
 
-**With failover, tell the server when the partner is really dead.** If it only cannot be reached, the other one is careful. It gives out leases only for a short time, usually **1 hour** (**MCLT**, maximum client lead time), and may not use the free addresses of the partner. If the partner does not come back, set the state **partner down**. Then the living server owns the whole pool.
+**With failover, tell the server when the partner is really dead.** If it only cannot be reached, the other one is careful. It renews the leases of the partner's clients only for a short time, usually **1 hour** (**MCLT**, maximum client lead time). In hot standby, it also has only a small reserve for new devices (on Windows normally 5 %). If the partner does not come back, set the state **partner down**. After the MCLT has passed, the living server owns the whole pool.
 
 In the relay, you enter both servers. The client takes the first offer.
 

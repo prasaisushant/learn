@@ -149,6 +149,8 @@ flowchart LR
 
 **SLA** (service level agreement): what the provider promises: availability, reaction time, money back. Know **before** the failure which number to call.
 
+**A line drops again and again. What do you tell the provider?** The number of the line (*circuit ID*). Exact times of each failure, from clocks with NTP. Error counters or light levels. How long your own router has been running, so that nobody suspects it. And what you have already exchanged. Then ask for **their** log of this port for the same times.
+
 **Three more papers with short names:**
 
 | | What it is |
@@ -254,6 +256,8 @@ Most failures are made by ourselves: during changes. So a process, no matter how
 | **Standard** | A new PC port, done a hundred times | Allowed once for always |
 | **Normal** | New firewall rule set | Assessed and approved by the CAB (the group that decides about changes) |
 | **Emergency** | The firewall is down | A small emergency group (**ECAB**) or the manager on duty, quickly. The full papers come afterwards |
+
+**Change freeze:** in some weeks, for example before Christmas, a failure would cost most. Then no normal changes are allowed, only emergencies with a yes. Example: attackers already use a hole in your firewall. First a workaround at once. Then update the **standby** device, switch over, test, and update the other one.
 
 **One calendar for all changes.** Tonight, one team updates the login server, and another one the firewall. Tomorrow, nobody can log in. Which of the two was it? With a common calendar, you see this before. Do one after the other, with a test between.
 

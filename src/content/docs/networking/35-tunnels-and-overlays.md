@@ -319,7 +319,7 @@ MAC               Type   Flags Intf/Remote ES/VTEP            VLAN  Seq #'s
 
 One MAC is at my own port `red`, one is remote. `Seq` counts how often a MAC has moved: when a virtual machine moves to another server, the higher number wins. `ES` (Ethernet segment) is only used if a device hangs on two VTEPs. `0/0`: own and foreign sequence number.
 
-**One server, two leaves (EVPN multihoming).** Both leaves use the same number for this server, the **ESI**, and look like one device to its bundle. Two rules prevent trouble. Only one of them, the **designated forwarder**, gives broadcasts to the server, so it does not get them twice. And a broadcast that comes from the server does not go back to it over the other leaf (**split horizon**).
+**One server, two leaves (EVPN multihoming).** Both leaves use the same number for this server, the **ESI**, and look like one device to its bundle: both send the same LACP system ID to the server. Two rules prevent trouble. Only one of them, the **designated forwarder**, gives broadcasts to the server, so it does not get them twice. And a broadcast that comes from the server does not go back to it over the other leaf (**split horizon**).
 
 **A packet goes from VNI 100 to VNI 200: who routes it?** In the usual form (**symmetric IRB**), the first leaf routes, and the last one routes again. Between them, the packet carries a third number, the **L3 VNI**, which stands for the whole VRF. So a leaf needs only the VLANs of its own computers, and not all of the data centre.
 

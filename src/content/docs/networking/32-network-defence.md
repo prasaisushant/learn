@@ -473,6 +473,8 @@ What is better than with a VPN? A VPN gateway is visible on the internet itself,
 
 The two parts have names. The **policy decision point** thinks: who, which device, from where, is that normal? The **policy enforcement point** is the gate that opens or stays closed, for each access. And from the internet, the application is **invisible**: only the gate can be reached.
 
+**And if the thinking part is slow or dead?** Slow: every new access waits. Dead: nobody new comes in, and running sessions go on until the next check. So decide before, for each application: stay closed, or use the last decision for a short time. Build it several times, at different places, measure how long a decision takes, and have one well-guarded emergency access.
+
 **How can an application be reached if no door is open?** A trick with the direction. A small program inside, the **connector**, opens a connection from inside **out** to the provider of the gate, over TCP 443. The user also goes to the provider and logs in there. The provider joins the two. Whoever scans your address finds no open port.
 
 **In which order does a company change?** First make lists: people, devices, applications, who needs what. Then one login for all (SSO) with MFA, and management of the devices. Then a small test group. Then application by application, first only logging. Old programs that know no modern login go behind such a connector or into their own closed network. The old VPN is switched off last.
@@ -498,7 +500,7 @@ The two parts have names. The **policy decision point** thinks: who, which devic
 
 **The side door past MFA:** very old mail and login methods (*legacy authentication*, for example IMAP with name and password) cannot ask for a second factor at all. Attackers look exactly for these. So block them. Otherwise, MFA protects only the front door.
 
-**App password:** an old program cannot ask for a second factor. Some services then give you a long extra password, only for this program. It goes **around** the second factor, so it is only a help for a short time. Delete it when you no longer need it.
+**App password:** an old program cannot ask for a second factor. Some services then give you a long extra password, only for this program. It goes **around** the second factor, so it is only a help for a short time. Delete it when you no longer need it. The **real** cure is a program that knows *modern authentication* (OAuth 2.0): it opens the login page of the provider, this page asks for the second factor, and the program gets only a token. Web mail in the browser does the same.
 
 At the login page, a lock or a growing pause after some errors stops the first two. With a stolen database, the attacker tries at home without any limit: then only length and slow [hashes](/networking/27-tls/) help.
 
@@ -645,6 +647,8 @@ An **audit** compares: is it done as written?
 6. **Lessons learned:** without blame.
 
 **During an attack, the attacker may read along.** So do not talk about your plan in the mail or chat of the company. Prepare another way before: a list of telephone numbers on paper, a separate chat.
+
+**Write from the first minute.** When and how was it found? Which systems and data are affected? Each action with time and name. And save the logs before they are overwritten. If card data are stolen, inform your bank or the card companies **at once**, while the repair goes on: the contracts demand it.
 
 **Which backup is clean?** Perhaps the attacker was already inside for three weeks. Then the backups of these weeks contain his back door, too. So, in this order:
 

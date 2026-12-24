@@ -483,6 +483,8 @@ R1(config-router-af)# neighbor 10.0.10.2 prefix-list OURS out
 
 **Routes from OSPF into BGP:** `redistribute ospf 1` takes only the inner routes (`O` and `O IA`). For the external ones, too: `redistribute ospf 1 match internal external 1 external 2`.
 
+**`network` or `redistribute`?** `network` announces only what you typed. `redistribute` takes **everything** that the other protocol knows. So inner networks or those of a partner can get out by mistake, and each cable that comes and goes is told to the whole world. If you must redistribute, then only with a route map or prefix list.
+
 **Several networks as one:** `aggregate-address 203.0.112.0 255.255.252.0 summary-only` announces one summary, and `summary-only` hides the parts. It lives only as long as at least one part is in the BGP table. The `network` line with a route to Null0 lives always.
 
 | Task | Command |
