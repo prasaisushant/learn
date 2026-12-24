@@ -1,0 +1,549 @@
+---
+title: Advanced dynamic programming
+description: Growing sequences, state machines for buying and selling, intervals, trees, and a whole set packed into one number.
+sidebar:
+  label: Advanced DP
+  order: 37
+---
+
+*Tested with Python 3.14.6. Time: about 110 minutes with the lab.*
+
+```story
+"Thirteen places," says Lena. "If I stand at place 7 and have already been at 2, 5 and 9: does it still matter in which order?"
+"No," says Mira. "The rest of the way is the same."
+"So all these orders are **one** state." Lena counts on the paper. "Which places are done, and where am I. That is 8,192 times 13. About a hundred thousand." She looks up. "And not six billion."
+```
+
+```guess
+? How do you remember "2, 5 and 9 are done" as one single number?
+- 259
++ 548, because 2² + 2⁵ + 2⁹ = 548
+- 16, the sum
+! Each place gets one bit. So a whole set fits into one number, and a number can be a place in a table. 259 would not do: is that 2, 5, 9, or 25 and 9?
+```
+
+## The basics first
+
+### There are only a few kinds of states
+
+You can already do DP with one place, two places, and a remaining limit. In hard problems, the **method** stays the same. Only the state looks different. There are five kinds, and this page shows one problem for each:
+
+| State | Question | Problem |
+| --- | --- | --- |
+| Ends exactly here | "The best that ends with this element" | Longest growing sequence |
+| Place + situation | "The best up to today, **and I am now in situation X**" | Buying and selling |
+| Beginning and end | "The best for the piece from i to j" | Balloons |
+| Node in the tree | "The best in this subtree, with and without the root" | Loot in the tree |
+| Set + place | "These are done, and I stand here" | The courier |
+
+### Growing sequences, the simple way
+
+> Strike out numbers until the rest grows strictly. How long can it be? `[10, 9, 2, 5, 3, 7, 101, 18]` gives 4: 2, 3, 7, 18. (On LeetCode: 300, Longest Increasing Subsequence. Medium.)
+
+1. **State:** `f(i)`: longest growing sequence that ends exactly with number i.
+2. **Decision:** which number stood before it? Any smaller one on the left: `f(i) = 1 + max(f(j))` for all j < i with a smaller number.
+3. **Beginning:** alone: 1.
+4. **Answer:** the largest of all.
+
+```algo
+title The longest growing sequence that ends here
+grid 10 9 2 5 3 7 101 18 / _ _ _ _ _ _ _ _
+names number f
+step 10, 9 and 2: nothing smaller stands to the left. | set 1:0=1 1:1=1 1:2=1 | mark green 1:0-1:2
+step 5: the 2 is smaller and has 1. So 2. The same for the 3. | set 1:3=2 1:4=2 | mark blue 0:2; green 1:3,1:4
+step 7: smaller are 2 (1), 5 (2), 3 (2). The best is 2, plus one. | set 1:5=3 | mark blue 0:2-0:4; green 1:5
+step 101: the best one before it is the 7. So 4. And 18: also 4. | set 1:6=4 1:7=4 | mark blue 0:5; green 1:6,1:7 | note the answer is 4
+```
+
+```python title="longest_growing_slow.py"
+def longest_growing(nums):
+    best = []
+    for i, x in enumerate(nums):
+        best.append(1 + max((best[j] for j in range(i) if nums[j] < x), default=0))
+    return max(best, default=0)
+
+print(longest_growing([10, 9, 2, 5, 3, 7, 101, 18]))
+```
+
+```text
+4
+```
+
+O(n²). For 2,000 numbers, this is good. For 100,000, it is too slow. The quicker way comes in the next section.
+
+:::tip[First visit?]
+The slow version above and buying and selling are the useful part for most interviews. Trees come next. Balloons and the courier are truly hard: read them as a story the first time, without wanting to be able to write them.
+:::
+
+## Why this matters
+
+A courier company plans the round of each van. A chip factory drills 40 holes, and the arm should move as little as possible. A database decides in which order five tables are joined: "tables A, C and D are already joined, what is the cheapest way to do this?" That is exactly the state "set", in every PostgreSQL server, with each query.
+
+And state machines are everywhere: a connection is open, waiting or closed. Once you describe a problem as "situations and transitions", it often solves itself.
+
+## Objectives
+
+After this page you can:
+
+- find the longest growing sequence in O(n log n)
+- draw a state machine, and turn it into a few variables
+- solve problems on pieces from i to j, by asking for the **last** step
+- return two values from a subtree
+- pack a set into a number, and use it as a state
+
+## Prerequisites
+
+- [Dynamic programming](/programming/dsa/34-dynamic-programming/) and [in two dimensions](/programming/dsa/35-dp-grids-and-texts/)
+- [Solving tree problems](/programming/dsa/21-tree-problems/): what does a node report to its parent?
+- [Binary search](/programming/dsa/16-binary-search/): `bisect_left`
+
+## Mental model
+
+```mermaid
+flowchart TB
+  A["What does the rest of the problem depend on?"] --> B["only on the place"]
+  A --> C["on the place and a situation: state machine"]
+  A --> D["on a piece i to j: intervals"]
+  A --> E["on a subtree: tree"]
+  A --> F["on which ones are done: set as bits"]
+```
+
+Imagine that you hand over your work to a colleague in the middle. What is the **shortest** note with which they can go on? This note is the state. Everything that you would only tell for fun does not belong to it.
+
+## In depth
+
+### Growing sequences, quick
+
+Imagine that you put the numbers on piles, from left to right. For each **length**, you only remember: what is the **smallest number** with which a sequence of this length can end? A smaller end is always better, because more fits behind it.
+
+```algo
+title The smallest end for each length
+array 10 _ _ _
+step 10: a sequence of length 1 ends with 10. | mark green 0 | row next: 9 2 5 3 7 101 18
+step 9 is smaller: a better end for length 1. Then 2 is better still. | set 0=2 | mark orange 0 | row next: 5 3 7 101 18
+step 5 is larger than all: a new length. | set 1=5 | mark green 1 | row next: 3 7 101 18
+step 3: the first end that is not smaller than 3 is the 5. Replace it. | set 1=3 | mark orange 1 | row next: 7 101 18
+step 7: larger than all. 101: larger than all. | set 2=7 3=101 | mark green 2,3 | row next: 18
+step 18 replaces 101. The length stays 4. | set 3=18 | mark orange 3 | row next: | note length 4
+```
+
+This list is always sorted. So binary search finds the place:
+
+```python title="longest_growing.py"
+from bisect import bisect_left
+
+def longest_growing(nums):
+    ends = []                          # ends[k]: smallest end of a sequence of length k + 1
+    for x in nums:
+        i = bisect_left(ends, x)
+        if i == len(ends):
+            ends.append(x)
+        else:
+            ends[i] = x
+    return len(ends)
+
+print(longest_growing([10, 9, 2, 5, 3, 7, 101, 18]), longest_growing([7, 7, 7]))
+```
+
+```text
+4 1
+```
+
+O(n log n). **Beware:** at the end, `ends` is usually **not** the sequence itself, only its length is right. If equal numbers are allowed ("does not fall"), take `bisect_right`.
+
+In disguise: envelopes that fit into one another (354: sort by width, and equal widths by height **downwards**, then this function on the heights). Fewest numbers to delete until everything grows: `n - length`.
+
+### Situations: buy, sell, wait
+
+> You own at most one share. After a sale, you must wait for one day. What is the greatest profit? `[1, 2, 3, 0, 2]` gives 3. (On LeetCode: 309, Best Time to Buy and Sell Stock with Cooldown. Medium.)
+
+Every evening, I am in one of three situations. Draw them, and the arrows between them:
+
+```mermaid
+stateDiagram-v2
+  direction LR
+  free --> free: wait
+  free --> have: buy (- price)
+  have --> have: keep
+  have --> sold: sell (+ price)
+  sold --> free: wait a day
+```
+
+For each situation, there is one number: how much money do I have at most, if I am in it tonight? And for each one, ask: **from where can I have come?** Just follow the arrows backwards:
+
+```python title="best_trades.py"
+def best_trades(prices):
+    free, have, sold = 0, float("-inf"), float("-inf")
+    for price in prices:
+        free, have, sold = max(free, sold), max(have, free - price), have + price
+    return max(free, sold)
+
+print(best_trades([1, 2, 3, 0, 2]), best_trades([5, 4, 3]))
+```
+
+```text
+3 0
+```
+
+Python first calculates all three on the right with the **old** values, and then stores them. In other languages, you need helper variables.
+
+`-inf` for "I have one" at the beginning: impossible, since nothing has been bought.
+
+**All six share problems** (121, 122, 123, 188, 309, 714) are this picture with small changes: a fee is subtracted on the arrow "sell". "At most k trades": the situations exist once for each number of trades.
+
+### A piece from i to j
+
+> Balloons with numbers. If you burst one, you get its number times its two neighbours, and then the neighbours move together. What is the greatest sum? `[3, 1, 5, 8]` gives 167. (On LeetCode: 312, Burst Balloons. Hard.)
+
+"Which one do I burst first?" leads to nothing: afterwards, the left and the right part are neighbours, so they influence each other. Now turn it round: **which one do I burst last?**
+
+If k is the last one in the piece between l and r, then all others in the piece have already gone. So its neighbours are l and r. And everything to the left of k was burst with k as a fixed border, independently of the right side. The two halves do not influence each other any more:
+
+`f(l, r) = max over k: f(l, k) + a[l] * a[k] * a[r] + f(k, r)`
+
+```python title="burst.py"
+def burst(balloons):
+    a = [1] + balloons + [1]                       # the missing neighbours
+    n = len(a)
+    best = [[0] * n for _ in range(n)]             # best[l][r]: everything BETWEEN l and r
+    for width in range(2, n):                      # short pieces first
+        for l in range(n - width):
+            r = l + width
+            best[l][r] = max(best[l][k] + a[l] * a[k] * a[r] + best[k][r]
+                             for k in range(l + 1, r))
+    return best[0][n - 1]
+
+print(burst([3, 1, 5, 8]))
+```
+
+```text
+167
+```
+
+By hand: 1 first (3·1·5 = 15), then 5 (3·5·8 = 120), 3 (1·3·8 = 24), and 8 at last (8): 167.
+
+O(n³) for up to a few hundred elements. **The order matters:** all shorter pieces must be finished before the longer ones. So the outer loop is the width.
+
+Further problems of this kind: cutting a stick (1547), multiplying matrices in the best order, longest palindrome with gaps (516), games in which two take turns from the ends (486).
+
+### A tree
+
+> The houses are nodes of a tree. Two directly connected ones must not both be robbed. (On LeetCode: 337, House Robber III. Medium.)
+
+From lesson 21: what must a child report to its parent, so that the parent can decide? Here **two** numbers: the best **without** itself, and the best **with** itself.
+
+```python title="loot_tree.py"
+def loot_tree(root):
+    def go(node):
+        if node is None:
+            return 0, 0
+        left_without, left_with = go(node.left)
+        right_without, right_with = go(node.right)
+        without = max(left_without, left_with) + max(right_without, right_with)
+        with_me = node.val + left_without + right_without
+        return without, with_me
+
+    return max(go(root))
+```
+
+If I am taken, both children must stay "without". If I am not, each child may do what is better for it. O(n), and no table: the call stack is the table.
+
+## Worked example
+
+**Problem: The courier.** Begin at place 0, visit each of the n places once, and return. What is the shortest round? (The "travelling salesman problem". On LeetCode: 943 and 847 are relatives. Hard.)
+
+1. **Trying everything:** (n - 1)! orders. For 13 places, 479 million, and for 20, about 10¹⁷.
+2. **State:** which places are done, and where am I? `f(done, here)`: the shortest way that begins at 0, visits exactly the places in `done`, and ends at `here`.
+3. **The set as a number:** place k is done if bit k is set. `1 << k` is the number with only bit k (that is 2 to the power of k). `done & (1 << k)` tests it, `done | (1 << k)` adds it. The next lesson explains bits in detail.
+4. **Decision:** which place comes next? Any one that is not done yet.
+5. **Beginning:** only place 0 is done, and I am there: 0. **Answer:** all are done, plus the way home.
+
+A small one with three places: from 0 to 1: 5, from 1 to 2: 3, from 0 to 2: 4 (the same both ways):
+
+```algo
+title done as bits (place 2, 1, 0)
+grid 0 _ _ / _ _ _ / _ _ _ / _ _ _
+names 001 011 101 111
+cols at_0 at_1 at_2
+step Only 0 is done, I stand at 0. | mark green 0:0
+step Go to 1 (5) or to 2 (4). One more bit is set. | set 1:1=5 2:2=4 | mark blue 0:0; green 1:1,2:2
+step From {0, 1} at 1 to 2: 5 + 3. | set 3:2=8 | mark blue 1:1; green 3:2
+step From {0, 2} at 2 to 1: 4 + 3. | set 3:1=7 | mark blue 2:2; green 3:1
+step All are done. Plus the way home: 7 + 5, or 8 + 4. Both 12. | mark green 3:1,3:2 | note 12
+```
+
+```python title="shortest_round.py"
+def shortest_round(dist):
+    n = len(dist)
+    inf = float("inf")
+    best = [[inf] * n for _ in range(1 << n)]
+    best[1][0] = 0
+    for done in range(1, 1 << n, 2):                    # place 0 is always done: odd numbers only
+        for here in range(n):
+            so_far = best[done][here]
+            if so_far == inf:
+                continue
+            for there in range(n):
+                bit = 1 << there
+                if not done & bit and so_far + dist[here][there] < best[done | bit][there]:
+                    best[done | bit][there] = so_far + dist[here][there]
+    return min(best[-1][here] + dist[here][0] for here in range(n))
+
+print(shortest_round([[0, 10, 15, 20], [10, 0, 35, 25], [15, 35, 0, 30], [20, 25, 30, 0]]))
+```
+
+```text
+80
+```
+
+6. **Why is the order right?** Adding a bit always makes the number larger. So simply count upwards.
+7. **Cost:** 2ⁿ · n². For n = 13, about 1.4 million. For 20, about 400 million: at the limit. For 50, impossible. Then you need approximations: they find rounds that are within a few percent of the best, even for thousands of places.
+
+**How you recognise it:** n is at most about 20, and it is about "each exactly once" or "which are already used". A limit of n ≤ 20 in a problem is nearly a confession.
+
+## Demo lab
+
+1. Solve all five problems with the judge.
+2. Change `best_trades` for a fee: each sale costs `fee`, but there is no waiting day. Draw the picture first.
+3. Measure `shortest_round` with 8, 10, 12 and 14 places. By which factor does the time grow with two more places?
+
+<details>
+<summary>Solutions</summary>
+
+Step 2, only two situations are left:
+
+```python title="with_fee.py"
+def with_fee(prices, fee):
+    free, have = 0, float("-inf")
+    for price in prices:
+        free, have = max(free, have + price - fee), max(have, free - price)
+    return free
+
+print(with_fee([1, 3, 2, 8, 4, 9], 2))
+```
+
+```text
+8
+```
+
+Step 3 (your times will differ):
+
+```python title="measure.py" norun
+import random, time
+from shortest_round import shortest_round
+
+for n in (8, 10, 12, 14):
+    dist = [[random.randint(1, 99) for _ in range(n)] for _ in range(n)]
+    start = time.perf_counter()
+    shortest_round(dist)
+    print(n, round(time.perf_counter() - start, 3), "seconds")
+```
+
+Two more places: four times as many sets, and a bit more work for each. So about 5 to 6 times as long.
+
+</details>
+
+## Exercises
+
+**Recall**
+
+1. Name the five kinds of states on this page.
+2. In the balloons, why do you ask for the last one, and not for the first?
+3. Which two numbers does a node report in the loot in the tree?
+
+**Apply**
+
+4. **Hard: Envelopes.** Each has a width and a height. One fits into another if **both** are smaller. How many can be put into one another at most? (On LeetCode: 354)
+5. **Hard: Balloons.** `python3 judge.py burst`.
+6. **Medium: Cutting palindromes.** How many palindromes does a text contain, counting each place? "aaa": 6. Use a state "from i to j". (On LeetCode: 647)
+
+**Troubleshoot**
+
+7. `longest_growing([7, 7, 7])` returns 3. Which function was used wrongly?
+8. In Java, someone writes `free = max(free, sold); have = max(have, free - price); sold = have + price;`. What is wrong?
+9. In `burst`, the outer loop runs over `l` from 0 up, instead of over the width. The result is wrong. Why?
+
+**Design**
+
+10. Five jobs for five people, `cost[p][j]` is known. Each one gets exactly one job. What is the state, if the people are handed their jobs one after the other?
+11. How many numbers up to 10¹⁸ do not contain the digit 4? Counting is impossible. What could be the state?
+12. A database must join 12 tables. In which order? Describe the state and the decision. What does it do with 30 tables?
+
+<details>
+<summary>Solutions</summary>
+
+1. Ends here; place and situation; piece from i to j; subtree; set (and place).
+2. After the first one, left and right become neighbours, and depend on each other. The last one separates them.
+3. The best with and without itself.
+4. Sort by width, equal widths by height from large to small. So two of the same width can never follow each other in a growing sequence of heights.
+
+   ```python title="envelopes.py"
+   from solutions.longest_growing import longest_growing
+
+   def most_nested(envelopes):
+       envelopes = sorted(envelopes, key=lambda e: (e[0], -e[1]))
+       return longest_growing([height for width, height in envelopes])
+
+   print(most_nested([[5, 4], [6, 4], [6, 7], [2, 3]]))
+   ```
+
+   ```text
+   3
+   ```
+
+5. See [A piece from i to j](#a-piece-from-i-to-j).
+6. From i to j is a palindrome if the two ends are equal and the inside is one.
+
+   ```python title="count_mirrors.py"
+   def count_mirrors(text):
+       n, count = len(text), 0
+       mirror = [[False] * n for _ in range(n)]
+       for i in range(n - 1, -1, -1):
+           for j in range(i, n):
+               if text[i] == text[j] and (j - i < 2 or mirror[i + 1][j - 1]):
+                   mirror[i][j] = True
+                   count += 1
+       return count
+
+   print(count_mirrors("aaa"), count_mirrors("abc"))
+   ```
+
+   ```text
+   6 3
+   ```
+
+   i runs backwards, because `[i + 1]` must already be finished.
+7. `bisect_right`. It puts equal numbers behind each other. For strict growth, `bisect_left`.
+8. The second line already uses the new `free`, and the third the new `have`. So it buys and sells on the same day, or skips the waiting day. Save the old values first.
+9. `best[k][r]` with k > l is needed, but not calculated yet. The width guarantees that all shorter pieces are finished. (Going through l **backwards** would also work, as in exercise 6.)
+10. Which jobs have been given away: a number with 5 bits. How many people have been served is the number of set bits, so it need not be stored. Decision: which free job does the next person get?
+11. Digit by digit from the left. State: at which digit am I, and am I still exactly at the upper limit (then the next digit may not be larger than that of the limit) or already below it? About 18 · 2 states. This is "digit DP".
+12. State: which tables have already been joined (12 bits). Decision: how is this set split into two smaller ones? The cheapest plan of each set is remembered. For 30 tables, 2³⁰ sets are too many. PostgreSQL changes to a random method from 12 on (`geqo_threshold`).
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes. The program calculates the greatest profit with a waiting day. `[1, 4]` gives 3, correct. `[5, 4, 3]` gives 0, correct. But `[1, 2, 3, 0, 2]` gives 4 instead of 3.
+
+```python title="broken.py"
+def best_trades(prices):
+    free, have = 0, float("-inf")
+    for price in prices:
+        free, have = max(free, have + price), max(have, free - price)
+    return free
+```
+
+Test it with `python3 judge.py best_trades broken/37.py`. Draw the picture that belongs to this program.
+
+<details>
+<summary>Solution</summary>
+
+The picture has only two situations: free and have. The arrow "sell" leads directly to "free", and on the next day you may buy. So the waiting day does not exist. The program correctly solves a different problem (122).
+
+A rule about the past ("yesterday I sold") must be in the state. So a third situation, "sold", from which only an arrow to "free" leads.
+
+This is a general way to find mistakes: draw the picture for the **code**, and compare it with the picture for the **problem**.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? The longest strictly growing sequence in `[3, 1, 2, 2, 4]` has which length? Type the number.
+= 3
+
+? What does the list `ends` contain at the end?
+- The longest sequence itself
++ The smallest end for each length
+- The sorted numbers
+
+? What does the quick version cost?
+- O(n)
++ O(n log n)
+- O(n²)
+
+? What must be in the state if there is a rule "not on the day after a sale"?
++ Whether something was sold just now
+- All days so far
+- The prices of the last week
+
+? Problems with pieces from i to j: which pieces must be calculated first?
+- The ones that begin on the left
++ The short ones
+- The long ones
+
+? In the balloons, k is the last one in the piece between l and r. Who are its neighbours at that moment?
+- k - 1 and k + 1
++ l and r
+
+? How many sets of 10 places are there? Type the number.
+= 1024
+
+? Which number describes the set with the places 0 and 3 (bits)? Type it.
+= 9
+
+? A problem says n ≤ 15 and "each exactly once". What do you think of?
+- Greedy
++ A set as bits
+- Binary search
+
+? The tree has the values 1, 5, 1 in a line (root, child, grandchild). The best loot? Type the number.
+= 5
+```
+
+## Common mistakes
+
+- **Reading the sequence from `ends`.** Only the length is right.
+- **Updating the situations one after the other** with values that are already new.
+- **The wrong order** with pieces from i to j.
+- **Asking for the first step** where only the last one separates the halves.
+- **Sets as bits for n = 30.** A billion states, times n.
+
+## In production
+
+- **Rounds:** OR-Tools solves planning with many vans, time windows and loads. Nobody writes this themselves.
+- **Databases:** in PostgreSQL, `join_collapse_limit` and `geqo_threshold` decide how long the planner may look for the best order.
+- **State machines** in code: write the situations down as an `Enum`, and the transitions as a table. The picture from this page is at the same time the documentation.
+- **`patience diff` in Git** uses the longest growing sequence to find lines that both files have in the same order.
+
+## The same idea in other languages
+
+- **[Go](/programming/go/05-slices/):** `free, have, sold = max(free, sold), max(have, free-price), have+price` works as in Python.
+- **[Rust](/programming/rust/16-collections/):** `partition_point` replaces `bisect_left`. Tuples for the situations.
+- **C++:** `std::lower_bound`. For sets, `__builtin_popcount` counts the bits.
+
+## Oral questions
+
+1. *Explain the longest growing sequence in O(n log n).* Strong answer: smallest end per length, sorted, binary search, only the length is right. ([Growing sequences, quick](#growing-sequences-quick))
+2. *How do you solve the share problems?* Strong answer: situations and arrows, one number each, all updated at once. ([Situations](#situations-buy-sell-wait))
+3. *How do you approach the balloons?* Strong answer: last instead of first, independent halves, width outside, O(n³). ([A piece from i to j](#a-piece-from-i-to-j))
+4. *What does the travelling salesman cost with DP?* Strong answer: 2ⁿ · n², why the order does not matter; limits, approximations. ([Worked example](#worked-example))
+5. *How do you find the state for an unknown problem?* Strong answer: the shortest note for a colleague who goes on; what does the rest depend on? ([Mental model](#mental-model))
+
+## Cheat sheet
+
+| Kind | Pattern |
+| --- | --- |
+| Growing sequence | `ends`, `bisect_left`, replace or append |
+| Does not fall | `bisect_right` |
+| Situations | One variable each, all at the same time |
+| Impossible at the beginning | `-inf` |
+| Piece i to j | Width outside, `max over k`, ask for the last step |
+| Tree | `return without, with_me` |
+| Set as bits | `1 << k`, `done & bit`, `done \| bit` |
+| Limits | n ≤ 20: sets. n ≤ 500: n³. n ≤ 5,000: n². more: n log n |
+
+## Primary sources
+
+- [Python: `bisect`](https://docs.python.org/3/library/bisect.html)
+- [PostgreSQL: genetic query optimizer](https://www.postgresql.org/docs/current/geqo.html)
+- [Google OR-Tools: routing](https://developers.google.com/optimization/routing)
+
+```next
+Trying, being greedy, remembering: you have all three ways of making decisions, and you know when to use which.
+"You have written the 548 as if it were nothing," says the guest. "Do you really know what is inside it?" She writes a list of numbers on the napkin. Every one stands there twice, only one is alone. "Find it. Without a dictionary, without sorting, with a single variable." Lena looks at the light switch by the door, and presses it twice.
+/programming/dsa/ | The course overview
+```

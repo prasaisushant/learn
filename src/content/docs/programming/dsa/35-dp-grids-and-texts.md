@@ -1,0 +1,519 @@
+---
+title: Dynamic programming in two dimensions
+description: Paths through a grid, the largest square, the longest common part of two texts, and the edit distance behind diff and "did you mean".
+sidebar:
+  label: DP in grids and texts
+  order: 35
+---
+
+*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+
+```story
+Lena writes KITTEN down the side of the squared paper, and SITTING along the top. Into each cell goes a number.
+Mira looks over her shoulder. "That looks like the map with the station."
+"It is the same map," says Lena. "To the right means: add a letter. Down means: delete one. And diagonally: keep it, or replace it. I am looking for the cheapest way from the top left to the bottom right."
+```
+
+```guess
+? How few changes turn KITTEN into SITTING? (Insert, delete or replace one letter each time.)
+- 2
++ 3
+- 5
+! K becomes S, E becomes I, and a G is added. It is easy to find by eye. But how would you **prove** that two are not enough? The table does it, as a by-product.
+```
+
+## The basics first
+
+### A number in each cell
+
+> You stand at the upper left, and want to get to the lower right. Only right and down are allowed. Some cells are walls. In how many ways? (On LeetCode: 62 and 63, Unique Paths. Medium.)
+
+The four questions from [lesson 34](/programming/dsa/34-dynamic-programming/#the-four-steps):
+
+1. **State:** `f(r, c)`: number of ways to the cell in row r, column c. **Two** numbers describe where I am, so the table has two dimensions.
+2. **Decision:** where did I come from last? From above or from the left. `f(r, c) = f(r-1, c) + f(r, c-1)`. A wall: 0.
+3. **Beginning:** the first cell: 1.
+4. **Answer:** the last cell. Order: row by row, then everything above and to the left is already finished.
+
+```algo
+title Ways to the station (X is a wall)
+grid 1 _ _ _ / _ _ X _ / _ _ _ _
+step One way leads to the beginning. | mark green 0:0
+step The first row: only from the left. One way each. | set 0:1=1 0:2=1 0:3=1 | mark green 0:1-0:3
+step Second row: the first cell only from above. The second one: 1 from above + 1 from the left. | set 1:0=1 1:1=2 | mark blue 0:1,1:0; green 1:1
+step The wall: 0 ways. To the right of it: 1 from above + 0. | set 1:3=1 | mark red 1:2; blue 0:3; green 1:3
+step Third row: 1, then 2 + 1 = 3, then 0 + 3 = 3. | set 2:0=1 2:1=3 2:2=3 | mark green 2:0-2:2; red 1:2
+step The last cell: 1 from above + 3 from the left. | set 2:3=4 | mark blue 1:3,2:2; green 2:3 | note 4 ways
+```
+
+```python title="count_paths.py"
+def count_paths(grid):
+    rows, cols = len(grid), len(grid[0])
+    ways = [[0] * (cols + 1) for _ in range(rows + 1)]
+    ways[0][1] = 1                                  # so that the first cell becomes 1
+    for r in range(1, rows + 1):
+        for c in range(1, cols + 1):
+            if grid[r - 1][c - 1] == 0:
+                ways[r][c] = ways[r - 1][c] + ways[r][c - 1]
+    return ways[rows][cols]
+
+print(count_paths([[0, 0, 0, 0], [0, 0, 1, 0], [0, 0, 0, 0]]))
+```
+
+```text
+4
+```
+
+**The border trick:** the table has one more row at the top and one more column on the left, all 0. So the first row and column need no special case. The price: `grid[r - 1][c - 1]` belongs to `ways[r][c]`. You know this from the prefix sums (lesson 10).
+
+:::tip[First visit?]
+Do the paths and the edit distance with pencil and paper: draw the table, and fill in every number yourself. After that, the code is only a copy. The largest square is for later.
+:::
+
+## Why this matters
+
+- `git diff` shows which lines were deleted and which were added. It looks for the smallest number of changes between two texts.
+- "Did you mean `status`?" Git, Python and pip compare your typing mistake with all known words, and take the closest one.
+- In biology, two pieces of DNA are compared like this: where have letters been added, lost or exchanged?
+- Search engines find "Restaurnat" as well.
+
+All of these are the table on this page. With words, it is one of the most frequent hard questions in interviews.
+
+## Objectives
+
+After this page you can:
+
+- solve problems on grids with DP: number, cheapest, largest
+- compare two texts with a table, and explain what each of the three neighbours means
+- read the changes themselves from the finished table
+- reduce the memory to one row
+- recognise "two texts" or "two positions" as a two-dimensional state
+
+## Prerequisites
+
+- [Dynamic programming](/programming/dsa/34-dynamic-programming/)
+- [Matrices](/programming/dsa/11-matrices/)
+
+## Mental model
+
+```mermaid
+flowchart TB
+  A["What do I need to know to go on?"] --> B["one place: f(i)"]
+  A --> C["row and column: f(r, c)"]
+  A --> D["place in text 1 and in text 2: f(i, j)"]
+  A --> E["beginning and end of a piece: f(i, j), lesson 37"]
+```
+
+Comparing two texts is a walk through a grid. In each cell, i letters of the first text and j letters of the second are finished.
+
+**How you recognise it:** a grid with only two directions. Two texts or lists: "common", "similar", "turn one into the other", "fits the pattern". (If all four directions are allowed, it is a graph: then BFS or Dijkstra.)
+
+## In depth
+
+### The cheapest path
+
+> Each cell costs something. What is the cheapest way from the upper left to the lower right? (On LeetCode: 64, Minimum Path Sum. Medium.)
+
+Instead of adding, take the smaller of the two, plus my own cost. And since only the row above is ever needed, **one row** is enough:
+
+```python title="cheapest_path.py"
+def cheapest_path(grid):
+    best = [float("inf")] * len(grid[0])
+    best[0] = 0
+    for row in grid:
+        for c, cost in enumerate(row):
+            left = best[c - 1] if c > 0 else float("inf")
+            best[c] = min(best[c], left) + cost      # best[c] is still the value from above
+    return best[-1]
+
+print(cheapest_path([[1, 3, 1], [1, 5, 1], [4, 2, 1]]))
+```
+
+```text
+7
+```
+
+Look at the line with `min`: on the right side, `best[c]` is still the old number, so the one from **above**. `best[c - 1]` is already new, so the one from the **left**. O(rows · columns) time, O(columns) memory.
+
+In the interview: write the full table first. Then say "I only need the row above", and change it if asked.
+
+### The largest square
+
+> A table of 0 and 1. How large is the largest square of only 1s? (On LeetCode: 221, Maximal Square. Medium.)
+
+The trick from lesson 34: "ends exactly here". `f(r, c)` is the side of the largest square whose **lower right corner** is this cell. When can it have side 3? If there is a square of side 2 above, on the left, **and** diagonally above. So the smallest of the three decides:
+
+```algo
+title The largest square (number = side of the square that ends here)
+grid 1 1 1 0 / 1 1 1 1 / 1 1 1 1 / _ _ _ _ / 1 _ _ _ / _ _ _ _ / _ _ _ _
+names 0 1 2 _ f0 f1 f2
+step Above the table with 0 and 1, below the numbers. First row and first column: at most 1. | set 4:0=1 4:1=1 4:2=1 4:3=0 5:0=1 6:0=1 | mark blue 0:0-0:3
+step (1, 1): above 1, left 1, diagonally 1. The smallest is 1, plus one. | set 5:1=2 | mark blue 4:0,4:1,5:0; green 5:1
+step (1, 2): 1, 2, 1: the smallest is 1. Plus one. (1, 3): above is 0, so only 1. | set 5:2=2 5:3=1 | mark blue 4:1,4:2,5:1; green 5:2
+step (2, 1): 2, 1, 1. Gives 2. (2, 2): above 2, left 2, diagonally 2. Gives 3! | set 6:1=2 6:2=3 | mark blue 5:1,5:2,6:1; green 6:2,0:0-2:2
+step (2, 3): above 1. Gives 2. The largest was 3, so the area is 9. | set 6:3=2 | mark green 6:2,0:0-2:2 | note 3 * 3 = 9
+```
+
+```python title="largest_square.py"
+def largest_square(grid):
+    side = 0
+    above = [0] * (len(grid[0]) + 1)
+    for row in grid:
+        now = [0]
+        for c, cell in enumerate(row, 1):
+            now.append(min(above[c], now[c - 1], above[c - 1]) + 1 if cell else 0)
+        side = max(side, max(now))
+        above = now
+    return side * side
+
+print(largest_square([[1, 1, 1, 0], [1, 1, 1, 1], [1, 1, 1, 1]]))
+```
+
+```text
+9
+```
+
+`enumerate(row, 1)` begins to count at 1, which fits the extra column.
+
+### What two texts have in common
+
+> Strike out letters in both texts until the same is left in both. How long can it be? "abcde" and "ace": 3. (On LeetCode: 1143, Longest Common Subsequence. Medium.)
+
+1. **State:** `f(i, j)`: the longest common rest of the first i letters of a and the first j of b.
+2. **Decision:** look at the last two letters.
+   - **Equal:** both belong to it. `f(i-1, j-1) + 1`: diagonally.
+   - **Different:** at least one of them must go. `max(f(i-1, j), f(i, j-1))`: from above or from the left.
+3. **Beginning:** an empty text has nothing in common with anything: 0.
+4. **Answer:** `f(len(a), len(b))`.
+
+```python title="common_letters.py"
+def common_letters(a, b):
+    above = [0] * (len(b) + 1)
+    for x in a:
+        now = [0]
+        for j, y in enumerate(b, 1):
+            now.append(above[j - 1] + 1 if x == y else max(above[j], now[j - 1]))
+        above = now
+    return above[-1]
+
+print(common_letters("abcde", "ace"), common_letters("abc", "def"))
+```
+
+```text
+3 0
+```
+
+`diff` does exactly this with **lines** instead of letters: common lines stay, the rest of the old file is `-`, the rest of the new one is `+`.
+
+| Similar problem | Change |
+| --- | --- |
+| Longest common piece **without gaps** (718) | Different: 0. The answer is the largest of all cells |
+| Fewest letters to delete until both are equal (583) | `len(a) + len(b) - 2 * common` |
+| Longest palindrome with gaps (516) | Common letters of the text and its mirror image |
+
+## Worked example
+
+**Problem: Edit distance.** (On LeetCode: 72, Edit Distance. Medium, formerly Hard.) How few steps (insert, delete, replace) turn "kitten" into "sitting"?
+
+1. **State:** `f(i, j)`: how few steps turn the first i letters of a into the first j of b.
+2. **Decision:** what happens to the last letter?
+   - Equal: nothing. `f(i-1, j-1)`.
+   - **Replace:** `f(i-1, j-1) + 1` (diagonally).
+   - **Delete** the last one of a: `f(i-1, j) + 1` (from above).
+   - **Insert** the last one of b: `f(i, j-1) + 1` (from the left).
+3. **Beginning:** turning i letters into an empty text: delete i times. An empty text into j letters: insert j times.
+4. **Answer:** lower right.
+
+Small example, "tea" into "eat":
+
+```algo
+title tea into eat
+grid 0 1 2 3 / 1 _ _ _ / 2 _ _ _ / 3 _ _ _
+cols _ e a t
+names _ t e a
+step The border: delete everything (down), or insert everything (to the right). | mark blue 0:0-0:3,1:0-3:0
+step t and e are different: smallest neighbour 0, plus 1. t and a: 1 + 1. | set 1:1=1 1:2=2 | mark blue 0:0,0:1,1:0; green 1:1,1:2
+step t and t are equal: take the diagonal number without adding anything. | set 1:3=2 | mark blue 0:2; green 1:3
+step Row e: e and e are equal: 1. Then 2, and then 3. | set 2:1=1 2:2=2 2:3=3 | mark blue 1:0; green 2:1-2:3
+step Row a: 2. Then a and a are equal: 1. Then 1 + 1. | set 3:1=2 3:2=1 3:3=2 | mark blue 2:1; green 3:1-3:3
+step The way back: 2 comes from the left (insert t), 1 from the diagonal (a stays), 1 from the diagonal (e stays), 1 from above (delete t). | mark green 0:0,1:0,2:1,3:2,3:3 | note delete t, insert t: 2 steps
+```
+
+```python title="edit_distance.py"
+def edit_distance(a, b):
+    above = list(range(len(b) + 1))
+    for i, x in enumerate(a, 1):
+        now = [i]
+        for j, y in enumerate(b, 1):
+            if x == y:
+                now.append(above[j - 1])
+            else:
+                now.append(1 + min(above[j - 1], above[j], now[j - 1]))
+        above = now
+    return above[-1]
+
+print(edit_distance("kitten", "sitting"), edit_distance("tea", "eat"))
+```
+
+```text
+3 2
+```
+
+5. **Cost:** O(n · m). For two texts with 1,000 letters, a million cells: well below a second. For two books, too much.
+6. **Which changes?** Keep the whole table, and walk back from the lower right. In the lab, you do that.
+
+## Demo lab
+
+1. Solve `count_paths`, `common_letters` and `edit_distance` with the judge.
+2. Fill in the table for "horse" and "ros" by hand, and compare it with a program that prints it.
+3. Write a small `diff`: for two lists of lines, print the common ones with a space in front, deleted ones with `-`, new ones with `+`.
+
+<details>
+<summary>Solution for step 3</summary>
+
+```python title="small_diff.py"
+def diff(old, new):
+    n, m = len(old), len(new)
+    same = [[0] * (m + 1) for _ in range(n + 1)]
+    for i in range(1, n + 1):
+        for j in range(1, m + 1):
+            if old[i - 1] == new[j - 1]:
+                same[i][j] = same[i - 1][j - 1] + 1
+            else:
+                same[i][j] = max(same[i - 1][j], same[i][j - 1])
+    result = []
+    i, j = n, m
+    while i or j:
+        if i and j and old[i - 1] == new[j - 1]:
+            i, j = i - 1, j - 1
+            result.append("  " + old[i])
+        elif j and (i == 0 or same[i][j - 1] >= same[i - 1][j]):
+            j -= 1
+            result.append("+ " + new[j])
+        else:
+            i -= 1
+            result.append("- " + old[i])
+    return result[::-1]
+
+old = ["port 80", "user web", "timeout 30", "log on"]
+new = ["port 443", "user web", "log on", "log level info"]
+print("\n".join(diff(old, new)))
+```
+
+```text
+- port 80
++ port 443
+  user web
+- timeout 30
+  log on
++ log level info
+```
+
+It walks from the lower right to the beginning, and at each cell asks where the number came from. `git diff` uses a quicker way for texts that are nearly equal (the algorithm by Myers), but the result means the same.
+
+</details>
+
+## Exercises
+
+**Recall**
+
+1. What do the three neighbours mean in the edit distance?
+2. Why may the memory be reduced to one row?
+3. What does the extra row and column do?
+
+**Apply**
+
+4. **Medium: The largest square.** `python3 judge.py largest_square`.
+5. **Medium:** A triangle of numbers: from each one, you go down to one of the two below it. What is the smallest sum from the top to the bottom? `[[2], [3, 4], [6, 5, 7], [4, 1, 8, 3]]` gives 11. (On LeetCode: 120)
+6. **Hard:** In how many ways can "bag" be found in "babgbag" (strike out the rest)? The answer is 5. (On LeetCode: 115)
+
+**Troubleshoot**
+
+7. For a grid, a colleague writes `ways = [[0] * cols] * rows`. All rows are always equal. Why? (Lesson 11)
+8. `common_letters` returns more than the shorter text has letters. In the line for equal letters, there is `now[j - 1] + 1`. Explain.
+9. The cheapest path is calculated with DP, although going up and left is also allowed. Why is the result sometimes wrong? What is right?
+
+**Design**
+
+10. A search field should forgive typing mistakes, with 100,000 products. Calculating the edit distance to each one takes too long. How can it be quicker?
+11. A pattern with `*` (any letters, or none) and `?` (exactly one letter) is to be compared with a file name. What are state and decision? (LeetCode 44)
+12. Two versions of a file with 50,000 lines each: the table would have 2.5 billion cells. What can you do?
+
+<details>
+<summary>Solutions</summary>
+
+1. Diagonally: keep or replace. From above: delete. From the left: insert.
+2. Each cell needs only the row above and its own row. (If you want the way as well, you need the whole table.)
+3. They stand for "nothing yet" (empty text, outside the grid), and save special cases.
+4. See [The largest square](#the-largest-square).
+5. From the bottom up, no border problems arise:
+
+   ```python title="triangle.py"
+   def smallest_way(triangle):
+       best = triangle[-1][:]
+       for row in triangle[-2::-1]:
+           best = [x + min(best[i], best[i + 1]) for i, x in enumerate(row)]
+       return best[0]
+
+   print(smallest_way([[2], [3, 4], [6, 5, 7], [4, 1, 8, 3]]))
+   ```
+
+   ```text
+   11
+   ```
+
+6. `f(i, j)`: ways to find the first j letters of the pattern in the first i of the text. The last letter of the text is not used: `f(i-1, j)`. If it fits, also: `f(i-1, j-1)`. Add both.
+
+   ```python title="ways_to_find.py"
+   def ways_to_find(text, pattern):
+       ways = [1] + [0] * len(pattern)
+       for x in text:
+           for j in range(len(pattern), 0, -1):
+               if pattern[j - 1] == x:
+                   ways[j] += ways[j - 1]
+       return ways[-1]
+
+   print(ways_to_find("babgbag", "bag"))
+   ```
+
+   ```text
+   5
+   ```
+
+   The inner loop runs **backwards**, so that `ways[j - 1]` is still the value from the row above. This is important for the next lesson.
+7. `* rows` does not copy the row, but writes down the same one several times.
+8. `now[j - 1]` is on the left: there, the letter x may already have been used. Equal letters use up **both**, so diagonally.
+9. With four directions, there is no order in which all neighbours are finished before me. That is a graph with weights: Dijkstra (lesson 29).
+10. First choose a few candidates cheaply: similar length, common groups of three letters (an index), or a trie which is searched with one row of the table per node and stops when the whole row is too large. Then calculate exactly only for these.
+11. `f(i, j)`: do the first i letters of the name fit the first j of the pattern? Letter or `?`: diagonally. `*`: it stands for nothing (`f(i, j-1)`), or for one more letter (`f(i-1, j)`).
+12. First cut off the same beginning and the same end, which is nearly everything in most cases. Then calculate only a band around the diagonal, or use the algorithm by Myers, whose cost depends on the number of differences. That is what Git does.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 10 minutes. The program calculates the edit distance. For "kitten" and "sitting" it returns 3, correct. For "horse" and "ros", 3 as well, correct. But for `""` and `"abc"`, it returns 0, and for "tea" and "green tea", also 0.
+
+```python title="broken.py"
+def edit_distance(a, b):
+    above = [0] * (len(b) + 1)
+    for i, x in enumerate(a, 1):
+        now = [i]
+        for j, y in enumerate(b, 1):
+            if x == y:
+                now.append(above[j - 1])
+            else:
+                now.append(1 + min(above[j - 1], above[j], now[j - 1]))
+        above = now
+    return above[-1]
+```
+
+Test it with `python3 judge.py edit_distance broken/35.py`. What does the first row of the table mean?
+
+<details>
+<summary>Solution</summary>
+
+`above[j]` in row 0 means: "turn the empty text into the first j letters of b". That takes j insertions, and not 0. So `list(range(len(b) + 1))`.
+
+With zeros, the program solves a **different** problem: "how well does a fit somewhere at the end of b", because skipping letters of b at the beginning costs nothing. That is useful too, for searching with typing mistakes. The border decides which question is answered. So always ask what your first row and column mean, in words.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? A free grid with 2 rows and 3 columns, only right and down. How many ways? Type the number.
+= 3
+
+? And with 3 rows and 3 columns? Type the number.
+= 6
+
+? In the edit distance, what does the step from the left mean?
++ Insert a letter
+- Delete a letter
+- Replace a letter
+
+? The longest common rest of "abcd" and "acbd" has how many letters? Type the number.
+= 3
+
+? The edit distance of "cat" and "cut"? Type the number.
+= 1
+
+? The edit distance of "abc" and an empty text? Type the number.
+= 3
+
+? Two letters are equal in the common rest. Where does the number come from?
+- From above
+- From the left
++ Diagonally, plus one
+
+? In the largest square: above 2, left 3, diagonally 1, and the cell is 1. Which number does it get? Type it.
+= 2
+
+? How much memory does the edit distance need, if only the number is wanted?
++ One row
+- The whole table
+- Nothing
+
+? All four directions are allowed in the grid, and each cell costs something. What do you use?
+- DP row by row
++ Dijkstra
+- Greedy
+```
+
+## Common mistakes
+
+- **Not thinking about the border** (first row, first column).
+- **`grid[r][c]` instead of `grid[r-1][c-1]`** with the extra row.
+- **`[[0] * m] * n`**, which gives the same row n times.
+- **Taking the neighbour on the left instead of the diagonal** for equal letters.
+- **DP with four directions.** There is no order for it.
+
+## In production
+
+- **Ready-made:** Python has `difflib` (`unified_diff`, `get_close_matches`). For the edit distance of many words, use a library such as `rapidfuzz`, which is written in C++.
+- **Databases:** PostgreSQL offers `levenshtein` (extension `fuzzystrmatch`), and `pg_trgm` for the index with groups of three letters.
+- **Elasticsearch** forgives one or two mistakes per word (`fuzziness`), and builds an automaton for it instead of the table.
+- **Beware of long inputs from users:** O(n · m) with two texts of a million letters stops your server. Limit the length.
+
+## The same idea in other languages
+
+- **[Go](/programming/go/05-slices/):** two rows, `above, now = now, above`, without allocating new ones.
+- **[Rust](/programming/rust/16-collections/):** `std::mem::swap(&mut above, &mut now)`. For letters beyond ASCII, first `chars().collect::<Vec<_>>()`.
+- **C:** an array `int f[n+1][m+1]`, and mind the size of the stack.
+
+## Oral questions
+
+1. *Explain the edit distance.* Strong answer: state in words, three neighbours, border, cost; example. ([Worked example](#worked-example))
+2. *How does `diff` work?* Strong answer: longest common subsequence of lines, way back through the table; Myers for few differences. ([What two texts have in common](#what-two-texts-have-in-common))
+3. *How do you reduce the memory?* Strong answer: only the row above; the way itself is then lost. ([The cheapest path](#the-cheapest-path))
+4. *Why the smallest of three for the square?* Strong answer: the lower right corner needs three squares; the weakest limits it. ([The largest square](#the-largest-square))
+5. *When is a grid a graph, and when DP?* Strong answer: an order without cycles (right, down) allows DP; four directions need BFS or Dijkstra. ([Mental model](#mental-model))
+
+## Cheat sheet
+
+| Problem | Cell (i, j) |
+| --- | --- |
+| Number of ways | above + left, wall 0 |
+| Cheapest way | `min(above, left) + cost` |
+| Largest square | `min(above, left, diagonal) + 1` |
+| Common rest | equal: `diagonal + 1`, else `max(above, left)` |
+| Common piece without gaps | equal: `diagonal + 1`, else 0, answer = maximum |
+| Edit distance | equal: `diagonal`, else `1 + min(all three)` |
+| Border of the edit distance | 0, 1, 2, 3, ... |
+| One row is enough | if you do not need the way itself |
+| Library | `difflib` |
+
+## Primary sources
+
+- [Python: `difflib`](https://docs.python.org/3/library/difflib.html)
+- [Git: `--diff-algorithm`](https://git-scm.com/docs/git-diff#Documentation/git-diff.txt---diff-algorithm)
+- [PostgreSQL: `fuzzystrmatch`](https://www.postgresql.org/docs/current/fuzzystrmatch.html)
+
+```next
+You know what `git diff` does, and could write it.
+In the evening, Mira packs a box for the market: 10 kilograms, no more. Coffee, cups, cakes, the small machine. "The most valuable thing first?" Lena shakes her head. "The most valuable per kilogram?" She shakes it again, and takes a sheet of paper. "Give me ten columns."
+/programming/dsa/36-knapsack/ | Knapsack problems
+```

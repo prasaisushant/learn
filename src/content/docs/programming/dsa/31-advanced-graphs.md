@@ -629,5 +629,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You know graphs from the first walk up to the maximum flow. The fourth toolbox is full.
 The guest unpacks a small board and eight queens. "Place them so that none can attack another." Lena places four, and is stuck. She takes the last one off again, moves it by one, goes on. "So you simply try?" asks Mira. "Yes," says Lena. "But I never try the same thing twice."
-/programming/dsa/ | The course overview
+/programming/dsa/32-backtracking/ | Backtracking
 ```

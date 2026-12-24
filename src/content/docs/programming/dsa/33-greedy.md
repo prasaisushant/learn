@@ -1,0 +1,526 @@
+---
+title: Greedy algorithms
+description: Take what looks best now, and never regret it. When this is allowed, how to prove it, and how to find the counterexample when it is not.
+sidebar:
+  label: Greedy algorithms
+  order: 33
+---
+
+*Tested with Python 3.14.6. Time: about 75 minutes with the lab.*
+
+```story
+Coins of 1, 3 and 4, and the sum is 6. Lena takes the largest one, 4. Two are left. 1, and 1 again. "Three coins."
+The guest puts two threes on the counter.
+Lena looks at them for a long time. "But with real coins, it has always worked."
+"With real coins, yes. They were made like that. The question is never whether being greedy feels right. The question is whether you can **prove** it."
+```
+
+```guess
+? When may you always take the best next step, without ever looking back?
+- Always, if the step is really the best
+- Never
++ If it can be shown that some best solution begins with this step
+! It need not be the only best solution. It is enough that you do not lose anything by it. This sentence is the core of every proof on this page.
+```
+
+## The basics first
+
+### Take the best, and never look back
+
+A **greedy** algorithm decides step by step, takes what looks best at this moment, and never takes a decision back. So it is short and very quick. And it is often **wrong**.
+
+You have already used it several times, where it is right:
+
+- **As many meetings as possible:** take the one that ends first (lesson 19).
+- **The cheapest network:** take the cheapest cable (lesson 30).
+- **Shortest paths:** the nearest node is final (lesson 29).
+
+### Jump to the end
+
+> From place i, you may jump up to `jumps[i]` places forward. How few jumps are needed to the last place? `[2, 3, 1, 1, 4]` gives 2. (On LeetCode: 45, Jump Game II, and 55, Jump Game. Medium.)
+
+You could try all jumps. But look at it like this: with the first jump, I can reach places 1 to 2. **Where** I land there, I need not decide yet. I only ask: "How far could I get from any of these places with the next jump?"
+
+```algo
+title How far do I get with each jump?
+array 2 3 1 1 4
+step I stand at 0. With one jump, I reach up to 2. | at i=0 | mark blue 0; green 1,2
+step I look at all places I could be at: from 1, I get to 4. From 2, to 3. The best is 4. | at i=1 | mark blue 1,2; green 3,4
+step I am at the end of what one jump reaches. So a second jump is needed now. It reaches up to 4: the end. | at i=2 | mark blue 1,2; orange 4 | note 2 jumps
+```
+
+```python title="fewest_jumps.py"
+def fewest_jumps(jumps):
+    count = 0
+    border = 0                 # so far do I get with count jumps
+    farthest = 0               # so far with one more
+    for i in range(len(jumps) - 1):
+        farthest = max(farthest, i + jumps[i])
+        if i == border:
+            if farthest == i:
+                return -1      # stuck
+            count += 1
+            border = farthest
+    return count
+
+print(fewest_jumps([2, 3, 1, 1, 4]), fewest_jumps([3, 2, 1, 0, 4]))
+```
+
+```text
+2 -1
+```
+
+**Why is it correct?** Greater reach is never a disadvantage: whoever gets as far as 4 also gets to every place before it. So for each number of jumps, only the greatest reach counts. It is a BFS in which each level is a piece of the list.
+
+:::tip[First visit?]
+Take `fewest_jumps`, the proof by exchange, and the habit of looking for a counterexample. The sweets and the short code are for the second visit.
+:::
+
+## Why this matters
+
+A scheduler distributes containers among servers. It takes each container, and puts it on the server with the most free space. That is greedy. It is not perfect: sometimes a container does not fit any more, although it would have with a better distribution. But it takes milliseconds and not years, and nobody has to know all containers in advance. Kubernetes works like this.
+
+In practice, greedy methods are used for two reasons: because they are **proved** to be right, or because "good and quick" is enough. You should always know which of the two you are doing.
+
+## Objectives
+
+After this page you can:
+
+- say what makes a greedy step safe
+- prove it with an exchange argument, in three sentences
+- find counterexamples systematically
+- solve jumps, filling stations, cutting and sharing out
+- explain how compression with short codes works
+- decide between greedy, dynamic programming and trying everything
+
+## Prerequisites
+
+- [Sorting as a tool](/programming/dsa/19-sorting-to-solve/): intervals
+- [Heaps](/programming/dsa/23-heaps/): always the smallest
+
+## Mental model
+
+```mermaid
+flowchart TB
+  A["idea: always take the ..."] --> B["look for a counterexample, 3 to 5 elements"]
+  B -->|found| C["not greedy: dynamic programming or trying"]
+  B -->|not found| D["proof: exchange the first step"]
+  D -->|works| E["write it: usually sort, then one walk"]
+  D -->|does not work| C
+```
+
+**The exchange argument, in three sentences:**
+
+1. Take any best solution that does **not** begin with my step.
+2. Exchange its first step for mine, and show that it stays allowed and gets no worse.
+3. So there is a best solution that begins with my step. The same holds for the rest.
+
+If you get stuck at sentence 2, you have usually just found the counterexample.
+
+## In depth
+
+### Coins: a warning
+
+```python title="coins_greedy.py"
+def greedy_coins(coins, amount):
+    used = []
+    for coin in sorted(coins, reverse=True):
+        while amount >= coin:
+            amount -= coin
+            used.append(coin)
+    return used if amount == 0 else None
+
+print(greedy_coins([1, 2, 5, 10, 20, 50], 85))
+print(greedy_coins([1, 3, 4], 6))
+print(greedy_coins([3, 5], 9))
+```
+
+```text
+[50, 20, 10, 5]
+[4, 1, 1]
+None
+```
+
+The second line should be `[3, 3]`, the third `[3, 3, 3]`. With euros or dollars, it works. In general, it is **wrong**, and for the coins 3 and 5 it does not even find a solution. The right way is in lesson 34.
+
+**How to look for counterexamples:**
+
+- Let the greedy step leave something behind that is hard to use (the remaining 2).
+- Two medium ones against one large one.
+- Equal values, and values at the edge.
+- Best of all: a small program that tries everything, and compares with random small inputs (lesson 31).
+
+### The filling station
+
+> Filling stations stand in a circle. At station i, you get `fuel[i]`, and the way to the next one costs `cost[i]`. Where must you start to get all the way round? (On LeetCode: 134, Gas Station. Medium.)
+
+First idea: try each start, O(n²). Two observations make one walk out of it:
+
+1. **If there is less fuel than cost in total, it is impossible.** Otherwise there is always a start.
+2. **If I start at a and run dry on the way to b + 1, then no station between a and b is a good start either.** Why? I arrived at each of them with a tank that was not negative. Whoever starts there has an empty tank, and so gets no further than I did.
+
+So jump at once behind the place where it failed:
+
+```python title="where_to_start.py"
+def where_to_start(fuel, cost):
+    if sum(fuel) < sum(cost):
+        return -1
+    start = tank = 0
+    for i in range(len(fuel)):
+        tank += fuel[i] - cost[i]
+        if tank < 0:
+            start = i + 1
+            tank = 0
+    return start
+
+print(where_to_start([1, 2, 3, 4, 5], [3, 4, 5, 1, 2]), where_to_start([2, 3, 4], [3, 4, 3]))
+```
+
+```text
+3 -1
+```
+
+The code is trivial. The second observation is the solution. In an interview, say it aloud before you write.
+
+### Cut as often as possible
+
+> Cut a text into as many pieces as possible, so that no letter occurs in two pieces. (On LeetCode: 763, Partition Labels. Medium.)
+
+If a piece begins with `a`, it must reach at least to the **last** `a`. And all letters on the way there push the end further out. As soon as you stand at the end, cut:
+
+```python title="cut_text.py"
+def cut_text(text):
+    last = {c: i for i, c in enumerate(text)}
+    result = []
+    begin = end = 0
+    for i, c in enumerate(text):
+        end = max(end, last[c])
+        if i == end:
+            result.append(end - begin + 1)
+            begin = i + 1
+    return result
+
+print(cut_text("ababcbacadefegdehijhklij"))
+```
+
+```text
+[9, 7, 8]
+```
+
+`{c: i for i, c in enumerate(text)}` overwrites earlier places, so the last one remains. Why greedy? Cutting as early as possible never harms: what is left is longer, and can be cut at least as often.
+
+### Sweets: from two sides
+
+> Each child gets at least one sweet. Whoever has more points than a neighbour gets more sweets than this neighbour. How few are enough? (On LeetCode: 135, Candy. Hard.)
+
+Looking at both neighbours at once is confusing. So **split the rule in two**: first only the left neighbour, then only the right one:
+
+```algo
+title Points 1 0 2 3 1
+grid 1 0 2 3 1 / 1 1 1 1 1 / _ _ _ _ _
+names points from_left final
+step Everybody gets one. | mark blue 1:0-1:4
+step From the left: whoever has more points than the left neighbour gets one more than them. | set 1:2=2 1:3=3 | mark green 1:2,1:3
+step From the right: whoever has more than the right neighbour needs more than them. Take the larger of the two numbers. | set 2:4=1 2:3=3 2:2=2 2:1=1 2:0=2 | mark green 2:0; blue 2:1-2:4 | note 2 + 1 + 2 + 3 + 1 = 9
+```
+
+```python title="sweets.py"
+def sweets(points):
+    n = len(points)
+    share = [1] * n
+    for i in range(1, n):
+        if points[i] > points[i - 1]:
+            share[i] = share[i - 1] + 1
+    for i in range(n - 2, -1, -1):
+        if points[i] > points[i + 1]:
+            share[i] = max(share[i], share[i + 1] + 1)
+    return sum(share)
+
+print(sweets([1, 0, 2, 3, 1]), sweets([1, 2, 2]))
+```
+
+```text
+9 4
+```
+
+After the first walk, the left rule holds with as few as possible. The second one repairs the right rule, and `max` never destroys the left one. "From the left and from the right" is an old friend from lesson 10.
+
+## Worked example
+
+**Problem: A short code.** A text consists of letters with these frequencies: A 5, B 1, C 1, D 2. Each letter gets a code of 0 and 1. Frequent letters should have short codes. And no code may be the beginning of another one, otherwise the text cannot be read back. What is the shortest total length?
+
+1. **A simple solution:** 2 bits for each letter. 9 letters, 18 bits.
+2. **Idea:** A = `0`, D = `10`, B = `110`, C = `111`. 5 · 1 + 2 · 2 + 1 · 3 + 1 · 3 = 15 bits.
+3. **How do you find this in general?** Draw it as a tree: left 0, right 1, letters only in the leaves. Rare letters may lie deep.
+4. **Greedy step (Huffman, 1952):** the **two rarest** must lie at the very bottom, side by side. So put them together into one new "letter" with the sum of their frequencies. Repeat until one is left.
+5. **Why is this allowed?** Exchange: if somebody else lay at the bottom, exchange them with the rarest one. The frequent one moves up, the rare one down, and the text becomes shorter, or stays the same.
+6. **"Always the two smallest":** a heap.
+7. **The length:** each time two are put together, all letters below get one bit longer. So simply add up the sums.
+
+```python title="shortest_code.py"
+import heapq
+
+def shortest_code(counts):
+    heap = list(counts)
+    heapq.heapify(heap)
+    total = 0
+    while len(heap) > 1:
+        both = heapq.heappop(heap) + heapq.heappop(heap)
+        total += both
+        heapq.heappush(heap, both)
+    return total
+
+print(shortest_code([5, 1, 1, 2]))
+```
+
+```text
+15
+```
+
+By hand: 1 + 1 = 2. Then 2 + 2 = 4. Then 4 + 5 = 9. Together 15.
+
+This code is in ZIP, gzip, PNG and JPEG. The same pattern "always the two smallest" solves: join ropes as cheaply as possible (1167).
+
+## Demo lab
+
+1. Solve `fewest_jumps`, `where_to_start` and `cut_text` with the judge.
+2. Write a program that looks for counterexamples: for the coins `[1, x, y]`, in which cases is greedy wrong? Compare with trying everything.
+3. Print the codes for the letters of a text, not only the length. For this, put trees into the heap.
+
+<details>
+<summary>Solution for step 2</summary>
+
+```python title="hunt.py"
+def best(coins, amount):
+    few = [0] + [10**9] * amount
+    for a in range(1, amount + 1):
+        few[a] = min(few[a - c] for c in coins if c <= a) + 1
+    return few[amount]
+
+def greedy(coins, amount):
+    count = 0
+    for c in sorted(coins, reverse=True):
+        count += amount // c
+        amount %= c
+    return count
+
+for coins in ([1, 3, 4], [1, 5, 10], [1, 7, 10], [1, 2, 5, 10, 20, 50]):
+    wrong = [a for a in range(1, 200) if greedy(coins, a) != best(coins, a)]
+    print(coins, "first wrong at", wrong[0] if wrong else "none up to 199")
+```
+
+```text
+[1, 3, 4] first wrong at 6
+[1, 5, 10] first wrong at none up to 199
+[1, 7, 10] first wrong at 14
+[1, 2, 5, 10, 20, 50] first wrong at none up to 199
+```
+
+The function `best` is the topic of the next lesson. Such a hunt takes five minutes, and it saves you from an hour with a wrong idea.
+
+</details>
+
+## Exercises
+
+**Recall**
+
+1. What does a greedy algorithm never do?
+2. How does the exchange argument go, in three sentences?
+3. Why is greedy wrong with the coins 1, 3, 4?
+
+**Apply**
+
+4. **Hard: Sweets.** `python3 judge.py sweets`.
+5. **Hard: A short code.** `python3 judge.py shortest_code`.
+6. In a shop with lemonade for 5, customers come one after the other with 5, 10 or 20, and want change. You begin without money. Can you serve all? What is the greedy decision for a 20? (On LeetCode: 860. Easy.)
+
+**Troubleshoot**
+
+7. `fewest_jumps([1, 2, 3])` returns 3 in the version of a colleague, whose loop runs to `len(jumps)`. Why is it one too many?
+8. "Take the item with the best value per kilogram first" for a backpack that holds 10 kg. Items: 6 kg worth 30, 5 kg worth 24, 5 kg worth 24. What does greedy take, and what is best?
+9. A colleague proves their greedy method with 1,000 random tests on large inputs, without comparing with anything. What does this prove?
+
+**Design**
+
+10. Files of different sizes are to be distributed among 4 disks as evenly as possible. Propose a greedy method. Is it always the best? Is it good enough?
+11. Share out n tasks with deadlines and penalties for being late, one unit of time each. Which order?
+12. When would you deliberately take a greedy method in production, although it is not always the best one?
+
+<details>
+<summary>Solutions</summary>
+
+1. It never takes a decision back.
+2. Take a best solution with a different beginning. Exchange its first step for mine, and it gets no worse. So one with my beginning is also a best one, and so on for the rest.
+3. The 4 leaves 2, which can only be paid with 1 + 1. Two threes are better.
+4. See [Sweets](#sweets-from-two-sides).
+5. See [Worked example](#worked-example).
+6. For a 20, give back 10 + 5 if possible, and three fives only if not. The five is more flexible: it helps with 10 **and** 20. So keep it.
+
+   ```python title="lemonade.py"
+   def serve_all(notes):
+       five = ten = 0
+       for note in notes:
+           if note == 5:
+               five += 1
+           elif note == 10:
+               five, ten = five - 1, ten + 1
+           elif ten:
+               ten, five = ten - 1, five - 1
+           else:
+               five -= 3
+           if five < 0:
+               return False
+       return True
+
+   print(serve_all([5, 5, 5, 10, 20]), serve_all([5, 5, 10, 10, 20]))
+   ```
+
+   ```text
+   True False
+   ```
+
+7. When you stand on the last place, you need no further jump. The loop must end one before it.
+8. Value per kilogram: 5.0, 4.8, 4.8. Greedy takes the 6 kg (30), and nothing else fits. The best is 5 + 5 kg, worth 48. If things can be **divided** (flour, gold dust), greedy is right.
+9. Only that it does not crash. Without a comparison with the true best answer, nothing is shown.
+10. Sort by size, largest first, and put each file on the disk that is emptiest at the moment (a heap). It is not always the best, but it is proved that it is never more than a third above the optimum. For most purposes, this is good enough.
+11. Sort by penalty, largest first. Put each task as late as possible before its deadline. (Proof by exchange.) Union-find finds the next free unit quickly.
+12. If the best solution takes too long to calculate, if the future is not known, or if the difference costs less than the calculation.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 10 minutes. The program cuts texts into pieces. For `"ababcbacadefegdehijhklij"` it returns `[9, 7, 8]`, correct. `"aba"` gives `[3]`, also correct. But twelve times the letter a, `"aaaaaaaaaaaa"`, gives `[9, 3]`.
+
+```python title="broken.py"
+def cut_text(text):
+    result = []
+    begin = end = 0
+    last = {}
+    for i, c in enumerate(text):
+        last[c] = i
+        end = max(end, last[c], text.rfind(c, 0, begin + 9))
+        if i == end:
+            result.append(end - begin + 1)
+            begin = i + 1
+    return result
+```
+
+Test it with `python3 judge.py cut_text broken/33.py`. When is the last place of a letter known?
+
+<details>
+<summary>Solution</summary>
+
+Only when the whole text has been read. Here, `last` is filled **during** the walk, so it holds only the last place until now. Somebody noticed that something was wrong, and "repaired" it with a strange `rfind` and a 9, until the example was right. That is not a repair. It is a second mistake that hides the first.
+
+`last = {c: i for i, c in enumerate(text)}` before the loop, and `end = max(end, last[c])`.
+
+A greedy step needs reliable knowledge about the future. Get it first, in a walk of its own.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? What is typical of a greedy algorithm?
+- It tries all possibilities
++ It decides once and never takes it back
+- It uses a table
+
+? Coins 1, 3, 4, amount 6. How many coins does greedy use? Type the number.
+= 3
+
+? And how many are really enough? Type the number.
+= 2
+
+? How do you show that a greedy method is wrong?
++ With one counterexample
+- With a long proof
+- With large tests
+
+? How do you show that it is right?
+- With many examples
++ With an exchange argument
+- With a faster program
+
+? `[1, 1, 1, 1]`: how many jumps to the last place? Type the number.
+= 3
+
+? At the filling stations, you start at 2 and run dry after 5. Where do you try next?
+- At 3
++ At 6
+- At 0 again
+! Nobody between 2 and 5 can get further.
+
+? Huffman: the frequencies are 3, 1, 2. Which two are put together first?
++ 1 and 2
+- 3 and 1
+- 3 and 2
+
+? And what is the length of the whole text? Type the number.
+= 9
+! 1 + 2 = 3, then 3 + 3 = 6. Together 9.
+
+? A backpack, things that cannot be divided. Is "best value per kilogram first" always right?
+- Yes
++ No
+```
+
+## Common mistakes
+
+- **Taking a feeling for a proof.**
+- **Not looking for a counterexample**, although three elements would be enough.
+- **Sorting by the wrong thing** (lesson 19: beginning or end).
+- **Using "until now" as if it was "at all"** (last place of a letter).
+- **One step too many** at the end.
+
+## In production
+
+- **Kubernetes, load balancers, caches** (LRU: throw out what was not used for longest) decide greedily, because the future is unknown.
+- **Compression:** Huffman in gzip and PNG.
+- **Bin packing** (as few servers as possible) cannot be solved exactly in a short time. "Largest first, into the first one that fits" needs at most about 22% more servers than the best solution.
+- **Write into the code whether it is proved or only good enough.** The next person will ask.
+
+## The same idea in other languages
+
+Greedy programs are mostly "sort, then one loop". So they look almost the same everywhere:
+
+- **[Go](/programming/go/05-slices/):** `slices.SortFunc`, then `for`.
+- **[Rust](/programming/rust/16-collections/):** `sort_by_key`, `BinaryHeap<Reverse<_>>` for Huffman.
+- **Java:** `PriorityQueue` and `Comparator`.
+
+## Oral questions
+
+1. *When does a greedy algorithm give the best result?* Strong answer: some best solution begins with the greedy step, and the rest is the same problem, smaller. ([Mental model](#mental-model))
+2. *Prove one.* Strong answer: exchange argument with meetings, Huffman or cutting. ([Worked example](#worked-example))
+3. *Give an example where greedy fails.* Strong answer: coins 1, 3, 4 or the backpack, with numbers. ([Coins](#coins-a-warning))
+4. *Explain the filling stations.* Strong answer: sum decides whether, jump behind the failure, why nobody between is better. ([The filling station](#the-filling-station))
+5. *Greedy or dynamic programming?* Strong answer: try to prove, look for a counterexample; if past decisions limit the future in several ways, take the table. ([Mental model](#mental-model))
+
+## Cheat sheet
+
+| Problem | Greedy step |
+| --- | --- |
+| As many meetings as possible | Ends first |
+| Fewest jumps | Greatest reach per level |
+| Filling stations | Tank below 0: start behind it |
+| Cut the text | End = largest last place, cut when reached |
+| Sweets | From the left, from the right, maximum |
+| Short code, ropes | Join the two smallest (heap) |
+| Change for 20 | Give the inflexible note first |
+| Coins in general, backpack | **Not** greedy |
+| Proof | Exchange the first step |
+
+## Primary sources
+
+- [cp-algorithms: scheduling jobs on one machine](https://cp-algorithms.com/schedules/schedule_one_machine.html), a proof by exchange
+- [RFC 1951: DEFLATE](https://www.rfc-editor.org/rfc/rfc1951), the format in gzip and ZIP
+- [Kubernetes: scheduler](https://kubernetes.io/docs/concepts/scheduling-eviction/kube-scheduler/)
+
+```next
+You are greedy where it is proved, and suspicious everywhere else.
+The coins 1, 3, 4 still lie on the counter. "For 6, there are two," says Lena. "And for 7?" She thinks. "If I knew the best for 6, for 4 and for 3 ..." She draws a row of boxes, and writes a 0 into the first. "Then it is just: look into three boxes, take the smallest number, plus one." The guest puts down her cup very slowly. "Do you know how many people are afraid of what you have just done?"
+/programming/dsa/34-dynamic-programming/ | Dynamic programming
+```

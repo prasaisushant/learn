@@ -61,4 +61,15 @@ export const dsaGroups = [
       '31-advanced-graphs',
     ],
   },
+  {
+    label: 'Making choices',
+    pages: [
+      '32-backtracking',
+      '33-greedy',
+      '34-dynamic-programming',
+      '35-dp-grids-and-texts',
+      '36-knapsack',
+      '37-dp-advanced',
+    ],
+  },
 ];

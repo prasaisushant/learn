@@ -120,12 +120,12 @@ Try all, take the best now, or remember.
 
 | Lesson | What you learn |
 | --- | --- |
-| Backtracking | Subsets, orders, puzzles: try, go deeper, take it back |
-| Greedy algorithms | When the best next step is enough, and how to prove it |
-| Dynamic programming | Remember results: from slow recursion to a small table |
-| Dynamic programming in two dimensions | Paths in a grid, comparing two texts |
-| Knapsack problems | Take it or leave it: budgets, coins, equal halves |
-| Advanced dynamic programming | Growing sequences, intervals, states, trees, sets as bits |
+| [Backtracking](/programming/dsa/32-backtracking/) | Subsets, orders, puzzles: try, go deeper, take it back |
+| [Greedy algorithms](/programming/dsa/33-greedy/) | When the best next step is enough, and how to prove it |
+| [Dynamic programming](/programming/dsa/34-dynamic-programming/) | Remember results: from slow recursion to a small table |
+| [Dynamic programming in two dimensions](/programming/dsa/35-dp-grids-and-texts/) | Paths in a grid, comparing two texts |
+| [Knapsack problems](/programming/dsa/36-knapsack/) | Take it or leave it: budgets, coins, equal halves |
+| [Advanced dynamic programming](/programming/dsa/37-dp-advanced/) | Growing sequences, intervals, states, trees, sets as bits |
 
 ### Stage 8: Expert tools
 
