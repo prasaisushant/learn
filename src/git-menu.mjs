@@ -62,4 +62,12 @@ export const gitGroups = [
       '32-infrastructure',
     ],
   },
+  {
+    label: 'Interview preparation',
+    pages: [
+      '95-interview-questions',
+      '96-interview-tasks',
+      '99-cheat-sheet',
+    ],
+  },
 ];

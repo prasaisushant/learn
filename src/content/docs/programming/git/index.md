@@ -34,8 +34,6 @@ script that checks your result, a broken repository to repair, and a quiz.
 
 ## Course contents
 
-A lesson with a link is ready to read. The others follow in this order.
-
 ### Stage 1: First steps
 
 You work alone, on one computer. You save versions, look back, and undo mistakes.
@@ -116,6 +114,6 @@ Questions and tasks from basic to expert, with full answers.
 
 | Lesson | What you learn |
 | --- | --- |
-| Interview questions | Questions from basic to expert, with short and deep answers |
-| Interview tasks | Practical tasks with checks and solutions |
-| Cheat sheet | The commands of the whole course on one page |
+| [Interview questions](/programming/git/95-interview-questions/) | Questions from basic to expert, with short and deep answers |
+| [Interview tasks](/programming/git/96-interview-tasks/) | Practical tasks with checks and solutions |
+| [Cheat sheet](/programming/git/99-cheat-sheet/) | The commands of the whole course on one page |

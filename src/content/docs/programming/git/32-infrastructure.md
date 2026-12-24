@@ -714,5 +714,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You describe servers in Git, bring a version to production, and take it back with a revert.
 On Saturday, the Blue Cup is closed for guests. Tom has come. Older, with a hat in both hands. On the table there are buns, and beside them a sign: "Contains nuts." Mira gives him his old laptop back. He opens it, looks at the log, and laughs quietly: his last commit is no longer the last one. After it, there are 214 others, from Lena, Ben, Asha, Priya, and you. "You kept everything", he says. "Git did", says Lena. Now it is your turn. Somebody will soon sit opposite you and ask: "So, how well do you know Git?"
-/programming/git/ | The course overview
+/programming/git/95-interview-questions/ | Interview questions
 ```

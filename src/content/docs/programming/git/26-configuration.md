@@ -204,7 +204,11 @@ lena@example.com
 
 Everything below `~/work/` now has the address of the company **and** the right SSH key (see [Authentication](/programming/git/14-authentication/)). The slash at the end is important: `gitdir:~/work/` means "everything in it", without it only this one folder. `git -C PATH` runs a command as if you were there.
 
-There are other conditions, too: `gitdir/i:` (upper and lower case do not matter), `onbranch:release/` (on certain branches), and `hasconfig:remote.*.url:git@github.com:bluecup/**` (if the repository has such an address). The last one does not depend on where you clone.
+There are other conditions, too:
+
+- `gitdir/i:` ignores upper and lower case.
+- `onbranch:release/` applies on certain branches.
+- `hasconfig:remote.*.url:` applies if the repository has a certain remote address, for example `git@github.com:bluecup/**`. This one does not depend on where you clone.
 
 ### Defaults that are worth it
 
@@ -218,7 +222,7 @@ Git changes its defaults rarely, so that old scripts keep running. These setting
 | `merge.conflictStyle zdiff3` | Shows the ancestor in conflicts | [Conflicts](/programming/git/09-conflicts/) |
 | `rerere.enabled true` | Remembers solved conflicts | [Merge engine](/programming/git/25-merge-engine/#solve-it-once-rerere) |
 | `diff.algorithm histogram` | More readable diffs | [Merge engine](/programming/git/25-merge-engine/#four-ways-to-calculate-a-diff) |
-| `rebase.autosquash true`, `rebase.autostash true` | `fixup!` is sorted, changes are put aside | Editing history |
+| `rebase.autosquash true`, `rebase.autostash true` | `fixup!` is sorted, changes are put aside | [Editing history](/programming/git/12-rewriting/) |
 | `branch.sort -committerdate` | The newest branches first | |
 | `commit.verbose true` | The diff is shown in the editor while you write the message | |
 | `help.autocorrect prompt` | At `git comit`, it asks whether you meant `commit` | |
@@ -296,7 +300,7 @@ Now there is `i/lf` everywhere. `--renormalize` puts all tracked files through t
 And `core.autocrlf`? This is the old way, as a setting of each person: `true` means "CRLF in the folder, LF in the archive", and is chosen by the installer on Windows. If there is a `.gitattributes`, it wins. So you never have to discuss this setting again.
 
 :::caution[One large commit]
-In an old repository, `--renormalize` changes many files at once. Do it in **its own** commit, at a quiet moment, and write its hash into `.git-blame-ignore-revs`. Then `git blame` skips it: Searching history.
+In an old repository, `--renormalize` changes many files at once. Do it in **its own** commit, at a quiet moment, and write its hash into `.git-blame-ignore-revs`. Then `git blame` skips it: [Searching history](/programming/git/19-investigation/).
 :::
 
 ### What else `.gitattributes` can do

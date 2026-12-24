@@ -299,7 +299,7 @@ So that nobody forgets it, the line goes into the command that everybody needs a
 | Husky, lint-staged | For JavaScript projects, installed with `npm install` |
 | Lefthook | One program without dependencies, runs checks at the same time |
 
-In [Python: Style and checks](/programming/python/20-style-and-checks/), you see `pre-commit` at work. The same list can be run in the pipeline: `pre-commit run --all-files`. Then it does not matter who has skipped something.
+In [Python: Style and checks](/programming/python/20-style-and-checks/), you see `pre-commit` at work. The same list can be run in the pipeline: `pre-commit run --all-files`. Then it does not matter who has skipped something. What such a list can check for other languages is in [Go: code tools](/programming/go/18-code-tools/), [Rust: tools](/programming/rust/25-tools/) and [Bash: structure and style](/programming/bash/24-structure-and-style/).
 
 :::note[From Git 2.54: hooks in the configuration]
 Since Git 2.54, a hook can also be a setting, for all your repositories at once, and with several for the same moment:
