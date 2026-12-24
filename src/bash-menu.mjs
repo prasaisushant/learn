@@ -41,4 +41,16 @@ export const bashGroups = [
       '26-project-backup',
     ],
   },
+  {
+    label: 'How Bash works inside',
+    pages: [
+      '27-expansion',
+      '28-processes',
+      '29-file-descriptors',
+      '30-parallel',
+      '31-performance',
+      '32-security',
+      '33-portability',
+    ],
+  },
 ];

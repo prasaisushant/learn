@@ -1,0 +1,13 @@
+# s='a b'   e=''   p='*.txt'   q='"x y"'   n=2   list=(1 "2 3")
+show $s
+show "$s"
+show $s$s
+show $e x
+show "$e" x
+show $p
+show "$p"
+show $q
+show {1..$n}
+show {a,b}"$s"
+show "${list[@]}" ${list[@]}
+show n? n[0-9] '*' z*

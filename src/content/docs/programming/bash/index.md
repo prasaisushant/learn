@@ -101,6 +101,14 @@ page /programming/bash/23-testing/ | Testing | How do you change an old script w
 page /programming/bash/24-structure-and-style/ | Structure and style | Can your colleague read it in a year?
 page /programming/bash/25-unattended/ | Scripts that run alone | It works by hand. Why not at night?
 page /programming/bash/26-project-backup/ | Project: backup tool | Would you trust it with your own photos?
+stage gear | How Bash works inside | What happens between Enter and the first output
+page /programming/bash/27-expansion/ | How Bash reads a line | In which order does Bash do all this?
+page /programming/bash/28-processes/ | Processes and subshells | Why does a variable sometimes forget its value?
+page /programming/bash/29-file-descriptors/ | File descriptors | What does the 9 in friday.sh mean?
+page /programming/bash/30-parallel/ | Many things at once | Four branches at the same time. Who counts them?
+page /programming/bash/31-performance/ | Speed | Why does it need ten minutes for a small file?
+page /programming/bash/32-security/ | Security | Can a file name take over your server?
+page /programming/bash/33-portability/ | Other shells and systems | It runs on Ubuntu. Does it run on a Mac?
 ```
 
 ## How to use these notes
@@ -124,18 +132,6 @@ Everything was run on Ubuntu 26.04 LTS with Bash 5.3. The outputs on the pages a
 Where an older Bash or another system behaves differently, the page says so.
 
 ## Further topics of this course
-
-### How Bash works inside
-
-| Lesson | What you learn |
-| --- | --- |
-| How Bash reads a line | All expansions in order, eval |
-| Processes and subshells | fork, exec, subshells, environment, job control |
-| File descriptors | exec, own channels, named pipes, coprocesses |
-| Many things at once | Background jobs, wait -n, xargs -P, limits |
-| Speed | Measuring, the cost of processes, faster forms |
-| Security | Injection, secrets, sudo, temporary files, PATH |
-| Other shells and systems | POSIX sh, dash, BusyBox, old Bash, macOS |
 
 ### Bash in infrastructure
 

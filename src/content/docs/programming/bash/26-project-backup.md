@@ -720,5 +720,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 A tool that others can trust with their photos. This is the end of the second third.
 From here, we go down, into the engine room. You use `$( )`, quotes and wildcards every day. But in which order does Bash work on them? There is a list with seven steps, and nearly every riddle of this course is an effect of it.
-/programming/bash/ | Back to the overview
+/programming/bash/27-expansion/ | How Bash reads a line
 ```
