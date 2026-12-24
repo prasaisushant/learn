@@ -91,7 +91,7 @@ After this page you can:
 ## Mental model
 
 ```mermaid
-flowchart LR
+flowchart TB
   A["understand"] --> B["plan"] --> C["agree"] --> D["write"] --> E["check"] --> F["go further"]
   B -->|"hint, or an edge case"| A
   E -->|"mistake found"| D
