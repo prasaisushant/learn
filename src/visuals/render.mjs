@@ -1,5 +1,6 @@
 // Turns small text blocks in Markdown into pictures and cards. See README.md.
 import { icons } from './icons.mjs';
+import { renderAlgo } from './algo.mjs';
 
 const COLORS = ['blue', 'green', 'orange', 'red', 'purple', 'gray'];
 const W = 520;
@@ -324,6 +325,7 @@ function renderTry(source) {
 
 export const blocks = {
   scene: renderScene,
+  algo: renderAlgo,
   cards: renderCards,
   boxes: renderBoxes,
   bars: renderBars,

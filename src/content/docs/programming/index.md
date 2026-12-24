@@ -20,7 +20,7 @@ language builds, starts, uses memory and fails.
 | APIs | HTTP methods, status codes, authentication, paging, retries, webhooks | REST, gRPC, OpenAPI, `curl`, `jq` |
 | Data formats | JSON, YAML, TOML, schemas and their traps | `jq`, `yq`, JSON Schema |
 | Testing | Unit and integration tests, test doubles, tests in the pipeline | pytest, `go test`, Bats |
-| Data structures | Lists, maps, trees, and what makes a program slow | Profilers of each language |
+| [Data structures and algorithms](/programming/dsa/) | Lists, maps, trees, graphs, what makes a program slow, coding interviews | Python, a judge for your solutions |
 
 ## Languages to learn completely
 
@@ -35,6 +35,10 @@ Three languages have a full course, from the first program to expert topics:
 If you are new to programming, take them in this order. Python teaches the ideas
 that all languages share. Go adds types, pointers and concurrency. Rust then adds
 strict control over memory, which is much easier when the rest is familiar.
+
+[Algorithms and coding problems](/programming/dsa/) is a course beside these three. It
+needs only the first stage of Python, and teaches how to solve problems as they appear
+on LeetCode and in interviews.
 
 ## The languages you will run
 
