@@ -39,4 +39,15 @@ export const dsaGroups = [
       '19-sorting-to-solve',
     ],
   },
+  {
+    label: 'Trees and heaps',
+    pages: [
+      '20-binary-trees',
+      '21-tree-problems',
+      '22-binary-search-trees',
+      '23-heaps',
+      '24-balanced-trees',
+      '25-tries',
+    ],
+  },
 ];

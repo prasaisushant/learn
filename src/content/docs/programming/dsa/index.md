@@ -94,12 +94,12 @@ Data with branches.
 
 | Lesson | What you learn |
 | --- | --- |
-| Binary trees | The parts of a tree, and four ways to walk through it |
-| Solving tree problems | What a node asks its children, and what it hands up |
-| Binary search trees | Sorted trees: search, insert, delete, check |
-| Heaps and priority queues | The smallest value at once: top k, merging, a median that moves |
-| Balanced trees and B-trees | Rotations, red-black trees, and why databases use B-trees |
-| Tries | Words that share their beginnings: completing, routing, word search |
+| [Binary trees](/programming/dsa/20-binary-trees/) | The parts of a tree, and four ways to walk through it |
+| [Solving tree problems](/programming/dsa/21-tree-problems/) | What a node asks its children, and what it hands up |
+| [Binary search trees](/programming/dsa/22-binary-search-trees/) | Sorted trees: search, insert, delete, check |
+| [Heaps and priority queues](/programming/dsa/23-heaps/) | The smallest value at once: top k, merging, a median that moves |
+| [Balanced trees and B-trees](/programming/dsa/24-balanced-trees/) | Rotations, red-black trees, and why databases use B-trees |
+| [Tries](/programming/dsa/25-tries/) | Words that share their beginnings: completing, routing, word search |
 
 ### Stage 6: Graphs
 

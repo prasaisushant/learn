@@ -1,0 +1,617 @@
+---
+title: Heaps and priority queues
+description: The smallest value at once, without sorting the rest. Top k, merging many lists, a median that moves, and planning by urgency.
+sidebar:
+  label: Heaps
+  order: 23
+---
+
+*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+
+```story
+Forty orders, and Mira only ever asks: "What next?" Lena puts the slips on the floor like a pyramid. On top lies the most urgent one. Below it two, below them four. There is only one rule: **nobody lies above someone more urgent.**
+"But this is not sorted," says Mira. "The third row is a mess."
+"It is," says Lena, "and that is why I am finished already."
+```
+
+```guess
+? In this pyramid, the most urgent one is on top. Where can the **second** most urgent one be?
+- Anywhere
++ Only directly below the top, left or right
+- Only in the last row
+! Above it, there may be only more urgent ones, and there is just one of those. The rest may be a mess. A heap knows exactly as much as it needs to know, and that is why it is quick.
+```
+
+## The basics first
+
+### The rule
+
+A **heap** is a binary tree with two properties:
+
+- **Order:** each parent is at most as large as its children. So the smallest one is at the top. (This is a min-heap. With the largest one on top, it is a max-heap.)
+- **Shape:** the levels are full, and the last one is filled from the left. So there are no gaps, and the height is always log n.
+
+Nothing is said about left and right. It is **not** a search tree.
+
+### Push and pop
+
+```algo
+title Push 1, then pop
+tree 2 5 3 9 6 7
+step A heap. Each parent is at most as large as its children. | mark blue 2
+step Push 1: put it in the next free place, at the end. The rule is broken: 3 is above 1. | tree 2 5 3 9 6 7 1 | mark red 1; orange 3
+step Swap with the parent, and look again. 2 is above 1. | tree 2 5 1 9 6 7 3 | mark red 1; orange 2
+step Swap. Now it is at the top. At most log n swaps. | tree 1 5 2 9 6 7 3 | mark green 1
+step Pop: take the 1. There is a hole at the top. Put the LAST one there, the 3. | tree 3 5 2 9 6 7 | mark red 3
+step It sinks: swap with the smaller child, the 2. Then its child 7 is larger: finished. | tree 2 5 3 9 6 7 | mark green 2,3
+```
+
+- **Push:** put it at the end, let it **rise**. O(log n).
+- **Pop:** take the top, put the last one there, let it **sink**. O(log n).
+- **Look at the smallest:** it is at the top. O(1).
+
+### In Python: heapq
+
+```python title="with_heapq.py"
+import heapq
+
+heap = []
+for urgency, order in [(3, "tea"), (1, "water, someone is choking"), (2, "coffee")]:
+    heapq.heappush(heap, (urgency, order))
+
+print(heap[0])
+print(heapq.heappop(heap))
+print(heapq.heappop(heap))
+
+numbers = [9, 4, 7, 1, 8]
+heapq.heapify(numbers)
+print(numbers[0], heapq.nlargest(2, numbers))
+```
+
+```text
+(1, 'water, someone is choking')
+(1, 'water, someone is choking')
+(2, 'coffee')
+1 [9, 8]
+```
+
+- A heap in Python is a **normal list**, and the functions of `heapq` keep its rule. Never use `append` or `sort` on it in between.
+- `heapify` turns a list into a heap in O(n).
+- `heap[0]` is the smallest one. The others are **not** sorted.
+- Pairs are compared from left to right, as in lesson 19: first by urgency.
+
+**The largest one on top?** Push negative numbers: `heappush(heap, -x)` and `-heappop(heap)`. This works in every version. Since Python 3.14, there are also `heappush_max`, `heappop_max` and `heapify_max`.
+
+A line in which the most urgent one goes first is called a **priority queue**. The heap is how you build it.
+
+:::tip[First visit?]
+Learn the rule, `heapq`, and "top k with a small heap". Those three are enough for most problems. Building a heap yourself, and the median, are for the second visit.
+:::
+
+## Why this matters
+
+A monitoring system showed "the 10 slowest requests of the last hour". It collected 40 million times, sorted them all, and took the first 10. This took 50 seconds and 3 GB of memory, each minute.
+
+With a heap that holds only 10 values, it is one walk: "Is this one slower than the least slow in my top 10?" Usually the answer is no, and nothing happens. One second, and memory for 10 values. **If you need only the top, do not sort the rest.**
+
+## Objectives
+
+After this page you can:
+
+- explain the rule, and what push and pop cost
+- build a heap yourself, in a list
+- find the k largest, the k closest, the k most frequent
+- merge many sorted lists
+- know the median at every moment
+- plan tasks by urgency
+
+## Prerequisites
+
+- [Binary trees](/programming/dsa/20-binary-trees/): height
+- [Sorting as a tool](/programming/dsa/19-sorting-to-solve/): comparing pairs
+
+## Mental model
+
+```mermaid
+flowchart LR
+  S["Sorted: everybody knows their place. Expensive"] --- H["Heap: only the first place is certain. Cheap"] --- U["Unsorted: nobody knows anything. Free"]
+```
+
+A heap is **half sorted**, and exactly the half that you need.
+
+**How you recognise it:** "the k largest/smallest/closest/most frequent", "always the next best one", "merge k sorted ...", "the median of a stream". And whenever you take the minimum in a loop, while new values arrive.
+
+## In depth
+
+### Build one yourself
+
+A heap has no gaps, so it needs no nodes and no links. Write the levels one after the other into a list, and calculate where the relatives are:
+
+```text
+place:   0  1  2  3  4  5
+value:   2  5  3  9  6  7
+
+children of place i:  2*i + 1  and  2*i + 2
+parent of place i:    (i - 1) // 2
+```
+
+```python title="MinHeap.py"
+class MinHeap:
+    def __init__(self):
+        self.a = []
+
+    def smallest(self):
+        return self.a[0]
+
+    def push(self, x):
+        a = self.a
+        a.append(x)
+        i = len(a) - 1
+        while i > 0 and a[(i - 1) // 2] > a[i]:          # rise
+            parent = (i - 1) // 2
+            a[parent], a[i] = a[i], a[parent]
+            i = parent
+
+    def pop(self):
+        a = self.a
+        top, last = a[0], a.pop()
+        if a:
+            a[0] = last
+            i = 0
+            while True:                                   # sink
+                child = 2 * i + 1
+                if child + 1 < len(a) and a[child + 1] < a[child]:
+                    child += 1                            # the smaller child
+                if child >= len(a) or a[i] <= a[child]:
+                    break
+                a[i], a[child] = a[child], a[i]
+                i = child
+        return top
+```
+
+Why must it swap with the **smaller** child? Because the one that rises becomes the parent of the other. With the larger one, the rule would be broken at once.
+
+**Why the last one to the top?** Because the shape must stay without gaps. If the smaller child moved up into the hole, and its smaller child after it, there would be a gap somewhere at the bottom in the end.
+
+**Why is `heapify` only O(n), and not O(n log n)?** It lets the nodes sink, beginning at the bottom. Half of all nodes are leaves: they don't sink at all. A quarter sinks at most one level, an eighth at most two. Added up, this is less than 2n steps.
+
+**Heapsort:** `heapify` with the largest on top, then take the top n times and put it at the end. O(n log n), always, without extra memory.
+
+### Top k: the small heap
+
+> Find the k points closest to (0, 0). (On LeetCode: 973, K Closest Points to Origin. Medium. With the same form: 215, 347, 692, 703.)
+
+You keep a heap with only **k** entries. When a new one comes, the worst of the k must leave. So the **worst** one has to be on top:
+
+- the k **smallest**: max-heap (the largest of them on top)
+- the k **largest**: min-heap (the smallest of them on top)
+
+That sounds the wrong way round, until you think of a club with k places: at the door, you must quickly find the one who is thrown out.
+
+```python title="closest_points.py"
+import heapq
+
+def closest_points(points, k):
+    heap = []                                  # (-distance, x, y): the farthest on top
+    for x, y in points:
+        item = (-(x * x + y * y), x, y)
+        if len(heap) < k:
+            heapq.heappush(heap, item)
+        elif item > heap[0]:
+            heapq.heapreplace(heap, item)
+    return [[x, y] for _, x, y in heap]
+
+print(closest_points([[1, 3], [-2, 2]], 1))
+print(sorted(closest_points([[3, 3], [5, -1], [-2, 4]], 2)))
+```
+
+```text
+[[-2, 2]]
+[[-2, 4], [3, 3]]
+```
+
+- The root is not necessary: if a distance is smaller, its square is smaller, too.
+- `heapreplace` takes the top off and puts the new one in, in one step.
+
+| Way | Time | Space | When |
+| --- | --- | --- | --- |
+| Sort | O(n log n) | O(n) | Small n, simple |
+| Heap with k entries | O(n log k) | **O(k)** | Values come one by one, or do not fit into memory |
+| Quickselect (lesson 18) | O(n) on average | O(n) | Everything is in memory, once |
+
+### Merge many sorted lists
+
+> k sorted lists become one. (On LeetCode: 23, Merge k Sorted Lists. Hard.)
+
+With two lists, you compare the two on top (lesson 18). With k lists, you need the smallest of k heads, again and again. That is a heap with one entry per list:
+
+```algo
+title Merge three lists
+grid 1 4 5 / 1 3 4 / 2 6 _
+names A B C
+row heap:
+row result:
+step The first of each list goes into the heap. | mark blue 0:0,1:0,2:0 | row heap: 1A 1B 2C
+step Take 1 from A. Its follower 4 comes into the heap. | mark green 0:0; blue 0:1,1:0,2:0 | row heap: 1B 2C 4A | row result: 1
+step Take 1 from B. Its follower 3 comes in. | mark green 0:0,1:0; blue 0:1,1:1,2:0 | row heap: 2C 3B 4A | row result: 1 1
+step Take 2 from C. Its follower 6 comes in. | mark green 0:0,1:0,2:0; blue 0:1,1:1,2:1 | row heap: 3B 4A 6C | row result: 1 1 2
+step And so on. The heap never holds more than three entries. | mark green 0:0-0:2,1:0-1:2,2:0-2:1 | row heap: | row result: 1 1 2 3 4 4 5 6
+```
+
+```python title="merge_sorted.py"
+import heapq
+
+def merge_sorted(lists):
+    heap = [(values[0], which, 0) for which, values in enumerate(lists) if values]
+    heapq.heapify(heap)
+    result = []
+    while heap:
+        value, which, i = heap[0]
+        result.append(value)
+        if i + 1 < len(lists[which]):
+            heapq.heapreplace(heap, (lists[which][i + 1], which, i + 1))
+        else:
+            heapq.heappop(heap)
+    return result
+
+print(merge_sorted([[1, 4, 5], [1, 3, 4], [2, 6]]))
+```
+
+```text
+[1, 1, 2, 3, 4, 4, 5, 6]
+```
+
+n values, each goes in and out once, the heap has at most k entries: **O(n log k)**.
+
+The number `which` in the middle has a second job. If two values are equal, Python compares the next part. Numbers can be compared. **List nodes or dictionaries can not**, and the program would crash with a `TypeError`. A running number between them prevents this. On LeetCode, this is the most frequent mistake in this problem.
+
+This is how a 500 GB file is sorted: sorted pieces on the disk, and one heap that merges them. `heapq.merge` does it lazily.
+
+### A median that moves
+
+> Numbers come one by one. After each one, you want to know the median. (On LeetCode: 295, Find Median from Data Stream. Hard.)
+
+The median is the border between the smaller and the larger half. You only need the numbers **at the border**:
+
+- `low`: the smaller half, a max-heap. On top: its largest one.
+- `high`: the larger half, a min-heap. On top: its smallest one.
+
+```algo
+title Two heaps, face to face
+grid _ _ _ _ _ _
+cols low low low high high high
+step 5 comes: into low. Median 5. | set 0:2=5 | mark blue 0:2
+step 9 comes: it belongs to high. Both are equally large. Median (5 + 9) / 2 = 7. | set 0:3=9 | mark blue 0:2,0:3
+step 2 comes: smaller than 5, so into low. Now low has one more. Median 5. | set 0:1=2 | mark blue 0:2
+step 1 comes: into low as well. Now low has two more. Too many! | set 0:0=1 | mark red 0:0-0:2
+step The largest one of low moves over to high. Balance again. Median (2 + 5) / 2 = 3.5. | set 0:0=_ 0:1=1 0:2=2 0:3=5 0:4=9 | mark blue 0:2,0:3 | note 3.5
+```
+
+```python title="RunningMedian.py"
+import heapq
+
+class RunningMedian:
+    def __init__(self):
+        self.low, self.high = [], []        # low holds negative numbers: largest on top
+
+    def add(self, x):
+        heapq.heappush(self.low, -x)
+        heapq.heappush(self.high, -heapq.heappop(self.low))
+        if len(self.high) > len(self.low):
+            heapq.heappush(self.low, -heapq.heappop(self.high))
+
+    def median(self):
+        if len(self.low) > len(self.high):
+            return -self.low[0]
+        return (self.high[0] - self.low[0]) / 2
+```
+
+The three lines in `add` avoid every special case: each new number goes through `low`, its largest one goes to `high`, and if `high` has become larger, one comes back. So `low` always has the same number, or one more.
+
+`(high[0] - low[0]) / 2` looks wrong, but `low` holds negative numbers: minus minus is plus.
+
+## Worked example
+
+**Problem: Planning with pauses.** Tasks are letters. Between two tasks with the same letter, there must be at least `pause` units. `"AAABBB"`, pause 2: `A B _ A B _ A B`, 8 units. (On LeetCode: 621, Task Scheduler. Medium.)
+
+1. **By hand:** which one first? The most frequent one, because it is the hardest to spread.
+2. **Signal:** "always the most frequent one of those that may run". A max-heap by the number that is left.
+3. And those that are pausing? They wait in a line, until their time comes. They become free in the order in which they entered: a normal queue (lesson 15).
+4. **Write it:** a clock that goes from unit to unit:
+
+```python title="shortest_plan.py"
+import heapq
+from collections import Counter, deque
+
+def shortest_plan(tasks, pause):
+    ready = [-count for count in Counter(tasks).values()]
+    heapq.heapify(ready)
+    pausing = deque()                      # (free again at, how many are left)
+    time = 0
+    while ready or pausing:
+        if pausing and pausing[0][0] <= time:
+            heapq.heappush(ready, pausing.popleft()[1])
+        if ready:
+            left = heapq.heappop(ready) + 1    # negative: one less to do
+            if left:
+                pausing.append((time + pause + 1, left))
+        time += 1
+    return time
+
+print(shortest_plan("AAABBB", 2), shortest_plan("AAA", 2), shortest_plan("ACABDB", 1))
+```
+
+```text
+8 7 6
+```
+
+5. **Why does one `if` for `pausing` suffice, and no `while`?** In each unit, at most one task was started, so at most one becomes free.
+6. **Cost:** O(units · log 26), so practically O(units).
+
+There is also a formula: `max(len(tasks), (most - 1) * (pause + 1) + how many letters are that frequent)`. It is shorter, but the plan with heap and queue also tells you **what** runs when. Schedulers in operating systems and clusters are built like this: a heap by urgency, and a line of those that have to wait.
+
+## Demo lab
+
+1. Solve `MinHeap`, `closest_points` and `RunningMedian` with the judge.
+2. Print `heap` (the whole list) after each `heappush` of the numbers 5, 4, 3, 2, 1. Draw the trees.
+3. Compare for 1,000,000 random numbers: `sorted(a)[:10]`, `heapq.nsmallest(10, a)`, and a small heap of your own.
+
+<details>
+<summary>Solution for step 2, and what you see in step 3</summary>
+
+```python title="watch.py"
+import heapq
+
+heap = []
+for x in [5, 4, 3, 2, 1]:
+    heapq.heappush(heap, x)
+    print(heap)
+```
+
+```text
+[5]
+[4, 5]
+[3, 5, 4]
+[2, 3, 4, 5]
+[1, 2, 4, 5, 3]
+```
+
+The smallest one is always at the front. The rest is only half in order.
+
+In step 3, `nsmallest` is clearly faster than sorting. It uses a heap with 10 entries itself. The smaller k, the greater the gain. For k close to n, sorting wins.
+
+</details>
+
+## Exercises
+
+**Recall**
+
+1. What are the two properties of a heap?
+2. You want the 10 **largest**. Which heap, and which one lies on top?
+3. Where in the list are the children of place 4? Where is its parent?
+
+**Apply**
+
+4. **Hard: Merge.** `python3 judge.py merge_sorted`.
+5. **Medium: Planning.** `python3 judge.py shortest_plan`.
+6. Stones have weights. You always take the two heaviest ones and hit them against each other. If they are equal, both are gone. Otherwise the difference is left. What is left at the end? `[2, 7, 4, 1, 8, 1]` gives 1. (On LeetCode: 1046. Easy.)
+
+**Troubleshoot**
+
+7. `heappush(heap, (3, {"name": "tea"}))` works. After a second order with urgency 3, a `TypeError` comes. Why? Repair it.
+8. A colleague takes `heap[1]` as the second smallest value. Usually it is right. When not?
+9. A program changes the urgency of an order which is already in the heap: `heap[5] = (0, "tea")`. What goes wrong?
+
+**Design**
+
+10. An order in the heap is cancelled. Searching it takes O(n). How do you solve this without searching?
+11. A server must run actions at certain times ("in 5 seconds", "in 10 minutes"). How do you store them, and how long does it sleep?
+12. You need the 100 largest from 50 servers, each with 20 million values. What does each server send?
+
+<details>
+<summary>Solutions</summary>
+
+1. Each parent is at most as large as its children. No gaps: all levels are full, the last one from the left.
+2. A min-heap with 10 entries. On top lies the smallest of the ten, the next one to be thrown out.
+3. Children 9 and 10. Parent 1.
+4. See [Merge many sorted lists](#merge-many-sorted-lists).
+5. See [Worked example](#worked-example).
+6. A max-heap, so negative numbers:
+
+   ```python title="stones.py"
+   import heapq
+
+   def last_stone(stones):
+       heap = [-s for s in stones]
+       heapq.heapify(heap)
+       while len(heap) > 1:
+           a, b = -heapq.heappop(heap), -heapq.heappop(heap)
+           if a > b:
+               heapq.heappush(heap, -(a - b))
+       return -heap[0] if heap else 0
+
+   print(last_stone([2, 7, 4, 1, 8, 1]))
+   ```
+
+   ```text
+   1
+   ```
+
+7. With equal urgency, Python compares the dictionaries, and these have no order. Put a running number between them: `(3, number, order)`. Then equally urgent orders also leave in the order in which they came.
+8. The second smallest is at place 1 **or** 2.
+9. The rule can be broken: the smallest is no longer at the top. After a change, the entry would have to rise or sink. `heapq` has no function for that.
+10. **Mark it instead of deleting it:** remember its number in a set `cancelled`. When it comes to the top, throw it away. This is called lazy deletion. To change the urgency: mark the old entry, push a new one. You need this in lesson 29.
+11. A heap with (time, action). Sleep until `heap[0]`, or until a new one comes that is earlier. Timers in programming languages and event loops work like this.
+12. Each one sends its own 100 largest. The 100 largest of all are surely among these 5,000. Then take the 100 largest of them.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 10 minutes. A heap written by hand works in short tests. After pushing 5, 2 and 8 and popping everything, the order is right. In longer runs, `pop` sometimes returns a value that is not the smallest.
+
+```python title="broken.py"
+class MinHeap:
+    def __init__(self):
+        self.a = []
+
+    def smallest(self):
+        return self.a[0]
+
+    def push(self, x):
+        a = self.a
+        a.append(x)
+        i = len(a) - 1
+        while i > 0 and a[(i - 1) // 2] > a[i]:
+            parent = (i - 1) // 2
+            a[parent], a[i] = a[i], a[parent]
+            i = parent
+
+    def pop(self):
+        a = self.a
+        top, last = a[0], a.pop()
+        if a:
+            a[0] = last
+            i = 0
+            while 2 * i + 1 < len(a) and a[2 * i + 1] < a[i]:
+                child = 2 * i + 1
+                a[i], a[child] = a[child], a[i]
+                i = child
+        return top
+```
+
+Test it with `python3 judge.py MinHeap broken/23.py`. Write a function that checks the rule for the whole list, and call it after each step.
+
+<details>
+<summary>Solution</summary>
+
+When sinking, only the **left** child is looked at. If the right one is smaller, the rule is broken: a parent is larger than its right child. Take the smaller of the two children.
+
+The check:
+
+```python title="check_heap.py"
+def is_heap(a):
+    return all(a[(i - 1) // 2] <= a[i] for i in range(1, len(a)))
+
+print(is_heap([1, 3, 2]), is_heap([2, 3, 1]))
+```
+
+```text
+True False
+```
+
+With it, you see the mistake at the moment when it happens, and not some hundred steps later, when a wrong value comes out.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? What is always true in a min-heap?
+- The list is sorted
++ Each parent is at most as large as its children
+- Left children are smaller than right ones
+
+? What does it cost to look at the smallest value?
++ O(1)
+- O(log n)
+- O(n)
+
+? What does push cost?
+- O(1), always
++ O(log n)
+- O(n)
+
+? In the list, at which place is the parent of place 9? Type the number.
+= 4
+! (9 - 1) // 2.
+
+? You want the 5 smallest of a billion values. What do you keep?
++ A max-heap with 5 entries
+- A min-heap with 5 entries
+- A sorted list of all
+! The largest of the five must be found quickly, because it is thrown out next.
+
+? Merging k sorted lists with n values in total costs what?
+- O(n * k)
++ O(n log k)
+- O(k log n)
+
+? `heapq` gives you the smallest one. How do you get the largest one in every Python version?
+- `heap[-1]`
++ Push negative numbers
+- `heapq.reverse`
+
+? The running median: 3, 1, 8 have come. What is the median? Type the number.
+= 3
+
+? Where does the new value go first when you push?
+- To the top
++ To the end, then it rises
+- To its sorted place
+
+? Two entries `(2, node1)` and `(2, node2)` are in the heap, and nodes can't be compared. What helps?
+- Nothing
++ A running number between them
+- Sorting the heap
+```
+
+## Common mistakes
+
+- **Sorting again after each new value.**
+- **The wrong direction in top k.** The one that is thrown out must be on top.
+- **Expecting the list to be sorted.** Only `heap[0]` is certain.
+- **Pairs whose second part cannot be compared.**
+- **Changing entries in the heap** directly.
+- **Forgetting the minus** when taking a value out.
+
+## In production
+
+- **Timers, event loops, schedulers:** the next action is on top.
+- **`ORDER BY ... LIMIT 10`** in PostgreSQL: `EXPLAIN ANALYZE` shows `top-N heapsort`.
+- **Kubernetes** keeps the pods that wait for a node in a queue ordered by priority, inside a heap.
+- **Starvation:** if urgent ones keep coming, unimportant ones never get their turn. Let the urgency grow with the waiting time.
+
+## The same idea in other languages
+
+- **[Go](/programming/go/10-interfaces/):** `container/heap` keeps the rule, you write `Len`, `Less`, `Swap`, `Push`, `Pop`. `heap.Fix` handles a changed entry.
+- **[Rust](/programming/rust/16-collections/):** `BinaryHeap` has the **largest** on top. For the smallest, use `Reverse(x)`.
+- **Java:** `PriorityQueue`, the smallest on top.
+- **C++:** `std::priority_queue`, the largest on top.
+
+## Oral questions
+
+1. *What is a heap, and how is it stored?* Strong answer: order and shape, list without links, formulas for the places. ([Build one yourself](#build-one-yourself))
+2. *Top k of a stream?* Strong answer: heap with k entries, worst on top, O(n log k), compare with sorting and quickselect. ([Top k](#top-k-the-small-heap))
+3. *Why is building a heap O(n)?* Strong answer: most nodes are at the bottom and sink little. ([Build one yourself](#build-one-yourself))
+4. *How do you keep the median?* Strong answer: two heaps, border, sizes differ by at most one. ([A median that moves](#a-median-that-moves))
+5. *How do you change or delete an entry?* Strong answer: mark and push a new one; or a dictionary with places. ([Exercises](#exercises), number 10)
+
+## Cheat sheet
+
+| Task | Code |
+| --- | --- |
+| Add, take, look | `heappush(h, x)`, `heappop(h)`, `h[0]` |
+| List to heap | `heapify(a)`, O(n) |
+| Take and add | `heapreplace(h, x)` |
+| Largest on top | `-x`, or `heappush_max` since 3.14 |
+| k largest | Min-heap with k entries, or `nlargest(k, a)` |
+| k smallest | Max-heap with k entries, or `nsmallest(k, a)` |
+| Merge | Heap of `(value, which, i)`, or `heapq.merge` |
+| Median | `low` as max-heap, `high` as min-heap |
+| Equal urgency | `(urgency, number, thing)` |
+| Places | Children `2i+1`, `2i+2`, parent `(i-1)//2` |
+
+## Primary sources
+
+- [Python: `heapq`](https://docs.python.org/3/library/heapq.html), with a good explanation of the theory
+- [Go: `container/heap`](https://pkg.go.dev/container/heap)
+- [Kubernetes: pod priority](https://kubernetes.io/docs/concepts/scheduling-eviction/pod-priority-preemption/)
+
+```next
+You always know the most important one, and you leave the rest in peace.
+In the evening, Lena inserts the new dishes into her tree on the floor, sorted by price. Card after card lands on the right. After twenty cards, the tree is a long line up to the door. The guest pulls at one card in the middle, turns the whole thing a little, and suddenly it is a tree again. "How did you do that?" asks Lena.
+/programming/dsa/24-balanced-trees/ | Balanced trees and B-trees
+```

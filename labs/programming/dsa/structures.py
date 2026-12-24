@@ -76,3 +76,17 @@ def tree_values(root):
     while values and values[-1] is None:
         values.pop()
     return values
+
+
+def random_tree(r, values):
+    """A tree of random shape with these values, in level order. r is a random.Random."""
+    root, free = None, []
+    for value in values:
+        node = TreeNode(value)
+        if root is None:
+            root = node
+        else:
+            parent, side = free.pop(r.randrange(len(free)))
+            setattr(parent, side, node)
+        free += [(node, "left"), (node, "right")]
+    return tree_values(root) if root else []

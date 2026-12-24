@@ -1,0 +1,626 @@
+---
+title: Solving tree problems
+description: What a node asks its children, what it hands up, and what it hands down. Longest way, best path, lowest common ancestor, and building a tree again.
+sidebar:
+  label: Solving tree problems
+  order: 21
+---
+
+*Tested with Python 3.14.6. Time: about 85 minutes with the lab.*
+
+```story
+"Who is furthest apart from whom?" Lena draws lines from cousin to cousin, and soon the picture looks like a spider's web.
+"Stop," says the guest. "Each longest way has a highest point. There, it comes up on one side and goes down on the other. Let each person be that highest point once."
+Lena looks at Rosa's elder daughter. Three down on the left, two down on the right. "Five," she says. "And to Rosa she only reports ... the three?"
+"Exactly. What you **know** and what you **report** are two different things."
+```
+
+```guess
+? A node has the height 3 on the left and 2 on the right (counted in nodes). How long is the longest way through this node, counted in links?
+- 6
++ 5
+- 4
+! Three links down on the left, two on the right. The node itself is only the bend. To its parent, however, it reports max(3, 2) + 1 = 4, because a way that continues upwards can use only one of the sides.
+```
+
+## The basics first
+
+### Two questions for every tree problem
+
+Nearly every tree problem is solved by answering these two:
+
+1. **What must my children tell me**, so that I can work out my part? (That goes **up**, with `return`.)
+2. **What must I tell my children?** (That goes **down**, as an argument.)
+
+### Upwards: is the tree balanced?
+
+> At each node, the heights left and right may differ by at most 1. Is that true everywhere? (On LeetCode: 110, Balanced Binary Tree. Easy.)
+
+First idea: at each node, call `height` for both sides. But `height` walks through the whole subtree. Then you go one node down, and walk through nearly the same again. For a chain, this is O(n²).
+
+What must a child tell me? Its height. **And** whether everything in it was all right. So let it return both in one number: the height, or -1 if something was wrong:
+
+```algo
+title Each node reports its height, or -1
+tree 1 2 3 4 5 - - 6
+step 6 is a leaf: it reports 1. | mark green 6 | label 6=1
+step 4: left 1, right 0. The difference is 1, allowed. It reports 2. 5 reports 1. | mark green 6,4,5 | label 4=2 | label 5=1
+step 2: left 2, right 1. Allowed. It reports 3. 3 reports 1. | mark green 6,4,5,2,3 | label 2=3 | label 3=1
+step 1: left 3, right 1. The difference is 2. Wrong! It reports -1. | mark red 1; green 2,3,4,5,6 | label 1=-1 | note not balanced
+```
+
+```python title="is_balanced.py"
+from structures import make_tree
+
+def is_balanced(root):
+    def check(node):
+        if node is None:
+            return 0
+        a = check(node.left)
+        b = check(node.right)
+        if a == -1 or b == -1 or abs(a - b) > 1:
+            return -1
+        return max(a, b) + 1
+
+    return check(root) != -1
+
+print(is_balanced(make_tree([1, 2, 3, None, None, 4, 5])), is_balanced(make_tree([1, 2, None, 3])))
+```
+
+```text
+True False
+```
+
+One walk, O(n). `check` is a function inside a function. This is the usual form: the outer one has the name and the answer that the problem wants, the inner one reports what **you** need.
+
+### Downwards: good nodes
+
+> A node is good if no node on the way from the root to it is larger. How many are there? (On LeetCode: 1448, Count Good Nodes in Binary Tree. Medium.)
+
+Here, the children can't tell me anything about it. I must tell **them**: "the largest value above you was 5":
+
+```python title="good_nodes.py"
+from structures import make_tree
+
+def good_nodes(root):
+    def count(node, largest):
+        if node is None:
+            return 0
+        good = 1 if node.val >= largest else 0
+        largest = max(largest, node.val)
+        return good + count(node.left, largest) + count(node.right, largest)
+
+    return count(root, float("-inf"))
+
+print(good_nodes(make_tree([3, 1, 4, 3, None, 1, 5])))
+```
+
+```text
+4
+```
+
+The largest value goes down, the number of good ones comes up. `float("-inf")`, minus infinity, is smaller than every number, so the root is always good.
+
+:::tip[First visit?]
+The two questions, "balanced", and "longest way" are the core. The best path and building a tree again are for the second visit.
+:::
+
+## Why this matters
+
+A cloud bill is a tree: company, departments, teams, projects, machines. Somebody writes a report: "each department with its costs, and the team with the highest costs in it". The first version starts a query for each department, and in it one for each team, and in it one for each project. 40,000 queries, 25 minutes.
+
+One walk from below is enough: each project reports to its team **two** things: the sum, and the most expensive one. This is not a matter of the database. It is the question "what must my children tell me?"
+
+## Objectives
+
+After this page you can:
+
+- decide for each tree problem what goes up and what goes down
+- return more than one thing, or keep the best answer beside it
+- tell apart what a node knows and what it may report
+- find the lowest common ancestor
+- build a tree again from two orders
+
+## Prerequisites
+
+- [Binary trees](/programming/dsa/20-binary-trees/): height, orders, the skeleton
+
+## Mental model
+
+```mermaid
+flowchart BT
+  L["left child: my report"] --> N["node: combines both, checks its own way for the best answer"]
+  R["right child: my report"] --> N
+  N --> P["parent gets only what is useful for a way upwards"]
+```
+
+Think of a company. Each boss gets a short report from two employees, works something out, and passes **one** short report on. Nobody reads the reports of the whole company.
+
+**Four forms:**
+
+| Form | Example | What the function returns |
+| --- | --- | --- |
+| The answer is the report | Height, sum, number | The answer |
+| The report has a special value for "wrong" | Balanced | Height or -1 |
+| Report and answer differ | Longest way, best path | The report. The answer is kept beside it |
+| Information from above | Good nodes, path sum, search tree check | Often only a count or True |
+
+## In depth
+
+### Longest way: report and answer differ
+
+> The longest way between any two nodes, counted in links. It need not go through the root. (On LeetCode: 543, Diameter of Binary Tree. Easy, and yet many fail.)
+
+Each way has a highest point. So let each node be this point once:
+
+- **It knows:** the longest way **through me** is `left height + right height`.
+- **It reports:** `max(left, right) + 1`. A parent can only use one side. A way can't go down on both sides and then up as well.
+
+```python title="longest_way.py"
+from structures import make_tree
+
+def longest_way(root):
+    best = 0
+    def height(node):
+        nonlocal best
+        if node is None:
+            return 0
+        a, b = height(node.left), height(node.right)
+        best = max(best, a + b)            # what I know
+        return max(a, b) + 1               # what I report
+
+    height(root)
+    return best
+
+print(longest_way(make_tree([1, 2, 3, 4, 5])))
+print(longest_way(make_tree([1, 2, None, 3, 4, 5, None, None, 6])))
+```
+
+```text
+3
+4
+```
+
+`nonlocal best` means: use the variable of the outer function, and do not create a new one. Without this word, `best = ...` makes `best` a local variable, and Python reports an `UnboundLocalError`.
+
+In the second example, the longest way 5-3-2-4-6 does not touch the root at all.
+
+### The best path
+
+> The largest sum on a path. Values may be negative. (On LeetCode: 124, Binary Tree Maximum Path Sum. Hard.)
+
+It is the same problem with sums. One thing is new: a side with a negative sum makes everything worse. Then leave it out, by taking 0:
+
+```algo
+title The best path in [-10, 9, 20, -, -, 15, 7]
+tree -10 9 20 - - 15 7
+step 15 and 7 are leaves. They report 15 and 7. | mark green 15,7 | label 15=15 | label 7=7
+step 20 knows: 15 + 20 + 7 = 42. It reports 20 + 15 = 35, only the better side. | mark orange 15,20,7 | label 20=35 | note best = 42
+step 9 reports 9. -10 knows: 9 - 10 + 35 = 34. That is less than 42. | mark blue 9,-10,20,15 | label 9=9 | note best = 42
+```
+
+```python title="best_path.py"
+from structures import make_tree
+
+def best_path(root):
+    best = float("-inf")
+    def report(node):
+        nonlocal best
+        if node is None:
+            return 0
+        a = max(report(node.left), 0)
+        b = max(report(node.right), 0)
+        best = max(best, a + node.val + b)
+        return node.val + max(a, b)
+
+    report(root)
+    return best
+
+print(best_path(make_tree([-10, 9, 20, None, None, 15, 7])), best_path(make_tree([-3])))
+```
+
+```text
+42 -3
+```
+
+`best` begins with minus infinity, not with 0. Otherwise a tree with only negative values would get the answer 0, and there is no such path.
+
+A "hard" problem with ten lines, if you have the sentence "what I know, what I report".
+
+### A way with a certain sum
+
+> Is there a way from the root down to a leaf with the sum `target`? (On LeetCode: 112, Path Sum. Easy.)
+
+Tell the children what is **still missing**:
+
+```python title="path_with_sum.py"
+from structures import make_tree
+
+def path_with_sum(root, target):
+    if root is None:
+        return False
+    rest = target - root.val
+    if root.left is None and root.right is None:
+        return rest == 0
+    return path_with_sum(root.left, rest) or path_with_sum(root.right, rest)
+
+print(path_with_sum(make_tree([5, 4, 8, 11, None, 13, 4]), 20), path_with_sum(make_tree([1, 2]), 1))
+```
+
+```text
+True False
+```
+
+Why do we ask for a leaf, and not for `None`? The second example shows it: at 1, the rest is 0, and the right child is missing. But 1 is not a leaf.
+
+If the way may begin and end anywhere (LeetCode 437, Path Sum III), take the totals up to here, and a dictionary with all totals above you. This is exactly lesson 10, on a tree. Take each total out of the dictionary again when you leave the node.
+
+### The lowest common ancestor
+
+> Two nodes. Which is the lowest one that has both below it? (On LeetCode: 236, Lowest Common Ancestor of a Binary Tree. Medium.)
+
+What must a child report? "I have found one of them", or "I have found nothing". If **both** sides report something, then the ways meet here: it is me. If only one does, pass its report on:
+
+```algo
+title Lowest common ancestor of 6 and 2
+tree 3 5 1 6 2 0 8
+step 6 reports: "6". 2 reports: "2". | mark green 6,2 | label 6=6 | label 2=2
+step 5 gets a report from both sides. So 5 is it. It reports "5". | mark orange 5; green 6,2 | label 5=5!
+step 1 found nothing, neither did 0 and 8. | mark gray 0,8,1 | label 1=nothing
+step 3 gets a report from one side only and passes it on. The answer is 5. | mark orange 5; blue 3 | label 3=5 | note 5
+```
+
+```python title="lowest_common.py"
+from structures import make_tree
+
+def lowest_common(root, a, b):
+    def find(node):
+        if node is None or node.val in (a, b):
+            return node
+        left, right = find(node.left), find(node.right)
+        if left and right:
+            return node
+        return left or right
+
+    return find(root).val
+
+tree = make_tree([3, 5, 1, 6, 2, 0, 8])
+print(lowest_common(tree, 6, 2), lowest_common(tree, 5, 2), lowest_common(tree, 6, 8))
+```
+
+```text
+5 5 3
+```
+
+The second case: 2 lies below 5. The function stops at 5 and never sees the 2. The answer is right nevertheless, because the problem promises that both exist. On LeetCode, you get nodes instead of values, then compare with `node is a or node is b`.
+
+Git asks the same question: the newest common commit of two branches is `git merge-base`. ([Git course](/programming/git/08-merging/))
+
+### Build a tree again
+
+> Given are preorder and inorder, without duplicates. Build the tree. (On LeetCode: 105, Construct Binary Tree from Preorder and Inorder Traversal. Medium.)
+
+Preorder `8 3 6 10`, inorder `3 6 8 10`.
+
+- The first one in preorder is the **root**: 8.
+- Find it in inorder. Everything on its left, `3 6`, is the left tree. On its right, `10`.
+- Now the same for the left tree: the next one in preorder is 3. And so on.
+
+Two things make it quick. A dictionary says at once where each value stands in inorder. And we don't cut lists, but hand on borders:
+
+```python title="rebuild.py"
+from structures import TreeNode, tree_values
+
+def rebuild(preorder, inorder):
+    place = {value: i for i, value in enumerate(inorder)}
+    roots = iter(preorder)
+
+    def build(lo, hi):                     # the part lo to hi - 1 of inorder
+        if lo == hi:
+            return None
+        node = TreeNode(next(roots))
+        middle = place[node.val]
+        node.left = build(lo, middle)      # first left, as in preorder
+        node.right = build(middle + 1, hi)
+        return node
+
+    return build(0, len(inorder))
+
+print(tree_values(rebuild([8, 3, 6, 10], [3, 6, 8, 10])))
+```
+
+```text
+[8, 3, 10, None, 6]
+```
+
+With postorder and inorder (106), read postorder from the **end**, and build the right side first. From preorder and postorder alone, the tree is not always unique.
+
+## Worked example
+
+**Problem: Cameras.** Put cameras on nodes. A camera watches its node, its parent, and its children. How few cameras are enough to watch all nodes? (On LeetCode: 968, Binary Tree Cameras. Hard.)
+
+1. **By hand:** root 0, child 0, two children below: one camera on the middle one is enough.
+2. **From where?** A camera on a leaf is a waste: its parent would watch the leaf as well, and more. So begin at the bottom, and put cameras as high as possible.
+3. **What must a child tell me?** One of three things: "I am **not watched**", "I am watched", or "I **have** a camera".
+4. **What do I do?**
+   - One child is not watched: I must take a camera.
+   - Otherwise, one child has a camera: I am watched.
+   - Otherwise (both are watched, without cameras): I am not watched. My parent shall do it.
+   - A missing child counts as "watched": it needs nothing and gives nothing.
+5. **At the end:** if the root is not watched, it needs one of its own.
+
+```python title="cameras.py"
+from structures import make_tree
+
+def cameras(root):
+    count = 0
+    def report(node):
+        nonlocal count
+        if node is None:
+            return "watched"
+        reports = {report(node.left), report(node.right)}
+        if "not watched" in reports:
+            count += 1
+            return "camera"
+        return "watched" if "camera" in reports else "not watched"
+
+    if report(root) == "not watched":
+        count += 1
+    return count
+
+print(cameras(make_tree([0, 0, None, 0, 0])), cameras(make_tree([0])))
+```
+
+```text
+1 1
+```
+
+6. **Cost:** O(n).
+
+It is again only "what must my children tell me?" This time, three words were enough. In lesson 37, the reports become numbers, and the same thing is called "dynamic programming on trees".
+
+## Demo lab
+
+1. Solve `is_balanced`, `longest_way` and `lowest_common` with the judge.
+2. Write a slow `is_balanced` that calls `height` at each node. Count the calls of `height` for a full tree with 1,023 nodes, and for a chain with 500.
+3. Remove `nonlocal` from `longest_way`. Read the error message, so that you recognise it next time.
+
+<details>
+<summary>What you should see</summary>
+
+```python title="count_calls.py"
+from structures import make_tree
+
+calls = 0
+def height(node):
+    global calls
+    calls += 1
+    return 0 if node is None else max(height(node.left), height(node.right)) + 1
+
+def slow(node):
+    if node is None:
+        return True
+    a, b = height(node.left), height(node.right)
+    x, y = slow(node.left), slow(node.right)
+    return abs(a - b) <= 1 and x and y
+
+slow(make_tree(list(range(1023))))
+print("full tree, 1023 nodes:", calls)
+calls = 0
+slow(make_tree([0] + [x for i in range(499) for x in (i, None)]))
+print("chain, 500 nodes:", calls)
+```
+
+```text
+full tree, 1023 nodes: 18434
+chain, 500 nodes: 250500
+```
+
+For the full tree it is about n log n, for the chain about n². The version with one report needs one call per place.
+
+Step 3: `UnboundLocalError: cannot access local variable 'best' where it is not associated with a value`.
+
+</details>
+
+## Exercises
+
+**Recall**
+
+1. Which two questions do you ask in each tree problem?
+2. What does a node know in "longest way", and what does it report?
+3. Why is `max(report, 0)` used in the best path?
+
+**Apply**
+
+4. **Easy: A way with a sum.** `python3 judge.py path_with_sum`.
+5. **Medium: Build again.** `python3 judge.py rebuild`.
+6. Return **all** ways from the root to a leaf, as texts such as `"1->2->5"`. (On LeetCode: 257. Easy.)
+
+**Troubleshoot**
+
+7. `best_path` returns 0 for the tree `[-3]`. What is wrong?
+8. A colleague reports `a + b + 1` upwards in `longest_way`. Which shape of "way" do they allow by mistake?
+9. In `rebuild`, somebody exchanges the lines for left and right. What happens?
+
+**Design**
+
+10. A tree of departments with costs at each node. For each department you want: the total, and the name of the most expensive one below it. What does each node report?
+11. A thousand questions about the lowest common ancestor, for the same tree with a million nodes. How do you prepare it?
+12. The tree is 100,000 nodes deep. Which of your solutions crash in Python, and what do you do?
+
+<details>
+<summary>Solutions</summary>
+
+1. What must my children tell me? What must I tell them?
+2. It knows left + right. It reports the larger one plus 1.
+3. A side with a negative sum would make the path worse, so it is better to leave it out.
+4. See [A way with a certain sum](#a-way-with-a-certain-sum).
+5. See [Build a tree again](#build-a-tree-again).
+6. Hand down the way until here:
+
+   ```python title="all_ways.py"
+   from structures import make_tree
+
+   def all_ways(root):
+       result = []
+       def walk(node, way):
+           if node is None:
+               return
+           way = way + [str(node.val)]
+           if not node.left and not node.right:
+               result.append("->".join(way))
+           walk(node.left, way)
+           walk(node.right, way)
+       walk(root, [])
+       return result
+
+   print(all_ways(make_tree([1, 2, 3, None, 5])))
+   ```
+
+   ```text
+   ['1->2->5', '1->3']
+   ```
+
+   `way + [...]` makes a new list. With `way.append(...)`, all branches would share one list, and you would have to take the value out again afterwards. That is the beginning of lesson 32.
+
+7. `best` begins with 0 instead of minus infinity.
+8. A fork: down on both sides and also up to the parent. This is no way, because the node would be used twice.
+9. The left tree would get the roots that belong to the right one. In preorder, the left ones come first. The result is wrong, or `next` finds nothing more.
+10. Three things: the total, the name of the most expensive one, and its cost: `return total, name, cost`. The parent compares both sides and itself.
+11. Store the depth of each node, and its ancestor 1, 2, 4, 8, ... steps above ("binary lifting"). Then each question takes O(log n) jumps instead of a walk through a million nodes. The preparation costs O(n log n).
+12. All with recursion. Use a stack of your own (postorder: visit each node twice, once on the way down, once on the way up). Or raise the limit with `sys.setrecursionlimit`, which only helps as long as the memory for the calls is enough.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 10 minutes. The longest way of `[1, 2, 3, 4, 5]` is 3, and the program says so. For `[1, 2, None, 3, 4, 5, None, None, 6]`, it says 3 instead of 4.
+
+```python title="broken.py"
+def longest_way(root):
+    def height(node):
+        if node is None:
+            return 0
+        return max(height(node.left), height(node.right)) + 1
+
+    if root is None:
+        return 0
+    return height(root.left) + height(root.right)
+```
+
+Test it with `python3 judge.py longest_way broken/21.py`. Draw the second tree. Where is the highest point of the longest way?
+
+<details>
+<summary>Solution</summary>
+
+The program looks only at ways **through the root**. In the second tree, the highest point is node 2. So each node must be asked, not only the root.
+
+You could call the function for each node: correct, but O(n²) for a chain. Better: keep `best` in the same walk that calculates the heights.
+
+The example in the problem's text happened to have its longest way through the root. This is the case in many examples. "Need not go through the root" is in the text because somebody is meant to miss it.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? Which two directions can information take in a tree walk?
++ Up with `return`, down as an argument
+- Left and right
+- In and out of the queue
+
+? In "good nodes", what is handed down?
+- The number of good nodes
++ The largest value on the way so far
+- The height
+
+? The heights left and right are 4 and 1. How long is the way through this node, in links? Type the number.
+= 5
+
+? And which height does this node report to its parent? Type the number.
+= 5
+! max(4, 1) + 1.
+
+? Best path: the left side reports -5, the right one 8, the node has 2. What does the node report? Type the number.
+= 10
+! The left side is left out. 2 + 8.
+
+? Why does `best` start with minus infinity in the best path?
++ All values may be negative
+- To make it faster
+- Because the tree may be empty
+
+? In "lowest common ancestor", both sides report something. What is the answer?
++ The current node
+- The left report
+- The root
+
+? What is the first value of the preorder?
++ The root
+- The smallest value
+- The leftmost leaf
+
+? Preorder is `2 1 3`, inorder is `1 2 3`. What is the right child of the root? Type the number.
+= 3
+
+? What does `nonlocal best` do?
+- It makes a new variable
++ It lets the inner function change the variable of the outer one
+- It makes the variable visible in all files
+```
+
+## Common mistakes
+
+- **Reporting upwards what one only knows** (both sides instead of one).
+- **Looking only at the root**, although the best answer can be anywhere.
+- **Calling `height` inside a walk:** O(n²).
+- **Beginning with 0** where negative values are possible.
+- **Sharing one list between branches** without taking the value out again.
+
+## In production
+
+- **Sums in hierarchies:** costs, sizes, head counts. One walk from below.
+- **`git merge-base`** finds the common ancestor of two branches. Commits can have several parents, so it is a graph and not a tree.
+- **Permissions** are handed down: a directory inherits from its parent. "Which is the nearest rule above me?" is the downward form.
+- **React and other tools for user interfaces** compare two trees and change only what is different.
+
+## The same idea in other languages
+
+- **[Go](/programming/go/04-functions/):** a function inside a function must be declared first: `var walk func(*Node) int`. It can change `best` without a special word.
+- **[Rust](/programming/rust/16-collections/):** pass `&mut best` as an argument, or return a pair.
+- **Java:** a field of the class, or an `int[1]`, because a lambda can't change a local variable.
+
+## Oral questions
+
+1. *How do you approach a tree problem that you have never seen?* Strong answer: what do I need from the children, what must I tell them, what for nothing, then combine. ([Two questions](#two-questions-for-every-tree-problem))
+2. *Explain the longest way.* Strong answer: highest point, know versus report, one walk. ([Longest way](#longest-way-report-and-answer-differ))
+3. *What changes for the best path sum?* Strong answer: 0 for negative sides, begin with minus infinity. ([The best path](#the-best-path))
+4. *Find the lowest common ancestor.* Strong answer: reports from both sides, one is the ancestor of the other, both must exist. ([The lowest common ancestor](#the-lowest-common-ancestor))
+5. *Why can a tree be built from preorder and inorder?* Strong answer: root first, inorder splits; dictionary and borders for O(n); duplicates break it. ([Build a tree again](#build-a-tree-again))
+
+## Cheat sheet
+
+| Problem | Up | Beside or down |
+| --- | --- | --- |
+| Balanced | Height, or -1 | |
+| Longest way | `max(a, b) + 1` | `best = max(best, a + b)` |
+| Best path | `val + max(a, b)`, with `max(.., 0)` | `best = max(best, a + val + b)` |
+| Way with a sum | True or False | Down: what is still missing |
+| Good nodes | Number | Down: largest value until here |
+| Common ancestor | Found node or nothing | |
+| Build again | Node | `place` dictionary, borders, `iter(preorder)` |
+| Cost | O(n) time, O(height) space | |
+
+## Primary sources
+
+- [Python: the `nonlocal` statement](https://docs.python.org/3/reference/simple_stmts.html#the-nonlocal-statement)
+- [cp-algorithms: lowest common ancestor](https://cp-algorithms.com/graph/lca.html)
+- [`git merge-base`](https://git-scm.com/docs/git-merge-base)
+
+```next
+You ask two questions, and even "hard" tree problems become ten lines.
+Until now, the values lay in the tree anyhow. The guest takes the cards from the menu, 63 dishes, and lays them out in the shape of a tree. "Left everything that is cheaper, right everything that is more expensive. At **each** node. Now find me something for exactly 7.40. You have six looks."
+/programming/dsa/22-binary-search-trees/ | Binary search trees
+```

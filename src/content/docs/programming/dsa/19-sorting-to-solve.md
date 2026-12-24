@@ -124,7 +124,7 @@ After this page you can:
 
 ```mermaid
 flowchart LR
-  A["each with each, O(n²)"] -->|sort, O of n log n| B["each only with its neighbour, O(n)"]
+  A["each with each, O(n²)"] -->|sort first| B["each only with its neighbour, O(n)"]
 ```
 
 **Ask in each problem: "Would it be easier if it was sorted?"** If yes, sorting is nearly free, because O(n log n) is almost as quick as O(n). What you get:
@@ -552,5 +552,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You search by halving, and you bring order into things before you begin. The second toolbox is full.
 On the wall of the café hangs a new sign: the family tree of the owners, five generations. "Who is the oldest one without children?" asks the guest. "And how many generations are there?" Lena begins at the top, and at the first branch she stops. Left or right first?
-/programming/dsa/ | The course overview
+/programming/dsa/20-binary-trees/ | Binary trees
 ```
