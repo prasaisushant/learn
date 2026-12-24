@@ -239,9 +239,10 @@ for retries in (0, 3):
 
 How the model works: `waiting` is the queue of the server. Each entry says when the request was started, and how many attempts it still has. In each second, 80 new ones join at the end. Then the server takes as many as it manages from the front. If a request is at most one second old, it counts as good. If it is older, the client has given up in the meantime, and, if it has attempts left, it stands at the end of the queue again as a new request.
 
-Good answers per second, without repeating and with:
+The same as a picture, without repeating and with:
 
 ```bars
+title Good answers per second
 Second 3, no retries | 80 | 80 | green
 Second 3, 3 retries | 80 | 80 | green
 Second 13, no retries | 100 | 100 | green
@@ -472,7 +473,7 @@ booked at the bank: {'order-17': 890}
 
 You are also the bank for somebody. When too much comes, a service without limits becomes slower for all, until nobody gets anything any more. So **refuse early**:
 
-- A limit for requests at the same time, and beyond this at once 503. `uvicorn --limit-concurrency 200` does it, but without the header `Retry-After`. If you want to tell the clients when to come back, write a [middleware](/programming/python/36-frameworks/) with a semaphore, or let the load balancer do it.
+- A limit for requests at the same time, and beyond this at once 503. `uvicorn --limit-concurrency 200` does it, but without the header `Retry-After`. If you want to tell the clients when to come back, write a [middleware](/programming/python/36-web-services/) with a semaphore, or let the load balancer do it.
 - Throw away the unimportant things first: the report for the office before the order of the guest.
 - A limit per client, so that a single one with a mistake in a loop does not harm all the others.
 
