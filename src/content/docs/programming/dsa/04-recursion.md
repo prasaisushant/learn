@@ -770,5 +770,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You can hand a problem to a smaller copy of itself, trust the answer, and stop it from doing work twice.
 Lena draws a tower with 64 discs on the next napkin and asks how long the guest needs, with one move per second. "585 billion years," says the guest, without looking up. "Now something practical. You keep your prices in a list. Do you know what it costs to put one at the front?"
-/programming/dsa/ | The course overview
+/programming/dsa/05-arrays/ | Arrays
 ```

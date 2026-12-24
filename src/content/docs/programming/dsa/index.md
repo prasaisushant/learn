@@ -58,13 +58,13 @@ Most interview problems begin with a list or a text.
 
 | Lesson | What you learn |
 | --- | --- |
-| Arrays | How values lie in memory, what is fast and slow, how a list grows, changing it in place |
-| Hash tables | Find anything in one step: counting, grouping, pairs, and how it works inside |
-| Texts | Palindromes, anagrams, building texts, numbers in texts |
-| Two pointers | Two positions that walk through sorted data, or one that reads and one that writes |
-| Sliding window | The best part of a list, without looking at each part again |
-| Prefix sums | The sum of any range in one step, and many changes at once |
-| Matrices | Rows and columns: walk, turn, search, change in place |
+| [Arrays](/programming/dsa/05-arrays/) | How values lie in memory, what is fast and slow, how a list grows, changing it in place |
+| [Hash tables](/programming/dsa/06-hash-tables/) | Find anything in one step: counting, grouping, pairs, and how it works inside |
+| [Texts](/programming/dsa/07-strings/) | Palindromes, anagrams, building texts, numbers in texts |
+| [Two pointers](/programming/dsa/08-two-pointers/) | Two positions that walk through sorted data, or one that reads and one that writes |
+| [Sliding window](/programming/dsa/09-sliding-window/) | The best part of a list, without looking at each part again |
+| [Prefix sums](/programming/dsa/10-prefix-sums/) | The sum of any range in one step, and many changes at once |
+| [Matrices](/programming/dsa/11-matrices/) | Rows and columns: walk, turn, search, change in place |
 
 ### Stage 3: Lists, stacks and queues
 

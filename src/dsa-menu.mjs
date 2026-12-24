@@ -9,4 +9,16 @@ export const dsaGroups = [
       '04-recursion',
     ],
   },
+  {
+    label: 'Arrays and texts',
+    pages: [
+      '05-arrays',
+      '06-hash-tables',
+      '07-strings',
+      '08-two-pointers',
+      '09-sliding-window',
+      '10-prefix-sums',
+      '11-matrices',
+    ],
+  },
 ];
