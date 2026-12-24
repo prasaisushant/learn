@@ -97,6 +97,8 @@ Untracked files:
 	hours.txt
 ```
 
+(The hint `git rm --cached` looks dangerous, but it only takes the file out of the box. The file on the disk stays. It is only shown before the **first** commit, because there is no older version yet to go back to. Later, you will see `git restore --staged` here.)
+
 Now there are two groups. "Changes to be committed" is the content of the box. `hours.txt` is still on the table. Close the box:
 
 ```bash
@@ -193,6 +195,21 @@ Think of three complete versions of your project, not of a list of changes: the 
 - Index different from `HEAD`: "Changes to be committed".
 - Disk different from the index: "Changes not staged for commit".
 - On the disk, but not in the index: "Untracked files".
+
+So the parcel from the beginning was a simplification. The box always holds the **complete** project. "Empty" only means: nothing in it is different from the last commit.
+
+```boxes
+title Directly after a commit: all three are the same, and complete
+row HEAD
+seg menu.txt | | gray
+seg hours.txt | | gray
+row Index
+seg menu.txt | | gray
+seg hours.txt | | gray
+row Disk
+seg menu.txt | | gray
+seg hours.txt | | gray
+```
 
 After a commit, all three are equal: "nothing to commit, working tree clean". (**Working tree** is another word for working directory.)
 
@@ -419,12 +436,19 @@ Coffee [-3.50-]{+3.70+}
 {+Muffin 2.90+}
 ```
 
-`-U0` sets the number of context lines to 0 (`U` stands for "unified", the name of this format). So now there are three small hunks, and their headers have some new details:
+`-U0` sets the number of context lines to 0, so you see only the changed places. The rest of the output you know already.
+
+<details>
+<summary>For later: hunks with length 0</summary>
+
+`U` stands for "unified", the name of this format. Without context, there are three small hunks, and their headers have some new details:
 
 - `-2 +2`: without a comma, the length is 1. Line 2 became another line 2.
 - `-8 +7,0`: length 0 on the new side. One line was here, and now there is none. With length 0, the number is the line **after which** the place is: after the new line 7.
 - `-10,0 +10`: the same the other way round. After the old line 10 there was nothing, and now a new line 10 is there.
 - `Water 2.00` behind the second `@@`: Git repeats a line from above the hunk that looks like a heading or the start of a function, so you know where you are. In a program, this is very useful. In a menu, it is not.
+
+</details>
 
 Did somebody move a whole block to the right, and 80 lines are red and green? `git diff -w` hides changes that are only spaces, and the one real change is left. `-w` also works with `git show` and `git log -p`. But be careful with YAML and Python: there, the spaces at the beginning have a meaning. So read such a diff without `-w`, too.
 
@@ -478,7 +502,16 @@ seg ? | untracked | gray
 | `R ` | Renamed, staged |
 | `??` | Untracked |
 
-`git status -sb` adds a first line with the branch. It always reports on the whole repository, also if you stand in a folder below. Then the paths begin with `../`, seen from you. If a script reads the output, use `git status --porcelain`. This form is promised to stay the same in future versions. (Two rare things: the letter `T` says that the type has changed, for example from a file to a symbolic link. And `use -u to show untracked files` means that somebody has turned off the untracked ones: `git config --global --unset status.showUntrackedFiles`.)
+`git status -sb` adds a first line with the branch. If a script reads the output, use `git status --porcelain`. This form is promised to stay the same in future versions.
+
+<details>
+<summary>Three things that may surprise you</summary>
+
+- `git status` always reports on the whole repository, also if you stand in a folder below. Then the paths begin with `../`, seen from you.
+- The letter `T` says that the type has changed, for example from a file to a *symbolic link* (a small file that only points to another path).
+- `use -u to show untracked files` means that somebody has turned off the untracked ones. `git config --global --unset status.showUntrackedFiles` turns them on again.
+
+</details>
 
 ### Add several things
 
@@ -602,7 +635,7 @@ You bring a repository into an exact state, and one file has a different version
 1. Create a repository in `~/office`.
 2. Create `hours.txt` with the line `Monday 7-18`, `phones.txt` with a number, and `notes.txt` with any text.
 3. Make a first commit with **only** `hours.txt`.
-4. Make a second commit with **only** `phones.txt`.
+4. Make a second commit that adds **only** `phones.txt`. (Its picture then shows both files. Only `phones.txt` is new.)
 5. Change `hours.txt` to `Monday 7-19`, and stage it. Do not commit.
 6. Change `hours.txt` to `Monday 7-20`. Do not stage it.
 7. `notes.txt` stays untracked. `git status -s` must now show `MM hours.txt` and `?? notes.txt`.
@@ -635,7 +668,7 @@ MM hours.txt
 ?? notes.txt
 ok     there are exactly two commits
 ok     the first commit holds only hours.txt
-ok     the second commit holds only phones.txt
+ok     the second commit changes only phones.txt
 ok     hours.txt has three different versions
 ok     notes.txt is untracked
 5 of 5 correct
@@ -711,7 +744,7 @@ To remove the lab: `rm -rf ~/office`.
 7. In the index. `git diff --staged` shows them.
 8. The script was a new file, so it was untracked. `-a` takes only files that Git knows already. `git add` is needed once.
 9. `git add`, then edited again, then `git commit`. The commit takes the version from the moment of `git add`.
-10. Look instead of a ban: `git status` and `git diff --staged` before each commit, a good `.gitignore`, and an automatic check for secrets. `git add -u` or explicit names are good habits.
+10. Look instead of a ban: `git status` and `git diff --staged` before each commit, a good `.gitignore` (a list of files that Git shall leave alone, see [Ignoring files](/programming/git/04-ignoring-files/)), and an automatic check for secrets. `git add -u` or explicit names are good habits.
 11. `git status --porcelain`. Its format is promised to stay stable. If the output is empty, there is nothing to commit.
 12. Three, if they are independent. Each one has a different "why", and each one can be taken back alone.
 

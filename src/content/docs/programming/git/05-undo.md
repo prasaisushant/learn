@@ -135,7 +135,7 @@ Coffee 3.50
 Tea 2.90
 ```
 
-The cake is gone from the menu, and the history tells the whole truth: it came, and it went. `--no-edit` takes the message that Git suggests. Without it, an editor opens.
+The cake is gone from the menu, and the history tells the whole truth: it came, and it went. `--no-edit` takes the message that Git suggests. Without it, an editor opens. (In nano, leave it with `Ctrl+O`, `Enter`, `Ctrl+X`, in vi with `Esc`, `:wq`, `Enter`.)
 
 :::tip[First visit?]
 Learn these four. For everything else, remember one sentence: **what was committed once can nearly always be brought back; what was never committed cannot.** So if you are in doubt, commit first. An ugly commit is better than a lost afternoon.
@@ -143,7 +143,7 @@ Learn these four. For everything else, remember one sentence: **what was committ
 
 ## Why this matters
 
-A deployment went wrong. An engineer looked for "git undo last commit" and found `git reset --hard HEAD~1`. It worked: the bad commit was gone from their branch. The server refused the next push, so they added `--force`. That worked, too.
+A deployment went wrong. An engineer looked for "git undo last commit" and found `git reset --hard HEAD~1`. It worked: the bad commit was gone from their branch. The server refused the next push, so they added `--force`, which means: "put my version there, also if commits on the server are lost". That worked, too.
 
 What they did not see: in the ten minutes before, two colleagues had pushed. Their commits disappeared from the server together with the bad one. The pipeline then installed the older state, without a security fix that had been waiting for three days. It took until the evening to find out who still had the lost commits on a laptop.
 
@@ -195,7 +195,7 @@ There are two kinds of undo, and they feel completely different:
 | `git restore --source=HEAD~2 FILE` | An older commit | Disk (only the index: with `--staged`) |
 | `git restore --source=HEAD~2 --staged --worktree FOLDER` | An older commit | Index and disk, for a whole folder |
 
-The last line makes the folder **exactly** as it was then: tracked files that did not exist yet are deleted, too. With a point instead of the folder, it is the whole project, and the next commit says "as in March again", without touching the history. This is a good way back for a folder with settings.
+The last line makes the folder **exactly** as it was then: tracked files that did not exist yet are deleted, too. With a dot `.` instead of the folder, the whole project gets this state. Commit it, and the history keeps everything that was in between. This is a good way back for a folder with settings.
 
 The first line has a consequence that few people know. If you have run `git add`, `git restore FILE` goes back to **this** version, not to the last commit:
 
@@ -286,6 +286,8 @@ flowchart RL
   N["new: Sell buns<br/>with bakery.txt"] --> P
   M(["main"]) -.-> N
 ```
+
+The date stays, too: a normal amend keeps author and date of the first attempt. `git commit --amend --no-edit --date=now` renews the date. `--reset-author` puts in both, your present name and the time.
 
 The old one is still there, but nothing points to it any more. That is why you must not amend a commit that you have already shared. The others still have the old one, and Git then sees two different commits where people see "the same one, only better".
 
@@ -439,11 +441,31 @@ e8de3da Sell muffins
 Only the muffin is gone. The opening hours, which came **later**, are still there. This is the great difference to `reset`: `reset` goes back to a time, and `revert` takes back **one change**.
 
 - If later commits have changed the same lines, Git cannot simply calculate the opposite, and there is a **conflict**. You solve it like every other one ([Conflicts](/programming/git/09-conflicts/)), or stop with `git revert --abort`.
-- Several commits: `git revert OLDEST^..NEWEST` makes one new commit for each. (`A..B` alone would leave out `A` itself.) Git begins with the **newest**, as you take plates from a stack from the top. Do the same if you name single commits by hand: the newest first. Otherwise you get conflicts for nothing. With `-n` (`--no-commit`), all of them go into the index, and you make one commit.
+- Several commits at once: see below.
 - Taking back a **merge commit** needs `-m 1`. It has a trap, which is explained on the page about [merging](/programming/git/08-merging/).
 - You can revert a revert. Then the change is there again.
 
 Write into the message **why** you take it back. "This reverts commit 5a2f..." says only what everybody can see.
+
+<details>
+<summary>Take back several commits at once</summary>
+
+Three commits, A, B and C, and none of them was good:
+
+```mermaid
+flowchart LR
+  A --> B --> C --> C2["revert C"] --> B2["revert B"] --> A2["revert A"]
+```
+
+```bash norun
+git revert --no-edit A^..C
+```
+
+- `A^..C` means "from the parent of A to C". `A..C` would leave out `A` itself.
+- Git makes one new commit for each, and begins with the **newest**, as you take plates from a stack from the top. If you name single commits by hand, do the same. Otherwise you get conflicts for nothing.
+- With `-n` (`--no-commit`), all of them only go into the index, and you make **one** commit.
+
+</details>
 
 ### All in one table
 
@@ -516,7 +538,7 @@ git add . && git commit -q -m "Add the market screen"
    ```
 
    One line. No surprise. (`:/TEXT` is the newest commit with this text in its message.)
-4. **Take it back, and say why.** `-m` is no message here, so change the message with `--amend` afterwards. This is allowed, because the new commit is still only on your computer:
+4. **Take it back, and say why.** In `git revert`, `-m` is no message (it is for merge commits). So change the message with `--amend` afterwards. There, a second `-m` adds a paragraph below the first line. This is allowed, because the new commit is still only on your computer:
 
    ```bash
    git revert --no-edit :/"new format"
@@ -578,7 +600,7 @@ Five accidents have happened. Repair them in this order. Look with `git status` 
 2. In `menu.txt`, somebody wrote `Tea ???`. Throw this change away.
 3. `notes.txt` is staged. It must not go into a commit, but it must stay on the disk.
 4. The newest commit has a typing mistake in its message: "Opne until 19". It should be "Open until 19". Nobody has it yet.
-5. The commit "Raise the coffee price" typed 5.30 instead of 3.50. This one is already on the server. Take it back in the right way.
+5. The commit "Raise the coffee price" was a mistake: 5.30, and nobody had agreed. The price must be 3.50 again. This commit is already on the server. Take it back in the right way.
 
 Then run `check.sh` in the lab directory. Expected: `6 of 6 correct`.
 

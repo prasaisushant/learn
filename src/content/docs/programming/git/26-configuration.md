@@ -42,6 +42,15 @@ seg git -c name=value | only for this one call | orange
 
 All of them are plain text files. `git config` only writes them comfortably:
 
+:::caution[This page changes your name]
+The next block writes "Lena" into your own global settings. Look first at what stands there now, and write it down. At the end of the page, [Clean up](#clean-up) puts it back.
+
+```bash norun
+git config --global user.name
+git config --global user.email
+```
+:::
+
 ```bash
 git config --global user.name "Lena"
 git config --global user.email "lena@example.com"
@@ -57,7 +66,7 @@ cat ~/.gitconfig
 	defaultBranch = main
 ```
 
-The word before the point is the section in square brackets, the word after it is the line below. So `user.name` is `name` in `[user]`. (If you have followed the earlier lessons, you will also see settings from there, such as `[alias]` or `[merge]`. And if you practise with your real account: this block has just changed your name to Lena. Put your own back at the end of the page.)
+The word before the point is the section in square brackets, the word after it is the line below. So `user.name` is `name` in `[user]`. (If you have followed the earlier lessons, you will also see settings from there, such as `[alias]` or `[merge]`.)
 
 The most useful command of this page shows every setting **with its origin**:
 
@@ -98,7 +107,22 @@ xxd windows.txt
 00000000: 436f 6666 6565 2033 2e37 300d 0a         Coffee 3.70..
 ```
 
-`xxd` shows the bytes of a file. `0a` is `LF`, `0d0a` is `CR` and `LF`. In printed text, the `CR` is often written as `^M`.
+`xxd` shows the bytes of a file. At the left stands the position, in the middle the bytes as hexadecimal numbers, and at the right the same as text. A dot there stands for a sign that cannot be printed. Look at the end of each line:
+
+```boxes
+title The last bytes of the two files
+row linux.txt
+seg 37 | 7 | gray
+seg 30 | 0 | gray
+seg 0a | LF: new line | green
+row windows.txt
+seg 37 | 7 | gray
+seg 30 | 0 | gray
+seg 0d | CR: back to the beginning | orange
+seg 0a | LF: new line | green
+```
+
+In printed text, the `CR` is often written as `^M`.
 
 The solution is one line in one file, and then it is solved for everybody:
 
@@ -181,7 +205,14 @@ other@example.com
 lena@example.com
 ```
 
-`--get-all` shows all values one after the other. `-c` applies to one call. `--unset` deletes the line, and the next level appears again. Git does not check whether a setting exists: `git config user.emial ...` is stored without a word, and never used. If a setting has no effect, look for a typing mistake with `git config --list --show-origin`. (Upper and lower case do not matter, except in the middle part: `branch.Main.remote` belongs to another branch than `branch.main.remote`.) If you read `cannot overwrite multiple values`, the same line stands there twice: `git config --global --replace-all user.email ADDRESS` leaves one.
+`--get-all` shows all values one after the other. `-c` applies to one call. `--unset` deletes the line, and the next level appears again.
+
+| A setting has no effect? | Reason and remedy |
+| --- | --- |
+| `git config user.emial ...` gives no error | Git does not check whether a setting exists. It is stored and never used. Look for typing mistakes with `git config --list --show-origin` |
+| Upper and lower case | Do not matter, except in the middle part: `branch.Main.remote` belongs to another branch than `branch.main.remote` |
+| `cannot overwrite multiple values` | The same line stands there twice. `git config --global --replace-all user.email ADDRESS` leaves one |
+| Something else wins | A level further down in the table, or a variable: `env \| grep GIT_` |
 
 Newer versions of Git (from 2.46) also know a clearer way of writing: `git config list`, `git config get NAME`, `git config set NAME VALUE`, `git config unset NAME`. The old way continues to work, and you will meet it in most instructions.
 
@@ -209,6 +240,18 @@ git config user.email
 	path = /home/you/.gitconfig-work
 file:/home/you/.gitconfig-work	lena@bluecup.example
 lena@example.com
+```
+
+```scene
+title Which address does Git take?
+r1 folder 8,0.1 "~/work/shop" "a repository"
+r2 folder 8,1.6 "~/first" "a repository"
+g file 45,0.8 "~/.gitconfig" "lena@example.com"
+w file 88,0.8 ".gitconfig-work" "lena@bluecup.example"
+step In both repositories, Git first reads your global file. | r1>g "" blue ; r2>g "" blue | hi g
+step There stands: "Is the repository below ~/work/? Then read this file, too." | g>w "gitdir:~/work/" orange | hi g
+step `~/work/shop`: yes. The second file comes later, so its address wins. | r1>w "yes" green | hi r1,w
+step `~/first`: no. The second file is not read at all. | r2>g "no" gray | hi r2,g
 ```
 
 The long name `includeIf.gitdir:~/work/.path` looks like a hidden file, but it has three parts. The first two lines of the output show them: the section `includeIf`, the condition `gitdir:~/work/`, and the setting `path`, which says what to read. So for another folder, you replace only the part between `gitdir:` and `.path`.
@@ -263,7 +306,22 @@ cd ~/first
 /home/you/first
 ```
 
-With `!` at the beginning, it is not a Git command, but a line for the shell. It runs in the top folder of the repository, as `git root` shows. (Without an alias, `git rev-parse --show-toplevel` prints this folder. This is useful in scripts, and if you are not sure in which repository you are.) You cannot rename existing commands: `alias.commit` is ignored. Does your alias need a value in the **middle**? What you type is added at the end, so take a small function: `git config --global alias.undo '!f() { git reset --soft HEAD~$1; }; f'`, and then `git undo 2`.
+With `!` at the beginning, it is not a Git command, but a line for the shell. It runs in the top folder of the repository, as `git root` shows. (Without an alias, `git rev-parse --show-toplevel` prints this folder. This is useful in scripts, and if you are not sure in which repository you are.) You cannot rename existing commands: `alias.commit` is ignored.
+
+**A value in the middle.** What you type after an alias is added at its end. If you need it at another place, take a small function of the shell:
+
+```bash norun
+git config --global alias.undo '!f() { git reset --soft HEAD~$1; }; f'
+git undo 2
+```
+
+| Part | Meaning |
+| --- | --- |
+| `f() { ...; }` | Makes a function with the name `f` |
+| `$1` | The first word that you type after the alias, here `2` |
+| `f` at the end | Calls the function. Git puts your `2` behind it |
+
+So this runs `git reset --soft HEAD~2`: the last two commits are taken back, and their content stays prepared.
 
 ### Line endings, properly
 
@@ -311,6 +369,17 @@ i/lf    w/crlf  attr/text=auto        	windows.txt
 
 Now there is `i/lf` everywhere. `--renormalize` puts all tracked files through the rule once more. The file in the folder stays as it was, and this is right: on Windows, a program may want it that way.
 
+```scene
+title The way of windows.txt
+f file 8,0.8 "Folder" "CRLF"
+r book 45,0.8 ".gitattributes" "text=auto"
+i box 84,0.8 "Index" "archive"
+step Without a rule: the file goes in as it is. | f>i "CRLF" red | hi f,i
+step With the rule, `git add --renormalize` translates on the way in (*clean*). | f>r "CRLF" orange ; r>i "LF" green | hi r
+step So the archive has only `LF`, and everybody has the same content: `i/lf`. | r>i "LF" green | hi i
+step On the way out (*smudge*), the rule decides again. `eol=crlf` gives Windows its two signs. | i>r "LF" green ; r>f "LF or CRLF" blue | hi f
+```
+
 | Rule | Meaning |
 | --- | --- |
 | `text=auto` | Git recognises by itself whether it is text. In the archive always LF |
@@ -322,7 +391,16 @@ Now there is `i/lf` everywhere. `--renormalize` puts all tracked files through t
 
 **The last fitting line wins,** for each attribute separately. So the general rule `* text=auto` stands at the top, and the exceptions below it. A folder can have its own `.gitattributes`, and the closest one wins. Rules only for yourself stand in `.git/info/attributes`. And `!text` means "as if no rule had fitted", while `-text` is a clear no.
 
-And `core.autocrlf`? This is the old way, as a setting of each person: `true` means "CRLF in the folder, LF in the archive", and is chosen by the installer on Windows. `input` means "LF in the archive, and change nothing in the folder", for Linux and macOS. If there is a `.gitattributes`, it wins. So you never have to discuss this setting again. (`core.safecrlf true` makes Git refuse a translation that could not be taken back exactly. The default is only a warning, such as `in the working copy of 'menu.txt', LF will be replaced by CRLF the next time Git touches it`.)
+**And `core.autocrlf`?** This is the old way, as a setting of each person:
+
+| Value | In the archive | In the folder | Who |
+| --- | --- | --- | --- |
+| `true` | LF | CRLF | Chosen by the installer on Windows |
+| `input` | LF | Nothing is changed | Linux and macOS |
+
+If there is a `.gitattributes`, it wins. So you never have to discuss this setting again.
+
+You may also read `in the working copy of 'menu.txt', LF will be replaced by CRLF the next time Git touches it`. This is only a warning. With `core.safecrlf true`, Git refuses a translation that could not be taken back exactly.
 
 :::caution[One large commit]
 In an old repository, `--renormalize` changes many files at once. Do it in **its own** commit, at a quiet moment, and write its hash into `.git-blame-ignore-revs`. Then `git blame` skips it: [Searching history](/programming/git/19-investigation/).
@@ -387,22 +465,22 @@ git diff prices.gz | tail -3
 +Coffee 3.80
 ```
 
+(`gzip -n` leaves out name and time, so that the same content always gives the same file. `-d` unpacks, and `-c` writes to the screen.)
+
 The same way works for PDF or Word files, with a program that extracts the text. The attribute is in the repository, but the command must be set by each person. This is again the rule of safety. (Such a diff is only for reading. You cannot apply it as a patch.)
 
-If you give the same three attributes to many files, make a name for them, in the top `.gitattributes`: `[attr]generated -diff -merge`, and then `*.lock generated`. `binary` is nothing else than such a name, only built in.
+<details>
+<summary>For special cases: names for several attributes, and filters of your own</summary>
 
-And a `filter` of your own should have the setting `filter.NAME.required true`. If the program is missing, Git then stops, and does not store the file unfiltered. And `clean` must take back exactly what `smudge` has done. Otherwise, the file counts as changed right after each checkout.
+**A name for several attributes.** You give the same three attributes to many files? Write in the top `.gitattributes`: `[attr]generated -diff -merge`, and then `*.lock generated`. `binary` is nothing else than such a name, only built in.
+
+**A `filter` of your own** should have the setting `filter.NAME.required true`. If the program is missing, Git then stops, and does not store the file unfiltered. And `clean` must take back exactly what `smudge` has done. Otherwise, the file counts as changed right after each checkout.
+
+</details>
 
 ### Safety: whose repository is this?
 
-```text title="Example"
-fatal: detected dubious ownership in repository at '/srv/website'
-To add an exception for this directory, call:
-
-	git config --global --add safe.directory /srv/website
-```
-
-Git refuses to work in a repository that belongs to **another user**. The reason: in `.git/config`, there could be a program that this person has put there, and it would run with your rights. In containers, this happens often, because the files belong to somebody else than `root`. Enter exactly this one folder. `safe.directory '*'` turns off the protection completely.
+You know `detected dubious ownership` from [Troubleshooting](/programming/git/20-troubleshooting/#dubious-ownership): Git does not work in the repository of **another user**, because its `.git/config` could start a program with your rights. New here is only the place for the exception. `safe.directory` with exactly this one folder belongs into the global file, and in a container image into the one of the system: `git config --system --add safe.directory /srv/website`. In the `.git/config` of the strange repository itself, Git ignores it, of course.
 
 ## Worked example
 
@@ -423,7 +501,7 @@ Git refuses to work in a repository that belongs to **another user**. The reason
 
    `git var` shows the complete line as it would come into the next commit. At the end, there is the time.
 
-2. **Compare with the commit** that is wrong:
+2. **Compare with the commit** that is wrong. Here, we first have to rebuild the old commit of Lena. She made it before she set the address:
 
    ```bash
    git -c user.email=lena@laptop.local commit -q --allow-empty -m "Test the page"
@@ -434,8 +512,8 @@ Git refuses to work in a repository that belongs to **another user**. The reason
    Lena <lena@laptop.local>
    ```
 
-3. **Conclude.** The address in the commit is another one than the one that is set now. So the commit is older than the setting. The website compares the address with the accounts and finds nobody.
-4. **Repair,** as long as it is not pushed: `git commit --amend --reset-author --no-edit`. If it is already public, and it is a real address of yours: add it to the account on the website. Then all old commits are assigned as well, without changing a hash. With an invented one such as `lena@laptop.local`, this is not possible: the old commits stay as they are, only the new ones are right.
+3. **Conclude.** The address in the commit is another one than the one that is set now. In Lena's case, the commit is older than the setting. (With `-c` or a variable, it would look the same.) The website compares the address with the accounts and finds nobody.
+4. **Repair,** as long as it is not pushed: `git commit --amend --reset-author --no-edit`. (A normal amend keeps the author. `--reset-author` puts in your present name, address and time.) If it is already public, and it is a real address of yours: add it to the account on the website. Then all old commits are assigned as well, without changing a hash. With an invented one such as `lena@laptop.local`, this is not possible: the old commits stay as they are, only the new ones are right.
 5. **Prevent it:** `git config --global user.useConfigOnly true`. Then Git never guesses an address, but stops with an error if there is none.
 
 ## Demo lab
@@ -564,7 +642,7 @@ bash ~/learn/labs/programming/git/26-configuration/break.sh
 Broken. The repository is /home/you/broken-lines
 ```
 
-**What the night shift reports:** "Since the commit `Sell tea`, there has been no backup. The script is there, and it is executable. And why does it say **Tom** for my last commit? Tom does not work here any more!"
+**What Lena reports after the night shift:** "Since the commit `Sell tea`, there has been no backup. The script is there, and it is executable. And why does it say **Tom** for my last commit? Tom does not work here any more!"
 
 Work in `~/broken-lines`. Repair both, so that neither can come back.
 
@@ -627,9 +705,26 @@ Tom Add the backup
 
 `--remove-section user` deletes the whole block `[user]` in `.git/config`, so the name and the address together. With `--unset user.name` alone, Tom's address would have stayed.
 
+The two old commits keep Tom as the author. That is all right: a change would give them new hashes. Only if `Sell tea` was not pushed yet, you could have corrected it with `--amend --reset-author`, **before** the new commit.
+
 In a real project, a check in the build should run the script once, or `shellcheck`. Then the fault would have been noticed in a minute, and not after a night without a backup.
 
 </details>
+
+### Clean up
+
+Put your own name and address back, and take away what this page has written into your global settings:
+
+```bash norun
+git config --global user.name "YOUR NAME"
+git config --global user.email "YOUR ADDRESS"
+git config --global --remove-section 'includeIf.gitdir:~/work/'
+git config --global --remove-section 'includeIf.gitdir:~/config-lab/work/'
+rm ~/.gitconfig-work ~/.gitconfig-lab
+git config --global --list --show-origin
+```
+
+The last line shows what is left. (`fatal: no such section`? Then you have not done this part, and there is nothing to remove.) The practice folders go with `teardown.sh`, and with `rm -rf ~/first ~/work/shop`.
 
 ## Quiz
 

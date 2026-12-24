@@ -6,7 +6,7 @@ sidebar:
   order: 31
 ---
 
-*Tested with Git 2.53.0 on Ubuntu 26.04. Commands with `sudo` and the systemd timer were not run here and are marked. Time: about 75 minutes with the lab.*
+*Tested with Git 2.53.0 on Ubuntu 26.04. Commands with `sudo` were not run here and are marked. Time: about 75 minutes with the lab.*
 
 ```story
 The light flickers once more, and stays on. The box hums.
@@ -92,6 +92,11 @@ After this page you can:
 
 ## Mental model
 
+Between a folder and a large platform, there are two steps:
+
+- **Gitolite** is a small addition to SSH. In a text file stands who may do what in which repository.
+- **Forgejo** and **Gitea** are small websites like GitHub, which run on your own computer.
+
 | Layer | Question | Bare SSH | Gitolite | Forgejo, Gitea | GitLab, GitHub Enterprise |
 | --- | --- | --- | --- | --- | --- |
 | Store | Where are the objects? | Folder | Folder | Folder | Folder, spread over machines |
@@ -115,7 +120,18 @@ sudo nano /srv/git/.ssh/authorized_keys
 sudo chown -R git:git /srv/git
 ```
 
-*(Not run here, because it changes the system.)* `git-shell` is a shell that can do nothing but the Git programs. Whoever tries a normal login is sent away. So the three commands from the beginning no longer work like that: from now on, an administrator makes a new repository, with `sudo -u git git init --bare /srv/git/NAME.git`. In `authorized_keys`, there is one line per person, with a restriction in front:
+*(Not run here, because it changes the system.)*
+
+| Part | Meaning |
+| --- | --- |
+| `adduser --system` | A user for a service, not for a person. It has no password |
+| `--group` | It gets a group of its own, also called `git` |
+| `--shell /usr/bin/git-shell` | After the login, only the Git programs can be started. Whoever tries a normal login is sent away |
+| `--home /srv/git` | Its home folder, and the place of the repositories |
+| `mkdir -m 700` | A folder that only its owner can open. SSH insists on it |
+| `chown -R git:git` | `sudo` has made `root` the owner of the new things. This gives them to user and group `git` |
+
+So the three commands from the beginning no longer work like that. From now on, an administrator makes a new repository: `sudo -u git git init --bare /srv/git/NAME.git`. In `authorized_keys`, there is one line per person, with a restriction in front:
 
 ```text title="/srv/git/.ssh/authorized_keys"
 restrict ssh-ed25519 AAAA... lena
@@ -312,9 +328,31 @@ No repository found in empty
 exit code: 1
 ```
 
-Look at three details. (`nullglob` lets the loop run zero times if `*.git` finds nothing.) First it writes `.part`, and only a **checked** file gets its real name. No repository found is an **error**, not "0 saved, everything fine". And it deletes old ones only after a new one is there.
+From top to bottom:
 
-This last line deletes backups, so read it slowly, from left to right: `ls -t` lists the bundles of this repository, the newest first. `tail -n +15` lets everything through from line 15 on, so all but the newest 14. `xargs -r rm --` gives these names to `rm`; `-r` means "if there is no name, do nothing". Each `?` stands for exactly one character. Why not simply `*`? Because `menu-*.bundle` would also find `menu-old-20261224-110433.bundle`, and then the backup of `menu` would delete the backups of `menu-old`. (`basename` cuts off the folder and the ending `.git`, `realpath` makes a full path out of a relative one.)
+- `nullglob` lets the loop run zero times if `*.git` finds nothing. And no repository found is an **error** at the end, not "0 saved, everything fine".
+- `realpath` makes a full path out of a relative one, `basename` cuts off the folder and the ending `.git`.
+- First it writes `.part`. Only a **checked** file gets its real name.
+- It deletes old ones only after a new one is there.
+
+The line that deletes backups, step by step:
+
+```boxes
+title ls -t ... | tail -n +15 | xargs -r rm --
+row ls -t
+seg newest | 1 | green
+seg ... | 2 to 13 | green
+seg 14 | the last one to keep | green
+seg 15 | old | red
+seg 16 | older | red
+row tail -n +15
+seg 15 | from line 15 on | red
+seg 16 | | red
+row xargs -r rm --
+seg deleted | -r: no name, do nothing | gray
+```
+
+Each `?` stands for exactly one character. Why not simply `*`? Because `menu-*.bundle` would also find `menu-old-20261224-110433.bundle`, and then the backup of `menu` would delete the backups of `menu-old`.
 
 How to run it every night, with a message if it fails, is in [systemd timers](/linux/07-systemd/) and in [Bash: running unattended](/programming/bash/25-unattended/). A larger version of this script is built in [Bash: a backup project](/programming/bash/26-project-backup/).
 
@@ -404,12 +442,18 @@ To /home/you/server-lab/new/menu.git
 
 **Problem:** the box under the desk. One hour.
 
-1. **Do not switch it off, change nothing.** First a copy of everything that is there, including `hooks` and `config`: `rsync -a` of the whole folder to your laptop. It may be not quite clean, but better than nothing.
+1. **Do not switch it off, change nothing.** And one question first: **can I log in?**
+
+   | | Yes | No, nobody knows the password |
+   | --- | --- | --- |
+   | What you do | Copy the whole folder to your laptop, with `hooks` and `config`: `rsync -a SERVER:FOLDER .` (it copies folders, also over SSH, and `-a` keeps rights and times) | Priya has a key and can fetch: `git clone --mirror` for each repository |
+   | What you have | Everything. Perhaps not quite clean, but better than nothing | The whole history. Only `hooks` and `config` are missing, write them on your list. Somebody takes the disk out of the box later, in peace |
+
+   In our case, it is the right column.
 2. **Then clean:** a bundle for each repository, checked. Now there are two copies on two devices.
 3. **Is the content good?** `git fsck` in each clone. With nine-year-old disks, this is no formality.
 4. **Off the premises:** a copy into another building or an object store, encrypted. Now 3-2-1 is fulfilled.
 5. **Now breathe.** 40 minutes. Everything from here on has time: who uses it, which rights, where should it go, with an appointment.
-6. **And without the password?** Then step 1 is not possible, but step 2 is: Priya has a key and can fetch, so `git clone --mirror` for each repository. You then have the whole history. Only the hooks and the `config` are missing, write them on your list. To get them, somebody takes the disk out of the box later, in peace.
 
 The order is the point: first safe, then clean, then better.
 

@@ -301,13 +301,29 @@ What you see here:
 unset GNUPGHOME
 ```
 
-Two messages that you will meet with GPG:
+Three messages that you will meet with GPG:
 
 - `Inappropriate ioctl for device`: `gpg` wants to ask for the passphrase and does not know in which terminal. This happens over SSH. Put `export GPG_TTY=$(tty)` into your `~/.bashrc`.
 - `No secret key`: `user.signingKey` names a key whose private half is not here. Often it is on the old computer. `gpg --list-secret-keys --keyid-format long` shows what you have. (`--list-keys` only shows public ones, so it does not help.)
 - `No public key`: this does **not** mean "forged", but "not checked". Get the key of the person (`gpg --import FILE`), and compare the whole fingerprint with a **second** source, for example a phone call.
 
-The end date of your own key can be moved, without a new key: `gpg --quick-set-expire FINGERPRINT 1y`. Then give the public key to all the others once more.
+The end date of your own key can be moved, without a new key: `gpg --quick-set-expire FINGERPRINT 1y`. Then give the public key to all the others once more. (On GitHub, first delete the old one in the settings, then upload it again.)
+
+And there is a third way, **Sigstore**, with the program `gitsign`. It needs no key that you must guard:
+
+```scene
+title Sign without a key of your own
+p person 8,0.7 "You" "git commit"
+l key 40,0 "Login" "GitHub, Google ..."
+c passport 40,1.6 "Certificate" "valid for 10 minutes"
+g book 86,0.8 "Public log" "everybody can read it"
+step You log in with your normal account, in the browser. | p>l "it is me" blue | hi p,l
+step You get a certificate that is valid for only ten minutes. | l>c "" green | hi c
+step With it, `gitsign` signs the commit. | c>p "signed" green | hi p
+step Signature, certificate and time are written into a public log. Nobody can change it later. | p>g "" orange | hi g
+```
+
+The three ways side by side. (A *sub-key* is a second key that the main one has confirmed. It can be replaced alone. *Web of trust* means: people confirm each other's keys.)
 
 | | SSH | GPG | Sigstore (`gitsign`) |
 | --- | --- | --- | --- |
@@ -354,7 +370,7 @@ flowchart LR
 
 | Link | Danger | Measure |
 | --- | --- | --- |
-| Account | A stolen password | Two factors, passkeys, short-lived tokens |
+| Account | A stolen password | Two factors, passkeys (a pair of keys in the phone or computer instead of a password, as with SSH), short-lived tokens |
 | Git | A single person changes `main` | Pull request with review, no exceptions for admins |
 | Build | A tag of a strange action is moved | Write the full hash: `uses: actions/checkout@<40 characters>` |
 | Strange packages | A new version contains malware | Lock files with checksums, wait some days before updating |
@@ -626,7 +642,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - From the person who made the release
 ! Otherwise, an attacker brings their own list.
 
-? What would a signature not have prevented in the case of `xz`?
+? Why would a signature not have helped in the case of `xz`?
 + The attacker was a trusted maintainer and was allowed to sign
 - Signatures did not exist yet
 - The program was not in Git

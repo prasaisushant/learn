@@ -32,10 +32,10 @@ A **branch** is a second line of development. Think of a hiking trail that divid
 
 ```scene
 title A trail that divides
-a tower 5,0.7 "Commit 1" "the menu"
-b tower 32,0.7 "Commit 2" "add tea"
-c tower 64,0 "Commit 3" "correct a price"
-d tower 64,1.4 "Commit 4" "new prices"
+a tower 5,0.7 "The menu" "commit 1"
+b tower 32,0.7 "Add tea" "commit 2"
+c tower 64,0 "Correct a price" "only on main"
+d tower 64,1.4 "New prices" "only on trial"
 m passport 96,0 "main"
 t passport 96,1.4 "trial"
 step Until here, there is one way. | a>b "" blue | hi b
@@ -209,22 +209,37 @@ The other branch does not move. Only the sign under your feet does.
 
 ### All commands for branches
 
+These six are enough for most days:
+
 | Task | Command |
 | --- | --- |
 | List them. The `*` marks where you are | `git branch` |
-| With hash, last message and server branch | `git branch -vv` |
-| Create one here, without going there | `git branch NAME` |
 | Create one and go there. If the name exists, Git refuses | `git switch -c NAME` |
-| The same, but an existing branch is moved here, and forgets its commits | `git switch -C NAME` |
-| Create one from another place | `git switch -c NAME COMMIT` |
-| Start again without any history, for example for generated files | `git switch --orphan NAME` |
 | Go to it | `git switch NAME` |
 | Go to the one before | `git switch -` |
-| Rename the present one. (`-M` overwrites an existing branch `NEW`) | `git branch -m NEW` |
+| Rename one. Without `OLD`, the present one | `git branch -m OLD NEW` |
 | Delete one that is merged | `git branch -d NAME` |
+
+*Merged* means: all its commits are also reachable from the place where you stand. How branches come together is the subject of the next page.
+
+<details>
+<summary>More commands, for later</summary>
+
+| Task | Command |
+| --- | --- |
+| List with hash, last message and server branch | `git branch -vv` |
+| Create one here, without going there | `git branch NAME` |
+| Create one from another place | `git switch -c NAME COMMIT` |
+| Create one, or move an existing one here. It forgets its commits | `git switch -C NAME` |
+| Start again without any history, for example for generated files | `git switch --orphan NAME` |
+| Rename, and overwrite an existing branch `NEW` | `git branch -M NEW` |
 | Delete one with force | `git branch -D NAME` |
 | Which branches contain this commit? (`-r`: branches of the server) | `git branch --contains COMMIT` |
 | Print only the present name | `git branch --show-current` |
+
+After `git switch --orphan`, the folder is empty, except for untracked files. Do not be frightened: the files are safe in the old branch, and `git switch -` brings them back.
+
+</details>
 
 ```bash
 git branch -vv
@@ -241,30 +256,15 @@ hint: Disable this message with "git config set advice.forceDeleteBranch false"
 
 Git protects you. `trial` has a commit that is in no other branch, and if the sign goes, nobody finds it any more. `-D` would do it all the same, and prints the hash. Write this hash down, and you can bring the branch back with `git branch trial HASH`.
 
+The last line of the output only says how to turn this tip off. (`git config set NAME VALUE` is the newer spelling of `git config NAME VALUE`.) Leave the tips on, they are good.
+
 **Names:** no spaces, none of `~ ^ : ? * [ \`, no `..`, no `-` at the beginning (`git check-ref-format --branch NAME` tests one). And by custom small letters with `-`. A `/` groups them: `feature/matcha`, `fix/tea-price`. But then there cannot be a branch `feature` at the same time, because for Git, `feature` would be a file and a directory.
 
 :::note[`git checkout`]
 Before 2019, `git checkout NAME` was the command to change the branch, and `git checkout -b NAME` made a new one. You will see it in many instructions. It does the same as `git switch`.
 :::
 
-Two messages when deleting confuse nearly everybody:
-
-- `cannot delete branch 'milk' used by worktree at '/home/you/first'`: this only means that you are **standing** on it. Go to another branch first.
-- `warning: deleting branch 'milk' that has been merged to 'refs/remotes/origin/milk', but not yet merged to HEAD`: `-d` compares with the branch on the server, if there is one. It was pushed, so nothing is lost, and Git deletes it. But it is **not** in `main` yet.
-
-:::note[From `master` to `main`]
-Older repositories have a first branch `master`. Renaming it is one command, but the world around it must follow: the default branch and the protection rules on the server, pipelines, deploy scripts, links, open pull requests. Then everybody does this once in their clone (the commands are explained in [Remote repositories](/programming/git/13-remotes/)):
-
-```bash norun
-git branch -m master main
-git fetch --prune
-git branch -u origin/main main
-git remote set-head origin -a
-```
-
-`-u` says to which branch of the server `main` belongs now. `set-head -a` asks the server which one its default branch is.
-:::
-
+One message confuses nearly everybody: `cannot delete branch 'milk' used by worktree at '/home/you/first'`. This only means that you are **standing** on it. Go to another branch first.
 ### What happens to changes that are not committed?
 
 You are in the middle of something and switch the branch. There are two cases:
@@ -303,7 +303,7 @@ Please commit your changes or stash them before you switch branches.
 Aborting
 ```
 
-(Git says "checkout" here, the older name for `switch`. You will see it in the reflog, too.) Nothing has happened, and nothing is lost. You have three ways: commit, put it aside with `git stash` ([its own page](/programming/git/10-stash-and-worktrees/)), or throw it away. `git switch --discard-changes` does the last one, without asking. There is a fourth one for the brave: `git switch -m NAME` takes your changes along and joins them with the files over there. If they do not fit, you get conflict markers, although no merge is running.
+(Git says "checkout" here, the older name for `switch`. You will see it in the reflog, too.) Nothing has happened, and nothing is lost. You have three ways: commit, put it aside with `git stash` ([its own page](/programming/git/10-stash-and-worktrees/)), or throw it away. `git switch --discard-changes` does the last one, without asking. There is a fourth one for the brave: `git switch -m NAME` takes your changes along and joins them with the files over there. If they do not fit, you get conflict markers (marks in the file at the places that Git could not decide, see [Conflicts](/programming/git/09-conflicts/)).
 
 Untracked files stay where they are. Git does not move what it does not know. But what if the other branch has a file of the **same name**? Normally, Git refuses: `untracked working tree files would be overwritten`.
 

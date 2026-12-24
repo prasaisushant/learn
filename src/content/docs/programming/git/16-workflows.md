@@ -147,12 +147,21 @@ A switch hides, but it does not protect. The code behind it has been delivered. 
 
 "But we are replacing the whole payment system, that takes months!" That also works in small steps on `main`:
 
-1. Put an interface in front of the old part. Everything uses the interface.
-2. Build the new part behind it, beside the old one, switched off.
-3. Switch over, customer by customer.
-4. Delete the old part.
+Think of the café. Today, everybody goes directly to the old till. First, you put a **counter** in front of it, with the sign "Pay here". Programmers call such a counter an *interface*: one place where everybody asks, and nobody needs to know what stands behind it. In a program, it is for example a function `pay`.
 
-After each step, `main` works. The Go course builds such interfaces in [Interfaces](/programming/go/10-interfaces/).
+```scene
+title Replace the old till while the café is open
+g person 6,0.7 "Everybody" "wants to pay"
+c box 40,0.7 "pay" "the counter"
+o server 84,0 "Old till"
+n server 84,1.5 "New till"
+step 1. Put a counter in front of the old till. Everything uses the counter. | g>c "pay" blue ; c>o "" blue | hi c,o
+step 2. Build the new till behind it, beside the old one. It is switched off. | g>c "pay" blue ; c>o "" blue | hi n
+step 3. Switch over, first one branch of the café, then all. The guests notice nothing. | g>c "pay" blue ; c>n "" green ; c>o "" gray | hi c,n
+step 4. Nobody uses the old till any more. Delete it. | g>c "pay" blue ; c>n "" green | hi n
+```
+
+After each step, `main` works. Each step is a small commit or a small pull request. The [Go course](/programming/go/10-interfaces/) shows how such an interface looks in a program.
 
 ### Release branches
 
@@ -203,18 +212,11 @@ A second exception is a **hole in the security** of a public project. A normal p
 | When do I make the branch? | As late as possible, when the version is nearly finished |
 | What may go in? | Only repairs. No new functions |
 | Is it merged back? | No. Everything in it came from `main` |
-| When does it end? | When nobody supports the version any more. Then announce it, close the open pull requests, set a tag on its last commit, delete the branch. The tags stay |
+| When does it end? | When nobody supports the version any more. Then announce it, close the open pull requests, set a tag on its last commit (a tag is a name that stays on one commit, see the next lesson), delete the branch. The tags stay |
 
 ### Gitflow
 
-You will meet it in many companies. Vincent Driessen described it in 2010:
-
-Follow one change, a new kind of voucher:
-
-1. You begin at `develop`, the branch for everything that is new, and make `feature/vouchers`. When it is finished, you merge it back into `develop`.
-2. The next version is near. From `develop`, somebody makes `release/1.5`. There, only mistakes are repaired, while new work goes on in `develop`.
-3. The version is ready. `release/1.5` is merged into `main`, and the commit gets the tag `v1.5.0`. So `main` has only finished versions. The repairs must not get lost, so the branch is **also** merged into `develop`.
-4. At night, the till fails in production. `develop` is full of unfinished things, so you begin at `main`: `hotfix/1.5.1`. Again, the repair goes to **both**, `main` and `develop`.
+You will meet it in many companies. Vincent Driessen described it in 2010.
 
 ```mermaid
 flowchart LR
@@ -226,6 +228,13 @@ flowchart LR
   H --> M
   H --> D
 ```
+
+Now follow one change through the picture, a new kind of voucher:
+
+1. You begin at `develop`, the branch for everything that is new, and make `feature/vouchers`. When it is finished, you merge it back into `develop`.
+2. The next version is near. From `develop`, somebody makes `release/1.5`. There, only mistakes are repaired, while new work goes on in `develop`.
+3. The version is ready. `release/1.5` is merged into `main`, and the commit gets the tag `v1.5.0`, a name that never moves. So `main` has only finished versions. The repairs must not get lost, so the branch is **also** merged into `develop`.
+4. At night, the till fails in production. `develop` is full of unfinished things, so you begin at `main`: `hotfix/1.5.1`. Again, the repair goes to **both**, `main` and `develop`.
 
 | Good | Difficult |
 | --- | --- |
@@ -327,6 +336,16 @@ Total: 300 cents
 ```
 
 `sed -i '/-ge 3/d'` deletes the line that contains `-ge 3`. You can also do it in the editor. The harbour is repaired, and there is no `TODO` on the receipt. Now the switch:
+
+Open `till.sh` in the editor, and put an `if` around the last line:
+
+```bash norun
+if [ "${LOYALTY:-off}" = on ]; then
+  echo "Loyalty points: TODO"
+fi
+```
+
+The `sed` line below does the same, written in one line, so that you can copy it:
 
 ```bash
 git switch -q main
@@ -438,7 +457,17 @@ git cherry -v main release/1.0
 + bcb926bd593c8b807cf161679beb693456e0adb3 Prepare version 1.0.1
 ```
 
-Four commits with `+`: this content is not in `main`. Two only prepare the version, so they belong there. "Try again if the bank does not answer" is the lost repair. The "Note for the night shift" is a question for Ben: does it still hold?
+Four commits with `+`: this content is not in `main`. Two only prepare the version, so they belong there. "Try again if the bank does not answer" is the lost repair. And the "Note for the night shift"? Look at it:
+
+```bash
+git show --format=%s release/1.0^:NOTES
+```
+
+```text
+Call Ben before a restart
+```
+
+This is a question for Ben: does it still hold?
 
 First `main`, then the new version:
 
@@ -453,10 +482,10 @@ git cherry -v main release/1.0
 
 ```text
 Auto-merging shop.conf
-[main 01f483f] Try again if the bank does not answer
+[main 372528a] Try again if the bank does not answer
  Date: Mon Mar 2 09:45:00 2026 +0000
  1 file changed, 1 insertion(+), 1 deletion(-)
-[release/1.1 dcedef2] Try again if the bank does not answer
+[release/1.1 a9aef47] Try again if the bank does not answer
  Date: Mon Mar 2 09:45:00 2026 +0000
  1 file changed, 1 insertion(+), 1 deletion(-)
 timeout=10

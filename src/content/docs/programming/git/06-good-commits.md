@@ -291,12 +291,25 @@ ebefe28 Add a script that lists old reports
 
 Three commits from one untidy file.
 
-- `e` opens the hunk in your editor. Two rules are enough. A `+` line that you do not want in this commit: **delete** it. A `-` line that you do not want: replace the `-` by a **space**. Your file on the disk stays as it is, you only edit the picture that goes into the index.
+- `e` opens the hunk in your editor. You need it if two changes stand in **neighbouring** lines, because `s` cannot separate those. Two rules are enough, see the picture. Leave all other lines alone, save and close. Your file on the disk stays as it is. If the result does not fit, Git asks again, and nothing is broken.
 - New files are untracked, so `-p` does not show them. `git add -N FILE` ("intent to add") announces a file. After that, `-p` works for it, too. (Only the name is announced. The content still needs a real `git add`.)
-- With `e`, your editor opens with the hunk. You need it if two changes stand in **neighbouring** lines, because `s` cannot separate those. Delete each `+` line that you do not want yet. Replace the `-` at the beginning of a line by a space if the old line shall stay. Leave all other lines alone, save and close. If the result does not fit, Git asks again, and nothing is broken. The buttons of an editor such as VS Code do the same more comfortably.
 - The opposite is `git restore --staged -p`: take a part out of the index again.
 - `git commit -p` does both steps at once.
 - Editors have the same function. In VS Code, select lines and choose "Stage Selected Ranges".
+
+```boxes
+title Editing a hunk: only the new price of coffee, not the one of tea
+row You see
+seg -Coffee 3.50 | | red
+seg +Coffee 3.70 | | green
+seg -Tea 2.90 | | red
+seg +Tea 3.10 | | green
+row You make
+seg -Coffee 3.50 | | red
+seg +Coffee 3.70 | | green
+seg Tea 2.90 | - becomes a space | gray
+seg (nothing) | delete the + line | gray
+```
 
 ### Is each commit really in order?
 
@@ -360,7 +373,24 @@ Reviewed-by: Mira <mira@example.com>
 Co-authored-by: Lena <lena@example.com>
 ```
 
-`Co-authored-by` is understood by GitHub: both people are shown as authors. GitLab only links the person in the text of the message. The address stands in angle brackets, and must be one of the account of this person. Another usual line is `Reviewed-by`, for whoever has checked the change. `git commit --trailer "Refs: SHOP-12"` puts such a line into the right place for you.
+One complete message, from top to bottom:
+
+```boxes
+title Four parts of a commit message
+row 1. Subject
+seg Wait 90 seconds for the card reader | what, in one line | blue
+row 2. Empty line
+seg (empty) | Git needs it to find the subject | gray
+row 3. Body
+seg The bank sometimes needs 80 seconds ... | why | green
+row 4. Trailers
+seg Refs: SHOP-412 | for programs | orange
+```
+
+`Co-authored-by` is understood by GitHub: both people are shown as authors. The address stands in angle brackets, and must be one of the account of this person. `Reviewed-by` names the person who has checked the change.
+
+<details>
+<summary>More about trailers: lists of tickets, and "Signed-off-by"</summary>
 
 Trailers only count in the **last** paragraph. One more sentence below them, and they are ordinary text. A list of all tickets in your last commits is then one command:
 
@@ -368,7 +398,11 @@ Trailers only count in the **last** paragraph. One more sentence below them, and
 git log -10 --format='%h %s | %(trailers:key=Refs,valueonly)'
 ```
 
-A second one you will meet in open source: `git commit -s` adds the line `Signed-off-by: Lena <lena@example.com>`. With it, you state that you have the right to give this code away. Many projects refuse a contribution without it (they call it *DCO*, Developer Certificate of Origin). It is only a line of text, not a signature. A real signature comes in [Signed commits](/programming/git/28-signing/). Forgotten it? `git commit --amend -s --no-edit` for the last commit, `git rebase --signoff HEAD~3` for the last three.
+`git commit --trailer "Refs: SHOP-12"` puts such a line into the right place for you. (GitLab does not count people from `Co-authored-by` as authors, it only links them.)
+
+One more trailer you will meet in open source: `git commit -s` adds the line `Signed-off-by: Lena <lena@example.com>`. With it, you state that you have the right to give this code away. Many projects refuse a contribution without it (they call it *DCO*, Developer Certificate of Origin). It is only a line of text, not a signature. Git takes your **present** name and address for it. Is the wrong one set? Correct `user.name` and `user.email` first, then open the message with `git commit --amend -s` and delete the wrong line there. A real signature comes in [Signed commits](/programming/git/28-signing/). Forgotten it? `git commit --amend -s --no-edit` for the last commit, `git rebase --signoff HEAD~3` for the last three.
+
+</details>
 
 ### Fixed forms: Conventional Commits
 
@@ -712,9 +746,9 @@ bash ~/learn/labs/programming/git/06-good-commits/break.sh
 Broken. Your repository is /home/you/broken-hour
 ```
 
-**What Mira reports:** "Since the last change, the web shop says 'timeout' all the time. Please take it back. But the Nepali language must stay, the guests love it."
+**What Mira reports:** "I tried the web shop on your computer. Since the last change, it says 'timeout' all the time. Please take it back. But the Nepali language must stay, the guests love it."
 
-In `~/broken-hour`, the last commit is called "Stuff". Nobody has it yet, except you and Lena. Repair the settings, and leave a history that would have made this task easy: one commit for the language, with everything that belongs to it, and no commit named "Stuff". The timeout must be 30 again.
+In `~/broken-hour`, the last commit is called "Stuff". It is only in this repository, nobody else has it. Repair the settings, and leave a history that would have made this task easy: one commit for the language, with everything that belongs to it, and no commit named "Stuff". The timeout must be 30 again.
 
 <details>
 <summary>Hint</summary>
@@ -751,6 +785,8 @@ index 600ed01..bdb2b5a 100644
 -language=en
 +language=en,ne
 ```
+
+`hello-ne.txt` is a new file, so its old side is empty: `/dev/null` and `0000000` both mean "nothing".
 
 3 instead of 30: the zero was lost. This line goes away, and the two others belong together. Both changes in `shop.conf` are shown as one hunk, so type `s` first. Then `y` for the timeout ("yes, throw it away"), and `n` for the language:
 

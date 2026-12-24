@@ -8,7 +8,7 @@ versions() { git show HEAD:hours.txt | grep -q '^Monday 7-18$' && git show :hour
 untracked() { [ "$(git status --porcelain notes.txt)" = "?? notes.txt" ]; }
 check "there are exactly two commits" two_commits
 check "the first commit holds only hours.txt" only HEAD~1 hours.txt
-check "the second commit holds only phones.txt" only HEAD phones.txt
+check "the second commit changes only phones.txt" only HEAD phones.txt
 check "hours.txt has three different versions" versions
 check "notes.txt is untracked" untracked
 report

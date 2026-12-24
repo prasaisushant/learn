@@ -9,8 +9,8 @@ nofile() { [ -z "$(server log --all --format=%h -- config/payment.conf)" ]; }
 kept() { [ "$(server log --format=%s main | grep -cE '^(Add the menu|Sell tea|Test the payment service|Sell cocoa)$')" -eq 4 ]; }
 menu() { [ "$(server show main:menu.txt | wc -l)" -eq 3 ]; }
 fresh() { git -C you2 rev-parse HEAD && [ "$(git -C you2 rev-parse HEAD)" = "$(server rev-parse main)" ]; }
-check "the password is in no commit on the server" nosecret
-check "config/payment.conf is in no commit on the server" nofile
+check "the password is in no commit that a sign leads to" nosecret
+check "config/payment.conf is in no commit that a sign leads to" nofile
 check "the other commits are still there" kept
 check "the menu is complete" menu
 check "there is a fresh clone in you2" fresh

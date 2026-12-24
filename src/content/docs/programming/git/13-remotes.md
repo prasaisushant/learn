@@ -10,7 +10,7 @@ sidebar:
 
 ```story
 Asha needs your work. You could zip the folder and send it by e-mail. Tomorrow she sends back a zip, with changes. You have changed something, too. On Friday there are `menu_final.zip`, `menu_final2.zip` and `menu_REALLY.zip`, and you are back in the café of lesson 1.
-Git was made for exactly this. But the first thing it says to Lena is: `! [rejected]`. She has done nothing wrong. What is Git protecting?
+Git was made for exactly this. But one of the first things it says to you is: `! [rejected]`. You have done nothing wrong. What is Git protecting?
 ```
 
 ```guess
@@ -90,6 +90,10 @@ The warning only says that there is nothing in it yet. Then comes the report of 
 | `Total 3 (delta 0), reused 0, pack-reused 0` | Statistics for experts. You may skip this line |
 | `To .../server.git` | The address |
 | `[new branch] main -> main` | The important line: your `main` is new over there, and is also called `main` |
+| `Receiving` or `Unpacking objects: 100% (3/3)` | When you get something: Git stores it |
+| `From .../server.git` | The address, when you get something |
+
+`100% (3/3)` means "three of three", then come the size and the speed.
 
 Lines with `remote:` in front come from the other side.
 
@@ -310,7 +314,19 @@ branch 'terrace' set up to track 'origin/terrace'.
 * terrace 4bff2d3 [origin/terrace] Plan the terrace
 ```
 
-(From here on, this page leaves out the progress lines, from "Enumerating" to "Total" and "Unpacking". On your screen, they still come.) In square brackets, you see what each branch follows. After the next `fetch`, it also says how far apart they are, for example `[origin/main: ahead 1, behind 2]`. From now on, `git push` and `git pull` are enough on this branch. A plain `git push` sends only the present branch. `git push --all` sends **all** of yours, also the private ones. If you are not sure: `git push --dry-run` only says what would happen. If you never want to see this question again: `git config --global push.autoSetupRemote true`.
+(From here on, this page leaves out the progress lines, from "Enumerating" to "Total" and "Unpacking". On your screen, they still come.)
+
+In square brackets, you see what each branch follows. After the next `fetch`, it also says how far apart they are, for example `[origin/main: ahead 1, behind 2]`.
+
+**From now on, `git push` and `git pull` are enough on this branch.**
+
+| Command | What it sends |
+| --- | --- |
+| `git push` | Only the present branch |
+| `git push --all` | **All** of yours, also the private ones |
+| `git push --dry-run` | Nothing. It only says what would happen |
+
+If you never want to type `-u` again: `git config --global push.autoSetupRemote true`.
 
 Lena gets the branch like this:
 
@@ -429,6 +445,8 @@ To /home/you/exchange/server.git
 
 If there is a conflict, you solve it as in [Conflicts](/programming/git/09-conflicts/), with `git rebase --continue` at the end.
 
+Did somebody replace commits on the server in the meantime (see the next part)? `git pull --rebase` looks into the diary of `origin/BRANCH` for this: commits that stood on the server before, and were replaced there, are not taken for yours. A fresh clone has no such diary. There, the old commits can come back as conflicts.
+
 ### Force, if it must be
 
 After a rebase of **your own** branch, the server's sign cannot move forwards, because your commits have new hashes. Then you need force. There are two sorts:
@@ -528,6 +546,24 @@ Somebody who wants to look first: `git fetch --prune --dry-run` only says which 
 
 One note is never updated by itself: `origin/HEAD`, the main branch over there. If the server changes from `master` to `main`, ask once: `git remote set-head origin -a`.
 
+One message when you delete a branch **here**: `warning: deleting branch 'milk' that has been merged to 'refs/remotes/origin/milk', but not yet merged to HEAD`: `-d` compares with the branch on the server, if there is one. It was pushed, so nothing is lost, and Git deletes it. But it is **not** in `main` yet.
+
+<details>
+<summary>From `master` to `main`</summary>
+
+Older repositories have a first branch `master`. Renaming it is one command, but the world around it must follow: the default branch and the protection rules on the server, pipelines, deploy scripts, links, open pull requests. Then everybody does this once in their clone:
+
+```bash norun
+git branch -m master main
+git fetch --prune
+git branch -u origin/main main
+git remote set-head origin -a
+```
+
+`-u` says to which branch of the server `main` belongs now. `set-head -a` asks the server which one its default branch is.
+
+</details>
+
 ### The rule behind it: refspecs
 
 How does Git know that `main` over there is called `origin/main` here? It is written in the settings of the repository. Here are Lena's:
@@ -572,9 +608,19 @@ seg refs/remotes/origin/* | to: your notes here | green
 
 You need not open the file to read or change this rule:
 
-- `git config --get-all remote.origin.fetch` prints it. (`--get-all`, because a remote can have several.) Git uses **all** of these lines, and not only the last one, as with other settings. A line with `^` in front leaves something out: with `fetch = ^refs/heads/bot/*` as a second line, the hundred branches of a robot stay away.
-- `git clone -b NAME` takes the name of a branch or tag, but no hash (`Remote branch ... not found`). For one exact commit: clone, then `git switch --detach HASH`. Newer versions also know `git clone --revision=HASH ADDRESS`.
+- `git config --get-all remote.origin.fetch` prints it. (`--get-all`, because a remote can have several.)
 - `git remote set-branches origin '*'` writes the usual rule "all branches". With a name instead of the `*`, only this branch is fetched. `git clone --single-branch` and `git clone --depth 1` make such a narrow rule by themselves.
+
+<details>
+<summary>For later: leave out branches, or clone one exact place</summary>
+
+| You want | Do this |
+| --- | --- |
+| Leave out the hundred branches of a robot | A second line in the configuration, with `^` in front: `fetch = ^refs/heads/bot/*`. Git uses **all** of these lines, not only the last one, as with other settings |
+| Clone and open another branch, or a tag | `git clone -b NAME ADDRESS`. A hash does not work here: `Remote branch ... not found` |
+| Open one exact commit | Clone, then `git switch --detach HASH`. Newer versions: `git clone --revision=HASH ADDRESS` |
+
+</details>
 
 With this, you also understand some strange commands:
 
@@ -609,8 +655,6 @@ b463f1589d181f5fb7e3b8a9163dfd93183f80d3	refs/heads/main
 ```
 
 `git ls-remote` asks a server directly which branches and tags it has, without fetching anything. You see the full hash and the long name. `HEAD` is the main branch of that server. It is also the fastest test of address and access.
-
-(If you ask for tags, an annotated one appears twice: `refs/tags/v1.0.0` is the tag itself, and `refs/tags/v1.0.0^{}` is the commit behind it. To compare with a commit, take the second line.)
 
 | Task | Command |
 | --- | --- |
@@ -668,7 +712,7 @@ Fast-forward
  1 file changed, 1 insertion(+)
 ```
 
-(`pull` with the name of the file and the branch, because this file is not the `origin` of the island.) `git -C FOLDER` runs a command in another folder.
+(`pull` with the name of the file and the branch, because this file is not the `origin` of the island.) For the same reason, there is no note `origin/main` to move. Git writes the result on a scratch paper with the name `FETCH_HEAD`: "what the last fetch has brought". `git -C FOLDER` runs a command in another folder.
 
 ## Worked example
 
@@ -714,7 +758,7 @@ Now you are you again, and you know nothing about it:
    b463f1589d181f5fb7e3b8a9163dfd93183f80d3	refs/heads/main
    ```
 
-3. **Which branches contain it?**
+3. **What is the newest commit on each branch?**
 
    ```bash
    git branch -r --format='%(refname:short) | %(authorname) | %(subject)'
@@ -727,7 +771,7 @@ Now you are you again, and you know nothing about it:
    origin/main | You | Merge branch 'terrace'
    ```
 
-`%(...)` are placeholders: name, author and subject of the last commit. (The short name `origin` alone is `origin/HEAD`, the main branch.) There it is: `origin/cake`, from Lena.
+`%(...)` are placeholders: name, author and subject of the last commit. (The short name `origin` alone is `origin/HEAD`, the main branch.) There it is: `origin/cake`, from Lena. (If the commit you look for is not the newest one, ask `git branch -r --contains HASH`, as you know it from [Branches](/programming/git/07-branches/).)
 
 Both were right. She has pushed, but to the branch `cake`, not to `main`. The three questions are always the same: *Is my note fresh? What does the server say? On which branch is it?*
 

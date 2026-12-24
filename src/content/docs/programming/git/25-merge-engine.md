@@ -61,9 +61,9 @@ The table above is enough for the everyday work. Read [A clean merge can be wron
 
 ## Why this matters
 
-One developer renames the function `price()` to `net_price()`, and changes all 14 places where it is used. On the same day, another one writes a new page, which calls `price()`.
+Two people work on the web shop. One writes into `rules.txt`: "Minimum order: 20 euros". On the same day, the other one writes into `coupons.txt`: "New guests get a free delivery, from 12 euros on".
 
-Different files. No conflict. Git says `Merge made by the 'ort' strategy`, and is satisfied. In the evening, the new page does not work, and the first question is: "Is there a bug in Git?"
+Different files. No conflict. Git says `Merge made by the 'ort' strategy`, and is satisfied. In the evening, a new guest orders for 15 euros, and the shop says both "yes" and "no". The first question is: "Is there a bug in Git?"
 
 No. Git joins **lines**. It has no idea of what they mean. "No conflict" means only: nobody has changed the same place. Whether the result makes sense, a test must say. Who understands this no longer trusts the wrong thing.
 
@@ -130,6 +130,8 @@ print() {
 EOT
 git diff --diff-algorithm=myers | tail -n +6
 ```
+
+(`tail -n +6`, with a plus, prints **from** line 6 on. So it leaves out the five header lines.)
 
 ```text
    total=$((total + $1))
@@ -294,6 +296,10 @@ flowchart RL
 
 If the two ancestors do not fit together themselves, and you have turned on `zdiff3` ([Conflicts](/programming/git/09-conflicts/)), you see markers **inside** the middle part, with the names `Temporary merge branch 1` and `2`. This looks terrible, but nothing is broken. Decide only from ours and theirs, and delete all markers, also the inner ones.
 
+### Strategies and options: `-s` and `-X`
+
+`-s` chooses the **strategy**, the whole way of merging. `-X` gives an **option** to the normal strategy.
+
 | Strategy or option | Meaning |
 | --- | --- |
 | `ort` | The default for two branches |
@@ -303,7 +309,21 @@ If the two ancestors do not fit together themselves, and you have turned on `zdi
 | `-X ignore-space-change` | Changes in spaces are no conflict |
 | `-X find-renames=30%` | Another limit for renames |
 
-`-s ours` and `-X ours` look nearly the same, and are something completely different. The first one ignores all of the other work, the second only the disputed lines.
+Two of them look nearly the same, and are something completely different:
+
+```boxes
+title The other branch brings three things. What is left?
+row -X ours
+seg new file | comes in | green
+seg changed line | comes in | green
+seg disputed line | ours wins | orange
+row -s ours
+seg new file | thrown away | red
+seg changed line | thrown away | red
+seg disputed line | thrown away | red
+```
+
+In both cases, Git notes the merge as done.
 
 ### Trying it out without touching anything
 
@@ -318,7 +338,7 @@ git status -s
 would work
 ```
 
-`git merge-tree` does the whole merge only in the archive and prints the hash of the resulting tree. Your folder and index are not touched. This is how websites know whether the green button may be shown.
+`git merge-tree` does the whole merge only in the archive and prints the hash of the resulting tree. (`--write-tree` means: do the merge, and write the result into the archive.) Your folder and index are not touched. This is how websites know whether the green button may be shown.
 
 With a conflict, it looks like this. The lab has two branches that do not fit together:
 
@@ -349,6 +369,8 @@ exit code: 1
 First the hash of a tree in which the files have markers. Then each file with a conflict, once for each stage that you know from [Conflicts](/programming/git/09-conflicts/): 1 is the common ancestor, 2 is `main`, 3 is `summer`. Then the messages, and the exit code 1. In a script, the exit code is enough.
 
 ### A clean merge can be wrong
+
+Two more people, and a program this time. One renames a function, the other one uses it by its old name:
 
 ```bash
 mkdir ~/meaning
@@ -426,7 +448,20 @@ Tea 3.10
 
 `Resolved 'menu.txt' using previous resolution.` The same conflict came again, and Git has put in 3.65 by itself. It still stops, so that you can look at it. After `git add` and `git commit`, it is done.
 
-The memory is in `.git/rr-cache`, only on your computer. It recognises a conflict by its text and not by the name of the file. So a solution also appears in **another** file with the same lines. Read each one before `git add`. It works in both directions, for merge and rebase. For binary files and deleted files, there is no memory. If you taught it a wrong solution: `git rerere forget menu.txt`. There is also `rerere.autoupdate true`, which does the `git add` for you. Leave it off: then the conflict looks solved, and a wrong solution goes into the commit without a look. For always: `git config --global rerere.enabled true`.
+What you should know about this memory:
+
+| Question | Answer |
+| --- | --- |
+| Where is it? | In `.git/rr-cache`, only on your computer |
+| How does it recognise a conflict? | By its text, not by the name of the file. So a solution also appears in **another** file with the same lines |
+| Where does it help? | In merge and rebase, and from one to the other |
+| Where not? | With binary files and deleted files |
+| It has learned a wrong solution? | `git rerere forget menu.txt` |
+| Turn it on for all repositories? | `git config --global rerere.enabled true` |
+
+:::caution[Read each solution before `git add`]
+There is also `rerere.autoupdate true`, which does the `git add` for you. Leave it off. Otherwise the conflict looks solved, and a wrong solution goes into the commit without a look.
+:::
 
 ### Special files: merge drivers
 
@@ -448,7 +483,7 @@ git config merge.ours.driver true
 
 `true` is a program that does nothing and is always successful. So our version stays as it is. Without this line, Git merges as always, and you get the conflict. And notice: the driver is only asked if **both** sides have changed the file. If only they have changed it, their version comes in.
 
-For encrypted files (SOPS, Ansible Vault), take `-merge`. Joining them line by line makes rubbish. Decrypt both versions outside the repository, join the readable text, encrypt it again, `git add`.
+For encrypted files, take `-merge`. (SOPS and Ansible Vault are tools that keep passwords encrypted in files.) Joining them line by line makes rubbish. Decrypt both versions outside the repository, join the readable text, encrypt it again, `git add`.
 
 `union` is dangerous for everything with a structure: with JSON or YAML, you easily get a broken file without any conflict. For `package-lock.json` and similar lock files, the right way is: take one side, and let the package manager make it anew.
 
@@ -507,16 +542,36 @@ DU prices.txt
 
 ## Demo lab
 
-The files are in [`labs/programming/git/25-merge-engine`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/25-merge-engine). If you have followed the page, `~/engine-lab` stands in the middle of the repeated merge. Then only the last two steps are missing.
+The files are in [`labs/programming/git/25-merge-engine`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/25-merge-engine). If you have followed the page, `~/engine-lab` stands in the middle of the repeated merge. Then steps 4 to 6 are missing.
 
 1. Run `setup.sh`. Turn on `rerere` in this repository.
 2. `CHANGES.md` should always take both sides. Commit this rule on `main`.
 3. Merge `summer`. The coffee should cost `3.65`. Commit, go back with `reset --hard HEAD~1`, merge again, and check that Git knows the solution.
 4. Finish the merge.
-5. Run `check.sh`. Expected: `6 of 6 correct`.
+5. Something new: does the memory also help in a **rebase**? Make a branch `replay` from `summer`, and rebase it on `main` as it was before the merge (`main^1`). Is the solution there already?
+6. Run `check.sh`. Expected: `7 of 7 correct`.
 
 <details>
 <summary>Solution</summary>
+
+Steps 1 to 3, if you begin with a new lab:
+
+```bash norun
+cd ~
+bash ~/learn/labs/programming/git/25-merge-engine/teardown.sh
+bash ~/learn/labs/programming/git/25-merge-engine/setup.sh
+cd ~/engine-lab
+git config rerere.enabled true
+echo 'CHANGES.md merge=union' > .gitattributes
+git add . && git commit -q -m "Join the list of changes automatically"
+git merge summer
+printf 'Coffee 3.65\nTea 3.10\n' > menu.txt
+git add menu.txt && git commit -q -m "Merge the summer prices"
+git reset -q --hard HEAD~1
+git merge summer
+```
+
+From here on, also if you have followed the page:
 
 ```bash
 cd ~/engine-lab
@@ -524,6 +579,11 @@ git add menu.txt
 git commit -q -m "Merge the summer prices"
 cat CHANGES.md
 find .git/rr-cache -type f | sed 's/[0-9a-f]\{40\}/HASH/'
+git switch -q -c replay summer
+git rebase main^1 2>&1 | grep -v hint
+cat menu.txt
+git add menu.txt
+GIT_EDITOR=true git rebase --continue
 bash ~/learn/labs/programming/git/25-merge-engine/check.sh
 ```
 
@@ -536,16 +596,30 @@ bash ~/learn/labs/programming/git/25-merge-engine/check.sh
 .git/rr-cache/HASH/thisimage
 .git/rr-cache/HASH/preimage
 .git/rr-cache/HASH/postimage
+Auto-merging CHANGES.md
+Auto-merging menu.txt
+CONFLICT (content): Merge conflict in menu.txt
+error: could not apply ffaa742... Summer price
+Resolved 'menu.txt' using previous resolution.
+Could not apply ffaa742... # Summer price
+Coffee 3.65
+Tea 3.10
+[detached HEAD b027e0a] Summer price
+ 2 files changed, 2 insertions(+), 1 deletion(-)
+Successfully rebased and updated refs/heads/replay.
 ok     rerere is turned on
 ok     rerere knows a solution
 ok     CHANGES.md has the merge driver union
 ok     both changes are in CHANGES.md
 ok     the coffee costs 3.65
 ok     summer is merged into main
-6 of 6 correct
+ok     replay stands on the new main, with the remembered solution
+7 of 7 correct
 ```
 
 `preimage` is the conflict as you saw it the first time, `postimage` is your solution, and `thisimage` is the conflict as it came the last time.
+
+And in the rebase: `Resolved 'menu.txt' using previous resolution`. The two sides are swapped there, but `rerere` recognises the conflict all the same.
 
 </details>
 
@@ -595,51 +669,41 @@ ok     summer is merged into main
 
 ## Break-fix scenario
 
-Time limit: 15 minutes. You have already used the script `break.sh` in the worked example. Now a case without a script. Build it, and find the mistake:
+Time limit: 15 minutes. You have already used the script `break.sh` in the worked example. Here is a second one:
 
 ```bash
-mkdir ~/quiet
+bash ~/learn/labs/programming/git/25-merge-engine/break-quiet.sh
+```
+
+```text
+Broken. The repository is /home/you/quiet
+```
+
+**What Mira reports:** "The summer hours are merged, I can see it in the graph. But we still close at six, and the note about the terrace is missing. If I merge again, it says `Already up to date`!"
+
+Nothing was pushed yet. Work in `~/quiet`: find out what has happened, and repair it. We want to open at 7 **and** close at 20.
+
+<details>
+<summary>Solution</summary>
+
+```bash
 cd ~/quiet
-git init -q
-printf 'open=8\nclose=18\n' > hours.conf
-git add . && git commit -q -m "Add the hours"
-git switch -q -c summer
-printf 'open=8\nclose=20\n' > hours.conf
-echo "Terrace open" > terrace.txt
-git add . && git commit -q -m "Open longer in summer"
-git switch -q main
-printf 'open=7\nclose=18\n' > hours.conf
-git commit -q -am "Open earlier"
-git merge -q -s ours --no-edit summer
 cat hours.conf
 ls
+git log --oneline --graph
+git diff --stat HEAD~1 HEAD
 ```
 
 ```text
 open=7
 close=18
 hours.conf
-```
-
-**What Mira reports:** "The summer hours are merged, I can see it in the graph. But we still close at six, and the note about the terrace is missing. If I merge again, it says `Already up to date`!"
-
-Nothing was pushed yet. Repair it. We want to open at 7 **and** close at 20.
-
-<details>
-<summary>Solution</summary>
-
-```bash
-git log --oneline --graph
-git diff --stat HEAD~1 HEAD
-```
-
-```text
-*   0691cd4 (HEAD -> main) Merge branch 'summer'
+*   a3bffb4 (HEAD -> main) Merge branch 'summer'
 |\
-| * e8e9609 (summer) Open longer in summer
-* | ebf9373 Open earlier
+| * 2139821 (summer) Open longer in summer
+* | 26a3052 Open earlier
 |/
-* ebfb1c2 Add the hours
+* 3e2273b Add the hours
 ```
 
 The merge has changed **nothing** compared with `main` before (no output). This is the trace of `-s ours`: the connection was noted, the work was thrown away. For Git, `summer` is done, so `Already up to date`.

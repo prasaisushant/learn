@@ -175,12 +175,14 @@ gitleaks detect --no-banner
 ```
 
 ```text title="Example run"
-10:42AM INF 6 commits scanned.
-10:42AM INF scan completed in 68ms
-10:42AM INF no leaks found
+12:51PM INF 6 commits scanned.
+12:51PM INF scan completed in 61.2ms
+12:51PM INF no leaks found
 ```
 
-`no leaks found`! Although we know it is there. This is an important lesson: a scanner recognises **patterns**, such as `ghp_` with 36 characters, or long random texts. `winter-harbour-4711` looks like any other word. Now a text that looks like a token of GitHub (we invent one with a checksum, it opens nothing):
+(`INF` is information, `WRN` a warning.)
+
+`no leaks found`! Although we know it is there. This is an important lesson: a scanner recognises **patterns**, such as `ghp_` with 36 characters, or long random texts. `winter-harbour-4711` looks like any other word. Now a text that looks like a token of GitHub (we invent one, it opens nothing. `sha256sum` turns any word into characters that look random, and `cut` takes the first 36):
 
 ```bash
 echo "token=ghp_$(echo invented | sha256sum | cut -c1-36)" > notes.txt
@@ -202,12 +204,30 @@ Email:       you@example.com
 Date:        2026-03-02T09:29:00Z
 Fingerprint: 3e7b15b65599c9dbfebb9eb1ec2823b03a71ea9b:notes.txt:github-pat:1
 
-10:42AM INF 7 commits scanned.
-10:42AM INF scan completed in 64.4ms
-10:42AM WRN leaks found: 1
+12:51PM INF 7 commits scanned.
+12:51PM INF scan completed in 61.9ms
+12:51PM WRN leaks found: 1
 ```
 
-Found, with rule, file, line and commit. `Entropy` measures how random a text looks: the higher, the more it looks like a key and not like a word. `Fingerprint` is the name of this finding. If you have made a secret invalid and leave it in the history, write its fingerprint into the file `.gitleaksignore`, and it is not reported again. Do the same with a false alarm: allow exactly this **one** finding, write the reason on a line of its own above it, beginning with `#`, and let somebody review it. Do not turn off the scanner or a whole folder. `--redact` hides the secret in the output, so that it does not also end up in the log of the pipeline. `-v` shows the details. In newer versions, the command is called `gitleaks git`.
+Found. The most important fields:
+
+| Field | Meaning |
+| --- | --- |
+| `RuleID` | Which rule has recognised it |
+| `Entropy` | How random the text looks. The higher, the more it looks like a key and not like a word |
+| `File`, `Line`, `Commit` | Where it is |
+| `Fingerprint` | The name of this finding |
+
+`--redact` hides the secret in the output, so that it does not also end up in the log of the pipeline. `-v` shows the details. In newer versions, the command is called `gitleaks git`.
+
+**The finding is known.** You have made the secret invalid and leave it in the history, or it is a false alarm. Then allow exactly this **one** finding, with a reason, and let somebody review it:
+
+```text title=".gitleaksignore"
+# Token of the old test till, invalid since 2 March
+3e7b15b65599c9dbfebb9eb1ec2823b03a71ea9b:notes.txt:github-pat:1
+```
+
+Do not turn off the scanner or a whole folder.
 
 It is not pushed yet, so the simple way is enough:
 
@@ -238,7 +258,7 @@ NOTICE: Fetching all refs from origin to make sure we rewrite
         all history that may reference the sensitive data, via
       git fetch -q --prune --update-head-ok --refmap "" origin +refs/*:refs/*
 Parsed 6 commits
-New history written in 0.05 seconds; now repacking/cleaning...
+New history written in 0.04 seconds; now repacking/cleaning...
 You rewrote 5 (of 6) commits.
 
 NOTE: First Changed Commit(s) is/are:
@@ -253,7 +273,7 @@ Delta compression using up to 4 threads
 Compressing objects: 100% (10/10), done.
 Writing objects: 100% (16/16), done.
 Total 16 (delta 0), reused 9 (delta 0), pack-reused 0 (from 0)
-Completely finished after 0.09 seconds.
+Completely finished after 0.07 seconds.
 
 NEXT STEPS FOR YOUR SENSITIVE DATA REMOVAL:
   * If you are doing your rewrite in multiple steps, ignore these next steps
@@ -313,12 +333,25 @@ curl --user till:REMOVED https://pay.example.com/test
 The commit "Connect the payment service" is gone, because it only contained this file, and is empty now. In the test script, there is `REMOVED`. The search finds nothing.
 
 :::caution[A renamed file has several names]
-`--path` means exactly this path. If the file was called `payment.txt` earlier, name both. `git log --all --oneline --follow -- FILE` shows you the older names.
+`--path` means exactly this path. Ask for the older names first, and name **all** of them:
+
+```bash norun
+git log --all --follow --name-status --oneline -- config/payment.conf
+```
+
+```text title="Example, from another repository"
+c5a1af4 Tidy up
+R100	payment.txt	config/payment.conf
+6522879 Connect the payment service
+A	payment.txt
+```
+
+`R100` means: renamed, and 100 percent the same content. So here, you need `--path config/payment.conf --path payment.txt`. Without `--name-status`, `git log` prints no file names at all, and you would miss it.
 :::
 
 ### Publish it, and take everybody along
 
-This is the breach of the golden rule, on purpose. So it needs an appointment: (And a way back: a `git clone --mirror` before it. But this copy still contains the secret. Store it encrypted, never push from it, and write down the day on which you delete it.)
+This is the breach of the golden rule, on purpose. So it needs an appointment:
 
 ```mermaid
 sequenceDiagram
@@ -332,6 +365,10 @@ sequenceDiagram
   Y->>T: "Delete your clones, clone again"
   T->>S: fresh clones
 ```
+
+:::caution[The way back also contains the secret]
+Before you begin, make a copy with `git clone --mirror`. But this copy still has the password in it. Store it encrypted, never push from it, and write down the day on which you delete it.
+:::
 
 `filter-repo` is careful and may have removed `origin`, so that nobody pushes by accident. With `--sensitive-data-removal`, it stays. Then:
 
@@ -361,10 +398,33 @@ To /home/you/secret-lab/server.git
 
 | Place | What to do |
 | --- | --- |
-| Old commits on the server without a sign | On your own server: `git reflog expire --expire=now --all` ends **all** entries of **all** diaries now. Then `git gc --prune=now` deletes at once everything to which no sign leads. **Look at `git stash list` before:** this list is a diary, too, so all stashes but the newest are deleted with it. This is exactly what must never happen by mistake ([Recovering lost work](/programming/git/18-recovery/)). Here, you want it. It cannot be undone |
+| Old commits on the server without a sign | On your own server: delete them, see [below](#really-delete-on-your-own-server) |
 | GitHub: old commits can still be opened by their hash, and pull requests show them | Ask the support, with the first changed commit that `filter-repo` prints |
-| Forks | Belong to others. Only by asking. On GitHub, all forks of a project share **one** store: a commit from a deleted fork, even from a private one, may still be opened by its hash. So deleting the fork does not help |
-| Packages, container images, build caches, logs | Delete and build again. An image keeps each earlier layer: `RUN rm token` in a later step does **not** remove it. Give secrets to a build with `RUN --mount=type=secret,...` |
+| Forks | They belong to others. You can only ask. And on GitHub, deleting a fork does not help, see below |
+| Packages, container images, build caches, logs | Delete and build again. An image is built in steps, and each step is kept, like a commit. Deleting a file in a later step does **not** change the earlier one |
+
+On GitHub, all forks of a project share **one** store. A commit from a deleted fork, even from a private one, may still be opened by its hash.
+
+### Really delete on your own server
+
+After the push, no sign leads to the old commits any more. But they are still there, and whoever knows the hash can read them. Two commands in the repository on the server delete them:
+
+```bash norun
+git reflog expire --expire=now --all
+git gc --prune=now
+```
+
+| Part | Meaning |
+| --- | --- |
+| `reflog expire --all` | End entries in **all** diaries |
+| `--expire=now` | All entries, also the ones of today |
+| `gc --prune=now` | Delete everything to which no sign leads, at once, without the usual two weeks |
+
+:::danger[It cannot be undone]
+This is exactly what must never happen by mistake ([Recovering lost work](/programming/git/18-recovery/)). Here, you want it. If you do it in **your own** clone, look at `git stash list` before: this list is a diary, too, so all stashes but the newest are deleted with it.
+:::
+
+You will do it in the demo lab, and look at an old commit before and after.
 
 ### Keep them out: four lines of defence
 
@@ -378,6 +438,32 @@ seg 4 | The server refuses the push, and scans everything | red
 ```
 
 **1. The right place.** The program reads the secret when it starts, from an environment variable or a secret store (Vault, AWS Secrets Manager, Kubernetes Secrets). In the repository is only an example with invented values: `.env.example`.
+
+This is how it looks for the test script of Lena:
+
+```text title="Before: test-payment.sh"
+curl --user till:winter-harbour-4711 https://pay.example.com/test
+```
+
+```text title="After: test-payment.sh"
+curl --user "till:$PAY_PASSWORD" https://pay.example.com/test
+```
+
+| File | Content | In Git? |
+| --- | --- | --- |
+| `.env` | `PAY_PASSWORD=the-real-one` | No. It is in `.gitignore` |
+| `.env.example` | `PAY_PASSWORD=ask-lena` | Yes, so that everybody knows which values are needed |
+
+Load it in the shell, and start the script:
+
+```bash norun
+set -a
+. ./.env
+set +a
+bash test-payment.sh
+```
+
+`. ./.env` reads the file into your shell, and `set -a` hands every variable on to the programs that you start. `set +a` ends this.
 
 **2. `.gitignore`.** Catches accidents with `git add .`. It does not help if the file is already followed: [Ignoring files](/programming/git/04-ignoring-files/).
 
@@ -397,9 +483,9 @@ git status -s
 ```
 
 ```text title="Example run"
-10:42AM INF 1 commits scanned.
-10:42AM INF scan completed in 66.4ms
-10:42AM WRN leaks found: 1
+12:51PM INF 1 commits scanned.
+12:51PM INF scan completed in 60.5ms
+12:51PM WRN leaks found: 1
 A  notes.txt
 ```
 
@@ -415,19 +501,32 @@ If you really have to store encrypted secrets in Git, for example for GitOps, th
 
 **Problem:** the call at 15:20. Your minutes.
 
+```boxes
+title From the call to the clean history
+row Today
+seg 15:20 | the call | gray
+seg 15:22 | new password. The danger is over | green
+seg 15:30 | traces in the log | orange
+seg 15:45 | message to the team | blue
+seg 16:00 | where else is it? | orange
+row Tomorrow
+seg 15:00 | clean the history | purple
+seg afterwards | prevent it | green
+```
+
 1. **15:22** Log in to the payment service, make a new password for the test till, block the old one. Test: the old one does not work any more. *Now the danger is over.*
 2. **15:30** The log of the service, from the day of the commit on. One login, last night at three. It has listed the test payments, nothing more. The same password was **not** used anywhere else? You check it. It was, in the harbour's camera. Also changed.
 3. **15:45** A message to Mira and the team, without excuses: what, since when, what was seen, what is done, what comes.
 4. **16:00** Where else is it? `git log --all -S` and `git grep` over all commits: two files.
 5. **Is cleaning worth it?** The password is dead. But the repository is to become public in autumn. So yes, tomorrow at three, with an appointment.
 6. **The next day** `filter-repo`, check, push, everybody clones again.
-7. **Prevent it:** push protection on, the hook for everybody. And the real cause? The test script needed a password, and there was no place for it. Now there is one.
+7. **Prevent it:** push protection on, the hook for everybody. And the real cause? The test script needed a password, and there was no place for it. Now there is one: `$PAY_PASSWORD`, from a file `.env` that is not in Git.
 
 You write the report yourself. Asha reads it and adds a line: "I made the repository public on that afternoon. That was me." Mira reads it, too, and says only: "Good that you both wrote it down."
 
 ## Demo lab
 
-The files are in [`labs/programming/git/21-secrets`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/21-secrets). If you have followed the page, only the last step is missing. To start afresh:
+The files are in [`labs/programming/git/21-secrets`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/21-secrets). If you have followed the page, only steps 4 to 6 are missing. To start afresh:
 
 ```bash
 cd ~
@@ -444,13 +543,15 @@ Created /home/you/secret-lab with server.git and you
 2. In a fresh clone, remove `config/payment.conf` from the whole history, and replace the password everywhere else.
 3. Check it, and publish it on `~/secret-lab/server.git`.
 4. Make a new clone `~/secret-lab/you2`, and delete the old one, `you`.
-5. Run `check.sh`. Expected: `5 of 5 correct`.
+5. Delete the old commits on the server really, and prove it: look at one of them before and after.
+6. Run `check.sh`. Expected: `5 of 5 correct`.
 
 <details>
 <summary>Solution</summary>
 
 ```bash
 cd ~/secret-lab
+old=$(git -C server.git log --format=%h -1 --grep="Connect the payment")
 git clone -q --no-local server.git clean
 cd clean
 echo 'winter-harbour-4711==>REMOVED' > ../words.txt
@@ -460,19 +561,26 @@ git push -q --force --mirror origin
 cd ..
 git clone -q server.git you2
 rm -rf you clean words.txt report.txt
+git -C server.git show $old:config/payment.conf
+git -C server.git reflog expire --expire=now --all
+git -C server.git gc -q --prune=now
+git -C server.git show $old:config/payment.conf
 bash ~/learn/labs/programming/git/21-secrets/check.sh
 ```
 
 ```text
-ok     the password is in no commit on the server
-ok     config/payment.conf is in no commit on the server
+server=pay.example.com
+password=winter-harbour-4711
+fatal: invalid object name 'b0d36fe'.
+ok     the password is in no commit that a sign leads to
+ok     config/payment.conf is in no commit that a sign leads to
 ok     the other commits are still there
 ok     the menu is complete
 ok     there is a fresh clone in you2
 5 of 5 correct
 ```
 
-(The long report is the same as above. This time, it went into a file.)
+(The long report is the same as above. This time, it went into a file.) The variable `old` keeps the hash of the first commit with the password. After the push, the server **still** shows the password, although no branch leads there. Only after `gc` it is gone.
 
 </details>
 
@@ -553,23 +661,23 @@ git log -S winter-harbour-4711 --oneline
 ```
 
 ```text
-*   e117737 (HEAD -> main, origin/main, origin/HEAD) Merge branch 'main' of /home/you/broken-secret/server
+*   87cd957 (HEAD -> main, origin/main, origin/HEAD) Merge branch 'main' of /home/you/broken-secret/server
 |\
-| * 7fdcf36 Sell cocoa
-| * b4faf39 Remove the password
-| * 403d707 Test the payment service
-| * 32f3da5 Sell tea
-* | 34b6c99 Sell water
-* | 71b3674 Sell cocoa
-* | 67ac2ef Remove the password
-* | 81ebf9e Test the payment service
-* | 3e9f7b6 Sell tea
-* | 3303011 Connect the payment service
+| * aaddfad Sell cocoa
+| * 8853078 Remove the password
+| * c989a2a Test the payment service
+| * 542ada3 Sell tea
+* | 48cacf2 Sell water
+* | e4bfde0 Sell cocoa
+* | 4b808ae Remove the password
+* | 9c91e99 Test the payment service
+* | da42e16 Sell tea
+* | d72e917 Connect the payment service
 |/
-* 5cc0e41 Add the menu
-67ac2ef Remove the password
-81ebf9e Test the payment service
-3303011 Connect the payment service
+* 27b3416 Add the menu
+4b808ae Remove the password
+9c91e99 Test the payment service
+d72e917 Connect the payment service
 ```
 
 The right side is the clean history. Lena had an old clone, and `git pull` has joined the two. With her push, all old commits went back to the server.
@@ -584,12 +692,12 @@ git log --oneline
 ```
 
 ```text
-18a8d12 (HEAD -> water) Sell water
-7fdcf36 (clean) Sell cocoa
-b4faf39 Remove the password
-403d707 Test the payment service
-32f3da5 Sell tea
-5cc0e41 Add the menu
+9142c6f (HEAD -> water) Sell water
+aaddfad (clean) Sell cocoa
+8853078 Remove the password
+c989a2a Test the payment service
+542ada3 Sell tea
+27b3416 Add the menu
 ```
 
 Check it, and publish it:
@@ -598,7 +706,7 @@ Check it, and publish it:
 git log water -S winter-harbour-4711 --oneline
 cat menu.txt
 git push -q --force origin water:main
-git --git-dir=../server.git log --oneline main
+git -C ../server.git log --oneline main
 ```
 
 ```text
@@ -606,12 +714,27 @@ Coffee 3.70
 Tea 3.10
 Cocoa 3.90
 Water 2.00
-18a8d12 (HEAD -> main) Sell water
-7fdcf36 Sell cocoa
-b4faf39 Remove the password
-403d707 Test the payment service
-32f3da5 Sell tea
-5cc0e41 Add the menu
+9142c6f (HEAD -> main) Sell water
+aaddfad Sell cocoa
+8853078 Remove the password
+c989a2a Test the payment service
+542ada3 Sell tea
+27b3416 Add the menu
+```
+
+No sign leads to the password any more. Now delete the old commits on the server really:
+
+```bash
+old=$(git log --format=%h -1 --grep="Connect the payment" main)
+git -C ../server.git cat-file -t $old
+git -C ../server.git reflog expire --expire=now --all
+git -C ../server.git gc -q --prune=now
+git -C ../server.git cat-file -t $old
+```
+
+```text
+commit
+fatal: Not a valid object name d72e917
 ```
 
 Then Lena deletes her clone and gets a new one. In future, the server can help: a hook there, or push protection, would have refused the old commits.
@@ -692,6 +815,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
+- **Secrets in a container build:** do not copy them in and delete them later. Docker can lend a file to one single step: `RUN --mount=type=secret,...`.
 - **Short-lived secrets** make most of this page unnecessary. A token that lives for one hour is not worth stealing. For pipelines, use OIDC: [SSH keys, tokens and access](/programming/git/14-authentication/#in-production).
 - **Change them regularly and automatically.** If you have never replaced a password, you will do it for the first time in an emergency.
 - **Canary tokens:** a false key, put there on purpose. Nobody has a reason to use it. If it is used, somebody is in the house.

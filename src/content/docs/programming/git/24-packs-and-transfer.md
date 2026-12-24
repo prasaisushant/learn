@@ -9,7 +9,7 @@ sidebar:
 *Tested with Git 2.53.0 on Ubuntu 26.04. Time: about 75 minutes with the lab.*
 
 ```story
-Three percent. 212 MiB. The marketing department has 40 small text files, together 90 kilobytes. You fetch a coffee. Seven percent.
+Three percent. 212 MiB. The advertising agency has kept the posters of the café in Git: 40 small text files, together 90 kilobytes. You fetch a coffee. Seven percent.
 "What is in there?", asks Lena.
 "Everything that has ever been in there", you say, and in the same moment you have an idea. In 2022, there was a company party. Somebody made a video of it. And you know who deleted it afterwards, "because it is too large".
 ```
@@ -26,7 +26,7 @@ Three percent. 212 MiB. The marketing department has 40 small text files, togeth
 
 ### Loose and packed
 
-Each new object is first a file of its own, a **loose** object. This is quick to write, but not economical: a file of 1 MB, changed 100 times, would be 100 MB.
+Each new object is first a file of its own, a **loose** object. This is quick to write, but not economical: if you change a file 100 times, it is there 100 times, each time complete (only compressed).
 
 So Git packs from time to time. It looks for objects that are similar to each other, stores one of them completely, and for the others only the difference, a **delta**. All together go into **one** file, a *pack*.
 
@@ -140,6 +140,8 @@ tail -2 /tmp/blobs.txt
 grep -cE 'blob +[0-9]+ [0-9]+ [0-9]+$' /tmp/blobs.txt
 ```
 
+(`sort -k3 -n -r` sorts by the third column, as numbers, the largest first. The last line counts the lines without the two additional values of a delta, so the complete versions.)
+
 ```text
 pack-HASH.idx
 pack-HASH.pack
@@ -181,20 +183,37 @@ With pictures, videos and ZIP files, it finds nothing: they are already compress
 
 ### Cleaning up: `git gc` and `git maintenance`
 
-`git gc` packs loose objects, packs the references, deletes old entries in the diaries, and deletes objects to which nothing leads and that are older than two weeks. Many commands start it by themselves, when there are about 6,700 loose objects or 50 packs.
+`git gc` does four things: it packs loose objects, packs the references, deletes old entries in the diaries, and deletes objects to which nothing leads and that are older than two weeks. Many commands start it by themselves, when there are about 6,700 loose objects or 50 packs.
 
-Two messages that you may meet:
+```scene
+title The life of an object
+s passport 8,0.7 "A sign" "leads to it"
+d book 36,0.7 "The diary" "still knows it"
+n bell 64,0.7 "Nothing" "leads to it"
+x no 92,0.7 "Deleted"
+step A branch, a tag, the stash or the index leads to it. It is safe, for ever. | s>d "" gray | hi s
+step You delete the branch. Now only a diary knows the commit, for 30 to 90 days. | s>d "branch -D" orange | hi d
+step The entry ends. Nothing leads to the object any more. `git fsck` still finds it. | d>n "entry ends" orange | hi n
+step `git gc` runs. Is the object older than two weeks? Then it is deleted. | n>x "gc" red | hi x
+```
 
-- `There are too many unreachable loose objects; run 'git prune'`: you have made many commits anew in the last two weeks, and they are still waiting. Wait, too. Or, if nothing is to be rescued and no other Git is running: `git prune`, and delete `.git/gc.log`. (`git prune` deletes what nobody needs, `git repack` makes the packs. `git gc` calls both, with safe waiting times.)
-- `gc is already running on machine ... pid ...`: look on that machine whether this process still lives. Only if not: `git gc --force`.
+What counts as a sign here? Branches, tags, the notes `origin/...`, the newest stash, all diaries, the index, and the `HEAD` of each worktree. **Not** `ORIG_HEAD`. So a commit after `reset --hard` survives, but only because it is in the diary.
 
-For large repositories, it is better to do it regularly in the background:
+**Why the two weeks?** When Git makes a commit, it first writes the contents, then the trees, then the commit, and only at the very end it moves the sign. For a moment, everything new hangs in the air. If another process cleans up in exactly this moment, it deletes the half-finished commit under its hands.
+
+`git gc --prune=now` drops the two weeks. You should know it, and hardly ever use it. It deletes at once what has no sign and no diary entry: a deleted stash, or a version of a file that was added, but then replaced by another `git add` and never committed. Never use it while somebody works in this repository.
+
+:::danger[Two commands that you will find together]
+`git reflog expire --expire=now --all` and then `git gc --prune=now`: this is the way to **really** delete something. But the list of stashes is a diary, too. So the first command also empties `git stash list`, and the second one deletes all stashes but the newest. Type `git stash list` before, and make branches out of what you still need: for each one `git stash branch NAME`, then `git add -A` and `git commit`, before you take the next one.
+:::
+
+For large repositories, it is better to clean up regularly in the background:
 
 ```bash norun
 git maintenance start
 ```
 
-Then your system runs small jobs every hour, day and week: fetching in advance, packing in small steps, and a list of all commits (*commit-graph*), which makes `git log --graph` much faster. `git maintenance stop` ends it.
+Then your system runs small jobs every hour, day and week: fetching in advance, packing in small steps, and a list of all commits (*commit-graph*), which makes `git log --graph` much faster. `git maintenance stop` ends it. You can also write this list by hand:
 
 ```bash
 git commit-graph write --reachable
@@ -205,27 +224,34 @@ ls .git/objects/info
 commit-graph  packs
 ```
 
-You should know `git gc --prune=now`, and hardly ever use it. It drops the two weeks, and deletes at once what has no sign and no diary entry: a deleted stash, or a version of a file that was added, but then replaced by another `git add` and never committed.
+`--reachable` means: all commits to which a sign leads. (`packs` is a list of the packs, for old web servers.)
 
-What counts as a sign here? Branches, tags, the notes `origin/...`, the newest stash, all diaries, the index, and the `HEAD` of each worktree. **Not** `ORIG_HEAD`. So a commit after `reset --hard` survives, but only because it is in the diary.
+<details>
+<summary>Two messages from the cleaning</summary>
 
-And why the two weeks at all? When Git makes a commit, it first writes the contents, then the trees, then the commit, and only at the very end it moves the sign. For a moment, everything new hangs in the air. If another process cleans up with `--prune=now` in exactly this moment, it deletes the half-finished commit under its hands. So: never while somebody works in this repository.
+- `There are too many unreachable loose objects; run 'git prune'`: you have made many commits anew in the last two weeks, and they are still waiting. Wait, too. Or, if nothing is to be rescued and no other Git is running: `git prune`, and delete `.git/gc.log`. (`git prune` deletes what nobody needs, `git repack` makes the packs. `git gc` calls both, with safe waiting times.)
+- `gc is already running on machine ... pid ...`: look on that machine whether this process still lives. Only if not: `git gc --force`.
 
-:::danger[Two commands that you will find together]
-`git reflog expire --expire=now --all` and then `git gc --prune=now`: this is the way to **really** delete something. But the list of stashes is a diary, too. So the first command also empties `git stash list`, and the second one deletes all stashes but the newest. Type `git stash list` before, and make branches out of what you still need: for each one `git stash branch NAME`, then `git add -A` and `git commit`, before you take the next one.
-:::
+</details>
 
-And `git gc --aggressive` calculates for a long time and usually brings little.
+<details>
+<summary>For large repositories: many packs, strange files, and the controls of repack</summary>
 
-Five more things that you may meet in a large repository:
+| You see or want | What it is |
+| --- | --- |
+| Many packs, and everything is slow | Git must look into the list of each one. `git multi-pack-index write` makes **one** list for all. `git repack -d --geometric=2` joins the small packs and leaves the big one alone |
+| `pack-HASH.keep` | "Do not touch this pack." Good for a huge old one |
+| `pack-HASH.mtimes` | Belongs to a pack of things that nobody needs any more, but that are too young to be deleted. It remembers how old each one is |
+| `tmp_pack_...` | Left over from an interrupted job. `count-objects` calls it `garbage`. If no Git is running, you may delete **these** files |
+| `refs/prefetch/` | The background job fetches in advance to this place, and not into `origin/main`. So your view of the server only changes when **you** fetch |
+| `git gc --aggressive` | Calculates for a long time and usually brings little |
+| `git repack --window=N` | With how many neighbours is each object compared? Normally 10. More costs time when packing |
+| `git repack --depth=N` | How long may a chain be? Normally 50. More costs time when reading |
+| `signal 9` when packing | The memory was not enough. `pack.windowMemory 100m` and `pack.threads 1` make it modest |
 
-- **Many packs are slow,** because Git must look into the list of each one. `git multi-pack-index write` makes **one** list for all packs. `git repack -d --geometric=2` joins the small ones and leaves the big one alone.
-- `pack-HASH.keep` beside a pack means: do not touch this one. Good for a huge old pack.
-- `pack-HASH.mtimes` belongs to a pack of things that nobody needs any more, but that are too young to be deleted. The file remembers how old each one is.
-- `tmp_pack_...` is left over from an interrupted job, and `count-objects` calls it `garbage`. If no Git is running, you may delete **these** files. A repack writes the new pack completely before it deletes the old ones. So it needs space for both.
-- The background job fetches in advance, but into `refs/prefetch/`, and not into `origin/main`. So your view of the server only changes when **you** fetch.
+A repack writes the new pack completely before it deletes the old ones. So it needs space for both.
 
-`git repack` has two controls: `--window` (with how many neighbours is each object compared? Normally 10) and `--depth` (how long may a chain be? Normally 50). More window costs time when packing, more depth costs time when reading. If packing dies with `signal 9`, the memory was not enough: `pack.windowMemory 100m` and `pack.threads 1` make it modest.
+</details>
 
 ### Find what is large
 
@@ -263,19 +289,21 @@ Read the pipe step by step: `rev-list --objects --all` lists every object that c
 There is the party. Who brought it, and who took it away?
 
 ```bash
-git log --oneline --stat -- media | cat
+git log --date=short --format='%h %an %ad %s' --stat -- media | cat
 ```
 
 ```text title="Example run"
-6ef3fb3 Remove the video, it is too large
+4c4f560 Ben 2026-03-02 Remove the video, it is too large
+
  media/party-video.mp4 | Bin 9000000 -> 0 bytes
  1 file changed, 0 insertions(+), 0 deletions(-)
-1d32e9a Save the video of the party
+1ee4eef Ben 2026-03-02 Save the video of the party
+
  media/party-video.mp4 | Bin 0 -> 9000000 bytes
  1 file changed, 0 insertions(+), 0 deletions(-)
 ```
 
-(`Bin` stands for a binary file. There, Git counts bytes, before and after, and no lines. So 0 insertions is normal.)
+Ben, both times. He drives the van, and he had filmed the party. (On your screen, the hashes are different.) (`Bin` stands for a binary file. There, Git counts bytes, before and after, and no lines. So 0 insertions is normal.)
 
 You can only really get rid of it by rewriting the history, with `git filter-repo --strip-blobs-bigger-than 5M`, and with the whole price from [Secrets in the history](/programming/git/21-secrets/). What belongs into Git instead is in [Large files](/programming/git/30-large-repositories/).
 
@@ -359,7 +387,7 @@ The first five lines come from the **partial** clone, although it has a `-q`. Fi
 | Without network | ✓ | ✓ | ✗ sometimes |
 | Good for | Daily work, small projects | Builds that throw everything away afterwards | Daily work with large projects |
 
-Two relatives: `--filter=tree:0` leaves out the trees, too. This is even smaller, and only good for builds that need the list of commits. And if you need exactly **one** old commit: `git fetch --depth 1 origin FULL-HASH`, then `git switch --detach FETCH_HEAD`. (This works with protocol version 2, the default today. Only with the old version 0, an own server needs `uploadpack.allowAnySHA1InWant`.)
+Two relatives: `--filter=tree:0` leaves out the trees, too. This is even smaller, and only good for builds that need the list of commits. And if you need exactly **one** old commit: `git fetch --depth 1 origin FULL-HASH`, then `git switch --detach FETCH_HEAD`. (This works with protocol version 2, the default today. Your own server speaks it over SSH only if `AcceptEnv GIT_PROTOCOL` is in its `sshd_config`. Otherwise, the server needs `uploadpack.allowAnySHA1InWant`.)
 
 Look at how a partial clone fetches something later:
 
@@ -413,7 +441,8 @@ You have already seen `~/packs-lab`. The files are in [`labs/programming/git/24-
    commits: NUMBER
    ```
 
-3. Run `check.sh`. Expected: `8 of 8 correct`.
+3. Something new: a second shallow clone, `grown`. Then turn it into a complete one, without cloning again.
+4. Run `check.sh`. Expected: `9 of 9 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -428,12 +457,14 @@ removed=$(git -C full log --diff-filter=D --format=%h -- "$file")
 number=$(git -C full rev-list --count "$added~1..$removed~1")
 printf '%s\n' "file: $file" "added: $added" "second: poster.png" "commits: $number" > answers.txt
 cat answers.txt
+git clone -q --depth 1 "file://$PWD/server.git" grown
+git -C grown fetch -q --unshallow
 bash ~/learn/labs/programming/git/24-packs-and-transfer/check.sh
 ```
 
 ```text
 file: media/party-video.mp4
-added: 1d32e9a
+added: 1ee4eef
 second: poster.png
 commits: 10
 ok     full is a complete clone
@@ -444,7 +475,8 @@ ok     commits: in how many commits the video is part of the state
 ok     shallow has only the last commit
 ok     partial has all commits, but was cloned without old contents
 ok     partial is small
-8 of 8 correct
+ok     grown was shallow and is complete now
+9 of 9 correct
 ```
 
 `--diff-filter=A` shows only commits in which the file was added, and `D` those in which it was deleted. (That `poster.png` is the second, you saw in the list above.)
@@ -620,9 +652,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Limits:** GitHub refuses single files larger than 100 MB, and warns from 50 MB. A hook that stops everything above 5 MB saves you from the next party video: [Hooks](/programming/git/27-hooks/).
-- **Caches in the pipeline:** some systems keep a clone and only fetch. This is fast, but then the folder must be cleaned properly: `git clean -ffdx`.
-- **Bitmaps:** servers prepare lists of which objects belong to which commit, so that a clone does not have to be calculated anew each time. `git repack -adb` makes them, for your own server.
-- **`git clone --bundle-uri`** gets the large, old part from a normal web server or CDN, and only the rest from Git.
+- **Caches in the pipeline:** some systems keep a clone and only fetch. This is fast, but then the folder must be cleaned properly: `git clean -ffdx` (two `f`: also folders that contain a repository of their own).
+- **Bitmaps:** servers prepare lists of which objects belong to which commit, so that a clone does not have to be calculated anew each time. `git repack -adb` makes them, for your own server: `-a` everything into one pack, `-d` delete the old ones, `-b` with a bitmap.
+- **`git clone --bundle-uri`** gets the large, old part from a normal web server or a *CDN* (servers near the user that deliver large files), and only the rest from Git.
 
 ## Oral questions
 

@@ -155,8 +155,17 @@ You do not edit commits. You write a **list of instructions**, and Git builds a 
 | `squash` | `s` | Join it with the one above. The editor opens with both messages |
 | `fixup` | `f` | Join it with the one above, throw away its message |
 | `drop` | `d` | Leave it out. Deleting the line has the same effect |
-| `exec` | `x` | Run a command. If it fails, stop |
-| `break` | `b` | Stop here |
+| `exec` | `x` | Run a command, for example `exec ./test.sh`. If it fails, stop |
+| `break` | `b` | Stop here, between two commits, to look around |
+
+The first six stand in front of a commit. `exec` and `break` are lines of their own, which you add between the others:
+
+```text title="Example"
+pick 1a2b3c4 Offer delivery
+exec ./test.sh
+pick 5d6e7f8 Write the help page
+break
+```
 
 If you **change the order of the lines**, the commits change their order. If you delete all lines, Git stops and does nothing. And if you delete **one** line by accident, this commit is gone without a word. Protect yourself with `git config --global rebase.missingCommitsCheck error`. Then Git stops and names the missing commit, and leaving out needs a clear `drop`. (`git rebase --edit-todo` opens the list again.)
 
@@ -344,7 +353,7 @@ Without `-m 1`, Git refuses a merge commit: `is a merge but no -m option was giv
 
 And a warning: "no conflict" does not mean "it works". The repair may use a function that only exists on `main`, because an earlier commit has added it. Then the old version is broken by your repair. Either pick this earlier commit first, or write the repair a little differently for the old version. In any case, run the tests **on the release branch**.
 
-A copy has another hash. Git does not know that both are "the same". `git cherry` compares the changes and tells you what is still missing over there (it calculates a hash of the change alone, without line numbers. `git show HASH | git patch-id --stable` shows it):
+A copy has another hash. Git does not know that both are "the same". `git cherry` compares the changes and tells you what is still missing over there:
 
 ```bash
 git cherry -v release-1 main
@@ -375,7 +384,7 @@ If you want to be completely safe, put `exec` lines between the commits, or let 
 
 ## Worked example
 
-**Problem:** Asha arrives in ten minutes. This is the branch, in `git log` order. (`main..` with nothing behind the dots means `main..HEAD`.)
+**Problem:** Asha arrives in ten minutes, and will also read a second branch, `delivery`. (The one from the story is your task in the demo lab.) This is `delivery`, in `git log` order. (`main..` with nothing behind the dots means `main..HEAD`.)
 
 ```bash
 mkdir ~/review

@@ -53,7 +53,7 @@ Created /home/you/detective-lab. In v1.0.0, the tax was right.
 ^6169dc8 (Lena 2025-06-02 09:00:00 +0000 9) echo "Tax: $tax"
 ```
 
-From left to right: the commit, who wrote the line, when, the number of the line, and the line itself. A `^` in front of the hash marks the very first commit. So `^` lines are as old as the project. If you ask only for a part of the history (`git blame v2.0..HEAD -- FILE`), `^` means "from here or older".
+From left to right: the commit, who wrote the line, when, the number of the line, and the line itself. A `^` in front of the hash marks the very first commit. So `^` lines are as old as the project. If you ask only for a part of the history (`git blame v2.0..HEAD -- FILE`), `^` means "from here or older". (`blame` prints one character of the hash more than `git log`, because the `^` needs a place.)
 
 The line with the tax was written in another commit than its neighbours. Ask this commit:
 
@@ -83,6 +83,17 @@ index 308a94a..41f041d 100644
 ```
 
 "Simplify the calculation." The `107` has become `100`. Whether that is the cause, you will prove in a minute.
+
+But why should 107 be right? The prices **already contain** the tax. A price of 10.70 is made of 10.00 and 7 percent tax:
+
+```boxes
+title 10.70 on the receipt has 107 parts
+row The price
+seg 100 parts: 10.00 for the café | | blue
+seg 7 parts: 0.70 tax | | orange
+```
+
+So the tax is 7 of **107** parts of the sum, and not 7 of 100.
 
 :::note[Blame is a bad word]
 The command shows who touched a line **last**, not who is guilty. Maybe they only moved it. And usually, the question is not "who?", but "**why?**". The answer is in the commit message, if somebody has written a good one.
@@ -150,13 +161,13 @@ The history is a witness that forgets nothing. But it only answers what it is as
 
 ### `blame` and its false tracks
 
-Somebody has indented the whole file again. Now this person is named beside every line. In our lab, it is Lena, with "Format the code". Four options look behind it:
+Somebody has indented a line again. Now this person is named beside it, although they changed only spaces. In our lab, it is line 5, with the commit "Format the code". Imagine this for a whole file! Four options look behind it:
 
 | Option | Ignores or follows |
 | --- | --- |
 | `-w` | Changes in spaces |
 | `-M` | Lines that were moved inside the file |
-| `-C` | Lines that came from another file which was changed in the same commit. `-C -C` also looks into the commit that created the file, `-C -C -C` into all commits. The more, the slower |
+| `-C` | Lines that came from another file which was changed in the same commit. `-C -C` also looks into the commit that created the file, `-C -C -C` into all commits. The more, the slower. If a line came from another file, `blame` also prints the name of this file |
 | `-L 5,10` | Only these lines |
 
 ```bash
@@ -175,7 +186,7 @@ git blame -s -w -L 4,6 till.sh
 
 (`-s` leaves out name and date.) Without `-w`, the indented line belongs to "Format the code". With it, you see the true origin.
 
-For large format commits, write their hash into a file. Then all of the team can skip them:
+For large format commits, write their hash into a file. Then `blame` can skip them:
 
 ```bash
 git log --format='%H # %s' --grep="Format the code" > .git-blame-ignore-revs
@@ -191,7 +202,7 @@ git blame -s -L 4,6 till.sh
 ^6169dc8 6) done
 ```
 
-`%H` is the full hash. GitHub reads the file with exactly this name, too. (If you see `00000000 (Not Committed Yet` in a `blame`: this line is changed in your folder, and in no commit yet.)
+`%H` is the full hash. GitHub reads the file with exactly this name, too. Two things are still missing for your team: **commit the file**, and tell everybody to type the line `git config blame.ignoreRevsFile ...` once. A clone does not copy settings. (If you see `00000000 (Not Committed Yet` in a `blame`: this line is changed in your folder, and in no commit yet.)
 
 To look **before** a commit, blame its parent: `git blame 31ab2e3~1 -- till.sh`. So you go back step by step, "and before that?". On GitHub, this is the small button beside each block.
 
@@ -359,9 +370,22 @@ Previous HEAD position was 5fea31c Add note 32
 Switched to branch 'main'
 ```
 
+The end looks strange: "0 revisions left", and still one more test? "After this" means: after the present test. This is what happens in the last three steps:
+
+```scene
+title Why the last test is one before the fault
+a tower 10,0.7 "Note 31" "607334b"
+b tower 48,0.7 "Note 32" "5fea31c"
+c tower 86,0.7 "Simplify ..." "31ab2e3"
+step Note 31 is **good**. So the fault came later. | a>b "" green | hi a
+step `31ab2e3` is **bad**. But perhaps its parent is bad already? | b>c "" red | hi c
+step So Git tests the parent, note 32. It is **good**. | a>b "" green ; b>c "" red | hi b
+step Good before, bad here: `31ab2e3` is the first bad commit. | b>c "here!" red | hi c
+```
+
 `git bisect start BAD GOOD` is the short form, first the bad one. The last command in the script decides about the exit code: `[ ... ]` gives 0 if the two are the same.
 
-Proven: `31ab2e3`. The script lies in `/tmp`, **outside** the repository, for a good reason: during the search, the folder is always at another state. A test file from today would not be there in old commits.
+Proven: `31ab2e3`. The script lies in `/tmp`, **outside** the repository, for a good reason: during the search, the folder is always at another state. A test file that is already committed would disappear in old commits, and an untracked one can be in the way.
 
 :::caution[Your test must be able to say "good"]
 Always run it at both ends before you start: at the good commit it must give 0, at the bad one not 0. A test with a typing mistake is always "bad", and then `bisect` convincingly blames the first commit after the good one.
@@ -373,7 +397,22 @@ Bisect believes three things. If one of them is wrong, it names an innocent comm
 - **Only the commit is different.** Old build results, a cache, a database from the step before, a package that is a different one today: all of this is not in the commit. So clean up in the script, for example with `git clean -fdx` in a clone that you can throw away.
 - **Your answers were right.** One wrong one can be repaired: `git bisect log > /tmp/log`, delete the wrong line and everything after it, then `git bisect replay /tmp/log`.
 
-So always test the named commit **and** its parent once more, from a clean state. And if Git says `Some good revs are not ancestors of the bad rev`, you have mixed up good and bad, or the good commit lies on another branch. In this second case, Git first says `a merge base must be tested`. If that commit is bad, too, the fault is older than the branch, and was only repaired there. Then look for the **repair**, and bring it to `main`.
+So always test the named commit **and** its parent once more, from a clean state.
+
+Two messages can come at the start:
+
+| Message | Reason | What you do |
+| --- | --- | --- |
+| `Some good revs are not ancestors of the bad rev` | You have mixed up good and bad | Start again: first the bad one, then the good one |
+| `a merge base must be tested` | The good commit lies on another branch, so Git first asks for the common beginning | Test it. Is it good, the search goes on as usual. Is it bad, see the picture |
+
+```mermaid
+flowchart LR
+  B["common beginning<br/>BAD"] --> G1["repair"] --> G["release/1.0<br/>good"]
+  B --> M1["..."] --> M["main<br/>bad"]
+```
+
+In this picture, the fault is older than the branch. It was repaired only on `release/1.0`. So there is no commit on `main` that broke something. Look for the **repair**, and bring it to `main` with `cherry-pick`.
 
 You know in which folder the fault must be? `git bisect start BAD GOOD -- network/` tests only commits that touch it. This is quicker, and wrong if the cause is somewhere else.
 
@@ -463,6 +502,16 @@ You already have the lab, `~/detective-lab`. The files are in [`labs/programming
 <details>
 <summary>Solution</summary>
 
+For step 1, the two lines from the page:
+
+```bash norun
+git bisect start HEAD v1.0.0
+git bisect run bash /tmp/test-tax.sh
+git bisect reset
+```
+
+And now everything together. Here, `-S` finds the same commit in a second way:
+
 ```bash
 tax=$(git log -S 'sum * 7 / 100)' --format=%h | tail -1)
 sound=$(git log -S 'sound=on' --format=%h | head -1)
@@ -488,7 +537,7 @@ ok     till.sh calculates the tax correctly again
 5 of 5 correct
 ```
 
-Here, `-S` was a second way to the same commit, because we knew what the mistake looked like. If you do not know that, only `bisect` helps.
+`-S` works here, because we knew what the mistake looked like. If you do not know that, only `bisect` helps.
 
 A plain `git revert` would have been enough, too. But the new message explains the reason, and next to the line, `git blame` will show it to everybody.
 
@@ -656,7 +705,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - Because Git deletes it
 + Because the folder is at another state in each step
 - Because it is faster
-! In old commits, a new file would not exist.
+! A file that is committed does not exist in older commits, and an untracked one can be in the way.
 
 ? You see a strange line. What is the most important question?
 - Who was it?

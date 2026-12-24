@@ -11,6 +11,7 @@ full() { [ "$(git -C full rev-list --count HEAD)" -eq 44 ]; }
 shallow() { [ "$(git -C shallow rev-parse --is-shallow-repository)" = true ] && [ "$(git -C shallow rev-list --count HEAD)" -eq 1 ]; }
 partial() { [ "$(git -C partial config remote.origin.partialclonefilter)" = blob:none ] && [ "$(git -C partial rev-list --count HEAD)" -eq 44 ]; }
 small() { [ "$(du -sk partial/.git | cut -f1)" -lt 5000 ]; }
+grown() { [ "$(git -C grown rev-parse --is-shallow-repository)" = false ] && [ "$(git -C grown rev-list --count HEAD)" -eq 44 ]; }
 check "full is a complete clone" full
 check "file: the largest file in the history" path
 check "added: the commit that brought it" subject
@@ -19,4 +20,5 @@ check "commits: in how many commits the video is part of the state" number
 check "shallow has only the last commit" shallow
 check "partial has all commits, but was cloned without old contents" partial
 check "partial is small" small
+check "grown was shallow and is complete now" grown
 report

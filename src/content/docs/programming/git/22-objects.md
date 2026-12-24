@@ -67,7 +67,18 @@ step The tree is a list: `menu.txt` is this blob, `drinks` is that tree. | t>b "
 step A folder in a folder is simply another tree. So every state, however large, hangs on one single hash. | c>t "" orange ; t>b "" green ; t>d "" green | hi c
 ```
 
-(The fourth kind is the annotated tag, which you know from [Tags](/programming/git/17-tags-and-releases/#two-kinds-of-tags).)
+The fourth kind is the annotated tag, which you know from [Tags](/programming/git/17-tags-and-releases/#two-kinds-of-tags). `git cat-file -p v1.0.0` shows what is in it:
+
+```text title="Example"
+object c5a1af44e6e54919a63620f1aae35aa648537fe9
+type commit
+tag v1.0.0
+tagger You <you@example.com> 1772442780 +0000
+
+First version
+```
+
+The hash to which it belongs and its type, the name, who and when (in seconds since 1970), and the message.
 
 :::tip[First visit?]
 Remember: **blob** = content, **tree** = folder, **commit** = tree + parent + message. The name of each is calculated from what is in it. With this, you understand all of the next three pages.
@@ -77,7 +88,7 @@ Remember: **blob** = content, **tree** = folder, **commit** = tree + parent + me
 
 A hard disk gets old and turns over one bit in a file. Most programs do not notice it. The photo gets a stripe, the number in the table is another one, and the backup faithfully copies the mistake for three years.
 
-Git notices it, always. For each object, it can calculate anew whether the content still fits the name. And because a commit contains the hash of its tree, and also the hash of its parent, the newest hash vouches for **every byte of the whole history**. Whoever tells you 40 characters over the phone has told you the exact content of a project with 20 years of history.
+Git can always find it. For each object, it can calculate anew whether the content still fits the name. It does this when objects are transferred, and when you run `git fsck`. (Not at every moment: a fault on the disk waits until somebody looks. So run `git fsck` from time to time on important servers.) And because a commit contains the hash of its tree, and also the hash of its parent, the newest hash vouches for **every byte of the whole history**. Whoever tells you 40 characters over the phone has told you the exact content of a project with 20 years of history.
 
 This one idea explains nearly everything that seemed strange before: why `--amend` makes a new hash, why a rebase copies, why branches cost nothing, and why nothing can be changed secretly.
 
@@ -196,7 +207,7 @@ git rev-parse HEAD:menu.txt
 
 12 is the number of bytes of `Coffee 3.70` with the line break at the end. `\0` is the zero byte. `sha1sum` is a normal Linux command, which knows nothing about Git. The result is the same.
 
-On the disk, exactly this is compressed with zlib. You can check it with four lines of Python. They ask Git for the name, open the file under `.git/objects`, unpack it and print it. You do not have to understand Python for this:
+On the disk, exactly this is compressed with *zlib*, a common way to make data smaller, the same method as in ZIP files. You can check it with four lines of Python. They ask Git for the name, open the file under `.git/objects`, unpack it and print it. You do not have to understand Python for this:
 
 ```bash
 python3 - <<'EOT'
@@ -253,7 +264,7 @@ So the history cannot be changed secretly. This is also called a *Merkle tree*, 
 
 ### A commit by hand
 
-`git add` and `git commit` are comfortable covers for five small tools. Here is a commit without them:
+`git add` and `git commit` are comfortable covers for a few small tools. Here is a commit without them:
 
 ```bash
 mkdir ~/raw
@@ -308,9 +319,7 @@ Coffee 3.70
 
 The commit exists, but no file has ever been in the folder. So Git believes that you have deleted it (`D`). `restore` brings it out of the archive.
 
-There is a second way that goes through the index, and scripts use it more often. `git update-index --add --cacheinfo 100644,HASH,menu.txt` writes a line into the index without any file, and `git write-tree` makes the trees out of the index and prints the hash of the top one. After that, it goes on with `commit-tree` as above.
-
-The plumbing also has its own diffs: `git diff-tree A B` compares two commits, `git diff-index HEAD` a commit with the folder, `git diff-files` the index with the folder. Their output does not depend on anybody's settings. (`diff-index` and `diff-files` trust the times in the index. In a script, first run `git update-index -q --refresh`.)
+There is a second way, which goes through the index. You will see it in the [next lesson](/programming/git/23-refs-and-index/#look-into-the-index).
 
 ### SHA-1, SHA-256 and safety
 
@@ -630,7 +639,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Make a tree, a commit | `git mktree`, `git commit-tree TREE -p PARENT` |
 | Full hash of anything | `git rev-parse HEAD:menu.txt` |
 | Where does this content occur? | `git log --all --find-object=HASH` |
-| All objects | `git cat-file --batch-all-objects --batch-check` |
+| All objects: hash, type, size | `git cat-file --batch-all-objects --batch-check` |
 
 ## Primary sources
 

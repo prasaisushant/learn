@@ -149,7 +149,7 @@ git show-ref --head
 673631e922ea5a7855657d4c24c53ca935e75f9e refs/tags/v1.0.0
 ```
 
-`git for-each-ref` lists hash, type and full name. (Does **one** branch exist? `git show-ref --verify --quiet refs/heads/NAME` answers a script with its exit code, 0 for yes.) In scripts, use it instead of `git branch`: with `--format`, you decide what comes out. `--sort` takes the name of a field, a minus in front turns the order round, and `--count` limits the number. So this shows the branch with the newest commit:
+`git for-each-ref` lists hash, type and full name. `git show-ref` prints nearly the same, and `--head` adds the line for `HEAD`. (Does **one** branch exist? `git show-ref --verify --quiet refs/heads/NAME` answers a script with its exit code, 0 for yes.) In scripts, use it instead of `git branch`: with `--format`, you decide what comes out. `--sort` takes the name of a field, a minus in front turns the order round, and `--count` limits the number. So this shows the branch with the newest commit:
 
 ```bash
 git for-each-ref --sort=-committerdate --count=1 --format='%(refname:short), last commit on %(committerdate:short)' refs/heads
@@ -217,21 +217,43 @@ The `.ref` file is the database with the signs, and `tables.list` says which of 
 
 ### The language of revisions
 
-Every place where a commit is needed understands these forms:
+Every place where a commit is needed understands these forms.
+
+**One commit:**
 
 | Notation | Meaning |
 | --- | --- |
 | `main`, `v1.0.0`, `a1b2c3d` | Sign or beginning of a hash |
+| `@` | Short for `HEAD` |
 | `HEAD~3` | Three steps back, always along the **first** parent |
 | `HEAD^2` | The **second** parent of a merge |
 | `main@{1}`, `main@{yesterday}` | From the diary of `main` |
 | `@{u}`, `main@{upstream}` | The branch that is followed |
-| `@` | Short for `HEAD` |
-| `v1.0.0^{commit}`, `HEAD^{tree}` | Follow until you reach this type |
+| `@{push}` | Where a plain `git push` would go. With a fork, this is another place than `@{u}` |
 | `:/Sell tea` | The newest commit whose message contains this |
+| `v1.0.0^{commit}` | Follow the tag until you reach a commit |
+
+```mermaid
+flowchart RL
+  H["HEAD<br/>a merge"] --> P1["HEAD~1 = HEAD^1<br/>first parent"]
+  H --> P2["HEAD^2<br/>second parent"]
+  P1 --> G1["HEAD~2<br/>also a merge"]
+  G1 --> G2["HEAD~3"]
+  G1 --> G3["HEAD~2^2"]
+```
+
+**A file or a folder:**
+
+| Notation | Meaning |
+| --- | --- |
 | `HEAD:menu.txt` | The file in this commit |
 | `:menu.txt` | The file in the **index** |
-| `@{push}` | Where a plain `git push` would go. With a fork, this is another place than `@{u}` |
+| `HEAD^{tree}` | The main folder of this commit |
+
+**Several commits:**
+
+| Notation | Meaning |
+| --- | --- |
 | `A..B` | In B, but not in A. If one side is empty, `HEAD` is meant: `@{u}..` is what you have not pushed yet |
 | `A...B` | In one of the two, but not in both |
 
@@ -247,7 +269,7 @@ git rev-parse --abbrev-ref HEAD
 main
 ```
 
-Three ways, one commit. `~` and `^` can be combined: `HEAD~2^2` is the second parent of the commit two steps back.
+The first three lines are three ways to the same commit. `--abbrev-ref` prints the short name of the sign instead of the hash, so the last line is your branch. `~` and `^` can be combined: `HEAD~2^2` is the second parent of the commit two steps back.
 
 ### Look into the index
 
@@ -324,6 +346,23 @@ git ls-files -s deliver.sh
 
 `--chmod=+x` makes the script executable in the commit, also on Windows, where files do not have this property.
 
+<details>
+<summary>For scripts: more plumbing for the index</summary>
+
+**A commit without a file.** `git update-index --add --cacheinfo 100644,HASH,menu.txt` writes a line into the index without any file, and `git write-tree` makes the trees out of the index and prints the hash of the top one. After that, it goes on with `commit-tree` as in the [last lesson](/programming/git/22-objects/#a-commit-by-hand).
+
+**The plumbing has its own diffs:**
+
+| Command | Compares |
+| --- | --- |
+| `git diff-tree A B` | Two commits |
+| `git diff-index HEAD` | A commit with the folder |
+| `git diff-files` | The index with the folder |
+
+Their output does not depend on anybody's settings. (`diff-index` and `diff-files` trust the times in the index. In a script, first run `git update-index -q --refresh`.)
+
+</details>
+
 **A second index.** A script wants to take a picture of your whole folder, new files included, but must not touch your index or your branch. It simply uses another file as the index:
 
 ```bash norun
@@ -336,7 +375,7 @@ commit=$(git commit-tree "$tree" -p HEAD -m "Snapshot")
 git update-ref refs/snapshots/now "$commit"
 ```
 
-`read-tree` fills the index from a commit, `write-tree` makes a tree out of it. Afterwards, `git status` looks exactly as before, and the picture lies under a sign of its own.
+`read-tree` fills the index from a commit, `write-tree` makes a tree out of it. `-m` gives the message of `commit-tree` directly, instead of through the pipe. Afterwards, `git status` looks exactly as before, and the picture lies under a sign of its own.
 
 **Two marks in the index.** With `git update-index --assume-unchanged FILE`, you **promise** Git: "I will not change this file, you need not look." This is for slow disks. `--skip-worktree` says: "The file on the disk is different or missing, and this is intended." Sparse checkout uses it. Neither is made for hiding your own settings: `pull` and `switch` can then stop because of a change that nobody sees ([Ignoring files](/programming/git/04-ignoring-files/#a-trick-that-is-no-solution)).
 
@@ -579,7 +618,7 @@ Broken. The repository is /home/you/broken-signs
 
 **What Lena reports:** "I looked around in `.git` and maybe pressed a key. Now Git says that there are no commits yet! And I wanted to make a branch `harbour/fish`, this doesn't work either."
 
-Work in `~/broken-signs`. Both commits must be visible again, and the branch `harbour/fish` must exist, without losing the branch `harbour`.
+Work in `~/broken-signs`. Both commits must be visible again, and the branch `harbour/fish` must exist, without losing the commit of the branch `harbour`. (You may rename `harbour`.)
 
 <details>
 <summary>Solution</summary>
@@ -736,6 +775,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You know that a branch is 41 bytes, and can say for each command what it moves.
-Then you clone the old repository of the marketing department. 40 small text files. `Receiving objects: 3 percent, 212 MiB ...` The files together are 90 kilobytes. Where is all the rest?
+Then you clone the old repository of the advertising agency that made the posters of the café. 40 small text files. `Receiving objects: 3 percent, 212 MiB ...` The files together are 90 kilobytes. Where is all the rest?
 /programming/git/24-packs-and-transfer/ | Packs, garbage collection and transfer
 ```

@@ -239,7 +239,7 @@ git status -s --ignored
 !! todo.txt
 ```
 
-`!!` is the sign for "ignored". And if you want to add an ignored file in spite of the rule, `git add -f FILE` does it (`f` stands for "force").
+`!!` is the sign for "ignored". (Of `logs/`, only the directory is named: everything in it is ignored, so Git keeps the list short.) And if you want to add an ignored file in spite of the rule, `git add -f FILE` does it (`f` stands for "force").
 
 ### Where can the rules stand?
 
@@ -265,7 +265,7 @@ For the usual languages, you do not have to write the file from nothing: [github
 
 ### Take a tracked file out
 
-Back to Lena. The file is in the commit already:
+Back to Lena. In our lab, `settings.env` was ignored in time. So we make the same mistake with a second file, `api.env`: first the commit, then the rule.
 
 ```bash
 cd ~/sales
@@ -317,7 +317,7 @@ git status -s
 **For your colleagues, the file disappears.** This commit says "delete `api.env`", and when they get it, Git deletes the file on their disks. Warn them, or commit an example file `api.env.example` without real values.
 :::
 
-If the list is long, this does it for all files that are tracked **and** ignored: `git ls-files -ci --exclude-standard` lists them. (`-c` means tracked files, `-i` only the ignored ones among them, and `--exclude-standard` reads all the usual rule files.) To stop tracking all of them in one go: `git rm -r --cached .`, then `git add .`. The files stay on the disk. Look at `git status` before you commit.
+Is the list long? `git ls-files -ci --exclude-standard` shows all files that are tracked **and** ignored. To stop tracking all of them in one go: `git rm -r --cached .` (`-r`: also what is in directories), then `git add .`. This looks frightening, but `--cached` only touches the index, and the files stay on the disk. Look at `git status` before you commit.
 
 ### A trick that is no solution
 
@@ -351,7 +351,22 @@ R  stafff.txt -> staff.txt
 - `git rm FILE` deletes the file on the disk **and** stages the deletion.
 - `git mv OLD NEW` renames it and stages this.
 
-You can do the same with `rm` and `mv`, followed by `git add -A`. The result is identical. Git does not store "renamed". It sees that one file went, another one came, and both have the same content, so it shows `R`. `git mv` makes no new folder and overwrites nothing. If you read `destination exists`, look first at what is there, and only then use `git mv -f`. And which tracked files are missing on the disk? `git ls-files -d` lists them. `git ls-files -o --exclude-standard` lists the new ones that are not ignored.
+You can do the same with `rm` and `mv`, followed by `git add -A`. The result is identical. Git does not store "renamed". It sees that one file went, another one came, and both have the same content, so it shows `R`.
+
+```boxes
+title Three ways to remove a file. What is left?
+row rm FILE
+seg Disk: gone | | red
+seg Index: still there | git add is missing | orange
+row git rm FILE
+seg Disk: gone | | red
+seg Index: gone | ready for the commit | green
+row git rm --cached FILE
+seg Disk: stays | | gray
+seg Index: gone | no longer tracked | green
+```
+
+`git mv` makes no new folder and overwrites nothing. If you read `destination exists`, look first at what is there, and only then use `git mv -f`.
 
 One case needs `git mv`. For macOS and Windows, `README` and `readme` are the **same** file, for Linux and Git they are two. If you rename it in the file manager, Git there does not notice anything. `git mv README readme` does it properly.
 
@@ -395,10 +410,14 @@ Would remove tmp/
 | `-f` | Really delete ("force") |
 | `-d` | Also whole directories that are not tracked |
 | `-x` | Also ignored files: your build, but also `settings.env` |
-| `-X` | Only ignored files: your build, but **also `settings.env`** and every other ignored secret. Look with `git clean -ndX` first, and do not forget the `d`: without it, the preview is silent about directories, and the real command still deletes them. Or name the directory: `git clean -fdX build/` |
+| `-X` | Only ignored files, also `settings.env` |
 | `-e NAME` | Spare this one: `git clean -fd -e local.yml` |
 | `-ff` | Also folders that are repositories **themselves**, with all commits that were never pushed. One `f` leaves them alone |
 | `-i` | Ask for each one |
+
+:::danger[`-x` and `-X` also take your secrets]
+Not only the build is ignored, but also `settings.env`. So name the directory: `git clean -fdX build/`. And use the **same letters** in the preview: `git clean -nX` says nothing about directories, but `git clean -fdX` deletes them. The right preview is `git clean -ndX`.
+:::
 
 ```bash
 git clean -fd
@@ -412,6 +431,21 @@ Removing tmp/
 ```
 
 (`ls -A` is like `ls -a`, but without the two entries `.` and `..`.) `settings.env`, `api.env` and `today.log` are still there, because they are ignored, and there was no `-x`.
+
+<details>
+<summary>All lists of `git ls-files` in one table</summary>
+
+| Command | Lists |
+| --- | --- |
+| `git ls-files` | All tracked files |
+| `git ls-files -d` | Tracked, but missing on the disk |
+| `git ls-files -o --exclude-standard` | New, and not ignored (`-o`: others) |
+| `git ls-files -ci --exclude-standard` | Tracked **and** ignored (`-c`: tracked, `-i`: ignored) |
+| `git ls-files -v` | All, with the marks from "A trick that is no solution" |
+
+`--exclude-standard` means: read all the usual rule files.
+
+</details>
 
 ### Empty directories
 

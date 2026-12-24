@@ -206,6 +206,8 @@ Checking object directories: 100% (256/256), done.
 dangling commit b730e2cd0b1fb4a9ac606fcf35a8bea03a7e077b
 ```
 
+(The two lines with 100% only show the progress. 256 is the number of possible folder names in `.git/objects`. They go to the error output, so you still see them if you write `> /dev/null`.)
+
 There it is. One commit, to which nothing leads. *Dangling* means: it hangs in the air. Tom has deleted its branch long ago, and it should have been cleared away. But cleaning runs only when somebody works in the repository, and this laptop lay switched off in the cellar. Nobody has ever come to clear the shelves. Your hand is on the mouse. You call Mira down to the cellar first.
 
 ```bash
@@ -234,7 +236,7 @@ index 0000000..ff9f1b0
 
 Mira reads it, and then she reads it again. "Orange peel", she says. "She always said it was love."
 
-Then you both see the other line: **ground almonds**. On the recipe for the buns, there was not one word about nuts, only "see spices.txt". A guest with a nut allergy had asked, and had got the answer: "No, no nuts." Tom did not want to steal the recipe. He was afraid that it would happen again, and he did not know how to say it.
+Then you both see the other line: **ground almonds**. On the recipe for the buns, there was not one word about nuts, only "see spices.txt". Mira turns pale. "That winter", she says, "a guest asked Tom if there were nuts in the buns. He looked at the recipe, and said no. An hour later, the ambulance came." So this is the "somebody became ill" from his letter. Tom had not stolen the recipe. He was afraid that it would happen again, and he did not know how to say it.
 
 Give the commit its name back:
 
@@ -264,7 +266,6 @@ echo "A very good idea" > idea.txt
 git add idea.txt
 git rm -q --cached idea.txt
 rm idea.txt
-git stash list
 echo "half finished" >> menu.txt
 git stash -q
 git stash drop
@@ -272,10 +273,10 @@ git fsck
 ```
 
 ```text
-Dropped refs/stash@{0} (d0b3c6fab67e0ea6b195fe1e29fa4473fbe380ac)
+Dropped refs/stash@{0} (5b9d8afbf2225dc3bfc158557d3c74ae28b022ac)
 Checking ref database: 100% (1/1), done.
 Checking object directories: 100% (256/256), done.
-dangling commit d0b3c6fab67e0ea6b195fe1e29fa4473fbe380ac
+dangling commit 5b9d8afbf2225dc3bfc158557d3c74ae28b022ac
 dangling blob 3fcf234d1751d465d82f1d387e852ce311b01daf
 ```
 
@@ -302,13 +303,26 @@ Checking object directories: 100% (256/256), done.
 
 The commits are in `.git/lost-found/commit`, the contents in `other`.
 
-**More about stashes.** `git reflog` never shows a dropped one, because it shows the diary of `HEAD`, and the list of stashes is another one. Only `fsck` finds it. Once you have the hash, there are two ways: `git stash apply HASH` brings the changes into your files, and `git stash store -m "rescued" HASH` only puts it back into the list. (Its partner is `git stash create`: it makes a stash and prints the hash, without touching your files. Good for scripts.)
+A dropped stash is a commit, too. Do you have its hash? `git stash apply HASH` brings the changes back into your files.
 
-With `git fsck --unreachable`, you see up to three commits for **one** stash: `WIP on` or `On` is the stash itself, `index on` is what was staged, `untracked files on` holds the new files (from `git stash -u`). Take the first one, the others come along. And do not be afraid if a new file seems to be missing: `git show --stat HASH` does not list it. `git show --stat HASH^3` does.
+<details>
+<summary>For later: more about lost stashes and commits</summary>
 
-:::note[Why does `fsck` say "nothing", although a commit is lost?]
-By default, the reflogs count as signs. A commit that still stands in a diary is not "dangling". With `git fsck --no-reflogs`, you see also these. And only the **end** of a lost chain is reported, not each commit in it. That is enough: the end leads to all the others.
-:::
+**Why does `git reflog` not show a dropped stash?** It shows the diary of `HEAD`, and the list of stashes is another one. Only `fsck` finds it.
+
+**Put it back into the list:** `git stash store -m "rescued" HASH`. (Its partner is `git stash create`: it makes a stash and prints the hash, without touching your files. Good for scripts.)
+
+**Up to three commits for one stash.** You see them with `git fsck --unreachable`:
+
+| Subject | What it is |
+| --- | --- |
+| `WIP on` or `On` | The stash itself. Take this one, the others come along |
+| `index on` | What was staged |
+| `untracked files on` | The new files, from `git stash -u` |
+
+Is a new file missing in `git show --stat HASH`? Do not be afraid: `git show --stat HASH^3` lists it.
+
+**Why does `fsck` say "nothing", although a commit is lost?** By default, the reflogs count as signs. A commit that still stands in a diary is not "dangling". With `git fsck --no-reflogs`, you see also these. And only the **end** of a lost chain is reported. That is enough: the end leads to all the others.
 
 If there are many lost commits, sort them by date and subject:
 
@@ -317,10 +331,12 @@ git fsck --no-reflogs --lost-found 2>/dev/null | grep commit | cut -d' ' -f3 | g
 ```
 
 ```text
-d0b3c6f 2026-03-02 WIP on main: 1abd14b Add the menu
+5b9d8af 2026-03-02 WIP on main: 1abd14b Add the menu
 ```
 
 `cut` takes the third word of each line, the hash. `git log --stdin` reads its commits from there, and `--no-walk` shows only these, not their history.
+
+</details>
 
 ### When is it really gone?
 
@@ -359,18 +375,22 @@ cp -a ~/project ~/project-rescue
 
 Until now, everything was still there. Rarely, the archive itself is broken: a power cut in the middle of writing, a full disk, a synchronisation program such as Dropbox that has "helped" with `.git`.
 
+(A *pack* is one compressed file, `.pack`, into which Git puts many objects later, with a list beside it, `.idx`. [Packs](/programming/git/24-packs-and-transfer/) explains it.)
+
 Go from the outside to the inside:
 
 | Broken | Message | Repair |
 | --- | --- | --- |
 | The index | `index file smaller than expected`, `bad signature` | Delete `.git/index`, then `git reset`. Your files are not touched |
-| The file `.git/HEAD` | `not a git repository`, although `.git` is there | `echo 'ref: refs/heads/main' > .git/HEAD` |
+| The file `.git/HEAD` | `not a git repository`, although `.git` is there | `echo 'ref: refs/heads/main' > .git/HEAD`, with the name of the branch on which you were |
 | A branch file | `No commits yet`, `your current branch appears to be broken` | Take the last hash from `.git/logs/refs/heads/NAME` |
 | An object | `object file ... is empty`, `loose object ... is corrupt` | Delete the empty file, then get it again from another clone: `git fetch --refetch` |
 | The list of a pack (`.idx`) | `bad tree object HEAD`, the `.pack` is still there | `git index-pack .git/objects/pack/pack-HASH.pack` makes it again. All data is in the `.pack` |
 | A pack itself | `packfile ... cannot be accessed`, `bad object` | Move the bad pack out of `.git/objects/pack`. Then `git fetch --refetch`, or copy the packs of a good clone, and `git fsck` |
 
-You will do all three in the break-fix scenario. Every object is checked by its hash. So Git cannot give you wrong content without noticing it: it is right, or there is a message.
+You will repair three of these in the break-fix scenario: the index, a branch file and an object.
+
+Every object is checked by its hash. So Git cannot give you wrong content without noticing it: it is right, or there is a message.
 
 ## Worked example
 
@@ -451,19 +471,19 @@ git fsck
 ```
 
 ```text
-b6b53d7 (HEAD -> main) HEAD@{0}: reset: moving to HEAD
-b6b53d7 (HEAD -> main) HEAD@{1}: reset: moving to HEAD
-b6b53d7 (HEAD -> main) HEAD@{2}: reset: moving to HEAD~1
-7be7d96 HEAD@{3}: commit: Add the opening hours for Christmas
-b6b53d7 (HEAD -> main) HEAD@{4}: checkout: moving from winter-menu to main
-19c5afa HEAD@{5}: commit: Sell gingerbread
-281e147 HEAD@{6}: commit: Sell hot punch
-b6b53d7 (HEAD -> main) HEAD@{7}: checkout: moving from main to winter-menu
-b6b53d7 (HEAD -> main) HEAD@{8}: commit (initial): Add the menu
+b82333f (HEAD -> main) HEAD@{0}: reset: moving to HEAD
+b82333f (HEAD -> main) HEAD@{1}: reset: moving to HEAD
+b82333f (HEAD -> main) HEAD@{2}: reset: moving to HEAD~1
+2c5e984 HEAD@{3}: commit: Add the opening hours for Christmas
+b82333f (HEAD -> main) HEAD@{4}: checkout: moving from winter-menu to main
+c4d7d7e HEAD@{5}: commit: Sell gingerbread
+676c9eb HEAD@{6}: commit: Sell hot punch
+b82333f (HEAD -> main) HEAD@{7}: checkout: moving from main to winter-menu
+b82333f (HEAD -> main) HEAD@{8}: commit (initial): Add the menu
 Checking ref database: 100% (1/1), done.
 Checking object directories: 100% (256/256), done.
 dangling blob 4f4a3e83fdae246d1dc91a284c4d66cc7ab834d8
-dangling commit 51b64b6f75671fa8542a826b9381e51e191ecd20
+dangling commit 527df679d814eb6aa3e6850ccb6f0e96956a2a34
 ```
 
 The diary has the first two, `fsck` the other two:
@@ -482,20 +502,21 @@ bash ~/learn/labs/programming/git/18-recovery/check.sh
 ```
 
 ```text
-[main ceb918a] Add the opening hours for Christmas
- Date: Mon Mar 2 10:10:00 2026 +0000
- 1 file changed, 1 insertion(+)
- create mode 100644 hours.txt
-51b64b6 On main: Loyalty points, half finished
-
- loyalty.txt | 1 +
- 1 file changed, 1 insertion(+)
-ok     the branch winter-menu is back, with both commits
-ok     main has the opening hours for Christmas
-ok     main has loyalty.txt from the stash
+fatal: not a valid object name: '19c5afa'
+fatal: bad revision '7be7d96'
+fatal: ambiguous argument '51b64b6': unknown revision or path not in the working tree.
+Use '--' to separate paths from revisions, like this:
+'git <command> [<revision>...] -- [<file>...]'
+error: 51b64b6 is not a valid reference
+fatal: pathspec 'loyalty.txt' did not match any files
+On branch main
+nothing to commit, working tree clean
+WRONG  the branch winter-menu is back, with both commits
+WRONG  main has the opening hours for Christmas
+WRONG  main has loyalty.txt from the stash
 ok     main has vouchers.txt, which was never committed
 ok     everything is committed
-5 of 5 correct
+2 of 5 correct
 ```
 
 `git stash apply` also takes the hash of a stash that is no longer in the list. For the opening hours, `git reset --hard 7be7d96` would also have been right, as long as nothing new was on `main`.
@@ -601,6 +622,8 @@ git status | head -3
 No commits yet
 ```
 
+Do you miss the line `On branch main`? Git cannot read the branch. This is the next clue.
+
 **Second, the branch.** The history is three commits long, and Git sees none, because the file with the sign is empty:
 
 ```bash
@@ -609,10 +632,10 @@ cat .git/logs/refs/heads/main | cut -c1-120
 ```
 
 ```text title="Example run"
--rw-r--r-- 1 you you 0 Dec 24 11:41 .git/refs/heads/main
-0000000000000000000000000000000000000000 356a476ca0387426d15a3545ab4050e966501de2 Lena <lena@example.com> 1772447940 +00
-356a476ca0387426d15a3545ab4050e966501de2 5fe7f5e6777e3b16c03cc1a9837e27a92487734a Lena <lena@example.com> 1772448000 +00
-5fe7f5e6777e3b16c03cc1a9837e27a92487734a 19b6bfa04a479b35ad305c83dde3a3c3d77f1b64 Lena <lena@example.com> 1772448120 +00
+-rw-r--r-- 1 you you 0 Dec 24 12:49 .git/refs/heads/main
+0000000000000000000000000000000000000000 9355b6cf4c426c5392dd81894a80b0e560b7d0be Lena <lena@example.com> 1772447880 +00
+9355b6cf4c426c5392dd81894a80b0e560b7d0be 6a9c8c30159ceb0bcb62fa11a4f596a1cbe75819 Lena <lena@example.com> 1772447940 +00
+6a9c8c30159ceb0bcb62fa11a4f596a1cbe75819 f3737db17b2836d2ea87f803fb8074529d790f01 Lena <lena@example.com> 1772448060 +00
 ```
 
 Zero bytes. The last line of the diary has the way: from the old hash (first word) to the new one (second word). Then come the person and the time, as seconds since 1 January 1970, with the time zone (`cut` has shortened it here).
@@ -624,9 +647,9 @@ git log --oneline
 ```
 
 ```text
-19b6bfa (HEAD -> main) Sell cocoa
-5fe7f5e (origin/main) Sell tea
-356a476 Add the menu
+f3737db (HEAD -> main) Sell cocoa
+6a9c8c3 (origin/main) Sell tea
+9355b6c Add the menu
 ```
 
 Everything is there, also the cocoa. Not finished yet: always ask `fsck` at the end.
@@ -644,6 +667,8 @@ Checking object directories: 100% (256/256), done.
 missing blob 6f610e2b3a5ba7fda4899c82dd3017d947f98ef2
 ```
 
+All these lines speak of the **same** object. The first two characters of its hash are the folder, `6f`, and the rest is the name of the file. The file is empty, so Git cannot read it. *Missing* is the opposite of *dangling*: something is needed and not there.
+
 **Third, an object.** `fsck` tells only a hash. Which file is it, and in which commit? `--find-object` searches the commits in which this content came or went, and `--raw` prints the hashes of the contents before and after:
 
 ```bash
@@ -651,15 +676,17 @@ git log --oneline --raw --find-object=6f610e2
 ```
 
 ```text
-19b6bfa (HEAD -> main) Sell cocoa
+f3737db (HEAD -> main) Sell cocoa
 :100644 100644 6f610e2 0bd027a M	menu.txt
-5fe7f5e (origin/main) Sell tea
+6a9c8c3 (origin/main) Sell tea
 :100644 100644 6b6e882 6f610e2 M	menu.txt
 ```
 
 In each line, the two short hashes are "before" and "after". So `6f610e2` came with "Sell tea" and went with "Sell cocoa". It is `menu.txt` in the second commit. And `(origin/main)` stands beside this commit, so it was pushed, and the server has the content. (If only the commit "Sell cocoa" had it, no other clone could help. Then you would write the file again from memory and commit it anew. Everything before it would still be fine.)
 
-Git does not replace a file that exists, therefore delete it first. `--refetch` gets everything again, also what Git believes to have:
+Git does not replace a file that exists, therefore delete it first. `find` looks in the folder for files (`-type f`) of size 0 (`-size 0`), and `-delete` deletes them. An empty object is always worthless, but look first which ones will go: the same line without `-delete`. And you have the copy from the beginning.
+
+ `--refetch` gets everything again, also what Git believes to have:
 
 ```bash
 find .git/objects -type f -size 0 -delete
@@ -787,7 +814,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [git-reflog](https://git-scm.com/docs/git-reflog), [git-fsck](https://git-scm.com/docs/git-fsck), [git-gc](https://git-scm.com/docs/git-gc)
 
 ```next
-On Saturday, the four branches smell of cinnamon and orange. On the sign it says: "Grandmother's buns. Contains nuts." Mira has written a letter, by hand, and Lena has found the address. You do not ask what is in it.
-On Monday, the tax office writes. The tax on the receipts is wrong, by a few cents, for months. In `till.sh`, there are 80 commits by three people. Nobody remembers anything. Six steps are enough to know which one it was.
+On Saturday, the four branches smell of cinnamon and orange. On the sign it says: "Grandmother's buns. Contains nuts." Mira has written a letter, by hand, and Lena has found Tom's address. You do not ask what is in it.
+On Monday, the tax office writes. The tax on the receipts is wrong, by a few cents, for months. In the repository of the till, there are about 80 commits by three people. Nobody remembers anything. Six steps are enough to know which one it was.
 /programming/git/19-investigation/ | Finding the cause
 ```

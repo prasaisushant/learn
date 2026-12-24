@@ -180,7 +180,7 @@ cup.css
 HEAD detached at 1bde04c
 ```
 
-After the clone, the folder is empty: trap number one. `update --init` does two things: `--init` takes the address from `.gitmodules` into your settings, `update` fetches and checks out **exactly the noted commit**. In one step:
+After the clone, the folder is empty: trap number one. `update --init` does two things: `--init` takes the address from `.gitmodules` into your settings, `update` fetches and checks out **exactly the noted commit**. (Does the address in `.gitmodules` change later? Then your settings still have the old one. `git submodule sync` copies it again.) In one step:
 
 ```bash norun
 git clone --recurse-submodules ADDRESS
@@ -212,6 +212,8 @@ Submodule styles 1bde04c..03e36f4:
 This `--submodule=log` shows which commits come along. Without it, you see only two hashes. As a setting: `git config --global diff.submodule log`, and `git config --global status.submoduleSummary true`. With the second one, `git status` lists the new commits of each submodule, too.
 
 If `.gitmodules` contains a branch (`git submodule add -b main ...`), then `git submodule update --remote` takes its newest commit. It is only a shortcut for "fetch and check out". You must still commit the new hash. So never call `--remote` in a build: two builds of the same commit would then give different results.
+
+With many submodules, `git submodule foreach` runs one command in all of them: `git submodule foreach 'git fetch --tags'`.
 
 ### The others pull
 
@@ -272,7 +274,21 @@ git config --global push.recurseSubmodules check
 
 ### Both have moved the bookmark
 
-Lena notes version 1.1.0, you note another one, and then you merge. Git says `CONFLICT (submodule): Merge conflict in styles`. There are no markers, because there are no lines: only two hashes. The question is always the same: **which commit contains both?** Go inside, and choose or make it:
+Lena notes version 1.1.0, you note another one, and then you merge. Git says `CONFLICT (submodule): Merge conflict in styles`. There are no markers, because there are no lines: only two hashes. The question is always the same: **which commit contains both?**
+
+```scene
+title Two bookmarks, one book
+b tower 6,0.8 "1.0.0" "the common beginning"
+l tower 44,0 "1.1.0" "Lena's bookmark"
+y tower 44,1.6 "a fix" "your bookmark"
+m tower 88,0.8 "Merge" "contains both"
+step In `styles`, two commits came from the same beginning. Lena points to one, you point to the other. | b>l "" blue ; b>y "" orange | hi l,y
+step Neither contains the other. If you take one, the work of the other is missing. | b>l "" blue ; b>y "" orange | hi l,y
+step So go into `styles`, and join them there. | l>m "" green ; y>m "" green | hi m
+step Outside, the bookmark now points to this third commit. | l>m "" green ; y>m "" green | hi m
+```
+
+Go inside, and choose or make it:
 
 ```bash norun
 cd styles
@@ -308,9 +324,21 @@ Submodule 'styles' (/home/you/submodule-lab/styles.git) registered for path 'sty
 Submodule path 'styles': checked out '03e36f4f87887a57cb9899d10af43dc8d506c7bc'
 ```
 
-`deinit` empties the folder, `git rm` deletes the entry and the lines in `.gitmodules`. If there are changes in the submodule that are not committed, Git refuses. In many instructions, you see `-f` here: this throws such changes away **without asking**. Then you would commit. In `.git/modules/styles` lies the real repository of the submodule. It stays, so that older versions of the website still work. (Here, we took it all back.) And another folder? `git mv styles css` moves a submodule and also corrects `.gitmodules`.
+- `deinit` empties the folder.
+- `git rm` deletes the entry and the lines in `.gitmodules`. Then you would commit. (Here, we took it all back.)
+- In `.git/modules/styles` lies the real repository of the submodule. It stays, so that older versions of the website still work.
 
-And a surprise with [worktrees](/programming/git/10-stash-and-worktrees/): one with a filled submodule cannot be removed normally, `working trees containing submodules cannot be moved or removed`. Look into the submodule for work that is not pushed, then `git worktree remove --force FOLDER`.
+:::caution[`-f` throws work away]
+If there are changes in the submodule that are not committed, Git refuses. In many instructions, you see `-f` here: this throws such changes away **without asking**.
+:::
+
+<details>
+<summary>Special cases: another folder, and worktrees</summary>
+
+- **Another folder:** `git mv styles css` moves a submodule and also corrects `.gitmodules`.
+- **A [worktree](/programming/git/10-stash-and-worktrees/) with a filled submodule** cannot be removed normally: `working trees containing submodules cannot be moved or removed`. Look into the submodule for work that is not pushed, then `git worktree remove --force FOLDER`.
+
+</details>
 
 ### Subtree: really bring the files in
 
@@ -626,7 +654,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Updates as pull requests:** Dependabot and Renovate can move submodules. Then a new version is tested like any other change.
 - **Ansible, Terraform, Helm** have their own ways for foreign parts (`requirements.yml`, module sources with `?ref=v1.2.0`, chart dependencies). They need no submodules, and are the usual way there. The rule stays the same: write down an exact version.
-- **`git submodule foreach`** is practical with many of them: `git submodule foreach 'git fetch --tags'`.
+- **Many submodules** are a sign: look whether a package would be the better way.
 - **Safety:** update foreign submodules only after looking at the changes. In a pull request, a new hash is only one line, but behind it there may be a thousand.
 
 ## Oral questions
@@ -647,6 +675,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | State | `git submodule status` |
 | New version | `git -C FOLDER switch --detach v1.1.0`, `git add FOLDER`, commit |
 | What came along? | `git diff --submodule=log` |
+| The address has changed | `git submodule sync`, then `git submodule update --init` |
+| One command in all submodules | `git submodule foreach 'COMMAND'` |
 | Take them along always | `git config submodule.recurse true` |
 | Warn before the push | `git config push.recurseSubmodules check` |
 | Remove | `git submodule deinit FOLDER`, `git rm FOLDER` (`-f` throws uncommitted changes away) |

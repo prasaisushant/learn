@@ -38,13 +38,14 @@ There are two ways to run a server:
 
 The file does not say **what is to be done**, but **how it should be**. This is called *declarative*. A program compares and does the rest. Everything that you have learned about Git now also applies to servers: history, review, blame, revert.
 
-Four words from the world of servers come up again and again on this page. You need no more than this:
+Five words from the world of servers come up again and again on this page. You need no more than this:
 
 ```cards
 server | Cluster | Several computers that run programs together, as if they were one.
 box | Replicas | How many copies of a program run at the same time. If one dies, the others go on.
 terminal | kubectl | The command with which you send files to a Kubernetes cluster.
 chart | Autoscaler | A program that changes the number of copies: more at noon, fewer at night.
+tower | Terraform | Makes servers and networks at a cloud provider, as described in files. In its *state* file, it notes what it has made.
 ```
 
 ### GitOps: somebody watches
@@ -302,7 +303,9 @@ d49444c Describe test and production
 production: brought to 723bd79
 ```
 
-The way back is the same as the way forward: tested a hundred times, with a history. No other program, no other rights, no login on the server. `-m 1`, because the last commit is a merge ([Undoing](/programming/git/05-undo/)).
+The way back is the same as the way forward: tested a hundred times, with a history. No other program, no other rights, no login on the server. `-m 1`, because the last commit is a merge.
+
+For the next attempt, make a **new** commit with the new version. Do not merge the old branch again: you know the [trap after a reverted merge](/programming/git/08-merging/#take-back-a-merge).
 
 :::caution[What a revert does not bring back]
 Data. If version 1.4.0 has changed the database, the old program does not fit it any more. So change databases in small steps that work with the old **and** the new version, and delete the old only much later.
@@ -310,9 +313,19 @@ Data. If version 1.4.0 has changed the database, the old program does not fit it
 
 ### What does not belong in it
 
-- **Secrets in plain text.** The `Secret` of Kubernetes is plain text, too! `cGFzc3dvcmQ=` looks secret, but it is only *base64*, another way of writing. `echo cGFzc3dvcmQ= | base64 -d` prints `password`. If such a file was pushed, the password counts as leaked: change it. Only encrypted (*SOPS*, *Sealed Secrets*), or just a reference to a safe place (*External Secrets*, *Vault*). See [Secrets](/programming/git/21-secrets/). Encrypted files are simple: one place, with a history, no further service. But whoever gets the key can read all old versions as well. A manager can exchange passwords centrally and writes down who read what. For this, it must always be running.
+- **Secrets in plain text.** The `Secret` of Kubernetes is plain text, too! `cGFzc3dvcmQ=` looks secret, but it is only *base64*, another way of writing. `echo cGFzc3dvcmQ= | base64 -d` prints `password`. If such a file was pushed, the password counts as leaked: change it. The two right ways are in the table below.
 - **The state of Terraform** (`terraform.tfstate`). It contains passwords in plain text, and two people would overwrite each other's. It belongs into a store with a lock. But `.terraform.lock.hcl` **does** belong in: these are the exact versions with checksums.
 - **What somebody else changes automatically.** If an autoscaler changes the number of copies, and Git says 3, the two will fight each other every minute. So leave out this line in Git.
+
+Where do the secrets go?
+
+| | Encrypted in Git | Only a reference in Git |
+| --- | --- | --- |
+| Tools | *SOPS*, *Sealed Secrets* | *External Secrets*, *Vault* |
+| Good | Simple: one place, with a history, no further service | Passwords are exchanged at one place, and it is written down who read what |
+| Not so good | Whoever gets the key can read all old versions as well | The safe must always be running |
+
+More in [Secrets](/programming/git/21-secrets/).
 
 A `.gitignore` for Terraform:
 
@@ -334,7 +347,16 @@ crash.log
 | Fits | Cloud resources, few targets, simple start | Clusters, many targets, networks that are closed from outside |
 | "Is it done?" | The pipeline says it | You must ask the agent |
 
-How does the agent notice a change? It can **ask regularly**, for example every three minutes. This never misses anything, and nobody needs a way in from outside, but it is a little late. Or Git calls it with a *webhook*. This is immediate, but the agent must be reachable, and a call can get lost. Most people use both: the call for the speed, the regular question for safety. A webhook is an open door to the internet. So check first whether the message is genuine (the platform signs it with a common secret), and take it only as a hint: the agent then fetches the state itself, from the address that it already knows.
+How does the agent notice a change?
+
+| | It asks regularly, for example every three minutes | Git calls it, with a *webhook* |
+| --- | --- | --- |
+| Good | Never misses anything. Nobody needs a way in from outside | At once |
+| Not so good | A little late | The agent must be reachable, and a call can get lost |
+
+Most people use both: the call for the speed, the regular question for safety.
+
+A webhook is an open door to the internet. So check first whether the message is genuine (the platform signs it with a common secret). And take it only as a hint: the agent then fetches the state itself, from the address that it already knows.
 
 Both are "infrastructure from Git". Only the second one fulfils all four principles of GitOps: declarative, versioned, pulled automatically, continuously reconciled.
 
@@ -418,7 +440,7 @@ How to build whole pipelines is a topic of its own in [DevOps](/devops/). How th
 
 ## Worked example
 
-**Problem:** harbour, Friday, 17:40. The service does not start. The configuration is in Git since this week. What do you do?
+**Problem:** one week later, harbour, Friday, 17:40, again. The service does not start. But this time, the configuration is in Git. What do you do?
 
 1. **What should be, what is?** One command tells you both:
 

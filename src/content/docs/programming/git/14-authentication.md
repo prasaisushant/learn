@@ -181,6 +181,14 @@ This refusal is right. The server does not know you yet, because it has no publi
 Then it no longer runs, and you read `Connection refused`. Start it again: `bash ~/learn/labs/programming/git/14-authentication/server.sh start ~/ssh-lab/server 2222`. Your keys stay registered.
 :::
 
+:::note[If you do the lab a second time]
+`teardown.sh` deletes the practice server, and `setup.sh` makes a new one, with a **new** key. So this time, the warning `REMOTE HOST IDENTIFICATION HAS CHANGED` is expected, and you know why. This removes the old line:
+
+```bash norun
+ssh-keygen -R '[127.0.0.1]:2222'
+```
+:::
+
 ### Is this the right server?
 
 This question is about the **other** direction: not who you are, but who the server is. It also has a key pair. The **fingerprint** is the short form of its public key.
@@ -342,6 +350,10 @@ echo Agent pid 30276 killed;
 
 `ssh-agent -s` prints a few settings, and `eval` runs them in your shell, so that SSH finds the agent. `ssh-add` gives it a key, `ssh-add -l` lists them, `ssh-agent -k` ends it. On a desktop, an agent usually runs already, and `ssh-add` is enough. `ssh-add -t 8h` forgets the key after eight hours.
 
+Our practice key has no passphrase, so nothing was asked. With one, `ssh-add` asks `Enter passphrase for /home/you/.ssh/lab_you:`, and then never again until you log out. This is what the agent saves you.
+
+The last three lines come from `ssh-agent -k`. They are shell settings again, only printed this time. You need not type them. `SSH_AUTH_SOCK` says where the agent can be reached, `SSH_AGENT_PID` is its process number.
+
 Many keys in the agent can lock you out: SSH offers one after the other, each one counts as an attempt, and after a few the server says `Too many authentication failures`. The right key was perhaps number seven. `IdentityFile` together with `IdentitiesOnly yes` for this server solves it.
 
 :::caution
@@ -372,9 +384,35 @@ The beginning is not decoration. Search programs recognise `ghp_` or `github_pat
 
 When Git asks, type your user name, and as the password, the token.
 
+So that you do not have to type it each time, a *credential helper* keeps it for you. Which one do you take?
+
+- **For GitHub, on your own computer:** GitHub's own command line program is the most comfortable. On Ubuntu:
+
+  ```bash norun
+  sudo apt install gh
+  gh auth login
+  ```
+
+  Choose "GitHub.com" and "HTTPS", and answer yes to "Authenticate Git with your GitHub credentials?". It opens the browser, gets a token and enters itself as the helper for `github.com`.
+- **On a server without a desktop:** `git config --global credential.helper 'cache --timeout=3600'`. After one hour, it has forgotten everything.
+- **On Windows and macOS**, the usual installations of Git bring the right helper along.
+
+```scene
+title Who asks whom when you push through HTTPS?
+g terminal 8,0.6 "Git" "git push"
+h key 45,1.4 "Helper" "keeps the token"
+s server 88,0.6 "Server" "GitHub, GitLab ..."
+step Git tries without a name. The server says: "Who are you?" | g>s "push" blue ; s>g "401" red | hi g,s
+step Git asks the helper for this server. | g>h "github.com?" blue ; h>g "name, token" green | hi h
+step Git shows the token to the server. | g>s "token" blue | hi g,s
+step It fits: the push goes through, and Git tells the helper "remember it". | s>g "200" green ; g>h "approve" green | hi s,h
+step **401** again? The server does not know this token. Git tells the helper "forget it", and asks **you** next time. | s>g "401" red ; g>h "erase" red | hi s,h
+step **403**? The server knows you, but you may not do this. | s>g "403" red | hi s
+```
+
 ### Where does Git keep the token?
 
-Git asks a **credential helper**. There are several, and one of them is a trap. Look at it with an invented token:
+There are several helpers, and one of them is a trap. Look at it with an invented token:
 
 ```bash
 printf '%s\n' protocol=https host=git.example.com username=you password=not-a-real-token > /tmp/login
@@ -402,26 +440,19 @@ Clean up:
 rm /tmp/demo-credentials /tmp/login
 ```
 
-Which one do you take?
-
-- **For GitHub, on your own computer:** GitHub's own command line program is the most comfortable. On Ubuntu:
-
-  ```bash norun
-  sudo apt install gh
-  gh auth login
-  ```
-
-  Choose "GitHub.com" and "HTTPS", and answer yes to "Authenticate Git with your GitHub credentials?". It opens the browser, gets a token and enters itself as the helper for `github.com`.
-- **On a server without a desktop:** `git config --global credential.helper 'cache --timeout=3600'`. After one hour, it has forgotten everything.
-- **On Windows and macOS**, the usual installations of Git bring the right helper along.
-
-Five details that save an afternoon:
+<details>
+<summary>It does not work: 401, 403, two tokens, several helpers</summary>
 
 - **401 or 403?** With 401, the server does not know you. Git then makes the helper forget the token and asks again next time. With 403, it knows you, but you may not do this. The token stays stored.
 - **403, although the browser works?** Some companies on GitHub demand their own login (*single sign-on*). A classic token or an SSH key must then be released once for this company, in your settings, beside the key or token: **Configure SSO**.
 - **Two tokens for the same server?** Git remembers them only by the name of the server. `git config --global credential.useHttpPath true` keeps them apart by the path, too.
 - **Several helpers** are asked one after the other. An empty line `helper =` forgets all that were named before it. This is what `-c credential.helper=` did above.
 - **In a script, nobody can type.** With `GIT_TERMINAL_PROMPT=0`, Git does not wait for a password until the end of time, but stops at once with an error.
+
+</details>
+
+<details>
+<summary>For scripts: a helper of your own</summary>
 
 A helper can also be a line of your own, with `!` in front. This is a clean way for machines, because the settings contain only the **name** of the variable, and never the token:
 
@@ -431,15 +462,23 @@ git config credential.helper '!f() { echo username=ci; echo "password=$TOKEN"; }
 
 `f` is a small function that prints two lines, and Git reads them. Do not write the token into the command itself, as in `git -c http.extraHeader="..."`: other users of the machine can see it in the list of processes.
 
+</details>
+
 ### SSH or HTTPS?
+
+A *pipeline* is a list of commands, such as test and build, that a machine runs after each push. Another word for it is *CI*. At GitHub, the service is called *GitHub Actions*.
 
 | Situation | Choice |
 | --- | --- |
 | Your own computer | SSH key with a passphrase, or `gh auth login` |
 | The network lets only web traffic through | HTTPS. Or SSH through port 443: GitHub offers `ssh.github.com` for this |
-| A pipeline (a list of commands, such as test and build, that a machine runs after each push). At GitHub, this service is called GitHub Actions. *CI* is another word for it | The built-in `GITHUB_TOKEN`. It ends with the job. (At GitLab: `CI_JOB_TOKEN`. To read a second project with it, this project must allow it in its list) |
+| A pipeline | The built-in token: `GITHUB_TOKEN` at GitHub, `CI_JOB_TOKEN` at GitLab. It ends with the job |
 | Another machine that needs one repository | A deploy key |
-| A machine or a bot that needs several | A GitHub App: rights for each repository, and tokens that live for one hour. The older way is a *machine user*, an account without a person. It also needs somebody who is responsible, few rights, and an end |
+| A machine or a bot that needs several | A GitHub App |
+
+- **The token of a pipeline** is made for its own repository. At GitLab, a second project must allow it in its list before it can be read.
+- **A GitHub App** has separate rights for each repository, and its tokens live for one hour. What it does appears under the name `NAME[bot]`, so you can tell it from a person.
+- **The older way is a *machine user***, an account without a person. It also needs somebody who is responsible, few rights, and an end.
 
 ### Two accounts on one computer
 
@@ -685,7 +724,7 @@ total 16
 
 (Three lines are new. `UserKnownHostsFile` is another place for the list of known servers. `StrictHostKeyChecking accept-new` takes a new server without a question, and still refuses one whose key has changed. `LogLevel ERROR` shows only errors. They are there so that this scenario does not touch your own files.)
 
-The server knows her, but as the wrong person. The settings name the private key. Put in the right one:
+The server knows her, but as the wrong person. The settings name the key of her **private account**, `lena_private`. She needs the one for work, `lena_work`:
 
 ```bash
 sed -i 's/lena_private/lena_work/' ../ssh_config
@@ -725,6 +764,7 @@ To shop:menu.git
 branch 'main' set up to track 'origin/main'.
 Stopped the servers and removed ~/ssh-lab and ~/broken-ssh
 Your keys lab_you and lab_deploy and the two entries in ~/.ssh/config are still there. Delete them yourself.
+Next time, the practice server has a new key. Remove the old one with: ssh-keygen -R '[127.0.0.1]:2222'
 ```
 
 </details>

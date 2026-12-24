@@ -9,7 +9,8 @@ sidebar:
 *You need no knowledge of Git for this page. Tested with Git 2.53.0 on Ubuntu 26.04. Time: about 60 minutes with the lab.*
 
 ```story
-Saturday, half past nine. In all four branches of the Blue Cup, the screen shows the new menu. And in all four, a cappuccino costs **0.42**.
+You look after the computers of the Blue Cup, a café with four shops. It belongs to Mira. Lena works at the counter, and lately more and more with you.
+Saturday, half past nine. In all four shops, the screen shows the new menu. And in all four, a cappuccino costs **0.42**.
 You open the shared folder. There is `menu.txt`, `menu-new.txt`, `menu-final.txt`, `menu-final2.txt` and `menu-final-REALLY.txt`. Mira says she did not touch it. Lena says she only changed the tea.
 Which file was right yesterday? Who changed the price? And why does nobody know?
 ```
@@ -419,7 +420,11 @@ Author identity unknown
 *** Please tell me who you are.
 ```
 
-Git does not know your name on this computer. The commit was **not** made, but nothing is lost: everything that you have added is still waiting. Set `user.name` and `user.email` as above, and type `git commit` again.
+Git does not know your name on this computer. The commit was **not** made, but nothing is lost: everything that you have added is still waiting. Set `user.name` and `user.email` as above, and repeat the same `git commit -m "..."`.
+
+:::tip[Caught in an editor?]
+If you forget `-m "..."`, Git opens an editor and waits for your message. In *nano* (the keys are listed below), `Ctrl+O`, `Enter`, `Ctrl+X` saves and leaves. If you see many `~` at the left, it is *vi*: press `Esc`, type `:wq`, `Enter`. Leaving with an empty message stops the commit, and nothing is lost.
+:::
 
 ### Get help
 

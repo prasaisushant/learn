@@ -256,6 +256,8 @@ Coffee 3.50 (with egg: 3.00)
 Tea 3.10
 ```
 
+The middle part has a new name, `parent of 6ac1a26`: the file **before** your commit. Git applies only this one change now, so this is its base.
+
 :::caution[Ours and theirs are reversed]
 In a rebase, Git stands on the **new base** and takes your commits in, one by one. So `HEAD` and "ours" is the side of `main`, and "theirs" is **your own** commit. In a merge, it is the other way round. If you type `git checkout --ours` out of habit here, you throw away your own work.
 :::
@@ -290,7 +292,7 @@ If your solution looks exactly like the new base (so you took everything from `m
 | --- | --- |
 | `git rebase --continue` | Solved, go on |
 | `git rebase --skip` | Leave out this commit **completely**. Its change is lost. Only right if `main` has the same change already |
-| `git rebase --quit` | Rarely wanted: ends the rebase, but does **not** go back. You stand on a detached `HEAD` in the middle. `git switch -f BRANCH` brings you back |
+| `git rebase --quit` | Rarely wanted: ends the rebase, but does **not** go back. You stand on a detached `HEAD` in the middle. `git switch -f BRANCH` brings you back (`-f`: throw away the half-solved files) |
 | `git rebase --abort` | Back to the state before the rebase, as if nothing had happened |
 | `git rebase --show-current-patch` | Which commit is this about? |
 
@@ -472,7 +474,21 @@ seg fix | the branch that is moved | blue
    2:  75fa835 = 2:  45b8554 Add bread
    ```
 
-   (`git range-diff BASE OLD NEW` is the short form of `BASE..OLD BASE..NEW`.) "Add bread" has a `=`. The first pair has a `!`, so read the lines below it. They are the diff of a diff. In the lines with a price, nothing is new. Only one line has a `+` at the far left: ` Water 2.00`, with a space before it. It is a **context line**. The change itself is the same, but there is a new neighbour now, the water from `main`. That is what we expected. Now the backup may go: `git branch -D offer-backup`.
+   (`git range-diff BASE OLD NEW` is the short form of `BASE..OLD BASE..NEW`.) "Add bread" has a `=`: nothing has changed. The first pair has a `!`, so read the lines below it. Each line has two columns of signs in front:
+
+   ```boxes
+   title Two columns: what has changed between OLD and NEW, and the normal sign of the diff
+   row Price line
+   seg (space) | same in both series | gray
+   seg + | the commit adds this line | green
+   seg Coffee 3.70 (with egg: 3.00) | | gray
+   row Water line
+   seg + | only in the new series | orange
+   seg (space) | a context line, not changed by the commit | gray
+   seg Water 2.00 | | gray
+   ```
+
+   So the change itself is the same, but it has a new neighbour now: the water from `main`. That is what we expected. Now the backup may go: `git branch -D offer-backup`.
 
 ## Demo lab
 
@@ -749,10 +765,10 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **`git pull --rebase`** puts your commits, which are not pushed yet, on top of the news from the server. It avoids merge commits that say only "I was not quick enough". It even looks into the diary of `origin/BRANCH`: commits that stood on the server and were replaced there are not taken for yours. A fresh clone has no such diary. There, old commits can come back as conflicts. See [Remote repositories](/programming/git/13-remotes/).
+- **`git pull --rebase`** puts your commits, which are not pushed yet, on top of the news from the server. It avoids merge commits that say only "I was not quick enough". See [Remote repositories](/programming/git/13-remotes/).
 - **GitHub's button "Rebase and merge"** makes copies on `main`. Your local branch still has the originals, so delete it afterwards.
 - **Signatures** are lost when others rebase your commits: the copies are not signed by you. See [Signed commits](/programming/git/28-signing/).
-- **Stacks of small pull requests** (the second one builds on the first) are held together with rebase. `git rebase --update-refs` moves all signs in between, too. (`rebase.updateRefs true` turns this on for always. It then also moves a branch that you made as a safety copy. Take a tag for that.) (Except a branch that is open in another worktree. Switch away there first.)
+- **Stacks of small pull requests** (the second one builds on the first) are held together with rebase. `git rebase --update-refs` moves all signs in between, too. It does not move a branch that is open in another worktree. `rebase.updateRefs true` turns it on for always, but then it also moves a branch that you made as a safety copy.
 
 ## Oral questions
 

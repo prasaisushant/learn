@@ -76,7 +76,7 @@ exit code: 1
 667fa8e (HEAD -> main) Add the menu
 ```
 
-No commit. `grep` found the line and printed it, the hook ended with 1, and Git stopped. Repair it:
+No commit. `grep` found the line and printed it, the hook ended with 1, and Git stopped. (The pattern ` 0\.[0-9]+$` means: a space, a 0, a real dot, digits, and the end of the line. So 10.42 does not fit.) Repair it:
 
 ```bash
 sed -i 's/0.42/4.40/' menu.txt
@@ -115,7 +115,7 @@ After this page you can:
 ## Prerequisites
 
 - [References and the index](/programming/git/23-refs-and-index/), [Configuration](/programming/git/26-configuration/)
-- A little shell: variables, `if`, `while read`. The [Bash course](/programming/bash/) explains it from the start.
+- A little shell: variables, `if`, `case`, `while read`. The [Bash course](/programming/bash/) explains it from the start.
 
 ## Mental model
 
@@ -164,17 +164,10 @@ pre-applypatch.sample	   pre-rebase.sample	    update.sample
 With the ending `.sample`, they do nothing. Without it, and executable, they would work. (The names that are not in the table are for patches by e-mail and for special cases. You can skip them.)
 
 :::caution[pre-commit does not see every commit]
-A merge without a conflict starts `pre-merge-commit` instead. The example `pre-merge-commit.sample` simply calls your `pre-commit`, so remove the ending. And the commits that a rebase copies without a conflict are not checked at all. One more reason for a check on the server.
+A merge without a conflict starts `pre-merge-commit` instead. The example `pre-merge-commit.sample` calls the `pre-commit` in `.git/hooks`, so remove the ending. (In a shared folder such as `.githooks`, see [below](#share-hooks-with-a-team), it finds nothing. There, write one with the line `exec "$(dirname "$0")/pre-commit"`.) And the commits that a rebase copies without a conflict are not checked at all. One more reason for a check on the server.
 :::
 
-A hook can be written in any language: the first line says which one. It runs in the top folder of the repository, on a server in the bare repository. During a commit, Git sets variables such as `GIT_INDEX_FILE`. This becomes important as soon as your hook works with **another** repository. On a server, `GIT_DIR` is `.`, and it stays so after a `cd`. Then the next `git` says `fatal: not a git repository: '.'`, although the folder is right. So first forget all these variables:
-
-```bash norun
-unset $(git rev-parse --local-env-vars)
-cd /srv/www && git pull
-```
-
-`git rev-parse --local-env-vars` prints the names of all variables that belong to one repository. And if you use worktrees: they all share the hooks of the common repository. Each hook then runs in the top folder of the worktree in which you commit.
+A hook can be written in any language: the first line says which one. It runs in the top folder of the repository, on a server in the bare repository.
 
 ### Check the index, not the folder
 
@@ -269,6 +262,8 @@ git commit -q -m "Correct the price of tea" && git log -1 --format=%s
 Correct the price of tea
 ```
 
+`${#first}` is the length of the first line. `case` compares it with the words between the `|`. `;;` ends this branch, and `esac` (`case` backwards) ends the whole.
+
 The message is not lost if it is refused: it is in `.git/COMMIT_EDITMSG`. `git commit -e -F .git/COMMIT_EDITMSG` opens it again. `commit-msg` also sees the messages that Git writes itself. So let `Merge branch ...` and `Revert ...` pass. Otherwise a merge stays half finished: `git commit` with a good message ends it, `git merge --abort` takes it back.
 
 ### Before the push
@@ -296,6 +291,8 @@ git reset -q --hard HEAD~1
 [main de4c72a] wip
 ```
 
+The commit with the bad message was made. (The second command takes it back again.)
+
 `--no-verify` skips `pre-commit` and `commit-msg`. At `git push`, it skips `pre-push`. That checks can be skipped is not a hole, but intended: at three in the morning, a rescue must be possible, also if the spell checker does not like it. What must **never** happen has to be checked on the server. (Be careful with the short form `-n`: it means `--no-verify` only for `git commit`. For `git push`, `-n` is a dry run: it looks like a success, but **nothing is sent**.)
 
 ### Share hooks with a team
@@ -316,7 +313,7 @@ git ls-files -s .githooks
 100755 ca43cda7d0f42e12069ce35c772ca5603c971bb1 0	.githooks/pre-commit
 ```
 
-`100755` is important: only executable files are started. (On Windows: `git update-index --chmod=+x`.) From now on, Git uses **only** this folder. What is in `.git/hooks` is ignored.
+`100755` is important: only executable files are started. (On Windows: `git update-index --chmod=+x`.) From now on, Git uses **only** this folder. What is in `.git/hooks` is ignored. So a `pre-merge-commit` for the merges must be put into `.githooks`, too.
 
 So that nobody forgets it, the line goes into the command that everybody needs anyway, such as `make setup`. There are also tools that manage this for you:
 
@@ -326,7 +323,28 @@ So that nobody forgets it, the line goes into the command that everybody needs a
 | Husky, lint-staged | For JavaScript projects, installed with `npm install` |
 | Lefthook | One program without dependencies, runs checks at the same time |
 
-In [Python: Style and checks](/programming/python/20-style-and-checks/), you see `pre-commit` at work. Each person runs `pre-commit install` once in their clone. It writes a small `.git/hooks/pre-commit`. If somebody forgets this, no check runs, and no message appears. If a check **repairs** a file, it reports `files were modified by this hook` and stops the commit. Look with `git diff`, `git add`, commit again. To leave out one single check: `SKIP=shellcheck git commit ...`. Checks for `pre-push` need `pre-commit install --hook-type pre-push`. The same list can be run in the pipeline: `pre-commit run --all-files`. Then it does not matter who has skipped something. What such a list can check for other languages is in [Go: code tools](/programming/go/18-code-tools/), [Rust: tools](/programming/rust/25-tools/) and [Bash: structure and style](/programming/bash/24-structure-and-style/).
+This is how the list for `pre-commit` looks:
+
+```yaml title=".pre-commit-config.yaml"
+repos:
+  - repo: https://github.com/koalaman/shellcheck-precommit
+    rev: v0.10.0
+    hooks:
+      - id: shellcheck
+```
+
+One entry for each source: its address, the fixed version (`rev`), and which of its checks you want.
+
+| You want | You type |
+| --- | --- |
+| Turn it on, once in each clone. If somebody forgets this, no check runs, and no message appears | `pre-commit install` |
+| Also checks before the push | `pre-commit install --hook-type pre-push` |
+| Leave out one single check | `SKIP=shellcheck git commit ...` |
+| The same list in the pipeline. Then it does not matter who has skipped something | `pre-commit run --all-files` |
+
+If a check **repairs** a file, it reports `files were modified by this hook` and stops the commit. Look with `git diff`, then `git add`, and commit again.
+
+You see it at work in [Python: Style and checks](/programming/python/20-style-and-checks/). What such a list can check for other languages is in [Go: code tools](/programming/go/18-code-tools/), [Rust: tools](/programming/rust/25-tools/) and [Bash: structure and style](/programming/bash/24-structure-and-style/).
 
 For your own computer only, there is `init.templateDir`: Git copies the hooks from this folder into each **new** repository, at `init` and at `clone`. Repositories that already exist do not get them, and later changes do not arrive.
 
@@ -344,14 +362,28 @@ Since Git 2.54, a hook can also be a setting, for all your repositories at once,
 
 ### Hooks on the server
 
-Here are the rules that nobody can skip. `update` is called once per sign and gets three values: name, old hash, new hash. Make a server and forbid force pushes to `main`:
+Here are the rules that nobody can skip. Three hooks run on the server, one after the other. Somebody pushes two branches:
+
+```scene
+title One push with two signs
+p person 6,0.8 "You" "push main, offer"
+r shield 34,0.8 "pre-receive" "once, all signs"
+u key 62,0.8 "update" "once per sign"
+o bell 92,0.8 "post-receive" "once, afterwards"
+step The new objects arrive in a waiting room. Nothing is accepted yet. | p>r "main, offer" blue | hi p
+step `pre-receive` runs **once** and reads both signs from its input. If it says no, **everything** is refused. | p>r "both" orange | hi r
+step `update` runs **twice**, for `main` and for `offer`. It can refuse one, and accept the other. | r>u "main" orange ; r>u "offer" orange | hi u
+step The signs are moved. `post-receive` runs once. It can no longer prevent anything. | u>o "done" green | hi o
+```
+
+Let us begin with `update`. It gets three values: name, old hash, new hash. Make a server and forbid force pushes to `main`:
 
 ```bash
 git clone -q --bare ~/menu ~/menu.git
 cat > ~/menu.git/hooks/update <<'EOT'
 #!/usr/bin/env bash
 ref="$1" old="$2" new="$3"
-zero="$(printf '0%.0s' {1..40})"
+zero=0000000000000000000000000000000000000000
 [ "$ref" = refs/heads/main ] || exit 0
 if [ "$new" = "$zero" ]; then
   echo "main cannot be deleted."; exit 1
@@ -392,7 +424,7 @@ error: failed to push some refs to '/home/you/menu.git'
 cat > ~/menu.git/hooks/pre-receive <<'EOT'
 #!/usr/bin/env bash
 limit=5000000
-zero="$(printf '0%.0s' {1..40})"
+zero=0000000000000000000000000000000000000000
 while read -r old new ref; do
   [ "$new" = "$zero" ] && continue
   while read -r type size path; do
@@ -418,7 +450,7 @@ Enumerating objects: 4, done.
 Counting objects: 100% (4/4), done.
 Delta compression using up to 4 threads
 Compressing objects: 100% (3/3), done.
-Writing objects: 100% (3/3), 8.86 KiB | 221.00 KiB/s, done.
+Writing objects: 100% (3/3), 8.86 KiB | 238.00 KiB/s, done.
 Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
 remote: video.mp4 has 9 MB. At most 5 MB are allowed.
 remote: Large files: use Git LFS.
@@ -482,6 +514,17 @@ The important line is `git --work-tree="$HOME/www" checkout -q -f main`. A bare 
 
 This is fine for a small page. For more, there is a pipeline: with tests, a log, and a way back. And a hook must be finished quickly, because the person who pushes is waiting. Long work goes into a queue.
 
+:::note[A hook that works with another folder]
+During a hook, Git sets variables such as `GIT_INDEX_FILE`. On a server, `GIT_DIR` is `.`, and it stays so after a `cd`. Then the next `git` says `fatal: not a git repository: '.'`, although the folder is right. So first forget all these variables:
+
+```bash norun
+unset $(git rev-parse --local-env-vars)
+cd /srv/www && git pull
+```
+
+`git rev-parse --local-env-vars` prints the names of all variables that belong to one repository. And if you use worktrees: they all share the hooks of the common repository. Each hook then runs in the top folder of the worktree in which you commit.
+:::
+
 ## Worked example
 
 **Problem:** "My hook does not run!" There is no error, simply nothing happens.
@@ -511,7 +554,7 @@ This is fine for a small page. For more, there is a pipeline: with tests, a log,
    hint: You can disable this warning with `git config set advice.ignoredHook false`.
    ```
 
-4. **Is it called at all?** Two ways: call it alone, or let Git tell you.
+4. **Is it called at all?** Two ways: call it alone, or let Git tell you. (The commit "wip" was made, because the check did not run. So take it back first.)
 
    ```bash
    chmod +x .githooks/commit-msg

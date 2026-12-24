@@ -116,7 +116,7 @@ Git can be **in the middle** of six things. `git status` names them in the first
 | `in the middle of an am session` | `git am --continue`, `--skip` | `git am --abort` | [Patches](/programming/git/15-pull-requests/#without-any-website-patches) |
 | `currently bisecting` | `git bisect good` or `bad` | `git bisect reset` | [Finding the cause](/programming/git/19-investigation/) |
 
-`--abort` brings you back to where you were before. (Only `bisect` has another word for it, `reset`.) **Careful:** what you have solved by hand in the present step is lost with it. (Steps of a rebase that were finished with `--continue` are commits. They are still in `git reflog`.) So look at `git diff HEAD` first (it also shows what you have already added), and copy what you want to keep. If you do not remember what you were doing on Friday, and nothing there is worth keeping, `--abort` is the right choice.
+`--abort` brings you back to where you were before. (Only `bisect` has another word for it, `reset`.) **Careful:** what you have solved by hand in the present step is lost with it. (Steps of a rebase that were finished with `--continue` are commits. They are still in `git reflog`.) So look at `git diff HEAD` first (it also shows what you have already added), and copy what you want to keep. If you do not remember what you were doing on Friday, and nothing there is worth keeping, `--abort` is the right choice. (Lena, by the way, was in the middle of a rebase. She had begun it on Friday at 17:55.)
 
 :::caution[Do not end a merge with `git reset`]
 A plain `git reset` in the middle of a merge looks harmless: the files stay. But it also deletes the note that a merge is running. Your next commit then has only **one** parent. The content is there, but for Git, the branch was never merged, and the same conflicts come back next time. (`git merge --quit` does the same on purpose.) So end it with `git commit` or `git merge --abort`.
@@ -130,7 +130,7 @@ GIT_PS1_SHOWDIRTYSTATE=1
 PS1='\w$(__git_ps1 " (%s)") \$ '
 ```
 
-The first line loads the function `__git_ps1`. The last one builds the prompt: the folder (`\w`), then branch and state in brackets, then the `$`. In the middle of a rebase, you see for example `~/menu (offer|REBASE 1/3) $`. `GIT_PS1_SHOWDIRTYSTATE` adds signs for changes: `*` for changed files, `+` for staged ones.
+The first line loads the function `__git_ps1`. The last one builds the prompt: the folder (`\w`), then branch and state in brackets, then the `$`. In the middle of a rebase, you see for example `~/menu (offer|REBASE 1/3) $`. (Git puts branch and state in the place of `%s`.) `GIT_PS1_SHOWDIRTYSTATE` adds signs for changes: `*` for changed files, `+` for staged ones.
 
 ### Commits on the wrong branch
 
@@ -176,19 +176,7 @@ new mode 100755
 | The same lines as `-` and `+`, or `^M` at the end | Line endings of Windows (CRLF) and Unix (LF) | A `.gitattributes` with `* text=auto`: [Configuration](/programming/git/26-configuration/) |
 | Really other content | A formatter in the editor, or another branch | **First save your own work:** `git add` the files that you have changed yourself. Then `git restore .` discards all other changes, **for ever**. Check the settings of the editor |
 
-And the opposite? You **have** changed a file, and `git status` says nothing. Or `git pull` complains about local changes, and `git stash` finds none. First `git check-ignore -v FILE`. If this is silent, somebody has hidden the file with a mark:
-
-```bash norun
-git ls-files -v | grep -v '^H'
-```
-
-`H` is the normal case. A small `h` means *assume-unchanged*, `S` means *skip-worktree*. Copy the file away first. Then take the mark off with `git update-index --no-assume-unchanged FILE` or `--no-skip-worktree FILE`, look at `git diff`, and decide. Why people do this, and what is better, is in [Ignoring files](/programming/git/04-ignoring-files/).
-
-One more riddle of this kind: "It runs on my laptop, and the pipeline does not find the file." Look at upper and lower case. For macOS and Windows, `Util.py` and `util.py` are the same, for Linux they are not. `git ls-files` shows the name that Git knows. Rename it with `git mv Util.py util.py`.
-
-**Line endings:** at the end of each line stand invisible characters. On Linux and macOS, it is one, *LF* ("line feed"). On Windows, there are two, *CR* and *LF* ("carriage return"). If an editor on Windows saves the file, every line gets one more character, and for Git, every line is different. Git shows the additional CR as `^M`.
-
-Test quickly whether it is only the spaces and line endings: `git diff --ignore-space-at-eol --stat`. If there is no output, it is.
+Try the remedy of the first row:
 
 ```bash
 git config core.fileMode false
@@ -203,7 +191,27 @@ chmod -x menu.txt
 
 No output from `git status -s`: with this setting, Git does not look at the permission any more.
 
+### You changed a file, and Git says nothing
+
+You **have** changed a file, and `git status` says nothing. Or `git pull` complains about local changes, and `git stash` finds none. First `git check-ignore -v FILE`. If this is silent, somebody has hidden the file with a mark:
+
+```bash norun
+git ls-files -v | grep -v '^H'
+```
+
+`H` is the normal case. A small `h` means *assume-unchanged*, `S` means *skip-worktree*. Copy the file away first. Then take the mark off with `git update-index --no-assume-unchanged FILE` or `--no-skip-worktree FILE`, look at `git diff`, and decide. Why people do this, and what is better, is in [Ignoring files](/programming/git/04-ignoring-files/).
+
+### Upper and lower case, and line endings
+
+"It runs on my laptop, and the pipeline does not find the file." Look at upper and lower case. For macOS and Windows, `Util.py` and `util.py` are the same, for Linux they are not. `git ls-files` shows the name that Git knows. Rename it with `git mv Util.py util.py`.
+
+**Line endings:** at the end of each line stand invisible characters. On Linux and macOS, it is one, *LF* ("line feed"). On Windows, there are two, *CR* and *LF* ("carriage return"). If an editor on Windows saves the file, every line gets one more character, and for Git, every line is different. Git shows the additional CR as `^M`.
+
+Test quickly whether it is only the spaces and line endings: `git diff --ignore-space-at-eol --stat`. If there is no output, it is.
+
 ### The lock
+
+This is Ben's case. We play it:
 
 ```bash
 touch .git/index.lock
@@ -234,6 +242,8 @@ git commit -q -m "Sell tea"
 
 ### `dubious ownership`
 
+And this is Asha's:
+
 ```text title="The message"
 fatal: detected dubious ownership in repository at '/srv/menu'
 To add an exception for this directory, call:
@@ -243,7 +253,7 @@ To add an exception for this directory, call:
 
 The folder belongs to **another user** than you. Git refuses it, because a foreign `.git/config` could start programs under your name. Typical in containers, and after somebody has once used `sudo git`.
 
-- It is your folder, and only the owner is wrong: `sudo chown -R "$USER": /srv/menu`. This is the real repair.
+- It is your folder, and only the owner is wrong: `sudo chown -R "$USER": /srv/menu`. This is the real repair. (`chown` changes the owner, `-R` for everything in the folder, and the colon also sets your group.)
 - It is right that it belongs to somebody else, for example in a container: `safe.directory` as in the message.
 - Never `safe.directory '*'` on your own computer.
 
@@ -251,9 +261,20 @@ And never use `sudo` with Git. If you need it, the owner is wrong.
 
 ### What does this message mean?
 
-The messages are sorted by the groups from the picture above. (For "in the middle of something", there is the table [Half-finished operations](#half-finished-operations).) You need not learn them. Come back when you see one, and search with Ctrl+F.
+Try it first. To which group does this message belong?
 
-**Signs: where you stand**
+```guess
+? `Your branch and 'origin/main' have diverged`
++ Signs: where the names point
+- Files: something is in the way
+- Network and access
+! Nothing is broken, and no file is in the way. Your sign and the one of the server both have commits that the other does not have.
+```
+
+All messages are sorted by the groups from the picture above. (For "in the middle of something", there is the table [Half-finished operations](#half-finished-operations).) You need not learn them. Open the group when you see one.
+
+<details>
+<summary>Signs: where you stand</summary>
 
 | Message | Meaning | First step |
 | --- | --- | --- |
@@ -263,8 +284,12 @@ The messages are sorted by the groups from the picture above. (For "in the middl
 | `no upstream branch` | The branch does not know where to go | `git push -u origin NAME` |
 | `src refspec main does not match any` | There is no such branch here. No commit yet, or it is called `master` | `git branch` |
 | `src refspec x matches more than one` | A branch **and** a tag have this name | You solve it in the break-fix scenario |
+| `not a git repository (or any of the parent directories)` | You are in the wrong folder | `pwd`, `cd` |
 
-**Files: something is in the way**
+</details>
+
+<details>
+<summary>Files: something is in the way</summary>
 
 | Message | Meaning | First step |
 | --- | --- | --- |
@@ -274,7 +299,12 @@ The messages are sorted by the groups from the picture above. (For "in the middl
 | `warning: LF will be replaced by CRLF` | Only information about line endings | `.gitattributes` |
 | `Filename too long`, `invalid path` | Windows has other rules for names | `git config --global core.longpaths true`, or rename it |
 
-**Network, address and access**
+</details>
+
+<details>
+<summary>Network, address and access</summary>
+
+(A *proxy* is a computer of the company through which all web traffic must go. A *VPN* is a protected connection into the network of the company.)
 
 | Message | Meaning | First step |
 | --- | --- | --- |
@@ -291,22 +321,20 @@ The messages are sorted by the groups from the picture above. (For "in the middl
 | `RPC failed`, `early EOF` | The connection broke off, often with large repositories | Use SSH, or fetch in small steps, see below |
 | `HTTP 413` at a push | The web server in front of Git refuses the size | Raise the limit there (nginx: `client_max_body_size`), use SSH, or push in parts |
 
-A clone that breaks off begins again at zero. Over a bad line, take small steps. What has arrived in one step stays:
+</details>
+
+**A clone breaks off again and again?** It begins again at zero each time. Over a bad line, take small steps. What has arrived in one step stays:
 
 ```bash norun
-git clone --depth 1 ADDRESS
+git clone --depth 1 --no-single-branch ADDRESS
 cd PROJECT
 git fetch --deepen=500
 git fetch --unshallow
 ```
 
-Repeat the third line as often as you like. The last one fetches the rest.
-
-**Environment**
-
-| Message | Meaning | First step |
-| --- | --- | --- |
-| `not a git repository (or any of the parent directories)` | You are in the wrong folder | `pwd`, `cd` |
+- `--depth 1`: first only the newest commit. `--no-single-branch`: of **all** branches. Without it, Git would fetch only `main`, now and later.
+- `--deepen=500`: 500 more commits into the past. Repeat this line as often as you like.
+- `--unshallow` fetches the rest. If it says `--unshallow on a complete repository does not make sense`, you already have everything.
 
 ### Watch Git at work
 
@@ -345,7 +373,7 @@ The lines below have four columns: the scope (`global` for you, `local` for this
 
 ### Git is slow
 
-Where does the time go? Measure first:
+And your own computer, which said nothing for forty seconds? There, the project lay on a network drive. But you only know that when you have measured. Where does the time go? Measure first:
 
 ```bash
 time git status
@@ -369,15 +397,31 @@ garbage: 0
 size-garbage: 0 bytes
 ```
 
+From `time`:
+
+| Field | Meaning |
+| --- | --- |
+| `real` | The time that you waited |
+| `user`, `sys` | The computing time in the program, and in the system. If `real` is much larger, Git was waiting, usually for the disk or the network |
+
+From `count-objects` (`-v`: all details, `-H`: sizes that people can read). Git keeps new contents as single files, the *loose* objects. Later, it puts many of them into one compressed file, a *pack*:
+
+| Field | Meaning | Good |
+| --- | --- | --- |
+| `count`, `size` | Loose objects, and their size | A few thousand at most |
+| `packs`, `in-pack`, `size-pack` | Number of packs, objects in them, and their size | Few packs |
+| `prune-packable` | Objects that exist twice | 0, or few |
+| `garbage`, `size-garbage` | Files that do not belong there | 0 |
+
+More about it in [Packs](/programming/git/24-packs-and-transfer/). And the remedies:
+
 | What is slow? | Cause | Remedy |
 | --- | --- | --- |
 | `git status` | Very many files, or a virus scanner | `git config core.untrackedCache true` (Git remembers which folders have untracked files). Also `core.fsmonitor true` (a helper that notices changed files at once): on Windows and macOS, on Linux only from Git 2.55 on |
 | `git log`, `git blame` | A long history without a list of commits that is quick to search | `git maintenance start`: regular jobs in the background that build such a list. See [Packs](/programming/git/24-packs-and-transfer/) |
 | `git clone`, `git fetch` | Large files in the history | [Large repositories](/programming/git/30-large-repositories/) |
-| Everything | The repository is on a network drive, or in WSL under `/mnt/c` | Move it to the local disk of the system |
+| Everything | The repository is on a network drive, or in WSL (the Linux inside Windows) under `/mnt/c` | Move it to the local disk of the system |
 | `git commit` | A slow hook | `git commit --no-verify` as a test. Then repair the hook |
-
-`real` is the time that you waited. `user` and `sys` are the computing time in the program and in the system. If `real` is much larger, Git was waiting, usually for the disk or the network. In `count-objects`, `-v` means all details, and `-H` sizes that people can read. Git keeps new contents as single files, the *loose* objects: `count` is their number and `size` their size. Later, it puts many of them into one compressed file, a *pack*: `packs` is the number of these files, `in-pack` the number of objects in them, `size-pack` their size. `prune-packable` are objects that exist twice. `garbage` and `size-garbage` are files that do not belong there, and should be 0. More about it in [Packs](/programming/git/24-packs-and-transfer/).
 
 ## Worked example
 

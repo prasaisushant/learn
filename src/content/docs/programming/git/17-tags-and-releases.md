@@ -164,6 +164,8 @@ commit
 
 The annotated tag shows its own part at the top: who made it, when, and the message. Below that comes the commit. `git cat-file -t` asks for the **t**ype of a thing: the annotated tag is a `tag`, an object of its own. The lightweight one is only another name for the `commit`.
 
+Forgot a tag? It can still be put on an older commit. Write the hash at the end: `git tag -a v1.0.1 -m "TEXT" HASH`.
+
 | | Annotated, `-a` | Lightweight |
 | --- | --- | --- |
 | Author, date, message | Yes | No |
@@ -247,7 +249,16 @@ seg g | stands for Git | purple
 seg hash | exactly this commit | orange
 ```
 
-Exactly on a tag, only its name is shown. `git describe --dirty` adds `-dirty` if tracked files have changes that are not in any commit. (New, untracked files do not count.) `git describe --exact-match` gives the name only if there is a tag exactly here, and an error otherwise: a good question at the beginning of a release script. (Several tags on the same commit? `git tag --points-at HEAD` lists them all, `describe` takes the newest.) And if one repository holds several programs with their own numbers, such as `api/v1.2.0` and `till/v3.0.0`, `git describe --match 'api/v*'` looks only at the right ones. Build it into every program, for `--version`:
+Exactly on a tag, only its name is shown. More questions that Git can answer:
+
+| Question | Command |
+| --- | --- |
+| Are there changes that are not in any commit? Then `-dirty` stands at the end. (New, untracked files do not count) | `git describe --dirty` |
+| Is there a tag exactly here? If not, it is an error. Good at the beginning of a release script | `git describe --exact-match` |
+| Which tags are on this commit, if there are several? | `git tag --points-at HEAD` |
+| One repository, several programs, such as `api/v1.2.0` and `till/v3.0.0`: only this one | `git describe --match 'api/v*'` |
+
+Build it into every program, so that `--version` can answer:
 
 ```bash
 cat > version.sh <<'EOT'
@@ -285,7 +296,7 @@ You (1):
 
 `git shortlog` groups by author. (`--no-merges` leaves out the merge commits, in both commands.) But a list of commits is not a text for users. Mira does not want to read "refactor parser". Three headings are enough: **New**, **Repaired**, **You must do something**. The last one belongs at the top.
 
-If the commits follow a pattern such as `feat:` and `fix:` ([Good commits](/programming/git/06-good-commits/)), tools can choose the number and write a draft. GitHub can make the draft from the titles of the pull requests. Which label goes under which heading stands in a file:
+If the commits follow a pattern such as `feat:` and `fix:` ([Good commits](/programming/git/06-good-commits/)), tools can choose the number and write a draft. GitHub can make the draft from the titles of the pull requests. A *label* is a coloured word that people attach to a pull request on the website, such as `feature`. Which label goes under which heading stands in a file:
 
 ```yaml title=".github/release.yml"
 changelog:
@@ -303,6 +314,8 @@ changelog:
       labels:
         - "*"
 ```
+
+`exclude` leaves pull requests with these labels out. Under `categories` stand the headings, and `"*"` takes everything that is left.
 
 ### Build a package from a tag
 
@@ -341,6 +354,8 @@ With `git config --global push.followTags true`, a normal `git push` takes the a
 A deleted tag likes to come back. It is gone here and on the server, but Lena still has it, types `git push --tags`, and there it is again. So everybody deletes it at home first: `git tag -d v1.1.0`, or `git fetch --prune --prune-tags` (this deletes **all** tags that the server does not have, also private ones). Then once more on the server.
 
 Did you delete one by mistake? Git prints a hash: `Deleted tag 'v9' (was 4095fb0)`. For an annotated tag, this is the tag itself, not the commit. `git tag v9 4095fb0` brings it back, with its author and its message.
+
+`git ls-remote --tags origin` shows the tags of the server. An annotated one appears twice: `refs/tags/v1.0.0` is the tag itself, and `refs/tags/v1.0.0^{}` is the commit behind it. To compare with a commit, take the second line.
 
 ### Never move a published tag
 
@@ -383,7 +398,7 @@ The branch can also be made years later. The tag has kept the place. Which versi
 
 ## Worked example
 
-**Problem:** the harbour says: "The tea is charged twice!" At the station, everything is fine. The program there is the newest release, and the harbour has "some 1.0".
+**Problem:** this time, it is about the program of the till, not the menu. The new branch at the airport says: "The tea is charged twice!" At the station, everything is fine. The station has the newest release, and the airport has "some 1.0".
 
 First the history of it. The mistake was repaired, and then there was a release:
 
@@ -404,10 +419,11 @@ a26049e Sell tea
 (`--decorate-refs` shows only the names that fit the pattern, here the real versions.)
 
 1. **Which version exactly?** Not "some 1.0". The till can tell it with `--version`: `v1.0.0-1-ga26049e`. One commit after 1.0.0, with the hash `a26049e`. So it is not a proper release at all. Somebody has built it on their own computer.
-2. **In which release is the repair?** Git can answer directly. `--contains` lists the tags that contain a commit:
+2. **In which release is the repair?** Git can answer directly. `--contains` lists the tags that contain a commit. (The two first lines look up the hashes and keep them in variables: `fix` is the repair, `airport` the commit from the version text.)
 
    ```bash
    fix=$(git log --format=%h -1 --grep="Charge the tea")
+   airport=$(git log --format=%h -1 --grep="Sell tea")
    git tag --contains $fix
    ```
 
@@ -415,11 +431,11 @@ a26049e Sell tea
    v1.1.0
    ```
 
-3. **Has the harbour this repair?** Ask whether the commit of the repair is an ancestor of the commit at the harbour. `git merge-base --is-ancestor A B` prints nothing. It answers only with success or failure, so let the shell speak:
+3. **Has the airport this repair?** Ask whether the commit of the repair is an ancestor of the commit at the airport. `git merge-base --is-ancestor A B` prints nothing. It answers only with success or failure, so let the shell speak:
 
    ```bash
-   git merge-base --is-ancestor $fix a26049e && echo "it has the repair" || echo "it does not have the repair"
-   git log --oneline a26049e..$fix
+   git merge-base --is-ancestor $fix $airport && echo "it has the repair" || echo "it does not have the repair"
+   git log --oneline $airport..$fix
    ```
 
    ```text
@@ -427,8 +443,10 @@ a26049e Sell tea
    f8ad2e1 (HEAD -> main, tag: v1.1.0) Charge the tea only once
    ```
 
-   The second command shows what the harbour is missing: exactly this one commit.
-4. **Tell Mira** something that she can use: "Repaired in 1.1.0. The harbour has a state before it. We deliver 1.1.0 tonight."
+   (Careful: `||` also speaks if the command **fails**, for example because this hash is not in your repository. Then the answer is an error above the line, and "it does not have the repair" means nothing.)
+
+   The second command shows what the airport is missing: exactly this one commit.
+4. **Tell Mira** something that she can use: "Repaired in 1.1.0. The airport has a state before it. We deliver 1.1.0 tonight."
 5. **The real mistake** is something else: why can a self-built state get to a till? From now on, only packages that the pipeline has built from a tag are delivered.
 
 ## Demo lab
@@ -443,10 +461,10 @@ git log --oneline
 
 ```text
 Created /home/you/release-lab with server.git and you. The last version is v1.0.0.
-0f44cee (HEAD -> main, origin/main) docs: explain the options
-bee6fbc feat: add the option --no-prices
-4b0b428 fix: no empty line at the end
-74a7530 (tag: v1.0.0) feat: show the menu
+0d3a8dc (HEAD -> main, origin/main) docs: explain the options
+9946d7b feat: add the option --no-prices
+d49603b fix: no empty line at the end
+13fb60d (tag: v1.0.0) feat: show the menu
 ```
 
 1. Look at the commits since `v1.0.0`. Which number does the next version get? Make the annotated tag. Its message must mention the new option.
@@ -477,16 +495,16 @@ bash ~/learn/labs/programming/git/17-tags-and-releases/check.sh
 ```
 
 ```text
-[release/1.0 4d0dbff] fix: no empty line at the end
- Date: Mon Mar 2 09:51:00 2026 +0000
+[release/1.0 59f8d71] fix: no empty line at the end
+ Date: Mon Mar 2 09:52:00 2026 +0000
  1 file changed, 1 insertion(+)
-* 1e51e0e (HEAD -> main, tag: v2.0.0, origin/main) feat!: prices are in cents now
-* 0f44cee (tag: v1.1.0) docs: explain the options
-* bee6fbc feat: add the option --no-prices
-* 4b0b428 fix: no empty line at the end
-| * 4d0dbff (tag: v1.0.1, release/1.0) fix: no empty line at the end
+* 4f7b11a (HEAD -> main, tag: v2.0.0, origin/main) feat!: prices are in cents now
+* 0d3a8dc (tag: v1.1.0) docs: explain the options
+* 9946d7b feat: add the option --no-prices
+* d49603b fix: no empty line at the end
+| * 59f8d71 (tag: v1.0.1, release/1.0) fix: no empty line at the end
 |/
-* 74a7530 (tag: v1.0.0) feat: show the menu
+* 13fb60d (tag: v1.0.0) feat: show the menu
 ok     v1.1.0 is an annotated tag on the right commit
 ok     its message mentions the new option
 ok     v1.0.1 has only the fix, not the new option
@@ -579,15 +597,15 @@ git -C station fetch --tags
 ```
 
 ```text
-station: v1.2.0 = c18af60
-harbour: v1.2.0 = 6817534
+station: v1.2.0 = fd23ed9
+harbour: v1.2.0 = 4875a65
 remote: Enumerating objects: 6, done.
 remote: Counting objects: 100% (6/6), done.
 remote: Compressing objects: 100% (2/2), done.
 remote: Total 4 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
-Unpacking objects: 100% (4/4), 370 bytes | 370.00 KiB/s, done.
+Unpacking objects: 100% (4/4), 371 bytes | 371.00 KiB/s, done.
 From /home/you/broken-release/server
-   c18af60..6817534  main       -> origin/main
+   fd23ed9..4875a65  main       -> origin/main
  ! [rejected]        v1.2.0     -> v1.2.0  (would clobber existing tag)
 ```
 
@@ -609,8 +627,8 @@ cat station/menu.txt
 ```
 
 ```text
-station: v1.2.1 = 6817534
-harbour: v1.2.1 = 6817534
+station: v1.2.1 = 4875a65
+harbour: v1.2.1 = 4875a65
 Coffee 3.70
 Tea 3.10
 Cocoa 3.90

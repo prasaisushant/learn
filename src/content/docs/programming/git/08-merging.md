@@ -149,7 +149,7 @@ flowchart RL
 ```
 
 - **A merge is not symmetrical.** You stand on `main` and take `trial` in. Only `main` moves. `trial` does not notice anything.
-- **The first parent** is the place where you stood. The second is what came in. `git log` shows both in a line of its own, `Merge: 6ed6d7e b58c922`, in this order.
+- **The first parent** is the place where you stood. The second is what came in. `git log` shows both in a line of its own, `Merge: 3fadbde 0198928`, in this order.
 - **Git calculates only three states:** the merge base, *ours* (the branch on which you stand) and *theirs* (the branch that comes in). The steps between them do not matter. Whether `trial` has one commit or fifty, the result is the same.
 
 ## In depth
@@ -209,7 +209,15 @@ You can decide it:
 | `--ff-only` | Fast-forward, or stop with an error | You never want a surprise. Good for `git pull` |
 | `--squash` | All changes go into the index, as if you had made them yourself. **No** merge commit | One clean commit instead of ten small ones |
 
-If you always want the same, make it a setting: `git config merge.ff false` (always a merge commit) or `merge.ff only` (never one). What you type in a command beats the setting. For one branch alone, there is `git config branch.main.mergeOptions --no-ff`.
+If you always want the same, make it a setting. Without `--global`, it counts only for this repository:
+
+| Setting | Effect |
+| --- | --- |
+| `git config merge.ff false` | Always a merge commit |
+| `git config merge.ff only` | Never one |
+| `git config branch.main.mergeOptions --no-ff` | Only for the branch `main` |
+
+What you type in a command beats the setting.
 
 `--no-ff` in a picture:
 
@@ -292,7 +300,7 @@ A  shop.txt
 `--no-commit` stops before the last step. You can look, test, and then either commit or run `git merge --abort`, which brings back the state before the merge.
 
 :::caution[Commit first]
-Start a merge only with a clean `git status`. If you have changes that are not committed, `--abort` cannot always bring them back. Git itself is a little more patient: it merges anyway if your changes are in **other** files and not added yet. If they are staged or in the way, it stops with `Your local changes to the following files would be overwritten by merge`, and does nothing.
+Start a merge only with a clean `git status`. If you have changes that are not committed, `--abort` cannot always bring them back. Git itself is a little more patient: it merges anyway if your changes are in **other** files and not added yet. If they are in the way, or if they are staged and a real merge commit is needed (no fast-forward), it stops with `Your local changes to the following files would be overwritten by merge`, and does nothing.
 :::
 
 ### "No conflict" does not mean "correct"
@@ -342,9 +350,35 @@ fdb2920 (HEAD -> main) Revert "Merge branch 'rain'"
 The umbrellas are gone, the merge is still in the history.
 
 :::danger[The trap after a reverted merge]
-Next week, `rain` is repaired, and you merge it again. Three things can happen: Git says "Already up to date". Or it brings only the **new** commits, and the old ones are missing. Or it stops with `CONFLICT (modify/delete)`, because the revert has deleted a file that a new commit changes. The reason: the old commits **are** in the history of `main`. Git sees them and takes nothing twice. That a later commit has taken their effect away does not interest it.
+Next week, `rain` is repaired, and you merge it again. The old umbrellas do **not** come back!
+:::
 
-The way out: first revert the revert (`git revert HASH_OF_THE_REVERT`), then merge the new commits. It works in the other direction, too: if you merge `main` **with** the revert into the branch `rain`, your work disappears from the branch, without a conflict. Revert the revert there.
+```scene
+title What does Git bring at the second merge?
+r1 parcel 6,1.4 "Sell umbrellas" "on rain"
+m1 box 28,0 "Merge" "on main"
+rv no 50,0 "Revert" "on main"
+r2 parcel 62,1.4 "Repair" "new, on rain"
+m2 box 88,0 "Merge again" "on main"
+step The branch is merged. The umbrellas are in `main`. | r1>m1 "" blue | hi r1,m1
+step The revert takes their **effect** away. But the commit stays in the history. | m1>rv "" red | hi rv
+step On `rain`, somebody adds a repair. | r1>r2 "" orange | hi r2
+step You merge again. Git asks: "Which commits does `main` not have yet?" Only the repair! | rv>m2 "" blue ; r2>m2 "only this" orange | hi r2,m2
+step "Sell umbrellas" is in the history already, so Git does not bring it a second time. | r2>m2 "" orange | hi r1,rv
+```
+
+What you see depends on the new commits:
+
+| You see | Why |
+| --- | --- |
+| `Already up to date.` | There is no new commit |
+| Only the new changes, the old ones are missing | The picture above |
+| `CONFLICT (modify/delete)` | The revert has deleted a file, and a new commit changes it |
+
+**The way out:** first revert the revert (`git revert HASH_OF_THE_REVERT`), then merge.
+
+:::note[It works in the other direction, too]
+If you merge `main` **with** the revert into the branch `rain`, your work disappears from the branch, without a conflict. Revert the revert there.
 :::
 
 The break-fix scenario below is exactly this trap. It is a favourite question in interviews.
@@ -521,6 +555,8 @@ ok     idea is not merged
 
 ## Exercises
 
+Where a repository is needed, work in `~/merge-lab` from the demo lab.
+
 **Recall**
 
 1. What are the three versions of a three-way merge?
@@ -643,6 +679,8 @@ CONFLICT (modify/delete): delivery.txt deleted in HEAD and modified in delivery.
 Automatic merge failed; fix conflicts and then commit the result.
 ```
 
+`left in tree` means: Git has left the file in your folder, in the version of `delivery`, so that you can look at it before you decide.
+
 "modify/delete": one side has changed the file, the other side has deleted it. `git merge --abort` brings you back.
 
 First take back the taking back, then merge the rest:
@@ -745,7 +783,15 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Merge queues** (GitHub, GitLab "merge trains") solve the problem of semantic conflicts: each change is tested **together** with everything that is before it in the queue, and only then merged.
-- **Merge commits as an audit trail:** `git log --first-parent main` shows only the main line. This is one line per finished task, with the number of the pull request. (`--merges` shows only merge commits, `--no-merges` leaves them out.) With `-p`, you expect the changes below each line, but for merge commits, `git log -p` prints **nothing**: compared with which parent? `git log -p --first-parent` answers "with the main line", and shows what each merge has brought. And from a commit to its pull request? `git log --oneline --merges --ancestry-path --reverse HASH..main | head -1` shows the merge with which it came to `main`. (`--ancestry-path` keeps only what descends from this commit.) On the website, the page of the commit has the link.
+- **Merge commits as an audit trail:** `git log --first-parent main` shows only the main line. This is one line per finished task, with the number of the pull request.
+
+  | Question | Command |
+  | --- | --- |
+  | Only merge commits, or none of them? | `git log --merges`, `git log --no-merges` |
+  | What has each merge brought? | `git log -p --first-parent` ("compared with the main line") |
+  | With which merge did this commit come to `main`? | `git log --oneline --merges --ancestry-path --reverse HASH..main \| head -1` |
+
+  With `git log -p` alone, a merge commit shows **no** changes: compared with which parent? `--ancestry-path` keeps only what descends from the commit. If the answer is `Merge branch 'main' into ...`, somebody had only updated the branch in between: leave out `| head -1`, and take the first merge that also stands in `git log --first-parent main`. On the website, the page of the commit has the link to its pull request.
 - **Rolling back a feature** of ten commits is one `git revert -m 1`, if it was merged with `--no-ff`. Or a normal `git revert`, if it was squashed.
 - **Terraform and Kubernetes files** merge without conflicts and are wrong afterwards more often than people think: two people take the same IP address or port, in two different files. Check with `terraform plan` or `kubectl diff` after the merge.
 

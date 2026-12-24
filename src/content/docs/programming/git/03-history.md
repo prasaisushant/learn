@@ -189,6 +189,8 @@ Date:   Mon Feb 9 07:55:00 2026 +0000
  1 file changed, 1 deletion(-)
 ```
 
+(`check-menu.sh => check.sh | 0` means: renamed, and no line of the content was changed.)
+
 `--stat` lists the files. Three more forms:
 
 | Option | What you see for each commit |
@@ -374,15 +376,7 @@ git shortlog -sn HEAD
 
 `git shortlog` groups by person. `-s` prints only the numbers, and `-n` sorts by them. `HEAD` says where to begin. In a terminal, you may leave it out. In a script, you must write it, or the command waits for input.
 
-Does Lena appear twice, once with an old address? A file `.mailmap` in the top folder joins them, without touching any commit:
-
-```text title=".mailmap"
-Lena <lena@example.com> <lena@home.example>
-```
-
-First the right name and address, then the old one. `git shortlog` reads the file by itself.
-
-`--grep` searches the messages. Useful additions: `-i` ignores upper and lower case, `--invert-grep` shows those that do **not** match, and `-E` allows extended patterns. In such a pattern, `|` means "or": coffee **or** tea. The quotes are necessary, because without them, the shell would make a pipe out of it:
+`--grep` searches the messages. Useful additions: `-i` ignores upper and lower case, `--invert-grep` shows those that do **not** match, and `-E` allows extended patterns. In such a pattern, `|` means "or": coffee **or** tea. The quotes are necessary, because without them, the shell would make a pipe out of it (more about such patterns below):
 
 ```bash
 git log --oneline -i -E --grep="coffee|tea"
@@ -394,6 +388,19 @@ e5e0ec2 Raise coffee, beans became more expensive
 ```
 
 If you use `--author` and `--grep` together, both must fit. But with two `--grep`, one of them is enough. `--all-match` demands both.
+
+<details>
+<summary>One person, two addresses: `.mailmap`</summary>
+
+Does somebody appear twice in the list, once with an old address? A file `.mailmap` in the top folder joins them, without touching any commit:
+
+```text title=".mailmap"
+Lena <lena@example.com> <lena@home.example>
+```
+
+First the right name and address, then the old one. `git shortlog` reads the file by itself.
+
+</details>
 
 ### By content: the pickaxe
 
@@ -413,9 +420,31 @@ git log --oneline -S"Muffin" -- menu.txt
 | Option | Finds a commit if | Good for |
 | --- | --- | --- |
 | `-S"text"` | the text occurs more or less often than before | "When was this function, this setting, this port added or removed?" |
-| `-G"pattern"` | a changed line fits the pattern (a regular expression) | "Every change that touched a line like this", also if a line was only moved or edited |
+| `-G"pattern"` | a changed line fits the pattern | "Every change that touched a line like this", also if a line was only moved or edited |
 
-In a pattern, `^` is the **beginning of the line**. It has nothing to do with the `^` in `HEAD^`. So this searches lines that begin with "Coffee":
+On the time line of the muffin, you see the difference:
+
+```mermaid
+flowchart LR
+  A["4778c9b<br/>muffin comes"] --> B["price of the muffin<br/>is changed"] --> C["76bf28e<br/>muffin goes"]
+  S["-S: only when it comes or goes"] -.-> A
+  S -.-> C
+  G["-G: every change of the line"] -.-> A
+  G -.-> B
+  G -.-> C
+```
+
+(The step in the middle is invented. It would only be found by `-G`.)
+
+The pattern of `-G` is a *regular expression*, a small language for text. It is **not** the same as `*` in the shell:
+
+| Sign | Means |
+| --- | --- |
+| `^`, `$` | Beginning of the line, end of the line |
+| `.` | Any one character |
+| a or b: the sign `\|` | One of the two (in `--grep` only with `-E`) |
+
+The `^` here has nothing to do with the one in `HEAD^`. So this searches lines that begin with "Coffee":
 
 ```bash
 git log --oneline -G"^Coffee" -- menu.txt
@@ -433,11 +462,11 @@ Add `-p` to either of them, and you see the lines themselves. Add `--all`, and G
 `-L` follows a part of a file through all versions. Either by line numbers, `-L 1,3:menu.txt`, or from a pattern on. `/Cocoa/,+1` means: from the line with "Cocoa" on, one line:
 
 ```bash
-git log --oneline -L '/Cocoa/,+1:menu.txt'
+git log --date=short --format='%h %ad %s' -L '/Cocoa/,+1:menu.txt'
 ```
 
 ```text
-2097cbf Raise cocoa to 3.90
+2097cbf 2025-12-22 Raise cocoa to 3.90
 
 diff --git a/menu.txt b/menu.txt
 --- a/menu.txt
@@ -445,7 +474,7 @@ diff --git a/menu.txt b/menu.txt
 @@ -3,1 +3,1 @@
 -Cocoa 3.60
 +Cocoa 3.90
-1b1abd1 Add cocoa for the winter
+1b1abd1 2025-10-06 Add cocoa for the winter
 
 diff --git a/menu.txt b/menu.txt
 --- a/menu.txt
@@ -454,7 +483,7 @@ diff --git a/menu.txt b/menu.txt
 +Cocoa 3.60
 ```
 
-This would have answered the question of the guest in **one** command: cocoa came for 3.60 and became 3.90.
+This answers the question of the guest in **one** command: cocoa came for 3.60, and the day on which it became 3.90 stands beside it. (`-L` writes `,1` in the line with `@@`, although it could be left out, and shows only the lines that you asked for, without context.)
 
 ### Follow a renamed file
 
@@ -491,7 +520,13 @@ git log --oneline HEAD~3..HEAD
 
 `A..B` means: everything that you reach from `B`, but not from `A`. In words: "what has B that A does not have?" Without branches, these are simply the commits after `A`. The range becomes really useful with [branches](/programming/git/08-merging/): `main..my-work` is "what is new in my work?"
 
-Several names are possible, too: `git log main ^release` means "everything in `main`, without what is in `release`". And to leave out a **folder**, in `log` as in `diff`: `git diff -- . ':!vendor'`. The `:!` means "not this", and the quotes are needed because of the `!`.
+```cards
+no | Only in main | `my-work..main`: what I do not have yet
+book | In both | What came before the two went apart. No range shows it
+yes | Only in my-work | `main..my-work`: what is new in my work
+```
+
+Several names are possible, too. With a `^` **before** a name, everything that you reach from it is left out: `git log main ^release` means "everything in `main`, without what is in `release`". And to leave out a **folder**, in `log` as in `diff`: `git diff -- . ':!vendor'`. The `:!` means "not this", and the quotes are needed because of the `!`.
 
 ### Your own format
 
@@ -519,9 +554,11 @@ git log -4 --date=short --format='%h %ad %<(5)%an %s'
 | `%d` | Names that point to this commit |
 | `%<(5)` | Fill the next field with spaces to 5 characters |
 
-`--date=short` prints year, month and day. Others are `iso`, `relative` and `format:'%d.%m.%Y %H:%M'`. Each date is shown in the time zone of its author. If you compare with the log of a server, bring all into one: `TZ=UTC git log --date=iso-local`. In a script, always write your own `--format`: the normal output depends on personal settings.
+`--date=short` prints year, month and day. `iso` adds the time, `relative` says "3 days ago". With `--date=format:'%d.%m.%Y %H:%M'`, you build your own. The letters in it are those of the command `date` (day, month, year, hour, minute), and not those of the table above.
 
-With branches, the most useful picture is this one. Without `--graph`, the commits of all branches are mixed and sorted by date, so the line below is not always the parent. You can give it a short name, an **alias**, and then type `git lg`:
+Each date is shown in the time zone of its author. If you compare with the log of a server, bring all into one zone: `TZ=UTC git log --date=iso-local`. And in a script, always write your own `--format`, because the normal output depends on personal settings.
+
+With branches, a plain list is not enough: the commits of all branches are mixed and sorted by date, so the line below is not always the parent. `--graph` draws the real connections. You can give it a short name, an **alias**, and then type `git lg`:
 
 ```bash
 git config --global alias.lg "log --oneline --graph --all --decorate"

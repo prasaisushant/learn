@@ -118,7 +118,7 @@ git log --oneline --graph
 * 9eb55ec Add the menu
 ```
 
-That is all. Four steps: **read, write, `git add`, `git commit`.** Here, `git add` means "I have solved it". (Type `git commit` without a file name. Otherwise: `cannot do a partial commit during a merge`.)
+That is all. Four steps: **read, write, `git add`, `git commit`.** Here, `git add` means "I have solved it". (Type `git commit` without a file name. Otherwise: `cannot do a partial commit during a merge`.) `git merge --continue` does the same as `git commit` here.
 
 :::tip[First visit?]
 Learn the four steps, and `git merge --abort` as the emergency exit. Then set `merge.conflictStyle` to `zdiff3`, as described below. It makes the next conflict half as hard.
@@ -280,7 +280,26 @@ Recreated 1 merge conflict
 1
 ```
 
-**4. With a tool.** `git mergetool` opens a program with three or four windows: base, ours, theirs, and the result. It calls them BASE, LOCAL (ours), REMOTE (theirs, not the server!) and MERGED. VS Code shows buttons above each conflict: "Accept Current Change" is ours, "Accept Incoming Change" is theirs, and "Accept Both Changes" puts both blocks one below the other. This last one is rarely right. Here, it would put two coffees on the menu. Also where both lines are needed, look at the **order**: in the rules of a firewall, the first one that fits often wins. `git mergetool` leaves a copy with the markers behind, `menu.txt.orig`. Do not commit it. `git config --global mergetool.keepBackup false` turns it off.
+**4. With a tool.** VS Code shows buttons above each conflict:
+
+| Button | Takes |
+| --- | --- |
+| "Accept Current Change" | Ours |
+| "Accept Incoming Change" | Theirs |
+| "Accept Both Changes" | Both blocks, one below the other. Rarely right: here, two coffees would stand on the menu |
+
+Also where both lines are needed, look at the **order**. In the rules of a firewall, the first one that fits often wins.
+
+`git mergetool` opens a program with three or four windows. They have their own names:
+
+```cards
+clock | BASE | The common version from before
+laptop | LOCAL | Ours
+bell | REMOTE | Theirs. This is not the server!
+file | MERGED | The result that you write
+```
+
+It leaves a copy with the markers behind, `menu.txt.orig`. Do not commit it. `git config --global mergetool.keepBackup false` turns it off.
 
 :::note[`-X ours` and `-s ours`]
 `git merge -X ours trial` merges normally, and takes our side only where there is a **conflict**. `git merge -s ours trial` takes **nothing** at all from `trial`, and only writes down that it was merged. One letter, a huge difference. Both answer a question without reading it, so use them only if you know for sure. A good use of `-s ours`: an old branch was replaced by something else and shall count as merged, so that nobody brings it in again.
@@ -329,6 +348,14 @@ The lines above it are as in every diff, only for two old versions:
 - `index de51d63,dd7f0b7..0000000`: the content of ours, of theirs, and of the result. The result is not stored yet, so it has only zeros.
 - `@@@ -1,3 -1,3 +1,3 @@@`: the place in ours, in theirs, and in the result.
 
+To search in **all** tracked files, also after the commit, there is `git grep`. `-n` prints the line numbers, and `^` is the beginning of the line:
+
+```bash norun
+git grep -n '^<<<<<<< '
+```
+
+No output means: no markers left.
+
 ```bash
 git add menu.txt
 git commit -q -m "Merge branch 'milk'" -m "Coffee costs 4.00: milk and rent both went up."
@@ -336,12 +363,100 @@ git commit -q -m "Merge branch 'milk'" -m "Coffee costs 4.00: milk and rent both
 
 Then run the tests, as after every merge.
 
-### Look into an old merge
-
-Later, somebody asks: "What was decided by hand in this merge?" `git show --remerge-diff` answers it. Git does the merge once more in its memory, with all conflicts, and shows the difference between this and what the person has saved:
+### One side has deleted the file
 
 ```bash
-git show --remerge-diff --format=%s
+echo "Iced tea 3.40" > summer.txt
+git add . && git commit -q -m "Add the summer menu"
+git switch -q -c july
+echo "Lemonade 3.20" >> summer.txt
+git commit -q -am "Add lemonade"
+git switch -q main
+git rm -q summer.txt
+git commit -q -m "Remove the summer menu, it is October"
+git merge july
+```
+
+```text
+CONFLICT (modify/delete): summer.txt deleted in HEAD and modified in july.  Version july of summer.txt left in tree.
+Automatic merge failed; fix conflicts and then commit the result.
+```
+
+(`left in tree`: the version of `july` lies in your folder, to look at.)
+
+There are no markers, because there is nothing to put them into. The question is: shall the file live or not?
+
+- It lives: `git add summer.txt`.
+- It stays deleted: `git rm summer.txt`.
+
+```bash
+git rm -q summer.txt
+git commit -q -m "Merge branch 'july'" -m "The summer menu stays removed until May."
+git status -s
+```
+
+If the file was **renamed** on one side, Git normally notices it and puts the change into the file with the new name. If it did not, you see "deleted by us" and must bring the change into the new file by hand.
+
+### All kinds in one table
+
+| `git status` says | What happened | What you do |
+| --- | --- | --- |
+| both modified (`UU` in `git status -s`) | Both changed the same lines | Write the right version, `git add` |
+| both added (`AA`) | Both created a file with this name | The same. Perhaps give one of them another name |
+| deleted by us (`DU`) | We deleted it, they changed it | `git add` (keep) or `git rm` (delete) |
+| deleted by them (`UD`) | They deleted it, we changed it | The same |
+| both modified, for an image or another binary file | Git cannot put markers into it. Your folder has **our** version, complete | `git checkout --ours` or `--theirs`, then `git add` |
+
+<details>
+<summary>Rare kinds: renamed folders, two new names, a file against a folder</summary>
+
+**A folder was renamed.** The branch `tidy-up` has renamed `lib` to `src`, and on `main`, somebody has added `lib/new.txt`. Git thinks along:
+
+```text title="Example"
+CONFLICT (file location): lib/new.txt added in HEAD inside a directory that was renamed in tidy-up, suggesting it should perhaps be moved to src/new.txt.
+```
+
+The file is already in the new folder. Git only wants you to agree: `git add src/new.txt`. Then look whether something still uses the old path. (The new file should not go along? Move it back, `git add` it there, and `git rm --cached` the other name.) 
+
+**One file, two new names.** Both sides have renamed the same file, but differently. You see three lines: the old name is "both deleted", and each new name is "added". Keep one with `git add`, and take the others out with `git rm`.
+
+**A file and a folder with the same name:** `CONFLICT (file/directory)`. On one side, `cfg` is a file, on the other a folder. Both cannot exist. Git keeps the folder and puts the file beside it, as `cfg~HEAD` (or `cfg~BRANCH`, if the file came from the other branch). First mark it as solved, then give it a good name:
+
+```bash norun
+git add cfg~HEAD
+git mv cfg~HEAD cfg.old
+git commit
+```
+
+</details>
+
+### Have fewer conflicts
+
+A conflict is not bad luck. It follows from how people work:
+
+```bars
+title How the common places of two branches grow (a drawing, not a measurement)
+One day old | 6 | hardly any | green
+One week old | 25 | some | blue
+Four weeks old | 80 | a whole afternoon | red
+```
+
+- **Small branches with a short life.** This helps more than everything else together.
+- **Bring the news from `main` into your branch often.** Five small questions are easier than one large one.
+- **Do not format whole files** in a branch that also does something else.
+- **Divide large files.** If ten people work in one file with 3,000 lines, they meet each other all the time.
+- **In lists, one entry per line,** in alphabetical order. Then two new entries rarely land in the same place. Many languages allow a comma after the last entry, so the last line does not change either.
+- **Talk to each other.** "I am rebuilding the menu today" costs one line in the chat.
+- **A conflict that belongs to several teams?** A half-finished merge cannot be pushed, it lies on one computer only. So sit down together, or make the merge on a branch of its own, where each team then corrects its files with normal commits. Test, and only then bring it to `main`.
+
+If you must solve the **same** conflict several times, `git rerere` remembers the answer. See [Diff and merge inside](/programming/git/25-merge-engine/).
+
+### Look into an old merge
+
+Later, somebody asks: "What was decided by hand in this merge?" `git show --remerge-diff` answers it. Git does the merge once more in its memory, with all conflicts, and shows the difference between this and what the person has saved. (`HEAD~3` is the merge of `milk`, three commits before the present one.)
+
+```bash
+git show --remerge-diff --format=%s HEAD~3
 ```
 
 ```text
@@ -384,80 +499,6 @@ git log -p --remerge-diff --merges -- menu.txt
 ```
 
 The second command shows the decisions in all merges that touched this file.
-
-### One side has deleted the file
-
-```bash
-echo "Iced tea 3.40" > summer.txt
-git add . && git commit -q -m "Add the summer menu"
-git switch -q -c july
-echo "Lemonade 3.20" >> summer.txt
-git commit -q -am "Add lemonade"
-git switch -q main
-git rm -q summer.txt
-git commit -q -m "Remove the summer menu, it is October"
-git merge july
-```
-
-```text
-CONFLICT (modify/delete): summer.txt deleted in HEAD and modified in july.  Version july of summer.txt left in tree.
-Automatic merge failed; fix conflicts and then commit the result.
-```
-
-There are no markers, because there is nothing to put them into. The question is: shall the file live or not?
-
-- It lives: `git add summer.txt`.
-- It stays deleted: `git rm summer.txt`.
-
-```bash
-git rm -q summer.txt
-git commit -q -m "Merge branch 'july'" -m "The summer menu stays removed until May."
-git status -s
-```
-
-If the file was **renamed** on one side, Git normally notices it and puts the change into the file with the new name. If it did not, you see "deleted by us" and must bring the change into the new file by hand.
-
-If a whole **folder** was renamed on one side, and the other side has put a new file into the old folder, Git thinks along:
-
-```text title="Example"
-CONFLICT (file location): lib/new.txt added in HEAD inside a directory that was renamed in one, suggesting it should perhaps be moved to src/new.txt.
-```
-
-The file is already in the new folder. Git only wants you to agree: `git add src/new.txt`. Then look whether something still uses the old path. (The new file should not go along? Move it back, `git add` it there, and `git rm --cached` the other name.) And if both sides gave the **same** file two different names, you see three lines: the old name is "both deleted", and each new name is "added". Keep one with `git add`, and take the others out with `git rm`.
-
-One more rare one: `CONFLICT (file/directory)`. On one side, `cfg` is a file, on the other a folder. Both cannot exist. Git keeps the folder and puts the file beside it, as `cfg~HEAD`. Give it a good name with `git mv`, then commit.
-
-And if a conflict belongs to **several** teams? A half-finished merge cannot be pushed, it lies on one computer only. So sit down together, or make the merge on a branch of its own, where each team then corrects its files with normal commits. Test, and only then bring it to `main`.
-
-### All kinds in one table
-
-| `git status` says | What happened | What you do |
-| --- | --- | --- |
-| both modified (`UU` in `git status -s`) | Both changed the same lines | Write the right version, `git add` |
-| both added (`AA`) | Both created a file with this name | The same. Perhaps give one of them another name |
-| deleted by us (`DU`) | We deleted it, they changed it | `git add` (keep) or `git rm` (delete) |
-| deleted by them (`UD`) | They deleted it, we changed it | The same |
-| both modified, for an image or another binary file | Git cannot put markers into it. Your folder has **our** version, complete | `git checkout --ours` or `--theirs`, then `git add` |
-
-### Have fewer conflicts
-
-A conflict is not bad luck. It follows from how people work:
-
-```bars
-title How the common places of two branches grow (a drawing, not a measurement)
-One day old | 6 | hardly any | green
-One week old | 25 | some | blue
-Four weeks old | 80 | a whole afternoon | red
-```
-
-- **Small branches with a short life.** This helps more than everything else together.
-- **Bring the news from `main` into your branch often.** Five small questions are easier than one large one.
-- **Do not format whole files** in a branch that also does something else.
-- **Divide large files.** If ten people work in one file with 3,000 lines, they meet each other all the time.
-- **In lists, one entry per line,** in alphabetical order. Then two new entries rarely land in the same place. Many languages allow a comma after the last entry, so the last line does not change either.
-- **Talk to each other.** "I am rebuilding the menu today" costs one line in the chat.
-
-If you must solve the **same** conflict several times, `git rerere` remembers the answer. See [Diff and merge inside](/programming/git/25-merge-engine/).
 
 ## Worked example
 
@@ -618,6 +659,8 @@ ok     nothing is left
 </details>
 
 ## Exercises
+
+Where a repository is needed, work in the one of the demo lab.
 
 **Recall**
 

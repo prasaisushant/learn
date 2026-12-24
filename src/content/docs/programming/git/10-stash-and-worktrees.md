@@ -285,7 +285,7 @@ Pumpkin soup ?.??
 Dropped refs/stash@{0} (e8db9f96f6ab40cbcd2cef92e972aebe3e668528)
 ```
 
-The names at the markers are different from those of a merge. "Updated upstream" is what is in your folder now, so the newest commit. "Stash base" is the file as it was when you put your work away (you see this part because `zdiff3` from the [last page](/programming/git/09-conflicts/) is on). "Stashed changes" is what comes out of the drawer.
+The names at the markers are different from those of a merge. "Updated upstream" is what is in your folder now, so the newest commit. "Stash base" is the file as it was when you put your work away (you see this part because `zdiff3` from the [last page](/programming/git/09-conflicts/) is on). "Stashed changes" is what comes out of the drawer. The part of the base is empty here, because at this place there was no line yet: both soups are new.
 
 (`git restore --staged` marks the file as solved, without preparing it for a commit.) If there are many conflicts, there is an easier way: `git stash branch autumn`. It goes back to the commit where you made the stash. There, it always fits. You then bring the branch together with `main` when you have time.
 
@@ -296,18 +296,42 @@ Two more messages from this corner:
 
 ### The drawer is not an archive
 
-- A stash is only on **your** computer. A normal `push` does not take it along. (Since Git 2.51, they can move through a server: `git stash export --to-ref refs/stashes/me`, `git push origin refs/stashes/me`. On the other computer: `git fetch origin refs/stashes/me:refs/stashes/me`, `git stash import refs/stashes/me`. A branch is simpler.)
+- A stash is only on **your** computer. A normal `push` does not take it along. If it must travel, use a branch.
 - `git stash clear` and `git stash drop` delete without a question.
 - After three weeks, nobody knows any more what `stash@{4}` was.
 
 So: whatever is older than a day belongs on a branch. Dropped the wrong one? `drop` prints the hash. `git stash apply HASH` brings it back, as long as Git has not cleaned up. [Recovering lost work](/programming/git/18-recovery/) shows how to find it without the hash.
 
+<details>
+<summary>For later: a stash that travels (since Git 2.51)</summary>
+
+You need `push` and `fetch` for this, see [Remote repositories](/programming/git/13-remotes/).
+
+```bash norun
+git stash export --to-ref refs/stashes/me
+git push origin refs/stashes/me
+```
+
+On the other computer:
+
+```bash norun
+git fetch origin refs/stashes/me:refs/stashes/me
+git stash import refs/stashes/me
+```
+
+`--to-ref` gives the exported stashes a name, so that `push` can send them. In `A:B`, `A` is the name on the server and `B` the name here.
+
+</details>
+
 ### Two desks: `git worktree`
 
 Sometimes you need two branches **at the same time**: a long test runs in one, while you go on working in the other. Or you compare two versions of a program side by side. With `switch`, the files would change under the running test.
 
+Mira has decided: the pumpkin soup costs 6.20. So the menu is finished, and `release` may start from it:
+
 ```bash
-git add -A && git commit -q -m "Continue the autumn menu"
+sed -i 's/?.??/6.20/' menu.txt
+git add -A && git commit -q -m "Finish the autumn menu"
 git branch release
 git worktree add ../desk-release release
 git worktree list
@@ -315,9 +339,9 @@ git worktree list
 
 ```text
 Preparing worktree (checking out 'release')
-HEAD is now at 00075a8 Continue the autumn menu
-/home/you/desk         00075a8 [main]
-/home/you/desk-release 00075a8 [release]
+HEAD is now at cfdcbfb Finish the autumn menu
+/home/you/desk         cfdcbfb [main]
+/home/you/desk-release cfdcbfb [release]
 ```
 
 A second folder, with the branch `release` in it:
@@ -343,21 +367,39 @@ git log --oneline -2 release
 
 ```text
 gitdir: /home/you/desk/.git/worktrees/desk-release
-bf38925 (release) Correct the coffee price
-00075a8 (HEAD -> main) Continue the autumn menu
+b0b2020 (release) Correct the coffee price
+cfdcbfb (HEAD -> main) Finish the autumn menu
 ```
 
 The commit was made in the second folder, and the first one knows it immediately, without `push` or `pull`. Both use the same archive. This is the difference to a second clone.
 
 - **One branch can only be open in one worktree.** Otherwise, two desks would move the same sign. In `git branch`, a `+` marks a branch that is open on another desk.
-- `git worktree add ../login`, without a branch, takes the last part of the path as the name: it opens the branch `login`, or makes it if there is none.
-- `git worktree add -b fix/hours ../fix main` makes a new branch, starting from `main`, and a folder for it.
-- `git worktree add --detach ../old HEAD~3` opens an old commit in a second folder, without a branch.
 - Ignored files, such as `.env` or `node_modules`, are not in the new folder. You must create them there.
 - Remove it with `git worktree remove ../desk-release`. The branch and its commits stay. If you have already deleted the folder by hand, `git worktree prune` tidies up.
-- Move it with `git worktree move ../old ../new`, not with `mv`. If somebody has moved a desk by hand, `git worktree list` says `prunable`, and if the **main** folder was moved, the others say `not a git repository`. Nothing is lost. `git worktree repair` in the main folder (with the new path of the desk behind it, if the desk was moved) connects them again.
-- Is a desk on a USB disk that is not always there? `git worktree lock --reason "on usb" ../DESK` protects it from tidying up. Before you remove such a desk, `git worktree unlock ../DESK`.
-- Branches, tags and the stash are shared. A running merge, rebase or bisect belongs to one desk alone. So does the diary of `HEAD`: it goes away together with the desk. If you made a commit there without a branch, only `git fsck` finds it afterwards ([Recovery](/programming/git/18-recovery/)).
+- Branches, tags and the stash are shared. A running merge, rebase or bisect belongs to one desk alone.
+
+Other ways to open a desk:
+
+| Command | Opens |
+| --- | --- |
+| `git worktree add ../login` | The branch `login` (the last part of the path). If there is none, Git makes it |
+| `git worktree add -b fix/hours ../fix main` | A new branch, starting from `main` |
+| `git worktree add --detach ../old HEAD~3` | An old commit, without a branch |
+
+<details>
+<summary>Something is wrong with a desk</summary>
+
+| What you see | Reason | What helps |
+| --- | --- | --- |
+| You want to move a desk | `mv` alone breaks the connection | `git worktree move ../old ../new` |
+| `git worktree list` says `prunable` | Somebody has moved or deleted the folder by hand | Moved: `git worktree repair ../new`. Deleted: `git worktree prune` |
+| `not a git repository` in a desk | The **main** folder was moved | `git worktree repair` in the main folder |
+| The desk is on a USB disk that is not always there | It may be tidied up by mistake | `git worktree lock --reason "on usb" ../DESK`. Before you remove it: `git worktree unlock ../DESK` |
+| A commit without a branch is missing after `remove` | The diary of `HEAD` belongs to the desk, and has gone with it | `git fsck` finds it, see [Recovery](/programming/git/18-recovery/) |
+
+In all of these cases, the commits themselves are safe.
+
+</details>
 
 :::danger[What `remove` deletes without a word]
 If there are changed or untracked files on the desk, `git worktree remove` refuses: `contains modified or untracked files, use --force to delete it`. Good. But it does **not** count ignored files. The `.env` that you have written by hand there is deleted with the folder, without a warning, and Git cannot bring it back, because it never knew it. Look before:
@@ -375,7 +417,7 @@ git worktree list
 ```
 
 ```text
-/home/you/desk 00075a8 [main]
+/home/you/desk cfdcbfb [main]
 ```
 
 ### Which one?
@@ -419,7 +461,7 @@ git worktree list
 
    ```text
    ## main
-   1bd0b24 (release) Close on 1 May
+   45c00a5 (release) Close on 1 May
    ```
 
 5. **Bring the correction to `main`, too.** The mistake was in both versions. Merge `release` into `main` when the test has finished. And tidy up: `git worktree remove ../hotfix`.
@@ -497,6 +539,8 @@ ok     no second worktree is left
 </details>
 
 ## Exercises
+
+Where a repository is needed, work in `~/stash-lab`.
 
 **Recall**
 
@@ -689,7 +733,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Build servers** use worktrees to check out many branches from one archive. This saves time and disk space for large repositories.
-- **`git pull` with local changes:** `git pull --autostash` and `git rebase --autostash` put your changes aside and take them out again at the end. `git config --global rebase.autoStash true` makes it permanent. `git merge --autostash` exists, too. If the merge itself stops with a conflict, your changes stay put aside. They come back by themselves with the final `git commit`, and also with `git merge --abort`. If your changes do not fit at the end, Git says `Applying autostash resulted in conflicts`: the markers are already in your files. Solve them there, `git restore --staged FILE`, and then `git stash drop`. A second `pop` would only fail.
+- **`git pull` with local changes:** `git pull --autostash` and `git rebase --autostash` put your changes aside and take them out again at the end. `git config --global rebase.autoStash true` makes it permanent. For `git merge --autostash`, the end is the final `git commit` (or `--abort`). If something does not fit then, you read `Applying autostash resulted in conflicts`. Do not `pop` a second time: solve the markers as in [If it does not fit any more](#if-it-does-not-fit-any-more).
 - **Automatic helpers and coding agents** often get a worktree each, so that several of them can work in the same repository without disturbing each other.
 - **On a server** that is configured from Git, a stash list with entries means: somebody has changed something by hand and hidden it. This is a finding, not a convenience.
 

@@ -85,6 +85,8 @@ To /home/you/pr-lab/server.git
 error: failed to push some refs to '/home/you/pr-lab/server.git'
 ```
 
+(A *hook* is a small program that the server runs before it accepts a push. You will see this one at the end of the page.)
+
 Lines with `remote:` come from the server. It has looked at your commit and refused it: `remote rejected`. This is different from the `rejected` in [Remote repositories](/programming/git/13-remotes/#why-was-my-push-rejected): `pull` would not help. The server has a rule.
 
 The commit is already on your local `main`. Give it a branch of its own, and put your `main` back to where the server is. `git branch -f NAME PLACE` moves an existing sign to another place, without going there. (`-f` is "force". Here it is harmless, because the new branch `sell-water` already holds the commit.) Then push the branch:
@@ -352,17 +354,42 @@ After the squash, the branch is finished. If you make new commits on it and open
 
 - `git fetch`, then `git rebase origin/main` (if only you work on the branch) or `git merge origin/main`.
 - The rule *Require branches to be up to date* forces this. But then, in a busy team, everybody waits for everybody.
-- A **merge queue** solves it: the button puts you into a queue, and the server tests each one together with all those in front of it. On GitHub, it exists for repositories of organisations: the public ones, and with Enterprise Cloud also the private ones. In GitHub Actions, the workflow then also needs the event `merge_group`, otherwise the check never comes. If one is red, it leaves the queue and goes back to its author. Those in front of it are merged, those behind it are tested again without it. Several can be tested as a group. This is faster, but if the group is red, nobody knows yet whose fault it is.
+- A **merge queue** solves it: the button does not merge, it puts you into a queue.
 
-If the page says "Expected, waiting for status to be reported" and nothing happens, the rule waits for a check that nobody has started. In GitHub Actions, a *workflow* is a file in `.github/workflows/` with one or more *jobs*. Its part `on:` lists the *events* that start it, such as a push or a pull request. Three usual reasons:
+```scene
+title A merge queue: each one is tested together with those in front
+m passport 6,0.7 "main"
+a parcel 32,0.7 "A" "new name"
+b parcel 58,0.7 "B" "uses the old name"
+c parcel 84,0.7 "C" "a new price"
+t eye 58,1.9 "Test"
+step Three pull requests wait. Each one was green alone. | a>m "" gray | hi a,b,c
+step The server tests A on top of `main`. Green. | a>t "main + A" green | hi a
+step It tests B together with A. **Red:** they do not fit together. | b>t "main + A + B" red | hi a,b
+step B leaves the queue and goes back to its author. A is merged. | a>m "merge" green | hi a,m
+step C is tested again, without B. Green, and it is merged. | c>t "main + A + C" green ; c>m "merge" green | hi c,m
+```
+
+<details>
+<summary>The check never comes: "Expected, waiting for status to be reported"</summary>
+
+The rule waits for a check that nobody has started. In GitHub Actions, a *workflow* is a file in `.github/workflows/` with one or more *jobs*. Its part `on:` lists the *events* that start it, such as a push or a pull request. Three usual reasons:
 
 - The rule asks for a check by its **name**, and the job was renamed. (Since only the name counts, also choose in the rule **which app** may report it. Otherwise, any token with the right to write a status can say "green".)
 - The workflow has a filter on **paths** ("only if something in `app/` has changed"), and this change is somewhere else.
-- The **event** is missing in `on:`, as with the merge queue above.
+- The **event** is missing in `on:`. With a merge queue, the workflow also needs the event `merge_group`.
 
-A last question: the check is red, you press "run again", and it is green. Such *flaky* tests are dangerous, because soon nobody believes a red one any more. Repair the test. Until then, take it out of the required ones, visibly, with an issue, an owner and an end date.
+</details>
 
-And if it burns? A merge queue can let one pull request jump to the front. All tests that are running then start again, so keep it for real emergencies. (In GitLab, a *merged results pipeline* tests your branch together with the present `main`, but without the others that are waiting. Only the *merge train* does that.)
+<details>
+<summary>More about merge queues: where they exist, groups, emergencies</summary>
+
+- On GitHub, merge queues exist for repositories of organisations: the public ones, and with Enterprise Cloud also the private ones.
+- Several pull requests can be tested as a group. This is faster, but if the group is red, nobody knows yet whose fault it is.
+- One pull request can jump to the front. All tests that are running then start again, so keep it for real emergencies.
+- In GitLab, a *merged results pipeline* tests your branch together with the present `main`, but without the others that are waiting. Only the *merge train* does that.
+
+</details>
 
 ### Forks: contribute without write access
 
@@ -386,68 +413,17 @@ git push -u origin fix-typo
 
 The names `origin` (yours) and `upstream` (the original) are only a custom, but everybody keeps to it. Always start from `upstream/main`: the `main` of your fork gets older from day to day.
 
-Before this first push, `fix-typo` follows `upstream/main`, and Git refuses a plain `git push`, because the two names differ. The `-u` changes that: now the branch follows your fork. If you do not want to think of it for each new branch, `git config remote.pushDefault origin` says once: whatever I push goes to my fork. And if you are afraid of a slip, take the push address of the original away: `git remote set-url --push upstream no-push`. `fetch` still works.
+Before this first push, `fix-typo` follows `upstream/main`, and Git refuses a plain `git push`, because the two names differ. The `-u` changes that: now the branch follows your fork. Two settings make it more comfortable and safer:
+
+| Setting | Effect |
+| --- | --- |
+| `git config remote.pushDefault origin` | Whatever I push goes to my fork, also from a new branch |
+| `git remote set-url --push upstream no-push` | The push address of the original is taken away. `fetch` still works, a slip is not possible |
 
 If the switch *Allow edits by maintainers* is on in your pull request, the people of the project may push small corrections to your branch. So look for new commits before you go on working.
 
-### Without any website: patches
-
-The Linux kernel, PostgreSQL and Git itself do not use pull requests. There, changes travel as **e-mails**, and this works because Git can turn each commit into a file and back again. You will also need it if somebody sends you a file `fix.patch`.
-
-You are on a branch with two commits. One file for each of them:
-
-```bash norun
-git format-patch main
-```
-
-```text
-0001-Write-the-coffee-price-with-two-decimals.patch
-0002-Write-the-tea-price-with-two-decimals.patch
-```
-
-Each one is a complete e-mail, with sender, date, subject and the diff:
-
-```text title="0001-Write-the-coffee-price-with-two-decimals.patch"
-From: Lena <lena@example.com>
-Date: Mon, 2 Mar 2026 09:11:00 +0000
-Subject: [PATCH 1/2] Write the coffee price with two decimals
-
----
- menu.txt | 2 +-
- 1 file changed, 1 insertion(+), 1 deletion(-)
-
-diff --git a/menu.txt b/menu.txt
-```
-
-On the other side, there are two commands, and people mix them up:
-
-| | `git apply FILE` | `git am FILE` |
-| --- | --- | --- |
-| Reads | Any diff, also from `git diff > fix.diff` | Only mails from `format-patch` ("**a**pply **m**ail") |
-| Does | Changes the files. No commit | Makes one commit for each mail |
-| Author, date, message | Are not in a plain diff | Are taken over: Lena stays the author, you are the committer |
-
-```bash norun
-git am 000*.patch
-```
-
-```text
-Applying: Write the coffee price with two decimals
-Applying: Write the tea price with two decimals
-```
-
-- **Test first:** `git apply --check fix.diff` only says whether it fits. `git apply --stat fix.diff` shows which files it touches.
-- **Take it back:** `git apply -R fix.diff` does the opposite, and leaves your other changes in the same files alone.
-- **Into the index:** `--index` changes files and index together, `--cached` only the index.
-- **All or nothing:** if one place does not fit, `git apply` changes no file at all. `--3way` tries a real merge with conflict markers. `--reject` applies what fits, and writes the rest into `FILE.rej`.
-- **Pictures** and other binary files: make the patch with `git diff --binary`, otherwise there is only `Binary files differ` in it. `format-patch` does it by itself.
-- `corrupt patch`: the text was damaged on its way, for example by a chat that breaks the lines. Send the patch as an attached file.
-- `Patch format detection failed`: you gave a plain diff to `git am`. Use `git apply` and make the commit yourself.
-- **It does not fit?** `git am` stops, as a rebase does, with `--continue`, `--skip` and `--abort`. `git am -3` tries a real merge and gives you the usual conflict markers. For this, your repository must know the old version of the file.
-- Merge commits are left out by `format-patch`. To carry over an exact history, take a [bundle](/programming/git/13-remotes/#no-network-at-all-a-bundle).
-
 :::caution[If you run the project]
-A pull request from a fork contains **foreign code**. If your pipeline runs it with your secrets, you have given them away. GitHub therefore gives no secrets to such runs of `pull_request`. Never get around it with `pull_request_target` plus a checkout of the foreign branch.
+A pull request from a fork contains **foreign code**. If your pipeline runs it with your secrets, you have given them away. GitHub therefore gives no secrets to such runs of `pull_request`. There is a second event, `pull_request_target`. It runs with the rights and secrets of **your** project. Never let it fetch and run the code of the foreign branch: then the stranger has them.
 :::
 
 ### The rules for `main`
@@ -465,9 +441,13 @@ On GitHub, you find them under **Settings**, **Rules**, **Rulesets** (the older 
 | Block force pushes, restrict deletions | The history of `main` is safe |
 | Require linear history | Only if you use squash or rebase |
 
-A rule that administrators may skip is only a request. Look at the list "Bypass". For real emergencies, one exception that is written down is better than a key that everybody has. Each use of it should be visible: who, when, why, and somebody looks at it the next day.
+A rule that administrators may skip is only a request. Look at the list "Bypass".
 
-Rulesets can do more than the older form: several apply at once, and the strictest wins. They also work for tags and for a whole organisation, and everybody with read access can see them. One trap is in the name patterns: the star does not go over a `/`. `release/*` protects `release/1.4`, but not `release/eu/1.4`. This needs `release/**/*`.
+For real emergencies, one exception that is written down is better than a key that everybody has. Each use of it should be visible: who, when, why, and somebody looks at it the next day.
+
+Rulesets can do more than the older form: several apply at once, and the strictest wins. They also work for tags and for a whole organisation, and everybody with read access can see them.
+
+One trap is in the name patterns: the star does not go over a `/`. `release/*` protects `release/1.4`, but not `release/eu/1.4`. This needs `release/**/*`.
 
 The file `CODEOWNERS` says who has to look at what. The **last** line that fits counts:
 
@@ -477,7 +457,11 @@ The file `CODEOWNERS` says who has to look at what. The **last** line that fits 
 *.tf            @bluecup/platform
 ```
 
-GitHub reads this file from the branch **into** which you merge. It looks in `.github/`, then at the top, then in `docs/`, and takes the first one that it finds. The paths work nearly as in `.gitignore`: `/build/` is only the folder at the top, `build/` one at any depth. So nobody can weaken it in the same pull request. But give the file itself an owner, too. And a name in it only counts if the person or team has **write access** to the repository. Otherwise GitHub skips the line, and nobody is asked. If you open the file on the website, it shows such mistakes.
+GitHub reads this file from the branch **into** which you merge. So nobody can weaken it in the same pull request. But give the file itself an owner, too. Three details:
+
+- **Where?** GitHub looks in `.github/`, then at the top, then in `docs/`, and takes the first one that it finds.
+- **Paths** work nearly as in `.gitignore`: `/build/` is only the folder at the top, `build/` one at any depth.
+- **A name only counts if the person or team has write access** to the repository. Otherwise GitHub skips the line, and nobody is asked. If you open the file on the website, it shows such mistakes.
 
 Our practice server does the same with a small program that Git runs before it accepts something. It is a *hook*, and you will write your own ones in [Hooks](/programming/git/27-hooks/):
 
@@ -493,6 +477,101 @@ if [ "$1" = refs/heads/main ] && [ "$PR_BUTTON" != yes ]; then
   exit 1
 fi
 ```
+
+### Without any website: patches
+
+The Linux kernel, PostgreSQL and Git itself do not use pull requests. There, changes travel as **e-mails**, and this works because Git can turn each commit into a file and back again. You will also need it if somebody sends you a file `fix.patch`.
+
+Try it. Four steps make a small repository, and a branch with two commits:
+
+```bash norun
+mkdir ~/patches && cd ~/patches && git init -q
+printf '%s\n' "Coffee 3.5" "Tea 2.9" > menu.txt
+git add . && git commit -q -m "Add the menu"
+git switch -q -c decimals
+sed -i 's/3.5/3.50/' menu.txt
+git commit -q -am "Write the coffee price with two decimals"
+sed -i 's/2.9/2.90/' menu.txt
+git commit -q -am "Write the tea price with two decimals"
+```
+
+Now make one file for each commit that `main` does not have:
+
+```bash norun
+git format-patch main
+cat 0001*.patch
+```
+
+```text title="Example"
+0001-Write-the-coffee-price-with-two-decimals.patch
+0002-Write-the-tea-price-with-two-decimals.patch
+From 6a887e6fbaf0ffed6122c6478e8779d3b42b7a7e Mon Sep 17 00:00:00 2001
+From: You <you@example.com>
+Date: Mon, 2 Mar 2026 09:11:00 +0000
+Subject: [PATCH 1/2] Write the coffee price with two decimals
+
+---
+ menu.txt | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/menu.txt b/menu.txt
+index 2e31e7d..abac968 100644
+--- a/menu.txt
++++ b/menu.txt
+@@ -1,2 +1,2 @@
+-Coffee 3.5
++Coffee 3.50
+ Tea 2.9
+--
+2.53.0
+```
+
+A complete e-mail: hash, sender, date, subject, a short overview, the diff, and at the end the version of Git. (The date `Mon Sep 17 2001` in the first line is always the same. It only marks the file as made by Git.)
+
+On the other side, there are two commands, and people mix them up:
+
+| | `git apply FILE` | `git am FILE` |
+| --- | --- | --- |
+| Reads | Any diff, also from `git diff > fix.diff` | Only mails from `format-patch` ("**a**pply **m**ail") |
+| Does | Changes the files. No commit | Makes one commit for each mail |
+| Author, date, message | Are not in a plain diff | Are taken over: the sender stays the author, you are the committer |
+
+```bash norun
+git switch main
+git am 000*.patch
+```
+
+```text title="Example"
+Applying: Write the coffee price with two decimals
+Applying: Write the tea price with two decimals
+```
+
+What `git apply` can do:
+
+| Option | Meaning |
+| --- | --- |
+| `--check` | Only says whether it fits. Do this first |
+| `--stat` | Shows which files it touches |
+| `-R` | Takes the change back, and leaves your other changes in the same files alone |
+| `--index`, `--cached` | Changes files and index together, or only the index |
+| `--3way` | Tries a real merge, with conflict markers |
+| `--reject` | Applies what fits, and writes the rest into `FILE.rej` |
+| `-p0` | For a diff without `a/` and `b/` in front of the names, for example from another tool |
+
+Without `--reject`, it is all or nothing: if one place does not fit, `git apply` changes no file at all.
+
+<details>
+<summary>It does not work: messages, pictures, merge commits</summary>
+
+| What you see | What it means |
+| --- | --- |
+| `corrupt patch` | The text was damaged on its way, for example by a chat that breaks the lines. Send the patch as an attached file |
+| `Patch format detection failed` | You gave a plain diff to `git am`. Use `git apply`, and make the commit yourself |
+| `git am` stops | It does not fit. As in a rebase, there are `--continue`, `--skip` and `--abort`. `git am -3` tries a real merge and gives you the usual markers. For this, your repository must know the old version of the file |
+| `Binary files differ` | The patch does not contain the picture. Make it with `git diff --binary`. `format-patch` does it by itself |
+| A merge commit is missing | `format-patch` leaves them out. To carry over an exact history, take a [bundle](/programming/git/13-remotes/#no-network-at-all-a-bundle) |
+
+</details>
 
 ## Worked example
 
@@ -517,7 +596,7 @@ fi
 4. **Style.** The name of the log file? Leave it. It will disappear anyway.
 5. **Conclusion:** "Request changes", with one friendly sentence: "The debug line is probably left over from testing. Shall we look at the 50 euro rule together?"
 
-The machine said green. Six lines, and two of them would have become expensive.
+The machine said green. Five changed lines, and two of them would have become expensive.
 
 ## Demo lab
 
@@ -803,6 +882,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **An audit** often asks: "Who has approved this change?" With protected branches, the answer is there, without paper. Who has switched off a rule, or gone past it, stands in the *audit log* of the platform.
 - **The way back must be shorter than the way in.** The button *Revert* on a merged pull request opens a new one with the opposite. Practise it before you need it.
 - **Bots** also open pull requests, for example for updates. They need the same checks. Let small, well-tested ones merge themselves, otherwise people stop looking.
+- **A check is red, you press "run again", and it is green.** Such *flaky* tests are dangerous, because soon nobody believes a red one any more. Repair the test. Until then, take it out of the required ones, visibly, with an issue, an owner and an end date.
 
 ## Oral questions
 
