@@ -1,0 +1,9 @@
+station      212    742.00
+harbour      148    518.00
+line 4: need 3 parts: "market"
+line 5: "abc" is not a number
+station       12     42.00
+line 7: "-300" is not a number
+line 8: need 3 parts: "market;96;33600;yes"
+airport      310   1085.00
+Total        682   2387.00

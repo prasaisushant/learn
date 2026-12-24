@@ -1,0 +1,9 @@
+station;212;74200
+harbour;148;51800
+
+market
+airport;abc;12000
+ station ; 12 ; 4200 
+harbour;5;-300
+market;96;33600;yes
+airport;310;108500

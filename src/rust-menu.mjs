@@ -1,3 +1,15 @@
 // The order and the names of the pages in programming/rust in the menu. A new page must be added here.
 // An entry is the name of the page file, or { page, label } for another name in the menu.
-export const rustGroups = [];
+export const rustGroups = [
+  {
+    label: 'First programs',
+    pages: [
+      '01-first-program',
+      '02-values-and-types',
+      '03-variables',
+      '04-functions',
+      '05-decisions-and-loops',
+      '06-input-and-programs',
+    ],
+  },
+];

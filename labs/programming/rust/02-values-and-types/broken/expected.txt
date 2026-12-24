@@ -1,0 +1,3 @@
+Station: 25900.00
+Cups:    26101
+Average: 6525.25

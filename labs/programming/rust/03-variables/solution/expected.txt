@@ -1,0 +1,3 @@
+Temperature: 92, too hot: false
+Total: 14.60
+Tip: 60 cents

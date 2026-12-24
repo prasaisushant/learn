@@ -1,0 +1,2 @@
+Goods:    2800
+Delivery: 490

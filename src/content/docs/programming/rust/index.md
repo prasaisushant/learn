@@ -1,115 +1,175 @@
 ---
 title: Rust
-description: The complete Rust course, from the first program to ownership, async, unsafe code and systems tools.
+description: The complete Rust course, from the first program to ownership, async, unsafe code and complex systems.
 sidebar:
   label: Overview
   order: 0
 ---
 
 Rust gives you the speed of C, and its compiler refuses many of the mistakes that
-make C dangerous. The price is a steep start. Most beginners argue with the
+make C dangerous. The price is a steep start: most beginners argue with the
 compiler for some weeks. Then the same rules begin to help.
 
-This course goes slowly where Rust is hard: ownership, borrowing and lifetimes
-have their own stage. If this is your first language, learn
-[Python](/programming/python/) or [Go](/programming/go/) first. You also need
-the [shell](/linux/01-shell/).
+```story
+In every branch of the Blue Cup stands a coffee machine called Bruna, with a very small computer inside. Her old program was written in C by somebody who signed only as "R.". It counts wrong, it shows the names of old drinks, and about every second Tuesday it simply stops.
+You write her a new one. The first lessons need only a few lines. At the end of the course, all machines of all branches talk to a system that you have built yourself, from the network protocol to the storage engine, and it survives when a branch loses power.
+```
+
+You need the [shell](/linux/01-shell/) and no other programming language. If you
+know one already, the first stage will be quick. The course goes slowly where
+Rust is hard: ownership, borrowing and lifetimes have their own stage.
 
 ```mermaid
 flowchart LR
-  a[First programs] --> b[Ownership] --> c[Types and traits] --> d[Reliable code] --> e[Concurrency and async] --> f[Tools and services] --> g[Systems]
+  a[First programs] --> b[Ownership] --> c[Types and traits] --> d[Code to trust] --> e[Concurrency and async] --> f[Tools and services] --> g[Systems] --> h[Complex systems]
 ```
+
+## How a lesson works
+
+```cards
+question | **Guess first** | A small riddle before the answer. Being wrong is allowed, and helps you to remember.
+book | **The basics first** | Small examples that you run yourself. Every output on these pages is real.
+tool | **Then the depth** | How it works inside, and what experts must know. You may come back for it later.
+run | **Lab, break-fix, quiz** | A project to build, a broken one to repair, and ten questions.
+```
+
+The labs are in [labs/programming/rust](https://github.com/prasaisushant/learn/tree/main/labs/programming/rust)
+in the repository of this site. All examples were run with Rust 1.100.
 
 ## Course contents
 
+Lessons with a link are finished. The others follow in this order.
+
 ### Stage 1: First programs
+
+Small programs that read, decide, calculate and print. You learn to use the compiler as a helper.
 
 | Lesson | What you learn |
 | --- | --- |
-| Cargo and the compiler | Creating, building, running, reading Rust's error messages |
-| Values and types | Numbers, `bool`, `char`, tuples, arrays, overflow |
-| Variables | `let`, `mut`, shadowing, constants |
-| Functions and expressions | Return values, blocks that give a value |
-| Decisions and loops | `if`, `match`, `loop`, `while`, `for`, ranges |
+| [The first program and Cargo](/programming/rust/01-first-program/) | Installing Rust, creating, building and running a project, reading error messages |
+| [Values and types](/programming/rust/02-values-and-types/) | Numbers and their sizes, overflow, text, tuples, arrays, printing |
+| [Variables](/programming/rust/03-variables/) | `let`, `mut`, shadowing, constants, scope |
+| [Functions and expressions](/programming/rust/04-functions/) | Parameters, results, what the semicolon does, pure functions |
+| [Decisions and loops](/programming/rust/05-decisions-and-loops/) | `if`, `match`, `for`, `while`, `loop`, trying again with a limit |
+| [A complete small program](/programming/rust/06-input-and-programs/) | Input, arguments, exit codes, a first library |
 
 ### Stage 2: Ownership, the heart of Rust
+
+The idea that makes Rust different. Slowly, with pictures of the memory.
 
 | Lesson | What you learn |
 | --- | --- |
 | Stack and heap | Where values live, and why it matters here |
 | Ownership and moves | One owner, moving, `Clone` and `Copy`, when memory is freed |
-| Borrowing | Shared and mutable references, the rule of one writer or many readers |
-| Slices and strings | `String` and `&str`, parts of a list |
+| Borrowing | Shared and mutable references, one writer or many readers |
+| Strings and slices | `String` and `&str`, UTF-8, parts of a list |
+| Structs and methods | Your own types with named parts, `impl`, constructors |
 | Lifetimes | What the compiler asks, reading `'a`, common solutions |
-| Working with the borrow checker | The ten most common errors, and how to change the design |
+| Working with the borrow checker | The most common errors, and how to change the design |
 
 ### Stage 3: Types and traits
 
+Types that can hold only good values, and code that works for many types.
+
 | Lesson | What you learn |
 | --- | --- |
-| Structs and methods | Your own types, `impl`, constructors |
-| Enums and pattern matching | `Option`, states that cannot be wrong |
-| Errors | `Result`, the `?` operator, your own errors, when to `panic` |
-| Collections | `Vec`, `HashMap`, `HashSet`, choosing one |
-| Traits and generics | Shared behaviour, bounds, static and dynamic calls |
-| Closures and iterators | Lazy chains, capturing values, speed |
-| Smart pointers | `Box`, `Rc`, `Arc`, `RefCell`, `Drop` |
+| Enums and pattern matching | States that cannot be wrong, `Option`, matching deeply |
+| Errors | `Result`, the `?` operator, your own errors, when to panic |
+| Collections | `Vec`, `HashMap`, `BTreeMap`, `HashSet`, `VecDeque`, choosing one |
+| Traits and generics | Shared behaviour, bounds, associated types |
+| Trait objects and conversions | `dyn`, static and dynamic calls, `From`, `Deref`, operators |
+| Closures | Functions that remember, `Fn`, `FnMut`, `FnOnce` |
+| Iterators | Lazy chains, your own iterators, speed |
+| Smart pointers | `Box`, `Rc`, `RefCell`, `Weak`, `Drop` |
+| Project: a small grep | A tool with files, errors, options and tests |
 
 ### Stage 4: Code that others can trust
+
+From "it works" to "it can be maintained for years".
 
 | Lesson | What you learn |
 | --- | --- |
 | Modules, crates and workspaces | Structure, visibility, features, versions |
-| Testing | Unit, integration and documentation tests, property tests |
-| Tools | rustfmt, Clippy, `cargo audit`, `cargo deny` |
-| Documentation | Comments that become web pages, tested examples |
+| Testing | Unit, integration and documentation tests, property tests, fuzzing |
+| Tools and the supply chain | Clippy, documentation, `cargo audit`, `cargo deny`, CI |
+| Designing an interface | Newtypes, builders, states in types, versions that do not break |
+| Project: a log analyser | Gigabytes of logs without loading them into memory |
 
 ### Stage 5: Concurrency and async
 
+Many things at the same time, without data races.
+
 | Lesson | What you learn |
 | --- | --- |
-| Threads and channels | Starting, joining, sending values |
-| Shared state | `Mutex`, `RwLock`, atomics, `Send` and `Sync` |
-| How async works | Futures, polling, executors, why nothing happens without `.await` |
-| Tokio | Tasks, timers, `select!`, limits, blocking work |
-| Typical async faults | A lock held across `.await`, cancelled tasks, blocked executors |
+| Threads and channels | Starting, joining, scoped threads, sending values |
+| Shared state | `Arc`, `Mutex`, `RwLock`, `Condvar`, `Send` and `Sync`, deadlocks |
+| Atomics and memory ordering | Counters without locks, orderings, building a lock |
+| How async works | Futures, polling, wakers, your own small executor |
+| Tokio | Tasks, timers, `select!`, channels, limits, blocking work |
+| Async in depth | Cancellation, `Pin`, streams, typical faults |
+| Project: a health checker | An async service that tests many addresses |
 
 ### Stage 6: Tools and services
 
+What you need for daily work with infrastructure.
+
 | Lesson | What you learn |
 | --- | --- |
-| Command-line tools | clap, exit codes, configuration, coloured output |
-| Data formats | serde with JSON, YAML and TOML |
-| HTTP clients and servers | reqwest, axum, timeouts, graceful stop |
-| Databases | sqlx, pools, queries checked at build time |
-| Logs, metrics and traces | The `tracing` crate, OpenTelemetry |
-| Building and releasing | Static programs with musl, other platforms, small images, faster builds |
+| Command-line tools | clap, configuration, signals, output for people and machines |
+| Data formats | serde with JSON, YAML and TOML, binary formats |
+| HTTP clients | reqwest, timeouts, trying again, limits |
+| Web services | axum, shared state, middleware, errors, graceful stop |
+| Databases | sqlx, pools, transactions, migrations |
+| Logs, metrics and traces | `tracing`, Prometheus, OpenTelemetry |
+| gRPC and message queues | Protocol buffers, tonic, workers that do not lose jobs |
+| Building and releasing | Static programs, other platforms, small images, faster builds |
 
 ### Stage 7: Systems programming
 
+Below the comfortable surface.
+
 | Lesson | What you learn |
 | --- | --- |
-| Performance | Benchmarks, flame graphs, avoiding copies |
+| Performance | Benchmarks, flame graphs, memory layout, avoiding copies |
 | Unsafe Rust | What it allows, the promises you must keep, Miri |
 | Working with C | Calling C from Rust and Rust from C |
-| Macros | Reading them, writing small ones, derive macros |
-| Linux from Rust | System calls, signals, namespaces, eBPF with Aya |
+| Macros | Reading them, `macro_rules!`, derive macros |
+| Linux from Rust | System calls, signals, namespaces, cgroups |
+| eBPF | Small programs in the kernel with Aya |
+| Without an operating system | `no_std`, embedded programs, Bruna's own chip |
 | WebAssembly | Small, isolated programs for proxies and plugins |
+| Project: a container starter | Namespaces, limits and a root file system of its own |
 
-## Projects
+### Stage 8: Complex systems
 
-Each project uses only what the course has taught up to that point.
+Each lesson builds one real system, with its faults, tests and measurements.
 
-1. **Small grep:** search files for text, with clear errors and tests.
-2. **Log analyser:** read gigabytes quickly without loading them into memory.
-3. **Health checker:** an async service that tests many addresses and exports metrics.
-4. **Tiny container starter:** start a process in its own namespaces and limit its memory.
+| Lesson | What you learn |
+| --- | --- |
+| A load balancer | An async proxy with health checks, limits and graceful reload |
+| A storage engine | A key-value store with a write-ahead log, compaction and recovery after a crash |
+| A database server | Your own network protocol, pipelining, backpressure |
+| A replicated store | Raft: leader election, a replicated log, tests with broken networks |
+| A job system | Queues, schedules, idempotency, workers that crash |
+| A Kubernetes operator | Custom resources and a control loop with kube-rs |
+| Large systems | Architecture, overload, deterministic simulation, evolution over years |
+
+### Interview preparation
+
+The last part of the course.
+
+| Lesson | What you learn |
+| --- | --- |
+| Interview questions | From basic to expert, with short and deep answers |
+| Interview tasks | Practical tasks with solutions |
+| Cheat sheet | The whole language on one page |
 
 ## When you have finished
 
 You can design a program around ownership instead of fighting the compiler, write
-and release a tool with tests, explain what an async runtime does, and judge
-whether a piece of `unsafe` code keeps its promises.
+and release a tool with tests, explain what an async runtime does, judge whether
+a piece of `unsafe` code keeps its promises, and build a system of several
+machines that loses no data when one of them dies.
 
 ## Primary sources
 

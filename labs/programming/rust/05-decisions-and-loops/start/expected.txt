@@ -1,0 +1,12 @@
+step 1: 1 heating
+step 2: 4 cleaning
+step 4: 4 cleaning
+step 5: 2 ready
+step 6: 5 empty
+drying: 35
+drying: 50
+drying: 65
+drying: 80
+nozzle 1 clean
+nozzle 2 clean
+nozzle 3 clean
