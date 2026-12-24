@@ -1,0 +1,7 @@
+harbour: 3 sales, total 1090, average 363, first 9:30
+market: 2 sales, total 570, average 285, first 08:05
+old town: 2 sales, total 700, average 350, first 11:00
+all: 2360
+cake 2
+espresso 2
+tea 3

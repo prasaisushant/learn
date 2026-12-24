@@ -520,7 +520,7 @@ odd: no usable answer
    ls: cannot access 'other.csv': No such file or directory
    ```
 
-5. **What is still missing?** The temporary file stays if something goes wrong. The [part about cleaning up](/programming/bash/) solves this for all scripts at once.
+5. **What is still missing?** The temporary file stays if something goes wrong. The [page about cleaning up](/programming/bash/19-clean-up-and-signals/) solves this for all scripts at once.
 
 ## Demo lab
 

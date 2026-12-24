@@ -53,9 +53,9 @@ cut -d' ' -f2 shop.log | sort | uniq -c | sort -rn | head -n 2
 
 ```scene
 title Five stations, and each one does a small thing
-a file 0,0.6 "cut" "takes column 2"
-b folder 25,0.6 "sort" "same ones together"
-c gear 50,0.6 "uniq -c" "counts neighbours"
+a file 0,0.6 "cut" "column 2"
+b folder 25,0.6 "sort" "equal together"
+c gear 50,0.6 "uniq -c" "counts"
 d chart 75,0.6 "sort -rn" "largest first"
 e laptop 100,0.6 "head" "the first two"
 step `cut` throws away everything except the second column, the page. (`-d` is the separator, `-f` the field.) | a>b "/menu" blue | hi a

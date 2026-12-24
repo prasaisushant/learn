@@ -91,6 +91,16 @@ page /programming/bash/14-reading-data/ | Reading data | What does a loop lose a
 page /programming/bash/15-text-tools/ | Text tools in scripts | When is one line of awk better than thirty of Bash?
 page /programming/bash/16-json-and-apis/ | JSON and web services | How do you talk to a server from a script?
 page /programming/bash/17-project-sales-report/ | Project: sales report | Four branches, one clean table. Can you build it alone?
+stage shield | Scripts that others can trust | Errors, cleaning up, tests, and work at night
+page /programming/bash/18-errors/ | Errors | Who stops the script when something breaks?
+page /programming/bash/19-clean-up-and-signals/ | Cleaning up and signals | Who tidies up if somebody pulls the plug?
+page /programming/bash/20-options/ | Options and settings | How does a script get a proper --help?
+page /programming/bash/21-safe-changes/ | Safe changes | What if the script runs twice at the same time?
+page /programming/bash/22-debugging/ | Debugging | What was the script thinking?
+page /programming/bash/23-testing/ | Testing | How do you change an old script without fear?
+page /programming/bash/24-structure-and-style/ | Structure and style | Can your colleague read it in a year?
+page /programming/bash/25-unattended/ | Scripts that run alone | It works by hand. Why not at night?
+page /programming/bash/26-project-backup/ | Project: backup tool | Would you trust it with your own photos?
 ```
 
 ## How to use these notes
@@ -114,20 +124,6 @@ Everything was run on Ubuntu 26.04 LTS with Bash 5.3. The outputs on the pages a
 Where an older Bash or another system behaves differently, the page says so.
 
 ## Further topics of this course
-
-### Scripts that others can trust
-
-| Lesson | What you learn |
-| --- | --- |
-| Errors | set -e and its holes, pipefail, own error handling |
-| Cleaning up and signals | trap, signals, temporary files |
-| Options and settings | getopts, long options, configuration files |
-| Safe changes | Atomic files, locks, idempotence, dry runs |
-| Debugging | set -x, PS4, ERR traps, a method for finding faults |
-| Testing | Bats, fake commands, tests in CI |
-| Structure and style | Libraries, shfmt, ShellCheck, a template |
-| Scripts that run alone | cron, systemd timers, environment, logs, alerts |
-| Project: backup tool | Backup, rotation, restore test, monitoring |
 
 ### How Bash works inside
 

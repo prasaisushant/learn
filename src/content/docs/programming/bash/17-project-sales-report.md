@@ -770,5 +770,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 A tool of your own, with tests. Mira hangs the first table on the wall.
 Then comes the night in which the disk is full. The script writes half a file, copies the half over the good one, and says `done`. Every single command had shouted for help. Nobody stopped.
-/programming/bash/ | Back to the overview
+/programming/bash/18-errors/ | Errors
 ```

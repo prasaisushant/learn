@@ -27,4 +27,18 @@ export const bashGroups = [
       '17-project-sales-report',
     ],
   },
+  {
+    label: 'Scripts that others can trust',
+    pages: [
+      '18-errors',
+      '19-clean-up-and-signals',
+      '20-options',
+      '21-safe-changes',
+      '22-debugging',
+      '23-testing',
+      '24-structure-and-style',
+      '25-unattended',
+      '26-project-backup',
+    ],
+  },
 ];

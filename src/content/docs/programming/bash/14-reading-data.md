@@ -95,8 +95,8 @@ In a text file, every line **ends** with a line break. It is the full stop of a 
 title The line is there, but nobody looks at it
 a file 0,0.6 "File" "tea, 40, then the end"
 b gear 34,0.6 "read" "fills the variable"
-c question 68,0.6 "Exit code" "1 = end of file"
-d person 100,0.6 "while" "looks only at the code"
+c question 68,0.6 "Exit code" "1 = the end"
+d person 100,0.6 "while" "asks the code"
 step `read` takes the last line. The variable is filled correctly. | a>b "tea, 40" green | hi b
 step But there was no line break, only the end of the file. So `read` returns 1. | b>c "1" orange | hi c
 step `while` sees the 1 and ends. Nobody looks into the variable. | c>d "stop" red | hi d
