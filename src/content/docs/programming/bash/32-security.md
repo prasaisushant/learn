@@ -323,11 +323,19 @@ used the token abc...
 
 `curl -H @file` reads headers from a file. (Nothing listens at the address in the example, so the code is 7.) `printf` is built into Bash, so it does not appear in `ps`, either.
 
+**A new password for 50 servers, without a gap.** If you switch off the old one first, everything stands still until the last server has the new one. So both must be valid for a while:
+
+1. Create the new one. The old one still works.
+2. Bring it to the servers, a few at a time. Not as an argument, but through the standard input: `ssh web1 'umask 077; cat > key.new && mv key.new key' < key`.
+3. Test each server with the new one, and write down the result. Repeat for those that failed.
+4. Only when all are confirmed, switch off the old one.
+
 If a secret has got into Git or a log, deleting is not enough. It counts as known. Make a new one and switch off the old one. ([More about secrets in Git](/programming/git/21-secrets/))
 
 ### `sudo` in scripts
 
 - **Do not run the whole script as root** if one line needs it. `sudo systemctl reload nginx` inside is better than `sudo ./script.sh`.
+- **`~` may be another one.** Under `sudo`, `~` and `$HOME` may lead to the home directory of root, depending on the settings. And files that are created there belong to root. The name of the person who called is in `$SUDO_USER`.
 - **Allow exactly one command**, with its arguments, in a file in `/etc/sudoers.d` (always edit with `visudo -f`):
 
   ```text title="/etc/sudoers.d/cup"
@@ -364,7 +372,6 @@ A script that runs with more rights must not trust the environment of the caller
 #!/usr/bin/env bash
 date +%Y > /dev/null && echo "used: $(type -P date)"
 PATH=/usr/bin:/bin
-hash -r
 echo "used: $(type -P date)"
 ```
 
@@ -379,13 +386,13 @@ used: evil/date
 used: /usr/bin/date
 ```
 
-`type -P` prints only the path of the program that Bash would start. `hash -r` makes Bash forget the paths that it has remembered. Without it, Bash would still know the evil one.
+`type -P` prints only the path of the program that Bash would start. Bash remembers where it has found a program, but a new value for `PATH` makes it forget everything. So the second line really searches again.
 
 So at the beginning of scripts with rights: `PATH=/usr/bin:/bin` (or your fixed list), `umask 077` or `027`, and `unset` for what you do not want. `sudo` cleans most of it by itself (`env_reset`, `secure_path`).
 
 Never put `.` into the `PATH`: then a file `ls` in a foreign directory is enough.
 
-One thing comes before your first line can protect you: `BASH_ENV` names a file which Bash loads **before** it. (`#!/bin/bash -p` ignores it, but there are other ways of this kind, for example `LD_PRELOAD`.) Whoever controls the environment and calls your script directly has won already. So the border must be `sudo` or a service, not the script.
+One thing comes before your first line can protect you: `BASH_ENV` names a file which Bash loads **before** it. There are more doors of this kind. Another variable, `LD_PRELOAD`, names a piece of program that is loaded into **every** program that starts. A script cannot close them all, because they work before it begins. So whoever controls the environment and calls your script directly has won already. The border must be `sudo` or a service, not the script.
 
 ### Temporary files
 
@@ -403,6 +410,8 @@ One thing comes before your first line can protect you: `BASH_ENV` names a file 
 set -euo pipefail
 echo "$2  $1" | sha256sum --check --quiet - && echo "ok: $1"
 ```
+
+(The `-` at the end means: read the list from the standard input, here from the pipe.)
 
 ```bash
 echo "echo installing" > installer.sh
@@ -423,13 +432,15 @@ code 1: not running it
 2. Compare with a checksum that is in **your** repository. A checksum from the same server helps against broken downloads, not against an attacker.
 3. Read it, and only then run it.
 
+A small trap in such checks: an **empty** search text fits every line. `grep -q "$sum" file` says "found" if `$sum` is empty, for example because the file with the sum was missing. So a check that should protect you says yes to everything. Ask first: `[[ -n $sum ]] || die "no checksum"`. Or let `sha256sum --check` do it, which fails if something is missing.
+
 ### Look at a script with the eyes of an attacker
 
 ```bash title="Example run"
 grep -nE 'eval|bash -c|sh -c|source |curl .*\| *(sudo )?(ba)?sh|/tmp/|chmod .*777|password|token' script.sh
 ```
 
-(A small trap in such checks: an **empty** search text fits every line. `grep -q "$sum" file` says "found" if `$sum` is empty, for example because the file with the sum was missing. So a check that should protect you says yes to everything. Ask first: `[[ -n $sum ]] || die "no checksum"`. Or let `sha256sum --check` do it, which fails if something is missing.)
+
 
 This is a list of places for a closer look, not a list of faults. Then ask of each variable: where does it come from? Who can set it? And does it pass the door? ShellCheck finds missing quotes, but it does not know which values come from an attacker.
 
@@ -737,7 +748,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## Common mistakes
 
 - **Checking after using.** The number was already in `(( ))`.
-- **`grep "$x"` as a check:** `grep -q "$name" users` also finds `.` and half names. `grep -qxF -- "$name"` compares whole lines without patterns.
+- **`grep "$x"` as a check:** `grep -q "$name" users` also finds `.` and half names. `grep -qxF -- "$name"` compares whole lines without patterns. But check the characters of the name first: `grep` takes each line of the search text for itself. If the name contains a line break, one fitting line is enough.
 - **`chmod 777`, because "otherwise it does not work".** The right question is: which user needs which right?
 - **Secrets in `echo` for debugging** that stay in there.
 - **Believing in the client.** The page allows only 30 characters? The attacker does not use the page.

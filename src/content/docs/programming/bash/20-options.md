@@ -313,6 +313,8 @@ number=10 verbose=0 files: a -v
 | `$opt`, `$OPTARG` | The letter, and its value |
 | `$OPTIND` | The place of the next word. `shift $(( OPTIND - 1 ))` leaves only the arguments |
 
+**An option takes the next word, whatever it is.** With `-n -v`, somebody forgot the number. But `getopts` does not complain: `-v` becomes the value of `-n`, and the option `-v` is lost. The message about a missing value comes only if no word is left. So check the value yourself: is it a number, is it one of the allowed words? If a value may never begin with a minus, refuse `-*`. (Your own loop with `case` has the same trap.)
+
 `getopts` remembers its place in `OPTIND`, and never sets it back. In a script with one loop, this does not matter. But in a **function** that is called twice, the second call begins where the first one stopped, and finds no options. So such a function begins with `local OPTIND=1 opt`.
 
 `getopts` knows no long options, and stops at the first argument: in the last call, `-v` stayed a file. In exchange, it works in every `sh`.
@@ -479,6 +481,7 @@ Do not invent your own meaning for well-known letters. `-f` that means "fast" wi
    set -euo pipefail
    bad_usage() { echo "report.sh: $*" >&2; exit 2; }
 
+   # the old form: four words, and no minus in any of them (all four glued together)
    if (( $# == 4 )) && [[ "$1$2$3$4" != *-* ]]; then
      new=(--form "$2" --tries "$4")
      if [[ $3 == yes ]]; then new+=(--colour); fi
@@ -521,7 +524,9 @@ Do not invent your own meaning for well-known letters. `-f` that means "fast" wi
    code 2
    ```
 
-5. **The one place without quotes** is `$([[ ... ]] && echo --colour)`: it gives one word or none at all. With quotes, there would be an empty argument. An array would be cleaner, and for two such places you should take one.
+5. **Why the array `new`?** The word `--colour` is there or not there. With `new+=(--colour)`, the list gets one word more, or none. A variable in quotes would leave an empty argument behind. Then `set -- "${new[@]}"` puts the list in the place of the arguments, as if somebody had typed the new form. From here on, the script knows only one form.
+
+   And `printf '%q '` prints each word in such a way that you can copy it into the shell. The limit of this translation: a directory with a minus in its name, such as `my-week`, is not recognized as the old form. The user then gets the message about an unknown form, and no wrong report.
 
 ## Demo lab
 

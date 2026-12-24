@@ -450,12 +450,12 @@ The `é` needs two bytes. (The round brackets limit the change to a copy of the 
 4. **Only print, do not rename.** Look at the result first, with difficult names:
 
    ```bash
-   ./photo.sh "IMG 0042 Harbour.JPEG" "in/IMG 7 Old Town.png" "holiday.jpg"
+   ./photo.sh "IMG 0042 Harbour.JPEG" "photos/IMG 7 Old Town.png" "holiday.jpg"
    ```
 
    ```text
    'IMG 0042 Harbour.JPEG' -> harbour-0042.jpg
-   'in/IMG 7 Old Town.png' -> old_town-7.png
+   'photos/IMG 7 Old Town.png' -> old_town-7.png
    'holiday.jpg' -> holiday-holiday.jpg
    ```
 
@@ -486,17 +486,17 @@ The `é` needs two bytes. (The round brackets limit the change to a copy of the 
    ```
 
    ```bash
-   mkdir -p in
-   touch "IMG 0042 Harbour.JPEG" "in/IMG 7 Old Town.png" "holiday.jpg"
-   ./rename.sh "IMG 0042 Harbour.JPEG" "in/IMG 7 Old Town.png" "holiday.jpg"
-   ls harbour* in
+   mkdir -p photos
+   touch "IMG 0042 Harbour.JPEG" "photos/IMG 7 Old Town.png" "holiday.jpg"
+   ./rename.sh "IMG 0042 Harbour.JPEG" "photos/IMG 7 Old Town.png" "holiday.jpg"
+   ls harbour* photos
    ```
 
    ```text
    skipped: 'holiday.jpg'
    harbour-0042.jpg
 
-   in:
+   photos:
    old_town-7.png
    ```
 
@@ -761,11 +761,16 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
+<details>
+<summary>Compare with Python, Go and Rust (skip this on the first visit)</summary>
+
 | Language | What is different |
 | --- | --- |
 | [Python: text](/programming/python/04-text/) | Words instead of signs: `removesuffix`, `replace`, `lower`, `partition("=")` |
 | [Go: strings, bytes and runes](/programming/go/07-strings/) | `strings.Cut(line, "=")` gives both halves at once |
 | [Rust: strings and slices](/programming/rust/10-strings-and-slices/) | `split_once('=')`, and a cut does not copy the text |
+
+</details>
 
 ## Oral questions
 

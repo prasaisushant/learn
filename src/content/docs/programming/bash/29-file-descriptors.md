@@ -43,6 +43,8 @@ ls -l /proc/$$/fd | awk 'NR > 1 { print $9, $10, $11 }' | grep -E '^[34] '
 4 -> /etc/hostname
 ```
 
+(In the output of `ls -l`, column 9 is the name, then come the arrow and the target. Normally, you should not cut the output of `ls`, because names may contain spaces. Here, the names are only numbers.)
+
 ```tree
 title The table of our script
 terminal 0 | standard input
@@ -143,6 +145,8 @@ A redirection changes **one line of the table**. `2>&1` means: "write into line 
 | --- | --- | --- |
 | `> file 2>&1` | 1 = file, 2 = screen | 1 = file, 2 = **file** |
 | `2>&1 > file` | 1 = screen, 2 = screen | 1 = file, 2 = **screen** |
+
+**Why not simply `> file 2> file`?** Because this opens the file twice. Each opening has its own place in the file, and both begin at the top. So the errors write over the results, and you get a mixture of both. With `2>&1`, there is one opening, and one place that both share.
 
 And with a third line, you can **swap** two of them, as you swap two glasses with the help of an empty one:
 
@@ -383,8 +387,7 @@ right: started after 0 seconds
 
 `sleep` never writes anything. But it holds the output open, so the brackets wait for it. If you start a server in a function that is called with `$( )`, send its output somewhere else.
 
-Two more facts about pipes with a name:
-- A pipe holds about 64 KB. If the reader is slow, the writer waits. This is a brake that costs nothing.
+One more fact about all pipes, with a name or without: a pipe holds about 64 KB. If the reader is slow, the writer waits. This is a brake that costs nothing.
 
 ### Coprocesses: a conversation
 
@@ -392,7 +395,7 @@ Two more facts about pipes with a name:
 
 ```bash title="talk.sh"
 #!/usr/bin/env bash
-coproc CALC { bc -l; }
+coproc CALC { bc; }
 ask() {
   echo "scale=2; $1" >&"${CALC[1]}"
   read -r answer <&"${CALC[0]}"
@@ -411,6 +414,8 @@ ask "2.5 * 3"; echo "2.5 * 3 = $answer"
 ```
 
 `${CALC[1]}` is the number to write to, `${CALC[0]}` the one to read from. `bc` starts only once, and answers as often as you like. It works only with programs that answer at once and do not collect their output first. Otherwise, both wait for each other forever (a **deadlock**).
+
+Some programs answer only at the end of their input, for example `sort`. For them, close your end first: `exec {CALC[1]}>&-`. Then read.
 
 This is a rare tool. If the conversation becomes longer than this, take Python.
 
@@ -543,6 +548,76 @@ Write `~/bash/split.sh OUTFILE ERRFILE COMMAND...`:
 6. The command can read from the standard input.
 7. Files are written new each time. Wrong usage: code 2.
 8. Check it: `bash /labs/29-file-descriptors/check.sh ~/bash/split.sh`. Expected: `7 of 7 correct`.
+
+This is the hardest lab of the course. Do not begin with everything at once. Three smaller scripts lead to it, and each one works by itself. Open them one after the other, and try to write the next one before you look.
+
+<details>
+<summary>First step: only the results</summary>
+
+Forget the errors. The results go to the screen and into a file, and the exit code is that of the command. You know everything for this from the page about streams:
+
+```bash title="split1.sh"
+#!/usr/bin/env bash
+out=$1; shift
+"$@" | tee -- "$out"
+exit "${PIPESTATUS[0]}"
+```
+
+```bash
+./split1.sh o.txt bash -c 'echo good; echo bad >&2; exit 3' 2>/dev/null; echo "code $?"; cat o.txt
+```
+
+```text
+good
+code 3
+good
+```
+
+</details>
+
+<details>
+<summary>Second step: only the errors</summary>
+
+A pipe takes only number 1. So how do the errors get into it? Turn the two: the errors go to 1, into the pipe. And the results must go past the pipe. For this, we save the real output **before** the pipe, under the number 3:
+
+```bash title="split2.sh"
+#!/usr/bin/env bash
+err=$1; shift
+exec 3>&1                             # 3 is now the real output
+"$@" 2>&1 >&3 | tee -- "$err" >&2     # errors into the pipe, results to 3
+exit "${PIPESTATUS[0]}"
+```
+
+```bash
+./split2.sh e.txt bash -c 'echo good; echo bad >&2; exit 3' 2>/dev/null; echo "code $?"; cat e.txt
+```
+
+```text
+good
+code 3
+bad
+```
+
+Read `2>&1 >&3` from left to right. First, 2 becomes what 1 is now: the pipe. Then 1 becomes the real output.
+
+</details>
+
+<details>
+<summary>Third step: how do both fit together?</summary>
+
+We need two pipes, one for each stream. Put the first pipe into curly brackets, and the second pipe behind the brackets. The errors must get **past** the inner pipe into the outer one. For this, they need a number of their own, 4.
+
+| Who | 1 leads to | 2 leads to | 3 is | 4 is |
+| --- | --- | --- | --- | --- |
+| The script, after `exec 3>&1` | the real output | the real errors | the real output | |
+| The block `{ ... } 4>&1`, in front of the outer pipe | the outer pipe | the real errors | the real output | the outer pipe |
+| The command in the block, with `2>&4` | the inner pipe | the outer pipe | closed | closed |
+| The inner `tee "$out" >&3` | the real output | the real errors | closed | closed |
+| The outer `tee "$err" >&2` | the real errors | the real errors | closed | |
+
+Now try to write the line from this table.
+
+</details>
 
 <details>
 <summary>Solution</summary>

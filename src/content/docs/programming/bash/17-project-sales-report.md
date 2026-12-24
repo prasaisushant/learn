@@ -68,6 +68,9 @@ clock | It is used by a program | So results and messages must not be mixed
 | Standard output | Only the report |
 | Form `table` | First line: `drink`, the branches, `total`. Then one line for each drink, and at the end a line `total`, whose last number is the sum of everything |
 | Form `csv` | First line `drink;branch;cups`, then one line for each drink and branch, for example `chai latte;harbour;12`, sorted by drink. No sum |
+| Order of the branches | As the names of their files, sorted by the star |
+| Not sold | A drink that a branch did not sell stands there with `0`, in both forms |
+| A good line | A date `YYYY-MM-DD`, a name, a whole number, and nothing behind it. Empty lines are skipped without a message |
 | `branches.txt` in `DIR` | If it exists: one name per line. A name without a file `NAME.csv` is a problem |
 | Error channel | One line for each problem: `file:line: reason` |
 | Exit code 0 | Report complete, no problem |
@@ -122,6 +125,8 @@ printf 'station\nharbour\nmarket\nairport\n' > week/branches.txt
 ./make-data.sh
 head week/*
 ```
+
+(With several files, `head` prints the name of each file between two arrows.)
 
 ```text
 ==> week/branches.txt <==
@@ -382,7 +387,15 @@ total         5       14      19
 
 ## Step 6: the whole script
 
-Now put the pieces together. Nothing in it is new, only the names have changed a little: `read_branch` is the loop of step 2, `print_table` is step 5 with a first column that fits the longest drink.
+Now put the pieces together. Most of it you know: `check_line` and `read_branch` are the loop of step 2, and `print_table` is step 5 with a first column that fits the longest drink. These small parts are new:
+
+| New | What it does |
+| --- | --- |
+| `die`, `problem` | Two kinds of messages. `die` ends the script with code 2. `problem` only counts, and the script goes on |
+| `check_missing` | Reads `branches.txt`, and asks for each name whether there is a file |
+| `print_csv` | The second form: two loops, one line for each pair of drink and branch |
+| `"print_$form"` | Calls `print_table` or `print_csv`. This is safe, because we have checked before that `form` is one of these two words |
+| The last block | If `problems` is not 0, the exit code is 1 |
 
 ```bash title="sales-report.sh"
 #!/usr/bin/env bash
@@ -566,7 +579,7 @@ is() {   # is WHAT EXPECTED GOT
     printf 'WRONG: %s\n  expected %q\n  got      %q\n' "$1" "$2" "$3"
   fi
 }
-one() { printf "$2" > "$1.csv"; }      # one BRANCH CONTENT
+one() { printf '%b' "$2" > "$1.csv"; }  # one BRANCH CONTENT. %b makes line breaks from \n
 sum() { "$tool" . 2>/dev/null | awk 'END { print $NF }'; }
 
 one a '2026-01-01;tea;08\n2026-01-02;tea;2'

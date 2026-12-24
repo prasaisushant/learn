@@ -234,7 +234,7 @@ echo "Branch: ${branch:-station}"
 echo "Port:   ${port:-8080}"
 ```
 
-(In the second line below, there is no semicolon and no line break between the two parts. This gives the value to this one start only. "Who else can see a variable?" explains why.)
+
 
 ```bash
 ./default.sh
@@ -248,7 +248,9 @@ Branch: airport
 Port:   8080
 ```
 
-`${name:-value}` says: "the value of `name`, but if it is not set or empty, take this". The second call puts a variable in front of the command. It is valid only for this one command.
+`${name:-value}` says: "the value of `name`, but if it is not set or empty, take this". The word after `:-` is only worked out when it is needed.
+
+Look at the second call again. The variable stands in front of the command, on the same line, with only a space between them. Then it is valid **for this one start only**. ("Who else can see a variable?" below explains why.)
 
 There are four relatives. They differ in what happens if the value is missing:
 
@@ -259,7 +261,7 @@ There are four relatives. They differ in what happens if the value is missing:
 | `${x:?message}` | The value | The script **stops** with the message |
 | `${x:+abc}` | `abc` | Nothing |
 
-The last one is good for an option that is only sometimes there: `backup ${user:+--user "$user"}`. If `user` has a value, the command gets two more words, `--user` and the name. If not, it gets nothing at all. This is one of the few places **without** quotes around the whole. With them, an empty `user` would hand over an empty word.
+The last one adds something only when there is a value. You will see an example at the end of this part.
 
 Leave out the colon, as in `${x-abc}`, and an empty value counts as a value. Only "not set at all" is then replaced.
 
@@ -703,11 +705,16 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
+<details>
+<summary>Compare with Python, Go and Rust (skip this on the first visit)</summary>
+
 | Language | What is different |
 | --- | --- |
 | [Python: values and variables](/programming/python/03-values-and-variables/) | Values have a type: number, text, list. `5 + 1` is 6, and an unknown name is an error |
 | [Go: values and types](/programming/go/02-values-and-types/) | The type is fixed for each variable, and an unused variable is not even translated |
 | [Rust: variables](/programming/rust/03-variables/) | A variable cannot be changed unless you say `mut`. In Bash, `readonly` is the exception |
+
+</details>
 
 ## Oral questions
 

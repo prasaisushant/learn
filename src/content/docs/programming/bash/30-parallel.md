@@ -107,7 +107,7 @@ station: ok
 failed: 1
 ```
 
-`wait NUMBER` waits for this one job and gives back **its** exit code. Also if the job ended long ago: Bash keeps the result until you ask.
+`wait NUMBER` waits for this one job and gives back **its** exit code. (`wait A B C` waits for all three, but returns only the code of the **last** one. So ask for each one alone, as here.) Also if the job ended long ago: Bash keeps the result until you ask.
 
 :::tip[First visit?]
 These two scripts, and `xargs -P` below. With them, you can do most of the work. The limit with `wait -n` and stopping everything cleanly are for scripts that run every night.
@@ -170,7 +170,7 @@ And a law: only the part that can be shared becomes faster. If 1 of 4 minutes mu
 
 `for f in *; do work "$f" & done` with 10000 files starts 10000 processes. The memory is full, the server hangs. This is one of the classic ways to take down a machine by accident. So: a limit.
 
-`wait -n` waits until **any one** job ends, and returns its exit code. (If there is no job left, it returns 127 at once. So count your jobs, as here. A loop `while wait -n` would end at the first failed job, and `until` would take the 127 for one more failed job.)
+`wait -n` waits until **any one** job ends, and returns its exit code. (If there is no job left, it returns 127 at once. So count your jobs, as here. A loop `while wait -n` would end at the first job that fails, and `until wait -n` at the first one that succeeds. If all fail, `until` never ends.)
 
 ```bash title="limit.sh"
 #!/usr/bin/env bash
@@ -213,6 +213,8 @@ step The next job takes the free place. Nobody waits for the slowest one. | a>c 
 
 Starting three, waiting for all three, then the next three is simpler. But then two places are empty while the slowest one works.
 
+**This script has a hole:** it does not look at what `wait -n` returns. If job 4 fails, nobody hears of it. For real work, you want both, the limit **and** the names of the failed jobs. This takes one more thing.
+
 ### `wait -n` with names and results
 
 `wait -n -p who` puts the number of the finished job into the variable `who`. So you know at once which one it was, and can react:
@@ -245,6 +247,49 @@ a is ready, code 0
 ```
 
 The array `name` is the list of those who are on the way: number as key, name as value. When it is empty, all are ready. (`-p` needs Bash 5.1 or newer.)
+
+Now both together. This is the script to keep:
+
+```bash title="limit-ask.sh"
+#!/usr/bin/env bash
+set -uo pipefail
+max=3 failed=0
+work() { sleep "0.$(( $1 % 3 + 1 ))"; (( $1 != 4 && $1 != 7 )); }    # 4 and 7 fail
+
+declare -A name=()
+ask_one() {                          # waits for any one job, and asks how it went
+  local who code
+  wait -n -p who "${!name[@]}"
+  code=$?
+  if (( code != 0 )); then
+    echo "job ${name[$who]} FAILED, code $code"
+    failed=$(( failed + 1 ))
+  fi
+  unset "name[$who]"
+}
+
+for i in {1..10}; do
+  (( ${#name[@]} < max )) || ask_one        # all places taken? Then wait for one
+  work "$i" &
+  name[$!]=$i
+done
+while (( ${#name[@]} > 0 )); do ask_one; done
+echo "$failed of 10 failed"
+(( failed == 0 ))
+```
+
+```bash
+./limit-ask.sh; echo "code $?"
+```
+
+```text
+job 4 FAILED, code 1
+job 7 FAILED, code 1
+2 of 10 failed
+code 1
+```
+
+(If one job takes much longer than the others, start it **first**. If it starts last, it runs alone at the end, and everybody waits for it.)
 
 ### `xargs -P`: the short way
 
@@ -365,9 +410,9 @@ step B calculates 8, too, and writes it over the first. | b>c "8" red | hi c
 step Two coffees were sold, only one was counted. No error, no message. | | hi c
 ```
 
-Three ways out, the best first:
-
 (Why the `2>/dev/null` behind the first loop? There, a job sometimes reads the file at the moment when another one has just emptied it with `>`. It adds 1 to nothing, or to a half number, and Bash may complain. The second loop never does this.)
+
+Three ways out, the best first:
 
 1. **Share nothing.** Each job has its own file. No lock, no fault.
 2. **Only append** short lines (`>>`), and count at the end. The system puts each single write at the end.
@@ -798,7 +843,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Own function | `export -f name` |
 | Cores | `nproc` |
 | Shared file | `{ flock 9; ...; } 9> x.lock` |
-| Running jobs | `jobs -r`, `jobs -p` |
+| Running jobs | `jobs -r`, only their numbers: `jobs -p` |
 | Time | `SECONDS=0 ... $SECONDS`, `${EPOCHREALTIME/./}` |
 
 ## Primary sources

@@ -175,6 +175,8 @@ The file is empty, and the data is gone. Bash first prepares the redirections, s
 - `sudo echo x > /etc/file` fails. Your own shell opens the file, before `sudo` begins. Write `echo x | sudo tee /etc/file`.
 - `command > file` creates an empty file, even if the command does not exist.
 
+And the other way round: if the file **cannot** be opened, because the directory is missing or you have no rights, Bash does not start the command at all. The exit code is then 1.
+
 To change a file, write to a second one and rename it: `sort list.txt > list.new && mv list.new list.txt`. The page about safe changes makes this perfect.
 
 `set -o noclobber` forbids `>` to overwrite a file. If you really want it, write `>|`.
@@ -354,9 +356,9 @@ echo <(true)
 /dev/fd/63
 ```
 
-(In the answer of `diff`, `2c2` means "line 2 is changed". `<` marks a line of the first text, `>` one of the second, and `---` stands between them. These are no redirections.)
+How do you read this? `2c2`: line 2 of the first text was **c**hanged into line 2 of the second. `< cake` is the line in the first text, `> cola` the line in the second, and `---` stands between them. (These signs are no redirections.)
 
-`diff` shows the differences: line 2 was **c**hanged into line 2, from `cake` to `cola`. The second command shows the trick. Bash puts the name of a pipe there. This is called **process substitution**. You have used it already, in `while read ...; done < <(command)`.
+The second command shows the trick. Bash puts the name of a pipe there. This is called **process substitution**. You have used it already, in `while read ...; done < <(command)`.
 
 ### The exit code of a pipeline
 
@@ -385,7 +387,7 @@ all: 1 0 1
 
 1. The exit code of a pipeline is that of the **last** command. `sort` was happy with its empty input. The failure of `cat` disappeared.
 2. `set -o pipefail` changes this: the pipeline fails if **any** part fails. This is line 3 of `friday.sh`. Tom knew what he was doing.
-3. `PIPESTATUS` holds the codes of all parts.
+3. `PIPESTATUS` holds the codes of all parts. It is a list, and `[*]` means "all values in it". (Lists have their [own page](/programming/bash/13-arrays/).) Like `$?`, it changes after **every** command, also after `echo`. If you need it twice, copy it at once: `codes=("${PIPESTATUS[@]}")`.
 
 :::note[The last example of a surprise]
 With `pipefail`, `big-command | head -n 1` can fail with code 141. `head` has seen enough and closes the pipe, and the other program is ended by a signal, because nobody listens any more. This is normal. The page about errors shows how to live with it.
@@ -411,7 +413,7 @@ lines | grep --line-buffered error | arrive
 ./late.sh
 ```
 
-```text
+```text title="Example run"
 after 3 s: error 1
 after 3 s: error 2
 after 3 s: error 3
@@ -421,9 +423,9 @@ after 1 s: error 2
 after 2 s: error 3
 ```
 
-First, `grep` kept everything until its input ended. With `--line-buffered`, it hands on each line at once.
+First, `grep` kept everything until its input ended. With `--line-buffered`, it hands on each line at once. (A number may be one higher on your computer, because `SECONDS` only knows whole seconds.)
 
-This is why `tail -f log | grep error | cut -c1-80` may show nothing for minutes. (`tail -f` keeps waiting for new lines, and `cut -c1-80` lets only the first 80 characters through.) For programs without such an option, put `stdbuf -oL` in front: "send the output line by line".
+This is why `tail -f log | grep error | cut -c1-80` may show nothing for minutes. (`tail -f` keeps waiting for new lines, and `cut -c1-80` lets only the first 80 characters through.) For many programs without such an option, `stdbuf -oL` in front helps: "send the output line by line". It works for `sed` and `awk`, but not for every program. The `cut` of Ubuntu 26.04 ignores it. There, let `awk` do the cutting: `stdbuf -oL awk '{ print substr($0, 1, 80) }'`.
 
 ## Worked example
 
@@ -738,6 +740,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
+<details>
+<summary>Compare with Python, Go and Rust (skip this on the first visit)</summary>
+
 | Language | What is different |
 | --- | --- |
 | [Python: starting other programs](/programming/python/23-other-programs/) | `subprocess.run(..., capture_output=True)` gives you stdout and stderr as two separate values |
@@ -745,6 +750,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | [Rust: project grep](/programming/rust/22-project-grep/) | `eprintln!` is the `>&2` of Rust |
 
 The three doors belong to the operating system. Every language has them.
+
+</details>
 
 ## Oral questions
 

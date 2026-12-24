@@ -162,7 +162,7 @@ loop in Bash, 200000 lines:       1.163 s
 awk, 200000 lines:                0.058 s
 ```
 
-(`rand() < 0.1 ? 500 : 200` is a short question: if the condition before the `?` is true, take the first value, otherwise the one behind the `:`. So one line in ten gets a 500. You will meet this form again in the next project.)
+(`echo -n` prints no line break at the end, so the time lands on the same line.) (`rand() < 0.1 ? 500 : 200` is a short question: if the condition before the `?` is true, take the first value, otherwise the one behind the `:`. So one line in ten gets a 500. You will meet this form again in the next project.)
 
 The first form starts two processes for each line. For all 200,000 lines, multiply its time by 100: a quarter of an hour. (On your computer, the numbers are different, and the order is the same.) (`time` measures how long a command takes, and `TIMEFORMAT` says how to print it: `%R` is the real time in seconds.)
 
@@ -266,8 +266,28 @@ tea 320 12
 | --- | --- |
 | `comm A B` | Three columns: only in A, only in B, in both. `-23` hides columns 2 and 3 |
 | `join A B` | Joins lines with the same first column, like a table in a database |
-| `join -a 2` | Also lines of file 2 without a partner. `-e 0` fills gaps with 0, `-o` chooses the columns: `0` is the key, `1.2` is file 1, column 2 |
+| `join -a 2 A B` | Also lines of file 2 without a partner |
+| `join -o 0,1.2,2.2` | Which columns to print, see the picture |
+| `join -e 0` | What to print where a value is missing: here a 0 |
 | `paste A B` | Glues them side by side, without any comparison |
+
+```boxes
+title join -a 2 -e 0 -o 0,1.2,2.2
+row Column
+seg 0 | the common key | gray | 2
+seg 1.2 | file 1, column 2: the price | blue | 3
+seg 2.2 | file 2, column 2: how many sold | green | 3
+row cake, in both files
+seg cake | | gray | 2
+seg 450 | | blue | 3
+seg 3 | | green | 3
+row cola, only in file 2
+seg cola | here thanks to -a 2 | gray | 2
+seg 0 | no price: -e 0 fills the gap | orange | 3
+seg 5 | | green | 3
+```
+
+(The `0` after `-o` is the name of a column: the key. The `0` after `-e` is only the filler. It could also be a `?`.)
 
 `comm` and `join` need **sorted** files. "What should be there, what is there?" is one of the most frequent questions in operations. `comm -23` is the answer.
 
@@ -355,7 +375,18 @@ awk 'NR == FNR { price[$1] = $2; next } { total += price[$1] * $2 } END { print 
 5190
 ```
 
-`FNR` begins again at 1 in each file, `NR` counts on. They are equal only in the first file. So the first action reads the prices, and `next` goes to the next line. The second action works only for the second file. (`cola` has no price, so it counts as 0. In a real script, you would report this.)
+`awk` reads the two files one after the other, and it counts the lines twice: `NR` over everything, `FNR` in this file only. Follow the two counters:
+
+| File | Line | `NR` | `FNR` | Equal? | What happens |
+| --- | --- | --- | --- | --- | --- |
+| `price.txt` | `cake 450` | 1 | 1 | Yes | Remember the price, `next` |
+| `price.txt` | `soup 900` | 2 | 2 | Yes | Remember the price, `next` |
+| `price.txt` | `tea 320` | 3 | 3 | Yes | Remember the price, `next` |
+| `sold.txt` | `cake 3` | 4 | **1** | No | 450 * 3 = 1350, add it |
+| `sold.txt` | `cola 5` | 5 | **2** | No | No price, adds 0 |
+| `sold.txt` | `tea 12` | 6 | **3** | No | 320 * 12 = 3840, add it |
+
+So `NR == FNR` means "I am still in the first file". `next` says: done with this line, take the next one. This is why the second action only ever sees the second file. (`cola` has no price, so it counts as 0. In a real script, you would report this.)
 
 ### `sed`: change lines
 
@@ -406,6 +437,8 @@ set_conf app.conf path '/srv/a|b'
 set_conf app.conf port 8081
 cat app.conf
 ```
+
+And one line is a small riddle: `-n $(tail -c 1 "$file")`. `tail -c 1` gives the last **character** of the file. `$( )` removes a line break at the end. So if the file ends as it should, nothing is left. If something is left, the last line has no end, and the new setting would be glued to it: `port=80name=x`. Then `echo >> "$file"` adds the missing line break.
 
 ```bash
 ./setconf.sh
@@ -540,6 +573,8 @@ You know this trap from the page about streams: Bash empties the file before `so
        606.2 ms  /menu
    exit code 0
    ```
+
+   (On your screen, the line `1 lines not understood` may come second. It uses the error channel, and the two channels have no common order.)
 
 5. **Why `awk 'NR <= top'` and not `head`?** With `pipefail` and very long lists, `head` leaves early, and `sort` gets a broken pipe. You remember code 141. Here, everybody reads to the end.
 

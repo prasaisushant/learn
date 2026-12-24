@@ -64,10 +64,15 @@ main() {
   if [[ ${1:-} == -h ]]; then usage; exit 0; fi
   (( $# == 1 )) || { usage >&2; exit 2; }
   [[ -d $1 ]] || die "no such directory: $1"
-  echo "$(count_old "$1") old files"
+  local n
+  n=$(count_old "$1")          # a line of its own, so that an error stops the script
+  echo "$n old files"
 }
 
-main "$@"; exit
+{
+  main "$@"
+  exit
+}
 ```
 
 ```bash
@@ -81,7 +86,7 @@ touch -d '40 days ago' ancient.txt
 
 ```tree
 title Read it from the bottom to the top
-list main "$@"; exit | the last line. Everything begins here
+list { main "$@"; exit } | the last block. Everything begins here
   question main | reads the arguments, checks, calls the others. A table of contents
     gear count_old | does one thing, and knows nothing about options
     bell log, die, usage | small helpers
@@ -89,9 +94,10 @@ list main "$@"; exit | the last line. Everything begins here
   shield set, shopt | the switches
 ```
 
-**Why `main`?** Bash reads a script piece by piece, while it runs. If somebody changes the file at this moment (an update, for example), Bash goes on reading in the middle of the new text. With `main "$@"; exit` as the last line, everything has been read before the work begins, and Bash never looks into the file again.
+**Why `main`?** Bash reads a script piece by piece, while it runs. If somebody changes the file at this moment (an update, for example), Bash goes on reading in the middle of the new text. With the last block of this template, everything has been read before the work begins, and Bash never looks into the file again.
 
-**Why the `exit` behind it?** Without it, Bash comes back from `main` and wants to read the next line. If the file has become longer in the meantime, there **is** a next line, and Bash runs it. Both commands must stand on **one** line, because Bash reads the whole line before it starts `main`. (`exit` without a number keeps the code of `main`.)
+**Why the `exit` behind it?** Without it, Bash comes back from `main` and wants to read the next line. If the file has become longer in the meantime, there **is** a next line, and Bash runs it. 
+**Why the curly brackets?** Bash reads a block up to its closing bracket before it starts anything in it. So when `main` begins, the `exit` has been read, too. (You will also see `main "$@"; exit` on one line. It has the same effect. But `shfmt`, which you meet below, cuts it into two lines, and then the protection is gone.) `exit` without a number keeps the code of `main`.
 
 ### Three rules for functions
 
@@ -229,7 +235,7 @@ i=$(( i + 1 ))   # add one to i
 sleep 2   # the till needs up to 1.5 s to release the file, see ticket 418
 
 # good: the contract of a function
-# read_price DRINK: prints the price in krónur. Returns 1 if it is unknown.
+# read_price DRINK: prints the price in cents. Returns 1 if it is unknown.
 ```
 
 Code says **what**. Comments say **why**, and what one must not do. Tom's comment "Do not ask" is the opposite of a comment: he knew that there was a question.
@@ -275,11 +281,13 @@ shfmt -i 2 -ci -d ugly.sh | tail -n +4
 - Put the settings into a file `.editorconfig`, then everybody has the same, and also the editor knows them:
 
 ```ini title=".editorconfig" norun
-[*.sh]
+[[shell]]
 indent_style = space
 indent_size = 2
 switch_case_indent = true
 ```
+
+(`[[shell]]` is a name that `shfmt` understands: all shell scripts, also commands without the ending `.sh`.)
 
 ### ShellCheck for several files
 
@@ -353,7 +361,7 @@ echo total $T
 ```
 
 1. **Tests first.** Two directories with small files, save the output (golden master).
-2. **ShellCheck and `shfmt`.** ShellCheck shows every missing quote. (`shellcheck -f diff before.sh | patch before.sh` even puts many of them in.) `shfmt` repairs the form. Neither needs any thinking.
+2. **ShellCheck and `shfmt`.** ShellCheck shows every missing quote. (`shellcheck -f diff before.sh | patch before.sh` even puts many of them in. `patch` reads a list of differences and changes the file. So make a copy first.) `shfmt` repairs the form. Neither needs any thinking.
 3. **Look for the sentences.** "For each file: skip empty ones, count the lines, small or not." The question "how many lines?" is one function, "what to say about a file?" is another.
 4. **Turn `if` pyramids around.** Say goodbye early: `[[ -s $f ]] || continue`. The normal case then stands at the left margin.
 
@@ -384,7 +392,10 @@ echo total $T
      echo "total $total"
    }
 
-   main "$@"; exit
+   {
+     main "$@"
+     exit
+   }
    ```
 
    ```bash
@@ -473,7 +484,10 @@ main() {
   "cmd_$name" "$@"
 }
 
-main "$@"; exit
+{
+  main "$@"
+  exit
+}
 ```
 
 ```bash title="cup/lib/common.sh"
@@ -503,7 +517,7 @@ cmd_slug() {
   local s=${1:-}
   shopt -s extglob
   s=${s,,}
-  s=${s//+([^a-z0-9])/-}
+  s=${s//+([!a-z0-9])/-}
   s=${s#-}
   s=${s%-}
   echo "$s"
@@ -518,7 +532,7 @@ cmd_slug() {
 
 **Recall**
 
-1. Why is `main "$@"; exit` in the last line more than decoration?
+1. Why is the last block with `main "$@"` and `exit` more than decoration?
 2. What must a file for `source` not do?
 3. Why should your own variables have small letters?
 
@@ -543,7 +557,7 @@ cmd_slug() {
 <details>
 <summary>Solutions</summary>
 
-1. Bash reads the file while running. With `main "$@"; exit` at the end, everything was read before the work begins, and nothing is read afterwards, so a change of the file does not disturb. And functions can be used in any order.
+1. Bash reads the file while running. With `main "$@"` and `exit` in one block at the end, everything was read before the work begins, and nothing is read afterwards, so a change of the file does not disturb. And functions can be used in any order.
 2. Print, change the directory, set options such as `set -e`, call `exit` while loading.
 3. Many names in capital letters belong to the shell or the system, `PATH` above all.
 4. `here=$(cd -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")" && pwd)`. The name of the file, its real path, its directory, clean.
@@ -666,7 +680,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - Bash refuses it
 ! It is the list of directories for commands.
 
-? What does `main "$@"; exit` as the last line protect against?
+? What does a last block with `main "$@"` and `exit` protect against?
 - Wrong arguments
 + A change of the file while it is running
 - Being loaded with `source`
@@ -721,7 +735,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Own directory | `here=$(cd -- "$(dirname -- "$(realpath -- "${BASH_SOURCE[0]}")")" && pwd)` |
 | Load | `source "$here/../lib/common.sh"` |
 | Only once | `[[ -n ${_X_SH:-} ]] && return 0; readonly _X_SH=1` |
-| Start | `main "$@"; exit` as the last line |
+| Start | `{`, `main "$@"`, `exit`, `}` as the last four lines |
 | Early goodbye | `[[ -s $f ]] \|\| continue` |
 | Form | `shfmt -i 2 -ci -w file` |
 | Check with libraries | `shellcheck -x -P SCRIPTDIR bin/tool` |

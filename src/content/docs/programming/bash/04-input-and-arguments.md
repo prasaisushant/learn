@@ -187,6 +187,8 @@ There are two ways to say "all", and only one is right for work:
 | `"$*"` | One single text, with spaces between (more exactly: with the first character of `IFS`, and this is normally a space) | Only for messages |
 | `$@` or `$*` without quotes | Everything cut again at the spaces | Never |
 
+One trap: do not write `"$@"` into the middle of a message. `"Orders: $@ - thank you"` is **not** one text. The words before it stick to the first argument, the words after it to the last one, and it is still several arguments. For one message, take `"Orders: $* - thank you"`.
+
 A very common use is a **wrapper**, a script that does something small and then hands everything on to the real command:
 
 ```bash title="loud.sh"
@@ -338,8 +340,19 @@ Lena works in harbour (early shift)
 first=one second=two three four
 ```
 
+```boxes
+title Who gets which word?
+row The line, cut at ;
+seg Lena | name | blue | 2
+seg harbour | branch | green | 2
+seg early shift | rest | orange | 3
+row The line, cut at spaces
+seg one | first | blue | 2
+seg two three four | second gets all that is left | green | 5
+```
+
 1. `< shift.txt` gives the file to `read` instead of the keyboard.
-2. With several names, `read` cuts the line at the characters of `IFS` and fills one name after the other. The **last** name gets all that is left. So `second` is `two three four`.
+2. With several names, `read` cuts the line at the characters of `IFS` and fills one name after the other. The **last** name gets all that is left. So `second` is `two three four`. If there are fewer words than names, the last names become empty.
 3. `IFS=';'` in front is valid only for this one `read`.
 4. `< <(command)` gives the output of a command to `read`. Mind the space between the two signs.
 
@@ -724,11 +737,16 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
+<details>
+<summary>Compare with Python, Go and Rust (skip this on the first visit)</summary>
+
 | Language | What is different |
 | --- | --- |
 | [Python: command-line tools](/programming/python/22-command-line-tools/) | `argparse` writes the usage text for you and checks numbers |
 | [Rust: input and programs](/programming/rust/06-input-and-programs/) | `std::env::args()` gives the arguments one after the other |
 | [Go: project port checker](/programming/go/26-project-port-checker/) | The package `flag` reads options such as `-timeout 3s` |
+
+</details>
 
 ## Oral questions
 

@@ -175,6 +175,9 @@ HISTTIMEFORMAT='%F %T  '           # with date
 shopt -s histappend                # several terminals do not overwrite each other
 ```
 
+- `HISTSIZE`: so many lines are kept in the memory of this terminal. `HISTFILESIZE`: so many lines stay in the file `~/.bash_history`.
+- `ignoreboth`: the same line twice in a row is stored once, and a line that begins with a space is not stored. `erasedups` also removes older copies of the same line.
+
 And with it the most useful key in the terminal: **Ctrl+R** searches in the history. Type a part of the command, press Ctrl+R again for older ones, Enter to run it. `!!` is the last command, so `sudo !!` repeats it with `sudo`. `Alt+.` inserts the last word of the last command.
 
 ### A prompt that warns you
@@ -262,6 +265,8 @@ restore
 may.csv
 march.csv
 ```
+
+(`compgen -f` prints the files in the order in which the directory has them, not in that of the alphabet. So yours may stand the other way round. Before Bash shows them to you, it sorts them.)
 
 | Option | Suggests |
 | --- | --- |
@@ -558,7 +563,7 @@ This file has no `#!` line and no `set -euo pipefail`: it is loaded into the ter
    ```text
    a
    ```
-5. `keep() { cp -an -- "$1" "$1.$(date +%F)"; }`
+5. `keep() { cp -an -- "$1" "$1.$(date +%F)"; }`. `-a` keeps the rights and the times, and `-n` does not overwrite. So the first copy of a day stays, and a second call changes nothing.
 6. ```bash title="logs.sh"
    _logs() {
      local f

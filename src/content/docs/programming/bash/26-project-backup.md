@@ -202,6 +202,8 @@ plausible() {
 plausible "$1" "$2"
 ```
 
+<!-- setup: sleep 1.1 -->
+
 ```bash
 ./step2.sh pics store1
 mkdir -p nothing; ./step2.sh nothing store1
@@ -506,6 +508,7 @@ cmd_restore() {
   local store=${1%/} target=${3%/}
   choose "$store" "$2"
   [[ ! -e $target ]] || die "$target exists. Restore only into a new directory"
+  store=$(realpath -- "$store") target=$(realpath -m -- "$target")   # full paths, as in create
   cmd_verify "$store" "$chosen" || die "$chosen is damaged, nothing restored"
   new=$(mktemp -d "$target.XXXXXX")
   rsync -a -- "$store/$chosen/data/" "$new/" || die "restore failed"
@@ -537,14 +540,19 @@ main() {
     *) bad_usage "unknown command: $name" ;;
   esac
 }
-main "$@"; exit
+{
+  main "$@"
+  exit
+}
 ```
 
 It is the longest script of the course so far. Do not read it from the top to the bottom. Start at the end, in `main`, take one command, `list` for example, and follow it. Then take the next one.
 
 Only these things were not in the five steps:
 
-- **`source=$(realpath ...)`:** a full path always begins with `/`. `rsync` takes a name with a colon, such as `trip:rome`, for another computer. `/home/mira/trip:rome` it takes for a directory.
+- **`source=$(realpath ...)`:** a full path always begins with `/`. `rsync` takes a name with a colon, such as `trip:rome`, for another computer. `/home/mira/trip:rome` it takes for a directory. `restore` does the same for the store and the target. (`-m` allows a path that does not exist yet.)
+- **`NAME` without quotes:** `NAME` holds a pattern that describes a name of a version exactly: date, `T`, time. In the steps, we wrote the short `[0-9]*`. In `"$1"/$NAME`, the variable stands without quotes **on purpose**, because Bash should use its value as a pattern. This is the exception that you know from the page about quoting.
+- **`"cmd_$name" "$@"`** in `main` builds the name of the function from the first word: `create` becomes `cmd_create`. This is safe, because the `case` before it lets only the five known words through.
 - **`--link-dest`** is only used if there is a last version. So the option lives in the array `link`, which may be empty.
 - **`sync -f "$new"`** waits until the data has really reached the disk. Only then does the version get its name.
 - **`choose`** gives its result in the variable `chosen`, and `load_versions` in the array `versions`. (`$( )` would be a copy of the shell, and an array cannot come back from there.)
@@ -615,7 +623,7 @@ diff -r album album-back
 
 ```text
 backup.sh: 2026-12-24T020000: ok, 6 files
-backup.sh: 2026-12-24T020000 is now in album-back
+backup.sh: 2026-12-24T020000 is now in /home/mira/bash/album-back
 diff -r "album/1961 opening.jpg" "album-back/1961 opening.jpg"
 1c1
 < oops
@@ -623,6 +631,8 @@ diff -r "album/1961 opening.jpg" "album-back/1961 opening.jpg"
 > grandmother
 Only in album-back: tom.jpg
 ```
+
+(`1c1`: line 1 was changed into line 1. `<` shows the left side, `album`, and `>` the right side, `album-back`.)
 
 Only the two damaged files are different. Now play evil, and damage the backup itself:
 
@@ -655,11 +665,23 @@ With the wrapper from the last page. Copy both scripts to `/usr/local/bin`, and 
 ```text title="Example run"
 JOB_ALARM=/usr/local/bin/alarm.sh
 17 2 * * *  /usr/local/bin/job.sh photos  /usr/local/bin/backup.sh create /srv/photos /backup/photos
-17 4 * * *  /usr/local/bin/job.sh prune   /usr/local/bin/backup.sh prune  /backup/photos 30
-17 5 * * 0  /usr/local/bin/job.sh verify  /usr/local/bin/backup.sh verify /backup/photos
+17 5 * * 0  /usr/local/bin/job.sh tidy    /usr/local/bin/tidy.sh /backup/photos 30
 ```
 
-Each night a new version, 30 are kept, and on Sundays, everything is read. If something fails, there is an alarm, and if nothing happens for 26 hours, too. Then, twice a year, somebody practises the restore with a stopwatch in the hand. How long does it take? This number is the answer to the question that your boss will ask on the bad day.
+Why is there no line for `prune`? Because it must never run alone. It would delete old versions, even if the new ones are damaged. So a small script does both, in the right order:
+
+```bash title="tidy.sh"
+#!/usr/bin/env bash
+# tidy.sh STORE KEEP: checks all versions, and only if all are good, deletes the oldest ones
+set -euo pipefail
+export PATH=/usr/local/bin:/usr/bin:/bin
+backup.sh verify "$1"
+backup.sh prune "$1" "$2"
+```
+
+If `verify` finds a damaged version, `set -e` ends the script, nothing is deleted, and `job.sh` sends an alarm. The store grows until somebody looks at it. This is the better problem.
+
+Each night a new version. On Sundays, everything is read, and only then all but the newest 30 are deleted. If something fails, there is an alarm, and if nothing happens for 26 hours, too. Then, twice a year, somebody practises the restore with a stopwatch in the hand. How long does it take? This number is the answer to the question that your boss will ask on the bad day.
 
 :::caution[An archive of nothing is a valid archive]
 Many backups are not a directory, but a stream: `dump-the-database | gzip > db.gz`. If the first program fails and prints nothing, `gzip` packs the nothing. The result is a perfect archive of 20 bytes, and `gzip -t` (test) says that it is fine:
@@ -868,6 +890,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **The backup on the same disk.** It dies together with the original.
 - **`rsync --delete` with a wrong or empty source.** It makes the target as empty as the source. `-n` first.
+- **`rsync --delete data/* target`.** `--delete` works only inside of directories that you name. With the star, `rsync` gets single files, and what was deleted at the top of `data` stays in the target. Name the directory: `data/`.
 - **`rsync a b` or `a/ b`?** The slash at the end of the source changes the result. Try it with `-n -v`.
 - **Checking the backup on the day you need it.** Then it is not a check any more, but a verdict.
 

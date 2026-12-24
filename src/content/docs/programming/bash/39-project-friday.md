@@ -264,7 +264,7 @@ The third test is interesting. Nobody has ever decided that `latte` wins if both
 
 ## Step 4: the list
 
-During the course, you have collected faults. Let us show each one, on small data:
+During the course, you have collected faults. Seven of them can be shown on small data. (The table below has more rows: number 8 only shows if you count the files, and 9 and 10 are the special itself.)
 
 ```bash title="faults.sh"
 #!/usr/bin/env bash
@@ -337,7 +337,11 @@ set -uo pipefail
 tmp=$(mktemp -d); trap 'rm -rf "$tmp"' EXIT
 "$1" "$3" "$tmp/old" 2> /dev/null; a=$?
 "$2" "$3" "$tmp/new" 2> "$tmp/messages"; b=$?
-touch "$tmp/old" "$tmp/new"                 # no board on both sides is also "the same"
+if (( a == b && a != 0 )); then              # nothing was compared, so do not say "the same"
+  echo "NO BOARD from both (code $a). The new one says:"
+  sed 's/^[0-9:]* /  /' "$tmp/messages"
+  exit "$a"
+fi
 if (( a == b )) && diff "$tmp/old" "$tmp/new"; then
   echo "the same: $(head -n 1 "$tmp/new")"
 else
@@ -568,7 +572,10 @@ main() {
   say "ok: $special"
 }
 
-main "$@"; exit
+{
+  main "$@"
+  exit
+}
 ```
 
 - `least_sold` uses `sed` instead of `head -n 1`. It reads everything to the end, so `sort` never writes into a closed pipe. With `pipefail` and very long lists, this could otherwise stop the script with 141.
@@ -605,7 +612,7 @@ best=$(cat "$src"/*.csv | awk -F';' '{ n[$2] += $3 } END { for (d in n) print n[
 echo "Saturday special: $best. Half price!" > "$out"
 ```
 
-**What Mira reports:** "On Saturday, the espresso was half price. This has cost us 40,000 krónur."
+**What Mira reports:** "On Saturday, the espresso was half price. This has cost us 400 euros."
 
 <details>
 <summary>Solution</summary>
@@ -628,7 +635,7 @@ not ok 6 a second one at the same time: code 75
 1. `sort -rn`: the best instead of the last one. He took the purpose for a fault. Nobody asked Mira.
 2. `cut -d' ' -f2` cuts "flat white" to "flat".
 3. `cat` of all files joins the last line without a line break with the first line of the next file.
-4. The text `closed` counts as 0 in `awk`, and a drink that was only "closed" would win or not, by accident.
+4. The text `closed` counts as 0 in `awk`. So a drink that was only "closed" is in the list with 0 cups. As soon as somebody repairs the sort order, exactly this drink would win.
 5. It writes directly into the board, without a lock, and 14 March is gone.
 
 The repair is `special.sh`. But the lesson is another one: the tests were there, and it took them one second to find it. He had not run them.

@@ -139,7 +139,7 @@ flowchart TD
   A -->|"yes"| Y["You decide.<br/>set -e keeps quiet"]
   A -->|"no"| E{"set -e?"}
   E -->|"no"| N["Next line, as if<br/>nothing had happened"]
-  E -->|"yes"| X["ERR trap, EXIT trap,<br/>end with this code"]
+  E -->|"yes"| X["The script ends<br/>with this code"]
 ```
 
 The whole behaviour comes from one thought: `set -e` is only for errors that **nobody asked about**. As soon as a command stands behind an `if`, Bash says: "You are looking yourself." And this is true for everything inside it, too.
@@ -321,7 +321,7 @@ exit code 1
 ```
 
 - `$BASH_COMMAND` is the command that is just running, `$LINENO` its line. `${BASH_SOURCE[0]}` is the file in which this line stands, also if it was loaded with `source`. (`$0` would always be the main script.)
-- `-E` makes the trap also valid inside of functions. Without it, the script would end inside of the function without any message.
+- `-E` makes the trap also valid inside of functions, and in child processes such as `$( )`. Without it, the script would end inside of the function without any message. (So a fault in `x=$(...)` may be reported twice: once in the child, and once for the whole line outside.)
 - The single quotes are important. The variables must be read when the error happens, not when the trap is set.
 - `$1` stands there as it is written in the script, not with its value. If you need the value, `bash -x` shows it.
 
@@ -351,7 +351,16 @@ retry() {
   return "$code"
 }
 
-shaky() { n=$(( $(cat n.txt 2>/dev/null || echo 0) + 1 )); echo "$n" > n.txt; (( n >= 3 )); }
+# shaky: fails two times, works from the third call on. It counts its calls in n.txt.
+shaky() {
+  local n
+  n=$(cat n.txt)
+  n=$(( n + 1 ))
+  echo "$n" > n.txt
+  (( n >= 3 ))
+}
+
+echo 0 > n.txt
 retry 4 shaky && echo "worked at try $(< n.txt)"
 retry 2 ls /none || echo "gave up with code $?"
 ```
@@ -395,7 +404,7 @@ A full disk does not show when you open a file, but when you write into it. Ther
 ```bash title="full.sh"
 #!/usr/bin/env bash
 set -euo pipefail
-report() { echo "tea 5"; echo "cake 3"; }
+report() { echo "tea 5" && echo "cake 3"; }
 
 if report > /dev/full; then echo "saved"; else echo "not saved"; fi
 { report > report.tmp && [[ -s report.tmp ]] && mv report.tmp report.txt; } ||
@@ -409,13 +418,12 @@ cat report.txt
 
 ```text
 ./full.sh: line 3: echo: write error: No space left on device
-./full.sh: line 3: echo: write error: No space left on device
 not saved
 tea 5
 cake 3
 ```
 
-The form before the last line is the important one: write into a new file, check it, and only then move it to the good name. If anything fails, the old file is still there. And the `||` behind it is necessary, although we have `set -e`: commands before `&&` are "asked", so without it, a failure would pass silently. This is what the script in the story did not do.
+The form before the last line is the important one: write into a new file, check it, and only then move it to the good name. If the command fails, the old file is still there. But remember hole number 1: `report` is "asked" here, so `set -e` sleeps inside of it. Connect its commands with `&&`, as we did. Otherwise only the last one counts, and half a report gets the good name. And the `||` behind it is necessary, although we have `set -e`: commands before `&&` are "asked", so without it, a failure would pass silently. This is what the script in the story did not do.
 
 ## Worked example
 
@@ -447,6 +455,7 @@ echo "done"
 
    [[ $target == /* ]] || target=$PWD/$target      # before the cd, otherwise it would land in DATADIR
    cd -- "$data" || die "no directory $data"
+   [[ $(realpath -- "$(dirname -- "$target")") != "$(pwd -P)" ]] || die "TARGET must not be in $data, nothing changed"
    files=(*.csv)
    (( ${#files[@]} > 0 )) || die "no CSV files in $data, nothing changed"
 
@@ -461,6 +470,8 @@ echo "done"
    mv -- "${files[@]}" "$keep/" || die "$target is complete, but some files are still in $data"
    echo "$after lines in $target"
    ```
+
+   (The line with `realpath` compares two directories: that of the target, and the present one. `dirname` gives the directory of a path, and `pwd -P` the present one without links. If the target were in the data directory, the next run would take it for a source, and move it away.)
 
 4. **Test the bad cases first.** They are the reason for the script:
 
@@ -479,7 +490,7 @@ echo "done"
    ./night.sh: line 10: cd: /home/mira/bash/none: No such file or directory
    night.sh: no directory /home/mira/bash/none
    night.sh: no CSV files in /home/mira/bash/empty, nothing changed
-   ./night.sh: line 14: /none/all.csv.new: No such file or directory
+   ./night.sh: line 15: /none/all.csv.new: No such file or directory
    night.sh: cannot write /none/all.csv.new, nothing deleted
    a.csv
    b.csv
@@ -791,7 +802,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Show the place | `set -E; trap 'echo "line $LINENO: $BASH_COMMAND" >&2' ERR` |
 | Time limit | `timeout 30 cmd` (124 = too late) |
 | Program there? | `command -v jq > /dev/null \|\| die "jq is missing"` |
-| Replace safely | `cmd > f.new && mv f.new f` |
+| Replace safely | `{ cmd > f.new && mv f.new f; } \|\| die "f not written, the old one is unchanged"` |
 | Practise a full disk | `cmd > /dev/full` |
 
 ## Primary sources

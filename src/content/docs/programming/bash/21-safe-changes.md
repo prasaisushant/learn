@@ -176,7 +176,7 @@ ls -l tom-board.txt | cut -d' ' -f1
 
 If the target is a **symbolic link**, `mv` replaces the link itself. Find the real file first: `target=$(realpath -- "$target")`.
 
-And for settings: check the new file **before** the `mv`, with the program that will read it: `nginx -t -c`, `sshd -t -f`, `visudo -cf`, `jq . file > /dev/null`.
+And for settings: check the new file **before** the `mv`, with the program that will read it: for example `sshd -t -f "$new"`. `-t` means "only test, do not start", and `-f` names the file to read. Others work in the same way: `nginx -t -c "$new"`, `visudo -c -f "$new"`, `jq . "$new" > /dev/null`.
 
 ### Locks in detail
 
@@ -211,7 +211,23 @@ B: working
 
 - **Where?** A lock belongs to **one computer**. Two servers with one network drive need something else, such as a database or a lock service. A good place is `/run/lock/NAME.lock`, or next to the target, as Tom does.
 - **Children inherit the 9.** If your script starts a program in the background that lives on, this one holds the lock, too. Close the number for it: `long-program 9>&- &`.
-- **Bad locks:** `if [[ ! -e lock ]]; then touch lock` has a gap between looking and creating. Two scripts can pass through it at the same moment. `mkdir lock` has no gap, because it is one step, but it stays after a crash.
+- **Two locks:** script A holds lock 1 and waits for lock 2. Script B holds lock 2 and waits for lock 1. Both wait for ever. This is a **deadlock**. Three ways out: all scripts take the locks in the same order, or one lock is enough for both, or they wait only for a limited time (`flock -w`) and give up.
+
+**Why not simply look whether a lock file exists?** Many scripts do it: `if [[ ! -e lock ]]; then touch lock; ...`. It works in every test. Here is the day on which it does not:
+
+```scene
+title Looking and creating are two steps
+a gear 0,0 "Script A" ""
+b gear 0,1.4 "Script B" "started at the same moment"
+l lock 100,0.7 "lock" "does the file exist?"
+step A looks: there is no lock. Good. | a>l "look" blue | hi a
+step Before A creates the file, B looks. There is still no lock. Good. | b>l "look" red | hi b
+step A creates the file, and goes in. | a>l "touch" blue | hi a,l
+step B creates the file, too. `touch` does not complain, because the file may exist. Now both are in, and each one thinks that it is alone. | b>l "touch" red | hi a,b,l
+step With `flock`, looking and taking is **one** step. The system gives the key to A, and B hears "no" at once. | a>l "flock" green ; b>l "no" red | hi a
+```
+
+(`mkdir lock` has no gap either, because it is one step and fails if the directory exists. But the directory stays after a crash, and then nobody gets in any more.)
 
 ### Run it twice: idempotent
 
@@ -473,17 +489,18 @@ flock -w 60 9 || die 75 "somebody else holds $file.lock"
 new=$(mktemp "$file.XXXXXX")
 trap 'rm -f -- "$new"' EXIT
 
-found=no
+found=no same=no
 while IFS= read -r line || [[ -n $line ]]; do
   if [[ $line == "$key="* ]]; then
     found=yes
+    if [[ $line == "$key=$value" ]]; then same=yes; else same=no; fi
     line="$key=$value"
   fi
   printf '%s\n' "$line"
 done < "$file" > "$new"
 if [[ $found == no ]]; then printf '%s\n' "$key=$value" >> "$new"; fi
 
-if cmp -s "$new" "$file"; then
+if [[ $same == yes ]] || cmp -s "$new" "$file"; then
   echo "unchanged"
   exit 0
 fi
@@ -535,7 +552,7 @@ The lock is taken **before** the file is read. If it were taken only for writing
 1. Only there, `mv` is a change of a name, and one step. Otherwise it copies.
 2. The lock belongs to the open file of the process. When the process ends, the system closes the file.
 3. Doing it again changes nothing any more. An elevator button: pressing it five times calls the elevator once.
-4. `line='export EDITOR=vim'; grep -qxF "$line" ~/.bashrc || echo "$line" >> ~/.bashrc`
+4. `line='export EDITOR=vim'; grep -qxF "$line" ~/.bashrc || echo "$line" >> ~/.bashrc`. This is enough if the file surely ends with a line break. Otherwise take the function `ensure_line` from this page.
 5. `*/5 * * * * flock -n /run/lock/report.lock /usr/local/bin/report.sh`
 6. The command as further arguments, `ensure_file TARGET COMMAND ARG...`, because such commands often have options (`nginx -t -c`). After `target=$1`, do a `shift`, and before `mv`: `if (( $# > 0 )); then "$@" "$new" || { rm "$new"; echo "refused" >&2; return 1; }; fi`.
 7. Between reading and writing, the lock was free. Somebody else changed the file in this minute. Hold the lock from reading to writing.

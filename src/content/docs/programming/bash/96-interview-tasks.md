@@ -8,7 +8,7 @@ sidebar:
 
 *For Bash 5.3 on Ubuntu 26.04 LTS. The setup, the solution and the check of every task were run on such a machine.*
 
-In many interviews, you get a terminal and a sentence such as "Please write a small script that ...". People then watch **how** you work. Each task here has five parts: the goal, a setup, your task, a way to check the result, and a closed solution.
+In many interviews, you get a terminal and a sentence such as "Please write a small script that ...". People then watch **how** you work. Each task here has five parts: the goal, a setup if you need one, your task, a way to check the result, and a closed solution.
 
 ```cards
 clock | Set a clock | 10 minutes for a basic task, 20 for an intermediate one, 30 for an advanced one
@@ -406,7 +406,12 @@ code 1
 
 **Your task.** `rotate.sh FILE KEEP`: `FILE` becomes `FILE.1`, the old `FILE.1` becomes `FILE.2`, and so on. At most KEEP old ones stay. Then there is a new, empty `FILE` with the same rights. An empty or missing FILE changes nothing. Explain aloud what a program does that still has the old file open.
 
-**How to check.** Rotate four times with KEEP 2, and look at what is in which file.
+**How to check.** Write one word into the log each day, and rotate it each evening, four days long. Afterwards, `t6.log` must be empty, `t6.log.1` must contain `thu`, `t6.log.2` must contain `wed`, and there is no `t6.log.3`:
+
+```bash norun
+for day in mon tue wed thu; do echo "$day" >> t6.log; ./rotate.sh t6.log 2; done
+head t6.log*
+```
 
 <details>
 <summary>Show the solution</summary>
@@ -528,7 +533,7 @@ code 1
 - If the texts could contain commas or quotes, let `jq` write the lines with `@csv`.
 - The first `jq -e` checks the structure: `type` gives the kind of a value as a text, and `-e` turns "true" into the code 0. An error message of a service is also JSON, and without the check you would get an empty table and code 0.
 
-**What they look for:** no `grep` on JSON, and the question "what if the field is missing?". More in [JSON and APIs](/programming/bash/16-json-and-apis/).
+**What they look for:** no `grep` on JSON, and the question "what if the field is missing?". More in [Questions to JSON](/programming/bash/16b-more-json/) and [JSON and web services](/programming/bash/16-json-and-apis/).
 
 </details>
 

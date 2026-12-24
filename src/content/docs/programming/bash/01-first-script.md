@@ -279,7 +279,7 @@ Your terminal now stands in `/tmp`. Go back with `cd ~/bash`.
 
 `$PWD` holds the current directory. When you run a script, a **new** Bash starts, does its work, and ends. It is like a colleague who walks to the cellar for you: the colleague was in the cellar, you still stand at the bar. Directories, variables, everything the new shell changes for itself is gone with it.
 
-`source` is different. Your own shell reads the file, and does the lines itself. So it moves. `source` has a short name, a single dot: `. ./go.sh`. You use it for files with settings, not for programs. If a file that you source contains `exit`, your terminal closes.
+`source` is different. Your own shell reads the file, and does the lines itself. So it moves. `source` has a short name, a single dot: `. ./go.sh`. You use it for files with settings, not for programs. (The file sees the `$1` and `$2` of the script that loads it. With `source f x y`, it gets words of its own.) If a file that you source contains `exit`, your terminal closes.
 
 ### Where does Bash look for a command?
 
@@ -472,6 +472,12 @@ git clone https://github.com/prasaisushant/learn ~/learn
 
 `git clone` copies the whole collection of files from the internet into the directory `~/learn`.
 
+**Did you do this already,** for example in the Linux course? Then `git clone` stops with `destination path already exists`. This is no problem. Bring your copy up to date instead. (`-C ~/learn` means "do it in this directory", and `pull` fetches everything that is new.)
+
+```bash norun
+git -C ~/learn pull
+```
+
 The path to the labs is long. Give it a short name, also once:
 
 ```bash norun
@@ -479,7 +485,7 @@ sudo ln -s ~/learn/labs/programming/bash /labs
 ls /labs
 ```
 
-`ln -s TARGET NAME` creates a **link**: a second name for a place. From now on, `/labs/01-first-script` is this lab, and all commands on the later pages that begin with `/labs` work on your computer.
+You should now see a list of directories with numbers, from `01-first-script` to `39-project-friday`. `ln -s TARGET NAME` creates a **link**: a second name for a place. From now on, `/labs/01-first-script` is this lab, and all commands on the later pages that begin with `/labs` work on your computer.
 
 1. Go to your directory with `cd ~/bash`, and write `opening.sh`. Its first line says that it is for Bash. It prints exactly these three lines, and the name of the user comes from the command `whoami`:
 
@@ -524,7 +530,7 @@ Then `chmod +x opening.sh`.
 **Troubleshoot**
 
 7. `./report.sh` says `Permission denied`, but `bash report.sh` works. Why, and what do you do?
-8. A script prints `line 12: syntax error: unexpected end of file`, but the file has only 11 lines. What do you look for?
+8. A script prints `line 12: syntax error: unexpected end of file`, but the file has only 11 lines. What do you look for? (A hint: something was opened, and Bash read to the end of the file in search of the other half.)
 9. A colleague says: "I start it with `sh setup.sh`, and it says `Syntax error: "(" unexpected`. For you it works." What is the reason?
 
 **Design**
@@ -545,7 +551,7 @@ Then `chmod +x opening.sh`.
    date +%V
    ```
 
-   `%V` is the ISO week number, as in most calendars in Europe.
+   `%V` is the ISO week number, as in most calendars in Europe. If you want the year with it, take `%G` and not `%Y`: `date +%G-W%V`. 1 January 2027 still belongs to the last week of 2026, and `%G` knows this.
 
 5. Write the script, `chmod +x`, copy it to `~/.local/bin/hello`, and log in again if the directory is new.
 6. `echo` is a builtin, `ls` is a program (or an alias on your machine), `if` is a **keyword**, a word of the language itself, and `bash` is a program.
@@ -651,7 +657,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - Linux does not allow it
 ! It is possible, but dangerous.
 
-? A script fails with `env: ‘bash\r’: No such file or directory`. What is wrong?
+? A script fails with `env: $'bash\r': No such file or directory`. What is wrong?
 - Bash is not installed
 + The file has Windows line ends
 - The script has no right to run
@@ -679,11 +685,16 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
+<details>
+<summary>Compare with Python, Go and Rust (skip this on the first visit)</summary>
+
 | Language | What is different |
 | --- | --- |
 | [Python: running Python](/programming/python/02-running-python/) | Also read by an interpreter, but the whole file is checked first, and an error stops the program |
 | [Go: first program](/programming/go/01-first-program/) | Is translated once into a finished program. Mistakes in names are found before it can run |
 | [Rust: first program](/programming/rust/01-first-program/) | As Go, with an even stricter check |
+
+</details>
 
 ## Oral questions
 

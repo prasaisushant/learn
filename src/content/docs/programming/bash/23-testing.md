@@ -71,6 +71,10 @@ ok 1 adds the cups of two files
 ok 2 without arguments: usage and code 2
 ```
 
+The first line, `1..2`, is the plan: "tests 1 to 2 will follow". If fewer lines come, something stopped Bats in the middle.
+
+(In the tests, some questions stand in `[ ]` and some in `[[ ]]`. Both work. Many Bats files use the old form by custom. For patterns such as `usage:*`, you need `[[ ]]`.)
+
 ```boxes
 title Every good test has three parts
 row
@@ -193,7 +197,7 @@ ok 3 several lines of output
 - `--separate-stderr` puts messages into `$stderr`. Without it, both are mixed in `$output`.
 - `${lines[1]}` is the second line of the output.
 - `$BATS_TEST_DIRNAME` is the directory of the test file. With it in `PATH`, the tests find your scripts, no matter from where you start them.
-- The second test asks three things about a failure: the code, that the standard output is **empty** (so nobody takes a wrong number for a result), and that the message names the file.
+- The second test asks three things about a failure: the code, that the standard output is **empty** (so nobody takes a wrong number for a result), and that the message names the file. Where does the 2 come from? `count.sh` does not check the files itself. `awk` cannot open the file, prints a message with its name, and ends with 2. It is the last command, so this is also the code of the script.
 
 A test fails if a command in it fails. But a `!` does not count: `! grep x file` can never make a test red if it is not the last line. Write `run ! grep x file`. (Like `run -0`, this form needs the line `bats_require_minimum_version 1.5.0` at the top.)
 
@@ -612,7 +616,7 @@ Look at the second and the third test: 9 cups and 10 cups cost the same. It is r
 6. `run ./ensure.sh 80; run ./ensure.sh 80; [[ $output == unchanged* ]]`
 7. `run` keeps the error (127) in `$status`, and nobody asks. Always compare the status, or use `run -0`.
 8. For something that they share: a file with a fixed name, a variable, the order. Each test needs its own directory.
-9. Another version of Bash or of a tool, a program that is missing, another language or time zone, files that are not in Git, a script without the right to run.
+9. Another version of Bash or of a tool, a program that is missing, another language or time zone, files that are not in Git, a script without the right to run. (`git status` is silent about files that `.gitignore` hides. `git check-ignore -v FILE` shows the line that hides one, and `git add -f FILE` adds it anyway.)
 10. With the parts that do damage (delete, overwrite, pay), then the usual way through the script, then the faults of the last months.
 11. A fake for this test. One single test with the real service may stay, in a separate group that runs once a day.
 12. The tools of others (`sort` works), the exact words of messages if nobody reads them with a program, and scripts that you throw away tomorrow.

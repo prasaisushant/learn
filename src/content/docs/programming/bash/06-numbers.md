@@ -355,6 +355,20 @@ python3 -c 'print(10 / 3)'
 | `awk` | Decimals in reports. It is on every system | `-v a=4.20` hands over a value. `BEGIN { }` runs without reading a file |
 | `python3` | Real mathematics | Often not in containers |
 
+**Which one for money?** Not `awk`, and not plain decimals in Python. Both store a decimal in a form that hits most values only nearly. For an average, nobody sees it. In a bill, a cent can go missing:
+
+```bash
+awk 'BEGIN { printf "%.20f\n", 0.1 + 0.2 }'
+awk 'BEGIN { if (0.1 + 0.2 == 0.3) print "the same"; else print "not the same" }'
+```
+
+```text
+0.30000000000000004441
+not the same
+```
+
+It is like 1/3 on paper: 0.333 is close, but three of them are not 1. For money, calculate in **whole cents**, as above. Then nothing is cut off, and you decide where to round.
+
 Compare decimals with `awk` too, because `(( 4.5 > 4 ))` is an error:
 
 ```bash title="load.sh"
@@ -435,9 +449,11 @@ seg 95 | the number, on the right | green | 2
 | `%d` | A whole number |
 | `%6d`, `%-6d` | At least 6 places wide, right or left |
 | `%05d` | 5 places, filled with zeros |
-| `%.2f` | A decimal with 2 digits after the point |
+| `%.2f` | A decimal with 2 digits after the point. An exact half goes to the even neighbour: `%.0f` makes 0.5 a 0, and 1.5 a 2 |
 | `%s`, `%-10s` | A text, at least 10 places wide, left |
-| `%x`, `%o` | Hexadecimal, octal |
+| `%-10.10s` | A text in **exactly** 10 places. The number after the point is the maximum, the rest is cut off. Good for tables with long names |
+| `%b` | A text in which `\t` and `\n` do their work. Not for foreign text |
+
 | `%%` | A percent sign |
 | `\n` | A line break. `printf` does not add one by itself |
 
@@ -628,7 +644,7 @@ printf 'Total: %d.%02d\n' $(( sum / 100 )) $(( sum % 100 ))
 
 7. A script calculates the hour before now. It stops at 08:15 and works again at 10:15. What is wrong?
 8. `share=$(( 45 / 60 * 100 ))` is always 0. Why?
-9. `if (( $(cat /proc/loadavg | cut -d' ' -f1) > 2 ))` says `arithmetic syntax error`. Why?
+9. `if (( $(cat /proc/loadavg | cut -d' ' -f1) > 2 ))` says `arithmetic syntax error`. Why? (The command in the brackets prints the load of the computer, for example `0.15`.)
 
 **Design**
 
@@ -661,7 +677,7 @@ printf 'Total: %d.%02d\n' $(( sum / 100 )) $(( sum % 100 ))
 7. `date +%H` gives `08` and `09`, which are not valid octal numbers. `10#$(date +%H)` or `date +%-H`.
 8. `45 / 60` is 0 already. Multiply first: `45 * 100 / 60`.
 9. The load has a decimal point, `0.15`. Compare with `awk`.
-10. Cut the text at the point, and bring the part behind it to two digits. `4.20` gives `4` and `20`, `4.2` gives `4` and `2`, which must become `20`, and `4` has no part behind. With `IFS=.` in front, `read` cuts at the point instead of at spaces:
+10. Cut the text at the point, and bring the part behind it to two digits. `4.20` gives `4` and `20`, `4.2` gives `4` and `2`, which must become `20`, and `4` has no part behind. With `IFS=.` in front, `read` cuts at the point instead of at spaces. (`<<< TEXT` gives a text to `read`, as if it came from a file. The page about streams explains it.)
 
     ```bash title="cents.sh"
     #!/usr/bin/env bash
@@ -817,11 +833,16 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
+<details>
+<summary>Compare with Python, Go and Rust (skip this on the first visit)</summary>
+
 | Language | What is different |
 | --- | --- |
 | [Python: values and variables](/programming/python/03-values-and-variables/) | Whole numbers have no limit, decimals exist, `/` gives 3.5 and `//` gives 3 |
 | [Go: values and types](/programming/go/02-values-and-types/) | `7 / 2` is 3 as in Bash, but `7.0 / 2` is 3.5. You choose the size of each number |
 | [Rust: values and types](/programming/rust/02-values-and-types/) | A number that gets too large stops a test program, instead of turning negative |
+
+</details>
 
 ## Oral questions
 

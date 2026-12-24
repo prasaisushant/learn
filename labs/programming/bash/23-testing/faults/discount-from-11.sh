@@ -2,6 +2,7 @@
 # price.sh CUPS [--member]: price of several cups of coffee.
 # One cup costs 320. Members pay 20 less for each cup.
 # From 10 cups on, everybody gets 10 percent off the sum.
+# CUPS is a whole number from 1 to 9999. A zero in front is allowed: 08 is 8.
 # Wrong usage: message on the error channel, code 2.
 set -euo pipefail
 

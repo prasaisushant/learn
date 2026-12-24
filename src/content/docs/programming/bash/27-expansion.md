@@ -32,7 +32,7 @@ You type one text. A command gets a list of **words**. In between, Bash works on
 ```cards
 box | 1. Cut into pieces | At spaces, but not inside of quotes. Find `\|`, `;`, `&`, `>`. Replace aliases
 list | 2. Braces | `{a,b}` and `{1..3}` become several words
-bolt | 3. Replace | `~`, `$x`, `$( )`, `$(( ))`, from left to right
+bolt | 3. Replace | `~`, `$x`, `$( )`, `$(( ))`, `<( )`, from left to right
 tool | 4. Split | The results of step 3 are cut at spaces, if they stood **without quotes**
 folder | 5. File names | `*`, `?`, `[ ]` without quotes become names of files
 yes | 6. Remove the quotes | The quotes have done their work, and disappear
@@ -214,7 +214,7 @@ $(date)
 
 - All replacements of this step happen in one walk from left to right. So the third word already sees the new `i`.
 - The content of `name` is not looked at again. **A value cannot do anything by itself.** This is the most important safety of the shell. `eval` takes it away.
-- `~` works only at the beginning of a word and without quotes: `"~/x"` stays as it is. Use `"$HOME/x"`.
+- `~` works only at the beginning of a word, or directly after the `=` of an assignment (`dir=~/bash`), and only without quotes: `"~/x"` stays as it is. Use `"$HOME/x"`.
 
 ### Step 4: splitting
 

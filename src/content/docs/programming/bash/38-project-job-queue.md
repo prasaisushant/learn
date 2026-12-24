@@ -129,7 +129,7 @@ echo|table 4:|flat white|
 
 - **`printf '%s\0'`** writes the words of the command, separated by a zero byte. This is the only character that cannot appear in an argument. So spaces, quotes and line breaks survive.
 - **The name** has three parts: `TIME.ID.TRIES`. The time comes first, so the wildcard `new/*` gives the oldest one first. The number of tries is also in the name, because then it changes with the same `mv`.
-- **`sync FILE`** waits until the data are really on the disk. Without it, they may stay in the memory for up to half a minute. A renamed but empty file after a power failure is the half slip of table 7. It costs time (a few milliseconds per job), and it is the price of the promise "accepted means safe".
+- **`sync FILE`** waits until the data are really on the disk. Without it, they may stay in the memory for up to half a minute. A renamed but empty file after a power failure would be like the half slip in the story: something is there, but nobody can read it. It costs time (a few milliseconds per job), and it is the price of the promise "accepted means safe".
 
 ## Step 2: take one, and only one
 
@@ -190,7 +190,7 @@ The braces around `exec` are necessary: `exec {fd}< file 2> /dev/null` would sen
 | Another code, no tries left | to `dead`, for a person |
 | It hangs | `timeout` stops it, then as above |
 
-The pause doubles each time: 2, 4, 8 seconds. If the printer is out of paper, 50 jobs do not hammer on it every second. And because the time stands at the beginning of the name, "not before" costs nothing: the worker takes the first job only if its time has come.
+The pause doubles each time. With three tries, there are two pauses: 2 and 4 seconds. (With more tries, 8, 16 and so on.) If the printer is out of paper, 50 jobs do not hammer on it every second. And because the time stands at the beginning of the name, "not before" costs nothing: the worker takes the first job only if its time has come.
 
 So one small function decides where a slip goes. Here it is alone, as a script that gets the name of the job and its exit code:
 
@@ -485,7 +485,21 @@ no paper
 
 (`paste -sd' '` only puts the lines next to each other.)
 
-Five places that are worth a second look:
+**Follow one slip through the script.** `echo "table 4:" "flat white"` is added, and one worker is running. This is what happens, function by function:
+
+| Function | What it does with our slip | Where the slip is now |
+| --- | --- | --- |
+| `cmd_add` | Writes the words into `tmp`, waits for the disk, moves the file | `new/TIME.ID.0` |
+| `cmd_work` | Goes round in its loop: first `rescue`, then `one_job` | |
+| `rescue` | Looks for slips of dead workers. There are none | |
+| `one_job` | Its time has come. So take the lock, and move it | `work/TIME.ID.0` |
+| `one_job` | Reads the words with `mapfile`, and runs them with `timeout` | the output goes to `log/ID` |
+| `settle` | The code is 0 | `done/ID` |
+| `one_job` | Closes `fd`, and so gives the lock back. The loop begins again | |
+
+And the paper job, which fails? Only `settle` is different: back to `new/LATER.ID.1`, then `new/LATER.ID.2`, then `dead/ID`.
+
+Now some places that are worth a second look:
 
 - **`trap 'stop=1'`** and nothing more. While a job runs in the foreground, Bash waits with the trap until the job has ended. In [Clean up and locks](/programming/bash/19-clean-up-and-signals/), this was a problem. Here it is exactly what we want.
 - **`timeout`** starts the job in a process group of its own. So Ctrl+C reaches the worker, but not the job, and it can finish.

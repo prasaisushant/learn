@@ -90,6 +90,7 @@ page /programming/bash/13-arrays/ | Arrays | How do you keep ten things under on
 page /programming/bash/14-reading-data/ | Reading data | What does a loop lose at the end of a file?
 page /programming/bash/15-text-tools/ | Text tools in scripts | When is one line of awk better than thirty of Bash?
 page /programming/bash/16-json-and-apis/ | JSON and web services | How do you talk to a server from a script?
+page /programming/bash/16b-more-json/ | Questions to JSON | Since when is 450 more than 1000?
 page /programming/bash/17-project-sales-report/ | Project: sales report | Four branches, one clean table. Can you build it alone?
 stage shield | Scripts that others can trust | Errors, cleaning up, tests, and work at night
 page /programming/bash/18-errors/ | Errors | Who stops the script when something breaks?
@@ -112,7 +113,7 @@ page /programming/bash/33-portability/ | Other shells and systems | It runs on U
 stage server | Bash in infrastructure | Teams, many servers, containers and releases
 page /programming/bash/34-own-commands/ | Commands for your team | How does Tab know what comes next?
 page /programming/bash/35-many-servers/ | Many servers | One command, fifty machines. What about the three that fail?
-page /programming/bash/36-containers-and-pipelines/ | Containers and pipelines | Why does the container ignore Ctrl+C?
+page /programming/bash/36-containers-and-pipelines/ | Containers and pipelines | Why does stopping always take exactly ten seconds?
 page /programming/bash/37-releases/ | Releases | How do you go back in one second?
 page /programming/bash/38-project-job-queue/ | Project: job queue | What if the power fails in the middle of a job?
 page /programming/bash/39-project-friday/ | Project: friday.sh | What did Tom never tell anybody?

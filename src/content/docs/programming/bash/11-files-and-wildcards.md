@@ -200,6 +200,8 @@ echo "2:" *
 2: .env img notes.txt price list.txt week1.csv week10.csv week2.csv
 ```
 
+Read the first pattern aloud: a dot, then **one character that is not a dot** (`[!.]`), then anything. So it finds `.env`, but not `.` and `..`.
+
 `dotglob` lets the star see hidden names too, but never `.` and `..`, which mean "this directory" and "the one above". To copy a directory completely, you do not need a star at all: `cp -a shop/. backup/`. The dot means "the content of", with everything. This is the answer to Lena's problem.
 
 ### The order
@@ -209,7 +211,7 @@ Since Bash 5.3, the variable `GLOBSORT` chooses the order:
 ```bash
 cd shop
 echo week*
-GLOBSORT=numeric
+GLOBSORT=-name
 echo week*
 unset GLOBSORT
 cd ~/bash
@@ -217,10 +219,12 @@ cd ~/bash
 
 ```text
 week1.csv week10.csv week2.csv
-week1.csv week10.csv week2.csv
+week2.csv week10.csv week1.csv
 ```
 
-Hmm. Both are the same, because `numeric` is only for names that consist of digits. For names such as `week10`, use `sort -V` ("version sort"), which understands numbers inside a text:
+`-name` is the name, backwards. Other values are `size` and `mtime` (the time of the last change), with a `-` in front for the largest or newest first.
+
+There is also `numeric`, but it is only for names that consist of digits. It does not help with `week10`. There, use `sort -V` ("version sort"), which understands numbers inside a text:
 
 ```bash
 cd shop
@@ -299,7 +303,7 @@ A glob asks for **names**. `find` can ask for everything else:
 #!/usr/bin/env bash
 find shop -type f -name '*.csv' | sort
 echo "--"
-find shop -maxdepth 1 -type f ! -name '.*' -size -1k | sort
+find shop -maxdepth 1 -type f ! -name '.*' -size -1024c | sort
 echo "--"
 find shop -type f -mtime +30 | wc -l
 ```
@@ -330,9 +334,12 @@ shop/week2.csv
 | `-maxdepth 1` | Not into subdirectories |
 | `!` | Not |
 | `-size +100M`, `-empty` | Larger than 100 MB, empty |
+| `-size -1024c` | Smaller than 1024 bytes (`c` stands for characters) |
 | `-mtime +30`, `-newer FILE` | Changed more than 30 days ago (it counts full days, so at least 31), changed later than this file |
 
 Before a number, `+` means "more than", `-` means "less than", and nothing means "exactly".
+
+Be careful with small sizes. `find` rounds up to whole units first. A file with 300 bytes counts as 1 `k`, so `-size -1k` ("less than one") finds only **empty** files. For small sizes, count in bytes with `c`.
 
 More about it is on the page [find, grep and text tools](/linux/19-text-tools/#find-which-files).
 
@@ -548,6 +555,8 @@ for f in "$dir"/*; do
 done
 exit "$failed"
 ```
+
+Why the complete name as the target, and not only the directory? If `archive` does not exist, `mv a.txt archive` does not complain. It **renames** the file to `archive`, and the next `mv` overwrites it. With the complete name, or with a slash at the end (`mv a.txt archive/`), you get an error instead.
 
 The list of the loop is made once, at the beginning. So the new subdirectories do not disturb it.
 

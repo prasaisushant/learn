@@ -80,6 +80,8 @@ bad | `KILL` | The system pulls the plug. The process does not get a chance to d
 
 If you do nothing, INT and TERM end your script. In Bash, the `EXIT` trap still runs. With KILL, it does not. There is no way to catch KILL, not in any language.
 
+There is a fourth one, `HUP` ("hang up", number 1). It comes when the terminal closes, for example because the SSH connection is lost. It ends the script, too, with code 129, and the `EXIT` trap runs.
+
 :::tip[First visit?]
 `trap '...' EXIT` directly after `mktemp`. That is 90 percent of the matter. Read about child processes when you write your first script that starts something in the background.
 :::
@@ -121,24 +123,27 @@ flowchart TD
 
 Think of the `EXIT` trap as a door at the only exit of a building. Everybody who leaves goes through it. Only if the building collapses, nobody does. For this case, you need something else: the **next** start must cope with the mess.
 
+There is one hidden back door: `exec program` as the last line. It puts another program in the place of your script. The script does not end, it is replaced, so its trap never runs. (More about `exec` on the [page about processes](/programming/bash/28-processes/).)
+
 ## In depth
 
 ### `mktemp`
 
 ```bash
 f=$(mktemp); d=$(mktemp -d); n=$(mktemp ./board.XXXXXX)
-ls -ld "$f" "$d" "$n" | cut -c1-10
+ls -ldU "$f" "$d" "$n" | cut -c1-10
 echo "${n%.*}"
 rm -r "$f" "$d" "$n"
 ```
 
 ```text
 -rw-------
--rw-------
 drwx------
+-rw-------
 ./board
 ```
 
+- `ls -U` does not sort, so the lines come in our order: the file, the directory, and the file next to the target.
 - `mktemp` creates a file with a name that nobody can guess, and prints the name. `-d` creates a directory. Without a pattern, it takes `/tmp`, or the directory in `TMPDIR`.
 - The `XXXXXX` are replaced. The third form makes the file **next to** the target. This is important if you want to `mv` it there later, as Tom does: inside one file system, `mv` is a single step.
 - **Only you may read it** (`-rw-------`). Remember this. In the lesson about safe changes, Tom's board has a problem because of it.
@@ -201,7 +206,7 @@ steps=()
 at_end() { steps+=("$1"); }
 run_steps() {
   local i
-  for (( i = ${#steps[@]} - 1; i >= 0; i-- )); do "${steps[i]}"; done
+  for (( i = ${#steps[@]} - 1; i >= 0; i-- )); do "${steps[i]}" || true; done
 }
 trap run_steps EXIT
 
@@ -226,6 +231,10 @@ working in the directory, with the server
 3. directory removed
 ```
 
+What do `&`, `$!` and `kill` do here? `sleep 60 &` starts a program in the background (it plays the server). `$!` is the number of this program, and `kill` with this number stops it. The next part of the page explains the three slowly.
+
+The `|| true` lets the list go on if one step fails, for example because the server has already ended. Without it, `set -e` would stop the cleaning in the middle.
+
 Why backwards? What comes later is built on what came before. The server uses the directory, so the server must go first. It is like getting undressed: the shoes come off before the socks. (The list holds names of functions, not whole commands as text. So there is nothing to split and nothing to quote.)
 
 ### Start something and wait for it
@@ -237,7 +246,7 @@ For the next examples, you need four small tools. Each program that runs has a n
 | `sleep 3 &` | Start it in the **background**. The script goes on at once |
 | `$!` | The number of the program that was started last in the background |
 | `wait "$pid"` | Wait until the program with this number has ended, and take over its exit code |
-| `kill "$pid"` | Send it the signal TERM. `kill -INT "$pid"` sends INT |
+| `kill "$pid"` | Send it the signal TERM. (`kill -INT` sends INT, but programs that a script has started with `&` ignore INT. For your own children, take TERM) |
 
 ```bash title="four.sh"
 #!/usr/bin/env bash
@@ -326,7 +335,7 @@ step After 4 seconds, the program is ready. Only now the trap runs. | p>b "end" 
 step Way 2: the program runs in the background, and Bash is in wait. TERM interrupts wait, and the trap runs at once. | s>b "TERM" green | hi b
 ```
 
-(`SECONDS` counts the seconds since the start of the script.) `docker stop` waits 10 seconds, and then sends KILL. So a script with a long program in the foreground never comes to its trap. The cure: start the program in the background with `&`, and `wait` for it. A signal interrupts `wait` at once.
+(`SECONDS` counts the seconds since the start of the script.) `docker stop` waits 10 seconds, and then sends KILL. So a script with a long program in the foreground never comes to its trap. The cure: start the program in the background with `&`, and `wait` for it. A signal interrupts `wait` at once. (If your trap does **not** end the script, mind this: the interrupted `wait` returns 128 + the number of the signal, although the program is still running. To get its real code, call `wait` with the same number again.)
 
 With Ctrl+C, it is different: the terminal sends INT to **all** programs in the foreground at the same time, also to your `sleep`. This is why nobody notices the problem by hand, only later on the server.
 
@@ -548,7 +557,7 @@ Between the creation of the file and `mine=$flag`, there is a tiny gap. If the s
 
 **Apply**
 
-4. A script changes the settings of the terminal with `stty -echo` for a password. Make sure that they are restored in every case.
+4. A script switches off the display of what you type, with `stty -echo`, for a password. Make sure that it is restored in every case. (`stty -g` prints the present settings of the terminal, and `stty "$old"` sets them again.)
 5. Print at the end of each script how long it ran, without changing the rest of the script.
 6. Ignore Ctrl+C during one line, and allow it again afterwards.
 

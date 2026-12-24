@@ -151,7 +151,7 @@ after good: Lena
 after bad:  Omar
 ```
 
-`local` makes a name tag that belongs to this one call. Without it, the function writes on the board that hangs in the room for everybody. **Rule: every variable that you set in a function gets `local`.**
+`local` makes a name tag that belongs to this one call. Without it, the function writes on the board that hangs in the room for everybody. **Rule: every variable that you set in a function gets `local`.** (`declare` in a function does the same as `local`. So a `declare -x NAME=5` is gone after the function. For all to see, write `export NAME=5`, or `declare -g`.)
 
 :::tip[First visit?]
 Define, call, `$1`, print or `return`, and `local`. And the form with `main` at the end. The parts about namerefs and about what a function inherits are for later.
@@ -339,11 +339,54 @@ echo "[$word]"
 [tea]
 ```
 
-After `local -n _target=$1`, `_target` is another name for the variable `word`. Notice the call: `trim word`, without `$`. It needs no copy of the shell, so it is quick. (`${x# }` removes a space at the beginning, `${x% }` one at the end.) The inner name must differ from the outer one, or Bash reports a `circular name reference`. This is why it begins with `_`.
+After `local -n _target=$1`, `_target` is another name for the variable `word`. Notice the call: `trim word`, without `$`. It needs no copy of the shell, so it is quick. (`${x# }` removes a space at the beginning, `${x% }` one at the end.) 
+There is one trap: names that exist twice. Here is the same function, but it uses a helper variable with the name `x`. And one of the callers has a variable `x`, too:
 
-**The same is true for every other `local` in such a function**, and there you get no message at all. Suppose the function also has `local x`, and somebody calls `trim x`. Then `_target` leads to the **inner** `x`, the result lands there, and disappears with the function. The caller's variable stays as it was. So in a function with `local -n`, give **all** local names a `_`.
+```bash title="nametrap.sh"
+#!/usr/bin/env bash
+trim() {
+  local -n _target=$1
+  local x=${_target# }          # a helper, with a very common name
+  _target=${x% }
+}
+word=" tea "
+x=" tea "
+trim word
+trim x
+echo "[$word] [$x]"
+```
 
-(`unset _target` would remove the variable behind it, so `word`. Only `unset -n _target` removes the second name itself.)
+```bash
+./nametrap.sh
+```
+
+```text
+[tea] [ tea ]
+```
+
+The first call works. The second one changes nothing, and nobody tells you. Why?
+
+```boxes
+title Where does _target lead?
+row trim word
+seg _target | leads to | gray | 2
+seg word, outside | the result arrives | green | 4
+row trim x
+seg _target | leads to | gray | 2
+seg x, inside | the helper gets it, and ends with the function | red | 4
+row And outside
+seg x | stays as it was | orange | 6
+```
+
+**The rule:** in a function with `local -n`, give **all** local names a `_`, so `_target` and `_x`. (If the second name itself is the same as the outer one, Bash at least says `circular name reference`.)
+
+<details>
+<summary>Two more things about namerefs</summary>
+
+- `unset _target` would remove the variable behind it, so `word`. Only `unset -n _target` removes the second name itself.
+- `_target=other` does not lead the name to another variable. It writes the text `other` into the variable behind it. To lead it elsewhere, declare it again: `declare -n ref=other`.
+
+</details>
 
 ### Who wins if two have the same name?
 
@@ -358,7 +401,7 @@ seg 3. built-in | cd, echo, read | green
 seg 4. program | from the PATH, left to right | orange
 ```
 
-(Before all of them come the words of the language itself, such as `if` and `[[`.) So a function with the name `cd` replaces the built-in `cd`. `type -a NAME` shows all hits in this order, and `command NAME` leaves out functions and aliases.
+(Between the alias and the function come the words of the language itself, such as `if` and `[[`.) So a function with the name `cd` replaces the built-in `cd`. `type -a NAME` shows all hits in this order, and `command NAME` leaves out functions and aliases.
 
 ### The three helpers of every script
 
@@ -438,9 +481,24 @@ The last line surprises everybody once: `sudo my_function` says `command not fou
 
 You may meet a second way in other scripts: `export -f my_function`, and then `xargs bash -c 'my_function "$@"' _`. `bash -c TEXT` runs a text as a script. The first word after the text becomes `$0` (nobody needs it, so people write `_`), and the rest becomes `$1`, `$2`. This works for `xargs`, `timeout` and `find -exec`, but not for `sudo`, which throws exported functions away.
 
+```bash
+serve() { echo "one $1 for $2"; }
+export -f serve
+bash -c 'serve "$@"' _ tea Omar
+printf '%s\n' cake soup | xargs -n 1 bash -c 'serve "$1" Lena' _
+```
+
+```text
+one tea for Omar
+one cake for Lena
+one soup for Lena
+```
+
+(`xargs -n 1` starts the command once for each word.)
+
 ### Look at functions
 
-`declare -F` lists the names of all functions. `declare -f NAME` prints the code of one. `unset -f NAME` removes it. If a function has the same name as a program, the function wins. With `command ls`, you get the program for sure:
+`declare -F` lists the names of all functions, and `declare -F NAME` is a test: code 0 if there is such a function. `declare -f NAME` prints the code of one. `unset -f NAME` removes it. If a function has the same name as a program, the function wins. With `command ls`, you get the program for sure:
 
 ```bash title="wrap.sh"
 #!/usr/bin/env bash
@@ -807,11 +865,16 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
+<details>
+<summary>Compare with Python, Go and Rust (skip this on the first visit)</summary>
+
 | Language | What is different |
 | --- | --- |
 | [Python: functions](/programming/python/08-functions/) | Variables are local by themselves, and `return` gives back any value |
 | [Go: functions](/programming/go/04-functions/) | Can give back several values, usually a result and an error. This is like stdout and exit code |
 | [Rust: functions](/programming/rust/04-functions/) | Types of arguments and result are fixed and checked |
+
+</details>
 
 ## Oral questions
 

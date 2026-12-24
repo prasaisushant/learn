@@ -33,4 +33,6 @@ check "standard input" "2" "$(printf 'a\nb\n' | bash "$s" 5 wc -l 2>&1 | tr -d '
 bash "$s" x true >/dev/null 2>&1; a=$?
 bash "$s" 3 >/dev/null 2>&1
 check "wrong usage" "2 2" "$a $?"
+bash "$s" 5 bash -c 'sleep 24.7 > /dev/null 2>&1 & exit 4' >/dev/null 2>&1; code=$?
+check "a command that ends in time leaves nothing in the background" "4 0" "$code $(left '^sleep 24.7')"
 finish

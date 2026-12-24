@@ -158,7 +158,7 @@ Headers are the notes on the envelope: which form does the content have, who is 
 | 500 to 599 | The service has a problem | Wait, then try again |
 
 :::tip[First visit?]
-`jq -r '.name.name'`, `.list[]`, and this line for all scripts: `curl -fsS --max-time 10 URL`. Then build JSON with `jq -n --arg`. Pages and retries are for the second visit.
+`jq -r '.name.name'`, `.list[]`, and this line for all scripts: `curl -fsS --max-time 10 URL`. Then build JSON with `jq -n --arg`. Pages, retries and files are for the second visit.
 :::
 
 ## Why this matters
@@ -233,24 +233,24 @@ paid
 5. `[ ... ]` collects results into a list, and `add` adds them.
 6. `-e` makes the exit code useful: 1 for `null` or `false`. Take it for "is it there?".
 
-**Groups.** `group_by(.team)` sorts a list into small lists, one for each team. `map(...)` does something with each element of a list. Together, they are the "count per name" that you know from `awk`:
+**No input at all?** Then `jq` has nothing to do. It prints nothing and says "worked":
 
 ```bash
-echo '[{"team":"bar","n":3},{"team":"kitchen","n":5},{"team":"bar","n":4}]' > shifts.json
-jq -c 'group_by(.team)[]' shifts.json
-jq -r 'group_by(.team)[] | "\(.[0].team) \(map(.n) | add)"' shifts.json
-jq -r 'map(.n) | max' shifts.json
+printf '' | jq -r '.nr'; echo "code $?"
+printf '' | jq -er '.nr'; echo "with -e: code $?"
 ```
 
 ```text
-[{"team":"bar","n":3},{"team":"bar","n":4}]
-[{"team":"kitchen","n":5}]
-bar 7
-kitchen 5
-5
+code 0
+with -e: code 4
 ```
 
-Read the third line from the left: make the groups, take one after the other (`[]`), print the name from its first element (`.[0].team`), and then the sum of all `n` in it. `max` gives the largest one. For whole objects, there is `max_by(.n)`. And `type` tells you what a thing is, as a text: `"array"`, `"object"`, `"string"`, `"number"`, `"null"`.
+This happens if a failed `curl` stands in front of the pipe. So take `-e`, and `set -o pipefail`.
+
+:::note[There is more in jq]
+Sums, groups, two files at once, changing one entry in a list: this is the [next page](/programming/bash/16b-more-json/). For talking to a service, you have all you need now.
+:::
+
 
 ### From JSON into variables
 
@@ -305,36 +305,6 @@ jq: parse error: Invalid numeric literal at line 1, column 19
 
 Why is `-c` so useful for loops? A line break **inside** a value is written as the two characters `\n`. So one object is always exactly one line, and `while IFS= read -r row` is safe. (With `-r`, the line break would become a real one.)
 
-A list from the lines of a file or the arguments:
-
-```bash
-printf 'web1\nweb2\n' | jq -R . | jq -cs '{hosts: .}'
-jq -cn '$ARGS.positional' --args tea "mint tea"
-```
-
-```text
-{"hosts":["web1","web2"]}
-["tea","mint tea"]
-```
-
-`-R` reads lines as text, and `-s` (slurp) collects everything into one list. `--args` takes all following arguments.
-
-**Two objects into one:** default values, and the settings of one branch. `+` takes each name at the top from the right side, completely. `*` also looks into the objects inside:
-
-```bash
-echo '{"port":80,"log":{"level":"info","file":"a.log"}}' > default.json
-echo '{"log":{"level":"debug"}}' > local.json
-jq -cs '.[0] + .[1]' default.json local.json
-jq -cs '.[0] * .[1]' default.json local.json
-```
-
-```text
-{"port":80,"log":{"level":"debug"}}
-{"port":80,"log":{"level":"debug","file":"a.log"}}
-```
-
-With `+`, the name of the log file is lost. For settings, you nearly always want `*`.
-
 To change a file: `jq '.total = 990' order.json > new.json && mv new.json order.json`. (`jq` has no `-i`, and you know why `> order.json` directly would be a bad idea.)
 
 ### `curl` for scripts
@@ -360,7 +330,7 @@ code 28
 | `-sS` | Silent, but show errors |
 | `--max-time 10` | At most 10 seconds for everything. **Without it, `curl` can wait for hours** |
 | `--connect-timeout 3` | At most 3 seconds for the connection |
-| `-L` | Follow to the new address |
+| `-L` | Follow to the new address. Only for questions: after 301, 302 or 303, a `POST` becomes a `GET` without your data |
 | `-o file` | Save the answer |
 | `-H "Name: value"` | A header line |
 | `--json "$data"` | Sends data as POST, with the right headers. In older scripts: `-d` or `--data "$data"` (only sends) and the header by hand |
@@ -369,6 +339,42 @@ code 28
 | `--fail-with-body` | Like `-f`, but it still shows the answer, in which the reason often stands |
 
 In `-d`, and in a URL, `&` separates one parameter from the next, and in a URL, `?` begins the list: `/search?drink=tea&size=2`. So a value that contains `&` itself, such as `fish & chips`, would be cut in two. `--data-urlencode "drink=$text"` writes it in a safe way.
+
+:::danger[A text that begins with @]
+For `-d` and `--json`, a value that begins with `@` is the **name of a file**, and `curl` sends the content of this file. This is useful if you want it. But what if the text comes from a customer?
+:::
+
+A customer writes a note for the driver. With `-G`, `curl` puts the data into the address, so we can see what would be sent. (`-w '%{url_effective}'` prints the address that was really used.)
+
+```bash
+note='@/etc/hostname'
+curl -s -o /dev/null -G -d "$note" -w '%{url_effective}\n' http://127.0.0.1:8099/health
+curl -s -o /dev/null -G --data-raw "$note" -w '%{url_effective}\n' http://127.0.0.1:8099/health
+```
+
+```text
+http://127.0.0.1:8099/health?beans
+http://127.0.0.1:8099/health?@/etc/hostname
+```
+
+The first line sent the **content** of the file, here the name of the computer. With another path, it would be a password. For foreign text, use one of these:
+
+| What you send | Safe form |
+| --- | --- |
+| JSON | Build it with `jq -n --arg`. The result begins with `{`, never with `@` |
+| One text, unchanged | `--data-raw "$text"` |
+| A field of a form | `--data-urlencode "note=$text"`, with the name in front |
+| A field next to an uploaded file | `--form-string "note=$text"` |
+
+**Sending files.** The `@` is right when you want it:
+
+| You write | It sends |
+| --- | --- |
+| `-F "photo=@cup.jpg" -F "title=Cup"` | A form with a file, as the upload button on a web page does |
+| `--data-binary @data.csv` | Exactly the content of the file |
+| `-d @data.csv` | The content **without its line breaks**. Rarely what you want |
+
+In `-F`, a value that begins with `@` or `<` is also the name of a file. This is why foreign text belongs into `--form-string`.
 
 Exit codes that you meet: 6 name not found, 7 no connection, 22 error from `-f`, 28 too slow, 60 certificate not valid. (Please do not "repair" 60 with `-k`. This switches off the check of who you are talking to.)
 
@@ -469,8 +475,6 @@ The first two answers were 503, the third one was good. `--retry` repeats only w
 
 Many services want to know who is asking. They give you a **token**, a long secret text, and you send it with each question in a header. Nearly all expect the same fixed form: `Authorization: Bearer TOKEN` ("bearer" is the one who carries it). In the script, `umask 077` means that new files can be read only by you ([more about it](/linux/03-permissions/)).
 
-A **token** is a long secret text that says who you are.
-
 ```bash title="token.sh"
 #!/usr/bin/env bash
 set -u
@@ -552,7 +556,7 @@ odd: no usable answer
    set -u -o pipefail
    out=${1:?usage: export.sh FILE}
    url=${2:-http://127.0.0.1:8099/orders}
-   tmp=$(mktemp) || exit 1          # makes an empty file with a new name, and prints the name
+   tmp=$(mktemp "$out.XXXXXX") || exit 1   # makes an empty file with a new name, and prints the name
    echo 'nr,customer,total' > "$tmp"
 
    while [[ -n $url ]]; do
@@ -568,9 +572,12 @@ odd: no usable answer
      url=$(jq -r '.next // empty' <<< "$body")
    done
 
+   chmod 644 "$tmp"                 # mktemp makes a file that only you can read
    mv "$tmp" "$out"
    echo "$(( $(wc -l < "$out") - 1 )) open orders in $out" >&2
    ```
+
+   (`mktemp` replaces the six `X` by random characters. The temporary file lies next to the target, so that `mv` is one single step.)
 
 4. **Test, the good way and the bad way:**
 
@@ -686,7 +693,7 @@ In `all`, the filter is glued into the program of `jq`. This is allowed here, be
 
 4. Print all names of items from `order.json` that begin with `c`. (`startswith("c")` is a function of `jq`.)
 5. Add a third item to `order.json`, `soup` with `n` 1. (`+=` works for lists.)
-6. Make a list of JSON objects from `name;port` lines.
+6. Print one line `NAME x N` for each item of `order.json`, for example `tea x 2`. (You know `"\( )"`.)
 
 **Troubleshoot**
 
@@ -723,16 +730,16 @@ In `all`, the filter is glued into the program of `jq`. This is allowed here, be
    ```
 
 6. ```bash
-   printf 'web;80\ndb;5432\n' |
-     jq -R 'split(";") | {name: .[0], port: (.[1] | tonumber)}' | jq -cs .
+   jq -r '.items[] | "\(.name) x \(.n)"' order.json
    ```
 
    ```text
-   [{"name":"web","port":80},{"name":"db","port":5432}]
+   tea x 2
+   cake x 1
    ```
 
 7. At a `jq -r` with a missing or wrongly written name. `// empty` or `-e`, and a check whether the variable is empty.
-8. No JSON. Often a web page (`<html>`), a login page or a text. Look at it: `curl -sS -i "$url" | head`.
+8. No JSON. Often a web page (`<html>`), a login page or a text. Look at it: `curl -sS -i "$url" | head`. (`-i` also shows the headers of the answer.)
 9. No quotes. `&` ends the command and puts it into the background. Always `"$url"`.
 10. First look whether one question can give many customers. Otherwise wait about a second between two questions, react to 429 and `Retry-After`, and save results that you already have.
 11. In a file that only the user of the script can read (600), or in the secret store of the system, for example `LoadCredential` of systemd. Never in the script, in Git, or on the command line.
@@ -857,6 +864,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **`grep`, `sed` and `cut` on JSON.** Every change of the order or of the spaces breaks it.
 - **No quotes around the URL.** `&`, `?` and `*` have a meaning in the shell.
 - **Spaces and umlauts in a URL.** `curl -G --data-urlencode "q=$text" "$url"` writes them correctly.
+- **`-d "$text"` with foreign text.** `@` at the beginning means a file.
 - **`jq` for each value.** Twenty calls for one answer. Take all with one `@tsv`.
 
 ## In production
@@ -895,6 +903,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Send | `curl -fsS --max-time 10 --json "$data" "$url"` |
 | Code and answer | `-w '\n%{http_code}'`, then `##*` and `%` |
 | Again | `--retry 4` |
+| Foreign text | `--data-raw`, `--data-urlencode "a=$x"`, `--form-string "a=$x"` |
 | Token | `-H @<(printf 'Authorization: Bearer %s\n' "$t")` |
 
 ## Primary sources
@@ -904,7 +913,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [RFC 9110: HTTP status codes](https://www.rfc-editor.org/rfc/rfc9110#name-status-codes)
 
 ```next
-You can read lines, columns and trees. You can ask a service, and you notice when it lies.
-Now Mira puts a sheet of paper on the table: "Every Monday, I want one table with all four branches. From the files, please. And with the reasons, if something is wrong." No example, no template, an empty file. This time, you build it.
-/programming/bash/17-project-sales-report/ | Project: sales report
+You can ask a service, and you notice when it lies.
+But then Mira looks at the 300 orders. "Which drink earns the most? And who are the customers from Selfoss?" Lena begins to write a loop in a loop in a loop. Omar needs one line. And one of his lines is wrong, although it prints a nice result.
+/programming/bash/16b-more-json/ | Questions to JSON
 ```

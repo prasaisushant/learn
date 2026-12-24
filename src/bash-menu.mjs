@@ -24,6 +24,7 @@ export const bashGroups = [
       '14-reading-data',
       '15-text-tools',
       '16-json-and-apis',
+      '16b-more-json',
       '17-project-sales-report',
     ],
   },

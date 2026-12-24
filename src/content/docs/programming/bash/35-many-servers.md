@@ -46,7 +46,7 @@ till1
 1.2.0
 ```
 
-`Include` at the top of your configuration loads the names `web1`, `web2`, `web3` and `till1`. (`chmod 600`: SSH refuses a configuration that others may change.) When you are done with this page, stop the servers with `servers.sh stop`, and delete this line and the directory.
+`Include` at the top of your configuration loads the names `web1`, `web2`, `web3` and `till1`. There is a fifth name, `broken1`. It leads to a door behind which nobody listens. We need it to practise failure. (`chmod 600`: SSH refuses a configuration that others may change.) (Run this block only once. At the end of the page, you will find the commands that remove everything again.)
 
 ### The exit code comes back
 
@@ -727,6 +727,13 @@ bash /labs/35-many-servers/servers.sh stop
 
 ```text
 stopped
+```
+
+And if you do not need the practice servers any more, take back the two changes on your computer, the line in your SSH configuration and the directory:
+
+```bash
+sed -i '/^Include ~\/servers\/ssh_config$/d' ~/.ssh/config
+rm -r ~/servers
 ```
 
 ## Quiz

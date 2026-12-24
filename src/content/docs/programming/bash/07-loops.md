@@ -63,6 +63,7 @@ step Nothing is left. Bash goes on with the line after `done`. | | hi l
 
 ```bash title="files2.sh"
 #!/usr/bin/env bash
+rm -rf reports                 # the practice directory of an earlier page
 mkdir -p reports
 touch "reports/week 50.csv" reports/week51.csv reports/notes.txt
 for f in reports/*.csv; do
@@ -281,7 +282,7 @@ Making espresso
 Making tea
 ```
 
-`continue` ends this **round**, `break` ends the **loop**. If loops are inside each other, `break 2` leaves two of them:
+`continue` ends this **round**, `break` ends the **loop**. After the loop, `order` still has its last value, with `break` or without. So the variable does not tell you whether you found something. Write a hit into a variable of its own, such as `found=$order` before the `break`, and make it empty before the loop. If loops are inside each other, `break 2` leaves two of them:
 
 ```bash title="nested.sh"
 #!/usr/bin/env bash
@@ -677,11 +678,13 @@ printf 'tea;10\n' > sales/station.csv
 total=0
 for f in sales/*.csv; do
   while IFS=';' read -r _ n; do
-    total=$(( total + n ))
+    total=$(( total + 10#$n ))      # 10# for numbers such as 08
   done < "$f"
 done
 echo "Total: $total"
 ```
+
+(The files here are our own. For files from other people, check first that `n` is a number, as on the page about numbers.)
 
 ```bash
 ./fixed.sh
@@ -773,11 +776,16 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
+<details>
+<summary>Compare with Python, Go and Rust (skip this on the first visit)</summary>
+
 | Language | What is different |
 | --- | --- |
 | [Python: decisions and loops](/programming/python/05-decisions-and-loops/) | `for` goes over real lists. A `while` never loses its variables, because there is no hidden copy |
 | [Go: decisions and loops](/programming/go/03-decisions-and-loops/) | Only one word for all loops: `for` |
 | [Rust: decisions and loops](/programming/rust/05-decisions-and-loops/) | `loop` runs forever and can give back a value |
+
+</details>
 
 ## Oral questions
 

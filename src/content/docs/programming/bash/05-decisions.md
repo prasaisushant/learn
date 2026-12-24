@@ -202,6 +202,8 @@ file="report.csv"
 [[ $file == "*.csv" ]] || echo "2: is not the text *.csv"
 ```
 
+(`a && b` means: do b only if a worked. `a || b` means: do b only if a failed. More about it [further down](#short-forms--and-).)
+
 ```bash
 ./pattern.sh
 ```
@@ -259,7 +261,7 @@ In `[[ ]]` there are letters for numbers: `-eq` (equal), `-ne` (not equal), `-lt
 | `-s` | It exists and is not empty (has a **s**ize) |
 | `-r`, `-w`, `-x` | You may **r**ead it, **w**rite it, run it (e**x**ecute) |
 | `-L` | It is a symbolic **l**ink |
-| `a -nt b`, `a -ot b` | a is **n**ewer **t**han b, **o**lder **t**han b |
+| `a -nt b`, `a -ot b` | a is **n**ewer **t**han b, **o**lder **t**han b. A file that does not exist counts as older |
 
 ```bash title="files.sh"
 #!/usr/bin/env bash
@@ -292,7 +294,11 @@ menu.txt: a file with content
 /etc/hostname: a file with content
 ```
 
-`!` turns the answer around. (It also turns the exit code around: after `if ! cp a b; then`, `$?` is 0, and the real code of `cp` is lost. If you need it, write `if cp a b; then ...; else code=$?; ...; fi`.) (`menu.txt` is from the first example.) A small trap: for a link that points to nothing, `-e` says "does not exist", although `ls` shows the link. Ask with `-L`.
+`!` turns the answer around: "if it does **not** exist". (`menu.txt` is from the first example.)
+
+:::note[A link that points to nothing]
+For such a link, `-e` says "does not exist", although `ls` shows the link. Ask with `-L`.
+:::
 
 ### Combine tests
 
@@ -416,7 +422,7 @@ Unknown order: dance
 ```
 
 - Each branch begins with a pattern and `)`, and ends with `;;`. `esac` is `case` backwards.
-- `|` means "or". The patterns are the same as for file names: `*` any text, `?` one character, `[0-9]` one digit.
+- `|` means "or". The patterns look the same as for file names: `*` any text, `?` one character, `[0-9]` one digit. One thing is different: here, and in `[[ ]]`, the star also goes over a `/`. So `reports/*` fits `reports/2026/may.csv`, too. In a file pattern, it stops at the `/`.
 - The first fitting pattern wins. So `*` ("everything else") must be the last one.
 - `${1#clean-}` removes `clean-` from the beginning. It is explained on the page about text.
 
@@ -496,6 +502,27 @@ could not look, code 2
 
 "Not found" and "could not look" are two very different answers. A script that treats both as "no" is the alarm that never rings.
 
+**`!` hides the code.** `!` turns the exit code around, too: a failure becomes 0. So after `if ! cp a b`, the real code of `cp` is lost. If you need it, use the `else` part:
+
+```bash title="keepcode.sh"
+#!/usr/bin/env bash
+if ! grep -q tea nofile.txt 2>/dev/null; then echo "with !: code $?"; fi
+if grep -q tea nofile.txt 2>/dev/null; then :; else echo "with else: code $?"; fi
+```
+
+```bash
+./keepcode.sh
+```
+
+```text
+with !: code 0
+with else: code 2
+```
+
+(`:` is a command that does nothing. A block may not be empty.)
+
+**`exit` without a number** ends the script with the code of the last command. If this is an `echo`, the script reports 0, whatever happened before. So save the code first, and end with `exit "$code"`.
+
 A few codes are the same everywhere:
 
 | Code | Meaning |
@@ -522,7 +549,11 @@ exit
    ```bash title="target-ok.sh"
    #!/usr/bin/env bash
    set -u
-   dir=${1:?Usage: target-ok.sh DIRECTORY}
+   if [[ $# -lt 1 ]]; then
+     echo "Usage: target-ok.sh DIRECTORY [MB]" >&2
+     exit 2
+   fi
+   dir=$1
    need=${2:-100}
 
    if [[ ! -d $dir ]]; then
@@ -569,7 +600,7 @@ Files are in
 Write `~/bash/ticket.sh AGE [DAY]`. It prints the price of a coffee tasting.
 
 1. Without an argument: `Usage: ticket.sh AGE [DAY]` to the error channel, code 2.
-2. If the age is not a whole number: `not an age: ...` to the error channel, code 2.
+2. If the age is not a whole number: `not an age: ...` to the error channel, code 2. An age such as `08` is fine, but Bash stumbles over the zero. Write `age=$(( 10#$age ))` directly after this check. The next page explains it.
 3. Below 16: `no entry`, and the exit code is 1.
 4. From 65 on: `5`. All others: `8`.
 5. If the day is `Monday` or `monday`, everybody with entry pays `3`.
@@ -796,11 +827,16 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
+<details>
+<summary>Compare with Python, Go and Rust (skip this on the first visit)</summary>
+
 | Language | What is different |
 | --- | --- |
 | [Python: decisions and loops](/programming/python/05-decisions-and-loops/) | `if` wants a value that is true or false. There, 0 counts as false. In Bash, exit code 0 is the good case |
 | [Go: decisions and loops](/programming/go/03-decisions-and-loops/) | Only real true or false values are allowed, and `switch` is the `case` |
 | [Rust: decisions and loops](/programming/rust/05-decisions-and-loops/) | `match` must handle every case. In Bash, you must think of the `*)` yourself |
+
+</details>
 
 ## Oral questions
 

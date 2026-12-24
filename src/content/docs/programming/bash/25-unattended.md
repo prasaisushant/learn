@@ -93,8 +93,20 @@ env -i HOME="$HOME" LOGNAME=mira PATH=/usr/bin:/bin SHELL=/bin/sh /bin/sh -c "$P
 user mira, directory /, /usr/bin/jq
 ```
 
+What does each of the lines at the top protect against?
+
+| Line | What it gives you |
+| --- | --- |
+| `set -euo pipefail` | Nobody is watching, so an error must stop the script |
+| `export PATH=...` | Your own list of directories, no matter how short the one of the clock is |
+| `export LC_ALL=C.UTF-8` | The same language for sorting, for messages and for letters such as `é` |
+| `umask 022` | New files: everybody may read them, only the owner may change them. Without this line, it depends on who started the script. (For secrets, take `077`) |
+| `cd /` | A known place. Files with a short name do not land somewhere by accident, and full paths are now necessary |
+
+**And Lena's riddle?** Her `jq` lies in `~/.local/bin`, and this directory is in no list of the night, also not in ours. She has two ways. She can add it: `export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"`. Or, better, she installs `jq` for the whole computer (`sudo apt install jq`). Then it lies in `/usr/bin`, and it does not disappear when somebody tidies up a home directory.
+
 :::tip[First visit?]
-The five lines at the top of `night.sh`, the test with `env -i`, and the table with the two clocks. Then "Hear the silence". It is the part that most people learn too late.
+The lines at the top of `night.sh`, the test with `env -i`, and the table with the two clocks. Then "Hear the silence". It is the part that most people learn too late.
 :::
 
 ## Why this matters
@@ -143,11 +155,23 @@ There are two ways to the alarm. The upper one reports "it went wrong". The lowe
 4. **`sh`, not Bash.** `[[ ]]` or `<( )` directly in the table fail. A script with its own first line is fine.
 5. **The last line needs a line break.** Otherwise, some versions of `cron` ignore it.
 
+You may write settings such as `PATH=/usr/local/bin:/usr/bin:/bin` above the jobs in the table. But no shell reads these lines, so `PATH=$PATH:/opt/bin` does not work: `$PATH` stays there as text. Write the full list.
+
 Files in `/etc/cron.d/` have a sixth column before the command, the user. And put your jobs into files under version control, not into the head of a user with `crontab -e`. Nobody will find them there.
 
 ### A systemd timer
 
-Two files in `/etc/systemd/system/`. The first says what, the second says when:
+Two files in `/etc/systemd/system/`. The first says **what**, the second says **when**. How does the clock know what to start? **By the name.** `report.timer` starts `report.service`, because both have the same name in front of the dot. No line in the file says this:
+
+```scene
+title Three files, one night
+t clock 0,0.6 "report.timer" "when"
+s gear 50,0.6 "report.service" "what"
+a bell 100,0.6 "alarm@.service" "if it fails"
+step At 02:30, the timer looks for a service with the same name, and starts it. | t>s "same name" blue | hi t,s
+step The service runs `report.sh`. If everything works, this is the end of the night. | | hi s
+step If it fails, `OnFailure=` starts the third file, and hands over the name of the job. | s>a "OnFailure" red | hi a
+```
 
 ```ini title="report.service"
 [Unit]
@@ -191,13 +215,16 @@ ExecStart=/usr/local/bin/alarm.sh "%i failed on %H"
 | Line | Means |
 | --- | --- |
 | `Type=oneshot` | A job that ends, not a service that stays |
+| `ExecStart=` | The command. A full path, and no shell around it |
+| `Nice=10` | Be polite: other programs get the processor first. (0 is normal, 19 is the most polite) |
+| `[Install]`, `WantedBy=timers.target` | Where to hang the timer when you switch it on, so that it is there after each start of the computer |
 | `User=cup` | An own user for these jobs, with few rights. Not `root`, and also not `nobody`, which many services share |
 | `TimeoutStartSec` | A job that hangs is stopped after this time |
 | `OnFailure=` | Start this unit if the job fails. `%n` is the full name of this one |
 | `RandomizedDelaySec` | A random pause up to this length, so that 50 servers do not all ask at once. With `FixedRandomDelay=true`, each server gets one pause and keeps it: the servers are spread, but each one starts at the same time every night. Its logs are easier to compare |
 | `Persistent=true` | Was the computer off at 02:30? Then run it after the start |
 
-Switch it on with `sudo systemctl enable --now report.timer`. (The timer, not the service.) `systemctl list-timers` shows the next and the last run, `systemctl start report.service` runs it once by hand, in the same world as at night. This is the best test. `journalctl -u report.service` shows everything that it said.
+After writing or changing the files, tell systemd to read them again: `sudo systemctl daemon-reload`. Then switch it on with `sudo systemctl enable --now report.timer`. (The timer, not the service.) `systemctl list-timers` shows the next and the last run, `systemctl start report.service` runs it once by hand, in the same world as at night. This is the best test. `journalctl -u report.service` shows everything that it said.
 
 Before that, ask systemd whether it understands your time:
 
@@ -211,6 +238,8 @@ Normalized form: Mon..Fri *-*-* 02:30:00
     Next elapse: Fri 2026-12-25 02:30:00 UTC
    Iteration #2: Mon 2026-12-28 02:30:00 UTC
 ```
+
+`--iterations=2` shows the next two runs. `--base-time` pretends that it is this moment, only so that the output on this page stays the same. The `grep -v` removes two kinds of lines that we do not need here. For yourself, `systemd-analyze calendar 'Mon..Fri 02:30'` is enough.
 
 It prints the clean form and the next two runs. (24 December is a Thursday, so there is a Friday, and then the weekend is left out.)
 
@@ -245,6 +274,41 @@ beans waits 192 seconds
 ```
 
 `cksum` makes a large number out of any text. (It prints a second number, the length, so `${sum%% *}` keeps only the first.) `% 1800` makes it smaller than half an hour. In your script: the same with `$HOSTNAME`, and then `sleep`.
+
+### When the computer was off for four days
+
+`Persistent=true` starts the job once afterwards, **not once for each missed night**. A script that always makes "the report of yesterday" then leaves out three days, for ever. So let the job ask what is missing:
+
+```bash title="catch-up.sh"
+#!/usr/bin/env bash
+set -euo pipefail
+mkdir -p daily
+today=${1:-$(date +%F)}
+for (( back = 7; back >= 1; back-- )); do
+  day=$(date -d "$today - $back days" +%F)
+  [[ -e daily/$day.txt ]] && continue
+  echo "report of $day" > "daily/$day.new"     # here, the real work
+  mv "daily/$day.new" "daily/$day.txt"
+  echo "made: $day"
+done
+```
+
+```bash
+./catch-up.sh 2026-12-20 | wc -l
+echo "-- the computer was off for three nights"
+./catch-up.sh 2026-12-24
+```
+
+```text
+7
+-- the computer was off for three nights
+made: 2026-12-20
+made: 2026-12-21
+made: 2026-12-22
+made: 2026-12-23
+```
+
+Each night, it looks at the last seven days, and makes only those whose result does not exist yet. A finished file is the proof, and it gets its name only at the end.
 
 ### Daylight saving time
 
@@ -297,6 +361,7 @@ ls: cannot access '/none': No such file or directory
 - **Only if somebody must do something.** An alarm each night becomes a rule in the mailbox, "delete".
 - **With everything that is needed:** which job, which computer, exit code, the last lines of the log, and where to read more.
 - **Once, not each minute.** Remember the state, and report the change: "broken since 02:30", "good again".
+- **Not at the first cough.** A check that asks a server every minute fails once in a while, and a minute later all is well. Count the failures in a row in a file, set the count to 0 after each success, and send the alarm at the third one. The price: you hear of a real failure three minutes later.
 - **The alarm itself may fail.** The network that is down is perhaps the reason. Never let the alarm hide the exit code.
 
 ### Hear the silence
@@ -333,7 +398,7 @@ ALARM: mail.ok: never successful
 
 (`stat -c %Y` prints the time of the last change in seconds since 1970, as `date +%s` does for now.)
 
-The watcher must live **somewhere else**. If the server is dead, a watcher on the same server is dead, too. In practice, this is Prometheus with a rule on the age, or a service on the internet that waits for a call: `curl -fsS https://.../my-job` at the end of the script, and an alarm if the call does not come. This idea is called a **dead man's switch**. It comes from trains: the driver must press a pedal again and again, and if they do not, the train stops.
+The watcher must live **somewhere else**. If the server is dead, a watcher on the same server is dead, too. In practice, this is Prometheus (a program that collects numbers from many servers and sends alarms) with a rule on the age, or a service on the internet that waits for a call: `curl -fsS https://.../my-job` at the end of the script, and an alarm if the call does not come. This idea is called a **dead man's switch**. It comes from trains: the driver must press a pedal again and again, and if they do not, the train stops.
 
 ### Not all at the same time
 

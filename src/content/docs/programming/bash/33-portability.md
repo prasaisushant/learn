@@ -122,6 +122,19 @@ flowchart TD
 
 There are always **two** layers that can differ: the shell itself, and the programs that it calls. Many people think only of the first one.
 
+```boxes
+title The same script on three computers
+row Ubuntu
+seg sh is dash | the shell | blue | 2
+seg GNU tools, or uutils | sed, date, grep | green | 3
+row Alpine
+seg sh is BusyBox | the shell | purple | 2
+seg BusyBox tools | the same names, fewer options | orange | 3
+row Mac
+seg bash 3.2, from 2007 | the shell | red | 2
+seg BSD tools | the same names, other options | orange | 3
+```
+
 ## In depth
 
 ### Bashisms and their replacement
@@ -144,6 +157,8 @@ There are always **two** layers that can differ: the shell itself, and the progr
 | `$'a\tb'` | `printf 'a\tb'` |
 | `read -p`, `read -a`, `read -d` | `printf` before it, only `read -r` |
 | `trap ... ERR`, `DEBUG` | only `EXIT` and signals |
+| `trap ... SIGTERM` | `trap ... TERM`, without `SIG`. dash refuses the long name, and then there is **no** trap |
+| `$(( i++ ))`, `$(( 2 ** 3 ))` | `$((i + 1))`, `$((2 * 2 * 2))` |
 | `echo -e`, `echo -n` | `printf` |
 
 What the standard **does** have: `${x:-default}`, `${x#start}`, `${x%end}`, `$(( ))`, `$( )`, `getopts`, `case`, functions, here-documents. Since the version of 2024 also `set -o pipefail`, `$'...'` and `read -d`. But not every installed `sh` knows them already. On Ubuntu 26.04, dash knows `pipefail`, but not `$'...'`.
@@ -198,11 +213,34 @@ a is not larger
 there is a new file b
 ```
 
-The first one searches a program `i++`. The second one is worse: `a > b` means "run the program `a`, and write its output into the file `b`". So the comparison is wrong, **and** there is a new empty file `b`. If you had a file with this name, it is empty now. In `sh`, write `[ "$a" -gt "$b" ]` and `i=$((i + 1))`.
+The first one searches a program `i++`. The second one is worse. Follow the four characters `a > b` in both shells:
+
+```scene
+title The same line, read by two shells
+l letter 0,0.8 "(( a > b ))" "one line"
+b yes 50,0 "bash" "is 5 larger than 3?"
+d bad 50,1.6 "sh (dash)" "run a, write to b"
+f file 100,1.6 "file b" "your notes"
+step Bash knows the double brackets. It calculates, and the answer is yes. | l>b "a question" green | hi b
+step `sh` does not know them. It sees brackets, and in them a **command**: the program `a`. | l>d "a command" red | hi d
+step And `>` means what it always means: write into a file. So the file `b` is emptied first. | d>f "> empties it" red | hi f
+step Then it looks for a program `a`, and does not find one. Your file is empty, for a comparison. | | hi d,f
+```
+
+So the comparison is wrong, **and** a file with the name `b` is created or emptied. In `sh`, write `[ "$a" -gt "$b" ]` and `i=$((i + 1))`.
 
 ### Options of `[ ]`
 
-With `[ $a == x ]`, two bashisms are in one line: `==`, and no quotes. In `[ ]`, an empty `$a` without quotes vanishes, and `[ = x ]` is a syntax error. Always write `[ "$a" = "x" ]`. And instead of `-a` and `-o`, which are ambiguous and will leave the standard: `[ ... ] && [ ... ]`.
+With `[ $a == x ]`, two bashisms are in one line: `==`, and no quotes. In `[ ]`, an empty `$a` without quotes vanishes, and `[ = x ]` is a syntax error. Always write `[ "$a" = "x" ]`. 
+In old scripts, you find `-a` and `-o` inside of the brackets: `[ "$a" = x -a "$b" = y ]`. Here, `-a` means **and**, `-o` means **or**. Bash and `sh` can misunderstand them if a value looks like a sign, and they are being removed from the standard. Write two questions instead:
+
+```bash
+dash -c 'a=x; b=y; if [ "$a" = x ] && [ "$b" = y ]; then echo "both fit"; fi'
+```
+
+```text
+both fit
+```
 
 ### A list without arrays
 
@@ -323,6 +361,7 @@ The same names, different programs. On Linux you mostly find **GNU** tools (or, 
 | --- | --- | --- | --- | --- |
 | Change in a file | `sed -i 's/a/b/' f` | the same | `sed -i '' 's/a/b/' f` | `sed ... f > new && mv new f` |
 | Calculate with dates | `date -d '+1 day'` | not in this form | `date -v+1d` | seconds: `$(( $(date +%s) + 86400 ))` |
+| Seconds back into a date | `date -d "@$s" +%F` | the same | `date -r "$s" +%F` | not in the standard |
 | Size of a file | `stat -c %s f` | the same | `stat -f %z f` | `wc -c < f` |
 | Digits in patterns | `grep -P '\d'` | no `-P` | no `-P` | `grep -E '[0-9]'` |
 | Real path | `realpath`, `readlink -f` | the same | `readlink -f` since macOS 12.3, `realpath` since 13 | `cd -- "$dir" && pwd -P` |
@@ -400,7 +439,7 @@ for shell in dash "busybox sh" "bash --posix"; do
 done
 ```
 
-(`$shell` without quotes here on purpose: the two words are to be split.)
+(`$shell` without quotes here on purpose: the two words are to be split. `bash --posix` is Bash in its standard mode, similar to what Fedora starts as `sh`. It still accepts most bashisms, so it does not replace the test with dash.)
 
 ### When not to try
 
@@ -519,6 +558,7 @@ while [ "$#" -gt "$count" ]; do
 done
 ```
 
+- The `case` refuses four kinds of COUNT: `''` nothing at all, `*[!0-9]*` something that is not a digit in it, `0*` a zero in front (and so also `0` itself), and `?????*` five characters or more, which is too large. Each `?` stands for one character.
 - `set -- PATTERN` puts all names into the only list of `sh`, already sorted. With a date in the form year-month-day, "sorted by letters" is "sorted by age".
 - `shift` takes the first one away. So the list shrinks until COUNT are left.
 - `[ -e "$1" ]` recognises that the pattern has matched nothing.

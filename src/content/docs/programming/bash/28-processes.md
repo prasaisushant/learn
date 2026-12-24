@@ -211,7 +211,7 @@ the last one in the background has a number, too
 | Arrays, functions, `shopt` | yes | no |
 | Current directory, `umask` | yes | yes |
 | Open files | yes | yes |
-| Traps | no (reset) | no. But ignored signals stay ignored |
+| Traps | no (reset). Only with `set -E`, the `ERR` trap comes along | no. But ignored signals stay ignored |
 | Limits (`ulimit`), user, rights | yes | yes |
 
 The **environment** is a list of `NAME=text` that each program gets at its start. `export` puts a variable on this list:
@@ -293,6 +293,7 @@ unknown: code 127
 - `&` starts a copy, and Bash does not wait.
 - The process 99999 is not a child of this script. So `wait` complains and returns 127.
 - `wait PID` waits for one, and returns **its** exit code. `wait` without a number waits for all, and returns 0, no matter what happened. So collect the numbers.
+- `kill -0 NUMBER` sends **no** signal. It only asks "is this process still there?", and answers with its exit code. So a loop can look at a child again and again: `while kill -0 "$pid" 2>/dev/null; do sleep 0.1; done`.
 - `wait -n` waits until **any** one has finished. The page about parallel work uses it.
 
 In the terminal, there are also **jobs**: Ctrl+Z stops a program, `bg` lets it go on in the background, `fg` brings it back, `jobs` shows the list, and `kill %1` ends job 1. In scripts, this **job control** is switched off, and `%1` often works only by luck. Use the numbers from `$!`.
@@ -303,6 +304,8 @@ In the terminal, there are also **jobs**: Ctrl+Z stops a program, `bg` lets it g
 - **Orphan:** the parent has ended, and the child goes on. It gets a new parent, normally process number 1. This is how `nohup long-program &` survives. It is also how your script leaves things behind if you do not stop its children.
 
 If you close the terminal, all its jobs get the signal `HUP`. `nohup command &` or `disown` protect against it. For anything important, `tmux` or a systemd service is better.
+
+**Numbers are given out again.** Some scripts write their number into a file, a **PID file**, so that another script can stop them later. After a crash or a restart, the file is still there, but the number may now belong to a completely different program. `kill -0` says "yes, it is there", and your script stops somebody else. Look at the command line first, with `ps -o args= -p "$pid"`. Or use a tool that does not need such a file: systemd, or `flock`.
 
 ### What does a copy cost?
 
@@ -397,13 +400,13 @@ Files are in
 Write `~/bash/within.sh SECONDS COMMAND...`: your own small `timeout`, without using `timeout`.
 
 1. It runs the command, and passes on its output and its exit code.
-2. If the command is not done after SECONDS: send TERM, exit code 124, message `too slow` on the error channel.
+2. If the command is not done after SECONDS: send TERM, exit code 124, message `too slow` on the error channel. (A hint: ask with `kill -0` in a loop whether the command is still there, with a short `sleep` between the questions.)
 3. If it is still there one second after TERM, send KILL. The exit code is then 137.
 4. If `within.sh` itself gets TERM, the command is stopped, too, and the exit code is 143.
 5. Nothing may be left behind: not the command, not the programs that the command has started, and no `sleep` of yours. (A hint: `setsid COMMAND` starts a command in a **process group** of its own. The number of the group is the PID of the command, and `kill -- -NUMBER`, with a minus, sends a signal to the whole group.)
 6. The command can read from the standard input. (A hint: Bash gives commands in the background an empty input. `< /dev/stdin` brings it back.)
 7. Wrong usage: code 2.
-8. Check it: `bash /labs/28-processes/check.sh ~/bash/within.sh`. Expected: `10 of 10 correct`.
+8. Check it: `bash /labs/28-processes/check.sh ~/bash/within.sh`. Expected: `11 of 11 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -442,16 +445,18 @@ if alive; then
   if stop; then exit 124; else exit 137; fi
 fi
 wait "$child"
+code=$?
+kill -KILL -- "-$child" 2>/dev/null      # what the command has left in the background
+exit "$code"
 ```
 
 - `setsid` puts the command and everything that it starts into one group. `kill -- "-$child"` reaches all of them. Without this, `within.sh 1 bash -c 'sleep 60; true'` would stop only the `bash`, and the `sleep` would go on alone.
 - KILL is sent to the group in every case. If all have ended after TERM, nobody is there to receive it, and `2>/dev/null` hides the message about that.
 - `SECONDS + 2`: the counter knows only whole seconds. If it is about to jump, `+ 1` could be over after a moment. With `+ 2`, the command has between one and two seconds.
-
 - `kill -0` sends no signal. It only asks: "is this process there, and may I send it something?"
 - The script looks every 0.05 seconds. This is simple, and a signal never has to wait longer than that for its trap.
 - `SECONDS` counts whole seconds, so the limit may be up to one second shorter. `EPOCHREALTIME` would be exact.
-- The last `wait` gives the exit code of the command, and it is the last line, so it is the code of the script.
+- The last `wait` gives the exit code of the command. We keep it, tidy up the group once more, and hand it on. This matters if the command ends in time, but leaves a program in the background.
 
 </details>
 

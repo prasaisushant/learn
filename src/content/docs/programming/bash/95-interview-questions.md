@@ -17,7 +17,7 @@ book | 3. Go deeper | Read the details, and open the lesson if something is new
 clock | 4. Come back | Mark the questions that you missed, and try them again after some days
 ```
 
-There are ten topics. One topic a day is a good pace. After fifteen questions in a row, you only click.
+There are eleven topics. One topic a day is a good pace. After fifteen questions in a row, you only click.
 
 **What does a good answer look like?** First one clear sentence. Then a small example. Then one trap that you know. And then stop talking, and let the other person ask.
 
@@ -140,7 +140,7 @@ seg 6 | quotes away | gray
 seg 7 | > < | purple
 ```
 
-Double quotes switch off the steps 4 and 5. That is the whole secret of `"$file"`.
+Double quotes switch off the steps 4 and 5 (and also the braces and `~`). That is the whole secret of `"$file"`.
 
 <details>
 <summary><strong>Basic</strong> · Why should you write <code>"$file"</code> and not <code>$file</code>?</summary>
@@ -404,7 +404,18 @@ step `2>&1` makes 2 a copy of what 1 is **now**. So both lead into the file. | a
 
 ## Errors and reliability
 
-The man leans back. "Your script runs at night. Nobody is looking. What can go wrong?" This is the part in which people with experience are recognised. Do not list options. Tell what happened to you once.
+The man leans back. "Your script runs at night. Nobody is looking. What can go wrong?" This is the part in which people with experience are recognised. Do not list options. Tell what happened to you once. Two of the questions below are about this picture:
+
+```scene
+title The script is asked to stop
+s server 0,0.6 "systemd" "sends TERM"
+b terminal 50,0.6 "your script" "with a trap"
+p gear 100,0.6 "rsync" "runs for an hour"
+step The script has started a long program, and waits for it. | b>p "waits" blue | hi b,p
+step TERM arrives. Bash notes it, but the trap runs only **between** two commands. | s>b "TERM" orange | hi b
+step Nothing happens for a while, and then comes the plug. No trap, no tidying up. | s>b "KILL" red | hi b
+step The cure: `rsync ... &` and `wait`. TERM interrupts `wait`, and the trap runs at once. | s>b "TERM" green | hi b
+```
 
 <details>
 <summary><strong>Basic</strong> · What does <code>set -euo pipefail</code> do?</summary>
@@ -523,9 +534,9 @@ There is no trick question here. He wants to know whether one can work with you:
 <details>
 <summary><strong>Intermediate</strong> · How is a good script of 200 lines built?</summary>
 
-**Short answer.** First line, short description, switches, constants, small functions with `local`, `main "$@"; exit` as the last line. Messages go to the error channel, results to the output, and there is a `--help`.
+**Short answer.** First line, short description, switches, constants, small functions with `local`, and a last block with `main "$@"` and `exit`. Messages go to the error channel, results to the output, and there is a `--help`.
 
-**Go deeper.** With `main "$@"; exit` as the last line, Bash has read everything before the work begins, and never looks into the file again. So a change of the file while it is running does no harm. (Without the `exit`, it reads on after `main`.) ShellCheck and `shfmt` run in the pipeline. See [A script has a face](/programming/bash/24-structure-and-style/#a-script-has-a-face).
+**Go deeper.** With `main "$@"` and `exit` in one block of curly brackets at the end, Bash has read everything before the work begins, and never looks into the file again. So a change of the file while it is running does no harm. (Without the `exit`, it reads on after `main`.) ShellCheck and `shfmt` run in the pipeline. See [A script has a face](/programming/bash/24-structure-and-style/#a-script-has-a-face).
 
 **They may ask next.** *When is it too large?* When the data get a structure, when several people work on it, or when I am afraid of changing it.
 
@@ -616,6 +627,19 @@ step What comes back is only output and an exit code. | b>a "code" green ; c>a "
 
 "I type my name into your form," says the man, and smiles. "My name is `$(reboot)`." In this part, always ask the same question first: **does this text only pass through, or does somebody read it as a program?**
 
+```scene
+title One name, two ways
+n letter 0,0.8 "$(reboot)" "a name from a form"
+q shield 50,0 "printf, in quotes" "passes it through"
+e bad 50,1.6 "eval, bash -c" "reads it aloud"
+o yes 100,0 "a strange name" "on the screen"
+r bolt 100,1.6 "reboot" "the server is down"
+step In quotes, the value is only a text. Bash does not look into it again. | n>q "value" green | hi n,q
+step It is printed as it is. Strange, but harmless. | q>o "text" green | hi o
+step But `eval` and `bash -c "... $name"` make a new program out of it. | n>e "value" red | hi n,e
+step Now `$( )` is not a text any more. It runs. | e>r "runs" red | hi r
+```
+
 <details>
 <summary><strong>Basic</strong> · What is command injection, and how do you prevent it in Bash?</summary>
 
@@ -643,7 +667,7 @@ step What comes back is only output and an exit code. | b>a "code" green ; c>a "
 
 **Short answer.** From a file with the rights 600, from a secret store, or through the environment for exactly one command. Never as an argument, because `ps` shows it, and never in the script or in Git.
 
-**Go deeper.** `curl -H @<(printf ...)` or `--config -` hands over a header without an argument. `set +x` before the place where it is used. See [Secrets](/programming/bash/32-security/#secrets).
+**Go deeper.** `curl -H @<(printf ...)` hands over a header without an argument. `set +x` before the place where it is used. See [Secrets](/programming/bash/32-security/#secrets).
 
 **They may ask next.** *It was in Git for one minute. What now?* Replace it. Deleting is not enough.
 

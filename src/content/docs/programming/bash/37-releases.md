@@ -284,8 +284,10 @@ deleted 1.10.0
 Static pages change with the link. A running program does not notice it: it has the old files open. It must be restarted, and that is a gap of its own. Ways to make it small:
 
 - **The program can reload:** `systemctl reload` lets the open requests finish.
-- **Several servers** behind a load balancer: take out one, change it, put it back, then the next one. This is the way with waves from the last pages.
+- **Several servers** behind a load balancer: take out one, change it, put it back, then the next one. This is the way with waves from the last pages. After taking a server out, wait until its open requests are done, and only then restart it.
 - **Two copies** on two ports (**blue-green**): start the new one next to the old one, check it, and only then turn the load balancer to it. It is the same signpost, one floor higher.
+
+**Decide before you start: what if wave 2 fails?** Then wave 1 already has the new version, and the rest the old one. If the version itself is bad, all go back, also wave 1. If only one server is broken, it is taken out, and the others go on. In any case, both versions run side by side for a while, so both must be able to work with the same data.
 
 ### Who, what, when
 
@@ -490,6 +492,7 @@ case ${1:-} in
 esac
 ```
 
+- `sha256sum --status` prints nothing at all. Only its exit code counts, because the script prints its own message.
 - `switch` is used by both directions. So going back is not a special case that nobody has ever tried, but the same code that runs every day.
 - `previous` is a second signpost. After a `rollback`, it points to the version from which you came, so a second `rollback` goes forward again.
 - The restart command gets the lock number 9, too. If it starts a program that stays, close it there: `CUP_RESTART='systemctl restart cup'` has no such problem, because systemd starts the program and not your script.
@@ -558,12 +561,23 @@ else
 fi
 ```
 
-**What Lena reports:** "Suddenly, `app` was gone, and `old` as well. At the first line, it said: No such file or directory."
+**What Lena reports:** "Suddenly, in a completely different project, the directory `old` was gone. And at the first line, it had said: No such file or directory."
 
 <details>
 <summary>Solution</summary>
 
-1. `cd` fails (another user, another `$HOME`), and the script goes on **in the current directory**. There, it deletes `old` and moves `app`. This is why `cd ... || exit` or `set -e` is not a matter of taste.
+1. `cd` fails (another user, another `$HOME`), and the script goes on **in the current directory**. There, it deletes `old` and moves `app`. This is why `cd ... || exit` or `set -e` is not a matter of taste. Follow the two directories of the other project, line by line:
+
+   | After this line | `app` | `old` |
+   | --- | --- | --- |
+   | At the beginning | the project | an older copy that somebody needs |
+   | `cd` (fails) | the project | the older copy |
+   | `rm -rf old` | the project | **gone** |
+   | `mv app old` | not there | the project |
+   | `tar ... -C app` (fails) | not there | the project |
+   | `rm -rf app; mv old app` | the project again | gone for ever |
+
+   At the end, `app` looks as before. So nobody notices that something is missing until it is needed. If the script is stopped after `mv app old`, `app` is gone, too, and the next start deletes `old`.
 2. `mkdir app` is missing: `tar -C app` fails, because `app` was just moved. So the "new" version never exists, and it always "goes back". For months, it has not published a single version, and because it says nothing, nobody has noticed.
 3. During the unpacking, there is no `app`: a gap for all guests.
 4. If the script is started a second time after a crash, `rm -rf old` deletes the last good version.
@@ -586,7 +600,7 @@ turn "releases/$version"
 if [[ -s $root/current/index.html ]]; then
   echo "ok: $version"
 else
-  [[ -n $old ]] && turn "$old"
+  if [[ -n $old ]]; then turn "$old"; else rm -f "$root/current"; fi    # the first version of all
   echo "not healthy, back to ${old:-nothing}" >&2
   exit 1
 fi

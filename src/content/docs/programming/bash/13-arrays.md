@@ -338,6 +338,8 @@ different ones: 3
 
 `-v` asks whether an entry **exists**, also if its value is empty. This pattern, "have I seen this before?", replaces a loop inside a loop. For 10,000 hosts, it is the difference between a second and several minutes.
 
+With `set -u`, Bash also stops for a key that does not exist: `role[web9]: unbound variable`. Where this may happen, give a default value, as with every variable: `${role[$s]:-none}`.
+
 For a list, there is no such question. Go through it, or make a dictionary from it once.
 
 :::caution[A key that may be anything]
@@ -422,6 +424,21 @@ echo
 ```text
 Tea
 ```
+
+```boxes
+title From 84 to T
+row
+seg 84 | the number in the list | gray
+seg 54 | printf %x: the same, hexadecimal | blue
+seg \x54 | printf reads this as an instruction | orange
+seg T | "the character with the number 54" | green
+```
+
+- The inner `$(printf %x "$c")` makes `54` out of 84.
+- `"\\x..."`: in double quotes, two backslashes give **one**. So the outer `printf` gets the pattern `\x54`.
+- `\x54` in a pattern means: print the character that has this hexadecimal number.
+
+You know the rule "never put a variable into the pattern". Here it is allowed, because we made the value ourselves, and it can only be a number.
 
 Each number is a **character**: 84 is `T`, 101 is `e`, 97 is `a`. The 37 numbers are a secret message. You could read it now. Do you want to, or will you wait for the last page?
 
@@ -522,7 +539,7 @@ else
   mapfile -t names < <(if (( ${#stock[@]} > 0 )); then printf '%s\n' "${!stock[@]}" | sort; fi)
 fi
 for name in "${names[@]}"; do
-  if [[ -n ${stock[$name]+x} ]]; then
+  if [[ -n $name && -n ${stock[$name]+x} ]]; then
     echo "$name: ${stock[$name]}"
   else
     echo "$name: unknown"
@@ -625,7 +642,7 @@ echo "most frequent: $best (${count[$best]})"
 
 1. `words=$@` makes one text. The arguments fall apart at the spaces. Go over `"$@"` directly.
 2. `count=()` is an indexed array. All words count at place 0, so there are 5 (`oat milk` counts twice, because of number 1). `declare -A count=()`.
-3. The second loop goes over the **values**. It needs the keys: `"${!count[@]}"`.
+3. The second loop goes over the **values**. It needs the keys: `"${!count[@]}"`. This is also the reason for the `arithmetic syntax error`: with the value 5 as key, `${count[5]}` is empty, and Bash has to calculate `(( > 5 ))`.
 4. At the beginning, `best` is empty, and an empty key is not allowed. Remember the largest number in a variable of its own.
 
 ```bash title="fixed.sh"

@@ -71,13 +71,13 @@ chai latte: 40
 bash -x ./count.sh "chai latte" d/*.csv
 ```
 
-```text
+```text title="Example run"
 + drink='chai latte'
 + shift
 + sum=0
 + for f in "$@"
-++ tail -n +2 d/harbour.csv
 ++ awk '-F;' -v 'd=chai latte' '$1 == d { s += $2 } END { print s + 0 }'
+++ tail -n +2 d/harbour.csv
 + n=0
 + sum=0
 + for f in "$@"
@@ -313,7 +313,11 @@ error 1: cut -d';' -f2
 code 1
 ```
 
-Bash keeps three arrays: `FUNCNAME` (names, the innermost first), `BASH_SOURCE` (files), and `BASH_LINENO` (the lines from which they were called). Read the output from the bottom to the top, like a story: `report` called `order`, there it broke. (Bash gives the outermost level, outside of all functions, the name `main`.) (You see it more than once, because the error passes through several levels: first the child process of the pipe, then the functions.) Put this function into your library. It has saved many nights.
+Bash keeps three arrays: `FUNCNAME` (names, the innermost first), `BASH_SOURCE` (files), and `BASH_LINENO` (the lines from which they were called). Read the output from the bottom to the top, like a story: `report` called `order`, there it broke. (Bash gives the outermost level, outside of all functions, the name `main`.)
+
+**You see it more than once,** because the error passes through several levels: first the child process of the pipe, then the functions. **Trust the first block.** There, `grep` failed. The second block blames `cut`, but `cut` did nothing wrong: with `pipefail`, the whole pipe has failed, and `$BASH_COMMAND` then holds only the last command of it.
+
+Put this function into your library. It has saved many nights.
 
 ### Before it runs: `bash -n` and ShellCheck
 
@@ -416,7 +420,7 @@ A list for the moment in which you have no idea:
    ```bash title="save.sh"
    #!/usr/bin/env bash
    while read -r name amount; do
-     clean=${name//[^a-z]/-}
+     clean=${name//[!a-z]/-}
      echo "$amount" >> "out/$clean"
    done
    ```
@@ -433,16 +437,63 @@ A list for the moment in which you have no idea:
 
    Not with these data.
 
-2. **Real data.** Take a copy of the real file, and halve it: the first half, the second half, with `head` and `tail`, until one line is left. Here is the end of this search:
+2. **Real data.** Take a copy of the real file. This one has 8 lines. In real life, it is 8,000, and you do not want to read them:
 
    ```bash
-   printf 'Þ 7\n' | ./save.sh; ls out
+   printf '%s\n' 'tea 5' 'cake 3' 'soup 2' 'cola 4' 'juice 1' 'Þ 7' 'milk 6' 'cocoa 2' > real.txt
+   rm -f out/*; ./save.sh < real.txt; ls out | tr '\n' ' '
+   ```
+
+   ```text
+   - cake cocoa cola juice milk soup tea
+   ```
+
+   There it is, the file `-`. Now **halve**. The first half:
+
+   ```bash
+   rm -f out/*; head -n 4 real.txt | ./save.sh; ls out | tr '\n' ' '
+   ```
+
+   ```text
+   cake cola soup tea
+   ```
+
+   No `-`. So the fault is in the second half, lines 5 to 8. Halve again. Lines 5 and 6:
+
+   ```bash
+   rm -f out/*; head -n 6 real.txt | tail -n 2 | ./save.sh; ls out | tr '\n' ' '
+   ```
+
+   ```text
+   - juice
+   ```
+
+   It is in here. Two lines are left, and one question more finds it:
+
+   ```boxes
+   title Eight lines, three questions
+   row Is it in 1 to 4? No
+   seg 1 to 4 | | gray | 4
+   seg 5 to 8 | here | red | 4
+   row Is it in 5 and 6? Yes
+   seg 1 to 4 | | gray | 4
+   seg 5, 6 | here | red | 2
+   seg 7, 8 | | gray | 2
+   row Is it 5? No, so it is 6
+   seg 1 to 4 | | gray | 4
+   seg 5 | | gray
+   seg 6 | here | red
+   seg 7, 8 | | gray | 2
+   ```
+
+   For 8,000 lines, 13 questions are enough.
+
+   ```bash
+   rm -f out/*; printf 'Þ 7\n' | ./save.sh; ls out
    ```
 
    ```text
    -
-   cake
-   tea
    ```
 
 3. **The first place where picture and reality differ:**
@@ -457,7 +508,33 @@ A list for the moment in which you have no idea:
 
    `Þ` is not in `a-z`, so it becomes `-`. "Each name has at least one normal letter" was the assumption.
 
-4. **Repair the reason, not the symptom.** Not "if the name is `-`, then skip it". The drinks `Þ` and `Æ` would both be `-`, and mixed. The rule must keep different names different, for example `[^[:alnum:]]`, or refuse the line with a message.
+4. **Repair the reason, not the symptom.** Not "if the name is `-`, then skip it". The drinks `Þ` and `Æ` would both be `-`, and mixed. Different names must stay different. In a file name, only `/` is forbidden, and `.` and `..` have a meaning of their own. So we do not replace anything. We refuse the few names that cannot work, and say so:
+
+   ```bash title="save2.sh"
+   #!/usr/bin/env bash
+   code=0
+   while read -r name amount; do
+     if [[ -z $name || $name == */* || $name == .* ]]; then
+       echo "not a name for a file: ${name@Q}" >&2
+       code=1
+       continue
+     fi
+     echo "$amount" >> "out/$name"
+   done
+   exit "$code"
+   ```
+
+   ```bash
+   rm -f out/*; printf 'Þ 7\nÆ 1\ntea 5\na/b 2\n' | ./save2.sh; echo "code $?"; ls out
+   ```
+
+   ```text
+   not a name for a file: 'a/b'
+   code 1
+   tea
+   Æ
+   Þ
+   ```
 5. **Keep it.** The line `Þ 7` goes into the test data.
 
 ## Demo lab
@@ -479,7 +556,7 @@ This time, you do not write a script. You find **six faults** in one that somebo
 2. The second till contains the first one. Where does `total` begin at 0?
 3. One till stops everything with a strange message. What do you see with `cat -A`?
 4. The order of the times is strange at 9 and 10 o'clock.
-5. One file "does not exist", although you see it. What is special in its name?
+5. One file "does not exist", although you see it. What is special in its name? And what if the **directory** has such a name?
 6. Compare `250` and `0250`. You know this one from the page about numbers.
 
 </details>

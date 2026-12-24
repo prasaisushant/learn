@@ -313,6 +313,8 @@ Real CSV has quotes: a comma inside of quotes is text, and `""` means one quote.
 | From a spreadsheet, a bank, a customer | A program that knows CSV: Python with `csv`, or `mlr` (Miller), which you must install |
 | You can choose the format | JSON with `jq`, which is the topic of the [page about web services](/programming/bash/16-json-and-apis/) |
 
+**When you write a CSV yourself** from texts that strangers typed: a spreadsheet program runs a value that begins with `=`, `+`, `-` or `@` as a formula. Quotes do not prevent it. Put a `'` in front of such values. (Leave real negative numbers alone.)
+
 And a second trap: spreadsheets on Windows write `\r\n` at the end of the line, and sometimes three invisible bytes at the beginning (the "BOM"). Remove both before you read:
 
 ```bash
@@ -368,7 +370,11 @@ asked web3
 All commands in the loop share the standard input with `read`. A command that reads, such as `ssh`, `ffmpeg` or `docker run -i`, swallows the rest of the list.
 
 1. Give the hungry command something else: `< /dev/null`. For `ssh`, the option `-n` does the same.
-2. Or read the list over a channel of its own: `3< file` opens it with the number 3, and `read ... <&3` takes from there. (`read -u 3` is the same.) Now the keyboard is free, and you can even ask a question in the loop.
+2. Or read the list over a channel of its own: `3< file` opens it with the number 3, and `read ... <&3` takes from there. (`read -u 3` is the same.) Now the standard input is free for something else. Here it is `/dev/null`, so that `ask` finds nothing to swallow. Leave the `< /dev/null` out, and you can even ask a question on the keyboard in the loop.
+
+:::caution[Never write into the file that you are reading]
+`while read ...; do ... >> list.txt; done < list.txt` also reads its own new lines, and may never end. Write into a second file, or read the whole list first with `mapfile`.
+:::
 
 ### `mapfile`: everything at once
 
@@ -386,7 +392,7 @@ echo "${#lines[@]} lines, the last: ${lines[-1]}"
 
 ### Names with everything in them
 
-You know the problem from the page about files: a name may contain a line break, so a list with one name per line can lie. There, `mapfile` was the way out. Here is the same as a loop, which does not have to wait for the whole list:
+You know the problem from the page about files: a name may contain a line break, so a list with one name per line can lie. There, `mapfile` was the way out. Here is the same as a loop. (Without the `sort`, it would not even have to wait for the whole list.)
 
 ```bash title="zero.sh"
 #!/usr/bin/env bash
@@ -453,13 +459,14 @@ cake costs 450
 **Problem:** the supplier sends a file with prices. Some lines are broken. Mira wants to import the good ones, and get a list of the bad ones with line numbers. Nothing may disappear silently.
 
 1. **Look at the data first.** Never write a loop before you have seen the file with `head` and `cat -A`.
-2. **Decide what a good line is:** exactly three columns, an article number, a name that is not empty, a price in krónur as a whole number.
+2. **Decide what a good line is:** exactly three columns, an article number, a name that is not empty, a price in cents as a whole number.
 3. **Count everything.** Good + bad + empty must be the number of lines. The last line prints all four numbers, so everybody can check that nothing disappeared.
 
    ```bash title="import.sh"
    #!/usr/bin/env bash
    set -u
    file=${1:?usage: import.sh FILE}
+   [[ -f $file && -r $file ]] || { echo "cannot read $file" >&2; exit 2; }
    nr=0 good=0 bad=0 empty=0
 
    while IFS= read -r line || [[ -n $line ]]; do
@@ -603,6 +610,8 @@ fi
    done < "$1"
    ```
 
+   `++nr` adds first, and then gives the value. `nr++` gives the old value first, so the first line would get the number 0.
+
 5. ```bash
    while IFS=: read -r user _ uid _; do
      if (( uid >= 1000 )); then echo "$user $uid"; fi
@@ -631,7 +640,7 @@ fi
 7. `ssh` reads the rest of the list from the shared input. `ssh -n`, or a channel of its own for the list.
 8. The loop at the end of a pipe runs in a child process. Its variables are gone afterwards. `done < file` instead.
 9. Several tabs in a row count as one for `IFS`. Use `awk -F'\t'`.
-10. That it exists, is not empty and is new. That it arrived completely (number of lines, a sum at the end, or a finished-file). The header with the names of the columns. The number of bad lines, with a limit at which you stop.
+10. That it exists, is not empty and is new. That it arrived completely (number of lines, a sum at the end, or an empty extra file such as `prices.done`, which the sender creates last). The header with the names of the columns. The number of bad lines, with a limit at which you stop.
 11. `while read`, because `mapfile` would keep 20 GB in memory. But better neither: `awk` or `grep` are many times faster.
 12. Every line that is skipped is counted or reported with its number. The sum of all counters is compared with the number of lines. The exit code is not 0 if something was refused.
 

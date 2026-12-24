@@ -56,6 +56,8 @@ CMD ["--port", "8080"]
 
 `ENTRYPOINT` is the program that always starts. `CMD` contains its arguments, which one can replace at `docker run`.
 
+(If Docker answers `permission denied ... docker.sock`, put `sudo` in front of each `docker` command. Or add yourself to the group `docker`, but know that this group is as powerful as root.)
+
 ```bash title="Example run"
 docker build -q -t cup .
 docker run -d --name cup1 cup
@@ -208,8 +210,8 @@ exit "$code"
 ./wrapper.sh & sleep 0.5; kill -TERM $!; wait $!; echo "code $?"
 ```
 
-```text
-server: open, I am PID 95, settings: 
+```text title="Example run"
+server: open, I am PID 97, settings: 
 server: finishing the last order
 server: closed
 wrapper: writing the last statistics, code 0
@@ -546,7 +548,7 @@ export PORT
 
 if [[ -n ${DB_PASSWORD_FILE:-} ]]; then
   [[ -z ${DB_PASSWORD:-} ]] || die 2 "set DB_PASSWORD or DB_PASSWORD_FILE, not both"
-  [[ -r $DB_PASSWORD_FILE ]] || die 2 "cannot read DB_PASSWORD_FILE"
+  [[ -f $DB_PASSWORD_FILE && -r $DB_PASSWORD_FILE ]] || die 2 "cannot read DB_PASSWORD_FILE"
   DB_PASSWORD=$(< "$DB_PASSWORD_FILE")
   export DB_PASSWORD
   unset DB_PASSWORD_FILE
@@ -615,7 +617,8 @@ Why the question `(( $# == 0 ))`? Without a command, `exec "$@"` becomes a bare 
 5. `CMD ["sh", "-c", "exec python3 app.py --port \"$PORT\""]`. Better: the program reads `PORT` itself.
 6. ```bash
    export GITHUB_OUTPUT=out.txt      # only for the test on the laptop
-   files=(*.sh); echo "count=${#files[@]}" >> "$GITHUB_OUTPUT"; cat out.txt
+   shopt -s nullglob; files=(*.sh)
+   echo "count=${#files[@]}" >> "$GITHUB_OUTPUT"; cat out.txt
    ```
 
    ```text
@@ -748,6 +751,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
+- **More than 10 seconds in Docker:** `docker stop -t 90 NAME`, or `--stop-timeout 90` at `docker run`, or `stop_grace_period: 90s` in Compose. Take more than your longest job needs.
+- **`docker exec NAME COMMAND`** gives back the exit code of the command. So a script can ask with `if`. In scripts and in `cron`, leave out `-it`: there is no terminal, and Docker stops with an error.
 - **Kubernetes** gives 30 seconds instead of 10 (`terminationGracePeriodSeconds`), and has `preStop` for something that should run before the TERM.
 - **Load balancers** often need a few seconds to notice that a container is going away. So many servers wait shortly after TERM before they close the door.
 - **GitLab CI** runs the lines of `script:` in one shell, with other variables. If your work is in scripts, only the few lines of YAML differ.

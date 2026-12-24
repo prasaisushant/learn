@@ -9,7 +9,8 @@ sidebar:
 *Tested on Ubuntu 26.04 LTS with Bash 5.3. Time: about 75 minutes with the lab.*
 
 ```story
-A fifth branch opens for the summer: "old town". Lena types `branch="old town"`, and the script from yesterday makes two directories, `old` and `town`. Then it says that `town/report.txt` does not exist.
+A fifth branch opens for the summer: "old town". Lena types `branch="old town"`, and her new little script makes two directories, `old` and `town`.
+And the report lies in `town`, without any error message.
 "But I **did** use quotes," she says. She did, when she stored the value. Not when she used it.
 More scripts die from this than from any other fault. You can lose it today, for the rest of your life, with one rule.
 ```
@@ -55,6 +56,33 @@ old town
 ```
 
 Go back with `cd ~/bash` before you continue. All following scripts live there.
+
+Now you can see what happened to Lena. This is her script. Look for the place where quotes are missing:
+
+```bash title="new-branch.sh"
+#!/usr/bin/env bash
+branch="old town"
+mkdir -p $branch
+touch $branch/report.txt
+```
+
+```bash
+./new-branch.sh
+ls old town
+```
+
+```text
+old:
+
+town:
+report.txt
+```
+
+`mkdir` got two words. `touch` got two words as well: `old` and `town/report.txt`. Remove the two directories again with `rm -r old town`:
+
+```bash
+rm -r old town
+```
 
 ### A tool that shows what a command gets
 
@@ -241,6 +269,30 @@ name=""
 ```
 
 Without quotes, an empty value is not an empty argument. It is **no argument at all**. All following arguments move one place to the left. A command such as `cp $from $to` then suddenly has only one name.
+
+Once in a while, this is exactly what you want: an option that is only there if there is a value. On the last page, you saw `${x:+abc}`, which gives `abc` only if `x` has a value. In it, the quotes stand **inside** of the brackets, only around the value:
+
+```bash title="option.sh"
+#!/usr/bin/env bash
+user=$1
+./args.sh backup ${user:+--user "$user"}
+```
+
+```bash
+./option.sh "Lena B"
+./option.sh ""
+```
+
+```text
+3 arguments
+[backup]
+[--user]
+[Lena B]
+1 arguments
+[backup]
+```
+
+With a name, there are two more words, and the name stays in one piece. With an empty name, both disappear.
 
 ### Quotes around what?
 
@@ -493,6 +545,12 @@ In the message, **globbing** is the replacing of wildcards, and **word splitting
 
    `grep -c` counts the lines that contain the date: both copies are there.
 
+6. **Tidy up.** A file with the name `-r` is a small mine: at the next `rm *`, it would be read as an option. How do you remove it? `rm -r` alone would only say `missing operand`, because it sees an option and no name. You know the way out from step 4:
+
+   ```bash
+   rm -- "-r" "-r.$(date +%F)"
+   ```
+
 ## Demo lab
 
 Files are in
@@ -601,6 +659,16 @@ done
 
 (`for f in ...; do ... done` runs the lines between `do` and `done` once for each file. Loops have their own page soon.)
 
+Try it. The script writes to your home directory, so make some reports first, two for each branch:
+
+```bash
+cd ~/bash
+mkdir -p reports/station "reports/old town"
+touch reports/station/{1,2}.csv "reports/old town/week 51.csv" "reports/old town/week 52.csv"
+```
+
+(`{1,2}.csv` is a short form for `1.csv` and `2.csv`.) Then start `broken.sh station` and `broken.sh "old town"`, and look around with `ls`. The script creates a directory with the name `~` in `~/bash`. **Do not delete it yet.** The solution shows how.
+
 **What Lena reports:** "There is a directory with the name `~` now, and I am afraid to delete it. And the reports are still in the old place."
 
 She should be afraid. Without quotes, `~` means her whole home directory.
@@ -612,6 +680,10 @@ She should be afraid. Without quotes, `~` means her whole home directory.
 2. `$to` and `$f` need quotes, everywhere.
 3. `"$from/*.csv"` has the star in the quotes. So the loop runs once, with the pattern as its value. The star must be outside: `"$from"/*.csv`.
 4. `'-> $branch'` in single quotes prints the name of the variable.
+
+**And why is there no error for `station`?** Two faults cancel each other out. The loop hands over the text with the star. But in `mv $f $to`, there are no quotes, so Bash finds the star there and replaces it with the names of the files. They do move. But where to? To `"~/bash/archive/station"`, and this is a path **below the directory with the name `~`**. So they lie in `~/bash/~/bash/archive/station`. For `old town`, the space cuts the text in `$f`, and `mv` looks for `old` and `town/*.csv`. This is the error that Lena sees.
+
+A script that gives no error is not a script without faults.
 
 ```bash title="fixed.sh"
 #!/usr/bin/env bash
@@ -627,8 +699,6 @@ done
 ```
 
 ```bash
-mkdir -p "reports/old town"
-touch "reports/old town/week 51.csv" "reports/old town/week 52.csv"
 ./fixed.sh "old town"
 ```
 
@@ -718,12 +788,17 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
+<details>
+<summary>Compare with Python, Go and Rust (skip this on the first visit)</summary>
+
 | Language | What is different |
 | --- | --- |
 | [Python: starting other programs](/programming/python/23-other-programs/) | `subprocess.run(["cat", name])` takes a list. Nothing is cut, because no shell is involved |
 | [Go: strings, bytes and runes](/programming/go/07-strings/) | A string is always one value. Splitting happens only if you call a function for it |
 
 No other common language cuts variables by itself. This is why programmers from other languages fall into this hole first.
+
+</details>
 
 ## Oral questions
 

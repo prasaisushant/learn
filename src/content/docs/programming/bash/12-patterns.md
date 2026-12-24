@@ -155,6 +155,8 @@ re='cup [0-9]+'
 
 In quotes, the pattern becomes a normal text. Number 2 looks for the characters `[0-9]+`, and does not find them. A space in the pattern would be a problem without quotes. The way out for both: put the pattern into a variable with **single quotes**, and use the variable **without** quotes. This is one of the few places where the quotes must be missing. (You know the other one: a file pattern after `==`.)
 
+If the pattern itself is broken, `[[ =~ ]]` answers with code 2, and in an `if` this looks like "no". So test a pattern that comes from somebody else once at the start: `[[ "" =~ $re ]]`, and stop on code 2.
+
 ### Take parts out: groups
 
 Round brackets make a **group**. After a hit, the array `BASH_REMATCH` holds the whole hit at place 0, and the groups from place 1 on:
@@ -358,7 +360,7 @@ echo "3:"; awk -v ip="$ip" '$1 == ip' ips.txt
 ```
 
 - `-F` (fixed) takes the text literally, and `-w` (word) only finds whole words.
-- `awk` compares the first column **exactly**. This is the cleanest way.
+- `awk` compares the first column **exactly**. This is the cleanest way. In `awk`, `$1` is the first column of the line, not the argument of your script. `-v ip="$ip"` hands over the value. And a question without an action, `$1 == ip`, prints each line for which the answer is yes. (The [page about text tools](/programming/bash/15-text-tools/) explains `awk`.)
 - In Bash: `[[ $line == *"$ip"* ]]` asks for a literal part, because the variable stands in quotes.
 
 ### What a pattern cannot do
@@ -388,7 +390,7 @@ tomorrow: no date
 
 `date -d TEXT` means "take this date instead of now". If there is no such day, `date` ends with an error, and we only look at its exit code.
 
-Both halves are necessary. `date -d` alone would accept `tomorrow`.
+Both halves are necessary. `date -d` alone would accept `tomorrow`. And it reads `03/04/2026` the American way, as 4 March. For a date in the order day, month, year, take it apart yourself, and hand over `2026-04-03`.
 
 And some things have no simple pattern at all: HTML, JSON, nested brackets, real e-mail addresses. For these, there are programs that understand the format, such as `jq`.
 
@@ -552,7 +554,7 @@ done
 echo "guests: $sum"
 ```
 
-**What Lena reports:** "It always says 0. I removed the quotes, then there was a syntax error. And now with my repair, two tables with 3 and 4 guests give 25."
+**What Lena reports:** "It always says 0. I removed the quotes, then there was a syntax error. And now with my repair, tables 12 and 13, with 3 and 4 guests, give 25."
 
 <details>
 <summary>Solution</summary>

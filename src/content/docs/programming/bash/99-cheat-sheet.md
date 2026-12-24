@@ -48,7 +48,10 @@ main() {
   if [[ -n $out ]]; then cat "$tmp/sorted" > "$out"; else cat "$tmp/sorted"; fi
 }
 
-main "$@"; exit
+{
+  main "$@"
+  exit
+}
 ```
 
 More: [Structure and style](/programming/bash/24-structure-and-style/), [Options](/programming/bash/20-options/), [Errors](/programming/bash/18-errors/).
@@ -100,6 +103,7 @@ More: [Structure and style](/programming/bash/24-structure-and-style/), [Options
 | --- | --- |
 | 0 | Worked |
 | 1, 2 | Failed, wrong use |
+| 75 | Not now, try later (by custom, for example if the lock is taken) |
 | 124 | `timeout` stopped it |
 | 126, 127 | Not executable, not found |
 | 130, 137, 143 | Ctrl+C, KILL, TERM (128 + number of the signal) |
@@ -121,6 +125,39 @@ For `f=/srv/cafe/menu.tar.gz`:
 | Length | `${#f}` | `21` |
 | Large, small | `${f^^}`, `${f,,}` | |
 | Safe to print or to send | `${f@Q}` | `'/srv/cafe/menu.tar.gz'` |
+
+## [Regular expressions](/programming/bash/12-patterns/)
+
+| Sign | Means |
+| --- | --- |
+| `^`, `$` | Beginning, end |
+| `.`, `[abc]`, `[^abc]` | Any character, one of these, none of these |
+| `*`, `+`, `?`, `{2,4}` | 0 or more, 1 or more, 0 or 1, 2 to 4 times |
+| `( )`, <code>&#124;</code> | Group, or |
+| In Bash | `re='^([a-z]+)=(.*)$'; [[ $x =~ $re ]]`, then `${BASH_REMATCH[1]}` |
+
+## [Files and wildcards](/programming/bash/11-files-and-wildcards/)
+
+| Task | Bash |
+| --- | --- |
+| No hit gives nothing | `shopt -s nullglob` |
+| Also in all subdirectories | `shopt -s globstar`, then `**/*.csv` |
+| Hidden files, too | `shopt -s dotglob` |
+| Write out a list | `{1..5}`, `file{,.bak}` |
+| Older than 30 days | `find DIR -type f -mtime +30` |
+| Do something with all | `find DIR -name '*.tmp' -exec rm -- {} +` |
+| Any name, safely | `mapfile -d '' -t a < <(find DIR -type f -print0)` |
+
+## [Functions](/programming/bash/09-functions/)
+
+| Task | Bash |
+| --- | --- |
+| Define, call | `greet() { echo "Hello $1"; }`, `greet Omar` |
+| A variable only for the function | `local x` |
+| Give back a text | `echo "$x"`, and outside `y=$(f)` |
+| Give back yes or no | `return 0`, `return 1` |
+| Fill a variable of the caller | `local -n _ref=$1; _ref=value` |
+| Look at it | `declare -f NAME` |
 
 ## [Numbers](/programming/bash/06-numbers/)
 
@@ -234,6 +271,34 @@ mv -f -- "$tmp" "$file"                                     # one step
 | Script on another computer | `ssh HOST bash -s -- ARG < SCRIPT` |
 | A value for the other shell | `ssh HOST "ls -- ${f@Q}"` |
 | SSH in a loop | `ssh -n -o BatchMode=yes -o ConnectTimeout=5 HOST CMD` |
+
+## [Own channels](/programming/bash/29-file-descriptors/)
+
+| Task | Bash |
+| --- | --- |
+| Open for writing, write, close | `exec 3> FILE`, `echo x >&3`, `exec 3>&-` |
+| Let Bash choose the number | `exec {fd}> FILE`, `echo x >&"$fd"` |
+| Swap output and errors | `CMD 3>&1 1>&2 2>&3 3>&-` |
+| See all numbers of a process | `ls -l /proc/PID/fd` |
+
+## [At night](/programming/bash/25-unattended/)
+
+| Task | How |
+| --- | --- |
+| At 02:30 on weekdays | crontab: `30 2 * * 1-5 /usr/local/bin/job.sh` |
+| The same with systemd | `OnCalendar=Mon..Fri 02:30` in `NAME.timer`, which starts `NAME.service` |
+| Switch on, look | `systemctl enable --now NAME.timer`, `systemctl list-timers` |
+| Into the system log | <code>CMD 2>&1 &#124; logger -t NAME</code> |
+| At the top of the script | Own `PATH`, `LC_ALL`, `umask`, `cd /` |
+| Try it before the night | `env -i HOME="$HOME" PATH=/usr/bin:/bin ./job.sh` |
+
+## [Options](/programming/bash/20-options/), [tests](/programming/bash/23-testing/), [releases](/programming/bash/37-releases/)
+
+| Task | How |
+| --- | --- |
+| Short options | `while getopts ':n:v' opt; do case $opt in ... esac; done; shift $(( OPTIND - 1 ))` |
+| A test | `@test "says hello" { run -0 ./hi.sh; [ "$output" = "hello" ]; }`, start with `bats FILE` |
+| Switch the version in one step | `ln -sfn releases/NEW next && mv -T next current` |
 
 ## [Find a fault](/programming/bash/22-debugging/)
 
