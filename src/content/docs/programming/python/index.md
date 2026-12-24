@@ -53,11 +53,11 @@ A lesson with a link is ready to read. The others follow in this order.
 
 | Lesson | What you learn |
 | --- | --- |
-| Environments and dependencies | `venv`, pip, uv, lock files, hashes |
-| Testing | pytest, fixtures, parameters, fakes, coverage |
-| Debugging | `pdb`, reading long tracebacks, finding the smallest example |
-| Style and checks | Ruff, formatting, checks before each commit |
-| Logging | Levels, structured logs, what never to log |
+| [Environments and dependencies](/programming/python/17-environments/) | `venv`, pip, uv, lock files, hashes |
+| [Testing](/programming/python/18-testing/) | pytest, fixtures, parameters, fakes, coverage |
+| [Debugging](/programming/python/19-debugging/) | `pdb`, reading long tracebacks, finding the smallest example |
+| [Style and checks](/programming/python/20-style-and-checks/) | Ruff, formatting, checks before each commit |
+| [Logging](/programming/python/21-logging/) | Levels, structured logs, what never to log |
 
 ### Stage 4: Automation for infrastructure
 

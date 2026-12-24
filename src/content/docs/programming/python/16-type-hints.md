@@ -886,5 +886,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 The second stage is done. You read and write files safely, handle errors honestly, build packages, stream data of any size, and write classes that a machine can check.
 Sam sends you a program: "It works on my machine." On yours, `import requests` fails. You install it, and now another program is broken, because it needs an older version. How do hundreds of projects live on one computer without killing each other?
-/programming/python/ | The course overview
+/programming/python/17-environments/ | Environments and dependencies
 ```

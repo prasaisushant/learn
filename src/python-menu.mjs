@@ -27,4 +27,14 @@ export const pythonGroups = [
       '16-type-hints',
     ],
   },
+  {
+    label: 'Code that others can trust',
+    pages: [
+      '17-environments',
+      '18-testing',
+      '19-debugging',
+      '20-style-and-checks',
+      '21-logging',
+    ],
+  },
 ];
