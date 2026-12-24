@@ -74,10 +74,10 @@ A lesson with a link is ready to read. The others follow in this order.
 
 | Lesson | What you learn |
 | --- | --- |
-| Threads and the GIL | When threads help, races, locks, queues |
-| Processes | Using several CPUs, pools, passing data |
-| asyncio | The event loop, tasks, timeouts, cancelling, limits |
-| Choosing between them | Waiting work against calculating work, free-threaded Python |
+| [Threads and the GIL](/programming/python/28-threads/) | When threads help, races, locks, queues |
+| [Processes](/programming/python/29-processes/) | Using several CPUs, pools, passing data |
+| [asyncio](/programming/python/30-asyncio/) | The event loop, tasks, timeouts, cancelling, limits |
+| [Choosing between them](/programming/python/31-choosing/) | Waiting work against calculating work, free-threaded Python |
 
 ### Stage 6: How Python works inside
 

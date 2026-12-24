@@ -48,4 +48,13 @@ export const pythonGroups = [
       '27-databases',
     ],
   },
+  {
+    label: 'Doing many things at once',
+    pages: [
+      '28-threads',
+      '29-processes',
+      '30-asyncio',
+      '31-choosing',
+    ],
+  },
 ];

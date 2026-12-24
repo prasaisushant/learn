@@ -1052,5 +1052,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 Your tools can now talk to everything: to people, programs, files, APIs, servers, clouds, clusters and databases. And no coffee disappears any more.
 But they do one thing after the other. The report asks 200 servers, and waits 200 times. For 7 minutes, the computer does nearly nothing. Can one program wait for 200 things at the same time?
-/programming/python/ | The course overview
+/programming/python/28-threads/ | Threads and the GIL
 ```
