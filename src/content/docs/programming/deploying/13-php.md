@@ -383,8 +383,8 @@ PHP writes each upload completely into a temporary folder, normally `/tmp`, befo
 
 (From the documentation, not tested in our lab.)
 
-- **Laravel's pictures give 404:** `public/storage` is only a link to `storage/app/public`. `php artisan storage:link` makes it. Call it in the Dockerfile or at the start.
-- **`Class "...ServiceProvider" not found` only in the image:** `COPY . .` has brought the list of packages from a laptop (`bootstrap/cache/*.php`), with tools that `--no-dev` leaves out. Put `bootstrap/cache/*.php` and `vendor` into `.dockerignore`.
+- **Laravel's pictures give 404:** `public/storage` is only a link to `storage/app/public`. `php artisan storage:link` makes it. Call it in the Dockerfile or at the start. If nginx runs in a container of its own, as on this page, it needs the same link **and** the same volume with `storage/app/public`. With several copies, a bucket is simpler.
+- **`Class "...ServiceProvider" not found` only in the image:** `COPY . .` has brought the list of packages from a laptop (`bootstrap/cache/*.php`), with tools that `--no-dev` leaves out. Put `bootstrap/cache/*.php` and `vendor` into `.dockerignore`. After `composer install --no-scripts`, `php artisan package:discover` makes the list new.
 - **Symfony is different:** it reads its variables at run time, so `cache:warmup` belongs into the build, with `APP_ENV=prod`.
 
 - **`php artisan optimize` reads all variables and writes them into a file.** After that, changed variables have no effect. So call it **at the start of the container**, not in the Dockerfile. There is a second effect: Laravel then does not read the file `.env` any more. The function `env()` finds only real variables of the system, and nothing that stands only in `.env`. So it should be used only in the files of the folder `config/`.
@@ -397,6 +397,7 @@ PHP writes each upload completely into a temporary folder, normally `/tmp`, befo
 - **WordPress** installs updates and plugins by writing into its own folder. This does not fit to containers. Either you put plugins into the image and set `DISALLOW_FILE_MODS`, or you leave it on a server with a volume, and make good backups. Old plugins are the most frequent way in for attackers.
 - **WordPress has no clock of its own.** It works off its tasks when a visitor comes. Better: `DISABLE_WP_CRON` as `true` in `wp-config.php`, and a cron job with `wp cron event run --due-now`. (`wp` is the command line tool WP-CLI.)
 - **WordPress moves to another address:** it is in the database. Do not replace it with a text editor or `sed`, because many values also store their length. `wp search-replace OLD NEW` does it right.
+- **A cache in front of a shop** must look at the cookies. Whoever has a basket or a login must get no stored page, and an answer with `Set-Cookie` must never be stored. But if **each** cookie counts, also those for advertising, nearly nothing comes from the cache.
 
 ## Worked example
 

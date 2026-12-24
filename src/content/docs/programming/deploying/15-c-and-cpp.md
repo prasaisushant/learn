@@ -243,7 +243,7 @@ With glibc, static programs have limits: looking up host names can fail. For thi
 
 ### Another processor
 
-A program for ARM can be built on an Intel computer in two ways. **Emulation:** `docker build --platform linux/arm64` pretends to be the other processor. The project needs no change, but the emulator must be [installed once](/programming/deploying/02-container-images/), but it is many times slower. **Cross compiling:** a special compiler such as `aarch64-linux-gnu-gcc` runs at full speed on your processor and writes for the other one. It also needs all libraries and header files for ARM. For large projects, a real ARM machine in the pipeline is the simplest.
+A program for ARM can be built on an Intel computer in two ways. **Emulation:** `docker build --platform linux/arm64` pretends to be the other processor. The project needs no change. The emulator must be [installed once](/programming/deploying/02-container-images/), and it is many times slower. **Cross compiling:** a special compiler such as `aarch64-linux-gnu-gcc` runs at full speed on your processor and writes for the other one. It also needs all libraries and header files for ARM. For large projects, a real ARM machine in the pipeline is the simplest.
 
 ### When it crashes: 139
 

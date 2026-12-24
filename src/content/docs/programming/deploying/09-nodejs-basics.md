@@ -141,7 +141,7 @@ Two more messages belong here:
 
 - **`ERR_REQUIRE_ESM`:** a new library exists only in the modern form, and an old Node.js cannot load it with `require`. Versions from 22.12 on can. So the best answer is a supported Node.js. For a short time, the last older version of the library helps too. Or the developers load it with `await import('NAME')`, which old versions can do.
 - **`ERR_MODULE_NOT_FOUND` for a file of your own project, which is there:** in the modern form, Node.js wants the full name with the ending, `./utils/money.js` and not `./utils/money`. Some developer tools guess the ending, so it worked on the laptop. The developers must write it. With `"module": "nodenext"` in `tsconfig.json`, the compiler reminds them.
-- **`Cannot find module '@/db/client'`:** a short name from `paths` in `tsconfig.json`. Only the TypeScript tools know it. `tsc` checks it and leaves it as it is, and `node` does not know what to do with it. The developers rewrite it in the build (a bundler, or `tsc-alias`), or use `imports` in `package.json`, which Node.js understands.
+- **`Cannot find module '@/db/client'`:** a short name from `paths` in `tsconfig.json`. Only the TypeScript tools know it. `tsc` checks it and leaves it as it is, and `node` does not know what to do with it. The developers rewrite it in the build (a bundler, or `tsc-alias`), or use `imports` in `package.json`, which Node.js understands. There, the names must begin with `#`, for example `#db/client`.
 
 ### Version numbers and the lock file
 
@@ -157,7 +157,7 @@ row 5.1.2
 seg exactly this one | | green
 ```
 
-So `^5.0.0` in `package.json` is not a version. It is a **wish**. What was really installed stands in `package-lock.json`, with a checksum for each package, also for the packages of the packages. It also has the complete **address** of each download (`resolved`), and `npm ci` uses it. So after a move to another registry, the old address is still asked, until you make the lock file new. And a strange server in a changed lock file is a warning sign in a review.
+So `^5.0.0` in `package.json` is not a version. It is a **wish**. What was really installed stands in `package-lock.json`, with a checksum for each package, also for the packages of the packages. It also has the complete **address** of each download (`resolved`), and `npm ci` uses it. By itself, npm exchanges only the addresses of the public registry for yours. So after a move from one private registry to another, the old address is still asked. The line `replace-registry-host=always` in `.npmrc` changes this. Do not make the lock file new for it, because this could bring other versions. And a strange server in a changed lock file is a warning sign in a review.
 
 | Command | What it does | Where |
 | --- | --- | --- |
@@ -191,7 +191,7 @@ The lock file tells you which one the project uses. **Never mix them.** If you f
 | Special | Simple | Stores each package only once, uses links. Strict | Version 1 is old. From 2 on, it may work without `node_modules` ("Plug'n'Play") |
 | Settings | `.npmrc` | `pnpm-workspace.yaml`, `.npmrc` for registries | `.yarnrc.yml` |
 
-**Yarn without `node_modules`:** the packages lie as zip files in `.yarn/cache`, and the file `.pnp.cjs` knows where. A normal `node server.js` finds nothing then. Copy both into the image and start with `yarn node server.js`. Or write `nodeLinker: node-modules` into `.yarnrc.yml`, and everything is as usual.
+**Yarn without `node_modules`:** the packages lie as zip files in a cache, and the file `.pnp.cjs` knows where. A normal `node server.js` finds nothing then. Since Yarn 4, this cache is in your home folder. For an image, write `enableGlobalCache: false` into `.yarnrc.yml`. Then it is in `.yarn/cache` of the project. Copy it into the image, together with `.pnp.cjs`, `.yarnrc.yml` and `package.json`, and start with `yarn node server.js`. Or write `nodeLinker: node-modules` into `.yarnrc.yml`, and everything is as usual.
 
 `"packageManager": "pnpm@12.30.1"` in `package.json` fixes the version. The tool **Corepack** reads this line and gets the right one: `corepack enable`. It is a part of Node.js 24, but **not of 26**. There, install it first with `npm install -g corepack`.
 

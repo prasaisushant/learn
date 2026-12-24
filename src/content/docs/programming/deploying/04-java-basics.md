@@ -251,7 +251,7 @@ Two errors sound alike:
 
 - `ClassNotFoundException`: the program asked for a class **by its name** as a text, and it is not there. Often your main class, or a **driver** for a database: a library that speaks the language of one database, for example PostgreSQL.
 - `NoClassDefFoundError`: the class was there during the build and is missing now.
-- `NoClassDefFoundError: Could not initialize class X`: a trap. The class **is** there, but its start code failed when it was used first. The real reason stands only once in the log, much earlier, as `ExceptionInInitializerError`. Often it is a missing setting, file or library of the system.
+- `NoClassDefFoundError: Could not initialize class X`: a trap. The class **is** there, but its start code failed when it was used first. Since Java 17, the real reason stands below it, at `Caused by: java.lang.ExceptionInInitializerError`. In older versions, it stands only once in the log, much earlier. Often it is a missing setting, file or library of the system.
 
 A third one, `NoSuchMethodError`, means: the class is there, but in **another version** than in the
 build. Two versions of one library are on the class path, and the first one wins. `mvn dependency:tree`
@@ -280,8 +280,7 @@ folder orders/
   folder src/test/java | the tests, not packed
   folder target/ | the result. Never commit it
     parcel orders-1.4.0.jar | artifactId-version.jar
-    parcel orders-1.4.0-sources.jar | source text, only for developers
-
+    parcel orders-1.4.0-sources.jar | only in some projects: source text for developers
 ```
 
 Three names identify each project and each library in the world, together called
@@ -349,7 +348,7 @@ Downloads go to `~/.m2/repository`. The file `~/.m2/settings.xml` holds the addr
 of private registries (Nexus, Artifactory, GitHub Packages). It belongs to the build
 machine, never into Git.
 
-Three things go wrong with it again and again:
+These things go wrong with it again and again:
 
 - **`401 Unauthorized` although the password is right.** Each `<server>` in this file has an `<id>`. It must be **exactly** the id of the repository, which stands in the error message, for example `acme-releases`. Otherwise Maven does not send the login at all.
 - **It worked yesterday, and today the library is "not found", also after the repair.** Maven remembers failed downloads: `This failure was cached in the local repository`. `mvn -U` makes it ask again.
@@ -404,7 +403,7 @@ checksum (`distributionSha256Sum`), so that nobody can give you a changed tool. 
 
 Our order project has a wrapper. In the lab, you will see it bring its own Maven.
 
-All files of the wrapper belong into Git, also the small `gradle/wrapper/gradle-wrapper.jar`. A rule `*.jar` in `.gitignore` often leaves it out, and then `gradlew` says `Could not find or load main class org.gradle.wrapper.GradleWrapperMain`. In a closed network, change the line `distributionUrl` to your own server. The jar is a program too, so check it: for GitHub there is the action `gradle/actions/wrapper-validation`.
+All files of the wrapper belong into Git, also the small `gradle/wrapper/gradle-wrapper.jar`. A rule `*.jar` in `.gitignore` often leaves it out, and then `gradlew` says `Unable to access jarfile .../gradle-wrapper.jar` (older ones: `Could not find or load main class org.gradle.wrapper.GradleWrapperMain`). In a closed network, change the line `distributionUrl` to your own server. The jar is a program too, so check it: for GitHub there is the action `gradle/actions/wrapper-validation`.
 
 ### A good image
 

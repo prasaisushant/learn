@@ -199,7 +199,7 @@ The levels, from serious to talkative, are `ERROR`, `WARN`, `INFO`, `DEBUG`, `TR
 
 **The clean stop covers only web requests.** Tasks that the program does in the background (`@Async`) are cut off. `spring.task.execution.shutdown.await-termination=true` and `...await-termination-period=30s` let them finish. What must never be lost belongs into a queue or a table.
 
-**HTTPS directly in the service:** since 3.1, Spring Boot reads normal PEM files (*SSL bundles*), so nobody must build a key store. With `reload-on-update`, a renewed certificate works without a restart:
+**HTTPS directly in the service:** since 3.1, Spring Boot reads normal PEM files (*SSL bundles*), so nobody must build a key store. With `reload-on-update` (since 3.2), a renewed certificate works without a restart:
 
 ```yaml
 spring:
@@ -254,6 +254,14 @@ sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
 time in which 95 percent of the requests are finished
 histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket[5m])))
 ```
+
+| Part | Meaning |
+| --- | --- |
+| `[5m]` | Over the last five minutes |
+| `status=~"5.."` | All codes that begin with 5. A dot stands for any one character |
+| `..._bucket` | Counts how many requests were faster than a limit |
+| `le` | *Less or equal*, this limit |
+| `histogram_quantile(0.95, ...)` | Calculates from these counters the time that 95 percent stay below |
 
 The second one needs the setting `management.metrics.distribution.percentiles-histogram.http.server.requests=true`. It puts all copies together correctly. The average of the 95 percent values of three pods is a number without a meaning.
 
@@ -323,7 +331,7 @@ After five uses, the PostgreSQL driver of Java stores a query **in the connectio
 | `networkaddress.cache.ttl` in the file `$JAVA_HOME/conf/security/java.security`. With `-D`, it has **no** effect. The option for the command line is `-Dsun.net.inetaddr.ttl=5` | How many seconds Java remembers an address from DNS |
 | `spring.datasource.hikari.leak-detection-threshold=60000` | Writes a warning with the place in the code if a connection is lent for more than 60 seconds. It does not take it back |
 
-**Copies for reading** (*read replicas*) are always a little behind, and more when it is busy. A guest changes the address, looks at the page again, and sees the old one. In PostgreSQL, `select now() - pg_last_xact_replay_timestamp()` on the copy shows how much. The usual remedy: whoever has just written, reads from the primary for some seconds.
+**Copies for reading** (*read replicas*) are always a little behind, and more when it is busy. A guest changes the address, looks at the page again, and sees the old one. In PostgreSQL, `select now() - pg_last_xact_replay_timestamp()` on the copy shows how much. (If nobody writes on the primary, this number grows too, although nothing is missing.) The usual remedy: whoever has just written, reads from the primary for some seconds.
 
 ### Database changes at the start
 
@@ -337,8 +345,8 @@ What you should know about it:
 - If a copy is killed in the middle, Liquibase may leave its lock behind. The next start then says `Waiting for changelog lock`. The lock is a row in the table `databasechangeloglock`. Release it only when you are sure that no change is running.
 - **A half-finished change.** `Detected failed migration to version 12`. PostgreSQL takes a failed file back completely. **MySQL and MariaDB cannot**: each `ALTER TABLE` counts at once. Look which lines of the file have run, finish or remove them by hand, then `flyway repair` deletes the failed entry, and you start again. So: one change in each file.
 - **Never change a file that has already run**, not even a comment in it. Flyway notes a checksum of each file, and stops with `Migration checksum mismatch`. Restore the old file, and write a new one with the next number.
-- **Flyway on a database that already exists** stops with `Found non-empty schema(s) ... but no schema history table`. This protects you from creating everything again. Tell it once which version the present state is: `flyway baseline -baselineVersion=1`.
-- `Detected resolved migration not applied`: somebody merged a file with a **lower** number after a higher one had run. Give it a new number. Timestamps as numbers avoid it.
+- **Flyway on a database that already exists** stops with `Found non-empty schema(s) ... but no schema history table`. This protects you from creating everything again. Tell it once which version the present state is: `flyway baseline -baselineVersion=1`. Put the present structure into the repository as `V1`. The old database then skips it, and a new, empty one is built with it.
+- `Detected resolved migration not applied`: somebody merged a file with a **lower** number after a higher one had run. Give it a new number, higher than all others, just before the merge. Timestamps as numbers only avoid that two people take the **same** number. They do not avoid this fault.
 - **`spring.jpa.hibernate.ddl-auto=update`** lets the program change tables by itself, without a version and without a way back. `create` even deletes the data. In production, only `validate` or `none`.
 - During an update, the old program meets the new tables. So a column is first added, and removed only in a **later** release. [Kubernetes for applications](/programming/deploying/18-kubernetes/) shows this step by step.
 
@@ -448,7 +456,7 @@ faster and need less memory. You recognise Quarkus in the `pom.xml` (`io.quarkus
 | Health | `/actuator/health/liveness` | `/q/health/live`, with the extension `smallrye-health` |
 | Metrics | `/actuator/prometheus` | `/q/metrics` |
 
-Two things in Quarkus surprise people:
+Three things in Quarkus surprise people:
 
 - **Some settings are fixed during the build**, for example the kind of database (`quarkus.datasource.db-kind`). A variable at the start does not change them, and there is only a warning. The address and the port can be changed at the start. The documentation marks the fixed ones with a lock.
 - **Profiles** are chosen with `QUARKUS_PROFILE`, and values for one profile have a prefix in the same file: `%prod.quarkus.log.level=WARN`. A packaged application takes `prod` by itself.
@@ -511,6 +519,7 @@ limit of 200 is then gone, and the next narrow place, usually the pool or a part
 | `Could not resolve placeholder 'cafe.branch'` | A setting without a default is missing |
 | `Schema validation: missing table` | The database changes did not run |
 | `relation "orders" does not exist`, but you see the table | You look at another place than the program. Ask in its connection: `select current_database(), inet_server_addr()` and `show search_path` |
+| `permission denied for table orders` | The login is right, but this user may not read the table. Often another user has made it, the one of the migration. The owner gives the right with `GRANT` |
 | `... form a cycle` | Two parts of the program need each other. Since Spring Boot 2.6, the start stops. First aid: `spring.main.allow-circular-references=true` |
 | `ClientAbortException: Broken pipe` | The guest has left before the answer was finished. Usually harmless |
 

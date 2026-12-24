@@ -276,8 +276,8 @@ On Java 21, ZGC cleans young and old objects separately only with `-XX:+ZGenerat
 | `Pause Young (Normal)` | A pause, and only the young part. `Pause Full` cleans everything |
 | `(G1 Evacuation Pause)` | **The reason.** This one is the normal case in G1. `Allocation Failure` means: there was no room for a new object. `G1 Humongous Allocation`: a very large object came, at least half a region of the heap, for example a whole file in memory |
 | `(System.gc())` behind `Pause Full` | Somebody has **ordered** it, a library or a tool. No lack of memory |
-| `To-space exhausted` | No free place for the objects that survive. A full cleaning follows. The heap is too small |
-| `User=0.10s Sys=0.01s Real=1.90s` | Work and time on the clock. If `Real` is much larger, the cleaner itself had to **wait**: a CPU limit, swap, a busy server. Settings of the garbage collector do not help then |
+| `(Evacuation Failure)`, or `(Evacuation Failure: Allocation)` in newer versions, or `To-space exhausted` up to Java 17 | No free place for the objects that survive. A full cleaning often follows. The heap is too small |
+| `User=0.10s Sys=0.01s Real=1.90s` (a line of its own, only with `-Xlog:gc*`) | Work and time on the clock. If `Real` is much larger, the cleaner itself had to **wait**: a CPU limit, swap, a busy server. Settings of the garbage collector do not help then |
 | `812M->301M(1024M)` | Before, after, and the size of the heap |
 | `6.120ms` | How long everybody stood still |
 
@@ -307,7 +307,7 @@ A rule of thumb for the size: two to three times the number that stays after a f
 | `Metaspace` | Too many loaded classes | Right at the start: the limit `-XX:MaxMetaspaceSize` is too small. After days: old classes are never let go, often after several deployments in one Tomcat without a restart. `jcmd 1 VM.classloader_stats` shows who holds how many |
 | `Cannot reserve ... direct buffer memory` | Memory for network and files, outside of the heap | `-XX:MaxDirectMemorySize`, often a library such as Netty |
 | `unable to create native thread` | Linux gives no more threads | The limit of processes (`pids`) of the container, or thousands of threads because of a fault |
-| `Requested array size exceeds VM limit` | One single list or text is too large for Java. More heap does not help |
+| `Requested array size exceeds VM limit` | One single list or text is too large for Java | More heap does not help. The code must work in pieces |
 
 **Leak or one huge request?** Both end with `Java heap space`, but they look different. A leak climbs for hours or days. A huge request comes from one second to the next: somebody exports all orders of ten years, and the program loads them into memory at once. Then look at the access log of this second, and find the request in the heap dump. The repair is to work in pages or in a stream, and to limit the size.
 
@@ -345,7 +345,11 @@ In such lists, `[B` means "array of bytes" and `[Ljava.lang.Object;` "array of o
 It contains everything: passwords, tokens, customer data. Treat it like a copy of the database. Never attach it to a ticket, and delete it afterwards. While it is written, the service also stands still, for some seconds per gigabyte.
 :::
 
-**Take the pod out of the traffic first.** During the dump, everything stands still, the liveness check fails, and Kubernetes kills the pod in the middle of it. Change its label: `kubectl label pod NAME app=debug --overwrite`. The Service sends nobody to it any more, the Deployment starts another one, and you can examine the old one in peace. (The liveness check goes on. If it is strict, make the dump first thing.)
+**Take the pod out of the traffic first.** During the dump, everything stands still, and guests would wait. Change its label: `kubectl label pod NAME app=debug --overwrite`. The Service sends nobody to it any more, and the Deployment starts another one.
+
+:::caution[The liveness check goes on]
+A changed label does not stop it. If the dump needs longer than `periodSeconds` × `failureThreshold`, Kubernetes kills the container in the middle of it. So calculate before: some seconds for each gigabyte of heap. You cannot change this check in a running pod. A check with enough patience, for example one minute, must be in the Deployment **before** the trouble. And write the dump into a volume, or it is gone with the container.
+:::
 
 ### Memory outside of the heap
 

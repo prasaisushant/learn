@@ -196,7 +196,7 @@ If a right is missing, the error names it: `NotCapable: Requires read access to 
 
 The other direction does not always work. If the code uses functions that begin with `Deno.` or `Bun.`, it does not run in an image of Node.js. Take the official ones, `denoland/deno` or `oven/bun`.
 
-**Deno fetches missing packages at the start.** Then each start depends on the internet. So load them in the build: copy `deno.json` and `deno.lock`, then `deno install --frozen` (the lock file must fit). Start with `--cached-only`, which forbids any download.
+**Deno fetches missing packages at the start.** Then each start depends on the internet. So load them in the build: copy `deno.json` and `deno.lock`, then `deno install --frozen` (the lock file must fit). This loads only what stands in `deno.json`. If the source names packages directly (`npm:...`, `jsr:...`, `https://...`), copy the source too, and write `deno install --frozen --entrypoint server.ts`. Start with `--cached-only`, which forbids any download.
 
 ### Perl
 

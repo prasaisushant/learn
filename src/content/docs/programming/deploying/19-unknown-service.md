@@ -281,8 +281,8 @@ All of them answer the same question: **where is it, again and again, when I loo
 **Four reasons that programs share:**
 
 - **An outgoing call without a time limit.** The partner is slow, and everybody waits with it. In Java all threads stand in `socket read`, in Gunicorn the master kills the workers after 30 seconds, in Node.js the memory grows. Each call to somebody else needs a limit. Test it with a slow partner.
-- **A question to the database without an index.** With the ten rows of the test it is quick, with ten million it reads the whole table. `EXPLAIN (ANALYZE)` in front of the question shows it: `Seq Scan`, and a huge number at `Rows Removed by Filter`.
-- **Status 499 in the log of nginx.** The visitor, or the service that asked, did not want to wait any longer. Your program still finishes the work. If the other side tries again, the order is there twice.
+- **A question to the database without an index.** With the ten rows of the test it is quick, with ten million it reads the whole table. `EXPLAIN (ANALYZE)` in front of the question shows it: `Seq Scan`, and a huge number at `Rows Removed by Filter`. **Careful:** `ANALYZE` really runs the command. Never put it in front of an `UPDATE` or `DELETE` in production. `EXPLAIN` alone only shows the plan.
+- **Status 499 in the log of nginx.** The visitor, or the service that asked, did not want to wait any longer. Your program still finishes the work. If the other side tries again, the order is there twice. Against this, the caller sends the same key with each try, and the service answers a known key with the first order. Count 499 as a fault, because your program itself reports a success.
 - **Redis stands still.** It does one command at a time. One long script, or `KEYS *`, stops all others.
 
 ## Worked example

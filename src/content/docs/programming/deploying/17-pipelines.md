@@ -118,13 +118,13 @@ The rules that follow from it:
 3. **What differs between the stages comes from outside:** variables, files, secrets. This is the difference between build time and run time from [lesson 1](/programming/deploying/01-from-code-to-service/).
 4. **Going back means: deploy the old digest.** Nothing is built, so it needs seconds. It also works when GitHub is down.
 
-**And a quick repair in production** (*hotfix*)? Begin a branch at the commit that **runs in production**, not at `main`, where unfinished things may lie. Build once, deploy the digest through the same pipeline. Then bring the repair back into `main`, or the next release brings the fault back.
+**And a quick repair in production** (*hotfix*)? Begin a branch at the commit that **runs in production**, not at `main`, where unfinished things may lie. Build once, deploy the digest through the same pipeline. (For this, the pipeline must also build such branches. Ours builds only `main`. In GitHub, write `branches: [main, 'hotfix/**']`, in GitLab a second `if` in the rules, and protect these branches like `main`.) Then bring the repair back into `main`, or the next release brings the fault back.
 
 :::caution
 Programs for the browser break rule 3, because their settings are baked in during the build. [React](/programming/deploying/11-react/) and [Next.js](/programming/deploying/12-nextjs/) show the ways out.
 :::
 
-To bring an image into **another registry**, do not use `pull`, `tag`, `push`. This takes only the image for your processor, the digest changes, and the signature is lost. `skopeo copy --all` or `crane copy` copy everything unchanged.
+To bring an image into **another registry**, do not use `pull`, `tag`, `push`. This takes only the image for your processor, the digest changes, and the signature is lost. `skopeo copy --all` or `crane copy` keep the digest and all processors. But the signature and the list of parts from `cosign` lie **beside** the image and do not come along by themselves. For these, take `cosign copy`, and check at the new place with `cosign verify`.
 
 ### The order of the steps
 
@@ -144,7 +144,7 @@ For tests in a **real browser** (Playwright), `npm ci` brings only the library. 
 
 A **smoke test** is the smallest possible test of the running thing: one or two requests. The name comes from electrical engineers: switch it on, and see if there is smoke.
 
-A service such as a database for the tests is started beside the job. In GitHub Actions and GitLab CI, the word is `services:`. Under which name do the tests find it? In GitLab, under the name of the image (`postgres`). In GitHub, under `localhost` and the port that you have opened, if the job runs directly on the machine. Many Java, .NET and Node.js projects use the library **Testcontainers**, which starts containers out of the test itself. Then the runner needs access to Docker.
+A service such as a database for the tests is started beside the job. In GitHub Actions and GitLab CI, the word is `services:`. Under which name do the tests find it? In GitLab, under the name of the image (`postgres`). In GitHub, under `localhost` and the port that you have opened, if the job runs directly on the machine. A started database is not yet a **ready** one. Without a health check (`pg_isready`), the first tests sometimes fail with `connection refused`. Many Java, .NET and Node.js projects use the library **Testcontainers**, which starts containers out of the test itself. Then the runner needs access to Docker.
 
 ### Fast builds on an empty runner
 
@@ -266,7 +266,7 @@ Every normal image has holes on the list. If each of them stops the pipeline, so
 An **SBOM** (*software bill of materials*) is the list of everything in an image, like the ingredients on a jar of jam. The day a hole such as "Log4Shell" is on the news, you search in the lists instead of in forty repositories. (A finished Go program carries its own list: `go version -m NAME`. If the hole is in Go itself, a new base image does not help. Build again with a newer Go.) The usual formats are **CycloneDX** and **SPDX**. The list must also contain the packages of the languages, not only those of the system. OpenSSL for example hides in several places: in the system, **inside** of the program `node`, and in Python packages such as `cryptography`. Go and Java usually bring their own code for this.
 
 A **signature** (tool: `cosign`) proves that the image comes from your pipeline. No key must be stored for it: the job shows its identity card (OIDC, see below), gets a certificate for some minutes, and the signature is written into a public book. In the cluster, a guard such as **Kyverno** checks two things: is there a signature, and is it from **our** repository and workflow? A signature alone means little, because everybody can sign something. **Provenance** says from which commit and by which workflow it was built. 
-**Why does the same commit give another digest today?** Even with fixed versions: files carry the time of the build. `SOURCE_DATE_EPOCH` sets one fixed time for the data about the image. For the files in the layers, the build also needs the option `rewrite-timestamp=true`: `docker buildx build --build-arg SOURCE_DATE_EPOCH=0 --output type=image,name=IMAGE,push=true,rewrite-timestamp=true .` If two people get the same digest from one commit, anybody can prove that the image really comes from this source (*reproducible build*).
+**Why does the same commit give another digest today?** Even with fixed versions: files carry the time of the build. `SOURCE_DATE_EPOCH` sets one fixed time for the data about the image. For the files in the layers, the build also needs the option `rewrite-timestamp=true`: `docker buildx build --provenance=false --build-arg SOURCE_DATE_EPOCH=0 --output type=image,name=IMAGE,push=true,rewrite-timestamp=true .` (The *provenance* is a note about the build, with its time. With it, the digest of the whole would be new each time.) If two people get the same digest from one commit, anybody can prove that the image really comes from this source (*reproducible build*).
 
 ### A pipeline that cannot be misused
 
@@ -358,7 +358,7 @@ on:
         type: string
 ```
 
-`workflow_dispatch` means: it begins only when somebody presses "Run workflow" and fills in the digest. The complete file is in the lab, `start/.github/workflows/promote.yml`.
+`workflow_dispatch` means: it begins only when somebody presses "Run workflow" and fills in the digest. The button is on the page "Actions", as soon as the file is on `main`. The digest is in the log of the job `test-stage`, in the line with `./deploy.sh test ...@sha256:...`. The complete file is in the lab, `start/.github/workflows/promote.yml`.
 :::
 
 The usual rights in `permissions`:

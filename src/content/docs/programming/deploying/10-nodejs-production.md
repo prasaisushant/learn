@@ -216,7 +216,7 @@ The log says `Error: ...` with the place, or `ERR_UNHANDLED_REJECTION`. The righ
 | --- | --- |
 | Java (Spring Boot), .NET (ASP.NET Core), Python, PHP, Ruby | Only this request gets 500 |
 | Go | Only this request. But in a goroutine that the request has started, the whole process ends |
-| Node.js | The whole process ends, if it was in a promise that nobody awaits |
+| Node.js | The whole process ends, if it was in a promise that nobody awaits, or in a function that runs later, such as a timer |
 | C, C++ | The whole process, 139 |
 
 ### A clean stop

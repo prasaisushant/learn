@@ -209,7 +209,7 @@ So the order is: first `preStop`, then SIGTERM, then your program finishes its o
 **Two kinds of programs need more:**
 
 - **Workers that take jobs from a queue** have no guests at the door. They must do two things. After SIGTERM: take no new job, and finish the current one. And tell the queue only **after** the work that the job is done (*acknowledge*). If the worker dies in the middle, the queue then gives the job to another one. So the grace period must be longer than the longest job. For jobs of an hour, a Kubernetes `Job` for each one is better.
-- **Readers of Kafka:** inside one group, each *partition* (a part of the queue) has only one reader. With 6 partitions, only 6 of 12 pods work. If one partition alone falls behind, look for a single message that kills each reader. Save it, skip it, and give the program a place for such messages (*dead letter*).
+- **Readers of Kafka:** inside one group, each *partition* (a part of the queue) has only one reader. With 6 partitions, only 6 of 12 pods work. If one partition alone falls behind, look for a single message that kills each reader. Save it, skip it, and give the program a place for such messages (*dead letter*). Whenever a reader comes or goes, the group divides the parts again and stands still for a moment. So let the readers stop cleanly, and replace only a few at a time.
 - **Connections that stay open for hours** (WebSocket, for example a chat) never "finish". The program must close them itself, a few at a time, and the browsers connect again after a **random** pause. Otherwise, ten thousand come back in the same second.
 
 If a load balancer of a cloud stands in front, it often learns the news later than Kubernetes. Then 15 to 30 seconds are usual.
@@ -265,7 +265,7 @@ Since version 1.35, Kubernetes can change requests and limits of a **running** p
 | No probe is better than a wrong liveness probe | If the program ends itself in case of trouble, you hardly need one |
 | Ask an own address, not `/` | Every status from 200 to 399 is good for Kubernetes, also a 302 to the login page |
 
-**A probe comes with the address of the pod as the name.** Rails answers 403, Django 400, because they do not know this name. ASP.NET Core answers 400 if `AllowedHosts` is set. Give the right one, and do not switch the check off:
+**A probe comes with the address of the pod as the name.** Django answers 400, because it does not know this name. Rails answers 403 if `config.hosts` is set, ASP.NET Core 400 if `AllowedHosts` is set. Give the right one, and do not switch the check off:
 
 ```yaml
 readinessProbe:
@@ -321,11 +321,13 @@ From version 3, you can go back to version 2, but **not** simply to version 1. T
 
 And from which column does version 2 **read**? This changes in the middle, and it is the part that is most often forgotten:
 
-1. **At first from `name`,** because version 1 is still running and writes only `name`.
+1. **At first from `name`,** because version 1 is still running and writes only `name`. When its last pod has ended, copy the old values.
 2. **After the copy from `guest`,** while it still writes both. This is a switch in the settings, or a small version in between.
 3. Only then may version 3 come, which writes only `guest`.
 
 Without step 2, version 2 looks into `name` for the new orders of version 3 and finds nothing. This happens during the update, and again if you go back.
+
+**And if you go back from version 2 to version 1?** Version 1 again writes only `name`. So before the next switch, copy again, and this time also the rows that differ: `update orders set guest = name where guest is distinct from name`. Do this only as long as no version 3 has run. Its rows have no `name`, and the command would empty their `guest`.
 
 The SQL of the lab in plain words:
 
@@ -360,7 +362,7 @@ Rules for the change itself, called a **migration**:
 
 - **A new name for each release,** for example with the commit. The content of an existing Job cannot be changed. `ttlSecondsAfterFinished: 86400` removes it after a day.
 - **`backoffLimit: 0`.** The default is 6, so a broken migration would be tried seven times. And `restartPolicy: Never`, so that the pod and its log stay.
-- **The pipeline waits:** `kubectl wait --for=condition=complete --timeout=300s job/NAME`, and only then begins the update.
+- **The pipeline waits:** `kubectl wait --for=condition=complete --timeout=300s job/NAME`, and only then begins the update. If the Job fails, this command waits until the time is over and then ends with an error. The reason is in `kubectl logs job/NAME`.
 
 And the number of connections: **pool size × number of pods** must be smaller than what the database allows. In PostgreSQL the default is 100. Ten pods with a pool of 20 are 200. During an update there are **more** pods: the one of `maxSurge`, and also the old ones that are just ending. Kubernetes does not count these in `maxSurge`, but they still hold their connections. So calculate with two or three pods more.
 
@@ -508,8 +510,8 @@ If a pod has the status `Init:0/1`, `Init:Error` or `Init:CrashLoopBackOff`, you
 | `Pending` | No server has space, or a volume is missing. `Insufficient memory` counts the **requests**, not what is really used. `untolerated taint` means: this server is reserved (a *taint*), for example for programs with graphic cards, and the pod has no permission for it (a *toleration*) | `kubectl describe pod NAME`, at the end: Events |
 | `ImagePullBackOff`, `ErrImagePull` | Wrong name, or no login for the registry | `describe`, Events |
 | `CreateContainerConfigError` | A ConfigMap or Secret is missing | `describe`, Events |
-| `CrashLoopBackOff` | It starts and ends, again and again. "BackOff" is the growing pause: 10 seconds, 20, 40, up to 5 minutes. After a repair, do not wait for it: `kubectl rollout restart deployment NAME` |
-| No pod at all, `0/3` in the Deployment | The pod was refused before it existed, by a rule for safety or a limit of the namespace. So there is no pod and no log | `kubectl logs NAME --previous` |
+| `CrashLoopBackOff` | It starts and ends, again and again. "BackOff" is the growing pause: 10 seconds, 20, 40, up to 5 minutes. After a repair, do not wait for it: `kubectl rollout restart deployment NAME` | `kubectl logs NAME --previous` |
+| No pod at all, `0/3` in the Deployment | The pod was refused before it existed, by a rule for safety or a limit of the namespace. So there is no pod and no log | `kubectl describe rs`, at the end: Events |
 | `OOMKilled` | Over the memory limit | `describe`: Last State |
 | `Running`, `0/1` ready | Runs, but the readiness or startup probe says no | `describe`, Events |
 | `Running`, `1/1`, no answer | The Service does not find the pod, or the wrong port | `kubectl get endpointslices` |
@@ -957,12 +959,12 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Watch from outside.** Numbers of the pods can all be good while guests get errors. Measure where the guests come in.
-- **`kubectl rollout undo deployment NAME`** goes back to the version before. It brings back the image and the variables of the Deployment, but **not** the content of a ConfigMap or Secret. So give a ConfigMap a new name for each version. With GitOps, go back in Git, or the tool turns your change around.
+- **`kubectl rollout undo deployment NAME`** goes back to the version before. It brings back the image and the variables of the Deployment, but **not** the content of a ConfigMap or Secret. So give a ConfigMap a new name for each version. Kubernetes keeps 10 old versions (`revisionHistoryLimit`). With 0, there is no way back. With GitOps, go back in Git, or the tool turns your change around.
 - **Helm says `another operation (install/upgrade/rollback) is in progress`:** a pipeline was stopped in the middle. `helm history NAME` shows the last good number, `helm rollback NAME NUMBER` goes there. Only one deployment at a time, and never stop it halfway.
 - **Slow and careful updates:** first five percent of the guests, then more. This is a *canary* release, with Argo Rollouts or Flagger.
-- **Do not give each pod a login for the cluster.** `automountServiceAccountToken: false`, if the program does not talk to Kubernetes. If it does, it says at first `User "system:serviceaccount:shop:default" cannot list resource "pods"`. Then it needs three objects: its own `ServiceAccount` (named in the pod with `serviceAccountName`), a `Role` with only the rights it needs (`get`, `list`), and a `RoleBinding` that connects them. Test: `kubectl auth can-i list pods --as=system:serviceaccount:shop:NAME`.
+- **Do not give each pod a login for the cluster.** `automountServiceAccountToken: false`, if the program does not talk to Kubernetes. If it does, it says at first `User "system:serviceaccount:shop:default" cannot list resource "pods"`. Then it needs three objects: its own `ServiceAccount` (named in the pod with `serviceAccountName`), a `Role` with only the rights it needs (`get`, `list`), and a `RoleBinding` that connects them. Test: `kubectl auth can-i list pods -n shop --as=system:serviceaccount:shop:NAME`.
 - **The login to a cloud** uses this ServiceAccount too (*workload identity*): the cloud trusts exactly this namespace and this name. After a move to another namespace, it says `AccessDenied` until somebody changes the rule there.
-- **`securityContext`:** `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`. Many companies demand this with a label on the namespace (*Pod Security*, level `restricted`). Then two more lines are a must: `capabilities: { drop: [ALL] }` and `seccompProfile: { type: RuntimeDefault }`. If one is missing, no pod appears, and the reason is in `kubectl describe rs`. The images from [lesson 2](/programming/deploying/02-container-images/) can do all three.
+- **`securityContext`:** `runAsNonRoot: true`, `readOnlyRootFilesystem: true`, `allowPrivilegeEscalation: false`. Many companies demand this with a label on the namespace (*Pod Security*, level `restricted`). Then two more lines are a must: `capabilities: { drop: [ALL] }` and `seccompProfile: { type: RuntimeDefault }`. If one is missing, no pod appears, and the reason is in `kubectl describe rs`. Begin gently: with the label `pod-security.kubernetes.io/warn: restricted`, Kubernetes only warns. `enforce` comes when nothing is reported any more. The images from [lesson 2](/programming/deploying/02-container-images/) can do all three. But `runAsNonRoot` wants a **number**. With `USER node` in the image, also write `runAsUser: 1000`, or you get `CreateContainerConfigError`.
 - **A read-only container still needs a place for temporary files,** and a volume often belongs to root while your program does not:
 
   ```yaml

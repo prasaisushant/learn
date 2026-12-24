@@ -125,7 +125,7 @@ For you, they are the same thing: a build, then files. Only the folder of Angula
 `vite preview` shows the finished `dist/`, but only for a quick look on the laptop. It is not a server for production either.
 
 :::caution[A green build with type errors]
-Vite only **removes** the types of TypeScript, and never checks them. The pipeline needs a step of its own: `npx tsc --noEmit` (Vue: `vue-tsc`, Svelte: `svelte-check`).
+Vite only **removes** the types of TypeScript, and never checks them. The pipeline needs a step of its own. Look into `tsconfig.json`: if it contains `references`, as in new Vite projects, take `npx tsc -b`. There, `npx tsc --noEmit` checks **nothing** and is green. Without `references`, take `npx tsc --noEmit`. (Vue: `vue-tsc`, Svelte: `svelte-check`).
 :::
 
 ### The result of the build
@@ -180,9 +180,9 @@ A browser keeps files, to be fast. How long, the server says in the header `Cach
 
 **If `index.html` is cached for a long time, users stay on the old version** and look for scripts that do not exist any more. Forgetting this one header is the most frequent mistake of all.
 
-**The white page after an update.** A guest opened the page yesterday. Today you deploy. He clicks "Menu", and his old program asks for `Menu-BNdIUDjq.js`. This file has disappeared with the old container:
-
 **A rare trap with nginx:** it makes the mark for "still the same?" (the *ETag*) from the time and the size of the file, not from the content. If your build gives all files one fixed time, a new `index.html` of the same size counts as the old one. Then send `no-store` for this one file.
+
+**The white page after an update.** A guest opened the page yesterday. Today you deploy. He clicks "Menu", and his old program asks for `Menu-BNdIUDjq.js`. This file has disappeared with the old container:
 
 `Failed to fetch dynamically imported module`
 
@@ -282,7 +282,7 @@ A **CDN** (*content delivery network*) keeps copies in many cities, near the use
 
 **nginx in a strict cluster:** Kubernetes often demands a normal user and a read-only file system. nginx still wants to write its process number and some temporary files. So either take the image `nginxinc/nginx-unprivileged`, which writes only into `/tmp` and listens on 8080, or give the folders `/var/cache/nginx`, `/run` and `/tmp` an empty writable volume (`emptyDir`). Whether a normal user may open port 80 depends on the cluster (Docker allows it, others do not). So use 8080 in the container, in the checks and as the target of the Service.
 
-Scripts at the start need a writable place too. Our `40-config.sh` writes `config.js` into the folder of the page, and templates are written into `/etc/nginx/conf.d`. In a strict cluster, neither works. Mount `config.js` from a ConfigMap instead, and give `/etc/nginx/conf.d` an `emptyDir` if you use templates.
+Scripts at the start need a writable place too. Our `40-config.sh` writes `config.js` into the folder of the page, and templates are written into `/etc/nginx/conf.d`. In a strict cluster, neither works. Even worse: the script ends with an error, and then the container ends too. So remove `40-config.sh` from the image, mount `config.js` from a ConfigMap instead, and give `/etc/nginx/conf.d` an `emptyDir` if you use templates.
 
 ### Headers that protect
 

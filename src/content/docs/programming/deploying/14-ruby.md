@@ -133,7 +133,7 @@ In an image, Bundler gets its orders from variables:
 | `BUNDLE_WITHOUT=development` | Without the tools for developers. Several: `development:test` |
 | `BUNDLE_PATH=/gems` | Where to install |
 
-If you leave `BUNDLE_PATH` out, the official image installs into `/usr/local/bundle`, and not into your folder. In the last stage, you must then copy this one too.
+If you leave `BUNDLE_PATH` out, the place depends on the other variables: with `BUNDLE_DEPLOYMENT=1` it is `vendor/bundle` in your folder, without it `/usr/local/bundle` in the official image. So always set `BUNDLE_PATH`, and copy exactly this folder into the last stage.
 
 **These variables must also be set at run time.** Otherwise, Bundler searches in another place and says `Could not find rails-8.1.4 in locally installed gems`.
 

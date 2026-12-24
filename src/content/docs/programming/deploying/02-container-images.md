@@ -293,11 +293,11 @@ There are three ways out:
    - **Node.js:** run `npm ci` **in** the Alpine image. npm then loads the musl version of libraries with C code.
    - **Java and .NET:** the `.jar` or `.dll` stays the same. Only the runtime must fit, so take the Alpine variant of the image (`eclipse-temurin:25-jre-alpine`, `aspnet:10.0-alpine`). The exception is a library with C code inside, for example for pictures or compression. It must contain a musl version, or it fails at the first call.
 
-**Two more surprises on Alpine:**
+**More surprises with the C library and the base image:**
 
 - **Python** packages with C code come ready-made as **wheels**, mostly for glibc. If there is none for musl, `pip` compiles the package itself. This needs `gcc` and many minutes. For such projects, `python:slim` is faster to build and often even smaller.
 - **pip knows only Python.** A package can need a library of the system, for example `libgomp.so.1`. `pip check` says nothing about it, and the program ends at the first `import`. Install the library in the last stage (`apt-get install libgomp1`).
-- **Databases and the alphabet.** The C library decides in which order letters come. If the image of PostgreSQL changes from Debian to Alpine, or to another Debian, the finished indexes for text no longer fit. The log says `collation version mismatch`, some rows are not found any more, and doubles appear in unique columns. Keep the release in the tag. After a change: remove doubles, `REINDEX DATABASE shop`, then `ALTER DATABASE shop REFRESH COLLATION VERSION`.
+- **Databases and the alphabet.** The C library decides in which order letters come. If the image of PostgreSQL changes from Debian to Alpine, or to another Debian, the finished indexes for text no longer fit. Some rows are not found any more, and doubles appear in unique columns. Between two Debians, the log says `collation version mismatch`. On Alpine, it says `has no actual collation version, but a version was recorded`. So keep the release in the tag. After a change between two Debians: make a backup, remove doubles, `REINDEX DATABASE shop`, then `ALTER DATABASE shop REFRESH COLLATION VERSION`. On Alpine, this last command fails. There, the clean way is to write the database into a file (`pg_dump`) and load it into a new one.
 - **Memory with many threads:** musl gives out memory more slowly when many threads ask at the same moment. The same service can then answer fewer requests per second. If you suspect it, run the same load test on both bases.
 
 **Rule: never copy `node_modules`, `vendor` or a compiled program from your laptop
@@ -420,10 +420,11 @@ Don't switch the check off. Give each tool the certificate of the company:
 
 Java is the one that surprises people: it has its own list of certificates and does
 not look at the one of the system. `keytool` is the tool for it, `-cacerts` means the
+list of this Java, and `changeit` really is its normal password.
 
 **The cluster cannot pull: `x509: certificate signed by unknown authority`.** The certificate in your image does not help here, because the image is not there yet. The **server** pulls it, so each server of the cluster must know the company (in its own system list or in the settings of containerd).
 
-list of this Java, and `changeit` really is its normal password.
+**The company gets a new certificate of its own?** Change it in three steps, or connections break. First give everybody the new one **beside** the old one. Then let the services get new certificates from it. Remove the old one last, when nothing uses it any more.
 
 Java has two words for two files that look alike:
 
@@ -435,7 +436,8 @@ key | Key store | "Who am I?" The own key and certificate of this service, for H
 - `-Djavax.net.ssl.trustStore=/path/company.jks` names another trust store. Take care: it **replaces** the normal list. If only your company is in it, all public addresses fail.
 - `-Djavax.net.debug=ssl:handshake` prints each step of the HTTPS connection. You see which certificate came and why Java did not like it.
 - **Two keys in one key store?** After a renewal, the service may still show the old one. Name the right one with `server.ssl.key-alias` (Spring Boot), or remove the old one: `keytool -delete -alias old -keystore company.p12`. Restart, and look from outside with `openssl s_client -connect host:443`.
-- **`No appropriate protocol` after an update of the image:** the new Java has switched off an old version of TLS, and your partner speaks only this one. The right repair is at the partner. Until then, make an exception for **this one service**, with an end date: an own file, given with `-Djava.security.properties=/config/old-tls.properties`, in which `jdk.tls.disabledAlgorithms` is shorter. Never keep the old Java for all.
+- **`Received fatal alert: protocol_version` after an update of the image:** the new Java has switched off an old version of TLS, and your partner speaks only this one. The right repair is at the partner. Until then, make an exception for **this one service**, with an end date. Copy the whole line `jdk.tls.disabledAlgorithms=...` from `$JAVA_HOME/conf/security/java.security` into a file of your own, and delete only the one name that you need, for example `TLSv1.1`. Give the file with `-Djava.security.properties=/config/old-tls.properties`. Never keep the old Java for all.
+- **`No appropriate protocol`** is similar, but here your **own** side is set to the old version, by a setting or an old driver. Update the driver, or remove the setting.
 
 **The address of the proxy only for the build:**
 
@@ -445,7 +447,7 @@ docker build --build-arg HTTP_PROXY=http://proxy.example.com:3128 --build-arg HT
 
 Docker knows these three names, and they do not stay in the image. `ENV HTTP_PROXY=...` in the Dockerfile **does** stay. Then the finished service sends its internal calls to the proxy too, and nobody understands why.
 
-Two traps: a password in this address needs its special signs in code, `Winter#26` becomes `http://user:Winter%2326@proxy:3128`. Otherwise the proxy answers 407. And there is **no common rule** for `NO_PROXY`. Some programs understand `10.0.0.0/8`, others only names. In a cluster, use names, and set `localhost,127.0.0.1,.svc,.cluster.local` and the domain of your company.
+Two traps: a password in this address needs its special signs in code, `Winter#26` becomes `http://user:Winter%2326@proxy:3128`. Otherwise the proxy answers 407. And there is **no common rule** for `NO_PROXY`. Some programs understand `10.0.0.0/8`, others only names. In a cluster, set `localhost,127.0.0.1,.svc,.cluster.local`, the domain of your company, and the address of Kubernetes itself (it is in the variable `KUBERNETES_SERVICE_HOST` in each pod). A short name such as `stock` does not end in `.svc`, so it goes to the proxy. Call `stock.shop.svc.cluster.local`, or add the short name to the list.
 
 ### Images without a Dockerfile
 

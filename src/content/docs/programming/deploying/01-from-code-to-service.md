@@ -365,7 +365,7 @@ five places is broken:
 | `ECONNREFUSED`, `Connection refused` | Settings | The program runs, but its database or other service does not answer at this address |
 | `NumberFormatException`, `invalid port` | Settings | A value has the wrong form |
 
-**Folders that are empty after the clone?** If the repository has a file `.gitmodules`, some folders are only pointers to other repositories (*submodules*). The build then says, for example, `does not contain a CMakeLists.txt file`. `git submodule update --init --recursive` fetches them. In GitHub Actions, it is `submodules: recursive` below `with:` of `actions/checkout`, in GitLab the variable `GIT_SUBMODULE_STRATEGY: recursive`.
+**Folders that are empty after the clone?** If the repository has a file `.gitmodules`, some folders are only pointers to other repositories (*submodules*). The build then says, for example, `does not contain a CMakeLists.txt file`. `git submodule update --init --recursive` fetches them. In GitHub Actions, it is `submodules: recursive` below `with:` of `actions/checkout`, in GitLab the variable `GIT_SUBMODULE_STRATEGY: recursive`. If such a repository is private, the automatic login of the job is usually not enough. It needs a key of its own that may only read.
 
 ## Worked example
 
@@ -661,7 +661,7 @@ Time limit: 10 minutes. Do step 4 of the lab first, then run `./break.sh`.
 
 There are two faults. The second one appears only after you have repaired the first.
 
-One rule for this task: do not type the command from step 4 again. First write down all settings of the container, then change **only** what is wrong. In real life, the other settings are there for a reason. This shows the image, the variables and the command:
+One rule for this task: do not type the command from step 4 again. First write down all settings of the container, then change **only** what is wrong. In real life, the other settings are there for a reason. This shows the image, the variables, the command, the mounted folders and the ports:
 
 ```bash norun
 docker inspect -f '{{.Config.Image}} {{.Config.Env}} {{.Config.Cmd}} {{.HostConfig.Binds}} {{.HostConfig.PortBindings}}' stock

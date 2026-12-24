@@ -146,7 +146,7 @@ Two sides must work together:
 
 **The program lives under a path,** for example `/billing`, and all pictures and links are broken: it must know this. The developers write `UsePathBase("/billing")`, and the proxy passes the path on **unchanged**.
 
-Two limits often surprise: nginx refuses uploads over **1 MB** (error 413, `client_max_body_size`), Kestrel refuses them over about **28.6 MB**. For a large upload, both must be raised. A third one hits **single users only**: 502, and nginx writes `upstream sent too big header`. Their login cookie carries all their groups and has become too large. Raise `proxy_buffer_size` and `proxy_buffers` for now. For good, the developers put less into the cookie.
+Two limits often surprise: nginx refuses uploads over **1 MB** (error 413, `client_max_body_size`), Kestrel refuses them over about **28.6 MB**. For a large upload, both must be raised. A third one hits **single users only**: 502, and nginx writes `upstream sent too big header`. Their login cookie carries all their groups and has become too large. Raise `proxy_buffer_size` and `proxy_buffers` for now. For good, the developers put less into the cookie. The same cookie can also be too large on the way **in**: `400 Request Header Or Cookie Too Large` comes from nginx itself, and your program has no line in its log. There, the setting is `large_client_header_buffers`.
 
 **gRPC** is a way for services to call each other, and it needs **HTTP/2**. On a port without HTTPS, Kestrel speaks only the old HTTP/1.1, unless the settings say `Http2` for this port: `Kestrel__Endpoints__Grpc__Url=http://0.0.0.0:8081` and `Kestrel__Endpoints__Grpc__Protocols=Http2`. The proxy must also know it. In nginx, it is `grpc_pass` instead of `proxy_pass`. In an Ingress of Kubernetes, it is usually an annotation such as `backend-protocol: "GRPC"`.
 
@@ -330,7 +330,7 @@ The reason is in the Windows Event Log, or in a file, if you set `stdoutLogEnabl
 | Question | Answer |
 | --- | --- |
 | Which ".NET CLR version"? | "No Managed Code". The other values are for the old .NET Framework |
-| Who is the user? | `IIS AppPool\NAME`. Give it rights only on the folder that it needs: `icacls D:\data /grant "IIS AppPool\desk:(OI)(CI)M"` |
+| Who is the user? | `IIS AppPool\NAME`. Give it rights only on the folder that it needs: `icacls D:\data /grant "IIS AppPool\desk:(OI)(CI)M"`. `M` is *modify* (read, write, delete), `(OI)(CI)` means: also for all files and folders inside |
 | Where do I set `ASPNETCORE_ENVIRONMENT`? | At the pool. In `web.config`, the next deployment overwrites it. For the whole machine, it hits all sites |
 
 There are two models:
