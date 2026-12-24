@@ -152,8 +152,15 @@ def _():
 
 @check("totals: the sum of each product")
 def _():
-    with stock(("station", "coffee", 60), ("harbour", "coffee", 5), ("harbour", "sugar", 12)) as (con, _path):
+    with stock(("station", "coffee", 60), ("harbour", "coffee", 5), ("harbour", "sugar", 12)) as (con, path):
         equal(program.totals(con), {"coffee": 65, "sugar": 12})
+        program.below(con, 10)
+        with closing(sqlite3.connect(path, timeout=0.5)) as other:
+            try:
+                other.execute("UPDATE stock SET kilos = 13 WHERE product = 'sugar'")
+                other.commit()
+            except sqlite3.OperationalError as error:
+                raise AssertionError(f"after totals and below, nobody else can write ({error}): the reading transaction is still open") from None
     with stock() as (con, _path):
         equal(program.totals(con), {}, "of an empty table")
 

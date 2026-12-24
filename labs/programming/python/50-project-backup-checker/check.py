@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Check backupcheck of the lab 'Project: backup checker'. It needs only the standard library."""
 import gzip
+import io
 import json
 import os
 import pathlib
 import random
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 from datetime import UTC, datetime, timedelta
@@ -146,7 +148,18 @@ def _():
 @check("--deep: reads the packed file to its end")
 def _():
     good = gzip.compress(random.Random(1).randbytes(50_000))
+    packed = io.BytesIO()
+    with tarfile.open(fileobj=packed, mode="w") as archive:
+        member = tarfile.TarInfo("photo")
+        member.size = 50_000
+        archive.addfile(member, io.BytesIO(bytes(50_000)))
+    tar = gzip.compress(packed.getvalue())
     for name, content, code in [
+        ("db-1.tar.gz", tar, 0),
+        ("db-1.tar.gz", tar[:-5], 2),
+        ("db-1.tgz", tar[:-8] + bytes([tar[-8] ^ 1]) + tar[-7:], 2),
+        ("db-1.tar.gz", good, 2),
+        ("db-1.tar", packed.getvalue(), 0),
         ("db-1.gz", good, 0),
         ("db-1.gz", good[:-5], 2),
         ("db-1.gz", good[:30_000] + b"\0\0\0" + good[30_003:], 2),

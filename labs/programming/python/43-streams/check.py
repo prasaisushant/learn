@@ -151,6 +151,16 @@ def _():
     log.append("x", {"number": 6})
     equal([event["number"] for event in everything(log, 0)], [0, 1, 2, 3, 4, 6])
 
+    # Opening the log while somebody else is writing must not cut off anything.
+    code = (f"import sys; sys.path.insert(0, {str(program.parent)!r}); import {program.stem} as module\n"
+            f"log = module.Log({str(directory)!r}, partitions=1)\n"
+            "for number in range(1500): log.append('x', {'number': 100 + number})")
+    writer = subprocess.Popen([sys.executable, "-c", code])
+    while writer.poll() is None:
+        module.Log(directory, partitions=1)
+    equal(writer.returncode, 0, "exit code of a writer")
+    equal(len(everything(module.Log(directory, partitions=1), 0)), 1506, "events after others have opened the log during writing")
+
 
 @check("a changed byte is noticed")
 def _():

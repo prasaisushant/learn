@@ -404,6 +404,8 @@ class Judge:
                 if rule.metric is None:
                     since, value = self.last_sign(host), None
                     bad = now - since >= rule.hold
+                    if old and old["firing"] and since <= max(self.begin, old["fired"]):
+                        bad = True  # only a real sign of life ends this alarm, not our own restart
                 else:
                     point = self.store.last(host, rule.metric, now, FRESH)
                     if point is None:
@@ -430,7 +432,7 @@ Read these three places again, they are the difference between a toy and a tool:
 
 - **`continue` if there is no fresh value.** If the disk was full and the server then goes silent, "the disk is OK again" would be a lie. The state is frozen. The rule `server silent` takes care of the rest.
 - **`hosts` is in the settings.** A server that has *never* sent anything does not appear in the data. Only somebody who knows who should be there can notice who is missing.
-- **`self.begin`.** If the monitoring itself was off for an hour, all the last values are an hour old. Without this line, its first action would be to wake Lena because of all seven servers.
+- **`self.begin`.** If the monitoring itself was off for an hour, all the last values are an hour old. Without this line, its first action would be to wake Lena because of all seven servers. The reverse is just as important: if db1 was already reported as silent *before* the restart, our own restart is no sign of life from db1. The alarm stays until a new value arrives.
 
 And now a CPU that dances around the limit for an hour, once with a naive rule, and once with ours:
 

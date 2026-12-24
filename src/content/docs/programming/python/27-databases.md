@@ -401,6 +401,8 @@ The four promises of a transaction have the short name **ACID**: *atomic* (all o
 
 About `autocommit`: the old default of `sqlite3` begins transactions by itself, but not always, and confuses everybody. With `autocommit=False`, there is **always** a transaction, and you commit. This is also how `psycopg` does it.
 
+**Reading opens a transaction, too.** "Always" includes a simple `SELECT`. It stays open until you commit, and in SQLite, an open reading transaction keeps everybody else from committing: after some seconds, they get `database is locked`. A service that reads once in the morning and then waits for guests would block all writers until the evening. So put reading into `with con:` as well, and fetch all rows inside it.
+
 ### SQLite in real life
 
 SQLite allows **one writer** at a time, and many readers. That is enough for astonishingly much: for tools, for devices, for small services on one server. Three settings for services:
@@ -812,18 +814,22 @@ def move(con, product, kilos, source, target):
 
 def totals(con):
     """Return the sum of each product over all branches."""
-    return dict(con.execute("SELECT product, sum(kilos) FROM stock GROUP BY product"))
+    with con:
+        return dict(con.execute("SELECT product, sum(kilos) FROM stock GROUP BY product"))
 
 
 def below(con, limit):
     """Return the rows with fewer kilos than the limit, smallest first."""
-    return con.execute(
-        "SELECT branch, product, kilos FROM stock WHERE kilos < ? ORDER BY kilos, branch, product",
-        (limit,),
-    ).fetchall()
+    with con:
+        return con.execute(
+            "SELECT branch, product, kilos FROM stock WHERE kilos < ? ORDER BY kilos, branch, product",
+            (limit,),
+        ).fetchall()
 ```
 
 `rowcount` says how many rows an `UPDATE` has changed. Looking and taking away happen in **one** command, so nobody can come in between.
+
+`totals` and `below` only read, and still use `with con:`. It ends the reading transaction. Without it, nobody else could write any more.
 
 </details>
 

@@ -343,13 +343,13 @@ def find(expected):
 def damage(path):
     """Read a packed file to its end. Return what is wrong with it, or None."""
     try:
-        if ".tar" in path.name or path.name.endswith(".tgz"):
-            with tarfile.open(path) as archive:
-                for _ in archive:
-                    pass
-        elif path.name.endswith(".gz"):
+        if path.name.endswith((".gz", ".tgz")):
             with gzip.open(path) as file:
                 while file.read(1 << 20):
+                    pass
+        if path.name.endswith((".tar", ".tar.gz", ".tgz")):
+            with tarfile.open(path) as archive:
+                for _ in archive:
                     pass
     except (OSError, EOFError, zlib.error, tarfile.TarError) as error:
         return f"{path.name} is damaged: {error}"
@@ -358,7 +358,9 @@ def damage(path):
 
 - **`directory.glob` on a missing directory returns nothing,** without an error. That would be "no file" instead of "directory missing": a different cause, another person who must get up. That is why `iterdir` comes first.
 - **`1 << 20`** is 1 MB (1 shifted by 20 places). In pieces, so that a backup of 80 GB does not land in memory.
-- At the end of each `.gz`, there is a checksum of the content. `gzip` compares it while reading. So reading to the end is a real test.
+- At the end of each `.gz`, there is a checksum of the content. `gzip` compares it when it reaches the end. So reading to the end is a real test.
+- **A `.tar.gz` is tested twice:** first the wrapping, then the archive in it. `tarfile` alone is not enough: it stops at the end mark of the archive, never reaches the checksum behind it, and calls a file with damaged contents good.
+- A plain `.tar` has no checksum of its contents at all. There, only the structure is tested, so that a cut-off file is found, but not a changed byte. That is one more reason to pack backups.
 
 ## Step 4: put it together
 

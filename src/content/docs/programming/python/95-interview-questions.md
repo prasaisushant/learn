@@ -630,7 +630,7 @@ print([function() for function in functions])
 
 **Short answer.** With `ProcessPoolExecutor`, all open futures end with `BrokenProcessPool`, and the pool is unusable. With `multiprocessing.Pool`, the job may be lost and the parent waits forever.
 
-**Go deeper.** So: rather the executor, a new pool after the error, and retry pieces individually, since one of them is probably the culprit. Less memory: `max_tasks_per_child`. [If a worker dies](/programming/python/29-processes/#if-a-worker-dies)
+**Go deeper.** So: rather the executor, a new pool after the error, and retry pieces individually, since one of them is probably the culprit. If each piece loses a little memory, a new pool per batch helps. (`max_tasks_per_child` would be made for it, but can hang forever before Python 3.15.) [If a worker dies](/programming/python/29-processes/#if-a-worker-dies)
 
 **They may ask next.** *How do you recognise the OOM killer?* Exit code -9, so signal 9, and a line in `journalctl -k`.
 

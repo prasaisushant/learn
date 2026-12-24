@@ -166,6 +166,11 @@ def _():
     equal(names(900), ["full web1", "silent never", "silent web1"], "silence does not make a disk empty")
     again, _ = judge("web1", "never", store=store, now=BEGIN + 9000)
     equal(list(again.step(BEGIN + 9001)), [], "right after a break of the monitoring itself")
+    again, _ = judge("web1", "never", store=store, now=BEGIN + 9000, state=json.loads(json.dumps(one.state)))
+    for second in (9001, 9100, 9300):
+        equal("silent on web1" in again.step(BEGIN + second), True, f"it was silent before our restart, and still is ({second})")
+    store.add("web1", "disk", BEGIN + 9310, 50, BEGIN + 9310)
+    equal("silent on web1" in again.step(BEGIN + 9311), False, "a sign of life ends it")
     good = 'hosts = ["a"]\n[[rule]]\nname = "x"\nmetric = "m"\nabove = 5\nlevel = "wake"\n'
     rules_module.load(good)
     for old, new in (('"wake"', '"loud"'), ("above = 5", "clear = 3"), ("above = 5", "above = 5\nclear = 6"), ("above", "abov"),

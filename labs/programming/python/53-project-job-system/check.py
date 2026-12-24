@@ -193,7 +193,14 @@ def _():
 def _():
     with Server(max_attempts=1) as server:
         line = server.line()
-        ids = [line.ask("put", kind="x", data=n, key=f"k{n}") for n in range(50)]
+        ids = [line.ask("put", kind="x", data=n, key=f"k{n}") for n in range(20)]
+        second = server.spawn("serve", server.directory, *server.options)  # started twice by mistake
+        try:
+            equal(second.wait(10) != 0, True, "a second server on the same directory ends with an error")
+        except subprocess.TimeoutExpired:
+            second.kill()
+            raise AssertionError("a second server runs on the same directory") from None
+        ids += [line.ask("put", kind="x", data=n, key=f"k{n}") for n in range(20, 50)]
         for number in range(10):
             job = line.ask("take", wait=0)
             if number < 4:

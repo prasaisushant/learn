@@ -322,7 +322,7 @@ if __name__ == "__main__":
 2. Save intermediate results, so that not everything is lost. One result file per piece is enough.
 3. Create a new pool, and repeat only what is missing. If the same piece kills the worker a second time, put it aside.
 
-`ProcessPoolExecutor(max_tasks_per_child=100)` replaces a worker with a fresh one after 100 pieces. This helps if a library loses a little memory each time.
+If a library loses a little memory with each piece, replace the workers from time to time. `multiprocessing.Pool(4, maxtasksperchild=100)` does this after every 100 pieces. `ProcessPoolExecutor` has the option `max_tasks_per_child=100` for it, but **do not use it with Python 3.14**: it contains a fault that was only repaired in 3.15. When a worker reaches its limit and pieces are still waiting, the pool can stand still forever, without a message. Until then, create a new pool for each large batch.
 
 In contrast to threads, processes **can** be ended from outside. Since Python 3.14, there is `pool.terminate_workers()`, or `pool.kill_workers()` for the ones that do not listen.
 
@@ -752,7 +752,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Pool | `with ProcessPoolExecutor(4) as pool: pool.map(f, things, chunksize=100)` |
 | Guard | `if __name__ == "__main__":` |
 | Prepare each worker | `initializer=prepare, initargs=(...)` |
-| Fresh workers | `max_tasks_per_child=100` |
+| Fresh workers | `multiprocessing.Pool(4, maxtasksperchild=100)`, or a new pool per batch. `max_tasks_per_child` of the executor can hang before Python 3.15 |
 | Cores for me | `os.process_cpu_count()`, set with `PYTHON_CPU_COUNT` |
 | End hard | `pool.terminate_workers()`, `pool.kill_workers()` |
 | Another way to start | `mp_context=multiprocessing.get_context("spawn")` |

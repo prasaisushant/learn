@@ -337,6 +337,7 @@ With each change, one rule applies: **first the journal, then the answer.** But 
 """The queue as a server. One JSON object per line, in both directions."""
 
 import asyncio
+import fcntl
 import json
 import logging
 import os
@@ -464,6 +465,11 @@ class Server:
             writer.close()
 
     async def run(self, port):
+        self.lock = open(self.journal.path.with_suffix(".lock"), "w")
+        try:
+            fcntl.flock(self.lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise OSError(f"another server is already working with {self.journal.path}") from None
         self.load()
         writer, stop = asyncio.create_task(self.writer()), asyncio.Event()
         for number in (signal.SIGTERM, signal.SIGINT):
@@ -482,6 +488,8 @@ class Server:
 ```
 
 Now the most important lines, one by one:
+
+- **The lock comes before everything else.** `load` rewrites the journal. If somebody starts a second server on the same directory by mistake, it would exchange the file under the feet of the first one. That one would go on writing into a file that no longer has a name, and everything it confirms from then on would be gone after the next restart. `LOCK_NB` means: do not wait, fail at once. The operating system releases the lock when the process ends, no matter how.
 
 - **`commit` applies first, and writes afterwards.** Is this not the wrong way round? The next question must already see the change, otherwise two workers get the same job. The **answer** only goes out after the `fsync`. If the server dies in between, nobody has learned anything about it.
 - **`commit(None)`** for a repeated `put` with the same key. Nothing has changed, but perhaps the first one is still on its way to the disk. So this answer has to wait in line as well.

@@ -152,6 +152,7 @@ Several rows of numbers side by side, the **partitions**. Within one, everything
 A real log must survive the end of the program, also in the middle of writing. If the power fails, half a line may be at the end. So each line gets a **checksum**:
 
 ```python title="diary.py"
+import fcntl
 import json
 import os
 import pathlib
@@ -163,19 +164,22 @@ class Log:
 
     def __init__(self, path):
         self.path = pathlib.Path(path)
-        self.path.touch()
-        end = 0
-        for _, end, _ in self.read(0):
-            pass
-        if end < self.path.stat().st_size:
-            print("repaired:", self.path.stat().st_size - end, "bytes cut off")
-            os.truncate(self.path, end)
+        with open(self.path, "ab") as file:
+            fcntl.flock(file, fcntl.LOCK_EX)  # nobody may write while we are looking
+            end = 0
+            for _, end, _ in self.read(0):
+                pass
+            size = os.fstat(file.fileno()).st_size
+            if end < size:
+                print("repaired:", size - end, "bytes cut off")
+                file.truncate(end)
 
     def append(self, event, safe=True):
         """Write an event, and return its offset."""
         body = json.dumps(event).encode()
         with open(self.path, "ab") as file:
-            offset = file.tell()
+            fcntl.flock(file, fcntl.LOCK_EX)
+            offset = file.seek(0, os.SEEK_END)
             file.write(b"%08x %s\n" % (zlib.crc32(body), body))
             if safe:
                 file.flush()
@@ -563,7 +567,13 @@ while True:
 
 **Automatic commit** is the default, and moves the bookmark every 5 seconds, when `poll` is called. If the work is then done by another thread, events can be lost.
 
-Do you need Kafka? It is a system that wants to be operated. For some hundred events per second, a table in PostgreSQL with a rising number is enough, and each reader remembers how far it has come. In between, there are Redis Streams, NATS, and the services of the clouds (Kinesis, Pub/Sub, Event Hubs).
+Do you need Kafka? It is a system that wants to be operated. For some hundred events per second, a table in PostgreSQL with a rising number is enough, and each reader remembers how far it has come. (Mind the trap below.) In between, there are Redis Streams, NATS, and the services of the clouds (Kinesis, Pub/Sub, Event Hubs).
+
+:::caution[The trap of the rising number]
+The number is given out when a row is **inserted**. But other people see the row only when it is **committed**. With two writers, this can happen: A inserts number 1 and is slow. B inserts number 2 and commits. The reader sees 2, and notes "I am at 2". Now A commits, and the 1 is there, but the reader never looks back. The event is lost, silently.
+
+The simplest repair is that the writers queue up: `SELECT pg_advisory_xact_lock(43)` before the `INSERT`, in the same transaction. This is a lock with a number of your choice, and it ends with the transaction. So the order of the numbers is also the order of the commits.
+:::
 
 ```fact
 The oldest known log is older than money.
@@ -618,6 +628,7 @@ Write `stream.py`, a small Kafka on the disk. Start from `diary.py`:
 ```python title="stream.py" norun
 """A log with partitions on the disk, and readers with bookmarks in SQLite."""
 
+import fcntl
 import json
 import os
 import pathlib
@@ -634,18 +645,20 @@ class Log:
         directory.mkdir(parents=True, exist_ok=True)
         self.paths = [directory / f"{number}.log" for number in range(partitions)]
         for number, path in enumerate(self.paths):
-            path.touch()
-            end = 0
-            for _, end, _ in self.read(number):
-                pass
-            if end < path.stat().st_size:
-                os.truncate(path, end)
+            with open(path, "ab") as file:
+                fcntl.flock(file, fcntl.LOCK_EX)
+                end = 0
+                for _, end, _ in self.read(number):
+                    pass
+                if end < os.fstat(file.fileno()).st_size:
+                    file.truncate(end)
 
     def append(self, key, event):
         partition = zlib.crc32(key.encode()) % self.partitions
         body = json.dumps(event).encode()
         with open(self.paths[partition], "ab") as file:
-            offset = file.tell()
+            fcntl.flock(file, fcntl.LOCK_EX)
+            offset = file.seek(0, os.SEEK_END)
             file.write(b"%08x %s\n" % (zlib.crc32(body), body))
             file.flush()
             os.fsync(file.fileno())
@@ -706,7 +719,7 @@ class Reader:
 
 The bookmark is written **before** `handle` within the transaction. The order does not matter there, since both become valid at the same moment, or neither. It has an advantage: the transaction is already open when `handle` begins.
 
-This log is made for **one** writer. If several append at the same time, `offset` may be wrong. Kafka solves this by having one server responsible for each partition, through which all writers go.
+**Why the locks?** Opening the log is not harmless, since it repairs. Imagine a reader opens it while a writer is appending: the reader reads to the end, then the writer adds a line and says "stored", then the reader compares the size, sees "too much", and cuts off exactly this line. With `flock`, only one of them is at work, the other one waits. In the same way, two writers cannot be told the same `offset`. Kafka solves this by having one server responsible for each partition, through which all writers go. The lock only works on one computer, and only if everybody asks for it.
 
 </details>
 
@@ -750,7 +763,7 @@ This log is made for **one** writer. If several append at the same time, `offset
 9. The log keeps entries for 7 days. Two days were deleted before the reader came. An alarm for the lag, and a longer time.
 10. One log, two groups. Each has its own bookmark and its own speed.
 11. Do not write personal data into it at all, only a number. The data is in a table where it can be deleted. Or encrypt the data per guest, and throw away the key. In a compacted log: a tombstone.
-12. With few events and one reader. `SELECT ... WHERE id > ?` with a remembered number is already a log, only without a system of its own.
+12. With few events and few readers. `SELECT ... WHERE id > ?` with a remembered number is already a log, only without a system of its own. But the writers must insert one after another (see the trap of the rising number), or the reader misses events.
 
 </details>
 

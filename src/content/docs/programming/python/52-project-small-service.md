@@ -621,7 +621,7 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt pytest httpx2 ruff pip-audit
       - run: ruff check .
-      - run: pytest -q tests
+      - run: python -m pytest -q tests
         env:
           VOUCHERS_DB: unused
           VOUCHERS_KEYS: unused
