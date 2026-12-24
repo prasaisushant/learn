@@ -86,6 +86,9 @@ page /networking/92-practice-a-plus/ | Practice exam: A+ networking | 40 questio
 page /networking/93-practice-subnetting/ | Practice: subnetting | 40 short tasks
 page /networking/98-exam-map/ | Exam map | Which page teaches which subject of the exams?
 page /networking/99-cheat-sheet/ | Cheat sheet | The whole module on one page
+stage list | Interview preparation | Show what you can do | extra
+page /networking/95-interview-questions/ | Interview questions | 57 questions with answers, from basic to advanced
+page /networking/96-interview-tasks/ | Interview tasks | Twelve practical tasks with solutions
 ```
 
 ## How to use these notes
