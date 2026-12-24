@@ -592,7 +592,7 @@ You do not need to learn this table by heart. But if you know the idea behind it
 
 | Directory | May I empty it? |
 | --- | --- |
-| `/var/cache` | Yes. Everything can be made again |
+| `/var/cache` | Mostly, but use the command of the program, for example `sudo apt clean`. **Not** `/var/cache/debconf`: there are your answers to the questions of the packages |
 | `/var/spool` | **No.** Work waits here: mails, print jobs, crontabs |
 | `/var/lib` | **Never.** Databases and the memory of the package manager |
 

@@ -797,7 +797,7 @@ sudo firewall-cmd --permanent --zone=public \
 sudo firewall-cmd --reload
 ```
 
-You need not open 8080 itself. `:toaddr=10.0.0.20` at the end sends it to another machine.
+You need not open 8080 itself. `:toaddr=10.0.0.20` at the end sends it to another machine. Its answers must come back **through this machine**. If this machine is not its gateway, also run `sudo firewall-cmd --permanent --zone=public --add-masquerade`. Then the other machine sees only the address of the firewall as the sender.
 
 | Command | What it does |
 | --- | --- |
@@ -809,7 +809,10 @@ You need not open 8080 itself. `:toaddr=10.0.0.20` at the end sends it to anothe
 
 ```bash
 sudo firewall-cmd --permanent --add-rich-rule='rule family="ipv4" source address="10.0.0.0/8" service name="ssh" log prefix="ssh-int " level="info" limit value="3/m" accept'
+sudo firewall-cmd --reload
 ```
+
+`accept` also **opens** SSH for this network. `limit` counts only for the log, not for the connections.
 
 *We did not run the commands of this part.*
 

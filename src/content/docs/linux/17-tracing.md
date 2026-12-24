@@ -918,7 +918,7 @@ This is good for tonight. Write it into the unit as well, or it is gone after th
 **More about `limits.conf`:**
 
 - `-` in the second column sets the soft and the hard limit together: `render - nofile 65536`.
-- The files in `/etc/security/limits.d/` are read **after** it, in the order of their names. The last fitting line wins.
+- The files in `/etc/security/limits.d/` are read **after** it, in the order of their names. But a line for a user beats one for a group (`@app`), and this beats `*`, wherever they stand. Only among lines of the same kind does the last one win. (We tried it: `* hard nofile 65536` in a later file did not change the 4096 of a line for the user.)
 - `render - nice -5` allows this user a nice value down to -5. It counts from the next login on.
 
 **Lock memory without root.** A database wants to keep its memory out of the swap, and hits the limit `memlock`. For a service, there are two ways: `LimitMEMLOCK=infinity`, or `AmbientCapabilities=CAP_IPC_LOCK`.

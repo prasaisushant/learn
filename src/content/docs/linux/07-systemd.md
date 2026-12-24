@@ -812,7 +812,7 @@ Removed '/etc/systemd/system/uuidd.service'.
 
 **Old guides say `service nginx restart`.** Before systemd, each service had a script in `/etc/init.d`. This command still works, but today you write `systemctl restart nginx`.
 
-**Why do `ssh` and `sshd` both work on Ubuntu?** The unit contains `Alias=sshd.service` in the part `[Install]`. `enable` makes a link with this second name. On Red Hat, `sshd.service` is the real name.
+**Why do `ssh` and `sshd` both work on Ubuntu?** On Ubuntu 26.04, the package contains a link: `/usr/lib/systemd/system/sshd.service` points to `ssh.service`. On older versions, only the line `Alias=sshd.service` in the part `[Install]` does this. There, `enable` makes the link, so without `enable`, the name `sshd` is unknown. On Red Hat, `sshd.service` is the real name.
 
 **Is it active? For scripts:** `systemctl is-active NAME` ends with 0 if yes, and with 3 if it is stopped or has failed. For a name that does not exist, we got 4.
 

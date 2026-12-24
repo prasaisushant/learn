@@ -322,7 +322,7 @@ a A b B
 
 **`setlocale: LC_ALL: cannot change locale`.** You see this often after an SSH login. Your own computer has sent its language, and the server does not have it. Make it there, or use one that every system has: `C.UTF-8`.
 
-**The keyboard.** Over SSH, the keyboard setting of **your** computer counts. Only at the console of the server, its own setting counts: `sudo localectl set-keymap de`.
+**The keyboard.** Over SSH, the keyboard setting of **your** computer counts. Only at the console of the server, its own setting counts: `sudo dpkg-reconfigure keyboard-configuration` on Ubuntu, and `sudo localectl set-keymap de` on Red Hat. (On Ubuntu 26.04, `localectl` answers `Failed to set keymap: Access denied`, also to root.)
 
 ### Edit a file with nano
 
@@ -644,7 +644,7 @@ On Red Hat, it is only in EPEL. There, take `tmux`.
 
 **More about tmux:**
 
-- Each user has their own tmux. `sudo tmux ls` asks the one of root and says `no server running`, although yours is well. So call it without `sudo`.
+- Each user has their own tmux. `sudo tmux ls` asks the one of root and says `error connecting to /tmp/tmux-0/default` or `no server running`, although yours is well. So call it without `sudo`.
 - The window is suddenly small, with dots around it? A second, smaller terminal shows the same session. `tmux attach -d -t NAME` throws the others out.
 - `tmux capture-pane -p -S - > out.txt` writes everything that has scrolled by into a file. By default, tmux remembers 2000 lines (`history-limit`). `tmux pipe-pane -o 'cat >> log.txt'` writes down everything from now on.
 - Ctrl+B, then `:setw synchronize-panes on` sends your keys to **all** parts of the window. This is good for five servers at the same time. But a mistake also hits all five, so switch it off directly afterwards (`off`).

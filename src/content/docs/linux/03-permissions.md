@@ -192,16 +192,16 @@ seg /bin/bash | first program | purple
 **Everything in one command, with the numbers you want:**
 
 ```bash
-sudo groupadd -g 1050 staff
-sudo useradd -m -u 1455 -g staff -G wheel -s /bin/bash -c "Harry Lime" harry
+sudo groupadd -g 1050 office
+sudo useradd -m -u 1455 -g office -G sudo -s /bin/bash -c "Harry Lime" harry
 ```
 
 | Option | Meaning |
 | --- | --- |
 | `groupadd -g 1050` | The number of the group (GID). Useful when files with this number are already there |
 | `-u 1455` | The number of the user (UID) |
-| `-g staff` | The **primary** group: new files belong to it |
-| `-G wheel` | More groups, with commas between them. On Ubuntu, the group for sudo is `sudo`, not `wheel` |
+| `-g office` | The **primary** group: new files belong to it |
+| `-G sudo` | More groups, with commas between them. On Red Hat, the group for sudo is `wheel`. A group that does not exist stops the whole command |
 | `-m`, `-s`, `-c` | Make the home directory, set the shell, and the full name (also later with `usermod -c`) |
 
 Without `-g`, `useradd` makes a group with the name of the user. If such a group already exists, it refuses. Then write `-g NAME`.

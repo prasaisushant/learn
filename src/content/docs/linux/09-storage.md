@@ -473,7 +473,7 @@ The partition table has been altered.
 
 **In a script:** after `parted` or `sgdisk`, the file `/dev/sdb1` appears a moment later. So write `sudo udevadm settle` before `mkfs`. It waits until all devices are ready. This is better than a blind `sleep`.
 
-**`Main partition table CORRUPT, but backup appears OK`.** GPT has a second copy at the end of the disk, and `gdisk` uses it now. Your data was not touched. Look at the list with `p`. If it is right, `w` writes both copies new.
+**`Caution: invalid main GPT header, but valid backup`.** (`parted` says: `The primary GPT table is corrupt, but the backup appears OK`.) GPT has a second copy at the end of the disk, and `gdisk` uses it now. Your data was not touched. Look at the list with `p`. If it is right, `w` writes both copies new.
 
 **After the installation of Ubuntu Server, half of the disk seems to be missing.** The installer often makes a volume group of the whole disk, but the root volume uses only a part of it. `sudo vgs` shows the rest in the column `VFree`. Take it: `sudo lvextend -r -l +100%FREE /dev/ubuntu-vg/ubuntu-lv`. (`-r` also makes the filesystem larger.) Or leave it as a reserve for snapshots.
 
@@ -807,7 +807,7 @@ genisoimage -o boot.iso -R -J -b isolinux/isolinux.bin -c boot.cat \
 
 **Two mounts on one directory.** They lie on top of each other like two sheets of paper. You see only the upper one. `umount` takes it away, and the lower one appears again. `findmnt /data` shows both.
 
-**A limit for `/tmp`.** On Ubuntu 26.04, `/tmp` lies in the memory (tmpfs), and may take half of it. For another limit, run `sudo systemctl edit tmp.mount`, and write a part `[Mount]` with `Options=mode=1777,strictatime,nosuid,nodev,size=2G`. The line replaces all options, so repeat the others. It counts from the next start on.
+**A limit for `/tmp`.** On Ubuntu 26.04, `/tmp` lies in the memory (tmpfs), and may take half of it. For another limit, run `sudo systemctl edit tmp.mount`, and write a part `[Mount]` with `Options=mode=1777,strictatime,nosuid,nodev,size=2G,nr_inodes=1m,x-systemd.graceful-option=usrquota`. The line replaces all options, so repeat the others. `systemctl cat tmp.mount` shows them. Change only `size=`. It counts from the next start on.
 
 ### LVM: a pool of space
 

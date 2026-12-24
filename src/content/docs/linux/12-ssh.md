@@ -1061,7 +1061,11 @@ The partner sees `/upload` directly below `/`. The rest of the server does not e
 | Option | Meaning |
 | --- | --- |
 | `-l INFO` | Write each opened, renamed and deleted file into the log. (`VERBOSE` says more) |
-| `-u 0002` | The umask for uploaded files. Together with a set-GID directory, the whole group can write them |
+| `-u 0002` | The umask for uploaded files. It only stops the server from taking away the write right of the group. It **adds** nothing |
+
+Most clients send the mode of the local file. We uploaded a file with 644 with this option, and it still had 644. So for a shared directory, run `chmod 664 FILE` before the upload, or `chmod` in `sftp` after it.
+
+**Nothing in the log from a locked directory?** With `ChrootDirectory`, the server cannot reach the socket `/dev/log` of the system. It needs one of its own inside: make the directory `dev` there as root, and let rsyslog open a socket in it: `input(type="imuxsock" Socket="/srv/sftp/partner/dev/log")`. *We did not run this.*
 
 Then test with `sudo sshd -t`, and reload the service.
 

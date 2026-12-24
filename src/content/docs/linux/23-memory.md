@@ -772,7 +772,7 @@ always defer defer+madvise [madvise] never
 
 **PostgreSQL and huge pages.** `huge_pages = try` takes normal pages if the reserved pool is too small, and you only notice it if you look. `huge_pages = on` refuses to start then. For a planned database server, `on` is more honest.
 
-**Large pages and `fork`.** Redis saves its data with a trick: it makes a child with `fork`, and both share the memory. When the parent changes one byte, the kernel copies the page. With normal pages, this is 4 KB. With transparent huge pages, it is 2 MB. So the memory grows fast during a backup, and answers are late. This is why the documentation of Redis asks you to switch them off, or to set `madvise`. `AnonHugePages` in `/proc/meminfo` shows how much memory uses them now. The page about systemd shows how to make the setting permanent with a line for `tmpfiles.d`.
+**Large pages and `fork`.** Redis saves its data with a trick: it makes a child with `fork`, and both share the memory. When the parent changes one byte, the kernel copies the page. With normal pages, this is 4 KB. In kernels before 5.8, it was 2 MB with transparent huge pages. So the memory grew fast during a backup, and answers were late. Newer kernels split the large page and copy only 4 KB. The documentation of Redis still asks you to switch them off, or to set `madvise`, because they can also cause other delays. `AnonHugePages` in `/proc/meminfo` shows how much memory uses them now. The page about systemd shows how to make the setting permanent with a line for `tmpfiles.d`.
 
 **Pages of 1 GB** need the line of the kernel: `default_hugepagesz=1G hugepagesz=1G hugepages=16`. This reserves 16 GB at the start.
 

@@ -326,7 +326,7 @@ sudo ip route del 10.8.0.0/16
 sudo ip route replace default via 10.0.2.2
 ```
 
-**A route into nothing.** `sudo ip route add blackhole 203.0.113.0/24` makes the kernel throw away everything for this network, silently and before it reaches the card. So `tcpdump` on the card shows nothing. (`unreachable` and `prohibit` in the same place answer with an error.) `sudo ip route del blackhole 203.0.113.0/24` takes it away.
+**A route into nothing.** `sudo ip route add blackhole 203.0.113.0/24` makes the kernel throw away everything for this network, before it reaches the card. Packets that it passes on for others disappear silently. A program on this machine itself gets the error `Invalid argument` at once. So `tcpdump` on the card shows nothing. (`unreachable` and `prohibit` in the same place answer with an error.) `sudo ip route del blackhole 203.0.113.0/24` takes it away.
 
 **Cable and Wi-Fi at the same time.** There are two default routes, for example with metric 100 (cable) and 600 (Wi-Fi). The smaller number wins. If you pull the cable, its route disappears, and new connections take the Wi-Fi. Open ones break, because your address is now another one.
 
@@ -1086,7 +1086,7 @@ sudo tcpdump -nn -i ens3 'host 10.0.0.5 and (port 80 or port 443)'
 
 **You talk to your own address, and `tcpdump` sees nothing.** You test `curl http://10.0.2.15` on the machine that **has** this address. The kernel does not send such packets to the card. They go over `lo`. Capture with `-i lo` or `-i any`.
 
-**Only the beginning of connections:** `sudo tcpdump -nn 'tcp[tcpflags] & tcp-syn != 0'` shows only packets with the flag SYN.
+**Only the beginning of connections:** `sudo tcpdump -nn 'tcp[tcpflags] & tcp-syn != 0'` shows only packets with the flag SYN. This filter sees only IPv4. For IPv6: `sudo tcpdump -nn 'ip6[6] = 6 and ip6[53] & 2 != 0'`.
 
 **`dropped by kernel` at the end.** Only the **copies** for tcpdump were lost, because it was too slow. The real packets arrived. For a complete picture: a narrower filter, `-n`, `-w FILE` in place of the screen, `-s 128` (only the beginning of each packet), and more buffer with `-B 4096`.
 
@@ -1548,8 +1548,8 @@ netns del b` and `sudo ip link del br0`.
 
 - **`NO-CARRIER` and `DOWN`** on a bridge without any member that is up. This is normal. It changes with the first one.
 - **The address on the card stops working.** As soon as a card belongs to the bridge, the bridge takes everything that arrives. So move the address and the default route to `br0`. Over SSH, do it in one step: with a script, or with `sudo netplan try`.
-- **Two cables from one bridge to the same switch** make a circle. Broadcasts run round and multiply, until the whole network stands still (*broadcast storm*). STP is the protocol that prevents this, and on a Linux bridge, it is off by default. Pull one cable. If you want two, make a bond first, and put the bond into the bridge.
-- **With STP on, a new member is silent for 30 seconds.** It first listens for 15 seconds, then learns for 15 seconds. A virtual machine that asks for its address in this time gets none. If no circle is possible, switch STP off: `sudo ip link set br0 type bridge stp_state 0`.
+- **Two cables from one bridge to the same switch** make a circle. Broadcasts run round and multiply, until the whole network stands still (*broadcast storm*). STP is the protocol that prevents this. On a bridge that you make with `ip link`, it is off. On a bridge from Netplan, it is **on** by default. Pull one cable. If you want two, make a bond first, and put the bond into the bridge.
+- **With STP on, a new member is silent for 30 seconds.** It first listens for 15 seconds, then learns for 15 seconds. A virtual machine that asks for its address in this time gets none. If no circle is possible, switch STP off: `sudo ip link set br0 type bridge stp_state 0`. For ever, with Netplan: `parameters:` and below it `stp: false` at `br0`.
 
 ### VLANs and bonds
 

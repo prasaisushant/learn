@@ -469,9 +469,9 @@ grep -oE 'nosmt[^ ]*|mitigations=[^ ]*' /proc/cmdline
 
 **`Unknown kernel command line parameters "...", will be passed to user space`.** The kernel does not know this word, and hands it on to the first program. Often, it is a typing error. It is harmless if the word is meant for another program.
 
-**The root disk needs some seconds to appear** (USB, a slow controller). `rootdelay=15` makes the start wait 15 seconds. Put it into `GRUB_CMDLINE_LINUX` in `/etc/default/grub`, then run `sudo update-grub`. `rootwait` waits as long as it takes, for systems without an initramfs.
+**The root disk needs some seconds to appear** (USB, a slow controller). dracut (Ubuntu 26.04, Red Hat) waits for it by itself. `rd.timeout=SECONDS` sets a limit, and the default is to wait for ever. So if the disk never appears, a driver is missing, or `root=` is wrong. On older Ubuntu and Debian with initramfs-tools, `rootdelay=15` makes the start wait up to 15 seconds. Put it into `GRUB_CMDLINE_LINUX` in `/etc/default/grub`, then run `sudo update-grub`. `rootwait` is for systems without an initramfs.
 
-**One disk of a Btrfs mirror is missing at the start.** Btrfs refuses then, to protect you. `rootflags=degraded` on the line `linux` allows it for this one start. Replace the disk soon.
+**One disk of a Btrfs mirror is missing at the start.** Btrfs refuses then, to protect you, and the start waits for the missing disk. Old guides say `rootflags=degraded` on the line `linux`. This is often not enough today, because udev does not report the filesystem as ready while a disk is missing. The sure way: start a rescue system, mount it with `sudo mount -o degraded /dev/sdXN /mnt`, and exchange the disk with `sudo btrfs replace`. *We did not run it.*
 
 ### The initramfs
 
@@ -818,8 +818,8 @@ After the restart, there must be a dump in `/var/crash`.
 
 **Three more points about kdump:**
 
-- `crashkernel=2G-4G:320M,4G-32G:512M` means: with 2 to 4 GB of memory, reserve 320 MB, and with 4 to 32 GB, 512 MB. A machine with 1 GB fits nowhere, so nothing is reserved, and kdump cannot start. Give a fixed size then, such as `crashkernel=256M`.
-- If the disk itself has failed, nothing can be saved on it. Choose another place in `/etc/kdump.conf` (Red Hat): `nfs server:/path`, or `ssh user@host` with `sshkey`. Restart kdump, and test it again.
+- `crashkernel=2G-4G:320M,4G-32G:512M,32G-:1G` means: with 2 to 4 GB of memory, reserve 320 MB, with 4 to 32 GB, 512 MB, and with 32 GB or more, 1 GB. (Without the last part, a large machine would reserve nothing.) A machine with 1 GB fits nowhere, so nothing is reserved, and kdump cannot start. Give a fixed size then, such as `crashkernel=256M`.
+- If the disk itself has failed, nothing can be saved on it. Choose another place in `/etc/kdump.conf` (Red Hat): `nfs server:/path`, or `ssh user@host` with `sshkey`. For ssh, first run `sudo kdumpctl propagate`. It makes the key and copies it to the other machine. Restart kdump, and test it again.
 - In the program `crash`, `ps` shows the processes at the moment of the crash.
 
 ### Change what the machine starts

@@ -196,7 +196,15 @@ Now use `/dev/md0` like any disk: `mkfs.ext4 /dev/md0`, then mount it.
 sudo mdadm --create /dev/md0 --level=1 --raid-devices=2 missing /dev/sdc1
 ```
 
-Then make the filesystem, copy the data, change `fstab`, restart, and check the copy. Only then give it the old disk: `sudo mdadm /dev/md0 --add /dev/sdb1`. **This overwrites the old disk.**
+Then go on in this order:
+
+1. Make the filesystem on `/dev/md0`, and copy the data.
+2. Save the array, otherwise it may be called `/dev/md127` after the restart: `sudo mdadm --detail --scan | sudo tee -a /etc/mdadm/mdadm.conf`, and then `sudo update-initramfs -u`.
+3. Write the UUID of the new filesystem into `/etc/fstab` (`sudo blkid /dev/md0`), not the name `/dev/md0`.
+4. Restart. Check with `findmnt` that the mirror is really mounted, and that the copy is complete.
+5. Only then give it the old disk: `sudo mdadm /dev/md0 --add /dev/sdb1`. **This overwrites the old disk.**
+
+This way is for a disk with data. A system disk also needs a boot loader on the new disk.
 
 ### RAID: a disk dies
 
@@ -1369,7 +1377,7 @@ tar --listed-incremental=data.snar -czf monday.tgz /srv/data     # Monday: only 
 | | Image (`dd`, `partclone`) | Files (`rsync`, `tar`, restic) |
 | --- | --- | --- |
 | Good for | Bringing back a whole server quickly | Single files, and older versions |
-| Contains the partitions and the boot loader | Yes | No, you make them new |
+| Contains the partitions and the boot loader | `dd` of the whole disk: yes. `partclone`: no, it saves only one partition. Then also save the table: `sudo sfdisk -d /dev/sda > table.txt` | No, you make them new |
 | Other hardware | A disk of the same size or larger | Any |
 | Size | Large | Small |
 

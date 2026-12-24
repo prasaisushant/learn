@@ -339,9 +339,9 @@ Then load the profile again. A bind mount to the old place works too.
 
 **A profile without a path.** A profile can have only a name, for example `billing`. Then nothing starts it by itself. You name it in the unit: `AppArmorProfile=billing` in the part `[Service]`. Then `daemon-reload` and restart.
 
-**`deny` always wins,** wherever the line stands. And it is silent: nothing appears in the log. `audit deny` also refuses, but writes it down.
+**`deny` wins,** wherever the line stands. (Only a rule with a higher `priority=` can beat it. This is new and rare.) And it is silent: nothing appears in the log. `audit deny` also refuses, but writes it down.
 
-**`systemctl stop apparmor` does not switch it off.** The profiles are in the kernel, and the service only loads them. So refusals go on. For a test, set the **one** profile to complain mode. `sudo aa-teardown` takes all profiles away.
+**`systemctl stop apparmor` does not switch it off.** The profiles are in the kernel, and the service only loads them. So refusals go on. For a test, set the **one** profile to complain mode. `sudo aa-teardown` takes all profiles away, and then **nothing** is protected any more. `sudo systemctl restart apparmor` loads them again, but programs that already run stay without a profile until you restart them. The simplest way back is a restart of the machine.
 
 **Where may a program write?** The profile of the DNS server BIND allows only reading in `/etc/bind`. Zones that change belong into `/var/lib/bind`, where the profile allows writing. It is better to follow such a plan than to change the profile.
 
@@ -683,7 +683,7 @@ find /srv -context '*:default_t:*'
 sesearch --allow -s httpd_t -t httpd_sys_rw_content_t -c file -p write
 ```
 
-The first one finds files with a certain type. `default_t` means "no rule fits this path". The second one asks the policy: may `httpd_t` (`-s`, the source) **write** (`-p`) files (`-c`) of this type (`-t`, the target)? If a line comes back, yes. Nothing is really tried. It is in the package `setools-console`. *We did not run it.*
+The first one finds files with a certain type. `default_t` means "no rule fits this path". The second one asks the policy: may `httpd_t` (`-s`, the source) **write** (`-p`) files (`-c`) of this type (`-t`, the target)? If a line comes back, yes. But look at its end: `[ NAME ]:True` means that the rule counts only while the boolean `NAME` is on. Check it with `getsebool NAME`. Nothing is really tried. It is in the package `setools-console`. *We did not run it.*
 
 ## Worked example
 

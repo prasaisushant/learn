@@ -766,7 +766,7 @@ the held ones, and `sudo apt-mark unhold NAME` releases it.
 
 **`trying to overwrite '/usr/bin/tool', which is also in package ...`** One file may belong to only one package. `dpkg -S /usr/bin/tool` says who has it. Remove this package, or do without the new one. `--force-overwrite` makes the message go away, but a later update of one breaks the other.
 
-**A package cannot be removed.** Its own script for the removal fails. First make a copy of `/var/lib/dpkg`. Read `/var/lib/dpkg/info/NAME.prerm`, and repair the line that fails, or write `exit 0` in the second line. Then `sudo apt purge NAME` again, and check with `sudo dpkg --audit`. The last way is `sudo dpkg --remove --force-remove-reinstreq NAME`.
+**A package cannot be removed.** Its own script for the removal fails. First make a copy of `/var/lib/dpkg`. Read `/var/lib/dpkg/info/NAME.prerm`, and repair the line that fails, or write `exit 0` in the second line. Then `sudo apt purge NAME` again, and check with `sudo dpkg --audit`. If dpkg says that the package is in a *very bad inconsistent state* and must be installed again first, `sudo dpkg --remove --force-remove-reinstreq NAME` removes it anyway. Parts of it may stay on the disk. This does not skip a script that fails, so repair the script first.
 
 **apt hangs at `Connecting to ... [2001:...]`.** The machine has an IPv6 address, but no working way out. `sudo apt -o Acquire::ForceIPv4=true update` uses only IPv4 for this one time. For good, write `Acquire::ForceIPv4 "true";` into a file in `/etc/apt/apt.conf.d/`, but the better repair is that of the network.
 
@@ -822,7 +822,7 @@ Reverse Depends:
 `apt-get install --no-install-recommends NAME` leaves the recommended packages out, which is common in containers.
 `sudo apt-get -s remove NAME` (`-s` is simulate) shows what would happen, without doing it.
 
-**A package that does not exist.** Many programs need "something that sends mail", and it does not matter which. So they ask for `mail-transport-agent`. No package has this name. But `postfix` and `exim4` say `Provides: mail-transport-agent`. This is a **virtual package**. You install one of the providers.
+**A package that does not exist.** Many programs need "something that sends mail", and it does not matter which. So they ask for `mail-transport-agent`. No package has this name. But `postfix` and `exim4-daemon-light` say `Provides: mail-transport-agent`. This is a **virtual package**. You install one of the providers.
 
 ### Shared libraries
 

@@ -340,7 +340,7 @@ if [ -t 1 ]; then echo "a human is looking"; fi     # 1 is the standard output
 | `-r --include='*.py'` | Search only in these files. `--exclude-dir=.git` leaves out a directory |
 | `-x` | The pattern must fit the **whole** line |
 | `-h`, `-H` | Never, or always, print the name of the file in front. Without them, it appears only with several files |
-| `-e one -e two` | Several patterns. (Or `'one\|two'` with GNU grep) |
+| `-e one -e two` | Several patterns. (Or `-E 'one\|two'`) |
 | `-f FILE` | Take the patterns from a file. An empty line in it fits **everything** |
 
 **`grep -q` in a pipe.** It ends at the first hit and closes the pipe. The program in front of it may then die with SIGPIPE (141). With `set -o pipefail`, the test is then "false", although the word was found. Safer in scripts: `cmd | grep WORD > /dev/null`.

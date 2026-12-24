@@ -561,7 +561,7 @@ Build with `docker build --secret id=token,src=token.txt .`
 
 **`exec format error`.** The image was built on a new Mac (`arm64`), and the server has `amd64`. Build it for the server: `docker build --platform linux/amd64 .`
 
-**`du` counts too much here.** Below `/var/lib/docker/overlay2`, the directories `merged` show the files of the layers a second time. `df` says the truth. **Never delete anything there by hand.** Several containers share the layers, and Docker still has them in its lists. `docker system df` shows what uses the space, and `docker system prune` cleans up.
+**`du` counts too much here.** Older installations keep the layers below `/var/lib/docker/overlay2`. A new installation of Docker 29 or later keeps them below `/var/lib/containerd`. While containers run, their joined directories (`merged`, or `rootfs` below `/run/containerd`) show the files of the layers a second time. `df` says the truth. **Never delete anything there by hand.** Several containers share the layers, and Docker still has them in its lists. `docker system df` shows what uses the space, and `docker system prune` cleans up.
 
 **Files that are mounted one by one.** `/etc/hosts`, `/etc/hostname` and `/etc/resolv.conf` come from outside. That is why `sed -i` on them fails with `Device or resource busy`.
 

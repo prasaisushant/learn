@@ -22,7 +22,7 @@ Install once what the tasks need:
 
 ```bash
 sudo apt update
-sudo apt install -y strace lsof lvm2 mdadm curl python3 iptables openssh-server
+sudo apt install -y acl strace lsof lvm2 mdadm curl python3 iptables openssh-server
 ```
 
 | Task | Level | Topic |
@@ -86,6 +86,8 @@ awk '{sum += $10} END {print sum}' access.log
 
 **What they look for:** you look at one line first and count the columns, before you write the pipeline. More in [awk](/linux/19-text-tools/#awk-columns-and-sums).
 
+**Clean up.** `cd; rm -r /tmp/task1`
+
 </details>
 
 ## 2. Rename files safely
@@ -99,12 +101,13 @@ awk '{sum += $10} END {print sum}' access.log
 ```bash
 mkdir -p /tmp/task2 && cd /tmp/task2
 touch -- "menu of monday.txt" "menu of tuesday.txt" prices.txt "-odd.txt" notes.md
+echo old > prices.md
 ls
 ```
 
 **Your task.** Rename every `.txt` file to `.md`. No file may be lost, and a file that already exists must not be overwritten.
 
-**How to check.** `ls /tmp/task2` shows five files, and all of them end with `.md`.
+**How to check.** `ls /tmp/task2` shows six files. All end with `.md` except `prices.txt`, which had to stay, because `prices.md` already existed. `cat prices.md` still says `old`.
 
 <details>
 <summary>Show the solution</summary>
@@ -121,8 +124,11 @@ ls
 - `"$f"` in double quotes keeps a name with spaces together.
 - `${f%.txt}` is the name without `.txt` at the end.
 - `-n` never overwrites, `-v` shows each step, and `--` says "no more options from here".
+- `prices.txt` keeps its name. Tell the person about it, because now somebody must decide which of the two files is the right one.
 
-**What they look for:** the quotes, and that you try it with `echo mv ...` first. More in [Wildcards](/linux/01-shell/#wildcards-and-braces-many-names-at-once).
+**What they look for:** the quotes, that you try it with `echo mv ...` first, and that you notice the file that stayed. More in [Wildcards](/linux/01-shell/#wildcards-and-braces-many-names-at-once).
+
+**Clean up.** `cd; rm -r /tmp/task2`
 
 </details>
 
@@ -243,9 +249,10 @@ curl -s localhost:8085
 systemctl is-enabled shop
 ps -o user= -p "$(systemctl show -p MainPID --value shop)"
 sudo systemctl kill -s SIGKILL shop; sleep 5; curl -s localhost:8085
+systemctl show shop -p ProtectSystem -p PrivateTmpEx
 ```
 
-You see the text, `enabled`, a user that is **not** root, and after the kill the text again.
+You see the text, `enabled`, a user that is **not** root, after the kill the text again, and then `strict` and `disconnected`.
 
 <details>
 <summary>Show the solution</summary>
@@ -254,8 +261,7 @@ You see the text, `enabled`, a user that is **not** root, and after the kill the
 sudo tee /etc/systemd/system/shop.service > /dev/null <<'EOF'
 [Unit]
 Description=Shop web page
-Wants=network-online.target
-After=network-online.target
+After=network.target
 
 [Service]
 ExecStart=/opt/task5/run.sh
@@ -266,7 +272,7 @@ RestartSec=2
 NoNewPrivileges=yes
 ProtectSystem=strict
 ProtectHome=yes
-PrivateTmp=yes
+PrivateTmp=disconnected
 
 [Install]
 WantedBy=multi-user.target
@@ -281,6 +287,7 @@ systemctl status shop --no-pager | head -5
 - `DynamicUser=yes` makes a user while the service runs. A fixed user with `User=` is also right.
 - `Restart=on-failure` starts it again after a crash or a kill, but not after a normal `stop`.
 - `ProtectSystem=strict` makes the whole system read-only for this service. If it needs one directory, add `StateDirectory=` or `ReadWritePaths=`.
+- `PrivateTmp=disconnected` gives it an own `/tmp` and `/var/tmp`, only in the memory. With `PrivateTmp=yes`, they would be directories on the disk. (Older systems know only `yes`.)
 - The `exec` in the script is important: Python takes the place of the shell and gets SIGTERM directly.
 
 **What they look for:** `daemon-reload`, `enable` **and** `start`, not root, and that you test the crash. More in [A complete service](/linux/07-systemd/#a-complete-service).
@@ -368,6 +375,19 @@ ls /srv/task7/backup
 sudo tar -tzf "$(ls -t /srv/task7/backup/data-*.tar.gz | head -1)"
 systemctl list-timers backup-data.timer --no-pager
 ```
+
+Now test the hard parts. First, somebody else holds the lock (this fits a script that uses the lock file `/run/lock/backup-data.lock`). Then the data is missing:
+
+```bash
+sudo flock /run/lock/backup-data.lock sleep 5 & sleep 1
+sudo /usr/local/sbin/backup-data; echo "ended with $?"; wait
+sudo mv /srv/task7/data /srv/task7/data.off
+sudo /usr/local/sbin/backup-data; echo "ended with $?"
+sudo mv /srv/task7/data.off /srv/task7/data
+ls -A /srv/task7/backup
+```
+
+Both times, you see a message and a number that is not 0. In the directory, there is no new and no hidden file.
 
 <details>
 <summary>Show the solution</summary>
@@ -484,7 +504,7 @@ sudo vgs vgphotos
 
 **What they look for:** you check with `lsblk` before each command that writes, and you test the line in `fstab` before a restart. More in [LVM](/linux/09-storage/#lvm-a-pool-of-space).
 
-**Clean up.** `sudo umount /srv/task8; sudo sed -i '\#/srv/task8#d' /etc/fstab; sudo vgremove -y vgphotos; sudo losetup -d $D1 $D2; sudo rm /var/tmp/d1.img /var/tmp/d2.img; sudo rmdir /srv/task8; sudo systemctl daemon-reload`
+**Clean up.** `sudo umount /srv/task8; sudo sed -i '\#/srv/task8#d' /etc/fstab; sudo vgremove -y vgphotos; for f in d1 d2; do sudo losetup -j /var/tmp/$f.img | cut -d: -f1 | xargs -r sudo losetup -d; done; sudo rm /var/tmp/d1.img /var/tmp/d2.img; sudo rmdir /srv/task8; sudo systemctl daemon-reload`
 
 </details>
 
@@ -550,7 +570,7 @@ sleep 3
 
 **What they look for:** you use the kind of the error (no answer, timeout, refused) to know the layer, and you do not switch off the whole firewall. More in [What the error tells you](/linux/11-networking/#what-the-error-tells-you).
 
-**Clean up.** `sudo systemctl stop task9b; sudo ip netns del client; sudo ip netns del server`
+**Clean up.** `sudo systemctl stop task9 task9b; sudo ip netns del client; sudo ip netns del server`. A message that a unit is not loaded is fine.
 
 </details>
 
@@ -621,7 +641,7 @@ ssh -i /tmp/task10/key -p 2299 cook@127.0.0.1 id
 
 **What they look for:** you look into the log of the server at once, and you do not switch on passwords or set `StrictModes no`. More in [Read the error message](/linux/12-ssh/#read-the-error-message).
 
-**Clean up.** `sudo systemctl stop task10b; sudo pkill -u cook; sleep 1; sudo userdel -r cook; sudo rm /etc/ssh/task10.conf; ssh-keygen -R '[127.0.0.1]:2299'; rm -r /tmp/task10`
+**Clean up.** `sudo systemctl stop task10 task10b; sudo pkill -u cook; sleep 1; sudo userdel -r cook; sudo rm /etc/ssh/task10.conf; ssh-keygen -R '[127.0.0.1]:2299'; rm -r /tmp/task10`
 
 </details>
 
@@ -652,6 +672,13 @@ sudo systemd-run -q --unit=task11-c -p NetworkNamespacePath=/run/netns/client py
 for p in 22 443 5432; do sudo ip netns exec client curl -s -m 2 -o /dev/null -w "$p %{http_code}\n" http://10.9.0.1:$p/; done
 sudo ip netns exec server curl -s -m 2 -o /dev/null -w "out %{http_code}\n" http://10.9.0.2:9000/
 sudo ip netns exec client ping -c 1 -W 1 10.9.0.1 | grep received
+```
+
+Is 22 really closed for **others**? The client gets a second address and tries again. Now 22 gives `000`, and 443 still gives `200`:
+
+```bash
+sudo ip -n client addr add 10.9.0.3/24 dev c0
+for p in 22 443; do sudo ip netns exec client curl --interface 10.9.0.3 -s -m 2 -o /dev/null -w "$p from .3: %{http_code}\n" http://10.9.0.1:$p/; done
 ```
 
 <details>
@@ -737,7 +764,7 @@ sleep 2; journalctl -u task12 -n 3 --no-pager
 
 **What they look for:** you go from the state to the system call to the file, and you do not guess. In real life, the "pipe" is often a database, a lock or a DNS server. More in [A process that hangs](/linux/17-tracing/#a-process-that-hangs).
 
-**Clean up.** `rm -r /tmp/task12`
+**Clean up.** `sudo systemctl stop task12; rm -r /tmp/task12`. A message that the unit is not loaded is fine.
 
 </details>
 
@@ -835,9 +862,9 @@ cat /mnt/task14/file
 - `--remove` takes it out of the array, and `--add` brings in the new one. The rebuild begins by itself.
 - `--wait` returns when it has finished. With real disks, this takes hours.
 
-**What they look for:** you check the **serial number** of the broken disk before somebody pulls it out (`lsblk -o NAME,SERIAL`), because pulling the wrong one destroys everything. And you ask how old the last backup is **before** the rebuild. More in [A disk dies](/linux/25-storage-advanced/#raid-a-disk-dies).
+**What they look for:** you check the **serial number** of the broken disk before somebody pulls it out (`lsblk -o NAME,SERIAL`), because pulling the wrong one takes away the last good copy, and the filesystem stops at once. And you ask how old the last backup is **before** the rebuild. More in [A disk dies](/linux/25-storage-advanced/#raid-a-disk-dies).
 
-**Clean up.** `sudo umount /mnt/task14; sudo mdadm --stop /dev/md77; sudo losetup -d $R1 $R2 $R3; sudo rm /var/tmp/r1.img /var/tmp/r2.img /var/tmp/r3.img; sudo rmdir /mnt/task14`
+**Clean up.** `sudo umount /mnt/task14; sudo mdadm --stop /dev/md77; for f in r1 r2 r3; do sudo losetup -j /var/tmp/$f.img | cut -d: -f1 | xargs -r sudo losetup -d; done; sudo rm /var/tmp/r1.img /var/tmp/r2.img /var/tmp/r3.img; sudo rmdir /mnt/task14`
 
 </details>
 
@@ -858,7 +885,7 @@ for c in sh ps ls hostname; do ln -sf busybox /tmp/task15/root/bin/$c; done
 
 **Your task.** Without Docker: start a process that has `/tmp/task15/root` as its root, its own host name `box`, its own process numbers and its own network. It may use at most 50 MB of memory.
 
-**How to check.** Inside, `ps` shows only a few processes, beginning with PID 1, `hostname` prints `box`, and `ls /` shows only `bin` and `proc`.
+**How to check.** Inside, `ps` shows only a few processes, beginning with PID 1, `hostname` prints `box`, `ls /` shows only `bin` and `proc`, and `busybox ip addr` shows only the card `lo`. For the limit: `systemctl show -p MemoryMax UNIT` in a second terminal prints `MemoryMax=52428800`. That is 50 times 1024 times 1024 bytes.
 
 <details>
 <summary>Show the solution</summary>
@@ -866,20 +893,29 @@ for c in sh ps ls hostname; do ln -sf busybox /tmp/task15/root/bin/$c; done
 ```bash
 sudo systemd-run --pipe --wait -q -p MemoryMax=50M \
   unshare --pid --fork --uts --net --mount-proc=/tmp/task15/root/proc \
-  chroot /tmp/task15/root /bin/sh -c 'hostname box; hostname; ls /; ps'
+  chroot /tmp/task15/root /bin/sh -c 'hostname box; hostname; ls /; ps; busybox ip addr'
+```
+
+For the look from outside, give it a name (`--unit`), and let it live for a minute:
+
+```bash
+sudo systemd-run -q --unit=task15 -p MemoryMax=50M \
+  unshare --pid --fork --uts --net --mount-proc=/tmp/task15/root/proc \
+  chroot /tmp/task15/root /bin/sh -c 'hostname box; busybox sleep 60'
+systemctl show -p MemoryMax task15
 ```
 
 - `systemd-run -p MemoryMax=50M` puts everything into a control group with a limit.
 - `unshare` makes new namespaces: `--pid` for the process numbers, `--uts` for the host name, and `--net` for the network. `--fork` is needed, because only a **child** gets the new process numbers.
 - `--mount-proc=DIR` makes a namespace for mounts, too, and mounts a new `/proc` in this directory.
 - `chroot` changes the root directory.
-- `ps` reads `/proc`. Without a new `/proc` inside, it would show nothing. We saw only one line, with PID 1, because the shell itself turned into the last command.
+- `ps` reads `/proc`. Without a new `/proc` inside, it would show nothing. We saw two lines: the shell with PID 1, and `ps` itself.
 
 What is missing for a real container: `pivot_root` in place of `chroot`, fewer capabilities, a filter for system calls, a user namespace, and image layers.
 
 **What they look for:** you can say which part gives the **view** (namespaces) and which the **limit** (control group). More in [Build a container by hand](/linux/24-containers/#build-a-container-by-hand).
 
-**Clean up.** `rm -r /tmp/task15`
+**Clean up.** `sudo systemctl stop task15; rm -r /tmp/task15`
 
 </details>
 

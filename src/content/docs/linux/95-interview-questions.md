@@ -162,7 +162,7 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 
 **Go deeper.** After the new login, `tmux attach` brings you back. If it has already happened: look whether `apt` or `dpkg` still runs, and then repair with `sudo dpkg --configure -a`. `apt` on Ubuntu protects itself partly, but do not count on it. See [Keep work alive](/linux/22-terminal/#keep-work-alive-without-the-connection).
 
-**They may ask next.** *And with a command that already runs?* Ctrl+Z, `bg`, and then `disown -h`: now the shell does not pass SIGHUP on to it. Its output is still lost.
+**They may ask next.** *And with a command that already runs?* Ctrl+Z, `bg`, and then `disown -h`: now the shell does not pass SIGHUP on to it. But its terminal disappears. The output is lost, and many programs end at their next output, because it gives an error.
 
 </details>
 
@@ -240,7 +240,7 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 
 **Short answer.** A program with this bit runs with the rights of the **owner** of the file, not of the person who starts it. `sudo` needs it, because it must become root. A mistake in such a program is dangerous, because every user can start it and may get root rights.
 
-**Go deeper.** `find / -xdev -perm -4000 -type f` lists all of them. Compare the list with a fresh system. An editor, an interpreter or `find` itself with this bit gives root to everybody at once. A smaller tool for the same problem is a capability. See [Special bits](/linux/03-permissions/#special-bits).
+**Go deeper.** `sudo find / -xdev -perm -4000 -type f` lists those on the root filesystem. Repeat it for each other local filesystem (`findmnt --real` shows them). Compare the list with a fresh system. An editor, an interpreter or `find` itself with this bit gives root to everybody at once. A smaller tool for the same problem is a capability. See [Special bits](/linux/03-permissions/#special-bits).
 
 **They may ask next.** *Does it work for shell scripts?* No. The kernel ignores the bit for scripts, because it could not be done safely.
 
@@ -251,7 +251,7 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 
 **Short answer.** Make a group and put the people in it. Give the directory to the group with mode `2770`. The `2` is the set-GID bit, and it makes new files belong to the group of the directory. Then add a default ACL, so that the group may write to new files, whatever the umask of each person is.
 
-**Go deeper.** `sudo chgrp team /srv/team`, `sudo chmod 2770 /srv/team`, `sudo setfacl -d -m g:team:rwX /srv/team`. The default ACL counts only for new files. For the old ones, run `setfacl -R -m g:team:rwX` once. See [Shared directories](/linux/03-permissions/#shared-directories-and-special-files).
+**Go deeper.** `sudo chgrp team /srv/team`, `sudo chmod 2770 /srv/team`, `sudo setfacl -d -m g:team:rwX /srv/team`. The default ACL counts only for new files. For what is already there, run once: `sudo chgrp -R team /srv/team`, `sudo setfacl -R -m g:team:rwX /srv/team`, `sudo setfacl -R -d -m g:team:rwX /srv/team` and `sudo find /srv/team -type d -exec chmod g+s {} +`. See [Shared directories](/linux/03-permissions/#shared-directories-and-special-files).
 
 **They may ask next.** *Why does a member still get "Permission denied"?* Usually because they have not logged in again since they came into the group.
 
@@ -284,7 +284,7 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 
 **Short answer.** Write the new content into a temporary file in the **same directory**, set owner and mode, and then rename it over the old one. The rename happens in one step. A reader sees the old file or the new one, never half of one.
 
-**Go deeper.** For data that must survive a power cut, call `fsync` before the rename, or `sync FILE` in the shell. Editors do the same. A program that keeps the old file open still reads the old inode, so it needs a reload. See [Replace a file safely](/linux/02-files/#replace-a-file-safely).
+**Go deeper.** For data that must survive a power cut, call `fsync` before the rename, or `sync FILE` in the shell. Many editors, such as vim, do the same. `nano`, the default on Ubuntu, writes into the old file directly. A program that keeps the old file open still reads the old inode, so it needs a reload. See [Replace a file safely](/linux/02-files/#replace-a-file-safely).
 
 **They may ask next.** *Why the same directory?* A rename in one step works only inside one filesystem. Between two, `mv` copies and then deletes.
 
@@ -308,7 +308,7 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 
 **Go deeper.** Every word counts. With `systemctl *`, Lena could also start `systemctl edit` and get a root shell. Many programs have such a way out: editors, `less`, `find`, `tar`. `sudo -l -U lena` shows what is allowed in the end. See [More about sudo](/linux/03-permissions/#more-about-sudo).
 
-**They may ask next.** *May Lena also edit the configuration?* Use `sudoedit /etc/nginx/nginx.conf`. The editor then runs as Lena, and only the finished file is written as root.
+**They may ask next.** *May Lena also edit the configuration?* Technically yes, with a second rule: `lena ALL=(root) sudoedit /etc/nginx/nginx.conf`. The editor then runs as Lena, and only the finished file is written as root. But name the trap: nginx reads this file as root, and it can load a module of her choice. So whoever may edit it **and** restart nginx is nearly root. It is better if the change goes through Git and a review.
 
 </details>
 
@@ -362,7 +362,7 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 <details>
 <summary><strong>Intermediate</strong> · A security hole in OpenSSL is repaired by an update. Is the server safe after <code>apt upgrade</code>?</summary>
 
-**Short answer.** Not yet. Running programs still have the old library in their memory. They must be started again. `needrestart` shows which ones, and `sudo lsof | grep DEL | grep ssl` finds processes with a deleted old library.
+**Short answer.** Not yet. Running programs still have the old library in their memory. They must be started again. `needrestart` shows which ones, and `sudo lsof | grep DEL | grep -E 'libssl|libcrypto'` finds processes with a deleted old library. (Most of OpenSSL is in `libcrypto`, and `sshd` loads only this one.)
 
 **Go deeper.** After an update of the kernel, the machine itself must start again. On Ubuntu, the file `/var/run/reboot-required` says so. Programs with OpenSSL built in (static), and containers, do not get the update at all. They need a new build or a new image. See [Shared libraries](/linux/04-packages/#shared-libraries).
 
@@ -486,7 +486,7 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 <details>
 <summary><strong>Intermediate</strong> · What does the exit status 137 of a container or a service tell you?</summary>
 
-**Short answer.** 137 is 128 + 9: it was ended with SIGKILL. The two usual reasons are the OOM killer (too much memory), and a stop that took too long, so that the manager lost patience.
+**Short answer.** 137 is 128 + 9: it was ended with SIGKILL. Shells and Docker show 137. systemd shows the same as `code=killed, status=9/KILL`. The two usual reasons are the OOM killer (too much memory), and a stop that took too long, so that the manager lost patience.
 
 **Go deeper.** `journalctl -k | grep -i oom` shows the first reason, and `docker inspect -f '{{.State.OOMKilled}}' NAME` as well. For the second one, look whether the program handles SIGTERM. 143 is SIGTERM, 139 a crash with SIGSEGV. See [Exit codes: who ended the program?](/linux/06-signals/#exit-codes-who-ended-the-program).
 
@@ -566,7 +566,7 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 <details>
 <summary><strong>Intermediate</strong> · How do you look for errors in the journal of last night?</summary>
 
-**Short answer.** `journalctl -p err --since "yesterday 22:00" --until "today 06:00"`. `-p err` shows this priority and everything more serious. With `-u NAME` you see only one service, with `-k` only the kernel, and with `-b -1` the boot before this one.
+**Short answer.** `journalctl -p err --since "2026-12-23 22:00" --until "2026-12-24 06:00"`. A time alone, such as `--until 06:00`, means today. `yesterday` works only alone, without a time behind it. `-p err` shows this priority and everything more serious. With `-u NAME` you see only one service, with `-k` only the kernel, and with `-b -1` the boot before this one.
 
 **Go deeper.** If `-b -1` shows nothing, the journal is only in the memory. It is kept when the directory `/var/log/journal` exists (`Storage=persistent`). For machines: `-o json`. See [Which entries?](/linux/08-logs/#journalctl-which-entries).
 
@@ -705,16 +705,16 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 
 **Go deeper.** It must be built again when something changes there: `sudo update-initramfs -u` on Ubuntu, `sudo dracut -f` on Red Hat. `lsinitramfs` or `lsinitrd` shows what is in it. See [The initramfs](/linux/10-boot/#the-initramfs).
 
-**They may ask next.** *A server does not start after a move to other hardware.* Probably the driver of the new disk controller is missing in the initramfs. Start the rescue entry, which contains all drivers.
+**They may ask next.** *A server does not start after a move to other hardware.* Probably the driver of the new disk controller is missing in the initramfs. On Red Hat, start the entry with `0-rescue`, which contains all drivers, and build the normal one again with `sudo dracut -f --kver VERSION`. Ubuntu has no such entry, but its initramfs contains most drivers already. There, use a rescue system and `chroot`.
 
 </details>
 
 <details>
 <summary><strong>Intermediate</strong> · You have lost the root password. How do you get in?</summary>
 
-**Short answer.** At the console, I open the GRUB entry with `e`, add `init=/bin/bash` to the kernel line, and start with Ctrl+X. Then `mount -o remount,rw /`, `passwd root`, and with SELinux also `touch /.autorelabel`. At the end `sync`, and start again.
+**Short answer.** At the console, I open the GRUB entry with `e`, add `init=/bin/bash` to the kernel line, and start with Ctrl+X. Then `mount -o remount,rw /`, `passwd root`, and with SELinux also `touch /.autorelabel`. At the end `sync`, and then `echo b > /proc/sysrq-trigger` to restart, because `reboot` does not work without systemd.
 
-**Go deeper.** On Red Hat, `rd.break` and then `chroot /sysroot` is the usual way. In the cloud, without a console: hang the disk into another machine. This also shows that whoever can touch the machine has the data, if the disk is not encrypted and GRUB has no password. See [Repair from a rescue system](/linux/10-boot/#repair-from-a-rescue-system).
+**Go deeper.** On Red Hat, the usual way is `rd.break`, then `mount -o remount,rw /sysroot`, and then `chroot /sysroot`. In the cloud, without a console: hang the disk into another machine. This also shows that whoever can touch the machine has the data, if the disk is not encrypted and GRUB has no password. See [When you get no shell that way](/linux/10-boot/#when-you-get-no-shell-that-way).
 
 **They may ask next.** *Why the label file?* `passwd` ran without SELinux, so `/etc/shadow` has the wrong label, and nobody could log in.
 
@@ -951,7 +951,7 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 
 **Short answer.** As a hash with a salt in `/etc/shadow`, which only root may read. The hash cannot be calculated back. The salt is a random text for each user, so that two equal passwords look different.
 
-**Go deeper.** The beginning says the method: `$y$` is yescrypt, the default today, and `$6$` is SHA-512. A good method is slow on purpose, so that trying out many passwords takes long. `!` in front of the hash means that the password is locked. SSH keys still work then. See [Accounts and passwords](/linux/26-hardening/#3-accounts-and-passwords).
+**Go deeper.** The beginning says the method: `$y$` is yescrypt, the default on Ubuntu and Red Hat 10, and `$6$` is SHA-512, the default on Red Hat 9. A good method is slow on purpose, so that trying out many passwords takes long. `!` in front of the hash means that the password is locked. SSH keys still work then. See [Accounts and passwords](/linux/26-hardening/#3-accounts-and-passwords).
 
 **They may ask next.** *How do you lock an account completely?* `sudo usermod -L -e 1 NAME`, and look for running processes, cron jobs and keys of this person.
 
@@ -1109,7 +1109,7 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 <details>
 <summary><strong>Basic</strong> · A server is slow. What do you look at in the first five minutes?</summary>
 
-**Short answer.** First I ask what "slow" means: which function, since when, for whom. Then a look at the whole machine: `uptime`, `dmesg -T | tail`, `vmstat 1`, `free -h`, `iostat -xz 1`, `ss -s`, `top`. For each resource, I ask three things: how busy is it, does something wait for it, and are there errors?
+**Short answer.** First I ask what "slow" means: which function, since when, for whom. Then a look at the whole machine: `uptime`, `sudo dmesg -T | tail`, `vmstat 1`, `free -h`, `iostat -xz 1`, `ss -s`, `top`. For each resource, I ask three things: how busy is it, does something wait for it, and are there errors?
 
 **Go deeper.** The four resources are CPU, memory, disk and network. If none of them is busy, the program waits for something else: a lock, a database, DNS. At the same time I ask what was changed last. See [Where to begin](/linux/16-performance/#where-to-begin).
 
@@ -1277,7 +1277,7 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 <details>
 <summary><strong>Advanced</strong> · "The server starts to swap every afternoon, and then everything stands still."</summary>
 
-**Short answer.** I look at what happens in the afternoon: `sar -r` and `sar -W` for the last days, then `ps --sort=-rss` or `atop` in that hour. Something grows, or something large starts. As quick help, I limit this one service with `MemoryMax=`, so that the others can live.
+**Short answer.** I look at what happens in the afternoon: `sar -r` and `sar -W` for the last days, then `ps aux --sort=-rss | head` or `atop` in that hour. Something grows, or something large starts. As quick help, I limit this one service with `MemoryMax=` and `MemorySwapMax=0`, so that it cannot push the machine into the swap. It may be killed then, but the others can live.
 
 **Go deeper.** If a process grows day by day and never shrinks, it is a leak: a restart each night is a plaster, and the developers get the proof with numbers over time. If it is a report that starts at three o'clock, it needs less memory or another machine. See [Is this server short of memory?](/linux/23-memory/#is-this-server-short-of-memory).
 
@@ -1290,7 +1290,7 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 
 **Short answer.** I use a session that is still open, or the console. Programs that do not need new processes help: the shell can read `/proc/loadavg` with `read`, and `echo` and `kill` are built in. Then I decide: too many processes (a fork bomb or a crash that repeats), or everything waits for a disk?
 
-**Go deeper.** With many tasks in D, I repair the storage or cut the NFS server off. With thousands of processes, I first stop the parent with SIGSTOP and then end the children, because otherwise new ones appear. `systemctl kill SLICE` or `loginctl terminate-user` ends a whole group. For the future: `TasksMax=`. See [No new process is possible](/linux/05-processes/#no-new-process-is-possible).
+**Go deeper.** With many tasks in D, I repair the storage. If an NFS server is gone, `sudo umount -f /mnt/nfs` ends the waiting requests with an error (if it says "busy", `sudo umount -l`). With thousands of processes, I first stop the parent with SIGSTOP and then end the children, because otherwise new ones appear. `systemctl kill SLICE` or `loginctl terminate-user` ends a whole group. For the future: `TasksMax=`. See [No new process is possible](/linux/05-processes/#no-new-process-is-possible).
 
 **They may ask next.** *Nothing helps.* Then restart with the magic keys (`s`, `u`, `b` in `/proc/sysrq-trigger`), so that the disks are at least written.
 
@@ -1310,9 +1310,9 @@ After the questions, go on with the [interview tasks](/linux/96-interview-tasks/
 <details>
 <summary><strong>Advanced</strong> · "Somebody ran <code>chmod -R 777 /etc</code>." How do you save the machine?</summary>
 
-**Short answer.** I keep my open session, because SSH and `sudo` may refuse new logins now. First the most important files by hand: `/etc/shadow` to 640, `/etc/sudoers` to 440, and the private host keys to 600. Then the rest from the package database or from a backup.
+**Short answer.** I keep my open **root** session, because SSH and `sudo` may refuse now. (Without one, I need the console with the password of root, or a rescue system.) First the most important files by hand: `/etc/shadow` to 640, `/etc/sudoers` to 440, and the private host keys to 600. Then the rest from the package database or from a backup.
 
-**Go deeper.** On Red Hat, `rpm --restore -a` sets the owners and modes of all packages again (older versions: `--setperms`). dpkg has no such command. There, compare with an equal machine: save `getfacl -R /etc` there and load it with `setfacl --restore`. The clean way is a new server, because secrets were readable for all in the meantime. See [Mode bits](/linux/03-permissions/#mode-bits-r-w-x).
+**Go deeper.** On Red Hat, `rpm --restore -a` sets the owners and modes of all packages again (older versions: `--setperms`). dpkg has no such command. There, compare with an equal machine: save `sudo getfacl -R /etc > modes.txt` there, copy it, and load it with `cd / && sudo setfacl --restore=/root/modes.txt`. (The names are stored without the first `/`, so it works only from `/`.) The clean way is a new server, because secrets were readable for all in the meantime. See [Mode bits](/linux/03-permissions/#mode-bits-r-w-x).
 
 **They may ask next.** *How do you prevent this?* No daily work as root, changes only with a tool from Git, and a second person who reads them.
 

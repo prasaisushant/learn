@@ -394,7 +394,7 @@ The number after `.so.` changes when the library is no longer compatible. `.so.1
 
 **``undefined reference to `sqrt'``** when you build a program. The compiler was content. But the next step, the *linker*, does not find the code of `sqrt`. Name the library, and name it at the **end**: `gcc calc.c -o calc -lm`. `-lm` means "`libm`, the library for mathematics".
 
-**The C library is gone.** Somebody has deleted or damaged `libc.so.6`. Now nearly no program starts any more, not even `ls`. **Do not close your root shell.** Everything that is built into Bash still works, for example `echo /lib64/*` in place of `ls`. If the file itself is still there and only the link is missing, a static program can help: `busybox ln -s ...`. If not, start a rescue system, and install the C library again from there.
+**The C library is gone.** Somebody has deleted or damaged `libc.so.6`. Now nearly no program starts any more, not even `ls`. **Do not close your root shell.** Everything that is built into Bash still works, for example `echo /lib64/*` in place of `ls`. Today, `libc.so.6` is a real file. (In old systems, it was a link.) But perhaps the file is still there, and only a link on the way to it is missing, such as `/lib64` or the loader `/lib64/ld-linux-x86-64.so.2`. Then a static program can help: `busybox ln -s ...` (on Ubuntu, from the package `busybox-static`). If not, start a rescue system, and install the C library again from there.
 
 ### Almost everything is a file
 
@@ -719,6 +719,8 @@ ACTION=="add", ENV{ID_FS_LABEL}=="backup", TAG+="systemd", ENV{SYSTEMD_WANTS}+="
 ```text
 SUBSYSTEM=="usb", ATTR{idVendor}=="1234", ATTR{idProduct}=="5678", GROUP="lab", MODE="0660"
 ```
+
+The group must be a **system group**: `sudo groupadd --system lab`. Since systemd 258, udev ignores a normal group (number 1000 and higher) here.
 
 If the rule is for something **behind** the USB device, for example its serial port, write `ATTRS` with an S. Then udev also looks at the parents.
 
