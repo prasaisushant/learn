@@ -26,4 +26,13 @@ export const goGroups = [
       { page: '15-project-disk-report', label: 'Project: disk report' },
     ],
   },
+  {
+    label: 'Code that others can trust',
+    pages: [
+      { page: '16-testing', label: 'Testing' },
+      { page: '17-benchmarks-and-fuzzing', label: 'Benchmarks and fuzzing' },
+      { page: '18-code-tools', label: 'Tools for your code' },
+      { page: '19-debugging', label: 'Debugging and logs' },
+    ],
+  },
 ];

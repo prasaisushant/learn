@@ -46,6 +46,11 @@ page /programming/go/12-generics/ | Generics | One function for all types: a gif
 page /programming/go/13-packages-and-modules/ | Packages and modules | Whose code runs in your program?
 page /programming/go/14-iterators/ | Iterators | How do you walk through something that has no end?
 page /programming/go/15-project-disk-report/ | Project: disk report | Which directory eats the disk?
+stage shield | Code that others can trust | Tests, measurements and the way to a bug
+page /programming/go/16-testing/ | Testing | How do you change old code without fear?
+page /programming/go/17-benchmarks-and-fuzzing/ | Benchmarks and fuzzing | Which input did nobody think of?
+page /programming/go/18-code-tools/ | Tools for your code | Who reads your code before your colleagues do?
+page /programming/go/19-debugging/ | Debugging and logs | What was the program thinking when it died?
 ```
 
 ## How to use these notes
@@ -61,15 +66,6 @@ inside the directory `~/code`. Go there, and run it with `go run NAME/main.go`.
 Everything was run with Go 1.27.5 on Linux. The outputs on the pages are real.
 
 ## Further topics of this course
-
-### Code that others can trust
-
-| Lesson | What you learn |
-| --- | --- |
-| Testing | Table tests, subtests, fakes, coverage |
-| Benchmarks and fuzzing | Measuring correctly, random input |
-| Tools for your code | `go vet`, `go fix`, Staticcheck, `govulncheck` |
-| Debugging and logs | Delve, stack traces, `log/slog` |
 
 ### Doing many things at once
 

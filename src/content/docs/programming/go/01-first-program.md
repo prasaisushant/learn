@@ -879,7 +879,7 @@ One error at a time, always the first one:
 3. `undefined: fmt.Printline`: the function is called `Println`.
 4. The program runs, but prints `Seats: 20+4`. Now there is no error message at all. The calculation stands in quotes, so it is text. Write `20+4` without quotes.
 
-The fourth one is the most interesting. The compiler checks if the program makes sense as Go. It cannot know what you wanted. For that, you need to look at the result, and later, tests.
+The fourth one is the most interesting. The compiler checks if the program makes sense as Go. It cannot know what you wanted. For that, you need to look at the result, and later, [tests](/programming/go/16-testing/).
 
 </details>
 

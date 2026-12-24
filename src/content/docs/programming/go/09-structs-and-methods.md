@@ -933,8 +933,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** a class with `__init__` and `self`. A `@dataclass` comes closest to a struct. There, everything is a reference, so methods can always change the object.
-- **Rust:** `struct` and `impl`. The receiver shows what may happen: `&self` reads, `&mut self` changes, `self` uses it up.
+- **[Python](/programming/python/13-classes/):** a class with `__init__` and `self`. A `@dataclass` comes closest to a struct. There, everything is a reference, so methods can always change the object.
+- **[Rust](/programming/rust/11-structs/):** `struct` and `impl`. The receiver shows what may happen: `&self` reads, `&mut self` changes, `self` uses it up.
 - **Java:** classes with inheritance. Go left inheritance out on purpose. Small types that are put together are easier to change than a deep family tree.
 - `String()` in Go is `__str__` in Python, `Display` in Rust, and `toString()` in Java.
 

@@ -475,7 +475,7 @@ go version -m ./wise | head -8
 - **`path`** and **`mod`**: the main package and its module.
 - **`dep`**: each foreign module with version and fingerprint.
 
-So "do we use library X in version Y?" is one command for each server. The tool `govulncheck` compares this list with the known security holes. You will use it in Code tools.
+So "do we use library X in version Y?" is one command for each server. The tool `govulncheck` compares this list with the known security holes. You will use it in [Code tools](/programming/go/18-code-tools/).
 
 ### What happens at the start: `init`
 
@@ -872,7 +872,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** `pip` and `pyproject.toml`, with one environment for each project. Go needs no such environments, because versions lie side by side in the cache.
+- **[Python](/programming/python/11-modules-and-packages/):** `pip` and `pyproject.toml`, with one environment for each project. Go needs no such environments, because versions lie side by side in the cache.
 - **Rust:** `Cargo.toml` and `Cargo.lock`. Cargo takes the newest fitting version, and the lock file freezes it.
 - **JavaScript:** `package.json` and `node_modules`, one copy for each project.
 - **Linux:** `apt` checks signatures of the distribution. Go checks fingerprints in a public book.

@@ -931,7 +931,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** exceptions fly up by themselves, and `raise ... from err` makes a chain. The danger is the opposite one: you don't see in the code which lines can fail.
+- **[Python](/programming/python/10-errors/):** exceptions fly up by themselves, and `raise ... from err` makes a chain. The danger is the opposite one: you don't see in the code which lines can fail.
 - **Rust:** `Result<T, E>` and the `?` sign. An ignored error is a warning of the compiler. `anyhow` adds context as `%w` does.
 - **Java:** some exceptions must be declared (`throws`). Many people catch them and do nothing, which is the same as `_` in Go.
 - **Shell:** `set -euo pipefail` is the attempt to notice errors at all.

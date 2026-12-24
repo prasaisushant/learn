@@ -843,7 +843,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** generators with `yield`. The word is the same, but there the function sleeps between two values. In Go, `yield` is a normal function call.
+- **[Python](/programming/python/12-generators/):** generators with `yield`. The word is the same, but there the function sleeps between two values. In Go, `yield` is a normal function call.
 - **Rust:** `Iterator` has a method `next()`. Chains with `.filter().map().take(5)` are the normal style there.
 - **Shell:** `grep ERROR big.log | head -5`. When `head` has enough, it goes away, and `grep` gets the signal SIGPIPE. That is the `false` of `yield`.
 

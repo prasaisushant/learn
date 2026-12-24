@@ -778,7 +778,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **Shell:** `du -xk DIR | sort -n | tail` in one line. Quick, and hard to extend.
-- **Python:** `os.walk` and `os.stat(path).st_blocks`. The same fields, because it is the same call to the kernel.
+- **[Python](/programming/python/09-files-and-paths/):** `os.walk` and `os.stat(path).st_blocks`. The same fields, because it is the same call to the kernel.
 - **Rust:** `walkdir` and `std::os::unix::fs::MetadataExt`. A finished relative of your tool is `dust`.
 
 ## Oral questions
@@ -812,5 +812,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You have built a real tool. One file, no installation, honest numbers. The station has space again.
 Three days later, Lena improves `human.Bytes`, "only the rounding". Since then, the tool says `1024.0 KB`. Nobody noticed for a week. How could the computer have noticed it in the same second?
-/programming/go/ | Overview of the Go course
+/programming/go/16-testing/ | Testing
 ```
