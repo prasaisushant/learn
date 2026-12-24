@@ -222,7 +222,7 @@ all fight for the same small share.
 
 Java has a detail that surprises people: with less than two CPUs or less than about
 1.8 GB, it chooses the simple **Serial** garbage collector, which stops everything while
-it cleans. More on this in Java troubleshooting.
+it cleans. More on this in [Java troubleshooting](/programming/deploying/06-java-troubleshooting/).
 
 ### A clean stop
 
@@ -694,5 +694,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 The cash desk survives a busy Saturday, and nobody loses a payment. You now know the rules that count for **every** language.
 On Monday, the first big one arrives: the stock system of the airport café. 200 files, a folder `src/main/java`, and a colleague who says: "Careful, that is enterprise."
-/programming/deploying/ | Overview of the course
+/programming/deploying/04-java-basics/ | Java: JVM, Maven and Gradle
 ```

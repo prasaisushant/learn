@@ -48,11 +48,11 @@ begin with the one that is on your desk today.
 
 | Lesson | What you learn |
 | --- | --- |
-| Java basics | JDK and JRE, `.jar` files, the class path, Maven and Gradle |
-| Java applications | Spring Boot, `.war` files and Tomcat, Quarkus, native images |
-| Java troubleshooting | Heap, garbage collection, thread dumps, heap dumps |
-| .NET basics | The .NET family, old Framework and modern .NET, build and publish |
-| ASP.NET Core in production | Kestrel, settings, reverse proxy, keys, diagnosis |
+| [Java basics](/programming/deploying/04-java-basics/) | JDK and JRE, `.jar` files, the class path, Maven and Gradle |
+| [Java applications](/programming/deploying/05-java-applications/) | Spring Boot, `.war` files and Tomcat, Quarkus, native images |
+| [Java troubleshooting](/programming/deploying/06-java-troubleshooting/) | Heap, garbage collection, thread dumps, heap dumps |
+| [.NET basics](/programming/deploying/07-dotnet-basics/) | The .NET family, old Framework and modern .NET, build and publish |
+| [ASP.NET Core in production](/programming/deploying/08-dotnet-production/) | Kestrel, settings, reverse proxy, keys, diagnosis |
 
 ### JavaScript and the web
 

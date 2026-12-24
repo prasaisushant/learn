@@ -9,4 +9,12 @@ export const deployingGroups = [
       '03-running-well',
     ],
   },
+  {
+    label: 'Java',
+    pages: ['04-java-basics', '05-java-applications', '06-java-troubleshooting'],
+  },
+  {
+    label: '.NET',
+    pages: ['07-dotnet-basics', '08-dotnet-production'],
+  },
 ];
