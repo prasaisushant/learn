@@ -1,3 +1,12 @@
 // The order and the names of the pages in programming/deploying in the menu. A new page must be added here.
 // An entry is the name of the page file, or { page, label } for another name in the menu.
-export const deployingGroups = [];
+export const deployingGroups = [
+  {
+    label: 'What every service needs',
+    pages: [
+      '01-from-code-to-service',
+      { page: '02-container-images', label: 'Container images' },
+      '03-running-well',
+    ],
+  },
+];

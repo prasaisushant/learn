@@ -266,7 +266,7 @@ runs well on Linux. Old **.NET Framework** programs still need Windows.
 garbage collector.
 
 - **Build:** `dotnet publish -c Release`. `-c` chooses the configuration, and `Release` is the optimised one. Libraries come from NuGet.
-- **Runtime:** use the `aspnet` or `runtime` image to run and the large `sdk` image only to build. Even version numbers, such as .NET 8 and 10, have long-term support.
+- **Runtime:** use the `aspnet` or `runtime` image to run and the large `sdk` image only to build. Even version numbers, such as .NET 10, have long-term support of three years, odd ones of two.
 - **Best practice:** for a program without a separate runtime, publish it as **self-contained**. Set configuration through environment variables, where two underscores stand for one level: `Logging__LogLevel__Default`.
 
 ### Python
