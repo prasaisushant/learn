@@ -565,8 +565,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **Stuck worker:** in [.NET](/programming/deploying/08-dotnet-production/#stuck-threads) and [Java](/programming/deploying/06-java-troubleshooting/), a pool of workers can be blocked. Here, one is enough.
-- **Heap picture:** Java has `jcmd` with `GC.heap_dump`, .NET `dotnet-gcdump`, [Go](/programming/go/) `pprof`, [Python](/programming/python/) `tracemalloc`. The method with two photos is the same everywhere.
-- **One process, one CPU:** Python with its global lock has the same rule in its usual version, and also solves it with more processes.
+- **Heap picture:** Java has `jcmd` with `GC.heap_dump`, .NET `dotnet-gcdump`, [Go](/programming/go/38-profiling/) `pprof`, [Python](/programming/python/32-memory/) `tracemalloc`. The method with two photos is the same everywhere.
+- **One process, one CPU:** Python with its [global lock](/programming/python/28-threads/) has the same rule in its usual version, and also solves it with more processes.
 
 ## Oral questions
 

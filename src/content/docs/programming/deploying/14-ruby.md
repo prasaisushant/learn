@@ -533,7 +533,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **One lock for each process:** the GIL of [Python](/programming/python/) is the same thing, and Gunicorn has the same settings for processes and threads. [Node.js](/programming/deploying/10-nodejs-production/) has one thread from the beginning. [Java](/programming/deploying/04-java-basics/), .NET and [Go](/programming/go/) use all CPUs with one process.
+- **One lock for each process:** the GIL of [Python](/programming/python/28-threads/) is the same thing, and Gunicorn has the same settings for processes and threads. [Node.js](/programming/deploying/10-nodejs-production/) has one thread from the beginning. [Java](/programming/deploying/04-java-basics/), .NET and [Go](/programming/go/) use all CPUs with one process.
 - **A secret that all copies share:** the data protection keys of [.NET](/programming/deploying/08-dotnet-production/), `APP_KEY` of [Laravel](/programming/deploying/13-php/).
 - **Compiler in the build stage only:** the same for native modules in [Node.js](/programming/deploying/09-nodejs-basics/) and for packages in Python.
 

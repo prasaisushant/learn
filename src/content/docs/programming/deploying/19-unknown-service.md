@@ -691,5 +691,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 At five to eight, the lights go down in the theatre. All tickets are sold, and all of them are in the list. In the second row sit Mira and Lena. The third seat is for you.
 Thirteen cafés, nine languages and one unknown, and one method for all of them. On the last page of your notebook stands the sentence that Lena wrote on the wall: "Ask the files, not the experts." You add a second line: "And if there are no files, ask the kernel." Now somebody else may ask you.
-/programming/deploying/ | Overview of the course
+/programming/deploying/95-interview-questions/ | Interview questions
 ```

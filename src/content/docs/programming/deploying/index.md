@@ -80,7 +80,13 @@ begin with the one that is on your desk today.
 | [Kubernetes for applications](/programming/deploying/18-kubernetes/) | Requests, probes, updates without lost requests, database changes |
 | [Repair an unknown service](/programming/deploying/19-unknown-service/) | A method for faults in programs that you have never seen |
 
-At the end: interview questions, practical tasks with solutions, and a cheat sheet for all languages.
+### Reference and interview preparation
+
+| Page | What you find |
+| --- | --- |
+| [Cheat sheet](/programming/deploying/99-cheat-sheet/) | All languages on one page: files, build, start, memory, errors |
+| [Interview questions](/programming/deploying/95-interview-questions/) | 47 questions with a short answer, the details, and the next question |
+| [Interview tasks](/programming/deploying/96-interview-tasks/) | Ten practical tasks with solutions, six of them with an automatic test |
 
 ## What you need
 

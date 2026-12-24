@@ -655,7 +655,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-[Go](/programming/go/) prints all goroutines after SIGQUIT too, but then it **ends**. Node.js has only one main thread, so there you look at the event loop instead. For .NET, the tools are called `dotnet-stack`, `dotnet-gcdump` and `dotnet-trace`. For [Python](/programming/python/), `py-spy dump` shows the threads from outside.
+[Go](/programming/go/19-debugging/) prints all goroutines after SIGQUIT too, but then it **ends**. Node.js has only one main thread, so there you look at the event loop instead. For .NET, the tools are called `dotnet-stack`, `dotnet-gcdump` and `dotnet-trace`. For [Python](/programming/python/19-debugging/), `py-spy dump` shows the threads from outside.
 
 ## Oral questions
 

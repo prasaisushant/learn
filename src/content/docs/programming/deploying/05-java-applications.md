@@ -669,7 +669,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-Settings by variables, a pool, health addresses and a clean stop exist everywhere. In ASP.NET Core the separator in variables is `__`. In [Go](/programming/go/), the pool is a part of the standard library and has **no upper limit** by default. In [Python](/programming/python/) and Ruby, each worker process has a pool of its own, so the multiplication has one more factor.
+Settings by variables, a pool, health addresses and a clean stop exist everywhere. In ASP.NET Core the separator in variables is `__`. In [Go](/programming/go/32-databases/), the pool is a part of the standard library and has **no upper limit** by default. In [Python](/programming/python/27-databases/) and Ruby, each worker process has a pool of its own, so the multiplication has one more factor.
 
 ## Oral questions
 

@@ -750,8 +750,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **[Go](/programming/go/) and [Rust](/programming/rust/):** the artifact is one file. Tests with the race detector or `cargo test` come first, then `CGO_ENABLED=0 go build` or `cargo build --release --locked`. Compiling Rust needs the best cache of all.
-- **[Python](/programming/python/):** the artifact is often a *wheel*. Lock file and hashes play the role of `npm ci`.
+- **[Go](/programming/go/) and [Rust](/programming/rust/):** the artifact is one file. Tests with the [race detector](/programming/go/22-shared-memory/) or `cargo test` come first, then `CGO_ENABLED=0 go build` or `cargo build --release --locked`. Compiling Rust needs the best cache of all.
+- **[Python](/programming/python/):** the artifact is often a *wheel*. [Lock file and hashes](/programming/python/17-environments/) play the role of `npm ci`.
 - **[Java](/programming/deploying/05-java-applications/) and [.NET](/programming/deploying/07-dotnet-basics/):** jar or publish folder, built once, then packed into the image.
 - **[React](/programming/deploying/11-react/):** the exception. The settings are inside of the build.
 

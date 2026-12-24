@@ -29,4 +29,12 @@ export const deployingGroups = [
     label: 'Delivery and repair',
     pages: ['17-pipelines', { page: '18-kubernetes', label: 'Kubernetes for applications' }, { page: '19-unknown-service', label: 'Repair an unknown service' }],
   },
+  {
+    label: 'Reference',
+    pages: [{ page: '99-cheat-sheet', label: 'Cheat sheet' }],
+  },
+  {
+    label: 'Interview preparation',
+    pages: ['95-interview-questions', '96-interview-tasks'],
+  },
 ];

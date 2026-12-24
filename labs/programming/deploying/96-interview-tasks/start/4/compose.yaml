@@ -1,0 +1,11 @@
+services:
+  web:
+    image: nginx:1.30-alpine
+    ports: ["8204:80"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./site:/srv/site:ro
+  php:
+    image: php:8.5-fpm-alpine
+    volumes:
+      - ./site:/var/www/html:ro

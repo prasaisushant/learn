@@ -184,6 +184,8 @@ shell or `npm start`, the signal may never reach it.
 
 ### C and C++
 
+*Full lessons with a lab: [C and C++](/programming/deploying/15-c-and-cpp/).*
+
 **What it is.** C is the language of the Linux kernel, of most basic Linux tools,
 and of nginx, PostgreSQL and Redis. C++ adds many features and is used in
 browsers, databases and games. You rarely write them, but you run them everywhere.
@@ -240,6 +242,8 @@ looks alike. Errors are normal values that the program must check.
 
 ### Java and the JVM languages
 
+*Full lessons with a lab: [Java basics](/programming/deploying/04-java-basics/), [Java applications](/programming/deploying/05-java-applications/) and [Java troubleshooting](/programming/deploying/06-java-troubleshooting/).*
+
 **What it is.** The most common language of large companies. Kafka, Elasticsearch,
 Jenkins and Keycloak run on it. Kotlin and Scala use the same runtime.
 
@@ -258,6 +262,8 @@ program.
 - **Best practice:** set `-XX:MaxRAMPercentage`. Add `-XX:+ExitOnOutOfMemoryError`, so that a broken process ends and is restarted. In Kubernetes, use a startup probe, because a slow start is not a fault.
 
 ### C# and .NET
+
+*Full lessons with a lab: [.NET basics](/programming/deploying/07-dotnet-basics/) and [ASP.NET Core in production](/programming/deploying/08-dotnet-production/).*
 
 **What it is.** Microsoft's answer to Java. Since .NET Core it is open source and
 runs well on Linux. Old **.NET Framework** programs still need Windows.
@@ -290,6 +296,8 @@ calculates. For that, you run several processes. Each has its own memory.
 
 ### JavaScript, TypeScript and Node.js
 
+*Full lessons with a lab: [Node.js basics](/programming/deploying/09-nodejs-basics/) and [Node.js in production](/programming/deploying/10-nodejs-production/).*
+
 **What it is.** JavaScript is the language of web browsers. **Node.js** runs it
 on servers. **TypeScript** is JavaScript with types. The types find mistakes
 during development and are removed before the program runs.
@@ -309,6 +317,8 @@ That is the typical fault of Node.js: one long calculation blocks all users.
 
 ### React
 
+*Full lessons with a lab: [React and other frontends](/programming/deploying/11-react/).*
+
 **What it is.** Not a language, but a JavaScript **library** for user interfaces.
 Similar ones are Vue, Svelte and Angular.
 
@@ -326,6 +336,8 @@ Node.js in production. nginx, or object storage with a CDN, is enough.
 - **Nothing in it is secret.** Every user can read the files. Never build an API key with write access into a frontend.
 
 ### Next.js
+
+*Full lessons with a lab: [Next.js and other full-stack frameworks](/programming/deploying/12-nextjs/).*
 
 **What it is.** A **framework** built on React that can also run on the server.
 Similar ones are Nuxt (Vue) and SvelteKit (Svelte).
@@ -350,6 +362,8 @@ logs and security updates. Only an app with `output: 'export'` is a plain folder
 - **Best practice:** put a reverse proxy such as nginx in front, and update quickly. The flaw CVE-2025-55182 in React Server Components let anybody run code on the server without a login.
 
 ### PHP and Ruby
+
+*Full lessons with a lab: [PHP](/programming/deploying/13-php/) and [Ruby](/programming/deploying/14-ruby/).*
 
 **PHP** runs WordPress and a large part of the web. **PHP-FPM** keeps a group of
 worker processes ready behind nginx. Each request starts almost from zero, which
@@ -449,6 +463,8 @@ For other languages, only the two images and the copied files change:
 | Exit code 143 | Any | Ended by `SIGTERM`, normally a planned stop |
 
 ## Questions to ask about any new service
+
+The course [Deploying other languages](/programming/deploying/) answers them for each language, and ends with a [method for services that nobody knows](/programming/deploying/19-unknown-service/).
 
 1. Which language and version is it, and until when is that version supported?
 2. How is it built, and is the lock file in Git?

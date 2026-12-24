@@ -660,7 +660,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-[Python](/programming/python/) needs a handler for SIGTERM too, and its web servers have one for their workers. A [Go](/programming/go/) program ends at once on SIGTERM, even as process 1, because its runtime installs its own handler, but open requests are lost without `Shutdown`. Rust, like C, has no runtime that would do it, so as process 1 it ignores the signal unless the program handles it.
+[Python](/programming/python/) needs a handler for SIGTERM too, and its web servers have one for their workers. A [Go](/programming/go/30-http-servers/) program ends at once on SIGTERM, even as process 1, because its runtime installs its own handler, but open requests are lost without `Shutdown`. Rust, like C, has no runtime that would do it, so as process 1 it ignores the signal unless the program handles it.
 
 ## Oral questions
 

@@ -694,7 +694,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-The class path is for Java what `sys.path` is for [Python](/programming/python/) and `node_modules` is for Node.js: the places where libraries are searched at run time. Go and Rust put all libraries into the program during the build, so this kind of error cannot happen there.
+The class path is for Java what `sys.path` is for [Python](/programming/python/11-modules-and-packages/) and `node_modules` is for Node.js: the places where libraries are searched at run time. Go and Rust put all libraries into the program during the build, so this kind of error cannot happen there.
 
 ## Oral questions
 

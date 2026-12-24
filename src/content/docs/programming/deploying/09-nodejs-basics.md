@@ -615,8 +615,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **One worker that never waits:** `asyncio` in [Python](/programming/python/) and `tokio` in [Rust](/programming/rust/) have an event loop too. [Go](/programming/go/) hides it: you write waiting code, and the runtime changes to another task.
-- **Wish and lock file:** `go.mod` with `go.sum`, `Cargo.toml` with `Cargo.lock`, `pyproject.toml` with a lock file. Maven in [Java](/programming/deploying/04-java-basics/) has fixed versions in the first file already.
+- **One worker that never waits:** [`asyncio`](/programming/python/30-asyncio/) in Python and [`tokio`](/programming/rust/32-tokio/) in Rust have an event loop too. [Go](/programming/go/20-goroutines/) hides it: you write waiting code, and the runtime changes to another task.
+- **Wish and lock file:** `go.mod` with `go.sum`, `Cargo.toml` with `Cargo.lock`, `pyproject.toml` with a lock file ([Python](/programming/python/17-environments/)). Maven in [Java](/programming/deploying/04-java-basics/) has fixed versions in the first file already.
 - **Scripts during the installation:** Python packages can run code when they are built, and Rust has `build.rs`. Go refuses this completely.
 
 ## Oral questions

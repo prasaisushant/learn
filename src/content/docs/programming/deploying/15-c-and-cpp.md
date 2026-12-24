@@ -557,9 +557,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **[Go](/programming/go/)** makes static programs by itself. If it uses C code (`cgo`), all rules of this page are back.
+- **[Go](/programming/go/)** makes static programs by itself. If it uses C code ([`cgo`](/programming/go/39-cgo-and-unsafe/)), all rules of this page are back.
 - **[Rust](/programming/rust/)** normally needs glibc too, so the rule "build on the oldest" is valid. With the target `musl`, it is static.
-- **Python wheels** have names such as `manylinux_2_28`. This is exactly the promise "needs glibc 2.28 or newer".
+- **[Python](/programming/python/35-extensions/) wheels** have names such as `manylinux_2_28`. This is exactly the promise "needs glibc 2.28 or newer".
 - **[.NET](/programming/deploying/07-dotnet-basics/)** native AOT and native images of [Java](/programming/deploying/05-java-applications/) make programs of this kind, with the same questions.
 
 ## Oral questions

@@ -614,7 +614,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **Shared keys:** Django in [Python](/programming/python/) calls it `SECRET_KEY`, Rails `SECRET_KEY_BASE`, [Next.js](/programming/deploying/12-nextjs/) has an encryption key for its actions. The rule is the same: one secret for all copies.
-- **Blocked workers:** in [Node.js](/programming/deploying/09-nodejs-basics/) there is only one worker, so one blocked place stops everything. In [Java](/programming/deploying/06-java-troubleshooting/) you found the same picture with `jcmd` and "threads". In [Go](/programming/go/), waiting is cheap, so this fault is rare.
+- **Blocked workers:** in [Node.js](/programming/deploying/09-nodejs-basics/) there is only one worker, so one blocked place stops everything. In [Java](/programming/deploying/06-java-troubleshooting/) you found the same picture with `jcmd` and "threads". In [Go](/programming/go/20-goroutines/), waiting is cheap, so this fault is rare.
 - **Full heap:** Java can be told to end (`ExitOnOutOfMemoryError`). Node.js ends by itself. .NET goes on.
 
 ## Oral questions

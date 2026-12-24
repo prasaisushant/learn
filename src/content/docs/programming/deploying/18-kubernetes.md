@@ -687,7 +687,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **[Go](/programming/go/):** starts in milliseconds, so probes are simple. `http.Server.Shutdown` finishes the open requests.
+- **[Go](/programming/go/):** starts in milliseconds, so probes are simple. [`http.Server.Shutdown`](/programming/go/30-http-servers/) finishes the open requests.
 - **[Python](/programming/python/):** Gunicorn and Uvicorn stop cleanly by themselves. Its own time limit (`--graceful-timeout`) must be smaller than the one of Kubernetes.
 - **[Java](/programming/deploying/05-java-applications/):** the slowest to start, so the `startupProbe` is most important here.
 - **[PHP](/programming/deploying/13-php/):** nginx and PHP-FPM in one pod. Both must stay open long enough.

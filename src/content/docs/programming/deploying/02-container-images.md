@@ -731,7 +731,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-[Go](/programming/go/) and Rust programs can be static, so their images may start from `scratch` and have only a few megabytes. Java, .NET, Node.js, PHP and Ruby always need their runtime in the image, so the base image decides the size. Python sits in between: its packages are source code, but many contain compiled C code, so the glibc rule counts there too.
+[Go](/programming/go/) and [Rust](/programming/rust/) programs can be static, so their images may start from `scratch` and have only a few megabytes. Java, .NET, Node.js, PHP and Ruby always need their runtime in the image, so the base image decides the size. [Python](/programming/python/35-extensions/) sits in between: its packages are source code, but many contain compiled C code, so the glibc rule counts there too.
 
 ## Oral questions
 
