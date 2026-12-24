@@ -494,7 +494,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - log n times
 ! That is why the run time is O(n).
 
-? You look for the next **smaller** value. When does the top leave?
+? You look for the next smaller value. When does the top leave?
 + When it is larger than the new one
 - When it is smaller than the new one
 - Never
