@@ -44,6 +44,10 @@ Rust, Go, Java, C#, Python, JavaScript, TypeScript, React, Next.js, PHP and Ruby
 from the operations side: how they work, how they differ, and best practices for
 building and running them.
 
+[Deploying other languages](/programming/deploying/) then goes through Java, .NET,
+Node.js, React, Next.js, PHP, Ruby and more, one by one: build, configure, run and
+repair them, without becoming a developer in each.
+
 ## Which language for which job
 
 | Job | Good choice | Why |

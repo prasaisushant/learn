@@ -6,6 +6,10 @@ import quiz from './src/quiz/integration.mjs';
 import visuals from './src/visuals/integration.mjs';
 import { linuxGroups } from './src/linux-menu.mjs';
 import { networkingGroups } from './src/networking-menu.mjs';
+import { pythonGroups } from './src/python-menu.mjs';
+import { goGroups } from './src/go-menu.mjs';
+import { rustGroups } from './src/rust-menu.mjs';
+import { deployingGroups } from './src/deploying-menu.mjs';
 
 // Each directory under src/content/docs/ becomes a sidebar group. New pages in
 // it are added automatically, sorted by their `sidebar.order` frontmatter.
@@ -59,9 +63,10 @@ export default defineConfig({
           items: [
             'programming',
             'programming/01-languages',
-            section('Python', 'programming/python'),
-            section('Go', 'programming/go'),
-            section('Rust', 'programming/rust'),
+            groupedSection('Python', 'programming/python', pythonGroups),
+            groupedSection('Go', 'programming/go', goGroups),
+            groupedSection('Rust', 'programming/rust', rustGroups),
+            groupedSection('Deploying other languages', 'programming/deploying', deployingGroups),
           ],
         },
         section('Security', 'security'),
