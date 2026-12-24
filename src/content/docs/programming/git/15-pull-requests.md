@@ -362,7 +362,7 @@ m passport 6,0.7 "main"
 a parcel 32,0.7 "A" "new name"
 b parcel 58,0.7 "B" "uses the old name"
 c parcel 84,0.7 "C" "a new price"
-t eye 58,1.9 "Test"
+t eye 58,2.4 "Test"
 step Three pull requests wait. Each one was green alone. | a>m "" gray | hi a,b,c
 step The server tests A on top of `main`. Green. | a>t "main + A" green | hi a
 step It tests B together with A. **Red:** they do not fit together. | b>t "main + A + B" red | hi a,b
