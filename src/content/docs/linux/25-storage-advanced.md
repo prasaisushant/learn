@@ -564,7 +564,27 @@ On Red Hat 9 and later, LVM looks only at disks that it knows (they are listed i
 
 Is there already a `vg0` on the new server? Then the UUID says which one you mean: `sudo vgs -o vg_name,vg_uuid` shows it, and `sudo vgrename UUID vg1` gives it a new name.
 
-**Careful with a new name for the group of the root disk.** After `vgrename`, the old name still stands in three places: in `fstab`, on the line of the kernel (`root=/dev/mapper/OLD-...`), and in the initramfs. If you restart now, the machine does not find its root disk. So before the restart, change `fstab`, run `sudo update-grub` (Red Hat: `grubby`), and build the initramfs again.
+**Careful with a new name for the group of the root disk.** After `vgrename`, the old name still stands in three places: in `fstab`, on the line of the kernel (`root=/dev/mapper/OLD-...`), and in the initramfs. If you restart now, the machine does not find its root disk. All three must be right **before** the restart:
+
+1. Change the name in `/etc/fstab`.
+2. Change the line of the kernel. On Ubuntu, `update-grub` usually fails at this moment (`failed to get canonical path`), because the disk is still mounted under its old name. So change the finished file by hand. `-i.bak` keeps a copy of it:
+
+   ```bash
+   sudo sed -i.bak 's#/dev/mapper/OLD-#/dev/mapper/NEW-#g' /boot/grub/grub.cfg
+   ```
+
+   On Red Hat, the old name also stands in `rd.lvm.lv=`:
+
+   ```bash
+   sudo grubby --update-kernel=ALL --remove-args="rd.lvm.lv=OLD/root" \
+     --args="root=/dev/mapper/NEW-root rd.lvm.lv=NEW/root"
+   ```
+
+   Do the same for each other `rd.lvm.lv=` and for `resume=`. On both systems, also correct `/etc/default/grub`, and `/etc/kernel/cmdline` if it exists.
+3. Build the initramfs of all kernels again: `sudo update-initramfs -u -k all`, or on Red Hat `sudo dracut -f --regenerate-all`.
+4. Look for the old name: `sudo grep OLD /boot/grub/grub.cfg`, or `sudo grubby --info=ALL`. Only when nothing is left, restart. On Ubuntu, run `sudo update-grub` afterwards.
+
+A `-` inside of a name is written as `--` below `/dev/mapper`. Have a rescue system ready. *We did not run these steps.*
 
 ### Encrypt a disk with LUKS
 

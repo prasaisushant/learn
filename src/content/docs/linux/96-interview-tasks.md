@@ -14,6 +14,7 @@ In many interviews, you get a terminal and a sentence such as "The service does 
 shield | Use a practice machine | The tasks use `sudo`, make users and break services. Take a virtual machine that you can delete. [How to get one](/linux/28-what-is-linux/#get-a-machine-for-practice)
 clock | Set a clock | 10 minutes for a basic task, 20 for an intermediate one, 30 for an advanced one
 eye | Look before you repair | Do not read the setup of a repair task too closely. It tells you the faults
+folder | Names of its own | The tasks work only in directories such as `/srv/task3`, so that the clean-up cannot hit your own data
 person | Speak aloud | Say what you expect before each command. This is what the other person wants to hear
 ```
 
@@ -135,17 +136,17 @@ ls
 
 ```bash
 sudo useradd -m tina && sudo useradd -m raj && sudo useradd -m guest1
-sudo mkdir -p /srv/team
+sudo mkdir -p /srv/task3
 ```
 
-**Your task.** Make a group `team` with Tina and Raj. Both may create, read and change **all** files in `/srv/team`, also the files that the other one makes later. `guest1` may see nothing.
+**Your task.** Make a group `team` with Tina and Raj. Both may create, read and change **all** files in `/srv/task3`, also the files that the other one makes later. `guest1` may see nothing.
 
 **How to check.** The first two commands work, and the last one ends with `Permission denied`:
 
 ```bash
-sudo -u tina sh -c 'echo soup > /srv/team/plan.txt'
-sudo -u raj sh -c 'echo bread >> /srv/team/plan.txt && cat /srv/team/plan.txt'
-sudo -u guest1 ls /srv/team
+sudo -u tina sh -c 'echo soup > /srv/task3/plan.txt'
+sudo -u raj sh -c 'echo bread >> /srv/task3/plan.txt && cat /srv/task3/plan.txt'
+sudo -u guest1 ls /srv/task3
 ```
 
 <details>
@@ -155,10 +156,10 @@ sudo -u guest1 ls /srv/team
 sudo groupadd team
 sudo gpasswd -a tina team
 sudo gpasswd -a raj team
-sudo chgrp team /srv/team
-sudo chmod 2770 /srv/team
-sudo setfacl -d -m g:team:rwX /srv/team
-getfacl /srv/team
+sudo chgrp team /srv/task3
+sudo chmod 2770 /srv/task3
+sudo setfacl -d -m g:team:rwX /srv/task3
+getfacl /srv/task3
 ```
 
 - `2770`: everything for the owner and the group, nothing for others. The `2` is set-GID, so new files belong to the group `team`.
@@ -168,7 +169,7 @@ getfacl /srv/team
 
 **What they look for:** you think about files that are made **later**. More in [Shared directories](/linux/03-permissions/#shared-directories-and-special-files).
 
-**Clean up.** `sudo userdel -r tina; sudo userdel -r raj; sudo userdel -r guest1; sudo groupdel team; sudo rm -r /srv/team`
+**Clean up.** `sudo userdel -r tina; sudo userdel -r raj; sudo userdel -r guest1; sudo groupdel team; sudo rm -r /srv/task3`
 
 </details>
 
@@ -223,14 +224,14 @@ df -h /mnt/task4
 **Setup.** A small web server, which today somebody starts by hand:
 
 ```bash
-sudo mkdir -p /opt/shop /srv/shop
-echo 'Welcome to the shop' | sudo tee /srv/shop/index.html
-sudo tee /opt/shop/run.sh > /dev/null <<'EOF'
+sudo mkdir -p /opt/task5 /srv/task5
+echo 'Welcome to the shop' | sudo tee /srv/task5/index.html
+sudo tee /opt/task5/run.sh > /dev/null <<'EOF'
 #!/bin/bash
-cd /srv/shop
+cd /srv/task5
 exec python3 -m http.server "${PORT:-8000}"
 EOF
-sudo chmod 755 /opt/shop/run.sh
+sudo chmod 755 /opt/task5/run.sh
 ```
 
 **Your task.** Write `shop.service`. It listens on port 8085, has a user of its own, starts at the boot, and comes back two seconds after a crash. It may write nowhere on the disk.
@@ -257,7 +258,7 @@ Wants=network-online.target
 After=network-online.target
 
 [Service]
-ExecStart=/opt/shop/run.sh
+ExecStart=/opt/task5/run.sh
 Environment=PORT=8085
 DynamicUser=yes
 Restart=on-failure
@@ -284,7 +285,7 @@ systemctl status shop --no-pager | head -5
 
 **What they look for:** `daemon-reload`, `enable` **and** `start`, not root, and that you test the crash. More in [A complete service](/linux/07-systemd/#a-complete-service).
 
-**Clean up.** `sudo systemctl disable --now shop; sudo rm -r /etc/systemd/system/shop.service /opt/shop /srv/shop; sudo systemctl daemon-reload`
+**Clean up.** `sudo systemctl disable --now shop; sudo rm -r /etc/systemd/system/shop.service /opt/task5 /srv/task5; sudo systemctl daemon-reload`
 
 </details>
 
@@ -353,18 +354,18 @@ systemctl is-active kitchen
 **Setup.**
 
 ```bash
-sudo mkdir -p /srv/data /srv/backup
-echo 'orders' | sudo tee /srv/data/orders.txt
+sudo mkdir -p /srv/task7/data /srv/task7/backup
+echo 'orders' | sudo tee /srv/task7/data/orders.txt
 ```
 
-**Your task.** Write `/usr/local/sbin/backup-data`. It packs `/srv/data` into `/srv/backup/data-DATE.tar.gz`, keeps only the three newest archives, never runs twice at the same time, and leaves no half archive under the final name. It must fail loudly. Then let it run every night at 02:30, also when the machine was off at that time.
+**Your task.** Write `/usr/local/sbin/backup-data`. It packs `/srv/task7/data` into `/srv/task7/backup/data-DATE.tar.gz`, keeps only the three newest archives, never runs twice at the same time, and leaves no half archive under the final name. It must fail loudly. Then let it run every night at 02:30, also when the machine was off at that time.
 
 **How to check.** Start it five times. There are three archives, and the newest can be read:
 
 ```bash
 for i in 1 2 3 4 5; do sudo /usr/local/sbin/backup-data; sleep 1; done
-ls /srv/backup
-sudo tar -tzf "$(ls -t /srv/backup/data-*.tar.gz | head -1)"
+ls /srv/task7/backup
+sudo tar -tzf "$(ls -t /srv/task7/backup/data-*.tar.gz | head -1)"
 systemctl list-timers backup-data.timer --no-pager
 ```
 
@@ -375,8 +376,8 @@ systemctl list-timers backup-data.timer --no-pager
 sudo tee /usr/local/sbin/backup-data > /dev/null <<'EOF'
 #!/bin/bash
 set -euo pipefail
-src=/srv/data
-dst=/srv/backup
+src=/srv/task7/data
+dst=/srv/task7/backup
 keep=3
 
 exec 9> /run/lock/backup-data.lock
@@ -396,7 +397,7 @@ EOF
 sudo chmod 755 /usr/local/sbin/backup-data
 sudo tee /etc/systemd/system/backup-data.service > /dev/null <<'EOF'
 [Unit]
-Description=Backup of /srv/data
+Description=Backup of /srv/task7/data
 
 [Service]
 Type=oneshot
@@ -404,7 +405,7 @@ ExecStart=/usr/local/sbin/backup-data
 EOF
 sudo tee /etc/systemd/system/backup-data.timer > /dev/null <<'EOF'
 [Unit]
-Description=Backup of /srv/data every night
+Description=Backup of /srv/task7/data every night
 
 [Timer]
 OnCalendar=*-*-* 02:30:00
@@ -427,7 +428,7 @@ journalctl -u backup-data -n 3 --no-pager
 
 **What they look for:** you say by yourself what is still missing: a copy on **another** machine, an alarm when no backup came, and a test of the restore. More in [Backups](/linux/25-storage-advanced/#backups-the-copy-that-saves-you).
 
-**Clean up.** `sudo systemctl disable --now backup-data.timer; sudo rm -r /etc/systemd/system/backup-data.* /usr/local/sbin/backup-data /srv/backup /srv/data; sudo systemctl daemon-reload`
+**Clean up.** `sudo systemctl disable --now backup-data.timer; sudo rm -r /etc/systemd/system/backup-data.* /usr/local/sbin/backup-data /srv/task7; sudo systemctl daemon-reload`
 
 </details>
 
@@ -445,9 +446,9 @@ D1=$(sudo losetup -f --show /var/tmp/d1.img); D2=$(sudo losetup -f --show /var/t
 echo "Your disks: $D1 $D2"
 ```
 
-**Your task.** Make a volume of 400 MB with LVM on the first disk, with ext4, mounted at `/srv/photos`. Write the line for `/etc/fstab`. Then the 400 MB are not enough: add the second disk, and grow the volume to 1 GB **without unmounting it**.
+**Your task.** Make a volume of 400 MB with LVM on the first disk, with ext4, mounted at `/srv/task8`. Write the line for `/etc/fstab`. Then the 400 MB are not enough: add the second disk, and grow the volume to 1 GB **without unmounting it**.
 
-**How to check.** `findmnt /srv/photos` shows the mount, `df -h /srv/photos` about 1 GB, and `sudo findmnt --verify` reports no error for your line.
+**How to check.** `findmnt /srv/task8` shows the mount, `df -h /srv/task8` about 1 GB, and `sudo findmnt --verify` reports no error for your line.
 
 <details>
 <summary>Show the solution</summary>
@@ -457,13 +458,13 @@ sudo pvcreate $D1
 sudo vgcreate vgphotos $D1
 sudo lvcreate -y -n photos -L 400M vgphotos
 sudo mkfs.ext4 -q /dev/vgphotos/photos
-sudo mkdir -p /srv/photos
+sudo mkdir -p /srv/task8
 UUID=$(sudo blkid -s UUID -o value /dev/vgphotos/photos)
-echo "UUID=$UUID  /srv/photos  ext4  defaults,nofail  0  2" | sudo tee -a /etc/fstab
+echo "UUID=$UUID  /srv/task8  ext4  defaults,nofail  0  2" | sudo tee -a /etc/fstab
 sudo systemctl daemon-reload
 sudo findmnt --verify
-sudo mount /srv/photos
-df -h /srv/photos
+sudo mount /srv/task8
+df -h /srv/task8
 ```
 
 Then grow it:
@@ -472,18 +473,18 @@ Then grow it:
 sudo pvcreate $D2
 sudo vgextend vgphotos $D2
 sudo lvextend -r -L 1G /dev/vgphotos/photos
-df -h /srv/photos
+df -h /srv/task8
 sudo vgs vgphotos
 ```
 
 - `pvcreate` prepares the disk, `vgcreate` makes the pool, and `lvcreate` cuts a volume out of it.
 - The line in `/etc/fstab` uses the UUID, and `nofail`, so that the machine also starts without this disk.
-- `mount /srv/photos` with only one word reads the line from `/etc/fstab`. So this is a test of your line.
+- `mount /srv/task8` with only one word reads the line from `/etc/fstab`. So this is a test of your line.
 - `lvextend -r` grows the volume and then the filesystem in it.
 
 **What they look for:** you check with `lsblk` before each command that writes, and you test the line in `fstab` before a restart. More in [LVM](/linux/09-storage/#lvm-a-pool-of-space).
 
-**Clean up.** `sudo umount /srv/photos; sudo sed -i '\#/srv/photos#d' /etc/fstab; sudo vgremove -y vgphotos; sudo losetup -d $D1 $D2; sudo rm /var/tmp/d1.img /var/tmp/d2.img; sudo rmdir /srv/photos; sudo systemctl daemon-reload`
+**Clean up.** `sudo umount /srv/task8; sudo sed -i '\#/srv/task8#d' /etc/fstab; sudo vgremove -y vgphotos; sudo losetup -d $D1 $D2; sudo rm /var/tmp/d1.img /var/tmp/d2.img; sudo rmdir /srv/task8; sudo systemctl daemon-reload`
 
 </details>
 

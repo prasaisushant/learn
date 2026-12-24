@@ -698,6 +698,15 @@ A typical notice for the first two: `Only for authorized users. All access is lo
 
 **Keys in one central place.** `AuthorizedKeysFile /etc/ssh/keys/%u` means: one file for each user, in a directory that belongs to root. (`%u` is the name of the user.) Then nobody can add a key secretly, also not an attacker who has taken over the account. `~/.ssh/authorized_keys` no longer counts, and `ssh-copy-id` has no effect.
 
+**So copy the keys first, or you lock yourself out.** For each user:
+
+```bash
+sudo install -d -m 755 /etc/ssh/keys
+sudo install -m 644 ~anna/.ssh/authorized_keys /etc/ssh/keys/anna
+```
+
+`install` copies a file and sets its mode in one step, and `-d` makes a directory. The mode must be 644, because sshd reads the file with the rights of the user. Then `sudo sshd -t`, reload, and test a **new** login while the old one stays open.
+
 This also solves another problem. If a home directory is **encrypted** and opens only at the login, sshd cannot read the keys in it before the login. So logging in with a key fails, except when you are already logged in somewhere else.
 
 **One more value for `PermitRootLogin`:** `forced-commands-only`. root may then log in only with a key that has a fixed command (`command="..."`), for example for a backup.

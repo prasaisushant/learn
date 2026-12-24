@@ -634,7 +634,11 @@ network:
   renderer: NetworkManager   # or: networkd
 ```
 
-`networkd` is the usual one on servers, and `NetworkManager` on desktops. After `sudo netplan apply`, `nmcli device` no longer says `unmanaged`. **Never let both look after the same card.** Then addresses change or appear twice. Choose one, and switch the other service off, or tell it to leave this card alone.
+`networkd` is the usual one on servers, and `NetworkManager` on desktops.
+
+**Careful on a server.** NetworkManager is normally not installed there. If you write its name anyway, nobody looks after the card, and the machine has **no network**. So first install the package `network-manager`, and check it with `systemctl is-active NetworkManager`. Then change the file, and do this at the console, not over SSH.
+
+After `sudo netplan apply`, `nmcli device` no longer says `unmanaged`. **Never let both look after the same card.** Then addresses change or appear twice. Choose one. Switch the other service off only when the network works with the new one, also after a restart. Or tell it to leave this card alone.
 
 **Seven smaller traps:**
 

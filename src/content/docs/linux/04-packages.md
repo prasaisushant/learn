@@ -253,7 +253,14 @@ SHA2-256(stdin)= dff3c723b9589f1d0df2bc33be08d3a3f03885b5c77ad99da501283c4279151
 | `apt changelog NAME` | What does the waiting version change? With the CVE numbers, before you install it |
 | `sudo apt-get -d upgrade` | Only load everything now, and install it later, for example at night. Red Hat: `sudo dnf upgrade --downloadonly` |
 
-**`purge` does not delete your data.** `sudo apt purge mysql-server` removes the program and its settings. The databases in `/var/lib/mysql` normally stay, because they do not belong to the package. For a really clean start, make a backup, and then delete this directory yourself.
+**`purge` can delete your data. Make a backup first.** What happens depends on the package. Its own script decides:
+
+| Command | What happens to the databases |
+| --- | --- |
+| `sudo apt purge mysql-server` | It **asks** whether it should remove them. The default is no: `/var/lib/mysql` stays, and for a really clean start you delete this directory yourself |
+| `sudo apt purge postgresql-18` | It also asks, but the default is **yes**: all databases are deleted |
+
+In a script, nobody is asked, and the default counts. If you want to keep the data, use `apt remove`, not `purge`.
 
 ### Sources: where packages come from
 
