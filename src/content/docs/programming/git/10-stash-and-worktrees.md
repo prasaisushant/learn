@@ -41,9 +41,6 @@ step `git stash pop` takes the work out of the drawer again. | s>d "git stash po
 ### Do it
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/desk
 cd ~/desk
 git init -q
@@ -58,6 +55,8 @@ git stash
 ```text
 Saved working directory and index state WIP on main: 4d65edc Add menu and hours
 ```
+
+("WIP" means "work in progress". Then come the branch and the commit on which you stood.)
 
 ```bash
 git status -s
@@ -132,7 +131,7 @@ flowchart LR
 
 - **Stash:** one desk, and things go into a drawer. Good for minutes.
 - **Worktree:** a second desk, connected to the same archive. Good for hours and days, or if both must be open at the same time.
-- **A temporary commit** on your own branch: write "WIP" on it and tidy up later. Good if you go home, because a commit can also be sent to the server. A stash cannot.
+- **A temporary commit** on your own branch: write "WIP" on it and tidy up later. Good if you go home, because a normal push sends it to the server. A stash stays where it is.
 
 ## In depth
 
@@ -142,7 +141,7 @@ flowchart LR
 echo "call the farmer" > ideas.txt
 echo "password" > secret.env
 echo "*.env" > .gitignore
-git add .gitignore && git commit -q -m "Ignore env files" -- .gitignore
+git add .gitignore && git commit -q -m "Ignore env files"
 git stash
 git status -s
 ```
@@ -261,17 +260,20 @@ git stash drop
 Coffee 3.50
 <<<<<<< Updated upstream
 Lentil soup 5.90
+||||||| Stash base
 =======
 Pumpkin soup ?.??
 >>>>>>> Stashed changes
 Dropped refs/stash@{0} (e8db9f96f6ab40cbcd2cef92e972aebe3e668528)
 ```
 
+The names at the markers are different from those of a merge. "Updated upstream" is what is in your folder now, so the newest commit. "Stash base" is the file as it was when you put your work away (you see this part because `zdiff3` from the [last page](/programming/git/09-conflicts/) is on). "Stashed changes" is what comes out of the drawer.
+
 (`git restore --staged` marks the file as solved, without preparing it for a commit.) If there are many conflicts, there is an easier way: `git stash branch autumn`. It goes back to the commit where you made the stash. There, it always fits. You then bring the branch together with `main` when you have time.
 
 ### The drawer is not an archive
 
-- A stash is only on **your** computer. No `push` takes it along.
+- A stash is only on **your** computer. A normal `push` does not take it along. (Since Git 2.51, `git stash export` and `git stash import` can move stashes through a server. A branch is simpler.)
 - `git stash clear` and `git stash drop` delete without a question.
 - After three weeks, nobody knows any more what `stash@{4}` was.
 
@@ -326,6 +328,7 @@ The commit was made in the second folder, and the first one knows it immediately
 
 - **One branch can only be open in one worktree.** Otherwise, two desks would move the same sign.
 - `git worktree add -b fix/hours ../fix main` makes a new branch, starting from `main`, and a folder for it.
+- `git worktree add --detach ../old HEAD~3` opens an old commit in a second folder, without a branch.
 - Ignored files, such as `.env` or `node_modules`, are not in the new folder. You must create them there.
 - Remove it with `git worktree remove ../desk-release`. The branch and its commits stay. If you have already deleted the folder by hand, `git worktree prune` tidies up.
 
@@ -541,6 +544,8 @@ UU menu.txt
 Coffee 3.50
 <<<<<<< Updated upstream
 Tea 3.00
+||||||| Stash base
+Tea 2.90
 =======
 Tea 3.10
 >>>>>>> Stashed changes
@@ -549,7 +554,7 @@ Plum cake 4.20
 stash@{0}: WIP on main: 287badd Add the menu
 ```
 
-The plum cake is there. There is one conflict, in the tea line. "Stashed changes" is the side that comes out of the drawer. Because of the conflict, `pop` did not delete the entry. This is a safety net and no mistake.
+The plum cake is there. `UU` means that both sides have changed the file, so there is a conflict, in the tea line. "Stashed changes" is the side that comes out of the drawer. Because of the conflict, `pop` did not delete the entry. This is a safety net and no mistake.
 
 ```bash
 printf '%s\n' "Coffee 3.50" "Tea 3.10" "Cocoa 3.90" "Plum cake 4.20" > menu.txt

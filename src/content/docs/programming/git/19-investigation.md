@@ -35,9 +35,6 @@ question | Which commit broke it? | It worked before and does not work now. `git
 ### `git blame`: a name beside each line
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 bash ~/learn/labs/programming/git/19-investigation/setup.sh
 cd ~/detective-lab
 git blame till.sh
@@ -45,15 +42,15 @@ git blame till.sh
 
 ```text
 Created /home/you/detective-lab. In v1.0.0, the tax was right.
-^adbede0 (Lena 2026-03-02 09:08:00 +0000 1) #!/usr/bin/env bash
-^adbede0 (Lena 2026-03-02 09:08:00 +0000 2) # till.sh CENTS ...   prints the sum and the tax that is in it (7 of 107)
-^adbede0 (Lena 2026-03-02 09:08:00 +0000 3) sum=0
-^adbede0 (Lena 2026-03-02 09:08:00 +0000 4) for price in "$@"; do
-6934ac1c (Lena 2026-03-02 11:08:00 +0000 5)     sum=$((sum + price))
-^adbede0 (Lena 2026-03-02 09:08:00 +0000 6) done
-858047dc (Lena 2026-03-02 10:14:00 +0000 7) tax=$((sum * 7 / 100))
-^adbede0 (Lena 2026-03-02 09:08:00 +0000 8) echo "Total: $sum"
-^adbede0 (Lena 2026-03-02 09:08:00 +0000 9) echo "Tax: $tax"
+^6169dc8 (Lena 2025-06-02 09:00:00 +0000 1) #!/usr/bin/env bash
+^6169dc8 (Lena 2025-06-02 09:00:00 +0000 2) # till.sh CENTS ...   prints the sum and the tax that is in it (7 of 107)
+^6169dc8 (Lena 2025-06-02 09:00:00 +0000 3) sum=0
+^6169dc8 (Lena 2025-06-02 09:00:00 +0000 4) for price in "$@"; do
+83757317 (Lena 2025-11-29 09:00:00 +0000 5)     sum=$((sum + price))
+^6169dc8 (Lena 2025-06-02 09:00:00 +0000 6) done
+31ab2e37 (Lena 2025-09-09 09:00:00 +0000 7) tax=$((sum * 7 / 100))
+^6169dc8 (Lena 2025-06-02 09:00:00 +0000 8) echo "Total: $sum"
+^6169dc8 (Lena 2025-06-02 09:00:00 +0000 9) echo "Tax: $tax"
 ```
 
 From left to right: the commit, who wrote the line, when, the number of the line, and the line itself. A `^` in front of the hash marks the very first commit. So `^` lines are as old as the project.
@@ -61,13 +58,13 @@ From left to right: the commit, who wrote the line, when, the number of the line
 The line with the tax was written in another commit than its neighbours. Ask this commit:
 
 ```bash
-git show 858047d
+git show 31ab2e3
 ```
 
 ```text
-commit 858047dcbae4fd58db7934dbce5e3c022798c13f
+commit 31ab2e37477130a46dcca86d76f0a83eb8b39993
 Author: Lena <lena@example.com>
-Date:   Mon Mar 2 10:14:00 2026 +0000
+Date:   Tue Sep 9 09:00:00 2025 +0000
 
     Simplify the calculation
 
@@ -159,7 +156,7 @@ Somebody has indented the whole file again. Now this person is named beside ever
 | --- | --- |
 | `-w` | Changes in spaces |
 | `-M` | Lines that were moved inside the file |
-| `-C` | Lines that came from another file of the same commit. Two or three times: looks even further |
+| `-C` | Lines that came from another file which was changed in the same commit. `-C -C` also looks into the commit that created the file, `-C -C -C` into all commits. The more, the slower |
 | `-L 5,10` | Only these lines |
 
 ```bash
@@ -168,12 +165,12 @@ git blame -s -w -L 4,6 till.sh
 ```
 
 ```text
-^adbede0 4) for price in "$@"; do
-6934ac1c 5)     sum=$((sum + price))
-^adbede0 6) done
-^adbede0 4) for price in "$@"; do
-^adbede0 5)     sum=$((sum + price))
-^adbede0 6) done
+^6169dc8 4) for price in "$@"; do
+83757317 5)     sum=$((sum + price))
+^6169dc8 6) done
+^6169dc8 4) for price in "$@"; do
+^6169dc8 5)     sum=$((sum + price))
+^6169dc8 6) done
 ```
 
 (`-s` leaves out name and date.) Without `-w`, the indented line belongs to "Format the code". With it, you see the true origin.
@@ -188,15 +185,15 @@ git blame -s -L 4,6 till.sh
 ```
 
 ```text
-6934ac1cf11a1cc042ed03188b4409fd7e8fd57a # Format the code
-^adbede0 4) for price in "$@"; do
-^adbede0 5)     sum=$((sum + price))
-^adbede0 6) done
+8375731786501191eab0024d7da40428af4ed5b0 # Format the code
+^6169dc8 4) for price in "$@"; do
+^6169dc8 5)     sum=$((sum + price))
+^6169dc8 6) done
 ```
 
 `%H` is the full hash. GitHub reads the file with exactly this name, too.
 
-To look **before** a commit, blame its parent: `git blame 858047d~1 -- till.sh`. So you go back step by step, "and before that?". On GitHub, this is the small button beside each block.
+To look **before** a commit, blame its parent: `git blame 31ab2e3~1 -- till.sh`. So you go back step by step, "and before that?". On GitHub, this is the small button beside each block.
 
 ### The life of a function: `git log -L`
 
@@ -207,7 +204,7 @@ git log -L '/^tax=/,+1:till.sh' --oneline
 ```
 
 ```text
-858047d Simplify the calculation
+31ab2e3 Simplify the calculation
 
 diff --git a/till.sh b/till.sh
 --- a/till.sh
@@ -215,7 +212,7 @@ diff --git a/till.sh b/till.sh
 @@ -7,1 +7,1 @@
 -tax=$((sum * 7 / 107))
 +tax=$((sum * 7 / 100))
-adbede0 Add the till
+6169dc8 Add the till
 
 diff --git a/till.sh b/till.sh
 --- /dev/null
@@ -232,16 +229,16 @@ There was once a setting `sound=on`. Today it is not there, so `blame` cannot he
 
 ```bash
 git log -S 'sound=on' --oneline -- till.conf
-git show --format='%h %an: %s' HEAD:till.conf
+git show HEAD:till.conf
 ```
 
 ```text
-7757b68 Clean up the settings
-26b8ff7 Beep after each article
+1133dc3 Clean up the settings
+917385a Beep after each article
 receipt=long
 ```
 
-You know `-S` ("pickaxe") from [the history](/programming/git/03-history/): commits in which the **number** of occurrences has changed. Two hits: it came, and it went. The upper one is the newer.
+You know `-S` ("pickaxe") from [the history](/programming/git/03-history/): commits in which the **number** of occurrences has changed. Two hits: it came, and it went. The upper one is the newer. The last line is the file as it is today, without the sound.
 
 | Option | Finds commits in which ... |
 | --- | --- |
@@ -274,7 +271,7 @@ Tax: 74
 status: waiting for both good and bad commits
 status: waiting for good commit(s), bad commit known
 Bisecting: 33 revisions left to test after this (roughly 5 steps)
-[2034bf1db2ad1541151fcf4e96a8869d35ff0de2] Add note 44
+[b703a6b48f6aef2c8abbe2da3206dcc48848e328] Add note 44
 ```
 
 `bad` without a name means: here, where I am. The two `status` lines only say what is still missing. Then Git says how many are left and has already gone to the middle. You are on an old commit now, with a detached `HEAD`. Test it, and tell Git the answer:
@@ -290,11 +287,11 @@ git bisect good
 Total: 1070
 Tax: 74
 Bisecting: 16 revisions left to test after this (roughly 4 steps)
-[0b8941f9313190a3ad0fc6bc8c5f89c182e81ea3] Add note 27
+[0e81b9b28515492622cb830725f536a3c8659291] Add note 27
 Total: 1070
 Tax: 70
 Bisecting: 8 revisions left to test after this (roughly 3 steps)
-[48c03be089809c2281d786a1f751744560077d5a] Add note 35
+[fc359338dd1c3fef8afff6040be559fb1192fc48] Add note 35
 ```
 
 And so on. If you get lost, `git bisect log` shows your answers. At the end, or at any time, `git bisect reset` brings you back to where you started:
@@ -304,7 +301,7 @@ git bisect reset
 ```
 
 ```text
-Previous HEAD position was 48c03be Add note 35
+Previous HEAD position was fc35933 Add note 35
 Switched to branch 'main'
 ```
 
@@ -331,40 +328,40 @@ git bisect reset
 
 ```text
 Bisecting: 33 revisions left to test after this (roughly 5 steps)
-[2034bf1db2ad1541151fcf4e96a8869d35ff0de2] Add note 44
+[b703a6b48f6aef2c8abbe2da3206dcc48848e328] Add note 44
 running 'bash' '/tmp/test-tax.sh'
 Bisecting: 16 revisions left to test after this (roughly 4 steps)
-[0b8941f9313190a3ad0fc6bc8c5f89c182e81ea3] Add note 27
+[0e81b9b28515492622cb830725f536a3c8659291] Add note 27
 running 'bash' '/tmp/test-tax.sh'
 Bisecting: 8 revisions left to test after this (roughly 3 steps)
-[48c03be089809c2281d786a1f751744560077d5a] Add note 35
+[fc359338dd1c3fef8afff6040be559fb1192fc48] Add note 35
 running 'bash' '/tmp/test-tax.sh'
 Bisecting: 3 revisions left to test after this (roughly 2 steps)
-[8981c3653797517582bdb17d05341952ff96ccc0] Add note 31
+[607334bcdf46fe4c7eeafea55ddfbaf1ac58de35] Add note 31
 running 'bash' '/tmp/test-tax.sh'
 Bisecting: 1 revision left to test after this (roughly 1 step)
-[858047dcbae4fd58db7934dbce5e3c022798c13f] Simplify the calculation
+[31ab2e37477130a46dcca86d76f0a83eb8b39993] Simplify the calculation
 running 'bash' '/tmp/test-tax.sh'
 Bisecting: 0 revisions left to test after this (roughly 0 steps)
-[eb93c3bf69905f4263405685a52137a6f9817916] Add note 32
+[5fea31c62ee5f46eae11c44a7a651bb4e56df6af] Add note 32
 running 'bash' '/tmp/test-tax.sh'
-858047dcbae4fd58db7934dbce5e3c022798c13f is the first bad commit
-commit 858047dcbae4fd58db7934dbce5e3c022798c13f
+31ab2e37477130a46dcca86d76f0a83eb8b39993 is the first bad commit
+commit 31ab2e37477130a46dcca86d76f0a83eb8b39993
 Author: Lena <lena@example.com>
-Date:   Mon Mar 2 10:14:00 2026 +0000
+Date:   Tue Sep 9 09:00:00 2025 +0000
 
     Simplify the calculation
 
  till.sh | 2 +-
  1 file changed, 1 insertion(+), 1 deletion(-)
 bisect found first bad commit
-Previous HEAD position was eb93c3b Add note 32
+Previous HEAD position was 5fea31c Add note 32
 Switched to branch 'main'
 ```
 
 `git bisect start BAD GOOD` is the short form, first the bad one. The last command in the script decides about the exit code: `[ ... ]` gives 0 if the two are the same.
 
-Proven: `858047d`. The script lies in `/tmp`, **outside** the repository, for a good reason: during the search, the folder is always at another state. A test file from today would not be there in old commits.
+Proven: `31ab2e3`. The script lies in `/tmp`, **outside** the repository, for a good reason: during the search, the folder is always at another state. A test file from today would not be there in old commits.
 
 :::caution[Your test must be able to say "good"]
 Always run it at both ends before you start: at the good commit it must give 0, at the bad one not 0. A test with a typing mistake is always "bad", and then `bisect` convincingly blames the first commit after the good one.
@@ -404,18 +401,20 @@ In projects with merges, `git bisect start --first-parent` tests only the merges
    ```
 
    ```text
-   7757b68 2026-03-02 Asha: Clean up the settings
-   26b8ff7 2026-03-02 Asha: Beep after each article
+   1133dc3 2025-10-21 Asha: Clean up the settings
+   917385a 2025-08-01 Asha: Beep after each article
    ```
 
-2. **Why was it removed?** Look at the whole commit:
+   So they beeped from 1 August to 21 October. That answers "since when".
+
+2. **Why was it removed?** Look at the whole commit. (`%n` in the format is a line break.)
 
    ```bash
    git show --format='%h %an%n%n%B' $(git log -S 'sound' --format=%h -1)
    ```
 
    ```text
-   7757b68 Asha
+   1133dc3 Asha
 
    Clean up the settings
 
@@ -466,9 +465,9 @@ bash ~/learn/labs/programming/git/19-investigation/check.sh
 ```
 
 ```text
-tax: 858047d
+tax: 31ab2e3
 author: Lena
-sound: 7757b68
+sound: 1133dc3
 Total: 1070
 Tax: 70
 ok     tax: the commit that broke the tax
@@ -558,7 +557,7 @@ Go to the commit that was found, and run `bash greet.sh Mira`. Which **two** dif
 ```bash
 cd ~/broken-search
 cat .git/test.sh
-git switch -q --detach $(git log --format=%h --grep="does not run")
+git switch -q --detach $(git log --format=%h --grep="^Check the name")
 bash greet.sh Mira
 git switch -q main
 ```
@@ -569,7 +568,7 @@ bash greet.sh Mira | grep -q "Hello Mira"
 greet.sh: line 2: [: missing `]'
 ```
 
-The test only asks: "is there `Hello Mira`?" For some commits in the middle, the program does not run at all, because a `]` is missing. This is another mistake, and it was already repaired. These commits say nothing about the spelling, so the test must skip them:
+(`git log --grep` finds the commit again that Lena has named. You can also copy the hash that `bisect` printed.) The test only asks: "is there `Hello Mira`?" For some commits in the middle, the program does not run at all, because a `]` is missing. This is another mistake, and it was already repaired. These commits say nothing about the spelling, so the test must skip them:
 
 ```bash
 cat > .git/test.sh <<'EOT'
@@ -584,10 +583,10 @@ git bisect reset 2>/dev/null
 
 ```text
 Bisecting: 4 revisions left to test after this (roughly 2 steps)
-[992cb5e2d404ea67f1f6d58823f9ffe41d574045] Add c
-commit 4f0e98964f40030ff6e0b6bc8874ed4b21079931
+[6f0d4f4c164420fe744cf7d0356060461441f8fb] Add c
+commit 1a5fbc28e8bd3ac8908df95e9a01ceccef152002
 Author: Lena <lena@example.com>
-Date:   Mon Mar 2 12:36:00 2026 +0000
+Date:   Mon Mar 2 12:37:00 2026 +0000
 
     Tidy up the texts
 
@@ -595,6 +594,8 @@ Date:   Mon Mar 2 12:36:00 2026 +0000
  1 file changed, 1 insertion(+), 1 deletion(-)
 bisect found first bad commit
 ```
+
+(This test lies in `.git/`, and not in `/tmp`. This works, too: Git never changes files in there when it goes to another commit.)
 
 "Tidy up the texts." `bisect` had not lied. It had only believed a test that mixed up two questions.
 

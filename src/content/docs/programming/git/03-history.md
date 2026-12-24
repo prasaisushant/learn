@@ -306,7 +306,7 @@ diff /tmp/old-menu.txt menu.txt
 > Cocoa 3.90
 ```
 
-(In the output of the normal `diff`, `<` is the first file and `>` the second.) And which files were there at that time? `git ls-tree` lists them, and `-r` also goes into directories:
+(This is the output of the normal `diff`, not of Git. `1,3c1,3` means: lines 1 to 3 of the first file were changed, `c`, into lines 1 to 3 of the second one. `<` is the first file, `>` is the second, and `---` separates the two.) And which files were there at that time? `git ls-tree` lists them, and `-r` also goes into directories:
 
 ```bash
 git ls-tree -r --name-only HEAD~10
@@ -372,7 +372,7 @@ git shortlog -sn HEAD
 
 `git shortlog` groups by person. `-s` prints only the numbers, and `-n` sorts by them. `HEAD` says where to begin. In a terminal, you may leave it out. In a script, you must write it, or the command waits for input.
 
-`--grep` searches the messages. Useful additions: `-i` ignores upper and lower case, `--invert-grep` shows those that do **not** match, and `-E` allows extended patterns:
+`--grep` searches the messages. Useful additions: `-i` ignores upper and lower case, `--invert-grep` shows those that do **not** match, and `-E` allows extended patterns. In such a pattern, `|` means "or": coffee **or** tea. The quotes are necessary, because without them, the shell would make a pipe out of it:
 
 ```bash
 git log --oneline -i -E --grep="coffee|tea"
@@ -404,6 +404,8 @@ git log --oneline -S"Muffin" -- menu.txt
 | --- | --- | --- |
 | `-S"text"` | the text occurs more or less often than before | "When was this function, this setting, this port added or removed?" |
 | `-G"pattern"` | a changed line fits the pattern (a regular expression) | "Every change that touched a line like this", also if a line was only moved or edited |
+
+In a pattern, `^` is the **beginning of the line**. It has nothing to do with the `^` in `HEAD^`. So this searches lines that begin with "Coffee":
 
 ```bash
 git log --oneline -G"^Coffee" -- menu.txt
@@ -523,7 +525,18 @@ git lg -3
 
 ## Worked example
 
-**Problem:** the script `check.sh` prints nothing, whatever is on the menu. Mira thinks that it once also checked the tea. Is that true?
+**Problem:** the script `check.sh` prints nothing, although today the tea is missing on the menu. Mira thinks that the script once also checked the tea. Is that true? First, look at the script:
+
+```bash
+cat check.sh
+```
+
+```text
+#!/bin/bash
+grep -q ^Coffee menu.txt || echo "no coffee on the menu"
+```
+
+`grep -q` searches a line that begins with "Coffee", without printing it. Only if there is none, the part after `||` ("or else") prints the message. There is no word about tea. Was there ever one?
 
 1. **All versions of the script**, with the old name included:
 
@@ -868,7 +881,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## Oral questions
 
 1. *An error started at 13:52. How do you use Git?* Strong answer: `--since` and `--until` on the paths of the service, `--stat`, then the diff of the suspicious ones; a commit time is not the time of the deployment. ([By time](#by-time))
-2. *How do you find when a line was removed?* Strong answer: `git log -S` with `-p`, `--all` if needed; why `blame` cannot do it: the line is not there any more. ([By content](#by-content-the-pickaxe))
+2. *How do you find when a line was removed?* Strong answer: `git log -S` with `-p`, `--all` if needed; why [`git blame`](/programming/git/19-investigation/) cannot do it: that command says for each **present** line who wrote it last, and this line is not there any more. ([By content](#by-content-the-pickaxe))
 3. *`~` and `^`?* Strong answer: steps back along the first parent, against the choice of a parent. ([The names of commits](#the-names-of-commits))
 4. *How does Git know that a file was renamed?* Strong answer: it does not store it, it compares contents; so rename and edit separately. ([Follow a renamed file](#follow-a-renamed-file))
 5. *What is the difference between author date and commit date?* Strong answer: written against committed; different after copying or rewriting a commit; `--since` uses the commit date. ([By time](#by-time))
@@ -898,6 +911,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You find any change in seconds, also one that somebody has hidden in a commit about something else.
-You show Lena the history of the reports. In the third commit, there is a file `settings.env`, and in it the password of the mail account. "I only typed `git add .`," she says.
+You show Lena the history of the reports. In the very first commit, there is a file `settings.env`, and in it the password of the mail account. "I only typed `git add .`," she says.
 /programming/git/04-ignoring-files/ | Ignoring, moving and deleting files
 ```

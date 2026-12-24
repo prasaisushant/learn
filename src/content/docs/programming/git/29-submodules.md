@@ -88,9 +88,6 @@ And whoever writes something new into the book must give the book back to the li
 The script of the lab makes two servers, `styles.git` and `website.git`:
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 bash ~/learn/labs/programming/git/29-submodules/setup.sh
 git config --global protocol.file.allow always
 cd ~/submodule-lab
@@ -204,7 +201,7 @@ Submodule styles 1bde04c..03e36f4:
   > Colour the headings
 ```
 
-This `--submodule=log` shows which commits come along. Without it, you see only two hashes. As a setting: `git config --global diff.submodule log`, and `git config --global status.submoduleSummary true`.
+This `--submodule=log` shows which commits come along. Without it, you see only two hashes. As a setting: `git config --global diff.submodule log`, and `git config --global status.submoduleSummary true`. With the second one, `git status` lists the new commits of each submodule, too.
 
 If `.gitmodules` contains a branch (`git submodule add -b main ...`), then `git submodule update --remote` takes its newest commit. It is only a shortcut for "fetch and check out". You must still commit the new hash. So never call `--remote` in a build: two builds of the same commit would then give different results.
 
@@ -257,8 +254,8 @@ git config --global push.recurseSubmodules check
 
 ```bash
 cd ~/submodule-lab/website
-git submodule deinit -f styles
-git rm -q -f styles
+git submodule deinit styles
+git rm -q styles
 git status -s
 ls .git/modules
 git restore --staged --worktree .gitmodules styles
@@ -275,7 +272,7 @@ Submodule 'styles' (/home/you/submodule-lab/styles.git) registered for path 'sty
 Submodule path 'styles': checked out '03e36f4f87887a57cb9899d10af43dc8d506c7bc'
 ```
 
-`deinit` empties the folder, `git rm` deletes the entry and the lines in `.gitmodules`. Then you would commit. In `.git/modules/styles` lies the real repository of the submodule. It stays, so that older versions of the website still work. (Here, we took it all back.)
+`deinit` empties the folder, `git rm` deletes the entry and the lines in `.gitmodules`. If there are changes in the submodule that are not committed, Git refuses. In many instructions, you see `-f` here: this throws such changes away **without asking**. Then you would commit. In `.git/modules/styles` lies the real repository of the submodule. It stays, so that older versions of the website still work. (Here, we took it all back.)
 
 ### Subtree: really bring the files in
 
@@ -351,27 +348,45 @@ And a fourth way: **one** repository for everything, a *monorepo*. If the 14 web
 The files are in [`labs/programming/git/29-submodules`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/29-submodules). If you have followed the page, the submodule is already on the server with two versions. Otherwise: `setup.sh`, then the sections "Add one" and "Get a new version".
 
 1. `website.git` contains the submodule `styles`, first with `v1.0.0`, then in a second commit with `v1.1.0`. All is pushed.
-2. Clone the website as `~/submodule-lab/second`, in **one** command, with filled styles.
-3. Run `check.sh`. Expected: `4 of 4 correct`.
+2. Now you make a new version of the styles **yourself**, from your folder `website`. Go into the submodule, onto the branch `main`, add a line to `cup.css`, commit, set the tag `v1.2.0`, and push the branch and the tag. Then note the new version in the website, and push this, too. Think about the order.
+3. Ben's clone `ben` gets the new version.
+4. Clone the website as `~/submodule-lab/second`, in **one** command, with filled styles.
+5. Run `check.sh`. Expected: `6 of 6 correct`.
 
 <details>
 <summary>Solution</summary>
 
 ```bash
-cd ~/submodule-lab
+cd ~/submodule-lab/website/styles
+git switch -q main
+git pull -q
+echo "img { border-radius: 8px }" >> cup.css
+git commit -q -am "Round the corners of the pictures"
+git tag -a v1.2.0 -m "Version 1.2.0"
+git push -q origin main v1.2.0
+cd ..
+git commit -q -am "Use styles v1.2.0"
+git push -q
+cd ..
+git -C ben pull -q
+git -C ben submodule update
 git clone -q --recurse-submodules website.git second
 git -C second submodule status
 bash ~/learn/labs/programming/git/29-submodules/check.sh
 ```
 
 ```text
- 03e36f4f87887a57cb9899d10af43dc8d506c7bc styles (v1.1.0)
+ 6ac355a5bc42001663ffba0b63416dc390c2b3df styles (v1.2.0)
 ok     the server knows the submodule styles
-ok     it is fixed on v1.1.0
-ok     there was a commit with another version before
-ok     the second clone is filled, with v1.1.0
-4 of 4 correct
+ok     an earlier commit was fixed on v1.1.0
+ok     v1.2.0 and the branch main are on the server of styles
+ok     the website is now fixed on v1.2.0
+ok     Ben has v1.2.0, too
+ok     the second clone is filled, with v1.2.0
+6 of 6 correct
 ```
+
+First inside, then outside: the bookmark must never point to a page that nobody else has. `git switch main` is the step that people forget. Without it, the commit would lie on a detached `HEAD`.
 
 </details>
 
@@ -487,7 +502,9 @@ h1 { color: navy }
 
 Ben is lucky that he was on `main` there. If Ben were on holiday and his computer switched off, somebody would have to set the bookmark back to the last commit that is on the server.
 
-At the end, take back the exception from the beginning:
+</details>
+
+**Clean up.** At the end, take back the exception from the beginning. Do this even if you have not solved the scenario:
 
 ```bash
 git config --global --unset protocol.file.allow
@@ -496,8 +513,6 @@ git config --global --unset push.recurseSubmodules
 ```
 
 (The last two are good settings. Keep them if you work with submodules.)
-
-</details>
 
 ## Quiz
 
@@ -596,7 +611,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | What came along? | `git diff --submodule=log` |
 | Take them along always | `git config submodule.recurse true` |
 | Warn before the push | `git config push.recurseSubmodules check` |
-| Remove | `git submodule deinit -f FOLDER`, `git rm FOLDER` |
+| Remove | `git submodule deinit FOLDER`, `git rm FOLDER` (`-f` throws uncommitted changes away) |
 | Subtree | `git subtree add --prefix=FOLDER ADDRESS TAG --squash` |
 
 ## Primary sources

@@ -19,7 +19,7 @@ Then she shows you a trick that sounds impossible: proving that you know a secre
 - The private key
 + The public key
 - Both, otherwise it cannot compare
-! The public one is like a padlock. You may give away as many padlocks as you like. Only your key opens them.
+! The private key is like a personal stamp, and the public key is a sample of its print. With the sample, everybody can check a print, but nobody can make one. So you may give the sample to anybody.
 ```
 
 ## The basics first
@@ -31,17 +31,19 @@ Then she shows you a trick that sounds impossible: proving that you know a secre
 
 And a third thing that has nothing to do with either: `user.name` and `user.email`. This is only the text on the commit. You could write "Father Christmas" there. The server does not use it to check who is pushing.
 
-### The padlock and the key
+### The stamp and its print
 
 ```scene
 title Prove it without saying it
 you laptop 8,0.6 "You" "with the private key"
 srv server 90,0.6 "Server" "with your public key"
-step Once, at the beginning, you give the server your **public** key, the open padlock. | you>srv "padlock" blue | hi srv
+step Once, at the beginning, you give the server your **public** key, the sample of your print. | you>srv "sample" blue | hi srv
 step Later, you want to come in. The server sends something that changes every time, so that nobody can use an old answer again. | srv>you "a new task" purple | hi you
-step Your computer signs it with the **private** key. This key never leaves your computer. | you>srv "signature" green | hi you
+step Your computer signs it with the **private** key, as with a stamp that only you have. This key never leaves your computer. | you>srv "signature" green | hi you
 step The server checks the signature with your public key. It fits, so it can only be you. | srv>you "come in" green | hi srv
 ```
+
+(A *signature* is a number that is calculated from the message and the private key. With the public key, one can check it, but not make it.)
 
 A password is a secret that you **tell** each time. A key is a secret that you only **use**. Even if somebody listens, or if the server is stolen: your private key is not there.
 
@@ -126,12 +128,19 @@ The lab has a tiny SSH server that behaves like GitHub, only on your own compute
 sudo apt install openssh-server
 ```
 
+:::caution[This package also opens a real door]
+On Ubuntu, it also starts the normal SSH service of your computer, on port 22, and others in your network can reach it. The lab does not need this service. If you do not need it either, switch it off:
+
+```bash norun
+sudo systemctl disable --now ssh.socket ssh.service
+```
+
+`disable` means "do not start it at the next boot", and `--now` also stops it at once. Do **not** do this on a machine that you reach over SSH yourself.
+:::
+
 Start it:
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 bash ~/learn/labs/programming/git/14-authentication/setup.sh
 ```
 
@@ -154,6 +163,23 @@ ED25519 key fingerprint is: SHA256:0lv/FgvnTmTEkVJFwqYx8O9y7ec5sd/CPZHc093lri4
 This key is not known by any other names.
 Are you sure you want to continue connecting (yes/no/[fingerprint])?
 ```
+
+Type `yes` for the moment. (What the question means comes next.) Then you see:
+
+```text title="Example run"
+Warning: Permanently added '[127.0.0.1]:2222' (ED25519) to the list of known hosts.
+you@127.0.0.1: Permission denied (publickey).
+fatal: Could not read from remote repository.
+
+Please make sure you have the correct access rights
+and the repository exists.
+```
+
+This refusal is right. The server does not know you yet, because it has no public key of yours.
+
+:::note[The practice server after a restart of your computer]
+Then it no longer runs, and you read `Connection refused`. Start it again: `bash ~/learn/labs/programming/git/14-authentication/server.sh start ~/ssh-lab/server 2222`. Your keys stay registered.
+:::
 
 ### Is this the right server?
 
@@ -219,7 +245,7 @@ total 8
 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIHtHeASgdj8CF9aC/p/3regXhwkhpOPUDSG6wqpK8EQL you@laptop
 ```
 
-`-rw-------` means: only you can read and write it. SSH insists on this for private keys. The public line has three parts: type, key, comment.
+(If you have made a key or connected to a server before, there are more files: `id_ed25519`, `id_ed25519.pub`, `known_hosts`.) `-rw-------` means: only you can read and write it. SSH insists on this for private keys. The public line has three parts: type, key, comment.
 
 Give the public key to the server. On GitHub, you paste it into a form. Here, a script plays the form:
 
@@ -231,6 +257,8 @@ bash server.sh add-key ~/ssh-lab/server you write ~/.ssh/lab_you.pub
 ```text
 Added: this key belongs to you (write).
 ```
+
+The four words after `add-key` are: the directory of the server, a name for the owner of the key, what it may do (`read` or `write`), and the file with the public key.
 
 Now tell SSH which key belongs to which server. This is what the file `~/.ssh/config` is for:
 
@@ -319,7 +347,7 @@ echo Agent pid 30276 killed;
 The other way: addresses with `https://`. Instead of a password, you use a **token**, a long random text that the server has made for you. It is still a secret that you tell. But it is better than a password:
 
 - It is only for one purpose, and you can delete it alone.
-- It has an end date.
+- It can have an end date. Always set one: GitHub also allows tokens without it.
 - It can have fewer rights than you.
 
 GitHub has two kinds of personal tokens:
@@ -343,14 +371,16 @@ When Git asks, type your user name, and as the password, the token.
 Git asks a **credential helper**. There are several, and one of them is a trap. Look at it with an invented token:
 
 ```bash
-git config --global credential.helper store
-printf '%s\n' protocol=https host=git.example.com username=you password=not-a-real-token | git credential approve
-cat ~/.git-credentials
+printf '%s\n' protocol=https host=git.example.com username=you password=not-a-real-token > /tmp/login
+git -c credential.helper= -c credential.helper='store --file /tmp/demo-credentials' credential approve < /tmp/login
+cat /tmp/demo-credentials
 ```
 
 ```text
 https://you:not-a-real-token@git.example.com
 ```
+
+(`-c NAME=VALUE` changes a setting for this one call only. The first, empty one switches off the helpers that you may have already. The second one chooses `store`, with a file of our own. Without `--file`, it is `~/.git-credentials`.)
 
 `git credential approve` says: "this worked, remember it". Git does the same by itself after each successful login. And there it is, **readable for every program** that runs under your name.
 
@@ -363,11 +393,21 @@ https://you:not-a-real-token@git.example.com
 Clean up:
 
 ```bash
-rm ~/.git-credentials
-git config --global credential.helper 'cache --timeout=3600'
+rm /tmp/demo-credentials /tmp/login
 ```
 
-GitHub's own command line program is the most comfortable: `gh auth login` opens the browser, gets a token and enters itself as the helper.
+Which one do you take?
+
+- **For GitHub, on your own computer:** GitHub's own command line program is the most comfortable. On Ubuntu:
+
+  ```bash norun
+  sudo apt install gh
+  gh auth login
+  ```
+
+  Choose "GitHub.com" and "HTTPS", and answer yes to "Authenticate Git with your GitHub credentials?". It opens the browser, gets a token and enters itself as the helper for `github.com`.
+- **On a server without a desktop:** `git config --global credential.helper 'cache --timeout=3600'`. After one hour, it has forgotten everything.
+- **On Windows and macOS**, the usual installations of Git bring the right helper along.
 
 ### SSH or HTTPS?
 
@@ -375,7 +415,7 @@ GitHub's own command line program is the most comfortable: `gh auth login` opens
 | --- | --- |
 | Your own computer | SSH key with a passphrase, or `gh auth login` |
 | The network lets only web traffic through | HTTPS. Or SSH through port 443: GitHub offers `ssh.github.com` for this |
-| A pipeline at GitHub Actions | The built-in `GITHUB_TOKEN`. It ends with the job |
+| A pipeline (a list of commands, such as test and build, that a machine runs after each push). At GitHub, this service is called GitHub Actions. *CI* is another word for it | The built-in `GITHUB_TOKEN`. It ends with the job |
 | Another machine that needs one repository | A deploy key |
 | A machine or a bot that needs several | A GitHub App: rights for each repository, and tokens that live for one hour |
 
@@ -450,7 +490,7 @@ Hi you! You've successfully authenticated, but this server does not provide shel
 | Is the address right? | `git remote -v` | A typing mistake, or HTTPS instead of SSH |
 | Which settings are used? | `ssh -G lab-git` | The nickname fits another block |
 | Which key is offered? | `ssh -vT HOST` | None, or the wrong one |
-| May SSH read the file? | `ls -l ~/.ssh` | `UNPROTECTED PRIVATE KEY FILE`: do `chmod 600` |
+| May SSH read the file? | `ls -l ~/.ssh` | `UNPROTECTED PRIVATE KEY FILE`: do `chmod 600 FILE`. The three digits are owner, group, others: 6 is read and write, 0 is nothing |
 | Who am I for the server? | `ssh -T HOST` | Another account than you thought |
 
 Read the message exactly:
@@ -580,7 +620,14 @@ Broken. Lena's repository is /home/you/broken-ssh/lena, her SSH settings are in 
 
 **What Lena reports:** "On Monday, I got my key for the company account. I can clone everything, but when I push, it says that somebody called `lena-private` is not allowed. That's my private account! I don't use it here at all."
 
-Work in `~/broken-ssh/lena` until `git push -u origin main` succeeds. There are two faults, one behind the other.
+Work in `~/broken-ssh/lena` until `git push -u origin main` succeeds. There are two faults, one behind the other. (This repository uses its own SSH settings, `../ssh_config`, and not `~/.ssh/config`. The setting `core.sshCommand` in its `.git/config` says so.)
+
+<details>
+<summary>Hint</summary>
+
+The server says a name. So it knows a key. Which key do the SSH settings offer? And after the first repair, read the new message from the top.
+
+</details>
 
 <details>
 <summary>Solution</summary>
@@ -612,6 +659,8 @@ total 16
 -rw-r--r-- 1 you you 399 Dec 24 10:27 lena_work
 -rw-r--r-- 1 you you  91 Dec 24 10:27 lena_work.pub
 ```
+
+(Three lines are new. `UserKnownHostsFile` is another place for the list of known servers. `StrictHostKeyChecking accept-new` takes a new server without a question, and still refuses one whose key has changed. `LogLevel ERROR` shows only errors. They are there so that this scenario does not touch your own files.)
 
 The server knows her, but as the wrong person. The settings name the private key. Put in the right one:
 
@@ -740,7 +789,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Oral questions
 
-1. *How does the login with an SSH key work?* Strong answer: key pair, a task that is new each time, signature; the private key stays. ([The padlock and the key](#the-padlock-and-the-key))
+1. *How does the login with an SSH key work?* Strong answer: key pair, a task that is new each time, signature; the private key stays. ([The stamp and its print](#the-stamp-and-its-print))
 2. *How do millions of users log in as `git`?* Strong answer: the key finds the account; forced command; one key, one account. ([How does it know](#how-does-gitgithubcom-know-that-it-is-you))
 3. *SSH or HTTPS with a token?* Strong answer: both are fine; network, storage, end date, rights; helpers. ([SSH or HTTPS?](#ssh-or-https))
 4. *How do you give a build server access?* Strong answer: built-in token, deploy key for one repository, App for several; never a personal token. ([Machines: deploy keys](#machines-deploy-keys))

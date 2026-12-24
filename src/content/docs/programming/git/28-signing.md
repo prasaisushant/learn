@@ -30,9 +30,6 @@ You look for a break-in. No strange login, no lost password. Then Asha says quie
 Try it out yourself:
 
 ```bash
-git config --global user.name "Lena"
-git config --global user.email "lena@example.com"
-git config --global init.defaultBranch main
 mkdir ~/sender && cd ~/sender
 git init -q
 echo "IBAN: XX00 0000 1111" > payment.txt
@@ -200,13 +197,27 @@ af6db54 G lena@example.com | Lena | Add the list of keys
 | `E` | Cannot be checked, for example because the public key is missing (GPG) |
 | `N` | No signature. With SSH also if `allowedSignersFile` is not set |
 
-There are Mira's "changes" with `N`. In the list, `namespaces="git"` says for which purpose the key counts, and `valid-before="20270101"` ends its time:
+There are Mira's "changes" with `N`. And if a signature is right, but the key is not in the list? Try it with an empty list:
+
+```bash
+git -c gpg.ssh.allowedSignersFile=/dev/null log -1 --format='%G? %GS| %s'
+git -c gpg.ssh.allowedSignersFile=/dev/null verify-commit HEAD 2>&1 | tail -1
+```
+
+```text
+U | Add the list of keys
+No principal matched.
+```
+
+`U`, and *No principal matched*. The *principal* is the address at the beginning of a line in the list. So the message says: "The seal is unbroken, but I do not know this stamp."
+
+In the list, `namespaces="git"` says for which purpose the key counts, and `valid-before="20270101"` ends its time:
 
 ```text title="Example"
 ben@example.com namespaces="git",valid-before="20270101" ssh-ed25519 AAAA...
 ```
 
-This is better than deleting the line when somebody leaves: old signatures stay good, new ones do not count.
+This is better than deleting the line when somebody leaves on good terms: old signatures stay good, new ones do not count. But know the limit: Git compares with the date **in the commit**, and whoever signs can write any date there. So an end date does not stop a stolen key. Then the line must go, and somebody has to look through the old commits.
 
 If the list is in the repository, everybody has it. But then whoever may change the list decides who is trusted. So protect this file with a required review: [CODEOWNERS](/programming/git/15-pull-requests/).
 
@@ -273,6 +284,17 @@ pub   ed25519/E7675B6F7E951923 2026-12-24 [SC] [expires: 2027-12-24]
 9d74cb8 G Lena <lena@example.com> | Signed with GPG
 ```
 
+What you see here:
+
+- `GNUPGHOME` is the folder in which GPG keeps its keys. Here it is an extra one, only for this demo. `mkdir -m 700` makes it so that only you can look into it.
+- `--quick-gen-key` makes a key, without questions because of `--batch`. After it come: for whom, which kind (`ed25519`), for what (`sign`), and how long it is valid (`1y`, one year).
+- In the list, `[SC]` means that the key may **s**ign and **c**ertify, so also confirm other keys. The 40 characters below are the *fingerprint*, the full name of the key. The part after `ed25519/` is its end, used as a short name. `--keyid-format long` shows it.
+- `-S` signs this one commit, and `gpg.format=openpgp` switches back from SSH to GPG for this one call.
+
+```bash
+unset GNUPGHOME
+```
+
 | | SSH | GPG | Sigstore (`gitsign`) |
 | --- | --- | --- | --- |
 | Key | The one you know | Its own, with sub-keys and an expiry date | None that stays: a short certificate for your login |
@@ -322,6 +344,8 @@ flowchart LR
 | Strange packages | A new version contains malware | Lock files with checksums, wait some days before updating |
 | Result | Somebody swaps the image | Sign it (*cosign*), proof of origin (*provenance*, SLSA) |
 | Production | Something else runs than was built | Deliver only by digest (`@sha256:...`), check the signature |
+
+A *digest* is the hash of a finished image or package, as the hash of a commit is for a state of your files. A name such as `menu:1.4` can point to something else tomorrow, like a branch. A digest cannot.
 
 How to check strange packages in one language is in [Python: security](/programming/python/39-security/) and [Rust: tools](/programming/rust/25-tools/).
 
@@ -461,10 +485,10 @@ The first commit stays `N`. Would you sign it afterwards? No: that would change 
 6. `git commit -S -m "..."`
 7. The message is always called "gpg". Check `gpg.format`, `user.signingKey` (does the file exist?), and whether the agent has the key: `ssh-add -l`. Then `GIT_TRACE=1 git commit ...` shows the command that was run.
 8. No. GitHub has made new commits and cannot sign them in your name. If the label is important: merge commit, or rebase locally.
-9. The key is not in the list, or it is another address. The signature itself is right.
+9. The key is not in the list, or its line does not count at this date (`valid-before`). The signature itself is right. Another address would not cause this, because Git searches by the key.
 10. It protects against forged senders, not against bad content. In addition, one needs reviews, two factors, fixed versions of packages, and signed results. For the start, two factors and required reviews bring more.
 11. The bot commits through the programming interface of the platform, which signs for it (for GitHub Apps). Or it gets its own key in the list. Or it does not commit at all, and only makes tags or releases.
-12. Withdraw the key at the platform and end its time in the list. From when on was it stolen? Check all commits and tags since then, together with the person. New key. If the same key was also for login: check the accesses as well. This is why separate keys are better.
+12. Withdraw the key at the platform, and **remove** its line from the list. (An end date is not enough, because the thief can write an old date into the commit.) From when on was it stolen? Check all commits and tags since then, together with the person. New key. If the same key was also for login: check the accesses as well. This is why separate keys are better.
 
 </details>
 
@@ -523,6 +547,17 @@ check: Change the bank account
 `IFS='|'` tells `read` to split at the bar. So an empty signer stays an empty column.
 
 </details>
+
+**Clean up.** This page has set a practice key without a passphrase, and it is set `--global`. So it would sign your real commits, too. Take the settings back:
+
+```bash
+git config --global --unset gpg.format
+git config --global --unset user.signingKey
+git config --global --unset commit.gpgSign
+git config --global --unset tag.gpgSign
+```
+
+If you want to sign from now on, make a real key **with** a passphrase, and set the same four values again.
 
 ## Quiz
 

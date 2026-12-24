@@ -47,9 +47,6 @@ step The names `main` and `trial` are signs. Each one points to the last commit 
 ### Do it
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 git config --global alias.lg "log --oneline --graph --all"
 mkdir ~/prices
 cd ~/prices
@@ -114,6 +111,13 @@ git lg
 ```
 
 (`git lg` is the alias that you made on the page about [the history](/programming/git/03-history/#your-own-format). We just set it again.) Read the picture from the bottom: one common beginning, then two ways.
+
+| Sign | Meaning |
+| --- | --- |
+| `*` | One commit. Its text stands at the right |
+| The column of the `*` | The way to which it belongs. Here, `main` has the left column, and `trial` the second one |
+| `\|` | The way goes on here, but the commit of this line belongs to another way |
+| `\|/` | Read from the bottom: here, a second way begins |
 
 :::tip[First visit?]
 Learn `git switch -c NAME`, `git switch NAME`, `git branch`, and the sentence "a branch is a sign that points to a commit". The chapter about the detached `HEAD` is for the day on which Git shows you this message. It will come.
@@ -278,7 +282,7 @@ Please commit your changes or stash them before you switch branches.
 Aborting
 ```
 
-Nothing has happened, and nothing is lost. You have three ways: commit, put it aside with `git stash` ([its own page](/programming/git/10-stash-and-worktrees/)), or throw it away. `git switch --discard-changes` does the last one, without asking.
+(Git says "checkout" here, the older name for `switch`. You will see it in the reflog, too.) Nothing has happened, and nothing is lost. You have three ways: commit, put it aside with `git stash` ([its own page](/programming/git/10-stash-and-worktrees/)), or throw it away. `git switch --discard-changes` does the last one, without asking.
 
 Untracked files always stay where they are. Git does not move what it does not know.
 
@@ -313,6 +317,7 @@ index b6286e0..a67d039 100644
 +Matcha 4.80
 ```
 
+- `/dev/null` and `0000000` in the diff: on this side, the file does not exist. `trial` has no `hours.txt`.
 - `main..trial`: commits that `trial` has and `main` does not.
 - `trial..main`: the opposite.
 - `git diff main trial`: the difference between the two **final states**. Lena's correction and the opening hours are in it, too, seen from the other side: "removed".
@@ -403,7 +408,7 @@ git log --oneline -2 vanilla
 
 `HEAD@{1}` is the place where you were before the last step, as you know from the [reflog](/programming/git/05-undo/#the-net-under-the-net-the-reflog). So the whole rule is: **before you commit in a detached `HEAD`, run `git switch -c NAME`.** If you forgot it, do it afterwards.
 
-You come into this state also if you go to a tag (`git switch --detach v1.2`), during a [bisect](/programming/git/19-investigation/) or a [rebase](/programming/git/11-rebase/), and in nearly every pipeline. The pipeline checks out a commit, not a branch.
+You come into this state also if you go to a tag (`git switch --detach v1.2`), during a [bisect](/programming/git/19-investigation/) or a [rebase](/programming/git/11-rebase/), and in many pipelines. (A *pipeline* is a job on a server that builds and tests every new commit. It has nothing to do with the `|` of the shell.) GitLab CI, for example, checks out a commit, not a branch, and so does GitHub Actions for pull requests and tags.
 
 ## Worked example
 
@@ -522,7 +527,7 @@ ok     the branch test is gone
 
 </details>
 
-Remove it with `rm -rf ~/menu-plan`.
+Keep the directory for the exercises 4 and 5. After that, remove it with `rm -rf ~/menu-plan`.
 
 ## Exercises
 
@@ -707,7 +712,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **`main` is always ready to deploy.** This rule is the reason for most of the others: branches, reviews, tests before the merge.
 - **Preview environments:** many teams start a complete test version for each branch, with an address such as `fix-412.preview.example.com`, and delete it with the branch. Names of branches therefore should not contain strange characters.
-- **Pipelines** work with a detached `HEAD`. `git branch --show-current` prints nothing there. The name comes from a variable, such as `GITHUB_REF_NAME` or `CI_COMMIT_BRANCH`.
+- **Pipelines** often work with a detached `HEAD` (GitLab CI, and GitHub Actions for pull requests and tags). `git branch --show-current` then prints nothing, so do not rely on it. The name comes from a variable, such as `GITHUB_REF_NAME` or `CI_COMMIT_BRANCH`.
 - **One branch per environment** (`dev`, `staging`, `prod`) looks natural and leads to trouble, because the branches drift apart. Directories are usually better. [Git for infrastructure](/programming/git/32-infrastructure/) explains it.
 
 ## Oral questions
@@ -724,7 +729,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | --- | --- |
 | Create and go there | `git switch -c NAME [START]` |
 | Go there, go back | `git switch NAME`, `git switch -` |
-| List | `git branch -vv`, with the server: `git branch -a` |
+| List | `git branch`, `git branch -vv` |
 | Rename, delete | `git branch -m NEW`, `git branch -d NAME` |
 | Picture of everything | `git log --oneline --graph --all` |
 | New in B | `git log A..B`, `git diff A...B` |

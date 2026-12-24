@@ -40,9 +40,6 @@ Nothing is broken. Nothing is lost. Both versions are safe in their commits. You
 ### Make one, and solve it
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/coffee
 cd ~/coffee
 git init -q
@@ -51,7 +48,7 @@ git add menu.txt
 git commit -q -m "Add the menu"
 git switch -q -c milk
 sed -i 's/Coffee 3.50/Coffee 3.80/' menu.txt
-git commit -q -am "Raise coffee to 3.80, milk is more expensive"
+git commit -q -a --author="Lena <lena@example.com>" -m "Raise coffee to 3.80, milk is more expensive"
 git switch -q main
 sed -i 's/Coffee 3.50/Coffee 3.70/' menu.txt
 git commit -q -am "Raise coffee to 3.70, the rent went up"
@@ -64,7 +61,7 @@ CONFLICT (content): Merge conflict in menu.txt
 Automatic merge failed; fix conflicts and then commit the result.
 ```
 
-Read the last two lines again. They say where the problem is and what to do. Look into the file:
+(`--author` writes Lena's name into the commit, because this one is hers.) Read the last two lines again. They say where the problem is and what to do. Look into the file:
 
 ```bash
 cat menu.txt
@@ -112,10 +109,10 @@ git log --oneline --graph
 ```
 
 ```text
-[main c62d738] Merge branch 'milk'
-*   c62d738 (HEAD -> main) Merge branch 'milk'
+[main 7cf84e1] Merge branch 'milk'
+*   7cf84e1 (HEAD -> main) Merge branch 'milk'
 |\
-| * 62bd5ec (milk) Raise coffee to 3.80, milk is more expensive
+| * 36abf25 (milk) Raise coffee to 3.80, milk is more expensive
 * | 619fa0d Raise coffee to 3.70, the rent went up
 |/
 * 9eb55ec Add the menu
@@ -246,7 +243,7 @@ git log --merge --format='%h %an, %s'
 
 ```text
 619fa0d You, Raise coffee to 3.70, the rent went up
-62bd5ec You, Raise coffee to 3.80, milk is more expensive
+36abf25 Lena, Raise coffee to 3.80, milk is more expensive
 ```
 
 With `-p`, you also see their changes. Now you have the two reasons, and not only the two numbers. If you still do not know what is right, **ask the author**. A question of one minute is cheaper than an open door for six weeks.
@@ -291,11 +288,10 @@ Recreated 1 merge conflict
 
 ### Check before you commit
 
-Forgotten markers in a file are a classic. Two checks:
+Forgotten markers in a file are a classic. Let us make this mistake on purpose. Somebody has solved the conflict in the editor, but one marker line is still there:
 
 ```bash
-sed -i -e '/^<<<<<<</,/^=======/d' -e '/^>>>>>>>/d' menu.txt
-echo "=======" >> menu.txt
+printf '%s\n' "# Blue Cup" "Coffee 3.80" "Tea 2.90" "=======" > menu.txt
 git diff --check
 ```
 
@@ -303,10 +299,12 @@ git diff --check
 menu.txt:4: leftover conflict marker
 ```
 
-(We have left one marker line in the file on purpose.) `git diff --check` finds leftover markers, and spaces at the end of a line. Repair it, and look at the result compared with **both** sides:
+`git diff --check` finds leftover markers, and spaces at the end of a line. It compares the disk with the index, so use it **before** `git add`. After that, it needs `--cached`: `git diff --cached --check`.
+
+Now write the file as it should be, and look at the result compared with **both** sides:
 
 ```bash
-sed -i -e '/^=======/d' -e 's/Coffee 3.80/Coffee 4.00/' menu.txt
+printf '%s\n' "# Blue Cup" "Coffee 4.00" "Tea 2.90" > menu.txt
 git diff
 ```
 
@@ -323,7 +321,13 @@ index de51d63,dd7f0b7..0000000
   Tea 2.90
 ```
 
-This is a **combined diff**, with two columns at the left. The first is the comparison with ours, the second with theirs. So `-` in the first column is a line that ours had and the result does not have. `-` in the second column is the same for theirs. `++` is a line that **neither** side had: you have written it now. So `++` lines are your own decisions, and you should be able to explain each of them.
+This is a **combined diff**, with two columns at the left. The first is the comparison with ours, the second with theirs. So `-` in the first column is a line that ours had and the result does not have. `-` in the second column is the same for theirs. `+` in only one column is a line that this side did not have, but the other one had. `++` is a line that **neither** side had: you have written it now. So `++` lines are your own decisions, and you should be able to explain each of them.
+
+The lines above it are as in every diff, only for two old versions:
+
+- `diff --cc`: "combined".
+- `index de51d63,dd7f0b7..0000000`: the content of ours, of theirs, and of the result. The result is not stored yet, so it has only zeros.
+- `@@@ -1,3 -1,3 +1,3 @@@`: the place in ours, in theirs, and in the result.
 
 ```bash
 git add menu.txt
@@ -331,6 +335,37 @@ git commit -q -m "Merge branch 'milk'" -m "Coffee costs 4.00: milk and rent both
 ```
 
 Then run the tests, as after every merge.
+
+### Look into an old merge
+
+Later, somebody asks: "What was decided by hand in this merge?" `git show --remerge-diff` answers it. Git does the merge once more in its memory, with all conflicts, and shows the difference between this and what the person has saved:
+
+```bash
+git show --remerge-diff --format=%s
+```
+
+```text
+Merge branch 'milk'
+
+diff --git a/menu.txt b/menu.txt
+remerge CONFLICT (content): Merge conflict in menu.txt
+index 0fa8135..53aa503 100644
+--- a/menu.txt
++++ b/menu.txt
+@@ -1,9 +1,3 @@
+ # Blue Cup
+-<<<<<<< 619fa0d (Raise coffee to 3.70, the rent went up)
+-Coffee 3.70
+-||||||| 9eb55ec
+-Coffee 3.50
+-=======
+-Coffee 3.80
+->>>>>>> 36abf25 (Raise coffee to 3.80, milk is more expensive)
++Coffee 4.00
+ Tea 2.90
+```
+
+Everything with `-` is what Git would have left for a person: the markers and both versions. The `+` line is what the person wrote. If a merge has no such output, nobody has decided anything by hand. If you see that somebody has simply thrown away one side, you have found the place where a change was lost.
 
 ### One side has deleted the file
 
@@ -368,10 +403,10 @@ If the file was **renamed** on one side, Git normally notices it and puts the ch
 
 | `git status` says | What happened | What you do |
 | --- | --- | --- |
-| both modified | Both changed the same lines | Write the right version, `git add` |
-| both added | Both created a file with this name | The same. Perhaps give one of them another name |
-| deleted by us | We deleted it, they changed it | `git add` (keep) or `git rm` (delete) |
-| deleted by them | They deleted it, we changed it | The same |
+| both modified (`UU` in `git status -s`) | Both changed the same lines | Write the right version, `git add` |
+| both added (`AA`) | Both created a file with this name | The same. Perhaps give one of them another name |
+| deleted by us (`DU`) | We deleted it, they changed it | `git add` (keep) or `git rm` (delete) |
+| deleted by them (`UD`) | They deleted it, we changed it | The same |
 | both modified, for an image or another binary file | Git cannot put markers into it | `git checkout --ours` or `--theirs`, then `git add` |
 
 ### Have fewer conflicts
@@ -422,7 +457,7 @@ name: shop
 <<<<<<< HEAD
 port: 8443
 delivery: false
-||||||| b191b66
+||||||| 45cd8e2
 port: 8080
 delivery: false
 =======
@@ -455,7 +490,7 @@ delivery: true
    + delivery: true
    ```
 
-   One line has a sign only in the first column and one only in the second: each comes from one side. No `++`, so nothing here is new. That fits: we have only put two decisions together.
+   Look at the columns. The delivery has its signs in the **first** column: compared with **ours**, this line is different. So it came from theirs. The port has its signs in the **second** column: different from theirs, so it came from ours. No `++`, so nothing here is new. That fits: we have only put two decisions together.
 5. **Finish and test:**
 
    ```bash
@@ -465,7 +500,7 @@ delivery: true
    ```
 
    ```text
-   ddb5e28 (HEAD -> main) Merge branch 'delivery'
+   73f3df4 (HEAD -> main) Merge branch 'delivery'
    ```
 
    Then start the shop, and look at the port and at the delivery.
@@ -482,14 +517,14 @@ git log --oneline --graph --all
 
 ```text
 Created /home/you/conflict-lab
-* 622eb7b (HEAD -> main) Remove the summer menu, it is October
-* 4cdd05d Close at 19, people come after work
-* b5758f4 Raise coffee to 3.70, the rent went up
-| * 12938ae (autumn) Add lemonade to the summer menu
-| * ba20bfe Open at 8, nobody comes at 7
-| * 31b93be Raise coffee to 3.80, milk is more expensive
+* 674fb51 (HEAD -> main) Remove the summer menu, it is October
+* 584b9ec Close at 19, people come after work
+* 6b5b79e Raise coffee to 3.70, the rent went up
+| * 122e520 (autumn) Add lemonade to the summer menu
+| * 2ff9f89 Open at 8, nobody comes at 7
+| * 6677023 Raise coffee to 3.80, milk is more expensive
 |/
-* ba6569e Add menu, hours and summer menu
+* 398dbab Add menu, hours and summer menu
 ```
 
 Merge `autumn` into `main`. There will be three conflicts in three files:
@@ -497,7 +532,7 @@ Merge `autumn` into `main`. There will be three conflicts in three files:
 1. **Coffee:** both raises are justified. The price must be 4.00.
 2. **Opening hours:** find out with `git log --merge` what each side wanted. Then write the line in which both wishes come true.
 3. **Summer menu:** it is October.
-4. Before you commit: `git diff --check`, and no open file in `git status`.
+4. Before `git add`: `git diff --check`. (After `git add`, it finds nothing any more. Then use `git diff --cached --check`.) Before you commit: no open file in `git status`.
 5. Write a message with a body that explains the decisions.
 6. Run `check.sh`. Expected: `7 of 7 correct`.
 
@@ -518,12 +553,12 @@ Auto-merging menu.txt
 CONFLICT (content): Merge conflict in menu.txt
 CONFLICT (modify/delete): summer.txt deleted in HEAD and modified in autumn.  Version autumn of summer.txt left in tree.
 Automatic merge failed; fix conflicts and then commit the result.
-622eb7b Remove the summer menu, it is October
-4cdd05d Close at 19, people come after work
-b5758f4 Raise coffee to 3.70, the rent went up
-12938ae Add lemonade to the summer menu
-ba20bfe Open at 8, nobody comes at 7
-31b93be Raise coffee to 3.80, milk is more expensive
+674fb51 Remove the summer menu, it is October
+584b9ec Close at 19, people come after work
+6b5b79e Raise coffee to 3.70, the rent went up
+122e520 Add lemonade to the summer menu
+2ff9f89 Open at 8, nobody comes at 7
+6677023 Raise coffee to 3.80, milk is more expensive
 ```
 
 One side wanted to open **later**, at 8. The other one wanted to close **later**, at 19. So: 8 to 19.
@@ -533,7 +568,7 @@ printf '%s\n' "# Blue Cup" "Coffee 4.00" "Tea 2.90" "Cocoa 3.90" "Cake 3.80" "Bu
 echo "Monday 8-19" > hours.txt
 git add menu.txt hours.txt
 git rm -q summer.txt
-git diff --check
+git diff --cached --check
 git commit -q -m "Merge branch 'autumn'" -m "Coffee 4.00: milk and rent. Open from 8 to 19: both changes.
 The summer menu stays removed."
 bash ~/learn/labs/programming/git/09-conflicts/check.sh
@@ -667,12 +702,12 @@ git log --oneline --graph
 
 ```text
 no markers left
-*   be5bfb1 (HEAD -> main) Merge branch 'fast'
+*   eda6790 (HEAD -> main) Merge branch 'fast'
 |\
-| * 8d1757e (fast) Answer faster
-* | 4668645 Wait longer for the harbour
+| * ebde470 (fast) Answer faster
+* | e640112 Wait longer for the harbour
 |/
-* 70b2e17 Add the settings
+* 3526b97 Add the settings
 ```
 
 If others had the bad commit already, you would leave it there and repair the file with a new commit.

@@ -29,9 +29,6 @@ You do not know each other's result. You are not connected to anything. Four sec
 A **hash function** takes any amount of data and makes a short number of fixed length from it. The same data always gives the same number. If one letter changes, the number is completely different:
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 echo "Coffee 3.70" | git hash-object --stdin
 echo "Coffee 3.71" | git hash-object --stdin
 echo "Coffee 3.70" | git hash-object --stdin
@@ -199,7 +196,7 @@ git rev-parse HEAD:menu.txt
 
 12 is the number of bytes of `Coffee 3.70` with the line break at the end. `\0` is the zero byte. `sha1sum` is a normal Linux command, which knows nothing about Git. The result is the same.
 
-On the disk, exactly this is compressed with zlib. You can check it with four lines of Python:
+On the disk, exactly this is compressed with zlib. You can check it with four lines of Python. They ask Git for the name, open the file under `.git/objects`, unpack it and print it. You do not have to understand Python for this:
 
 ```bash
 python3 - <<'EOT'
@@ -233,7 +230,7 @@ git count-objects
 7 objects, 28 kilobytes
 ```
 
-`git ls-tree` lists a tree. Two names, but the same hash. From five objects, there are now only seven: a new commit and a new tree. No new blob, also if the file had a gigabyte. The unchanged `drinks` is taken over as a whole, with one line.
+`git ls-tree` lists a tree. Two names, but the same hash. From five objects, there are now only seven (28 kilobytes, because the disk reserves at least 4 kilobytes for each file, however small it is): a new commit and a new tree. No new blob, also if the file had a gigabyte. The unchanged `drinks` is taken over as a whole, with one line.
 
 So a branch, a renaming or a copy costs next to nothing. And a **renaming** is not stored at all: Git only sees that one name is gone and another one is there, with the same hash. How it guesses the rest is in [Diff and merge inside](/programming/git/25-merge-engine/).
 
@@ -290,7 +287,7 @@ Date:   Mon Mar 2 09:23:00 2026 +0000
 | --- | --- |
 | `git hash-object -w` | Writes a content into the archive (`-w`) and prints its name |
 | `git mktree` | Makes a tree from lines like those of `git ls-tree`. Between hash and name is a tab, `\t` |
-| `git commit-tree TREE -p PARENT` | Makes a commit. The message comes from the pipe |
+| `git commit-tree TREE -p PARENT` | Makes a commit. The message comes from the pipe. `-p` names the parent: leave it out only for the very first commit, and write it twice for a merge |
 | `git update-ref` | Puts a sign on it |
 
 These tools are called **plumbing**, the pipes in the wall. The commands of every day are the **porcelain**, the washbasin and the tap. Scripts should use the plumbing, because its output stays the same for years.
@@ -329,7 +326,7 @@ ef348ce53c32808a94c171e72c4f36b46e87e7d40b9e702186f126f32c1b09f6
 sha256
 ```
 
-For Git 3.0, SHA-256 is planned as the standard for **new** repositories. There is no date for it yet, and SHA-1 stays. Before you use it, check whether your server and your tools support it. The two sorts cannot be mixed in one repository.
+For Git 3.0, SHA-256 is planned as the standard for **new** repositories. At the end of 2026, the developers plan this version for April 2027. SHA-1 stays: old repositories keep their old hashes. Before you use it, check whether your server and your tools support it. The two sorts cannot be mixed in one repository.
 
 A short hash such as `6b6e882` is only the beginning. Git needs as many characters as are unique in this repository, at least four. In scripts and documents, write the long one: what is unique today can have a twin next year.
 
@@ -513,7 +510,7 @@ Release 1.0
 442c772 main@{1}: commit: Day 12
 ```
 
-There is no `parent` line. So this commit is a beginning, and the twelve days before are not reachable from it. The script forgot `-p`. You cannot add it, because an object cannot be changed. Make a new one, from the same tree:
+There is no `parent` line. So this commit is a beginning, and the twelve days before are not reachable from it. The script forgot `-p`. You cannot add it, because an object cannot be changed. Make a new one, from the same tree. (`-m` of `git update-ref` is the reason that goes into the diary of `main`. This is why you read `release script` above.)
 
 ```bash
 fixed=$(git log -1 --format=%B main | git commit-tree "main^{tree}" -p "main@{1}")

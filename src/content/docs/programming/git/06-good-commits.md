@@ -45,9 +45,6 @@ A simple test: **describe the commit in one sentence without the word "and".** I
 ### A message in two parts
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/till
 cd ~/till
 git init -q
@@ -198,9 +195,51 @@ One spelling mistake, one repaired bug (the script went on although the director
 | `a`, `d` | This hunk and all others in this file; or none of them |
 | `j`, `k` | Leave this one undecided, go to the next or the previous one. Only shown if there are several |
 | `/` | Search for a hunk with a certain text |
+| `p`, `P` | Print this hunk again; `P` in the pager |
+| `J`, `K`, `g` | Walk through the hunks without an answer: next, previous, go to a certain one |
 | `?` | Explain all keys |
 
-The three changes are so close together that Git shows them as one hunk. So we type `s` to split it, then `y` for the spelling, then `n` twice for the rest. (Here, `printf` types the keys for us. You simply type them.)
+The three changes are so close together that Git shows them as one hunk. So we type `s` to split it, then `y` for the spelling, then `n` twice for the rest. This is how the dialog looks. The letter at the end of each question is what you type:
+
+```text title="Example run"
+(1/1) Stage this hunk [y,n,q,a,d,s,e,p,P,?]? s
+Split into 3 hunks.
+@@ -1,5 +1,5 @@
+ #!/bin/bash
+-# Deletes old reprots
++# Deletes old reports
+ dir="$1"
+
+ if [ ! -d "$dir" ]; then
+(1/3) Stage this hunk [y,n,q,a,d,k,K,j,J,g,/,e,p,P,?]? y
+@@ -3,9 +3,10 @@
+ dir="$1"
+
+ if [ ! -d "$dir" ]; then
+-  echo "no such directory"
++  echo "no such directory" >&2
++  exit 1
+ fi
+
+ count=$(ls "$dir" | wc -l)
+ echo "$count files"
+
+(2/3) Stage this hunk [y,n,q,a,d,k,K,j,J,g,/,e,p,P,?]? n
+@@ -7,7 +8,7 @@
+ fi
+
+ count=$(ls "$dir" | wc -l)
+ echo "$count files"
+
+-find "$dir" -name '*.txt' -mtime +30 -print
++find "$dir" -name '*.txt' -mtime +90 -print
+ echo "done"
+(3/3) Stage this hunk [y,n,q,a,d,K,J,g,/,e,p,P,?]? n
+```
+
+Always look at the lines **above** the question. The question is about them, and `(2/3)` says: the second of three.
+
+In the next block, `printf` types the same four keys for us, so that you can copy it. If you do it by hand, simply type `git add -p clean.sh` and answer.
 
 ```bash
 printf 's\ny\nn\nn\n' | git add -p clean.sh > /dev/null
@@ -253,6 +292,7 @@ ebefe28 Add a script that lists old reports
 Three commits from one untidy file.
 
 - New files are untracked, so `-p` does not show them. `git add -N FILE` ("intent to add") announces a file. After that, `-p` works for it, too.
+- With `e`, your editor opens with the hunk. You need it if two changes stand in **neighbouring** lines, because `s` cannot separate those. Delete each `+` line that you do not want yet. Replace the `-` at the beginning of a line by a space if the old line shall stay. Leave all other lines alone, save and close. If the result does not fit, Git asks again, and nothing is broken. The buttons of an editor such as VS Code do the same more comfortably.
 - The opposite is `git restore --staged -p`: take a part out of the index again.
 - `git commit -p` does both steps at once.
 - Editors have the same function. In VS Code, select lines and choose "Stage Selected Ranges".
@@ -267,7 +307,7 @@ git stash push --keep-index
 git stash pop
 ```
 
-`stash push` puts all changes away, and `--keep-index` leaves on the disk what is staged. Now you test exactly the next commit. `stash pop` brings the rest back. More about it on the page about [stash](/programming/git/10-stash-and-worktrees/).
+`stash push` puts all changes to tracked files away, and `--keep-index` leaves on the disk what is staged. Untracked files stay, so a new file that you forgot to add would not be noticed. With `-u` (`--include-untracked`), they are put away, too, and you test exactly the next commit. `stash pop` brings the rest back. If it reports a conflict, because both parts touch neighbouring lines, nothing is lost: Git keeps the stash. More about it on the page about [stash](/programming/git/10-stash-and-worktrees/).
 
 Why does it matter that **each** commit works? Because of [`git bisect`](/programming/git/19-investigation/). It finds a bug by jumping to commits in the middle of the history. If every third one does not even start, it cannot say anything.
 
@@ -317,7 +357,7 @@ Reviewed-by: Mira <mira@example.com>
 Co-authored-by: Lena <lena@example.com>
 ```
 
-`Co-authored-by` is understood by GitHub and GitLab: both people are shown as authors.
+`Co-authored-by` is understood by GitHub: both people are shown as authors. GitLab only links the person in the text of the message.
 
 ### Fixed forms: Conventional Commits
 
@@ -360,7 +400,6 @@ git status -s
 ```
 
 ```bash
-git add -N README.md
 git add till.conf README.md
 git commit -q -m "Ask the card reader three times"
 git commit -q -am "Say 'finished' at the end of the script"
@@ -528,7 +567,7 @@ If something goes wrong: `git reset HEAD~1` opens the last commit again, and not
 <details>
 <summary>Solution</summary>
 
-At the first question, type `s` to split the hunk. Then `y` for the spelling, and `q`. At the next `git add -p`, take the hunk with `exit 2` and stop again.
+Type `git add -p report.sh`, with the name of the file. (Without it, Git also asks about `README.md`.) At the first question, type `s` to split the hunk. Then `y` for the spelling, and `q`. At the next `git add -p report.sh`, split again, take the hunk with `exit 2` and stop again.
 
 ```bash
 printf 's\ny\nq\n' | git add -p report.sh > /dev/null
@@ -593,7 +632,7 @@ ok     nothing is left
 
 10. A colleague says: "Small commits cost time. I make one per day." Which three situations do you describe?
 11. Should your team use Conventional Commits? Name one reason for it, one against it, and the condition under which you would do it.
-12. Write the message for the commit of Tom: he deleted the recipe because a guest with a nut allergy had become ill, and nobody knew which spice mixture was in it.
+12. A commit has the message "Remove muffins". You were there and know: the only supplier has closed his bakery, and a new one can deliver from April on. Write the message that this commit should have had.
 
 <details>
 <summary>Solutions</summary>
@@ -639,13 +678,13 @@ ok     nothing is left
 12. For example:
 
     ```text
-    Remove the recipe of the cinnamon buns
+    Stop selling muffins until April
 
-    A guest with a nut allergy became ill on Tuesday. The recipe uses
-    the spice mixture "No. 7", and nobody knows what is in it. Until
-    the supplier has answered, we must not bake it.
+    The only supplier has closed his bakery. We cannot bake them
+    ourselves, because the oven is too small. A new supplier can
+    deliver from April on.
 
-    The recipe is in the commit before this one.
+    To bring them back, revert this commit.
     ```
 
 </details>
@@ -669,7 +708,7 @@ In `~/broken-hour`, the last commit is called "Stuff". Nobody has it yet, except
 <details>
 <summary>Hint</summary>
 
-Open the last commit with `git reset HEAD~1`. Then throw away one hunk with `git restore -p`.
+Open the last commit with `git reset HEAD~1`. Then throw away one hunk with `git restore -p shop.conf`. The two changes stand close together, so `s` splits them. At the end, check that `language=en,ne` is still there.
 
 </details>
 
@@ -702,11 +741,11 @@ index 600ed01..bdb2b5a 100644
 +language=en,ne
 ```
 
-3 instead of 30: the zero was lost. This line goes away, and the two others belong together:
+3 instead of 30: the zero was lost. This line goes away, and the two others belong together. Both changes in `shop.conf` are shown as one hunk, so type `s` first. Then `y` for the timeout ("yes, throw it away"), and `n` for the language:
 
 ```bash
 git reset -q HEAD~1
-printf 'y\nn\n' | git restore -p shop.conf > /dev/null
+printf 's\ny\nn\n' | git restore -p shop.conf > /dev/null
 git add .
 git commit -q -m "Offer the shop in Nepali"
 git show --oneline -U0
@@ -714,7 +753,7 @@ grep timeout shop.conf
 ```
 
 ```text
-6bb519b (HEAD -> main) Offer the shop in Nepali
+8ef8bcc (HEAD -> main) Offer the shop in Nepali
 diff --git a/hello-ne.txt b/hello-ne.txt
 new file mode 100644
 index 0000000..7569e13
@@ -722,6 +761,13 @@ index 0000000..7569e13
 +++ b/hello-ne.txt
 @@ -0,0 +1 @@
 +Namaste
+diff --git a/shop.conf b/shop.conf
+index 600ed01..1ca3d3f 100644
+--- a/shop.conf
++++ b/shop.conf
+@@ -8 +8 @@ colour=blue
+-language=en
++language=en,ne
 timeout=30
 ```
 

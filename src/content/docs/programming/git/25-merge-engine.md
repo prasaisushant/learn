@@ -102,9 +102,6 @@ The most work is done in step 3, and it is cheap: if the hash of a file or a who
 ### Four ways to calculate a diff
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/engine
 cd ~/engine
 git init -q
@@ -154,6 +151,64 @@ git diff --diff-algorithm=myers | tail -n +6
 | `patience` | First looks for lines that occur only **once** in both, and holds on to them | Moved blocks, many lines that are only `}` |
 | `histogram` | Like `patience`, but better with rare lines. The merge uses it | Often the most readable for code |
 
+Here is the difference on a real example. Somebody has only **moved** the function `refund` below `tip`:
+
+```bash
+mkdir /tmp/two
+printf '%s\n' 'refund() {' '  if [ -n "$1" ]; then' '    remove "$1"' '  fi' '}' '' 'tip() {' '  if [ -n "$1" ]; then' '    add "$1"' '  fi' '  check' '}' > /tmp/two/old.sh
+printf '%s\n' 'tip() {' '  if [ -n "$1" ]; then' '    add "$1"' '  fi' '  check' '}' '' 'refund() {' '  if [ -n "$1" ]; then' '    remove "$1"' '  fi' '}' > /tmp/two/new.sh
+git diff --no-index --diff-algorithm=myers /tmp/two/old.sh /tmp/two/new.sh | tail -n +6
+```
+
+```text
+-refund() {
++tip() {
+   if [ -n "$1" ]; then
+-    remove "$1"
++    add "$1"
+   fi
++  check
+ }
+
+-tip() {
++refund() {
+   if [ -n "$1" ]; then
+-    add "$1"
++    remove "$1"
+   fi
+-  check
+ }
+```
+
+Correct, and hard to read: it looks as if both functions had been rewritten, because `myers` holds on to the lines that are equal everywhere, such as `fi` and `}`. The same with `histogram`:
+
+```bash
+git diff --no-index --histogram /tmp/two/old.sh /tmp/two/new.sh | tail -n +6
+```
+
+```text
+-refund() {
+-  if [ -n "$1" ]; then
+-    remove "$1"
+-  fi
+-}
+-
+ tip() {
+   if [ -n "$1" ]; then
+     add "$1"
+   fi
+   check
+ }
++
++refund() {
++  if [ -n "$1" ]; then
++    remove "$1"
++  fi
++}
+```
+
+Now you see what happened: a block went away at the top, and came again at the bottom. (`--no-index` compares two files that are not in a repository.)
+
 If a diff looks confused, try another one before you doubt yourself: `git diff --histogram`. For always: `git config --global diff.algorithm histogram`.
 
 Two more helpers for people:
@@ -196,7 +251,7 @@ R094	till.sh	cashier.sh
 
 What follows from this for you:
 
-- **Rename in its own commit,** without changing the content. Then the similarity is 100 percent, and `git log --follow`, `blame` and merges work for ever.
+- **Rename in its own commit,** without changing the content. Then the similarity is 100 percent, and `git log --follow` and `blame` work for ever, because they go from commit to commit. A **merge** is different. It compares only the common ancestor with the two ends. If the file was strongly rewritten in a later commit, it still does not recognise it.
 - With very many renamed files, Git gives up at some point and says so: `rename detection was skipped`. Then raise `merge.renameLimit`.
 
 ### The common ancestor
@@ -211,17 +266,31 @@ git log --oneline --graph --all
 ```
 
 ```text
-bf7be3d990de31e3132317dfa8f176c5d3c602d9
-* 426d57c (HEAD -> lena) Add a note
-| * a6ac658 (main) New name
+6c30185354c49dd6abf6ffb34f635daca13c070f
+* 416c2ec (HEAD -> lena) Add a note
+| * e3e123e (main) New name
 |/
-* bf7be3d Extend the till
+* 6c30185 Extend the till
 * 994de88 Add the till
 ```
 
 `git merge-base` prints the last commit that both have in common. All that follows depends on it. After a squash, for example, there is **no** connection. So the ancestor is too old, and you get conflicts with yourself.
 
-Sometimes, there are **two** last common ancestors, if two branches have been merged into each other crosswise. Then the strategy `ort` first merges these ancestors with each other, and takes the result as the basis. For this reason, there is an "r" in its name: *recursive*. (`ort` stands for "Ostensibly Recursive's Twin". The old one was called `recursive`.)
+Sometimes, there are **two** last common ancestors. This happens if two branches were merged into each other crosswise: `main` took in the work of `lena`, and at nearly the same time, `lena` took in the work of `main`:
+
+```mermaid
+flowchart RL
+  A["A"] --> S["start"]
+  B["B"] --> S
+  M1["main takes in B"] --> A
+  M1 --> B
+  M2["lena takes in A"] --> B
+  M2 --> A
+  main(["main"]) -.-> M1
+  lena(["lena"]) -.-> M2
+```
+
+`main` and `lena` both contain A **and** B, and neither of the two is older than the other. So which one is the common beginning? Git makes one out of both.  The strategy `ort` first merges these ancestors with each other, and takes the result as the basis. For this reason, there is an "r" in its name: *recursive*. (`ort` stands for "Ostensibly Recursive's Twin". The old one was called `recursive`.)
 
 | Strategy or option | Meaning |
 | --- | --- |
@@ -247,7 +316,35 @@ git status -s
 would work
 ```
 
-`git merge-tree` does the whole merge only in the archive and prints the hash of the resulting tree. Your folder and index are not touched. If there is a conflict, it names the files and ends with 1. This is how websites know whether the green button may be shown.
+`git merge-tree` does the whole merge only in the archive and prints the hash of the resulting tree. Your folder and index are not touched. This is how websites know whether the green button may be shown.
+
+With a conflict, it looks like this. The lab has two branches that do not fit together:
+
+```bash
+bash ~/learn/labs/programming/git/25-merge-engine/setup.sh
+cd ~/engine-lab
+git merge-tree --write-tree main summer
+echo "exit code: $?"
+```
+
+```text
+Created /home/you/engine-lab
+ed950bd8623b22812cecc77d3560208c0fe4c9a6
+100644 391a1411007af3d452359fa33a683edcf96f856b 1	CHANGES.md
+100644 af906060593236f33682fb85f6256bede0eea532 2	CHANGES.md
+100644 0b1b54fa81b319e1e062afd96603ec6efd282961 3	CHANGES.md
+100644 f816a00710f091736e60ae1ca401e4ba8a34eb8e 1	menu.txt
+100644 6f610e2b3a5ba7fda4899c82dd3017d947f98ef2 2	menu.txt
+100644 6c60337c84fa439796d9839acb43fe039bc12fab 3	menu.txt
+
+Auto-merging CHANGES.md
+CONFLICT (content): Merge conflict in CHANGES.md
+Auto-merging menu.txt
+CONFLICT (content): Merge conflict in menu.txt
+exit code: 1
+```
+
+First the hash of a tree in which the files have markers. Then each file with a conflict, once for each stage that you know from [Conflicts](/programming/git/09-conflicts/): 1 is the common ancestor, 2 is `main`, 3 is `summer`. Then the messages, and the exit code 1. In a script, the exit code is enough.
 
 ### A clean merge can be wrong
 
@@ -288,7 +385,6 @@ No conflict, no message, and `offer.sh` is broken. This is called a **semantic c
 You rebase a long branch every week, and solve the same conflict each time. `rerere` stands for *reuse recorded resolution*: Git remembers how you solved it.
 
 ```bash
-bash ~/learn/labs/programming/git/25-merge-engine/setup.sh
 cd ~/engine-lab
 git config rerere.enabled true
 echo 'CHANGES.md merge=union' > .gitattributes
@@ -297,7 +393,6 @@ git merge summer
 ```
 
 ```text
-Created /home/you/engine-lab
 Auto-merging CHANGES.md
 Auto-merging menu.txt
 CONFLICT (content): Merge conflict in menu.txt
@@ -362,7 +457,7 @@ Automatic merge failed; fix conflicts and then commit the result.
 DU prices.txt
 ```
 
-1. **Read the message.** `modify/delete`: "deleted by us, changed by them". Git has not recognised the renaming, so step 2 has failed. `DU` means the same in short.
+1. **Read the message.** `modify/delete`: "deleted by us, changed by them". Git has not recognised the renaming, so step 2 has failed. `DU` means the same in short: the first letter is our side (D, deleted), the second is their side (U, changed and not solved). `UD` is the other way round, `UU` means that both have changed the file, and `AA` that both have created it.
 2. **Go back,** and ask Git how similar the files are. The limit is 50 percent:
 
    ```bash
@@ -383,25 +478,19 @@ DU prices.txt
 
    ```bash
    git merge -q --no-edit -X find-renames=30% lena
-   git show --stat --format=%s HEAD~1
    grep Soup menu.txt
    ls
    ```
 
    ```text
    Auto-merging menu.txt
-   Nicer menu, new name
-
-    menu.txt   | 11 +++++++++++
-    prices.txt | 11 -----------
-    2 files changed, 11 insertions(+), 11 deletions(-)
    Soup 6.50
    menu.txt
    ```
 
    The soup costs 6.50, in the file with the new name. Lena's change has moved along, although she never knew of `menu.txt`.
 
-4. **For the future:** two commits. First `git mv`, then the new look. Then nobody would have noticed anything.
+4. **For the future:** two commits, first `git mv`, then the new look, keep `git log --follow` and `git blame` working. But this conflict would come all the same, because a merge compares only the common ancestor with the two ends. What helps here: Lena merges the pure renaming into her branch **before** the new look comes.
 
 ## Demo lab
 
@@ -443,7 +532,7 @@ ok     summer is merged into main
 6 of 6 correct
 ```
 
-`preimage` is the conflict, `postimage` is your solution.
+`preimage` is the conflict as you saw it the first time, `postimage` is your solution, and `thisimage` is the conflict as it came the last time.
 
 </details>
 
@@ -482,7 +571,7 @@ ok     summer is merged into main
 4. `git merge-tree --write-tree main feature`, then look at the exit code.
 5. `git diff --word-diff A B`
 6. `git merge -X theirs BRANCH`
-7. `-s ours`. The merge is noted, the content of the other side was ignored. Undo: `git reset --hard ORIG_HEAD`, or a revert, if it is already public.
+7. `-s ours`. The merge is noted, the content of the other side was ignored. Undo: `git reset --hard ORIG_HEAD`, if it was your last step and nobody has it. If it is already public, a revert does not help, because this merge has changed nothing. Bring the commits over again: `git cherry-pick MERGE^1..MERGE^2`, where `MERGE` is the hash of the merge.
 8. Git joins areas of lines that do not touch each other. It does not know that one half uses a name that the other half has changed. This needs a test on the joined state.
 9. The commit has renamed and strongly changed it, so the similarity was less than 50 percent. For Git, it is a new file.
 10. `CHANGES.md` and the list of words. With `package.json` and Terraform, the result could be invalid.
@@ -532,12 +621,12 @@ git diff --stat HEAD~1 HEAD
 ```
 
 ```text
-*   00fe705 (HEAD -> main) Merge branch 'summer'
+*   0691cd4 (HEAD -> main) Merge branch 'summer'
 |\
-| * b794e70 (summer) Open longer in summer
-* | e858183 Open earlier
+| * e8e9609 (summer) Open longer in summer
+* | ebf9373 Open earlier
 |/
-* 7a0119d Add the hours
+* ebfb1c2 Add the hours
 ```
 
 The merge has changed **nothing** compared with `main` before (no output). This is the trace of `-s ours`: the connection was noted, the work was thrown away. For Git, `summer` is done, so `Already up to date`.
@@ -647,7 +736,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Structured files:** for notebooks there is `nbdime`, for others tools such as `mergiraf` and `difftastic`, which know the grammar of the language and join not lines, but parts of the program.
+- **Structured files:** for notebooks there is `nbdime`, For programs, there are tools that know the grammar of the language: `difftastic` shows differences, and `mergiraf` joins not lines, but parts of the program.
 - **Generated files** (lock files, compiled code) belong either not in Git, or they are made anew after each merge. Never join them by hand.
 - **Merge commits can hide something:** "evil merge" is the name for a merge that contains changes that are in neither side. `git show --remerge-diff HASH` repeats the merge and shows only what a person has done differently.
 

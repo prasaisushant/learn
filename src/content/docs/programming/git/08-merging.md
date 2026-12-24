@@ -15,7 +15,7 @@ Lena's own correction, from this morning, is gone. She has overwritten it hersel
 ```
 
 ```guess
-? `main` changed line 2 of a file, and `trial` added a line 3. You merge. What does Git do?
+? `main` changed line 1 of a long file, and `trial` added a line at the end. You merge. What does Git do?
 - It takes the newer file
 - It asks you which file to take
 + It takes both changes, without asking
@@ -46,9 +46,6 @@ This is called a **three-way merge**. The original is the commit where the two b
 ### Do it
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 git config --global alias.lg "log --oneline --graph --all"
 mkdir ~/merge
 cd ~/merge
@@ -72,6 +69,8 @@ git lg
 * c33fcac Add the menu
 ```
 
+(The menu is a little longer than on the last page, on purpose. In `~/prices`, the two changes stand in neighbouring lines, and this is a case for the [next page](/programming/git/09-conflicts/).)
+
 Two ways. Now stand on the branch that shall **receive** the changes, and merge the other one into it:
 
 ```bash
@@ -93,7 +92,7 @@ Cake 3.80
 Matcha 4.80
 ```
 
-Coffee costs 3.70 **and** the matcha is there. (`--no-edit` takes the message that Git suggests. Without it, an editor opens. Save and close it.)
+Coffee costs 3.70 **and** the matcha is there. "Auto-merging" means: both sides have changed this file, and Git puts the changes together. `ort` is the name of the method for a normal merge. You do not have to choose it. (`--no-edit` takes the message that Git suggests. Without it, an editor opens. Save and close it.)
 
 ```bash
 git lg
@@ -108,7 +107,7 @@ git lg
 * c33fcac Add the menu
 ```
 
-The two ways meet in a new commit, a **merge commit**. It has two parents.
+The two ways meet in a new commit, a **merge commit**. It has two parents. In the picture, `|\` is the place where the second way comes in, and the left column is the way on which you stood. (If you ever see `|/|`, two lines simply cross there.)
 
 :::tip[First visit?]
 Learn the order: go to the branch that receives, then `git merge OTHER`. And remember that "Fast-forward" is not an error, but the easy case. Taking back a merge is for later.
@@ -151,7 +150,7 @@ flowchart RL
 
 - **A merge is not symmetrical.** You stand on `main` and take `trial` in. Only `main` moves. `trial` does not notice anything.
 - **The first parent** is the place where you stood. The second is what came in.
-- **Git calculates only three states:** base, ours, theirs. The steps between them do not matter. Whether `trial` has one commit or fifty, the result is the same.
+- **Git calculates only three states:** the merge base, *ours* (the branch on which you stand) and *theirs* (the branch that comes in). The steps between them do not matter. Whether `trial` has one commit or fifty, the result is the same.
 
 ## In depth
 
@@ -306,7 +305,7 @@ This is called a **semantic conflict**. No tool sees it, only a test. So: **run 
 
 ```bash
 git merge -q --no-edit rain
-git reset -q --hard HEAD~1
+git reset -q --hard ORIG_HEAD
 git log --oneline -1
 ```
 
@@ -314,7 +313,9 @@ git log --oneline -1
 7246071 (HEAD -> main) Merge branch 'lunch'
 ```
 
-`HEAD~1` is the first parent, so the state of `main` before. (Git also puts this place under the name `ORIG_HEAD` before each merge and each reset. `git reset --hard ORIG_HEAD` does the same.)
+Before each merge and each reset, Git writes the present place under the name `ORIG_HEAD`. So this is the state of `main` directly before the merge. Do it at once, because the next reset or merge overwrites the name.
+
+Often you read `git reset --hard HEAD~1` for this. It is right only if there **is** a merge commit: then, `HEAD~1` is its first parent. After a fast-forward with two commits, it would take back only the second one.
 
 **Others have it already?** Then you need `revert`. But a merge commit has two parents. "The opposite" compared with which one? You must say it. `-m 1` means: the first parent is the main line, take away what the second one has brought.
 
@@ -339,7 +340,7 @@ fdb2920 (HEAD -> main) Revert "Merge branch 'rain'"
 The umbrellas are gone, the merge is still in the history.
 
 :::danger[The trap after a reverted merge]
-Next week, `rain` is repaired, and you merge it again. Git says "Already up to date", or it brings only the **new** commits, and the old ones are missing! The reason: the old commits **are** in the history of `main`. Git sees them and takes nothing twice. That a later commit has taken their effect away does not interest it.
+Next week, `rain` is repaired, and you merge it again. Three things can happen: Git says "Already up to date". Or it brings only the **new** commits, and the old ones are missing. Or it stops with `CONFLICT (modify/delete)`, because the revert has deleted a file that a new commit changes. The reason: the old commits **are** in the history of `main`. Git sees them and takes nothing twice. That a later commit has taken their effect away does not interest it.
 
 The way out: first revert the revert (`git revert HASH_OF_THE_REVERT`), then merge the new commits.
 :::
@@ -574,7 +575,7 @@ ok     idea is not merged
 6. `git merge --no-commit --no-ff NAME`, then `git diff --staged`, then `git merge --abort`.
 7. The repair was never committed on `fix`, or on another branch. Or it was merged before and then taken back with `revert`: the commits are in the history, only their effect is gone.
 8. `feature` now has a merge commit and everything from `main`. `main` is unchanged. It is no catastrophe: this is even a normal way to keep a long branch fresh. Now go to `main` and merge `feature`.
-9. A semantic conflict: both sides are correct alone, and together they are not. Run the tests on the merge commit. Then look at `git log --oneline --stat main...feature` for files that have to do with each other.
+9. A semantic conflict: both sides are correct alone, and together they are not. Run the tests on the merge commit. Then look at `git log --oneline --stat HEAD^1...HEAD^2` for files that have to do with each other. `HEAD^1` and `HEAD^2` are the two parents of the merge commit, and with three dots, you see the commits of both sides.
 10. `--no-ff`: you see which commits belong together, and one `revert -m 1` takes all of them back. `--squash`: `main` has one clean commit per task, also if the work on the branch was untidy.
 11. The tiny one first. It is ready immediately, and the huge one then has to adapt to one small thing more. The other way round, the tiny one waits, or has to adapt to a huge change.
 12. For example: "Only what has been reviewed and has passed the tests **together with the present `main`** is merged. Unfinished work stays on its branch, or is switched off by a setting."
@@ -593,7 +594,7 @@ bash ~/learn/labs/programming/git/08-merging/break.sh
 Broken. Your repository is /home/you/broken-merge
 ```
 
-**What Mira reports:** "We had the delivery on `main`. Then Ben broke his arm, and you took the merge back, correct. Now Ben is here again, Lena has added his name on the branch and merged it once more. But the page about the delivery is not there."
+**What Mira reports:** "We had the delivery on `main`. Then Ben broke his arm, and you took the merge back, correct. Now Ben is here again, and Lena has added his name on the branch. She tried to merge it once more, Git complained about something, and she stopped. The page about the delivery is not there."
 
 In `~/broken-merge`, `main` must have the file `delivery.txt` with all three lines at the end.
 
@@ -628,7 +629,19 @@ ls
 hours.txt  menu.txt
 ```
 
-The two old commits are in the history of `main`, and a later commit took away their effect. If you now merge, Git looks for the merge base, and this is "Free delivery from 40 on", **after** both. So on one side, the file was deleted (by the revert), and on the other side, a line was added. This does not fit together.
+The two old commits are in the history of `main`, and a later commit took away their effect. If you now merge, Git looks for the merge base, and this is "Free delivery from 40 on", **after** both. So on one side, the file was deleted (by the revert), and on the other side, a line was added. This does not fit together, and Git says so. This is what Lena saw:
+
+```bash
+git merge --no-edit delivery
+git merge --abort
+```
+
+```text
+CONFLICT (modify/delete): delivery.txt deleted in HEAD and modified in delivery.  Version delivery of delivery.txt left in tree.
+Automatic merge failed; fix conflicts and then commit the result.
+```
+
+"modify/delete": one side has changed the file, the other side has deleted it. `git merge --abort` brings you back.
 
 First take back the taking back, then merge the rest:
 
@@ -640,17 +653,17 @@ git log --oneline --graph -4
 ```
 
 ```text
-[main f73b3a8] Reapply "Merge branch 'delivery'"
- Date: Mon Mar 2 10:56:00 2026 +0000
+[main 1b0ca54] Reapply "Merge branch 'delivery'"
+ Date: Mon Mar 2 10:58:00 2026 +0000
  1 file changed, 2 insertions(+)
  create mode 100644 delivery.txt
 Delivery from 20 on
 Delivery is free from 40 on
 Driver: Ben
-*   544b218 (HEAD -> main) Merge branch 'delivery'
+*   3701912 (HEAD -> main) Merge branch 'delivery'
 |\
 | * b11e73c (delivery) Name the driver
-* | f73b3a8 Reapply "Merge branch 'delivery'"
+* | 1b0ca54 Reapply "Merge branch 'delivery'"
 * | a4f4648 Revert "Merge branch 'delivery'"
 ```
 

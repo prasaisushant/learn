@@ -42,12 +42,9 @@ seg version 300 | complete | green
 seg all others | only the differences | green
 ```
 
-See it for yourself. A text with 2,000 lines, in which one line changes 300 times:
+See it for yourself. A text with 2,000 lines, and 300 commits that each change one line. (`seq -f` prints a line for each number and puts the number in the place of `%g`. The `sed` command adds the word "changed" at the end of line `$i`.)
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/packing
 cd ~/packing
 git init -q
@@ -82,7 +79,7 @@ count: 0
 size: 0 bytes
 in-pack: 900
 packs: 1
-size-pack: 115.33 KiB
+size-pack: 115.36 KiB
 prune-packable: 0
 garbage: 0
 size-garbage: 0 bytes
@@ -148,21 +145,32 @@ pack-HASH.idx
 pack-HASH.pack
 pack-HASH.rev
 d8be2bf40dc86caa8202feea97d9a905392cc6d2 blob   109293 5443 44826
-547afaabd91cd7c15da334c76989b1f1f97bc562 blob   108565 5410 58081
-bb656d91d647fd8b19b61db809ebf7e875d09ac7 blob   19 31 91609 33 7a8e021695d539a2368432b266abae2ead0e1245
-8bca92cabd79b130cd2acbd083863a2f05f7f6d6 blob   19 31 91687 34 bb656d91d647fd8b19b61db809ebf7e875d09ac7
+8bd251d3fbc00f6838784d024995cc5cbdb693eb blob   108557 5409 58184
+bb656d91d647fd8b19b61db809ebf7e875d09ac7 blob   19 31 91643 32 7a8e021695d539a2368432b266abae2ead0e1245
+8bca92cabd79b130cd2acbd083863a2f05f7f6d6 blob   19 31 91721 33 bb656d91d647fd8b19b61db809ebf7e875d09ac7
 4
 ```
 
 | File | What for |
 | --- | --- |
 | `.pack` | The objects themselves |
-| `.idx` | The index: where in the pack is which hash? |
+| `.idx` | A table of contents: where in the pack is which hash? (It is also called "index", but it has nothing to do with the index of `git add`) |
 | `.rev` | The same the other way round, for faster sending |
 
-`verify-pack -v` lists: hash, type, size, **size in the pack**, position. The first two lines are complete versions: more than 100,000 bytes, compressed to about 5,400. The last two are deltas: 19 bytes describe the whole change. For a delta, two more numbers follow: how long the chain is, and the hash of the object on which it is based.
+`verify-pack -v` lists: hash, type, size, **size in the pack**, position. The first two lines are complete versions: more than 100,000 bytes, compressed to about 5,400. The last two are deltas: 19 bytes describe the whole change. (In the pack, they need 31 bytes, because each entry also has a small head and the reference to its basis.) For a delta, two more values follow: how long the chain is, and the hash of the object on which it is based.
 
-The last number says how many of the 300 versions are complete. Why not only one? To read a delta, Git must first put together everything on which it is based. So that this does not take for ever, a chain has at most 50 links, and then a complete version follows again.
+The last number says how many of the 300 versions are complete. Why not only one? To read a delta, Git must first put together everything on which it is based. So that this does not take for ever, a chain has at most 50 links.
+
+Four complete versions with 50 links each would only be about 200, not 300. The reason: several deltas may stand on the **same** object. It is not one long chain, but a small tree:
+
+```mermaid
+flowchart RL
+  D1["delta 1"] --> F["complete version"]
+  D2["delta 2"] --> D1
+  D3["delta 3"] --> D2
+  E1["another delta"] --> D1
+  E2["and one more"] --> E1
+```
 
 Two surprising details:
 
@@ -211,7 +219,7 @@ Created /home/you/packs-lab/server.git
 11M	.git
 ```
 
-2 MB of files, but 11 MB of archive. This one command lists the largest contents of the whole history, with their names:
+(`du` adds up the space on the disk. `-s` prints only the sum, `-h` in readable units, and `--exclude` leaves something out.) 2 MB of files, but 11 MB of archive. This one command lists the largest contents of the whole history, with their names:
 
 ```bash
 git rev-list --objects --all |
@@ -233,14 +241,16 @@ There is the party. Who brought it, and who took it away?
 git log --oneline --stat -- media | cat
 ```
 
-```text
-aa1a35e Remove the video, it is too large
+```text title="Example run"
+6ef3fb3 Remove the video, it is too large
  media/party-video.mp4 | Bin 9000000 -> 0 bytes
  1 file changed, 0 insertions(+), 0 deletions(-)
-101add0 Save the video of the party
+1d32e9a Save the video of the party
  media/party-video.mp4 | Bin 0 -> 9000000 bytes
  1 file changed, 0 insertions(+), 0 deletions(-)
 ```
+
+(`Bin` stands for a binary file. There, Git counts bytes, before and after, and no lines. So 0 insertions is normal.)
 
 You can only really get rid of it by rewriting the history, with `git filter-repo --strip-blobs-bigger-than 5M`, and with the whole price from [Secrets in the history](/programming/git/21-secrets/). What belongs into Git instead is in [Large files](/programming/git/30-large-repositories/).
 
@@ -270,18 +280,18 @@ cd listen
 GIT_TRACE_PACKET=1 git fetch -q --depth 1 "file://$HOME/packs-lab/server.git" main 2>&1 | grep -oE 'fetch[<>] .*' | grep -E 'version|command|heads/main|want|deepen|done$'
 ```
 
-```text
+```text title="Example run"
 fetch< version 2
 fetch> command=ls-refs
 fetch> ref-prefix refs/heads/main
-fetch< 784adb58b2c529a5ab73bca811a76d8a2708123e refs/heads/main
+fetch< d31d595342f8a38c96e492520a55cbd30855c80c refs/heads/main
 fetch> command=fetch
 fetch> deepen 1
-fetch> want 784adb58b2c529a5ab73bca811a76d8a2708123e
+fetch> want d31d595342f8a38c96e492520a55cbd30855c80c
 fetch> done
 ```
 
-`>` is what your Git says, `<` is the answer. You see the version of the protocol, the question for the signs (`ls-refs`), the answer with the hash of `main`, and then `want` with exactly this hash. `deepen 1` is the `--depth 1`. (There is no `have`, because this repository is still empty. The filter with `grep` leaves out technical lines.) `GIT_TRACE_PACKET=1` shows this conversation for every remote.
+`>` is what your Git says, `<` is the answer. You see the version of the protocol, the question for the signs (`ls-refs`), the answer with the hash of `main`, and then `want` with exactly this hash. `ref-prefix` means "tell me only about this sign". `deepen 1` is the `--depth 1`. `done` means "I have nothing more to say, please send". (There is no `have`, because this repository is still empty. The filter with `grep` leaves out technical lines.) `GIT_TRACE_PACKET=1` shows this conversation for every remote.
 
 The lines that you see at each clone now have a meaning, too: *Enumerating* (which objects are needed?), *Counting*, *Compressing* (looking for deltas), *Receiving*, *Resolving deltas* (your computer calculates the names of all objects anew, so it checks everything).
 
@@ -301,11 +311,13 @@ remote: Enumerating objects: 3, done.
 remote: Counting objects: 100% (3/3), done.
 remote: Compressing objects: 100% (2/2), done.
 remote: Total 3 (delta 0), reused 3 (delta 0), pack-reused 0 (from 0)
-Receiving objects: 100% (3/3), 1.91 MiB | 102.84 MiB/s, done.
+Receiving objects: 100% (3/3), 1.91 MiB | 72.37 MiB/s, done.
 full: 44 commits, 11M
 shallow: 1 commits, 2.1M
 partial: 44 commits, 2.2M
 ```
+
+The first five lines come from the **partial** clone, although it has a `-q`. First it got all commits and trees, without contents. Then it wanted to fill the folder and noticed: three contents are missing. So Git sent a second request for exactly these 3 objects, and this is its report. You are watching the trick at work.
 
 (For a folder on the same disk, `file://` is necessary. Otherwise Git copies the files directly and ignores these options.)
 
@@ -361,42 +373,50 @@ A shallow clone that is updated again and again can become **more** expensive th
 You have already seen `~/packs-lab`. The files are in [`labs/programming/git/24-packs-and-transfer`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/24-packs-and-transfer). In `~/packs-lab`, there must be at the end:
 
 1. `full`, a complete clone, `shallow` with only one commit, and `partial` with all commits, but without old contents.
-2. A file `answers.txt` with two lines: which is the largest file in the history (path), and which commit brought it?
+2. A file `answers.txt` with four lines: which is the largest file in the history (path), and which commit brought it? Which is the second largest? And, with a little thinking: in **how many** commits is the largest file part of the state? It was not deleted at once.
 
    ```text title="answers.txt"
    file: PATH
    added: HASH
+   second: PATH
+   commits: NUMBER
    ```
 
-3. Run `check.sh`. Expected: `6 of 6 correct`.
+3. Run `check.sh`. Expected: `8 of 8 correct`.
 
 <details>
 <summary>Solution</summary>
 
-The three clones exist already from above. The rest:
+The three clones exist already from above. The rest. For the last question, look at the two commits from `git log -- media`. The file is in all commits from the one that brought it (included) to the one that removed it (not included). `A~1..B~1` counts exactly these:
 
 ```bash
 cd ~/packs-lab
 file=$(git -C full rev-list --objects --all | git -C full cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' | grep '^blob' | sort -k2 -n -r | head -1 | cut -d' ' -f3)
 added=$(git -C full log --diff-filter=A --format=%h -- "$file")
-printf 'file: %s\nadded: %s\n' "$file" "$added" > answers.txt
+removed=$(git -C full log --diff-filter=D --format=%h -- "$file")
+number=$(git -C full rev-list --count "$added~1..$removed~1")
+printf '%s\n' "file: $file" "added: $added" "second: poster.png" "commits: $number" > answers.txt
 cat answers.txt
 bash ~/learn/labs/programming/git/24-packs-and-transfer/check.sh
 ```
 
 ```text
 file: media/party-video.mp4
-added: 101add0
+added: 1d32e9a
+second: poster.png
+commits: 10
 ok     full is a complete clone
 ok     file: the largest file in the history
 ok     added: the commit that brought it
+ok     second: the second largest file
+ok     commits: in how many commits the video is part of the state
 ok     shallow has only the last commit
 ok     partial has all commits, but was cloned without old contents
 ok     partial is small
-6 of 6 correct
+8 of 8 correct
 ```
 
-`--diff-filter=A` shows only commits in which the file was added.
+`--diff-filter=A` shows only commits in which the file was added, and `D` those in which it was deleted. (That `poster.png` is the second, you saw in the list above.)
 
 </details>
 
@@ -474,14 +494,14 @@ git log --oneline
 ```
 
 ```text
-Package menu-v1.4.0-3-g994eec7, changes since the last version: 3
+Package menu-v1.4.0-3-gac45976, changes since the last version: 3
 Package menu-unknown, changes since the last version: 0
 fatal: No names found, cannot describe anything.
 true
-994eec7 (grafted, HEAD -> main, origin/main, origin/HEAD) Change 3
+ac45976 (grafted, HEAD -> main, origin/main, origin/HEAD) Change 3
 ```
 
-`(shallow)`, or here `grafted`, says: the history was cut off at this place. There is only one commit, and no tag. `git describe` finds nothing on the way back, because there is no way.
+`grafted` in the log and `true` from `--is-shallow-repository` say: the history was cut off at this place. There is only one commit, and no tag. `git describe` finds nothing on the way back, because there is no way.
 
 ```bash
 git fetch -q --unshallow --tags
@@ -489,7 +509,7 @@ bash build.sh
 ```
 
 ```text
-Package menu-v1.4.0-3-g994eec7, changes since the last version: 3
+Package menu-v1.4.0-3-gac45976, changes since the last version: 3
 ```
 
 In the pipeline: instead of `--depth 1`, use `--filter=blob:none`. In GitHub Actions, it is `fetch-depth: 0` in `actions/checkout`, optionally with `filter: blob:none`. And the script itself should **stop** if there is no version, and not quietly write `unknown`.
@@ -603,6 +623,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You measure what makes a repository large, and choose the right kind of clone.
-The video is found: eleven seconds, Ben dancing on a table with a coffee filter on his head. Mira says that it may stay. One last question about the inside is open: Git joins two people's work in the same file without understanding one word of it, and sometimes it gets it wrong **without** a conflict. How does it decide?
+The video is found: the whole evening, four hours of it, filmed from the shelf. In the last hour, Ben dances on a table for eleven seconds, with a coffee filter on his head. Mira says that it may stay. One last question about the inside is open: Git joins two people's work in the same file without understanding one word of it, and sometimes it gets it wrong **without** a conflict. How does it decide?
 /programming/git/25-merge-engine/ | Diff and merge inside
 ```

@@ -10,7 +10,7 @@ bare() { for n in menu till website; do [ "$(git -C new/$n.git rev-parse --is-ba
 all() { for n in menu till website; do [ "$(refs new/$n.git | grep -cE 'heads/main|heads/next|tags/v1.0.0')" = 3 ] || return 1; done; }
 moved() { [ "$(git -C menu remote get-url origin)" = "$lab/new/menu.git" ]; }
 pushed() { [ "$(git -C new/menu.git rev-parse main)" = "$(git -C menu rev-parse main)" ] && [ "$(git -C new/menu.git rev-list --count main)" -ge 4 ]; }
-locked() { c="$(mktemp -d)"; git clone -q old/menu.git "$c" 2>/dev/null; ! git -C "$c" push -q origin main:refs/heads/check 2>/dev/null; r=$?; rm -rf "$c"; return $r; }
+locked() { c="$(mktemp -d)"; cp -r old/menu.git "$c/old.git"; git clone -q "$c/old.git" "$c/w" 2>/dev/null; ! git -C "$c/w" push -q origin main:refs/heads/check-$$ 2>/dev/null; r=$?; rm -rf "$c"; return $r; }
 check "each repository has a good bundle in backup" bundles
 check "the bundles contain all branches and tags" full
 check "new has three bare repositories" bare

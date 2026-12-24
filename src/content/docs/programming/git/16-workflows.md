@@ -111,9 +111,6 @@ The advantage: nobody has a surprise after six weeks. What makes it hard is not 
 A **feature flag** is a switch in the program. The new part is there, but nobody sees it until you turn it on:
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/flags
 cd ~/flags
 cat > receipt.sh <<'EOT'
@@ -205,6 +202,13 @@ Three times 100 should be 300, and `TODO` must not be delivered. You will solve 
 
 You will meet it in many companies. Vincent Driessen described it in 2010:
 
+Follow one change, a new kind of voucher:
+
+1. You begin at `develop`, the branch for everything that is new, and make `feature/vouchers`. When it is finished, you merge it back into `develop`.
+2. The next version is near. From `develop`, somebody makes `release/1.5`. There, only mistakes are repaired, while new work goes on in `develop`.
+3. The version is ready. `release/1.5` is merged into `main`, and the commit gets the tag `v1.5.0`. So `main` has only finished versions. The repairs must not get lost, so the branch is **also** merged into `develop`.
+4. At night, the till fails in production. `develop` is full of unfinished things, so you begin at `main`: `hotfix/1.5.1`. Again, the repair goes to **both**, `main` and `develop`.
+
 ```mermaid
 flowchart LR
   F["feature/*"] --> D["develop<br/>everything new"]
@@ -226,7 +230,9 @@ In 2020, the author himself put a note above his article: whoever delivers a web
 
 ### Branches for environments
 
-Some teams have branches named `dev`, `staging` and `production`, and deliver by merging from one to the next. It looks logical, but it has a catch: each environment gets its **own build** of its own commit. So what you have tested is not exactly what you deliver.
+An **environment** is a place where the program runs. Most teams have at least three: `dev` to try things out, `staging`, a copy of the real one for the last test, and `production`, where the guests are. (`staging` has nothing to do with the staging area of Git.)
+
+Some teams have a branch for each of them and deliver by merging from one to the next. It looks logical, but it has a catch: each environment gets its **own build** of its own commit. So what you have tested is not exactly what you deliver.
 
 Better: build **once**, and carry the same package from environment to environment. Which version runs where stands in a configuration, not in a branch:
 
@@ -251,7 +257,7 @@ Both work, from the smallest to the largest companies. Take one repository for t
 
 ### Look at the health of a repository
 
-Which branches are old? Git knows it:
+Which branches are old? `git for-each-ref` lists all names below a path, here `refs/heads`, so all local branches. `--sort=committerdate` puts the one with the oldest last commit first, and `--format` says what to print:
 
 ```bash
 git for-each-ref --sort=committerdate --format='%(committerdate:short) %(refname:short) %(ahead-behind:main)' refs/heads
@@ -535,7 +541,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **The four DORA numbers** measure whether it works: how often you deliver, how long a change takes until production, how often it fails, how fast you are back. The SRE section uses them, too: [SRE and reliability](/sre/).
+- **The DORA numbers** measure whether it works: how often you deliver, how long a change takes until production, how often it fails, how fast you are back. (These are the classic four. Today, DORA adds a fifth: how many deliveries are unplanned repairs.) The SRE section uses them, too: [SRE and reliability](/sre/).
 - **Release trains:** Chrome, Go and Rust deliver on fixed dates. Whoever is not ready takes the next train. Nobody has to hold it. Rust comes every six weeks.
 - **Maintenance windows** at customers do not change the workflow. The version waits, not the branch.
 - **Naming:** `fix/`, `feat/` or the number of the ticket at the beginning. It does not matter which, but the same for all, because tools sort by it.

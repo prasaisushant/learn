@@ -49,9 +49,6 @@ The word says it: your branch gets a new **base**.
 ### Do it
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 git config --global alias.lg "log --oneline --graph --all"
 mkdir ~/line
 cd ~/line
@@ -184,7 +181,7 @@ The final files are the same after a merge and after a rebase, if you solve the 
 4. The same with the next one, up to the last.
 5. Put the sign `breakfast` on the result, and `HEAD` back on `breakfast`.
 
-If the same change is already in `main`, Git leaves the commit out and says so. **Merge commits** in your branch disappear, too: their contents are in the single commits anyway. `--rebase-merges` keeps the structure, if you need it.
+If the same change is already in `main`, Git leaves the commit out and says so. **Merge commits** in your branch disappear, too: only the single commits are copied. Careful: what was changed only **in** the merge commit, such as the solution of a conflict, is not copied. You must solve the conflict again, and an extra change is lost without a message. `--rebase-merges` keeps the structure, if you need it, but there, too, you solve the conflicts again.
 
 ### Conflicts on the way
 
@@ -242,7 +239,7 @@ Unmerged paths:
 no changes added to commit (use "git add" and/or "git commit -a")
 ```
 
-"1 command done, 1 remaining": this is your progress. Look at the question:
+"1 command done, 1 remaining": this is your progress. (Git uses the same machine for every rebase and calls it "interactive", although you have not asked for that. `pick` means "take this commit". You can ignore `--edit-todo` until the [next page](/programming/git/12-rewriting/).) Look at the question:
 
 ```bash
 cat menu.txt
@@ -263,10 +260,10 @@ Tea 3.10
 In a rebase, Git stands on the **new base** and takes your commits in, one by one. So `HEAD` and "ours" is the side of `main`, and "theirs" is **your own** commit. In a merge, it is the other way round. If you type `git checkout --ours` out of habit here, you throw away your own work.
 :::
 
-Solve it as you know it. But the last step is another command:
+Solve it as you know it: open the file in the editor, so that it looks like the first two lines of the output below. But the last step is another command. After `git rebase --continue`, **your editor opens** with the old message of this commit. Usually it is still right: save and close. (In vi: type `:wq` and Enter.) Then Git goes on.
 
 ```bash
-sed -i -e '/^<<<<<<</d' -e '/^|||||||/,/^=======/d' -e '/^>>>>>>>/d' -e '/^Coffee 3.70$/d' -e 's/Coffee 3.50 (with egg: 3.00)/Coffee 3.70 (with egg: 3.00)/' menu.txt
+printf '%s\n' "Coffee 3.70 (with egg: 3.00)" "Tea 3.10" > menu.txt
 cat menu.txt
 git add menu.txt
 git rebase --continue
@@ -285,7 +282,7 @@ bdcab4e (main) Raise the coffee price
 e198a58 (breakfast) Add eggs
 ```
 
-**Not** `git commit`, but `git rebase --continue`. Git makes the commit itself and goes on with the next one.
+**Not** `git commit`, but `git rebase --continue`. When you have closed the editor, Git makes the commit and goes on with the next one. (`GIT_EDITOR=true git rebase --continue` keeps the message without asking. `true` is a command that does nothing, so this "editor" closes at once.)
 
 | Command | Meaning |
 | --- | --- |
@@ -316,7 +313,7 @@ e198a58 (breakfast) Add eggs
 
 `offer@{1}` is the branch before its last move. `git reset --hard offer@{1}` would bring everything back. If you are not sure, make a sign **before** a difficult rebase: `git branch offer-backup`. It costs 41 bytes and gives you calm.
 
-What has the rebase changed? `git range-diff` compares two series of commits, old and new, pair by pair:
+What has the rebase changed? `git range-diff` compares two series of commits, old and new, pair by pair. The old series began at `main~1`, because `main` had one commit less when you started `offer`. The new one begins at `main`:
 
 ```bash
 git range-diff main~1..offer@{1} main..offer
@@ -472,7 +469,7 @@ seg fix | the branch that is moved | blue
    2:  75fa835 = 2:  45b8554 Add bread
    ```
 
-   "Add bread" has a `=`. The first pair has a `!`, so read the lines below it. They are the diff of a diff. In the lines with a price, nothing is new. Only one line has a `+` at the far left: ` Water 2.00`, with a space before it. It is a **context line**. The change itself is the same, but there is a new neighbour now, the water from `main`. That is what we expected. Now the backup may go: `git branch -D offer-backup`.
+   (`git range-diff BASE OLD NEW` is the short form of `BASE..OLD BASE..NEW`.) "Add bread" has a `=`. The first pair has a `!`, so read the lines below it. They are the diff of a diff. In the lines with a price, nothing is new. Only one line has a `+` at the far left: ` Water 2.00`, with a space before it. It is a **context line**. The change itself is the same, but there is a new neighbour now, the water from `main`. That is what we expected. Now the backup may go: `git branch -D offer-backup`.
 
 ## Demo lab
 
@@ -527,7 +524,7 @@ Could not apply 8675923... # Give free tea with breakfast
 ```bash
 printf '%s\n' "Coffee 3.50" "Tea 3.10 (free with breakfast)" "Cocoa 3.90" "Cake 3.80" > menu.txt
 git add menu.txt
-git rebase --continue
+git rebase --continue      # the editor opens: save and close it
 git switch -q main
 git merge -q --ff-only breakfast
 git branch -D backup
@@ -574,7 +571,7 @@ ok     the three breakfast commits are at the top, in the old order
 
 **Troubleshoot**
 
-7. After a rebase, `git status` says: "Your branch and 'origin/x' have diverged, and have 3 and 5 different commits each". Is something broken?
+7. After a rebase, `git status` says: "Your branch and 'origin/x' have diverged, and have 3 and 5 different commits each". (`origin/x` is what your computer last saw of the branch `x` on the server, and "diverged" means: both have commits that the other does not have.) Is something broken?
 8. A colleague did the rebase, and now one of their commits is missing completely. What did they probably type?
 9. During a rebase, somebody types `git commit --amend` after solving a conflict, and then `--continue`. Two commits have become one. Why?
 
@@ -654,7 +651,7 @@ git log --oneline
 git rebase main > /dev/null 2>&1
 printf '%s\n' "Coffee 3.70 (card: from 2 cups)" "Tea 2.90" > menu.txt
 git add menu.txt
-git rebase --continue
+git rebase --continue      # the editor opens: save and close it
 git log --oneline
 head -1 menu.txt
 ```

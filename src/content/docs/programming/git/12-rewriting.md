@@ -11,7 +11,7 @@ sidebar:
 ```story
 Mira has hired a web developer, Asha. In ten minutes, Asha will read your branch for the first time. You look at it: "Sell vouchers", "more", "debug, remove later!!", "typo".
 The code is good. The story it tells is a mess. It is like inviting guests while the dishes of the whole week stand in the kitchen.
-Ten minutes. That is enough, if you know one list with seven lines.
+Ten minutes. That is enough, if you know one list with seven lines. Tom's old laptop has to wait. (Yesterday, Mira baked the buns from memory. They were good. They were not **the** buns.)
 ```
 
 ```guess
@@ -29,9 +29,6 @@ Ten minutes. That is enough, if you know one list with seven lines.
 The **interactive rebase** is an ordinary rebase with one step more. Before Git copies your commits, it shows you the list and says: "**This is what I will do. Change it if you like.**"
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/vouchers
 cd ~/vouchers
 git init -q
@@ -237,7 +234,7 @@ Successfully rebased and updated refs/heads/vouchers.
 
 ### Split a commit
 
-"Add rules and prices" is two things. Write `edit` in the list. Git stops **after** this commit:
+Two more commits. The first one does two things at once, a rule and a price:
 
 ```bash
 echo "No money back" >> rules.txt
@@ -247,12 +244,27 @@ echo "Coffee is on the house on 1 May" > may.txt
 git add . && git commit -q -m "Celebrate 1 May"
 ```
 
+Only the last two commits are interesting now, so start with `git rebase -i HEAD~2`. In the list, write `edit` instead of `pick` before the first one:
+
 ```text title="Example run"
 edit 28fcbe2 # Add a rule and a voucher
 pick e7cb859 # Celebrate 1 May
 ```
 
-Now you are standing on it. Open it, as you know it from [the last commit](/programming/git/06-good-commits/#divide-a-commit-afterwards), and commit in pieces:
+Save and close. Git stops **after** this commit and says so:
+
+```text title="Example run"
+Stopped at 28fcbe2...  # Add a rule and a voucher
+You can amend the commit now, with
+
+  git commit --amend
+
+Once you are satisfied with your changes, run
+
+  git rebase --continue
+```
+
+You are standing on it. Open it, as you know it from [the last commit](/programming/git/06-good-commits/#divide-a-commit-afterwards), and commit in pieces:
 
 ```bash
 git reset -q HEAD~1
@@ -315,7 +327,7 @@ Correct the coffee price
 menu.txt
 ```
 
-The price is corrected, and the hours page did not come along. `-x` writes into the message where the commit comes from. Always use it for release branches. `%B` prints the complete message.
+The price is corrected, and the hours page did not come along. (`git cherry-pick main` copies **one** commit, not the whole branch. For Git, the name of a branch means here only the commit to which the sign points, the newest one. You can also write its hash.) `-x` writes into the message where the commit comes from. Always use it for release branches. `%B` prints the complete message.
 
 | Command | Meaning |
 | --- | --- |
@@ -335,7 +347,7 @@ git cherry -v release-1 main
 - 7d22c50f1dd593a3d3caaf8a1e5e89655760ef91 Correct the coffee price
 ```
 
-`-` means: this change is in `release-1` already, as a copy. `+` means: it is missing there.
+First comes the branch that shall receive the commits, then the one that has them. If you mix up the two, you get a wrong answer and no error. `-v` also prints the subject. `-` means: this change is in `release-1` already, as a copy. `+` means: it is missing there.
 
 :::caution[Cherries are not a way of life]
 If you regularly copy ten commits between two long-lived branches, you will forget one some day. For the normal way, use merge. Cherry-pick is for the exception.
@@ -355,7 +367,7 @@ If you want to be completely safe, put `exec` lines between the commits, or let 
 
 ## Worked example
 
-**Problem:** Asha arrives in ten minutes. This is the branch, in `git log` order:
+**Problem:** Asha arrives in ten minutes. This is the branch, in `git log` order. (`main..` with nothing behind the dots means `main..HEAD`.)
 
 ```bash
 mkdir ~/review
@@ -414,13 +426,16 @@ bc115da wip
    delivery: true
    <<<<<<< HEAD
    fee: 3.0
+   ||||||| parent of d378b48 (fix)
+   fee: 3.0
+   test_user: admin
    =======
    fee: 3.00
    test_user: admin
    >>>>>>> d378b48 (fix)
    ```
 
-   What did the commit "fix" want? `3.0` should become `3.00`, and nothing else. So:
+   What did the commit "fix" want? Compare its two versions, the middle and the lower part: `3.0` should become `3.00`, and nothing else. `test_user` stands in both, so it is only a neighbour. So:
 
    ```bash
    printf '%s\n' "name: shop" "port: 8443" "delivery: true" "fee: 3.00" > shop.yaml
@@ -432,10 +447,14 @@ bc115da wip
    Successfully rebased and updated refs/heads/delivery.
    ```
 
+   Before this last line appears, your editor opens **twice**:
+
+   1. For the commit in which "Offer delivery", "wip" and "fix" were joined. The first line that is no comment is "Offer delivery". This is right, so save and close.
+   2. For the `reword`: the file begins with "docs". **Now** is the moment to replace it by "Document the delivery fee". Save and close.
+
 5. **Prove it.** The only difference to the state before must be the test access:
 
    ```bash
-   rm -f /tmp/ed
    git log --oneline main..
    git diff delivery-backup delivery
    ```
@@ -503,7 +522,15 @@ git switch -q vouchers
  1 file changed, 1 insertion(+), 1 deletion(-)
 ```
 
-`git rebase -i main` shows a list with six lines, without the tea: Git has seen that this change is in `main` already, and leaves it out. The new list:
+`git rebase -i main` shows a list with six lines, without the tea. Git also prints why:
+
+```text title="Example run"
+warning: skipped previously applied commit 75df566
+hint: use --reapply-cherry-picks to include skipped commits
+hint: Disable this message with "git config set advice.skippedCherryPicks false"
+```
+
+It has seen that this change is in `main` already, as a copy, and leaves it out. (The hint names the option for the rare case that you want it nevertheless.) The new list:
 
 ```text title="Example run"
 pick b4dbb75 # Sell vouchers

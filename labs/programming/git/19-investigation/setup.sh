@@ -11,7 +11,9 @@ git config user.email ben@example.com
 names=(Lena Ben Asha)
 save() {
   who="${names[$(($1 % 3))]}"
-  GIT_AUTHOR_NAME="$who" GIT_AUTHOR_EMAIL="${who,,}@example.com" git commit -q -m "$2"
+  # one commit every three days, from 2 June 2025 on
+  when="$((1748854800 + $1 * 3 * 86400)) +0000"
+  GIT_AUTHOR_NAME="$who" GIT_AUTHOR_EMAIL="${who,,}@example.com" GIT_AUTHOR_DATE="$when" GIT_COMMITTER_DATE="$when" git commit -q -m "$2"
 }
 cat > till.sh <<'TILL'
 #!/usr/bin/env bash

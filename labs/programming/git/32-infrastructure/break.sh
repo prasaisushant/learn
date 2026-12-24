@@ -22,7 +22,7 @@ cat > agent.sh <<'AGENT'
 # Brings the state from Git into the cluster. Runs every minute.
 cd "$(dirname "$0")"
 [ -d agent-clone ] || git clone -q config.git agent-clone
-git -C agent-clone pull -q > /dev/null 2>&1
+git -C agent-clone pull -q --ff-only > /dev/null 2>&1
 cp agent-clone/environments/production/* cluster/
 echo "in sync"
 AGENT

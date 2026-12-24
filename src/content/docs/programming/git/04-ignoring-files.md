@@ -39,9 +39,6 @@ person | No: only yours | Settings of your editor, `.DS_Store` of a Mac, `*.swp`
 ### Tell Git to look away
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/sales
 cd ~/sales
 git init -q
@@ -184,7 +181,25 @@ Three rules about the rules:
 2. **A `/` in the beginning or the middle** ties the pattern to the directory of the `.gitignore`. Without one, it fits in every depth. So `docs/draft.txt` does not fit `old/docs/draft.txt`.
 3. **Git does not look into an ignored directory.** After `logs/`, an exception `!logs/README` has no effect, because Git never goes in. Ignore the **content**, `logs/*`, and exceptions work.
 
-The third one is by far the most common reason for "my exception does not work".
+The third one is by far the most common reason for "my exception does not work". And it counts for **each** directory on the way. Say that everything in `data` shall be ignored, except `data/archive/index.txt`. Then there are two doors, and you must open both:
+
+```tree
+title Two doors on the way to one file
+folder data | door 1: ignore the content, `data/*`, and not the directory itself
+  file big.csv | ignored
+  folder archive | door 2: open it with `!data/archive/`, then ignore its content, `data/archive/*`
+    file old.csv | ignored
+    file index.txt | the exception: `!data/archive/index.txt`
+```
+
+As rules, in this order:
+
+```text title=".gitignore"
+data/*
+!data/archive/
+data/archive/*
+!data/archive/index.txt
+```
 
 ### Which rule is it?
 
@@ -200,7 +215,7 @@ git check-ignore -v app.log docs/build/index.html keep.log
 .gitignore:3:!keep.log	keep.log
 ```
 
-File, line number, rule, and then the file that you asked about. For `keep.log`, the line with `!` wins, so it is **not** ignored. `-v` stands for "verbose". A file for which nothing is printed has no fitting rule. To see all ignored files:
+File, line number, rule, and then the file that you asked about. For `keep.log`, the line with `!` wins, so it is **not** ignored. `-v` stands for "verbose". If nothing is printed for a file, there are two possible reasons: no rule fits, or the file is tracked already, so that no rule matters. (With `--no-index`, the command tests the rules for a tracked file, too.) To see all ignored files:
 
 ```bash
 git status -s --ignored
@@ -363,7 +378,7 @@ Would remove tmp/
 | `-f` | Really delete ("force") |
 | `-d` | Also whole directories that are not tracked |
 | `-x` | Also ignored files: your build, but also `settings.env` |
-| `-X` | Only ignored files. Good for "delete everything that was built" |
+| `-X` | Only ignored files: your build, but **also `settings.env`** and every other ignored secret. Look with `-nX` first, or name the directory: `git clean -fdX build/` |
 | `-i` | Ask for each one |
 
 ```bash
@@ -377,7 +392,7 @@ Removing tmp/
 .git  .gitignore  api.env  report.sh  settings.env  staff.txt  today.log
 ```
 
-`settings.env`, `api.env` and `today.log` are still there, because they are ignored, and there was no `-x`.
+(`ls -A` is like `ls -a`, but without the two entries `.` and `..`.) `settings.env`, `api.env` and `today.log` are still there, because they are ignored, and there was no `-x`.
 
 ### Empty directories
 
@@ -397,6 +412,8 @@ git status -s -uall
 ## Worked example
 
 **Problem:** a repository has grown to 240 MB. A new colleague waits a minute for each download. In the root, there is a directory `node_modules` with 30,000 files, and it is tracked.
+
+What is this directory? Most programs use ready-made parts that other people have written. In a JavaScript project, the file `package.json` is the shopping list of these parts. A second file, the **lock file** (`package-lock.json`), has the exact version of each part. The program `npm` fetches them all and puts them into `node_modules`. Other languages have the same three things under other names, for example `go.mod` and `go.sum`.
 
 1. **Is it really tracked?** `git ls-files` lists the tracked files. Count those below the directory: `git ls-files node_modules | wc -l`. 30,000.
 2. **Can it be made again?** Yes. `package.json` and the lock file say what belongs in it, and `npm ci` downloads it. So it does not belong into Git.

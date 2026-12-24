@@ -143,7 +143,7 @@ git commit -m "Add the menu"
 ```boxes
 title What git commit tells you
 row Line 1
-seg main | the branch, later more | blue
+seg main | a line of commits, later more | blue
 seg (root-commit) | the very first photo of this album | gray
 seg 8431215 | the short name of this commit | purple
 seg Add the menu | your message | green | 2
@@ -156,6 +156,8 @@ seg menu.txt | its name | blue
 ```
 
 The short name is different on your computer. You will soon see why.
+
+Careful with the word *branch*: a branch of the café is a shop, such as the one at the harbour. A branch **in Git** is the name of a line of commits, and here it is `main`. The two have nothing to do with each other. Git's branches get [their own page](/programming/git/07-branches/).
 
 :::tip[First visit?]
 Learn `git init`, `git add`, `git commit -m` and `git log`, and the picture of the photo album. That is enough for a first day. The rest of this page explains what stands behind it.
@@ -489,7 +491,7 @@ git commit -q --author "Lena <lena@example.com>" -m "Update menu"
     1 file changed, 1 insertion(+), 1 deletion(-)
    ```
 
-Two minutes instead of a lost Saturday. Notice what we did **not** do: we did not delete the wrong commit. It happened, and the history says so. And notice what was missing: "Update menu" says nothing. If the message had been "Raise coffee to 3.90", everybody would have known what Lena wanted. [Good commits](/programming/git/06-good-commits/) is about this.
+Two minutes instead of a lost Saturday. Notice what we did **not** do: we did not delete the wrong commit. It happened, and the history says so. And notice what was missing: "Update menu" says nothing. If the message had been "Correct the spelling, no new prices", everybody would have seen at once that the 0.37 was an accident. [Good commits](/programming/git/06-good-commits/) is about this.
 
 ## Demo lab
 
@@ -693,6 +695,8 @@ a008b0e Add menu
  1 file changed, 1 insertion(+)
 ```
 
+`--stat` adds the files of each commit. The number is how many lines were changed, and `+` means that a line was added (`-` means removed).
+
 If the inner repository had commits, you would not simply delete it. The page about [submodules](/programming/git/29-submodules/) shows what to do then.
 
 Clean up with `bash ~/learn/labs/programming/git/01-what-is-git/teardown.sh`.
@@ -770,10 +774,10 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Servers and Kubernetes:** a tool such as Argo CD reads a Git repository all the time and makes the cluster look like the newest commit. There, a commit is not a note about a change. It **is** the change.
+- **Servers and Kubernetes:** Kubernetes is a system that runs programs on many servers at once. Together, these servers are called a *cluster*. A tool such as Argo CD reads a Git repository all the time and makes the cluster look like the newest commit. There, a commit is not a note about a change. It **is** the change.
 - **Audits:** "Who opened this port, when, and who agreed?" In a repository with reviews, the answer is a link.
 - **`etckeeper`** is a small tool that keeps `/etc` of a server in Git and commits after each package installation. It is a quick first step for a server that was always changed by hand.
-- **Images:** never copy `.git` into a container image. It makes the image larger, and it hands your whole history to everybody who has the image.
+- **Images:** a *container image* is a packed program together with all files that it needs. Never copy `.git` into one. It makes the image larger, and it hands your whole history to everybody who has the image.
 
 ## Oral questions
 

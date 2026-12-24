@@ -39,9 +39,6 @@ A doctor does it the other way round: first look, then touch. In Git:
 The first three only read. You can run them at any time, as often as you like.
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 git config --global alias.where '!git status -sb && echo "--" && git reflog -3 && echo "--" && git log --oneline --graph --all -5'
 mkdir ~/desk20
 cd ~/desk20
@@ -110,18 +107,26 @@ Nearly every problem belongs to one of these five groups. If you know the group,
 
 Git can be **in the middle** of six things. `git status` names them in the first lines:
 
-| `git status` says | Go on | Get out | How it was before |
+| `git status` says | Go on | Get out | Explained in |
 | --- | --- | --- | --- |
 | `You have unmerged paths`, `still merging` | `git commit` | `git merge --abort` | [Conflicts](/programming/git/09-conflicts/) |
 | `interactive rebase in progress` | `git rebase --continue` | `git rebase --abort` | [Rebase](/programming/git/11-rebase/) |
 | `currently cherry-picking` | `git cherry-pick --continue` | `git cherry-pick --abort` | [Rewriting](/programming/git/12-rewriting/) |
 | `currently reverting` | `git revert --continue` | `git revert --abort` | [Undoing](/programming/git/05-undo/) |
-| `in the middle of an am session` | `git am --continue` | `git am --abort` | Patches by mail |
+| `in the middle of an am session` | `git am --continue` | `git am --abort` | Taking in changes that were sent as e-mails. Most people never meet it |
 | `currently bisecting` | `git bisect good` or `bad` | `git bisect reset` | [Finding the cause](/programming/git/19-investigation/) |
 
-`--abort` always brings you back to where you were before. If you do not remember what you were doing on Friday, this is the right choice.
+`--abort` brings you back to where you were before. (Only `bisect` has another word for it, `reset`.) **Careful:** what you have already solved by hand in the conflicts is lost with it. So look at `git diff` first, and copy what you want to keep. If you do not remember what you were doing on Friday, and nothing there is worth keeping, `--abort` is the right choice.
 
-How does Git know it? There are simply files in `.git`: `MERGE_HEAD`, `rebase-merge/`, `CHERRY_PICK_HEAD`. If you want to see the state in your prompt all the time, load the script `git-prompt.sh`, which comes with Git, and set `GIT_PS1_SHOWDIRTYSTATE=1`. Then it says, for example, `(main|REBASE 1/3)`.
+How does Git know it? There are simply files in `.git`: `MERGE_HEAD`, `rebase-merge/`, `CHERRY_PICK_HEAD`. Do you want to see the state in your prompt all the time? Git brings a script for it. On Ubuntu, put these lines at the end of `~/.bashrc`, and open a new terminal:
+
+```bash norun title="~/.bashrc"
+source /usr/lib/git-core/git-sh-prompt
+GIT_PS1_SHOWDIRTYSTATE=1
+PS1='\w$(__git_ps1 " (%s)") \$ '
+```
+
+The first line loads the function `__git_ps1`. The last one builds the prompt: the folder (`\w`), then branch and state in brackets, then the `$`. In the middle of a rebase, you see for example `~/menu (offer|REBASE 1/3) $`. `GIT_PS1_SHOWDIRTYSTATE` adds signs for changes: `*` for changed files, `+` for staged ones.
 
 ### Commits on the wrong branch
 
@@ -165,7 +170,9 @@ new mode 100755
 | --- | --- | --- |
 | `old mode 100644`, `new mode 100755` | Permissions | Set them right, or `git config core.fileMode false` |
 | The same lines as `-` and `+`, or `^M` at the end | Line endings of Windows (CRLF) and Unix (LF) | A `.gitattributes` with `* text=auto`: [Configuration](/programming/git/26-configuration/) |
-| Really other content | A formatter in the editor, or another branch | `git restore .`, and check the settings of the editor |
+| Really other content | A formatter in the editor, or another branch | **First save your own work:** `git add` the files that you have changed yourself. Then `git restore .` discards all other changes, **for ever**. Check the settings of the editor |
+
+**Line endings:** at the end of each line stand invisible characters. On Linux and macOS, it is one, *LF* ("line feed"). On Windows, there are two, *CR* and *LF* ("carriage return"). If an editor on Windows saves the file, every line gets one more character, and for Git, every line is different. Git shows the additional CR as `^M`.
 
 Test quickly whether it is only the spaces and line endings: `git diff --ignore-space-at-eol --stat`. If there is no output, it is.
 
@@ -230,28 +237,47 @@ And never use `sudo` with Git. If you need it, the owner is wrong.
 
 ### What does this message mean?
 
+The messages are sorted by the groups from the picture above. (For "in the middle of something", there is the table [Half-finished operations](#half-finished-operations).) You need not learn them. Come back when you see one, and search with Ctrl+F.
+
+**Signs: where you stand**
+
 | Message | Meaning | First step |
 | --- | --- | --- |
-| `not a git repository (or any of the parent directories)` | You are in the wrong folder | `pwd`, `cd` |
-| `pathspec 'x' did not match any file(s)` | No such file or branch. Typing mistake, or not fetched yet | `git branch -a`, `git fetch` |
-| `Your local changes ... would be overwritten` | Switching or pulling would destroy your changes | Commit, or `git stash` |
-| `untracked working tree files would be overwritten` | There is a file here that the other branch also has | Move it away, then compare |
 | `You are in 'detached HEAD' state` | You stand on a commit and not on a branch | Only looking: fine. Otherwise `git switch -c NAME` |
 | `Your branch and 'origin/main' have diverged` | Both have something new | `git pull --rebase` |
-| `! [rejected] ... (fetch first)`, `(non-fast-forward)` | The server has something that you do not know | Fetch, join, push |
-| `! [remote rejected] ... (protected branch ...)` | A rule on the server | A branch and a pull request |
-| `! [rejected] ... (stale info)` | Somebody has pushed since your last look | Look at it, then decide |
 | `refusing to merge unrelated histories` | No common commit. Usually the wrong address, or a second `git init` | `git remote -v`. Only if you really want it: `--allow-unrelated-histories` |
 | `no upstream branch` | The branch does not know where to go | `git push -u origin NAME` |
 | `src refspec main does not match any` | There is no such branch here. No commit yet, or it is called `master` | `git branch` |
 | `src refspec x matches more than one` | A branch **and** a tag have this name | You solve it in the break-fix scenario |
+
+**Files: something is in the way**
+
+| Message | Meaning | First step |
+| --- | --- | --- |
+| `Your local changes ... would be overwritten` | Switching or pulling would destroy your changes | Commit, or `git stash` |
+| `untracked working tree files would be overwritten` | There is a file here that the other branch also has | Move it away, then compare |
+| `pathspec 'x' did not match any file(s)` | No such file or branch. Typing mistake, or not fetched yet | `git branch -a`, `git fetch` |
+| `warning: LF will be replaced by CRLF` | Only information about line endings | `.gitattributes` |
+| `Filename too long`, `invalid path` | Windows has other rules for names | `git config --global core.longpaths true`, or rename it |
+
+**Network, address and access**
+
+| Message | Meaning | First step |
+| --- | --- | --- |
+| `! [rejected] ... (fetch first)`, `(non-fast-forward)` | The server has something that you do not know | Fetch, join, push |
+| `! [remote rejected] ... (protected branch ...)` | A rule on the server | A branch and a pull request |
+| `! [rejected] ... (stale info)` | Somebody has pushed since your last look | Look at it, then decide |
 | `Permission denied (publickey)` | The server does not know your key | [Search in order](/programming/git/14-authentication/#permission-denied-publickey-search-in-order) |
 | `Could not resolve host` | The name was not found: network, VPN, proxy | `ping`, `git remote -v` |
 | `SSL certificate problem` | Your computer does not trust the certificate, often in company networks | Install the company's certificate. Never `http.sslVerify false` |
 | `The requested URL returned error: 403` | You are known, but not allowed. Or an old token | Renew the token |
 | `RPC failed`, `early EOF` | The connection broke off, often with large repositories | Try again, use SSH, or fetch less: [Large repositories](/programming/git/30-large-repositories/) |
-| `Filename too long`, `invalid path` | Windows has other rules for names | `git config --global core.longpaths true`, or rename it |
-| `warning: LF will be replaced by CRLF` | Only information about line endings | `.gitattributes` |
+
+**Environment**
+
+| Message | Meaning | First step |
+| --- | --- | --- |
+| `not a git repository (or any of the parent directories)` | You are in the wrong folder | `pwd`, `cd` |
 
 ### Watch Git at work
 
@@ -272,6 +298,10 @@ local	file:.git/config	core.repositoryformatversion 0
 local	file:.git/config	core.bare false
 local	file:.git/config	core.logallrefupdates true
 ```
+
+In the first three lines, `trace:` is what Git reports: `exec` and `run_command` are programs that it starts. In front stands the place in Git's own source code. (`cut` has removed the time at the beginning of each line.)
+
+The lines below have four columns: the scope (`global` for you, `local` for this repository), the file, the name of the setting, and its value. `--show-scope` and `--show-origin` add the first two. `--get-regexp` lists all settings whose names fit a pattern, here those that begin with `user.` or `core.`.
 
 | Tool | Shows |
 | --- | --- |
@@ -312,13 +342,13 @@ size-garbage: 0 bytes
 
 | What is slow? | Cause | Remedy |
 | --- | --- | --- |
-| `git status` | Very many files, or a virus scanner | `git config core.fsmonitor true`, `core.untrackedCache true` |
-| `git log`, `git blame` | Long history without an index of commits | `git maintenance start` |
+| `git status` | Very many files, or a virus scanner | `git config core.untrackedCache true` (Git remembers which folders have untracked files). Also `core.fsmonitor true` (a helper that notices changed files at once): on Windows and macOS, on Linux only from Git 2.55 on |
+| `git log`, `git blame` | A long history without a list of commits that is quick to search | `git maintenance start`: regular jobs in the background that build such a list. See [Packs](/programming/git/24-packs-and-transfer/) |
 | `git clone`, `git fetch` | Large files in the history | [Large repositories](/programming/git/30-large-repositories/) |
 | Everything | The repository is on a network drive, or in WSL under `/mnt/c` | Move it to the local disk of the system |
 | `git commit` | A slow hook | `git commit --no-verify` as a test. Then repair the hook |
 
-`real` is the time that you waited. `user` and `sys` are the computing time in the program and in the system. If `real` is much larger, Git was waiting, usually for the disk or the network. In `count-objects`, `count` are the loose objects and `size` their size, `in-pack` those in packs and `size-pack` their size. `garbage` should be 0. More about it in [Packs](/programming/git/24-packs-and-transfer/).
+`real` is the time that you waited. `user` and `sys` are the computing time in the program and in the system. If `real` is much larger, Git was waiting, usually for the disk or the network. In `count-objects`, `-v` means all details, and `-H` sizes that people can read. Git keeps new contents as single files, the *loose* objects: `count` is their number and `size` their size. Later, it puts many of them into one compressed file, a *pack*: `packs` is the number of these files, `in-pack` the number of objects in them, `size-pack` their size. `prune-packable` are objects that exist twice. `garbage` and `size-garbage` are files that do not belong there, and should be 0. More about it in [Packs](/programming/git/24-packs-and-transfer/).
 
 ## Worked example
 
@@ -364,7 +394,7 @@ Created /home/you/clinic with five patients.
 | `4-all-changed` | "Everything has changed, and it was not me." There should be no new commit |
 | `5-push` | "My push does not arrive anywhere." The server is `~/clinic/5-server.git` |
 
-For each one: look, name the group, one step, look again. Then run `check.sh`. Expected: `5 of 5 correct`.
+For each one: look, name the group, one step, look again. (If you type `git rebase --continue`, the editor opens with the message. Save and close it.) Then run `check.sh`. Expected: `5 of 5 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -377,7 +407,7 @@ cd ../2-middle
 git status | head -4
 printf 'Coffee 2.00\nTea 3.10\n' > menu.txt
 git add menu.txt
-git rebase --continue
+git rebase --continue      # the editor opens: save and close it
 ```
 
 ```text
@@ -469,9 +499,9 @@ ok     5-push: main has arrived on the server
 6. `git check-ignore -v FILE` shows the line in the `.gitignore`. Or it is in a folder that is ignored as a whole.
 7. There is no commit yet, or the branch has another name (`master`).
 8. The folder belongs to the user of your computer, the build in the container runs as another one. Either run it as the same user, or in the container `git config --global --add safe.directory /path`.
-9. `git diff | head`: permissions, line endings, or content? Permissions: correct them. Line endings: `git diff --ignore-space-at-eol --stat`. In no case `git add .`. With `git restore .`, you get the old state back if the ZIP had nothing new.
+9. `git diff | head`: permissions, line endings, or content? Permissions: correct them. Line endings: `git diff --ignore-space-at-eol --stat`. In no case `git add .`. With `git restore .`, you get the old state back if the ZIP had nothing new. It also deletes your own changes that are not staged, so `git add` them first.
 10. For example: 1. Delete nothing. 2. `git status`, read all lines. 3. In the middle of something? `--abort`. 4. Something gone? `git reflog`. 5. Never `--force` on `main`. 6. After ten minutes, ask somebody.
-11. Right, if everything was pushed and the clone is really broken. Dangerous, if there are commits, branches or stashes that exist only there. Always first: `git log --branches --not --remotes --oneline` and `git stash list`.
+11. Right, if everything was pushed and the clone is really broken. Dangerous, if there are commits, branches or stashes that exist only there. Always first: `git stash list`, and `git log --branches --not --remotes --oneline`. This shows all commits that your branches have (`--branches`), without those that the notes of the server have, too (`--not --remotes`).
 12. The exact command, the complete message, `git status`, `git reflog -5`, and what they wanted to achieve.
 
 </details>

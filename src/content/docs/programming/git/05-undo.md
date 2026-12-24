@@ -42,9 +42,6 @@ step In a commit that others already have? `git revert` makes a **new** commit t
 ### Four small accidents
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/undo
 cd ~/undo
 git init -q
@@ -114,6 +111,8 @@ git log --oneline
 ff6b060 (HEAD -> main) Add cake
 bce417c Add the menu
 ```
+
+(With `--amend` and `revert`, Git also prints the date.)
 
 "To amend" means "to improve". Only one commit is there, with the right message.
 
@@ -287,7 +286,7 @@ The old one is still there, but nothing points to it any more. That is why you m
 
 ### `git reset`: move the branch back
 
-`git reset COMMIT` sets the present branch to another commit. The question is what happens to the index and to your files. This decides the option:
+Until now, you have seen the word `main` at the newest commit. It is only a name tag, a **branch**, and each commit moves it one step forward. (The page about [branches](/programming/git/07-branches/) shows it properly.) `git reset COMMIT` takes this tag and hangs it on another commit. The question is what happens to the index and to your files. This decides the option:
 
 ```bash
 git log --oneline -3
@@ -341,7 +340,7 @@ HEAD is now at 40c1298 Start of the restore example
 menu.txt
 ```
 
-The buns are gone, from all three places.
+The buns are gone, from all three places. Did you notice? Your `notes.txt` is gone, too. `git add .` had put it into the commit, so it was no longer an untracked file, and `--hard` removed it together with the buns. In a minute, both come back.
 
 ```boxes
 title What reset sets back to the old commit
@@ -366,7 +365,7 @@ seg Disk | goes back | red
 | throw everything away and be like an older commit | `git reset --hard COMMIT` |
 
 :::danger[`--hard` asks nothing]
-Changes that were not committed are overwritten without a question. Files that Git does not track stay. Type `git status` before each `--hard`. If it lists something, think. `git stash` puts it aside ([Stash](/programming/git/10-stash-and-worktrees/)).
+Changes that were not committed are overwritten without a question. Files that Git does not track normally stay. But if the older commit has a file with the same name, yours is overwritten, too. Type `git status` before each `--hard`. If it lists something, think. `git stash` puts it aside ([Stash](/programming/git/10-stash-and-worktrees/)).
 :::
 
 ### The net under the net: the reflog
@@ -452,6 +451,16 @@ Write into the message **why** you take it back. "This reverts commit 5a2f..." s
 | Throw away commits and changes | `git reset --hard COMMIT` | Commits: 30 days in the reflog. **Uncommitted changes: yes** |
 | Take back a shared commit | `git revert COMMIT` | No |
 | Delete untracked files | `git clean -fd` | **Yes**, for good |
+
+### And Lena?
+
+She has typed `git restore .`, and two hours of work have disappeared. Which way back is right for her?
+
+1. The change was only on the disk. So from Git's side, it is the red row in the table: gone.
+2. **Did she use `git add` in these two hours?** What was once in the index is still in the repository, although no commit has it. The page about [recovering lost work](/programming/git/18-recovery/) shows how to find it.
+3. **Is the editor still open?** Ctrl+Z works there, because the editor has its own memory. VS Code also keeps a "Timeline" of each file, with older saved versions.
+
+Lena was lucky: the editor was open, and Ctrl+Z brought back the two hours. Since that day, she commits every half hour, and types `git status` before every command with a dot at the end.
 
 ## Worked example
 
@@ -663,7 +672,7 @@ The order matters in one place. If you revert first, "Opne until 19" is no longe
 
 7. It was staged before. `git restore` takes the version from the index. For the last commit, write `git restore --staged --worktree menu.txt`.
 8. Later commits have changed the same lines, so Git does not know what the opposite should look like. `git revert --abort` brings everything back to the state before.
-9. The server has the old commit, and the colleague has a new one with the same parent. For Git, these are two different lines of history. Friendly: go back to the old commit with `git reset --soft`, and put the improvement into a **new** commit. A push with force is only possible if surely nobody else has taken the old one.
+9. The server has the old commit, and the colleague has a new one with the same parent. For Git, these are two different lines of history. Friendly: go back to the old commit, and put the improvement into a **new** one. The old one is not in `git log` any more, so look for it in `git reflog`. If the amend was the last step, it is `HEAD@{1}`: `git reset --soft HEAD@{1}`, then `git commit`. A push with force is only possible if surely nobody else has taken the old one.
 10. Usually `revert`: it is small, known and quick, and the state after it has already worked once. Search for the real repair without pressure. Against it: if data has already been changed to a new form, the old program may not be able to read it. Then only going forward helps.
 11. For example: "Everything that is only on your computer, or on a branch that only you use, may be rewritten. `main` and everything that others build on is only corrected with new commits."
 12. Install the last known good **version** again, without any change in Git, because this is the quickest. Then `git revert` on `main`, so that the next deployment does not bring the mistake back.
@@ -812,7 +821,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Rolling back in a GitOps setup** is a `git revert` on the repository that describes the cluster. The tool sees the new commit and installs the old state. A change by hand in the cluster would be overwritten after some minutes.
+- **Rolling back** in a setup where a tool installs whatever is in the repository (this is called *GitOps*) is a `git revert` on the repository that describes the cluster. The tool sees the new commit and installs the old state. A change by hand in the cluster would be overwritten after some minutes.
 - **Databases do not follow.** `revert` brings back the old program, but not the old tables. Teams therefore write changes to tables so that the old program can still work with them.
 - **On GitHub**, a merged pull request has a button "Revert". It opens a new pull request with the opposite.
 - **Protected branches** refuse a push with force. Turn this on for `main` in every repository, and the story from the top of this page cannot happen.

@@ -15,7 +15,7 @@ git tag good
 echo a > a.txt; save "Add a"
 echo b > b.txt; save "Add b"
 printf '#!/usr/bin/env bash\nif [ "$1" ; then\necho "Hello $1"\nfi\n' > greet.sh
-save "Check the name (does not run)"
+save "Check the name"
 echo c > c.txt; save "Add c"
 echo d > d.txt; save "Add d"
 printf '#!/usr/bin/env bash\nif [ "$1" ]; then\necho "Hello $1"\nfi\n' > greet.sh

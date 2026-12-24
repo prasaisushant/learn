@@ -29,9 +29,6 @@ Lena opens the file manager, by accident with hidden files. There is `.git`. She
 Objects have hashes as names, and no human being can remember those. So there are signs with readable names, the **references** or *refs*. Each one is a small file with a hash in it:
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/signs
 cd ~/signs
 git init -q
@@ -83,7 +80,7 @@ git log --oneline yesterday
 1abd14b (yesterday) Add the menu
 ```
 
-`git rev-parse` translates every notation into a hash. With `echo` and `>`, you have made a branch. In real life, use `git update-ref`: it checks the content, locks the file, and writes the diary. But now you know that there is no magic.
+`git rev-parse` translates every notation into a hash. With this command and `>`, you have made a branch. In real life, use `git update-ref`: it checks the content, locks the file, and writes the diary. But now you know that there is no magic.
 
 :::tip[First visit?]
 Remember the chain: `HEAD` → branch → commit → tree. If you know which of these four a command changes, you know the command.
@@ -152,7 +149,15 @@ git show-ref --head
 673631e922ea5a7855657d4c24c53ca935e75f9e refs/tags/v1.0.0
 ```
 
-`git for-each-ref` lists hash, type and full name. In scripts, use it instead of `git branch`: with `--format`, you decide what comes out.
+`git for-each-ref` lists hash, type and full name. In scripts, use it instead of `git branch`: with `--format`, you decide what comes out. `--sort` takes the name of a field, a minus in front turns the order round, and `--count` limits the number. So this shows the branch with the newest commit:
+
+```bash
+git for-each-ref --sort=-committerdate --count=1 --format='%(refname:short), last commit on %(committerdate:short)' refs/heads
+```
+
+```text
+main, last commit on 2026-03-02
+```
 
 If you write only `main`, Git searches in this order: `.git/main`, `refs/main`, `refs/tags/main`, `refs/heads/main`, `refs/remotes/main`. The first hit wins, so tags win over branches. This is the solution of Lena's riddle in [Troubleshooting](/programming/git/20-troubleshooting/#break-fix-scenario).
 
@@ -173,7 +178,7 @@ cat .git/packed-refs
 673631e922ea5a7855657d4c24c53ca935e75f9e refs/tags/v1.0.0
 ```
 
-The folder is empty, and all are in one list. If a branch moves afterwards, there is a new single file, and it wins over the old line in the list. This is important for scripts: never read `.git/refs/heads/main` directly. Ask `git rev-parse main`.
+The folder is empty, and all are in one list. (The first line is a note for Git about the format. "peeled" means: for an annotated tag, the commit behind it is written down, too.) If a branch moves afterwards, there is a new single file, and it wins over the old line in the list. This is important for scripts: never read `.git/refs/heads/main` directly. Ask `git rev-parse main`.
 
 A newer way of storing them is the **reftable**, a small binary database for very many references. It has no strange cases with upper and lower case on Windows and macOS:
 
@@ -188,11 +193,11 @@ cat ~/signs-new/.git/HEAD
 heads
 
 /home/you/signs-new/.git/reftable:
-0x000000000001-0x000000000001-506f0427.ref  tables.list
+0x000000000001-0x000000000001-0adff78c.ref  tables.list
 ref: refs/heads/.invalid
 ```
 
-`HEAD` contains a deliberately invalid name here, so that old programs do not misunderstand it. For Git 3.0, this is planned as the standard for new repositories. Your commands stay the same, only `cat` no longer helps.
+The `.ref` file is the database with the signs, and `tables.list` says which of these files are valid. `refs/heads` is only a dummy here. `HEAD` contains a deliberately invalid name, so that old programs do not misunderstand it. For Git 3.0, this is planned as the standard for new repositories. Your commands stay the same, only `cat` no longer helps.
 
 ### The language of revisions
 
@@ -249,7 +254,18 @@ Mode, hash, a number, and the name. The number is the *stage*: 0 is normal. Duri
 
 After `git add`, there is another hash. So `git add` has done two things: written a blob into the archive, and put its hash into the list. The tree of `HEAD` still has the old one. **The commit then only has to turn the list into a tree.** This is why it is so fast.
 
-Notice: the index is not "the changes". It is a complete list of **all** files, as they will be in the next commit.
+Notice: the index is not "the changes". It is a complete list of **all** files, as they will be in the next commit. Follow one file through a change. The numbers are the first characters of the hash of its content:
+
+```scene
+title menu.txt in three places, and the hash of its content
+w folder 8,0.7 "Folder" "your file"
+i box 50,0.7 "Index" "the list"
+r lock 92,0.7 "Commit" "the last photo"
+step Before: all three say `6f61`. `git status` has nothing to tell you. | w>i "6f61" gray ; i>r "6f61" gray | hi r
+step You add the cocoa in the editor. Only the folder has the new content, `0bd0`. Index and commit still say `6f61`, so `git diff` shows something. | w>i "0bd0, not the same" red ; i>r "6f61" gray | hi w
+step `git add`: the index gets `0bd0`. Now folder and index are the same, but the commit is behind. `git diff --staged` shows it. | w>i "0bd0" green ; i>r "not the same" red | hi i
+step `git commit`: the list becomes a commit. All three say `0bd0`. | w>i "0bd0" green ; i>r "0bd0" green | hi r
+```
 
 It also remembers size and time of each file. So `git status` does not have to read 50,000 files, but only compares these numbers.
 
@@ -272,6 +288,8 @@ head -1 menu.txt
  Tea 3.10
 Coffee 3.70
 ```
+
+`git update-index` changes the list directly, without looking into the folder. `--cacheinfo` writes one line into it. It wants three things, with commas and no spaces: the mode, the hash of the content, and the name.
 
 The next commit will have 3.80, your file says 3.70. `git add -p` does exactly this: it builds a new blob from some of the pieces. A useful relative of it:
 
@@ -300,7 +318,7 @@ Now the table that explains everything in stage 1 and 2:
 | `git reset --soft X` | The branch to X | | |
 | `git reset X` (mixed) | The branch to X | ✓ from X | |
 | `git reset --hard X` | The branch to X | ✓ from X | ✓ from X |
-| `git switch NAME` | **`HEAD`** to NAME | ✓ | ✓ |
+| `git switch NAME` | **`HEAD`** to NAME | ✓ from NAME | ✓ from NAME, but your own changes stay, or it refuses |
 | `git restore FILE` | | | ✓ from the index |
 | `git restore --staged FILE` | | ✓ from `HEAD` | |
 | `git branch -f NAME X` | NAME to X | | |
@@ -404,9 +422,9 @@ git log --oneline --all
 
 ```text
 Created /home/you/signs-lab
-1773e82 (HEAD -> main) Sell cocoa
-badce02 (old-idea) Sell tea
-8d2eb0a Add the menu
+c92a375 (HEAD -> main) Sell cocoa
+dcb93b1 (old-idea) Sell tea
+043c070 Add the menu
 ```
 
 Use the tools of this page (`update-ref`, `symbolic-ref`, `update-index`):
@@ -435,8 +453,8 @@ bash ~/learn/labs/programming/git/23-refs-and-index/check.sh
 ```
 
 ```text
-badce0246e239722051b065c3bca80cbe10b797d refs/heads/old-idea
-Deleted branch old-idea (was badce02).
+dcb93b1f8992318e5ac937ec30039a5ab6235d1a refs/heads/old-idea
+Deleted branch old-idea (was dcb93b1).
 0
  M deliver.sh
  M menu.txt
@@ -448,6 +466,8 @@ ok     the commit has the coffee for 3.70 ...
 ok     ... but the file in your folder still says 3.50
 6 of 6 correct
 ```
+
+(Why is `deliver.sh` shown as changed? In the commit it is executable, and in your folder it is not. `chmod +x deliver.sh` would make them equal.)
 
 `git status` now shows both files as changed. From its view, **you** have set the price back to 3.50 in the folder.
 
@@ -533,8 +553,8 @@ Changes to be committed:
 	new file:   menu.txt
 
 ref: refs/heads/mian
-4bdf42fa58af5f3edcc486feeefb5459290ef63b commit	refs/heads/harbour
-f5ff0a256e70b1e563afcbb3862b41476bbcc574 commit	refs/heads/main
+a2722558b680ed8a0a06ffef9c0ba28969505ddf commit	refs/heads/harbour
+aa5c3f43c5ebf7085fc95d06bf1b146bff2cc748 commit	refs/heads/main
 ```
 
 All signs are there, but `HEAD` points to `mian`. This is not an error for Git: a branch without a commit is the normal state of a new repository. So "No commits yet" means "no commits on `mian`".
@@ -550,8 +570,8 @@ git branch
 ```
 
 ```text
-f5ff0a2 (HEAD -> main) Sell tea
-4bdf42f (harbour) Add the menu
+aa5c3f4 (HEAD -> main) Sell tea
+a272255 (harbour) Add the menu
 fatal: cannot lock ref 'refs/heads/harbour/fish': 'refs/heads/harbour' exists; cannot create 'refs/heads/harbour/fish'
   harbour/fish
   harbour/main
@@ -629,7 +649,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Seeing the index as a list of changes.** It is a complete state. Then `git diff` and `git diff --staged` become clear.
 - **Editing `.git` by hand** in a repository that matters. For learning: yes, in a copy. Otherwise the tools.
 - **Branch names that differ only in upper and lower case.** On macOS and Windows, `Fix` and `fix` are the same file.
-- **`HEAD` and `head`.** On Linux, `head` does not exist. On macOS, it seems to work, sometimes with the wrong result in worktrees.
+- **`HEAD` and `head`.** On Linux, `git log head` fails, because the file is called `HEAD`. (The shell command `head` has nothing to do with it.) On macOS, it seems to work, sometimes with the wrong result in worktrees.
 
 ## In production
 

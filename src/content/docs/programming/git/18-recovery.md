@@ -28,7 +28,7 @@ You have one sentence, and Git's memory. How do you find something that has no n
 
 At a railway station, a lost umbrella does not disappear. It lies in the lost property office, without a name on it. After some weeks, somebody clears the shelves. Until then, you can get it back, if you know where to ask.
 
-In Git, the lost property office is the archive itself, in `.git`. Everything that was **committed** is still there for at least two weeks, usually longer. What is missing is only a sign that leads to it.
+In Git, the lost property office is the archive itself, in `.git`. Everything that was **committed** stays there as long as a diary, the reflog, mentions it, normally for at least 30 days. Without a diary, the next cleaning may delete everything that is older than two weeks. What is missing is only a sign that leads to it.
 
 ```scene
 title A deleted branch
@@ -49,9 +49,6 @@ So every rescue has two steps: **find the hash**, and **give it a name**.
 You know the [reflog](/programming/git/05-undo/#the-net-under-the-net-the-reflog). Git writes down each place where `HEAD` was. Usually this is enough:
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/cellar
 cd ~/cellar
 git init -q
@@ -143,6 +140,17 @@ Git has seen everything that you have given to it with `add`, `commit` or `stash
 | Changes that were never added | Not in Git. The history of your editor, or a backup |
 | The whole folder `.git` | Another clone, the server, a backup |
 
+A word about `--diff-filter=D`: it shows only commits in which a file was **d**eleted. The letters are the ones that you know from `--name-status`: `A` added, `M` modified, `D` deleted, `R` renamed. `HASH~1` in the second command is the commit before, in which the file still existed. In Tom's repository, it looks like this. (If you do not have the folder any more: `bash ~/learn/labs/programming/git/tom/setup.sh` makes it again.)
+
+```bash
+git -C ~/recipes-tom log --oneline --diff-filter=D --name-status
+```
+
+```text
+cec7d46 (HEAD -> main) Remove bun recipe. Sorry, Mira.
+D	buns.txt
+```
+
 ### Two sorts of diaries
 
 There is one for `HEAD`, and one for each branch:
@@ -185,8 +193,6 @@ c4b23d1 Add the cinnamon buns of Mira's grandmother
 df7a2bc Add cheesecake
 ```
 
-(If you do not have the folder any more: `bash ~/learn/labs/programming/git/tom/setup.sh` makes it again.)
-
 `git reflog` prints nothing at all. In the list of all branches, there are no spices. But the archive can be searched itself. `git fsck` (*file system check*) goes through every object and asks: "Does anybody lead to you?"
 
 ```bash
@@ -199,7 +205,7 @@ Checking object directories: 100% (256/256), done.
 dangling commit b730e2cd0b1fb4a9ac606fcf35a8bea03a7e077b
 ```
 
-There it is. One commit, to which nothing leads. *Dangling* means: it hangs in the air. Your hand is on the mouse. You call Mira down to the cellar first.
+There it is. One commit, to which nothing leads. *Dangling* means: it hangs in the air. Tom has deleted its branch long ago, and it should have been cleared away. But cleaning runs only when somebody works in the repository, and this laptop lay switched off in the cellar. Nobody has ever come to clear the shelves. Your hand is on the mouse. You call Mira down to the cellar first.
 
 ```bash
 git show b730e2c
@@ -265,10 +271,10 @@ git fsck
 ```
 
 ```text
-Dropped refs/stash@{0} (5b9d8afbf2225dc3bfc158557d3c74ae28b022ac)
+Dropped refs/stash@{0} (d0b3c6fab67e0ea6b195fe1e29fa4473fbe380ac)
 Checking ref database: 100% (1/1), done.
 Checking object directories: 100% (256/256), done.
-dangling commit 5b9d8afbf2225dc3bfc158557d3c74ae28b022ac
+dangling commit d0b3c6fab67e0ea6b195fe1e29fa4473fbe380ac
 dangling blob 3fcf234d1751d465d82f1d387e852ce311b01daf
 ```
 
@@ -306,7 +312,7 @@ git fsck --no-reflogs --lost-found 2>/dev/null | grep commit | cut -d' ' -f3 | g
 ```
 
 ```text
-5b9d8af 2026-03-02 WIP on main: 1abd14b Add the menu
+d0b3c6f 2026-03-02 WIP on main: 1abd14b Add the menu
 ```
 
 `cut` takes the third word of each line, the hash. `git log --stdin` reads its commits from there, and `--no-walk` shows only these, not their history.
@@ -318,9 +324,11 @@ title The life of a commit without a sign (default settings)
 row In the diary
 seg up to 30 days | the reflog still leads to it | green
 row Afterwards
-seg at least 2 weeks | loose in the archive, git fsck finds it | orange
-seg then | git gc may delete it | red
+seg until the next git gc | git fsck still finds it | orange
+seg at the next git gc | everything older than 2 weeks is deleted | red
 ```
+
+The two weeks do **not** begin when the diary entry ends. They count from the day on which the file of the object was written, or packed for the last time. A commit that was in the diary for 30 days is usually old enough, so there is no second waiting time.
 
 `git gc` ("garbage collection") clears the shelves. It runs by itself from time to time, after commands such as `fetch` or `commit`. So before you begin a difficult rescue, **stop the clock** and work on a copy:
 
@@ -333,7 +341,11 @@ cp -a ~/project ~/project-rescue
 
 ### It is on the server, or was
 
-- **Somebody has overwritten `main` with force.** Everybody who fetched before still has the old state: `git reflog show origin/main`, then push it back from there.
+- **Somebody has overwritten `main` with force.** Everybody who fetched before still has the old state. Three steps:
+
+  1. `git reflog show origin/main`. The line `forced-update` is the accident. The hash in the line **below** it is the state before.
+  2. Look at it: `git log --oneline -5 HASH`. Is it complete?
+  3. `git push --force-with-lease origin HASH:main` puts the `main` of the server back to it. This time, force is right, because the server has the wrong state. Tell all others first, so that nobody pushes in between. If somebody has pushed good commits after the accident, bring them over with `cherry-pick`.
 - **A branch was deleted on GitHub:** on the page of its pull request, there is a button *Restore branch*.
 - **Your own `git push --force`** shows a line `+ a1b2c3d...e4f5a6b main -> main (forced update)`. The first hash is the old state. Scroll up in your terminal before you do anything else.
 
@@ -422,7 +434,7 @@ Created /home/you/rescue-lab. Four things are missing.
 <details>
 <summary>Solution</summary>
 
-Look into both places first:
+Look into both places first. (The two upper lines `reset: moving to HEAD` come from the stash and from the lost vouchers. The hash is the same as before, so nothing was lost there.)
 
 ```bash
 git reflog
@@ -588,13 +600,13 @@ cat .git/logs/refs/heads/main | cut -c1-120
 ```
 
 ```text title="Example run"
--rw-r--r-- 1 you you 0 Dec 24 10:39 .git/refs/heads/main
+-rw-r--r-- 1 you you 0 Dec 24 11:41 .git/refs/heads/main
 0000000000000000000000000000000000000000 356a476ca0387426d15a3545ab4050e966501de2 Lena <lena@example.com> 1772447940 +00
 356a476ca0387426d15a3545ab4050e966501de2 5fe7f5e6777e3b16c03cc1a9837e27a92487734a Lena <lena@example.com> 1772448000 +00
 5fe7f5e6777e3b16c03cc1a9837e27a92487734a 19b6bfa04a479b35ad305c83dde3a3c3d77f1b64 Lena <lena@example.com> 1772448120 +00
 ```
 
-Zero bytes. The last line of the diary has the way: from the old hash (first word) to the new one (second word).
+Zero bytes. The last line of the diary has the way: from the old hash (first word) to the new one (second word). Then come the person and the time, as seconds since 1 January 1970, with the time zone (`cut` has shortened it here).
 
 ```bash
 tail -1 .git/logs/refs/heads/main | cut -d' ' -f2 > .git/refs/heads/main
@@ -623,7 +635,22 @@ Checking object directories: 100% (256/256), done.
 missing blob 6f610e2b3a5ba7fda4899c82dd3017d947f98ef2
 ```
 
-**Third, an object.** The content of `menu.txt` in the second commit is an empty file. This commit was pushed, so the server has it. Git does not replace a file that exists, therefore delete it first. `--refetch` gets everything again, also what Git believes to have:
+**Third, an object.** `fsck` tells only a hash. Which file is it, and in which commit? `--find-object` searches the commits in which this content came or went, and `--raw` prints the hashes of the contents before and after:
+
+```bash
+git log --oneline --raw --find-object=6f610e2
+```
+
+```text
+19b6bfa (HEAD -> main) Sell cocoa
+:100644 100644 6f610e2 0bd027a M	menu.txt
+5fe7f5e (origin/main) Sell tea
+:100644 100644 6b6e882 6f610e2 M	menu.txt
+```
+
+In each line, the two short hashes are "before" and "after". So `6f610e2` came with "Sell tea" and went with "Sell cocoa". It is `menu.txt` in the second commit. And `(origin/main)` stands beside this commit, so it was pushed, and the server has the content. (If only the commit "Sell cocoa" had it, no other clone could help. Then you would write the file again from memory and commit it anew. Everything before it would still be fine.)
+
+Git does not replace a file that exists, therefore delete it first. `--refetch` gets everything again, also what Git believes to have:
 
 ```bash
 find .git/objects -type f -size 0 -delete
@@ -688,7 +715,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - 24 hours
 + 30 days
 - For ever
-! After that, `git gc` may clear it away, at the earliest after two weeks.
+! After that, the next `git gc` may delete it. Only objects that were written less than two weeks ago are spared.
 
 ? The file `.git/index` is damaged. What do you lose if you delete it?
 - The history

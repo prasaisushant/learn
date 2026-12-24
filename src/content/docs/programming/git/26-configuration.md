@@ -57,7 +57,7 @@ cat ~/.gitconfig
 	defaultBranch = main
 ```
 
-The word before the point is the section in square brackets, the word after it is the line below. So `user.name` is `name` in `[user]`.
+The word before the point is the section in square brackets, the word after it is the line below. So `user.name` is `name` in `[user]`. (If you have followed the earlier lessons, you will also see settings from there, such as `[alias]` or `[merge]`. And if you practise with your real account: this block has just changed your name to Lena. Put your own back at the end of the page.)
 
 The most useful command of this page shows every setting **with its origin**:
 
@@ -143,6 +143,8 @@ flowchart LR
   I -->|"git switch, clone: smudge"| D2["folder: as the<br/>attributes say"]
 ```
 
+Two odd words, both from the manual: *clean* is the way **into** the archive, *smudge* ("to make dirty again") is the way **out** into the folder. This *clean* has nothing to do with the command `git clean`.
+
 Think of a restaurant with one kitchen language. The guests order as they like, the waiter translates at the door. In the kitchen, there is only **one** language, so nobody argues there. `.gitattributes` is the list for the waiter: what is to be translated (text), and what must **never** be touched (pictures).
 
 ## In depth
@@ -191,6 +193,7 @@ cat > ~/.gitconfig-work <<'EOT'
 [core]
 	sshCommand = ssh -i ~/.ssh/id_work -o IdentitiesOnly=yes
 EOT
+tail -2 ~/.gitconfig
 mkdir -p ~/work/shop
 git init -q ~/work/shop
 git -C ~/work/shop config --show-origin user.email
@@ -198,11 +201,15 @@ git config user.email
 ```
 
 ```text
+[includeIf "gitdir:~/work/"]
+	path = /home/you/.gitconfig-work
 file:/home/you/.gitconfig-work	lena@bluecup.example
 lena@example.com
 ```
 
-Everything below `~/work/` now has the address of the company **and** the right SSH key (see [Authentication](/programming/git/14-authentication/)). The slash at the end is important: `gitdir:~/work/` means "everything in it", without it only this one folder. `git -C PATH` runs a command as if you were there.
+The long name `includeIf.gitdir:~/work/.path` looks like a hidden file, but it has three parts. The first two lines of the output show them: the section `includeIf`, the condition `gitdir:~/work/`, and the setting `path`, which says what to read. So for another folder, you replace only the part between `gitdir:` and `.path`.
+
+Everything below `~/work/` now has the address of the company **and** the right SSH key (see [Authentication](/programming/git/14-authentication/)). The slash at the end is important: `gitdir:~/work/` means "every repository below it". Without the slash, nothing matches at all, because Git compares the pattern with the path of the `.git` folder, for example `~/work/shop/.git`. `git -C PATH` runs a command as if you were there.
 
 There are other conditions, too:
 
@@ -266,7 +273,17 @@ i/lf    w/lf    attr/                 	linux.txt
 i/crlf  w/crlf  attr/                 	windows.txt
 ```
 
-`crlf` in the index is the fault: the Windows ending is in the archive now, and on Linux, everybody gets it, too. Now with a rule:
+`crlf` in the index is the fault: the Windows ending is in the archive now, and on Linux, everybody gets it, too. These values are possible in both columns:
+
+| Value | Meaning |
+| --- | --- |
+| `lf` | Every line ends with LF |
+| `crlf` | Every line ends with CRLF |
+| `mixed` | Both kinds in one file, often after copying and pasting |
+| `none` | There is no line end in it, for example an empty file |
+| `-text` | Git takes the content for binary, such as a picture. It translates nothing |
+
+Now with a rule:
 
 ```bash
 cat > .gitattributes <<'EOT'
@@ -328,7 +345,7 @@ tools/run.sh: text: set
 tools/run.sh: eol: lf
 ```
 
-`git check-attr -a` answers "which rules apply to this file?", as `git check-ignore -v` does for ignored files. The files do not even have to exist.
+`git check-attr -a` answers "which rules apply to this file?", as `git check-ignore -v` does for ignored files. The files do not even have to exist. `set` means: the word stands there alone (`text`). `unset` means: with a minus (`-merge`), so a clear "no", and not "no rule". Otherwise, you see the value after the `=`.
 
 | Attribute | Effect |
 | --- | --- |
@@ -336,16 +353,17 @@ tools/run.sh: eol: lf
 | `diff=python` | Finds the function names for this language, for the `@@` line and `git log -L` |
 | `merge=union`, `-merge` | See [Special files](/programming/git/25-merge-engine/#special-files-merge-drivers) |
 | `export-ignore` | Is left out by `git archive`, for example tests in a release package |
-| `filter=NAME` | A program of your own at `clean` and `smudge`. [Git LFS](/programming/git/30-large-repositories/) works like this |
+| `filter=NAME` | A program of your own on the way in (`clean`) and out (`smudge`). [Git LFS](/programming/git/30-large-repositories/) works like this |
 | `linguist-generated=true` | Only for GitHub: fold this file up in pull requests |
 
 A `diff` can even look into files that are not text. Git then calls a program that turns them into text (*textconv*):
 
 ```bash
 printf 'Coffee 3.70\n' | gzip -n > prices.gz
-echo '*.gz diff=zip' > .gitattributes
+echo '*.gz diff=zip' >> .gitattributes
 git config diff.zip.textconv "gzip -dc"
-git add . && git commit -q -m "Add packed prices"
+git add .gitattributes prices.gz
+git commit -q -m "Add packed prices"
 printf 'Coffee 3.80\n' | gzip -n > prices.gz
 git diff prices.gz | tail -3
 ```
@@ -400,7 +418,7 @@ Git refuses to work in a repository that belongs to **another user**. The reason
    ```
 
 3. **Conclude.** The address in the commit is another one than the one that is set now. So the commit is older than the setting. The website compares the address with the accounts and finds nobody.
-4. **Repair,** as long as it is not pushed: `git commit --amend --reset-author --no-edit`. If it is already public: add this address to the account on the website. Then all old commits are assigned as well, without changing a hash.
+4. **Repair,** as long as it is not pushed: `git commit --amend --reset-author --no-edit`. If it is already public, and it is a real address of yours: add it to the account on the website. Then all old commits are assigned as well, without changing a hash. With an invented one such as `lena@laptop.local`, this is not possible: the old commits stay as they are, only the new ones are right.
 5. **Prevent it:** `git config --global user.useConfigOnly true`. Then Git never guesses an address, but stops with an error if there is none.
 
 ## Demo lab
@@ -513,7 +531,7 @@ ok     everything is committed
 9. No: this turns off a protection for everything. Only the folder of the build, or better: run with the user who owns the files.
 10. Prescribe what concerns the project, and put it into the repository: attributes, hooks, format. For company computers, `/etc/gitconfig` is possible, for example for a proxy. Leave editor, aliases and colours to the people.
 11. A setup command that everybody starts **knowingly** once, for example `make setup` or `npm install`, and that is short enough to be read.
-12. `.gitattributes` first, on a branch, and try it out. Announce an appointment, let open branches go in. One commit with only the renormalisation. Hash into `.git-blame-ignore-revs`. In open branches: `git merge -X renormalize`. Afterwards a check in the pipeline: `git ls-files --eol | grep i/crlf` must find nothing.
+12. `.gitattributes` first, on a branch, and try it out. Announce an appointment, let open branches go in. One commit with only the renormalisation. Hash into `.git-blame-ignore-revs`. In open branches: `git merge -X renormalize`. Afterwards a check in the pipeline: `git ls-files --eol | grep -E 'i/(crlf|mixed)'` must find nothing.
 
 </details>
 
@@ -549,6 +567,7 @@ cd ~/broken-lines
 git ls-files --eol
 git show --stat --format=%s | cat
 git config --show-origin --get-all user.name
+git config --show-origin --get-all user.email
 ```
 
 ```text
@@ -562,9 +581,11 @@ Sell tea
  2 files changed, 4 insertions(+), 3 deletions(-)
 file:/home/you/.gitconfig	Lena
 file:.git/config	Tom
+file:/home/you/.gitconfig	lena@example.com
+file:.git/config	tom@example.com
 ```
 
-First: `backup.sh` has `CRLF` in the archive. The system looks for the program `/bin/sh` with a `CR` at the end of its name, and does not find it. Second: in `.git/config`, there is still Tom's name. Somebody took over his computer or his folder. The local setting wins over Lena's global one.
+First: `backup.sh` has `CRLF` in the archive. The system looks for the program `/bin/sh` with a `CR` at the end of its name, and does not find it. Second: in `.git/config`, there are still Tom's name **and** address. Somebody took over his computer or his folder. The local setting wins over Lena's global one.
 
 ```bash
 git config --remove-section user
@@ -586,6 +607,8 @@ Lena Store all texts with LF
 Tom Sell tea
 Tom Add the backup
 ```
+
+`--remove-section user` deletes the whole block `[user]` in `.git/config`, so the name and the address together. With `--unset user.name` alone, Tom's address would have stayed.
 
 In a real project, a check in the build should run the script once, or `shellcheck`. Then the fault would have been noticed in a minute, and not after a night without a backup.
 

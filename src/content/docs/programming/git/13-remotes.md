@@ -46,9 +46,6 @@ There is no automatic connection. Git exchanges data only in the moment when you
 A folder can be a server, too. This has the advantage that you can look at both sides:
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/exchange
 cd ~/exchange
 git init --bare server.git
@@ -114,7 +111,7 @@ origin	/home/you/exchange/server.git (fetch)
 origin	/home/you/exchange/server.git (push)
 ```
 
-She has everything, with the whole history. `clone` has done four things: made a folder, copied the archive, noted the address as `origin`, and checked out the main branch. `git remote -v` shows the address, once for getting (`fetch`) and once for sending (`push`).
+(`git config` **without** `--global` counts only for this one repository, and here it wins over the global setting. You need it because you play two people on one computer.) She has everything, with the whole history. `clone` has done four things: made a folder, copied the archive, noted the address as `origin`, and checked out the main branch. `git remote -v` shows the address, once for getting (`fetch`) and once for sending (`push`).
 
 ### Get and send
 
@@ -252,7 +249,7 @@ index 964090b..3a299b5 100644
 +Cocoa 3.90
 ```
 
-The line `d..e  main -> origin/main` says: the note has moved from the first to the second commit. Your files are unchanged. So you can read first what is coming, and decide then. `main..origin/main` is what they have and you do not. The other way round, `origin/main..main`, is what you have not sent yet.
+(`origin/HEAD` is one more note: which branch is the main one over there.) The line `d..e  main -> origin/main` says: the note has moved from the first to the second commit. Your files are unchanged. So you can read first what is coming, and decide then. `main..origin/main` is what they have and you do not. The other way round, `origin/main..main`, is what you have not sent yet.
 
 `behind by 1 commit` means: they have one more. `ahead` means: you have more. Both together is **diverged**.
 
@@ -311,7 +308,7 @@ branch 'terrace' set up to track 'origin/terrace'.
 * terrace 4bff2d3 [origin/terrace] Plan the terrace
 ```
 
-In square brackets, you see what each branch follows. From now on, `git push` and `git pull` are enough on this branch. If you never want to see this question again: `git config --global push.autoSetupRemote true`.
+(From here on, this page leaves out the progress lines, from "Enumerating" to "Total" and "Unpacking". On your screen, they still come.) In square brackets, you see what each branch follows. From now on, `git push` and `git pull` are enough on this branch. If you never want to see this question again: `git config --global push.autoSetupRemote true`.
 
 Lena gets the branch like this:
 
@@ -322,11 +319,6 @@ git switch terrace
 ```
 
 ```text
-remote: Enumerating objects: 4, done.
-remote: Counting objects: 100% (4/4), done.
-remote: Compressing objects: 100% (2/2), done.
-remote: Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
-Unpacking objects: 100% (3/3), 268 bytes | 268.00 KiB/s, done.
 From /home/you/exchange/server
  * [new branch]      terrace    -> origin/terrace
 branch 'terrace' set up to track 'origin/terrace'.
@@ -377,17 +369,13 @@ step So get her commit first, and put yours on top. Then the sign only moves for
 
 (`fetch first` means: I have something that you have not even fetched. If you have fetched already, but not joined, the same refusal says `non-fast-forward`.)
 
-A server accepts a push only if its sign can move **forwards**, a fast-forward, as you know it from [Merging](/programming/git/08-merging/). The answer is always: get, join, push again.
+A normal push works only if the sign on the server can move **forwards**, a fast-forward, as you know it from [Merging](/programming/git/08-merging/). The answer is always: get, join, push again.
 
 ```bash
 git pull
 ```
 
 ```text
-remote: Enumerating objects: 5, done.
-remote: Counting objects: 100% (5/5), done.
-remote: Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
-Unpacking objects: 100% (3/3), 253 bytes | 253.00 KiB/s, done.
 From /home/you/exchange/server
    91a421d..1c606e2  main       -> origin/main
 hint: You have divergent branches and need to specify how to reconcile them.
@@ -424,12 +412,6 @@ git log --oneline --graph
 
 ```text
 Successfully rebased and updated refs/heads/main.
-Enumerating objects: 4, done.
-Counting objects: 100% (4/4), done.
-Delta compression using up to 4 threads
-Compressing objects: 100% (2/2), done.
-Writing objects: 100% (3/3), 287 bytes | 287.00 KiB/s, done.
-Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
 To /home/you/exchange/server.git
    1c606e2..2986224  main -> main
 * 2986224 (HEAD -> main, origin/main, origin/HEAD) Add the opening hours
@@ -492,7 +474,7 @@ hint: Disable this message with "git config set advice.skippedCherryPicks false"
 
 Is "Plan the terrace" in there twice now, once with the old and once with the new message? No. Git noticed that both have the same change and skipped yours (this is the `hint` about skipped commits). Your better message is gone. That is a small price, compared with Lena's umbrellas.
 
-On `main`, force is normally forbidden by the server. The page about [pull requests](/programming/git/15-pull-requests/) shows the switch for it.
+On `main`, the server should forbid force. GitLab does this by itself for the main branch. On GitHub, and on a plain Git server, you must switch it on. The page about [pull requests](/programming/git/15-pull-requests/) shows how.
 
 ### Delete branches, and tidy up the notes
 
@@ -500,7 +482,7 @@ A branch on the server is deleted from your computer:
 
 ```bash
 git switch -q main
-git merge -q terrace
+git merge -q --no-edit terrace
 git push -q
 git push origin --delete terrace
 git branch -d terrace
@@ -529,11 +511,6 @@ git branch -vv
   origin/terrace
 From /home/you/exchange/server
  - [deleted]         (none)     -> origin/terrace
-remote: Enumerating objects: 7, done.
-remote: Counting objects: 100% (7/7), done.
-remote: Compressing objects: 100% (4/4), done.
-remote: Total 5 (delta 1), reused 0 (delta 0), pack-reused 0 (from 0)
-Unpacking objects: 100% (5/5), 498 bytes | 498.00 KiB/s, done.
    1c606e2..b463f15  main       -> origin/main
 * main    b463f15 [origin/main] Merge branch 'terrace'
   terrace 3712cc0 [origin/terrace: gone] Buy umbrellas
@@ -569,6 +546,8 @@ cat .git/config
 	merge = refs/heads/terrace
 ```
 
+`[core]` has basic settings that Git has written itself. `bare = false` means: there is a working directory. You can ignore the rest.
+
 The line `fetch = +refs/heads/*:refs/remotes/origin/*` is a **refspec**, a translation rule. Read it like this:
 
 ```boxes
@@ -581,7 +560,12 @@ seg refs/remotes/origin/* | to: your notes here | green
 
 `refs/heads/main` is the long name of the branch `main`. The parts `[branch "main"]` below are the upstream: `main` belongs to `origin`, and there to `refs/heads/main`.
 
- With this, you also understand some strange commands:
+You need not open the file to read or change this rule:
+
+- `git config --get-all remote.origin.fetch` prints it. (`--get-all`, because a remote can have several.)
+- `git remote set-branches origin '*'` writes the usual rule "all branches". With a name instead of the `*`, only this branch is fetched. `git clone --single-branch` and `git clone --depth 1` make such a narrow rule by themselves.
+
+With this, you also understand some strange commands:
 
 | Command | Meaning |
 | --- | --- |
@@ -645,21 +629,48 @@ git -C ~/exchange/island log --oneline -2
 ```
 
 ```text
-Enumerating objects: 23, done.
-Counting objects: 100% (23/23), done.
-Delta compression using up to 4 threads
-Compressing objects: 100% (12/12), done.
-Writing objects: 100% (23/23), 1.88 KiB | 1.88 MiB/s, done.
-Total 23 (delta 1), reused 0 (delta 0), pack-reused 0 (from 0)
 b463f15 (HEAD -> main, origin/main) Merge branch 'terrace'
 3712cc0 Buy umbrellas
 ```
 
-The file is a remote like any other: you can clone from it and fetch from it. `git -C FOLDER` runs a command in another folder.
+`-b main` names the branch that shall be checked out. A bundle with only one branch does not say which one is the main one, so tell it.
+
+The file is a remote like any other: you can clone from it and fetch from it. After a month, you do not need to carry everything again. `OLD..main` packs only what came after `OLD`, the last commit that is already on the island:
+
+```bash
+echo "Cookie 1.90" >> menu.txt
+git commit -q -am "Sell cookies"
+git bundle create -q /tmp/new.bundle HEAD~1..main
+git -C ~/exchange/island pull /tmp/new.bundle main
+```
+
+```text
+From /tmp/new.bundle
+ * branch            main       -> FETCH_HEAD
+Updating b463f15..37fb2d9
+Fast-forward
+ menu.txt | 1 +
+ 1 file changed, 1 insertion(+)
+```
+
+(`pull` with the name of the file and the branch, because this file is not the `origin` of the island.) `git -C FOLDER` runs a command in another folder.
 
 ## Worked example
 
 **Problem:** Lena says: "I pushed the new cake an hour ago. You say it is not there. One of us is wrong."
+
+This is what Lena has done, an hour ago. Play her part first:
+
+```bash
+cd ~/exchange/lena
+git switch -q -c cake
+echo "Cake 3.80" >> menu.txt
+git commit -q -am "Sell cake"
+git push -q -u origin cake
+git switch -q main
+```
+
+Now you are you again, and you know nothing about it:
 
 1. **What do I see?** Refresh the notes first, otherwise you argue about old news:
 
@@ -670,11 +681,6 @@ The file is a remote like any other: you can clone from it and fetch from it. `g
    ```
 
    ```text
-   remote: Enumerating objects: 5, done.
-   remote: Counting objects: 100% (5/5), done.
-   remote: Compressing objects: 100% (3/3), done.
-   remote: Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
-   Unpacking objects: 100% (3/3), 325 bytes | 325.00 KiB/s, done.
    From /home/you/exchange/server
     * [new branch]      cake       -> origin/cake
    ```
@@ -689,7 +695,7 @@ The file is a remote like any other: you can clone from it and fetch from it. `g
 
    ```text
    b463f1589d181f5fb7e3b8a9163dfd93183f80d3	HEAD
-   b5ba738aa92114df4040ce95d60f09f9c0efc156	refs/heads/cake
+   db3d169b5a74f01310be5b224c00253eafb2d51c	refs/heads/cake
    b463f1589d181f5fb7e3b8a9163dfd93183f80d3	refs/heads/main
    ```
 
@@ -763,9 +769,9 @@ hint: have locally. This is usually caused by another repository pushing to
 hint: the same ref. If you want to integrate the remote changes, use
 hint: 'git pull' before pushing again.
 hint: See the 'Note about fast-forwards' in 'git push --help' for details.
-* de9d5e4 (HEAD -> main, origin/main, origin/HEAD) Raise the coffee price
-* 90b751b Add the opening hours
-* 7672444 Add the menu
+* bd45923 (HEAD -> main, origin/main, origin/HEAD) Raise the coffee price
+* ce72297 Add the opening hours
+* 9241bb8 Add the menu
 ok     the server has Lena's hours and your coffee price on main
 ok     main on the server is a straight line
 ok     the branch terrace is on the server
@@ -818,7 +824,7 @@ A branch that begins at `origin/main` follows `origin/main` at first. The `-u` i
 8. Not follow it. `git pull --rebase`, look at what came, push again. Force only on your own branch after a rebase, and with `--force-with-lease`.
 9. The notes of deleted branches stay. `git fetch --prune` removes them.
 10. For example `true`: no meaningless "Merge branch 'main' of ..." commits, and your own unpublished commits may be moved. Or `pull.ff only`, if people should decide each time. Important is that all use the same.
-11. With `git bundle`. For the second time only the new part: `git bundle create new.bundle LAST..main`, where `LAST` is the commit that is already there.
+11. With `git bundle`. For the second time only the new part: `git bundle create new.bundle LAST..main`, where `LAST` is the commit that is already there. Over there: `git pull FILE main`.
 12. Partly. It has the history of all branches as notes, but not the pull requests, issues, settings and permissions of the server, and nobody checks that it is fresh. For a backup: `git clone --mirror`, regularly, and test restoring it.
 
 </details>
@@ -860,8 +866,8 @@ git config --get-all remote.origin.fetch
 ```text
   origin/HEAD -> origin/main
   origin/main
-f7a7c3a73442d44257302acf28e66ae8e52e4124	refs/heads/harbour-menu
-990c8777895491a43838f2f1bb616c7beff2e83e	refs/heads/main
+ed145a2496190c142b1f40c127b1aa9e89c826a3	refs/heads/harbour-menu
+5d8a45913f2f7862f3ccbb12fa39054e7d8e840e	refs/heads/main
 +refs/heads/main:refs/remotes/origin/main
 ```
 
@@ -877,10 +883,6 @@ cat menu.txt
 
 ```text
 +refs/heads/*:refs/remotes/origin/*
-remote: Enumerating objects: 5, done.
-remote: Counting objects: 100% (5/5), done.
-remote: Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
-Unpacking objects: 100% (3/3), 253 bytes | 253.00 KiB/s, done.
 From /home/you/broken-remote/server
  * [new branch]      harbour-menu -> origin/harbour-menu
 branch 'harbour-menu' set up to track 'origin/harbour-menu'.

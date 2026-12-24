@@ -11,7 +11,7 @@ sidebar:
 ```story
 The light flickers once more, and stays on. The box hums.
 "What is on it?", asks Mira on the phone.
-"Everything that the new company has written in nine years."
+"Everything that this company has written in nine years. Tom has set it up, before he came to you."
 "And the backup?"
 You look at the label. Below "Do not switch off", in small letters: *Backup: see USB stick.* The stick is in the box. In the same box.
 "I will call you back in an hour", you say, and take off your jacket.
@@ -113,7 +113,7 @@ sudo nano /srv/git/.ssh/authorized_keys
 sudo chown -R git:git /srv/git
 ```
 
-*(Not run here, because it changes the system.)* `git-shell` is a shell that can do nothing but the Git programs. Whoever tries a normal login is sent away. In `authorized_keys`, there is one line per person, with a restriction in front:
+*(Not run here, because it changes the system.)* `git-shell` is a shell that can do nothing but the Git programs. Whoever tries a normal login is sent away. So the three commands from the beginning no longer work like that: from now on, an administrator makes a new repository, with `sudo -u git git init --bare /srv/git/NAME.git`. In `authorized_keys`, there is one line per person, with a restriction in front:
 
 ```text title="/srv/git/.ssh/authorized_keys"
 restrict ssh-ed25519 AAAA... lena
@@ -127,9 +127,6 @@ restrict ssh-ed25519 AAAA... ben
 If people log in with **their own** users, the files soon belong to different people, and then: `insufficient permission for adding an object`. Git has a setting for this:
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 git init -q --bare --shared=group ~/shared.git
 git -C ~/shared.git config --get-regexp 'shared|deny'
 ls -ld ~/shared.git/objects | cut -c1-10
@@ -141,7 +138,7 @@ receive.denynonfastforwards true
 drwxrwsr-x
 ```
 
-`--shared=group` makes everything writable for the group. The `s` in the rights lets new files belong to the group of the folder ([Permissions](/linux/03-permissions/) explains it). It also forbids force pushes, `denyNonFastforwards`. But one user `git` for everybody is simpler, and safer.
+`--shared=group` makes everything writable for the group. (In the settings, this is written as `1`.) The `s` in the rights lets new files belong to the group of the folder ([Permissions](/linux/03-permissions/) explains it). It also forbids force pushes, `denyNonFastforwards`. But one user `git` for everybody is simpler, and safer.
 
 ### Settings for a server
 
@@ -270,7 +267,7 @@ for repo in "$source"/*.git; do
   git -C "$repo" bundle create -q "$file.part" --all
   git -C "$repo" bundle verify -q "$file.part"
   mv "$file.part" "$file"
-  ls -t "$target/$name"-*.bundle | tail -n +15 | xargs -r rm --
+  ls -t "$target/$name"-????????-??????.bundle | tail -n +15 | xargs -r rm --
   count=$((count + 1))
 done
 [ "$count" -gt 0 ] || { echo "No repository found in $source"; exit 1; }
@@ -292,7 +289,11 @@ No repository found in empty
 exit code: 1
 ```
 
-Look at three details. (`nullglob` lets the loop run zero times if `*.git` finds nothing.) First it writes `.part`, and only a **checked** file gets its real name. No repository found is an **error**, not "0 saved, everything fine". And it deletes old ones only after a new one is there. How to run it every night, with a message if it fails, is in [systemd timers](/linux/07-systemd/) and in [Bash: running unattended](/programming/bash/25-unattended/). A larger version of this script is built in [Bash: a backup project](/programming/bash/26-project-backup/).
+Look at three details. (`nullglob` lets the loop run zero times if `*.git` finds nothing.) First it writes `.part`, and only a **checked** file gets its real name. No repository found is an **error**, not "0 saved, everything fine". And it deletes old ones only after a new one is there.
+
+This last line deletes backups, so read it slowly, from left to right: `ls -t` lists the bundles of this repository, the newest first. `tail -n +15` lets everything through from line 15 on, so all but the newest 14. `xargs -r rm --` gives these names to `rm`; `-r` means "if there is no name, do nothing". Each `?` stands for exactly one character. Why not simply `*`? Because `menu-*.bundle` would also find `menu-old-20261224-110433.bundle`, and then the backup of `menu` would delete the backups of `menu-old`. (`basename` cuts off the folder and the ending `.git`, `realpath` makes a full path out of a relative one.)
+
+How to run it every night, with a message if it fails, is in [systemd timers](/linux/07-systemd/) and in [Bash: running unattended](/programming/bash/25-unattended/). A larger version of this script is built in [Bash: a backup project](/programming/bash/26-project-backup/).
 
 ### Move to a new server
 
@@ -369,7 +370,7 @@ To /home/you/server-lab/new/menu.git
 3. **Is the content good?** `git fsck` in each clone. With nine-year-old disks, this is no formality.
 4. **Off the premises:** a copy into another building or an object store, encrypted. Now 3-2-1 is fulfilled.
 5. **Now breathe.** 40 minutes. Everything from here on has time: who uses it, which rights, where should it go, with an appointment.
-6. **The password?** Not needed for the backup, because Lena's new colleague Priya can fetch with their key. For the move, you use the new server anyway.
+6. **And without the password?** Then step 1 is not possible, but step 2 is: Priya has a key and can fetch, so `git clone --mirror` for each repository. You then have the whole history. Only the hooks and the `config` are missing, write them on your list. To get them, somebody takes the disk out of the box later, in peace.
 
 The order is the point: first safe, then clean, then better.
 
@@ -487,20 +488,23 @@ Repair the server. There are two faults, one behind the other. Before you delete
 
 ```bash
 cd ~/broken-server/menu.git
-df -h . | tail -1 | grep -oE '[0-9]+%' > /dev/null && ls -ld objects | cut -c1-10
+df -h --output=pcent,avail .
+ls -ld objects | cut -c1-10
 chmod -R u+w objects
 cd ../ben
 git push 2>&1 | tail -6
 ```
 
-```text
+```text title="Example run"
+Use% Avail
+ 18%   57G
 dr-xr-xr-x
 To /home/you/broken-server/menu.git
  ! [remote rejected] main -> main (reference already exists)
 error: failed to push some refs to '/home/you/broken-server/menu.git'
 ```
 
-The first one is repaired, and now another message appears: `reference already exists`. This sounds like a branch, but it means a file: Git makes `main.lock` while it changes the sign `main`, and deletes it afterwards. If it stays, a program has crashed, **or is still running**. So check first whether anybody still needs it. This command should print nothing:
+The disk has enough room, but in `dr-xr-xr-x`, there is no `w`: nobody may write. (`--output=pcent,avail` shows only two columns of `df`: how much is used, and how much is free.) So the first one is repaired, and now another message appears: `reference already exists`. This sounds like a branch, but it means a file: Git makes `main.lock` while it changes the sign `main`, and deletes it afterwards. If it stays, a program has crashed, **or is still running**. So check first whether anybody still needs it. This command should print nothing:
 
 ```bash norun
 pgrep -a git

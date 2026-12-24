@@ -94,9 +94,6 @@ A library. LFS: the films are not on the shelf, there is only a card "Film no. 2
 ### Measure first
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 bash ~/learn/labs/programming/git/30-large-repositories/setup.sh
 cd ~/large-lab
 git clone -q mono.git all
@@ -211,7 +208,7 @@ filter.lfs.process git-lfs filter-process
 filter.lfs.required true
 ```
 
-`git lfs install` is needed once per person. It enters the filter: `clean` at `git add`, `smudge` when taking out. In the repository, you then say which files it is for:
+`git lfs install` is needed once per person. It enters the filter, in four lines: `clean` runs at `git add`, `smudge` when taking out, and `%f` stands for the name of the file. `process` is the same for many files at once, with one program that keeps running, because this is faster. `required true` means: if the filter fails, Git stops, and does not quietly store the whole file. In the repository, you then say which files it is for:
 
 ```bash
 cd ~/large-lab
@@ -246,7 +243,7 @@ To /home/you/large-lab/media.git
  * [new branch]      main -> main
 ```
 
-`git show` prints what is really in Git: the pointer. The hash is a SHA-256 of the film, so once again, the name is the content. During the push, the film goes to the LFS store first, then the commit to Git.
+`git show` prints what is really in Git: the pointer. The hash is a SHA-256 of the film, so once again, the name is the content. In `git lfs ls-files`, the star means that the film itself is there. A minus would mean: only the pointer. During the push, the film goes to the LFS store first, then the commit to Git.
 
 :::caution[The order matters]
 First `git lfs track` and `.gitattributes`, **then** `git add`. A file that is already in Git as a normal one does not become an LFS file by the rule, and the old versions stay in the history.
@@ -282,7 +279,6 @@ Ask three questions, before you take LFS:
 ```bash
 cd ~/large-lab/all
 git config core.untrackedCache true
-git config core.commitGraph true
 git config index.version 4
 git commit-graph write --reachable --changed-paths
 ls .git/objects/info/
@@ -456,7 +452,7 @@ bash ~/learn/labs/programming/git/30-large-repositories/break.sh
 Broken. The website is /home/you/broken-lfs/website, the server is /home/you/broken-lfs/media.git
 ```
 
-**What Asha reports:** "My film does not play on the website, but Ben's trailer does. And the odd thing is: Ben's trailer is the **wrong** one of the two, because he doesn't have LFS installed at all!"
+**What Asha reports:** "My film does not play on the website, but Ben's trailer does. And the odd thing is: I have done everything with LFS, as it should be. Ben does not even have LFS installed. And **his** is the one that works!"
 
 Look into `~/broken-lfs/website`. Make the film play. Then find out what is wrong with the trailer, and repair it on the server for the future, without rewriting the history.
 
@@ -606,6 +602,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You work in a huge repository with only the part you need, and keep films out of the history.
-Lena has corrected the opening hours before the coffee got cold. Late in the evening, you walk past the server room of the old company. A grey box under a desk, with a label: "Git. Do not switch off. Tom." All of their code is on it. There is no second one, and nobody knows the password. Then the light flickers.
+Lena has corrected the opening hours before the coffee got cold. Late in the evening, you walk past the server room of the company that you have taken over. A grey box under a desk, with a label: "Git. Do not switch off. Tom." So **this** is where he worked before the Blue Cup. All of their code is on it. There is no second one, and nobody knows the password. Then the light flickers.
 /programming/git/31-server/ | Running a Git server
 ```

@@ -38,6 +38,15 @@ There are two ways to run a server:
 
 The file does not say **what is to be done**, but **how it should be**. This is called *declarative*. A program compares and does the rest. Everything that you have learned about Git now also applies to servers: history, review, blame, revert.
 
+Four words from the world of servers come up again and again on this page. You need no more than this:
+
+```cards
+server | Cluster | Several computers that run programs together, as if they were one.
+box | Replicas | How many copies of a program run at the same time. If one dies, the others go on.
+terminal | kubectl | The command with which you send files to a Kubernetes cluster.
+chart | Autoscaler | A program that changes the number of copies: more at noon, fewer at night.
+```
+
 ### GitOps: somebody watches
 
 ```scene
@@ -116,7 +125,7 @@ config/
 Two decisions that have proved themselves:
 
 - **Program and configuration in two repositories.** A new number of copies should not start a new build of the program. And other people may agree to it. The build of the program only writes a new version number into the configuration.
-- **Folders for environments.** `CODEOWNERS` can then say: for `environments/production/`, two people must agree.
+- **Folders for environments.** `CODEOWNERS` can then say: for `environments/production/`, somebody from operations must agree. (How **many** must agree is set in the rules of the platform, not in this file.)
 
 ### Why not a branch per environment?
 
@@ -129,9 +138,6 @@ It looks natural: `test` and `production` as branches, and "delivering" is a mer
 With folders, this question is one command, and the answer is always in front of you:
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 bash ~/learn/labs/programming/git/32-infrastructure/setup.sh
 cd ~/gitops-lab/config
 diff environments/test/menu.env environments/production/menu.env
@@ -201,7 +207,7 @@ The second run does nothing. This is important: the same call must be allowed as
 - **`fetch` with a `+`, no `pull`.** The agent has no work of its own that could be merged. It wants exactly the state of the server, also after a force push. (In the break-fix scenario, you will see what happens with `pull`.)
 - **`git archive`** takes out one folder of one commit, without `.git`. The clone is bare, so nobody can change files in it by mistake.
 - **An error is loud.** If Git is not reachable, everything stays as it is, but somebody must be told.
-- **An empty folder in Git is an error.** Otherwise, a typing mistake in the name would delete production.
+- **A wrong name is an error.** If you write `prodution`, `git archive` finds nothing and fails, and thanks to `pipefail` the whole script ends. Without this, a typing mistake would empty production. The check for an empty folder is a second belt, in case nothing arrives for another reason.
 - **`${target:?}`** ends the script if the variable is empty. A script that deletes must never guess where. (`-mindepth 1` keeps the folder itself.)
 - **`realpath`** turns a relative path into a full one, because `git -C` works in another folder.
 
@@ -400,7 +406,7 @@ is already 1.5.0
 Build robot: Test: menu 1.5.0 [skip ci]
 ```
 
-`[skip ci]` prevents the commit of the robot from starting the same pipeline again, for ever. GitHub and GitLab know this text. (`reset --hard` is allowed here because the clone belongs to the robot alone.)
+`[skip ci]` prevents the commit of the robot from starting the same pipeline again, for ever. GitHub and GitLab know this text. (`reset --hard` is allowed here because the clone belongs to the robot alone.) And why the strange line with `sleep`? `RANDOM` is a new number each time, and `% 3` makes 0, 1 or 2 out of it. Two robots that wait equally long would collide again and again. So each waits for a random time, and a little longer after each attempt.
 
 **4. Do not overtake each other.** Two deliveries at the same time are dangerous. The pipeline should do them one after the other: `concurrency` in GitHub Actions, `resource_group` in GitLab.
 
@@ -438,7 +444,14 @@ How to build whole pipelines is a topic of its own in [DevOps](/devops/). How th
    ```
 
 3. **Then ask why.** Not "who was it?", but: why did somebody have to go onto the server at all? Did they not know the way? Was it too slow?
-4. **Close the gap:** the agent runs every minute, not only when called. And a check in the pull request that `replicas` is a number, as a [hook](/programming/git/27-hooks/) and in the pipeline.
+4. **Close the gap:** the agent runs every minute, not only when called. Try it, it is the best moment of this page. Open a **second** terminal and start the thermostat there:
+
+   ```bash norun
+   cd ~/gitops-lab
+   while true; do bash sync.sh config.git production cluster/production state; sleep 5; done
+   ```
+
+   Then change `cluster/production/menu.env` by hand in the first terminal, and watch the second one. Within five seconds, your change is gone. `Ctrl+C` stops the loop. On a real server, a [systemd timer](/linux/07-systemd/) does this. And one more thing: a check in the pull request that `replicas` is a number, as a [hook](/programming/git/27-hooks/) and in the pipeline.
 
 It is 17:52. The weekend can begin.
 
@@ -518,7 +531,7 @@ ok     the history shows a revert
 1. The file describes how it should be, not the steps to it.
 2. Reality is different from the description.
 3. Declarative, versioned and immutable, pulled automatically, continuously reconciled.
-4. `git log -p --since=2026-03-01 --until=2026-03-16 --format='%h %an %ad %s' -- environments/production`
+4. `git log -p --since='2026-03-01 00:00' --until='2026-03-15 23:59:59' --format='%h %an %ad %s' -- environments/production`. Write the time, too: a date alone means "this day, at the time that it is now", and then the morning is missing.
 5. `git diff --name-only origin/main...HEAD | cut -d/ -f1-2 | sort -u`
 6. `/environments/production/ @bluecup/operations`, and the rule must demand the review of the code owners.
 7. The GitOps agent (3 from Git) and an autoscaler (8 from the load). Take the number out of Git.
@@ -570,16 +583,16 @@ Run the most important line of `agent.sh` by hand, without `> /dev/null`.
 <summary>Solution</summary>
 
 ```bash
-git -C agent-clone pull 2>&1 | grep fatal
+git -C agent-clone pull --ff-only 2>&1 | grep fatal
 git -C agent-clone status -sb
 ```
 
 ```text
-fatal: Need to specify how to reconcile divergent branches.
+fatal: Not possible to fast-forward, aborting.
 ## main...origin/main [ahead 1, behind 1]
 ```
 
-Ben has used `--amend` and force-pushed. So the clone of the agent has diverged, `git pull` does not know what to do, and gives up. The script threw this message away with `> /dev/null 2>&1`, ignored the error code, and printed `in sync` in any case.
+Ben has used `--amend` and force-pushed. So the clone of the agent has diverged, and `git pull --ff-only` only goes forward. It gives up. The script threw this message away with `> /dev/null 2>&1`, ignored the error code, and printed `in sync` in any case.
 
 ```bash
 cat > agent.sh <<'EOT'
@@ -590,7 +603,12 @@ cd "$(dirname "$0")"
 [ -d agent-clone ] || git clone -q config.git agent-clone
 git -C agent-clone fetch -q origin main
 git -C agent-clone reset -q --hard origin/main
-cp agent-clone/environments/production/* cluster/
+want=agent-clone/environments/production
+if ! diff -r "$want" cluster > /dev/null; then
+  find cluster -mindepth 1 -delete
+  cp -r "$want/." cluster/
+fi
+diff -r "$want" cluster
 echo "in sync with $(git -C agent-clone rev-parse --short HEAD)"
 EOT
 bash agent.sh
@@ -602,7 +620,7 @@ in sync with 8aec5c2
 version=1.4.1
 ```
 
-Three repairs: `fetch` and `reset --hard` instead of `pull`. `set -e` instead of silence. And the message names the **hash**, so everybody can compare it. In addition, `main` of a configuration repository should be protected against force pushes: the history of production must never be rewritten.
+Four repairs: `fetch` and `reset --hard` instead of `pull`. `set -e` instead of silence. "In sync" is now the result of a **comparison**: if the second `diff` finds a difference, it ends with an error, and the last line is never reached. And the message names the **hash**, so everybody can check it. In addition, `main` of a configuration repository should be protected against force pushes: the history of production must never be rewritten.
 
 </details>
 

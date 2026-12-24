@@ -45,12 +45,9 @@ The box has three names in the Git world, and all mean the same: **index**, **st
 
 ### See it happen
 
-A new folder for this page:
+A new folder for this page. (Git remembers your name from [the first page](/programming/git/01-what-is-git/). If you have skipped it, do that step first.)
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/bluecup2
 cd ~/bluecup2
 git init -q
@@ -162,7 +159,7 @@ Learn the parcel picture, and the circle `git status`, `git add`, `git commit`. 
 
 ## Why this matters
 
-An engineer was in the middle of rebuilding a firewall script when a small urgent fix came in: one line in another file. They changed the line, typed `git add .` and `git commit -m "Fix DNS server"`, and pushed. With the DNS fix, the half-finished firewall script went out, too. The pipeline did its job and installed both. Twelve servers could not be reached any more.
+An engineer was in the middle of rebuilding a firewall script when a small urgent fix came in: one line in another file. They changed the line, typed `git add .` and `git commit -m "Fix DNS server"`, and pushed, which means: they sent the commit to the common server. With the DNS fix, the half-finished firewall script went out, too. The pipeline, a program that installs every new commit automatically, did its job and installed both. Twelve servers could not be reached any more.
 
 The commit was made without looking into the box. `git status` and `git diff --staged` take five seconds. They show **exactly** what the next commit will contain. People who work with production systems type them before every single commit.
 
@@ -219,7 +216,7 @@ stateDiagram-v2
 | Unmodified | The same in all three places. `git status` does not mention it |
 | Modified | The disk has another version than the index |
 
-"Tracked" is every file that is in the index or in the last commit.
+"Tracked" is every file that is in the index. Directly after a commit, these are all files of this commit.
 
 ### One file, three versions
 
@@ -412,10 +409,11 @@ Coffee [-3.50-]{+3.70+}
 {+Muffin 2.90+}
 ```
 
-`-U0` sets the number of context lines to 0 (`U` stands for "unified", the name of this format). So now there are three small hunks, and their headers have two new details:
+`-U0` sets the number of context lines to 0 (`U` stands for "unified", the name of this format). So now there are three small hunks, and their headers have some new details:
 
 - `-2 +2`: without a comma, the length is 1. Line 2 became another line 2.
-- `-8 +7,0`: length 0 on the new side. One line was here, and now there is none.
+- `-8 +7,0`: length 0 on the new side. One line was here, and now there is none. With length 0, the number is the line **after which** the place is: after the new line 7.
+- `-10,0 +10`: the same the other way round. After the old line 10 there was nothing, and now a new line 10 is there.
 - `Water 2.00` behind the second `@@`: Git repeats a line from above the hunk that looks like a heading or the start of a function, so you know where you are. In a program, this is very useful. In a menu, it is not.
 
 And if you need only a summary:
@@ -513,7 +511,7 @@ git status -s
 ?? notes.txt
 ```
 
-`-a` stands for "all": first add all changed files **that are already tracked**, then commit. It is fine for small changes to one file. Notice what it did not take: `hours.txt` and `notes.txt` are untracked, so they stay. "I committed with `-a`, but my new file is missing" is a very common question.
+`-a` stands for "all": first add all changed files **that are already tracked**, then commit. The two options can be joined: `git commit -am "MESSAGE"` is the same as `-a -m`. It is fine for small changes to one file. Notice what it did not take: `hours.txt` and `notes.txt` are untracked, so they stay. "I committed with `-a`, but my new file is missing" is a very common question.
 
 ### Why is there a box at all?
 
@@ -579,7 +577,7 @@ sed -i 's/Cake 3.80/Cake ?.??/' menu.txt
    ?? notes.txt
    ```
 
-The unfinished menu with `?.??` never left your computer. With `git commit -a`, all four branches would have seen it.
+The unfinished menu is **not** in the commit. With `git commit -a`, it would be, and everybody who gets this commit later would get the `?.??`, too.
 
 ## Demo lab
 
@@ -770,7 +768,7 @@ Cappuccino 4.40
 Tea 2.90
 ```
 
-Now you know how 0.42 came to all four branches in the first place. Nobody lied. The file on the screen was right, and the box was wrong.
+So this is how a 0.42 can reach four branches **even with Git**. Nobody lied. The file on the screen was right, and the box was wrong.
 
 Clean up with `bash ~/learn/labs/programming/git/02-three-places/teardown.sh`.
 
@@ -890,6 +888,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You always know what is on the table, what is in the box, and what was sent.
-After three weeks, the repository has 40 commits. Mira asks: "What did a cocoa cost before Christmas? And since when do we sell muffins?" The answer is in there. But who wants to read 40 photos?
+After half a year, the repository has many commits. Mira asks: "What did a cocoa cost before Christmas? And since when do we sell muffins?" The answer is in there. But who wants to read every photo?
 /programming/git/03-history/ | Reading the history
 ```

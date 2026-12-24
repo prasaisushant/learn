@@ -11,7 +11,7 @@ sidebar:
 ```story
 "Which version is running in the harbour?" "c47f..."
 Mira does not want to spell letters over the phone. She wants to say "one point four", as with everything in her life that has a number on it.
-Ben has already given names once. In the harbour runs `v1.2.0`. At the station also runs `v1.2.0`. In the harbour there is cocoa on the menu. At the station there is not.
+Ben has already given names to versions once. In the harbour runs `v1.2.0`. At the station also runs `v1.2.0`. In the harbour there is cocoa on the menu. At the station there is not.
 ```
 
 ```guess
@@ -43,9 +43,6 @@ seg Branch | moves to c5 | blue
 ### Do it
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 mkdir ~/versions
 cd ~/versions
 git init -q
@@ -101,7 +98,7 @@ seg 1 | PATCH: only repairs. Take it | green
 
 ## Why this matters
 
-In March 2025, somebody got access to a popular GitHub Action, `tj-actions/changed-files`, which more than 20,000 repositories used in their pipelines. They did not publish a new version. They **moved the existing tags**, almost all of them, to a commit with malicious code, which wrote the secrets of the pipelines into the logs.
+In March 2025, somebody got access to `tj-actions/changed-files`. This is a **GitHub Action**: a ready-made building block for pipelines, written by somebody else. The pipeline names it with a tag, and downloads it **again at each run**. More than 20,000 repositories used this one. They did not publish a new version. They **moved the existing tags**, almost all of them, to a commit with malicious code, which wrote the secrets of the pipelines into the logs.
 
 Thousands of projects had written `uses: tj-actions/changed-files@v45` and changed nothing. The next morning, they ran foreign code.
 
@@ -250,7 +247,7 @@ seg g | stands for Git | purple
 seg hash | exactly this commit | orange
 ```
 
-Exactly on a tag, only its name is shown. `git describe --dirty` adds `-dirty` if there are changes that are not in any commit. Build it into every program, for `--version`:
+Exactly on a tag, only its name is shown. `git describe --dirty` adds `-dirty` if tracked files have changes that are not in any commit. (New, untracked files do not count.) Build it into every program, for `--version`:
 
 ```bash
 cat > version.sh <<'EOT'
@@ -321,7 +318,7 @@ menu-1.0.0/menu.txt
 
 `git archive` packs the files of a state **without** `.git`, and without anything that only lies around in your folder. `--prefix` is the folder in the package, `-o` the output file. In `tar -tzf`, `t` lists the content, `z` stands for gzip, and `f` names the file.
 
-If something should not come along, for example the tests, write it into `.gitattributes`: `tests/ export-ignore`.
+If something should not come along, for example the tests, write the line `tests/ export-ignore` into the file `.gitattributes`. This file stands in the top folder, gives rules for paths, and is committed like `.gitignore`. `git archive` reads it from the state that it packs, so it must be in there **before** you make the tag. ([Configuration](/programming/git/26-configuration/) tells more about it.)
 
 ### Send, get and delete
 
@@ -378,28 +375,53 @@ The branch can also be made years later. The tag has kept the place.
 
 ## Worked example
 
-**Problem:** the harbour reports a wrong sum. They have "some 1.4". Was it repaired before or after?
+**Problem:** the harbour says: "The tea is charged twice!" At the station, everything is fine. The program there is the newest release, and the harbour has "some 1.0".
 
-1. **Which version exactly?** `till --version` says `v1.4.0-3-g5e1d2c7`: three commits after 1.4.0. So it is not a proper release at all. Somebody has built it on their own computer.
-2. **In which version is the repair?** Git can answer directly. `--contains` lists the tags that contain a commit:
+First the history of it. The mistake was repaired, and then there was a release:
+
+```bash
+cd ~/versions
+echo "tea once" > till.txt
+git add . && git commit -q -m "Charge the tea only once"
+git tag -a v1.1.0 -m "Version 1.1.0"
+git log --oneline --decorate-refs='refs/tags/v*'
+```
+
+```text
+f8ad2e1 (tag: v1.1.0) Charge the tea only once
+a26049e Sell tea
+1abd14b (tag: v1.0.0) Add the menu
+```
+
+(`--decorate-refs` shows only the names that fit the pattern, here the real versions.)
+
+1. **Which version exactly?** Not "some 1.0". The till can tell it with `--version`: `v1.0.0-1-ga26049e`. One commit after 1.0.0, with the hash `a26049e`. So it is not a proper release at all. Somebody has built it on their own computer.
+2. **In which release is the repair?** Git can answer directly. `--contains` lists the tags that contain a commit:
 
    ```bash
-   cd ~/versions
-   fix=$(git log --format=%h -1 --grep="Sell tea")
-   git tag --contains $fix
-   git tag -a v1.1.0 -m "Tea for the harbour" 
+   fix=$(git log --format=%h -1 --grep="Charge the tea")
    git tag --contains $fix
    ```
 
    ```text
-   test-harbour
-   test-harbour
    v1.1.0
    ```
 
-   First only the private note, then also `v1.1.0`. `git describe --contains` answers with the first version that has it.
-3. **Tell Mira** something that she can use: "Repaired in 1.4.1. The harbour has a state before it. We deliver 1.4.1 tonight."
-4. **The real mistake** is something else: why can a self-built state get to a till? From now on, only packages that the pipeline has built from a tag are delivered.
+3. **Has the harbour this repair?** Ask whether the commit of the repair is an ancestor of the commit at the harbour. `git merge-base --is-ancestor A B` prints nothing. It answers only with success or failure, so let the shell speak:
+
+   ```bash
+   git merge-base --is-ancestor $fix a26049e && echo "it has the repair" || echo "it does not have the repair"
+   git log --oneline a26049e..$fix
+   ```
+
+   ```text
+   it does not have the repair
+   f8ad2e1 (HEAD -> main, tag: v1.1.0) Charge the tea only once
+   ```
+
+   The second command shows what the harbour is missing: exactly this one commit.
+4. **Tell Mira** something that she can use: "Repaired in 1.1.0. The harbour has a state before it. We deliver 1.1.0 tonight."
+5. **The real mistake** is something else: why can a self-built state get to a till? From now on, only packages that the pipeline has built from a tag are delivered.
 
 ## Demo lab
 
@@ -413,15 +435,15 @@ git log --oneline
 
 ```text
 Created /home/you/release-lab with server.git and you. The last version is v1.0.0.
-628d1aa (HEAD -> main, origin/main) docs: explain the options
-ad5e995 feat: add the option --no-prices
-ec2255e fix: no empty line at the end
-1717bf6 (tag: v1.0.0) feat: show the menu
+0f44cee (HEAD -> main, origin/main) docs: explain the options
+bee6fbc feat: add the option --no-prices
+4b0b428 fix: no empty line at the end
+74a7530 (tag: v1.0.0) feat: show the menu
 ```
 
 1. Look at the commits since `v1.0.0`. Which number does the next version get? Make the annotated tag. Its message must mention the new option.
 2. A customer wants to stay on 1.0, but needs the repair of the empty line. Make `v1.0.1`, with only this repair.
-3. On `main`, change the prices to cents: `Coffee 350`, `Tea 290`. Other programs read this file. Commit, and choose the number.
+3. On `main`, change the prices to cents: `Coffee 350`, `Tea 290`. Other programs read this file. Commit, and choose the number. (If you write a `!` into the message, use single quotes.)
 4. Pack `v1.1.0` into `~/release-lab/menu-1.1.0.tar.gz`, with the folder `menu-1.1.0/` in it.
 5. Push `main` and all new tags.
 6. Run `check.sh`. Expected: `6 of 6 correct`.
@@ -429,7 +451,7 @@ ec2255e fix: no empty line at the end
 <details>
 <summary>Solution</summary>
 
-A repair and a new option: MINOR wins.
+A repair and a new option: MINOR wins. And look at the message with the `!`: it stands in **single** quotes. In double quotes, Bash takes `!:` for a command of its history and answers `event not found`. Then no commit is made, and the tag would land on the wrong one.
 
 ```bash
 git tag -a v1.1.0 -m "Version 1.1.0" -m "New: the option --no-prices. Repaired: the empty line at the end."
@@ -438,7 +460,7 @@ git cherry-pick -x $(git log --format=%h --grep="^fix:" main)
 git tag -a v1.0.1 -m "Version 1.0.1"
 git switch -q main
 printf 'Coffee 350\nTea 290\n' > menu.txt
-git commit -q -am "feat!: prices are in cents now"
+git commit -q -am 'feat!: prices are in cents now'
 git tag -a v2.0.0 -m "Version 2.0.0. You must do something: prices are in cents."
 git archive --prefix=menu-1.1.0/ -o ../menu-1.1.0.tar.gz v1.1.0
 git push -q origin main v1.0.1 v1.1.0 v2.0.0
@@ -447,16 +469,16 @@ bash ~/learn/labs/programming/git/17-tags-and-releases/check.sh
 ```
 
 ```text
-[release/1.0 7e0ca51] fix: no empty line at the end
- Date: Mon Mar 2 09:47:00 2026 +0000
+[release/1.0 4d0dbff] fix: no empty line at the end
+ Date: Mon Mar 2 09:51:00 2026 +0000
  1 file changed, 1 insertion(+)
-* a8ebc68 (HEAD -> main, tag: v2.0.0, origin/main) feat!: prices are in cents now
-* 628d1aa (tag: v1.1.0) docs: explain the options
-* ad5e995 feat: add the option --no-prices
-* ec2255e fix: no empty line at the end
-| * 7e0ca51 (tag: v1.0.1, release/1.0) fix: no empty line at the end
+* 1e51e0e (HEAD -> main, tag: v2.0.0, origin/main) feat!: prices are in cents now
+* 0f44cee (tag: v1.1.0) docs: explain the options
+* bee6fbc feat: add the option --no-prices
+* 4b0b428 fix: no empty line at the end
+| * 4d0dbff (tag: v1.0.1, release/1.0) fix: no empty line at the end
 |/
-* 1717bf6 (tag: v1.0.0) feat: show the menu
+* 74a7530 (tag: v1.0.0) feat: show the menu
 ok     v1.1.0 is an annotated tag on the right commit
 ok     its message mentions the new option
 ok     v1.0.1 has only the fix, not the new option
@@ -549,15 +571,15 @@ git -C station fetch --tags
 ```
 
 ```text
-station: v1.2.0 = 21cb235
-harbour: v1.2.0 = 5a1a5a7
+station: v1.2.0 = c18af60
+harbour: v1.2.0 = 6817534
 remote: Enumerating objects: 6, done.
 remote: Counting objects: 100% (6/6), done.
 remote: Compressing objects: 100% (2/2), done.
 remote: Total 4 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
 Unpacking objects: 100% (4/4), 370 bytes | 370.00 KiB/s, done.
 From /home/you/broken-release/server
-   21cb235..5a1a5a7  main       -> origin/main
+   c18af60..6817534  main       -> origin/main
  ! [rejected]        v1.2.0     -> v1.2.0  (would clobber existing tag)
 ```
 
@@ -579,8 +601,8 @@ cat station/menu.txt
 ```
 
 ```text
-station: v1.2.1 = 5a1a5a7
-harbour: v1.2.1 = 5a1a5a7
+station: v1.2.1 = 6817534
+harbour: v1.2.1 = 6817534
 Coffee 3.70
 Tea 3.10
 Cocoa 3.90

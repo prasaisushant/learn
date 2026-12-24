@@ -136,7 +136,7 @@ Only for commits that nobody else uses.
 | All commits, few contents | `git clone --filter=blob:none ADDRESS` |
 | Only the last commit | `git clone --depth 1 ADDRESS`, later `git fetch --unshallow` |
 | Only some folders | `git sparse-checkout set A B` |
-| Large files | `git lfs track "*.mp4"`, `git lfs pull` |
+| Large files | once per person `git lfs install`, then `git lfs track "*.mp4"`, `git lfs pull` |
 | With submodules | `git clone --recurse-submodules ADDRESS`, `git submodule update --init` |
 | Backup in one file | `git bundle create FILE --all`, `git bundle verify FILE` |
 | Copy completely | `git clone --mirror OLD`, `git push --mirror NEW` |

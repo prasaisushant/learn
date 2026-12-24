@@ -40,9 +40,6 @@ shield | 4. Prevent it | How did it get in? A scanner before the commit, and a p
 ### Why deleting is not enough
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 bash ~/learn/labs/programming/git/21-secrets/setup.sh
 cd ~/secret-lab/you
 ls -A
@@ -138,7 +135,7 @@ After step 1, the text in the history is only a word without power. Rewriting ha
 
 | Case | Clean the history? |
 | --- | --- |
-| Password, token, key: made invalid | Usually no. Write a note, so that scanners know it |
+| Password, token, key: made invalid | Usually no. Tell your scanner that this one is known (below) |
 | Personal data, customer lists, contracts | Yes |
 | A private repository is to become public | Yes, or begin with a new repository without the history |
 | The key cannot be changed, for example built into devices | Yes, and look for another solution |
@@ -208,7 +205,7 @@ Fingerprint: 3e7b15b65599c9dbfebb9eb1ec2823b03a71ea9b:notes.txt:github-pat:1
 10:42AM WRN leaks found: 1
 ```
 
-Found, with rule, file, line and commit. `--redact` hides the secret in the output, so that it does not also end up in the log of the pipeline. `-v` shows the details. In newer versions, the command is called `gitleaks git`.
+Found, with rule, file, line and commit. `Entropy` measures how random a text looks: the higher, the more it looks like a key and not like a word. `Fingerprint` is the name of this finding. If you have made a secret invalid and leave it in the history, write its fingerprint into the file `.gitleaksignore`, and it is not reported again. `--redact` hides the secret in the output, so that it does not also end up in the log of the pipeline. `-v` shows the details. In newer versions, the command is called `gitleaks git`.
 
 It is not pushed yet, so the simple way is enough:
 
@@ -274,6 +271,17 @@ NEXT STEPS FOR YOUR SENSITIVE DATA REMOVAL:
   * See the "Prevent repeats and avoid future sensitive data spills" section
     of the manual.
 ```
+
+The report is long. These lines matter:
+
+| Line | Meaning |
+| --- | --- |
+| `You rewrote 5 (of 6) commits` | The first commit is older than the secret, so it stays as it was |
+| `First Changed Commit(s)` | The first commit that has a new hash. The support of GitHub asks for it |
+| `NOTE: LFS ...` | About a system for large files, which this repository does not use. Skip it |
+| `NEXT STEPS` | What a program cannot do for you |
+
+And this is what we have typed:
 
 - `--path config/payment.conf` names a file, and `--invert-paths` turns it round: everything **except** this file.
 - `--replace-text FILE` replaces texts in all files of all commits. Each line is `OLD==>NEW`. The list lies outside of the repository, for good reasons.
@@ -343,13 +351,13 @@ To /home/you/secret-lab/server.git
 
 `--mirror` sends all branches and tags exactly as they are here. On GitHub, a protection of `main` must be lifted for this moment, and errors for `refs/pull/...` are normal: these belong to GitHub, and only its support can remove them.
 
-**The most dangerous minute comes now.** Lena has an old clone. She runs `git pull`, as always. Git joins the old and the new history, she pushes, and the secret is back. So everybody has to clone **again**. Who still has unpushed work brings only the own commits over, with `git rebase --onto`, as you will do in the break-fix scenario.
+**The most dangerous minute comes now.** Lena has an old clone. She runs `git pull`, as always, and her Git is set to merge (`pull.rebase false`). Git joins the old and the new history, she pushes, and the secret is back. So everybody has to clone **again**. Who still has unpushed work brings only the own commits over, with `git rebase --onto`, as you will do in the break-fix scenario.
 
 ### What is still there?
 
 | Place | What to do |
 | --- | --- |
-| Old commits on the server without a sign | On your own server: `git reflog expire --expire=now --all`, `git gc --prune=now` |
+| Old commits on the server without a sign | On your own server: `git reflog expire --expire=now --all` ends **all** entries of **all** diaries now. Then `git gc --prune=now` deletes at once everything to which no sign leads. This is exactly what must never happen by mistake ([Recovering lost work](/programming/git/18-recovery/)). Here, you want it. It cannot be undone |
 | GitHub: old commits can still be opened by their hash, and pull requests show them | Ask the support, with the first changed commit that `filter-repo` prints |
 | Forks | Belong to others. Only by asking |
 | Packages, container images, build caches, logs | Delete and build again |
@@ -369,7 +377,7 @@ seg 4 | The server refuses the push, and scans everything | red
 
 **2. `.gitignore`.** Catches accidents with `git add .`. It does not help if the file is already followed: [Ignoring files](/programming/git/04-ignoring-files/).
 
-**3. Before the commit.** A small hook that looks at what is prepared:
+**3. Before the commit.** Git can run a program of yours before each commit. It must have exactly the name `pre-commit`, lie in `.git/hooks/`, and be executable. If it ends with another exit code than 0, Git stops the commit. gitleaks does this if it finds something. `protect --staged` looks only at what is in the index:
 
 ```bash
 cd ~/secret-lab/you
@@ -393,7 +401,7 @@ A  notes.txt
 
 The commit was refused, the `A` shows that the file is only prepared. How to give a hook to the whole team is in [Hooks](/programming/git/27-hooks/).
 
-**4. On the server.** GitHub has *secret scanning* and *push protection*: a push with a known pattern is refused before it is visible. It is free for public repositories. Everybody can turn it on for their own pushes. It is the most important line, because nobody can forget to install it.
+**4. On the server.** GitHub has *secret scanning* and *push protection*: a push with a known pattern is refused before it is visible. It is free for public repositories. For your own pushes to public repositories, it is already on. It is the most important line, because nobody can forget to install it.
 
 If you really have to store encrypted secrets in Git, for example for GitOps, there are tools such as SOPS or Sealed Secrets. Then the repository has only the closed safe, and the key for it is somewhere else.
 
@@ -440,46 +448,16 @@ cd ~/secret-lab
 git clone -q --no-local server.git clean
 cd clean
 echo 'winter-harbour-4711==>REMOVED' > ../words.txt
-git filter-repo --quiet --sensitive-data-removal --invert-paths --path config/payment.conf --replace-text ../words.txt
+git filter-repo --quiet --sensitive-data-removal --invert-paths --path config/payment.conf --replace-text ../words.txt > ../report.txt 2>&1
 git log --all -S winter-harbour-4711 --oneline
 git push -q --force --mirror origin
 cd ..
 git clone -q server.git you2
-rm -rf you clean words.txt
+rm -rf you clean words.txt report.txt
 bash ~/learn/labs/programming/git/21-secrets/check.sh
 ```
 
 ```text
-NOTICE: Fetching all refs from origin to make sure we rewrite
-        all history that may reference the sensitive data, via
-      git fetch -q --prune --update-head-ok --refmap "" origin +refs/*:refs/*
-New history written in 0.05 seconds; now repacking/cleaning...
-You rewrote 5 (of 6) commits.
-
-NOTE: First Changed Commit(s) is/are:
-  b0d36feb8f02ec0d36297fdedf03b63155fece0e
-NOTE: LFS object orphaning not checked (LFS not in use)
-
-Completely finished after 0.09 seconds.
-
-NEXT STEPS FOR YOUR SENSITIVE DATA REMOVAL:
-  * If you are doing your rewrite in multiple steps, ignore these next steps
-    until you have completed all your invocations of git-filter-repo.
-  * See the "Sensitive Data Removal" subsection of the "DISCUSSION" section
-    of the manual for more details about any of the steps below.
-  * Inspect this repository and verify that the sensitive data is indeed
-    completely removed from all commits.
-  * Force push the rewritten history to the server:
-      git push --force --mirror origin
-  * Contact the server admins for additional steps they need to take; the
-    First Changed Commit(s) may come in handy here.
-  * Have other colleagues with a clone either discard their clone and reclone
-    OR follow the detailed steps in the manual to repeatedly rebase and
-    purge the sensitive data from their copy.  Again, the First Changed
-    Commit(s) may come in handy.
-  * See the "Prevent repeats and avoid future sensitive data spills" section
-    of the manual.
-
 ok     the password is in no commit on the server
 ok     config/payment.conf is in no commit on the server
 ok     the other commits are still there
@@ -487,6 +465,8 @@ ok     the menu is complete
 ok     there is a fresh clone in you2
 5 of 5 correct
 ```
+
+(The long report is the same as above. This time, it went into a file.)
 
 </details>
 
@@ -741,6 +721,6 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ```next
 You have found what was lost, proven what was broken, and removed what was secret. Stage 4 is done. If something with Git goes wrong in this company, they call you.
-Late in the evening, Lena asks a question to which you have no answer: "The hash of my first commit is the same on your computer as on mine. If I change one letter, it is a completely different one. **Who** gives out these numbers?" Nobody does. And that is the most beautiful idea in Git.
+Late in the evening, Lena asks a question to which you have no answer: "The hash is calculated from the content, I know. But the content of **what**? I made the same file twice, in two repositories, with the same message. The two commits have different hashes. And could I make a commit without `git commit`, with my own hands?" You can. In the next lesson, you will.
 /programming/git/22-objects/ | Blobs, trees and commits
 ```

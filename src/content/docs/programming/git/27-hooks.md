@@ -9,7 +9,7 @@ sidebar:
 *Tested with Git 2.53.0 on Ubuntu 26.04. Hooks in the configuration need Git 2.54 and are described from the documentation. Time: about 80 minutes with the lab.*
 
 ```story
-Do you remember how it all began? `0.42` instead of `4.20`, on every screen in the café, on a Friday. A single point in the wrong place.
+Do you remember how it all began? `0.42` instead of `4.40`, on every screen in all four branches, on a Saturday. A single point in the wrong place.
 "Could a program have noticed that?", asks Mira.
 "Any program", says Ben. "It just would have had to **look**."
 Lena opens an empty file. "Then let us write one that looks. Always. Before anybody can commit anything."
@@ -49,9 +49,6 @@ step The last one is on the server. Nobody gets past it. Only if it says yes doe
 A few lines against the wrong price. A program ends with a number, the *exit code*: 0 means "all right", everything else means "no".
 
 ```bash
-git config --global user.name "Lena"
-git config --global user.email "lena@example.com"
-git config --global init.defaultBranch main
 mkdir ~/menu && cd ~/menu
 git init -q
 echo "Coffee 3.70" > menu.txt
@@ -142,7 +139,8 @@ Think of a restaurant. The cook tastes before the plate leaves the kitchen: quic
 | `commit-msg` | After writing | File with the message | ✓ |
 | `post-commit` | Afterwards | Nothing | |
 | `pre-rebase` | Before a rebase | Base, branch | ✓ |
-| `post-checkout`, `post-merge` | After switching, pulling | Old and new hash | |
+| `post-checkout` | After switching or restoring | Old hash, new hash, `1` for a branch or `0` for files | |
+| `post-merge` | After a merge or pull | `1` for a squash merge, otherwise `0` | |
 | `pre-push` | Before sending | Name and address; the signs by input | ✓ |
 | **`pre-receive`** | Server, once per push | All signs by input | ✓ everything |
 | **`update`** | Server, once per sign | Name, old hash, new hash | ✓ this one |
@@ -162,7 +160,7 @@ post-update.sample	   pre-push.sample	    sendemail-validate.sample
 pre-applypatch.sample	   pre-rebase.sample	    update.sample
 ```
 
-With the ending `.sample`, they do nothing. Without it, and executable, they would work.
+With the ending `.sample`, they do nothing. Without it, and executable, they would work. (The names that are not in the table are for patches by e-mail and for special servers. You can skip them.)
 
 A hook can be written in any language: the first line says which one. It runs in the top folder of the repository, on a server in the bare repository. During a commit, Git sets variables such as `GIT_INDEX_FILE`. This becomes important as soon as your hook works with **another** repository: then `unset` them first.
 
@@ -227,6 +225,9 @@ Step by step:
 - `--diff-filter=ACMR` leaves out deleted ones (added, copied, modified, renamed).
 - `-z` separates with a zero byte, and `read -d ''` reads it. So names with spaces work.
 - `bash -n` only reads the script and reports mistakes in the grammar, without running it.
+- `mktemp -d` makes a new, empty folder with a random name and prints the name. `trap 'COMMAND' EXIT` runs the command when the script ends, no matter how. So the copy is always cleaned up.
+- `IFS=` and `-r` tell `read` to leave the name exactly as it is: no spaces cut off, no backslash interpreted.
+- `bad=1` only remembers that something was wrong. So the hook checks **all** files and shows all mistakes at once, and only then ends with 1.
 
 ### Checking the message
 
@@ -269,7 +270,7 @@ git reset -q --hard HEAD~1
 [main 98c7b9f] wip
 ```
 
-`--no-verify`, short `-n`, skips `pre-commit` and `commit-msg`. At `git push`, it skips `pre-push`. This is not a hole, but intended: at three in the morning, a rescue must be possible, also if the spell checker does not like it. What must **never** happen has to be checked on the server.
+`--no-verify` skips `pre-commit` and `commit-msg`. At `git push`, it skips `pre-push`. Be careful with the short form `-n`: it means `--no-verify` only for `git commit`. For `git push`, `-n` is a dry run: it looks like a success, but **nothing is sent**. This is not a hole, but intended: at three in the morning, a rescue must be possible, also if the spell checker does not like it. What must **never** happen has to be checked on the server.
 
 ### Share hooks with a team
 
@@ -307,7 +308,7 @@ Since Git 2.54, a hook can also be a setting, for all your repositories at once,
 ```ini
 [hook "secrets"]
   event = pre-commit
-  command = gitleaks protect --staged --redact
+  command = gitleaks git --pre-commit --staged --redact
 ```
 
 `git hook list pre-commit` then shows which ones would run, and `git config hook.secrets.enabled false` turns one off. This was not tested here, because Ubuntu 26.04 has Git 2.53.
@@ -412,7 +413,7 @@ cat > ~/menu.git/hooks/post-receive <<'EOT'
 #!/usr/bin/env bash
 while read -r old new ref; do
   if [ "$ref" = refs/heads/main ]; then
-    git --work-tree="$HOME/www" checkout -f main -- .
+    git --work-tree="$HOME/www" checkout -q -f main
     echo "The website is now at $(git rev-parse --short main)."
   fi
 done
@@ -437,6 +438,8 @@ To /home/you/menu.git
    fe5f6e0..46b4e29  main -> main
 Cocoa 3.90
 ```
+
+The important line is `git --work-tree="$HOME/www" checkout -q -f main`. A bare repository has no folder with files. `--work-tree` lends it one, only for this command. `checkout main` then puts all files of `main` there, and removes files that were deleted in Git since the last time. `-f` overwrites what somebody changed there by hand.
 
 This is fine for a small page. For more, there is a pipeline: with tests, a log, and a way back. And a hook must be finished quickly, because the person who pushes is waiting. Long work goes into a queue.
 
@@ -484,6 +487,8 @@ This is fine for a small page. For more, there is a pipeline: with tests, a log,
    GIT_EDITOR=: GIT_INDEX_FILE=.git/index .githooks/commit-msg .git/COMMIT_EDITMSG
    ```
 
+   (`GIT_EDITOR=:` is not a printing error. `:` is a command that does nothing. With `-m`, no editor is needed.)
+
 5. **Does it end with an error?** A hook that prints "wrong!" but ends with 0 stops nothing. The last command decides, if there is no `exit`.
 
 ## Demo lab
@@ -502,7 +507,7 @@ Created /home/you/hooks-lab/server.git and /home/you/hooks-lab/shop
 1. In the folder `.githooks`: a `pre-commit` that refuses prepared `*.sh` files with a wrong grammar, and a `commit-msg` that allows at most 72 characters in the first line.
 2. Commit the folder, set `core.hooksPath`, and push.
 3. On the server: no file larger than 5 MB, no force push to `main`, no deleting of `main`.
-4. Run `check.sh`. Expected: `9 of 9 correct`. It tries out everything in copies, also with `--no-verify`.
+4. Run `check.sh`. Expected: `10 of 10 correct`. It tries out everything in copies, also with `--no-verify`.
 
 <details>
 <summary>Solution</summary>
@@ -529,8 +534,9 @@ ok     pre-commit lets a good script pass
 ok     commit-msg refuses a first line with more than 72 characters
 ok     the server refuses a file larger than 5 MB, also with --no-verify
 ok     the server refuses a force push to main
+ok     the server refuses to delete main
 ok     the server accepts a normal push
-9 of 9 correct
+10 of 10 correct
 ```
 
 </details>
@@ -546,7 +552,7 @@ ok     the server accepts a normal push
 **Apply**
 
 4. Write the condition that prevents commits directly on `main`, for `pre-commit`.
-5. Write a `prepare-commit-msg` that puts the ticket number from the branch name (`BC-17-new-menu`) at the end as `Refs: BC-17`.
+5. Write a `prepare-commit-msg` that puts the ticket number from the branch name (`BC-17-new-menu`) at the end as `Refs: BC-17`. The hook gets the path of the message file as `$1`. Hint: `git interpret-trailers --in-place --trailer "KEY: VALUE" FILE` adds such a line at the end of a file.
 6. Test your `commit-msg` without making a commit.
 
 **Troubleshoot**

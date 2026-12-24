@@ -11,15 +11,15 @@ sidebar:
 ```story
 "Protected branch." You have the right key, and still you may not push to `main`. You write to Asha: "Something is broken with my rights."
 "No", she answers. "I can't do it either. I built the lock myself, after the evening when I was tired, alone and very sure of myself."
-What happened that evening, she tells you at the end. First you learn to knock.
+What happened that evening, she tells you in a few minutes. First you learn to knock.
 ```
 
 ```guess
-? Two of these find mistakes in a review best. Which one is the **worst** condition?
-- A change of 60 lines
-- A clear description
-+ A change of 1,500 lines
-- A second person who knows the topic
+? In which case does a review find the **fewest** mistakes?
+- The change has 60 lines
+- The change has a clear description
++ The change has 1,500 lines
+- The reviewer knows the topic well
 ! The bigger the change, the shorter the comment. With 1,500 lines, it is usually "looks good".
 ```
 
@@ -50,9 +50,6 @@ step Both are satisfied. Now the button works. | c>m "" green ; r>m "" green | h
 The lab makes a server whose `main` is protected, and a script `pr.sh` that plays the website:
 
 ```bash
-git config --global user.name "You"
-git config --global user.email "you@example.com"
-git config --global init.defaultBranch main
 git config --global pull.rebase true
 bash ~/learn/labs/programming/git/15-pull-requests/setup.sh
 cd ~/pr-lab/you
@@ -90,7 +87,7 @@ error: failed to push some refs to '/home/you/pr-lab/server.git'
 
 Lines with `remote:` come from the server. It has looked at your commit and refused it: `remote rejected`. This is different from the `rejected` in [Remote repositories](/programming/git/13-remotes/#why-was-my-push-rejected): `pull` would not help. The server has a rule.
 
-The commit is already on your local `main`. Move it to a branch, as in [Branches](/programming/git/07-branches/), and push that:
+The commit is already on your local `main`. Give it a branch of its own, and put your `main` back to where the server is. `git branch -f NAME PLACE` moves an existing sign to another place, without going there. (`-f` is "force". Here it is harmless, because the new branch `sell-water` already holds the commit.) Then push the branch:
 
 ```bash
 git switch -q -c sell-water
@@ -169,7 +166,7 @@ After this page you can:
 
 ```mermaid
 flowchart LR
-  B["Branch on the server"] --> D["Diff against main:<br/>what is new since the fork"]
+  B["Branch on the server"] --> D["Diff against main:<br/>what is new since<br/>the branch began"]
   D --> G{"Gate"}
   C["Checks green?"] --> G
   R["Approved?"] --> G
@@ -178,7 +175,7 @@ flowchart LR
   G -->|"no"| B
 ```
 
-A pull request is not a copy of your work. It is a **window** onto two branches. If you push to your branch, the picture in the window changes. The diff has three dots, `main...branch`: only what you have done since the fork, and not what others have done on `main` meanwhile.
+A pull request is not a copy of your work. It is a **window** onto two branches. If you push to your branch, the picture in the window changes. The diff has three dots, `main...branch`: only what you have done since the branch began, and not what others have done on `main` meanwhile.
 
 ## In depth
 
@@ -224,7 +221,16 @@ How do you make a big change small?
 
 ### Give a review
 
-Look from the big to the small:
+On the website, a pull request has these places:
+
+```cards
+letter | Conversation | The description, and below it all comments and events in order
+file | Files changed | The diff. Move the mouse to a line and press the `+` beside it, to write a comment on exactly this line
+gear | Checks | What the machines say
+yes | Your answer | At the end of your review, choose one: **Comment** (only remarks), **Approve** (it may go in) or **Request changes** (not like this)
+```
+
+An "approval" is this second answer. In many teams, the merge button only works after one. Read the diff from the big to the small:
 
 | Order | Question |
 | --- | --- |
@@ -348,6 +354,12 @@ After the squash, the branch is finished. If you make new commits on it and open
 - The rule *Require branches to be up to date* forces this. But then, in a busy team, everybody waits for everybody.
 - A **merge queue** solves it: the button puts you into a queue, and the server tests each one together with all those in front of it. On GitHub, it exists for repositories of organisations: the public ones, and with Enterprise Cloud also the private ones. In GitHub Actions, the workflow then also needs the event `merge_group`, otherwise the check never comes.
 
+If the page says "Expected, waiting for status to be reported" and nothing happens, the rule waits for a check that nobody has started. In GitHub Actions, a *workflow* is a file in `.github/workflows/` with one or more *jobs*. Its part `on:` lists the *events* that start it, such as a push or a pull request. Three usual reasons:
+
+- The rule asks for a check by its **name**, and the job was renamed.
+- The workflow has a filter on **paths** ("only if something in `app/` has changed"), and this change is somewhere else.
+- The **event** is missing in `on:`, as with the merge queue above.
+
 ### Forks: contribute without write access
 
 For a project of strangers, you have no write access. So you make your own copy on the server, a **fork**, and propose from there:
@@ -415,7 +427,7 @@ fi
 
 ## Worked example
 
-**Problem:** Ben asks you for a review. Title: "small improvements". This is the diff:
+**Problem:** Ben asks you for a review. (With his arm in plaster, he could not drive for six weeks. So he sat beside Lena and learnt to write scripts.) Title: "small improvements". This is the diff. All sums are in cents, so 5000 is 50 euros, and `true` is a command that does nothing:
 
 ```diff title="Ben's change to till.sh"
 -total=$(sum_prices "$@")

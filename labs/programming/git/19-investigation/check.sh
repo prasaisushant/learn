@@ -6,7 +6,7 @@ cd "${1:-$HOME/detective-lab}" 2>/dev/null || { echo "No directory ${1:-$HOME/de
 answer() { grep "^$1:" answers.txt | head -1 | cut -d: -f2- | tr -d ' '; }
 subject() { [ "$(git log -1 --format=%s "$(answer "$1")")" = "$2" ]; }
 who() { [ "$(answer author)" = Lena ]; }
-right() { [ "$(bash till.sh 1070 | tail -1)" = "Tax: 70" ]; }
+right() { [ "$(bash <(git show HEAD:till.sh) 1070 | tail -1)" = "Tax: 70" ]; }
 over() { [ ! -e .git/BISECT_LOG ]; }
 check "tax: the commit that broke the tax" subject tax "Simplify the calculation"
 check "author: who wrote it" who

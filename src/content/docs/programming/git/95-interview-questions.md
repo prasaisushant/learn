@@ -240,7 +240,7 @@ After the questions, go on with the [interview tasks](/programming/git/96-interv
 
 **Short answer.** `restore` brings files back. `reset` moves my branch to another commit. `revert` makes a new commit that takes back an old one.
 
-**Go deeper.** For a commit that others already have, only `revert` is right, because it changes no history. `reset --soft` keeps everything prepared, the default empties the index, `--hard` also overwrites the files. Lesson: [Undo](/programming/git/05-undo/).
+**Go deeper.** For a commit that others already have, only `revert` is right, because it changes no history. `reset --soft` keeps everything prepared, the default sets the index back to the target commit and leaves the files alone, `--hard` also overwrites the files. Lesson: [Undo](/programming/git/05-undo/).
 
 **They may ask next.** "Which of the three can destroy work for ever?" `restore FILE` and `reset --hard`, for changes that were never committed.
 
@@ -317,7 +317,7 @@ After the questions, go on with the [interview tasks](/programming/git/96-interv
 <details>
 <summary><strong>Basic</strong> · Your push is refused with <code>non-fast-forward</code>. What happened, and what do you do?</summary>
 
-**Short answer.** The server has commits that I do not have. I fetch, join them with mine by rebase or merge, test, and push again.
+**Short answer.** The branch on the server has commits that are not in my branch. (`fetch first` means that I have not even fetched them.) I fetch, join them with mine by rebase or merge, test, and push again.
 
 **Go deeper.** Never with `--force`: this would throw away the work of the others. Lesson: [Remotes](/programming/git/13-remotes/).
 
@@ -376,7 +376,7 @@ After the questions, go on with the [interview tasks](/programming/git/96-interv
 
 **Go deeper.** `git config --show-origin user.email` shows what applies. `user.useConfigOnly true` prevents Git from guessing an address. Lesson: [Configuration](/programming/git/26-configuration/#the-right-identity-for-each-folder).
 
-**They may ask next.** "The slash at the end of `~/work/`: what is it for?" With it, the condition holds for everything below. Without it, only for this folder.
+**They may ask next.** "The slash at the end of `~/work/`: what is it for?" With it, the condition holds for every repository below this folder. Without it, nothing matches, because Git compares the pattern with the path of the `.git` folder. The other identity is then silently not used.
 
 </details>
 
@@ -499,7 +499,7 @@ After the questions, go on with the [interview tasks](/programming/git/96-interv
 
 **Short answer.** It packs loose objects and deletes those to which no name and no diary leads, if they are older than two weeks.
 
-**Go deeper.** Diary entries stay 90 days, for unreachable commits 30 days. Git starts it by itself. `git gc --prune=now` also deletes what was lost a minute ago. Lesson: [Packs](/programming/git/24-packs-and-transfer/#cleaning-up-git-gc-and-git-maintenance).
+**Go deeper.** Diary entries stay 90 days, for unreachable commits 30 days. Git starts it by itself. `git gc --prune=now` drops the two weeks: it deletes at once what no diary leads to, such as a dropped stash or a file that was only added. Commits that are still in the reflog stay. Lesson: [Packs](/programming/git/24-packs-and-transfer/#cleaning-up-git-gc-and-git-maintenance).
 
 **They may ask next.** "A 500 MB file was deleted in the next commit. Will `gc` remove it?" No. The old commit still needs it.
 
@@ -569,7 +569,7 @@ After the questions, go on with the [interview tasks](/programming/git/96-interv
 
 **Go deeper.** GPG has expiry and withdrawal built in and is usual in distributions. Sigstore uses short certificates for the login and fits builds. Lesson: [Signing](/programming/git/28-signing/#set-up-with-ssh).
 
-**They may ask next.** "What happens to signatures in a rebase?" They get lost, because new commits are made.
+**They may ask next.** "What happens to signatures in a rebase?" The old ones get lost, because new commits are made. If `commit.gpgSign` is on, the new ones are signed again, by the person who does the rebase.
 
 </details>
 
