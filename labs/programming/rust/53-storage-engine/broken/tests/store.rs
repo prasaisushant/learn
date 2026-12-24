@@ -171,6 +171,39 @@ fn leftovers_of_a_crash_are_removed() {
     assert!(!folder.path().join("99.table").exists());
 }
 
+/// The program dies after a flush, before the merge that was due. The next start finds too many tables.
+#[test]
+fn a_merge_that_comes_late_forgets_nothing() {
+    let folder = tempdir().unwrap();
+    let many = Options {
+        memory: 200,
+        tables: 100,
+    };
+    let mut store = Store::open(&folder, many).unwrap();
+    for i in 0..20 {
+        store
+            .put(format!("old{i}").as_bytes(), &[b'v'; 100])
+            .unwrap();
+    }
+    assert!(store.files() > 2);
+    drop(store);
+
+    let mut store = Store::open(
+        &folder,
+        Options {
+            memory: 1 << 20,
+            tables: 2,
+        },
+    )
+    .unwrap();
+    store.put(b"latte", b"470").unwrap(); // merges, although the memory is not empty
+    assert_eq!(store.files(), 1);
+    drop(store);
+    let store = Store::open(&folder, TINY).unwrap();
+    assert_eq!(store.get(b"latte").unwrap(), Some(b"470".to_vec()));
+    assert_eq!(all(&store).len(), 21);
+}
+
 #[test]
 fn only_one_at_a_time() {
     let folder = tempdir().unwrap();

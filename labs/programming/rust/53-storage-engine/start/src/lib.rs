@@ -35,6 +35,7 @@ pub struct Store {
     memory: Memory,
     memory_bytes: usize,
     log: File,
+    log_number: u64,
     /// Newest first.
     tables: Vec<(u64, Table)>,
     /// The number that the next file gets.
@@ -85,6 +86,7 @@ impl Store {
             memory,
             memory_bytes,
             log,
+            log_number,
             tables: tables_open,
             next,
             broken: false,
@@ -173,13 +175,14 @@ impl Store {
         self.tables.insert(0, (table_number, table));
         self.memory_bytes = 0;
         self.log = File::create(self.path(log_number, "log"))?;
-        self.switch_to(log_number)
+        self.log_number = log_number;
+        self.write_down()
     }
 
     /// All tables become one. Old values and deleted keys disappear.
     fn merge(&mut self) -> anyhow::Result<()> {
-        let (table_number, log_number) = (self.next, self.next + 1);
-        self.next += 2;
+        let table_number = self.next;
+        self.next += 1;
         let sources = self
             .tables
             .iter()
@@ -189,19 +192,19 @@ impl Store {
         let alive = Merge { sources }.filter(|entry| !matches!(entry, Ok((_, None))));
         let table = table::write(&self.path(table_number, "table"), alive)?;
         self.tables = vec![(table_number, table)];
-        // The memory is empty, because we merge only directly after a flush.
-        self.log = File::create(self.path(log_number, "log"))?;
-        self.switch_to(log_number)
+        // The log stays: what is in the memory now stands only there.
+        self.write_down()
     }
 
-    fn switch_to(&mut self, log_number: u64) -> anyhow::Result<()> {
+    /// From now on, these files count.
+    fn write_down(&self) -> anyhow::Result<()> {
         let tables: Vec<u64> = self.tables.iter().map(|(number, _)| *number).collect();
-        let numbers: Vec<u64> = [log_number]
+        let numbers: Vec<u64> = [self.log_number]
             .into_iter()
             .chain(tables.iter().copied())
             .collect();
         write_list(&self.folder, &numbers)?;
-        remove_others(&self.folder, log_number, &tables)
+        remove_others(&self.folder, self.log_number, &tables)
     }
 
     fn path(&self, number: u64, kind: &str) -> PathBuf {
