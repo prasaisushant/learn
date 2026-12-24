@@ -1,0 +1,7 @@
+apiVersion: shop.example.com/v1
+kind: Cafe
+metadata:
+  name: airport
+spec:
+  tills: 2
+  image: nginx:1.29

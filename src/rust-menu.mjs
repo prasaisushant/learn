@@ -87,4 +87,16 @@ export const rustGroups = [
       '51-project-container-starter',
     ],
   },
+  {
+    label: 'Complex systems',
+    pages: [
+      '52-load-balancer',
+      '53-storage-engine',
+      '54-database-server',
+      '55-replicated-store',
+      '56-job-system',
+      '57-kubernetes-operator',
+      '58-large-systems',
+    ],
+  },
 ];

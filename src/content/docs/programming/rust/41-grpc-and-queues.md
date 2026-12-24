@@ -524,7 +524,7 @@ flowchart LR
 
 The message is written into a table, in the **same transaction** as the order. A small loop reads this table, sends, and marks what has been sent. If it dies between sending and marking, the message goes out twice. But that is something the worker can deal with.
 
-And very often, a table alone is quite enough. PostgreSQL with `FOR UPDATE SKIP LOCKED` is a good queue for up to some thousand messages per second. You will build one in the last stage: [a job system](/programming/rust/#stage-8-complex-systems).
+And very often, a table alone is quite enough. PostgreSQL with `FOR UPDATE SKIP LOCKED` is a good queue for up to some thousand messages per second. You will build one in the last stage: [a job system](/programming/rust/56-job-system/).
 
 ### What when?
 

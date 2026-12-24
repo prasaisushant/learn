@@ -146,13 +146,13 @@ Each lesson builds one real system, with its faults, tests and measurements.
 
 | Lesson | What you learn |
 | --- | --- |
-| A load balancer | An async proxy with health checks, limits and graceful reload |
-| A storage engine | A key-value store with a write-ahead log, compaction and recovery after a crash |
-| A database server | Your own network protocol, pipelining, backpressure |
-| A replicated store | Raft: leader election, a replicated log, tests with broken networks |
-| A job system | Queues, schedules, idempotency, workers that crash |
-| A Kubernetes operator | Custom resources and a control loop with kube-rs |
-| Large systems | Architecture, overload, deterministic simulation, evolution over years |
+| [A load balancer](/programming/rust/52-load-balancer/) | An async proxy with health checks, limits and graceful reload |
+| [A storage engine](/programming/rust/53-storage-engine/) | A key-value store with a write-ahead log, compaction and recovery after a crash |
+| [A database server](/programming/rust/54-database-server/) | Your own network protocol, pipelining, backpressure |
+| [A replicated store](/programming/rust/55-replicated-store/) | Raft: leader election, a replicated log, tests with broken networks |
+| [A job system](/programming/rust/56-job-system/) | Queues, schedules, idempotency, workers that crash |
+| [A Kubernetes operator](/programming/rust/57-kubernetes-operator/) | Custom resources and a control loop with kube-rs |
+| [Large systems](/programming/rust/58-large-systems/) | Architecture, overload, deterministic simulation, evolution over years |
 
 ### Interview preparation
 

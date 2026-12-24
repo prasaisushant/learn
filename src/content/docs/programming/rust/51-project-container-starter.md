@@ -1022,5 +1022,5 @@ See also [Containers](/linux/24-containers/) in the Linux course, where you buil
 ```next
 win Stage 7 is done. You have measured, opened the grey door, tamed C, cut stamps, talked to the kernel, sat inside it, brought Bruna to life, and built a Docker of your own. "Below" is no longer a dark place.
 hook But look at the map on Lena's wall. Forty cafés, one server in each, and all of them ask **one** computer in the office. On New Year's Eve at midnight, everybody orders at the same time. Stage 8 begins with a simple question: what if there were three of them? And who decides which one gets the next guest?
-/programming/rust/#stage-8-complex-systems | Stage 8: Complex systems
+/programming/rust/52-load-balancer/ | A load balancer
 ```
