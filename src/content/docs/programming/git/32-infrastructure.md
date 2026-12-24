@@ -404,7 +404,7 @@ Build robot: Test: menu 1.5.0 [skip ci]
 
 **4. Do not overtake each other.** Two deliveries at the same time are dangerous. The pipeline should do them one after the other: `concurrency` in GitHub Actions, `resource_group` in GitLab.
 
-How to build whole pipelines is a topic of its own in [DevOps](/devops/).
+How to build whole pipelines is a topic of its own in [DevOps](/devops/). How the pipeline builds and delivers programs in other languages is in [Deploying: pipelines](/programming/deploying/17-pipelines/).
 
 ## Worked example
 

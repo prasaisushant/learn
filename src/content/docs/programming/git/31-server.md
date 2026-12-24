@@ -292,7 +292,7 @@ No repository found in empty
 exit code: 1
 ```
 
-Look at three details. (`nullglob` lets the loop run zero times if `*.git` finds nothing.) First it writes `.part`, and only a **checked** file gets its real name. No repository found is an **error**, not "0 saved, everything fine". And it deletes old ones only after a new one is there. How to run it every night, with a message if it fails, is in [systemd timers](/linux/07-systemd/) and in [Bash: running unattended](/programming/bash/).
+Look at three details. (`nullglob` lets the loop run zero times if `*.git` finds nothing.) First it writes `.part`, and only a **checked** file gets its real name. No repository found is an **error**, not "0 saved, everything fine". And it deletes old ones only after a new one is there. How to run it every night, with a message if it fails, is in [systemd timers](/linux/07-systemd/) and in [Bash: running unattended](/programming/bash/25-unattended/). A larger version of this script is built in [Bash: a backup project](/programming/bash/26-project-backup/).
 
 ### Move to a new server
 

@@ -323,6 +323,8 @@ flowchart LR
 | Result | Somebody swaps the image | Sign it (*cosign*), proof of origin (*provenance*, SLSA) |
 | Production | Something else runs than was built | Deliver only by digest (`@sha256:...`), check the signature |
 
+How to check strange packages in one language is in [Python: security](/programming/python/39-security/) and [Rust: tools](/programming/rust/25-tools/).
+
 Notice that you find **one** idea everywhere: name things by the hash of their content, and sign the hash. You know this from Git.
 
 ## Worked example
@@ -572,7 +574,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - From the person who made the release
 ! Otherwise, an attacker brings their own list.
 
-? What would a signature **not** have prevented in the case of `xz`?
+? What would a signature not have prevented in the case of `xz`?
 + The attacker was a trusted maintainer and was allowed to sign
 - Signatures did not exist yet
 - The program was not in Git
