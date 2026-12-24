@@ -972,7 +972,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-| | Rust | [Python](/programming/python/10-errors/) | [Go](/programming/go/04-functions/) |
+| | Rust | [Python](/programming/python/10-errors/) | [Go](/programming/go/11-errors/) |
 | --- | --- | --- | --- |
 | An error is | A value, `Err(e)` | An exception that flies upwards | A value, the second result |
 | Hand it on | `?` | Happens by itself | `if err != nil { return err }` |

@@ -1035,7 +1035,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-| | Rust | [Python](/programming/python/16-type-hints/) | Go |
+| | Rust | [Python](/programming/python/16-type-hints/) | [Go](/programming/go/10-interfaces/) |
 | --- | --- | --- | --- |
 | Shared ability | `trait` | `Protocol`, or an abstract class | `interface` |
 | Declared explicitly? | Yes, `impl T for X` | No, for `Protocol` | No, the methods are enough |

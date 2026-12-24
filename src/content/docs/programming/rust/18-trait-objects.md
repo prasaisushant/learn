@@ -1068,7 +1068,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-| | Rust | Python | Go |
+| | Rust | [Python](/programming/python/14-data-model/) | [Go](/programming/go/10-interfaces/) |
 | --- | --- | --- | --- |
 | Mixed list | `Vec<Box<dyn T>>` | Every list | `[]T` with an interface `T` |
 | Table of methods | Only with `dyn` | Always, a dictionary for each class | For each interface value |

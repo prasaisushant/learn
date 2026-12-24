@@ -747,7 +747,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - At the end of the program
 ! When the counter reaches 0.
 
-? You need several owners **and** changes, without threads. Which combination?
+? You need several owners and also changes, without threads. Which combination?
 - `Box<Rc<T>>`
 + `Rc<RefCell<T>>`
 - `Weak<T>`

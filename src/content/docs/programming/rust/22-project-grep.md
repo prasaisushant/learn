@@ -867,5 +867,5 @@ The Go course builds its tools with goroutines from the beginning, and the Pytho
 ```next
 win You have built a real tool, with options, tests and manners. Lena finds the note: "*Tuesday: free the names after the school class!!! R.*" So he knew it all the time.
 hook Your program has 250 lines in one file. Imagine 25,000. In the next stage, code becomes something that ten people can work on for ten years.
-/programming/rust/#stage-4-code-that-others-can-trust | Code that others can trust
+/programming/rust/23-modules/ | Modules, crates and workspaces
 ```

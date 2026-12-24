@@ -38,4 +38,14 @@ export const rustGroups = [
       '22-project-grep',
     ],
   },
+  {
+    label: 'Code that others can trust',
+    pages: [
+      '23-modules',
+      '24-testing',
+      '25-tools',
+      '26-interface-design',
+      '27-project-log-analyser',
+    ],
+  },
 ];

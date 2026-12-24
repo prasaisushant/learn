@@ -89,11 +89,11 @@ From "it works" to "it can be maintained for years".
 
 | Lesson | What you learn |
 | --- | --- |
-| Modules, crates and workspaces | Structure, visibility, features, versions |
-| Testing | Unit, integration and documentation tests, property tests, fuzzing |
-| Tools and the supply chain | Clippy, documentation, `cargo audit`, `cargo deny`, CI |
-| Designing an interface | Newtypes, builders, states in types, versions that do not break |
-| Project: a log analyser | Gigabytes of logs without loading them into memory |
+| [Modules, crates and workspaces](/programming/rust/23-modules/) | Structure, visibility, features, versions |
+| [Testing](/programming/rust/24-testing/) | Unit, integration and documentation tests, property tests, fuzzing |
+| [Tools and the supply chain](/programming/rust/25-tools/) | Clippy, documentation, `cargo audit`, `cargo deny`, CI |
+| [Designing an interface](/programming/rust/26-interface-design/) | Newtypes, builders, states in types, versions that do not break |
+| [Project: a log analyser](/programming/rust/27-project-log-analyser/) | Gigabytes of logs without loading them into memory |
 
 ### Stage 5: Concurrency and async
 

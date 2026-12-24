@@ -1,0 +1,5 @@
+harbour: 10 g are missing
+station     1100 g
+harbour       90 g
+all         1190 g
+3 cups: 1250

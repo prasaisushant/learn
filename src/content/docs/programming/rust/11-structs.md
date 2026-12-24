@@ -840,7 +840,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-| | Rust | Python | Go |
+| | Rust | [Python](/programming/python/13-classes/) | [Go](/programming/go/09-structs-and-methods/) |
 | --- | --- | --- | --- |
 | Own type | `struct` | `class`, `@dataclass` | `struct` |
 | Methods | In `impl`, with `self` | In the class, with `self` | `func (o Order) Total()` |

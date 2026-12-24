@@ -848,7 +848,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-| | Rust | [Python](/programming/python/12-generators/) | Go |
+| | Rust | [Python](/programming/python/12-generators/) | [Go](/programming/go/14-iterators/) |
 | --- | --- | --- | --- |
 | The question | `next()` gives `Option` | `next(it)`, at the end `StopIteration` | `iter.Seq`, a function that calls `yield` |
 | Lazy chain | `.map().filter()` | `(f(x) for x in xs if ...)` | Hardly usual, loops |

@@ -1,0 +1,10 @@
+[package]
+name = "loglens"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1.0.105"
+
+[dev-dependencies]
+proptest = "1.12.0"
