@@ -356,7 +356,7 @@ func main() {
 2805
 ```
 
-Inside the function, `values` is a slice, a list of all the arguments. In the other direction, `today...` takes a list apart and hands over its values. Only the last parameter can have the three dots.
+Inside the function, `values` is a slice, a list of all the arguments. In the other direction, `today...` hands over a list that you already have. The function then gets **the same** slice, not a copy: if it changes `values[0]`, your list has changed too. (With no argument at all, `values` is an empty list.) Only the last parameter can have the three dots.
 
 ### `defer`: clean up later, guaranteed
 
@@ -403,6 +403,8 @@ if err != nil {
 defer file.Close()
 ```
 
+`os.Open` opens a file and gives back a value for it. Some values bring their own functions along (methods, [lesson 9](/programming/go/09-structs-and-methods/)). So `file.Close()` means "close this file".
+
 First check the error, then `defer`. If the opening failed, there is nothing to close.
 
 **Two rules of `defer`:**
@@ -430,9 +432,20 @@ first defer, x was 1
 1. **Last in, first out**, like a pile of plates. What was opened last is closed first. This is nearly always what you want.
 2. **The arguments are calculated at once**, not at the end. So the first line shows 1 and not 99.
 
+   There is a trick with this that you'll see often: `defer timed("load")()`, with two pairs of brackets. `timed("load")` runs **at once**, notes the time and returns a function. Only this returned function waits until the end, and prints how long it took. If you forget the second pair, `timed` itself runs at the end, and nobody complains.
+
+What if you need the value of the end, for example the time that something took? Then defer a function without a name. Its content runs only at the end:
+
+```go norun
+start := time.Now()
+defer func() { fmt.Println("took", time.Since(start)) }()
+```
+
+`time.Now()` is the current time, `time.Since(start)` the time that has passed since `start`. The last `()` calls the function: `defer` always wants a call.
+
 **A trap: `defer` in a loop.** `defer` waits for the end of the **function**, not of the round. If you open 10,000 files in a loop with `defer file.Close()`, all of them stay open until the end. Put the content of the loop into a function of its own. Then each file is closed after its round.
 
-`os.Exit` ends the program at once, and no `defer` runs. The same is true for `log.Fatal`, which calls it. That is why many programs have a tiny `main` that calls a function `run` and turns its error into an exit code:
+`os.Exit` ends the program at once, and no `defer` runs. The same is true for `log.Fatal`, which prints a message and then calls `os.Exit(1)`. That is why many programs have a tiny `main` that calls a function `run` and turns its error into an exit code:
 
 ```go title="run/main.go"
 package main
@@ -501,6 +514,8 @@ func main() {
 
 What is it good for? `bill` knows how to count cups. It does not need to know the rules of prices. You can invent a new rule without touching `bill`. You will use this for sorting ("compare two things like this") and for web servers ("if this address is requested, do that").
 
+A variable for a function can be empty too, then it is `nil`. **Calling it is a crash:** `invalid memory address or nil pointer dereference`. So if a function is optional, ask first: `if onClose != nil { onClose() }`.
+
 ### Closures: a function with a backpack
 
 ```guess
@@ -558,6 +573,8 @@ m -- mb
 A function that takes variables of its surroundings along is called a **closure**. Note that it takes the box itself and not a copy of the value. If somebody changes the box later, the closure sees it.
 
 **An old trap that is gone.** Before Go 1.22, all rounds of a `for` loop shared one variable. Closures made in a loop then all saw the last value. Since 1.22, each round has its own variable:
+
+(`var later [3]func()` makes three places for functions, with the numbers 0 to 2, and `later[i]` is place number `i`. [Lesson 5](/programming/go/05-slices/) is about such lists.)
 
 ```go title="loopvar/main.go"
 package main
@@ -697,11 +714,23 @@ How to read it:
 1. The first line says **what** happened: a division by zero.
 2. The list below begins with the **innermost** function. So `perCup` was running, called by `report`, called by `main`.
 3. Below each function is the file with the line. The first line that belongs to **your** code is the place to look at first.
-4. In the brackets, you may see the arguments in hexadecimal. A `?` behind a number means "maybe not correct any more", and `...` means "unknown". Both happen because Go has optimized the call. So trust the line numbers more than these values.
+4. `goroutine 1 [running]` is the main strand of the program (more in lesson 20). `+0x18` is a place inside the compiled function. You can ignore both.
+5. In the brackets, you may see the arguments in hexadecimal. A `?` behind a number means "maybe not correct any more", and `...` means "unknown". Both happen because Go has optimized the call. So trust the line numbers more than these values.
 
 Read the stack from top to bottom: "where did it crash, and how did we get there?"
 
-`init` is one more special name. A function `init()` runs automatically before `main`. Use it rarely, because hidden work at the start is hard to test.
+```scene
+title The pile grows with each call
+m box 12,2 "main" "waits"
+r box 45,2 "report" "waits"
+p box 78,2 "perCup" "is running"
+step The program starts. Only main is on the pile. | | hi m
+step main calls report and waits for it. | m>r "report(700)" blue | hi r
+step report calls perCup and waits. Now three are on the pile. | r>p "perCup(700, 0)" blue | hi p
+step perCup divides by zero. Go prints the pile, the newest first: perCup, report, main. | p>r "panic" red; r>m "panic" red | hi p
+```
+
+One more word to a special name that has nothing to do with the stack: `init`. A function `init()` runs automatically before `main`. Use it rarely, because hidden work at the start is hard to test.
 
 ## Worked example: one place for the bill
 
@@ -961,7 +990,7 @@ Time: 25 minutes. You take apart the tool `size` and make it accept several valu
 
 Time limit: 15 minutes. Run `bash ~/learn/labs/programming/go/04-functions/break.sh`. It makes `~/code/broken04`.
 
-**What Lena reports:** "The program reads three orders and prints the sum. One order is broken, and I would expect an error. Instead, it simply counts it as zero. And 'finished' appears before the orders."
+**What Lena reports:** "The program reads three orders and prints the price of each one. One order is broken, and I would expect an error. Instead, it simply counts it as zero. And 'finished' appears before the orders."
 
 It should print `order 1: 700`, then an error for order 2 on the error output, and end with exit code 1. `finished` should always be the last line of the normal output.
 

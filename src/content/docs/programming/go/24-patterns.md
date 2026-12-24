@@ -169,6 +169,12 @@ Pool or semaphore? The pool has few goroutines and many tasks. It is right for a
 
 With weights ("this one needs 3 tokens"), there is `golang.org/x/sync/semaphore`.
 
+In code: `sem := semaphore.NewWeighted(100)`, then `sem.Acquire(ctx, 3)` and later `sem.Release(3)`. If somebody asks for more than there is at all, `Acquire` waits until the context ends, so check that before.
+
+**The pool that waits for itself.** Four workers, each has a large order. Each splits its order into small ones, gives them to **the same** pool and waits for them. All four wait now, and nobody is left to do the small ones. Everything stands still, with 0% computing time and without a message. More workers only move the day. Cures: a second pool for the small ones, or do them yourself if nobody is free.
+
+**One large customer, many small ones.** In a single queue, the 10,000 orders of the airport stand before the two of the harbour. More workers don't change that. Give each customer a queue of their own, and let the workers take one from each in turn.
+
 ### Pipeline: one hands to the next
 
 Each stage reads from a channel and writes to the next. All stages work at the same time, as in a kitchen: one washes, one cuts, one cooks.
@@ -286,6 +292,10 @@ one more, now? false
 ```
 
 The first three go at once (the sprint, called **burst**), then one every 20 ms. `Wait` waits politely, `Allow` only says yes or no. The first one is for **your** requests to others, the second one is for requests of others to **you**: "no" then becomes the status 429.
+
+There is a third method, `Reserve`: it takes a token in advance and tells you how long you must wait (`r.Delay()`), and with `r.Cancel()` you give it back.
+
+**It only counts for this one process.** If your service runs three times, three times as many get through. Either each copy gets a third, which is simple and a bit unfair. Or all ask a common counter, for example in Redis or in the gateway: exact, but one more way, and one more thing that can fail.
 
 ### Try again, but politely
 
@@ -514,6 +524,8 @@ save [100]
 save [200]
 ```
 
+A `time.NewTimer` rings **once**, in its channel `C`. `Reset` winds it up again. So after each packet, the waiting starts from the beginning.
+
 The first packet was full, the second one came because of the time, and the last one because the channel was closed. `buf = nil` after `flush` is important: the receiver may keep the old slice. If you reused it with `buf[:0]`, it would be overwritten under his nose.
 
 ### Broadcast: tell everybody
@@ -578,17 +590,30 @@ func main() {
 ["summer menu" "summer menu" "summer menu"]
 ```
 
+What is the second group, `ready`, for? The menu may only change when all three have taken their bell. `ready.Add(1)` counts one up, `ready.Done()` one down, and `ready.Wait()` waits for zero.
+
 Whoever is slow misses changes in between, but always sees the newest state. For a menu, this is right. For orders it is not: each one must arrive. Then you need a queue for each receiver.
 
 ### Ask once for all
 
-If 100 requests want the same thing at the same moment, one should fetch it and the others should wait. You have built this in the [safe cache](/programming/go/22-shared-memory/#worked-example-make-the-cache-safe). As a ready part, it is `golang.org/x/sync/singleflight`.
+If 100 requests want the same thing at the same moment, one should fetch it and the others should wait. You have built this in the [safe cache](/programming/go/22-shared-memory/#worked-example-make-the-cache-safe). As a ready part for the waiting, there is `golang.org/x/sync/singleflight`:
+
+```go norun
+var group singleflight.Group
+
+v, err, shared := group.Do("menu", func() (any, error) { return loadMenu() })
+```
+
+All who call `Do` with the same key **while it is running** get the same result. `shared` says whether somebody else got it too. Two things to know. It is **no cache**: whoever comes a moment later makes it run again. For remembering, you need a cache beside it. And they also share an **error**: if this one attempt fails, all 100 get the error.
 
 ## Worked example: an importer for prices
 
 Every night, 10,000 prices come from the supplier's API. Conditions: at most 100 requests per second, the API sometimes hiccups, the database likes packets of 50, and on `SIGTERM` nothing may be half done. **Step 1: which recipes?** Pool (waiting work, several at once), speed limit, retry, batching, context. **Step 2: plug them together:**
 
-```go title="importer/main.go"
+```bash
+mkdir -p ~/code/importer && cd ~/code/importer
+go mod init example.com/importer 2> /dev/null
+cat > main.go <<'END'
 package main
 
 import (
@@ -598,14 +623,21 @@ import (
 	"sync"
 	"sync/atomic"
 	"time"
+
+	"golang.org/x/time/rate"
 )
 
 type price struct{ item, cents int }
 
 var hiccups atomic.Int64
 
+// limit is shared by all workers. The real supplier allows 100 per second:
+// rate.NewLimiter(100, 1). Here it is 5000, so that you don't have to wait 20 seconds.
+var limit = rate.NewLimiter(5000, 1)
+
 func fetch(_ context.Context, item int) (price, error) {
 	time.Sleep(time.Millisecond)
+	// Some items fail at every second try.
 	if item%100 == 7 && hiccups.Add(1)%2 == 1 {
 		return price{}, errors.New("hiccup")
 	}
@@ -614,11 +646,14 @@ func fetch(_ context.Context, item int) (price, error) {
 
 func fetchRetry(ctx context.Context, item int) (p price, err error) {
 	for i := range 5 {
+		if err := limit.Wait(ctx); err != nil { // before every request, also a repeated one
+			return p, err
+		}
 		if p, err = fetch(ctx, item); err == nil {
 			return p, nil
 		}
 		select {
-		case <-time.After(time.Millisecond << i):
+		case <-time.After(time.Millisecond << i): // 1, 2, 4, 8, 16 ms
 		case <-ctx.Done():
 			return p, ctx.Err()
 		}
@@ -660,7 +695,7 @@ func run(ctx context.Context, items, workers, size int) (saved, packets, failed 
 	var buf []price
 	for p := range found {
 		if buf = append(buf, p); len(buf) == size {
-			saved, packets, buf = saved+len(buf), packets+1, buf[:0]
+			saved, packets, buf = saved+len(buf), packets+1, nil // here the packet goes to the database
 		}
 	}
 	if len(buf) > 0 {
@@ -677,12 +712,17 @@ func main() {
 	saved, _, _ := run(ctx, 1_000_000, 20, 50)
 	fmt.Println("stopped early, but saved what it had:", saved > 0 && saved < 1_000_000)
 }
+END
+go mod tidy 2> /dev/null
+go run .
 ```
 
 ```text
 2010 41 0
 stopped early, but saved what it had: true
 ```
+
+All 2010 prices are saved, in 41 packets (40 full ones and one with 10), and none has failed in spite of the hiccups.
 
 **Step 3: why does nobody hang at `found <- p`** when it is stopped early? Because the last stage reads until `found` is closed. It is stopped at the **front**, nothing new comes in, and everything that is under way flows out at the back. This is the cleanest way to stop a pipeline: turn off the tap, let the pipe run empty.
 
@@ -799,9 +839,18 @@ Time: 25 minutes. You see with your own eyes what a retry storm is.
    requests in total: 1221
    ```
 
-2. In the first picture, all 300 come in step, like soldiers on a bridge. In the second one, they spread, and the server gets fewer requests in total.
+2. How to read a line: the time, the number of requests in these 10 ms, and one `#` for every ten. The server works again from 100 ms on, and serves 100 in each slot. So in the first picture 300 come, then the 200 that are left, then 100.
+
+   In the first picture, all 300 come in step, like soldiers on a bridge. In the second one, chance spreads them. And because the pauses also get longer each time, the server gets fewer requests in total.
 
 3. Change the pause to 5 ms without jitter. What happens to the total?
+
+   <details>
+   <summary>Answer</summary>
+
+   It gets about three to four times as large. The server is not up any earlier, but everybody asks four times as often in the meantime. Impatience only makes more work.
+
+   </details>
 
 ## Exercises
 
@@ -851,7 +900,7 @@ Time: 25 minutes. You see with your own eyes what a retry storm is.
 
 Time limit: 20 minutes. Run `bash ~/learn/labs/programming/go/24-patterns/break.sh`. It makes `~/code/broken24`.
 
-**What Lena reports:** "The pool should start 3 workers for 9 bills. It takes as long as with one worker, and at the end two bills are missing. Sometimes three."
+**What Lena reports:** "The pool should start 3 workers for 9 bills. It takes as long as with one worker, and at the end three bills are missing."
 
 It should print `9 bills, fast enough: true`.
 

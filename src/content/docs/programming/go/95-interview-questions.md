@@ -409,7 +409,7 @@ func check() error {
 
 **Go deeper.** `close` says "nothing more will come", and all receivers notice it. Only the sender closes, and only once. See [Who closes?](/programming/go/21-channels/#who-closes).
 
-**They may ask next.** *What do you get from a closed channel?* At once the zero value, and with `v, ok := <-ch` an `ok` that is false.
+**They may ask next.** *What do you get from a closed channel?* First the values that are still in the buffer. Then, at once, the zero value, and with `v, ok := <-ch` an `ok` that is false.
 
 </details>
 
@@ -418,7 +418,7 @@ func check() error {
 
 **Short answer.** Sending and receiving wait forever. In a `select`, this is useful: set the variable to nil, and this case is switched off.
 
-**Go deeper.** As a summary: closed → receiving gives zero values at once, sending is a panic. nil → both wait forever. See [nil channels: switch off a case](/programming/go/21-channels/#nil-channels-switch-off-a-case).
+**Go deeper.** As a summary: closed → receiving gives what is left in the buffer, then zero values at once, sending is a panic. nil → both wait forever. See [nil channels: switch off a case](/programming/go/21-channels/#nil-channels-switch-off-a-case).
 
 **They may ask next.** *When do you need that?* When you merge two channels and one has already been closed.
 
@@ -453,7 +453,7 @@ func check() error {
 
 **Go deeper.** The limit protects the other side: database, neighbour service, open files. For calculating, more than `GOMAXPROCS` brings nothing. See [Semaphore: at most n at once](/programming/go/24-patterns/#semaphore-at-most-n-at-once).
 
-**They may ask next.** *What does errgroup do at an error?* It cancels the context, waits for all, and returns the first error.
+**They may ask next.** *What does errgroup do at an error?* If you made it with `errgroup.WithContext`, it cancels the context. `Wait` waits for all, and returns the first error.
 
 </details>
 
@@ -548,7 +548,7 @@ time.Sleep(time.Second)
 
 **Short answer.** It uses the `DefaultClient`, which has no timeout. If the other side never answers, the goroutine waits forever.
 
-**Go deeper.** Make one `http.Client` with a timeout, keep it, and use `http.NewRequestWithContext`. Read the body to the end and close it, otherwise the connection isn't used again. See [Limits for each part](/programming/go/29-http-clients/#limits-for-each-part).
+**Go deeper.** Make one `http.Client` with a timeout, keep it, and use `http.NewRequestWithContext`. Always close the body, and read it to the end: with a large rest, the connection isn't used again. (Since Go 1.27, `Close` reads a small rest for you with HTTP/1.) See [Limits for each part](/programming/go/29-http-clients/#limits-for-each-part).
 
 **They may ask next.** *Is an answer 500 an error in `err`?* No. `err` is only for "no answer". Always look at `resp.StatusCode`.
 
@@ -645,7 +645,7 @@ time.Sleep(time.Second)
 <details>
 <summary><strong>Intermediate</strong> · Two buy the last cake at the same time. How do you solve that?</summary>
 
-**Short answer.** One statement that checks and changes at once: `UPDATE cakes SET left = left - 1 WHERE id = $1 AND left > 0`, then look at the number of changed rows.
+**Short answer.** One statement that checks and changes at once: `UPDATE cakes SET pieces = pieces - 1 WHERE id = $1 AND pieces > 0`, then look at the number of changed rows.
 
 **Go deeper.** If more is needed in between: a transaction with `SELECT ... FOR UPDATE`, or a version number and a new try. A lock in the Go program doesn't help as soon as there are two copies. See [Two guests, one cake](/programming/go/32-databases/#two-guests-one-cake).
 
@@ -691,7 +691,7 @@ time.Sleep(time.Second)
 <details>
 <summary><strong>Intermediate</strong> · A container has a limit of 2 CPUs on a machine with 64. What does Go do?</summary>
 
-**Short answer.** Since Go 1.25, `GOMAXPROCS` looks at the limit of the cgroup and takes 2. Before that, it took 64, and the kernel braked the program again and again.
+**Short answer.** Since Go 1.25, `GOMAXPROCS` looks at the limit of the cgroup and takes 2, if the `go` line in `go.mod` says 1.25 or newer. Before that, it took 64, and the kernel braked the program again and again.
 
 **Go deeper.** One saw it as slow single requests although the average load was low. The metric is `container_cpu_cfs_throttled_periods_total`. For old programs: set `GOMAXPROCS` by hand, or the library `automaxprocs`. See [GOMAXPROCS and containers](/programming/go/35-scheduler/#gomaxprocs-and-containers).
 
@@ -1150,7 +1150,7 @@ func load(files []string) error {
 
 **Go deeper.** Put the body into a function of its own, then each file is closed after its round. See [defer: clean up later, guaranteed](/programming/go/04-functions/#defer-clean-up-later-guaranteed).
 
-**They may ask next.** *How do you see the limit?* `ulimit -n`, and `/proc/PID/fd` shows the open ones.
+**They may ask next.** *How do you see the limit?* `grep 'open files' /proc/PID/limits`, and `/proc/PID/fd` shows the open ones. `ulimit -n` shows only the soft limit of your shell. Go raises it at the start to the hard one (`ulimit -Hn`).
 
 </details>
 
@@ -1238,7 +1238,7 @@ func load(files []string) error {
 
 **Short answer.** Change the password at once. Deleting the version doesn't help: the module proxy keeps it, and others may have it already.
 
-**Go deeper.** Then look at the access logs, take the version out of use with `retract`, and build a search for secrets into the pipeline. See [Where does the code come from?](/programming/go/13-packages-and-modules/#where-does-the-code-come-from).
+**Go deeper.** Then look at the access logs, and build a search for secrets into the pipeline. Publish a new version whose `go.mod` has the line `retract v1.4.0`: then `go get` no longer chooses the old one by itself, and warns those who use it. It deletes nothing. See [Where does the code come from?](/programming/go/13-packages-and-modules/#where-does-the-code-come-from).
 
 **They may ask next.** *How do you keep private modules away from the public proxy?* `GOPRIVATE=git.example.com/*`.
 

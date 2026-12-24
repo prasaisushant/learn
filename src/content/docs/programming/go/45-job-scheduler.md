@@ -156,6 +156,13 @@ func (s *Store) Plan(ctx context.Context, job string, planned time.Time) error {
 
 // Claim lends the oldest open run that nobody holds. ok is false if there is none.
 func (s *Store) Claim(ctx context.Context, owner string, lease time.Duration) (r Run, ok bool, err error) {
+	// Whoever dies can't call Fail. So close what was tried too often and has no owner any more.
+	_, err = s.db.ExecContext(ctx, `
+		UPDATE runs SET state = 'failed', result = 'the worker died'
+		WHERE state = 'open' AND token >= ? AND lease_until <= unixepoch('subsec') + ?`, maxTries, s.shift)
+	if err != nil {
+		return Run{}, false, err
+	}
 	var planned int64
 	err = s.db.QueryRowContext(ctx, `
 		UPDATE runs
@@ -204,11 +211,13 @@ func (s *Store) Fail(ctx context.Context, r Run, reason string, pause time.Durat
 		reason, s.shift, pause.Seconds(), maxTries, r.ID, r.Token)
 }
 
-// SaveReport is the protected resource: an older token can't overwrite a newer one.
+// SaveReport is the protected resource: only the newest token of a run may write.
 func (s *Store) SaveReport(ctx context.Context, r Run, text string) error {
-	return s.change(ctx, `INSERT INTO reports (job, planned, token, text) VALUES (?, ?, ?, ?)
-		ON CONFLICT (job, planned) DO UPDATE SET token = excluded.token, text = excluded.text
-		WHERE excluded.token >= reports.token`, r.Job, r.Planned.Unix(), r.Token, text)
+	return s.change(ctx, `INSERT INTO reports (job, planned, token, text)
+		SELECT job, planned, token, ? FROM runs
+		WHERE id = ? AND token = ? AND state = 'open'
+		ON CONFLICT (job, planned) DO UPDATE SET token = excluded.token, text = excluded.text`,
+		text, r.ID, r.Token)
 }
 ```
 
@@ -227,11 +236,24 @@ b server 0,1.3 "machine b" "token 2"
 d db 100,0.65 "database"
 step Machine a gets the run, with token 1. | d>a "report, token 1" blue | hi a
 step It's frozen. The lease ends. Machine b gets the run, with token 2. | d>b "report, token 2" green | hi b
-step Machine b writes the report. The database notes: the newest token is 2. | b>d "87 cakes, token 2" green | hi d
+step Machine b writes the report. For the database, the newest token is 2. | b>d "87 cakes, token 2" green | hi d
 step Machine a wakes up, and knows nothing. It writes. The database compares 1 with 2, and refuses. | a>d "86 cakes, token 1" red | hi d
 ```
 
-**`SaveReport` is the most important function.** A lock alone never protects a resource. The resource must check the token **itself**. A file on a disk can't do this. A database can, and object stores too (*conditional writes*: `If-Match` in S3 and Google Cloud Storage).
+**`SaveReport` is the most important function.** A lock alone never protects a resource. The resource must check the token **itself**. A file on a disk can't do this. A database can, and object stores too (*conditional writes*: `If-Match` in S3, `x-goog-if-generation-match` in Google Cloud Storage).
+
+Look at how it does that. `INSERT ... SELECT` writes the row only if the `SELECT` finds one, so only if this run is still open **and** still has our token. Checking and writing are one breath again. This also catches the sleeper who wakes up **before** the new owner has written anything.
+
+**The SQL here, piece by piece:**
+
+| Piece | Meaning |
+| --- | --- |
+| `?1`, `?2` | the first and the second argument. So one can be used several times |
+| `unixepoch('subsec')` | seconds since 1970, with a fraction. This is the clock of the database |
+| `ON CONFLICT (...) DO UPDATE SET` | if the row exists already, change it instead |
+| `excluded.text` | the value that I wanted to insert |
+| `CASE WHEN a THEN b ELSE c END` | an `if` inside SQL |
+| `RETURNING` | gives the changed row back, as with `SELECT` |
 
 ## Step 2: the worker
 
@@ -249,6 +271,7 @@ import (
 
 type Job struct {
 	Every time.Duration
+	At    time.Duration // how long after midnight UTC, for example 3 * time.Hour
 	Do    func(context.Context, Run) (result string, err error)
 }
 
@@ -290,24 +313,25 @@ func (w *Worker) once(ctx context.Context) (worked bool, err error) {
 	for name, j := range w.Jobs {
 		// The newest time that has passed. If all were off for a week,
 		// one run is made up for, not a week of them.
-		if err := w.Store.Plan(ctx, name, now.Truncate(j.Every)); err != nil {
+		if err := w.Store.Plan(ctx, name, now.Add(-j.At).Truncate(j.Every).Add(j.At)); err != nil {
 			return false, err
 		}
 	}
+	claimed := time.Now()
 	r, ok, err := w.Store.Claim(ctx, w.Name, w.Lease)
 	if err != nil || !ok {
 		return false, err
 	}
-	w.execute(context.WithoutCancel(ctx), r)
+	w.execute(context.WithoutCancel(ctx), r, claimed)
 	return true, nil
 }
 
-func (w *Worker) execute(ctx context.Context, r Run) {
+func (w *Worker) execute(ctx context.Context, r Run, claimed time.Time) {
 	log := w.Log.With("job", r.Job, "run", r.ID, "token", r.Token)
 	log.Info("begin")
 	ctx, cancel := context.WithCancelCause(ctx)
 	defer cancel(nil)
-	go w.keep(ctx, cancel, r)
+	go w.keep(ctx, cancel, r, claimed)
 
 	result, err := w.do(ctx, r)
 	if cause := context.Cause(ctx); cause != nil {
@@ -346,8 +370,10 @@ func (w *Worker) do(ctx context.Context, r Run) (result string, err error) {
 
 // keep renews the lease until the job is finished.
 // If that doesn't work for a whole lease, it stops the job.
-func (w *Worker) keep(ctx context.Context, cancel context.CancelCauseFunc, r Run) {
-	good := time.Now()
+func (w *Worker) keep(ctx context.Context, cancel context.CancelCauseFunc, r Run, claimed time.Time) {
+	// The alarm rings even while Renew hangs, because the database doesn't answer.
+	alarm := time.AfterFunc(time.Until(claimed.Add(w.Lease)), func() { cancel(ErrLost) })
+	defer alarm.Stop()
 	tick := time.NewTicker(w.Lease / 3)
 	defer tick.Stop()
 	for {
@@ -360,8 +386,8 @@ func (w *Worker) keep(ctx context.Context, cancel context.CancelCauseFunc, r Run
 		err := w.Store.Renew(ctx, r, w.Lease)
 		switch {
 		case err == nil:
-			good = begin
-		case errors.Is(err, ErrLost), time.Since(good) > w.Lease:
+			alarm.Reset(time.Until(begin.Add(w.Lease)))
+		case errors.Is(err, ErrLost):
 			cancel(ErrLost)
 			return
 		}
@@ -371,8 +397,8 @@ func (w *Worker) keep(ctx context.Context, cancel context.CancelCauseFunc, r Run
 
 What's worth a second look:
 
-- **`keep` renews at a third of the lease.** So two attempts may fail before it gets tight. If renewing hasn't worked for a whole lease, the worker must assume that somebody else is at it, and stops, even without an answer from the database.
-- **`good = begin`**, not the time after the answer. The database counts from its own moment, which lies in between. We take the more cautious one.
+- **`keep` renews at a third of the lease.** So two attempts may fail before it gets tight. If renewing hasn't worked for a whole lease, the worker must assume that somebody else is at it. The **alarm** (`time.AfterFunc`) then stops the job. It's a separate clock on purpose: `Renew` itself may hang for minutes if the database doesn't answer, and a check after it would come too late.
+- **The alarm counts from `begin`**, not from the time after the answer. The database counts from its own moment, which lies in between. We take the more cautious one.
 - **`context.WithCancelCause`** carries the reason along. The job stops with `ErrLost`, and the worker knows that it needn't report anything any more.
 - **`context.WithoutCancel(ctx)`**: at `SIGTERM`, the running job is finished and only then does the program end. Otherwise, each deployment would break off half a report. (Kubernetes gives you 30 seconds for this by default. If your jobs last longer: raise `terminationGracePeriodSeconds`, or let go of the run, and another one starts again.)
 - **`recover`** in `do`: a job of the colleague with a `nil` map must not take down the worker with all the other jobs. One of the few places where it's right.
@@ -444,6 +470,10 @@ func TestSleeperIsFencedOff(t *testing.T) {
 	sleeper := claim(t, s, "a")
 	s.shift += 61 // a sleeps longer than its lease
 	other := claim(t, s, "b")
+	// a wakes up first and is faster than b: still nothing.
+	if err := s.SaveReport(ctx, sleeper, "too early, from a"); !errors.Is(err, ErrLost) {
+		t.Errorf("the sleeper gets %v", err)
+	}
 	if err := s.SaveReport(ctx, other, "from b"); err != nil {
 		t.Fatal(err)
 	}
@@ -585,7 +615,7 @@ func main() {
 	w := &sched.Worker{
 		Name: name, Store: store, Lease: time.Second, Poll: 200 * time.Millisecond,
 		Log:  short.With("on", name),
-		Jobs: map[string]sched.Job{"report": {Every: 24 * time.Hour, Do: report}},
+		Jobs: map[string]sched.Job{"report": {Every: 24 * time.Hour, At: 3 * time.Hour, Do: report}},
 	}
 	if err := w.Run(ctx); err != nil {
 		fmt.Fprintln(os.Stderr, err)
@@ -598,18 +628,17 @@ Now 6 July again, on your computer. `kill -STOP` freezes a process at exactly th
 ```bash
 cd ~/code/sched
 go build -o scheduler ./cmd/sched
-names=(a b c)
 rm -f shop.db* log.txt
-for n in ${names[@]}; do
-  ./scheduler $n shop.db >> log.txt & pid[${#pid[@]}]=$!
-done
+./scheduler a shop.db >> log.txt & a=$!
+./scheduler b shop.db >> log.txt & b=$!
+./scheduler c shop.db >> log.txt & c=$!
 sleep 1
-who=$(grep -m1 begin log.txt | sed 's/.*on=\(.\).*/\1/')
-for i in 0 1 2; do [ ${names[$i]} = $who ] && sleeper=${pid[$i]}; done
+who=$(grep -m1 begin log.txt | sed 's/.*on=\(.\).*/\1/') # the letter behind on= in the first line with begin
+case $who in a) sleeper=$a ;; b) sleeper=$b ;; c) sleeper=$c ;; esac
 echo "$who is working. We freeze it for four seconds."
 kill -STOP $sleeper; sleep 4; kill -CONT $sleeper
 sleep 1
-kill ${pid[@]}; wait
+kill $a $b $c; wait
 cat log.txt
 ```
 
@@ -697,13 +726,15 @@ second 27: a leads: false token 0
 
 At second 10, `a` renews, so `b` gets nothing at 20. Then `a` falls silent, and at 26, `b` takes over with a new token. **Kubernetes does exactly this**: there is an object called `Lease`, and `client-go` has the package `leaderelection`. You'll use it in [Controllers](/programming/go/48-controllers/).
 
+In our SQL, `holder <> ?1` is 1 if the holder changes, otherwise 0. So the token only grows with a **new** leader. And the `WHERE` behind `DO UPDATE` says: only if the lease is over, or it's my own. Otherwise nothing is changed, `RETURNING` gives no row, and somebody else leads.
+
 Note the gap: after the death of a leader, nobody leads for up to 15 seconds. A short lease means a quick change but more false alarms. 15 seconds lease, 10 for renewing is the usual setting.
 
 And: **a leader election does not guarantee that there is only one leader at each moment.** The sleeper still thinks it's one. That's why there is the token here too.
 
 ## Step 6: 3 o'clock isn't always 3 o'clock
 
-Our program calculates with `Truncate(24 * time.Hour)`, that's midnight in UTC. "Every night at half past two" in Berlin is more difficult than you think:
+Our program calculates with `Truncate(24 * time.Hour)`, that's midnight in UTC, and `At` puts three hours on top. (First it takes them away: at 2 o'clock, the newest time that has passed is yesterday's 3 o'clock.) "Every night at half past two" in Berlin is more difficult than you think:
 
 ```go title="summer/main.go"
 package main
@@ -741,12 +772,56 @@ func main() {
 this day has 23h0m0s
 ```
 
-On 29 March, the clock jumps from 2 to 3: the half hour in the middle doesn't exist, and Go picks a time beside it. In October, 2:30 comes twice. Many a cron job has run twice there, or not at all. The rules:
+On 29 March, the clock jumps from 2 to 3: the whole hour between them doesn't exist, and Go picks a time beside it. In October, 2:30 comes twice. Many a cron job has run twice there, or not at all. The rules:
 
 - **Plan in UTC**, unless a human insists on local time.
 - If local time: not between 1 and 3 o'clock.
 - **Next day** is `AddDate(0, 0, 1)`, never `+ 24 * time.Hour`.
 - Store the planned time in UTC. It's the identity of the run.
+
+- **An appointment of a human** is different: "4 July 2027, 9 o'clock in Berlin". Store the local time **and** the name of the zone, and calculate the moment late. Governments change these rules, sometimes with a few weeks' notice.
+
+**Reading a time from text** has the worst trap of all:
+
+```go title="parse/main.go"
+package main
+
+import (
+	"fmt"
+	"time"
+	_ "time/tzdata"
+)
+
+func main() {
+	berlin, err := time.LoadLocation("Europe/Berlin")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	const text = "2026-07-04 09:00:00"
+	a, err := time.Parse(time.DateTime, text)
+	fmt.Println(a, err)
+	b, err := time.ParseInLocation(time.DateTime, text, berlin)
+	fmt.Println(b, err)
+	fmt.Println("difference:", a.Sub(b))
+
+	c, err := time.Parse(time.RFC3339, "2026-07-04T09:00:00+02:00")
+	fmt.Println(c.Equal(b), c == b, err)
+	fmt.Println(b.Format("02.01.2006 15:04"), "but", b.Format("DD.MM.YYYY HH:mm"))
+}
+```
+
+```text
+2026-07-04 09:00:00 +0000 UTC <nil>
+2026-07-04 09:00:00 +0200 CEST <nil>
+difference: 2h0m0s
+true false <nil>
+04.07.2026 09:00 but DD.MM.YYYY HH:mm
+```
+
+1. **`time.Parse` takes UTC if the text has no zone.** No error, only two hours wrong. If you know the zone, `ParseInLocation`. Better still: demand times **with** an offset, as in the third text (RFC 3339).
+2. **Compare with `Equal`, not with `==`.** Both are the same moment, but `==` also compares the zone. For a key in a map, make them equal first: `t.UTC().Round(0)`.
+3. **The pattern is an example.** Go doesn't want `DD.MM.YYYY`, but one certain moment, written as you would like it: 2 January 2006, 15:04:05. In American order, it's 1, 2, 3, 4, 5, 6: month 01, day 02, hour 03 (or 15), minute 04, second 05, year 06. If you write something else, it isn't an error, it simply stands there. For the usual ones, there are names: `time.RFC3339`, `time.DateTime`, `time.DateOnly`.
 
 ## Step 7: the whole building
 

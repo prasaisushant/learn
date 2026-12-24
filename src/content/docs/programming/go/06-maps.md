@@ -176,7 +176,7 @@ exit status 2
 ```
 
 - `a` and `b` are the same: an empty map. `make` with a number reserves space for about so many pairs.
-- `d` was only declared. It is `nil`: there is no cupboard at all. You may **read** from it (nothing is found), but **writing causes a panic**: `assignment to entry in nil map`.
+- `d` was only declared. It is `nil`: there is no cupboard at all. You may **read** from it (nothing is found), but **writing causes a panic**: `assignment to entry in nil map`. `len`, `delete` and `range` work too, and do nothing.
 
 This is different from slices, where `append` to a `nil` slice works. Remember: `var m map[...]...` is nearly always a mistake. Take `m := map[...]...{}`.
 
@@ -326,11 +326,13 @@ func main() {
 2 tea
 ```
 
+`slices.Collect` puts all keys into a slice, as `slices.Sorted` does, but without sorting. We sort in our own way in the next line.
+
 `counts[b]` before `counts[a]` turns the direction around: large numbers first. The second rule makes the result stable if two have the same number.
 
 ### What can be a key?
 
-Everything that can be compared with `==`: numbers, texts, `bool`, arrays, and structs of such parts. Slices, maps and functions cannot:
+Everything that can be compared with `==`: numbers, texts, `bool`, pointers, channels, arrays, and structs of such parts. (Pointers and channels come later.) Slices, maps and functions cannot:
 
 ```go title="badkey/main.go" fails
 package main
@@ -403,7 +405,7 @@ func main() {
 not monitored: cafe2
 ```
 
-`map[string]bool` reads nicely: `if seen[host]`. A missing key is `false`, and this is exactly right. In other code, you see `map[string]struct{}`. `struct{}` is a value without content, so it needs no memory. For millions of keys, this saves a little. The questions then look like `if _, ok := seen[host]; ok`.
+`map[string]bool` reads nicely: `if seen[host]`. A missing key is `false`, and this is exactly right. In other code, you see `map[string]struct{}`. `struct{}` is a value without content, so it says clearly: only the keys count. With text or `int` as keys, it saves practically no memory in today's Go. The questions then look like `if _, ok := seen[host]; ok`.
 
 ### Change a map while you walk through it
 
@@ -500,6 +502,8 @@ func main() {
 part/main.go:12:2: cannot assign to struct field shop["tea"].stock in map
 ```
 
+`item` is a value with two named parts, a **struct** (lesson 9 is about it). `{280, 5}` fills them in this order: `price` 280, `stock` 5. The dot takes one part: `shop["tea"].stock` is the stock of the tea.
+
 The map gives you a **copy** of the value. Changing the copy would be useless, so the compiler forbids it. Take it out, change it, put it back:
 
 ```go title="part/main.go"
@@ -593,6 +597,8 @@ func main() {
 2,000 searches in the map:  217µs
 ```
 
+The clock in this program: `time.Now()` is the current time, `time.Since(start)` the time that has passed since then, and `Round` cuts it to whole milliseconds or microseconds.
+
 For **small** collections, up to a few dozen values, the list is often just as fast, because the values lie side by side in memory. Take a map when you search by a key, and a slice when the order matters.
 
 | | Slice | Map |
@@ -601,11 +607,11 @@ For **small** collections, up to a few dozen values, the list is often just as f
 | Find by key | Look at everything | At once |
 | Order | As you put it in | None |
 | The same thing twice | Possible | A key exists once |
-| Memory | Little | More |
+| Memory | Little | More. Ten million numbers need 40 MB in a slice, and several times that as a map |
 
 ### Two at the same time: `fatal error`
 
-If two parts of a program use the same map at the same moment, and at least one of them writes, the program can end with `fatal error: concurrent map writes`. This is no normal panic. Nothing can catch it. Go checks this on purpose, because the map would be damaged otherwise.
+A program can have several parts that run side by side. In Go, such a part is called a **goroutine**, and [lesson 20](/programming/go/20-goroutines/) is about it. If two goroutines use the same map at the same moment, and at least one of them writes, the program can end with `fatal error: concurrent map writes`. This is no normal panic. Nothing can catch it. Go checks this on purpose, because the map would be damaged otherwise.
 
 So far, your programs do one thing at a time, so you are safe. In a web server, it is the most frequent beginner's mistake. The cure is a **mutex**, in the lesson [Shared memory](/programming/go/22-shared-memory/).
 
@@ -705,6 +711,8 @@ You compare two lists, as in the introduction, but with 20,000 names. Time: 20 m
    seq -f 'host%05.0f' 4 20002 | shuf --random-source=<(yes) > monitored.txt
    wc -l *.txt
    ```
+
+   `seq` counts, and `-f` is the pattern for each number: five digits, filled with zeros. `shuf` mixes the lines. It takes its chance from the file behind `--random-source`. We give it a stream that is always the same, `<(yes)`, so the mix is the same for everybody.
 
    ```text
     20000 inventory.txt
@@ -857,7 +865,7 @@ You compare two lists, as in the introduction, but with 20,000 names. Time: 20 m
 8. The order of a map is random. Sort the keys before writing.
 9. The key is written differently (`harbour`). A missing key gives 0. With `v, ok := sales[name]`, the program could report "unknown branch".
 10. Queue: slice. Price list: map. Tables: slice, because the number is the position (or a map if the numbers have gaps). Log lines: slice.
-11. It grows until the memory is full. Limit the number and remove the oldest ones (such a cache is called LRU), or give each entry a time after which it is thrown away.
+11. It grows until the memory is full. Limit the number and remove the oldest ones (such a cache is called LRU. It is built from a map and the list from the package `container/list`), or give each entry a time after which it is thrown away.
 12. A struct, such as `type key struct { branch string; month time.Month }`.
 
 </details>
@@ -866,7 +874,7 @@ You compare two lists, as in the introduction, but with 20,000 names. Time: 20 m
 
 Time limit: 15 minutes. Run `bash ~/learn/labs/programming/go/06-maps/break.sh`. It makes `~/code/broken06`.
 
-**What Lena reports:** "The program counts the drinks. It crashes at once. My colleague had a version that ran, but it said that we sold zero cakes and did not complain about 'esspresso'. And each time I run it, the lines are in another order."
+**What Lena reports:** "The program counts the drinks. It crashes at once. My colleague had a version that ran, but it counted an 'esspresso' that we don't sell, added 0 for it, and didn't complain. And each time I run it, the lines are in another order."
 
 It should print the sold drinks sorted by name, and at the end `unknown: [esspresso]`.
 

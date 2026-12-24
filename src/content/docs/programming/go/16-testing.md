@@ -27,7 +27,7 @@ On the wall in the kitchen hangs a list: oven off, windows shut, till counted. E
 A test is a normal Go function that calls your code and compares the answer. Three rules, and Go finds it by itself:
 
 - The file name ends with **`_test.go`**.
-- The function name begins with **`Test`**, followed by a capital letter.
+- The function name begins with **`Test`**, and after it comes no small letter. So `TestSum`, `Test_sum` and `Test1` are run, `Testsum` isn't.
 - It gets one parameter: **`t *testing.T`**.
 
 ```bash
@@ -227,6 +227,10 @@ Look at the cases. Most of them lie at a **border**: the last one here, the firs
 | `t.Logf(...)` | A note, visible only on a failure or with `-v` |
 | `t.Skipf(...)` | "I can't be run here", with the reason |
 
+**`Fatalf` only in the test itself.** It ends the goroutine that calls it. If you have started one of your own ([Goroutines](/programming/go/20-goroutines/)) and call `t.Fatalf` there, only this one ends, and the test goes on or hangs. `go vet` notices it. In there, use `t.Errorf` and `return`, and let the test wait.
+
+Without the `f` (`t.Error`, `t.Fatal`, `t.Log`), they print the values like `Println`, without a pattern.
+
 Take `Fatalf` if the rest makes no sense: when a file could not be opened, or when a pointer is `nil`. In all other cases take `Errorf`, because then you see all mistakes at once.
 
 ### Testing errors
@@ -358,7 +362,7 @@ import (
 
 func writeFile(t *testing.T, text string) string {
 	t.Helper()
-	name := filepath.Join(t.TempDir(), "shop.conf")
+	name := filepath.Join(t.TempDir(), "shop.conf") // puts a / between the parts
 	if err := os.WriteFile(name, []byte(text), 0o600); err != nil {
 		t.Fatal(err)
 	}
@@ -396,7 +400,7 @@ ok  	example.com/conf	0.003s
 
 **`t.Helper()`** says: "I am only a helper. If something fails, show the line that called me." Without it, all errors point into `writeFile`, and you do not know which test it was.
 
-More of this kind: `t.Setenv("PORT", "80")` sets an environment variable for one test, `t.Chdir(dir)` changes the directory for one test, and `t.Context()` gives a [context](/programming/go/23-context/) that ends with the test.
+More of this kind: `t.Setenv("PORT", "80")` sets an environment variable for one test, `t.Chdir(dir)` changes the directory for one test, and `t.Context()` gives a [context](/programming/go/23-context/) that ends with the test. (Exactly: just **before** the `t.Cleanup` functions run. So for cleaning up, for example deleting a table, you need a fresh `context.Background()` with a time limit. Several cleanups run in reverse order, the last one first.)
 
 ### Test from outside or from inside?
 
@@ -422,7 +426,67 @@ func TestRunNotADirectory(t *testing.T) {
 }
 ```
 
-For long outputs, there are **golden files**. The right output lies in a file, `testdata/report.golden`. The test compares with it. With an own option `-update`, the test writes the file anew, and you look at the change in `git diff`. Go ignores directories called `testdata` when it builds.
+For long outputs, there are **golden files**. The right output lies in a file, and the test compares with it. If the output changes on purpose, you don't type it: the test writes the file anew when you call it with an option of your own. A test file can have options like any program:
+
+```bash
+mkdir -p ~/code/golden && cd ~/code/golden
+go mod init example.com/golden
+cat > report.go <<'END'
+package golden
+
+import "fmt"
+
+func Report() string { return fmt.Sprintf("latte %5d\ntea   %5d\n", 12, 7) }
+END
+cat > report_test.go <<'END'
+package golden
+
+import (
+	"flag"
+	"os"
+	"testing"
+)
+
+var update = flag.Bool("update", false, "write the golden file anew")
+
+func TestReport(t *testing.T) {
+	const file = "testdata/report.golden"
+	got := Report()
+	if *update {
+		if err := os.WriteFile(file, []byte(got), 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	want, err := os.ReadFile(file)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got != string(want) {
+		t.Errorf("got:\n%swant:\n%s", got, want)
+	}
+}
+END
+mkdir -p testdata
+go test -update > /dev/null && cat testdata/report.golden
+sed -i 's/12, 7/12, 8/' report.go
+go test | head -8
+```
+
+```text title="Example run"
+go: creating new go.mod: module example.com/golden
+latte    12
+tea       7
+--- FAIL: TestReport (0.00s)
+    report_test.go:24: got:
+        latte    12
+        tea       8
+        want:
+        latte    12
+        tea       7
+FAIL
+```
+
+The first call wrote the file. Then the report changed, and the test shows both versions. If the new one is right, call `go test -update` again, and look at the change in `git diff` before you commit it. Go ignores directories called `testdata` when it builds.
 
 ### Examples: documentation that is tested
 
@@ -455,7 +519,7 @@ PASS
 ok  	example.com/human	0.002s
 ```
 
-The comment `// Output:` is compared with the real output. The example also appears in the documentation of the package. So it can never become wrong without somebody noticing.
+The comment `// Output:` is compared with the real output. The example also appears in the documentation of the package. So it can never become wrong without somebody noticing. (Without this comment, the example is only compiled and never run.)
 
 ### Run what you need
 
@@ -474,7 +538,7 @@ The comment `// Output:` is compared with the real output. The example also appe
 
 ```bash
 go test ./...
-go test ./... | sed 's/\t[0-9.]*s/\t0.00s/'
+go test ./...
 ```
 
 ```text title="Example run"
@@ -527,6 +591,10 @@ With the full table, every line was used: 100 percent. With only one case, 67 pe
 ### Several tests at once
 
 `t.Parallel()` at the beginning of a test says: "I can run at the same time as others." This saves time if tests wait, for example for a network. But then they must not share anything: no fixed port, no common file, no global variable. `t.Setenv` and `t.Parallel` together are refused.
+
+Two traps. A subtest with `t.Parallel()` waits until the function around it has **returned**. So a `defer server.Close()` out there closes the server before the subtests have even begun. Use `t.Cleanup(server.Close)`: this runs when all of them have finished.
+
+And `go test ./...` tests **several packages at the same time**, even without `t.Parallel()`. If two of them use the same database or port, they disturb each other. `go test -p 1 ./...` takes one after the other.
 
 ### Tests with time
 
@@ -739,7 +807,7 @@ Time: 40 minutes. You test the package `scan` with a real tree in a temporary di
 4. 2024 yes (by 4), 2023 no, 1900 no (by 100), 2000 yes (by 400). Each rule needs a case for it and one against it.
 5. `f := &fakeSupplier{}`, `err := restock(f, 5)`, then check `err == nil` and `slices.Equal(f.calls, []string{"beans:15"})`. Then the cases "enough in stock" (no call) and "supplier has an error" (it is returned).
 6. The failure shows `got:` and `want:` with both outputs.
-7. The file does not end with `_test.go`, the function is called `testX` or `Testx`, the pattern after `-run` fits nothing, or you are in the wrong directory.
+7. The function is called `testX` with a small t, the pattern after `-run` fits nothing, or the `_test.go` file contains no `Test` function at all. (Related, but with other messages: without a file ending in `_test.go`, you see `[no test files]`. And `Testx` is refused with `malformed name`.)
 8. They share something: a global variable, a file, a port, an environment variable. `go test -shuffle=on` helps to find it.
 9. Slower machine with fewer cores (time), other files or variables, another user or time zone, no network, other order.
 10. Hand in the time as a parameter, or a function `now func() time.Time` as a field.
@@ -834,12 +902,12 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Testing the same as the code does:** `want := cents - cents*percent/100`. Then both are wrong together. Write the number.
 - **Messages such as `wrong result`.** Which one, for what, instead of what?
 - **Sleeping and hoping.**
-- **Mocks for everything.** Then you test your mocks. Use real parts where they are fast.
+- **Mocks for everything.** Then you test your mocks: they fix which calls come in which order, and break at every rebuild. They are right where the call itself is the result: "the card is charged exactly once". Use real parts where they are fast.
 - **Only good cases.**
 
 ## In production
 
-- **CI** runs `go vet ./... && go test -race ./...` for each change. No green, no merge.
+- **CI** runs `go vet ./... && go test -race ./...` for each change. No green, no merge. If it gets slow: keep the cache of Go between the runs, then unchanged packages say `(cached)`, and let `go test -json ./...` show you the slowest tests.
 - **Integration tests** with a real database lie in files with `//go:build integration` in the first line, and run with `go test -tags integration`.
 - **The first minutes after a release** are a test too: does the error rate rise? If so, go back.
 

@@ -32,6 +32,8 @@ key | Deadlock | Two people wait for each other. Nobody moves
 clock | Wrong timing | It works if A is faster than B. Nearly always, A is faster than B
 ```
 
+A deadlock has a rare relative, the **livelock**: two people meet in a corridor. Both step aside, to the same side. Both step back. And so on. Everybody is busy, nobody gets on. In a program, it happens when two goroutines both give their lock back and try again in step. A deadlock needs 0% computing time, a livelock a lot. The cure is a fixed order, or a pause of random length.
+
 Let's build the leak of the story, and look at it:
 
 ```go title="leak/main.go"
@@ -79,9 +81,11 @@ goroutineleak profile: total 5
 
 Five questions, five goroutines left. Each one wants to put its answer into a channel whose reader left long ago. The profile **`goroutineleak`** says it directly:
 
+(`pprof.Lookup` finds a profile by its name, and `WriteTo(os.Stdout, 1)` prints it. The `1` means: readable, in groups. In a web address, you will see it as `debug=1`.)
+
 - **`total 5`**: five goroutines that can never wake up again.
-- **`5 @ ...`**: five of them stand at the same place.
-- **The last line**: function, file and line. `leak/main.go:15` is `answer <- "1290"`.
+- **`5 @ ...`**: five of them stand at the same place. The numbers behind the `@` are addresses in the program. The lines with `#` translate them, so you can ignore the numbers.
+- **The last line**: function, file and line. `ask.func1` is the first function without a name inside `ask`. `leak/main.go:15` is `answer <- "1290"`.
 
 The cure is one sign: `make(chan string, 1)`. Then the late answer can be put down, and the goroutine ends.
 
@@ -175,14 +179,16 @@ goroutine profile: total 204
 #	0x6816d5	main.slowSupplier+0x35	/home/mira/code/leaky/main.go:13
 ```
 
-`import _ "net/http/pprof"` registers its pages in the default web server. We give it a door of its own on `127.0.0.1:6060`, not on the shop's. **These pages must never be reachable from outside.** They show the inside of your program, and some of them slow it down.
+What you need of web servers here (more in [lesson 30](/programming/go/30-http-servers/)): `http.ListenAndServe(address, list)` opens the door and doesn't return. `http.NewServeMux()` is a list of addresses, and `"GET /price"` in it means method and path. If the second argument is `nil`, the server takes the **default list**, which belongs to the whole program.
+
+`import _ "net/http/pprof"` registers its pages in exactly this default list. We give it a door of its own on `127.0.0.1:6060`, not on the shop's. **These pages must never be reachable from outside.** They show the inside of your program, and some of them slow it down.
 
 | Page | Shows |
 | --- | --- |
 | `/debug/pprof/goroutine?debug=1` | all goroutines, grouped by place, biggest group first |
 | `/debug/pprof/goroutine?debug=2` | each one alone, with the reason and the time it has waited |
 | `/debug/pprof/goroutineleak?debug=1` | only those that provably never wake up |
-| `/debug/pprof/block`, `/mutex` | where time is lost by waiting (must be switched on) |
+| `/debug/pprof/block`, `/mutex` | where time is lost by waiting (must be switched on, see [Profiling](/programming/go/38-profiling/)) |
 
 ```bash
 curl -s 'http://127.0.0.1:6060/debug/pprof/goroutineleak?debug=1' | grep -v runtime | head -4
@@ -367,6 +373,8 @@ PASS
 ok  	example.com/table	0.002s
 ```
 
+`time.AfterFunc(d, f)` in `Take` calls `f` after the time `d`, in a goroutine of its own. That is why the lock is needed. `Reset` in `Touch` starts the waiting again.
+
 59 minutes in no time, exact to the nanosecond, the same result on every run.
 
 - **`synctest.Test`** starts the bubble. Its clock begins on 1 January 2000.
@@ -425,11 +433,11 @@ PASS
 ok  	example.com/leaktest	0.002s
 ```
 
-The function returned the right thing. But the test noticed that somebody stayed behind, and at which place: `chan send`. With one free place in the channel, the goroutine can put its answer down and go home, and the test passes.
+The function returned the right thing. But the test noticed that somebody stayed behind, and at which place: `chan send`. (`durable` means: nobody outside the bubble can wake it.) With one free place in the channel, the goroutine can put its answer down and go home, and the test passes. (Outside of a bubble, the module `go.uber.org/goleak` does the same: it checks at the end of a test which goroutines are left.)
 
 **Why the minute at the end?** The clock of the bubble stands still as soon as the test function returns. Whoever still sleeps then also counts as left behind, even if they would soon be ready. The minute costs nothing here. It is played in no time.
 
-**Limits of the bubble:** the real network, files and other processes live outside. Whoever waits for them does not count as "waiting", and the clock does not jump. For the network, take `net.Pipe`, or since Go 1.27 `httptest.NewTestServer(t, handler)`, whose network lives in memory and works in a bubble.
+**Limits of the bubble:** waiting for a **`sync.Mutex`** doesn't count, even if the lock was made inside. If one goroutine sleeps with the lock in its hand and another waits for it, the clock stands still, and the test hangs. What counts: channels made in the bubble, `WaitGroup`, `Cond` and `Sleep`. And the real network, files and other processes live outside. Whoever waits for them does not count as "waiting", and the clock does not jump. For the network, take `net.Pipe`, or since Go 1.27 `httptest.NewTestServer(t, handler)`, whose network lives in memory and works in a bubble.
 
 ### Make rare things frequent
 
@@ -468,7 +476,7 @@ Nobody restarts this service at night any more.
 
 Time: 30 minutes.
 
-1. Go to `~/code/leaky` from above. Start it again, send 100 requests, and look at the list of goroutines.
+1. Go to `~/code/leaky` from above. Start it again, send 100 requests, and look at the list of goroutines. Then stop it with `kill $(cat pid)`, otherwise the ports are still taken in step 2.
 
 2. Repair the leak with a buffer. Build, start, send 100 requests, wait a second. How many goroutines are there now?
 
@@ -489,7 +497,7 @@ Time: 30 minutes.
    goroutine profile: total 4
    ```
 
-3. Write a test for `price` with `synctest` and `httptest.NewRecorder()`. It should fail with the old version and pass with the new one.
+3. Make the directory a module: `go mod init example.com/leaky`. Then write a test for `price` in `main_test.go`, with `synctest` and `httptest.NewRecorder()`. The recorder is a false guest: it remembers the status and the text of the answer. `httptest.NewRequest(method, address, nil)` makes a question without a network. It should fail with the old version and pass with the new one.
 
    <details>
    <summary>A possible test</summary>
@@ -502,9 +510,12 @@ Time: 30 minutes.
    		if rec.Code != http.StatusGatewayTimeout {
    			t.Errorf("status %d, want 504", rec.Code)
    		}
+   		time.Sleep(time.Minute) // time enough for everybody to go home
    	})
    }
    ```
+
+   The last line lets the slow supplier finish. If the goroutine is still waiting to deliver after that minute, the bubble ends with an error: that is the leak.
 
    </details>
 
@@ -534,14 +545,14 @@ Time: 30 minutes.
 
 10. Which alarm would you set for goroutines? "More than 10,000"?
 11. A library that you use leaks one goroutine for each call. You can't change it. What do you do?
-12. Where do you put the pprof pages of a service in Kubernetes?
+12. Where do you put the pprof pages of a service, and how do you get to them from your laptop?
 
 <details>
 <summary>Solutions</summary>
 
 1. A goroutine that waits forever and is never cleaned up, together with everything it holds.
 2. It proves that nobody can reach the channel or lock any more. It does not see those that wait at something still reachable, or for the network.
-3. When all goroutines in the bubble wait for something inside the bubble.
+3. When all goroutines in the bubble wait for something inside the bubble: a channel, a `WaitGroup`, `Sleep`. (A `Mutex` doesn't count.)
 4. `ch := make(chan int)`, `go func() { for range ch { } }()`, then forget `ch`. The profile shows the line with `range`.
 5. In the bubble: `start := time.Now()`, call `retry`, and compare `time.Since(start)` with the expected range. (Chance is still in the pauses, so check from ... to.)
 6. The number before and after, with a short pause. Goroutines of the library or of other tests come and go, and "short" is never the right length.
@@ -550,7 +561,7 @@ Time: 30 minutes.
 9. Somebody holds the lock and waits for the network. All others wait for the lock. No network under a lock.
 10. Better a trend: "twice as many as at the same time last week", or "rising for six hours". Fixed numbers fit no service for long.
 11. Report it, look for a newer version, limit the calls, or run it in a process of its own that can be restarted.
-12. On an own port that no Service and no Ingress shows, and reach it with `kubectl port-forward`.
+12. On a port of their own, bound to `127.0.0.1`, so that nobody outside sees them. From the laptop, an SSH tunnel leads there: `ssh -L 6060:127.0.0.1:6060 server`. (In Kubernetes: `kubectl port-forward`.)
 
 </details>
 

@@ -179,6 +179,8 @@ unused/main.go:4:2: declared and not used: cups
 
 It often finds a real mistake: you calculated something and then used the wrong name.
 
+"Used" means **read**. `n = 2` alone doesn't count, that only writes. Parameters, constants and variables outside of functions may stay unused, because others might need them.
+
 **2. `:=` needs at least one new name.** If all names exist already, use `=`:
 
 ```go title="twice/main.go" fails
@@ -191,6 +193,13 @@ func main() {
 	cups := 4
 	fmt.Println(cups)
 }
+```
+
+With one new name, the others are only given a new value. So this makes **one** variable `err`, not two:
+
+```go norun
+a, err := strconv.Atoi("4")
+b, err := strconv.Atoi("5") // b is new, err is the same as above
 ```
 
 ```text
@@ -262,6 +271,7 @@ func main() {
 - `/` between whole numbers cuts off everything behind the point.
 - `%` is the **remainder**: what is left over. 7 divided by 2 is 3, and 1 is left.
 - Together they split a number into parts, such as minutes into hours and minutes.
+- As in school, `*`, `/` and `%` come before `+` and `-`. Among themselves, they go from left to right: `s%3600/60` first takes the remainder. Brackets change the order.
 - For negative numbers, Go cuts towards zero: `-7/2` is `-3`, not `-4`. Python would say `-4`.
 
 Changing a value based on itself is so common that there are short forms:
@@ -287,7 +297,8 @@ Changing a value based on itself is so common that there are short forms:
 | `uint16` | 16 | 0 | 65,535 |
 | `uint32` | 32 | 0 | about 4.3 billion |
 | `uint64` | 64 | 0 | about 18.4 quintillion |
-| `int` | 64 on today's servers | as `int64` | as `int64` |
+| `uint` | 64 on today's servers | 0 | like `uint64` |
+| `int` | 64 on today's servers (32 on old 32-bit computers) | as `int64` | as `int64` |
 
 The `u` stands for "unsigned": without a minus sign. A `uint16` has exactly the size of a network port. `byte` is what files and network connections consist of. Use the special sizes when something outside gives you a fixed format. Otherwise, use `int`.
 
@@ -404,7 +415,7 @@ The whole program calculates in cents. Only at the very end, for people, you set
 
 Floats are right for everything that is measured: temperature, load, percent, distances. There, the tenth digit does not matter.
 
-`float32` exists too. It needs half the memory and has only about seven correct digits. Use `float64` unless you store millions of values.
+`float32` exists too. It needs half the memory and has only about seven correct digits. From 16,777,216 on, it can't even count any more: adding 1 changes nothing. (`float64` reaches 9 quadrillion.) So count with whole numbers, never with a float. Use `float64` unless you store millions of values.
 
 **Very special floats.** A float divided by zero gives no error. It gives `+Inf` (infinite) or `NaN` ("not a number"):
 
@@ -429,7 +440,7 @@ func main() {
 false
 ```
 
-`NaN` is not equal to anything, not even to itself. You meet it in monitoring when a rate is calculated from 0 requests. With whole numbers it is different: dividing by zero stops the program with a **panic**, which you will see on the next page.
+`NaN` is not equal to anything, not even to itself. You meet it in monitoring when a rate is calculated from 0 requests. With whole numbers it is different: dividing by zero stops the program with a **panic**. You will meet a panic in the lab below, and this one in lesson 4.
 
 ### Text: `string`
 
@@ -502,6 +513,8 @@ false
 
 Go stops as early as it can. In `a && b`, if `a` is false, `b` is not looked at any more. This is called **short-circuit**, and it lets you write `seats != 0 && guests/seats > 2` without a division by zero.
 
+If both stand in one line, `&&` comes first, like times before plus: `a || b && c` means `a || (b && c)`. Write the brackets anyway. Then nobody has to know.
+
 ### Go never mixes types by itself
 
 ```go title="mix/main.go" fails
@@ -559,7 +572,7 @@ Three things to see here:
 
 1. `float64(cups) * price` gives 10.5. `cups * int(price)` gives 9. The place of the conversion changes the result.
 2. `int(exact)` is 3. It cuts off, it does not round. Use `math.Round` before, if you want to round.
-3. `uint8(big)` is 44. The number does not fit, the upper bits are cut off, and **there is no error**. Before a conversion into a smaller type, check the size yourself.
+3. `uint8(big)` is 44. The number does not fit, the upper bits are cut off, and **there is no error**. Before a conversion into a smaller type, check the size yourself. With a decimal number that is much too large, or with the result of 0/0, `int(x)` gives **some** number, and which one depends on the processor.
 
 With a constant, the compiler does see the loss. `int(3.99)` or `uint8(300)`, written directly, does not build: `cannot convert 3.99 (untyped float constant) to type int`. With a variable, it cannot know the value in advance, so it trusts you.
 
@@ -596,21 +609,21 @@ func main() {
 *
 ```
 
-`Atoi` gives back **two** values: the number, and an error. If everything went well, the error is `nil`, which means "nothing". If not, it says what was wrong, and the number is 0. You will see this pair of value and error everywhere in Go. The names are old: "ASCII to integer" and back.
+`Atoi` gives back **two** values: the number, and an error. If everything went well, the error is `nil`, which means "nothing". If not, it says what was wrong, and you must not use the number: it is 0 if the text is no number, and the largest or smallest possible `int` if the number does not fit. You will see this pair of value and error everywhere in Go. The names are old: "ASCII to integer" and back.
 
 | From | To | Use |
 | --- | --- | --- |
 | `string` | `int` | `strconv.Atoi(s)` |
 | `string` | `int64` | `strconv.ParseInt(s, 10, 64)`: number system 10, at most 64 bits |
-| `string` | `float64` | `strconv.ParseFloat(s, 64)` |
+| `string` | `float64` | `strconv.ParseFloat(s, 64)`: 64 bits, so a `float64` |
 | `string` | `bool` | `strconv.ParseBool(s)`: understands `true`, `false`, `1`, `0`, `t`, `f` |
-| `int` | `string` | `strconv.Itoa(n)` or `fmt.Sprint(n)` |
+| `int` | `string` | `strconv.Itoa(n)`, or `fmt.Sprint(n)`: like `Println`, but it gives back the text and prints nothing |
 
 The last line of the program is a trap. `string(rune(42))` does not give `"42"`. It gives the character with the number 42, a star.
 
 ### Constants
 
-A **constant** is a value that never changes. The compiler guarantees it:
+A **constant** is a value that never changes, and that is known **while the program is being built**: a number, a text, another constant, or a calculation with them. `const start = time.Now()` is not possible, because the time is known only when the program runs. The compiler guards it:
 
 ```go title="constants/main.go"
 package main
@@ -647,6 +660,8 @@ func main() {
 - `iota` counts the lines in a `const` block, beginning with 0. Lines without a value repeat the formula of the line before. So `small` is 1, `medium` 2, `large` 3. This is how Go makes lists of fixed choices.
 
 Constants have a nice speciality. A constant without a written type fits into every type that can hold it:
+
+(The compiler calculates with them exactly. So `0.1+0.2 == 0.3` is **true** for constants, though it's false for variables. And `1 << 100` is allowed, as long as you make something smaller out of it before you store it.)
 
 ```go title="untyped/main.go"
 package main
@@ -745,11 +760,12 @@ seg f | a float | orange
 | `%v` | Any value, in a sensible form. The one to take if you are not sure |
 | `%d` | Whole number |
 | `%f`, `%.2f` | Float, with two digits after the point |
+| `%g` | Float, as short as possible: `3.5`, not `3.500000` |
 | `%s` | Text |
 | `%q` | Text in quotes. Shows spaces and empty texts |
 | `%t` | `true` or `false` |
 | `%T` | The **type** of the value. Good for looking around |
-| `%x`, `%b` | Whole number in hexadecimal, in binary |
+| `%x`, `%b` | Whole number in hexadecimal, in binary. With a text, `%x` shows its bytes: `hi` gives `6869` |
 | `%6d`, `%-10s` | At least 6 wide. A minus sets it to the left |
 | `%05d` | Filled with zeros |
 | `%%` | A percent sign |
@@ -886,7 +902,7 @@ You write a tool that shows how large something in bytes is. Time: 20 minutes.
    }
    ```
 
-3. Try good and bad input. `;` separates the commands, and `2>&1` puts the error output into the same place:
+3. Try good and bad input:
 
    ```bash
    go build -o size .
@@ -920,7 +936,9 @@ You write a tool that shows how large something in bytes is. Time: 20 minutes.
    	/home/mira/code/size/main.go:10 +0x193
    ```
 
-   The program tried to take argument 1, and there is none. This is a **panic**: Go stops the program, because going on makes no sense. The line with `main.go:` shows where it happened. Exit code 2 is the sign of a panic.
+   The program tried to take argument 1, and there is none. This is a **panic**: Go stops the program, because going on makes no sense. The line with `main.go:` shows where it happened. After a panic, the exit code is 2. Other programs use 2 for their own purposes, so look for the word `panic:`.
+
+   And the lines in between? `goroutine 1` is the main strand of your program, the one that starts with `main`. `[running]` says that it was working just then. `main.main()` is the function `main` in the package `main`. `+0x193` is a place inside the machine code. You can ignore it.
 
 5. MiB or MB? 1 MB is 1,000,000 bytes, 1 MiB is 1024 × 1024 = 1,048,576. Disk makers use the first one, memory uses the second one. In Kubernetes, `500M` and `500Mi` are different limits.
 
@@ -942,7 +960,7 @@ You write a tool that shows how large something in bytes is. Time: 20 minutes.
 
 7. A program shows `Discount: 0`, although the formula is `total * (discountPercent / 100)`. Why?
 8. A counter for received bytes became negative after about 2 GB. What is the type of the counter, and how do you repair it?
-9. `wait := 5` and then `time.Sleep(wait * time.Second)` does not build. Why does `time.Sleep(5 * time.Second)` build?
+9. `wait := 5` and then `time.Sleep(wait * time.Second)` does not build. (`time.Sleep` lets the program wait.) Why does `time.Sleep(5 * time.Second)` build?
 
 **Design**
 

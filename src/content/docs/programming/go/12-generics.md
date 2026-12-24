@@ -24,7 +24,7 @@ On Sunday, the other two crash. "It is the same function three times," says Mira
 
 ## The basics first
 
-Three functions with the same lines:
+Three functions with the same lines (`/* ... */` is a comment too, and may stand inside a line):
 
 ```go norun
 func maxInt(list []int) int             { /* ... */ }
@@ -285,7 +285,7 @@ map[3:[tea pie] 4:[cake] 5:[latte]]
 
 `groupBy` puts everything with the same key into one list. In daily work, it is worth gold: errors by server, orders by table, pods by node.
 
-If the compiler cannot see a type from the arguments, write it down: `parse[int]("42")`. You did the same with `errors.AsType[*StockError](err)`: the wanted type appears nowhere in the arguments.
+If the compiler cannot see a type from the arguments, write it down. In `func parse[T any](text string) (T, error)`, `T` appears only in the result. So the call is `parse[int]("42")`. You did the same with `errors.AsType[*StockError](err)`: the wanted type appears nowhere in the arguments.
 
 ### Generic types
 
@@ -345,6 +345,8 @@ false 4
 [airport harbour]
 ```
 
+The brackets, read slowly: `map[T]struct{}` is the type, a map without real values. The last `{}` makes it empty. And `struct{}{}` is the empty value that we store. You could take `bool`, as in lesson 6. This form only says more clearly that there is no value.
+
 - `Set[T comparable]`: a `Set[string]` and a `Set[int]` are two different types. You can't mix them up.
 - In the methods, you repeat the gap: `(s *Set[T])`.
 - `NewSet[T]()` needs the type, because there is no argument from which it could be seen.
@@ -401,6 +403,8 @@ func main() {
 
 One limit remains: methods in an **interface** cannot have type parameters. And a generic method does not count for fitting to an interface.
 
+Sometimes you need: "`T` is any type, and the **pointer** to it has this method". You write it with two type parameters: `type decoder[T any] interface { *T; UnmarshalBinary([]byte) error }`, and then `func All[T any, PT decoder[T]](frames [][]byte) ([]T, error)`. Inside, you call `PT(&out[i]).UnmarshalBinary(f)`. Whoever calls it only writes `All[Ping](frames)`, the compiler finds the second one by itself.
+
 ### When not to use them
 
 ```cards
@@ -415,7 +419,7 @@ file | Plain code | You need it for one type. Or it is three lines long. This is
 
 ### What does it cost?
 
-The compiler makes one version of the code for each **shape** of the type. `int` and `Cents` have the same shape, and all pointers share one. Inside a shared version, a small table tells what belongs to the exact type. So calls of methods on `T` can be a little slower than in hand-written code, while calculating with numbers is as fast.
+The compiler makes one version of the code for each **shape** of the type. `int` and `Cents` have the same shape, and all pointers share one. Inside a shared version, a small table tells what belongs to the exact type. So calls of methods on `T` can be a little slower than in hand-written code, while calculating with numbers is as fast. That's why `slices.Sort` beats `slices.SortFunc`: with numbers, the comparison is a single `<`, with your own function it is a call each time.
 
 The program gets a bit bigger, and compiling takes a bit longer. In practice, you notice neither.
 
@@ -501,6 +505,8 @@ calls: 1
 calls after two hours: 2
 cache: load unicorn: unknown item
 ```
+
+The arguments of `time.Date` are year, month, day, hour, minute, second, nanosecond and time zone. A `time.Time` is a moment, a `time.Duration` a length: `t.Add(d)` gives a later moment, `a.Before(b)` compares two.
 
 **Step 3: three things to steal.**
 
@@ -685,7 +691,7 @@ You write a small library of generic functions, and use it for a real question: 
 
 Time limit: 15 minutes. Run `bash ~/learn/labs/programming/go/12-generics/break.sh`. It makes `~/code/broken12`.
 
-**What Lena reports:** "It does not even compile. My colleague wrote one function for all lists. The coldest hour of the day was `-4` degrees, but an earlier version of it said `0`."
+**What Lena reports:** "It does not even compile. My colleague wrote one function for all lists. The cheapest thing on the menu costs 280 cents, but an earlier version of it said `0`."
 
 It should print `cheapest 280`, `coldest -4`, and `nothing: false`.
 

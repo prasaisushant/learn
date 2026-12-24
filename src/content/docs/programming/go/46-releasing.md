@@ -90,16 +90,21 @@ func main() {
 	mux.HandleFunc("GET /health", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, "ok") })
 	mux.HandleFunc("GET /", func(w http.ResponseWriter, r *http.Request) { fmt.Fprintln(w, "One latte, please.") })
 	s := &http.Server{Addr: ":8080", Handler: mux, ReadHeaderTimeout: 5 * time.Second}
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		<-ctx.Done()
 		last, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 		defer cancel()
-		s.Shutdown(last)
+		if err := s.Shutdown(last); err != nil {
+			log.Println("shutdown:", err)
+		}
 	}()
 	log.Println("start:", fullVersion())
 	if err := s.ListenAndServe(); err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
+	<-done // ListenAndServe returns at once, Shutdown only after the last request
 	log.Println("stopped cleanly")
 }
 END
@@ -155,6 +160,17 @@ After this page you can:
 - [Packages and modules](/programming/go/13-packages-and-modules/), [Code tools](/programming/go/18-code-tools/)
 - [cgo](/programming/go/39-cgo-and-unsafe/): why static
 - Docker for the container part
+- Three tools for the last sections. This builds them, which takes a few minutes and more than 1 GB of disk space for the cache:
+
+  ```bash norun
+  go install github.com/google/ko@latest
+  go install github.com/goreleaser/goreleaser/v2@latest
+  go install github.com/sigstore/cosign/v3/cmd/cosign@latest
+  export PATH="$PATH:$(go env GOPATH)/bin"
+  command -v ko goreleaser cosign
+  ```
+
+  The last line must show three paths. If one is missing, the examples stay silent, because they send the error messages away. If you don't want to build them: each project also has finished files on its release page.
 
 ## Mental model
 
@@ -188,6 +204,8 @@ compressed, as in an image     2.7 MB
 
 - **`-s -w`** leaves out the table of symbols and the information for debuggers. Stack traces at a panic still work! But [`dlv`](/programming/go/19-debugging/) no longer does.
 - **`-trimpath`** removes the paths of your computer (`/home/lena/projects/secret-customer/...`) from the file.
+
+- **`GOAMD64=v3`** lets the compiler use newer instructions of the processor. The program is a bit faster and no longer starts on old machines: `This program can only be run on AMD64 processors with v3 microarchitecture support.` The default, `v1`, runs everywhere.
 - **Tools like `upx`** compress the program further. Don't: it starts more slowly, needs more memory, and virus scanners sound the alarm.
 
 What makes a program large? Usually one dependency. `go tool nm -size -sort size a | head`, or the tool `gsa` shows it.
@@ -243,6 +261,10 @@ Line by line, what each one is for:
 | `nonroot` | the process runs as user 65532. If somebody breaks in, they aren't root |
 | `ENTRYPOINT [...]` with brackets | without a shell in between. There is none in here, and a shell often doesn't pass `SIGTERM` on |
 
+**`-X` is a silent one.** It only sets a variable of the type `string`, at the top level of a package, and without a calculated value. For a constant, a misspelt name or a wrong path, **nothing happens, and nobody says so**. For another package than `main`, write its whole path: `-X example.com/coffee/version.Number=1.4.0`. So look at the result: `./coffee version`.
+
+**Why is the second build so fast?** Go stores the result of each package, under a check sum of everything that went into it: source, options, compiler. If nothing has changed, it takes the stored one. A changed package is compiled anew, also those that import it. In a pipeline, keep the two directories `go env GOCACHE GOMODCACHE` between the runs. As a key, take the system, the Go version and the check sum of `go.sum`, and allow an older one as a second choice. `actions/setup-go` does this for you.
+
 **Which image underneath?**
 
 | Base | Size | What is in it | When |
@@ -252,7 +274,7 @@ Line by line, what each one is for:
 | `alpine` | 13 MB | plus a shell and `apk`, with musl instead of glibc | you need tools |
 | `debian:stable-slim` | 120 MB | plus glibc and more | cgo |
 
-Two traps with `scratch`: without certificates, every HTTPS call ends with `x509: certificate signed by unknown authority`. And `time.LoadLocation("Europe/Berlin")` finds nothing (a cure for this: `import _ "time/tzdata"`).
+Two traps with `scratch`: without certificates, every HTTPS call ends with `x509: certificate signed by unknown authority`. And `time.LoadLocation("Europe/Berlin")` finds nothing: `unknown time zone Europe/Berlin` (a cure for this: `import _ "time/tzdata"`).
 
 **"But how do I look inside, without a shell?"** In Kubernetes: `kubectl debug -it POD --image=busybox --target=coffee`. A second container with tools joins the first one. The tools come when you need them, not before.
 
@@ -277,7 +299,7 @@ Inside a Git repository, `go build` writes the commit into the program by itself
 ```bash
 cd ~/code/coffee
 unset CGO_ENABLED
-printf 'coffee-*\na\nb\nb.gz\ndist\ncoffee\n' > .gitignore
+printf 'coffee-*\na\nb\nb.gz\ndist\ncoffee\n*.key\n' > .gitignore
 git init -q . && git add . && git -c user.name=mira -c user.email=mira@example.com commit -qm 'first cup'
 git tag v1.4.0
 go build . && ./coffee version | sed -E 's/commit [0-9a-f]+/commit .../'
@@ -316,11 +338,11 @@ cmp /tmp/coffee-one /tmp/coffee-two && echo "every byte is the same"
 every byte is the same
 ```
 
-Two folders, one result. The necessary things: the same Go version (the line `toolchain` or `go` in `go.mod`), `-trimpath`, no cgo, and **no build date** in the program. (Take the time of the commit instead, if you need one.) The Go project itself builds all its releases in this way, and anybody can check them.
+Two folders, one result. The necessary things: exactly the same Go version (`GOTOOLCHAIN=go1.27.5 go build ...`; the lines `go` and `toolchain` in `go.mod` only say which version is the **oldest** allowed one), `-trimpath`, no cgo, and **no build date** in the program. (Take the time of the commit instead, if you need one.) The Go project itself builds all its releases in this way, and anybody can check them.
 
 ### What is in it?
 
-An **SBOM** (software bill of materials) is the list of ingredients. In Go, every program carries it along already:
+An **SBOM** (software bill of materials) is the list of ingredients. In Go, every program carries it along already. (From Go code, `buildinfo.ReadFile(path)` from `debug/buildinfo` reads the same.)
 
 ```bash
 mkdir -p ~/code/ingredients && cd ~/code/ingredients
@@ -365,8 +387,8 @@ Vulnerability #1: GO-2021-0113
 - A **signature** shows **who** it's from. Only the one with the private key can create it, and anybody with the public key can check it.
 
 ```bash
-cd ~/code/coffee && mkdir -p sign && cd sign
-cp ../coffee . && sha256sum coffee > checksums.txt
+mkdir -p ~/code/sign && cd ~/code/sign # outside the repository: a private key must never get into Git
+cp ~/code/coffee/coffee . && sha256sum coffee > checksums.txt
 export COSIGN_PASSWORD=only-for-practising
 cosign generate-key-pair 2> /dev/null
 cosign sign-blob --yes --key cosign.key --use-signing-config=false --tlog-upload=false \
@@ -391,7 +413,18 @@ signature: invalid signature
 
 The checksum was fooled, the signature wasn't. It's enough to sign the **list** of checksums, then all files are covered.
 
-The options `--tlog-upload=false` and `--insecure-ignore-tlog` are for practising: normally, Cosign also enters each signature in a public log.
+**The options:**
+
+| Option | Does |
+| --- | --- |
+| `sign-blob FILE` | signs any file (*blob*: just bytes), not an image |
+| `--yes` | doesn't ask |
+| `--key cosign.key` | with this private key. The password comes from `COSIGN_PASSWORD` |
+| `--bundle FILE` | write the signature into this file, and read it from there when checking |
+| `--use-signing-config=false`, `--tlog-upload=false`, `--insecure-ignore-tlog=true` | only for practising: no public log. Normally, Cosign enters each signature there |
+| `verify-blob --key cosign.pub` | check with the public key |
+
+**What do you publish?** The program, `checksums.txt`, `checksums.bundle`, and the public key `cosign.pub`. Put the public key in a different place too, for example on your website. Whoever can exchange everything on the release page would otherwise exchange the key as well. `cosign.key` never leaves your house.
 
 **And who looks after the private key?** This is the hard part. In a pipeline, you do without it: **keyless signing**. GitHub confirms "this is the workflow `release.yml` in the repository so-and-so", Sigstore issues a certificate for ten minutes, and the signature goes into the public log. No key that could be stolen. The person checking doesn't ask "which key?", but "**which workflow in which repository** made this?".
 
@@ -412,7 +445,9 @@ Added tag latest
 coffee v1.4.0+dirty (commit ..., go1.27.5, linux/amd64)
 ```
 
-It knows the good habits from above by itself: a tiny base without a shell (we have chosen ours in `.ko.yaml`), nonroot, `-trimpath`, SBOM. And with `ko resolve -f deploy.yaml`, it replaces `ko://example.com/coffee` in Kubernetes files by the finished image. Many controllers are released in this way.
+`+dirty`, because the new file `.ko.yaml` isn't in Git yet. We change that in the next section.
+
+`ko` knows the good habits from above by itself: a tiny base without a shell (we have chosen ours in `.ko.yaml`), nonroot, `-trimpath`, SBOM. And with `ko resolve -f deploy.yaml`, it replaces `ko://example.com/coffee` in Kubernetes files by the finished image. Many controllers are released in this way.
 
 ## Worked example: a release with one tag
 
@@ -425,22 +460,22 @@ cd ~/code/coffee
 cat > .goreleaser.yaml <<'END'
 version: 2
 builds:
-  - env: [CGO_ENABLED=0]
-    goos: [linux, darwin, windows]
-    goarch: [amd64, arm64]
+  - env: [CGO_ENABLED=0]                    # main: ./cmd/coffee, if the program isn't in the top folder
+    goos: [linux, darwin, windows]          # three systems ...
+    goarch: [amd64, arm64]                  # ... times two processors: six programs
     flags: [-trimpath]
-    ldflags: ["-s -w -X main.version={{ .Version }}"]
+    ldflags: ["-s -w -X main.version={{ .Version }}"] # the version comes from the Git tag
     mod_timestamp: "{{ .CommitTimestamp }}" # reproducible
 archives:
-  - formats: [tar.gz]
+  - formats: [tar.gz]                       # how the files are packed
     format_overrides:
       - goos: windows
-        formats: [zip]
+        formats: [zip]                      # Windows people like zip better
 checksum:
   name_template: checksums.txt
 changelog:
   filters:
-    exclude: ["^docs:", "^test:"]
+    exclude: ["^docs:", "^test:"]           # these commits don't get into the list of changes
 END
 git add . && git -c user.name=mira -c user.email=mira@example.com commit -qm 'release: with goreleaser'
 git tag v1.5.0
@@ -452,7 +487,7 @@ goreleaser check 2>&1 | grep -E 'validated|error' | sed 's/^ *• *//'
 1 configuration file(s) validated
 ```
 
-**Step 2: rehearse.** `--snapshot` does everything except publishing:
+**Step 2: rehearse.** `--snapshot` does everything except publishing, and `--clean` first empties the folder `dist` of the last time:
 
 ```bash
 cd ~/code/coffee
@@ -502,7 +537,32 @@ jobs:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 ```
 
-For the signature, add to `.goreleaser.yaml` the part `signs:` with `cosign sign-blob`, and install Cosign in the workflow.
+**With a signature.** Two additions. In the workflow, before GoReleaser:
+
+```yaml norun
+      - uses: sigstore/cosign-installer@v4
+```
+
+And in `.goreleaser.yaml`:
+
+```yaml norun
+signs:
+  - cmd: cosign
+    artifacts: checksum                      # only the list, it covers all files
+    signature: "${artifact}.sigstore.json"
+    args: [sign-blob, --yes, "--bundle=${signature}", "${artifact}"]
+```
+
+No key anywhere: with `id-token: write`, GitHub confirms who is signing. Your customers check it like this, and here you see the question "which workflow in which repository?" again:
+
+```bash norun
+cosign verify-blob checksums.txt --bundle checksums.txt.sigstore.json \
+  --certificate-identity https://github.com/example/coffee/.github/workflows/release.yml@refs/tags/v1.5.0 \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+sha256sum -c checksums.txt --ignore-missing
+```
+
+`--certificate-identity` is the workflow with its tag, `--certificate-oidc-issuer` says who confirmed that: GitHub. `--ignore-missing` skips the files that you haven't downloaded.
 
 **Step 4: think about the attacker.** This workflow may write releases. So: only from tags, tags protected in the repository settings, foreign actions pinned to a commit and not to a tag, and no other secrets in this job.
 
@@ -611,7 +671,7 @@ Time: 20 minutes. Your laptop has x86, the new servers have ARM. One image name 
 
 Time limit: 30 minutes. You need Docker. Run `bash ~/learn/labs/programming/go/46-releasing/break.sh`. It makes `~/code/broken46`. Run the check as it says.
 
-**What Tom reports:** "The new image is huge. The container doesn't start in the harbour, `no such file or directory`, though the file is there! And if I stop it on my computer, it takes ten seconds."
+**What Tom reports:** "The new image is huge. In the harbour, it doesn't start: `./shop: not found`, though the file is there! I once repaired this by hand, and then it ran, but stopping it takes ten seconds."
 
 `check.sh` must report three times "ok". You don't have to change `main.go`.
 
@@ -620,7 +680,7 @@ Time limit: 30 minutes. You need Docker. Run `bash ~/learn/labs/programming/go/4
 
 1. `CGO_ENABLED=0` is missing. The program needs the loader of glibc, which doesn't exist in Alpine: "no such file".
 2. The second stage copies the whole compiler, `/usr/local/go`. The program doesn't need it. Copy only `shop`.
-3. The container starts `start.sh`, and this calls `./shop` without `exec`. So the shell is process 1, and `SIGTERM` ends there. Leave the script out: `ENTRYPOINT ["/shop"]`, or write `exec ./shop` in it.
+3. The container starts `start.sh`, and this calls `./shop` without `exec`. So the shell is process 1, and `SIGTERM` ends there. Leave the script out: `ENTRYPOINT ["/app/shop"]` (with the path to which you copied it), or write `exec ./shop` in it.
 
 </details>
 
@@ -676,7 +736,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ? Why `ENTRYPOINT ["/coffee"]` with brackets?
 - It looks nicer
 + So that no shell stands in between, and `SIGTERM` surely arrives
-- Otherwise it doesn't start
+- Otherwise the port isn't open
 ! Otherwise a stop may take ten seconds.
 
 ? A hole in the Go standard library is fixed. What do you have to do?

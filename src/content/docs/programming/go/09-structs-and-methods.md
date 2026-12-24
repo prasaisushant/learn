@@ -239,7 +239,45 @@ You did not have to write `(&c).Add()`. Go takes the address by itself, if the v
 
 The last line is important. **Don't mix.** If one method needs a pointer, give all of them one. The reason comes in the lesson about [interfaces](/programming/go/10-interfaces/#pointer-receivers-and-interfaces): otherwise the type fits into some places and not into others.
 
-A short name for the receiver, one or two letters, is usual: `o` for `Order`. Not `this` or `self`.
+A short name for the receiver, one or two letters, is usual: `o` for `Order`. Not `this` or `self`. And if a field is private and you want to show it, the method is called `Name()`, not `GetName()`. (A field and a method can't have the same name.)
+
+
+### A method without its brackets
+
+`o.Total()` calls the method. What is `o.Total`, without the brackets? A **function**, in which `o` is already fixed. It is called a **method value**, and you can hand it on like every other function:
+
+```go title="methodvalue/main.go"
+package main
+
+import "fmt"
+
+type Till struct {
+	Branch string
+	Cents  int
+}
+
+func (t Till) Name() string { return t.Branch }
+func (t *Till) Sum() int    { return t.Cents }
+
+func main() {
+	t := Till{"harbour", 100}
+	name, sum := t.Name, t.Sum // no brackets: nothing is called yet
+	t.Branch, t.Cents = "airport", 250
+	fmt.Println(name(), sum())
+
+	f := (*Till).Sum // and with the type in front, the receiver becomes a parameter
+	fmt.Println(f(&t))
+}
+```
+
+```text
+harbour 250
+250
+```
+
+`name` still says `harbour`, but `sum` knows the new amount. The receiver is taken **at the moment when you write `t.Name`**. With a value receiver, this is a copy of the whole struct. With a pointer receiver, it is only the address. The same happens with `defer t.Name()`.
+
+You will need this soon: a web server gets its functions in this way, `mux.HandleFunc("/orders", s.orders)`. There, `s` is the struct with all that the function needs.
 
 ### Methods on any type of your own
 
@@ -272,7 +310,7 @@ func main() {
 
 `String() string` is a special method. If a type has it, `fmt` uses it for printing. So the point is set in **one** place, for the whole program. This is what we wanted since lesson 2.
 
-Note the `int(c)` inside. Without it, `Sprintf` with `%v` or `%s` would call `String` again, which would call `Sprintf` again, without end.
+Note the `int(c)` inside. With `%d`, it would also work without, because `%d` never calls `String`. But with `%v` or `%s`, `Sprintf` would call `String` again, which would call `Sprintf` again, without end. So converting always is a safe habit.
 
 You can only add methods to types of your own package. You cannot give `int` a new method, but you can make your own type from it.
 
@@ -335,6 +373,65 @@ table 5: needs at least one seat, got 0
 The fields begin with **small letters**, so code in other packages cannot reach them. They must use `NewTable` and `Seat`, and these check the rules. So a table with 7 guests on 6 seats is impossible, not only forbidden. The word for this is an **invariant**: something that is always true.
 
 Even better: design types whose zero value works without a constructor. `var b strings.Builder` needs no `New`. If this is possible, do it.
+
+**Many optional settings.** A client has an address, that's a must. And then a timeout, a number of tries, a logger, all of them optional. Go has no default values for parameters. The simple solution is a struct with settings, as a second parameter: `Dial(addr, Options{Timeout: time.Second})`. In public libraries, you will also meet this pattern:
+
+```go title="options/main.go"
+package main
+
+import (
+	"errors"
+	"fmt"
+	"time"
+)
+
+type Client struct {
+	addr    string
+	timeout time.Duration
+	tries   int
+}
+
+// An Option changes one setting.
+type Option func(*Client) error
+
+func WithTimeout(d time.Duration) Option {
+	return func(c *Client) error {
+		if d <= 0 {
+			return errors.New("the timeout must be positive")
+		}
+		c.timeout = d
+		return nil
+	}
+}
+
+func WithTries(n int) Option {
+	return func(c *Client) error { c.tries = n; return nil }
+}
+
+func NewClient(addr string, opts ...Option) (*Client, error) {
+	c := &Client{addr: addr, timeout: 10 * time.Second, tries: 3} // the defaults
+	for _, opt := range opts {
+		if err := opt(c); err != nil {
+			return nil, err
+		}
+	}
+	return c, nil
+}
+
+func main() {
+	c, err := NewClient("beans:80", WithTries(1), WithTimeout(2*time.Second))
+	fmt.Printf("%+v %v\n", *c, err)
+	_, err = NewClient("beans:80", WithTimeout(0))
+	fmt.Println(err)
+}
+```
+
+```text
+{addr:beans:80 timeout:2000000000 tries:1} <nil>
+the timeout must be positive
+```
+
+These are the **functional options**. `WithTries(1)` returns a small function which remembers the 1 and writes it into the client later. `NewClient` first sets the defaults and then calls all these functions. The advantages: the call reads well, a new option breaks nobody, and "not given" is different from "0". The price: more code, and you can't fill it from a settings file. So for your own services take a struct, and options for a library with many settings.
 
 ### Copying copies one level
 
@@ -463,8 +560,10 @@ somewhere near Main St, Harbour City
 - `b.City` is short for `b.Address.City`.
 - `b.Label()` calls the method of `Address`.
 - `Kiosk` has a method `Label` of its own. It hides the inner one, which you still reach through `k.Address.Label()`.
+- If two embedded types both have a `Name`, the short form is ambiguous, and the compiler refuses it: `ambiguous selector`. Write `x.Address.Name`, or give the outer type its own `Name`.
+- Since Go 1.27, you can also use the lifted fields when you create it: `Branch{City: "Reykjavik"}`. In older code, you see the long form, `Branch{Address: Address{City: ...}}`.
 
-**This is not inheritance.** A `Branch` is not an `Address`. You cannot hand it to a function that wants an `Address`. And the method `Address.Label` never knows that it sits inside of something. It is only a shorter way to write: "a branch **has** an address". People call it composition: you build large things from small ones.
+**This is not inheritance.** In some languages, a type can be a special kind of another one and takes over everything from it: "a branch **is** an address". That's inheritance, and such types are called **classes**. Go doesn't have it. A `Branch` is not an `Address`. You cannot hand it to a function that wants an `Address`. And the method `Address.Label` never knows that it sits inside of something. It is only a shorter way to write: "a branch **has** an address". People call it composition: you build large things from small ones.
 
 One warning: with embedding, **all** public methods of the inner type become public on the outer one. If you embed a `sync.Mutex`, everybody can lock your struct from outside. Use a normal field with a name then.
 
@@ -495,7 +594,11 @@ func main() {
 {"name":"tea","price_cents":280} <nil>
 ```
 
+**JSON** is a text format made of names and values. Programs use it to exchange data. `json.Marshal` turns a value into this text. It gives it back as `[]byte`, so `string(data)` is needed for printing.
+
 The text in backquotes behind a field is a **tag**. Go itself ignores it. The package `encoding/json` reads it and learns how the field is called in JSON. `omitempty` leaves the field out if it is empty.
+
+**Two structs, one content.** Often the type that you store and the type that you send are nearly the same, only with other tags. If both have the same fields (same names, same types, same order), you can convert one into the other: `answer := OrderJSON(order)`. The tags don't matter for this. And if somebody later adds a field in one of them only, the program no longer compiles. That's good: you are forced to think about whether it should be sent.
 
 `stock` is missing in the output. The JSON package is a different package, so it sees only fields with a **capital letter**. "Why is my JSON empty?" has this answer in nine of ten cases. More in [Files, JSON and YAML](/programming/go/28-files-and-json/).
 
@@ -534,7 +637,7 @@ true
 0
 ```
 
-You will write this pattern in nearly every test. `struct{}` is a struct without fields. It needs 0 bytes and is used where only "something is there" matters.
+You will write this pattern in nearly every test. `struct{}` is a struct without fields. It needs 0 bytes and is used where only "something is there" matters. And why two pairs of brackets in `struct{}{}`? `struct{}` is the type, and the second `{}` makes a value of it, as in `Item{}`.
 
 ### How a struct lies in memory
 
@@ -585,6 +688,8 @@ seg gap | 6 | gray | 2
 ```
 
 Large fields first saves memory. For a single struct, this does not matter. Order the fields so that people understand them. For ten million of them in memory, it saves 80 megabytes. (`unsafe.Sizeof` only asks for the size. It is harmless, in spite of its name.)
+
+And the gap at the **end** of Wide? The whole struct is also rounded up to a multiple of 8. So in a slice, the next struct begins at a good address again.
 
 ## Worked example: a real order
 
@@ -837,14 +942,14 @@ Time: 25 minutes. You write a type `Stock` for the storage room, step by step.
 
 Time limit: 15 minutes. Run `bash ~/learn/labs/programming/go/09-structs-and-methods/break.sh`. It makes `~/code/broken09`.
 
-**What Lena reports:** "All orders cost 0 and nobody has paid. And when my colleague repaired the first part, the free latte of table 4 was also free at table 5."
+**What Lena reports:** "It crashes at once: `index out of range [0] with length 0`. But I did add two items! And when my colleague repaired the first part, the free latte of table 4 was also free at table 5."
 
 It should print `4 380 true` and `5 1080 false`.
 
 <details>
 <summary>Solution</summary>
 
-1. `Add` and `Pay` have a value receiver, so they change only copies. Make them `(o *Order)`, and `Total` too.
+1. `Add` and `Pay` have a value receiver, so they change only copies. That's why `first.Items` is still empty, and `first.Items[0]` panics. Make them `(o *Order)`, and `Total` too.
 2. `second := first` is a shallow copy. Both share the items, so `first.Items[0].Cents = 0` changes both. Clone the slice directly after the copy: `second.Items = slices.Clone(first.Items)`.
 
 If you repaired only the first part, you see `4 380 true` and `5 660 false`: the second latte is free.
@@ -927,7 +1032,51 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Kubernetes** is built from embedded structs: each object embeds `metav1.TypeMeta` and `metav1.ObjectMeta`. That is why you can write `pod.Name` in place of `pod.ObjectMeta.Name`.
-- **Secrets:** give a type for passwords a `String` method that returns `***`. Then no log can print it by accident.
+- **Secrets:** give a type for passwords a `String` method that returns `***`. This catches the most frequent accident, `Println(password)`. But **it is not enough alone.** A log in JSON form ignores `String` and asks for `MarshalText`:
+
+```go title="secret/main.go"
+package main
+
+import (
+	"fmt"
+	"log/slog"
+	"os"
+)
+
+type Half string // only String
+
+func (Half) String() string { return "***" }
+
+type Secret string // both
+
+func (Secret) String() string               { return "***" }
+func (Secret) MarshalText() ([]byte, error) { return []byte("***"), nil }
+
+func main() {
+	log := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{} // leave out the time
+			}
+			return a
+		},
+	}))
+	fmt.Println(Half("latte123"), Secret("latte123"))
+	log.Info("login", "half", Half("latte123"), "secret", Secret("latte123"))
+	fmt.Printf("%#v\n", Secret("latte123"))
+}
+```
+
+```text
+*** ***
+{"level":"INFO","msg":"login","half":"latte123","secret":"***"}
+"latte123"
+```
+
+The first type looks safe on the screen, and stands readable in the log. (`%#v` ignores both methods. If you want to close this door too, add `GoString() string`. And in a printed struct, a private field shows its real text all the same. So never log whole settings.)
+
+More for real use:
+
 - **Settings:** a struct `Config` with a method `Validate() error`, called once at the start. Better to stop at once than at the first request.
 - **New fields** in a struct that is stored or sent somewhere need a sensible zero value, because old data does not have them.
 

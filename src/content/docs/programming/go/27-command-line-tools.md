@@ -376,6 +376,8 @@ invalid value "8080" for flag -listen: not an ip:port
 - **`fl.Func`** calls your function each time the option appears. So one option can collect a list.
 - **`fl.TextVar`** works with every type that can read itself from text (`encoding.TextUnmarshaler`): `slog.Level`, `netip.Addr`, `time.Time`, and your own types with a method `UnmarshalText`.
 
+- **`fl.Var`** is the general form behind both. It takes every type with the two methods `String() string` and `Set(string) error`, the interface `flag.Value`.
+
 ### Several commands in one tool
 
 `git add`, `git push`: one program, several commands, each with options of its own. That's only a `switch` and one `FlagSet` for each:
@@ -593,6 +595,8 @@ printf 'latte\ntea\ncake\n' > orders.txt && ./count orders.txt
 count: open nothing.txt: no such file or directory
 ```
 
+`io.NopCloser` gives a reader a `Close` that does nothing. So both cases have the same type, and nobody closes the standard input by mistake.
+
 (The scanner stops at lines over 64 KB, and here nobody asks it. Lesson [Strings](/programming/go/07-strings/) and exercise 6 know what is missing.)
 
 ### A person or a program?
@@ -633,7 +637,9 @@ milk is running out
 ^[[31mmilk is running out^[[0m^M
 ```
 
-`cat -v` makes invisible characters visible. The command `script` pretends to be a terminal, therefore the second line has colours. `NO_COLOR` is an agreement of many tools: if this variable is set, no colours.
+`os.Stdout.Fd()` is the number under which the system knows the open file (1 for the output), and `IsTerminal` asks whether a terminal is behind it.
+
+`\x1b[31m` is a command to the terminal: the invisible character Escape, then `[31m`, "from now on red". `\x1b[0m` means "back to normal". `cat -v` makes invisible characters visible: Escape becomes `^[`, and `^M` is the return to the start of the line that a terminal adds. The command `script` pretends to be a terminal, therefore the second line has colours. (`-q` means quiet, `-c` means "run this command".) `NO_COLOR` is an agreement of many tools: if this variable is set, no colours.
 
 For programs as readers, offer `-json` (or `-output json`). Tables for people may change with each version. JSON fields are a promise.
 
@@ -685,7 +691,7 @@ milk: go1.27.5
 	build	-compiler=gc
 ```
 
-In a Git repository, `Main.Version` is the tag, for example `v1.4.0`, or a name made of time and commit. `vcs.modified=true` says: somebody had changes that were not in Git. `go version -m FILE` reads all of this from **any** Go program, even from one that you didn't write.
+In a Git repository, `Main.Version` is the tag, for example `v1.4.0`, or a name made of time and commit. `vcs.modified=true` says: somebody had changes that were not in Git. `go version -m FILE` reads all of this from **any** Go program, even from one that you didn't write. (`info.Deps` contains the modules that were built in, with path and version.)
 
 ### Cobra
 
@@ -734,7 +740,7 @@ func newRoot() *cobra.Command {
 			return nil
 		},
 	}
-	order.Flags().IntVarP(&count, "count", "n", 1, "how many")
+	order.Flags().IntVarP(&count, "count", "n", 1, "how many") // where to, long name, short name, default, help
 	root.AddCommand(order)
 	return root
 }
@@ -742,7 +748,7 @@ func newRoot() *cobra.Command {
 func main() {
 	if err := newRoot().Execute(); err != nil {
 		fmt.Fprintln(os.Stderr, "cup:", err)
-		os.Exit(1)
+		os.Exit(1) // Cobra does not tell a wrong call (2) from a failure (1)
 	}
 }
 END
@@ -794,11 +800,123 @@ Global Flags:
 
 For settings from files and environment, Cobra is often combined with Viper. It can do much and brings much with it. For two or three variables, the 10 lines from above are clearer.
 
+### Start other programs
+
+Tom's scripts do nothing else all day: call `git`, call `tar`, look whether it worked. In Go, the package `os/exec` does this:
+
+```go title="execute/main.go"
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"os/exec"
+	"strings"
+	"time"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	// 1. The output as a value.
+	out, err := exec.CommandContext(ctx, "echo", "two", "words; ls $HOME").Output()
+	fmt.Printf("1. %q %v\n", out, err)
+
+	// 2. The program runs, but is not content.
+	out, err = exec.CommandContext(ctx, "ls", "/nowhere").Output()
+	if exit, ok := errors.AsType[*exec.ExitError](err); ok {
+		fmt.Printf("2. %q, code %d, it says: %s", out, exit.ExitCode(), exit.Stderr)
+	}
+
+	// 3. There is no such program.
+	err = exec.CommandContext(ctx, "coffee-machine").Run()
+	fmt.Println("3.", err, errors.Is(err, exec.ErrNotFound))
+
+	// 4. With input, one more variable, and the output passed on.
+	cmd := exec.CommandContext(ctx, "sh", "-c", "sort; echo $SHOP")
+	cmd.Stdin = strings.NewReader("tea\ncake\n")
+	cmd.Env = append(os.Environ(), "SHOP=harbour")
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	fmt.Println("4.", cmd.Run())
+}
+```
+
+```text
+1. "two words; ls $HOME\n" <nil>
+2. "", code 2, it says: ls: cannot access '/nowhere': No such file or directory
+3. exec: "coffee-machine": executable file not found in $PATH true
+cake
+tea
+harbour
+4. <nil>
+```
+
+**1. There is no shell.** The program gets exactly the words that you give, one by one. `;`, `*`, `$HOME` and quotes mean nothing here, they are just signs. That's a great protection: whatever a stranger types into your form, it stays **one** argument. So never build a line for `sh -c` out of foreign text.
+
+**2. Three kinds of result:**
+
+| Result | Meaning |
+| --- | --- |
+| `nil` | it ran, with code 0 |
+| `*exec.ExitError` | it ran and ended with another code: `ExitCode()`. (-1 means: killed by a signal.) After `Output()`, the field `Stderr` has what it complained about |
+| another error | it didn't even start |
+
+**3. Which call for what?**
+
+| Call | Gives you |
+| --- | --- |
+| `cmd.Run()` | only the error. The output goes to `cmd.Stdout` and `cmd.Stderr`, or nowhere |
+| `cmd.Output()` | the output, without the complaints. It is there even if there was an error |
+| `cmd.CombinedOutput()` | both mixed. Good for a log |
+| `cmd.Start()`, later `cmd.Wait()` | goes on at once, and you wait later |
+
+If you want to read while it is still running, `cmd.StdoutPipe()` gives you a reader. The order is: `Start`, read to the end, then `Wait`. If nobody reads, the program gets stuck as soon as the pipe is full. And if you give it a `bytes.Buffer` as `cmd.Stdout`, read it only after `Wait`.
+
+**4. `cmd.Env` replaces everything.** If you set it, the program has **only** these variables, not even `PATH`. So nearly always `append(os.Environ(), "SHOP=harbour")`.
+
+**And when the time is up?** With `CommandContext`, the program is shot at once, with `SIGKILL`, and the error only says `signal: killed`. So look at `ctx.Err()` to see whether it was you. Two fields make it more polite, and one trap comes with it:
+
+```go title="polite/main.go"
+package main
+
+import (
+	"context"
+	"fmt"
+	"os/exec"
+	"syscall"
+	"time"
+)
+
+func main() {
+	ctx, cancel := context.WithTimeout(context.Background(), 200*time.Millisecond)
+	defer cancel()
+	cmd := exec.CommandContext(ctx, "sh", "-c", "trap 'echo tidying up; exit 0' TERM; while :; do sleep 0.05; done")
+	cmd.Cancel = func() error { return cmd.Process.Signal(syscall.SIGTERM) } // first ask
+	cmd.WaitDelay = 2 * time.Second                                          // then shoot
+	out, err := cmd.CombinedOutput()
+	fmt.Printf("%q %v %v\n", out, err, ctx.Err())
+}
+```
+
+```text
+"tidying up\n" context deadline exceeded context deadline exceeded
+```
+
+The trap: only the program itself is ended, **not its children**. If `sh` has started something, this goes on running and holds the output open, and `Output()` waits for it, without end. `WaitDelay` limits this waiting. If the whole family should go, put them into a group of their own and send the signal to the group:
+
+```go norun
+cmd.SysProcAttr = &syscall.SysProcAttr{Setpgid: true}
+cmd.Cancel = func() error { return syscall.Kill(-cmd.Process.Pid, syscall.SIGKILL) } // minus: the whole group
+```
+
 ## Worked example: a kind `delete`
 
 `cup clean` deletes old reports. **Which questions does a careful person ask before writing it?**
 
-**Step 1: what if somebody calls it by mistake?** By default, it should only show what it would do. **Step 2: how does it ask?** Only if a person is there. In a timer, nobody answers, and the tool would wait forever. **Step 3: what does the script get?** An honest exit code, even if only one of many files could not be deleted.
+**Step 1: what if somebody calls it by mistake?** By default, it should only show what it would do. **Step 2: should it ask "really?"** No. In a timer, nobody answers, and the tool would wait forever. So the switch `-yes` takes the place of the question. **Step 3: what does the script get?** An honest exit code, even if only one of many files could not be deleted.
 
 ```bash
 mkdir -p ~/code/clean27 && cd ~/code/clean27
@@ -1043,7 +1161,7 @@ Time limit: 20 minutes. Run `bash ~/learn/labs/programming/go/27-command-line-to
 <summary>Solution</summary>
 
 1. `reading...` and the error are written with `fmt.Println`, so they go to stdout and into the file. Messages belong to `os.Stderr`.
-2. After the error, the program just returns: exit code 0. So `&&` in the script believes it. It needs `os.Exit(1)`.
+2. After the error, the program just returns: exit code 0. So `if` in the script believes it. It needs `os.Exit(1)`.
 3. In the script, `-currency` stands **after** the file name. The package `flag` stops at the first argument. Put it first, and let the tool complain if `flag.NArg()` is not 1.
 4. Even now, a half list would be in `prices.csv`. Better: write into a new file and rename it only if all went well. `nightly.sh` can do that with `> prices.new && mv prices.new prices.csv`.
 

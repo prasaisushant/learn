@@ -183,6 +183,7 @@ station harbour market
 | `maps.Keys(m)`, `maps.Values(m)`, `maps.All(m)` | from a map |
 | `maps.Collect(seq2)` | makes a map of pairs |
 | `strings.SplitSeq`, `strings.Lines`, `strings.FieldsSeq` | parts of a text, without a slice |
+| `slices.Backward(s)` | position and value, from the end to the beginning |
 | `slices.Chunk(s, n)` | groups of n, good for "delete 100 at a time" |
 
 ### Write one with parameters
@@ -201,7 +202,12 @@ import (
 // Every returns all times from start on, step by step, without an end.
 func Every(start time.Time, step time.Duration) iter.Seq[time.Time] {
 	return func(yield func(time.Time) bool) {
-		for t := start; yield(t); t = t.Add(step) {
+		t := start
+		for {
+			if !yield(t) {
+				return
+			}
+			t = t.Add(step)
 		}
 	}
 }
@@ -221,6 +227,8 @@ func main() {
 ```text
 07:30 08:15 09:00 09:45
 ```
+
+And `"15:04"`? `Format` wants an **example**: how would the moment 2 January 2006, 15:04:05 look? So `15:04` means hour and minute, and `2006-01-02` is a date. Always this one moment, otherwise you get nonsense.
 
 This iterator is **endless**. As a slice, it would be impossible. Here, it is no problem, because the loop decides when it is enough. But be careful: `slices.Collect(Every(...))` would never come back.
 
@@ -261,7 +269,7 @@ func First[V any](seq iter.Seq[V], n int) iter.Seq[V] {
 }
 
 func numbers(yield func(int) bool) {
-	for i := 1; ; i++ {
+	for i := 1; ; i++ { // no question in the middle: it runs without an end
 		fmt.Print("<", i, ">")
 		if !yield(i) {
 			return
@@ -329,6 +337,7 @@ func Lines(name string) iter.Seq2[string, error] {
 }
 
 func main() {
+	// Name, content, rights (as with chmod). If it fails, Lines below will report it.
 	os.WriteFile("/tmp/shop.log", []byte("INFO open\nERROR oven\nINFO sale\nERROR milk\n"), 0o644)
 
 	for line, err := range Lines("/tmp/shop.log") {
@@ -357,6 +366,8 @@ error: open /tmp/no-such.log: no such file or directory
 **The `defer` inside the iterator** is the trick. No matter how the loop ends, by `break`, by `return`, by a panic or at the end of the file, the file is closed. The user of `Lines` cannot forget it any more.
 
 The weak side: the user can write `for line := range Lines(...)` and not see the error. So say in the comment that there is one.
+
+The older way is a function that you hand in: `Lines(name, func(line string) error)`. There, the user gets one normal error at the end, and nobody can overlook it. But `break` and `return` don't work inside it. To stop early, one must return a special error, and filter it out again outside. You'll find both ways in libraries.
 
 ### What happens if you ignore the `false`?
 
@@ -395,6 +406,8 @@ main.main()
 	/home/mira/code/ignore/main.go:12 +0x8a
 exit status 2
 ```
+
+`main.main-range1` is the body of the loop in `main`. Go has made a function out of it, as you have learned: this is `yield`.
 
 Go notices and stops the program with a clear message. This is a bug in the iterator, not in the loop.
 
@@ -455,7 +468,7 @@ func main() {
 801 805 806 815 903 910 922
 ```
 
-`iter.Pull` gives you two functions: `next` brings one value and an `ok`, `stop` says "I need no more". **Always `defer stop()`**, or the other side waits forever, and its files stay open.
+`iter.Pull` gives you two functions: `next` brings one value and an `ok`, `stop` says "I need no more". After that, `next` only gives the zero value and `false`. Calling `stop` twice does no harm. **Always `defer stop()`**, or the other side waits forever, and its files stay open.
 
 Merging sorted sources is the heart of many databases. You will build one in [A storage engine](/programming/go/41-storage-engine/).
 
@@ -671,7 +684,7 @@ Time: 25 minutes. You build the pipeline from the picture above, and compare it 
 
 4. Write `Countdown(n int) iter.Seq[int]`, from `n` to 0.
 5. Write `Map[A, B any](seq iter.Seq[A], f func(A) B) iter.Seq[B]`.
-6. Write a type `Tree` with `Value`, `Left`, `Right`, and a method `All() iter.Seq[int]` that gives the values in order.
+6. Write a type `Tree` with `Value`, `Left`, `Right`, and a method `All() iter.Seq[int]` that gives the values in order. (A method with a pointer receiver may also be **called** on a `nil` pointer. Only going to a field panics. So the method can ask `if t == nil` first.)
 
 **Troubleshoot**
 
@@ -839,7 +852,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Cloud libraries** fetch lists in pages. Your iterator hides them, as in the worked example.
 - **Databases:** `for rows.Next()` is the older form of the same idea. Don't forget `rows.Close()` and `rows.Err()`.
 - **Deleting in groups:** `slices.Chunk(ids, 100)` keeps each command small.
-- **Limits:** `bufio.Scanner` refuses lines longer than 64 KB. A log with giant JSON lines ends with `token too long`. `sc.Buffer(nil, 1<<20)` allows 1 MB.
+- **Limits:** `bufio.Scanner` refuses lines longer than 64 KB. A log with giant JSON lines ends with `bufio.Scanner: token too long`. `sc.Buffer(nil, 1<<20)` allows 1 MB.
 
 ## The same idea in other languages
 

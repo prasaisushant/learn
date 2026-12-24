@@ -447,6 +447,7 @@ func TestHandler(t *testing.T) {
 		{"no item", "POST", `{"pieces":2}`, 400},
 		{"too many", "POST", `{"item":"cake","pieces":101}`, 400},
 		{"too long", "POST", `{"item":"` + strings.Repeat("x", 2000) + `"}`, 413},
+		{"rubbish behind it", "POST", `{"item":"cake","pieces":2} x`, 400},
 		{"save fails", "POST", `{"item":"volcano","pieces":1}`, 500},
 		{"wrong method", "GET", ``, 405},
 	} {
@@ -1000,7 +1001,7 @@ package t14
 import "io"
 
 // A journal consists of records: 4 bytes length (big endian), 4 bytes check sum (CRC-32, IEEE)
-// of the content, then the content. After a power cut, the last record may be half or broken.
+// of length and content, then the content. After a power cut, the last record may be half or broken.
 
 // maxLen is the longest content that is allowed.
 const maxLen = 1 << 20
@@ -1078,6 +1079,14 @@ func TestRealError(t *testing.T) {
 	r := io.MultiReader(bytes.NewReader(data), iotest.ErrReader(errors.New("disk gone")))
 	if recs, _, err := Read(r); err == nil || len(recs) != 3 {
 		t.Errorf("the disk is gone: %d records, error %v", len(recs), err)
+	}
+}
+
+func TestZerosAtTheEnd(t *testing.T) { // as after many a power cut
+	data, _ := journal(t)
+	recs, good, err := Read(bytes.NewReader(append(bytes.Clone(data), make([]byte, 100)...)))
+	if err != nil || len(recs) != 3 || good != int64(len(data)) {
+		t.Errorf("zeros at the end: %d records, %d good bytes, %v, want 3 and %d", len(recs), good, err, len(data))
 	}
 }
 END

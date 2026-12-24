@@ -83,6 +83,9 @@ After this page you can:
 - [Debugging](/programming/go/19-debugging/), [Testing](/programming/go/16-testing/), [Tools for code](/programming/go/18-code-tools/)
 - [Controllers](/programming/go/48-controllers/): you'll meet an old acquaintance
 
+- `gopls` for the terminal: `go install golang.org/x/tools/gopls@latest`. (Your editor has probably brought its own copy, but that one isn't in the `PATH`.)
+- **Room and patience:** plan for some gigabytes: the source, and the build cache of Go, which grows with the first test. This first test translates half of Kubernetes. It takes several minutes and says nothing meanwhile. The same goes for the first `gopls` command. Afterwards, both are quick. `go clean -cache` gives the room back.
+
 ## Mental model
 
 ```mermaid
@@ -157,6 +160,8 @@ func main() {
 - **`pkg/`**: the parts. The names are the table of contents: `kubelet`, `scheduler`, `controller`, `proxy`.
 - **`staging/`**: packages that also appear separately, for example `client-go`. The original is here.
 - **`OWNERS`**: who decides here. Good for questions.
+
+To list all programs of an unknown module, ask Go: `go list -f '{{if eq .Name "main"}}{{.ImportPath}}{{end}}' ./...`. The template prints the path only where the name of the package is `main`. (`eq` compares two values.)
 
 And `go doc` shows a package without its inside:
 
@@ -241,6 +246,18 @@ scale  sync.go:320:33-38
 ```
 
 **3. Let it run and look at the stack.** The first two show who **could** call. The [debugger](/programming/go/19-debugging/) shows who **does**, through all interfaces and function variables. You needn't start a cluster for that, **a test is enough**. Which test comes past our line? One whose name sounds like it:
+
+By hand, as you know it from the debugger:
+
+```text
+dlv test ./pkg/controller/deployment -- -test.run TestSyncDeploymentCreatesReplicaSet
+(dlv) break sync.go:299
+(dlv) continue
+(dlv) bt 6
+(dlv) exit
+```
+
+`bt 6` shows the stack, down to level 6. If you need this more often, write the commands into a file. `--init` reads them from there, and the long option allows Delve to work without a keyboard:
 
 ```bash
 cd ~/code/kubernetes
@@ -504,7 +521,7 @@ A list with thousands of pods changes its type without a byte being copied. You 
 
 **Interfaces.** `Send(...)` is called, but on whom? In the editor: "Go to implementations". There are often three, two of them for tests. Or a breakpoint and `print` in Delve: it shows the real type.
 
-**Registration.** A function is called by nobody and runs all the same. It's put into a map in an `init()`, or it's in a table: `"deployment": startDeploymentController`. So search for the **name without brackets**, as a value.
+**Registration.** A function is called by nobody and runs all the same. It's put into a map in an `init()`, or it's a field in a table: `constructor: newDeploymentController`. So search for the **name without brackets**, as a value.
 
 **Feature gates.** `if utilfeature.DefaultFeatureGate.Enabled(features.X)`. Half of the code is switched off at your place, or only now switched on. The table with the versions:
 
@@ -561,7 +578,7 @@ Time: 30 minutes. Three questions about Kubernetes 1.38, from easy to hard. Writ
 
 1. How often does the kubelet at most try a failed image download again? What is the longest pause? (Thread: `ImagePullBackOff`)
 2. A deployment fails for good after how many attempts of the controller in a row? What happens then? (Thread: a constant that you have already seen in the queue)
-3. What does Kubernetes do if two pods match a deployment's selector but belong to nobody?
+3. What does Kubernetes do if two pods match a **ReplicaSet's** selector but belong to nobody?
 
 <details>
 <summary>Answers</summary>
@@ -582,7 +599,7 @@ Time: 30 minutes. Three questions about Kubernetes 1.38, from easy to hard. Writ
    ```
 
 2. `maxRetries = 15` in `deployment_controller.go`. Then it's dropped from the queue ("Dropping deployment out of the queue"). But not forever: the next event for it, or for one of its ReplicaSets, puts it in again.
-3. Pods belong to ReplicaSets, so look there: `ClaimPods` in `controller_ref_manager.go`. They are **adopted**: the ReplicaSet writes itself in as the owner. If it then has too many, it deletes some. That's how foreign pods with the wrong label disappear.
+3. Pods belong to ReplicaSets, so look there: `ClaimPods` in `controller_ref_manager.go`. They are **adopted**: the ReplicaSet writes itself in as the owner. If it then has too many, it deletes some. That's how foreign pods with the wrong label disappear. (For a deployment, this rarely happens: its ReplicaSets have one more label in their selector, `pod-template-hash`. Pods that only have `app=web` are left alone. You find it in `sync.go`, line 203.)
 
    ```bash
    cd ~/code/kubernetes
@@ -633,7 +650,7 @@ Labels like `good first issue` are meant seriously. And documentation is a contr
 **Troubleshoot**
 
 7. You find a message three times in the source. How do you find out which one it is in your case?
-8. A function `startCronJobController` seems to be called by nobody. How do you go on?
+8. A function `newCronJobController` seems to be called by nobody. How do you go on?
 9. In the source it says "300 seconds", but your cluster waits for 60. Name three possible reasons.
 
 **Design**
@@ -781,7 +798,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Who fulfils the interface? | `gopls implementation FILE:LINE:COLUMN` |
 | The real stack | `dlv test PACKAGE -- -test.run NAME`, `break`, `continue`, `bt` |
 | Why is it like that? | `git blame -L`, `git log -S TEXT`, `git log -L :FUNC:FILE` |
-| Who depends on whom? | `go list -deps PACKAGE`, `go mod why MODULE` |
+| Who depends on whom? | `go list -deps PACKAGE`, `go mod why -m MODULE` |
 | Have I understood it? | break it on purpose, predict the failing test |
 
 ## Primary sources
@@ -792,7 +809,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [How to contribute to Go](https://go.dev/doc/contribute)
 
 ```next
-Half past six. In Reykjavík it gets light, and the till has been running for eleven minutes. Tom has read along the whole time. "So that's all just... programs," he says. "Written by people." Mira puts a cup in front of each of you. On the wall hangs a sheet of paper from the first day, with a single line on it: `fmt.Println("Welcome to the Blue Cup")`.
+Half past six. In Reykjavík it gets light, and the till has been running for eleven minutes. (It was the memory limit. Somebody had copied 32 MB from the smallest café, and the price list of Reykjavík alone has 40. Þórdís has read the word `OOMKilled` aloud, and you have both laughed.) Tom has read along the whole time. "So that's all just... programs," he says. "Written by people." Mira puts a cup in front of each of you. On the wall hangs a sheet of paper from the first day, with a single line on it: `fmt.Println("Welcome to the Blue Cup")`.
 There's one thing left. Somebody at the next table has heard you and asks whether you're looking for a job. Can you also **say** what you can do?
 /programming/go/95-interview-questions/ | Interview questions
 ```

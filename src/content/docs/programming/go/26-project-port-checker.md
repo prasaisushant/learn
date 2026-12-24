@@ -43,7 +43,17 @@ step Filtered: the firewall throws the message away. Silence. You wait until you
 
 In Go, one call does all of this: `net.DialTimeout("tcp", "127.0.0.1:443", time.Second)`. No error means open. "Connection refused" means closed. A timeout means silence.
 
-You need nothing new for this project. It uses the [worker pool](/programming/go/24-patterns/), the [context](/programming/go/23-context/), [errors](/programming/go/11-errors/) with types, and a [table of tests](/programming/go/16-testing/).
+For this project, only one package is new: `net`, for connections.
+
+| Part | What it does |
+| --- | --- |
+| `net.Listen("tcp", address)` | opens a door: from now on, others can connect |
+| `l.Addr()` | the address of this door, useful after `127.0.0.1:0` ("give me any free one") |
+| `net.Dialer`, `DialContext` | knocks at somebody's door, and stops when the context ends |
+| `net.Conn` | the open line. You can write into it, read from it, and must close it |
+| `net.Pipe()` | a line inside the program, with two ends, for tests |
+
+Everything else you know. It uses the [worker pool](/programming/go/24-patterns/), the [context](/programming/go/23-context/), [errors](/programming/go/11-errors/) with types, and a [table of tests](/programming/go/16-testing/).
 
 :::tip[How to use this page]
 As in the [first project](/programming/go/15-project-disk-report/): read the step, try it yourself, then compare.
@@ -155,6 +165,7 @@ const (
 	Failed                // we could not even ask, see Result.Err
 )
 
+// String takes the name by its place: 0 is open. A new state needs an entry here too.
 func (s State) String() string {
 	return [...]string{"open", "closed", "filtered", "failed"}[s]
 }
@@ -195,7 +206,7 @@ func (c *Checker) Check(ctx context.Context, host string, ports []int) ([]Result
 	}()
 
 	var wg sync.WaitGroup
-	for range min(workers, len(ports)) {
+	for range min(max(workers, 1), len(ports)) {
 		wg.Go(func() {
 			for p := range todo {
 				r := c.one(ctx, host, p)
@@ -247,7 +258,9 @@ func classify(err error) State {
 }
 ```
 
-Read it slowly. You know every single part:
+(If the **name** can't be found, the error is a `*net.DNSError` with a field `IsNotFound`. Here, it counts as `Failed`. If you want to report it separately, ask for it with `errors.AsType[*net.DNSError](err)` **before** the time-out, because a question to the DNS can time out too.)
+
+Read it slowly, part by part:
 
 - **The pool** from lesson 24: a channel distributes, n workers take, one goroutine closes at the end.
 - **`cmp.Or(c.Workers, 200)`**: the first value that isn't zero. So the zero value of `Checker` is useful.
@@ -281,7 +294,7 @@ import (
 // fakeDial: ports below 10 are open, below 20 closed, below 30 silent, the rest broken.
 func fakeDial(ctx context.Context, _, addr string) (net.Conn, error) {
 	var port int
-	fmt.Sscanf(addr[strings.LastIndex(addr, ":")+1:], "%d", &port)
+	fmt.Sscanf(addr[strings.LastIndex(addr, ":")+1:], "%d", &port) // read the number behind the last colon
 	switch {
 	case port < 10:
 		a, b := net.Pipe()
@@ -320,6 +333,8 @@ func TestLimitAndTime(t *testing.T) {
 		c := Checker{Workers: 10, Dial: func(ctx context.Context, _, _ string) (net.Conn, error) {
 			n := now.Add(1)
 			defer now.Add(-1)
+			// Remember the highest number: as long as mine is higher, try to put it in.
+			// If somebody was faster, CompareAndSwap says false, and we look again.
 			for m := most.Load(); n > m && !most.CompareAndSwap(m, n); m = most.Load() {
 			}
 			<-ctx.Done()
@@ -438,6 +453,14 @@ func run(ctx context.Context, args []string, out, errOut io.Writer) error {
 	if err != nil {
 		return err
 	}
+	for _, p := range wanted {
+		if !slices.Contains(ports, p) {
+			return fmt.Errorf("port %d is in -want, but not in -ports", p)
+		}
+	}
+	if *workers < 1 {
+		return errors.New("-workers must be 1 or more")
+	}
 
 	start := time.Now()
 	count := map[knock.State]int{}
@@ -504,7 +527,7 @@ func parsePorts(s string) ([]int, error) {
 	}
 	for part := range strings.SplitSeq(s, ",") {
 		first, last, isRange := strings.Cut(part, "-")
-		a, err := strconv.ParseUint(first, 10, 16)
+		a, err := strconv.ParseUint(first, 10, 16) // decimal, must fit into 16 bits: at most 65535
 		if err != nil {
 			return nil, fmt.Errorf("ports %q: %w", part, err)
 		}
@@ -537,6 +560,7 @@ cat > /tmp/doors.go <<'END'
 package main
 
 import (
+	"fmt"
 	"net"
 	"time"
 )
@@ -545,7 +569,7 @@ func main() {
 	for _, a := range []string{"127.0.0.1:18080", "127.0.0.1:18443", "127.0.0.1:16379"} {
 		l, err := net.Listen("tcp", a)
 		if err != nil {
-			println(err.Error())
+			fmt.Println(err)
 			return
 		}
 		defer l.Close()
@@ -639,7 +663,7 @@ All 65,535 doors in about a second, on your own computer, where every "no" comes
 
 1. Closed: the host says "no" at once. Filtered: silence until the timeout.
 2. The loop in `Check` must receive while the workers are still sending. If it waited itself, nobody would receive: a deadlock.
-3. So that our own problems (open files, no route) do not count as an answer of the other side.
+3. So that our own problems (such as too many open files) do not count as an answer of the other side.
 4. In `one`: if the state is `Filtered` and `ctx.Err() == nil`, ask again. A single lost packet otherwise gives a wrong alarm.
 5. `var names = map[int]string{22: "ssh", 25: "smtp", ...}` in `main`, not in the package `knock`.
 6. After connecting: `conn.SetReadDeadline(time.Now().Add(500 * time.Millisecond))`, then `bufio.NewReader(conn).ReadString('\n')`. A timeout here is no error, only a silent server.

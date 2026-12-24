@@ -123,7 +123,7 @@ func Top(r io.Reader, n int) ([]Count, error) {
 }
 ```
 
-- **`bufio.Scanner`** reads line by line, so a log of 50 GB fits too. The memory only grows with the number of different addresses.
+- **`bufio.Scanner`** reads line by line, so a log of 50 GB fits too. The memory only grows with the number of different addresses. A line over 64 KB ends it with the error `token too long`; `sc.Buffer` raises this limit.
 - **`cmp.Or`** takes the first comparison that isn't 0: first the number, the other way round, then the name. Without the second one, the order would be different each time, because maps have none.
 - **`min(n, len(all))`** saves you from a panic when there are fewer.
 - **`sc.Err()`** is what most people forget. If the disk fails, the result would otherwise look complete.
@@ -388,7 +388,7 @@ loop:
 - **`room`** is a semaphore: a channel with `limit` places. Whoever wants to run must put something in first.
 - **`out[i]`**: each goroutine writes only into its own place. This needs no lock, and the order is right by itself.
 - **`context.WithCancelCause`** keeps the first error. Later calls of `cancel` change nothing, and the others' `context canceled` doesn't cover it.
-- **`select` before the start:** if everything has been cancelled, no new ones are started.
+- **`select` before the start:** if everything has been cancelled, the loop ends soon. One or two more may still be started: if there's room as well, `select` chooses by chance. If that must not happen, ask `ctx.Err() != nil` at the beginning of each round.
 - **`wg.Wait()` before the return**, otherwise goroutines would go on working after the function has ended.
 
 **What they look for:** that nobody is left over. In real life, you'd say: "I'd take `errgroup` with `SetLimit`", and that's a good answer. But be able to do it by hand. More in [Semaphore](/programming/go/24-patterns/#semaphore-at-most-n-at-once).
@@ -421,7 +421,7 @@ func (c *Cache[K, V]) Get(key K) (V, bool) {
 func (c *Cache[K, V]) Put(key K, value V) {}
 ```
 
-**Your task.** Write an LRU cache ("least recently used"). `Get` and `Put` must take the same time, no matter how many entries there are.
+**Your task.** Write an LRU cache ("least recently used"). `Get` and `Put` must take the same time, no matter how many entries there are. The standard library has a doubly linked list, `go doc container/list`: `PushFront`, `MoveToFront`, `Back` and `Remove` take the same time for any length.
 
 **How to check.**
 
@@ -650,6 +650,7 @@ package t07
 import (
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 )
@@ -674,7 +675,15 @@ func Handler(save Save) http.Handler {
 		}
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 1000))
 		dec.DisallowUnknownFields()
-		if err := dec.Decode(&in); err != nil {
+		err := dec.Decode(&in)
+		if err == nil { // nothing may follow, and the limit counts for the whole body
+			if _, err = dec.Token(); err == io.EOF {
+				err = nil
+			} else if err == nil {
+				err = errors.New("more than one value")
+			}
+		}
+		if err != nil {
 			if _, ok := errors.AsType[*http.MaxBytesError](err); ok {
 				http.Error(w, "too long", http.StatusRequestEntityTooLarge)
 				return
@@ -701,6 +710,7 @@ func Handler(save Save) http.Handler {
 ```
 
 - **`"POST /orders"`** in the pattern: the mux answers other methods with 405 by itself, with the header `Allow`.
+- **`dec.Token()` after `Decode`**: `Decode` reads only one value. Without a second look, rubbish or a second order behind it would be ignored in silence.
 - **`MaxBytesReader`** protects the memory. Its error has its own type, which you recognise with `errors.AsType`.
 - **`DisallowUnknownFields`**: whoever writes `peices` gets an answer instead of an order with 0 pieces.
 - **The inner error** goes into the log, not into the answer. There may be names of servers in it, or worse.
@@ -994,8 +1004,9 @@ func (o *Once) Get(key string) (string, error) {
 - **The lock is let go before loading.** That's the heart of it. With `defer o.mu.Unlock()`, all other keys would have to wait for the slow one.
 - **No lock when reading `c.value`:** it's written before `close(done)` and read after `<-done`. The channel makes the order that the memory model demands.
 - **Errors aren't kept:** a finished call with an error counts as "not there".
+- **What is missing:** expired entries are only replaced, never deleted. With many different keys, memory grows forever. Say so, and add a `Forget`, as in "Not so fast".
 
-**What they look for:** that you say what happens if `load` panics (all wait forever, so a `defer` for `close` would belong there), and that you know `golang.org/x/sync/singleflight`. More in [Ask once for all](/programming/go/24-patterns/#ask-once-for-all).
+**What they look for:** that you say what happens if `load` panics (all wait forever; the cure is `c.err = errors.New("load has panicked")` before the call and `defer close(c.done)`, because with the `defer` alone, those who wait would get an empty value without an error), and that you know `golang.org/x/sync/singleflight`. More in [Ask once for all](/programming/go/24-patterns/#ask-once-for-all).
 
 </details>
 
@@ -1028,7 +1039,7 @@ func Serve(ctx context.Context, l net.Listener, h http.Handler) error {
 }
 ```
 
-**Your task.** At each deployment, some customers get an error. `Serve` is to blame. The code looks almost right.
+**Your task.** At each deployment, some customers get an error. `Serve` is to blame. The code looks almost right. (`BaseContext` gives the context from which the context of each request is made.)
 
 **How to check.**
 
@@ -1161,7 +1172,7 @@ func Slug(title string) string {
 - **The regular expression is translated anew for each letter.** This alone is most of the time. If you need one, then once, as a package variable.
 - **`out = out + ...`** copies everything each time. With `strings.Builder` and `Grow`, there's exactly one allocation.
 - **`Sprintf` for one letter** is comfortable and expensive.
-- **Bytes instead of runes** are right here, because only ASCII stays. Each byte of an `è` is "something else", and several in a row give one minus sign.
+- **Bytes instead of runes** are possible here, because only ASCII stays. Each byte of an `è` is "something else", and several in a row give one minus sign. One difference remains: `strings.ToLower` made an `i` of the Turkish `İ`, so `İstanbul` was `istanbul` and is `stanbul` now. Say that aloud, and ask if it matters: old addresses would change.
 - **The result here:** from 299 microseconds and 3300 allocations to 0.9 microseconds and one.
 
 **What they look for:** that you measure before and after, and that the tests for the behaviour stay green. And the question back: "How often is it called?" If the answer is ten times a day, the slow one was good enough. More in [Count, then save](/programming/go/36-memory/#count-then-save).
@@ -1290,7 +1301,7 @@ func Reconcile(ctx context.Context, c Cluster, want map[string]string) error {
 
 ```go norun
 // A journal consists of records: 4 bytes length (big endian), 4 bytes check sum (CRC-32, IEEE)
-// of the content, then the content. After a power cut, the last record may be half or broken.
+// of length and content, then the content. After a power cut, the last record may be half or broken.
 
 // maxLen is the longest content that is allowed.
 const maxLen = 1 << 20
@@ -1328,10 +1339,15 @@ import (
 )
 
 // A journal consists of records: 4 bytes length (big endian), 4 bytes check sum (CRC-32, IEEE)
-// of the content, then the content. After a power cut, the last record may be half or broken.
+// of length and content, then the content. After a power cut, the last record may be half or broken.
 
 // maxLen is the longest content that is allowed.
 const maxLen = 1 << 20
+
+// checksum covers the length too. Otherwise eight zeros would be a valid empty record.
+func checksum(length, content []byte) uint32 {
+	return crc32.Update(crc32.ChecksumIEEE(length), crc32.IEEETable, content)
+}
 
 // Append writes one record.
 func Append(w io.Writer, content []byte) error {
@@ -1340,7 +1356,7 @@ func Append(w io.Writer, content []byte) error {
 	}
 	rec := make([]byte, 0, 8+len(content))
 	rec = binary.BigEndian.AppendUint32(rec, uint32(len(content)))
-	rec = binary.BigEndian.AppendUint32(rec, crc32.ChecksumIEEE(content))
+	rec = binary.BigEndian.AppendUint32(rec, checksum(rec, content))
 	_, err := w.Write(append(rec, content...)) // everything in one go
 	return err
 }
@@ -1363,7 +1379,7 @@ func Read(r io.Reader) (records [][]byte, good int64, err error) {
 		if _, err := io.ReadFull(br, content); err != nil {
 			return records, good, realError(err)
 		}
-		if crc32.ChecksumIEEE(content) != binary.BigEndian.Uint32(head[4:]) {
+		if checksum(head[:4], content) != binary.BigEndian.Uint32(head[4:]) {
 			return records, good, nil
 		}
 		records = append(records, content)
@@ -1383,6 +1399,7 @@ func realError(err error) error {
 - **`io.ReadFull`** instead of `Read`, because a single `Read` may give less than you asked for.
 - **Check the length before `make`.** A broken length of 4 GB would otherwise tear down the program.
 - **The check sum** tells a half written record from a good one, even if the length happens to be right.
+- **Why does it also cover the length?** After a power cut, the end of a file is often full of zeros. With a sum over the content only, eight zeros would be a valid empty record: length 0, and the CRC-32 of nothing is 0.
 - **`good`** is the place where the caller cuts the file (`Truncate`) before writing on. Otherwise new records would stand behind the rubbish, and be lost at the next reading.
 - **"Here it ends" and "the disk is broken"** are different things. Only the first may stay silent.
 

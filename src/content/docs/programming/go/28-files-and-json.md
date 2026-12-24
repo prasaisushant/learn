@@ -95,7 +95,7 @@ What happened:
 1. **`os.ReadFile`** gives you the whole file as `[]byte`.
 2. **`json.Unmarshal(data, &menu)`** fills your value. It needs the address (`&`), or it could only fill a copy.
 3. **The tags** say which name in the JSON belongs to which field. The fields themselves must begin with a **capital letter**: the package `encoding/json` is another package and sees only exported fields.
-4. **`json.MarshalIndent`** goes the other way, with line breaks for people. `json.Marshal` writes it in one line.
+4. **`json.MarshalIndent`** goes the other way, with line breaks for people. `json.Marshal` writes it in one line. If the result isn't for a web page, one thing disturbs: `<`, `>` and `&` become `\u003c`, `\u003e` and `\u0026`. An encoder can switch that off: `e := json.NewEncoder(w)`, then `e.SetEscapeHTML(false)`, and for the line breaks `e.SetIndent("", "  ")`.
 5. **`0o644`** are the rights of a new file: the owner may write, all others read.
 
 ```boxes
@@ -226,7 +226,7 @@ copy under 80 KB: true
 
 - **`bufio.NewWriter`** collects small pieces and writes them together. Without it, there would be two million calls to the system.
 - **`w.Flush()` at the end, and look at its error.** Whoever forgets it loses the last piece of the file.
-- **`s.Err()` after the loop.** The loop also ends if the disk is broken or a line is over 64 KB. More room: `s.Buffer(nil, 1<<20)` before the first `Scan`.
+- **`s.Err()` after the loop.** The loop also ends if the disk is broken or a line is over 64 KB. More room: `s.Buffer(nil, 1<<20)` before the first `Scan`. For lines of any length, take `bufio.NewReader(f)` and `r.ReadString('\n')`.
 
 ### Readers can be put into each other
 
@@ -327,6 +327,7 @@ import (
 // WriteFile replaces name with data. After a crash, name holds the old or the new content.
 func WriteFile(name string, data []byte, perm os.FileMode) (err error) {
 	dir := filepath.Dir(name)
+	// The same directory, and chance in place of the *: two writers never take the same file.
 	f, err := os.CreateTemp(dir, filepath.Base(name)+".tmp-*")
 	if err != nil {
 		return err
@@ -338,7 +339,7 @@ func WriteFile(name string, data []byte, perm os.FileMode) (err error) {
 	}()
 	_, err = f.Write(data)
 	if err == nil {
-		err = f.Chmod(perm)
+		err = f.Chmod(perm) // a temporary file begins with 0600: only for its owner
 	}
 	if err == nil {
 		err = f.Sync()
@@ -428,6 +429,8 @@ func main() {
 
 Not even a symbolic link leads out. Take `os.Root` **whenever a part of the path comes from a person, a network or an archive.**
 
+It isn't only for reading: `root.Create`, `root.Mkdir`, `root.Rename`, `root.Remove` exist as well. Why isn't it enough to check the path first and then call `os.Remove(path)`? Because between the check and the deleting, somebody can swap a directory for a link. With `os.Root`, there is no such gap.
+
 ### What the JSON does not say
 
 Now the traps. Look closely at what is **not** reported:
@@ -474,9 +477,9 @@ func main() {
 	d.DisallowUnknownFields()
 	fmt.Println(d.Decode(&Order{}))
 
-	var any map[string]any
-	json.Unmarshal([]byte(`{"id":9007199254740993}`), &any)
-	fmt.Printf("%.0f %T\n", any["id"], any["id"])
+	var m map[string]any
+	json.Unmarshal([]byte(`{"id":9007199254740993}`), &m)
+	fmt.Printf("%.0f %T\n", m["id"], m["id"])
 }
 ```
 
@@ -496,9 +499,15 @@ json: unknown field "tabel"
 2. **A typing mistake (`tabel`) is no error.** The field stays 0. For settings, always use `DisallowUnknownFields`.
 3. **Large and small letters don't matter** in this package.
 4. **A number in quotes is a text.** If an API really sends it so: `json:"table,string"`.
-5. **`omitempty`** leaves the field out when writing, if it is empty. For `time.Time` and structs, take **`omitzero`** (since 1.24).
+5. **`omitempty`** leaves the field out when writing, if it is empty. **`json:"-"`** always leaves it out, in both directions. That's right for secrets. For `time.Time` and structs, take **`omitzero`** (since 1.24).
+
+   What does "empty" mean? `false`, `0`, `""`, `nil`, and a list or a map without content. A struct is **never** empty for it. So an unset `time.Time` appears as `"0001-01-01T00:00:00Z"`, in spite of `omitempty`. `omitzero` does what you expect.
 6. **A `nil` slice becomes `null`**, not `[]`. Some JavaScript page will stumble over it. Make it with `[]string{}` or `make` before sending.
 7. **In `map[string]any`, each number is a `float64`.** Large numbers lose their last digits: 9007199254740993 became ...992. Give a struct with `int64`, or `d.UseNumber()`.
+
+   (With `UseNumber`, it becomes a `json.Number`, a text that keeps all digits, with methods `Int64` and `Float64`.)
+8. **`json:"-"`** never lets a field out or in. Right for passwords.
+9. **An embedded struct** without a tag gives its fields to the outer level: `{"total":2,"items":[...]}`. With a tag, it gets a drawer of its own. If inside and outside have the same name, the outer one wins, without a message.
 
 ### Types that know their own JSON
 
@@ -517,6 +526,7 @@ import (
 type Cents int64
 
 func (c Cents) MarshalText() ([]byte, error) {
+	// Like Sprintf, but it appends to a []byte. nil: begin a new one.
 	return fmt.Appendf(nil, "%d.%02d", c/100, c%100), nil
 }
 
@@ -551,6 +561,13 @@ price "4,50": want a form like 4.50
 ```
 
 (This simple version knows no negative amounts.) `time.Time` and `netip.Addr` do it the same way. Only `time.Duration` does not: it becomes a number of nanoseconds. With a small type of your own around it, you can allow `"5s"`.
+
+Besides text, there is the pair `MarshalJSON` and `UnmarshalJSON`, for types that become a whole object or a list. Two traps:
+
+- **Give the writing method a value receiver.** `func (s *Secret) MarshalText()` is simply skipped if you hand over `s` and not `&s`, and the password stands there in clear text.
+- **Don't run in circles.** If `MarshalJSON` of `Order` calls `json.Marshal(o)`, this calls `MarshalJSON` again, until the stack is full. The usual way out: `type plain Order` inside the method. `plain` has the same fields, but no methods, so `json.Marshal(plain(o))` works normally.
+
+**Dates.** JSON knows no dates, only text. `time.Time` writes and reads the form `2026-07-04T10:15:00Z`, the standard RFC 3339. If you have such a text yourself: `t, err := time.Parse(time.RFC3339, s)`. For a day alone, `2026-07-04` is good. `04/07/2026` is not: is that April or July?
 
 ### Different kinds in one stream
 
@@ -614,6 +631,46 @@ unknown, skipped: party
 
 The `Decoder` reads one value after the other from any `io.Reader`. So this also works with a stream that never ends. This is how `kubectl get pods --watch` hears of changes. **Unknown kinds are skipped, not treated as errors:** then the other side may send something new tomorrow, and your program still runs.
 
+**The other side of this:** a single `Decode` reads **one** value and says nothing about what comes behind it. `{"table":5} rubbish` is accepted. `json.Unmarshal` would complain. If only one value is allowed, call `Decode` a second time and expect `io.EOF`.
+
+**One giant list** in one file, `[{...}, {...}, ...]`, can also be read piece by piece:
+
+```go title="biglist/main.go"
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+func main() {
+	d := json.NewDecoder(strings.NewReader(`[{"item":"tea"},{"item":"cake"},{"item":"latte"}]`))
+	if _, err := d.Token(); err != nil { // the opening bracket
+		fmt.Println(err)
+		return
+	}
+	for d.More() { // is there another one before the closing bracket?
+		var order struct{ Item string }
+		if err := d.Decode(&order); err != nil {
+			fmt.Println(err)
+			return
+		}
+		fmt.Println(order.Item)
+	}
+	fmt.Println(d.Token()) // the closing bracket
+}
+```
+
+```text
+tea
+cake
+latte
+] <nil>
+```
+
+Only one order at a time lies in the memory, even if the file has 20 GB.
+
 ### Version 2 of the JSON package
 
 `encoding/json` is from 2009, and some of its habits can't be changed any more without breaking old programs. So Go 1.27 brought a second package beside it, `encoding/json/v2`. The same inputs again:
@@ -661,11 +718,16 @@ json: cannot unmarshal JSON string into Go main.Order: unknown object member nam
 }
 ```
 
+`json.MarshalWrite` writes directly into a `Writer`, and the options come at the end. The package is still called `json` in the code, although its path ends in `v2`. `jsontext` is the layer below: it knows only the form (brackets, commas, indents), not your types.
+
 | | `encoding/json` | `encoding/json/v2` |
 | --- | --- | --- |
 | Large and small letters | don't matter | must match |
 | The same name twice | the last one wins | error |
+| `omitempty` | leaves out `0` and `false` too | only what is empty **in JSON**: `null`, `""`, `[]`, `{}`. For `0`, take `omitzero` |
+| `<`, `>`, `&` | `\u003c` ... | stay as they are |
 | `nil` slice | `null` | `[]` |
+| `omitempty` with 0 or `false` | is left out | is written, take `omitzero` |
 | Wrong UTF-8 | is replaced | error |
 | Order of map keys | sorted | open, `json.Deterministic(true)` sorts |
 | `time.Duration` | nanoseconds | error, until you choose a form |
@@ -675,6 +737,8 @@ json: cannot unmarshal JSON string into Go main.Order: unknown object member nam
 "The same name twice" is not a small thing: if two services read `{"user":"guest","user":"admin"}` differently, one checks the guest, and the other serves the admin.
 
 For new programs, take v2. In old ones, change one package at a time, with tests: what was `null` yesterday is `[]` today, and somebody may rely on it.
+
+There is a careful way: call the new functions with the old behaviour, `json.Marshal(v, json.DefaultOptionsV1())`, and then switch on one new rule after the other by further options. The last option wins, for example `jsontext.AllowDuplicateNames(false)`.
 
 ### YAML for settings
 
@@ -779,15 +843,23 @@ branches[0] (harbour): url is missing
 
 Three habits make this reading robust:
 
-1. **Defaults first**, then read over them. What isn't in the file keeps its default.
+1. **Defaults first**, then read over them. What isn't in the file keeps its default. (A completely empty file gives the error `io.EOF`. If you want to allow it, ask for it with `errors.Is(err, io.EOF)`.)
 2. **Strict:** `KnownFields(true)` finds typing mistakes, with the number of the line.
 3. **Check at the start, and report everything at once.** Whoever has three mistakes does not want to restart three times.
 
 YAML has traps of its own: `version: 1.10` is the number 1.1, and `no` is the value "false" for some programs. If the field is a `string` in Go, you get what is written there. And indentation counts.
 
+More that you should know, before you read other people's files:
+
+- **Give every field a `yaml` tag.** Without it, `MaxConns` is only found under `maxconns`. A name that doesn't fit is ignored, unless you are strict.
+- **`json` tags don't count here.** The types of Kubernetes only have those. For them, there is `sigs.k8s.io/yaml`, which goes by way of JSON.
+- **Several documents in one file**, separated by `---`: `yaml.Unmarshal` reads only the first. Take `yaml.NewDecoder(f)` and call `Decode` until `io.EOF`.
+- **Into `map[string]any`**, `0644` becomes the number 420, because it's read as octal. An empty value becomes `nil`.
+- **The signs:** `&name` marks a place, `*name` repeats it, `<<: *name` mixes it in. `|` keeps the line breaks of a long text, `>` turns them into spaces, and `|-` leaves out the last one. (Repeating repeated things can make gigabytes out of a tiny file. The package notices that and stops.)
+
 ### Walk through directories
 
-You know `filepath.WalkDir` from the [disk report](/programming/go/15-project-disk-report/). If your function takes an **`fs.FS`** instead of a path, it works with a real directory, with embedded files, with a ZIP file, and in tests with a map in memory:
+You know `filepath.WalkDir` from the [disk report](/programming/go/15-project-disk-report/). If your function takes an **`fs.FS`** instead of a path, it works with a real directory, with embedded files, with a ZIP file, and in tests with a map in memory. Two limits: it can only **read**, and its paths always have `/`, without `/` at the beginning and without `..`. (For these paths, there is the package `path`, not `filepath`.)
 
 ```go title="fsys/main.go"
 package main
@@ -827,6 +899,10 @@ func main() {
 ```text
 [2026/july.json old/may.json] <nil>
 ```
+
+- **`fstest.MapFS`** is a file system in memory: the name of the file, then its content. For tests, nothing else is needed.
+- **`path`, not `filepath`:** inside an `fs.FS`, the separator is always `/`, on Windows too.
+- **`os.DirFS("/var/reports")`** makes an `fs.FS` out of a real directory.
 
 ## Worked example: one mistake in 2 GB
 
@@ -991,7 +1067,7 @@ Time: 20 minutes. You make the power failure yourself, with `kill -9`, and count
 3. With a pointer, `*int`: `nil` is "not given".
 4. A `bufio.Scanner` with `s.Buffer(nil, 1<<20)`, and `if len(s.Bytes()) > len(longest) { longest = append(longest[:0], s.Bytes()...) }`. The copy is needed, because the scanner uses its memory again. `s.Err()` at the end.
 5. `type Seconds time.Duration`, `func (s *Seconds) UnmarshalText(b []byte) error { d, err := time.ParseDuration(string(b)); *s = Seconds(d); return err }`.
-6. In `load`, after the defaults and before the environment: if `getenv("CUP_CONFIG")` is not empty, open the file, a `Decoder` with `DisallowUnknownFields`, `Decode(&s)`. Wrap errors with the name of the file.
+6. In `load`, after the defaults and before the environment: if `getenv("CUP_CONFIG")` is not empty, open the file, and decode it with `DisallowUnknownFields` into a struct of its own, with `Server string` and `Timeout Seconds` (the type from exercise 5), filled with the defaults. Then copy both into `s`. Directly into `s`, `"5s"` would be an error, because `time.Duration` wants nanoseconds. Wrap errors with the name of the file.
 7. Names or tags don't match, the fields begin with small letters, the JSON has one more level around it (`{"data": {...}}`). `DisallowUnknownFields` shows it.
 8. HTML: an error page of a proxy, a login page, a wrong address. Look at the status code and at the content type first.
 9. `w.Flush()`.
@@ -1005,7 +1081,7 @@ Time: 20 minutes. You make the power failure yourself, with `kill -9`, and count
 
 Time limit: 20 minutes. Run `bash ~/learn/labs/programming/go/28-files-and-json/break.sh`. It makes `~/code/broken28`. Start it with `go run .`
 
-**What Lena reports:** "The program raises all prices in `menu.json` by 10 cents. The tea is on the list with 0 cents, although it says 300 in the file. And in the new file, the last items are missing."
+**What Lena reports:** "The program raises all prices in `menu.json` by 10 cents. The tea is in the new file with 10 cents, although it says 300 in the old one. And in the new file, the last items are missing."
 
 It should print `4 items, 1660 cents`, and `new.json` should contain all four.
 
@@ -1116,6 +1192,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Read whole, write whole | `os.ReadFile(p)`, `os.WriteFile(p, b, 0o644)` |
 | Line by line | `s := bufio.NewScanner(f); for s.Scan() {...}; s.Err()` |
 | Copy | `io.Copy(dst, src)` |
+| Write at the end of a file | `os.OpenFile(name, os.O_APPEND\|os.O_CREATE\|os.O_WRONLY, 0o644)` |
+| Check sum of a large file | `h := sha256.New(); io.Copy(h, f); fmt.Sprintf("%x", h.Sum(nil))` |
 | Limit | `io.LimitReader(r, 10<<20)` |
 | Safe | `CreateTemp`, `Write`, `Sync`, `Close`, `Rename` |
 | Only inside a directory | `root, err := os.OpenRoot(dir)` |

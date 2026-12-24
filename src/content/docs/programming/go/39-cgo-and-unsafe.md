@@ -80,10 +80,20 @@ ticket:lena <nil>
  reader: name too long
 ```
 
+You don't have to learn C for this, but the seven lines should not stay a riddle. A text in C is a pointer to its first byte (`char *`), and it ends where a byte 0 stands. Nobody knows the length, one must count. `strlen` counts, `strcpy` copies a text, `strcat` appends one. And `+ 8` are the 7 letters of `ticket:` plus the byte 0 at the end. Without this check, C would simply write on behind the end of the buffer.
+
+How do you read `(*C.char)(unsafe.Pointer(&buf[0]))`? From the inside to the outside:
+
+1. `&buf[0]` is the address of the first byte of our slice, a `*byte`.
+2. `unsafe.Pointer(...)` forgets the type. Only the address is left.
+3. `(*C.char)(...)` gives it a new type: the one that C wants.
+
 - **There must be no empty line** between the comment and `import "C"`.
 - **`C.read_card`, `C.int`, `C.char`**: everything from C has the prefix `C.`. A `C.int` is no `int`, you must convert.
 - **`C.CString`** makes a copy with a zero byte at the end, **on the heap of C**. The [garbage collector](/programming/go/37-garbage-collector/) doesn't know it. Forget `C.free`, and it's a leak that no Go tool shows.
 - **`unsafe.Pointer`** is the pass between the two worlds.
+
+- **Errors of C:** `n, err := C.f(x)` also gives you `errno` as `err`. But C often leaves something in there although all went well. So first look at `n` (for most functions, -1 means failure), and only then at `err`.
 
 ```boxes
 title Two worlds in one program
@@ -229,13 +239,13 @@ C may keep neither Go pointers nor get values that contain other Go pointers. Th
 
 - **Hand over during the call: allowed**, if the memory itself contains no Go pointers. (`buf` above.)
 - **Keep it after the call: forbidden**, except with `runtime.Pinner`, as long as it is pinned.
-- **Back from C into Go code** (callbacks): `//export` and `cgo.Handle`, a number instead of a pointer.
+- **Back from C into Go code** (callbacks): `//export` in front of a Go function makes it visible for C. `cgo.NewHandle(v)` turns a Go value into a number that C may keep, and `h.Value()` turns it back. When C no longer needs it, `h.Delete()`, or the value is never freed.
 
-A check runs along and stops with `cgo argument has Go pointer to unpinned Go pointer`. For more thorough checks: `GOEXPERIMENT=cgocheck2`.
+A check runs along and stops with `argument of cgo function has Go pointer to unpinned Go pointer`. For more thorough checks: `GOEXPERIMENT=cgocheck2`.
 
-### `unsafe`: five functions and a type
+### `unsafe`: eight functions and a type
 
-`unsafe.Pointer` can be made from any pointer and turned into any pointer. This switches off the type check. You have already met the harmless ones: `Sizeof`, `Offsetof`, `Alignof`. The others:
+`unsafe.Pointer` can be made from any pointer and turned into any pointer. This switches off the type check. You have already met the harmless ones: `Sizeof` and `Offsetof`. (`Alignof` says by which number the address of a value must be divisible.) The others:
 
 ```go title="views/main.go"
 package main
@@ -277,13 +287,15 @@ matte
 
 Look at the second one. **A string has changed.** In Go, that is impossible: the whole language relies on it. Maps, for example, calculate the place of a key from its content. If the key changes afterwards, the entry is there, but nobody finds it any more. No error, no panic.
 
+The other direction, `unsafe.Slice(unsafe.StringData(s), len(s))`, is even worse if you write into it. A text from your source code lies in a part of the memory that is write-protected. `unexpected fault address`, and the program is gone. No `recover` catches that.
+
 And there is hardly a reason to do it: the compiler avoids the copy by itself where it is safe: `m[string(b)]`, `string(b) == "x"`, `for range []byte(s)`.
 
 ### The four classics
 
 1. **A `string` out of a buffer that is used again.** As above. It works in the test, and fails under load.
 2. **`uintptr` stored.** `uintptr` is a number, no pointer. The GC doesn't see it. `p := uintptr(unsafe.Pointer(&x))`, then something else, then back: `x` may already be somewhere else. Calculate and convert back **in one single expression**, or take `unsafe.Add(ptr, n)`.
-3. **Byte order and gaps.** Laying a struct over network bytes: it goes well on x86, until [padding](/programming/go/36-memory/#the-order-of-the-fields) or another byte order comes in. Use `encoding/binary`.
+3. **Byte order and gaps.** Laying a struct over network bytes: it goes well on x86, until [padding](/programming/go/36-memory/#the-order-of-the-fields) or another byte order comes in. Use `encoding/binary`. (`binary.Size(v)` is the size without gaps, `unsafe.Sizeof(v)` the one with them.)
 4. **Relying on the inside of the library.** Reading `map` or `sync.Mutex` with `unsafe`: the next version arranges it differently. `//go:linkname`, the pull at private functions of the runtime, has been restricted since 1.23 for this reason.
 
 `go vet` finds a part (`possible misuse of unsafe.Pointer`). While testing, `go test -race` or `-gcflags=all=-d=checkptr` helps, which checks conversions while running.
@@ -312,7 +324,19 @@ func main() {
 640 480
 ```
 
-The compiler makes one single machine instruction out of `binary.BigEndian.Uint32`. It's exactly as fast as the dangerous version, and right on every computer.
+```boxes
+title The first 24 bytes of a PNG picture
+row place
+seg 0 to 7 | signature | gray | 6
+seg 8 to 11 | length | gray | 4
+seg 12 to 15 | "IHDR" | purple | 4
+seg 16 to 19 | width | blue | 4
+seg 20 to 23 | height | green | 4
+```
+
+The width is `00 00 02 80`. Read with the large part first, this is 2 × 256 + 128 = 640. That order is called **big endian**, and most formats and protocols use it. Your processor stores numbers the other way round, `80 02 00 00` (**little endian**). If you mix them up, you get 2,147,614,720. So `encoding/binary` wants you to say which one it is.
+
+The compiler makes one load and one byte swap out of `binary.BigEndian.Uint32`, plus a check of the length. It's practically as fast as the dangerous version, and right on every computer.
 
 ### Before you open the door
 
@@ -327,6 +351,8 @@ The compiler makes one single machine instruction out of `binary.BigEndian.Uint3
 | more speed | look at the [profile](/programming/go/38-profiling/) first. C is seldom the answer |
 
 And if it must be: **one package, one Go function per C function, no C type to the outside, one test for each.** Then the next one can replace it.
+
+**Two versions in one package.** A file with `import "C"` is left out by itself if cgo is switched off. Write a second file beside it with the first line `//go:build !cgo` and the same functions in pure Go. Then your package works everywhere, and is faster where C is available. Test both: `CGO_ENABLED=1 go test ./...` and `CGO_ENABLED=0 go test ./...`.
 
 ## Worked example: find the hidden C
 
@@ -345,6 +371,8 @@ without: CGO_ENABLED=0
 ```
 
 **Step 2: which packages bring it?**
+
+(`-deps` lists all dependencies as well. `-f` prints for each package what the template says, here only those that contain C files.)
 
 ```bash
 cd ~/code/reader
@@ -405,13 +433,15 @@ Time: 15 minutes. You see how a program gets wrong without a word.
    go vet main.go && echo "vet: all fine"
    ```
 
-   ```text
+   ```text title="Example run"
    entries: 3
    stock["toast"] = 3
    stock["latte"] = 0
    toast toast toast 
    vet: all fine
    ```
+
+   (Run it often enough, and about every fiftieth time there are only 2 entries. It depends on the random start value that each map gets.)
 
 2. Three entries, all called "toast", and "latte" is lost. No message, not even from `go vet`. Repair it with `string(buf)`.
 
@@ -472,7 +502,7 @@ All tests must be green, without `unsafe`.
 <details>
 <summary>Solution</summary>
 
-1. `Count` makes strings without a copy out of the buffer of the scanner. The scanner reads 4096 bytes at a time, and the next portion lands in the same buffer. Then the keys in the map change. This is why the small test stays green, and in the large one only `cocoa` gets lost, a word that hasn't come for a long time. That's typical of `unsafe`. `counts[string(s.Bytes())]++`: the compiler copies only for a new word.
+1. `Count` makes strings without a copy out of the buffer of the scanner. The scanner reads 4096 bytes at a time, and the next portion lands in the same buffer. Then the keys in the map change. This is why the small test stays green. In the large one, `cocoa` is missing. And if you print the whole map, you see that the other counts are wrong too, with torn words as keys. That's typical of `unsafe`. `counts[string(s.Bytes())]++`: the compiler copies only for a new word.
 2. `Price` lays an `*uint32` over the bytes. The reader sends in big endian, your computer reads little endian. `binary.BigEndian.Uint32(b)`.
 
 </details>
@@ -543,7 +573,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **`C.free` forgotten.** Or worse: `free` called twice.
 - **C types in public functions.** Then every user needs cgo as well.
 - **`unsafe` for speed without a benchmark.**
-- **`CGO_ENABLED` not set in the pipeline.** On your laptop with gcc, something else comes out than in the build container without it.
+- **`CGO_ENABLED` not set in the pipeline.** On your laptop with gcc, something else comes out than in the build container without it. (And on Linux, `go test -race` needs cgo and a C compiler: `go: -race requires cgo`.)
 - **Large `import "C"` packages.** Each change costs a slow compilation.
 
 ## In production
@@ -562,7 +592,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 1. *What does cgo cost?* Strong answer: time per call, thread, building, no static file, crashes, tools end at the border. ([The price](#the-price-of-cgo))
 2. *Why do many build with `CGO_ENABLED=0`?* Strong answer: static, empty image, cross compilation, own resolver, reproducible. ([The price](#the-price-of-cgo))
-3. *What is `unsafe.Pointer`, and what is it dangerous for?* Strong answer: turns off the type check, you promise, strings that change, `uintptr`, layout. ([`unsafe`](#unsafe-five-functions-and-a-type))
+3. *What is `unsafe.Pointer`, and what is it dangerous for?* Strong answer: turns off the type check, you promise, strings that change, `uintptr`, layout. ([`unsafe`](#unsafe-eight-functions-and-a-type))
 4. *Which rules apply for pointers between Go and C?* Strong answer: only during the call, no nested Go pointers, pinning, handles, who frees. ([Rules](#the-rules-for-pointers))
 5. *You need a C library. What do you do first?* Strong answer: pure Go version, own process, WebAssembly, only then cgo in a small package. ([Before you open](#before-you-open-the-door))
 

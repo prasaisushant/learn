@@ -143,7 +143,7 @@ case <-ctx.Done():
 | Channel is | Send | Receive | Close |
 | --- | --- | --- | --- |
 | open | waits if full | waits if empty | fine |
-| closed | panic | at once, zero value, `ok` false | panic |
+| closed | panic | first the rest of the buffer, then at once zero value, `ok` false | panic |
 | nil | waits forever | waits forever | panic |
 
 | Task | Code |

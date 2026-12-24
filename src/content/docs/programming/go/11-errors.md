@@ -137,6 +137,8 @@ A wrapped error is a chain of boxes, each one with the next one inside. People r
 
 ### Is it this error? `errors.Is`
 
+The errors of all file systems are in the package `io/fs`: `fs.ErrNotExist` (it isn't there), `fs.ErrPermission` (not allowed), `fs.ErrExist` (it is already there).
+
 A program often wants to react to **one certain** error: if the file does not exist, make a new one. All other errors are real problems.
 
 ```go title="is/main.go"
@@ -167,7 +169,7 @@ func main() {
 		fmt.Println("no settings yet, using the defaults")
 	}
 
-	_, err = load("/root/.bashrc/x")
+	_, err = load("/etc/passwd/x") // a file is no directory
 	fmt.Println(errors.Is(err, fs.ErrNotExist), err != nil)
 }
 ```
@@ -178,6 +180,8 @@ true
 no settings yet, using the defaults
 false true
 ```
+
+The last line is the counter-example: `/etc/passwd` is a file, so nothing can lie "in" it. That is an error too (the `true` at the end), but not "it does not exist" (the `false`).
 
 `err == fs.ErrNotExist` is false, because `err` is the outer box. `errors.Is` opens one box after the other and compares. **Since errors can be wrapped, `==` is wrong for them.** The only exception you see in old code is `err == io.EOF` directly after a `Read`.
 
@@ -214,6 +218,10 @@ order cake: sold out
 true false
 true
 ```
+
+One sentence may also contain several `%w`, and `errors.Is` finds each of them. `errors.Unwrap` can only follow a single one and gives `nil` then. So use `errors.Is`, and leave `Unwrap` alone.
+
+`errors.Unwrap` opens exactly one box. You rarely need it: `errors.Is` opens them all for you.
 
 The texts look the same. The behaviour does not. Take `%w` as the default. Take `%v` at the border of a package, if others should not depend on what is inside. For example, if you say `%w` for an error of your database, users of your package may check for it. Then you can never change the database without breaking them.
 
@@ -465,9 +473,15 @@ func main() {
 write /dev/full: no space left on device
 ```
 
+In this example, already the writing reports the error, not `Close`. With a local disk this is normal. `Close` is the first to complain when the data is sent later: network drives do this. The form above catches both.
+
 `/dev/full` is a special file of Linux. Every write to it fails, as if the disk were full. It is perfect for testing.
 
-Here you see the one good use of a **named result**. `return err` first puts the value into the result `err`. Then the deferred function runs, and it can still change this result. Without a name, the error of `Close` would be lost.
+(And what if the power fails? After `Close`, Linux may keep the data in memory for some seconds. `f.Sync()` waits until the disk has them. Lesson 28 shows it.)
+
+Here you see the one good use of a **named result**. `return err` first puts the value into the result `err`. Then the deferred function runs, and it can still change this result. Without a name, the error of `Close` would be lost. The `()` behind the last bracket calls the function: `defer` wants a call, not only a function.
+
+And `f, err := os.Create(name)`, doesn't it make a new `err` that hides the result? No: `:=` makes only the names new that do not exist yet **in the same block**, and the results belong to the block of the function. So only `f` is new. Inside an `if` block, it would be a shadow.
 
 ### Panic: when the program itself is wrong
 
@@ -559,7 +573,9 @@ recovered: oven on fire
 
 `recover()` works only **directly inside a deferred function**. It stops the panic and gives you its value. `nil` means that there was no panic.
 
-Use it at one place: at the border where independent work begins. A web server answers one request with "500" and goes on with the others. Do not use it as a replacement for error handling.
+**Where does it go on?** Not after the line that panicked. The function with the `defer` is over, and returns to its caller. What does it return? What stands in its results at that moment, so usually the zero values: `0` and `nil`. For the caller, this looks like success! So give the error result a name, and set it in the deferred function, as here.
+
+Use it at one place: at the border where independent work begins. A web server answers one request with "500" and goes on with the others. Do not use it as a replacement for error handling. A crash is often the **safer** end: after a panic, shared data may be half changed, and a fresh start by systemd or Kubernetes has clean data. And everybody sees it.
 
 Three things that `recover` cannot catch: a panic in **another goroutine**, `fatal error` (such as two writers in one map, or no more memory), and `os.Exit`.
 
@@ -838,7 +854,7 @@ Time: 25 minutes. The tool reads a file with settings, `name = value`, and repor
 
 Time limit: 15 minutes. Run `bash ~/learn/labs/programming/go/11-errors/break.sh`. It makes `~/code/broken11`.
 
-**What Mira reports:** "When the cake is sold out, the program should say sorry and go on. Instead, it stops with an error. And our monitoring says that everything is fine, although there was a real error with 'tee'."
+**What Mira reports:** "When the cake is sold out, the program should say sorry and go on. Instead, it stops with an error. And our monitoring says that everything is fine: the exit code is 0. When my colleague repaired the first part, the error with 'tee' also ended with 0."
 
 It should print `here is your cake`, `sorry, no cake left`, then the error about the unknown item on the error output, and end with exit code 1.
 
@@ -920,7 +936,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **"failed to ... failed to ... failed to ..."** Say only what you wanted.
 - **Printing the error and returning `nil`.** The caller believes that all is well.
 - **`panic` for wrong input.**
-- **`recover` that hides everything.** At least log it, with `debug.Stack()`.
+- **`recover` that hides everything.** At least log it, with `debug.Stack()` from the package `runtime/debug`, and count it in a metric. It gives you the call stack as text. (In the deferred function, it still shows the line that panicked.)
 
 ## In production
 

@@ -63,6 +63,8 @@ message Event {
 END
 ```
 
+The head says: `proto3` is the version of the language, `package kitchen.v1` is the name of the contract on the wire (with a version, so that a `v2` can stand beside it later), and `go_package` is the address under which Go programs import the generated code.
+
 - **`service`** lists the functions. `rpc Cook(CookRequest) returns (CookResponse)` is one of them.
 - **`message`** describes data, like a struct.
 - **`= 1`, `= 2`** are not values! They are the **numbers of the fields**. They go over the wire, the names don't.
@@ -83,6 +85,8 @@ cat > buf.yaml <<'END'
 version: v2
 modules:
   - path: .
+breaking:
+  use: [WIRE_JSON]
 END
 cat > buf.gen.yaml <<'END'
 version: v2
@@ -109,7 +113,17 @@ type KitchenServer interface {
 }
 ```
 
-- **`kitchen.pb.go`** contains the messages as Go types: `kitchenpb.CookRequest` with fields and `GetTable()`.
+What is in the two settings files?
+
+| Line | Meaning |
+| --- | --- |
+| `modules: - path: .` | the contracts lie in this directory |
+| `breaking: use: [WIRE_JSON]` | how strict `buf breaking` is, see [below](#changes-that-break-nothing) |
+| `local: protoc-gen-go` | the program that writes the code, here the one for messages |
+| `out: .` | where to put it |
+| `opt: paths=source_relative` | next to the `.proto` file, not in a folder named after `go_package` |
+
+- **`kitchen.pb.go`** contains the messages as Go types: `kitchenpb.CookRequest` with fields and `GetTable()`. The `Get...` methods have a purpose: they also work on `nil`. So `order.GetGuest().GetName()` never crashes, even if no guest was sent. (Don't compare messages with `==` but with `proto.Equal`.)
 - **`kitchen_grpc.pb.go`** contains the client, and an interface that your server must fulfil.
 - You never change these two files by hand. You change the `.proto` and generate again. They do belong in Git, so that others can build without the tools.
 
@@ -242,6 +256,11 @@ END
 go mod tidy 2>/dev/null; go run .
 ```
 
+Two lines that you will see in every gRPC program:
+
+- **`kitchenpb.UnimplementedKitchenServer`** inside `Server` has all functions of the contract and answers "not implemented". So your program still builds when the contract gets a new function. The generated interface forces you to put it in: that's what `mustEmbedUnimplementedKitchenServer` is for.
+- **`insecure.NewCredentials()`** in the client means "without encryption". Fine on your own computer, never across a network.
+
 ```text
 order 1 <nil>
 NotFound | we are a café, not a harbour
@@ -326,6 +345,8 @@ go run ./wire
 {"count":2,"table":4,"thing":"latte"} (37 bytes)
 ```
 
+How do you read it? Before each field stands one number: **number of the field × 8 + kind**. Kind 0 is a number, kind 2 is something with a length. So field 1 as a number gives 1×8+0 = `08`, field 2 as a text 2×8+2 = 18, written in hexadecimal `12`, and field 3 as a number 24, in hexadecimal `18`.
+
 Read it: `08` means "field 1, a number", then `04`. `12` means "field 2, something with a length", then the length `05`, then `latte`. `18` is "field 3, a number", then `02`. Nothing says "table". Without the contract, it's a riddle.
 
 ## In depth
@@ -340,6 +361,7 @@ gRPC has its own codes, 17 in total. These are the ones you need:
 | `InvalidArgument` | your question is wrong, always | no |
 | `NotFound`, `AlreadyExists` | | no |
 | `FailedPrecondition` | not possible in this state (the order is already paid) | only after a change |
+| `Aborted` | somebody else was faster (a conflict of versions) | not this call alone: read again, change again, write again |
 | `PermissionDenied` | I know you, but you may not | no |
 | `Unauthenticated` | who are you? | after logging in |
 | `ResourceExhausted` | too much, too often | later |
@@ -347,7 +369,7 @@ gRPC has its own codes, 17 in total. These are the ones you need:
 | `DeadlineExceeded` | time over, perhaps it was done anyway | only if it can be repeated |
 | `Internal`, `Unknown` | our bug | rather not |
 
-A normal Go error returned by the server becomes `Unknown`, with its complete text. So inner details get outside. **At the border of the service, translate every error** into a `status.Error` with a fitting code. The original goes into the log.
+A normal Go error returned by the server becomes `Unknown`, with its complete text. So inner details get outside. **At the border of the service, translate every error** into a `status.Error` with a fitting code. The original goes into the log. (If you have wrapped a `status.Error` with `%w`, its code survives. The text then contains everything.)
 
 `status.Code(err)` reads the code, and it is `OK` for `nil`.
 
@@ -364,9 +386,11 @@ But only if somebody sets it. **A call without a deadline waits forever**, just 
 | one question, one answer | `rpc Cook(A) returns (B)` | nearly everything |
 | server sends many | `returns (stream B)` | news, large lists, logs |
 | client sends many | `(stream A) returns (B)` | upload, measured values |
-| both | `(stream A) returns (stream B)` | chat, `kubectl exec` |
+| both | `(stream A) returns (stream B)` | chat, `Watch` of etcd |
 
 - **`Recv` returns `io.EOF`** when the other side is done as planned. Any other error is one.
+
+- **`Send` can block.** If the other side reads slowly, some buffers fill up, and then `Send` waits. Nothing gets lost and the memory stays small, but your goroutine stands there. So never hold a lock while you call `Send`.
 - **Stop reading early? Then cancel the context.** Otherwise the stream and its goroutine stay alive.
 - **Streams are not magic.** If the connection breaks, the stream is over, and you must know yourself where to continue. For "give me 100 orders", a normal answer with pages (`page_token`) is simpler, and balances better.
 - **Large messages:** more than 4 MB are refused by default. For files, a stream of pieces.
@@ -391,17 +415,22 @@ cd ~/code/kitchen
 cp -r kitchenpb /tmp/old-contract
 sed -i '/string thing = 2;/d; s/int32 count = 3;/string count = 3;/' kitchenpb/kitchen.proto
 mkdir -p /tmp/old && rm -rf /tmp/old/* && mv /tmp/old-contract /tmp/old/kitchenpb
-buf breaking --against /tmp/old; echo "exit code $?"
+buf breaking --against /tmp/old | sed 's/ See https.*//'; echo "exit code ${PIPESTATUS[0]}"
 cp /tmp/old/kitchenpb/kitchen.proto kitchenpb/
 ```
 
 ```text
-kitchenpb/kitchen.proto:13:1:Previously present field "2" with name "thing" on message "CookRequest" was deleted.
+kitchenpb/kitchen.proto:13:1:Previously present field "2" with name "thing" on message "CookRequest" was deleted without reserving the name "thing".
+kitchenpb/kitchen.proto:13:1:Previously present field "2" with name "thing" on message "CookRequest" was deleted without reserving the number "2".
 kitchenpb/kitchen.proto:15:3:Field "3" with name "count" on message "CookRequest" changed type from "int32" to "string".
 exit code 100
 ```
 
-In the pipeline, you compare with the main branch: `buf breaking --against '.git#branch=main'`. That's the person who reads the contract before each change. Correctly removed, it looks like this:
+In the pipeline, you compare with the main branch: `buf breaking --against '.git#branch=main'`. That's the person who reads the contract before each change. A message consists of file, line, column and the reason. Exit code 100 means "something would break", so the pipeline stops.
+
+(`WIRE_JSON` in `buf.yaml` checks what goes over the wire, also as JSON. Without this line, `buf` takes `FILE`. This is stricter: it also protects the generated Go code, and forbids every removing.)
+
+ Correctly removed, it looks like this:
 
 ```proto
 message CookRequest {
@@ -418,7 +447,21 @@ message CookRequest {
 
 In `proto3`, a normal field with 0 is not sent at all. The receiver can't tell "0" from "not given": the same trap as with JSON. With `optional int32 tip = 4;`, Go gets a pointer (`*int32`), and `nil` says: not given.
 
-An enum always begins with a value for "unknown": `STATUS_UNSPECIFIED = 0`. Otherwise each forgotten field silently means your first real value.
+An **enum**, a fixed list of values, looks like this:
+
+```proto norun
+enum Status {
+  STATUS_UNSPECIFIED = 0;
+  STATUS_OPEN = 1;
+  STATUS_DONE = 2;
+}
+
+message Order {
+  Status status = 1;
+}
+```
+
+Every name has the prefix `STATUS_`, because all names of a package share one room. And it always begins with a value for "unknown", the 0. Otherwise each forgotten field silently means your first real value.
 
 ### Interceptors: the middleware of gRPC
 
@@ -518,6 +561,8 @@ go mod tidy 2>/dev/null; go test ./cook
 ok  	example.com/kitchen/cook	0.008s
 ```
 
+`bufconn` is a network inside the memory. `passthrough:///` says to the client: don't look up this name, hand it on as it is. And `WithContextDialer` says: to connect, call my function. It leads directly to the listener in memory.
+
 ### One connection, and the trap behind it
 
 `grpc.NewClient` connects only at the first call, and connects again by itself after a break. One `conn` is enough for the whole program: thousands of calls run through one HTTP/2 connection at the same time.
@@ -537,6 +582,8 @@ step With round_robin, the client itself knows all three and distributes each si
 ```
 
 Ways out: the client distributes by itself (address `dns:///kitchen:50051` and the setting `{"loadBalancingConfig":[{"round_robin":{}}]}` with `grpc.WithDefaultServiceConfig`; in Kubernetes, that needs a headless service), or a balancer that understands HTTP/2 (Envoy, a service mesh), or the server closes connections now and then (`keepalive.ServerParameters{MaxConnectionAge: 5 * time.Minute}`).
+
+**`GOAWAY ... too_many_pings`, and all calls end with `Unavailable`?** The client may ask from time to time "are you still there?": `grpc.WithKeepaliveParams(keepalive.ClientParameters{Time: 30 * time.Second, Timeout: 10 * time.Second})`. This helps if a firewall forgets silent connections. But by default, the server allows one such ping in 5 minutes and hangs up on those who ask more often. So also tell the server: `grpc.KeepaliveEnforcementPolicy(keepalive.EnforcementPolicy{MinTime: 20 * time.Second})`.
 
 ### gRPC or JSON?
 
@@ -562,7 +609,7 @@ This thinking in steps is worth more than the tool. It also applies to JSON, to 
 
 Time: 20 minutes. You need the folder `~/code/kitchen`.
 
-1. With **reflection**, a server tells its own contract. Add two lines to `main.go` and let the server stand:
+1. With **reflection**, a server tells its own contract. A second program: only the server, and it keeps running. New are the import of `reflection` and the line `reflection.Register(srv)`:
 
    ```bash
    cd ~/code/kitchen && mkdir -p server
@@ -594,6 +641,8 @@ Time: 20 minutes. You need the folder `~/code/kitchen`.
    ```
 
 2. `buf curl` is a `curl` for gRPC:
+
+   (`--protocol grpc`, because `buf curl` otherwise speaks its own dialect. `--http2-prior-knowledge` means "speak HTTP/2 at once", because without encryption nobody can agree on it before. `-d` is the message as JSON.)
 
    ```bash
    cd ~/code/kitchen
@@ -678,9 +727,9 @@ Time: 20 minutes. You need the folder `~/code/kitchen`.
 
 ## Break-fix scenario
 
-Time limit: 25 minutes. Run `bash ~/learn/labs/programming/go/31-grpc/break.sh`. It makes `~/code/broken31`. It uses a ready-made contract that comes with gRPC: the health check. Start it with `go run .`
+Time limit: 25 minutes. Run `bash ~/learn/labs/programming/go/31-grpc/break.sh`. It makes `~/code/broken31`. It uses a ready-made contract that comes with gRPC: the health check. Start it with `go mod tidy && go run .`
 
-**What Tom reports:** "The monitor asks four services whether they are healthy. It hangs at the second one, each time. And the third should be shown as 'not registered', but I get a long English error."
+**What Tom reports:** "The monitor asks four services whether they are healthy. It hangs at the second one, each time. If I leave that one out, the third should be shown as 'not registered', but I get a long English error."
 
 It should end within a second and print:
 
@@ -771,6 +820,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **TLS on both sides (mTLS)** between services: `credentials.NewTLS(...)`. `insecure` is only for your own computer, or if a mesh encrypts below it.
+
+  In code: the server gets `tls.Config{Certificates: ..., ClientCAs: pool, ClientAuth: tls.RequireAndVerifyClientCert}`, the client its own certificate and `RootCAs: pool`. Who is calling? In an interceptor, `p, ok := peer.FromContext(ctx)`, and in `p.AuthInfo.(credentials.TLSInfo).State.VerifiedChains[0][0]` is the certificate of the caller. Certificates expire, often after days. If you load them once at the start, the service stops working one night. Set the function `GetCertificate` (for the client `GetClientCertificate`) instead, which reads the newest file.
 - **`srv.GracefulStop()`** corresponds to `Shutdown`. It has no time limit of its own: start it in a goroutine and call `srv.Stop()` after 20 seconds.
 - **The health service** (`grpc_health_v1`) is understood by Kubernetes: `livenessProbe: grpc: port: 50051`.
 - **Retries** can be set in the service config, for each method, only for `Unavailable`, with a budget. So nobody has to write a loop.

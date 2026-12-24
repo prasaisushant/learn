@@ -62,6 +62,8 @@ mail to lena@example.com: order for table 4 is ready
 DING! order for table 7 is ready
 ```
 
+(`func (Bell) Notify` has no name before the type. If the method doesn't need the value, you may leave the name out.)
+
 Read `orderReady` again. It does not know mails and it does not know bells. It says: "give me anything that can `Notify`". Tomorrow, you write a type for the app, with a method `Notify`, and `orderReady` works with it **without a change**.
 
 ```scene
@@ -150,7 +152,7 @@ type Writer interface {
 }
 ```
 
-One method: "take these bytes". Everything to which one can write has it: files, the screen, network connections, a text in memory, a program that compresses. `fmt.Fprintf` wants such a `Writer` as its first argument. So one function for the receipt is enough:
+One method: "take these bytes". The result `n` says how many were really written. If it's fewer than `len(p)`, `err` must say why. Everything to which one can write has it: files, the screen, network connections, a text in memory, a program that compresses. `fmt.Fprintf` wants such a `Writer` as its first argument. So one function for the receipt is enough:
 
 ```go title="writer/main.go"
 package main
@@ -202,9 +204,20 @@ cat /tmp/receipt.txt
 Table 5: 10.80
 ```
 
-The four functions of the story are gone. `receipt` works with a screen, a file, a text, and with two targets at once. `io.MultiWriter` takes several writers and **is** a writer itself. In this way, small parts can be plugged together like toy bricks.
+The four functions of the story are gone. `receipt` works with a screen, a file, a text, and with two targets at once. `io.MultiWriter` takes several writers and **is** a writer itself. In this way, small parts can be plugged together like toy bricks. (Its counterpart is `io.TeeReader(r, w)`: a reader that also writes everything that is read through it to `w`.)
 
 In a test, you use the `strings.Builder` and look at the text. No printer needed.
+
+A check sum is a writer too. With `h := sha256.New()`, one walk through the data is enough to copy a file **and** to calculate its sum, even if it has 50 GB:
+
+```go norun
+h := sha256.New()                              // from crypto/sha256
+size, err := io.Copy(io.MultiWriter(dst, h), src) // everything goes to both
+if err != nil {
+	return err
+}
+fmt.Printf("%d bytes, %x\n", size, h.Sum(nil)) // Sum(nil) gives the result, %x shows it as usual
+```
 
 ### `io.Reader`: the other side
 
@@ -216,6 +229,10 @@ type Reader interface {
 
 "Fill this slice with bytes, and tell me how many." When there is nothing more, it returns the error `io.EOF` ("end of file"). It is not a real error, only a message.
 
+**The trap when you call `Read` yourself:** it may return bytes **and** an error in the same call, for example the last 40 bytes together with `io.EOF`. So first use `buf[:n]`, and only then look at the error. Otherwise the end of the file is missing, without any message. `io.Copy` and `bufio.Scanner` do it right.
+
+**And when you write a `Write` yourself:** return `len(p), nil` if all went well, even if you have made something shorter or longer out of it. If the number is smaller, `io.Copy` stops with `short write`.
+
 You rarely call `Read` yourself. You hand the reader to somebody who can work with it:
 
 ```go title="reader/main.go"
@@ -223,6 +240,7 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"compress/gzip"
 	"fmt"
 	"io"
@@ -251,14 +269,11 @@ func main() {
 	n, err := countLines(io.LimitReader(f, 100))
 	fmt.Println(n > 0, err)
 
-	pr, pw := io.Pipe()
-	go func() {
-		z := gzip.NewWriter(pw)
-		fmt.Fprint(z, "packed\nand\nunpacked\nagain\n")
-		z.Close()
-		pw.Close()
-	}()
-	z, err := gzip.NewReader(pr)
+	var parcel bytes.Buffer // a piece of memory: a Writer and a Reader
+	w := gzip.NewWriter(&parcel)
+	fmt.Fprint(w, "packed\nand\nunpacked\nagain\n")
+	w.Close() // writes the rest
+	z, err := gzip.NewReader(&parcel)
 	if err != nil {
 		fmt.Println(err)
 		return
@@ -273,7 +288,20 @@ true <nil>
 4 <nil>
 ```
 
-`countLines` works with a text, a file, the first 100 bytes of a file, and a packed stream. It was written once. `bufio.Scanner` reads line by line. (The part with `go func()` runs at the same time as the rest. It is explained in the lesson on [goroutines](/programming/go/20-goroutines/).)
+`countLines` works with a text, a file, the first 100 bytes of a file, and a packed stream. It was written once. For the packed stream, `parcel` is a `bytes.Buffer`: what you write into it, you can read out again.
+
+`io.Pipe` in this program connects two goroutines: what one writes to `pw`, the other reads from `pr`. Two rules for real use. If the writing side fails, call `pw.CloseWithError(err)`. A simple `Close` would look like a normal end, and half a file like a whole one. And if the reading side stops early, call `pr.Close()`, or the writer waits for ever.
+
+(You will also meet `fmt.Scan(&a, &b)` in small examples. It reads **words** from the keyboard into the variables, not lines. For everything serious, take the scanner.)
+
+`bufio.Scanner` is the usual way to read line by line. You will write it often, always in this form:
+
+| Part | What it does |
+| --- | --- |
+| `sc := bufio.NewScanner(r)` | makes a scanner that reads from `r` |
+| `for sc.Scan() {` | goes to the next line and says `true`; at the end, or on an error, `false` |
+| `sc.Text()` | the current line, without its line end |
+| `sc.Err()` | after the loop: did it end because of an error? `nil` means that everything was read |
 
 ```boxes
 title Bricks that are plugged together: each one is a Reader for the next one
@@ -298,7 +326,7 @@ type ReadWriter interface {
 }
 ```
 
-And there is a rule that surprises people from other languages: **the one who uses it defines the interface**, not the one who offers the type. The package `mail` offers a type `Client` with 20 methods. Your package needs only one of them:
+And there is a rule that surprises people from other languages: **the one who uses it defines the interface**, not the one who offers the type. The supplier's package offers a type `SupplierClient` with 20 methods. Your package needs only one of them:
 
 ```go title="consumer/main.go"
 package main
@@ -432,7 +460,7 @@ exit status 2
 
 `w.(*os.File)` means: "I think there is an `*os.File` in it. Give it to me." With two results, `ok` tells you if you were right. With only one result, a wrong guess is a **panic**. So always take the form with `ok`, unless a wrong type would be a bug in your own program.
 
-You can also ask for another **interface**: `if s, ok := w.(io.StringWriter); ok`. This means: "can you do this too?" That is how `fmt` asks for your `String` method.
+You can also ask for another **interface**: `if s, ok := w.(io.StringWriter); ok`. This means: "can you do this too?" That is how `fmt` asks for your `String` method. And `io.Copy` asks whether one side can do the copying itself (`io.ReaderFrom`). A network connection can: then the kernel sends the file, and it never passes through your program. If you wrap the connection in a type of your own, this ability gets lost.
 
 ### Several possibilities: type switch
 
@@ -527,6 +555,8 @@ By the way: this `Counter` is useful. It is a writer that counts bytes.
 
 This is the reason for the rule "don't mix the receivers".
 
+With [embedding](/programming/go/09-structs-and-methods/), it is the same: if you embed `*T`, all methods of `T` count for the outer type. If you embed `T`, those with a pointer receiver only count for the **pointer** to the outer type.
+
 ### The nil trap: an interface that is not quite nil
 
 ```guess
@@ -564,7 +594,7 @@ func checkRight(n int) error {
 func main() {
 	err := check(5)
 	fmt.Println(err != nil)
-	fmt.Printf("type %T, value %v\n", err, err == (*StockError)(nil))
+	fmt.Printf("type %T, is it a nil pointer? %v\n", err, err == (*StockError)(nil))
 
 	fmt.Println(checkRight(5) != nil)
 }
@@ -572,7 +602,7 @@ func main() {
 
 ```text
 true
-type *main.StockError, value true
+type *main.StockError, is it a nil pointer? true
 false
 ```
 
@@ -594,7 +624,7 @@ Think of an envelope. `nil` means "no envelope". But here, you get an envelope w
 
 Two interface values are equal if type **and** value are equal. If the value inside cannot be compared (a slice), `==` causes a panic while running.
 
-A call through an interface costs about a nanosecond or two more than a direct call, and values often move to the heap. In a loop with a billion rounds, you notice it. Everywhere else, you don't.
+A call through an interface costs about a nanosecond or two more than a direct call, and values often move to the heap (the second compartment has room for one address only, so a struct must be stored somewhere else). In a loop with a billion rounds, you notice it. Everywhere else, you don't.
 
 ### When you do not need an interface
 
@@ -604,11 +634,15 @@ A call through an interface costs about a nanosecond or two more than a direct c
 
 The rule of the Go team: *don't design with interfaces, discover them.*
 
+**A closed circle.** Sometimes you want that nobody else can fulfil your interface, for example with exactly three kinds of payment that a `switch` handles. Then give it a method with a small letter, such as `isPayment()`. Only types of your own package can have it.
+
 ### Does my type fit? Check it on purpose
 
 ```go norun
 var _ io.Writer = (*Counter)(nil)
 ```
+
+Read it from left to right: `_` says "I don't need the variable". `io.Writer` is the type that it must fit. `(*Counter)(nil)` turns `nil` into an empty pointer of the type `*Counter`, a conversion like `float64(3)`.
 
 This line makes nothing. It only says to the compiler: "check that `*Counter` is an `io.Writer`". If somebody changes a method later, the build fails **here**, with a clear message, and not far away. You find such lines in Kubernetes hundreds of times.
 
@@ -616,7 +650,7 @@ This line makes nothing. It only says to the compiler: "check that `*Counter` is
 
 Mira has ideas: 20 percent off for students, every tenth coffee free, half price after 17:00. And next week, there will be new ones.
 
-**Step 1: what do all rules have in common?** They get the price of an order and say how much is taken off. That is one method.
+**Step 1: what do all rules have in common?** They get the price of an order and say how much is taken off. That is one method. Discounts are **not added**: the guest gets the largest one. (`max` is built in, like `min`.)
 
 **Step 2:**
 
@@ -733,14 +767,14 @@ You write a `Writer` that puts the time in front of each line, and plug it toget
    	p := &prefixWriter{w: os.Stdout, prefix: func() string { n++; return fmt.Sprintf("[%d] ", n) }}
    	fmt.Fprint(p, "first line\nsecond ")
    	fmt.Fprint(p, "line\n")
-   	_ = bytes.IndexByte
+   	_ = bytes.IndexByte // only so that the import counts as used: remove it later
    }
    END
    ```
 
    **Do not run it yet.** It has an endless loop: nothing makes `data` shorter. This is your part.
 
-2. Finish `Write`. In each round: find the end of the line with `bytes.IndexByte(data, '\n')`. Write everything up to and including it. Note in `inLine` if you stopped in the middle of a line. Cut the written part off. At the end, return the **original** length, because the rules of `io.Writer` want it.
+2. Finish `Write`. In each round: find the end of the line with `bytes.IndexByte(data, '\n')`. Write everything up to and including it. Note in `inLine` if you stopped in the middle of a line. Cut the written part off. (In the solution, `total - len(data)` is what was done before an error came.) At the end, return the **original** length, because the rules of `io.Writer` want it.
 
 3. Compare with this version:
 
@@ -996,7 +1030,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Kubernetes** talks to storage, networks and container runtimes through interfaces (CSI, CNI, CRI). The idea is the same as in this lesson, over process boundaries.
 - **Terraform** has one interface for all providers. This is why thousands of them exist.
 - **Observability:** a type that wraps an interface can count and measure each call and pass it on. No other code changes.
-- **Closing:** many readers must be closed. `io.ReadCloser` is `Reader` plus `Close`. A forgotten `Close` on an HTTP answer is a classic leak.
+- **Closing:** many readers must be closed. `io.ReadCloser` is `Reader` plus `Close`. A forgotten `Close` on an HTTP answer is a classic leak. The rule: **whoever opens it, closes it.** A function that gets an `io.Reader` only reads, and never closes. If it takes or returns an `io.ReadCloser`, this says "the duty to close goes along".
 
 ## The same idea in other languages
 

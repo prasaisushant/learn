@@ -166,6 +166,8 @@ two choices    p50   10  p99   56 ms    p50   12  p99    101 ms
 least busy     p50    7  p99   47 ms    p50    8  p99     64 ms
 ```
 
+How `simulate` works: `rnd.ExpFloat64()` gives random numbers whose average is 1, many small ones and a few large ones, just like real work. Times 10, a guest needs 10 ms on average. With 10 servers, one guest per millisecond would be a load of 100 percent. Divided by 0.6, they come a little less often: 60 percent. `busy[i]` is the moment at which server `i` has finished everything. So a new guest waits until then, and after that comes their own work.
+
 Read the right-hand column. With `random` and `round robin`, every tenth guest ends up in a queue that grows as long as the simulation runs. At the end, it's almost three minutes long. **p50 looks good.** Whoever only looks at the middle sees nothing at all.
 
 And now the surprise: **"two choices"**, that is: roll the dice for two servers and take the less busy one, is almost as good as looking at all of them. The step from one choice to two brings nearly everything (the *power of two choices*). And it has an advantage: with many balancers side by side, "take the least busy" means that all of them rush at the same server at the same moment. Dice prevent this herd.
@@ -238,7 +240,7 @@ func (b *Backend) forgive() {
 }
 ```
 
-This is the [circuit breaker](/programming/go/24-patterns/#circuit-breaker-leave-the-sick-one-alone) from lesson 24, one for each server. The last line of `report` replaces the state "half open": after the pause, the server has one single chance before it's out again.
+This is the [circuit breaker](/programming/go/24-patterns/#circuit-breaker-leave-the-sick-one-alone) from lesson 24, one for each server. The last line of `report` replaces the state "half open" in a simple way: after the pause, a single error is enough, and the server is out again. But unlike in lesson 24, all requests that arrive before this first error go there too. For exactly one test request, `usable` would have to move `until` forward when it lets one through.
 
 ## Step 3: choose, send, and try again
 
@@ -316,7 +318,7 @@ func (p *Pool) RoundTrip(r *http.Request) (*http.Response, error) {
 		}
 		tried[b] = true
 
-		out := r.Clone(r.Context())
+		out := r.Clone(r.Context()) // a RoundTripper must not change the request that it gets
 		out.URL.Scheme, out.URL.Host = b.URL.Scheme, b.URL.Host
 		b.busy.Add(1)
 		resp, err := p.Transport.RoundTrip(out)
@@ -338,7 +340,9 @@ func (p *Pool) RoundTrip(r *http.Request) (*http.Response, error) {
 			b.busy.Add(-1)
 			return nil, err
 		case resp.StatusCode == http.StatusSwitchingProtocols:
-			b.busy.Add(-1) // a WebSocket: from now on it's no longer HTTP
+			// A WebSocket: from now on, the body is the raw connection, in both directions.
+			// Our wrapper can only read, so we pass it on as it is.
+			b.busy.Add(-1)
 			return resp, nil
 		default:
 			resp.Body = &body{ReadCloser: resp.Body, done: sync.OnceFunc(func() { b.busy.Add(-1) })}
@@ -347,7 +351,8 @@ func (p *Pool) RoundTrip(r *http.Request) (*http.Response, error) {
 	}
 }
 
-// body counts a request as finished only when the answer has been passed on.
+// body counts a request as finished only when the last byte has been passed on, not at the
+// head. Close may be called twice, so OnceFunc makes sure that done counts only once.
 type body struct {
 	io.ReadCloser
 	done func()
@@ -467,7 +472,7 @@ func Proxy(p *Pool, log *slog.Logger) http.Handler {
 		},
 		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
 			if r.Context().Err() != nil {
-				return // the guest has gone
+				return // the guest has gone (nginx writes 499 for this, we count nothing)
 			}
 			log.Warn("no answer", "path", r.URL.Path, "err", err)
 			http.Error(w, "please try again in a moment", http.StatusBadGateway)
@@ -520,6 +525,8 @@ func LimitGuest(n int, window time.Duration, next http.Handler) http.Handler {
 
 - **`httputil.ReverseProxy`** does the hard details: it removes headers that only apply to one connection, passes streams on, and handles WebSockets. Don't write this yourself.
 - **`X-Forwarded-For`**: the shop otherwise sees only the address of the balancer. With `Rewrite`, a header sent by the guest is thrown away first. Otherwise anybody could claim to be somebody else.
+
+- **Set your own headers in `Rewrite`, never in the older `Director`.** Suppose the balancer checks the login and passes `X-User: mira` on. A guest may write `Connection: X-User`, which means "remove this header on the way". With `Director`, it is removed **after** your function: your own entry is gone. With `Rewrite`, the removing comes first, and what you set on `r.Out.Header` stays. And the shop should refuse a request without this header, instead of taking it for a guest without a name.
 - **`LimitTotal`** answers in microseconds, instead of letting everybody wait for 30 seconds. Such refusing is called **load shedding**, and it's no failure: 1000 satisfied guests and 200 with "too busy" are better than 1200 with a hanging page.
 - **`LimitGuest`** counts in fixed windows. That's simple and has a known weakness: at the border between two windows, twice as many get through. The token bucket from [Patterns](/programming/go/24-patterns/) is smoother.
 
@@ -906,6 +913,8 @@ func byHash(key string, servers []string) string {
 func rendezvous(key string, servers []string) (best string) {
 	var top uint64
 	for _, s := range servers {
+		// crc64 turns a text into a number. The multiplication with a large odd number
+		// mixes the bits, so that similar texts get very different numbers.
 		if h := crc64.Checksum([]byte(key+"|"+s), table) * 0x9E3779B97F4A7C15; h >= top {
 			top, best = h, s
 		}

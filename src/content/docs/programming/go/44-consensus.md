@@ -171,7 +171,7 @@ type Message struct {
 	Entries        []Entry // Append
 	Commit         int     // Append
 	OK             bool    // Vote, Appended
-	Match          int     // Appended: up to here, my list is like yours
+	Match          int     // Appended: up to here, my list is like yours. With OK false: my last index
 }
 
 // State is what must be on the disk before a message goes out.
@@ -395,7 +395,22 @@ It's 250 lines, and each one is necessary. Read it in this order.
 
 "At least as new" means: the last entry has a higher term, or the same term and the list is at least as long. A final command lies with a majority. The candidate needs a majority. The two overlap in at least one machine, and this one says "no" to a candidate who doesn't know the command. **This is the point where everything fits together.**
 
-**Copying** (`Propose`, `sendTo`, `append`). The leader always sends along what stood **before** the new entries: index and term. If this doesn't match at the follower, it says "no", and the leader goes back one step and tries again, until both agree. From there, it overwrites the rest. May one simply overwrite? Yes: what differs was never final.
+**Copying** (`Propose`, `sendTo`, `append`). The leader always sends along what stood **before** the new entries: index and term. If this doesn't match at the follower, it says "no", and the leader goes back one step (or, if the list of the other is shorter, at once to its end) and tries again, until both agree. From there, it overwrites the rest. May one simply overwrite? Yes: what differs was never final.
+
+```scene
+title One command on its way
+g phone 0,1 "guest" "cake=11"
+a server 45,1 "node 1" "leader"
+b server 100,0 "node 2" ""
+c server 100,2 "node 3" ""
+step The guest sends the command. The leader puts it into its own list. | g>a "cake=11" blue | hi a
+step It sends the new entry to the others, with the place before it. | a>b "Append" blue; a>c "Append" blue
+step Both store it and say up to where their list is right. | b>a "OK, Match 1" green; c>a "OK, Match 1" green | hi b,c
+step A majority has it: final. The leader executes it and answers. | a>g "done" green | hi a
+step With the next Append, the others hear it too: Commit is 1. They execute it as well. | a>b "Commit 1" gray; a>c "Commit 1" gray | hi b,c
+```
+
+A follower executes nothing that it doesn't have. So it takes the smaller one of both numbers: `min(m.Commit, ...)`.
 
 ```boxes
 title Node 3 was cut off as a leader. What it has alone is overwritten
@@ -413,7 +428,22 @@ seg 1 | tea=3 | green | 3
 seg 3 | latte=7 | blue | 3
 ```
 
-**Final** (`advance`). Final is what a majority has **stored**. With one restriction, which even experienced people overlook: a leader only counts entries of **its own** term (`n.Log[i].Term == n.Term`). Older ones become final along with them. Therefore a new leader immediately appends an empty command of its own term. (Why? In the Raft paper, figure 8 shows how an old entry can lie with a majority and still be overwritten by a third machine.)
+**Final** (`advance`). Final is what a majority has **stored**. With one restriction, which even experienced people overlook: a leader only counts entries of **its own** term (`n.Log[i].Term == n.Term`). Older ones become final along with them. Therefore a new leader immediately appends an empty command of its own term. Why? Because an old entry can lie with a majority and still be wiped out:
+
+```boxes
+title An old entry with a majority, and still not safe
+row node 1, leader in term 4
+seg 1 | cake=11 | green | 3
+seg 2 | tea=3 | orange | 3
+row node 2
+seg 1 | cake=11 | green | 3
+seg 2 | tea=3 | orange | 3
+row node 3, was leader in term 3
+seg 1 | cake=11 | green | 3
+seg 3 | latte=7 | blue | 3
+```
+
+`tea=3` comes from term 2. Node 1 leads in term 4 and has copied it to node 2 now: two of three. Is it final? If node 1 crashes at this moment, node 3 can win the election, because its last entry has the higher term 3. Then it overwrites `tea=3` everywhere. But if node 1 first gets an entry of **term 4** to a majority, node 3 can't win any more, and everything below is safe as well. (In the Raft paper, this is the famous figure 8.)
 
 **`State` must be on the disk before a message goes out.** Term, vote, list. Imagine that a machine votes, crashes, forgets that and votes again. Two leaders.
 
@@ -451,6 +481,7 @@ type world struct {
 }
 
 func newWorld(seed uint64, size int) *world {
+	// The same seed gives the same dice, so each broken world can be played again.
 	w := &world{rnd: rand.New(rand.NewPCG(seed, 0)), nodes: map[int]*Node{}, disk: map[int]State{},
 		cut: map[int]bool{}, checked: map[int]int{}, leaders: map[int]int{}, final: []Entry{{}}}
 	for id := 1; id <= size; id++ {
@@ -501,6 +532,7 @@ func (w *world) round(lossPercent int) {
 	}
 	batch := w.wire
 	w.wire = nil
+	// Shuffle mixes the order. We only tell it how to swap two of them.
 	w.rnd.Shuffle(len(batch), func(i, j int) { batch[i], batch[j] = batch[j], batch[i] })
 	for _, m := range batch {
 		n := w.nodes[m.To]
@@ -681,6 +713,7 @@ import (
 	"errors"
 	"math/rand/v2"
 	"os"
+	"path/filepath"
 	"slices"
 	"time"
 )
@@ -832,7 +865,8 @@ func load(path string) (s State, err error) {
 	if err != nil {
 		return s, err
 	}
-	return s, json.Unmarshal(b, &s)
+	err = json.Unmarshal(b, &s)
+	return s, err
 }
 
 // store replaces the whole file. Simple, but only good for short lists.
@@ -849,7 +883,15 @@ func store(path string, s State) error {
 	if err := errors.Join(err, f.Sync(), f.Close()); err != nil {
 		return err
 	}
-	return os.Rename(path+".new", path)
+	if err := os.Rename(path+".new", path); err != nil {
+		return err
+	}
+	d, err := os.Open(filepath.Dir(path)) // the new name must be on the disk too
+	if err != nil {
+		return err
+	}
+	defer d.Close()
+	return d.Sync()
 }
 ```
 
@@ -988,6 +1030,8 @@ func postman(url string, mail <-chan raft.Message) {
 
 **Reading goes through the list as well.** Why doesn't the leader answer from its memory? Because it could be a leader **who doesn't know yet that it has been replaced**: cut off, while the others have long elected a new one. It would answer with old values. With an entry in the list, it needs a majority, and only the real one gets that. (etcd saves the entry and only asks the majority "am I still the one?": *ReadIndex*.)
 
+(How do people test this from the **outside**, for example with the tool Jepsen? Each client writes down when it began, when it got its answer, and what the answer was. A timeout counts as "unknown", not as "failed", because the write may have happened. Afterwards, one checks: is every confirmed write there? Did nobody read something older after a confirmed write?)
+
 ## Step 4: shoot the leader
 
 ```bash
@@ -995,8 +1039,11 @@ cd ~/code/raft
 go build -o node ./cmd/node
 cat > demo.sh <<'END'
 A="127.0.0.1:18441 127.0.0.1:18442 127.0.0.1:18443"
+# start 2: starts node 2 in the background and remembers its process number
 start() { ./node $1 $A 2>> node$1.log & pid[$1]=$!; }
+# shoot 2: kills node 2 without a warning, and waits until it is gone
 shoot() { kill -9 ${pid[$1]}; wait ${pid[$1]} 2> /dev/null; }
+# status: asks all three what they think
 status() {
   for i in 1 2 3; do
     curl -s --max-time 1 127.0.0.1:1844$i/status || echo "node $i: no answer"
@@ -1083,6 +1130,10 @@ It's a decision for **each kind of data**, and a question for Mira, not for tech
 | **Changing the members** | from 3 to 5 while running. Carelessly done, two majorities exist for a moment |
 | **Sending in portions** | not 10,000 entries in one message |
 | **Changing the leader deliberately** | for maintenance, without waiting for the patience to run out |
+
+**Snapshots, a bit more exactly.** A node writes its whole state (all prices) into a file, together with the index and the term of the last entry in it. These two numbers are needed for the question "what stood before?". Only when this file is safely on the disk may the list up to there be deleted. If a follower was away for so long that the leader no longer has the entries, the leader sends the snapshot and then the rest.
+
+**Changing the members.** The new list of members is itself an entry in the common list, not a file that somebody edits on each machine. And only **one machine at a time**: from 3 to 4, and when that is final, from 4 to 5. Then the old and the new majority always overlap in one machine. A new one first joins as a **learner**, which copies but doesn't vote, until it has caught up. etcd does it like this: `etcdctl member add --learner`.
 
 For real use, take [etcd-io/raft](https://github.com/etcd-io/raft) (a core without network, like ours: `Tick`, `Step`, `Ready`) or [hashicorp/raft](https://github.com/hashicorp/raft) (with everything around it). Never your own. But now you can read them.
 
@@ -1215,7 +1266,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## Common mistakes
 
 - **An even number of machines**, or all in one rack.
-- **Trusting the time.** "My lease is valid until 12:00:05" depends on whose clock?
+- **Trusting the time.** "My lease is valid until 12:00:05" depends on whose clock? In Go, `time.Now()` contains two: the clock on the wall, which can be set, even backwards, and a stopwatch that only runs forward. `time.Since` uses the stopwatch, so durations **within one program** are safe. As soon as a time is stored or sent, only the clock on the wall is left. So never put events of several machines in order by their time, but by an index or a version.
 - **Answering before the disk has it.**
 - **Large values or many writes in etcd.** Limit: about 1.5 MB per value, 2 to 8 GB in total.
 - **Building your own for production.** The core is 250 lines. The missing 5000 are the reason.

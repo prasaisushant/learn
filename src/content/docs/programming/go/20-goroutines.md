@@ -74,7 +74,7 @@ all at once: 200ms
 
 Four times 200 milliseconds became 200 milliseconds. Line by line:
 
-- **`var wg sync.WaitGroup`** is a counter for running tasks.
+- **`var wg sync.WaitGroup`** is a counter for running tasks. In older code you will see `wg.Add(1)`, which counts one up, and `wg.Done()`, which counts one down. `wg.Go` does both for you.
 - **`wg.Go(func() { ... })`** starts the function as a goroutine and counts it.
 - **`wg.Wait()`** stops here until all of them have ended.
 
@@ -233,6 +233,8 @@ Do **not** do this in a goroutine: `answers = append(answers, ...)` or `total +=
 
 In old code, you often see `b := b` in the loop, or `go func(b string) { ... }(b)`. Before Go 1.22, all rounds shared **one** variable `b`, and all goroutines saw the last value. Since then, each round gets a new one, and this is no longer needed. It depends on the `go` line in `go.mod`: if there is an older version, the old rule applies.
 
+What stands in the brackets is calculated **at once**, by the one who writes `go`. Only the inside of the function runs later. So with `go func(v int) { ... }(n)`, `v` is the `n` of this moment, whatever happens to `n` afterwards. A function without a parameter, which simply uses `n`, sees whatever `n` is when it gets there. It is the same rule as with `defer`.
+
 ### Waiting work and thinking work
 
 ```guess
@@ -276,7 +278,7 @@ func measure(name string, n int, f func()) {
 }
 
 func main() {
-	fmt.Println("cores:", runtime.GOMAXPROCS(0))
+	fmt.Println("cores:", runtime.GOMAXPROCS(0)) // 0 only asks, a larger number would set it
 	for _, n := range []int{1, 4, 8, 16} {
 		measure("think", n, think)
 	}
@@ -349,7 +351,7 @@ bytes for each: 2718
 goroutines: 2
 ```
 
-A hundred thousand goroutines, in a fraction of a second, with a few kilobytes for each one. (`<-stop` waits until `stop` is closed. This is a channel, the subject of the next lesson.) At the end, one or two may still be on their way out. `runtime.NumGoroutine()` is a number that you should show in every service: if it grows forever, something never ends.
+A hundred thousand goroutines, in a fraction of a second, with a few kilobytes for each one. (`Sys` is all the memory that Go got from the system. The difference before and after, divided by `n`, is the price of one.) (`<-stop` waits until `stop` is closed. This is a channel, the subject of the next lesson.) At the end, one or two may still be on their way out. `runtime.NumGoroutine()` is a number that you should show in every service: if it grows forever, something never ends.
 
 ### Not all at once: a limit
 
@@ -377,6 +379,7 @@ func main() {
 		g.Go(func() error {
 			now := running.Add(1)
 			defer running.Add(-1)
+			// Only for the example: remember the highest number (lesson 22).
 			for h := highest.Load(); now > h && !highest.CompareAndSwap(h, now); h = highest.Load() {
 			}
 			time.Sleep(10 * time.Millisecond)
@@ -411,7 +414,7 @@ A panic in **any** goroutine ends the **whole program**. A `recover` in `main` d
 
 ### Goroutines that never end
 
-A goroutine that waits forever is never cleaned up. The garbage collector does not touch it. This is called a **goroutine leak**. A few per minute, and after a week, the memory is full. How this happens and how to find it is in [Concurrency faults](/programming/go/25-concurrency-faults/). For now, remember rule 1.
+A goroutine that waits forever is never cleaned up. The garbage collector does not touch it. This is called a **goroutine leak**. A few per minute, and after a week, the memory is full. How this happens and how to find it is in [Concurrency faults](/programming/go/25-concurrency-faults/). For now, remember rule 1. (It can only end itself. The normal way is `return`. `runtime.Goexit()` ends it from a function deep inside, and still runs all its `defer`s. That's how `t.Fatal` works.)
 
 ## Worked example: the morning check
 
@@ -420,6 +423,16 @@ A goroutine that waits forever is never cleaned up. The garbage collector does n
 **Step 2: what is the work?** Waiting for the network. So one goroutine for each question is right, with a limit for later.
 
 **Step 3: who owns what?** Each goroutine owns its place in the slice. `main` reads after `Wait`.
+
+The program needs a little HTTP. You will learn it in lessons 29 and 30. Today, this is enough:
+
+| Part | What it does |
+| --- | --- |
+| `httptest.NewServer(...)` | starts a small web server for this example. `srv.URL` is its address |
+| `func(w http.ResponseWriter, r *http.Request)` | is called for each request. `r` is the question, `w` is where the answer goes |
+| `http.Error(w, text, number)` | answers with an error |
+| `client.Get(url)` | asks, and gives back the answer or an error |
+| `resp.Body.Close()` | "I'm done with the answer" |
 
 ```go title="morning/main.go"
 package main
@@ -519,12 +532,12 @@ Time: 20 minutes.
    )
 
    func squeeze(seed uint64) {
-   	r := rand.New(rand.NewPCG(seed, 0))
-   	z, _ := gzip.NewWriterLevel(io.Discard, gzip.BestCompression)
+   	r := rand.New(rand.NewPCG(seed, 0)) // chance with a start value: the same each time
+   	z, _ := gzip.NewWriterLevel(io.Discard, gzip.BestCompression) // much work, result thrown away
    	buf := make([]byte, 64*1024)
    	for range 100 {
    		for i := range buf {
-   			buf[i] = byte('a' + r.IntN(8))
+   			buf[i] = byte('a' + r.IntN(8)) // one of the letters a to h
    		}
    		z.Write(buf)
    	}
@@ -557,7 +570,7 @@ Time: 20 minutes.
 
 2. Now give Go only one core: `GOMAXPROCS=1 ./zip`. Before you press Enter: what do you expect? Then `GOMAXPROCS=2 ./zip`.
 
-3. Replace `squeeze(...)` with `time.Sleep(200 * time.Millisecond)` and repeat step 2. Explain the difference in one sentence.
+3. Replace both `squeeze(uint64(i))` with `time.Sleep(200 * time.Millisecond)`, and both `for i := range 4` with `for range 4`, because nobody uses `i` any more. Build again with `go build -o zip main.go`, and repeat step 2. Explain the difference in one sentence.
 
 ## Exercises
 
@@ -652,7 +665,7 @@ Repair it without any pause. It should print `orders 100, sum 5050` a hundred ti
 <summary>Solution</summary>
 
 1. Nobody waits. Use a `sync.WaitGroup` with `wg.Go` and `wg.Wait()` before the output.
-2. All goroutines call `append` on the same slice. Two of them take the same free place, and one order is lost. Make the slice with its full length before, `done := make([]int, 100)`, and let each one write to `done[i]`.
+2. All goroutines call `append` on the same slice. Two of them take the same free place, and one order is lost. Make the slice with its full length before, `done := make([]int, 100)`, and let each one write to `done[i-1]`: the orders count from 1, the places in the slice from 0.
 
 `go run -race .` shows the second mistake at once: `WARNING: DATA RACE`. It is the subject of lesson 22.
 
@@ -726,6 +739,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Starting without waiting.**
 - **`append`, `+=` or a map** used by several goroutines.
+- **One `Done` too many** (in older code): `panic: sync: negative WaitGroup counter`. Usually there is a `defer wg.Done()`, and another `wg.Done()` further down.
 - **`wg.Add(1)` inside the goroutine** (in older code). Then `Wait` may be faster than `Add`. With `wg.Go`, this can't happen.
 - **No limit** for work that comes from outside.
 - **Goroutines for tiny tasks.** Starting costs more than adding two numbers.

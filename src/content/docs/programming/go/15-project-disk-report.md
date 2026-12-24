@@ -183,12 +183,16 @@ Your function gets three things: the **path**, the entry **`d`** (name and kind)
 
 `web/etc` is a link to `/etc`, and `WalkDir` did **not** follow it. That's good. Otherwise it would count things that are not here, and with a link to the parent directory, it would walk in circles forever.
 
+This also counts for the **beginning**: if you call `WalkDir` with a link, you get only the link and nothing else. So first find out where it leads: `root, err = filepath.EvalSymlinks(root)`. Our program will do this.
+
+Two small things. `d.Type().IsRegular()` asks "is it a normal file?". And if even the beginning can't be read, `d` is `nil`. So always look at `err` before you touch `d`.
+
 What your function returns decides how it goes on:
 
 | Return value | Effect |
 | --- | --- |
 | `nil` | go on |
-| `fs.SkipDir` | do not go into this directory |
+| `fs.SkipDir` | do not go into this directory. (Returned for a **file**, it skips the rest of the directory in which the file lies. To leave out one file, return `nil`) |
 | `fs.SkipAll` | stop, but it is not an error |
 | any other error | stop, `WalkDir` returns it |
 
@@ -277,11 +281,11 @@ type fileID struct{ dev, ino uint64 }
 
 // Dir scans root and keeps the biggest top files. It stays on the file
 // system of root and does not follow symbolic links. Unreadable places
-// are collected in Report.Errors. The error is only set if root itself
-// cannot be read.
+// are collected in Report.Errors, also an unreadable root. The error is
+// only set if root does not exist or is not a directory.
 func Dir(root string, top int) (*Report, error) {
-	root = filepath.Clean(root)
-	info, err := os.Stat(root)
+	root = filepath.Clean(root) // "/tmp/station/" becomes "/tmp/station": addToParents compares
+	info, err := os.Lstat(root) // a link is refused: WalkDir would not follow it
 	if err != nil {
 		return nil, err
 	}
@@ -452,6 +456,7 @@ func main() {
 	err := run(os.Args[1:], os.Stdout, os.Stderr)
 	switch {
 	case err == nil, errors.Is(err, flag.ErrHelp):
+		// All well, or the user only asked for help. The program ends with 0.
 	case errors.Is(err, errPartial):
 		os.Exit(1)
 	case errors.Is(err, errUsage):
@@ -541,7 +546,13 @@ largest files
   684.0 KB  web/img/latte.jpg
 ```
 
-New is only the package `flag`. `fl.Int("n", 5, "...")` makes an option `-n` with the default 5. It returns a **pointer**, because the value is known only after `Parse`. What remains after the options are the arguments: `fl.Arg(0)`. The lesson [Command line tools](/programming/go/27-command-line-tools/) goes into the depth.
+New is only the package `flag`:
+
+- `flag.NewFlagSet("dr", flag.ContinueOnError)` makes a set of options with a name. On a mistake, `Parse` returns an error and does not end the program by itself.
+- `fl.SetOutput(errOut)` says where the help and the complaints go. `flag.ErrHelp` is what `Parse` returns if somebody typed `-h`.
+- `fl.Bool("q", false, "...")` makes an option that is simply there or not. `fl.NArg()` counts what remains after the options.
+
+`fl.Int("n", 5, "...")` makes an option `-n` with the default 5. It returns a **pointer**, because the value is known only after `Parse`. What remains after the options are the arguments: `fl.Arg(0)`. The lesson [Command line tools](/programming/go/27-command-line-tools/) goes into the depth.
 
 `main` is short, and `run` gets everything it needs: arguments and two writers. So a test can call `run` without starting a program. You will do exactly this in the next lesson.
 
@@ -592,10 +603,12 @@ mkdir -p /tmp/station/secret && chmod 000 /tmp/station/secret
 ```
 
 ```text
-dr: stat /no/such/place: no such file or directory
+dr: lstat /no/such/place: no such file or directory
 exit code 2
 invalid value "zero" for flag -n: parse error
 ```
+
+`Lstat` looks at a symbolic link itself, `Stat` at the place where it leads. We take `Lstat`, because `WalkDir` does not follow links either: for a link such as `/bin`, you get `not a directory`. Then give the real place: `./dr "$(readlink -f /bin)"`.
 
 If you are not root, the closed directory looks like this:
 
@@ -675,7 +688,7 @@ You copy one single file to the server, `scp dr station:/tmp/`, and start it wit
 7. In `walk`, for files: `if time.Since(info.ModTime()) < older { return nil }`, with `older := time.Duration(*days) * 24 * time.Hour`.
 8. Only an error message about the first closed directory, and no report at all.
 9. `/proc` is not a disk. The kernel makes the content up while you read. The files use no blocks at all, and they come and go.
-10. `syscall.Stat_t` exists only on Unix. Move the few lines into a function `diskInfo(info) (bytes, id, dev)`, in two files: `disk_unix.go` and `disk_windows.go`. Go chooses the file by its ending.
+10. `syscall.Stat_t` exists only on Unix. Move the few lines into a function `diskInfo(info) (bytes, id, dev)`, in two files: `disk_unix.go`, with the line `//go:build unix` at the very top, and `disk_windows.go`. For `_windows`, Go chooses the file by the ending of its name. For `_unix` it does not, so the line is needed. ([Lesson 18](/programming/go/18-code-tools/) says more about it.)
 11. Read several directories at the same time with goroutines, which helps on fast SSDs. On a single hard disk, the arm is the limit, and more work at once can even slow it down. Measure first.
 12. Nothing in the scan. A timer of systemd starts it and sends the output. If a machine should read it, an option `-json` would be good.
 

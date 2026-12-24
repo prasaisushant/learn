@@ -17,8 +17,8 @@ At the counter, two people are now standing in front of one cake. Lena cuts it i
 ```guess
 ? Your program asks first ("how many are left?") and then sells ("one less"). Both in one transaction. Is that enough against selling twice?
 - Yes, that's what transactions are for
-+ No, not with the normal settings
-- Only with SQLite
++ No, not with the normal settings of PostgreSQL
+- Yes, if the program runs on only one computer
 ! A transaction promises "all or nothing". It does not promise by itself that nobody else reads the same number in the meantime. You will sell the cake twice on this page, **with** a transaction, and then learn three ways to prevent it.
 ```
 
@@ -153,7 +153,18 @@ After this page you can:
 
 - [Errors](/programming/go/11-errors/), [Context](/programming/go/23-context/)
 - [HTTP servers](/programming/go/30-http-servers/)
-- A little SQL: `SELECT`, `INSERT`, `UPDATE`. Everything used here is explained
+- A little SQL: `SELECT` reads rows, `INSERT` adds, `UPDATE` changes, `WHERE` chooses. The rarer words on this page:
+
+  | Word | Meaning |
+  | --- | --- |
+  | `PRIMARY KEY` | the column that names each row, never twice the same |
+  | `UNIQUE` | no value may stand in this column twice |
+  | `REFERENCES stock(thing)` | the value must exist in the other table |
+  | `CHECK (in_stock >= 0)` | the table refuses anything else |
+  | `RETURNING id` | give me back values of the row that was just written |
+  | `ON CONFLICT (key) DO NOTHING` | if the row is there already, leave it |
+  | `ON CONFLICT ... DO UPDATE SET x = excluded.x` | if it is there already, change it. `excluded` is the row that you wanted to insert |
+  | `TRUNCATE` | empty the whole table |
 
 ## Mental model
 
@@ -266,12 +277,24 @@ sql: Scan error on column index 1, name "NULL": converting NULL to int is unsupp
 
 `sql.Null[T]` or a pointer, both work. Better still: don't allow `NULL` where it has no meaning of its own. `NOT NULL` in the table saves a hundred checks in the code.
 
+**And in SQL itself, `NULL` is a stubborn thing.** It isn't a value but "unknown". So `owner = NULL` is never true, not even for `NULL`, and `owner <> 'tom'` leaves out all rows without an owner. You must write `IS NULL`. The same trap in Go: if you hand over a `nil` pointer for `$1` in `owner = $1`, you find nothing, without any error. `owner IS NOT DISTINCT FROM $1` handles both.
+
+If you don't want to see `NULL` in Go at all: `SELECT COALESCE(phone, '')` replaces it by an empty text. Then you can no longer tell "no phone" from "empty".
+
 ### Two guests, one cake
 
 Now the story, with PostgreSQL. If you have Docker, one line is enough:
 
 ```bash norun
 docker run --rm -d --name pg -e POSTGRES_PASSWORD=beans -p 127.0.0.1:5432:5432 postgres:18
+until docker exec pg pg_isready -h 127.0.0.1; do sleep 1; done
+```
+
+`--rm` removes the container when you stop it (`docker stop pg`), `-d` lets it run in the background, `-e` sets the password, and the second line waits until the database answers. Without Docker, take the package of your system:
+
+```bash norun
+sudo apt install postgresql
+sudo -u postgres psql -c "ALTER USER postgres PASSWORD 'beans'"
 ```
 
 A program in which 20 guests want the last cake at the same time. Four ways to sell:
@@ -364,6 +387,11 @@ func main() {
 	}
 	exec(`DROP TABLE IF EXISTS cakes`)
 	exec(`CREATE TABLE cakes (name text PRIMARY KEY, in_stock int NOT NULL)`)
+	var warm sync.WaitGroup // open all 20 connections before the rush
+	for range 20 {
+		warm.Go(func() { exec(`SELECT pg_sleep(0.1)`) })
+	}
+	warm.Wait()
 
 	for _, way := range []struct {
 		name string
@@ -401,7 +429,7 @@ go mod tidy 2>/dev/null; go run ./cake
 ```
 
 ```text title="Example run"
-transaction only  sold 7
+transaction only  sold 20
 FOR UPDATE        sold 1
 one step          sold 1
 serializable      sold 1
@@ -418,6 +446,16 @@ step Both look. Nobody has written anything yet, so both see 1. | a>d "SELECT" b
 step Þórdís writes 0 and commits. | a>d "UPDATE 0, COMMIT" blue | hi a
 step The airport still has the old 1 in its hand. It writes 0 as well, and commits. Two sold. | b>d "UPDATE 0, COMMIT" orange | hi b
 ```
+
+How much do transactions see of each other? This is called **isolation**, and there are levels:
+
+| Level | What it promises |
+| --- | --- |
+| `READ COMMITTED` (default in PostgreSQL) | you only see finished work of others. But between two of your questions, it may change |
+| `REPEATABLE READ` | you see the same picture during the whole transaction |
+| `SERIALIZABLE` | as if all transactions ran one after the other |
+
+In Go, you choose with `&sql.TxOptions{Isolation: ...}` at `BeginTx`. `nil` means the default, and that isn't enough here.
 
 **The three cures:**
 
@@ -568,7 +606,7 @@ flowchart LR
   E --> F["6. delete the old column"]
 ```
 
-Laborious? Yes. But after each step, all is well, and you can go back. And with PostgreSQL: `SET lock_timeout = '2s'` before each migration. Otherwise an `ALTER TABLE` that waits for a long query blocks **everybody** who comes after it. `CREATE INDEX CONCURRENTLY` builds an index without a lock.
+Laborious? Yes. But after each step, all is well, and you can go back. And with PostgreSQL: `SET lock_timeout = '2s'` before each migration. Otherwise an `ALTER TABLE` that waits for a long query blocks **everybody** who comes after it. `CREATE INDEX CONCURRENTLY` builds an index without stopping those who write. It must not stand inside a transaction. And if it fails, it leaves an invalid index behind: drop it and try again.
 
 ### Which library?
 
@@ -578,6 +616,19 @@ Laborious? Yes. But after each step, all is well, and you can go back. And with 
 | `pgx` directly (`pgxpool`) | only PostgreSQL: faster, `CopyFrom`, arrays, `LISTEN` |
 | `sqlc` | you write SQL, it generates typed Go functions and checks the SQL while building |
 | GORM, ent | much without SQL. It saves typing at the start and costs understanding later |
+
+With `pgxpool`, nearly everything looks as you know it, only that each call wants a context:
+
+```go norun
+pool, err := pgxpool.New(ctx, "postgres://...")
+err = pool.QueryRow(ctx, "SELECT cents FROM cakes WHERE name = $1", "latte").Scan(&cents)
+
+// The transaction as a function: an error rolls back, nil commits.
+err = pgx.BeginTxFunc(ctx, pool, pgx.TxOptions{IsoLevel: pgx.Serializable}, func(tx pgx.Tx) error {
+	_, err := tx.Exec(ctx, "UPDATE cakes SET stock = stock - 1 WHERE name = $1", "latte")
+	return err
+})
+```
 
 A good middle way for services: SQL in files, `sqlc`, pgx.
 
@@ -647,9 +698,14 @@ func (s *Store) Buy(ctx context.Context, key, thing string) (id int64, err error
 	}
 	defer tx.Rollback()
 
-	err = tx.QueryRowContext(ctx, `SELECT id FROM orders WHERE key = ?`, key).Scan(&id)
-	if !errors.Is(err, sql.ErrNoRows) {
-		return id, err // already there, or a real error
+	err = tx.QueryRowContext(ctx, `INSERT INTO orders (key, thing) VALUES (?, ?)
+		ON CONFLICT (key) DO NOTHING RETURNING id`, key, thing).Scan(&id)
+	if errors.Is(err, sql.ErrNoRows) { // nothing was inserted: the order exists already
+		err = tx.QueryRowContext(ctx, `SELECT id FROM orders WHERE key = ?`, key).Scan(&id)
+		return id, err
+	}
+	if err != nil {
+		return 0, err
 	}
 	res, err := tx.ExecContext(ctx,
 		`UPDATE stock SET in_stock = in_stock - 1 WHERE thing = ? AND in_stock > 0`, thing)
@@ -659,11 +715,7 @@ func (s *Store) Buy(ctx context.Context, key, thing string) (id int64, err error
 	if n, err := res.RowsAffected(); err != nil {
 		return 0, err
 	} else if n == 0 {
-		return 0, ErrSoldOut
-	}
-	err = tx.QueryRowContext(ctx, `INSERT INTO orders (key, thing) VALUES (?, ?) RETURNING id`, key, thing).Scan(&id)
-	if err != nil {
-		return 0, err
+		return 0, ErrSoldOut // the rollback also removes the order
 	}
 	return id, tx.Commit()
 }
@@ -738,7 +790,16 @@ ok  	example.com/shopdb/store	1.204s
 
 The last line in `Buy` deserves a look. `return id, tx.Commit()`: if `Commit` fails, the caller gets an ID **and** an error, and must believe the error.
 
-`_txlock=immediate` belongs to SQLite: only one may write at a time, and this way, the transaction asks for it at the beginning and not in the middle. With PostgreSQL, two requests with the **same** key at the same time would both find nothing, and the `UNIQUE` would stop the second one with `23505`. Then you read the existing order. That is why the constraint stands in the table, and not only in the code.
+The long address of the file in `Open` contains four settings of SQLite:
+
+| Setting | Meaning |
+| --- | --- |
+| `busy_timeout(5000)` | if somebody else is writing, wait up to 5 seconds instead of giving up at once |
+| `journal_mode(WAL)` | changes first go into a second file. So readers and one writer don't disturb each other ([lesson 41](/programming/go/41-storage-engine/) builds such a thing) |
+| `foreign_keys(1)` | check `REFERENCES`. SQLite only does it if you ask for it |
+| `_txlock=immediate` | a transaction asks for the right to write at its beginning, not in the middle |
+
+**Why the order first and not the stock?** Imagine PostgreSQL, one piece left, and the same key twice at the same moment. If the stock came first, the second transaction would find nothing left and say "sold out" to the guest who has just bought the last piece. With the order first, `ON CONFLICT` waits for the other one and finds the existing order. That's why the `UNIQUE` stands in the table, and not only in the code.
 
 ## Demo lab: turn off the light
 
@@ -823,6 +884,8 @@ Time: 20 minutes. You see what "all or nothing" is worth.
 
 2. Without a transaction, cents disappear, and they don't come back. With it, the sum stays right, wherever the blow hits.
 
+   (`synchronous(OFF)` is only here so that the lab runs quickly: SQLite then doesn't wait for the disk. That survives the death of the program, but not a power cut. Never use it for real data.)
+
 3. `kill -9` on a program that writes. How does the database know, after the restart, what was half? It has written it into a journal **beforehand**. You will build exactly this yourself, in [A storage engine](/programming/go/41-storage-engine/).
 
 ## Exercises
@@ -861,10 +924,10 @@ Time: 20 minutes. You see what "all or nothing" is worth.
 5. In a transaction: `DELETE FROM orders WHERE key = ? RETURNING thing` with `Scan` (`ErrNoRows`: does not exist), then `UPDATE stock SET in_stock = in_stock + 1 WHERE thing = ?`, `Commit`.
 6. `cols := map[string]string{"name": "name", "price": "cents"}`, `col, ok := cols[r.URL.Query().Get("sort")]`, otherwise 400 or a default. Only `col` from your own list goes into the SQL.
 7. The pool is empty: `rows` or `tx` were not closed, or `db` is used inside a transaction. `db.Stats().InUse` and the goroutine profile show the place.
-8. 12 × `MaxOpenConns` + all others < `max_connections` minus a few for the administrators. With 100: at most about 7 per copy. Or PgBouncer in between, which shares few connections among many.
+8. 12 × `MaxOpenConns` + all others < `max_connections` minus a few for the administrators. With 100: at most about 7 per copy. Or PgBouncer in between, which shares few connections among many. (Then you may see `prepared statement "stmtcache_..." does not exist`: `pgx` prepares each query on one connection, and PgBouncer gives you another one next time. The cure: PgBouncer 1.21 or newer with `max_prepared_statements`, or `default_query_exec_mode=exec` in the address.)
 9. `tx` was used after `Commit` or `Rollback`. Often the context has ended in the meantime: then `database/sql` has rolled back by itself.
 10. No common transaction. Take small steps with a memory: "taken, on the way, arrived", each step in its own transaction, repeatable, and somebody who finishes what got stuck. More on this in [A message queue](/programming/go/42-message-queue/).
-11. For simple SQL as a quick first test, yes. But locks, types and errors are different. For the truth, take a real PostgreSQL in a container (Testcontainers), at least in the pipeline.
+11. For simple SQL as a quick first test, yes. But locks, types and errors are different. For the truth, take a real PostgreSQL in a container (Testcontainers), at least in the pipeline. It stays fast if you start **one** container for all tests, create the tables once, and give each test its own copy: a schema of its own, `CREATE DATABASE ... TEMPLATE`, or a transaction that is rolled back at the end.
 12. Add the column, empty, without a default that is calculated. Fill it in packets of some thousand rows, with pauses. The new program writes the value for new rows already. Then `NOT NULL`, via a `CHECK ... NOT VALID` and `VALIDATE`.
 
 </details>
@@ -959,6 +1022,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **A limit for each question:** context in Go, and in addition `statement_timeout` in the database, in case somebody forgets it.
+
+- **Forgotten transactions.** In `SELECT pid, state, xact_start FROM pg_stat_activity`, they stand as `idle in transaction`. They hold their locks, and all others wait. `statement_timeout` doesn't help, because nothing is running. `idle_in_transaction_session_timeout = '30s'` does, and by hand `SELECT pg_terminate_backend(pid)`.
 - **Password not in the address in the code.** From the environment or a file, and rotate it. `pgx` can fetch it freshly for each new connection.
 - **Watch `db.Stats()`:** `InUse`, `WaitCount`, `WaitDuration`.
 - **Migrations as a step of their own** before the update, not at the start of each of the 12 copies at the same time.

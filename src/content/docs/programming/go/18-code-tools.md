@@ -160,6 +160,7 @@ Some of the most useful checks:
 | Name | Finds |
 | --- | --- |
 | `printf` | `%d` for a text, too few arguments |
+| `stringintconv` | `string(65)` gives `A` and not `65` |
 | `structtag` | broken tags |
 | `copylocks` | a lock that is copied, so it protects nothing |
 | `lostcancel` | a `cancel` that is never called, a leak |
@@ -192,9 +193,30 @@ There are Lena's spaces: `TrimSpace` returns a new text, and nobody takes it. Ea
 
 `staticcheck -explain SA4017` explains one of them. If a command is not found after `go install`, `~/go/bin` is missing in your [`PATH`](/linux/01-shell/).
 
+Who sees what? The same small program, read by three tools:
+
+```boxes
+title Which tool sees which mistake?
+row go vet
+seg wrong tag | json: "drink" | blue
+seg wrong pattern | %d for a text | blue
+row staticcheck
+seg result unused | SA4017 | orange
+seg too complicated | S1008 | orange
+row errcheck
+seg error ignored | Close, save | purple
+```
+
 ### `golangci-lint`: many readers at once
 
-In teams, you often meet `golangci-lint`. It is a frame that starts dozens of such tools together, with one configuration for all:
+In teams, you often meet `golangci-lint`. It is a frame that starts dozens of such tools together, with one configuration for all. Install it first (this builds it, which takes some minutes; the [project page](https://golangci-lint.run/docs/welcome/install/) also has finished programs):
+
+```bash norun
+go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@latest
+golangci-lint version
+```
+
+Then write the configuration:
 
 ```bash
 cat > .golangci.yml <<'END'
@@ -234,6 +256,8 @@ main.go:38:2: SA4017: TrimSpace doesn't have side effects and its return value i
 * staticcheck: 2
 ```
 
+In the configuration, `version: "2"` is the format of this file. `default: standard` turns on the five checks that nobody should be without: `errcheck`, `govet`, `ineffassign`, `staticcheck` and `unused`. `enable` adds more.
+
 - **`errcheck`**: an error that nobody looks at. This is the most important one that is missing in `vet`.
 - **`errorlint`**: `==` with errors in place of `errors.Is`.
 - **`bodyclose`**: HTTP answers that are never closed.
@@ -261,6 +285,8 @@ golangci-lint run ./... | grep note.go || echo "nothing about note.go"
 ```text
 nothing about note.go
 ```
+
+(`var _ = cleanup` only counts as a use of the function. Otherwise another check would complain that nobody calls it.)
 
 `//nolint:NAME // reason` silences one finding on one line. For `staticcheck` alone, it is `//lint:ignore SA1019 reason`. **Always with a reason.** In a year, somebody will ask, and it will be you.
 
@@ -396,11 +422,11 @@ Some files are written by programs: from [protocol files](/programming/go/31-grp
 //go:generate stringer -type=State
 ```
 
-`go generate ./...` runs all these comments. The results are committed. A good pipeline runs it again and checks with `git diff --exit-code` that nothing has changed.
+`go generate ./...` runs all these comments. The results are committed. A good pipeline runs it again and checks with `git diff --exit-code` that nothing has changed. `go build` and `go get` **never** do. So the results must be committed, otherwise your library doesn't compile for others.
 
 ### Different files for different systems
 
-`disk_linux.go` is only built for Linux, `disk_windows.go` only for Windows. For everything else, there is a line at the very top of the file:
+`disk_linux.go` is only built for Linux, `disk_windows.go` only for Windows, `disk_linux_arm64.go` only for Linux on ARM. For everything else, there is a line at the very top of the file:
 
 ```go norun
 //go:build linux && !arm64
@@ -408,18 +434,20 @@ Some files are written by programs: from [protocol files](/programming/go/31-grp
 package disk
 ```
 
-With your own words, you turn things on and off: a test file with `//go:build integration` runs only with `go test -tags integration ./...`.
+With your own words, you turn things on and off: a test file with `//go:build integration` runs only with `go test -tags integration ./...`. Besides `!` for "not" there are `&&`, `||` and brackets. The other half needs the opposite line, `!pro` beside `pro`. Otherwise both files are built, and the same name exists twice. `go list -tags pro -f '{{.GoFiles}}' .` shows which files are chosen.
 
 Attention: files that are not built are not checked either. Run `GOOS=windows go vet ./...` if you promise Windows.
 
+The same goes for changes on purpose. If you change the parameters of a function, let the compiler find all places: `go vet ./...` is better for this than `go build ./...`, because it also looks at the test files. Neither of them finds files for other systems, and code in other repositories.
+
 ## Worked example: a pipeline for every change
 
-**Step 1: what should block a change?** Form, clear mistakes, tests with race detection, holes. **Step 2: what is the order?** Fast things first, so that a mistake is reported after ten seconds.
+**Step 1: what should block a change?** Form, clear mistakes, tests with race detection. Known holes get a run of their own every night: a new hole can appear although nobody changed the code. **Step 2: what is the order?** Fast things first, so that a mistake is reported after ten seconds.
 
-**Step 3:** all of it goes into one script, so that everybody can run the same on their own computer:
+**Step 3:** all of it goes into one script, so that everybody can run the same on their own computer. The race detector (`-race`) needs a C compiler: `sudo apt install gcc`. Without it, you read `-race requires cgo`.
 
 ```bash
-cd ~/code/oldcode && go fix ./... && rm -f main_test.go
+cd ~/code/oldcode && go fix ./...
 cat > check.sh <<'END'
 #!/usr/bin/env bash
 # Everything that must be fine before a merge.
@@ -477,6 +505,13 @@ jobs:
       - run: go install honnef.co/go/tools/cmd/staticcheck@2026.2
       - run: bash check.sh
 ```
+
+The file lies in `.github/workflows/`, and its name is free. Read it from top to bottom:
+
+- **`on`**: when does it run? **`runs-on`**: on which kind of computer?
+- **`steps`**: one after the other. If one fails, the rest is skipped and the change turns red.
+- **`uses`**: a ready step of somebody else, here "get the code" and "install Go". **`with`** are its settings.
+- **`run`**: a command, as in your terminal.
 
 `go-version-file: go.mod` takes the version from your project, so it stands in only one place. And `staticcheck` has a **fixed** version. With `@latest`, your build could turn red over night, although nobody changed anything.
 

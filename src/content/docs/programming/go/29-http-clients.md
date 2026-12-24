@@ -66,6 +66,8 @@ func main() {
 404 "no such thing\n" <nil>
 ```
 
+(The small server is one function. It's called for each request: `r` is the question, and what you write into `w` is the answer. The [next lesson](/programming/go/30-http-servers/) is about it. Here, look at the lower half.)
+
 Four rules are in these few lines:
 
 1. **Make your own client with a `Timeout`.** Never `http.Get`, which uses the client without a limit.
@@ -120,7 +122,7 @@ flowchart LR
   P --> S2["bank"]
 ```
 
-The **Client** is the friendly front. Behind it stands the **Transport**, which is a `RoundTripper`. It keeps open connections for the next question. Therefore: **one client for the whole program**, made at the start. It may be used by all goroutines at the same time. A new client for each request throws away the open connections each time.
+The **Client** is the friendly front. Behind it stands the **Transport**, which is a `RoundTripper`. It keeps open connections for the next question. Therefore: **one client for the whole program**, made at the start. It may be used by all goroutines at the same time. The connections belong to the Transport: a new Transport for each request throws the open connections away each time. (Clients without a `Transport` field all share `http.DefaultTransport`.)
 
 ## In depth
 
@@ -185,7 +187,7 @@ application/json
 {"latte":2} <nil>
 ```
 
-- **`url.Values` with `Encode()`** makes sure that a `&` in a name does not become a new parameter. Never glue parameters together with `+`. For a part of the **path**, take `url.JoinPath` or `url.PathEscape`.
+- **`url.Values` with `Encode()`** makes sure that a `&` in a name does not become a new parameter. Never glue parameters together with `+`. For a part of the **path**, take `url.JoinPath` or `url.PathEscape`. (It also sorts them by name.)
 - **`NewRequestWithContext`**: if [the guest leaves](/programming/go/23-context/), the request ends too.
 
 ### Limits for each part
@@ -269,8 +271,13 @@ no head: true
 
 Look at the third case: the head came, `err` was `nil`, and only **reading** ran into the limit. You have half an answer. So the error of `io.ReadAll` or of the decoder must be checked as well.
 
+- **`Flush()`** in the server sends the head and the first half at once. Without it, a server collects small answers until the end. (`w.(http.Flusher)` asks: can this writer do that?)
 - **`Clone()` of the normal transport** keeps its good settings (HTTP/2, proxy from the environment) and changes only yours. An empty `&http.Transport{}` has nearly no limits.
 - **`net.Error` with `Timeout()`** tells you: it was the time, wherever it ran out.
+
+- **`MaxConnsPerHost`** (not set above) limits the connections to one host. Further requests wait until one is free.
+- **Redirects** are followed by the client itself, up to 10. After 301, 302 and 303, a `POST` becomes a `GET` without a body, after 307 and 308, it stays what it was. If you want to see the redirect yourself: `CheckRedirect: func(...) error { return http.ErrUseLastResponse }`.
+- **TLS:** the client accepts 1.2 and 1.3. Stricter: `TLSClientConfig: &tls.Config{MinVersion: tls.VersionTLS13}`.
 
 ### Use connections again
 
@@ -324,16 +331,18 @@ func measure(perHost, rounds, atOnce int) int64 {
 
 func main() {
 	fmt.Println("one after the other:      ", measure(0, 100, 1), "connections")
-	fmt.Println("50 at once, default:      ", measure(0, 100, 50) > 1000)
-	fmt.Println("50 at once, room for 50:  ", measure(50, 100, 50) <= 100)
+	fmt.Println("50 at once, default:      ", measure(0, 100, 50), "connections")
+	fmt.Println("50 at once, room for 50:  ", measure(50, 100, 50), "connections")
 }
 ```
 
-```text
+```text title="Example run"
 one after the other:       1 connections
-50 at once, default:       true
-50 at once, room for 50:   true
+50 at once, default:       4344 connections
+50 at once, room for 50:   50 connections
 ```
+
+How the example counts: the server calls `ConnState` at each change of a connection, and `StateNew` means "just opened". This must be set before the start, hence `NewUnstartedServer`. And `measure(0, ...)` means "take the default".
 
 The default is **2 idle connections per server** (`DefaultMaxIdleConnsPerHost`). If 50 goroutines ask the same service, 48 connections are closed again after each round, and opened again for the next. Under load, you see thousands of sockets in the state `TIME_WAIT`. **If your program talks a lot to a few services, raise `MaxIdleConnsPerHost`** to about the number of goroutines that ask at the same time.
 
@@ -619,7 +628,9 @@ func (c *Client) get(ctx context.Context, into any, path ...string) error {
 		wait := pause/2 + rand.N(pause) // half to one and a half times
 		var se *StatusError
 		if errors.As(err, &se) && se.RetryAfter > wait {
-			wait = se.RetryAfter
+			if wait = se.RetryAfter; wait > 30*time.Second {
+				return err // too long to wait here: the caller decides
+			}
 		}
 		select {
 		case <-time.After(wait):
@@ -750,7 +761,7 @@ ok  	example.com/supplier	1.087s
 **What a user of this package notices:**
 
 - It gets errors it can work with: `ErrNotFound`, `*StatusError`. Nobody has to compare texts.
-- Strange names like `dark roast/1kg` are escaped and don't become a new path.
+- Strange names like `dark roast/1kg` are escaped and don't become a new path. Three exceptions: an empty name, `.` and `..` stay as they are, and `JoinPath` removes them. If names come from outside, refuse these three first.
 - Unknown fields in the answer don't matter. The supplier may grow.
 - Everything that is read has an upper limit. A wild answer does not fill the memory.
 - `HTTP`, `Attempts` and `Pause` are open, so tests and special cases can change them.
@@ -866,7 +877,7 @@ Time: 20 minutes. You rebuild Friday noon.
 
 1. `nil`. The status is in `resp.StatusCode`.
 2. Without limit.
-3. It keeps the connections open for the next question. A new client begins from zero.
+3. Its transport keeps the connections open for the next question. A new transport begins from zero.
 4. `GET`, check the status, then `io.Copy(f, resp.Body)` into a temporary file, compare the number of bytes with `resp.ContentLength` if it is not -1, `Close`, `Rename`. No `Client.Timeout`, but `ResponseHeaderTimeout` and a context.
 5. A context with `cancel`, a channel with room for three, three goroutines. Take the first result without an error, then `cancel()`. All three failed: return the errors joined.
 6. The method takes the key as a parameter, or makes it once with `uuid.New()` before the loop, and sets the same header in each attempt. The body must be made new for each attempt: `bytes.NewReader(data)`.
@@ -971,16 +982,18 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **No timeout.** The classic.
 - **`defer resp.Body.Close()` before the check of `err`.** If there is no answer, `resp` is `nil`: panic.
-- **A new `http.Client` or `http.Transport` for each request.** Each transport keeps its own connections, and they pile up.
-- **`Client.Timeout` for long downloads.** It cuts them off in the middle. There, limit the head and watch the progress.
+- **A new `http.Transport` for each request**, or a client with one. Each transport keeps its own connections, and they pile up.
+- **`Client.Timeout` for long downloads.** It cuts them off in the middle. There, limit the head and watch the progress: `stuck := time.AfterFunc(30*time.Second, cancel)`, and after each `Read` that brought something, `stuck.Reset(30*time.Second)`.
 - **Retry on every layer.** Three layers with three attempts each make 27 requests.
 
 ## In production
 
 - **Metrics for each neighbour:** number, errors, duration, by service. Then you know in one minute whose bad day it is.
 - **Log method, address without secrets, status, duration and attempt.** Be careful: tokens are often in the address.
-- **Addresses from users are dangerous.** If a guest may give an address that **your server** then opens, they reach your inner network (SSRF). Check the resolved address in the `Control` function of the `net.Dialer`.
+- **Addresses from users are dangerous.** If a guest may give an address that **your server** then opens, they reach your inner network (SSRF). Check the resolved address in the `Control` function of the `net.Dialer`. It runs right before connecting, with the real IP address: refuse if `ip.IsPrivate()`, `ip.IsLoopback()` or `ip.IsLinkLocalUnicast()`. If you only check the name beforehand, the DNS may give a different answer the second time.
 - **DNS changes.** Open connections go on to the old address. `IdleConnTimeout` (90 s by default) and closing now and then with `CloseIdleConnections` help after a move.
+
+- **The rare `EOF` or `connection reset`** on a connection that lay idle for a while: the other side closed it at the same moment. For a `GET`, Go repeats the request by itself on a new connection. For a `POST`, it can't know whether it had arrived (unless you send an `Idempotency-Key`). The cure: your `IdleConnTimeout` must be **shorter** than the idle time of the server.
 
 ## The same idea in other languages
 

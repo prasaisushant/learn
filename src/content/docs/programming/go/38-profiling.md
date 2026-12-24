@@ -140,6 +140,19 @@ Showing top 8 nodes out of 150
       30ms  1.97% 20.39%      410ms 26.97%  runtime.mallocgc
 ```
 
+**The commands.** `-cpuprofile` and `-memprofile` write a profile each. `go test` also leaves the test program behind, `report.test`, and `pprof` takes the names of the functions from it. `-top` prints a table, `-nodecount=8` only 8 lines of it, and `-focus` counts only what happened inside this function.
+
+**The table.** The head says 137 percent: several cores worked at the same time, because the GC runs beside your program. Then:
+
+| Column | Meaning |
+| --- | --- |
+| `flat`, `flat%` | time in this function **itself** |
+| `sum%` | all `flat%` from the top down to this line, added up |
+| `cum`, `cum%` | time in this function **and in everything it calls** |
+| `(inline)` | the compiler has copied this function into its caller |
+
+A name such as `Report-range1` is the body of a `range` loop over an iterator.
+
 Two columns are important, and are often mixed up:
 
 - **`flat`**: time in this function **itself**, without the functions it calls.
@@ -231,7 +244,7 @@ After this page you can:
 flowchart TD
   Q["It is slow"] --> C{"Is the CPU busy?"}
   C -->|yes| P["CPU profile"]
-  P --> G{"Much of it runtime.gcBgMarkWorker, mallocgc?"}
+  P --> G{"Much of it runtime.gcBgMarkWorker (the GC), mallocgc (taking memory)?"}
   G -->|yes| H["heap profile, alloc_space"]
   G -->|no| W["widest bar of your own code"]
   C -->|no| G2["Everybody is waiting. For what?"]
@@ -282,9 +295,21 @@ go func() { log.Println(http.ListenAndServe("127.0.0.1:6060", nil)) }()
 
 You know this door from [Concurrency faults](/programming/go/25-concurrency-faults/). **Only inside, never open to the world.** In Kubernetes: `kubectl port-forward pod/shop 6060`. Then from your laptop:
 
+The import with `_` puts the pages into the default mux of the package. If your service has a mux of its own, enter them yourself, on an **inner** one:
+
+```go norun
+import "net/http/pprof" // without _
+
+mux.HandleFunc("/debug/pprof/", pprof.Index) // also heap, goroutine, mutex, block ...
+mux.HandleFunc("/debug/pprof/profile", pprof.Profile)
+mux.HandleFunc("/debug/pprof/trace", pprof.Trace)
+mux.HandleFunc("/debug/pprof/cmdline", pprof.Cmdline)
+mux.HandleFunc("/debug/pprof/symbol", pprof.Symbol)
+```
+
 | Command | Shows |
 | --- | --- |
-| `go tool pprof -http=: http://localhost:6060/debug/pprof/profile?seconds=30` | CPU, 30 seconds |
+| `go tool pprof -http=: "http://localhost:6060/debug/pprof/profile?seconds=30"` | CPU, 30 seconds |
 | `.../debug/pprof/heap` | memory |
 | `.../debug/pprof/goroutine` | who is just waiting where |
 | `.../debug/pprof/goroutineleak` | who will never wake up again |
@@ -299,7 +324,7 @@ A heap profile contains four numbers for each place. You choose with `-sample_in
 
 | Name | Answers |
 | --- | --- |
-| `inuse_space` (default) | who holds the memory **now**? For leaks |
+| `inuse_space` (default) | what is still in use at the end of the **last GC round**, and who **allocated** it? For leaks. With `heap?gc=1`, a round runs first, and the number is up to date |
 | `inuse_objects` | how many things are that? |
 | `alloc_space` | who has allocated how much since the start? For GC load |
 | `alloc_objects` | who makes the most little boxes? |
@@ -326,6 +351,10 @@ Showing top 4 nodes out of 17
 ```
 
 A **leak** is found with two profiles, some time apart: `go tool pprof -base first.out second.out` shows only the difference. What has grown there is your candidate. By the way, the heap profile counts only on average one allocation per 512 KB. Small numbers in it are estimates.
+
+**Read it correctly:** the heap profile names the place where the memory was **made**, not the one that holds on to it. `strings.ToLower` may be on top, but the culprit is the map in which somebody collects the results. So with the name, you go looking: where does the value go from there? (`flat` is what the function itself allocated, `cum` includes what it calls.)
+
+You can also have a profile for your own things: `var open = pprof.NewProfile("bluecup.sessions")`, `open.Add(s, 1)` when opening, `open.Remove(s)` when closing. It then appears beside the others, with the stack of everyone who has opened something and not closed it.
 
 ### Everybody is waiting: mutex and block
 
@@ -359,7 +388,7 @@ func (t *till) printBill() { time.Sleep(50 * time.Microsecond) }
 
 func BenchmarkSell(b *testing.B) {
 	t := new(till)
-	b.SetParallelism(8)
+	b.SetParallelism(8) // 8 goroutines for each core
 	b.RunParallel(func(pb *testing.PB) {
 		for pb.Next() {
 			t.sell(450)
@@ -440,7 +469,25 @@ written
 4 trace.out
 ```
 
-`go tool trace trace.out` opens it in the browser: one line per P, coloured bars for goroutines, and for tasks and regions a list with their durations. What you find there and nowhere else:
+A **task** is one job, even if several goroutines work on it: here the order. A **region** is a piece of work inside one goroutine. `ctx` tells the region to which task it belongs. The line with `defer` does two things: `StartRegion` runs **at once**, and only `.End()` waits until the function ends.
+
+(With `trace.Log(ctx, "table", "5")`, you put a small note into the trace, for example the number of the order.)
+
+```boxes
+title What the trace shows, simplified: time runs to the right
+row P 0
+seg main starts all | | gray | 3
+seg latte | sleeps | blue | 2
+seg nothing to do | | gray | 9
+seg latte ends | | blue | 3
+row P 1
+seg | | gray | 3
+seg cake | sleeps | orange | 2
+seg nothing to do | | gray | 9
+seg cake ends | | orange | 3
+```
+
+`go tool trace trace.out` opens it in the browser. Begin with **View trace by proc**. There you see one line per P and coloured bars for goroutines. **User-defined tasks** and **User-defined regions** are lists with the durations. What you find there and nowhere else:
 
 - a goroutine was **ready but got no core** for 20 ms ([scheduler](/programming/go/35-scheduler/))
 - all wait while only one is working: the parallelism exists only on paper
@@ -494,7 +541,7 @@ pprof.Do(ctx, pprof.Labels("route", r.Pattern), func(ctx context.Context) {
 })
 ```
 
-Then: `go tool pprof -tagfocus=route=... cpu.out`, or in the flame graph under "tags". As middleware, that's three lines, and the answer to "which route costs me the most money?". Goroutines started in it inherit the labels.
+Then: `go tool pprof -tagfocus=route=... cpu.out`, `go tool pprof -tags cpu.out` shows the share of each value, and with `-tagroot=route`, the routes stand at the bottom of the flame graph. As middleware, that's three lines, and the answer to "which route costs me the most money?". Goroutines started in it inherit the labels.
 
 ### The compiler learns: PGO
 
@@ -641,43 +688,74 @@ func BenchmarkSearch(b *testing.B) {
 }
 END
 go test -bench . -cpuprofile cpu.out | tee old.txt | grep Benchmark
-go tool pprof -top -cum -focus=svc.Search svc.test cpu.out 2>/dev/null | grep -E 'flat|svc\.|strings\.|json\.Mar|concatstr|mallocgc$' | head -9
+go tool pprof -top -cum -focus=svc.Search svc.test cpu.out 2>/dev/null | grep -E 'flat|svc\.|strings\.|json\.Mar|concatstr|mallocgc$' | head -12
 ```
 
 ```text title="Example run"
 go: creating new go.mod: module example.com/svc
-BenchmarkSearch-4   	    9064	    130294 ns/op	   75628 B/op	    1032 allocs/op
+BenchmarkSearch-4   	   10000	    138886 ns/op	   75635 B/op	    1032 allocs/op
 File: svc.test
    focus=svc.Search
       flat  flat%   sum%        cum   cum%
-         0     0%     0%      1.18s 80.27%  example.com/svc.BenchmarkSearch
-     0.01s  0.68%  0.68%      1.18s 80.27%  example.com/svc.Search
-     0.47s 31.97% 32.65%      0.75s 51.02%  strings.ToLower
-     0.03s  2.04% 34.69%      0.31s 21.09%  runtime.mallocgc
-     0.02s  1.36% 42.18%      0.23s 15.65%  runtime.concatstring3
-     0.01s  0.68% 42.86%      0.22s 14.97%  strings.(*Builder).Grow
+         0     0%     0%      1.30s 76.02%  example.com/svc.BenchmarkSearch
+     0.03s  1.75%  1.75%      1.30s 76.02%  example.com/svc.Search
+     0.57s 33.33% 35.09%      0.84s 49.12%  strings.ToLower
+     0.01s  0.58% 35.67%      0.26s 15.20%  runtime.mallocgc
+     0.01s  0.58% 38.60%      0.20s 11.70%  runtime.concatstring3
+     0.02s  1.17% 39.77%      0.20s 11.70%  strings.(*Builder).Grow
+     0.06s  3.51% 43.27%      0.19s 11.11%  runtime.concatstrings
+     0.03s  1.75% 45.03%      0.16s  9.36%  strings.(*Builder).grow
+         0     0% 46.78%      0.09s  5.26%  strings.Contains (inline)
 ```
 
-**Step 2: read.** `ToLower` and the gluing (`concatstrings`) dominate, not JSON. For each request, 500 texts are put together and made small, always the same ones. **Step 3: think.** They never change. So do it once in advance. **Step 4: change one thing, measure:**
+**Step 2: read.** Look at the column `cum`: `ToLower` and the gluing (`concatstring3`) take most of the time, not JSON. For each request, 500 texts are put together and made small, always the same ones. **Step 3: think.** They never change. So do it once in advance. **Step 4: change one thing, measure:**
 
 ```bash
 cd ~/code/svc
-cat > /tmp/edit.py <<'END'
-s = open("svc.go").read()
-s = s.replace('''	Text  string `json:"text"`
-}''', '''	Text  string `json:"text"`
+cat > svc.go <<'END'
+package svc
 
-	find string // small letters, made once
-}''')
-s = s.replace('''cs = append(cs, Cake{fmt.Sprintf("Cake %03d", i), 400 + i, strings.Repeat("very good ", 5)})''',
-'''c := Cake{Name: fmt.Sprintf("Cake %03d", i), Cents: 400 + i, Text: strings.Repeat("very good ", 5)}
-		c.find = strings.ToLower(c.Name + " " + c.Text)
-		cs = append(cs, c)''')
-s = s.replace('q := r.FormValue("q")', 'q := strings.ToLower(r.FormValue("q"))')
-s = s.replace('strings.Contains(strings.ToLower(c.Name+" "+c.Text), strings.ToLower(q))', 'strings.Contains(c.find, q)')
-open("svc.go", "w").write(s)
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+	"strings"
+)
+
+type Cake struct {
+	Name  string `json:"name"`
+	Cents int    `json:"cents"`
+	Text  string `json:"text"`
+
+	find string // new: name and text in small letters, made once
+}
+
+var cakes = func() (cs []Cake) {
+	for i := range 500 {
+		c := Cake{Name: fmt.Sprintf("Cake %03d", i), Cents: 400 + i, Text: strings.Repeat("very good ", 5)}
+		c.find = strings.ToLower(c.Name + " " + c.Text) // new
+		cs = append(cs, c)
+	}
+	return cs
+}()
+
+func Search(w http.ResponseWriter, r *http.Request) {
+	q := strings.ToLower(r.FormValue("q")) // once, not 500 times
+	var hits []Cake
+	for _, c := range cakes {
+		if strings.Contains(c.find, q) { // nothing is made here any more
+			hits = append(hits, c)
+		}
+	}
+	b, err := json.MarshalIndent(hits, "", "  ")
+	if err != nil {
+		http.Error(w, "something went wrong", http.StatusInternalServerError)
+		return
+	}
+	w.Write(b)
+}
 END
-python3 /tmp/edit.py && go vet . && go test -bench . | tee new.txt | grep Benchmark
+go vet . && go test -bench . | tee new.txt | grep Benchmark
 ```
 
 ```text title="Example run"
@@ -751,7 +829,7 @@ Time: 25 minutes. You need a browser, or you stay in the terminal.
    echo "1. Who calculates?"
    go tool pprof -top -cum "$U/profile?seconds=2" 2>/dev/null | grep 'main\.'
    echo "2. Who holds memory?"
-   go tool pprof -top "$U/heap" 2>/dev/null | grep 'main\.'
+   go tool pprof -top "$U/heap?gc=1" 2>/dev/null | grep 'main\.'
    echo "3. Who will never wake up?"
    curl -s "$U/goroutineleak?debug=1" | grep -E 'total|main\.'
    kill $p
@@ -768,7 +846,7 @@ Time: 25 minutes. You need a browser, or you stay in the terminal.
    #	0x68155d	main.leak.func1+0x1d	/home/mira/code/patient/main.go:33
    ```
 
-3. In the browser: start the service again, and `go tool pprof -http=: http://127.0.0.1:18038/debug/pprof/profile?seconds=5`. Look at Flame Graph, Top and Source.
+3. In the browser: start the service again, and `go tool pprof -http=: "http://127.0.0.1:18038/debug/pprof/profile?seconds=5"` (with quotes, because `?` is a special sign for the shell). Look at Flame Graph, Top and Source.
 
 ## Exercises
 
@@ -900,8 +978,10 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Continuous profiling** has an answer to "what was at 3:14?", because it was already running.
+- **Continuous profiling** has an answer to "what was at 3:14?", because it was already running. An agent on each node, or a small library in the program, takes a short CPU profile again and again, for example 10 seconds of each minute, and sends it to a central place, with labels for service and version. So you can compare yesterday's version with today's. (Tools: Pyroscope, Parca.)
 - **Take the profile before the restart.** A restart repairs the symptom and destroys the evidence. Heap, goroutine, 10 seconds of CPU: one small script.
+
+- **Keep the sick one.** `kubectl label pod shop-7 app=sick --overwrite`: with the wrong label, it no longer gets requests, and the deployment starts a healthy one in its place. Now you have all the time in the world to look at it.
 - **Costs:** 10 percent less CPU over 400 containers are a real sum on the bill. The flame graph over everything shows where they hide: usually in JSON, in logging, and in things that nobody needs any more.
 
 ## The same idea in other languages
@@ -928,7 +1008,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Line by line | `go tool pprof -list 'Func' cpu.out` |
 | Who calls it? | `go tool pprof -peek 'mallocgc' cpu.out` |
 | Difference | `go tool pprof -base old.out new.out` |
-| Running service | `go tool pprof http://localhost:6060/debug/pprof/profile?seconds=30` |
+| Running service | `go tool pprof "http://localhost:6060/debug/pprof/profile?seconds=30"` |
 | Allocations | `-sample_index=alloc_objects` |
 | Trace | `curl -o t.out '.../debug/pprof/trace?seconds=5'; go tool trace t.out` |
 | PGO | `cp cpu.out default.pgo; go build` |

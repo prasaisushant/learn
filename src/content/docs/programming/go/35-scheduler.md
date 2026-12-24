@@ -141,9 +141,11 @@ When a thread needs work, it looks in this order:
 
 1. into the **slot "next"** of its P: whoever was just woken by the running goroutine. That makes ping-pong over channels fast
 2. into the **own queue** (up to 256 places). No lock needed, that is the trick of the whole design
-3. now and then (each 61st time) into the **global queue** first, so that nobody starves there
+3. into the **global queue**. And each 61st time, this one even comes first, so that nobody starves there
 4. to the **network poller**: has something arrived for someone?
 5. **stealing**: half of the queue of another, randomly chosen P
+
+(The global queue gets what no longer fits into an own one, and goroutines that were interrupted or come back from the kernel without a P. Why not one common queue for everything? All threads would fight for its lock. And who stays on the same P finds their data still in the cache of the core.)
 
 If all this gives nothing, the thread goes to sleep.
 
@@ -216,7 +218,9 @@ func main() {
 			fmt.Println(err)
 			return
 		}
-		go syscall.Read(p[0], make([]byte, 1)) // blocks in the kernel, forever
+		// A pipe has two ends. Nobody writes into p[1], so reading from p[0] waits.
+		// syscall.Read goes directly to the kernel, past the network poller.
+		go syscall.Read(p[0], make([]byte, 1))
 	}
 	time.Sleep(300 * time.Millisecond)
 	fmt.Println("before under 10:", before < 10)
@@ -282,11 +286,110 @@ row GOMAXPROCS = 2
 seg two threads work the whole time | budget lasts exactly | green | 52
 ```
 
+If you have Docker, you can watch it. Each P gets one goroutine that looks at the clock again and again. If the clock jumps, the whole program stood still:
+
+```bash
+mkdir -p ~/code/throttle && cd ~/code/throttle
+cat > main.go <<'END'
+package main
+
+import (
+	"fmt"
+	"runtime"
+	"sync"
+	"time"
+)
+
+func main() {
+	n := runtime.GOMAXPROCS(0)
+	rounds, gaps := make([]int, n), make([]time.Duration, n)
+	end := time.Now().Add(2 * time.Second)
+	var wg sync.WaitGroup
+	for i := range n { // one calculating goroutine for each P
+		wg.Go(func() {
+			n, gap := 0, time.Duration(0)
+			for last := time.Now(); last.Before(end); n++ {
+				now := time.Now()
+				gap = max(gap, now.Sub(last)) // did the clock jump?
+				last = now
+			}
+			rounds[i], gaps[i] = n, gap
+		})
+	}
+	wg.Wait()
+	sum, longest := 0, time.Duration(0)
+	for i := range n {
+		sum += rounds[i]
+		longest = max(longest, gaps[i])
+	}
+	fmt.Printf("GOMAXPROCS=%d: %d million rounds, longest standstill %v\n", n, sum/1e6, longest.Round(time.Millisecond))
+}
+END
+CGO_ENABLED=0 go build -o throttle main.go
+run() { docker run --rm --cpus=1 "$@" -v $PWD/throttle:/throttle gcr.io/distroless/static-debian13 /throttle; }
+run -e GOMAXPROCS=4
+run -e GOMAXPROCS=1
+```
+
+```text title="Example run"
+Unable to find image 'gcr.io/distroless/static-debian13:latest' locally
+latest: Pulling from distroless/static-debian13
+ec1b04bf2eb2: Pulling fs layer
+47022ed985f7: Pulling fs layer
+c172f21841df: Pulling fs layer
+fc4330146a1c: Pulling fs layer
+777e9d0975e4: Pulling fs layer
+d6b1b89eccac: Pulling fs layer
+2780920e5dbf: Pulling fs layer
+7c12895b777b: Pulling fs layer
+3214acf345c0: Pulling fs layer
+52630fc75a18: Pulling fs layer
+dd64bf2dd177: Pulling fs layer
+b839dfae01f6: Pulling fs layer
+c3c9c2f21e6c: Pulling fs layer
+52630fc75a18: Already exists
+dd64bf2dd177: Already exists
+47022ed985f7: Already exists
+777e9d0975e4: Already exists
+d6b1b89eccac: Already exists
+b839dfae01f6: Already exists
+c3c9c2f21e6c: Already exists
+ec1b04bf2eb2: Already exists
+c172f21841df: Already exists
+fc4330146a1c: Already exists
+2780920e5dbf: Already exists
+7c12895b777b: Already exists
+3214acf345c0: Already exists
+52630fc75a18: Pull complete
+dd64bf2dd177: Pull complete
+47022ed985f7: Pull complete
+777e9d0975e4: Pull complete
+d6b1b89eccac: Pull complete
+b839dfae01f6: Pull complete
+c3c9c2f21e6c: Pull complete
+ec1b04bf2eb2: Pull complete
+c172f21841df: Pull complete
+fc4330146a1c: Pull complete
+2780920e5dbf: Pull complete
+7c12895b777b: Pull complete
+3214acf345c0: Pull complete
+Digest: sha256:4c2cd1dee442c9a99924a378c7c126fac8fef14771579ef567c3f2bdd7a5122a
+Status: Downloaded newer image for gcr.io/distroless/static-debian13:latest
+docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: "/throttle": is a directory: permission denied
+
+Run 'docker run --help' for more information
+docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: exec: "/throttle": is a directory: permission denied
+
+Run 'docker run --help' for more information
+```
+
+The same budget of one CPU. With four Ps, it's used up after 25 ms, and then nobody answers for 75 ms. With one P, there is no standstill, and even more work gets done, because the four get in each other's way.
+
 **Since Go 1.25, this is solved:** Go reads the limit of the container (cgroup) and sets `GOMAXPROCS` accordingly, and it even notices changes while running. For this, the `go` line in your `go.mod` must say 1.25 or newer. In older programs, one used `go.uber.org/automaxprocs`, or set the variable by hand.
 
 What to look at:
 
-- **The limit is rounded up**, and never below 2. With `cpu: 500m`, you still get 2, and may still be throttled.
+- **The limit is rounded up**, and never below 2. It's also never more than the machine has: a limit of 40 on 16 cores gives 16. With `cpu: 500m`, you still get 2, and may still be throttled.
 - **Only the limit counts, not the request.** Without a `limit`, Go sees all 64 cores. That is right if the machine is free, and bad if 40 containers think the same. Then set `GOMAXPROCS` yourself.
 - **`runtime.GOMAXPROCS(n)` or the variable switch the automatic off.** Search old code for it.
 
@@ -384,17 +487,47 @@ SCHED 208ms: gomaxprocs=2 idleprocs=0 threads=4 spinningthreads=0 needspinning=1
 | `spinningthreads` | Ms that are just looking for work |
 | `runqueue=...` | length of the global queue |
 | `[a b]` | length of the queue of each P |
+| `SCHED 208ms` | time since the start |
+| `needspinning` | 1: a thread should start looking for work |
+| `schedticks=[...]` | how often each P has changed to another goroutine |
 
 `idleprocs=0` and long queues: too little CPU for the work. `idleprocs` high and nobody is ready: everybody is **waiting** for something, more CPU doesn't help.
 
-In a running service, the package `runtime/metrics` gives you the same, better: `/sched/latencies:seconds` is a histogram of how long goroutines were **ready but had no core**. This is the number for "is my CPU too tight?". client_golang delivers it as `go_sched_latencies_seconds`, if you switch on this collector (`collectors.WithGoCollectorRuntimeMetrics`). Since Go 1.26, there is also the number of goroutines by state and the number of threads.
+In a running service, the package `runtime/metrics` gives you the same, better. You write down the names that you want, and `Read` fills in the values:
+
+```go title="numbers/main.go"
+package main
+
+import (
+	"fmt"
+	"runtime/metrics"
+)
+
+func main() {
+	s := []metrics.Sample{
+		{Name: "/sched/goroutines:goroutines"},
+		{Name: "/sched/gomaxprocs:threads"},
+	}
+	metrics.Read(s)
+	for _, m := range s {
+		fmt.Println(m.Name, m.Value.Uint64())
+	}
+}
+```
+
+```text title="Example run"
+/sched/goroutines:goroutines 6
+/sched/gomaxprocs:threads 4
+```
+
+Some values are not a number but a histogram. For those, `m.Value.Float64Histogram()` gives you `Buckets` (the limits) and `Counts` (how many lie between limit `i` and limit `i+1`). The most important one: `/sched/latencies:seconds` is a histogram of how long goroutines were **ready but had no core**. This is the number for "is my CPU too tight?". client_golang delivers it as `go_sched_latencies_seconds`, if you switch on this collector (`collectors.WithGoCollectorRuntimeMetrics`). Since Go 1.26, there is also the number of goroutines by state and the number of threads.
 
 Even more exact is the **execution trace**: each switch, each goroutine, to the microsecond. You use it in [Profiling](/programming/go/38-profiling/).
 
 ### Rarely needed tools
 
 - **`runtime.Gosched()`**: "I'll let somebody else go first." Since preemption came, practically never necessary. If it repairs a program, that program has a [race](/programming/go/22-shared-memory/).
-- **`runtime.LockOSThread()`**: nails the goroutine to its thread. For libraries in C that remember things per thread, for graphics, and for network namespaces: whoever switches the namespace of a thread must not wake up on another one.
+- **`runtime.LockOSThread()`**: nails the goroutine to its thread. For libraries in C that remember things per thread, for graphics, and for network namespaces: whoever switches the namespace of a thread must not wake up on another one. `runtime.UnlockOSThread()` gives it back. If the goroutine ends **without** doing that, Go throws the thread away. This is what you want if you have changed the thread: so lock it, change it, and never unlock it.
 
 ## Worked example: a scheduler in 80 lines
 
@@ -598,7 +731,7 @@ Time: 25 minutes. You see why calculations ruin the p99 of a service, and what h
 
 Time limit: 20 minutes. Run `bash ~/learn/labs/programming/go/35-scheduler/break.sh`. It makes `~/code/broken35`. Start it with `go run .`
 
-**What Lena reports:** "The bill calculator for the evening uses all CPUs at 100 percent, even when there's nothing to calculate. And with real work, it isn't faster than on my old laptop with one core."
+**What Lena reports:** "The bill calculator for the evening keeps one CPU at 100 percent, even when there's nothing to calculate. And with real work, it isn't faster than on my old laptop with one core."
 
 It should print `right: true` and `idle: true`, and on a computer with at least 2 cores, `parallel: true`.
 
@@ -704,7 +837,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 | Task | How |
 | --- | --- |
-| How many Ps? | `runtime.GOMAXPROCS(0)` |
+| How many Ps? | `runtime.GOMAXPROCS(0)`. (With a number, it sets a new value and returns the **old** one) |
 | Set it | variable `GOMAXPROCS=4` |
 | How many goroutines? | `runtime.NumGoroutine()` |
 | Watch | `GODEBUG=schedtrace=1000 ./prog` |

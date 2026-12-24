@@ -99,6 +99,8 @@ PASS
 ok  	example.com/join	4.670s
 ```
 
+The value of `-bench` is a pattern for the names, and `.` fits all of them. `-benchmem` adds the last two columns, about memory. The first lines say where it was measured: system, processor type, package, processor.
+
 Read one line from left to right:
 
 | Column | Meaning |
@@ -173,6 +175,8 @@ fuzz: elapsed: 0s, minimizing
 FAIL
 FAIL	example.com/short	0.108s
 ```
+
+`minimizing` means: the first find was 66 bytes long, and the machine looks for a shorter one that breaks it too. `testing.go:2078` is the place in Go's own test package that caught the panic. Your place stands below it.
 
 With your two examples, everything was fine. Then the machine needed a moment and brought an input that breaks it: the program crashes. The child with the tablet has a competitor.
 
@@ -274,7 +278,7 @@ BenchmarkPlusSize/n=1000-4       	     336	   4475589 ns/op	 5320821 B/op	     9
 BenchmarkPlusSize/n=10000-4      	       4	 373233717 ns/op	530996916 B/op	   10012 allocs/op
 ```
 
-From 1000 to 10,000 parts, the data grows 10 times, and the time much more. For a list with ten names, `+=` is perfectly fine. For a big export, it is a disaster. **Without a size, a statement about speed is worth nothing.**
+From 1000 to 10,000 parts, the data grows 10 times, and the time much more. For a list with ten names, `+=` is perfectly fine. For a big export, it is a disaster. **Without a size, a statement about speed is worth nothing.** (If your function works on bytes, call `b.SetBytes(n)` at the beginning: then the table also shows MB per second.)
 
 ### Measure honestly
 
@@ -310,10 +314,12 @@ Join-4   999.00 ± 0%   15.00 ± 0%  -98.50% (p=0.000 n=8)
 
 (The `sed` gives both the same name, so that they can be compared. In real life, you run the same benchmark before and after your change.)
 
+- **`Join-4`** is the name of the benchmark, with 4 processors. One row compares both files.
+- **`5196.14Ki`** means 5196.14 × 1024 bytes.
 - **`sec/op`**: the median, that is, the middle one of 8 measurements.
 - **`± 5%`**: how much the measurements spread. If it says 20 percent or more, your computer was not quiet.
-- **`vs base`**: the difference. **`p=0.000`** is the probability that it is only chance. Under 0.05 it counts as real. Otherwise you see `~`: "no difference that I could prove".
-- **`n=8`**: how many measurements. Take at least 8 or 10.
+- **`vs base`**: the difference. **`p=0.000`** says how often one would see such a big difference by chance if both versions were equally fast: practically never. Under 0.05, the difference counts as real. Otherwise you see `~`: "no difference that I could prove".
+- **`n=8`**: how many measurements. Take at least 8 or 10. With several benchmarks, there is a last line `geomean`, an average over all. Don't quote it as the gain of one of them.
 
 ```cards
 clock | Quiet computer | Close the browser, plug in the laptop. Compare only numbers from the same machine and the same hour.
@@ -470,8 +476,7 @@ func Slow(s string) int {
 	return n
 }
 
-// Fast does the same with two tricks: 0x20 is the only bit between a and A,
-// and after the subtraction one comparison is enough.
+// Fast does the same with two tricks. They are explained below the output.
 func Fast(s string) int {
 	n := 0
 	for i := 0; i < len(s); i++ {
@@ -521,6 +526,12 @@ go: creating new go.mod: module example.com/twins
 BenchmarkSlow-4   	 1219014	       967.1 ns/op
 BenchmarkFast-4   	 2294251	       497.3 ns/op
 ```
+
+The two tricks of `Fast`, one step at a time:
+
+1. `s[i] | 0x20` sets one bit. It is the only one in which `A` and `a` differ. So `L` becomes `l`, and `l` stays `l`.
+2. `- 'a'` counts from `a`: `l` gives 11. And `4`? It lies before `a`, so the result would be negative. A byte can't be negative, it jumps to the top: 244.
+3. So **one** question is enough. `c < 25` is false for everything before `a` and for everything too far behind it.
 
 **Step 2: faster, yes. But right?**
 
@@ -628,6 +639,17 @@ Time: 30 minutes. You write an encoding for the receipts of the small printer an
 
 3. A name with a `;` or `|` breaks the format. What can you do? Forbid it, or **protect** it. `strconv.Quote` makes a text in quotes, but the `;` stays in it. `url.QueryEscape` from `net/url` turns every special character into `%3B` and similar, and `url.QueryUnescape` turns it back. Use it in `Encode` and `Decode`:
 
+   In `Encode`, `it.Name + "|"` becomes `url.QueryEscape(it.Name) + "|"`. In `Decode`, this comes before the `append`:
+
+   ```go norun
+   name, err = url.QueryUnescape(name)
+   if err != nil {
+   	return nil, fmt.Errorf("decode %q: %w", part, err)
+   }
+   ```
+
+   And `"net/url"` is added to the imports. Do it in your editor, or let these two lines do it, if you have changed nothing else in the file:
+
    ```bash
    sed -i 's/it.Name + "|"/url.QueryEscape(it.Name) + "|"/; s/^	"fmt"/	"fmt"\n	"net\/url"/' wire.go
    sed -i 's/^		items = append(items, Item{name, n})/		name, err = url.QueryUnescape(name)\n		if err != nil {\n			return nil, fmt.Errorf("decode %q: %w", part, err)\n		}\n		items = append(items, Item{name, n})/' wire.go
@@ -679,7 +701,7 @@ Time: 30 minutes. You write an encoding for the receipts of the small printer an
 3. In `testdata/fuzz/NameOfTheTest/`.
 4. Two benchmarks with `for b.Loop() { strconv.Itoa(4711) }` and the same with `Sprintf`. `Itoa` is several times faster and usually needs fewer allocations.
 5. With `make`, the memory is asked for once at most. Without it, the slice grows about ten times and copies each time.
-6. It never crashes, also for negative numbers. The result ends with `B`. It never contains `1024.0`. It is never longer than about 10 letters (for negative numbers, this is not true: a find!).
+6. It never crashes, also for negative numbers. The result ends with `B`. Below `1<<60`, it never contains `1024.0` (from there on, our units end: `1024.0 PB`, a find!). It is never longer than about 10 letters (for negative numbers, this is not true: another find!).
 7. The compiler has removed the work, or the loop does nothing.
 8. How many runs, how big is the spread, what does `benchstat` say? A difference of 4 percent is often only noise.
 9. The code depends on something else than the input: time, chance, a global variable, order of a map.
@@ -702,7 +724,7 @@ Find the input, and repair `Parse` until 20 seconds of fuzzing find nothing more
 
 1. The fuzzer finds a text without a colon, or with too few characters: `s[3:]` and `s[:2]` then reach behind the end, and the program panics. Use `h, m, ok := strings.Cut(s, ":")`, and return an error if `ok` is false.
 2. Next, it finds times such as `99:00` or `-1:00`, which are accepted: the rule "the result is between 0 and 1439" is broken. Check `h < 0 || h > 23 || m < 0 || m > 59`.
-3. Commit the files in `testdata/fuzz`. They are your new regression tests.
+3. Commit the files in `testdata/fuzz`. They are your new regression tests. (Careful if strangers can send this input to a program that is already in use: then it's a security hole, and the file is the instruction for the attack. First publish the repaired version, then the file.)
 
 </details>
 

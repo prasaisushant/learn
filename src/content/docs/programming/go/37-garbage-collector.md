@@ -88,12 +88,15 @@ Take the line apart:
 | `gc 100 @...s` | the 100th round, so many seconds after the start |
 | `...%:` | share of all CPU that the GC has used since the start |
 | `a+b+c ms clock` | short stop, **marking beside the running program**, short stop |
-| `... ms cpu` | the same in computing time, over all cores |
+| `... ms cpu` | the same in computing time, over all cores. The middle part is split again, `a/b/c`: help by the goroutines, marking in the background, marking in idle time |
+| `stacks`, `globals` | the roots that must be looked through as well |
 | `x->y->z MB` | heap at the start of the round, at the end, and of that alive |
 | `... MB goal` | the round should be finished before the heap gets this large |
 | `4 P` | number of [Ps](/programming/go/35-scheduler/) |
 
 The program stands still only for `a` and `c`: fractions of a millisecond. That is the special thing about Go's GC. It is not the fastest, but it hardly ever holds up the guests.
+
+And values never move. The GC frees what is dead, and everything living stays where it is.
 
 :::tip[First visit?]
 Take [the two settings](#the-two-settings) with you, above all `GOMEMLIMIT` in containers. How marking works inside is for later.
@@ -157,14 +160,18 @@ You don't have to do anything for it. But when comparing old measurements, think
 
 **`GOGC`** (default 100) says how much rubbish may collect: 100 percent of the living heap. Roughly:
 
-> peak = living heap × (1 + GOGC/100)
+> goal = living heap × (1 + GOGC/100)
+
+The real peak may lie above it, because the program goes on taking memory while the GC is marking. With a tiny heap and very many allocations, as in the next example, that is a lot. With hundreds of megabytes alive, it hardly shows.
 
 ```bash
 cd ~/code/gc
 cat > run.sh <<'END'
 # prints rounds, CPU time and the highest memory use of one run
+# shift: the first argument is the name, the rest are settings. %U: CPU time in seconds
 name=$1; shift
 env "$@" GODEBUG=gctrace=1 bash -c 'TIMEFORMAT="%U"; time ./gc > /dev/null' 2> t.txt
+# the number before the first -> of each round, and of those the largest
 peak=$(grep '^gc ' t.txt | sed 's/.*, \([0-9]*\)->.*/\1/' | sort -n | tail -1)
 printf '%-28s %4s rounds, CPU %5s s, largest heap %3s MB\n' "$name" "$(grep -c '^gc ' t.txt)" "$(tail -1 t.txt)" "$peak"
 END
@@ -186,12 +193,16 @@ The first three lines are the trade in numbers: more memory, fewer rounds, less 
 **`GOMEMLIMIT`** is a limit for everything that Go takes: heap, stacks, administration. If the program gets near it, the GC runs more often, no matter what `GOGC` says. In a container that is exactly what was missing:
 
 ```boxes
-title Container with a limit of 512 MB, 200 MB live
-row Without GOMEMLIMIT, after a small rush (270 MB live): goal 540 MB
+title Container with a limit of 512 MB
+row Quiet, 200 MB live: goal 400 MB, all is well
+seg live | 200 | green | 20
+seg rubbish | up to 200 | orange | 20
+seg air | | gray | 11
+row Small rush, 270 MB live: goal 540 MB, too much
 seg live | 270 | green | 27
 seg rubbish | up to 242 | orange | 24
 seg kill | | red | 3
-row With GOMEMLIMIT=460MiB: sweeps earlier
+row The same rush with GOMEMLIMIT=460MiB: sweeps earlier
 seg live | 270 | green | 27
 seg rubbish | up to 190 | orange | 19
 seg air | | gray | 5
@@ -199,7 +210,7 @@ seg air | | gray | 5
 
 **The recipe for a container:** `GOMEMLIMIT` to about 90 percent of the limit, leave `GOGC` at 100. The 10 percent are for what Go doesn't count: C libraries, the program itself, the kernel's buffers. Go does **not** set it by itself, unlike `GOMAXPROCS`.
 
-It can be done in the manifest: a variable from `resourceFieldRef: limits.memory` gives the full 100 percent. For 90, write the number yourself, or calculate it at the start with `debug.SetMemoryLimit`.
+In Kubernetes, it can be done in the description of the pod: a variable with `resourceFieldRef: limits.memory` gives the full 100 percent. (If the kernel kills a container because of its memory, Kubernetes shows the word `OOMKilled`.) For 90, write the number yourself, or calculate it at the start with `debug.SetMemoryLimit`.
 
 ### When the limit turns into a trap
 
@@ -323,7 +334,13 @@ cleaned up: menu
 there: false
 ```
 
+`AddCleanup` takes three things: the pointer to watch, a function, and a value that this function gets later. **The trap:** neither the function nor the value may use `m` itself. Otherwise `m` is still needed, forever, and the cleanup never comes. Hand over only what must be cleaned up, such as the name or the number of a file. If you hand over `m` directly, you get a panic. But if the function only contains it by accident (`func(int) { m.log() }`), nobody tells you.
+
+Why better than `SetFinalizer`? The finalizer gets the whole object and can bring it back to life, so its memory comes free only one round later. In a circle of objects, it may never run. And there can only be one per object.
+
 **`weak.Pointer`** remembers something without keeping it alive. With it, you build caches that let go by themselves when nobody else needs the value. The package `unique` works like that inside: it stores equal texts only once (`unique.Make(s)`).
+
+`unique.Make(s)` returns a **handle** of 8 bytes. Two handles are compared like two pointers, no matter how long the texts are, and `h.Value()` gives the text back. This pays off if few different texts occur millions of times.
 
 ### Turn a screw, or allocate less?
 
@@ -414,7 +431,7 @@ the next one gets place 2
 0 [cake order tea]
 ```
 
-**Step 4: look at the circle.** Bill and note point to each other. A system that only counts "how many point to me?" (reference counting, as in Python or with `Rc` in Rust) would never free them: both have the count 1. Marking doesn't care. If no way leads there from the roots, it's gone.
+**Step 4: look at the circle.** Bill and note point to each other. A system that only counts "how many point to me?" (reference counting, as with `Rc` in Rust) would never free them: both have the count 1. Python counts too, and therefore needs a second collector just for such circles. Marking doesn't care. If no way leads there from the roots, it's gone.
 
 The real one (`runtime/mgc.go`) adds: all this while others are writing, on several cores, and with statistics on when to begin.
 
@@ -472,6 +489,8 @@ Time: 25 minutes. You play a container with 360 MB that kills whoever takes more
    GOMEMLIMIT=300MiB ./oom; echo "exit code $?"
    ```
 
+   (In `runtime/metrics`, each value has a kind. A name that doesn't exist gives `KindBad`, and `Uint64()` on the wrong kind is a panic. So in a real program, ask `s[0].Value.Kind() == metrics.KindUint64` once at the start.)
+
    ```text title="Example run"
    OOMKilled at 361 MB
    exit code 137
@@ -481,7 +500,7 @@ Time: 25 minutes. You play a container with 360 MB that kills whoever takes more
 
 2. Calculate: 200 MB live, `GOGC=100`. What is the goal? About 400 MB. The container allows 360. The GC sees no reason to hurry, and the kernel no reason to wait.
 
-3. Now set the limit **too low**: `GODEBUG=gctrace=1 GOMEMLIMIT=180MiB ./oom 2>&1 | tail -2`. The living data alone need more. The GC now runs thousands of rounds, and still the heap stays at 200 MB. The limit is a request.
+3. Now set the limit **too low**: `GODEBUG=gctrace=1 GOMEMLIMIT=180MiB ./oom 2>&1 | tail -2`. The living data alone need more. The number behind `gc` is the number of the round: now there are thousands, and still the heap stays at 200 MB. The limit is a request. This is the death spiral: nearly all the computing time goes into cleaning, and nothing gets free.
 
 ## Exercises
 
@@ -540,7 +559,7 @@ All tests must be green, also with `go test -race -count=20`.
 
 1. `b.Reset()` is missing after `Get`: the old bill is still in the buffer.
 2. `Bill` returns `b.Bytes()`. This points into the buffer, which has already been given back. Return a copy: `b.String()`, or `bytes.Clone(b.Bytes())`.
-3. `runtime.GC()` "to clean up" after each bill. It empties the pool too and makes everything slow. Remove it.
+3. `runtime.GC()` "to clean up" at every tenth table. It empties the pool too and makes everything slow. Remove it.
 
 </details>
 
@@ -640,7 +659,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Watch | `GODEBUG=gctrace=1 ./prog` |
 | Less often | `GOGC=200` |
 | Limit | `GOMEMLIMIT=460MiB` |
-| In the program | `debug.SetGCPercent(200)`, `debug.SetMemoryLimit(n)` |
+| In the program | `debug.SetGCPercent(200)` (returns the old value; -1 switches it off, as `GOGC=off` does), `debug.SetMemoryLimit(n)` |
 | Pool | `b := p.Get().(*bytes.Buffer); b.Reset(); defer p.Put(b)` |
 | Safety net | `runtime.AddCleanup(ptr, f, arg)` |
 | Doesn't hold | `weak.Make(ptr)`, `.Value()` |

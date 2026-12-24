@@ -70,7 +70,7 @@ seg 280 | | blue
 - So the last value has the index `len(orders) - 1`.
 - `append` adds a value at the end. It gives back the longer slice, and you must store it: `orders = append(orders, 500)`.
 
-To visit all values, use `range`. In each round, it gives you the index and the value:
+To visit all values, use `range`. In each round, it gives you the index and the value. How many rounds there will be is decided **once, at the beginning**:
 
 ```go title="walk/main.go"
 package main
@@ -176,7 +176,7 @@ func main() {
 ```
 
 - The length belongs to the type. `[7]int` and `[8]int` are different types, and an array can never grow.
-- Here, `other := week` copies **all seven values**. An array really is its values. This is the difference to a slice.
+- Here, `other := week` copies **all seven values**. An array really is its values. This is the difference to a slice. `range` over an array also walks through such a copy.
 
 Arrays are good for things with a fixed size: 7 days, 32 bytes of a checksum. For everything else, take slices. You see the difference in the brackets: with a number, it is an array. Without one, it is a slice.
 
@@ -317,6 +317,8 @@ step Whoever looks through `day` sees the 99 too. | d>s "sees 99" red | hi d
 
 **Length** (`len`) is how many values you see. **Capacity** (`cap`) is how many places there are from your start to the end of the shelf. `morning` sees 2 values, but behind them are two more places, so its capacity is 4.
 
+You may even cut **beyond** the length, up to the capacity: `morning[:4]` shows the two places behind it, with whatever lies there. Beyond the capacity, there is a panic. And reading with an index, `morning[2]`, is only allowed up to the length.
+
 Why does Go do it like this? Because it is quick. Cutting a list with a billion values costs nothing: three numbers are written.
 
 ### What `append` does
@@ -357,7 +359,9 @@ flowchart TD
   F --> G
 ```
 
-It takes a larger shelf each time: first twice as large, and for long slices in smaller steps, down to about a quarter more. The exact numbers belong to this version of Go. Don't build on them. Copying is expensive, but it becomes rare. So on average, one `append` is very cheap.
+It takes a larger shelf each time: first twice as large, and for long slices in smaller steps, down to about a quarter more. The exact numbers belong to this version of Go. Don't build on them. Copying is expensive, but it becomes rare. So on average, one `append` is very cheap. (In books, this is called *amortized constant time*.)
+
+Why does it begin with 4, although only one value was appended? A shelf with a single place would be full at once. So Go starts a little larger: here with room for four numbers.
 
 Now you see why you must write `s = append(s, x)`. `append` gives back a **new note**, maybe for a completely new shelf. Your old note does not know about it. If you forget it, the compiler helps: `append(s, i) (value of type []int) is not used`.
 
@@ -637,6 +641,8 @@ func main() {
 [bar pier market station]
 ```
 
+If the function says 0, `SortFunc` may leave the two in any order. `slices.SortStableFunc` keeps the order in which they stood before. Or better, let your function decide by a second thing, for example by the name.
+
 `cmp.Compare` gives exactly these three answers. `cmp.Or` takes the first one that is not 0. So: first by length, and if two have the same length, by the alphabet. For the other direction, swap `a` and `b`.
 
 ### `copy`, and removing by hand
@@ -671,6 +677,8 @@ func main() {
 
 If the order does not matter, there is a quicker way to remove: put the last value into the hole, and shorten the slice by one: `s[i] = s[len(s)-1]`, then `s = s[:len(s)-1]`.
 
+**Never remove inside a `for i := range orders` loop.** The number of rounds was fixed at the beginning. The list gets shorter, and at the end `orders[i]` reaches behind it: `index out of range`. Besides, the value that has moved up gets skipped. Take `slices.DeleteFunc(orders, func(o int) bool { return o == 0 })`, or build a new list.
+
 ### Rows and columns
 
 A slice can contain slices. This gives a table:
@@ -698,7 +706,7 @@ func main() {
 ..X.
 ```
 
-Each row must be made in its own right. `make([][]rune, 2)` makes only two empty rows. (`rune` is the type for a single character. It is the topic of [lesson 7](/programming/go/07-strings/).)
+Each row must be made in its own right. `make([][]rune, 2)` makes only two empty rows. (`rune` is the type for a single character, and **single quotes** make one: `'X'`. It is the topic of [lesson 7](/programming/go/07-strings/).)
 
 ## Worked example: the report of the day
 
@@ -828,7 +836,7 @@ You see with your own eyes when a shelf changes. Time: 20 minutes.
 
 4. Write `func sum(values []int) int` and `func evens(values []int) []int` (only the even numbers). `evens` must not change the input.
 5. Write `func lastN(lines []string, n int) []string` that returns the last n lines. What if there are fewer than n? The result must not keep the large slice in memory.
-6. Sort a list of branch names by the last letter.
+6. Sort a list of branch names by the last letter. (`s[i]` also works for a text, and `s[len(s)-1]` is its last letter, as long as it is a plain one. Lesson 7 says more.)
 
 **Troubleshoot**
 

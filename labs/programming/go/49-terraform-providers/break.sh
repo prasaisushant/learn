@@ -83,15 +83,18 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 }
 
 func (c *Client) Create(ctx context.Context, s Subscription) (out Subscription, err error) {
-	return out, c.do(ctx, "POST", "/subscriptions", s, &out)
+	err = c.do(ctx, "POST", "/subscriptions", s, &out)
+	return out, err
 }
 
 func (c *Client) Get(ctx context.Context, id string) (out Subscription, err error) {
-	return out, c.do(ctx, "GET", "/subscriptions/"+id, nil, &out)
+	err = c.do(ctx, "GET", "/subscriptions/"+id, nil, &out)
+	return out, err
 }
 
 func (c *Client) Update(ctx context.Context, s Subscription) (out Subscription, err error) {
-	return out, c.do(ctx, "PUT", "/subscriptions/"+s.ID, s, &out)
+	err = c.do(ctx, "PUT", "/subscriptions/"+s.ID, s, &out)
+	return out, err
 }
 
 func (c *Client) Delete(ctx context.Context, id string) error {
@@ -99,7 +102,8 @@ func (c *Client) Delete(ctx context.Context, id string) error {
 }
 
 func (c *Client) Beans(ctx context.Context, name string) (out Beans, err error) {
-	return out, c.do(ctx, "GET", "/beans/"+name, nil, &out)
+	err = c.do(ctx, "GET", "/beans/"+name, nil, &out)
+	return out, err
 }
 END
 cat > "$d/go.mod" <<'END'

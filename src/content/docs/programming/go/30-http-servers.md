@@ -85,6 +85,8 @@ What happened:
 
 The order when answering is fixed: **first headers, then the status, then the body.** As soon as the first byte of the body is written, the head is already on its way. If you don't set a status, it is 200.
 
+Set the `Content-Type` yourself. If it is missing, Go guesses from the first 512 bytes, and JSON becomes `text/plain`. And what if `json.NewEncoder(w).Encode(v)` returns an error? If the value can't become JSON, nothing has been sent yet, and a 500 is still possible. Any other error means that the guest has gone. Then only write it into the log.
+
 ```scene
 title One guest, one goroutine
 a person 0,0 "guest A" ""
@@ -301,10 +303,13 @@ type server struct {
 func (s *server) routes() http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /orders/{id}", s.getOrder)
-	mux.Handle("GET /healthz", healthz(s.db))
+	mux.HandleFunc("GET /healthz", healthz)
+	mux.Handle("GET /readyz", readyz(s.db))
 	return s.withLog(mux)
 }
 ```
+
+(`s.getOrder` without brackets is a [method value](/programming/go/09-structs-and-methods/#a-method-without-its-brackets): a function in which `s` is already fixed. So it has exactly the two parameters that `HandleFunc` wants. All requests share this one `s`.)
 
 The list of all routes in one place is the best map of a service. In a foreign program, look for it first.
 
@@ -394,7 +399,7 @@ func withRecover(log *slog.Logger) middleware {
 					return
 				}
 				if err, ok := p.(error); ok && errors.Is(err, http.ErrAbortHandler) {
-					panic(p) // wanted: cut the connection
+					panic(p) // on purpose: a handler breaks off a half-sent answer in this way
 				}
 				log.Error("panic", "id", r.Context().Value(idKey{}), "value", p)
 				http.Error(w, "something went wrong", http.StatusInternalServerError)
@@ -436,9 +441,73 @@ level=INFO msg=request id=r-1 method=GET path=/boom status=500 slow=false
 level=INFO msg=request id=r-1 method=GET path=/nothing status=404 slow=false
 ```
 
+A **UUID** is a random number with 128 bits, written as text, such as `f47ac10b-58cc-4372-a567-0e02b2c3d479`. It's so large that nobody ever gets the same one twice. The package `uuid` belongs to the standard library since Go 1.27.
+
 - **The order counts.** The ID comes outermost, so that everybody else can use it. The log is outside `recover`, so it sees the 500.
 - The server itself also catches a panic in a handler: only this connection dies, not the program. But it writes no answer. **A panic in a goroutine that you have started yourself is caught by nobody.** It ends the whole server.
 - **`recorder`** embeds the real `ResponseWriter` and looks over its shoulder. `Unwrap` is needed, so that flushing and other abilities are not lost.
+
+  Which abilities? `http.Flusher` (send what is there now) and `http.Hijacker` (take over the connection, for WebSockets). Embedding only lifts up the three methods of `ResponseWriter`. So `w.(http.Flusher)` fails on the recorder. `http.NewResponseController(w).Flush()` calls `Unwrap` and finds the real one. For older libraries that still ask directly, write the methods `Flush` and `Hijack` and pass them on.
+
+### Passwords, tokens and sessions
+
+Sooner or later, somebody must log in. Three rules, and in Go each of them is one line.
+
+**1. Random numbers for secrets come from `crypto/rand`.** `math/rand` is made for games: whoever has seen a few numbers can calculate the next ones. `rand.Text()` from **`crypto/rand`** gives a text of 26 letters and digits that nobody guesses.
+
+**2. Never store a password, only its hash, and a slow one.** If the table gets stolen, the thief must try out passwords. With `sha256`, they manage billions per second. **bcrypt** is slow on purpose:
+
+```bash
+mkdir -p ~/code/login && cd ~/code/login
+go mod init example.com/login 2> /dev/null
+cat > main.go <<'END'
+package main
+
+import (
+	"crypto/rand"
+	"crypto/sha256"
+	"fmt"
+	"time"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+func main() {
+	hash, err := bcrypt.GenerateFromPassword([]byte("latte123"), 12)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	fmt.Println("stored:  ", string(hash))
+
+	start := time.Now()
+	fmt.Println("right:   ", bcrypt.CompareHashAndPassword(hash, []byte("latte123")))
+	fmt.Println("wrong:   ", bcrypt.CompareHashAndPassword(hash, []byte("latte124")))
+	fmt.Println("for each:", (time.Since(start) / 2).Round(10*time.Millisecond))
+
+	token := rand.Text() // from crypto/rand
+	fmt.Printf("session:  %d signs, stored as %x\n", len(token), sha256.Sum256([]byte(token)))
+}
+END
+go mod tidy 2> /dev/null
+go run .
+```
+
+```text title="Example run"
+stored:   $2a$12$RPmWpbpcVJoP/zJ5iqElyOICgtQ73fnp9WyOnOIlsRBGu65ckzMQi
+right:    <nil>
+wrong:    crypto/bcrypt: hashedPassword is not the hash of the given password
+for each: 250ms
+session:  26 signs, stored as e09c46969e5bcee97da1c50c3f2e85a5651a5656e68a4f71a4ec9f7408bdc5c8
+```
+
+The hash contains the method, the effort (`12`: each step more doubles the time) and a random part, the **salt**. So two people with the same password have different hashes. bcrypt takes 72 bytes at most. Newer and even harder for attackers with graphics cards: `golang.org/x/crypto/argon2`.
+
+**3. After the login, a session.** A **new** random token at each login, in a cookie with `HttpOnly`, `Secure` and `SameSite=Lax`. In the database stands only its check sum, with an end date. Here, `sha256` is enough, because nobody can try out 26 random signs.
+
+And a trap: if the user doesn't exist, your program answers after 1 ms, and otherwise after 200. So the time gives away who is a customer. Compare with a hash made in advance in that case, and always say the same: "name or password wrong".
+
+`SameSite=Lax` means: the browser sends the cookie along if somebody follows a normal link to you, but not if a foreign page sends a form or loads a picture. So a `GET` must never change anything. The second net is one line around everything: `http.NewCrossOriginProtection().Handler(mux)`. It answers 403 if a changing request comes from a foreign page.
 
 ### A server with limits
 
@@ -575,6 +644,26 @@ sequenceDiagram
   Note over S: 5 seconds later: Shutdown
   Note over S: finish the open requests
   S-->>K: exit code 0, before 30 s are over
+```
+
+In code, this is a switch and a pause:
+
+```go norun
+var closing atomic.Bool
+
+mux.HandleFunc("GET /readyz", func(w http.ResponseWriter, r *http.Request) {
+	if closing.Load() {
+		http.Error(w, "closing", http.StatusServiceUnavailable)
+		return
+	}
+	fmt.Fprintln(w, "ready")
+})
+
+// and in main:
+<-ctx.Done()
+closing.Store(true)         // "please send nobody any more"
+time.Sleep(5 * time.Second) // until the news has reached everybody
+srv.Shutdown(last)
 ```
 
 ### Healthy, and ready
@@ -799,7 +888,7 @@ Time: 20 minutes. You attack your own server, with 200 slow guests, and then pro
    )
 
    func server(limit time.Duration) {
-   	files := syscall.Rlimit{Cur: 100, Max: 100}
+   	files := syscall.Rlimit{Cur: 100, Max: 100} // like ulimit -n 100: at most 100 open files
    	syscall.Setrlimit(syscall.RLIMIT_NOFILE, &files)
    	srv := &http.Server{
    		Addr:              "127.0.0.1:18032",
@@ -866,9 +955,9 @@ Time: 20 minutes. You attack your own server, with 200 slow guests, and then pro
 
 **Apply**
 
-4. Write a middleware that refuses requests without the right token (`Authorization: Bearer ...`), and compares it safely.
+4. Write a middleware that refuses requests without the right token (`Authorization: Bearer ...`), and compares it safely. (`==` stops at the first wrong letter, so the time gives away how many were right. `subtle.ConstantTimeCompare` from `crypto/subtle` doesn't. It returns 1 if both are equal.)
 5. Write a middleware that lets at most 100 requests in at the same time and answers the others with 503.
-6. Deliver the files of a directory under `/static/`, with `http.FileServerFS`.
+6. Deliver the files of a directory under `/static/`, with `http.FileServerFS(fsys)`. It looks for exactly the path of the request, so `http.StripPrefix("/static/", handler)` must cut the beginning off first.
 
 **Troubleshoot**
 
@@ -888,7 +977,7 @@ Time: 20 minutes. You attack your own server, with 200 slow guests, and then pro
 1. Headers, status, body. After the first byte of the body, headers and status can't be changed any more.
 2. `Shutdown` waits for running requests, `Close` cuts everything off at once.
 3. "Must I be restarted?" and "may I get requests?"
-4. Cut off the prefix with `strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")`, then `subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1` from `crypto/subtle`. It always takes the same time, so the time doesn't give away how many letters are right. Otherwise 401.
+4. Cut off the prefix with `strings.CutPrefix(r.Header.Get("Authorization"), "Bearer ")`, then `subtle.ConstantTimeCompare([]byte(got), []byte(want)) == 1` from `crypto/subtle`. For texts of the same length, it always takes the same time, so the time doesn't give away how many letters are right. (If the lengths differ, it returns at once. To hide the length too, compare the `sha256.Sum256` of both.) Otherwise 401.
 5. `slots := make(chan struct{}, 100)`, in the handler `select { case slots <- struct{}{}: defer func() { <-slots }(); next.ServeHTTP(w, r); default: w.Header().Set("Retry-After", "1"); http.Error(w, "busy", 503) }`.
 6. `mux.Handle("GET /static/", http.StripPrefix("/static/", http.FileServerFS(os.DirFS("static"))))`. It also shows a list of the directory if there is no `index.html`.
 7. The status was set twice. Usually a `return` is missing after `http.Error`.

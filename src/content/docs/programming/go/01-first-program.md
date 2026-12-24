@@ -273,7 +273,7 @@ New things:
 - **`3+4` has no quotes**, so it is a calculation and not text. With quotes, `"3+4"` would be printed as it is.
 - **The comma** gives two arguments to `Println`. It prints both, with a space between them.
 - **`Println()` with nothing** prints an empty line.
-- **`Print` without `ln`** does not end the line. In the text, `\n` means "new line here". The backslash `\` gives the next letter a special meaning.
+- **`Print` without `ln`** does not end the line. In the text, `\n` means "new line here". The backslash `\` gives the next letter a special meaning. (Between two values, `Println` always puts a space. `Print` does it only if neither of the two is a text.)
 
 ### Build a program that you can give away
 
@@ -338,6 +338,8 @@ hello-arm: ELF 64-bit LSB executable, ARM aarch64
 
 You have just built a program for Windows and one for a small ARM computer, on your Linux machine. This is called **cross-compiling**. In many languages, it needs a day of preparation.
 
+`file` names the format of each program: **ELF** is the one of Linux, **PE32+** the one of Windows. `LSB` is the order of the bytes in a number. You can ignore it.
+
 ### When the compiler complains
 
 Now make mistakes on purpose. Do it now, while nothing is at stake. Then you will know the messages when it matters.
@@ -360,6 +362,8 @@ oops/main.go:6:23: newline in string
 oops/main.go:6:23: syntax error: unexpected newline in argument list; possibly missing comma or )
 ```
 
+The line with `#` names the package in which the mistake is. A single file has no real name for its package, so Go writes `command-line-arguments`. You can ignore it.
+
 Read the message in this order:
 
 ```boxes
@@ -376,6 +380,8 @@ seg newline in string | what is wrong | red | 3
 The second message comes from the same mistake. The compiler was confused after the first one, and now it also misses the round bracket.
 
 **Rule: always repair the first error first.** Then run it again. Often the others disappear.
+
+Two things that surprise beginners. After ten errors, the compiler says `too many errors` and stops: there are more. (`go build -gcflags=-e .` shows all.) And sometimes, after a repair, **new** errors appear. You have not made it worse. The compiler first checks whether the sentences are built correctly. Only if all of them are, it checks whether the names and types make sense.
 
 **Mistake 2: something that you don't use.**
 
@@ -490,7 +496,7 @@ func main() {
 }
 ```
 
-- `-d` ("diff") shows what would change: `-` for old lines, `+` for new ones. `tail -n +4` only cuts off the first three lines, which contain dates.
+- `-d` ("diff") shows what would change: `-` for old lines, `+` for new ones. `tail -n +4` only cuts off the first three lines, which contain the file names.
 - `-w` ("write") changes the file.
 
 Nearly all Go code in the world is formatted like this. So foreign code looks familiar, and nobody discusses spaces in a review. Most editors run it each time you save.
@@ -556,11 +562,12 @@ If you had typed `go run main.go` here, you would see `undefined: greeting`, bec
 | `go build -o NAME .` | The same, with your own name |
 | `go vet .` | Look for code that is allowed, but probably wrong |
 | `gofmt -w .` | Format all files here |
+| `go fmt ./...` | The same for all packages of the module. It prints the names of the changed files |
 | `go mod init NAME` | Make a new module |
 | `go doc fmt.Println` | Show the documentation, without internet |
 | `go env GOOS GOARCH` | Show settings |
 | `go version` | Show the version |
-| `go install PACKAGE@latest` | Build a tool of somebody else and put it into `~/go/bin` |
+| `go install PACKAGE@latest` | Build a tool of somebody else and put it into `~/go/bin` (or into the directory in the variable `GOBIN`). `go install .` does it with your own program |
 
 `go doc` is worth a try right now:
 
@@ -654,7 +661,7 @@ the text went to the error output, so it is gone here
 - `fmt.Fprintln` prints to a place that you choose. The `F` stands for "file". `os.Stderr` is the error output, number 2 in the shell. Messages about problems belong there, so that a pipe gets only the real result.
 - `os.Exit(1)` ends the program at once with code 1.
 
-Note that `go run` itself prints `exit status 1` and always ends with code 1 if your program ended with any code other than 0. If you want to test exit codes, build the program first.
+Note that `go run` prints the exit code of your program, for example `exit status 3`, but itself always ends with code 1 if your program ended with any code other than 0. If you want to test exit codes, build the program first.
 
 ## Worked example: a sign for the door
 
@@ -752,7 +759,7 @@ You will prove that a Go program needs nothing but itself. Time: 15 minutes.
    1511584 small
    ```
 
-   `-ldflags` passes options to the last step of the build, the **linker**, which puts all parts together. `-s` leaves out the table of names, `-w` the information for debuggers. The file is about a third smaller and does the same.
+   `-ldflags` passes options to the last step of the build, the **linker**, which puts all parts together. `-s` leaves out the table of names, `-w` the information for debuggers. The file is about a third smaller and does the same. Who speaks to you in an error message? `go: ...` is the `go` command (files and modules). `./main.go:5:2: ...` is the compiler. Something with `link:` or `function main is undeclared in the main package` is the linker: everything was compiled, but the start is missing.
 
 3. Run it in an almost empty world. `env -i` starts a program without any environment, so without `PATH` too:
 
@@ -779,7 +786,7 @@ You will prove that a Go program needs nothing but itself. Time: 15 minutes.
    	build	-buildmode=exe
    ```
 
-   You see the Go version, the module and more. In a security incident, this answers the question "which version of the library is in this program?" in a second.
+   `path` is the package, `mod` the module with its version. `(devel)` means: built from your own folder, not from a published version. `build` lines are the settings of the build; `exe` is a normal program. In a security incident, this answers the question "which version of the library is in this program?" in a second.
 
 5. Clean up:
 
@@ -858,7 +865,7 @@ git clone https://github.com/prasaisushant/learn.git ~/learn
 
 Then run `bash ~/learn/labs/programming/go/01-first-program/break.sh`. It makes the directory `~/code/broken01`.
 
-**What Lena reports:** "I wanted to change the greeting. Now nothing works, and I see four different errors."
+**What Lena reports:** "I wanted to change the greeting. Now nothing works. Each time I repair an error, the next one appears."
 
 Repair the program so that `go run .` prints exactly:
 
@@ -956,7 +963,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Containers:** because the binary needs nothing, an image can be nearly empty. The lesson [Building and releasing](/programming/go/46-releasing/) builds one of a few megabytes.
 - **Version in the binary:** `go version -m FILE` shows the version and all modules inside. Tools such as `govulncheck` read the same information.
-- **A fixed version of Go:** the build server should use the same Go version as you. The line `go` in `go.mod` helps, because a Go command that is too old downloads a newer one by itself.
+- **A fixed version of Go:** the build server should use the same Go version as you. The line `go` in `go.mod` helps, because a Go command that is too old downloads a newer one by itself. This is the setting `GOTOOLCHAIN=auto`, the normal one. With `GOTOOLCHAIN=local`, which many build servers and Docker images use, it stops instead: `go.mod requires go >= 1.27.5 (running go 1.26.0; GOTOOLCHAIN=local)`. Then install a newer Go.
 
 ## Compared with other languages
 

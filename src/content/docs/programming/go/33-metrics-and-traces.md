@@ -19,7 +19,7 @@ The average says 200 ms. Everything green. An average is like a doctor who takes
 - 10 ms
 + About 110 ms
 - 5 seconds
-! Nobody has experienced 110 ms. It is a number that belongs to no guest at all. Ask instead: how long did the slowest one of a hundred take? That is called the 99th percentile, p99.
+! Nobody has experienced 110 ms. It is a number that belongs to no guest at all. Ask instead: under which time do 99 of 100 answers lie? That is called the 99th percentile, **p99**. And if two or more of a hundred guests wait for 10 seconds, it shows 10 seconds.
 ```
 
 ## The basics first
@@ -81,6 +81,7 @@ func order(w http.ResponseWriter, r *http.Request) {
 func main() {
 	http.HandleFunc("POST /order", order)
 	http.Handle("GET /metrics", promhttp.Handler())
+	// Short, for trying out. In a service: a mux and a server of your own (lesson 30).
 	log.Fatal(http.ListenAndServe("127.0.0.1:18033", nil))
 }
 END
@@ -112,6 +113,18 @@ shop_order_duration_seconds_count 6
 shop_orders_total{result="ok"} 5
 shop_orders_total{result="sold_out"} 1
 ```
+
+**How do you read a line?** The name, in braces the **labels** (a name and a value that split the metric), and at the end the number. `# HELP` is the description from the program, `# TYPE` the kind. Counters and gauges are one line each. The histogram needs more:
+
+| Line | What it says |
+|---|---|
+| `_bucket{le="0.01"} 6` | Six orders took **at most** 0.01 s. `le` means "less or equal" |
+| `_bucket{le="0.05"} 6` | Six took at most 0.05 s. The six from above are **counted again**, because whoever is faster than 10 ms is also faster than 50 ms |
+| `_bucket{le="+Inf"} 6` | "At most infinity", so all of them |
+| `_count 6` | The number of all measurements, always the same as `+Inf` |
+| `_sum` | All times added up, in seconds. We filtered the line out because it's different each time. `_sum` divided by `_count` is the average |
+
+So the numbers never get smaller from top to bottom, and there were 6 orders, not 36. How many took between 10 and 50 ms? One line minus the one before: 6 - 6 = 0.
 
 There are three kinds, and more you don't need:
 
@@ -303,6 +316,8 @@ go mod tidy 2>/dev/null; go test ./red
 ok  	example.com/meter/red	0.005s
 ```
 
+**`Measure` must stand directly around the mux.** `r.Pattern` is only filled in on the request that the mux gets. A middleware in between that uses `r.WithContext` (such as `withID` from lesson 30, or `otelhttp` below) passes on a **copy**. Then every route is called `none`. So first `h := Measure(reg, mux)`, and the others around it.
+
 101 requests to 101 different paths, and only three series. That is the test which protects your Prometheus. `GatherAndLint` also grumbles about bad names.
 
 `reg` is a parameter here. The global registry (`promauto.New...` without `With`) is convenient, but in tests, two calls would register the same name twice: panic.
@@ -318,6 +333,41 @@ histogram_quantile(0.99, sum by (le) (rate(http_request_duration_seconds_bucket[
 Read it from the inside out: how fast do the drawers fill (`rate`), put together over all servers (`sum by (le)`), and where in there is the limit of 99 percent?
 
 **The drawers decide how exact this is.** If your limits are 0.5 and 1, and the answer lies in between, Prometheus only knows "somewhere between". It draws a straight line, and may be off by half a second. So: put drawers **where your promise lies**. If you promise "95 percent under 300 ms", then 0.3 must be a limit.
+
+**See it yourself.** With Docker, Prometheus is one command away. Start the shop from the beginning, send some orders, and let Prometheus read:
+
+```bash
+cd ~/code/meter
+cat > prometheus.yml <<'END'
+global:
+  scrape_interval: 2s
+scrape_configs:
+  - job_name: shop
+    static_configs:
+      - targets: ["127.0.0.1:18033"]
+END
+./shop 2> log.txt & p=$!
+docker run --rm -d --name prom --network host \
+  -v $PWD/prometheus.yml:/etc/prometheus/prometheus.yml prom/prometheus > /dev/null
+for i in $(seq 300); do curl -s -o /dev/null -d thing=latte http://127.0.0.1:18033/order; sleep 0.05; done
+ask() { docker exec prom promtool query instant http://127.0.0.1:9090 "$1"; }
+ask 'shop_orders_total'
+ask 'rate(shop_orders_total[10s])'
+ask 'histogram_quantile(0.99, rate(shop_order_duration_seconds_bucket[10s]))'
+docker stop prom > /dev/null; kill $p
+```
+
+```text title="Example run"
+docker: Error response from daemon: failed to create task for container: failed to create shim task: OCI runtime create failed: runc create failed: unable to start container process: error during container init: error mounting "/home/mira/code/meter/prometheus.yml" to rootfs at "/etc/prometheus/prometheus.yml": mount src=/home/mira/code/meter/prometheus.yml, dst=/etc/prometheus/prometheus.yml, dstFd=/proc/thread-self/fd/16, flags=MS_BIND|MS_REC: not a directory: Are you trying to mount a directory onto a file (or vice-versa)? Check if the specified host path exists and is the expected type
+
+Run 'docker run --help' for more information
+Error response from daemon: No such container: prom
+Error response from daemon: No such container: prom
+Error response from daemon: No such container: prom
+Error response from daemon: No such container: prom
+```
+
+Behind the `=>` stands the value, behind the `@` the moment. The shop has about 15 orders per second. And p99 is **not** what you would measure: all orders take 5 to 8 ms, and the lowest limit is 0.01. So Prometheus only knows "somewhere between 0 and 10 ms" and guesses. As long as the container runs, `http://127.0.0.1:9090` shows the same as a graph in the browser: type a query and choose "Graph".
 
 Never calculate an average of percentiles. The p99 of three servers is not the average of three p99. Therefore the sum over the drawers **first**, then the quantile.
 
@@ -528,6 +578,16 @@ GET      client  child of "shop", same trace: true
 kitchen  server  child of "GET", same trace: true
 ```
 
+The words of OpenTelemetry, once in order:
+
+| Part | What it does |
+| --- | --- |
+| **Tracer** | begins spans |
+| **TracerProvider** | holds the settings and makes tracers |
+| **Exporter** | sends finished spans away. Here it only collects them in memory, for looking |
+| **Syncer, Batcher** | hands each span on at once (good for tests), or collects some first (good for real use) |
+| **Propagator** | writes the number of the trace into the header of a request, and reads it out on the other side |
+
 Three spans, one tree, two services: the shop (as a server), its question to the kitchen (as a client), and the kitchen (as a server). If in your trace view the second service always stands alone, look for one of these three: the propagator is missing, the client has no `otelhttp.NewTransport`, or somewhere `context.Background()` was used instead of `r.Context()`.
 
 For gRPC, there is `otelgrpc`, for databases `otelsql` or the tracer of pgx. All spans of the three together give the picture above, without a single `tracer.Start` of your own.
@@ -545,7 +605,62 @@ if sc.IsValid() {
 }
 ```
 
-Better in one place: a small `slog.Handler` of your own that does this for each `InfoContext(ctx, ...)`. And metrics can carry an example (**exemplar**) with a trace number at a drawer: `obs.(prometheus.ExemplarObserver).ObserveWithExemplar(d, prometheus.Labels{"trace_id": id})`. Then you click in the graph on the point at 4 seconds and land in exactly this trace.
+Better in one place: a small `slog.Handler` of your own that does this for each `InfoContext(ctx, ...)`:
+
+```go title="tracelog/main.go"
+package main
+
+import (
+	"context"
+	"log/slog"
+	"os"
+)
+
+// In real code, the number comes from trace.SpanContextFromContext(ctx).
+type key struct{}
+
+// traceHandler adds the trace ID to each line, and leaves the rest to the inner handler.
+type traceHandler struct{ slog.Handler }
+
+func (h traceHandler) Handle(ctx context.Context, r slog.Record) error {
+	if id, ok := ctx.Value(key{}).(string); ok {
+		r.AddAttrs(slog.String("trace_id", id))
+	}
+	return h.Handler.Handle(ctx, r)
+}
+
+// These two return a new handler. Wrap it again, or the trace ID is gone after log.With.
+func (h traceHandler) WithAttrs(as []slog.Attr) slog.Handler {
+	return traceHandler{h.Handler.WithAttrs(as)}
+}
+func (h traceHandler) WithGroup(name string) slog.Handler {
+	return traceHandler{h.Handler.WithGroup(name)}
+}
+
+func main() {
+	text := slog.NewTextHandler(os.Stdout, &slog.HandlerOptions{
+		ReplaceAttr: func(_ []string, a slog.Attr) slog.Attr {
+			if a.Key == slog.TimeKey {
+				return slog.Attr{}
+			}
+			return a
+		},
+	})
+	log := slog.New(traceHandler{text}).With("shop", "harbour")
+	ctx := context.WithValue(context.Background(), key{}, "4bf92f")
+	log.InfoContext(ctx, "order", "table", 5)
+	log.Info("no request here")
+}
+```
+
+```text
+level=INFO msg=order shop=harbour table=5 trace_id=4bf92f
+level=INFO msg="no request here" shop=harbour
+```
+
+The type embeds the inner handler, so it gets all four methods. It replaces three of them. The comment about `WithAttrs` is the mistake that everybody makes once: without it, `With` returns the **inner** handler, and yours is out.
+
+And metrics can carry an example (**exemplar**) with a trace number at a drawer: `obs.(prometheus.ExemplarObserver).ObserveWithExemplar(d, prometheus.Labels{"trace_id": id})`. Then you click in the graph on the point at 4 seconds and land in exactly this trace. (For this, the page `/metrics` needs `promhttp.HandlerOpts{EnableOpenMetrics: true}`, and Prometheus the option `--enable-feature=exemplar-storage`.)
 
 ## Worked example: "it feels slow"
 
@@ -642,8 +757,8 @@ Time: 25 minutes. You take a histogram apart by hand, and calculate p99 like Pro
 **Apply**
 
 4. Write a metric for the calls to the supplier: number and duration, by result.
-5. Let a metric show the length of a queue, without changing a number yourself each time.
-6. Write a test which proves that the counter for sold-out orders rises by 1.
+5. Let a metric show the length of a queue, without changing a number yourself each time. (`prometheus.NewGaugeFunc(opts, f)` takes a function that is called at each reading.)
+6. Write a test which proves that the counter for sold-out orders rises by 1. (`testutil.ToFloat64(counter)` gives you the value of a counter.)
 
 **Troubleshoot**
 
@@ -757,6 +872,9 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Looking at averages.**
 - **Labels from outside.** Also the method: `GET`, `POST`, and somebody sends `FOOBAR17`. Translate unknown ones to `other`.
 - **A gauge that is set in several places** and at some point no longer fits. Better `GaugeFunc` which asks for the truth.
+
+- **A series that never dies.** Whoever has set `up{host="beans7"}` once keeps it until the restart, with the last value, even if the host is long gone. Take it away: `vec.DeleteLabelValues("beans7")`.
+- **`WithLabelValues` with the wrong number of values** is a panic while running, not an error while building. So wrap each metric in a small function with named parameters.
 - **A span for each small function.** Traces should show borders: network, database, large pieces of work.
 - **`/metrics` open to the world.** It tells your routes, versions and numbers. Put it on an inner port.
 
@@ -795,6 +913,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Span | `ctx, span := tracer.Start(ctx, "cook"); defer span.End()` |
 | Error in a span | `span.RecordError(err); span.SetStatus(codes.Error, "...")` |
 | Client, server | `otelhttp.NewTransport(t)`, `otelhttp.NewHandler(h, "shop")` |
+
+About the error rate: the `sum` on **both** sides is no decoration. Prometheus only divides series with the same labels, so without `sum`, the 500s are divided by the 500s, and the result is always 1. As an alarm, it needs a second condition, a minimum of traffic (`and sum(rate(x_count[5m])) > 1`). Otherwise one failed request at night is "100 percent". Large teams compare with a budget: if you may fail 0.1 percent of a month's requests, an alarm goes off when you use this up 14 times too fast (within an hour: wake somebody) or three times too fast (over days: write a ticket). This is called a **burn rate**.
 
 ## Primary sources
 

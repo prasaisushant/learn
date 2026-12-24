@@ -203,13 +203,13 @@ func Read(r io.Reader) ([]byte, error) {
 Four decisions are in these few lines:
 
 - **`io.ReadFull` instead of `Read`.** It reads until the buffer is full. A bare `Read` may bring less at any time. This is the mistake from the story.
-- **First the limit, then `make`.** The four bytes come from a stranger. If they say "4 billion", your program would reserve 4 GB for one guest who sent four bytes.
+- **First the limit, then `make`.** The four bytes come from a stranger. If they say "4 billion", your program would reserve 4 GB for one guest who sent four bytes. Compare while it is still a `uint32`. As an `int32`, it might be negative, and `make` with a negative length ends the whole server: `makeslice: len out of range`.
 - **Two kinds of end.** `io.EOF` exactly between two frames: the other side has hung up politely. In the middle: `io.ErrUnexpectedEOF`, something was lost.
 - **One single `Write`** for head and content. Two would be two system calls, and often two packets.
 
 **Big endian** means: the highest byte first, as we write numbers. It's the custom in networks. You could choose the other one, only both sides must do the same.
 
-The test tears the data apart as badly as possible. `iotest.OneByteReader` gives only one byte for each `Read`:
+The test tears the data apart as badly as possible. `iotest.OneByteReader` gives only one byte for each `Read`: (Its brother `iotest.ErrReader(err)` always fails. Behind good data, with `io.MultiReader`, it plays a connection that breaks in the middle.)
 
 ```go title="shelf/frame/frame_test.go"
 package frame
@@ -451,6 +451,8 @@ type Server struct {
 
 // Serve accepts guests until ctx ends. Then it finishes what has begun.
 func (s *Server) Serve(ctx context.Context, l net.Listener) error {
+	// When ctx ends, AfterFunc calls the function, in a goroutine of its own.
+	// Closing the listener wakes up a waiting Accept. stop calls it off.
 	stop := context.AfterFunc(ctx, func() { l.Close() })
 	defer stop()
 
@@ -499,7 +501,7 @@ func (s *Server) serveConn(ctx context.Context, conn net.Conn) error {
 			return nil // hung up politely
 		}
 		if errors.Is(err, os.ErrDeadlineExceeded) && ctx.Err() != nil {
-			return nil // stopped by us
+			return w.Flush() // stopped by us, but answers may still be waiting
 		}
 		if err != nil {
 			return err
@@ -529,7 +531,7 @@ What each limit protects against:
 | Line | Without it |
 | --- | --- |
 | `seats` | 50,000 connections, and the limit for open files is reached |
-| `SetReadDeadline` | a till is switched off without saying goodbye, and its connection stays **for ever** |
+| `SetReadDeadline` | a till hangs and says nothing, but its computer still answers: the connection stays **for ever**. (One that is switched off is noticed by keep-alive after two to three minutes) |
 | `SetWriteDeadline` | a guest asks, but never reads. The buffers fill up, `Write` waits for ever |
 | `MaxSize` in `frame` | 4 GB for four bytes |
 | hanging up at nonsense | after one wrong length, all following ones are wrong as well. Nobody finds the beginning again |
@@ -539,6 +541,10 @@ And two fine points:
 **The order of deadline and `ctx.Err()`.** Stopping sets the deadline to "now". The loop sets it to "in 30 seconds". If stopping comes just before the loop's line, its "now" would be overwritten and lost. That's why the loop asks `ctx.Err()` **after** it: either the question sees the end, or stopping comes later and its deadline counts. There is no third case.
 
 **`r.Buffered() == 0`.** If the client has sent 50 requests at once, they lie in the buffer. Then we collect 50 answers and send them in one packet. If only one has come, it goes out at once. Two lines, and you will see what they bring.
+
+(`SetReadDeadline(time.Time{})`, with the empty time, takes a limit away again.)
+
+One warning that goes with it: a `bufio.Reader` reads **ahead**. As soon as you have put one around a connection, read only from it. What lies in its buffer is missing in the connection.
 
 ## Step 4: a client for many
 
@@ -560,20 +566,32 @@ sequenceDiagram
   C->>B: 12
 ```
 
+We build it in three small files.
+
+**First: what must a client remember?** The connection, the next number, and a map: which number belongs to which waiting goroutine? Each one waits at its own channel:
+
+```boxes
+title The map "waiting" while three goroutines ask
+row number
+seg 7 | asked for latte | blue | 4
+seg 8 | asked for cake | orange | 4
+seg 9 | asked for tea | green | 4
+row where the answer goes
+seg channel of A | | blue | 4
+seg channel of B | | orange | 4
+seg channel of C | | green | 4
+```
+
 ```go title="shelf/client/client.go"
 // Package client talks to a shelf server over one shared connection.
 package client
 
 import (
-	"bufio"
 	"context"
 	"errors"
-	"fmt"
 	"net"
 	"sync"
-	"time"
 
-	"example.com/shelf/frame"
 	"example.com/shelf/wire"
 )
 
@@ -605,6 +623,22 @@ func Dial(ctx context.Context, addr string) (*Client, error) {
 }
 
 func (c *Client) Close() error { return c.conn.Close() }
+```
+
+Why two locks? Writing into the network may take long. Meanwhile, `readLoop` must get at the map, because answers for others are coming in. With one lock for both, everybody would wait for the slowest.
+
+**Second: one goroutine reads for all.** It takes the number out of each answer and puts the answer into the right channel. If the connection breaks, `fail` wakes up everybody:
+
+```go title="shelf/client/loop.go"
+package client
+
+import (
+	"bufio"
+	"fmt"
+
+	"example.com/shelf/frame"
+	"example.com/shelf/wire"
+)
 
 // readLoop is the only one that reads. It hands out the answers.
 func (c *Client) readLoop() {
@@ -643,6 +677,24 @@ func (c *Client) fail(err error) {
 		delete(c.waiting, id)
 	}
 }
+```
+
+(Two `%w` in one `Errorf` are allowed: `errors.Is` then finds both, `ErrClosed` and the cause.)
+
+**Third: ask.** Take a number, put your channel into the map, send, wait. `Get` and `Put` are only a thin cover around it:
+
+```go title="shelf/client/do.go"
+package client
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"time"
+
+	"example.com/shelf/frame"
+	"example.com/shelf/wire"
+)
 
 func (c *Client) do(ctx context.Context, req wire.Request) (wire.Response, error) {
 	ch := make(chan wire.Response, 1)
@@ -780,6 +832,7 @@ import (
 
 // start runs a real server on a free port and returns its address
 // and a function that stops it and waits for the end.
+// testing.TB fits both, *testing.T and *testing.B.
 func start(t testing.TB, h server.Handler) (string, func()) {
 	l, err := net.Listen("tcp", "127.0.0.1:0")
 	if err != nil {
@@ -789,7 +842,7 @@ func start(t testing.TB, h server.Handler) (string, func()) {
 	s := &server.Server{Handle: h, Log: slog.New(slog.DiscardHandler), MaxConns: 100, Idle: 300 * time.Millisecond}
 	done := make(chan error, 1)
 	go func() { done <- s.Serve(ctx, l) }()
-	stop := sync.OnceFunc(func() {
+	stop := sync.OnceFunc(func() { // only the first call does anything
 		cancel()
 		if err := <-done; err != nil {
 			t.Error(err)
@@ -1001,7 +1054,7 @@ The answer of the server, in bytes (`od -An -tx1` shows each one as two hexadeci
 
 | Message | What happened |
 | --- | --- |
-| `EOF` | the other side has closed its direction, politely |
+| `EOF` | the other side has closed its direction, politely. (A connection has two directions. `CloseWrite` says "I have finished sending, but I'm still listening") |
 | `unexpected EOF` | it closed in the middle of a message |
 | `connection reset by peer` | it closed although your bytes were still unread, or the program there has died |
 | `broken pipe` | you write to a connection that is already gone |
@@ -1026,11 +1079,80 @@ One day you'll want to change something. Old and new will then run at the same t
 
 ### Encryption
 
-`tls.Listen` instead of `net.Listen`, `tls.Dialer` instead of `net.Dialer`. Both return a `net.Conn`, and nothing else in this lesson changes. That's the reward for small interfaces. Without TLS, never leave the own machine.
+`tls.Listen` instead of `net.Listen`, `tls.Dialer` instead of `net.Dialer`. Both return a `net.Conn`, and nearly nothing else in this lesson changes. That's the reward for small interfaces. Without TLS, never leave the own machine.
+
+```go norun
+// The server: its certificate, and whom it lets in.
+cert, err := tls.LoadX509KeyPair("shelf.crt", "shelf.key")
+l, err := tls.Listen("tcp", ":18040", &tls.Config{
+	Certificates: []tls.Certificate{cert},
+	ClientCAs:    pool,                          // only certificates signed by this authority ...
+	ClientAuth:   tls.RequireAndVerifyClientCert, // ... and nobody without one (mTLS)
+})
+
+// The till: which server it trusts, and its own certificate.
+d := &tls.Dialer{Config: &tls.Config{RootCAs: pool, Certificates: []tls.Certificate{till}}}
+conn, err := d.DialContext(ctx, "tcp", "shelf.bluecup.example:18040")
+```
+
+`pool` is an `x509.NewCertPool()` into which you put the certificate of your authority with `AppendCertsFromPEM`. For a normal server without certificates for the guests, leave out the two lines with `Client`.
+
+Two differences remain:
+
+- **`Accept` returns before the greeting.** The TLS handshake happens at the first `Read` or `Write`. So the read deadline must already be set, or a guest who connects and says nothing holds your goroutine for ever.
+- **`CloseWrite`**: the connection is a `*tls.Conn` now, no `*net.TCPConn`. The type assertion from further below would panic. Both types have the method, so ask for an interface: `conn.(interface{ CloseWrite() error })`.
 
 ### When UDP?
 
 UDP has borders: one `WriteTo` is one `ReadFrom`. But packets may be lost, doubled or overtaken. It's good for questions where only the newest counts (metrics, voice, position), or as a basis for something of your own (QUIC, HTTP/3). In Go: `net.ListenPacket("udp", addr)`.
+
+```go title="udp/main.go"
+package main
+
+import (
+	"fmt"
+	"net"
+)
+
+func main() {
+	server, err := net.ListenPacket("udp", "127.0.0.1:0") // 0: any free port
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer server.Close()
+	go func() {
+		buf := make([]byte, 8)
+		for {
+			n, from, err := server.ReadFrom(buf) // how many bytes, and from whom
+			if err != nil {
+				return
+			}
+			server.WriteTo(append([]byte("got "), buf[:n]...), from)
+		}
+	}()
+
+	till, err := net.Dial("udp", server.LocalAddr().String())
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer till.Close()
+	answer := make([]byte, 100)
+	for _, order := range []string{"tea", "a very large cake"} {
+		fmt.Fprint(till, order)
+		n, _ := till.Read(answer)
+		fmt.Printf("%q\n", answer[:n])
+	}
+}
+```
+
+```text
+"got tea"
+"got a very l"
+```
+
+There is no `Accept`: one socket for all guests, and `from` says who it was. Look at the second answer. The buffer had only 8 bytes, and **the rest of the packet is thrown away**, not kept for the next `ReadFrom`. So make it large enough: 65,535 bytes always suffice. And in real life, set a deadline before you read the answer, because it may never come.
 
 ### Text or binary?
 
@@ -1072,7 +1194,7 @@ Redis takes a middle way: `*2\r\n$3\r\nGET\r\n$4\r\ncake\r\n`. "2 parts; 3 bytes
 5. `s.Buffer(make([]byte, 0, 1024), 1024)`. `Scan` returns `false`, `s.Err()` is `bufio.ErrTooLong`. Then hang up.
 6. The client writes it after `Dial`, the server reads 8 bytes with `io.ReadFull` before the loop and compares. If it doesn't fit: hang up with a log entry.
 7. The number is `GET ` in letters: an HTTP client, often a health check of the load balancer.
-8. The cars drive out of the network, nobody says goodbye. The server waits for ever: the read deadline is missing (or keep-alive has been switched off).
+8. The cars drive out of the network, nobody says goodbye. The server waits for ever: there is no read deadline, **and** keep-alive is switched off too (Go has it on by default), or something in between, such as a proxy, answers for the car.
 9. Nagle together with delayed acknowledgements: head and content are sent in two small writes, and somebody has switched `NoDelay` off, or the other side isn't written in Go. Send in one write.
 10. No. HTTP with JSON is quite enough, everybody can test it with `curl`, and TLS, limits and load balancers are there. A protocol of your own only when measurements demand it.
 11. They wait: "head-of-line blocking". The server can handle each request in a goroutine of its own (with a limit), and writes the answers under a lock in any order. The numbers make it possible. But then `Put` and a later `Get` on the same connection may overtake each other.

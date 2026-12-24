@@ -180,7 +180,7 @@ go build -gcflags='-m -l' main.go 2>&1 | grep -v '^#'
 ./main.go:33:11: make([]int, 100) does not escape
 ```
 
-Read it like this: `moved to heap: o` and `escapes to heap` mean storeroom. `does not escape` means tray. (`-l` switches inlining off, so that the output is shorter.)
+Read it like this: `moved to heap: o` and `escapes to heap` mean storeroom. `does not escape` means tray. (`-l` switches **inlining** off, so that the output is shorter. Inlining means: the compiler copies the content of a small function to the place where it is called. That saves the call, and often a value can then stay on the tray.)
 
 One line is surprising: `make([]int, n) does not escape`, although nobody knows `n`. It means: nobody needs it afterwards. So there are 32 bytes on the tray, just in case. If `n` turns out to be larger, the slice goes to the heap after all, while the program is running.
 
@@ -203,7 +203,10 @@ A goroutine starts with 2 KB. If a function needs more, Go makes a stack of doub
 ```go title="grow/main.go"
 package main
 
-import "fmt"
+import (
+	"fmt"
+	"unsafe"
+)
 
 func deep(n int, p *int) int {
 	var room [128]byte
@@ -216,18 +219,20 @@ func deep(n int, p *int) int {
 
 func main() {
 	x := 41
-	before := fmt.Sprintf("%p", &x)
-	fmt.Println(deep(1_000_000, &x))
-	fmt.Println("x still lives at the same place:", fmt.Sprintf("%p", &x) == before)
+	before := uintptr(unsafe.Pointer(&x)) // the address as a plain number
+	sum := deep(1_000_000, &x)
+	after := uintptr(unsafe.Pointer(&x))
+	fmt.Println(sum)
+	fmt.Println("x still lives at the same place:", before == after)
 }
 ```
 
 ```text
 42
-x still lives at the same place: true
+x still lives at the same place: false
 ```
 
-(Here, `x` is on the heap, because `fmt` gets its address. The stack around it has moved several times.)
+`x` has moved together with the whole stack, and `p` was corrected each time: the sum is right. (Only a plain number such as `before` is not corrected. That is why nobody should calculate with addresses. `unsafe` comes in [lesson 39](/programming/go/39-cgo-and-unsafe/).)
 
 ### Count, then save
 
@@ -319,7 +324,7 @@ BenchmarkAppendInt-4    	18691207	        12.70 ns/op	       0 B/op	       0 all
 
 1. **Say how many are coming:** `make([]int, 0, 1000)`, `make(map[string]int, 1000)`. One place instead of ten times moving house.
 2. **Don't glue texts together in a loop.** Each `+=` copies everything. `strings.Builder`.
-3. **Use the same buffer again:** `buf = buf[:0]` keeps the room and begins anew. The `Append...` functions of `strconv`, `time` and `fmt` write into it.
+3. **Use the same buffer again:** `buf = buf[:0]` keeps the room and begins anew. The `Append...` functions of `strconv`, `time` and `fmt` write into it. (`strconv.AppendQuote(buf, s)` for a text in quotes, for example.) Attention, the old bytes are still there: `buf[:6]` shows them again. If a password was in it, call `clear(buf)` **before** cutting.
 
 **And when?** Only where a [profile](/programming/go/38-profiling/) shows it. `fmt.Sprintf` in an error message that comes once an hour is perfectly fine.
 
@@ -356,7 +361,7 @@ func main() {
 		heads[i] = bytes.Clone(heads[i])
 	}
 	fmt.Println("after Clone, under 2 MB:", liveMB() < 2)
-	runtime.KeepAlive(heads)
+	runtime.KeepAlive(heads) // otherwise the GC might free heads before we have measured
 }
 ```
 
@@ -376,6 +381,8 @@ Three more classics of "too much memory":
 ### The order of the fields
 
 A processor likes to read an 8-byte number from an address that can be divided by 8. So the compiler puts empty bytes in between (**padding**):
+
+How large are the basic things? A pointer, a map, a channel and a function: 8 bytes each, a single address. A string: 16 (address and length). An interface: 16 (type and address). A slice: 24 (address, length, capacity).
 
 ```go title="layout/main.go"
 package main
@@ -432,13 +439,22 @@ seg | | gray | 1
 seg the other half is saved | | purple | 16
 ```
 
-**Large fields first.** With a hundred million orders, that is 1.6 GB instead of 3.2. With ten, it doesn't matter: then sort the fields so that people understand them. Staticcheck does not complain about it, but `fieldalignment` (from `golang.org/x/tools`) finds such structs.
+**Large fields first.** With a hundred million orders, that is 1.6 GB instead of 3.2. With ten, it doesn't matter: then sort the fields so that people understand them. Staticcheck does not complain about it, but `fieldalignment` (from `golang.org/x/tools`) finds such structs. One exception: an empty field (`struct{}`) belongs to the front. At the end, it gets extra room, so that its address doesn't point behind the value.
 
 There is also a waste that you don't see here: the heap only has fixed sizes (8, 16, 24, 32, 48, 64, 80, 96, 112, 128 ... bytes, 68 **size classes**). A value of 33 bytes gets a place for 48.
 
+**How does a value get its place so quickly?** There are four shops, from near to far:
+
+1. Each P has a small stock of its own for each size (*mcache*). Nobody else reaches in, so no lock is needed. This is nearly always enough.
+2. If it's empty, it fetches a new page with places from the common store of this size (*mcentral*). This takes a lock.
+3. If that is empty too, the page heap (*mheap*) cuts off new pages.
+4. And only if there are none either, Go asks the operating system.
+
+Anything over 32 KB goes straight to number 3. This is the reason why a thousand goroutines can allocate at the same time and hardly disturb each other.
+
 ### Neighbours in the cache
 
-Main memory is slow: about 80 nanoseconds for an access. The caches in the processor need 1 to 10. Data get there in pieces of 64 bytes, called a **cache line**. So whoever reads neighbours gets them almost for free:
+Main memory is slow: about 80 nanoseconds for an access. The caches in the processor need 1 to 10. Data get there in pieces of 64 bytes, called a **cache line**. So whoever reads neighbours gets them almost for free. We compare a slice with a **linked list** (`container/list`), a chain of small boxes that lie anywhere, each with a pointer to the next one. `PushBack` hangs one on, `Front` is the first, `Next` the next one, and `Value` the content:
 
 ```bash
 cd ~/code/alloc
@@ -697,6 +713,8 @@ Time: 20 minutes. "Go says 5 MB, the container says 400." Who is right?
    given back             live and rubbish   0 MB, kept for later   0 MB, system says   3 MB
    ```
 
+   (`HeapIdle` is room on the heap without values, `HeapReleased` the part of it that has already gone back to the system. The difference is kept for later.)
+
 2. Letting go doesn't free anything. Only the garbage collector notices it. And after that, Go **keeps** the memory for a while, because it will probably need it again. It gives it back little by little in the background. `FreeOSMemory` forces it. You normally don't need that.
 
 3. So both are right. For alarms, look at the view of the system (RSS, or `container_memory_working_set_bytes`), because that is what kills. To search for a leak, look at the live heap.
@@ -734,7 +752,7 @@ Time: 20 minutes. "Go says 5 MB, the container says 400." Who is right?
 2. It makes one of double the size, copies and corrects the pointers.
 3. It points to the array behind it. The garbage collector only knows whole arrays.
 4. `x does not escape`: `f` only reads. So `n` may stay on the stack of the caller.
-5. `b := make([]byte, 0, len(s)*4)`, in the loop `strconv.AppendInt(b, int64(v), 10)` and `','`, at the end `string(b)`. These are two, strictly speaking (`b` if it is large, and the string). With `strings.Builder`, `Grow` and `AvailableBuffer`, it's one.
+5. `b := make([]byte, 0, len(s)*4)`, in the loop `strconv.AppendInt(b, int64(v), 10)` and `','`, at the end `string(b)`. These are two, strictly speaking (`b` if it is large, and the string). With one: `var sb strings.Builder`, `sb.Grow(len(s)*21)`, `var tmp [20]byte`, in the loop `sb.Write(strconv.AppendInt(tmp[:0], int64(v), 10))` and `sb.WriteByte(',')`, at the end `sb.String()`.
 6. `time.Time` has 24 bytes, `string` 16. Before: 8+16+8+24+8 = 64. After, large ones first: 24+16+4+1+1+2 = 48. 16 bytes saved.
 7. The short message is a part of the long answer and holds it. `strings.Clone(message)`.
 8. Rather not. Caches fill up, pools reach their size. A leak doesn't stop. Compare two heap profiles with some hours in between.
@@ -826,7 +844,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Pointers everywhere "for speed".** They make it slower more often than faster.
 - **Optimising without a profile.** You polish what takes 0.1 percent.
 - **`[]*T` as a habit.**
-- **Keeping `s.Bytes()` or `rows.RawBytes`** beyond the next step.
+- **Keeping `s.Bytes()` or a `sql.RawBytes`** (a view into the memory of the database driver) beyond the next step.
 - **`runtime.GC()` in a loop** against high memory. It only takes time. Look for who holds it.
 
 ## In production

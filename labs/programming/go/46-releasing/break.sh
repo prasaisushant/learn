@@ -73,14 +73,19 @@ func main() {
 		fmt.Fprintln(w, "One latte, please. I am", u.Uid)
 	})
 	s := &http.Server{Addr: ":8080", ReadHeaderTimeout: 5 * time.Second}
+	done := make(chan struct{})
 	go func() {
+		defer close(done)
 		<-ctx.Done()
-		s.Shutdown(context.Background())
+		last, cancel := context.WithTimeout(context.Background(), 8*time.Second)
+		defer cancel()
+		s.Shutdown(last)
 	}()
 	log.Println("open")
 	if err := s.ListenAndServe(); err != http.ErrServerClosed {
 		log.Fatal(err)
 	}
+	<-done // wait for the last requests
 }
 END
 cat > "$d/start.sh" <<'END'

@@ -336,15 +336,18 @@ func (c *Client) do(ctx context.Context, method, path string, in, out any) error
 }
 
 func (c *Client) Create(ctx context.Context, s Subscription) (out Subscription, err error) {
-	return out, c.do(ctx, "POST", "/subscriptions", s, &out)
+	err = c.do(ctx, "POST", "/subscriptions", s, &out)
+	return out, err
 }
 
 func (c *Client) Get(ctx context.Context, id string) (out Subscription, err error) {
-	return out, c.do(ctx, "GET", "/subscriptions/"+id, nil, &out)
+	err = c.do(ctx, "GET", "/subscriptions/"+id, nil, &out)
+	return out, err
 }
 
 func (c *Client) Update(ctx context.Context, s Subscription) (out Subscription, err error) {
-	return out, c.do(ctx, "PUT", "/subscriptions/"+s.ID, s, &out)
+	err = c.do(ctx, "PUT", "/subscriptions/"+s.ID, s, &out)
+	return out, err
 }
 
 func (c *Client) Delete(ctx context.Context, id string) error {
@@ -352,8 +355,22 @@ func (c *Client) Delete(ctx context.Context, id string) error {
 }
 
 func (c *Client) Beans(ctx context.Context, name string) (out Beans, err error) {
-	return out, c.do(ctx, "GET", "/beans/"+name, nil, &out)
+	err = c.do(ctx, "GET", "/beans/"+name, nil, &out)
+	return out, err
 }
+```
+
+Before it goes on, a map. You'll write six files, and this is who calls whom:
+
+```mermaid
+flowchart LR
+  T["terraform"] -->|"gRPC"| M["main.go: starts the server"]
+  M --> P["provider/provider.go: address, token, list of all words"]
+  P --> S["provider/subscription.go: create, read, update, delete"]
+  P --> D["provider/beans.go: only read"]
+  S --> C["client/client.go: HTTP"]
+  D --> C
+  C -->|"HTTP"| R["roastery/roastery.go: Jón's service"]
 ```
 
 Separate this from the provider. The client can be tested alone and used in other programs. The most important line is `ErrNotFound`: you'll soon see why the provider must be able to tell "it doesn't exist" from "I can't reach it".
@@ -406,6 +423,11 @@ func (p *bluecup) Configure(ctx context.Context, req provider.ConfigureRequest, 
 	var s settings
 	resp.Diagnostics.Append(req.Config.Get(ctx, &s)...)
 	if resp.Diagnostics.HasError() {
+		return
+	}
+	if s.URL.IsUnknown() || s.Token.IsUnknown() { // for example the output of another resource
+		resp.Diagnostics.AddError("Address or token not known yet",
+			"They are needed for the plan already. Use fixed values, a variable or BLUECUP_TOKEN.")
 		return
 	}
 	token := s.Token.ValueString()
@@ -639,6 +661,25 @@ Take it piece by piece.
 - `RequiresReplace`: if this changes, delete the old thing and make a new one. That's our rule of the roastery. In the plan, it says `# forces replacement`.
 - `UseStateForUnknown`: "the ID is the same as before". Without it, `id = (known after apply)` stands in each plan with a change, and everything that depends on the ID gets a question mark too.
 
+You can write both kinds of helpers yourself. A **validator** has a description and one method, and is silent if nothing is there to check:
+
+```go norun
+type even struct{}
+
+func (even) Description(context.Context) string         { return "must be even" }
+func (even) MarkdownDescription(context.Context) string { return "must be even" }
+func (even) ValidateInt64(_ context.Context, req validator.Int64Request, resp *validator.Int64Response) {
+	if req.ConfigValue.IsNull() || req.ConfigValue.IsUnknown() {
+		return
+	}
+	if req.ConfigValue.ValueInt64()%2 != 0 {
+		resp.Diagnostics.AddAttributeError(req.Path, "Odd number", "Beans come in bags of 2 kilos.")
+	}
+}
+```
+
+A **plan modifier** looks the same, only the method is called `PlanModifyString(ctx, req planmodifier.StringRequest, resp *planmodifier.StringResponse)`. It compares `req.StateValue` with `req.PlanValue`. If the difference doesn't matter, for example only capital letters, it sets `resp.PlanValue = req.StateValue`, and there is nothing to change.
+
 **The four functions** all have the same shape: fetch from the request (`Plan` or `State`), ask the client, put the answer into `resp.State`. And there are three rules in them:
 
 1. **Write down what the service answered**, not what you sent. If both differ, Terraform reports it as an error: `Provider produced inconsistent result after apply`. That's strict and good: otherwise there would be a difference at each plan, forever.
@@ -761,26 +802,31 @@ provider_installation {
 }
 END
 cat > main.tf <<'END'
+# Which providers do we need? The left name is ours, "source" is the address in the registry.
 terraform {
   required_providers {
     bluecup = { source = "bluecup/bluecup" }
   }
 }
 
+# The settings of the provider.
 provider "bluecup" {
   url = "http://127.0.0.1:18490"
 }
 
+# data: only read something that exists already. Type "bluecup_beans", and "house" is our name for it.
 data "bluecup_beans" "house" {
   name = "house"
 }
 
+# resource: this shall exist. The reference data.TYPE.NAME.FIELD also sets the order: first read, then create.
 resource "bluecup_subscription" "airport" {
   branch = "airport"
   beans  = data.bluecup_beans.house.name
   kilos  = 8
 }
 
+# output: a value that is shown at the end.
 output "euros_per_week" {
   value = data.bluecup_beans.house.cents_per_kilo * bluecup_subscription.airport.kilos / 100
 }
@@ -790,7 +836,7 @@ export TF_CLI_CONFIG_FILE=~/code/shop/dev.tfrc BLUECUP_TOKEN=secret-beans
 END
 ```
 
-Start the roastery (in reality in a second terminal: `~/code/bluecup/roast`), then plan and apply. With a dev override, `terraform init` isn't needed:
+Start the roastery (in reality in a second terminal: `~/code/bluecup/roast`), then plan and apply. With a dev override, `terraform init` isn't needed. (`direct {}` in `dev.tfrc` means: fetch all others as usual. `-auto-approve` in the commands doesn't ask "yes?" at `apply`. Only for practising.)
 
 ```bash
 cd ~/code/shop && source env.sh
@@ -920,7 +966,9 @@ data bluecup_beans.house {'cents_per_kilo': 1900, 'name': 'house'}
 managed bluecup_subscription.airport {'beans': 'house', 'branch': 'harbour', 'id': 'sub-3', 'kilos': 8}
 ```
 
-Plain JSON. So three rules for the operation: the state belongs in a shared place **with a lock** (otherwise two people order at the same time), it's **secret** (passwords of resources stand in it readable), and nobody edits it by hand. For values that should never get into it, newer Terraform versions have **write-only** attributes (`WriteOnly: true`) and **ephemeral** resources.
+`serial` counts how often the state was written. `managed` is something that Terraform made, `data` something that it only read. And `instances` is a list, because one block can stand for several things (`count = 3`).
+
+Plain JSON. So three rules for the operation: the state belongs in a shared place **with a lock** (otherwise two people order at the same time), it's **secret** (passwords of resources stand in it readable), and nobody edits it by hand. For values that should never get into it, newer Terraform versions have **write-only** attributes (`WriteOnly: true`) and **ephemeral** resources. A write-only value stands neither in the plan nor in the state, there it is null. So the provider must read it from `req.Config`. And Terraform can't notice that it has changed. That's why there is usually a normal number beside it, `password_wo_version`, and whoever changes the password raises the number.
 
 ## Demo lab: take over what exists
 
@@ -1099,6 +1147,8 @@ PASS
 ok  	example.com/terraform-provider-bluecup/provider	2.366s
 ```
 
+(`factories` is a table: "for the provider called `bluecup`, call this function". So the test runs our provider in its own process, without installing it, and Terraform talks to it by the same protocol, version 6.)
+
 Each `TestStep` is one `apply` with a new file. After each step, the package does by itself what you'd forget: **a second plan, which must be empty**. And in the end, `destroy`. `ExpectResourceAction` checks not only the result but the way there: that `kilos` is changed in place, and that nobody loses their subscription for it.
 
 ## Publish it
@@ -1107,7 +1157,26 @@ The registry fetches providers from GitHub. The repository must be called `terra
 
 For use inside a company, you need no public registry: many artifact stores can do it, or a directory with `filesystem_mirror`.
 
-And versions count here twice: whoever renames an attribute breaks the files **and** the states of all users. For this, there's `Version` in the schema, with a `StateUpgrader` that translates old states.
+And versions count here twice: whoever renames an attribute breaks the files **and** the states of all users. For this, there's `Version` in the schema, with a `StateUpgrader` that translates old states. Suppose version 0 had `amount` instead of `kilos`:
+
+```go norun
+// Schema: Version: 1
+func (r *subscription) UpgradeState(ctx context.Context) map[int64]resource.StateUpgrader {
+	return map[int64]resource.StateUpgrader{
+		0: { // from version 0 to the newest one
+			PriorSchema: &oldSchema, // the schema as it was then
+			StateUpgrader: func(ctx context.Context, req resource.UpgradeStateRequest, resp *resource.UpgradeStateResponse) {
+				var old oldModel // with the field Amount
+				resp.Diagnostics.Append(req.State.Get(ctx, &old)...)
+				if resp.Diagnostics.HasError() {
+					return
+				}
+				resp.Diagnostics.Append(resp.State.Set(ctx, model{old.ID, old.Branch, old.Beans, old.Amount})...)
+			},
+		},
+	}
+}
+```
 
 ## Controller or provider?
 
@@ -1260,7 +1329,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **First look for an existing one.** Also think of the provider `http`, or a generator: HashiCorp has one (still a preview) that makes a frame from an OpenAPI description.
 - **Limits of the service:** Terraform works on 10 resources at a time (`-parallelism`). If the service says 429, let the client [wait and repeat](/programming/go/29-http-clients/).
-- **Pin the version** with `required_providers` and commit `.terraform.lock.hcl`: it holds the check sums.
+- **Pin the version** with `required_providers` and commit `.terraform.lock.hcl`: it holds the check sums. If a colleague with a Mac gets an error about them, the file only knows the sums for Linux. `terraform providers lock -platform=linux_amd64 -platform=darwin_arm64` adds the others.
 - **Plan in the pull request, apply after the merge.** The people who review should see the plan, not only the file.
 
 ## The same idea in other languages

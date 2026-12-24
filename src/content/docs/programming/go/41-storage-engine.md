@@ -156,18 +156,38 @@ func decode(b []byte) (kind byte, key string, value []byte, err error) {
 
 ## Step 2: open, write, read
 
+```boxes
+title One record in the file
+row Bytes
+seg checksum | 4 | red | 4
+seg kind | 1: put or delete | purple | 3
+seg key length | 4 | gray | 4
+seg value length | 4 | gray | 4
+seg key | "cake" | blue | 5
+seg value | "11" | green | 5
+```
+
+The engine consists of three small files. They need some functions that you haven't used yet:
+
+| Function | What it does |
+| --- | --- |
+| `os.OpenFile(name, flags, rights)` | opens a file exactly as you want: `O_CREATE` makes it if it's missing, `O_RDWR` reads and writes, `0o644` are the rights of a new file |
+| `syscall.Flock(fd, LOCK_EX\|LOCK_NB)` | locks an open file for others. `LOCK_EX`: only one may have it. `LOCK_NB`: don't wait, report an error. `Fd()` is the number of the open file in the system |
+| `f.WriteAt(b, place)`, `f.ReadAt(b, place)` | write or read at a **given place**, and leave the normal reading position alone. So many goroutines can use one file |
+| `r.Peek(n)` | looks at the next n bytes without taking them |
+| `io.NewSectionReader(f, from, n)` | makes a reader out of a piece of a file |
+| `f.Truncate(n)` | cuts the file off after n bytes |
+
+**First part: open, write, read.** The index says for each key where its last record lies. `Put` writes to the end, notes the place, and waits for the disk:
+
 ```go title="kv/kv.go"
 // Package kv stores values under keys in one file.
 // What Put has confirmed survives a crash and a power cut.
 package kv
 
 import (
-	"bufio"
 	"errors"
-	"fmt"
-	"io"
 	"os"
-	"path/filepath"
 	"sync"
 	"syscall"
 )
@@ -273,6 +293,39 @@ func (db *DB) remember(kind byte, key string, n int) {
 	db.end += int64(n)
 }
 
+func (db *DB) Get(key string) ([]byte, error) {
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	p, ok := db.index[key]
+	if !ok {
+		return nil, ErrNotFound
+	}
+	b := make([]byte, p.size)
+	if _, err := db.f.ReadAt(b, p.off); err != nil {
+		return nil, err
+	}
+	_, _, value, err := decode(b)
+	return value, err
+}
+
+// Stats returns the bytes in the file, those still needed,
+// and those that Open had to cut off.
+func (db *DB) Stats() (total, live, cut int64) {
+	db.mu.RLock()
+	defer db.mu.RUnlock()
+	return db.end, db.live, db.cut
+}
+```
+
+(The options of `os.OpenFile`: `O_CREATE` makes the file if it is missing, `O_RDWR` opens it for reading and writing. Two more: `O_APPEND` always writes at the end, right for simple logs, and `O_TRUNC` empties the file when opening it. `os.Create` does this too. We take neither: after a crash, we want to continue at a certain place.)
+
+**Second part: wait for the disk.** Many callers share one `Sync`. This is explained in [step 4](#step-4-a-thousand-orders-per-second):
+
+```go title="kv/sync.go"
+package kv
+
+import "fmt"
+
 // syncUpTo returns when the disk has everything before byte n.
 func (db *DB) syncUpTo(n int64) error {
 	db.syncing.Lock()
@@ -295,21 +348,20 @@ func (db *DB) syncUpTo(n int64) error {
 	db.synced = end
 	return nil
 }
+```
 
-func (db *DB) Get(key string) ([]byte, error) {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
-	p, ok := db.index[key]
-	if !ok {
-		return nil, ErrNotFound
-	}
-	b := make([]byte, p.size)
-	if _, err := db.f.ReadAt(b, p.off); err != nil {
-		return nil, err
-	}
-	_, _, value, err := decode(b)
-	return value, err
-}
+**Third part: after the start.** Read record after record, fill the index, and cut off a broken end:
+
+```go title="kv/recover.go"
+package kv
+
+import (
+	"bufio"
+	"errors"
+	"io"
+	"os"
+	"path/filepath"
+)
 
 // recover builds the index and cuts off a broken end.
 func (db *DB) recover() error {
@@ -390,17 +442,9 @@ func syncDir(path string) error {
 	defer d.Close()
 	return d.Sync()
 }
-
-// Stats returns the bytes in the file, those still needed,
-// and those that Open had to cut off.
-func (db *DB) Stats() (total, live, cut int64) {
-	db.mu.RLock()
-	defer db.mu.RUnlock()
-	return db.end, db.live, db.cut
-}
 ```
 
-That is a lot at once. Go through it with these five questions.
+Now go through it with these five questions.
 
 **Why `Sync`, and when may I say "stored"?** `WriteAt` puts the bytes into the memory of the system. `Sync` waits until the disk says: I have it. Only then does `Put` return.
 
@@ -651,7 +695,7 @@ step Orders 3 to 60 see: already on the disk. They return without doing anything
 
 This is called **group commit**, and every database does it. It explains something surprising: under more load, a database becomes more efficient per order.
 
-What does a `Sync` cost? About 5 to 10 ms on a hard disk, 0.05 to 1 ms on an SSD, and about 1 ms on a network disk in the cloud. So one alone makes 100 to 1000 orders per second, no matter how fast the processor is.
+What does a `Sync` cost? About 5 to 10 ms on a hard disk, 0.05 to 1 ms on an SSD, and about 1 ms on a network disk in the cloud. So one alone makes 100 to 200 orders per second on a hard disk, about 1000 on a network disk and 1000 to 20,000 on an SSD, no matter how fast the processor is.
 
 ## Step 5: clean up
 
@@ -662,6 +706,7 @@ package kv
 
 import (
 	"bufio"
+	"fmt"
 	"io"
 	"os"
 )
@@ -682,8 +727,9 @@ func (db *DB) Compact() (err error) {
 	if err != nil {
 		return err
 	}
+	swapped := false
 	defer func() {
-		if err != nil {
+		if err != nil && !swapped {
 			f.Close()
 			os.Remove(name)
 		}
@@ -707,10 +753,15 @@ func (db *DB) Compact() (err error) {
 	if err := os.Rename(name, db.path); err != nil { // ... then the name
 		return err
 	}
+	swapped = true // from here on, f is our file
 	db.f.Close()
 	db.f, db.index = f, index
 	db.end, db.live, db.synced = end, end, end
-	return syncDir(db.path)
+	if err := syncDir(db.path); err != nil { // as after a failed Sync: stop
+		db.err = fmt.Errorf("kv: unusable since a failed sync: %w", err)
+		return db.err
+	}
+	return nil
 }
 ```
 
@@ -718,7 +769,7 @@ func (db *DB) Compact() (err error) {
 
 **`Rename` is atomic**: whoever opens the file gets either the old or the new one, never a half one.
 
-What about tombstones? Here they simply fall away, because the new file knows everything. In systems with several files, this is harder: a tombstone may only go when no older file contains the value any more. Otherwise the dead rise. In Cassandra, this is a well-known trap (`gc_grace_seconds`).
+What about tombstones? Here they simply fall away, because the new file knows everything. In systems with several files, this is harder: a tombstone may only go when no older file contains the value any more, and when no one is still reading an older state. Otherwise the dead rise. In Cassandra, this is a well-known trap (`gc_grace_seconds`).
 
 ```go title="kv/compact_test.go"
 package kv
@@ -916,6 +967,10 @@ seg one large sorted range, in several files | merged from above | orange | 12
 
 Merging sorted sources needs only one row of each in memory. With [`iter.Pull`](/programming/go/14-iterators/), you can write it beautifully: each source is a tap that you turn on when you need the next value.
 
+**Reading while others write.** A backup reads for an hour, and in the meantime, people go on ordering. It should see the state of 3 o'clock, everywhere. The trick is a number: each write gets the next one, and stores a **new version** instead of replacing the old one. A **snapshot** is nothing but a remembered number, say 1000. Whoever reads with it takes the newest version with a number up to 1000. Nobody waits for anybody. This is called **MVCC** (multi-version concurrency control), and PostgreSQL does the same.
+
+The price: when tidying up, all versions that an open snapshot can still see must stay. So a snapshot, or a transaction, that somebody forgets to close lets the disk fill up.
+
 ```go title="merge/main.go"
 package main
 
@@ -980,6 +1035,17 @@ toast 5
 
 Used by PostgreSQL, MySQL, SQLite, and `bbolt` (written in Go, in etcd). The data lies sorted in pages of 4 to 16 KB, and above them pages with signposts. Three to four steps lead to each of a billion rows.
 
+```tree
+title Looking for "latte" in a B-tree
+file root page | A to H: left page, I to Z: right page. "latte" goes right
+  file page A to H | signposts to more pages
+    file row page | apple cake, brownie, cake
+    file row page | cocoa, espresso, ginger tea
+  file page I to Z | I to M: first, N to Z: second. "latte" goes to the first
+    file row page | latte: found, after three pages
+    file row page | tea, toast, water
+```
+
 Here values are changed **in place**. So a page may be torn. Therefore first the change goes into the log (**write-ahead log**, WAL), with `Sync`, and only later into the page. After a crash, the log is repeated. `bbolt` does it differently: it never overwrites a page but writes a copy and at the end swaps the pointer to the root. Like our `Rename`.
 
 | | Ours (Bitcask) | LSM tree | B-tree |
@@ -994,15 +1060,30 @@ Here values are changed **in place**. So a page may be torn. Therefore first the
 ### Words for the operation
 
 - **Write amplification**: 1 GB from the application becomes 10 GB on the disk, because data is rewritten at each merge. Costs the life of SSDs.
+
+- **Write stall**: data comes in faster than the merging in the background can follow. The unmerged files pile up, reading gets slower, and at some point the engine puts on the brakes on purpose. Writing then suddenly takes seconds. The usual cause is a large import. Slow the import down, or hand over finished, sorted files, which most engines accept.
 - **Durability levels**: `synchronous_commit=off` in PostgreSQL means: confirm without waiting for `Sync`. Fast, and after a power cut, the last tenths of a second are missing. For metrics fine, for money not.
 - **Checkpoint**: the pages are up to date, the log before this may be deleted. If your WAL disk is full, a checkpoint or a replica that has stopped fetching is usually behind it.
 
 ### Connect it to the server
 
-In the [last lesson](/programming/go/40-network-protocols/), `shelf` had a handler that kept everything in memory. Exchange it, and the vacuum cleaner may come:
+In the [last lesson](/programming/go/40-network-protocols/), `shelf` had a handler that kept everything in memory. Exchange it, and the vacuum cleaner may come. `shelf` and `kv` are two modules in two folders, so a [workspace](/programming/go/13-packages-and-modules/#work-on-two-modules-at-once) connects them:
 
-```go norun
-func Stored(db *kv.DB) server.Handler {
+```bash norun
+cd ~/code/shelf
+go work init . ../kv
+cat > server/stored.go <<'END'
+package server
+
+import (
+	"errors"
+
+	"example.com/kv"
+	"example.com/shelf/wire"
+)
+
+// Stored is a handler that keeps everything in a kv store.
+func Stored(db *kv.DB) Handler {
 	return func(r wire.Request) wire.Response {
 		switch r.Cmd {
 		case wire.Get:
@@ -1023,7 +1104,39 @@ func Stored(db *kv.DB) server.Handler {
 		return wire.Response{Status: wire.Failed, Value: []byte("unknown command")}
 	}
 }
+END
 ```
+
+In `main.go`, two changes. Add `"example.com/kv"` to the imports, and in the case `serve`, open the store and hand it over:
+
+```go norun
+db, err := kv.Open("shelf.db")
+if err != nil {
+	return err
+}
+defer db.Close()
+s := &server.Server{Handle: server.Stored(db), Log: slog.Default(), MaxConns: 1000, Idle: time.Minute}
+```
+
+Now the test with the vacuum cleaner:
+
+```bash norun
+go build -o shelf .
+./shelf serve 2> log.txt & p=$!
+sleep 0.5
+./shelf put cake 11
+kill -9 $p
+./shelf serve 2> log.txt & p=$!
+sleep 0.5
+./shelf get cake
+kill $p
+```
+
+```text title="Example run"
+11
+```
+
+Killed without a warning, and the eleven cakes are still there.
 
 ## Exercises
 
@@ -1061,7 +1174,7 @@ func Stored(db *kv.DB) server.Handler {
 5. In `write`, look at `db.end` and `db.live` before unlocking, and after `syncUpTo`, call `db.Compact()` if needed. `Compact` takes the locks itself, so never call it while you hold one.
 6. The cut test still passes, because a cut is noticed by the length. `TestOneWrongBitIsNoticed` fails. The checksum is for damage, the length for tearing. In reality, both occur, see 8.
 7. The name already points to the new file, whose content isn't on the disk yet. A power cut in between: old one gone, new one empty.
-8. The file system had already stored the new length, but not the content. The checksum of a record of zeros doesn't fit (`crc32` of 9 zero bytes isn't 0): `errBroken`, it's cut off there.
+8. The file system had already stored the new length, but not the content. The checksum of a record of zeros doesn't fit (`crc32` of 9 zero bytes isn't 0; but that of **no** bytes is! A format whose checksum covers only the content would take eight zeros for a valid empty record): `errBroken`, it's cut off there.
 9. Group commit. One alone waits for one `Sync` per value, a hundred share one.
 10. Write into a `bufio.Writer`, once per second `Flush` and `Sync`. And say it clearly in the documentation.
 11. When closing and now and then, write the index as a file of its own ("hint file"), with checksum and the position up to which it applies. When starting, read it and then only the rest of the log. Clean up more often.

@@ -214,8 +214,14 @@ func AddToScheme(s *runtime.Scheme) error {
 
 - **`Spec` and `Status`** are separated as everywhere in Kubernetes: order and reality.
 - **`+kubebuilder:...`** are comments for `controller-gen`. `Minimum`, `Maximum` and `default` become checks in the API server. Wrong orders don't even get in.
+- **`object:generate=true`** and **`object:root=true`** say: write `DeepCopy` for these types, and for the root types also what the client needs. **`groupName`** is the part before `/v1`.
+- **`listType=map`** with **`listMapKey=type`**: the list of conditions counts as a table with `type` as its key. So two programs can each look after their own condition.
+- **`json:",inline"`**: no name, so the fields stand directly in the outer object. That's how `kind` and `apiVersion` get to the top.
 - **`subresource:status`**: `status` gets its own address. Whoever changes `spec` can't change `status` by mistake, and the other way round.
 - **`printcolumn`** are the columns of `kubectl get`.
+
+(If you need a point in time in your own types, take `*metav1.Time` with `omitempty`, not a string. Then the server checks that it really is one.)
+
 - **`AddToScheme`**: the **scheme** is a table: "`shop.example.com/v1`, kind `Cafe`" belongs to this Go type.
 
 Now generate. This takes the tool `controller-gen` (`go install sigs.k8s.io/controller-tools/cmd/controller-gen@v0.23.0`):
@@ -315,6 +321,8 @@ import (
 // +kubebuilder:rbac:groups=shop.example.com,resources=cafes/status,verbs=patch
 // +kubebuilder:rbac:groups=shop.example.com,resources=cafes/finalizers,verbs=update
 // +kubebuilder:rbac:groups=apps,resources=deployments,verbs=get;list;watch;create;update
+// +kubebuilder:rbac:groups=coordination.k8s.io,resources=leases,verbs=get;create;update
+// +kubebuilder:rbac:groups="";events.k8s.io,resources=events,verbs=create;patch
 
 // CafeReconciler looks after all cafes.
 type CafeReconciler struct {
@@ -358,9 +366,13 @@ func (r *CafeReconciler) Reconcile(ctx context.Context, req ctrl.Request) (ctrl.
 	cafe.Status.ReadyTills = tills.Status.AvailableReplicas
 	open := metav1.Condition{Type: "Open", Status: metav1.ConditionTrue, Reason: "AllTillsReady",
 		Message: "come in", ObservedGeneration: cafe.Generation}
-	if cafe.Status.ReadyTills < cafe.Spec.Tills {
+	switch s := tills.Status; {
+	case s.ObservedGeneration < tills.Generation || s.UpdatedReplicas < cafe.Spec.Tills:
+		// These numbers still speak of the old tills.
+		open.Status, open.Reason, open.Message = metav1.ConditionFalse, "RollingOut", "new tills are being set up"
+	case s.AvailableReplicas < cafe.Spec.Tills:
 		open.Status, open.Reason = metav1.ConditionFalse, "TillsMissing"
-		open.Message = fmt.Sprintf("%d of %d tills are ready", cafe.Status.ReadyTills, cafe.Spec.Tills)
+		open.Message = fmt.Sprintf("%d of %d tills are ready", s.AvailableReplicas, cafe.Spec.Tills)
 	}
 	meta.SetStatusCondition(&cafe.Status.Conditions, open)
 	if err := r.Status().Patch(ctx, &cafe, client.MergeFrom(before)); err != nil {
@@ -385,17 +397,47 @@ Take your time for this. It's about 50 lines, and each controller in the world h
 2. **`Get` reads from the cache** of the informer. Not found means: deleted. Then there's nothing to do, and that's **no error**.
 3. **`CreateOrUpdate`** reads the deployment, lets your function change it, and writes only if something is different. You describe the target, not the way.
 4. **Only touch your own fields.** The API server fills in dozens of defaults. Whoever replaces the whole `Spec` sees a difference each time and writes each time, for nothing. And if what you write really is different each time (a time stamp, for example), each writing triggers the next round: an endless loop at 100% CPU.
-5. **The status at the end**, as a [patch](/programming/go/47-kubernetes-client/#change-something-without-destroying-the-work-of-others). If nothing has changed, the patch is empty and triggers nothing.
+   What it did is in the first result: `created`, `updated` or `unchanged`.
+5. **Whose status is it?** Right after a change, the deployment's status still counts the **old** pods. So we first look whether its controller has seen our change (`ObservedGeneration`) and how many pods are already new (`UpdatedReplicas`). Otherwise the café would be reported open with an image that doesn't even exist.
+6. **The status at the end**, as a [patch](/programming/go/47-kubernetes-client/#change-something-without-destroying-the-work-of-others). If nothing has changed, the patch is empty and triggers nothing.
 
 What you return decides on what comes next:
 
 | Return | Meaning |
 | --- | --- |
 | `Result{}, nil` | done, until something changes |
-| `Result{}, err` | failed, again with growing pauses |
+| `Result{}, err` | failed, again with growing pauses. (Then the `Result` doesn't count, not even its `RequeueAfter`) |
+| `Result{}, reconcile.TerminalError(err)` | failed, and repeating won't help, for example with an order that makes no sense. It's logged, and tried again only when something changes |
 | `Result{RequeueAfter: time.Minute}, nil` | all well, but look again in a minute |
 
 `SetupWithManager` says **when** to call: `For` when a café changes, `Owns` when a deployment changes that belongs to a café. In that case, the name of the **owner** gets into the queue. So `Reconcile` always hears only names of cafés.
+
+**Less noise.** Each writing of the status is also a change of the café, and calls `Reconcile` once more. A **predicate** is a filter before the queue: `For(&cafev1.Cafe{}, builder.WithPredicates(predicate.GenerationChangedPredicate{}))` only lets changes of `spec` through. The price: changes of labels and annotations no longer come either. (Don't use it for `Owns`: there you want to hear about the status.)
+
+**Things that belong to nobody.** Suppose the café names a Secret in its `spec`, and shall react if the Secret changes. It doesn't own it, so `Owns` is no use. You say yourself which cafés are meant:
+
+```go norun
+Watches(&corev1.Secret{}, handler.EnqueueRequestsFromMapFunc(
+	func(ctx context.Context, secret client.Object) (reqs []ctrl.Request) {
+		var cafes cafev1.CafeList
+		if err := r.List(ctx, &cafes, client.InNamespace(secret.GetNamespace()),
+			client.MatchingFields{"spec.secretName": secret.GetName()}); err != nil {
+			return nil
+		}
+		for _, c := range cafes.Items {
+			reqs = append(reqs, ctrl.Request{NamespacedName: client.ObjectKeyFromObject(&c)})
+		}
+		return reqs
+	}))
+```
+
+`MatchingFields` searches the cache by a field. It needs an index, which you order once at the start:
+
+```go norun
+mgr.GetFieldIndexer().IndexField(ctx, &cafev1.Cafe{}, "spec.secretName", func(o client.Object) []string {
+	return []string{o.(*cafev1.Cafe).Spec.SecretName}
+})
+```
 
 Now the main program:
 
@@ -481,10 +523,10 @@ sleep 4
 echo "--- there is a café"; kubectl get cafes
 echo "--- somebody deletes the tills"
 kubectl delete deployment airport-till > /dev/null; sleep 3
-kubectl get deployment airport-till --no-headers
+kubectl get deployment airport-till
 echo "--- somebody sets 7 by hand"
 kubectl scale deployment airport-till --replicas 7 > /dev/null; sleep 2
-kubectl get deployment airport-till --no-headers
+kubectl get deployment airport-till
 echo "--- the order changes to 3"
 kubectl patch cafe airport --type merge -p '{"spec":{"tills":3}}' > /dev/null; sleep 3
 kubectl get cafes
@@ -498,9 +540,11 @@ grep 'msg="tills' log.txt | sed 's/ controller=.*reconcileID=[^ ]*//; s/.*level/
 NAME      TILLS   READY   OPEN
 airport   2       2       True
 --- somebody deletes the tills
-airport-till   2/2   2     2     3s
+NAME           READY   UP-TO-DATE   AVAILABLE   AGE
+airport-till   2/2     2            2           4s
 --- somebody sets 7 by hand
-airport-till   2/2   2     2     5s
+NAME           READY   UP-TO-DATE   AVAILABLE   AGE
+airport-till   2/2     2            2           6s
 --- the order changes to 3
 NAME      TILLS   READY   OPEN
 airport   3       3       True
@@ -510,6 +554,8 @@ level=INFO msg="tills created" number=2
 level=INFO msg="tills updated" number=2
 level=INFO msg="tills updated" number=3
 ```
+
+(`READY` means ready of wanted, `UP-TO-DATE` with the newest description, `AVAILABLE` usable by guests. Look at `AGE` after the deletion: three seconds. It really is a new one.)
 
 There is no line in our program about deleted or misused deployments. It compares, that's all. Mira's café can no longer be broken, except by changing the order.
 
@@ -550,11 +596,13 @@ house Cafe airport
       box Pod airport-till-6d4c9-kq9wd
 ```
 
-Two limits: owner and child must be in the same namespace, and it only works for things **in** the cluster.
+Two limits. It only works for things **in** the cluster. And the owner must be in the **same namespace** as the child, or belong to no namespace at all.
+
+This second one is dangerous, not just useless: the garbage collector looks for the owner in the child's namespace, doesn't find it, concludes "the owner is gone" and may **delete the child**. `SetControllerReference` protects you, it refuses such an owner with an error. (It also refuses if the child already belongs to another controller.) If you need children in other namespaces: labels to find them again, and a finalizer, which comes soon.
 
 ### Status that you can wait for
 
-`status` is not decoration. Other programs wait for it. That's why there is a common form, the **conditions**: a list of `type`, `status` (`True`, `False`, `Unknown`), `reason` for programs, `message` for people, and the time of the last change.
+`status` is not decoration. Other programs wait for it. That's why there is a common form, the **conditions**: a list of `type`, `status` (`True`, `False`, `Unknown`), `reason` for programs, `message` for people, and `lastTransitionTime`. This time only moves when `status` changes, for example from `True` to `False`, not for a new `reason` or `message`. `meta.SetStatusCondition` does all this for you: it keeps one entry per type, and sets the time only when it should.
 
 ```bash
 cd ~/code/cafe
@@ -631,10 +679,12 @@ var Cancel = func(ctx context.Context, cafe string) error {
 // closing leaves the note on the cafe, and tidies up when it is being deleted.
 // It returns true if there is nothing else to do.
 func (r *CafeReconciler) closing(ctx context.Context, cafe *cafev1.Cafe) (bool, error) {
-	before := cafe.DeepCopy()
+	// This patch replaces the whole list of notes, also those of others. So we send
+	// the version along: if somebody was faster, we get a conflict and try again.
+	patch := client.MergeFromWithOptions(cafe.DeepCopy(), client.MergeFromWithOptimisticLock{})
 	if cafe.DeletionTimestamp.IsZero() {
 		if controllerutil.AddFinalizer(cafe, finalizer) { // true: it wasn't there yet
-			return false, r.Patch(ctx, cafe, client.MergeFrom(before))
+			return false, r.Patch(ctx, cafe, patch)
 		}
 		return false, nil
 	}
@@ -645,11 +695,19 @@ func (r *CafeReconciler) closing(ctx context.Context, cafe *cafev1.Cafe) (bool, 
 		return true, fmt.Errorf("cancel contract of %s: %w", cafe.Name, err) // the note stays!
 	}
 	controllerutil.RemoveFinalizer(cafe, finalizer)
-	return true, client.IgnoreNotFound(r.Patch(ctx, cafe, client.MergeFrom(before)))
+	return true, client.IgnoreNotFound(r.Patch(ctx, cafe, patch))
 }
 ```
 
-It must be called before step 2. This command puts the lines there (or do it in the editor):
+It must be called in `Reconcile`, right before `// 2. Make it so.`:
+
+```go norun
+if done, err := r.closing(ctx, &cafe); done || err != nil {
+	return ctrl.Result{}, err
+}
+```
+
+Do it in the editor. The long `sed` line below does the same thing, if you'd rather copy it:
 
 ```bash
 cd ~/code/cafe
@@ -686,7 +744,7 @@ Now you also know the most frequent riddle with operators: **an object that can'
 
 ### The queue between the events and you
 
-Why do you never see the same café in two goroutines, although 10 workers may be running? Why does a broken café not disturb the others? Because of the **work queue** of client-go. It has three properties that you can see for yourself:
+Why do you never see the same café in two goroutines, although 10 workers may be running? Why does a broken café not disturb the others? Because of the **work queue**. (controller-runtime now brings its own, which can also let the urgent ones pass. The three properties are the same as those of client-go, and that one is easy to look at.) It has three properties that you can see for yourself:
 
 ```go title="cafe/queue/main.go"
 package main
@@ -738,6 +796,21 @@ cd ~/code/cafe && go run ./queue
 2. **A name that is being worked on isn't given out a second time**, it waits until `Done`. So for one café, there is never more than one `Reconcile` at a time, and you need no lock.
 3. **Errors get growing pauses**, for each name separately, up to a good 16 minutes. This also explains why a fixed problem sometimes takes a while to be noticed. (Restarting the controller empties the queue.)
 
+Without controller-runtime, you would write the worker yourself. Then these four calls belong together:
+
+```go norun
+name, shutdown := q.Get() // waits for work. shutdown is true at the end of the program
+if shutdown {
+	return
+}
+defer q.Done(name) // always, or this name is locked for ever
+if err := work(name); err != nil {
+	q.AddRateLimited(name) // again, after a growing pause
+	return
+}
+q.Forget(name) // it worked: the next error begins with 5 ms again
+```
+
 More workers: `WithOptions(controller.Options{MaxConcurrentReconciles: 10})`.
 
 ### Two copies, one works
@@ -765,6 +838,53 @@ duration 15s, changes of the leader: 1
 ```
 
 If the leader can't renew the lease, controller-runtime ends the **whole program**. That's intended: better none than two. Still, it's no perfect lock: a process that was paused can do one more thing after waking up, exactly the [problem of the lost lease](/programming/go/45-job-scheduler/). Again, reconcile saves you: since it may be repeated at will, two at a time are ugly but do no harm.
+
+### The doorman: webhooks
+
+The rules in the comments (`Minimum`, `Pattern`) look at one field. "The airport may only have more tills if the image is approved", or "tills may never go from 5 to 0": for that, the API server can ask **you** before it stores an object. It calls an HTTPS address in the cluster, a **validating webhook**, and you say yes or no. (A **mutating webhook** may also change the object, for example fill in a default that depends on something.)
+
+```scene
+title An order passes the doorman
+u person 0,0.65 "Tom"
+s server 50,0.65 "API server"
+w gear 100,0 "webhook" "your program"
+e db 100,1.3 "etcd"
+step Tom wants 0 tills instead of 5. | u>s "tills: 0" blue | hi s
+step Before anything is stored, the server asks your program: old and new object. | s>w "is this allowed?" amber | hi w
+step You say no, with a reason. Nothing gets to etcd. | w>s "no: close the café first" red; s>u "refused" red | hi u
+```
+
+With controller-runtime, you write a type with three methods:
+
+```go norun
+type rules struct{}
+
+func (rules) ValidateCreate(ctx context.Context, c *cafev1.Cafe) (admission.Warnings, error) {
+	return nil, nil
+}
+func (rules) ValidateUpdate(ctx context.Context, before, after *cafev1.Cafe) (admission.Warnings, error) {
+	if !after.DeletionTimestamp.IsZero() {
+		return nil, nil // it's being deleted: never stand in the way of removing a finalizer
+	}
+	if before.Spec.Tills > 0 && after.Spec.Tills == 0 {
+		return nil, errors.New("close the café first")
+	}
+	return nil, nil
+}
+func (rules) ValidateDelete(ctx context.Context, c *cafev1.Cafe) (admission.Warnings, error) {
+	return nil, nil
+}
+
+// in SetupWithManager or main:
+err := ctrl.NewWebhookManagedBy(mgr, &cafev1.Cafe{}).WithValidator(rules{}).Complete()
+```
+
+It also needs a certificate and an object `ValidatingWebhookConfiguration` that says for which objects the server should ask. Kubebuilder makes both.
+
+**What if the doorman is asleep?** The field `failurePolicy` decides. `Ignore`: then everything gets in, unchecked. `Fail`: then nothing gets in. This is the famous trap: a webhook for **all pods** with `Fail`, and after a power cut the whole cluster starts anew. To start the webhook's pod, the server must ask the webhook, which isn't running yet. Nothing starts any more, for ever.
+
+- **The way out:** the configuration object itself is never checked by webhooks. `kubectl delete validatingwebhookconfiguration NAME`, wait until the pods run, put it back.
+- **Better beforehand:** narrow rules (only your own kind), a `namespaceSelector` that leaves out its own namespace and `kube-system`, several copies, and a short `timeoutSeconds`.
 
 ### Test with a real API server
 
@@ -860,7 +980,8 @@ func TestCafe(t *testing.T) {
 		t.Error("open without a ready till")
 	}
 	// There are no nodes here. We play the part of Kubernetes.
-	tills.Status.Replicas, tills.Status.ReadyReplicas, tills.Status.AvailableReplicas = 2, 2, 2
+	tills.Status = appsv1.DeploymentStatus{ObservedGeneration: tills.Generation, Replicas: 2,
+		UpdatedReplicas: 2, ReadyReplicas: 2, AvailableReplicas: 2}
 	if err := c.Status().Update(ctx, tills); err != nil {
 		t.Fatal(err)
 	}
@@ -892,6 +1013,63 @@ ok  	example.com/cafe/controller	4.714s
 ```
 
 Since no other controllers are running there, no pods come up, `status` of the deployment stays empty (we fill it in ourselves), and **the garbage collector is missing**: that the tills disappear can't be tested here, only that the owner is written on them.
+
+**The quick way: the false client.** For simple questions, you need no server and no manager. You put objects into a client that lives in memory, and call `Reconcile` yourself:
+
+```go title="cafe/controller/quick_test.go"
+package controller
+
+import (
+	"testing"
+
+	appsv1 "k8s.io/api/apps/v1"
+	metav1 "k8s.io/apimachinery/pkg/apis/meta/v1"
+	"k8s.io/apimachinery/pkg/runtime"
+	clientgoscheme "k8s.io/client-go/kubernetes/scheme"
+	ctrl "sigs.k8s.io/controller-runtime"
+	"sigs.k8s.io/controller-runtime/pkg/client"
+	"sigs.k8s.io/controller-runtime/pkg/client/fake"
+
+	cafev1 "example.com/cafe/api/v1"
+)
+
+func TestTwiceIsTheSame(t *testing.T) {
+	scheme := runtime.NewScheme()
+	clientgoscheme.AddToScheme(scheme)
+	cafev1.AddToScheme(scheme)
+	cafe := &cafev1.Cafe{ObjectMeta: metav1.ObjectMeta{Namespace: "default", Name: "harbour"},
+		Spec: cafev1.CafeSpec{Tills: 2, Image: "till:1"}}
+	c := fake.NewClientBuilder().WithScheme(scheme).
+		WithObjects(cafe).
+		WithStatusSubresource(&cafev1.Cafe{}). // status has its own address, as in reality
+		Build()
+
+	r := &CafeReconciler{Client: c}
+	req := ctrl.Request{NamespacedName: client.ObjectKeyFromObject(cafe)}
+	for range 2 { // the second time must change nothing
+		if _, err := r.Reconcile(t.Context(), req); err != nil {
+			t.Fatal(err)
+		}
+	}
+	var all appsv1.DeploymentList
+	if err := c.List(t.Context(), &all); err != nil {
+		t.Fatal(err)
+	}
+	if len(all.Items) != 1 || *all.Items[0].Spec.Replicas != 2 {
+		t.Errorf("%d deployments", len(all.Items))
+	}
+}
+```
+
+```bash
+cd ~/code/cafe && go test -run Twice ./controller | cut -f1,2
+```
+
+```text
+ok  	example.com/cafe/controller
+```
+
+Milliseconds instead of seconds. Take the false client for your own logic, and envtest for everything that the server does: checks, defaults, and whether `Watches` and `Owns` are right.
 
 ## Worked example: what Kubebuilder does for you
 
@@ -930,7 +1108,7 @@ After each change of the types: `make manifests generate`. The most frequent beg
 
 ## Demo lab: the rights from the comments
 
-Time: 15 minutes. On your laptop, the controller has your rights, thus all of them. In the cluster, it needs its own. Above `CafeReconciler`, there are four lines `+kubebuilder:rbac`.
+Time: 15 minutes. On your laptop, the controller has your rights, thus all of them. In the cluster, it needs its own. Above `CafeReconciler`, there are six lines `+kubebuilder:rbac`. (The last two are for choosing a leader: the lease, and an event that says who has won.)
 
 1. Generate the role:
 
@@ -943,6 +1121,14 @@ Time: 15 minutes. On your laptop, the controller has your rights, thus all of th
    ```text
    rules:
    - apiGroups:
+     - ""
+     - events.k8s.io
+     resources:
+     - events
+     verbs:
+     - create
+     - patch
+   - apiGroups:
      - apps
      resources:
      - deployments
@@ -952,6 +1138,14 @@ Time: 15 minutes. On your laptop, the controller has your rights, thus all of th
      - list
      - update
      - watch
+   - apiGroups:
+     - coordination.k8s.io
+     resources:
+     - leases
+     verbs:
+     - create
+     - get
+     - update
    - apiGroups:
      - shop.example.com
      resources:
@@ -977,7 +1171,7 @@ Time: 15 minutes. On your laptop, the controller has your rights, thus all of th
 
 2. Compare with the code. For each call of the client, there must be a verb: `Get` on a cached type means `get`, `list` and `watch`. `CreateOrUpdate` means `create` and `update`. `cafes/finalizers` is needed for owner references on clusters with strict rules (OpenShift has them).
 
-3. Delete the last line of the comments, generate again and look at the difference. In the cluster, the log would now say `deployments.apps is forbidden`, and the informer would never be ready. Put it back.
+3. Delete the line with `deployments`, generate again and look at the difference. In the cluster, the log would now say `deployments.apps is forbidden`, and the informer would never be ready. Put it back.
 
 4. Tidy up. **Deleting a CRD deletes all objects of this kind, without asking:**
 
@@ -1021,7 +1215,7 @@ Time: 15 minutes. On your laptop, the controller has your rights, thus all of th
 <summary>Solutions</summary>
 
 1. Because events can be lost or outdated. It should compare the current state, and for that the name is enough.
-2. When the owner is deleted, the children are deleted, and changes of the children lead to the owner. It does nothing across namespaces or outside the cluster.
+2. When the owner is deleted, the children are deleted, and changes of the children lead to the owner. It does nothing outside the cluster. Across namespaces, it is even harmful: the child counts as an orphan and may be deleted.
 3. It gets a `deletionTimestamp` and stays until the list of finalizers is empty.
 4. `// +kubebuilder:validation:Pattern=` with `^\d{1,2}-\d{1,2}$` in backquotes, a string field, then `controller-gen` and `kubectl apply`.
 5. A second `CreateOrUpdate` with a `corev1.Service`, selector `cafe: NAME`, `SetControllerReference`, and `Owns(&corev1.Service{})`. And one more `+kubebuilder:rbac` line, otherwise it's forbidden in the cluster.
@@ -1127,7 +1321,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Metrics are there already:** `controller_runtime_reconcile_errors_total`, `workqueue_depth`, `controller_runtime_reconcile_time_seconds`. A depth that only grows is the alarm.
-- **Changing the word later** is hard: `v1` is a promise. New fields with a default are fine, renaming isn't. For a real change there are several versions and a conversion webhook.
+- **Changing the word later** is hard: `v1` is a promise. New fields with a default are fine, renaming isn't. For a real change, one CRD can offer several versions. In the list `versions`, `served: true` means "the API offers it", and exactly one has `storage: true`: this one is written into etcd. A **conversion webhook** translates in both directions, without losing anything. If you move `storage` to `v2`, the old objects stay stored as `v1` until somebody writes them again. So read and write each one once (*storage migration*), take `v1` out of `status.storedVersions`, and only then out of the CRD.
 - **CRDs before the program:** when rolling out, first the new CRD, then the new controller.
 - **What if it's off?** Everything goes on running, only nothing is put right any more. That's the beauty of it, and the reason why nobody notices. So monitor it.
 - **Events** for people: `mgr.GetEventRecorder("cafe")`, then "why" stands in `kubectl describe`.

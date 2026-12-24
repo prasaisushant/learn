@@ -97,11 +97,11 @@ go build ./... && go vet ./...
 4.20 4.74
 ```
 
-The import path is **name of the module + directory**: `example.com/bluecup` + `/price`. In the code, you then use the last part: `price.WithTax`.
+The import path is **name of the module + directory**: `example.com/bluecup` + `/price`. In the code, you then use the **name of the package**, from its line `package price`: `price.WithTax`. Usually, that is also the last part of the path. Two exceptions: `example.com/quote/v2` is still called `quote`, and a directory `go-queue` may contain the package `queue`.
 
 `tax` begins with a small letter. From `main`, you can't reach it: `price.tax` is an error. So you may change it at any time.
 
-`./...` means "this directory and everything below it". You will type it often.
+`./...` means "this directory and everything below it". You will type it often. (With several packages, `go build ./...` only checks whether they compile, and stores no program. `go build -o bin/ ./cmd/...` puts all of them into `bin/`.)
 
 :::tip[First visit?]
 Make the example, then read [Foreign code](#use-foreign-code) and [versions](#version-numbers-are-a-promise). Private modules, workspaces and vendoring you need when you work in a company.
@@ -184,6 +184,8 @@ package example.com/stranger
 exit code 1
 ```
 
+`go mod edit` changes `go.mod` for you. `-require` writes "I need this module". It wants a version, and because `replace` makes the version meaningless, we take `v0.0.0`. `-replace` says "take it from this directory instead". Later, `-droprequire` and `-dropreplace` remove these lines again.
+
 So you can cut your program into many packages without promising anything to the world. Large projects have most of their code in `internal`.
 
 (`replace` says: "take this module from this directory, not from the internet". We come to it soon.)
@@ -244,10 +246,10 @@ require (
 Line by line:
 
 - **`module example.com/wise`**: the name of your module.
-- **`go 1.27.5`**: the oldest Go version with which this can be built. An older Go downloads a newer one by itself, if that is allowed.
+- **`go 1.27.5`**: the oldest Go version with which this can be built. An older Go downloads a newer one by itself, if that is allowed (`GOTOOLCHAIN=auto`, the normal setting). With `GOTOOLCHAIN=local`, it stops and says which version it needs. The line is catching: if you use a library with a newer `go` line, `go get` raises yours too. So whoever writes a library shouldn't set it higher than necessary.
 - **`require`**: which modules, in which version.
 - **`// indirect`**: you don't import it yourself. Somebody whom you use needs it. (`quote` still says it here, because `go get` does not look at your code. `go mod tidy` cleans this up.)
-- **`v0.0.0-20170915...`**: a version without a real number. It consists of a date and the first letters of a commit. This is called a **pseudo-version**.
+- **`v0.0.0-20170915...`**: a version without a real number. It consists of a date and the first letters of a commit. This is called a **pseudo-version**. If there is a tag before it, it looks like `v1.4.1-0.20260704101500-1a2b3c4d5e6f`: after `v1.4.0`, before `v1.4.1`, at this time, with this commit. You get one with `go get MODULE@main` or `MODULE@COMMIT`.
 
 You wanted one module and got three. That's normal. Therefore, look before you take something.
 
@@ -292,6 +294,8 @@ rsc.io/quote v1.5.2
 rsc.io/sampler v1.3.0
 ```
 
+`go list` shows information. `-m` means "about modules, not packages", also in other commands. `-versions` lists everything that was published, and `all` means every module in the build. `-pre1` marks a trial version: `@latest` skips it.
+
 | Command | Effect |
 | --- | --- |
 | `go get x@latest` | the newest finished version |
@@ -323,7 +327,7 @@ step Go takes the highest one that was asked for. Version 1.9 exists, but nobody
 
 This is called **minimal version selection**. In other languages, a new version can slip into the build over night. In Go, a build changes only if somebody changed a file.
 
-To see who asks for what:
+To see who asks for what (the `grep` hides lines such as `go@1.27.5`, because the needed Go version is listed like a module):
 
 ```bash
 go mod graph | grep -v 'go@'
@@ -380,7 +384,7 @@ quote@v1.5.2
 sampler@v1.3.0
 ```
 
-- **`GOPROXY`**: first ask the proxy of Google, and if it does not know the module, go directly to the place itself. The proxy keeps copies. So a version that was once public does not disappear when somebody deletes the repository.
+- **`GOPROXY`**: first ask the proxy of Google, and if it does not know the module, go directly to the place itself. The proxy keeps copies. So a version that was once public does not disappear when somebody deletes the repository. (After a comma, the next one is asked only if the first says "not found". After a `|`, at every error. A company often puts its own proxy there and leaves out `direct`, so nothing gets past it.)
 - **`GOMODCACHE`**: here lies the downloaded code, one directory per version, write-protected. `go clean -modcache` empties it.
 
 ### Private modules in a company
@@ -399,6 +403,8 @@ git.example.com/*
 git.example.com/*
 ```
 
+Why three equal lines? `GONOPROXY` means "don't ask the proxy", `GONOSUMDB` means "don't ask the public book of checksums". Both take over the value of `GOPRIVATE`. `go env -w` writes a setting for good, `-u` removes it. (We only clean up after the example. In your company, leave it.)
+
 For addresses that fit this pattern, Go asks neither the proxy nor the public book. It goes directly to your Git server. For this, Git needs access, for example with SSH:
 
 ```bash norun
@@ -409,12 +415,22 @@ In a CI job, the same is done with a token. The typical error message, if this i
 
 To publish a version, you only need a Git tag: `git tag v1.0.0 && git push origin v1.0.0`. There is no registration and no upload.
 
+**You published a bad version?** You can't take it back, the proxy keeps it. But you can warn. Publish the next one, and write into its `go.mod`:
+
+```text
+retract v1.4.0 // calculates the tax twice
+```
+
+This is called **retract**. From now on, `@latest` skips `v1.4.0`, and `go list -m -u all` shows a warning to those who use it. Nothing is deleted.
+
+**Several modules in one repository?** Then the tag carries the directory: `libs/tax/v1.4.0` for the module in `libs/tax`. A simple `v1.4.0` only counts for the one at the top.
+
 ### Work on two modules at once
 
 You repair `bluecup` and want to try it in `stranger` before you publish. Two ways:
 
-- **`replace` in `go.mod`**, as above. It is easy to forget and to commit by mistake.
-- **A workspace.** A file `go.work` lies above both, and is **not** committed:
+- **`replace` in `go.mod`**, as above. It is easy to forget and to commit by mistake. It only counts in the module that you are building: if a library has a `replace` in its `go.mod`, everybody else ignores it. It has a second use: a repaired copy of somebody else's module, `replace github.com/orig/yaml => github.com/bluecup/yaml v1.2.1-fix.1`. The imports in the code stay as they are.
+- **A workspace.** A file `go.work` names both modules, and is **not** committed. It works only if you stand in its directory or below it. Here it gets a directory of its own, so the last commands run there:
 
 ```bash
 cd ~/code/stranger
@@ -473,6 +489,8 @@ go version -m ./wise | head -8
 ```
 
 - **`path`** and **`mod`**: the main package and its module.
+- **`(devel)`**: built from your own directory, not from a published version.
+- **`build`**: the settings with which it was built.
 - **`dep`**: each foreign module with version and fingerprint.
 
 So "do we use library X in version Y?" is one command for each server. The tool `govulncheck` compares this list with the known security holes. You will use it in [Code tools](/programming/go/18-code-tools/).
@@ -524,7 +542,7 @@ go: to add module requirements and sums:
 5 main: Blue Cup 3
 ```
 
-First the imported packages, then your own one. In each: first the variables, then `init`, and at the end `main`.
+First the imported packages, then your own one. Each package gets its turn only once, no matter how many import it. In each: first the variables, then `init`, and at the end `main`. (With the variables, Go looks at who needs whom: with `var a = b + 1` above `var b = 2`, `b` is filled first.)
 
 `init` runs by itself, cannot return an error, and cannot be switched off in tests. **So avoid it.** An honest function `New(...)` that is called in `main` is better.
 
@@ -548,6 +566,8 @@ package example.com/circle/guest
 	imports example.com/circle/order from guest.go
 	imports example.com/circle/guest from order.go: import cycle not allowed
 ```
+
+(The reminder about `go mod tidy` comes because `go mod init` has found Go files already. We use nothing foreign, so there is nothing to do.)
 
 `order` needs `guest`, and `guest` needs `order`. Go refuses, and it is good that it does, because such knots never get untied. There are three ways out:
 
@@ -583,7 +603,52 @@ Latte 4.20
 Cake 3.80
 ```
 
-The file was packed into the program while building. For web pages, SQL files and templates, this is wonderful: still only one file to copy. The line `//go:embed` is a comment for the compiler. There must be no space after `//`. With the type `embed.FS`, you can take whole directories.
+The file was packed into the program while building. For web pages, SQL files and templates, this is wonderful: still only one file to copy. The line `//go:embed` is a comment for the compiler. There must be no space after `//`. With the type `embed.FS`, you can take whole directories:
+
+```bash
+mkdir -p ~/code/website/web && cd ~/code/website
+go mod init example.com/website 2> /dev/null
+echo '<h1>Blue Cup</h1>' > web/index.html
+echo 'PASSWORD=latte' > web/.env
+cat > main.go <<'END'
+package main
+
+import (
+	"embed"
+	"fmt"
+	"io/fs"
+)
+
+//go:embed web
+var files embed.FS
+
+func main() {
+	_, err := files.ReadFile("index.html")
+	fmt.Println(err)
+	b, _ := files.ReadFile("web/index.html")
+	fmt.Print(string(b))
+
+	site, _ := fs.Sub(files, "web") // web is the top now
+	b, _ = fs.ReadFile(site, "index.html")
+	fmt.Print(string(b))
+
+	_, err = files.ReadFile("web/.env")
+	fmt.Println(err)
+}
+END
+go run .
+```
+
+```text
+open index.html: file does not exist
+<h1>Blue Cup</h1>
+<h1>Blue Cup</h1>
+open web/.env: file does not exist
+```
+
+- The directory **belongs to the name**: `web/index.html`, not `index.html`. This is the most frequent mistake.
+- **`fs.Sub`** gives you the part below. A [web server](/programming/go/30-http-servers/) then needs only one line: `http.Handle("/", http.FileServerFS(site))`. While you work on the pages, `os.DirFS("web")` instead of `site` reads the real directory, and you see changes at once.
+- Files that begin with `.` or `_` are **left out**. With `//go:embed all:web`, they come along, and a forgotten `.env` with a password would be in the program, readable for everybody.
 
 ## Worked example: should we take this module?
 

@@ -229,7 +229,7 @@ ampstruct/main.go:19:14: *a escapes to heap
 ampstruct/main.go:19:18: *b escapes to heap
 ```
 
-`-gcflags=-m` means "tell me about your decisions about memory". `moved to heap: o` is exactly what I described. You don't need this in daily work. The lesson [Memory](/programming/go/36-memory/) comes back to it.
+`-gcflags=-m` means "tell me about your decisions about memory". `moved to heap: o` is exactly what I described: the variable `o` itself lives there. `escapes to heap` means: a **value** is put there, because the compiler cannot be sure how long it is needed. `&order{...}` is handed out of its function. And `*a` and `*b` go to `Println`, which takes values of every type and might keep them. So Go puts a copy of each on the heap. You don't need this in daily work. The lesson [Memory](/programming/go/36-memory/) comes back to it.
 
 ### `nil`: an address that leads nowhere
 
@@ -272,6 +272,8 @@ main.main()
 	/home/mira/code/nil/main.go:23 +0xc7
 exit status 2
 ```
+
+(In a list of pointers, you may write `{4, 2}` in place of `&order{4, 2}`. Go adds the type and the `&` itself.)
 
 How to read it:
 
@@ -364,6 +366,8 @@ You will need this for JSON and for Kubernetes. There, `replicas: 0` and "no `re
 
 This is the question behind all of it. For each function and each variable, ask:
 
+(A **mutex** in this picture is a lock, like the one on a toilet door: only one part of the program may go in at a time. A copied lock protects nothing. [Lesson 22](/programming/go/22-shared-memory/) is about it.)
+
 ```mermaid
 flowchart TD
   A{Must the function<br/>change the value?} -->|yes| P[Pointer]
@@ -378,7 +382,7 @@ flowchart TD
 
 **Take a pointer** if the function should change something, if the thing has an identity ("this one order"), or if a copy would be wrong.
 
-**No pointer needed** for slices, maps, channels and functions. They contain a reference already. A `*[]int` or `*map[string]int` is nearly always a mistake.
+**No pointer needed** for slices, maps, functions and channels (lesson 21). They contain a reference already. A `*[]int` or `*map[string]int` is nearly always a mistake.
 
 "Pointers are faster" is a popular error. A pointer often moves the value to the heap, and then the garbage collector has work. For small structs, copying is usually quicker.
 

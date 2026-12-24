@@ -275,6 +275,8 @@ step The block ends, and the inner box is gone. The outer one was never changed.
 
 The repair is one sign: `price = 250` without the colon. **If a value inside a block "does not stick", look for `:=`.**
 
+Neither the compiler nor `go vet` warns you, because hiding a name (*shadowing*) is allowed. It works with the names of Go itself too. `len`, `cap`, `max`, `min`, `new`, `copy`, `string`, `error` and `true` are no reserved words, only names that exist already. After `len := 3`, the call `len(x)` fails with `cannot call len (variable of type int)`. So call it `n` or `count`.
+
 ### Handle problems first, then leave
 
 Programs get hard to read when each question sits inside another one. Turn the questions around: ask for the **problem** first, and leave. In `main`, `return` leaves the program:
@@ -528,7 +530,7 @@ free!
 done
 ```
 
-`break search` leaves the loop with the name `search`, so both of them. `continue search` exists too. A better way is often a function of its own with `return`. You will learn it on the next page.
+`break search` leaves the loop with the name `search`, so both of them. `continue search` exists too. A better way is often a function of its own with `return`. You will learn it on the next page. (There is a `goto` in Go as well. You will hardly ever need it, but you may meet it in generated code.)
 
 ### Loops in loops cost more than you think
 
@@ -600,6 +602,10 @@ func main() {
 			fmt.Println("attempt", attempt, "- the branch answers")
 			ok = true
 			break
+		}
+		if attempt == maxAttempts {
+			fmt.Println("attempt", attempt, "- no answer")
+			break // no reason to wait after the last one
 		}
 		fmt.Println("attempt", attempt, "- no answer, waiting", pause)
 		time.Sleep(pause)
@@ -677,6 +683,8 @@ In the last lesson, the tool `size` crashed without an argument and printed nons
    }
    ```
 
+   Why once `os.Exit(2)` and once `os.Exit(1)`? It is a habit of many tools: 2 means "you have called me in a wrong way", 1 means "the work has failed".
+
    Two things are new. `len(os.Args)` is the number of arguments, with the program's name included. So exactly one argument means 2. And `[]string{...}` is a list of texts, a **slice**. `for _, next := range list` gives you one after the other. The `_` stands for the position, which we do not need. Lesson 5 explains both fully.
 
 3. Test it with a loop of the shell:
@@ -701,6 +709,8 @@ In the last lesson, the tool `size` crashed without an argument and printed nons
    ```
 
 4. Compare with a tool that you trust:
+
+   `numfmt` writes numbers in a form for people. `--to=iec` means steps of 1024.
 
    ```bash
    numfmt --to=iec 2350990
@@ -818,7 +828,7 @@ The tables 3 and 6 are free. So `go run . 9` should print `free table: 3`, and `
 <details>
 <summary>Solution</summary>
 
-1. **`table := t` inside the block** makes a new variable, a shadow. The outer `table` stays at -1. Write `table = t`.
+1. **`table := t` inside the block** makes a new variable, a shadow. The outer `table` stays at -1. Write `table = t`. And the line `_ = table`? It only pretends to use the variable, so that the compiler does not complain about it. That is how the mistake stayed hidden. Remove it.
 2. **`break` stands inside the `switch`**, so it only ends the `switch`. The loop goes on. With the first repair alone, you would see the *last* free table. Give the loop a label, or write the case as an `if`.
 3. **`t != tables` with steps of 3**: with 9 tables it goes 0, 3, 6, 9 and ends. That is luck. With 10, it goes 0, 3, 6, 9, 12 and never hits 10. The step must be `t++`, because every table counts, and the question `t < tables`.
 

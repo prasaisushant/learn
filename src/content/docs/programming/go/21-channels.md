@@ -153,6 +153,8 @@ full
 1 2 3
 ```
 
+(`select` with `default` means: try it, and if it can't go **at once**, do the other thing. More [below](#select-wait-for-several-things).)
+
 With `make(chan int, 3)`, three values can lie in the hatch. The sender waits only if it is **full**, the receiver only if it is **empty**. First in, first out.
 
 Which size is right?
@@ -332,6 +334,11 @@ airport: no answer in time
 
 `select` looks like a `switch`, but each case is a send or a receive. It waits until **one** of them can go. If several can, it takes one **by chance**. With `default`, it does not wait at all (you have seen this at the full buffer).
 
+Two details that cost people hours:
+
+- **`break` inside a `case` only leaves the `select`**, not the loop around it. Take `return`, or a loop with a name.
+- **What is to be sent is calculated first.** With `case out <- bake():`, `bake` always runs, even if another case then wins. So calculate before the `select`.
+
 - **`time.After(d)`** gives a channel in which the time appears after `d`. This is the simplest timeout.
 - **`make(chan string, 1)`** in `answer` is important: if nobody waits any more after the timeout, the goroutine can still put its answer down and end. With size 0, it would hang there **forever**. This is the most common goroutine leak of all.
 
@@ -384,6 +391,8 @@ really stopped
 - **`struct{}`** is a value without content. It says: only the signal counts.
 - **`close(stop)`** says "please stop". **`<-done`** waits until it has really happened. You need both.
 - A **ticker** sends the time again and again. It must be stopped with `Stop` when you don't need it any more. That is good manners, though Go now also cleans up forgotten ones.
+
+- **A ticker doesn't wait for you, and doesn't catch up either.** Its channel holds one tick at most. If your work takes 25 seconds and the ticker comes every 10, the work starts at 10, 35 and 60, and the ticks between them are simply gone. There are never two at once, but there are fewer than planned, and nobody tells you.
 
 In real programs, `stop` is nearly always a [context](/programming/go/23-context/). It works in the same way.
 
@@ -550,6 +559,8 @@ func main() {
 
 **Step 4: was it worth it?** For a single number: no. With a lock, this is five lines. But if the owner has much state, and things happen in a certain order, this pattern is wonderful: inside `run`, everything happens one after the other, and there is nothing to protect. Raft, in [lesson 44](/programming/go/44-consensus/), is built like this.
 
+Attention: after `Close`, `Sell` and `Sum` would wait forever, because the owner is gone. In a service, give each of them a way out: `select { case t.sales <- cents: case <-t.stop: }`. And `Close` may be called only once, a second time is a panic.
+
 ## Demo lab: the hatch under pressure
 
 Time: 25 minutes. Guests order faster than the kitchen cooks. What happens?
@@ -663,7 +674,25 @@ Time: 25 minutes. Guests order faster than the kitchen cooks. What happens?
 2. The zero value and `false`, at once, as often as you like.
 3. The sender, if there is only one. Otherwise somebody who waits for all senders.
 4. `ch := make(chan int)`, `go func() { defer close(ch); for i := 1; i <= n; i++ { ch <- i } }()`, `return ch`.
-5. For example with one channel: both do `v := <-ball; ball <- v + 1`. `main` throws the ball in, and takes it out at the end.
+5. With two channels, one for each direction. `main` is the first player:
+
+    ```go norun
+    ping, pong := make(chan int), make(chan int)
+    go func() { // the second player
+    	for v := range ping {
+    		pong <- v + 1
+    	}
+    }()
+    v := 0
+    for range 5 {
+    	ping <- v + 1
+    	v = <-pong
+    }
+    close(ping)
+    fmt.Println(v) // 10
+    ```
+
+    With a single channel, a player can't know for whom the ball is. It might catch its own.
 6. For example:
 
     ```go

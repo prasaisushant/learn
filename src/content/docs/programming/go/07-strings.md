@@ -155,6 +155,8 @@ func main() {
 readonly/main.go:7:2: cannot assign to s[0] (neither addressable nor a map index expression)
 ```
 
+`cannot assign to s[0]` is all you need of this message. The part in brackets says it in the language of the compiler: this is no place into which one can put something.
+
 This has good consequences. Nobody can change a text behind your back. Copying is cheap, because two notes may point to the same bytes safely. And a string can be the key of a map.
 
 To change something, make a new string:
@@ -181,7 +183,7 @@ sea
 SEA sea
 ```
 
-`strings.ToUpper` does not change `s`. It returns a new text. This is true for all functions of `strings`. If you write `strings.ToUpper(s)` alone in a line, nothing happens. (`go vet` warns you.)
+`strings.ToUpper` does not change `s`. It returns a new text. This is true for all functions of `strings`. If you write `strings.ToUpper(s)` alone in a line, nothing happens. (Neither the compiler nor `go vet` warns you.)
 
 ### Double quotes, single quotes, backquotes
 
@@ -344,6 +346,7 @@ true
 | `TrimPrefix`, `TrimSuffix` | Removes exactly this text, if it is there |
 | `Contains`, `Index`, `Count` | Is it there? Where (-1 for no)? How often? |
 | `ReplaceAll(s, old, new)` | A new text with replacements |
+| `NewReplacer(a, b, c, d).Replace(s)` | Several replacements in **one** walk: `a` to `b` and `c` to `d`. What was replaced is not replaced again, so you can even swap two words |
 | `EqualFold(a, b)` | Are they the same, ignoring capital letters? |
 | `Repeat(s, n)`, `ToUpper`, `ToLower` | As the names say |
 
@@ -383,6 +386,8 @@ coffee-cake-2-for-1
 The package `unicode` knows the kind of each sign. Never check with `r >= 'a' && r <= 'z'`, unless you really mean only the 26 English letters.
 
 `strings.FieldsFunc` cuts at every rune for which your function says `true`.
+
+Two more of this kind: `unicode.IsLower` and `unicode.IsLetter` know the letters of all languages. And `strings.Map(f, s)` sends every rune through your function `f`. If `f` returns -1, the rune is removed. This is how you get rid of invisible characters.
 
 ### Build a long text
 
@@ -437,7 +442,7 @@ step Round 3: a new text for three. Copy two, then add. | b>c "copy 2" orange | 
 step Round 50,000: copy 49,999 words to add a single one. | b>c "copy 49,999" red | hi c
 ```
 
-A `strings.Builder` is a growing slice of bytes inside, so it works like `append`. Its methods: `WriteString(s)`, `WriteRune(r)`, `WriteByte(b)`, and `String()` for the result. `fmt.Fprintf(&b, "%d cups\n", 3)` prints into it. (The `&` is explained in the [next lesson](/programming/go/08-pointers/).)
+A `strings.Builder` is a growing slice of bytes inside, so it works like `append`. It has **methods**. These are functions that belong to a value: `b.WriteString(x)` means "write `x` into `b`". Lesson 9 shows how to make your own. The most important ones: `WriteString(s)`, `WriteRune(r)`, `WriteByte(b)`, and `String()` for the result. `fmt.Fprintf(&b, "%d cups\n", 3)` prints into it. (The `&` is explained in the [next lesson](/programming/go/08-pointers/).)
 
 If you already have all parts in a slice, `strings.Join` is the shortest and just as quick. For three or four parts, `+` or `fmt.Sprintf` is fine.
 
@@ -474,7 +479,7 @@ Latte costs 420
 
 - A `[]byte` can be changed. A `string` cannot.
 - The package `bytes` has nearly the same functions as `strings`. If your data is already `[]byte`, use it and save the conversion.
-- `0xFF` is never valid in UTF-8. A Go string may contain such rubbish without any error. `utf8.Valid(raw)` checks it.
+- `0xFF` is never valid in UTF-8. A Go string may contain such rubbish without any error. `utf8.Valid(raw)` checks it. `range` does not stop at such a byte. It gives you the replacement sign `�` (U+FFFD) and goes on.
 
 ### When the screen shows strange signs
 
@@ -537,13 +542,16 @@ false
 Call ***-****
 ```
 
-- `MustCompile` translates the pattern, and panics if it is wrong. Do it once, outside of functions. In a loop, it would be slow.
+- `MustCompile` translates the pattern, and panics if it is wrong. Do it once, outside of functions. In a loop, it would be slow. If the pattern comes from a **user** or a settings file, take `regexp.Compile(p)`. It returns an error, and nobody can crash your program with a bracket.
 - Use backquotes, so that you need no double backslashes.
 - `FindStringSubmatch` gives the whole match first, then each pair of round brackets. If nothing fits, the result is `nil`, so check it before you take `m[1]`.
 
-Go's engine is called RE2. It guarantees a run time that grows only in step with the length of the text. In other languages, a clever input can keep a pattern busy for hours. The price: it has no backreferences and no lookahead.
+- In `ReplaceAllString(s, "...")`, `${1}` inserts what the first pair of brackets has found. Always write the curly brackets: `$1_old` would look for a group with the name `1_old`, and insert nothing.
+- `^` and `$` mean the beginning and the end of the **whole** text. With `(?m)` at the front of the pattern, they count for every line. `(?i)` ignores capital letters, and with `(?s)`, the dot also matches the end of a line.
 
-**Use `strings` where you can.** `strings.HasPrefix` is easier to read than `^`, and many times faster.
+Go's engine is called RE2. It guarantees a run time that grows only in step with the length of the text. In other languages, a clever input can keep a pattern busy for hours. The price: two things from other languages are missing. **Backreferences** ("the same word again") and **lookahead** ("only if X follows").
+
+**Use `strings` where you can.** `strings.HasPrefix` is easier to read than `^`, and many times faster. And for many things there is something better than a pattern: `netip.ParseAddr(s)` checks an IP address, old and new kind, and refuses `999.1.1.1`.
 
 ## Worked example: a clean receipt
 
@@ -741,7 +749,7 @@ A colleague gives you a guest list from an old Windows program. Some names are b
     ```
 
 5. `line, _, _ = strings.Cut(line, "#")`, then `key, value, ok := strings.Cut(line, "=")`, and `strings.TrimSpace` for both. If `ok` is false and the line is not empty, report an error.
-6. Keep the last 4, replace digits in the rest: `regexp.MustCompile(`\d`).ReplaceAllString(s[:len(s)-4], "*") + s[len(s)-4:]`. Check that the length is at least 4 first. A cut by bytes is fine here, because a card number contains only digits and spaces.
+6. Keep the last 4, replace digits in the rest: ``regexp.MustCompile(`\d`).ReplaceAllString(s[:len(s)-4], "*") + s[len(s)-4:]``. Check that the length is at least 4 first. A cut by bytes is fine here, because a card number contains only digits and spaces.
 7. The second argument is a collection of letters: `w` and `.`. All of them are removed at the left, also the `w` of `wow`. Use `strings.TrimPrefix(s, "www.")`.
 8. An invisible sign at the end, usually a line end. Print with `%q`, and you see `"yes\n"`. The cure is `strings.TrimSpace`.
 9. The bytes were correct UTF-8 and were read as Latin-1 somewhere. If the file itself contains `c3 83 c2 a9`, the damage happened before or while writing. If it contains `c3 a9`, the file is right, and your viewer is wrong. `od -tx1` tells you.
@@ -831,7 +839,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ? Which sign in `Printf` shows invisible signs such as `\n`? Type it.
 = %q
-! `fmt.Printf("%q\n", input)` is the first thing to try if a comparison fails.
+! `fmt.Printf("%q\n", input)` is the first thing to try if a comparison fails. It makes invisible characters visible, `\u200b` for example.
 
 ? Why should `regexp.MustCompile` stand outside of the loop?
 + Translating the pattern is expensive and needed only once

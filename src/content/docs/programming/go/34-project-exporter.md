@@ -409,6 +409,11 @@ go mod tidy 2>/dev/null; go vet ./... && go test -cover ./espresso
 ok  	example.com/coffee/espresso	0.008s	coverage: 92.5% of statements
 ```
 
+Two calls carry this program:
+
+- **`prometheus.NewDesc(name, help, labels, constLabels)`** describes a metric: its name, the help text, the names of labels whose values come later, and labels with a **fixed** value. The last one is `nil` here. With `prometheus.Labels{"branch": "harbour"}`, the metric would always carry `branch="harbour"`.
+- **`prometheus.MustNewConstMetric(desc, kind, value, labelValues...)`** makes one value for this one reading. "Const" means: nobody goes on counting with it, the next reading makes a new one. The label values stand in the order of the names in `NewDesc`. If their number doesn't fit, `Must` ends it with a panic.
+
 Look again at some decisions:
 
 - **`beans` is a ratio from 0 to 1**, not percent. That's the custom, like seconds instead of milliseconds.
@@ -749,7 +754,18 @@ scrape_configs:
         replacement: 127.0.0.1:9777
 ```
 
-And what it was all for: the alarms.
+Follow one target through the three steps. A label with two underscores at the beginning is internal: it steers the question and disappears afterwards.
+
+| Step | `__address__` (whom to ask) | `__param_target` (what follows the `?`) | `instance` (the name in the graph) |
+| --- | --- | --- | --- |
+| Start: the name from the list | `harbour` | | |
+| 1. Copy it into the question | `harbour` | `harbour` | |
+| 2. Keep it as the name | `harbour` | `harbour` | `harbour` |
+| 3. Ask the exporter instead | `127.0.0.1:9777` | `harbour` | `harbour` |
+
+So Prometheus asks `http://127.0.0.1:9777/probe?target=harbour`, every 30 seconds (`scrape_interval`), and gives up after 10 (`scrape_timeout`).
+
+And what it was all for: the alarms. They stand in a second file, and `prometheus.yml` names it: `rule_files: [coffee.rules.yml]`. In each rule, **`expr`** is the question. Everything that it finds is an alarm. **`for`** says how long it must stay true before somebody is woken. **`annotations`** are texts for people, and `{{ $labels.instance }}` puts in the name of the machine.
 
 ```yaml
 groups:
@@ -768,6 +784,8 @@ groups:
         annotations:
           summary: "{{ $labels.instance }}: out of beans in an hour"
 ```
+
+Check both files before you use them: `promtool check config prometheus.yml`, `promtool check rules coffee.rules.yml`.
 
 `predict_linear` draws the line of the last two hours further, by an hour. The alarm comes **before** the beans are gone. Yesterday's two hours with only tea are history.
 

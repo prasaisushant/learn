@@ -191,13 +191,13 @@ A context does nothing by itself. **Each place that waits must look at it.** The
 | --- | --- |
 | `http.Get(url)` | `http.NewRequestWithContext(ctx, ...)` |
 | `db.Query(...)` | `db.QueryContext(ctx, ...)` |
-| `exec.Command(...)` | `exec.CommandContext(ctx, ...)` |
+| `exec.Command(...)`: [start another program](/programming/go/27-command-line-tools/#start-other-programs) | `exec.CommandContext(ctx, ...)` |
 | `slog.Info(...)` | `slog.InfoContext(ctx, ...)` |
 | `time.Sleep(d)` | `select` with `time.After(d)` and `ctx.Done()` |
 
 For thinking work, ask in between, for example every thousandth round: `if ctx.Err() != nil { return ctx.Err() }`.
 
-Let's see it with a real server and a real client:
+Let's see it with a real server and a real client. As in lesson 20, `r` is the question of the guest, and `w` is where the answer goes. The client first builds the question with `http.NewRequestWithContext`: context, method (`GET`: "give me"), address, content (`nil`: none). `Do` sends it.
 
 ```go title="request/main.go"
 package main
@@ -298,7 +298,7 @@ result: beans: sold out
 in less than a second: true
 ```
 
-`errgroup.WithContext` gives you a context that is cancelled at the first error. The cake is not awaited any more.
+`errgroup.WithContext` gives you a context that is cancelled at the first error. It is also cancelled as soon as `Wait` returns, **even if all went well**. So use it only inside the group, and the old one for what comes afterwards. The cake is not awaited any more.
 
 ### Why was it stopped? Causes
 
@@ -384,13 +384,15 @@ some orders saved: true
 exit code 0
 ```
 
-`signal.NotifyContext` turns the signal into a cancelled context. Since Go 1.26, `context.Cause` even names the signal. After the first signal, call `stop()`: then a **second** Ctrl+C ends the program at once, in case the cleaning up hangs.
+`signal.NotifyContext` turns the signal into a cancelled context. Since Go 1.26, `context.Cause` even names the signal. After the first signal, call `stop()` (like `cancel`, it may be called several times, only the first call counts): then a **second** Ctrl+C ends the program at once, in case the cleaning up hangs.
+
+If you want to **react** to a signal and go on, for example load the settings anew at `SIGHUP`, use `signal.Notify(ch, syscall.SIGHUP)`. It puts the signal into your channel, and it never waits. If nobody is receiving at that moment, the signal is lost. So the channel needs one place: `make(chan os.Signal, 1)`.
 
 If the context is the root of your whole program, this one line stops everything in an orderly way, down to the last database question. This is called a **graceful shutdown**. You will finish it for a web server in [HTTP servers](/programming/go/30-http-servers/).
 
 ### Work that must go on
 
-The guest has paid and closes the page. The payment must be written down **in spite of that**. Its context is cancelled, though. So make one that has the values, but no longer the end:
+The guest has paid and closes the page. The payment must be written down **in spite of that**. Its context is cancelled, though. So make one that keeps the values (the next section is about them), but no longer the end:
 
 ```go norun
 saveCtx, cancel := context.WithTimeout(context.WithoutCancel(ctx), 5*time.Second)
@@ -451,7 +453,7 @@ func main() {
 
 ## Worked example: a budget of time
 
-The page "today's offers" must answer within 100 ms. It asks three sources. **Step 1: which ones are needed?** Prices: without them, no page. Pictures and tips: nice to have. **Step 2: the budget** belongs to the whole, not to each part. **Step 3: what is not ready in time is left out.**
+The page "today's offers" must answer within 100 ms. It asks two sources. **Step 1: which ones are needed?** Prices: without them, no page. Pictures: nice to have. **Step 2: the budget** belongs to the whole, not to each part. **Step 3: what is not ready in time is left out.**
 
 ```go title="budget/main.go"
 package main
@@ -564,9 +566,9 @@ Time: 20 minutes. You copy "a large file" that can be cancelled with Ctrl+C, and
    }
 
    func main() {
-   	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
+   	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt) // another name for SIGINT
    	defer stop()
-   	src := io.LimitReader(neverEnding{}, 10<<20)
+   	src := io.LimitReader(neverEnding{}, 10<<20) // 10 MiB
    	if err := save(ctx, "big.bin", src); err != nil {
    		fmt.Fprintln(os.Stderr, "copy:", err)
    		os.Exit(1)
@@ -574,6 +576,7 @@ Time: 20 minutes. You copy "a large file" that can be cancelled with Ctrl+C, and
    	fmt.Println("done")
    }
 
+   // neverEnding gives zero bytes without an end.
    type neverEnding struct{}
 
    func (neverEnding) Read(p []byte) (int, error) { return len(p), nil }
@@ -611,7 +614,7 @@ Time: 20 minutes. You copy "a large file" that can be cancelled with Ctrl+C, and
 
 4. Write `func sleep(ctx context.Context, d time.Duration) error` that can be interrupted.
 5. Build a context with 2 seconds into the [morning check](/programming/go/20-goroutines/#worked-example-the-morning-check), for all branches together.
-6. Write a loop that tries something every 100 ms, until it works or the context ends.
+6. Write a loop that tries something every 10 ms, until it works or the context ends.
 
 **Troubleshoot**
 
@@ -631,7 +634,7 @@ Time: 20 minutes. You copy "a large file" that can be cancelled with Ctrl+C, and
 1. A channel that is closed when the context ends.
 2. It frees the timer and the entry in the parent at once.
 3. Downwards, to all children.
-4. `t := time.NewTimer(d)`, `defer t.Stop()`, `select { case <-t.C: return nil; case <-ctx.Done(): return ctx.Err() }`.
+4. `select { case <-time.After(d): return nil; case <-ctx.Done(): return ctx.Err() }`.
 5. `ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)`, `defer cancel()`, and in `check` a `http.NewRequestWithContext(ctx, http.MethodGet, url, nil)`.
 6. For example:
 

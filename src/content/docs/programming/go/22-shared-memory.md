@@ -53,7 +53,7 @@ func main() {
 5474080 of 10000000
 ```
 
-Millions are missing. No error, no warning, only a wrong number. The cure is a **lock**. In Go, it is called `sync.Mutex` (from "mutual exclusion"):
+Millions are missing. (Run it a few times: the number changes, and by luck it can even be right. That is what makes it so mean.) No error, no warning, only a wrong number. The cure is a **lock**. In Go, it is called `sync.Mutex` (from "mutual exclusion"):
 
 ```go title="milk2/main.go"
 package main
@@ -85,7 +85,7 @@ func main() {
 10000000 of 10000000
 ```
 
-It is the key to the bathroom. `Lock` takes it, and if it is not there, you wait. `Unlock` hangs it back. Between the two, you are alone.
+It is the key to the bathroom. `Lock` takes it, and if it is not there, you wait. `Unlock` hangs it back. Between the two, you are alone. (The code between them is called the **critical section**.) There is also `TryLock`, which returns `false` instead of waiting. It fits only for work that you may skip because somebody else is just doing it. In a loop, it would be a bad `Lock`.
 
 ```scene
 title One key for the list
@@ -142,6 +142,8 @@ Take one of the three away, and it is no race any more. So you have three ways o
 
 ### The race detector
 
+It needs a C compiler. If you see `-race requires cgo`, install one: `sudo apt install gcc`.
+
 ```bash
 cd ~/code && go run -race milk/main.go 2>&1 | head -16
 ```
@@ -170,7 +172,7 @@ Goroutine 8 (running) created at:
 - **`Read at ... by goroutine`** and the line: one side.
 - **`Previous write at ... by goroutine`** and the line: the other side.
 - **`Goroutine ... created at`**: where they were started.
-- The exit code is 66, so a pipeline notices it.
+- The watched program ends with exit code 66. `go run` and `go test` then end with 1. Neither is 0, so a pipeline notices it.
 
 It never invents anything: **what it reports is a real mistake.** But it sees only what really happens during this run. So use it with your tests, always: `go test -race ./...`. The program gets 2 to 20 times slower and needs 5 to 10 times more memory. That's fine for tests, and too much for production.
 
@@ -279,7 +281,7 @@ s.mu.Unlock()
 
 ### Many readers, few writers: `RWMutex`
 
-`sync.RWMutex` has two keys: any number of readers at the same time (`RLock`), or exactly one writer (`Lock`). It sounds as if it were always better. But it does more bookkeeping:
+`sync.RWMutex` has two keys: any number of readers at the same time (`RLock`), or exactly one writer (`Lock`). It sounds as if it were always better. But it does more bookkeeping. Let us measure. (`b.RunParallel` runs the loop in several goroutines at once, and `pb.Next()` hands out the rounds to them until all are used up.)
 
 ```bash
 mkdir -p ~/code/locks && cd ~/code/locks
@@ -371,6 +373,23 @@ BenchmarkRead/rwmutex-4          	16705219	        79.15 ns/op
 
 (`b.RunParallel` runs the loop in several goroutines at the same time.) For tiny work inside the lock, all of them are fast, and `RWMutex` is even slower than the plain lock. It pays off when reading takes **long** and writing is rare. Begin with `Mutex`. The channel is the slowest one here: it is a tool for handing over, not for counting.
 
+Why is it slower here? Each reader must also write: it enters itself in a counter, "one more reader". All cores fight for this one counter. The more cores, the worse. `RWMutex` is worth it if the reading takes long.
+
+**The trap: never take the reading key twice.** As soon as a writer waits, no **new** readers are let in, otherwise the writer would never get its turn. Now imagine this:
+
+```scene
+title One goroutine, two reading keys, everything stands still
+a person 0,0 "reader"
+b person 0,1.3 "writer"
+m key 100,0.65 "RWMutex"
+step The reader takes the first reading key. | a>m "RLock" green | hi a,m
+step A writer comes. It must wait until all readers are gone. | b>m "Lock: waiting" amber | hi b
+step The reader calls a method that also takes a reading key. New readers must wait behind the writer. | a>m "RLock: waiting" red | hi a
+step The reader waits for the writer, the writer for the reader. For ever. | | hi a,b
+```
+
+It works in every test and hangs once a week in production, whenever a writer comes in between. It happens where one method calls another: `Total()` takes `RLock` and calls `Count()`, which takes `RLock` as well. The cure: methods that need the lock but don't take it, with a name that says so, `countLocked()`. The public ones take the key once and only call these.
+
 ### Atomic values
 
 For a single number or a single pointer, there is something lighter than a lock. The processor can do "read, add, write" as **one** step:
@@ -421,7 +440,9 @@ true false
 
 - **`Add`, `Load`, `Store`**: change, read, set.
 - **`atomic.Pointer[Config]`** is a treasure for services: the whole configuration is exchanged at once. Who has loaded the old one works on with it in peace. **Never change** a loaded one, always make a new one.
-- **`CompareAndSwap(old, new)`**: "if it is still `old`, make it `new`, and tell me if it worked". Here, only the first one gets `true`. All clever lock-free programs are built from this.
+
+  Two rules for this. Call `Load` **once** per request and hand the pointer on, or one request mixes two configurations. And things that were **built** from it, an open port, a pool of connections, an HTTP client, don't change by themselves. Build them anew, or say in the log "this needs a restart".
+- **`CompareAndSwap(old, new)`**: "if it is still `old`, make it `new`, and tell me if it worked". Here, only the first one gets `true`. All clever lock-free programs are built from this. (Clever, and hard: under load, the failed attempts repeat and burn computing time, and only a single value changes at once. Take a lock unless a measurement forces you.)
 
 Two atomic values that belong together are **not** protected together. As soon as there are two of them, take a lock.
 
@@ -455,11 +476,106 @@ loading the menu ...
 2
 ```
 
-`sync.OnceValue` makes a function that does its work only at the first call. All others wait for it and get the same result. It is good for expensive things that not every run needs. With an error: `sync.OnceValues`. But an error is remembered too, so it is not good for things that should be tried again.
+The basic form is the type `sync.Once` with one method: `once.Do(f)` calls `f` at the first time. Whoever comes in the meantime waits until `f` is ready. Every later call does nothing.
+
+`sync.OnceValue` makes a function that does its work only at the first call. All others wait for it and get the same result. It is good for expensive things that not every run needs. With an error: `sync.OnceValues`. But an error is remembered too, so it is not good for things that should be tried again. (In older code, you see `var once sync.Once` and `once.Do(f)`. The "once" belongs to this variable: a second call does nothing, even with **another** function.)
+
+### `sync.Cond`: wake up, something has changed
+
+A tray with room for 3 cups. Lena puts cups on it, Tom takes them away. If the tray is empty, Tom waits. If it is full, Lena waits. With a [channel](/programming/go/21-channels/) with 3 places, this is one line, and that's the right way. But sometimes the state is more complicated: "wait until **two** cups are there, and one of them is a latte". For this, there is `sync.Cond`, a bell that hangs at a lock:
+
+```go title="cond/main.go"
+package main
+
+import (
+	"fmt"
+	"sync"
+)
+
+// Tray holds up to 3 cups.
+type Tray struct {
+	mu      sync.Mutex
+	changed *sync.Cond
+	cups    []string
+	closed  bool
+}
+
+func NewTray() *Tray {
+	t := &Tray{}
+	t.changed = sync.NewCond(&t.mu) // the bell belongs to this lock
+	return t
+}
+
+func (t *Tray) Put(cup string) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for len(t.cups) == 3 { // for, not if!
+		t.changed.Wait()
+	}
+	t.cups = append(t.cups, cup)
+	t.changed.Broadcast()
+}
+
+// TakeTwo waits until there are two. ok is false if the shop has closed.
+func (t *Tray) TakeTwo() (two []string, ok bool) {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	for len(t.cups) < 2 && !t.closed {
+		t.changed.Wait()
+	}
+	if len(t.cups) < 2 {
+		return nil, false
+	}
+	two = append(two, t.cups[:2]...)
+	t.cups = t.cups[2:]
+	t.changed.Broadcast()
+	return two, true
+}
+
+func (t *Tray) Close() {
+	t.mu.Lock()
+	defer t.mu.Unlock()
+	t.closed = true
+	t.changed.Broadcast()
+}
+
+func main() {
+	t := NewTray()
+	var wg sync.WaitGroup
+	wg.Go(func() {
+		for {
+			two, ok := t.TakeTwo()
+			if !ok {
+				fmt.Println("closed")
+				return
+			}
+			fmt.Println("Tom carries", two)
+		}
+	})
+	for _, cup := range []string{"latte", "tea", "cocoa", "espresso", "mocha", "chai"} {
+		t.Put(cup)
+	}
+	t.Close()
+	wg.Wait()
+}
+```
+
+```text
+Tom carries [latte tea]
+Tom carries [cocoa espresso]
+Tom carries [mocha chai]
+closed
+```
+
+- **`Wait`** gives the lock back, sleeps, and takes the lock again before it returns. All in one, so no bell can be missed.
+- **Always in a `for` with the condition.** When you wake up, somebody else may have been faster. So look again.
+- **`Signal`** wakes one, **`Broadcast`** wakes all. If you are not sure, take `Broadcast`.
+
+It has weaknesses: it can't be used in a `select`, and knows no time limit and no context. So first try a channel.
 
 ### `sync.Map` and `sync.Pool`
 
-- **`sync.Map`**: a map with a built-in lock. It has no types and is made for special cases: keys that are written once and read often. Otherwise, take a normal map with a `Mutex`.
+- **`sync.Map`**: a map with a built-in lock. It has no types and is made for special cases: keys that are written once and read often. Otherwise, take a normal map with a `Mutex`. Its most useful method is `LoadOrStore(key, value)`: look and enter in one step.
 - **`sync.Pool`**: a box with used buffers, so that not each request makes new ones. It takes work from the [garbage collector](/programming/go/37-garbage-collector/). The content can disappear at any time. Use it only if a profile shows that you need it.
 
 ### The memory model in plain words
@@ -473,12 +589,17 @@ loading the menu ...
 
 Each core has its own notebook, called a cache. What one writes into it is not seen at once by the others. The **memory model** says when it is certain that one goroutine sees what another one has written. The word for it is **happens before**. You only need this list:
 
+A race can do worse things than show an old value. A slice consists of three numbers, an interface of two, and they aren't written in one step. Whoever reads in between gets the new length with the old shelf, or the type of one value with the data of another. So there is **no harmless race**.
+
+And don't trust "it has always worked". Processors differ: on Intel and AMD, the others see your changes in the right order, on ARM not necessarily. Many a program ran for years and broke on the day it moved to ARM. The mistake was there from the beginning.
+
 | This | happens before this |
 | --- | --- |
 | the `go` statement | the beginning of the new goroutine |
 | `mu.Unlock()` | the next `mu.Lock()` |
 | sending on a channel | the end of the receiving |
 | `close(ch)` | the receive that sees the closing |
+| receiving from a channel with `C` places | the end of the sending that comes `C` later. So a channel with one place works as a lock |
 | the end of a task in `wg.Go` | the return of `wg.Wait()` |
 | an atomic `Store` | the `Load` that sees its value |
 
@@ -538,7 +659,7 @@ goroutine 8 [sync.Mutex.Lock]:
 	/home/mira/code/twolocks/main.go:28 +0x25
 ```
 
-The cure is a fixed **order**: everybody always takes the lock with the smaller number first. For example, each account has an `id`, and `transfer` locks the one with the smaller `id` first. Or, simpler: one lock for all accounts. This is fast enough more often than you think.
+The cure is a fixed **order**: everybody always takes the lock with the smaller number first. For example, each account has an `id`, and `transfer` locks the one with the smaller `id` first. Or, simpler: one lock for all accounts. This is fast enough more often than you think. (With `TryLock` and "then I'll give mine back and try again", you only get a new problem: both give back, both try again, in step, for ever. This is a [livelock](/programming/go/25-concurrency-faults/).)
 
 A second trap: a `Mutex` in Go doesn't know who holds it. If a method with the lock calls another method that also locks, it waits for itself. Write a private method without the lock, `takeLocked`, and call this one from both.
 
@@ -609,9 +730,9 @@ func main() {
 2 calls in 100ms
 ```
 
-400 requests, 2 calls, and both at the same time. The big lock is held only for the look into the map. Each entry has its own `Once`. The module `golang.org/x/sync/singleflight` offers this idea ready made.
+400 requests, 2 calls, and both at the same time. The big lock is held only for the look into the map. Each entry has its own `Once`: whoever comes second waits there until the first one has finished loading. The module `golang.org/x/sync/singleflight` offers the first half ready made: requests at the same time share one call. It does not **keep** the result, so you still need the map.
 
-**Step 4: what is missing?** Errors are remembered forever, and nothing ever expires. For the real one, combine it with the time from lesson 12.
+**Step 4: what is missing?** Errors are remembered forever, and nothing ever expires. And if `load` panics and somebody recovers, the `Once` counts as done: later calls get the value 0 without an error. (`sync.OnceValues` is safer here, it repeats the panic.) For the real one, combine it with the time from lesson 12.
 
 ## Demo lab: hunt the race
 
@@ -684,19 +805,19 @@ Time: 25 minutes.
    }
    END
    go test
-   go test -race 2>&1 | grep -c 'WARNING: DATA RACE'
+   go test -race -count=20 2>&1 | grep -c 'WARNING: DATA RACE'
    ```
 
    ```text title="Example run"
    go: creating new go.mod: module example.com/hunt
    PASS
-   ok  	example.com/hunt	0.005s
-   2
+   ok  	example.com/hunt	0.002s
+   4
    ```
 
-   Without `-race`, it is green. With it, you see the truth.
+   Without `-race`, it is green. With it, you see the truth. `-count=20` runs the test 20 times. The number differs from run to run, and a single run can even show 0: the detector only sees what really happened.
 
-2. Find the places with `go test -race 2>&1 | grep -A3 'Read\|Write\|write'`. There are two different mistakes. Repair both.
+2. Find the places with `go test -race -count=20 2>&1 | grep -A3 'Read\|Write\|write'`. There are two different mistakes. Repair both.
 
 3. Check: `go test -race -count=20` must stay silent.
 
@@ -745,7 +866,7 @@ Time: 25 minutes.
 6. `first, second := from, to`, `if first.id > second.id { first, second = second, first }`, then lock `first`, then `second`. Attention if both are the same account: then lock only once.
 7. No, it is a `fatal error` and not a panic. Protect the map with a lock.
 8. `Unlock` was called twice, or on a copy of the struct, or in a way that did not lock before.
-9. Hold it for a shorter time, split it (one lock for each part of the data), atomic values, collect in each goroutine and join at the end, or `RWMutex` for long reading.
+9. Hold it for a shorter time, split it (*sharding*: for example 64 pairs of a lock and a map. The key decides, by a hash, which pair it belongs to. Counting all then goes from pair to pair, and is no picture of one moment), atomic values, collect in each goroutine and join at the end, or `RWMutex` for long reading.
 10. `atomic.Pointer` to a map that is never changed. For a change: clone, change, store.
 11. No. Write into the comment: "not safe for use by several goroutines". The caller can add a lock if it is needed. The maps of Go do the same.
 12. Between the two calls, somebody else can take the last piece. `Take` must check and take in one go, and say if it worked.
@@ -758,12 +879,14 @@ Time limit: 20 minutes. Run `bash ~/learn/labs/programming/go/22-shared-memory/b
 
 **What Tom reports:** "Two tills sell the same 1000 tickets. At the end, it says that we have sold more tickets than we had. Sometimes it also just stops with `concurrent map writes`."
 
+It often looks right. Build it and run it many times: `go build -o b . && for i in $(seq 30); do ./b 2>&1 | head -1; done | sort | uniq -c`.
+
 It should print `sold 1000, left 0`, each time, also with `-race`.
 
 <details>
 <summary>Solution</summary>
 
-1. `Sell` has a value receiver, `(o Office)`. So each call locks a **copy** of the lock. `go vet` says it: `Sell passes lock by value`. Use `*Office`.
+1. `Sell` and `Left` have a value receiver, `(o Office)`. So each call locks a **copy** of the lock. `go vet` says it for both: `Sell passes lock by value`. Use `*Office` in both.
 2. `Left` is checked in `main`, and only then `Sell` is called. In between, the other till sells the last one. Put the check into `Sell`, under the lock, and return a `bool`.
 3. `sold++` in `main` is done by both goroutines. Use `atomic.Int64`, or count in each goroutine and add up after `wg.Wait()`.
 
@@ -842,7 +965,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Run the race detector in your pipeline**, and once in a while on one copy of the service with test traffic.
+- **Run the race detector in your pipeline**, and once in a while on one copy of the service with test traffic. On Linux, it needs a C compiler and `CGO_ENABLED=1`. So test in an image with `gcc`, and build the release separately with `CGO_ENABLED=0`.
 - **Waiting for locks can be measured:** the mutex profile of [pprof](/programming/go/38-profiling/) shows where.
 - **`GOMAXPROCS=1` hides races.** A small test container finds less than your laptop. In production, with 32 cores, they come out.
 

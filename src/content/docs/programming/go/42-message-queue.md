@@ -202,6 +202,22 @@ Each message has a time from which it's **visible**. That's the whole trick:
 
 So the queue needs only one question: "which message is visible first?" For this, there is the **heap**: a list which always keeps its smallest element in front. Adding and removing costs only a few steps, even with a million elements. The standard library has it ready in `container/heap`. You say how to compare, and it does the rest. (This heap has nothing to do with the [heap of the memory](/programming/go/36-memory/), only the name.)
 
+How can a list keep its smallest in front without being sorted? Think of it as a tree in which only one rule holds: **nobody is larger than those below them.** Then the smallest must be at the top.
+
+```scene
+title A new message climbs up
+a clock 50,0 "8:01" "the first"
+b clock 20,1 "8:05" ""
+c clock 80,1 "8:03" ""
+d clock 5,2 "8:09" ""
+e clock 38,2 "8:02" "new"
+step The new one, 8:02, is put at the free place at the end. | | hi e
+step It's earlier than the one above it, 8:05. So they change places. | e>b "change" orange | hi e,b
+step Now it stands below 8:01. That one is earlier, so the climbing ends. | b>a "stop" green | hi b
+```
+
+With each step, half of the tree is out of the question. A million messages are only 20 floors, so at most 20 swaps. In memory, it's a simple slice: those below place `i` stand at `2i+1` and `2i+2`.
+
 ```bash
 mkdir -p ~/code/mq && cd ~/code/mq
 go mod init example.com/mq
@@ -245,6 +261,8 @@ func (h *byTime) Pop() any {
 	return it
 }
 ```
+
+You write these five methods, but **never call them yourself**. The package does: `heap.Push(&q.heap, it)` puts one in and lets it climb, `heap.Fix` moves one whose time has changed, `heap.Remove` takes one out. And why does `Pop` take the **last** element and not the first? Because the package has already swapped the smallest one to the end before it calls it.
 
 ```go title="mq/mq.go"
 // Package mq is a small message queue with leases.
@@ -615,6 +633,7 @@ package mq
 import (
 	"bufio"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"sync"
@@ -631,6 +650,7 @@ type Log struct {
 	mu  sync.Mutex
 	f   *os.File
 	end int64
+	err error // set after a failed write: from then on, nothing is accepted
 }
 
 // OpenLog reads the file and calls open for every message that is not done.
@@ -686,19 +706,25 @@ func (l *Log) write(e entry) error {
 	}
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	n, err := l.f.WriteAt(append(b, '\n'), l.end)
-	if err != nil {
-		return err
+	if l.err != nil {
+		return l.err
 	}
-	if err := l.f.Sync(); err != nil {
-		return err
+	n, err := l.f.WriteAt(append(b, '\n'), l.end)
+	if err == nil {
+		err = l.f.Sync()
+	}
+	if err != nil {
+		l.err = fmt.Errorf("log can't be used since a failed write: %w", err)
+		return l.err
 	}
 	l.end += int64(n)
 	return nil
 }
 ```
 
-And in front of it a service that others can reach. Four commands over HTTP, everything else you know:
+After a failed write or `Sync`, nobody knows what is on the disk. So the log takes nothing more, until a restart has read it again. You know this rule from the last lesson. Three other things from there are left out here to keep it short: the check sum, the lock against a second program, and `syncDir` for a new file. For real use, take the log from lesson 41.
+
+And in front of it a service that others can reach. Three commands over HTTP (`Nack`, `Extend` and `Dead` are left for you), everything else you know:
 
 ```go title="mq/cmd/mqd/main.go"
 // Command mqd offers a durable queue over HTTP, only on this computer.
@@ -712,6 +738,7 @@ import (
 	"log"
 	"net/http"
 	"os"
+	"sync"
 	"time"
 
 	"example.com/mq"
@@ -728,6 +755,7 @@ func main() {
 	}
 	log.Println("open messages:", q.Len())
 
+	var taking sync.Mutex // log and queue must agree, also with the same ID twice at once
 	mux := http.NewServeMux()
 	mux.HandleFunc("PUT /messages/{id}", func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, 256<<10))
@@ -736,6 +764,8 @@ func main() {
 			return
 		}
 		id := r.PathValue("id")
+		taking.Lock()
+		defer taking.Unlock()
 		if err = journal.In(id, body); err == nil { // first the disk, then the queue
 			err = q.Publish(id, body)
 		}
@@ -812,6 +842,8 @@ lent: {"ID":"18","Body":"MiBsYXR0ZQ==","Try":1}
 open messages: 1
 lent: {"ID":"18","Body":"MiBsYXR0ZQ==","Try":1}
 ```
+
+One gap remains: the **dead letters** are not in the log either. After a restart, they are tried again from the beginning. And if more than `MaxSize` have collected in the file, the service doesn't start any more. For real use, write a third kind of entry, `dead`, and read it back into `q.dead`. This is a good exercise.
 
 Order 17 is not in the list any more, although nobody stopped the queue politely. Order 18 is delivered a second time, and again as try 1, because we don't log the lending. That is allowed: we promise "at least once". (The body is there in Base64, because JSON knows no bytes.)
 
@@ -898,7 +930,7 @@ func order(shop *sql.DB, cake string) error {
 		if err := plug(); err != nil {
 			return err
 		}
-		id, err := r.LastInsertId()
+		id, err := r.LastInsertId() // the number that the database has just given to the order
 		if err != nil {
 			return err
 		}
@@ -1033,7 +1065,7 @@ seg 2 | kitchen is here | orange | 3
 seg 3 | | blue | 3
 ```
 
-| | Queue (SQS, RabbitMQ, ours) | Log (Kafka, Redpanda, NATS JetStream) |
+| | Queue (SQS, RabbitMQ, ours) | Log (Kafka with consumer groups, Redpanda) |
 | --- | --- | --- |
 | After processing | the message is gone | stays, for example 7 days |
 | Several kinds of readers | one copy of the queue for each | each has its own bookmark |
@@ -1042,7 +1074,11 @@ seg 3 | | blue | 3
 | One message fails | it alone is tried again | it holds up its whole partition |
 | More workers | simply start more | at most as many as partitions |
 
+The border is moving: since version 4.2 (2026), Kafka also has **share groups**. There, several workers share a partition, and each message is confirmed on its own, without a fixed order. NATS JetStream keeps a log too, but has no partitions: any number of workers share one reader.
+
 **Order** costs something: whoever needs it can't work in parallel. The compromise is the **key**: all orders of one branch go into the same partition and stay in order there. Between the branches, it doesn't matter.
+
+If a worker joins or dies, the partitions are dealt out anew (**rebalance**). The old owner must finish and confirm first. What it remembers in its memory doesn't move along. And if you add partitions later, the keys fall into other ones: the order breaks at this moment. So plan a few more from the beginning.
 
 And "exactly once" in Kafka? It exists, **within** Kafka: reading, calculating and writing back, with the bookmark in one transaction. As soon as you send an email or call a bank, you're back at "at least once and take notes".
 
@@ -1096,7 +1132,7 @@ Do the sum for Saturday: 900 in, 200 out, for one hour. 700 are left, and take t
 9. Look at one message and at the error. Repair the program, then put them back in (`redrive`). Never put them back without a repair, that's what somebody does here every hour.
 10. Both at least once, with a note. With the card, the key for this is part of the API (`Idempotency-Key`), otherwise nobody would dare to do it. For a receipt, one twice is better than none.
 11. By branch: 10 partitions, one worker for each, in order within a branch. If one branch is too much for one worker, divide further by article.
-12. No. A table with `SELECT ... FOR UPDATE SKIP LOCKED` is a good queue, and messages and data are in **one** transaction. River is such a library for Go. A product of its own when there are thousands per second, or several systems.
+12. No. A table with `SELECT ... FOR UPDATE SKIP LOCKED` is a good queue, and messages and data are in **one** transaction. (`FOR UPDATE` locks the row that I take, `SKIP LOCKED` jumps over those that others have locked. So ten workers take ten different rows.) River is such a library for Go. A product of its own when there are thousands per second, or several systems.
 
 </details>
 

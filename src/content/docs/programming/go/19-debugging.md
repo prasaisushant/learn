@@ -9,7 +9,7 @@ sidebar:
 *Tested with Go 1.27.5 on Linux (x86-64), Delve 1.28. Time: about 2 hours with the exercises.*
 
 ```story
-"26 guests," says the board at the entrance of the harbour branch. There are 25 chairs, and one of them is empty.
+"26 guests," says the board at the entrance of the harbour branch. There are 25 chairs, and nobody is standing.
 Lena has changed something in the code. Then something else. Then she took the first change back, or was it the second one? After three hours, the board says 27.
 "Stop," you say. "What do we **know**?" She thinks. "That it is wrong." That's not much. But it is the right moment to stop guessing.
 ```
@@ -185,13 +185,13 @@ name="Tom " type=*main.guest pointer?=true
 DEBUG guest={Name:Tom  Table:0}
 ```
 
-- **`%+v`** shows the names of the fields, **`%#v`** the whole form as in the code.
+- **`%+v`** shows the names of the fields, **`%#v`** the whole form as in the code. It also shows a difference that `%v` hides: `[]int(nil)` or `[]int{}`, both print `[]` otherwise.
 - **`%q`** shows what you can't see: `"Tom "` has a space at the end.
 - **Write to the error output**, with a word such as `DEBUG`. Then it does not mix with the real output, and you find all of them again before the commit: `grep -rn DEBUG .`
 
 ### Logs: messages to your future self
 
-In a service, nobody sits in front of the screen. The package `log/slog` writes lines that people **and** machines can read:
+For small tools, there is the old package `log`: `log.Println` writes a line with the time to stderr, and `log.Fatal` then also ends the program with code 1. For a service, that's too little: nobody sits in front of the screen. The package `log/slog` writes lines that people **and** machines can read:
 
 ```go title="logs/main.go"
 package main
@@ -233,10 +233,13 @@ time=2030-05-06T07:30:00.000Z level=ERROR msg="order lost" order=7731 err="disk 
 - After the text come **pairs**: name, value, name, value. So you can later search for `order=7731`, and not for a sentence that somebody has reworded.
 - **Levels:** `Debug`, `Info`, `Warn`, `Error`. The handler decides from which level on something is written.
 - **`TextHandler`** for people, **`JSONHandler`** for a log system such as Loki or Elasticsearch.
-- **`With`** gives all further lines these pairs.
+- **`With`** gives all further lines these pairs. (It returns a **new** logger, the old one stays as it was.) `WithGroup("db")` puts all later pairs into a drawer: `db.rows=3`, or `"db":{"rows":3}` in JSON.
+- **`slog.Group("guest", ...)`** puts several pairs under one name. In JSON, this becomes the nested part `"guest":{...}`.
 - (`ReplaceAttr` is only here because this page needs a fixed time. It is also the place to hide secrets.)
 
 What belongs into a log? **What happened, to which thing, with which result**, and the number of the request. What does not: passwords, tokens, whole addresses of guests. And no log line in a loop with a million rounds.
+
+**A line that isn't written can still cost something.** In `log.Debug("order", "all", describe(order))`, `describe` is called even if `Debug` is switched off, because arguments are always calculated first. If it's expensive, ask before: `if log.Enabled(ctx, slog.LevelDebug) { ... }`. Or give the type a method `LogValue() slog.Value`: `slog` only calls it when the line is really written.
 
 A very practical trick: a level that can be changed while the program runs. `var level slog.LevelVar`, `opts.Level = &level`, and later `level.Set(slog.LevelDebug)`, for example when a signal arrives.
 
@@ -360,13 +363,15 @@ There it is, in the last line: she came as `Þórdís` and left as `Þordis`. Th
 | `restart` | `r` | from the beginning, the stops remain |
 | `exit` | `q` | leave |
 
-- **A test:** `dlv test . -- -test.run TestCount`. This is the best way: a small test that shows the mistake, and the debugger in it.
+- **A test:** `dlv test . -- -test.run TestCount`. Everything after `--` goes to the test program, and there the options have `test.` in front. This is the best way: a small test that shows the mistake, and the debugger in it.
 - **In the editor** (VS Code, GoLand), all this is one click at the left side of the line. It is Delve too.
 - **Strange jumps, variables "optimized out"?** The compiler has rearranged the code. `dlv debug` turns this off. For a finished program, build it with `go build -gcflags='all=-N -l'`.
 
 ### Look into a running program
 
 The board service hangs. It does not crash, it says nothing, it simply does nothing. The first question is always: *where is it standing?*
+
+(In this program, `go waitForOven(done)` starts a function that runs beside `main`. `<-done` waits for a message, and nobody ever sends one. The next two lessons explain both. Today you only need: it waits forever.)
 
 ```bash
 mkdir -p ~/code/hang && cd ~/code/hang
@@ -409,7 +414,7 @@ main.main.gowrap1()
 	/home/mira/code/hang/main.go:15 +0x76
 ```
 
-**The signal `SIGQUIT`** (in the terminal: Ctrl+\\) makes every Go program print all its goroutines and then end. (The `grep` leaves out the goroutines of Go itself, and `fp`, `sp`, `pc` are addresses for the people who build Go.) In square brackets stands the reason why each one waits:
+**The signal `SIGQUIT`** (in the terminal: Ctrl+\\) makes every Go program print all its goroutines and then end. (The `grep` leaves out the goroutines of Go itself, and `gp`, `m`, `fp`, `sp`, `pc` are addresses for the people who build Go. `+0xbc` is the place inside the compiled function. `gowrap1` is a small function that Go has made out of your `go` line.) In square brackets stands the reason why each one waits:
 
 - **`sleep`**: in `time.Sleep`.
 - **`chan receive`**: waits for a value from a channel. With `, 40 minutes` behind it, you have found your problem.
@@ -462,7 +467,7 @@ You give Git one good and one bad commit, and a command. It takes the middle, ru
 
 Tom reports: "Every day, about one bill in a thousand is one cent too low."
 
-**Observe.** "Sometimes" is no information. Which bills? He sends three: 16.20, 35.40, 2.30. Do they have something in common? We can make it happen again, that's already half the way:
+**Observe.** "Sometimes" is no information. Which bills? He sends three: 16.40, 32.80, 2.30. Do they have something in common? We can make it happen again, that's already half the way:
 
 ```go title="cent/main.go"
 package main
@@ -472,15 +477,15 @@ import "fmt"
 func cents(euro float64) int { return int(euro * 100) }
 
 func main() {
-	for _, e := range []float64{16.20, 35.40, 2.30, 4.20, 3.80} {
+	for _, e := range []float64{16.40, 32.80, 2.30, 4.20, 3.80} {
 		fmt.Println(e, cents(e))
 	}
 }
 ```
 
 ```text
-16.2 1620
-35.4 3540
+16.4 1639
+32.8 3279
 2.3 229
 4.2 420
 3.8 380
@@ -674,7 +679,7 @@ Do not read the code from top to bottom. Say one suspicion for each wrong number
 1. `best table: 0 with 0`: look at `best` after the loop. Inside `if`, there is `best := s`, a **new** variable that lives only between the brackets. Write `best = s`.
 2. Average: look at `n` and `sum`. The sum is right, but `n` is 6 and not 4. `len(sales)` also counts the two empty tables without sales. Count only those with `s.Cents > 0`.
 
-`dlv debug`, `break main.go:22`, `continue`, `locals` shows both at once.
+`dlv debug`, `break main.go:22`, `continue`. `locals` shows `sum` and `n`, `args` shows `best` (Delve counts named results as arguments).
 
 </details>
 
