@@ -1017,5 +1017,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You have learned to look at your own house with the eyes of a stranger. The windows are closed, and you know where the next ones will be.
 The Blue Cup has grown: orders, prices, receipts, reports, mails. Each part is good. But on Saturday the mail server fails, and nobody can order coffee any more. Why does everything stop when something unimportant breaks?
-/programming/python/ | The course overview
+/programming/python/40-larger-programs/ | Designing a larger program
 ```

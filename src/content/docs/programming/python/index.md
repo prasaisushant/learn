@@ -105,10 +105,10 @@ small steps.
 
 | Lesson | What you learn |
 | --- | --- |
-| Designing a larger program | Layers, dependencies in one direction, parts that can be exchanged, decisions written down |
-| Living with failure | Timeouts, retries, operations that are safe to repeat, circuit breakers |
-| A job queue, step by step | Workers, leases, jobs that survive a crash, dead letters |
-| Events and streams | Producers and consumers, order, back pressure, delivery at least once |
+| [Designing a larger program](/programming/python/40-larger-programs/) | Layers, dependencies in one direction, parts that can be exchanged, decisions written down |
+| [Living with failure](/programming/python/41-failure/) | Timeouts, retries, operations that are safe to repeat, circuit breakers |
+| [A job queue, step by step](/programming/python/42-job-queue/) | Workers, leases, jobs that survive a crash, dead letters |
+| [Events and streams](/programming/python/43-streams/) | Producers and consumers, order, back pressure, delivery at least once |
 | Several machines | Locks with an expiry, choosing a leader, what "consistent" means |
 | State and changes | Migrations, versions of an API, changing a running system without a stop |
 | Plugins and extensions | Entry points, clear contracts, code that others can extend |

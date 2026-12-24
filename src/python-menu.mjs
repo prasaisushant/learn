@@ -75,4 +75,13 @@ export const pythonGroups = [
       '39-security',
     ],
   },
+  {
+    label: 'Complex systems',
+    pages: [
+      '40-larger-programs',
+      '41-failure',
+      '42-job-queue',
+      '43-streams',
+    ],
+  },
 ];
