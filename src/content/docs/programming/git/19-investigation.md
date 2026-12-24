@@ -53,7 +53,7 @@ Created /home/you/detective-lab. In v1.0.0, the tax was right.
 ^6169dc8 (Lena 2025-06-02 09:00:00 +0000 9) echo "Tax: $tax"
 ```
 
-From left to right: the commit, who wrote the line, when, the number of the line, and the line itself. A `^` in front of the hash marks the very first commit. So `^` lines are as old as the project.
+From left to right: the commit, who wrote the line, when, the number of the line, and the line itself. A `^` in front of the hash marks the very first commit. So `^` lines are as old as the project. If you ask only for a part of the history (`git blame v2.0..HEAD -- FILE`), `^` means "from here or older".
 
 The line with the tax was written in another commit than its neighbours. Ask this commit:
 
@@ -373,7 +373,7 @@ Bisect believes three things. If one of them is wrong, it names an innocent comm
 - **Only the commit is different.** Old build results, a cache, a database from the step before, a package that is a different one today: all of this is not in the commit. So clean up in the script, for example with `git clean -fdx` in a clone that you can throw away.
 - **Your answers were right.** One wrong one can be repaired: `git bisect log > /tmp/log`, delete the wrong line and everything after it, then `git bisect replay /tmp/log`.
 
-So always test the named commit **and** its parent once more, from a clean state. And if Git says `Some good revs are not ancestors of the bad rev`, you have mixed up good and bad, or the good commit lies on another branch.
+So always test the named commit **and** its parent once more, from a clean state. And if Git says `Some good revs are not ancestors of the bad rev`, you have mixed up good and bad, or the good commit lies on another branch. In this second case, Git first says `a merge base must be tested`. If that commit is bad, too, the fault is older than the branch, and was only repaired there. Then look for the **repair**, and bring it to `main`.
 
 You know in which folder the fault must be? `git bisect start BAD GOOD -- network/` tests only commits that touch it. This is quicker, and wrong if the cause is somewhere else.
 

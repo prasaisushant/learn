@@ -344,7 +344,7 @@ The umbrellas are gone, the merge is still in the history.
 :::danger[The trap after a reverted merge]
 Next week, `rain` is repaired, and you merge it again. Three things can happen: Git says "Already up to date". Or it brings only the **new** commits, and the old ones are missing. Or it stops with `CONFLICT (modify/delete)`, because the revert has deleted a file that a new commit changes. The reason: the old commits **are** in the history of `main`. Git sees them and takes nothing twice. That a later commit has taken their effect away does not interest it.
 
-The way out: first revert the revert (`git revert HASH_OF_THE_REVERT`), then merge the new commits.
+The way out: first revert the revert (`git revert HASH_OF_THE_REVERT`), then merge the new commits. It works in the other direction, too: if you merge `main` **with** the revert into the branch `rain`, your work disappears from the branch, without a conflict. Revert the revert there.
 :::
 
 The break-fix scenario below is exactly this trap. It is a favourite question in interviews.
@@ -745,7 +745,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Merge queues** (GitHub, GitLab "merge trains") solve the problem of semantic conflicts: each change is tested **together** with everything that is before it in the queue, and only then merged.
-- **Merge commits as an audit trail:** `git log --first-parent main` shows only the main line. This is one line per finished task, with the number of the pull request. (`--merges` shows only merge commits, `--no-merges` leaves them out.) With `-p`, you expect the changes below each line, but for merge commits, `git log -p` prints **nothing**: compared with which parent? `git log -p --first-parent` answers "with the main line", and shows what each merge has brought.
+- **Merge commits as an audit trail:** `git log --first-parent main` shows only the main line. This is one line per finished task, with the number of the pull request. (`--merges` shows only merge commits, `--no-merges` leaves them out.) With `-p`, you expect the changes below each line, but for merge commits, `git log -p` prints **nothing**: compared with which parent? `git log -p --first-parent` answers "with the main line", and shows what each merge has brought. And from a commit to its pull request? `git log --oneline --merges --ancestry-path --reverse HASH..main | head -1` shows the merge with which it came to `main`. (`--ancestry-path` keeps only what descends from this commit.) On the website, the page of the commit has the link.
 - **Rolling back a feature** of ten commits is one `git revert -m 1`, if it was merged with `--no-ff`. Or a normal `git revert`, if it was squashed.
 - **Terraform and Kubernetes files** merge without conflicts and are wrong afterwards more often than people think: two people take the same IP address or port, in two different files. Check with `terraform plan` or `kubectl diff` after the merge.
 

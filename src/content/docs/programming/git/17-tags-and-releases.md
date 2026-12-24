@@ -247,7 +247,7 @@ seg g | stands for Git | purple
 seg hash | exactly this commit | orange
 ```
 
-Exactly on a tag, only its name is shown. `git describe --dirty` adds `-dirty` if tracked files have changes that are not in any commit. (New, untracked files do not count.) `git describe --exact-match` gives the name only if there is a tag exactly here, and an error otherwise: a good question at the beginning of a release script. And if one repository holds several programs with their own numbers, such as `api/v1.2.0` and `till/v3.0.0`, `git describe --match 'api/v*'` looks only at the right ones. Build it into every program, for `--version`:
+Exactly on a tag, only its name is shown. `git describe --dirty` adds `-dirty` if tracked files have changes that are not in any commit. (New, untracked files do not count.) `git describe --exact-match` gives the name only if there is a tag exactly here, and an error otherwise: a good question at the beginning of a release script. (Several tags on the same commit? `git tag --points-at HEAD` lists them all, `describe` takes the newest.) And if one repository holds several programs with their own numbers, such as `api/v1.2.0` and `till/v3.0.0`, `git describe --match 'api/v*'` looks only at the right ones. Build it into every program, for `--version`:
 
 ```bash
 cat > version.sh <<'EOT'
@@ -360,6 +360,7 @@ On GitHub, you can enforce it, too:
 
 - A **ruleset** for tags such as `v*`: forbid updating and deleting. If a tag starts your delivery, also say **who may create** one. Otherwise, everybody who may push can deliver.
 - **Immutable releases:** if this is turned on, neither the tag nor the attached files can be changed after publishing. So first make a draft, attach everything, then publish. GitHub also makes a signed statement, with which others can check what they have downloaded.
+- **Checksums:** many projects put a file `SHA256SUMS` beside the downloads. `sha256sum -c SHA256SUMS` finds damaged files. It does not help against somebody who controls the page: they exchange both. For this, you need a [signature](/programming/git/28-signing/).
 
 ### A repair for an old version
 

@@ -125,7 +125,7 @@ config/
 Two decisions that have proved themselves:
 
 - **Program and configuration in two repositories.** A new number of copies should not start a new build of the program. And other people may agree to it. The build of the program only writes a new version number into the configuration.
-- **Folders for environments.** `CODEOWNERS` can then say: for `environments/production/`, somebody from operations must agree. (How **many** must agree is set in the rules of the platform, not in this file.)
+- **Folders for environments.** `CODEOWNERS` can then say: for `environments/production/`, somebody from operations must agree. (How **many** must agree is set in the rules of the platform, not in this file.) The price: the same value stands in several folders and can be forgotten in one. And a mistake in a **common** part reaches all of them at once, unless each folder names its version of it.
 
 ### Why not a branch per environment?
 
@@ -334,7 +334,7 @@ crash.log
 | Fits | Cloud resources, few targets, simple start | Clusters, many targets, networks that are closed from outside |
 | "Is it done?" | The pipeline says it | You must ask the agent |
 
-How does the agent notice a change? It can **ask regularly**, for example every three minutes. This never misses anything, and nobody needs a way in from outside, but it is a little late. Or Git calls it with a *webhook*. This is immediate, but the agent must be reachable, and a call can get lost. Most people use both: the call for the speed, the regular question for safety.
+How does the agent notice a change? It can **ask regularly**, for example every three minutes. This never misses anything, and nobody needs a way in from outside, but it is a little late. Or Git calls it with a *webhook*. This is immediate, but the agent must be reachable, and a call can get lost. Most people use both: the call for the speed, the regular question for safety. A webhook is an open door to the internet. So check first whether the message is genuine (the platform signs it with a common secret), and take it only as a hint: the agent then fetches the state itself, from the address that it already knows.
 
 Both are "infrastructure from Git". Only the second one fulfils all four principles of GitOps: declarative, versioned, pulled automatically, continuously reconciled.
 

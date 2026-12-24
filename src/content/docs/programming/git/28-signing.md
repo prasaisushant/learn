@@ -305,6 +305,9 @@ Two messages that you will meet with GPG:
 
 - `Inappropriate ioctl for device`: `gpg` wants to ask for the passphrase and does not know in which terminal. This happens over SSH. Put `export GPG_TTY=$(tty)` into your `~/.bashrc`.
 - `No secret key`: `user.signingKey` names a key whose private half is not here. Often it is on the old computer. `gpg --list-secret-keys --keyid-format long` shows what you have. (`--list-keys` only shows public ones, so it does not help.)
+- `No public key`: this does **not** mean "forged", but "not checked". Get the key of the person (`gpg --import FILE`), and compare the whole fingerprint with a **second** source, for example a phone call.
+
+The end date of your own key can be moved, without a new key: `gpg --quick-set-expire FINGERPRINT 1y`. Then give the public key to all the others once more.
 
 | | SSH | GPG | Sigstore (`gitsign`) |
 | --- | --- | --- | --- |
@@ -355,6 +358,7 @@ flowchart LR
 | Git | A single person changes `main` | Pull request with review, no exceptions for admins |
 | Build | A tag of a strange action is moved | Write the full hash: `uses: actions/checkout@<40 characters>` |
 | Strange packages | A new version contains malware | Lock files with checksums, wait some days before updating |
+| Names | `gitleeks` instead of `gitleaks`. Or a public package with the name of your **internal** one and a higher number, and the package manager takes the higher one (*dependency confusion*) | Take addresses from the official page. Tie internal names to the internal store |
 | Result | Somebody swaps the image | Sign it (*cosign*), proof of origin (*provenance*, SLSA) |
 | Production | Something else runs than was built | Deliver only by digest (`@sha256:...`), check the signature |
 
@@ -647,6 +651,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Distributions** such as Debian and Ubuntu sign the lists of their packages. This is why `apt` can use an unencrypted server: [Packages in Linux](/linux/04-packages/). It is the same idea: sign a list of hashes.
 - **Container images:** `cosign` signs the digest, and the cluster can refuse what is not signed.
 - **SLSA** describes in levels how well the way from source code to product is protected. *Provenance* is a signed paper that says: this package was made by this build from this commit.
+- **An SBOM** (*software bill of materials*) is the list of all parts of a program with their versions. If a hole in a library becomes known, you see in a minute which of your products contain it.
 - **Hardware keys:** `ssh-keygen -t ed25519-sk` puts the private key into a small device. You must touch it for each signature. So it cannot be stolen over the network.
 
 ## Oral questions

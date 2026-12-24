@@ -40,7 +40,7 @@ step Three commits. Each has one purpose and one sentence. | w>a "" green ; w>b 
 step Now you can take back only the last one. Nobody misses anything else. | w>c "git revert" orange | hi c
 ```
 
-A simple test: **describe the commit in one sentence without the word "and".** If you need "and", it is probably two commits.
+A simple test: **describe the commit in one sentence without the word "and".** If you need "and", it is probably two commits. The usual name for such a commit with one complete purpose is *atomic commit*.
 
 ### A message in two parts
 
@@ -292,7 +292,7 @@ ebefe28 Add a script that lists old reports
 Three commits from one untidy file.
 
 - `e` opens the hunk in your editor. Two rules are enough. A `+` line that you do not want in this commit: **delete** it. A `-` line that you do not want: replace the `-` by a **space**. Your file on the disk stays as it is, you only edit the picture that goes into the index.
-- New files are untracked, so `-p` does not show them. `git add -N FILE` ("intent to add") announces a file. After that, `-p` works for it, too.
+- New files are untracked, so `-p` does not show them. `git add -N FILE` ("intent to add") announces a file. After that, `-p` works for it, too. (Only the name is announced. The content still needs a real `git add`.)
 - With `e`, your editor opens with the hunk. You need it if two changes stand in **neighbouring** lines, because `s` cannot separate those. Delete each `+` line that you do not want yet. Replace the `-` at the beginning of a line by a space if the old line shall stay. Leave all other lines alone, save and close. If the result does not fit, Git asks again, and nothing is broken. The buttons of an editor such as VS Code do the same more comfortably.
 - The opposite is `git restore --staged -p`: take a part out of the index again.
 - `git commit -p` does both steps at once.
@@ -340,7 +340,7 @@ Not every commit needs one. "Correct a spelling mistake" is complete. Write a bo
 - What will surprise people?
 - Where is more? A ticket, a link, the name of an incident.
 
-If you type `git commit` without `-m`, your editor opens. There, you have space for more than one line. Lines with `#` are only for you and are not saved. `git commit -v` also shows the diff below, so that you can see what you are writing about. It is not saved either. An empty message stops the commit.
+If you type `git commit` without `-m`, your editor opens. There, you have space for more than one line. Lines with `#` are only for you and are not saved. `git commit -v` also shows the diff below, so that you can see what you are writing about. It is not saved either. An empty message stops the commit. And `git commit -F FILE` takes the message from a file.
 
 Which editor? Git takes the first one that it finds: the variable `GIT_EDITOR`, the setting `core.editor`, then `VISUAL`, then `EDITOR`, and at the end `vi`. For example:
 
@@ -360,7 +360,7 @@ Reviewed-by: Mira <mira@example.com>
 Co-authored-by: Lena <lena@example.com>
 ```
 
-`Co-authored-by` is understood by GitHub: both people are shown as authors. GitLab only links the person in the text of the message.
+`Co-authored-by` is understood by GitHub: both people are shown as authors. GitLab only links the person in the text of the message. The address stands in angle brackets, and must be one of the account of this person. Another usual line is `Reviewed-by`, for whoever has checked the change. `git commit --trailer "Refs: SHOP-12"` puts such a line into the right place for you.
 
 Trailers only count in the **last** paragraph. One more sentence below them, and they are ordinary text. A list of all tickets in your last commits is then one command:
 
@@ -384,9 +384,9 @@ feat(api)!: remove the old order format
 | Part | Meaning |
 | --- | --- |
 | `feat`, `fix` | A new function, a repaired bug |
-| `docs`, `test`, `refactor`, `chore` and others | Everything that users do not notice |
+| `docs`, `test`, `refactor`, `ci`, `chore` and others | What users do not notice: documentation, tests, code tidied up with the same behaviour, files of the pipeline, the rest |
 | `(shop)` | The part of the project. It may be left out |
-| `!` | Something changes that others rely on. They must react |
+| `!` | Something changes that others rely on. They must react. A last paragraph `BREAKING CHANGE: ...` means the same, and has space to say what to do |
 
 The advantage: a program can calculate the next version number and write the release notes ([Tags and releases](/programming/git/17-tags-and-releases/)). The price: nine characters less for the headline, and discussions about whether something is a `chore`. Decide it once per repository, and then keep to it. It does not replace the "why".
 

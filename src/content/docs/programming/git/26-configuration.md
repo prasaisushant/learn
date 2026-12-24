@@ -78,6 +78,10 @@ lena@bluecup.example
 
 Three columns: the level (*scope*), the file, and the setting. The address occurs twice. The local one comes later, so it wins.
 
+:::tip[Your address is public]
+In a public repository, everybody can read the address in each commit, for ever. GitHub and GitLab give you one that hides yours, such as `12345+lena@users.noreply.github.com`. You find it in the settings for e-mail. Set it **before** the first commit.
+:::
+
 ### The invisible sign
 
 When you press Enter, a sign for "new line" is written into the file. Linux and macOS write **one**: `LF`. Windows writes **two**: `CR` and `LF`. You do not see either of them, but for Git, they are different contents. So a line with another ending is a changed line.
@@ -159,7 +163,7 @@ Think of a restaurant with one kitchen language. The guests order as they like, 
 | 4 | `worktree` | `.git/config.worktree` | `git config --worktree`, if turned on once with `git config extensions.worktreeConfig true` |
 | 5 | `command` | `git -c`, variables `GIT_CONFIG_...` | |
 
-In addition, some environment variables are even stronger, for example `GIT_AUTHOR_NAME`, `GIT_EDITOR`, or `GIT_SSH_COMMAND`. If a setting "does not work", think of them.
+In addition, some environment variables are even stronger, for example `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`, `GIT_EDITOR`, or `GIT_SSH_COMMAND`. If a setting "does not work", look with `env | grep GIT_`.
 
 ```bash
 git config --get-all user.email
@@ -177,9 +181,9 @@ other@example.com
 lena@example.com
 ```
 
-`--get-all` shows all values one after the other. `-c` applies to one call. `--unset` deletes the line, and the next level appears again. Git does not check whether a setting exists: `git config user.emial ...` is stored without a word, and never used. If a setting has no effect, look for a typing mistake with `git config --list --show-origin`. (Upper and lower case do not matter, except in the middle part: `branch.Main.remote` belongs to another branch than `branch.main.remote`.)
+`--get-all` shows all values one after the other. `-c` applies to one call. `--unset` deletes the line, and the next level appears again. Git does not check whether a setting exists: `git config user.emial ...` is stored without a word, and never used. If a setting has no effect, look for a typing mistake with `git config --list --show-origin`. (Upper and lower case do not matter, except in the middle part: `branch.Main.remote` belongs to another branch than `branch.main.remote`.) If you read `cannot overwrite multiple values`, the same line stands there twice: `git config --global --replace-all user.email ADDRESS` leaves one.
 
-Newer versions of Git also know a clearer way of writing: `git config list`, `git config get NAME`, `git config set NAME VALUE`, `git config unset NAME`. The old way continues to work, and you will meet it in most instructions.
+Newer versions of Git (from 2.46) also know a clearer way of writing: `git config list`, `git config get NAME`, `git config set NAME VALUE`, `git config unset NAME`. The old way continues to work, and you will meet it in most instructions.
 
 ### The right identity for each folder
 
@@ -211,7 +215,7 @@ The long name `includeIf.gitdir:~/work/.path` looks like a hidden file, but it h
 
 Everything below `~/work/` now has the address of the company **and** the right SSH key (see [Authentication](/programming/git/14-authentication/)). The slash at the end is important: `gitdir:~/work/` means "every repository below it". Without the slash, nothing matches at all, because Git compares the pattern with the path of the `.git` folder, for example `~/work/shop/.git`. `git -C PATH` runs a command as if you were there.
 
-Where in the file does the block stand? Git reads the other file **at this place**. So a `[user]` further down in your `~/.gitconfig` wins over the address of the company. Put `includeIf` at the end. (Without any condition, it is `[include]` with `path = FILE`, for example for aliases that you share.)
+Where in the file does the block stand? Git reads the other file **at this place**. So a `[user]` further down in your `~/.gitconfig` wins over the address of the company. Put `includeIf` at the end. (Without any condition, it is `[include]` with `path = FILE`, for example for aliases that you share.) If the other file does not exist, Git says nothing.
 
 There are other conditions, too:
 
@@ -259,7 +263,7 @@ cd ~/first
 /home/you/first
 ```
 
-With `!` at the beginning, it is not a Git command, but a line for the shell. It runs in the top folder of the repository, as `git root` shows. (Without an alias, `git rev-parse --show-toplevel` prints this folder. This is useful in scripts, and if you are not sure in which repository you are.) You cannot rename existing commands: `alias.commit` is ignored.
+With `!` at the beginning, it is not a Git command, but a line for the shell. It runs in the top folder of the repository, as `git root` shows. (Without an alias, `git rev-parse --show-toplevel` prints this folder. This is useful in scripts, and if you are not sure in which repository you are.) You cannot rename existing commands: `alias.commit` is ignored. Does your alias need a value in the **middle**? What you type is added at the end, so take a small function: `git config --global alias.undo '!f() { git reset --soft HEAD~$1; }; f'`, and then `git undo 2`.
 
 ### Line endings, properly
 
@@ -316,7 +320,7 @@ Now there is `i/lf` everywhere. `--renormalize` puts all tracked files through t
 | `-text` | Do not translate |
 | `binary` | Short for `-text -diff -merge`: do not translate, compare, or join |
 
-**The last fitting line wins,** for each attribute separately. So the general rule `* text=auto` stands at the top, and the exceptions below it. A folder can have its own `.gitattributes`, and the closest one wins. And `!text` means "as if no rule had fitted", while `-text` is a clear no.
+**The last fitting line wins,** for each attribute separately. So the general rule `* text=auto` stands at the top, and the exceptions below it. A folder can have its own `.gitattributes`, and the closest one wins. Rules only for yourself stand in `.git/info/attributes`. And `!text` means "as if no rule had fitted", while `-text` is a clear no.
 
 And `core.autocrlf`? This is the old way, as a setting of each person: `true` means "CRLF in the folder, LF in the archive", and is chosen by the installer on Windows. `input` means "LF in the archive, and change nothing in the folder", for Linux and macOS. If there is a `.gitattributes`, it wins. So you never have to discuss this setting again. (`core.safecrlf true` makes Git refuse a translation that could not be taken back exactly. The default is only a warning, such as `in the working copy of 'menu.txt', LF will be replaced by CRLF the next time Git touches it`.)
 
@@ -352,7 +356,7 @@ tools/run.sh: eol: lf
 `git check-attr -a` answers "which rules apply to this file?", as `git check-ignore -v` does for ignored files. The files do not even have to exist. `set` means: the word stands there alone (`text`). `unset` means: with a minus (`-merge`), so a clear "no", and not "no rule". Otherwise, you see the value after the `=`.
 
 :::caution[Folders work differently here]
-In `.gitignore`, `vendor/` means everything in the folder. In `.gitattributes`, `vendor/ -diff` has **no** effect on the files in it. Write `vendor/** -diff`. Only `export-ignore` also works with the name of a folder.
+In `.gitignore`, `vendor/` means everything in the folder. In `.gitattributes`, `vendor/ -diff` has **no** effect on the files in it. Write `vendor/** -diff`. Only `export-ignore` also works with the name of a folder. And there are no exceptions with `!` at the beginning. Everything else is as in `.gitignore`.
 :::
 
 | Attribute | Effect |
@@ -362,6 +366,7 @@ In `.gitignore`, `vendor/` means everything in the folder. In `.gitattributes`, 
 | `merge=union`, `-merge` | See [Special files](/programming/git/25-merge-engine/#special-files-merge-drivers) |
 | `export-ignore` | Is left out by `git archive`, for example tests in a release package |
 | `filter=NAME` | A program of your own on the way in (`clean`) and out (`smudge`). [Git LFS](/programming/git/30-large-repositories/) works like this |
+| `working-tree-encoding=UTF-16LE-BOM` | For files that must be UTF-16 on the disk, such as some for Windows. In Git, they are UTF-8, so `diff` and `merge` work |
 | `linguist-generated=true` | Only for GitHub: fold this file up in pull requests |
 
 A `diff` can even look into files that are not text. Git then calls a program that turns them into text (*textconv*):
@@ -386,7 +391,7 @@ The same way works for PDF or Word files, with a program that extracts the text.
 
 If you give the same three attributes to many files, make a name for them, in the top `.gitattributes`: `[attr]generated -diff -merge`, and then `*.lock generated`. `binary` is nothing else than such a name, only built in.
 
-And a `filter` of your own should have the setting `filter.NAME.required true`. If the program is missing, Git then stops, and does not store the file unfiltered.
+And a `filter` of your own should have the setting `filter.NAME.required true`. If the program is missing, Git then stops, and does not store the file unfiltered. And `clean` must take back exactly what `smudge` has done. Otherwise, the file counts as changed right after each checkout.
 
 ### Safety: whose repository is this?
 
@@ -695,7 +700,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Build machines** need an identity of their own, for example `build@bluecup.example`, set in the job with `git config` or with `GIT_AUTHOR_NAME` and so on. Then you see in the history what a machine has done.
+- **Build machines** need an identity of their own, for example `build@bluecup.example`, set in the job with `git config` or with `GIT_AUTHOR_NAME` and so on. Then you see in the history what a machine has done. (`fatal: $HOME not set`? A service often has no home folder. Set `HOME` in the job.)
 - **`.editorconfig`** is a relative of `.gitattributes`, but for the editor: it says how lines and indentations are written in the first place. Use both.
 - **`git config --system`** in a container image is a good place for `safe.directory` with the folder of the build.
 - **Compare settings** if "it only works on my computer": `git config --list --show-origin` from both, then `diff`. Remove secrets first.

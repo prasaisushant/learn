@@ -478,7 +478,7 @@ seg ? | untracked | gray
 | `R ` | Renamed, staged |
 | `??` | Untracked |
 
-`git status -sb` adds a first line with the branch. It always reports on the whole repository, also if you stand in a folder below. Then the paths begin with `../`, seen from you. If a script reads the output, use `git status --porcelain`. This form is promised to stay the same in future versions.
+`git status -sb` adds a first line with the branch. It always reports on the whole repository, also if you stand in a folder below. Then the paths begin with `../`, seen from you. If a script reads the output, use `git status --porcelain`. This form is promised to stay the same in future versions. (Two rare things: the letter `T` says that the type has changed, for example from a file to a symbolic link. And `use -u to show untracked files` means that somebody has turned off the untracked ones: `git config --global --unset status.showUntrackedFiles`.)
 
 ### Add several things
 
@@ -865,7 +865,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Nightly jobs** that commit the configuration of routers or databases use `git add -A`, and then `git diff --staged --quiet || git commit -m "..."`. `--quiet` prints nothing and only sets the exit code: 1 if there is a difference. So no empty commits are tried.
+- **Nightly jobs** that commit the configuration of routers or databases use `git add -A`, and then `git diff --staged --quiet || git commit -m "..."`. `--quiet` prints nothing and only sets the exit code: 1 if there is a difference. So no empty commits are tried. Before `git add`, remove lines that change by themselves, such as a time stamp. Otherwise every night has a "change".
 - **Pipelines** check generated files with the same trick: create the files again, then run `git diff --exit-code`. If the exit code is not 0, somebody forgot to commit the new version.
 - **Checks before a commit** (hooks) should look at the index and not at the disk, because the index is what will be saved. The page about [hooks](/programming/git/27-hooks/) shows it.
 

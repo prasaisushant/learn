@@ -203,7 +203,7 @@ A second exception is a **hole in the security** of a public project. A normal p
 | When do I make the branch? | As late as possible, when the version is nearly finished |
 | What may go in? | Only repairs. No new functions |
 | Is it merged back? | No. Everything in it came from `main` |
-| When does it end? | When nobody supports the version any more |
+| When does it end? | When nobody supports the version any more. Then announce it, close the open pull requests, set a tag on its last commit, delete the branch. The tags stay |
 
 ### Gitflow
 

@@ -178,7 +178,7 @@ Coffee 3.70
 | `040000` | A folder, so a tree |
 | `160000` | A commit of another repository: a [submodule](/programming/git/29-submodules/) |
 
-There are no other permissions. Git does not store the owner or `rw-------`. And there is no entry for an empty folder, because a tree lists only what is there. This is why you need a `.gitkeep`.
+There are no other permissions. Git does not store the owner or `rw-------`. If a file needs them, set them when you deliver it, for example with `install -m 600`. And there is no entry for an empty folder, because a tree lists only what is there. This is why you need a `.gitkeep`.
 
 ### Calculate it yourself
 
@@ -310,7 +310,7 @@ The commit exists, but no file has ever been in the folder. So Git believes that
 
 There is a second way that goes through the index, and scripts use it more often. `git update-index --add --cacheinfo 100644,HASH,menu.txt` writes a line into the index without any file, and `git write-tree` makes the trees out of the index and prints the hash of the top one. After that, it goes on with `commit-tree` as above.
 
-The plumbing also has its own diffs: `git diff-tree A B` compares two commits, `git diff-index HEAD` a commit with the folder, `git diff-files` the index with the folder. Their output does not depend on anybody's settings.
+The plumbing also has its own diffs: `git diff-tree A B` compares two commits, `git diff-index HEAD` a commit with the folder, `git diff-files` the index with the folder. Their output does not depend on anybody's settings. (`diff-index` and `diff-files` trust the times in the index. In a script, first run `git update-index -q --refresh`.)
 
 ### SHA-1, SHA-256 and safety
 
@@ -625,7 +625,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | --- | --- |
 | Type and content | `git cat-file -t HASH`, `git cat-file -p HASH` |
 | List a folder of a version | `git ls-tree HEAD`, everything: `git ls-tree -r HEAD` |
-| Calculate the name | `git hash-object FILE` |
+| Calculate the name (after translating the line endings, as `git add` does) | `git hash-object FILE` |
 | Put it into the archive | `git hash-object -w FILE` |
 | Make a tree, a commit | `git mktree`, `git commit-tree TREE -p PARENT` |
 | Full hash of anything | `git rev-parse HEAD:menu.txt` |

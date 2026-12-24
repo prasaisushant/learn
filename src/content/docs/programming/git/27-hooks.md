@@ -135,11 +135,12 @@ Think of a restaurant. The cook tastes before the plate leaves the kitchen: quic
 | Hook | When | Gets | Can prevent |
 | --- | --- | --- | --- |
 | `pre-commit` | Before the message is written | Nothing | ✓ |
+| `pre-merge-commit` | The same for a merge without a conflict | Nothing | ✓ |
 | `prepare-commit-msg` | Before the editor opens | File with the message, its source | ✓ |
 | `commit-msg` | After writing | File with the message | ✓ |
 | `post-commit` | Afterwards | Nothing | |
 | `pre-rebase` | Before a rebase | Base, branch | ✓ |
-| `post-checkout` | After switching or restoring | Old hash, new hash, `1` for a branch or `0` for files | |
+| `post-checkout` | After switching or restoring | Old hash, new hash, `1` for a branch or `0` for files. After `clone` and `worktree add`, the old hash is only zeros | |
 | `post-merge` | After a merge or pull | `1` for a squash merge, otherwise `0` | |
 | `pre-push` | Before sending | Name and address; the signs by input | ✓ |
 | **`pre-receive`** | Server, once per push | All signs by input | ✓ everything |
@@ -160,7 +161,11 @@ post-update.sample	   pre-push.sample	    sendemail-validate.sample
 pre-applypatch.sample	   pre-rebase.sample	    update.sample
 ```
 
-With the ending `.sample`, they do nothing. Without it, and executable, they would work. (Most names that are not in the table are for patches by e-mail and for special cases. You can skip them. Only one is worth knowing: a merge without a conflict does not start `pre-commit`, but `pre-merge-commit`. The example `pre-merge-commit.sample` simply calls your `pre-commit`.)
+With the ending `.sample`, they do nothing. Without it, and executable, they would work. (The names that are not in the table are for patches by e-mail and for special cases. You can skip them.)
+
+:::caution[pre-commit does not see every commit]
+A merge without a conflict starts `pre-merge-commit` instead. The example `pre-merge-commit.sample` simply calls your `pre-commit`, so remove the ending. And the commits that a rebase copies without a conflict are not checked at all. One more reason for a check on the server.
+:::
 
 A hook can be written in any language: the first line says which one. It runs in the top folder of the repository, on a server in the bare repository. During a commit, Git sets variables such as `GIT_INDEX_FILE`. This becomes important as soon as your hook works with **another** repository. On a server, `GIT_DIR` is `.`, and it stays so after a `cd`. Then the next `git` says `fatal: not a git repository: '.'`, although the folder is right. So first forget all these variables:
 
@@ -264,7 +269,7 @@ git commit -q -m "Correct the price of tea" && git log -1 --format=%s
 Correct the price of tea
 ```
 
-The message is not lost if it is refused: it is in `.git/COMMIT_EDITMSG`. `git commit -e -F .git/COMMIT_EDITMSG` opens it again.
+The message is not lost if it is refused: it is in `.git/COMMIT_EDITMSG`. `git commit -e -F .git/COMMIT_EDITMSG` opens it again. `commit-msg` also sees the messages that Git writes itself. So let `Merge branch ...` and `Revert ...` pass. Otherwise a merge stays half finished: `git commit` with a good message ends it, `git merge --abort` takes it back.
 
 ### Before the push
 
@@ -321,7 +326,7 @@ So that nobody forgets it, the line goes into the command that everybody needs a
 | Husky, lint-staged | For JavaScript projects, installed with `npm install` |
 | Lefthook | One program without dependencies, runs checks at the same time |
 
-In [Python: Style and checks](/programming/python/20-style-and-checks/), you see `pre-commit` at work. Each person runs `pre-commit install` once in their clone. It writes a small `.git/hooks/pre-commit`. If somebody forgets this, no check runs, and no message appears. The same list can be run in the pipeline: `pre-commit run --all-files`. Then it does not matter who has skipped something. What such a list can check for other languages is in [Go: code tools](/programming/go/18-code-tools/), [Rust: tools](/programming/rust/25-tools/) and [Bash: structure and style](/programming/bash/24-structure-and-style/).
+In [Python: Style and checks](/programming/python/20-style-and-checks/), you see `pre-commit` at work. Each person runs `pre-commit install` once in their clone. It writes a small `.git/hooks/pre-commit`. If somebody forgets this, no check runs, and no message appears. If a check **repairs** a file, it reports `files were modified by this hook` and stops the commit. Look with `git diff`, `git add`, commit again. To leave out one single check: `SKIP=shellcheck git commit ...`. Checks for `pre-push` need `pre-commit install --hook-type pre-push`. The same list can be run in the pipeline: `pre-commit run --all-files`. Then it does not matter who has skipped something. What such a list can check for other languages is in [Go: code tools](/programming/go/18-code-tools/), [Rust: tools](/programming/rust/25-tools/) and [Bash: structure and style](/programming/bash/24-structure-and-style/).
 
 For your own computer only, there is `init.templateDir`: Git copies the hooks from this folder into each **new** repository, at `init` and at `clone`. Repositories that already exist do not get them, and later changes do not arrive.
 
@@ -423,6 +428,8 @@ error: failed to push some refs to '/home/you/menu.git'
 ```
 
 (`HEAD@{1}` takes back the changed commit from before.) `--not --all` is the trick: only objects that are **not** yet reachable from any sign on the server, so only the new ones. During the check, the new objects lie in a waiting room (*quarantine*). If the hook says no, they are thrown away, and the server stays clean.
+
+One thing about safety: the name of a branch comes from a stranger, and may contain `;` or `$(...)`. So always write `"$ref"` in quotes, and never put it into `eval` or `sh -c`. Otherwise somebody runs commands on your server with the name of a branch.
 
 Does your hook ask another service, for example for the number of a ticket? Then decide **before** what happens when this service is down:
 
@@ -611,6 +618,8 @@ ok     the server accepts a normal push
    [ -n "$ticket" ] && git interpret-trailers --in-place --if-exists doNothing --trailer "Refs: $ticket" "$1"
    exit 0
    ```
+
+   Why not simply `echo "Refs: ..." >> "$1"`? The hook also runs at `--amend`, and the line would stand there twice. And without an empty line before it, it would be ordinary text and no trailer. `interpret-trailers` takes care of both.
 6. `echo "fix" > /tmp/m; .githooks/commit-msg /tmp/m; echo $?`
 7. The graphical program does not read your shell's settings, so it has another `PATH`. Set the path in the hook, or use full paths.
 8. `git add` after formatting is missing. Dangerous: it adds the **whole** file, also pieces that you had left out on purpose with `git add -p`. Tools such as `lint-staged` put the rest aside first. Or the hook only complains.

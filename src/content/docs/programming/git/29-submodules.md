@@ -186,7 +186,7 @@ After the clone, the folder is empty: trap number one. `update --init` does two 
 git clone --recurse-submodules ADDRESS
 ```
 
-If a submodule has submodules itself, add `--recursive`.
+If a submodule has submodules itself, add `--recursive`. With a **strange** repository, better clone without this option, read `.gitmodules`, and fetch then: these addresses were written by somebody else.
 
 `HEAD detached`: the superproject notes a commit, not a branch. So the submodule stands on a commit. This is trap number two, see below.
 
@@ -270,6 +270,22 @@ git config --global push.recurseSubmodules check
 
 `on-demand` instead of `check` pushes them along.
 
+### Both have moved the bookmark
+
+Lena notes version 1.1.0, you note another one, and then you merge. Git says `CONFLICT (submodule): Merge conflict in styles`. There are no markers, because there are no lines: only two hashes. The question is always the same: **which commit contains both?** Go inside, and choose or make it:
+
+```bash norun
+cd styles
+git fetch
+git merge OTHER_HASH
+git push origin HEAD:main
+cd ..
+git add styles
+git commit
+```
+
+`git ls-files -s styles` shows the hashes: 1 is the common beginning, 2 is ours, 3 is theirs. If one of them already contains the other, `git switch --detach` to it is enough.
+
 ### Take it away again
 
 ```bash
@@ -292,7 +308,7 @@ Submodule 'styles' (/home/you/submodule-lab/styles.git) registered for path 'sty
 Submodule path 'styles': checked out '03e36f4f87887a57cb9899d10af43dc8d506c7bc'
 ```
 
-`deinit` empties the folder, `git rm` deletes the entry and the lines in `.gitmodules`. If there are changes in the submodule that are not committed, Git refuses. In many instructions, you see `-f` here: this throws such changes away **without asking**. Then you would commit. In `.git/modules/styles` lies the real repository of the submodule. It stays, so that older versions of the website still work. (Here, we took it all back.)
+`deinit` empties the folder, `git rm` deletes the entry and the lines in `.gitmodules`. If there are changes in the submodule that are not committed, Git refuses. In many instructions, you see `-f` here: this throws such changes away **without asking**. Then you would commit. In `.git/modules/styles` lies the real repository of the submodule. It stays, so that older versions of the website still work. (Here, we took it all back.) And another folder? `git mv styles css` moves a submodule and also corrects `.gitmodules`.
 
 And a surprise with [worktrees](/programming/git/10-stash-and-worktrees/): one with a filled submodule cannot be removed normally, `working trees containing submodules cannot be moved or removed`. Look into the submodule for work that is not pushed, then `git worktree remove --force FOLDER`.
 

@@ -33,7 +33,7 @@ A doctor does it the other way round: first look, then touch. In Git:
 1. **Where am I?** `git status`
 2. **What happened before?** `git reflog -5`
 3. **How does it hang together?** `git log --oneline --graph --all -10`
-4. **What does the message say, literally?** Read it to the end. Git often writes the solution into the lines with `hint:`.
+4. **What does the message say, literally?** Read it to the end. Git often writes the solution into the lines with `hint:`. The first word tells you how bad it is: `hint` is advice, `warning` means that Git went on, `error` that something did not work, and `fatal` that Git stopped at once.
 5. Only then: **change one thing**, and look again.
 
 The first three only read. You can run them at any time, as often as you like.
@@ -116,7 +116,7 @@ Git can be **in the middle** of six things. `git status` names them in the first
 | `in the middle of an am session` | `git am --continue`, `--skip` | `git am --abort` | [Patches](/programming/git/15-pull-requests/#without-any-website-patches) |
 | `currently bisecting` | `git bisect good` or `bad` | `git bisect reset` | [Finding the cause](/programming/git/19-investigation/) |
 
-`--abort` brings you back to where you were before. (Only `bisect` has another word for it, `reset`.) **Careful:** what you have already solved by hand in the conflicts is lost with it. So look at `git diff HEAD` first (it also shows what you have already added), and copy what you want to keep. If you do not remember what you were doing on Friday, and nothing there is worth keeping, `--abort` is the right choice.
+`--abort` brings you back to where you were before. (Only `bisect` has another word for it, `reset`.) **Careful:** what you have solved by hand in the present step is lost with it. (Steps of a rebase that were finished with `--continue` are commits. They are still in `git reflog`.) So look at `git diff HEAD` first (it also shows what you have already added), and copy what you want to keep. If you do not remember what you were doing on Friday, and nothing there is worth keeping, `--abort` is the right choice.
 
 :::caution[Do not end a merge with `git reset`]
 A plain `git reset` in the middle of a merge looks harmless: the files stay. But it also deletes the note that a merge is running. Your next commit then has only **one** parent. The content is there, but for Git, the branch was never merged, and the same conflicts come back next time. (`git merge --quit` does the same on purpose.) So end it with `git commit` or `git merge --abort`.
@@ -283,9 +283,24 @@ The messages are sorted by the groups from the picture above. (For "in the middl
 | `! [rejected] ... (stale info)` | Somebody has pushed since your last look | Look at it, then decide |
 | `Permission denied (publickey)` | The server does not know your key | [Search in order](/programming/git/14-authentication/#permission-denied-publickey-search-in-order) |
 | `Could not resolve host` | The name was not found: network, VPN, proxy | `ping`, `git remote -v` |
-| `SSL certificate problem` | Your computer does not trust the certificate, often in company networks | Install the company's certificate. Never `http.sslVerify false` |
+| `Connection timed out` | No answer at all: network, VPN, firewall, wrong address | It is not your key. Test the network |
+| `Connection refused` | The computer answers, but nothing listens on this port | Port in the address, service on the server |
+| `Failed to connect to ... port 443`, but the browser works | The browser knows the proxy of the company, Git does not | `git config --global http.proxy http://proxy.example.com:8080`. No password in it |
+| `SSL certificate problem` | Your computer does not trust the certificate, often in company networks | Install the company's certificate in the system, or `git config --global http.sslCAInfo /path/company-ca.pem`. Never `http.sslVerify false`: then anybody on the way can read your token and give you false code |
 | `The requested URL returned error: 403` | You are known, but not allowed. Or an old token | Renew the token |
-| `RPC failed`, `early EOF` | The connection broke off, often with large repositories | Try again, use SSH, or fetch less: [Large repositories](/programming/git/30-large-repositories/) |
+| `RPC failed`, `early EOF` | The connection broke off, often with large repositories | Use SSH, or fetch in small steps, see below |
+| `HTTP 413` at a push | The web server in front of Git refuses the size | Raise the limit there (nginx: `client_max_body_size`), use SSH, or push in parts |
+
+A clone that breaks off begins again at zero. Over a bad line, take small steps. What has arrived in one step stays:
+
+```bash norun
+git clone --depth 1 ADDRESS
+cd PROJECT
+git fetch --deepen=500
+git fetch --unshallow
+```
+
+Repeat the third line as often as you like. The last one fetches the rest.
 
 **Environment**
 

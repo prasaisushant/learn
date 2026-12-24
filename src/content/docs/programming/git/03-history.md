@@ -195,7 +195,7 @@ Date:   Mon Feb 9 07:55:00 2026 +0000
 | --- | --- |
 | `--oneline` | Short hash and first line of the message |
 | `--stat` | Files, with the number of changed lines |
-| `--name-only`, `--name-status` | Only the file names; `--name-status` adds a letter: `A` added, `M` modified, `D` deleted, `R` renamed |
+| `--name-only`, `--name-status` | Only the file names; `--name-status` adds a letter: `A` added, `M` modified, `D` deleted, `R` renamed, `T` another type (a file became a symbolic link) |
 | `-p` | The complete diff (`p` stands for "patch") |
 
 `git log -p -- menu.txt` is a film of one file. It is the best first command if you must understand how something came to be.
@@ -491,6 +491,8 @@ git log --oneline HEAD~3..HEAD
 
 `A..B` means: everything that you reach from `B`, but not from `A`. In words: "what has B that A does not have?" Without branches, these are simply the commits after `A`. The range becomes really useful with [branches](/programming/git/08-merging/): `main..my-work` is "what is new in my work?"
 
+Several names are possible, too: `git log main ^release` means "everything in `main`, without what is in `release`". And to leave out a **folder**, in `log` as in `diff`: `git diff -- . ':!vendor'`. The `:!` means "not this", and the quotes are needed because of the `!`.
+
 ### Your own format
 
 For a report or a script, you want certain fields and nothing else:
@@ -512,13 +514,14 @@ git log -4 --date=short --format='%h %ad %<(5)%an %s'
 | `%an`, `%ae` | Name and address of the author |
 | `%cn` | Name of the committer |
 | `%ad`, `%ar` | Author date, in the form of `--date`; relative, such as "3 days ago" |
+| `%cd`, `%cr` | The same two for the commit date |
 | `%s`, `%b` | First line of the message; the rest of it |
 | `%d` | Names that point to this commit |
 | `%<(5)` | Fill the next field with spaces to 5 characters |
 
-`--date=short` prints year, month and day. Others are `iso`, `relative` and `format:'%d.%m.%Y %H:%M'`.
+`--date=short` prints year, month and day. Others are `iso`, `relative` and `format:'%d.%m.%Y %H:%M'`. Each date is shown in the time zone of its author. If you compare with the log of a server, bring all into one: `TZ=UTC git log --date=iso-local`. In a script, always write your own `--format`: the normal output depends on personal settings.
 
-With branches, the most useful picture is this one. You can give it a short name, an **alias**, and then type `git lg`:
+With branches, the most useful picture is this one. Without `--graph`, the commits of all branches are mixed and sorted by date, so the line below is not always the parent. You can give it a short name, an **alias**, and then type `git lg`:
 
 ```bash
 git config --global alias.lg "log --oneline --graph --all --decorate"

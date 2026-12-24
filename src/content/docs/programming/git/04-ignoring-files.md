@@ -159,7 +159,7 @@ git status -s -uall
 | Rule | Meaning | What it did here |
 | --- | --- | --- |
 | `# ...` | A comment. Only at the **beginning** of a line | |
-| `*.log` | Each file with this ending, in every directory | `app.log` and `branches/harbour/today.log` are gone from the list |
+| `*.log` | Each file with this ending, in every directory. On Linux, `B.LOG` is another ending | `app.log` and `branches/harbour/today.log` are gone from the list |
 | `!keep.log` | An exception: do **not** ignore this one | `keep.log` is there |
 | `build/` | With `/` at the end: only directories of this name, in every depth | Also `docs/build/` is gone |
 | `/todo.txt` | With `/` at the beginning: only next to this `.gitignore` | `todo.txt` is gone, `docs/todo.txt` is not |
@@ -172,7 +172,7 @@ Other useful characters:
 | `?` | Exactly one character: `log?.txt` fits `log1.txt` |
 | `[0-9]` | One of these characters |
 | `*` | Any number of characters, but never a `/` |
-| `**/` | Any number of directories: `docs/**/draft.txt` |
+| `**/` | Any number of directories, also none: `docs/**/draft.txt` |
 | `\#name`, `\!name` | A name that really begins with `#` or `!` |
 
 Three rules about the rules:
@@ -317,7 +317,7 @@ git status -s
 **For your colleagues, the file disappears.** This commit says "delete `api.env`", and when they get it, Git deletes the file on their disks. Warn them, or commit an example file `api.env.example` without real values.
 :::
 
-If the list is long, this does it for all files that are tracked **and** ignored: `git ls-files -ci --exclude-standard` lists them. (`-c` means tracked files, `-i` only the ignored ones among them, and `--exclude-standard` reads all the usual rule files.)
+If the list is long, this does it for all files that are tracked **and** ignored: `git ls-files -ci --exclude-standard` lists them. (`-c` means tracked files, `-i` only the ignored ones among them, and `--exclude-standard` reads all the usual rule files.) To stop tracking all of them in one go: `git rm -r --cached .`, then `git add .`. The files stay on the disk. Look at `git status` before you commit.
 
 ### A trick that is no solution
 
@@ -351,7 +351,7 @@ R  stafff.txt -> staff.txt
 - `git rm FILE` deletes the file on the disk **and** stages the deletion.
 - `git mv OLD NEW` renames it and stages this.
 
-You can do the same with `rm` and `mv`, followed by `git add -A`. The result is identical. Git does not store "renamed". It sees that one file went, another one came, and both have the same content, so it shows `R`.
+You can do the same with `rm` and `mv`, followed by `git add -A`. The result is identical. Git does not store "renamed". It sees that one file went, another one came, and both have the same content, so it shows `R`. `git mv` makes no new folder and overwrites nothing. If you read `destination exists`, look first at what is there, and only then use `git mv -f`. And which tracked files are missing on the disk? `git ls-files -d` lists them. `git ls-files -o --exclude-standard` lists the new ones that are not ignored.
 
 One case needs `git mv`. For macOS and Windows, `README` and `readme` are the **same** file, for Linux and Git they are two. If you rename it in the file manager, Git there does not notice anything. `git mv README readme` does it properly.
 
@@ -396,6 +396,8 @@ Would remove tmp/
 | `-d` | Also whole directories that are not tracked |
 | `-x` | Also ignored files: your build, but also `settings.env` |
 | `-X` | Only ignored files: your build, but **also `settings.env`** and every other ignored secret. Look with `git clean -ndX` first, and do not forget the `d`: without it, the preview is silent about directories, and the real command still deletes them. Or name the directory: `git clean -fdX build/` |
+| `-e NAME` | Spare this one: `git clean -fd -e local.yml` |
+| `-ff` | Also folders that are repositories **themselves**, with all commits that were never pushed. One `f` leaves them alone |
 | `-i` | Ask for each one |
 
 ```bash

@@ -310,7 +310,7 @@ branch 'terrace' set up to track 'origin/terrace'.
 * terrace 4bff2d3 [origin/terrace] Plan the terrace
 ```
 
-(From here on, this page leaves out the progress lines, from "Enumerating" to "Total" and "Unpacking". On your screen, they still come.) In square brackets, you see what each branch follows. After the next `fetch`, it also says how far apart they are, for example `[origin/main: ahead 1, behind 2]`. From now on, `git push` and `git pull` are enough on this branch. If you never want to see this question again: `git config --global push.autoSetupRemote true`.
+(From here on, this page leaves out the progress lines, from "Enumerating" to "Total" and "Unpacking". On your screen, they still come.) In square brackets, you see what each branch follows. After the next `fetch`, it also says how far apart they are, for example `[origin/main: ahead 1, behind 2]`. From now on, `git push` and `git pull` are enough on this branch. A plain `git push` sends only the present branch. `git push --all` sends **all** of yours, also the private ones. If you are not sure: `git push --dry-run` only says what would happen. If you never want to see this question again: `git config --global push.autoSetupRemote true`.
 
 Lena gets the branch like this:
 
@@ -614,8 +614,9 @@ b463f1589d181f5fb7e3b8a9163dfd93183f80d3	refs/heads/main
 
 | Task | Command |
 | --- | --- |
+| Print only the address | `git remote get-url origin` |
 | Change the address | `git remote set-url origin ADDRESS` |
-| Another name | `git remote rename origin old` |
+| Another name. The notes and the upstream settings move along | `git remote rename origin old` |
 | Remove. Its notes and the upstream settings go with it, your own branches stay | `git remote remove backup` |
 | Another address only for the push | `git remote set-url --push origin ADDRESS` |
 | Everything about one remote | `git remote show origin` |

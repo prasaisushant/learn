@@ -59,6 +59,8 @@ git remote add origin git@server.example.com:/srv/git/menu.git
 git push -u origin main
 ```
 
+Look at the `/` after the colon. Without it, the path begins in the home folder of the user `git`. The login works, and then you read `does not appear to be a git repository`.
+
 That is all. For three people and ten repositories, this is sufficient, and it runs for years.
 
 :::tip[First visit?]
@@ -396,7 +398,7 @@ To /home/you/server-lab/new/menu.git
    ed961f6..2658588  main -> main
 ```
 
-`insteadOf` is a good bridge for old scripts and submodules. In the long run, use `git remote set-url origin ADDRESS`, so that the configuration shows the truth.
+`insteadOf` is a good bridge for old scripts and submodules. In the long run, use `git remote set-url origin ADDRESS`, so that the configuration shows the truth. (If several `insteadOf` rules fit, the longest one wins.) GitHub redirects the old address by itself after a renaming. But this ends as soon as somebody makes a **new** repository with the old name, and then your old builds talk to a strange project. So do not rely on it, and never give the old name away.
 
 ## Worked example
 
@@ -639,7 +641,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **High availability:** large platforms keep each repository on three machines. For a small company, a mirror and a practised plan are usually sufficient: "30 minutes without a server" is annoying, but not dangerous, because everybody can go on committing.
 - **Watch:** free disk space, duration of a test clone, age of the newest backup, failed logins.
-- **Updates:** a Git server is open to many people. Watch the safety notices of Git, SSH and your platform, and install them quickly.
+- **Updates:** a Git server is open to many people. Watch the safety notices of Git, SSH and your platform, and install them quickly. For a whole platform: read the notes of the version (some steps must not be left out), make a backup that you have restored once, try it on a copy, announce a pause, update. Then test login, clone, push and one pipeline.
 - **Air-gapped networks:** bundles are carried on a data carrier over the border, checked, and fetched on the other side with `git fetch file.bundle`.
 
 ## Oral questions

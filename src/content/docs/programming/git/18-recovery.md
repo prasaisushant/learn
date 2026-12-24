@@ -133,6 +133,7 @@ Git has seen everything that you have given to it with `add`, `commit` or `stash
 | Commits after `git reset --hard` | `git reset --hard HEAD@{1}`, or `ORIG_HEAD` |
 | A deleted branch | `git branch NAME HASH`, the hash is in the message or in the reflog |
 | After a rebase, commits are missing | `git reset --hard BRANCH@{1}` |
+| After `git rebase --abort`: steps that were already done | `git reflog`, the entry `rebase (continue)` or `rebase (pick)` before the `rebase (abort)`, then `git branch rescue HASH` |
 | After `commit --amend`: the old version | `HEAD@{1}` |
 | A dropped stash | `git fsck`, a commit with "WIP on" or "On" |
 | A file that was added, but not committed | `git fsck --lost-found`, a *blob* |
@@ -172,8 +173,8 @@ With `--date=iso`, you see the time instead of the number. You can also ask for 
 Three limits that you must know:
 
 - It is only on **your** computer. A fresh clone begins with an empty one, and nobody gets yours by `push` or `fetch`.
-- Entries end: after 90 days, and after 30 days if the commit cannot be reached any more. (The settings are `gc.reflogExpire` and `gc.reflogExpireUnreachable`. If you want half a year, set **both** to `"180 days"`. Entries in the list of stashes do not end by themselves.)
-- If you delete a branch, **its** diary is deleted, too. The one of `HEAD` stays.
+- Entries end: after 90 days, and after 30 days if the commit cannot be reached any more. (The settings are `gc.reflogExpire` and `gc.reflogExpireUnreachable`. If you want half a year, set **both** to `"180 days"`. Entries in the list of stashes do not end by themselves.) Why shorter for commits without a branch? Only the diary still holds them, so they take up space. The others are there anyway.
+- If you delete a branch, **its** diary is deleted, too. The one of `HEAD` stays. The same happens if `git branch -M fix main` puts another branch in the place of `main`: then look for the old `main` in `git reflog`.
 
 ### Without a diary: `git fsck`
 
@@ -301,7 +302,7 @@ Checking object directories: 100% (256/256), done.
 
 The commits are in `.git/lost-found/commit`, the contents in `other`.
 
-**More about stashes.** `git reflog` never shows a dropped one, because it shows the diary of `HEAD`, and the list of stashes is another one. Only `fsck` finds it. Once you have the hash, there are two ways: `git stash apply HASH` brings the changes into your files, and `git stash store -m "rescued" HASH` only puts it back into the list.
+**More about stashes.** `git reflog` never shows a dropped one, because it shows the diary of `HEAD`, and the list of stashes is another one. Only `fsck` finds it. Once you have the hash, there are two ways: `git stash apply HASH` brings the changes into your files, and `git stash store -m "rescued" HASH` only puts it back into the list. (Its partner is `git stash create`: it makes a stash and prints the hash, without touching your files. Good for scripts.)
 
 With `git fsck --unreachable`, you see up to three commits for **one** stash: `WIP on` or `On` is the stash itself, `index on` is what was staged, `untracked files on` holds the new files (from `git stash -u`). Take the first one, the others come along. And do not be afraid if a new file seems to be missing: `git show --stat HASH` does not list it. `git show --stat HASH^3` does.
 

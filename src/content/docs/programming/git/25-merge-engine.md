@@ -426,7 +426,7 @@ Tea 3.10
 
 `Resolved 'menu.txt' using previous resolution.` The same conflict came again, and Git has put in 3.65 by itself. It still stops, so that you can look at it. After `git add` and `git commit`, it is done.
 
-The memory is in `.git/rr-cache`, only on your computer. If you taught it a wrong solution: `git rerere forget menu.txt`. There is also `rerere.autoupdate true`, which does the `git add` for you. Leave it off: then the conflict looks solved, and a wrong solution goes into the commit without a look. For always: `git config --global rerere.enabled true`.
+The memory is in `.git/rr-cache`, only on your computer. It recognises a conflict by its text and not by the name of the file. So a solution also appears in **another** file with the same lines. Read each one before `git add`. It works in both directions, for merge and rebase. For binary files and deleted files, there is no memory. If you taught it a wrong solution: `git rerere forget menu.txt`. There is also `rerere.autoupdate true`, which does the `git add` for you. Leave it off: then the conflict looks solved, and a wrong solution goes into the commit without a look. For always: `git config --global rerere.enabled true`.
 
 ### Special files: merge drivers
 
@@ -437,6 +437,7 @@ Did you notice that `CHANGES.md` had no conflict, although both wrote a line at 
 | `merge=union` | Take both sides, without a question. For lists in which the order hardly matters |
 | `merge=binary`, or `-merge` | Never join line by line, always a conflict. For generated files |
 | `merge=NAME` | A program of your own, set with `git config merge.NAME.driver`. It gets three files: `%O` (base), `%A` (ours), `%B` (theirs). It writes the result into `%A`, and ends with another code than 0 if there is a conflict |
+| `conflict-marker-size=32` | Longer markers, for texts that contain `=======` themselves |
 | `-diff` | Do not show a diff, only "binary files differ" |
 
 **"For this file, always keep our version."** Many people write `config.yaml merge=ours` into `.gitattributes`, and it has no effect. There is no built-in driver `ours`. Each clone must define it once:

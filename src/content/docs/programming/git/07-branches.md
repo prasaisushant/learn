@@ -217,6 +217,7 @@ The other branch does not move. Only the sign under your feet does.
 | Create one and go there. If the name exists, Git refuses | `git switch -c NAME` |
 | The same, but an existing branch is moved here, and forgets its commits | `git switch -C NAME` |
 | Create one from another place | `git switch -c NAME COMMIT` |
+| Start again without any history, for example for generated files | `git switch --orphan NAME` |
 | Go to it | `git switch NAME` |
 | Go to the one before | `git switch -` |
 | Rename the present one. (`-M` overwrites an existing branch `NEW`) | `git branch -m NEW` |
@@ -240,7 +241,7 @@ hint: Disable this message with "git config set advice.forceDeleteBranch false"
 
 Git protects you. `trial` has a commit that is in no other branch, and if the sign goes, nobody finds it any more. `-D` would do it all the same, and prints the hash. Write this hash down, and you can bring the branch back with `git branch trial HASH`.
 
-**Names:** no spaces, and by custom small letters with `-`. A `/` groups them: `feature/matcha`, `fix/tea-price`. But then there cannot be a branch `feature` at the same time, because for Git, `feature` would be a file and a directory.
+**Names:** no spaces, none of `~ ^ : ? * [ \`, no `..`, no `-` at the beginning (`git check-ref-format --branch NAME` tests one). And by custom small letters with `-`. A `/` groups them: `feature/matcha`, `fix/tea-price`. But then there cannot be a branch `feature` at the same time, because for Git, `feature` would be a file and a directory.
 
 :::note[`git checkout`]
 Before 2019, `git checkout NAME` was the command to change the branch, and `git checkout -b NAME` made a new one. You will see it in many instructions. It does the same as `git switch`.
@@ -304,7 +305,11 @@ Aborting
 
 (Git says "checkout" here, the older name for `switch`. You will see it in the reflog, too.) Nothing has happened, and nothing is lost. You have three ways: commit, put it aside with `git stash` ([its own page](/programming/git/10-stash-and-worktrees/)), or throw it away. `git switch --discard-changes` does the last one, without asking. There is a fourth one for the brave: `git switch -m NAME` takes your changes along and joins them with the files over there. If they do not fit, you get conflict markers, although no merge is running.
 
-Untracked files always stay where they are. Git does not move what it does not know.
+Untracked files stay where they are. Git does not move what it does not know. But what if the other branch has a file of the **same name**? Normally, Git refuses: `untracked working tree files would be overwritten`.
+
+:::danger[Not with ignored files]
+Git takes ignored files for something that can be made again. If somebody has added `settings.env` by force on another branch, `git switch` and `git pull` overwrite **your** `settings.env`, without a word. When you switch back, the file is gone. So never use `git add -f` for local files, and keep a copy of valuable ones outside of the repository.
+:::
 
 ### Compare two branches
 

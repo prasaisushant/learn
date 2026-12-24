@@ -749,10 +749,10 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **`git pull --rebase`** puts your commits, which are not pushed yet, on top of the news from the server. It avoids merge commits that say only "I was not quick enough". See [Remote repositories](/programming/git/13-remotes/).
+- **`git pull --rebase`** puts your commits, which are not pushed yet, on top of the news from the server. It avoids merge commits that say only "I was not quick enough". It even looks into the diary of `origin/BRANCH`: commits that stood on the server and were replaced there are not taken for yours. A fresh clone has no such diary. There, old commits can come back as conflicts. See [Remote repositories](/programming/git/13-remotes/).
 - **GitHub's button "Rebase and merge"** makes copies on `main`. Your local branch still has the originals, so delete it afterwards.
 - **Signatures** are lost when others rebase your commits: the copies are not signed by you. See [Signed commits](/programming/git/28-signing/).
-- **Stacks of small pull requests** (the second one builds on the first) are held together with rebase. `git rebase --update-refs` moves all signs in between, too. (Except a branch that is open in another worktree. Switch away there first.)
+- **Stacks of small pull requests** (the second one builds on the first) are held together with rebase. `git rebase --update-refs` moves all signs in between, too. (`rebase.updateRefs true` turns this on for always. It then also moves a branch that you made as a safety copy. Take a tag for that.) (Except a branch that is open in another worktree. Switch away there first.)
 
 ## Oral questions
 

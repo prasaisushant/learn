@@ -82,6 +82,8 @@ First, install Git and look at the version:
 sudo apt install git
 ```
 
+On Windows, install *Git for Windows* (from git-scm.com, or with `winget install Git.Git`). It brings its own terminal, *Git Bash*, in which the commands of this course work.
+
 ```bash
 git --version
 ```
@@ -270,7 +272,7 @@ The newest commit is at the top. Each one has:
 - `Date`: the time. `+0000` is the distance to world time, here none. In Kathmandu, it would be `+0545`.
 - The message, moved to the right by four spaces.
 
-If the list is longer than the screen, Git opens it in a **pager**, the program `less`. Space goes on, and `q` leaves it. Many beginners think that Git hangs here. It only waits for your `q`.
+If the list is longer than the screen, Git opens it in a **pager**, the program `less`. Space goes on, and `q` leaves it. Many beginners think that Git hangs here. It only waits for your `q`. For one command without the pager, put the option **before** the command: `git --no-pager log`. For always: `git config --global core.pager cat`. In a script or behind a `|`, Git uses no pager by itself.
 
 One line per commit is often better:
 
@@ -426,7 +428,7 @@ git help commit
 git commit -h
 ```
 
-`git help commit` opens the full manual page, the same as `man git-commit`. `-h` prints a short list of the options in the terminal. `git help -a` lists all commands. `git help -g` lists guides about ideas instead of commands, for example `git help glossary`, a dictionary of all the words of Git.
+`git help commit` opens the full manual page, the same as `man git-commit`. `-h` prints a short list of the options in the terminal. `git help -a` lists all commands. `git help -g` lists guides about ideas instead of commands, for example `git help glossary`, a dictionary of all the words of Git. In these texts, `<file>` in angle brackets means: put your own value here, without the brackets.
 
 ## Worked example
 

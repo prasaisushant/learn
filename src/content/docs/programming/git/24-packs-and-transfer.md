@@ -183,6 +183,11 @@ With pictures, videos and ZIP files, it finds nothing: they are already compress
 
 `git gc` packs loose objects, packs the references, deletes old entries in the diaries, and deletes objects to which nothing leads and that are older than two weeks. Many commands start it by themselves, when there are about 6,700 loose objects or 50 packs.
 
+Two messages that you may meet:
+
+- `There are too many unreachable loose objects; run 'git prune'`: you have made many commits anew in the last two weeks, and they are still waiting. Wait, too. Or, if nothing is to be rescued and no other Git is running: `git prune`, and delete `.git/gc.log`. (`git prune` deletes what nobody needs, `git repack` makes the packs. `git gc` calls both, with safe waiting times.)
+- `gc is already running on machine ... pid ...`: look on that machine whether this process still lives. Only if not: `git gc --force`.
+
 For large repositories, it is better to do it regularly in the background:
 
 ```bash norun
@@ -220,7 +225,7 @@ Five more things that you may meet in a large repository:
 - `tmp_pack_...` is left over from an interrupted job, and `count-objects` calls it `garbage`. If no Git is running, you may delete **these** files. A repack writes the new pack completely before it deletes the old ones. So it needs space for both.
 - The background job fetches in advance, but into `refs/prefetch/`, and not into `origin/main`. So your view of the server only changes when **you** fetch.
 
-`git repack` has two controls: `--window` (with how many neighbours is each object compared? Normally 10) and `--depth` (how long may a chain be? Normally 50). More window costs time when packing, more depth costs time when reading.
+`git repack` has two controls: `--window` (with how many neighbours is each object compared? Normally 10) and `--depth` (how long may a chain be? Normally 50). More window costs time when packing, more depth costs time when reading. If packing dies with `signal 9`, the memory was not enough: `pack.windowMemory 100m` and `pack.threads 1` make it modest.
 
 ### Find what is large
 
@@ -317,7 +322,7 @@ The older protocol, version 0, began differently: the server always sent the lis
 
 One more trick: the server may send a delta whose basis is not in the pack, because it knows that you already have it (a *thin pack*). Your Git adds the missing piece when it stores the pack, because on the disk, a pack must be complete.
 
-The lines that you see at each clone now have a meaning, too: *Enumerating* (which objects are needed?), *Counting*, *Compressing* (looking for deltas), *Receiving*, *Resolving deltas* (your computer calculates the names of all objects anew, so it checks everything).
+The lines that you see at each clone now have a meaning, too: *Enumerating* (which objects are needed?), *Counting*, *Compressing* (looking for deltas), *Receiving*, *Resolving deltas* (your computer calculates the names of all objects anew, so it checks everything). A small fetch with fewer than 100 objects is unpacked into loose ones, so that not every fetch leaves a tiny pack behind.
 
 ### Three ways to clone less
 
@@ -380,7 +385,7 @@ Line 12
 The third way is to have less in the **folder**: *sparse checkout*, in [Large repositories](/programming/git/30-large-repositories/). For the server, a filter must be allowed (`uploadpack.allowFilter`). GitHub and GitLab do so.
 
 :::caution[Shallow and then more]
-A shallow clone that is updated again and again can become **more** expensive than a full one, because the server has to calculate a special border each time. Use `--depth` for clones that you throw away. For a clone that stays, use `--filter`. `git fetch --unshallow` turns a shallow one into a full one.
+A shallow clone that is updated again and again can become **more** expensive than a full one, because the server has to calculate a special border each time. Use `--depth` for clones that you throw away. For a clone that stays, use `--filter`. `git fetch --unshallow` turns a shallow one into a full one, `--deepen=50` fetches 50 more commits, and `--shallow-since=2026-01-01` goes back to a date. You can commit and push from a shallow clone as usual.
 :::
 
 ## Worked example
@@ -483,7 +488,7 @@ ok     partial is small
 6. `git rev-list --objects --all | git cat-file --batch-check='%(objecttype) %(objectsize) %(rest)' | grep '^blob' | sort -k2 -n -r | head -5`
 7. The Photoshop file is compressed, so versions have hardly anything in common, and deltas do not help. Texts are similar line by line.
 8. The old objects are still in the diaries, or younger than two weeks: first `git stash list`, because the next command empties this list, too. Then `git reflog expire --expire=now --all`, `git gc --prune=now`. (A normal run of `filter-repo` does this by itself. The server needs it separately.)
-9. The common commit is not in the clone. `git fetch --unshallow`, or fetch deeper.
+9. The common commit is not in the clone. `git fetch --unshallow`, or fetch deeper with `git fetch --deepen=200`.
 10. With all commits: full or `--filter=blob:none`. With `--depth 1`, the common ancestor is missing.
 11. For example partial clones, sparse checkout, machine images that already contain a clone from the night (then only `fetch`), a mirror near the machines, moving large files out.
 12. No. It takes much computing time for a few percent. `git maintenance` in small steps is better.

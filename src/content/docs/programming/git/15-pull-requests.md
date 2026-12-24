@@ -197,7 +197,7 @@ Risk
 Only the display. To go back: revert this pull request.
 ```
 
-- A `Closes #42` in the text (also `Fixes` or `Resolves`) closes issue 42 when the pull request is merged into the **default branch**, usually `main`. If it goes into another branch, the issue stays open. `Refs #42` only makes a link.
+- A `Closes #42` in the text (also `Fixes` or `Resolves`) closes issue 42 when the pull request is merged into the **default branch**, usually `main`. If it goes into another branch, the issue stays open. `Refs #42` only makes a link. (An *issue* is an entry on the platform with a number: a fault, a wish, a task, and the discussion about it. It contains no code. The pull request brings the code.) These words also work in the message of a commit.
 - For things that one can see: a picture before and after.
 - With a file `.github/pull_request_template.md`, every new pull request begins with your headings.
 - Look through your **own** diff on the website first. You will find a forgotten test line in half of all cases.
@@ -230,12 +230,12 @@ gear | Checks | What the machines say
 yes | Your answer | At the end of your review, choose one: **Comment** (only remarks), **Approve** (it may go in) or **Request changes** (not like this)
 ```
 
-An "approval" is this second answer. In many teams, the merge button only works after one. Read the diff from the big to the small:
+An "approval" is this second answer. In many teams, the merge button only works after one. The newest review of a person counts. If somebody asks for changes, the merge usually stays closed until the **same** person approves, or somebody with the right to do so takes the review away (*dismiss*). Read the diff from the big to the small:
 
 | Order | Question |
 | --- | --- |
 | 1. Purpose | Does it solve the problem in the description? Is it needed at all? |
-| 2. Danger | What happens with wrong input, twice, at the same time, without network? Rights and secrets? |
+| 2. Danger | What happens with wrong input, twice, at the same time, without network? Rights and secrets? In rules for a network: `0.0.0.0/0` means the whole internet. With port 22 beside it, everybody may knock at the SSH door |
 | 3. Behaviour | Is there a test that would fail without this change? |
 | 4. Understanding | Would I understand it at three in the morning, during a fault? |
 | 5. Style | Leave it to a program. Do not waste people on spaces |
@@ -356,9 +356,13 @@ After the squash, the branch is finished. If you make new commits on it and open
 
 If the page says "Expected, waiting for status to be reported" and nothing happens, the rule waits for a check that nobody has started. In GitHub Actions, a *workflow* is a file in `.github/workflows/` with one or more *jobs*. Its part `on:` lists the *events* that start it, such as a push or a pull request. Three usual reasons:
 
-- The rule asks for a check by its **name**, and the job was renamed.
+- The rule asks for a check by its **name**, and the job was renamed. (Since only the name counts, also choose in the rule **which app** may report it. Otherwise, any token with the right to write a status can say "green".)
 - The workflow has a filter on **paths** ("only if something in `app/` has changed"), and this change is somewhere else.
 - The **event** is missing in `on:`, as with the merge queue above.
+
+A last question: the check is red, you press "run again", and it is green. Such *flaky* tests are dangerous, because soon nobody believes a red one any more. Repair the test. Until then, take it out of the required ones, visibly, with an issue, an owner and an end date.
+
+And if it burns? A merge queue can let one pull request jump to the front. All tests that are running then start again, so keep it for real emergencies. (In GitLab, a *merged results pipeline* tests your branch together with the present `main`, but without the others that are waiting. Only the *merge train* does that.)
 
 ### Forks: contribute without write access
 
@@ -435,8 +439,11 @@ Applying: Write the tea price with two decimals
 - **Test first:** `git apply --check fix.diff` only says whether it fits. `git apply --stat fix.diff` shows which files it touches.
 - **Take it back:** `git apply -R fix.diff` does the opposite, and leaves your other changes in the same files alone.
 - **Into the index:** `--index` changes files and index together, `--cached` only the index.
+- **All or nothing:** if one place does not fit, `git apply` changes no file at all. `--3way` tries a real merge with conflict markers. `--reject` applies what fits, and writes the rest into `FILE.rej`.
+- **Pictures** and other binary files: make the patch with `git diff --binary`, otherwise there is only `Binary files differ` in it. `format-patch` does it by itself.
+- `corrupt patch`: the text was damaged on its way, for example by a chat that breaks the lines. Send the patch as an attached file.
 - `Patch format detection failed`: you gave a plain diff to `git am`. Use `git apply` and make the commit yourself.
-- **It does not fit?** `git am` stops, as a rebase does, with `--continue`, `--skip` and `--abort`. `git am -3` tries a real merge and gives you the usual conflict markers.
+- **It does not fit?** `git am` stops, as a rebase does, with `--continue`, `--skip` and `--abort`. `git am -3` tries a real merge and gives you the usual conflict markers. For this, your repository must know the old version of the file.
 - Merge commits are left out by `format-patch`. To carry over an exact history, take a [bundle](/programming/git/13-remotes/#no-network-at-all-a-bundle).
 
 :::caution[If you run the project]
@@ -470,7 +477,7 @@ The file `CODEOWNERS` says who has to look at what. The **last** line that fits 
 *.tf            @bluecup/platform
 ```
 
-GitHub reads this file from the branch **into** which you merge. So nobody can weaken it in the same pull request. But give the file itself an owner, too. And a name in it only counts if the person or team has **write access** to the repository. Otherwise GitHub skips the line, and nobody is asked. If you open the file on the website, it shows such mistakes.
+GitHub reads this file from the branch **into** which you merge. It looks in `.github/`, then at the top, then in `docs/`, and takes the first one that it finds. The paths work nearly as in `.gitignore`: `/build/` is only the folder at the top, `build/` one at any depth. So nobody can weaken it in the same pull request. But give the file itself an owner, too. And a name in it only counts if the person or team has **write access** to the repository. Otherwise GitHub skips the line, and nobody is asked. If you open the file on the website, it shows such mistakes.
 
 Our practice server does the same with a small program that Git runs before it accepts something. It is a *hook*, and you will write your own ones in [Hooks](/programming/git/27-hooks/):
 
@@ -793,7 +800,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Infrastructure as code** profits most: a pull request for Terraform shows the plan as a comment, "3 to add, 1 to destroy". The reader sees what will happen, not only what is written.
-- **An audit** often asks: "Who has approved this change?" With protected branches, the answer is there, without paper.
+- **An audit** often asks: "Who has approved this change?" With protected branches, the answer is there, without paper. Who has switched off a rule, or gone past it, stands in the *audit log* of the platform.
 - **The way back must be shorter than the way in.** The button *Revert* on a merged pull request opens a new one with the opposite. Practise it before you need it.
 - **Bots** also open pull requests, for example for updates. They need the same checks. Let small, well-tested ones merge themselves, otherwise people stop looking.
 

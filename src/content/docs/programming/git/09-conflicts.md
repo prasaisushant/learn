@@ -118,7 +118,7 @@ git log --oneline --graph
 * 9eb55ec Add the menu
 ```
 
-That is all. Four steps: **read, write, `git add`, `git commit`.** Here, `git add` means "I have solved it".
+That is all. Four steps: **read, write, `git add`, `git commit`.** Here, `git add` means "I have solved it". (Type `git commit` without a file name. Otherwise: `cannot do a partial commit during a merge`.)
 
 :::tip[First visit?]
 Learn the four steps, and `git merge --abort` as the emergency exit. Then set `merge.conflictStyle` to `zdiff3`, as described below. It makes the next conflict half as hard.
@@ -280,10 +280,10 @@ Recreated 1 merge conflict
 1
 ```
 
-**4. With a tool.** `git mergetool` opens a program with three or four windows: base, ours, theirs, and the result. VS Code shows buttons above each conflict: "Accept Current Change" is ours, "Accept Incoming Change" is theirs, and "Accept Both Changes" puts both blocks one below the other. This last one is rarely right. Here, it would put two coffees on the menu. `git mergetool` leaves a copy with the markers behind, `menu.txt.orig`. Do not commit it. `git config --global mergetool.keepBackup false` turns it off.
+**4. With a tool.** `git mergetool` opens a program with three or four windows: base, ours, theirs, and the result. It calls them BASE, LOCAL (ours), REMOTE (theirs, not the server!) and MERGED. VS Code shows buttons above each conflict: "Accept Current Change" is ours, "Accept Incoming Change" is theirs, and "Accept Both Changes" puts both blocks one below the other. This last one is rarely right. Here, it would put two coffees on the menu. Also where both lines are needed, look at the **order**: in the rules of a firewall, the first one that fits often wins. `git mergetool` leaves a copy with the markers behind, `menu.txt.orig`. Do not commit it. `git config --global mergetool.keepBackup false` turns it off.
 
 :::note[`-X ours` and `-s ours`]
-`git merge -X ours trial` merges normally, and takes our side only where there is a **conflict**. `git merge -s ours trial` takes **nothing** at all from `trial`, and only writes down that it was merged. One letter, a huge difference. Both answer a question without reading it, so use them only if you know for sure.
+`git merge -X ours trial` merges normally, and takes our side only where there is a **conflict**. `git merge -s ours trial` takes **nothing** at all from `trial`, and only writes down that it was merged. One letter, a huge difference. Both answer a question without reading it, so use them only if you know for sure. A good use of `-s ours`: an old branch was replaced by something else and shall count as merged, so that nobody brings it in again.
 :::
 
 ### Check before you commit
@@ -423,7 +423,11 @@ If a whole **folder** was renamed on one side, and the other side has put a new 
 CONFLICT (file location): lib/new.txt added in HEAD inside a directory that was renamed in one, suggesting it should perhaps be moved to src/new.txt.
 ```
 
-The file is already in the new folder. Git only wants you to agree: `git add src/new.txt`. Then look whether something still uses the old path. And if both sides gave the **same** file two different names, you see three lines: the old name is "both deleted", and each new name is "added". Keep one with `git add`, and take the others out with `git rm`.
+The file is already in the new folder. Git only wants you to agree: `git add src/new.txt`. Then look whether something still uses the old path. (The new file should not go along? Move it back, `git add` it there, and `git rm --cached` the other name.) And if both sides gave the **same** file two different names, you see three lines: the old name is "both deleted", and each new name is "added". Keep one with `git add`, and take the others out with `git rm`.
+
+One more rare one: `CONFLICT (file/directory)`. On one side, `cfg` is a file, on the other a folder. Both cannot exist. Git keeps the folder and puts the file beside it, as `cfg~HEAD`. Give it a good name with `git mv`, then commit.
+
+And if a conflict belongs to **several** teams? A half-finished merge cannot be pushed, it lies on one computer only. So sit down together, or make the merge on a branch of its own, where each team then corrects its files with normal commits. Test, and only then bring it to `main`.
 
 ### All kinds in one table
 

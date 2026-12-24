@@ -296,7 +296,7 @@ Two more messages from this corner:
 
 ### The drawer is not an archive
 
-- A stash is only on **your** computer. A normal `push` does not take it along. (Since Git 2.51, `git stash export` and `git stash import` can move stashes through a server. A branch is simpler.)
+- A stash is only on **your** computer. A normal `push` does not take it along. (Since Git 2.51, they can move through a server: `git stash export --to-ref refs/stashes/me`, `git push origin refs/stashes/me`. On the other computer: `git fetch origin refs/stashes/me:refs/stashes/me`, `git stash import refs/stashes/me`. A branch is simpler.)
 - `git stash clear` and `git stash drop` delete without a question.
 - After three weeks, nobody knows any more what `stash@{4}` was.
 
@@ -356,8 +356,8 @@ The commit was made in the second folder, and the first one knows it immediately
 - Ignored files, such as `.env` or `node_modules`, are not in the new folder. You must create them there.
 - Remove it with `git worktree remove ../desk-release`. The branch and its commits stay. If you have already deleted the folder by hand, `git worktree prune` tidies up.
 - Move it with `git worktree move ../old ../new`, not with `mv`. If somebody has moved a desk by hand, `git worktree list` says `prunable`, and if the **main** folder was moved, the others say `not a git repository`. Nothing is lost. `git worktree repair` in the main folder (with the new path of the desk behind it, if the desk was moved) connects them again.
-- Is a desk on a USB disk that is not always there? `git worktree lock --reason "on usb" ../DESK` protects it from tidying up.
-- Branches, tags and the stash are shared. A running merge, rebase or bisect belongs to one desk alone.
+- Is a desk on a USB disk that is not always there? `git worktree lock --reason "on usb" ../DESK` protects it from tidying up. Before you remove such a desk, `git worktree unlock ../DESK`.
+- Branches, tags and the stash are shared. A running merge, rebase or bisect belongs to one desk alone. So does the diary of `HEAD`: it goes away together with the desk. If you made a commit there without a branch, only `git fsck` finds it afterwards ([Recovery](/programming/git/18-recovery/)).
 
 :::danger[What `remove` deletes without a word]
 If there are changed or untracked files on the desk, `git worktree remove` refuses: `contains modified or untracked files, use --force to delete it`. Good. But it does **not** count ignored files. The `.env` that you have written by hand there is deleted with the folder, without a warning, and Git cannot bring it back, because it never knew it. Look before:
@@ -689,7 +689,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **Build servers** use worktrees to check out many branches from one archive. This saves time and disk space for large repositories.
-- **`git pull` with local changes:** `git pull --autostash` and `git rebase --autostash` put your changes aside and take them out again at the end. `git config --global rebase.autoStash true` makes it permanent. `git merge --autostash` exists, too. If your changes do not fit at the end, Git says `Applying autostash resulted in conflicts`: the markers are already in your files. Solve them there, `git restore --staged FILE`, and then `git stash drop`. A second `pop` would only fail.
+- **`git pull` with local changes:** `git pull --autostash` and `git rebase --autostash` put your changes aside and take them out again at the end. `git config --global rebase.autoStash true` makes it permanent. `git merge --autostash` exists, too. If the merge itself stops with a conflict, your changes stay put aside. They come back by themselves with the final `git commit`, and also with `git merge --abort`. If your changes do not fit at the end, Git says `Applying autostash resulted in conflicts`: the markers are already in your files. Solve them there, `git restore --staged FILE`, and then `git stash drop`. A second `pop` would only fail.
 - **Automatic helpers and coding agents** often get a worktree each, so that several of them can work in the same repository without disturbing each other.
 - **On a server** that is configured from Git, a stash list with entries means: somebody has changed something by hand and hidden it. This is a finding, not a convenience.
 

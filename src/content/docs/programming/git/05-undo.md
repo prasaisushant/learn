@@ -192,7 +192,7 @@ There are two kinds of undo, and they feel completely different:
 | `git restore FILE` | Index | Disk |
 | `git restore --staged FILE` | Last commit | Index |
 | `git restore --staged --worktree FILE` | Last commit | Index and disk. Everything since the last commit is gone |
-| `git restore --source=HEAD~2 FILE` | An older commit | Disk |
+| `git restore --source=HEAD~2 FILE` | An older commit | Disk (only the index: with `--staged`) |
 | `git restore --source=HEAD~2 --staged --worktree FOLDER` | An older commit | Index and disk, for a whole folder |
 
 The last line makes the folder **exactly** as it was then: tracked files that did not exist yet are deleted, too. With a point instead of the folder, it is the whole project, and the next commit says "as in March again", without touching the history. This is a good way back for a folder with settings.

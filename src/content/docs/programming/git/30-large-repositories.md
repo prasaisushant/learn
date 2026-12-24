@@ -158,6 +158,7 @@ nothing to commit, working tree clean
 - `disable` brings everything back.
 - You always choose whole folders. With `set shop/till`, you get `shop/till` with everything in it, and also the files that lie **directly** in `shop` and at the top. The neighbour `shop/office` stays away.
 - `git status` says how much you see of it.
+- The choice belongs to one [worktree](/programming/git/10-stash-and-worktrees/). The others stay complete.
 
 The commits still contain **everything**. You see less, but you do not have another repository. Merges of parts that you do not see run in the archive, without files. If there is a conflict in there, Git brings exactly this file out.
 
@@ -255,7 +256,7 @@ To /home/you/large-lab/media.git
  * [new branch]      main -> main
 ```
 
-`git show` prints what is really in Git: the pointer. The hash is a SHA-256 of the film, so once again, the name is the content. In `git lfs ls-files`, the star means that the film itself is there. A minus would mean: only the pointer. During the push, the film goes to the LFS store first, then the commit to Git.
+`git show` prints what is really in Git: the pointer. The hash is a SHA-256 of the film, so once again, the name is the content. In `git lfs ls-files`, the star means that the film itself is there. A minus would mean: only the pointer. During the push, the film goes to the LFS store first, then the commit to Git. On your computer, all films lie in `.git/lfs/objects`.
 
 :::caution[The order matters]
 First `git lfs track` and `.gitattributes`, **then** `git add`. A file that is already in Git as a normal one does not become an LFS file by the rule, and the old versions stay in the history.
@@ -265,7 +266,8 @@ First `git lfs track` and `.gitattributes`, **then** `git add`. A file that is a
 
 - **It needs a server that speaks LFS.** GitHub, GitLab and others can do it. The store often costs extra, by size and by download. A build that fetches 5 GB 60 times a day becomes visible on the bill.
 - **It needs an installed program** for everybody. If it is missing, people see the pointer instead of the picture.
-- **Files are not joined.** Two people change the same picture: one version wins. For this, there is `git lfs lock FILE`: "I am working on it". `git lfs track --lockable "*.psd"` makes this safer: such files are read-only on purpose, until you lock them. After the push, `git lfs unlock FILE` gives the lock back. (The server must support locks.)
+- **It normally needs HTTPS,** also if your remote is SSH: SSH only gets the permission. A network that lets only port 22 out clones the commits, but not the films.
+- **Files are not joined.** Two people change the same picture: one version wins. For this, there is `git lfs lock FILE`: "I am working on it". `git lfs track --lockable "*.psd"` makes this safer: such files are read-only on purpose, until you lock them. After the push, `git lfs unlock FILE` gives the lock back. (The server must support locks.) `git lfs locks` shows who has locked what. Is somebody on holiday? `git lfs unlock --force FILE`, but first ask about work that is not pushed.
 - **Limits:** on GitHub, a file in LFS may have 2 to 5 GB, depending on the plan. Without LFS, the end is at 100 MB.
 - **Backup:** a mirror of the Git repository contains only the pointers. `git lfs fetch --all` gets the films.
 
@@ -283,6 +285,12 @@ Look before you rewrite: `git lfs migrate info --everything` changes nothing, an
 :::note[The pointer is there, the film is not]
 `Smudge error: Error downloading film.mp4 ... remote missing object` means: somebody pushed the pointer, but the film never reached the store. Find a person who still has it (`git lfs ls-files` shows a star there). This person runs `git lfs push --all origin`. If you read about `lfs.allowincompletepush`: it only switches off the check that otherwise stops such a push, and the next person gets this error.
 :::
+
+:::caution[Two things that a rewrite does not do]
+It does not empty the LFS store of the server: the films stay there, and cost money, until they are deleted on the platform. (On GitHub, the usual way is to delete the repository and make it anew.) And the rules count upper and lower case on Linux: `*.psd` does not catch `LOGO.PSD`. Write a second line.
+:::
+
+And look at one file in strange pull requests: `.lfsconfig` can contain another address for the LFS store. Whoever takes it over sends their films, and perhaps their login, to this address.
 
 ### Is it for Git at all?
 
@@ -331,7 +339,7 @@ The easiest way is `scalar`, a program that comes with Git. `scalar clone ADDRES
 
 There is no right answer, only one that fits. Ask: **what changes together?** This belongs together. Large companies do both successfully. What really does not work is a monorepo without a build that builds only the changed parts.
 
-And if a folder should move out? Take a fresh clone, and then `git filter-repo --subdirectory-filter billing`. Only this folder remains, with its history, and its content is now at the top. Push it to a new, empty repository. All hashes are new, so keep the old repository for old references.
+And if a folder should move out? Take a fresh clone, and then `git filter-repo --subdirectory-filter billing`. Only this folder remains, with its history, and its content is now at the top. Push it to a new, empty repository. All hashes are new, so keep the old repository for old references. The opposite, two into one with both histories: `git subtree add --prefix=api ADDRESS main` ([without `--squash`](/programming/git/29-submodules/#subtree-really-bring-the-files-in)).
 
 And this one is simple with Git, because each folder has a hash:
 
@@ -611,7 +619,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 | Choose folders | `git sparse-checkout set A B`, `add C`, `disable` |
 | Set up LFS (per person) | `git lfs install` |
 | Which files | `git lfs track "*.mp4"`, then commit `.gitattributes` |
-| Fetch the files | `git lfs pull` |
+| Fetch the files | `git lfs pull` (`git lfs fetch` only into the store, then `git lfs checkout` puts them into the folder) |
+| Free space on your disk | `git lfs prune` deletes old films that are pushed. Git fetches them again if necessary |
 | Overview | `git lfs ls-files --size` |
 | Only pointers | `GIT_LFS_SKIP_SMUDGE=1 git clone ADDRESS` |
 | Check | `git lfs fsck` |

@@ -27,7 +27,7 @@ Then she shows you a trick that sounds impossible: proving that you know a secre
 ### Two questions that are often mixed up
 
 1. **Who are you?** (Authentication.) The server wants a proof.
-2. **What are you allowed to do?** (Authorisation.) Read? Write? In which repository?
+2. **What are you allowed to do?** (Authorisation.) Read? Write? In which repository? (Anybody may read a public repository over HTTPS, without a login. Writing always needs one.)
 
 And a third thing that has nothing to do with either: `user.name` and `user.email`. This is only the text on the commit. You could write "Father Christmas" there. The server does not use it to check who is pushing.
 
@@ -56,7 +56,7 @@ ssh-keygen -t ed25519 -C "you@laptop"
 - `-t ed25519` is the type, the usual one today: short, fast and safe.
 - `-C` is a comment. Write the computer into it. In two years, you will want to know which key to delete.
 - It asks for a file. Press Enter for the usual place, `~/.ssh/id_ed25519`.
-- It asks for a **passphrase**. Take one. It locks the key file itself, so a stolen laptop is not yet a stolen key.
+- It asks for a **passphrase**. Take one. It locks the key file itself, so a stolen laptop is not yet a stolen key. Left it empty, or want another one? `ssh-keygen -p -f ~/.ssh/id_ed25519` changes it later. The public key stays the same, so nothing has to be registered again.
 
 You get two files:
 
@@ -393,7 +393,7 @@ https://you:not-a-real-token@git.example.com
 | Helper | Where | For |
 | --- | --- | --- |
 | `store` | A text file, unprotected | Better never |
-| `cache --timeout=3600` | Only in memory, for one hour | Servers without a desktop |
+| `cache --timeout=3600` | Only in memory, for one hour (without the option: 15 minutes) | Servers without a desktop |
 | `libsecret`, `osxkeychain`, `manager` | The password store of Linux, macOS, Windows | Your own computer |
 
 Clean up:
@@ -464,7 +464,7 @@ The name and e-mail on the commit are changed separately. [Configuration](/progr
 
 ### Machines: deploy keys
 
-A **deploy key** is an SSH key that belongs to **one repository**, not to a person. It can read, and only if you explicitly allow it, also write. Let us make one for the harbour's menu screen, which only has to read:
+A **deploy key** is an SSH key that belongs to **one repository**, not to a person. It can read, and only if you explicitly allow it, also write. It has no end date: it works until somebody deletes it. Let us make one for the harbour's menu screen, which only has to read:
 
 ```bash
 ssh-keygen -q -t ed25519 -N '' -C "screen@harbour" -f ~/.ssh/lab_deploy
@@ -513,6 +513,7 @@ Hi you! You've successfully authenticated, but this server does not provide shel
 | Which settings are used? | `ssh -G lab-git` | The nickname fits another block |
 | Which key is offered? | `ssh -vT HOST` | None, or the wrong one |
 | May SSH read the file? | `ls -l ~/.ssh` | `UNPROTECTED PRIVATE KEY FILE`: do `chmod 600 FILE`. The three digits are owner, group, others: 6 is read and write, 0 is nothing |
+| Is the key file whole? | `ssh-keygen -y -f KEY > /dev/null && echo ok` | `error in libcrypto` or `invalid format`: the file was damaged when it was stored, often in a pipeline. The line breaks or the last empty line are missing, or it has the line endings of Windows |
 | Who am I for the server? | `ssh -T HOST` | Another account than you thought |
 
 Read the message exactly:

@@ -288,6 +288,7 @@ And this is what we have typed:
 - `--path config/payment.conf` names a file, and `--invert-paths` turns it round: everything **except** this file.
 - `--replace-text FILE` replaces texts in all files of all commits. Each line is `OLD==>NEW`. The list lies outside of the repository, for good reasons.
 - `--sensitive-data-removal` also fetches references that a normal clone does not bring, and prints what still has to be done.
+- Is the secret in a **message** of a commit? `--replace-text` only changes files. For messages, there is `--replace-message FILE`, with the same kind of list.
 - `--no-local` in the clone makes a real copy, although the server is only a folder here. Without it, `filter-repo` complains that this is not a fresh clone.
 - `filter-repo` writes a list of all old and new hashes into `.git/filter-repo/commit-map`. (Forty zeros mean: this commit is gone.) Copy it before you delete the clone. With it, you can answer later which commit a link in an old ticket meant.
 
@@ -317,7 +318,7 @@ The commit "Connect the payment service" is gone, because it only contained this
 
 ### Publish it, and take everybody along
 
-This is the breach of the golden rule, on purpose. So it needs an appointment:
+This is the breach of the golden rule, on purpose. So it needs an appointment: (And a way back: a `git clone --mirror` before it. But this copy still contains the secret. Store it encrypted, never push from it, and write down the day on which you delete it.)
 
 ```mermaid
 sequenceDiagram
@@ -363,7 +364,7 @@ To /home/you/secret-lab/server.git
 | Old commits on the server without a sign | On your own server: `git reflog expire --expire=now --all` ends **all** entries of **all** diaries now. Then `git gc --prune=now` deletes at once everything to which no sign leads. **Look at `git stash list` before:** this list is a diary, too, so all stashes but the newest are deleted with it. This is exactly what must never happen by mistake ([Recovering lost work](/programming/git/18-recovery/)). Here, you want it. It cannot be undone |
 | GitHub: old commits can still be opened by their hash, and pull requests show them | Ask the support, with the first changed commit that `filter-repo` prints |
 | Forks | Belong to others. Only by asking. On GitHub, all forks of a project share **one** store: a commit from a deleted fork, even from a private one, may still be opened by its hash. So deleting the fork does not help |
-| Packages, container images, build caches, logs | Delete and build again |
+| Packages, container images, build caches, logs | Delete and build again. An image keeps each earlier layer: `RUN rm token` in a later step does **not** remove it. Give secrets to a build with `RUN --mount=type=secret,...` |
 
 ### Keep them out: four lines of defence
 
@@ -515,7 +516,7 @@ ok     there is a fresh clone in you2
 9. The old commit has no sign any more, but the server still keeps it. Ask GitHub's support. And the password has been invalid for a long time, hasn't it?
 10. For example: "On Thursday at 15:00 we clean the history of `menu`. Please push everything before that. After 15:00, do not push and do not pull. When I write 'finished', delete your clone and clone again. If you have something unfinished, come to me, do not merge it."
 11. Scan the whole history, also for names, customer data and internal addresses. Often simpler: a new repository with only the present state, and keep the old one privately. Check licences, too.
-12. In the secret store of the CI system or in Vault, and into the build as an environment variable or through OIDC. Not in the repository, not in the image, not in the log.
+12. In the secret store of the CI system or in Vault, and into the build as an environment variable or through OIDC. Not in the repository, not in the image, not in the log. And think of the branches: whoever may push any branch can change the file of the pipeline there, and print the secrets. So bind the ones for production to a protected branch or environment.
 
 </details>
 

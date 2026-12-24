@@ -284,7 +284,7 @@ Successfully rebased and updated refs/heads/vouchers.
 49813df Explain the rules
 ```
 
-To **change** a commit and not to split it, the stop is even simpler: change the file, `git add FILE`, `git commit --amend`, `git rebase --continue`.
+To **change** a commit and not to split it, the stop is even simpler: change the file, `git add FILE`, `git commit --amend`, `git rebase --continue`. (You may even leave out `--amend`: `--continue` puts what is staged into this commit. If you forget `git add`, Git says `You must edit all merge conflicts`, although there is none.)
 
 ### Copy one commit: `cherry-pick`
 
@@ -344,7 +344,7 @@ Without `-m 1`, Git refuses a merge commit: `is a merge but no -m option was giv
 
 And a warning: "no conflict" does not mean "it works". The repair may use a function that only exists on `main`, because an earlier commit has added it. Then the old version is broken by your repair. Either pick this earlier commit first, or write the repair a little differently for the old version. In any case, run the tests **on the release branch**.
 
-A copy has another hash. Git does not know that both are "the same". `git cherry` compares the changes and tells you what is still missing over there:
+A copy has another hash. Git does not know that both are "the same". `git cherry` compares the changes and tells you what is still missing over there (it calculates a hash of the change alone, without line numbers. `git show HASH | git patch-id --stable` shows it):
 
 ```bash
 git cherry -v release-1 main
