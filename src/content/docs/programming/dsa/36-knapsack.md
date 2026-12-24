@@ -264,7 +264,7 @@ What helps:
 
 1. **First idea:** always the two heaviest, with a heap. That was a different problem (1046), where this was the rule. Here you may choose, and it is not always the best: `[31, 26, 33, 21, 40]` gives 9 with this rule. Possible is 5.
 2. **By hand with letters:** (a - b) - (c - d) = a + d - b - c. In the end, there is a **+ or -** in front of each stone! Some are added, some are subtracted.
-3. **So:** divide the stones into two groups whose sums are as close together as possible. The result is the difference. (Can it really be reached by knocking? Yes. Always knock a stone of one group against one of the other. What is left goes back to the group of the heavier one. The difference of the two sums stays the same, until only one group has something left. At the end, that is the difference.)
+3. **So:** divide the stones into two groups whose sums are as close together as possible. The result is the difference. (Can it really be reached by knocking? Yes. Always knock a stone of one group against one of the other. What is left goes back to the group of the heavier one. The difference of the two sums stays the same, until only one group has something left. At the end, that is the difference. For the **best** division, it is a single stone: if two were left in the same group, putting the lighter one into the other group would make the difference even smaller, and then the division would not have been the best.)
 4. **Knapsack:** which sums up to half of the total are possible? Take the largest one, s. Result: `total - 2 * s`.
 
 ```python title="last_stone.py"

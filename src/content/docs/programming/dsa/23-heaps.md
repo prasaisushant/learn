@@ -6,7 +6,7 @@ sidebar:
   order: 23
 ---
 
-*Tested with Python 3.14.6. Time: about 95 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 115 minutes with the lab.*
 
 ```story
 Forty orders, and Mira only ever asks: "What next?" Lena puts the slips on the floor like a pyramid. On top lies the most urgent one. Below it two, below them four. There is only one rule: **nobody lies above someone more urgent.**
@@ -202,7 +202,7 @@ def heap_sort(a):
             a[i], a[child] = a[child], a[i]
             i = child
 
-    for i in range(len(a) // 2 - 1, -1, -1):
+    for i in range(len(a) // 2 - 1, -1, -1):    # from the last place that has a child
         sink(i, len(a))                     # heapify, from the bottom
     for end in range(len(a) - 1, 0, -1):
         a[0], a[end] = a[end], a[0]
@@ -265,7 +265,8 @@ print(sorted(closest_points([[3, 3], [5, -1], [-2, 4]], 2)))
 ```
 
 - The root is not necessary: if a distance is smaller, its square is smaller, too.
-- `heapreplace` takes the top off and puts the new one in, in one step.
+- `heapreplace` takes the top off and puts the new one in, in one step. It takes off **first**. So the `if` before it is necessary: a new one that is worse than all would come in otherwise.
+- `heappushpop` does it the other way round: first in, then the worst one out. If the new one is the worst, it leaves again at once. So for "keep the k largest", `heappushpop(heap, x)` is right without any `if`.
 
 **The k most frequent** (347): count first, then the same club with pairs `(count, value)`. Here the k **largest** are wanted, so no minus is needed:
 
@@ -289,6 +290,7 @@ print(sorted(most_frequent([1, 1, 1, 2, 2, 3], 2)))
 ```
 
 For **words** (692) there is a trap: with equal counts, the word that comes **first** in the alphabet wins. The count should be large, the word small, and you cannot put a minus before a word. The simple way out is sorting: `sorted(count, key=lambda w: (-count[w], w))[:k]`.
+
 | Way | Time | Space | When |
 | --- | --- | --- | --- |
 | Sort | O(n log n) | O(n) | Small n, simple |
@@ -298,6 +300,7 @@ For **words** (692) there is a trap: with equal counts, the word that comes **fi
 **Without a heap, in O(n):** how often can a value occur in a list with n entries? At most n times. So the counts lie between 1 and n, and that calls for boxes, as in counting sort (lesson 18). Put each value into the box with the number of its count, and walk through the boxes from the largest number down, until you have k values. Compare: sorting all d different values O(d log d), a small heap O(d log k), boxes O(n).
 
 **Nearly sorted lists.** If each value stands at most k places away from its right place, a small heap is enough as well. The smallest value of all can only be among the first k + 1. So keep k + 1 values in the heap, give out the smallest, take in the next one: O(n log k).
+
 ### Merge many sorted lists
 
 > k sorted lists become one. (On LeetCode: 23, Merge k Sorted Lists. Hard.)
@@ -346,9 +349,46 @@ The number `which` in the middle has a second job. If two values are equal, Pyth
 
 This is how a 500 GB file is sorted: sorted pieces on the disk, and one heap that merges them. `heapq.merge` does it lazily.
 
-**With one number more, it answers another question.** "What is the smallest range that contains at least one value from each of k sorted lists?" (LeetCode 632. Hard.) Keep one value of each list in the heap, as when merging, and also remember the **largest** of them. The range goes from the top to this largest one. How can it get smaller? Only by moving the smallest one up: taking the next value of its list. Stop when this list is empty.
+**With one number more, it answers another question.** "What is the smallest range that contains at least one value from each of k sorted lists?" (LeetCode 632. Hard.) Keep one value of each list in the heap, as when merging, and also remember the **largest** of them. The range goes from the top of the heap to this largest one. How can it get smaller? Only by moving the **smallest** one up, to the next value of its list. Stop when this list is empty, because then the range can never contain a value from it again:
+
+```algo
+title One value from each list. Which range is the smallest?
+grid 4 10 15 / 1 9 12 / 6 18 _
+names list_1 list_2 list_3
+step The first ones: 4, 1, 6. The range is 1 to 6, width 5. | mark blue 0:0,1:0,2:0 | row best: 1 6
+step The smallest is 1. Move on to 9. Now 4, 9, 6: from 4 to 9, width 5. Not better. | mark blue 0:0,1:1,2:0 | row best: 1 6
+step The smallest is 4. Move on to 10. Now 10, 9, 6: from 6 to 10, width 4. Better! | mark green 0:1,1:1,2:0 | row best: 6 10
+step 6 becomes 18: from 9 to 18. Then 9 becomes 12, and 10 becomes 15. The range only gets better if the 18 goes away, but it is never the smallest. | mark blue 0:2,1:2,2:1 | row best: 6 10
+step The smallest is 12, and its list has no more values. Stop. | mark blue 0:2,2:1; red 1:2 | row best: 6 10 | note 6 to 10
+```
+
+```python title="smallest_range.py"
+import heapq
+
+def smallest_range(lists):
+    heap = [(row[0], which, 0) for which, row in enumerate(lists)]
+    heapq.heapify(heap)
+    largest = max(row[0] for row in lists)
+    best = [heap[0][0], largest]
+    while True:
+        low, which, i = heap[0]
+        if largest - low < best[1] - best[0]:
+            best = [low, largest]
+        if i + 1 == len(lists[which]):
+            return best
+        new = lists[which][i + 1]
+        largest = max(largest, new)
+        heapq.heapreplace(heap, (new, which, i + 1))       # take out the smallest, put in the next one
+
+print(smallest_range([[4, 10, 15], [1, 9, 12], [6, 18]]))
+```
+
+```text
+[6, 10]
+```
 
 **The k smallest values of a heap that already exists,** without destroying it: only the root can be the smallest. After that, only its two children come into question. So take a second small heap of candidates. It begins with the root. Whenever you take one out, put in its two children. O(k log k), however large the first heap is.
+
 ### A median that moves
 
 > Numbers come one by one. After each one, you want to know the median. (On LeetCode: 295, Find Median from Data Stream. Hard.)
@@ -428,7 +468,10 @@ def window_medians(nums, k):
             living[where[first - 1]] -= 1           # this one leaves
         clean(first)
         side = 0 if low and x <= -low[0][0] else 1
-        heapq.heappush(low, (-x, i)) if side == 0 else heapq.heappush(high, (x, i))
+        if side == 0:
+            heapq.heappush(low, (-x, i))
+        else:
+            heapq.heappush(high, (x, i))
         where[i] = side
         living[side] += 1
 
@@ -458,6 +501,42 @@ print(window_medians([5, 2, 8, 1, 4], 3), window_medians([1, 4, 2, 3], 2))
 
 Three rules keep it right: **clean** the tops before you look at them, **count** only the living, and remember for each place **in which half** it lies, because one day it will leave there. O(n log n), since each entry goes in and out only a few times.
 
+### The shortest interval around a moment
+
+> Intervals, and many questions: "how long is the **shortest** interval that contains the time q?" (On LeetCode: 1851, Minimum Interval to Include Each Query. Hard.)
+
+In [lesson 19](/programming/dsa/19-sorting-to-solve/#how-many-rooms), you sorted the questions as well, and answered them in one walk over time. Here, counting is not enough: at each moment, you need the **shortest** of all intervals that are running. "Always the smallest, and new ones keep coming" is a heap. In it lie pairs `(length, end)`. Python compares pairs by the first value, so the shortest is on top.
+
+And intervals that have ended? Again lazy deletion: only the top is of interest. If it has ended, throw it away, for ever, because all later questions are even later. An ended one deeper in the heap does no harm until it comes to the top.
+
+```python title="shortest_around.py"
+import heapq
+
+def shortest_around(intervals, questions):
+    intervals = sorted(intervals)
+    answers = [-1] * len(questions)
+    running, i = [], 0                                         # (length, end)
+    for place in sorted(range(len(questions)), key=lambda p: questions[p]):
+        q = questions[place]
+        while i < len(intervals) and intervals[i][0] <= q:     # all that have begun
+            begin, end = intervals[i]
+            heapq.heappush(running, (end - begin + 1, end))
+            i += 1
+        while running and running[0][1] < q:                   # over for ever
+            heapq.heappop(running)
+        if running:
+            answers[place] = running[0][0]
+    return answers
+
+print(shortest_around([[1, 4], [2, 4], [3, 6], [4, 4]], [5, 2, 4, 9]))
+```
+
+```text
+[4, 3, 1, -1]
+```
+
+The loop goes through the **places** of the questions, sorted by their time: 1 (time 2), 2 (time 4), 0 (time 5), 3 (time 9). So each answer lands where its question stood. O((n + q) log n).
+
 ### A heap that corrects mistakes
 
 A heap can do one more thing: it can take back the worst of all earlier decisions. "Take everything first, and if it becomes too much, throw out the largest one." This is a pattern of its own, and it is in [lesson 33](/programming/dsa/33-greedy/#greedy-with-regret). Three relatives that work with "sort by one thing, heap for the other":
@@ -467,6 +546,7 @@ A heap can do one more thing: it can take back the worst of all earlier decision
 - **Hire k workers as cheaply as possible,** each with a quality and a lowest wage, all paid in proportion to quality (857. Hard.): the one with the largest ratio wage / quality sets the price for all. So sort by this ratio. For each worker as the "most expensive", take the k smallest qualities so far. A max-heap keeps them, and throws out the largest.
 
 (Heaps with 4 or 8 children per node in place of 2 are flatter. Adding is quicker, taking out has to compare more children. They pay off when many more values go in than out.)
+
 ## Worked example
 
 **Problem: Planning with pauses.** Tasks are letters. Between two tasks with the same letter, there must be at least `pause` units. `"AAABBB"`, pause 2: `A B _ A B _ A B`, 8 units. (On LeetCode: 621, Task Scheduler. Medium.)
@@ -526,6 +606,106 @@ A B
 ```
 
 The most frequent letter begins each row, 3 times. All rows except the last are full: (3 - 1) × 3 = 6 places. The last one holds only the letters that are as frequent as A: 2. Together 8. Other letters fill the gaps. If there are more letters than gaps, the rows simply become longer, nobody has to pause any more, and the answer is `len(tasks)`. The formula is shorter, but the plan with heap and queue also tells you **what** runs when. Schedulers in operating systems and clusters are built like this: a heap by urgency, and a line of those that have to wait.
+
+## For the second visit
+
+### The k smallest sums
+
+> From a list of numbers (none negative), any selection may be added up. Which are the k smallest sums? `[1, 2, 5]`, k = 6: 0, 1, 2, 3, 5, 6. (Relative on LeetCode: 2386, Find the K-Sum of an Array. Hard.)
+
+With 100,000 numbers, there are 2¹⁰⁰'⁰⁰⁰ selections. We only want the first k, in order. So walk with a heap: take out the smallest sum, and put in what can come directly **after** it. The difficulty: nothing may be forgotten, and nothing may come twice.
+
+Sort the numbers. Look only at the **last** number of a selection, at place i. Two steps lead further:
+
+- **Add** the next number: `sum + a[i + 1]`.
+- **Exchange** the last one for the next: `sum - a[i] + a[i + 1]`.
+
+Each selection arises in exactly one way like this, and never from a larger sum:
+
+```algo
+title [1, 2, 5]: add the next number, or exchange the last one for it
+node a 50,0 "1"
+node b 25,1 "1+2"
+node c 75,1 "2"
+node d 8,2 "1+2+5"
+node e 38,2 "1+5"
+node f 62,2 "2+5"
+node g 92,2 "5"
+link a>b "add"
+link a>c "exch."
+link b>d "add"
+link b>e "exch."
+link c>f "add"
+link c>g "exch."
+step Begin with the smallest number alone. | mark blue a
+step Take out 1. Put in 1 + 2 = 3 and 2. | mark gray a; blue b,c
+step Take out 2. Put in 2 + 5 = 7 and 5. | mark gray a,c; blue b,f,g
+step Take out 3. Put in 8 and 6. And so on. The rest of the tree is never looked at. | mark gray a,c,b; blue d,e,f,g
+```
+
+```python title="smallest_sums.py"
+import heapq
+
+def smallest_sums(nums, k):
+    a = sorted(nums)
+    result, heap = [0], [(a[0], 0)]                  # (sum, place of its last number)
+    while heap and len(result) < k:
+        total, i = heapq.heappop(heap)
+        result.append(total)
+        if i + 1 < len(a):
+            heapq.heappush(heap, (total + a[i + 1], i + 1))
+            heapq.heappush(heap, (total - a[i] + a[i + 1], i + 1))
+    return result
+
+print(smallest_sums([5, 1, 2], 6))
+```
+
+```text
+[0, 1, 2, 3, 5, 6]
+```
+
+**The idea behind it:** give every candidate exactly **one** parent that is not larger. Then a heap can walk through a set that is much too large to be built.
+
+### Rain on a map
+
+> A table of heights. It rains. How much water stays on the map? (On LeetCode: 407, Trapping Rain Water II. Hard.)
+
+In one dimension ([lesson 8](/programming/dsa/08-two-pointers/#problem-rain)), two fingers came from both ends, and the **lower** one was allowed to go on. Here, the "ends" are the whole border. All border cells go into a heap. The lowest one is the place where water would run out first, so it decides for its neighbours: a neighbour that is lower fills up to this height, and then becomes a wall itself, as high as the water.
+
+```python title="rain_on_map.py"
+import heapq
+
+def rain_on_map(height):
+    rows, cols = len(height), len(height[0])
+    heap, seen, water = [], set(), 0
+    for r in range(rows):
+        for c in range(cols):
+            if r in (0, rows - 1) or c in (0, cols - 1):
+                heapq.heappush(heap, (height[r][c], r, c))
+                seen.add((r, c))
+    while heap:
+        wall, r, c = heapq.heappop(heap)                       # the lowest wall
+        for r2, c2 in ((r + 1, c), (r - 1, c), (r, c + 1), (r, c - 1)):
+            if 0 <= r2 < rows and 0 <= c2 < cols and (r2, c2) not in seen:
+                seen.add((r2, c2))
+                water += max(0, wall - height[r2][c2])
+                heapq.heappush(heap, (max(wall, height[r2][c2]), r2, c2))
+    return water
+
+print(rain_on_map([[3, 3, 3, 3], [3, 1, 1, 2], [3, 3, 3, 3]]))
+```
+
+```text
+2
+```
+
+Around the two ones, the lowest wall is the 2, so both fill up to 2: 1 + 1.
+
+### Three short ones
+
+- **Make a list never fall, with as few steps of 1 as possible.** `[3, 1, 2]`: 2 steps give `[2, 2, 2]`. Put each x into a max-heap. If the largest number t so far is larger than x, the two must meet somewhere between x and t. That costs t - x, wherever they meet. So add t - x, take t out, and put x in **once more**: x leaves the most freedom for everything that follows.
+- **Two heaps become one.** As lists: put them together and `heapify`, O(n). If this happens often, always push the smaller one into the larger one. There are also heaps made of linked nodes that can be joined in O(log n) (*leftist* or *pairing heaps*).
+- **How large can a heap with old entries grow?** With "mark it and push the new one", one entry comes in with every change, and the old ones stay until they reach the top. If more than half are old, build the heap anew from the living ones with `heapify`. That is O(n), but rare.
 
 ## Demo lab
 

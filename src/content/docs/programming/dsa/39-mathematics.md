@@ -6,7 +6,7 @@ sidebar:
   order: 39
 ---
 
-*Tested with Python 3.14.6. Time: about 135 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 175 minutes with the lab.*
 
 ```story
 Every 4 minutes, every 6, every 9. Lena writes the multiples below one another, and at 36, all three rows meet.
@@ -33,6 +33,8 @@ It is 2,300 years old.
 - **The last digit:** `n % 10`. And `n // 10` cuts it off.
 - **A circle:** in 100 hours, a clock shows `(now + 100) % 24`.
 - **Distribution:** `number % servers` says to which one of the servers.
+
+**Compare fractions without a float.** Is 3/7 larger than 5/12? `/` rounds to about 16 digits, and two fractions that are very close can come out equal. Multiply both sides with both lower numbers instead: `a/b > c/d` is the same question as `a * d > c * b`. Here 36 > 35: yes. Only whole numbers, always exact. The one condition: b and d are positive. You need this for averages, ratios and slopes. (`fractions.Fraction` does the same for you.)
 
 Take a number apart into its digits:
 
@@ -64,7 +66,8 @@ step a = 12, b = 6. The remainder is 0. | set 0:0=12 0:1=6 0:2=0 | mark blue 0:0
 step b would now be 0. So a = 6 is the answer. | set 0:0=6 0:1=0 0:2=_ | mark green 0:0 | note 6
 ```
 
-**How many rounds?** The remainder `a % b` is always less than half of a. Either b is at most half of a, and the remainder is smaller than b. Or b is more than half, then it fits only once, and less than half is left. So after two rounds, the larger number is less than half: O(log a). Even for numbers with 18 digits, that is at most about 90 rounds.
+**How many rounds?** If a is at least as large as b, the remainder `a % b` is always less than half of a. (Otherwise, the first round only exchanges the two.) Either b is at most half of a, and the remainder is smaller than b. Or b is more than half, then it fits only once, and less than half is left. So after two rounds, the larger number is less than half: O(log a). A number with 18 digits can be halved about 60 times, so there are at most 120 rounds by this simple estimate. Counted more exactly, it is always fewer than 90.
+
 > Jobs run every `periods[i]` minutes, and have all just started together. When will this happen again for the first time?
 
 This is the **least common multiple**: `a * b // gcd(a, b)`. What both contain is divided out, so that it is not counted twice. With several numbers, one after the other:
@@ -90,34 +93,6 @@ print(gcd(48, 18), common_beat([4, 6, 9]))
 
 In real code: `math.gcd(a, b)` and `math.lcm(4, 6, 9)`.
 
-**A direction as a key.** "How many points lie on one line at most?" (LeetCode 149, Max Points on a Line. Hard.) Stand at one point, and look at all others: the same direction means the same line. As the key for the dictionary, `dy / dx` is tempting. But it divides by 0 for vertical lines, and rounds. Better: keep the two whole numbers, divided by their gcd. And since (1, 2) and (-1, -2) are the same line, fix the sign:
-
-```python title="on_one_line.py"
-from collections import Counter
-from math import gcd
-
-def on_one_line(points):
-    best = min(len(points), 1)
-    for i, (x, y) in enumerate(points):
-        directions = Counter()
-        for x2, y2 in points[i + 1:]:
-            dx, dy = x2 - x, y2 - y
-            g = gcd(dx, dy)                               # never negative
-            dx, dy = dx // g, dy // g
-            if dx < 0 or (dx == 0 and dy < 0):            # one of the two spellings
-                dx, dy = -dx, -dy
-            directions[dx, dy] += 1
-        best = max(best, max(directions.values(), default=0) + 1)
-    return best
-
-print(on_one_line([(1, 1), (2, 2), (3, 3), (0, 4), (2, 0), (1, 2)]))
-```
-
-```text
-3
-```
-
-(All points must be different.) O(n²). The general idea: **a key needs exactly one spelling for everything that is the same.**
 :::tip[First visit?]
 The remainder, the greatest common divisor, and the sieve for primes are enough. Counting possibilities and dividing with remainders are for the second visit.
 :::
@@ -258,6 +233,51 @@ print(factors)
 
 **What the exponents tell.** 360 = 2³ · 3² · 5¹. A number is a **square** exactly if all exponents are even. So in the question "which pairs have a square as their product?", only one thing counts for each number: which primes have an **odd** exponent. For 360, these are 2 and 5, so its signature is 10. Two numbers fit together exactly if their signatures are the same. A dictionary, once again. (For cubes: exponents modulo 3, and the partner needs what is missing to 3.)
 
+### All multiples of all numbers
+
+> Choose k numbers from the list so that their greatest common divisor is as large as possible. `[12, 18, 30, 35]`, k = 3: 6. The values go up to a million.
+
+Trying selections is hopeless. Turn the question round, as with the sieve: do not ask the numbers for their divisors, but go through every possible **divisor** g. The numbers with this divisor are its multiples g, 2g, 3g, ... Are there at least k of them in the list?
+
+Is that not too slow, a loop in a loop? No. For g = 1 there are V multiples, for g = 2 only V/2, for g = 3 only V/3. Together V · (1 + 1/2 + 1/3 + ...), and this is about V · log V. For a million, 14 million steps in place of a thousand billion.
+
+```python title="best_divisor.py"
+def best_divisor(nums, k):
+    top = max(nums)
+    count = [0] * (top + 1)
+    for x in nums:
+        count[x] += 1
+    for g in range(top, 0, -1):
+        if sum(count[g::g]) >= k:               # the places g, 2g, 3g, ...
+            return g
+    return 0                                    # fewer than k numbers
+
+print(best_divisor([12, 18, 30, 35], 3), best_divisor([12, 18, 30, 35], 2))
+```
+
+```text
+6 6
+```
+
+**Beware:** binary search over g would be wrong here. With `[6, 6]`, g = 6 works, 5 and 4 do not, and 3 does. There is no border.
+
+In the same way, you get the **divisors of all numbers** up to V at once: for each d, add d to the list of each multiple.
+
+```python
+V = 12
+divisors = [[] for _ in range(V + 1)]
+for d in range(1, V + 1):
+    for m in range(d, V + 1, d):
+        divisors[m].append(d)
+print(divisors[12], divisors[7])
+```
+
+```text
+[1, 2, 3, 4, 6, 12] [1, 7]
+```
+
+**The signal:** "divisible", "common divisor" or "multiple" for a whole list, and values up to about a million.
+
 ### Not twice: inclusion and exclusion
 
 > How many numbers up to n are divisible by 4 **or** 6? And which is the n-th of them? (On LeetCode: 878, Nth Magical Number; 1201, Ugly Number III.)
@@ -306,6 +326,7 @@ print(count_divisible(24, [4, 6]), count_divisible(30, [2, 3, 5]), nth_divisible
 `nth_divisible` is lesson 17: finding the n-th one is difficult, counting is easy, so search the answer. **The signal:** "divisible by one of", "contains at least one of", few conditions (2ᵏ - 1 terms for k of them), and an n that is much too large to walk through.
 
 **Exactly one of the two?** Then the common ones must go out completely, so subtract them **twice**: `n//a + n//b - 2 * (n//lcm)`. With three: single ones - 2 · pairs + 3 · triple.
+
 ### Digits without zero
 
 > The columns of a spreadsheet: A, B, ..., Z, AA, AB, ... What is the name of column 703? AAA. (On LeetCode: 168, Excel Sheet Column Title. Easy, but full of traps.)
@@ -352,6 +373,27 @@ print(zeros_at_end(10), zeros_at_end(25), zeros_at_end(10**15))
 
 For 25: 25 // 5 = 5, then 5 // 5 = 1. Together 6.
 
+**From which numbers does it hold that there are plenty of 2s?** Only for n!, which begins at 1. For the product of a **range**, it can be wrong: 25 · 26 = 650 has two fives, but only one 2, so one zero. So count both, each as "up to the end, minus up to before the beginning", and take the smaller one:
+
+```python title="zeros_of_range.py"
+def factors_up_to(n, p):
+    """How often is the prime p in 1 * 2 * ... * n?"""
+    count = 0
+    while n:
+        n //= p
+        count += n
+    return count
+
+def zeros_of_range(low, high):
+    return min(factors_up_to(high, p) - factors_up_to(low - 1, p) for p in (2, 5))
+
+print(zeros_of_range(25, 26), zeros_of_range(1, 25))
+```
+
+```text
+1 6
+```
+
 ### Calculating with remainders
 
 "Return the result modulo 1,000,000,007." This is said because the results would otherwise become huge. The rules:
@@ -380,6 +422,8 @@ print((7 * 8) % 5, ((7 % 5) * (8 % 5)) % 5)
 | k of n, order does not count | the same, divided by k! | 3 of 8 in a team: 56 |
 | Ways in a grid | `(down + right)` choose `down` | 2 down, 2 right: 6 |
 
+**"At least one"** is easier the other way round: 1 minus the probability of **none**. Independent events are multiplied. At least one six in four throws: 1 - (5/6)⁴ = 0.52.
+
 The last one is instructive: each way consists of the same steps, only in another order. So choose at which places "down" stands. That is lesson 35 without a table, if there are no walls. In Python: `math.comb(n, k)`, `math.perm(n, k)`, `math.factorial(n)`.
 
 **The birthday trick:** with N possible values, the first two equal ones are to be expected after about √N random attempts. Why the root? Count the **pairs**: k people form k(k-1)/2 pairs, and each pair is equal with the probability 1/N. So it becomes likely when k² is about as large as N. 23 people already form 253 pairs. That is why they are enough for 365 days (more likely than not). And a random number with 32 bits (4 billion) as an identifier already collides after about 80,000 pieces. This is why UUIDs have 122 random bits.
@@ -407,6 +451,9 @@ print(*pascal(5), sep="\n")
 ```
 
 **How long must I wait?** If something succeeds with probability p each time, you need **1/p** attempts on average. A six on a die: 6 throws. This also answers: "How many packets of cereal until I have all 6 pictures?" The first packet is always new (6/6). After that, 5 of 6 are new, so 6/5 packets on average, then 6/4, and so on: 1 + 6/5 + 6/4 + 6/3 + 6/2 + 6 = 14.7.
+
+**Averages may simply be added,** even if the events influence each other. Ten guests take their hats back in the dark. How many get their own one, on average? Each single guest gets it with probability 1/10. Ten times 1/10: exactly 1, whether there are ten guests or a thousand. That the hats depend on each other (whoever takes a wrong one takes it away from somebody) does not matter for the average. So for "how many on average?", ask each person or each pair on its own, and add up. (In mathematics: *linearity of expectation*.)
+
 ### Fair random
 
 > Mix a list so that each order is equally likely. (On LeetCode: 384, Shuffle an Array. Medium.)
@@ -479,7 +526,42 @@ It works in 40 of 49 cases, so on average 49/40 = 1.2 rounds with two throws eac
 
 ### Left or right? Points in the plane
 
-You walk from a to b, and then on to c. Do you turn left or right? One small calculation answers this, the **cross product**:
+You walk from a to b, and then on to c. Do you turn left or right?
+
+```algo
+title a, b and two possible points c on squared paper
+grid _ _ c _ _ / _ _ _ b _ / _ _ _ _ _ / a _ _ _ d
+names 3 2 1 0
+cols 0 1 2 3 4
+step From a, go 3 to the right and 2 up: this is b. | mark blue 3:0,1:3
+step c is 2 to the right and 3 up. Its way is steeper than the one to b, so c lies to the left. | mark blue 3:0,1:3; green 0:2
+step d is 4 to the right and 0 up. Its way is flatter than the one to b, so d lies to the right. | mark blue 3:0,1:3; orange 3:4
+```
+
+So compare two slopes, "up per step to the right". To b: 2/3. To c: 3/2. c is on the left if `3/2 > 2/3`. We have just seen how to compare fractions without dividing: `3 * 3 > 2 * 2`. In general:
+
+`(right to b) * (up to c) - (up to b) * (right to c)`
+
+is larger than 0 if c is on the left, smaller than 0 if it is on the right, and 0 if all three lie on one line. Here 3 · 3 - 2 · 2 = 5: left. For d: 3 · 0 - 2 · 4 = -8: right. We have looked at ways to the right only, but the formula is right in all directions, also straight up, where a slope would divide by 0. It is called the **cross product**.
+
+**The rubber band.** Hammer a nail into the board for each point, and put a rubber band around all of them. The nails that it touches at its corners are the **convex hull**. How do you find them? Go through the nails from left to right, and build the lower half of the band. On its way, it may only turn **left**:
+
+```algo
+title The lower half of the band, from left to right
+node a 5,2 "a"
+node b 30,4 "b"
+node c 50,2 "c"
+node d 72,4 "d"
+node e 95,2 "e"
+node f 45,1 "f"
+step From a to b, and on to f. That is a turn to the left. Fine so far. | mark green a,b,f | link a>b ; b>f
+step The next one is c. From b over f to c is a turn to the right: f lies above the line from b to c. So f cannot be on the lower band. Take it away. | cut b>f | link b>c | mark red f; green a,b,c
+step The next one is d. From b over c to d: to the right again. Take c away. From a over b to d: to the left. Good. | cut b>c | link b>d | mark red c; green a,b,d
+step e: to the left. The lower half is finished: a, b, d, e. | link d>e | mark green a,b,d,e
+step The same from right to left gives the upper half. | link e>f ; f>a | mark green a,b,d,e,f
+```
+
+Why is a point that was taken away never needed again? It lies above a line between two other points, so the band runs below it, whatever comes later.
 
 ```python title="convex_hull.py"
 def turn(a, b, c):
@@ -510,9 +592,94 @@ print(convex_hull([(0, 0), (4, 0), (4, 3), (2, 1), (0, 3), (2, 3), (2, 0)]))
 [(0, 0), (4, 0), (4, 3), (0, 3)]
 ```
 
-Only whole numbers, no division, no special case for vertical lines. Half of its value (without the sign) is the area of the triangle. This already decides: do three points lie on one line? Is a point inside a polygon? Do two sections cross?
+Only whole numbers, no division, no special case for vertical lines. The value (without its sign) is twice the area of the triangle a, b, c.
 
-`convex_hull` puts a rubber band around all points. (LeetCode 587, Erect the Fence. Hard. There, points on the edge count too: then `< 0` instead of `<= 0`, and remove duplicates at the end.) Sorted from left to right, the lower half of the band may only turn left. Whoever makes a right turn is thrown off the pile, exactly as in the monotonic stack (lesson 14). Then the same backwards for the upper half. O(n log n) for the sorting.
+`convex_hull` is LeetCode 587, Erect the Fence. (Hard. There, points on the edge count too: then `< 0` instead of `<= 0`, and remove duplicates at the end.) Whoever makes a right turn is thrown off the pile, exactly as in the monotonic stack (lesson 14). Then the same backwards for the upper half. O(n log n) for the sorting.
+
+**Do two sections cross?** Section a-b and section c-d cross if c and d lie on **different sides** of the line through a and b, **and** a and b on different sides of the line through c and d. That is four times `turn`. If a turn is 0, the point lies on the line, but perhaps far outside the section. So also check whether it is within the box of the section:
+
+```python title="sections.py"
+def turn(a, b, c):                                         # as above
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+def side(a, b, c):
+    t = turn(a, b, c)
+    return (t > 0) - (t < 0)                               # 1 left, -1 right, 0 on the line
+
+def on_section(a, b, p):
+    return (side(a, b, p) == 0 and min(a[0], b[0]) <= p[0] <= max(a[0], b[0])
+            and min(a[1], b[1]) <= p[1] <= max(a[1], b[1]))
+
+def cross(a, b, c, d):
+    if side(a, b, c) * side(a, b, d) < 0 and side(c, d, a) * side(c, d, b) < 0:
+        return True
+    return on_section(a, b, c) or on_section(a, b, d) or on_section(c, d, a) or on_section(c, d, b)
+
+print(cross((0, 0), (4, 4), (0, 4), (4, 0)), cross((0, 0), (1, 1), (0, 4), (4, 0)), cross((0, 0), (1, 1), (2, 2), (3, 3)))
+```
+
+```text
+True False False
+```
+
+**Is a point inside a polygon?** Go from the point straight to the right, to infinity, and count how many edges you cross. Each crossing changes between inside and outside, and at the end you are outside. So: **odd means inside.**
+
+**How large is a polygon?** Add `x1 * y2 - x2 * y1` for all edges, in order around the border, and take half of it without the sign. This is right for all polygons that do not cross themselves. (It is the cross product again: triangles with the origin, those on the far side count minus.)
+
+```python title="polygon.py"
+def edges(polygon):
+    return zip(polygon, polygon[1:] + polygon[:1])          # each corner with the next one
+
+def inside(polygon, x, y):
+    odd = False
+    for (x1, y1), (x2, y2) in edges(polygon):
+        if (y1 > y) != (y2 > y):                            # the edge goes through the height y
+            if x < x1 + (y - y1) * (x2 - x1) / (y2 - y1):   # and crosses it on the right of x
+                odd = not odd
+    return odd
+
+def area(polygon):
+    return abs(sum(x1 * y2 - x2 * y1 for (x1, y1), (x2, y2) in edges(polygon))) / 2
+
+corner = [(0, 0), (4, 0), (4, 2), (2, 2), (2, 4), (0, 4)]    # a room in the form of an L
+print(inside(corner, 1, 3), inside(corner, 3, 3), area(corner))
+```
+
+```text
+True False 12.0
+```
+
+`(y1 > y) != (y2 > y)` also solves the ugly case in which the ray hits a corner exactly: of the two edges at a corner, each one counts "above" or "not above" in the same way, so nothing is counted twice, and horizontal edges are left out. Points exactly **on** the border can come out either way. Test them with `on_section` first if they matter.
+
+**One line through as many points as possible** (LeetCode 149, Max Points on a Line. Hard.) Stand at one point, and look at all others: the same **direction** means the same line. So count directions in a dictionary. As the key, `dy / dx` is tempting. But it divides by 0 for vertical lines, and rounds. Better: keep the two whole numbers, divided by their gcd. And since (1, 2) and (-1, -2) are the same line, fix the sign:
+
+```python title="on_one_line.py"
+from collections import Counter
+from math import gcd
+
+def on_one_line(points):
+    best = min(len(points), 1)
+    for i, (x, y) in enumerate(points):
+        directions = Counter()
+        for x2, y2 in points[i + 1:]:
+            dx, dy = x2 - x, y2 - y
+            g = gcd(dx, dy)                               # never negative
+            dx, dy = dx // g, dy // g
+            if dx < 0 or (dx == 0 and dy < 0):            # one of the two spellings
+                dx, dy = -dx, -dy
+            directions[dx, dy] += 1
+        best = max(best, max(directions.values(), default=0) + 1)
+    return best
+
+print(on_one_line([(1, 1), (2, 2), (3, 3), (0, 4), (2, 0), (1, 2)]))
+```
+
+```text
+3
+```
+
+(All points must be different.) Why are the points **behind** place i enough? On the best line, one point comes first in the list. When we stand at it, all others of this line are still to come. O(n²). The general idea: **a key needs exactly one spelling for everything that is the same.**
+
 ## Worked example
 
 **Problem: Choose.** In how many ways can k of n people be chosen? Return the remainder when divided by 1,000,000,007. n is up to 200,000. (Needed in LeetCode 1569, 1916 and many others.)
@@ -520,7 +687,7 @@ Only whole numbers, no division, no special case for vertical lines. Half of its
 1. **Formula:** n! / (k! · (n-k)!). For 5 and 2: 120 / (2 · 6) = 10.
 2. **Problem:** the numbers have a million digits. So take remainders. But there is a **division** in it.
 3. **The detour:** dividing by 4 is the same as multiplying by 1/4. Is there something like "1/4" among remainders? One looks for a number x with `4 * x % p == 1`. For p = 7, it is 2, since 4 · 2 = 8, remainder 1.
-4. **It exists if p is a prime**, and Fermat found out how to calculate it: `x = a^(p-2) % p`. In Python: `pow(a, -1, p)`.
+4. **It exists if p is a prime**, and Fermat found out how to calculate it. If p is a prime and a is not a multiple of it, then `a^(p-1) % p` is always 1. So `a * a^(p-2)` leaves 1, and `x = a^(p-2) % p` is the number we want. In Python: `pow(a, -1, p)`.
 5. **1,000,000,007 is a prime.** That is exactly why it is in so many problems. (And because the product of two remainders still fits into 64 bits.)
 
 ```python title="ways_to_choose.py"
@@ -604,7 +771,59 @@ print(few_holes(3, 3, [(1, 1)]), few_holes(100_000, 100_000, [(5, 5), (70_000, 2
 2 865252544
 ```
 
-O(size + holes²). The two tables of factorials are worth remembering: prepared once, each `C(n, k)` afterwards costs only three multiplications. **The signal:** an enormous board, and only a few exceptions. And the thought "divide the bad cases by the **first** one that goes wrong" is useful everywhere in counting.
+O(size + holes²). The two tables of factorials are worth remembering: prepared once, each `C(n, k)` afterwards costs only two multiplications. **The signal:** an enormous board, and only a few exceptions. And the thought "divide the bad cases by the **first** one that goes wrong" is useful everywhere in counting.
+
+## For the second visit
+
+### The two closest points
+
+> 100,000 cafés on a map. Which two are closest to each other?
+
+All pairs would be 5 billion. Divide and conquer: sort by x, cut in the middle, and solve both halves. Let d be the smaller of the two results. Now only pairs with one point on **each** side are left, and they matter only if they are closer than d. So both lie in a **strip** of width d on each side of the cut.
+
+The strip can still contain all points. But go through it from bottom to top. For each point, only those less than d higher are interesting. How many can that be? On each side, the points are at least d apart, and so in a box of d · 2d there is room for only 8 points. So each point is compared with at most 7 others:
+
+```python title="closest_pair.py"
+from math import dist, inf
+
+def closest_pair(points):
+    def solve(by_x):
+        """The smallest distance, and the same points sorted by y"""
+        if len(by_x) <= 1:
+            return inf, by_x
+        middle = len(by_x) // 2
+        cut = by_x[middle][0]
+        d1, low = solve(by_x[:middle])
+        d2, high = solve(by_x[middle:])
+        d = min(d1, d2)
+        by_y = sorted(low + high, key=lambda p: p[1])
+        strip = [p for p in by_y if abs(p[0] - cut) < d]
+        for i, p in enumerate(strip):
+            for q in strip[i + 1:]:
+                if q[1] - p[1] >= d:
+                    break                                    # all further ones are too high
+                d = min(d, dist(p, q))
+        return d, by_y
+
+    return solve(sorted(points))[0]
+
+print(closest_pair([(0, 0), (5, 1), (9, 9), (6, 2), (2, 7)]))
+```
+
+```text
+1.4142135623730951
+```
+
+O(n log n): Python's sort recognises that `low + high` consists of two sorted parts, and only merges them. `math.dist` is the distance between two points.
+
+### More from the toolbox
+
+- **Two remainders at once.** "x leaves 1 when divided by 4, and 3 when divided by 6": 9 fits, then 21, 33. The answers repeat every lcm(4, 6) = 12. Is there always one? Only if both rules agree on what they have in common: `gcd(4, 6) = 2` must divide the difference 3 - 1. "Remainder 1 by 4 and remainder 2 by 6" can never be true, since the first means odd, the second even. (This belongs to the *Chinese remainder theorem*.)
+- **Jumps on a circle.** On a circle with n places, always jump a places further. You reach exactly the places at a distance that is a multiple of `gcd(n, a)`, so `n // gcd(n, a)` places.
+- **Why the brackets are Catalan numbers.** How many correct rows are there with n pairs? All rows with n opening and n closing ones: C(2n, n). Now the bad ones. A bad row at some point has one closing bracket too many. Turn all brackets round up to and including this first one. The result has n + 1 opening and n - 1 closing brackets, and every such row comes from exactly one bad row. So there are C(2n, n - 1) bad ones, and `C(2n, n) - C(2n, n - 1)` good ones. For n = 3: 20 - 15 = 5.
+- **Points on squared paper.** If all corners of a polygon have whole coordinates: area = points inside + points on the border / 2 - 1 (*Pick's formula*). An edge has `gcd(|dx|, |dy|)` points, if you count only one of its ends.
+- **Primes near 10¹².** A sieve of this size does not fit into memory. But a number of up to 10¹² that is not prime has a divisor up to 10⁶. So sieve only up to a million, and divide by these 78,498 primes. For much larger numbers there is a quick test that uses chance (*Miller-Rabin*).
+
 ## Demo lab
 
 1. Solve `common_beat`, `count_primes` and `column_name` with the judge.

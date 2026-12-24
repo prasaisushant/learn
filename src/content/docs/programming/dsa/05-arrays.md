@@ -208,6 +208,7 @@ The steps themselves grow. This is the proportion.
 If you know the size beforehand, create the list at once: `[0] * n`. Then there is no copy at all.
 
 **And shrinking?** If an array is halved as soon as it is only half full, there is a trap: at exactly this border, one append doubles it, the next pop halves it, the next append doubles it again, and each single step costs O(n). So wait: halve only when it is a **quarter** full. Then after each change of size, about n/4 cheap steps must follow before the next expensive one can come, and it stays O(1) on average.
+
 ### What is really in the boxes
 
 In Python, the boxes do not hold the values. They hold **addresses** of the values, and each address is 8 bytes. So a list can mix numbers and texts, because all boxes stay equally wide. It costs memory and speed: for each value, the computer must follow an address.
@@ -318,6 +319,7 @@ print(a)
 Each value is moved twice: O(n) time, O(1) memory. If memory does not matter, Python has a shorter form: `items[:] = items[-k:] + items[:-k]`. Look at `items[:]` on the left. It writes **into** the existing list. `items = ...` would only give a new list to the local name, and the caller would see no change.
 
 **Another way that people like to ask about:** carry each value directly to its new place `(i + k) % n`, take the value that lies there, carry it on, and so on, until you are back at the start. With n = 6 and k = 2, this circle is 0, 2, 4, 0: the places 1, 3 and 5 have not moved yet. One circle visits n / gcd(n, k) places (gcd: greatest common divisor, lesson 39), so you need gcd(n, k) circles, here 2. Simpler: count the moved values, and begin a new circle at the next place until n have moved.
+
 ### Read from behind
 
 Sometimes the problem is easy from the other end. **A leader is a value that is larger than everything to its right.** From the left, you must look at the whole rest for each value: O(n²). From the right, you only remember the largest value so far:
@@ -382,6 +384,9 @@ for a in ([1, 3, 5, 4, 2], [3, 2, 1], [1, 1, 5]):
 ```
 
 If the whole list falls, `i` ends at -1. Then the whole list is turned around, and that is the smallest order. The case needs no line of its own.
+
+The last line of the function is short, but it builds a copy: up to O(n) extra memory. LeetCode asks for O(1). Then turn the end around with two fingers, as in the rotation above: `left = i + 1`, `right = len(nums) - 1`, and as long as `left < right`, exchange both and move them towards each other.
+
 ### The position as a memory
 
 > Return the smallest whole number above 0 that is missing. `[3, 4, -1, 1]` gives 2. O(n) time, O(1) extra memory. (On LeetCode: 41, First Missing Positive. Hard.)
@@ -429,6 +434,44 @@ print(first_missing([1, 1]))
 There is a loop in a loop, but each swap brings one value home **forever**. So there are at most n swaps: O(n). The condition `numbers[home] != numbers[i]` is important for duplicates. Without it, two equal values would be swapped without end.
 
 The idea "**use positions as a memory**" works when the values themselves lie between 0 and n, or 1 and n. Remember this sentence. Without it, the problem is Hard. With it, it is a loop.
+
+**How few exchanges sort a list?** Bringing each value home is not only simple. It is also the best possible. Draw an arrow from each place to the home of the value that lies there. The arrows form **circles**:
+
+```algo
+title [4, 3, 1, 2, 5]: where does each value want to go?
+node a 10,1 "place 0: 4"
+node d 35,1 "place 3: 2"
+node b 60,1 "place 1: 3"
+node c 85,1 "place 2: 1"
+node e 48,2 "place 4: 5"
+step The 4 wants to go to place 3. There lies the 2. | link a>d | mark blue a,d
+step The 2 wants to go to place 1. There lies the 3. The 3 wants to go to place 2. | link d>b ; b>c | mark blue a,d,b,c
+step The 1 there wants to go to place 0: the circle is closed. Four places, and three exchanges bring all four home. | link c>a | mark orange a,b,c,d
+step The 5 is at home already: a circle of its own, no exchange. | mark orange a,b,c,d; green e | note 5 places, 2 circles: 3 exchanges
+```
+
+In the end, each value is at home: n circles with one place each. An exchange can split **one** circle into two at best, never more. So you need at least n minus the number of circles, and bringing the values home reaches exactly this:
+
+```python title="fewest_swaps.py"
+def fewest_swaps(nums):                                   # all values different
+    home = {value: i for i, value in enumerate(sorted(nums))}
+    seen, circles = [False] * len(nums), 0
+    for i in range(len(nums)):
+        if not seen[i]:
+            circles += 1
+            while not seen[i]:                            # once round the circle
+                seen[i] = True
+                i = home[nums[i]]
+    return len(nums) - circles
+
+print(fewest_swaps([4, 3, 1, 2, 5]), fewest_swaps([1, 2, 3]))
+```
+
+```text
+3 0
+```
+
+(If only **neighbours** may be exchanged, the answer is different: then it is the number of pairs in the wrong order, see [lesson 18](/programming/dsa/18-sorting-algorithms/).)
 
 ### Three traps
 
@@ -604,7 +647,7 @@ With 10 more boxes each time, there are 100 enlargements with 1, 11, 21, ..., 99
 8. `rows.append(row)` in the loop, and `rows.reverse()` once at the end.
 9. The outer list holds the same inner list eight times. Use `[[None] * 8 for _ in range(8)]`.
 10. A set needs roughly 60 bytes or more per number that is present, a list 8 bytes per number in any case, a `bytearray` 1 byte, 10 MB in all. With single bits, it would be 1.25 MB (lesson 38). If only a few hundred are present, the set wins.
-11. Keep the spare boxes **at the cursor**: the text before it on the left, the text behind it on the right, and a gap between them. Typing fills the gap. Moving the cursor moves letters over the gap. This is called a **gap buffer**, and Emacs works like this.
+11. Keep the spare boxes **at the cursor**: the text before it on the left, the text behind it on the right, and a gap between them. Typing fills the gap. Moving the cursor moves letters over the gap. This is called a **gap buffer**, and Emacs works like this. Another good answer is the **piece table**: the original text is never changed. Everything that is typed is put at the end of a second text. A short list says: "letters 0 to 99 from the original, then 0 to 4 from the second one, then 100 to 500 from the original". An insertion only splits one entry of this list, and "undo" puts the old entry back.
 12. For small n, and for simple walks, because values side by side are read very quickly by the processor. Often an array beats a linked list by far, although both are O(n).
 
 </details>

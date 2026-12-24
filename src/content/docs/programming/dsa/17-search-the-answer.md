@@ -6,7 +6,7 @@ sidebar:
   order: 17
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 95 minutes with the lab.*
 
 ```story
 The napkin has a row on it now: no, no, no, yes, yes, yes.
@@ -279,6 +279,106 @@ print(round(root(2), 6))
 `while hi - lo > 0.000001` often works too, but for very large numbers it can run for ever, because two neighbouring floats are further apart than that.
 
 **Averages.** "Which piece of at least k values has the greatest average?" (LeetCode 644. Hard.) Averages are hard to add up. But the question "is an average of **at least x** possible?" becomes simple if you subtract x from each value: the average is at least x exactly if the sum of these differences is at least 0. And "is there a piece of at least k values with a sum of at least 0?" is a walk with prefix sums, in which you remember the smallest one that lies at least k places back. Then search for x with the 100 rounds from above.
+
+### The greatest median
+
+> Among all pieces with **at least** `size` values: what is the greatest median? (For an even number of values, the lower one of the two in the middle.)
+
+In [lesson 10](/programming/dsa/10-prefix-sums/), you saw how to test a guess x: write +1 for each value that is at least x, and -1 for each smaller one. If a piece has a sum greater than 0, its median is at least x. Now add the search. If a median of at least 3 is possible, then at least 2 is possible, too. So the answers look like yes, yes, yes, no, no, and we look for the **last yes**.
+
+The check: is there a piece of at least `size` values with a sum greater than 0? For each end, take the **smallest** prefix sum that lies at least `size` places back, as with the averages above:
+
+```python title="best_median.py"
+def best_median(nums, size):
+    def possible(x):
+        total, smallest = [0], 0
+        for i, value in enumerate(nums, 1):
+            total.append(total[-1] + (1 if value >= x else -1))
+            if i >= size:
+                smallest = min(smallest, total[i - size])
+                if total[i] - smallest > 0:
+                    return True
+        return False
+
+    values = sorted(set(nums))                      # only values from the list can be the answer
+    lo, hi = 0, len(values)                         # look for the first "no" ...
+    while lo < hi:
+        mid = (lo + hi) // 2
+        if not possible(values[mid]):
+            hi = mid
+        else:
+            lo = mid + 1
+    return values[lo - 1]                           # ... the one before it is the last "yes"
+
+print(best_median([3, 1, 4, 1, 5], 3), best_median([1, 2, 3, 2, 1], 2))
+```
+
+```text
+4 2
+```
+
+O(n log n). The smallest value is always possible, so there is always a "yes" in front.
+
+### Cutting a circle
+
+> The parcels lie in a **circle**. Divide them into k groups of neighbours, so that the heaviest group is as light as possible. `[3, 6, 3]`, k = 2: as a row, 9 (`[3, 6]`, `[3]`). As a circle, 6: `[6]` and `[3, 3]` over the end.
+
+Searching the answer stays the same. Only the check is harder: "are k groups enough with this limit?" In a row, one begins on the left and fills greedily. In a circle, **nobody knows where the first cut must be**. Trying all n beginnings, with up to n groups each, costs n² for every single check.
+
+Two ideas. First: write the list **twice**. Then every circle is a piece of length n: `3 6 3 3 6 3`. Now write down, for each place, where the next cut would be if a group begins here:
+
+```algo
+title [3, 6, 3] twice, limit 6. Where does the group end that begins here?
+grid 3 6 3 3 6 3 / 1 2 4 4 5 6
+cols 0 1 2 3 4 5
+names weight next_cut
+step From place 0, only the 3 fits. The next group begins at 1. | mark blue 0:0; green 1:0
+step From place 2, two parcels fit: 3 + 3. The next group begins at 4. | mark blue 0:2,0:3; green 1:2
+step Begin at 0: 0, 1, 2. After two groups I am at 2. A whole circle would be 3. Not enough. | mark orange 1:0,1:1
+step Begin at 1: 1, 2, 4. After two groups I am at 4 = 1 + 3. Once round: it works. | mark green 1:1,1:2 | note limit 6 is enough
+```
+
+Second: do not make k single jumps. **Two jumps, one after the other, are again a table of jumps:** `next[next[i]]`. From it come 4 jumps, 8 jumps, and k is put together from these, as in `power` from lesson 4:
+
+```python title="lightest_circle.py"
+def lightest_circle(weights, k):
+    n, twice = len(weights), weights * 2
+
+    def works(limit):
+        jump, end, total = [], 0, 0
+        for i in range(2 * n):                       # a window: where does the group from i end?
+            while end < 2 * n and total + twice[end] <= limit:
+                total += twice[end]
+                end += 1
+            jump.append(end)
+            total -= twice[i]
+        jump.append(2 * n)                           # behind the end, nobody moves any more
+        place, left = list(range(2 * n + 1)), k
+        while left:
+            if left % 2:
+                place = [jump[p] for p in place]
+            jump = [jump[j] for j in jump]           # twice as many jumps at once
+            left //= 2
+        return any(place[i] >= i + n for i in range(n))
+
+    low, high = max(weights), sum(weights)
+    while low < high:
+        middle = (low + high) // 2
+        if works(middle):
+            high = middle
+        else:
+            low = middle + 1
+    return low
+
+print(lightest_circle([3, 6, 3], 2), lightest_circle([1, 2, 3, 4, 5], 3))
+```
+
+```text
+6 6
+```
+
+**The signal:** "circle" together with "divide into k parts" or "cover with as few as possible". (Another way out, if the parts are short: every division has a cut inside or at the end of any piece that is too heavy for one group. So take the shortest such piece, and try only the beginnings in it.)
+
 ### The k-th smallest without a list
 
 > A multiplication table with 20,000 rows and 30,000 columns has 600 million cells. What is the k-th smallest number in it? (On LeetCode: 668, Kth Smallest Number in Multiplication Table. Hard.)
@@ -548,7 +648,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Capacity:** the smallest number of servers, the largest batch, the shortest interval that a system still stands.
 - **Compression and pictures:** "the best quality with a file below 200 KB" is a search over the quality.
-- **Percentiles from histograms:** monitoring systems do not store all times, but counts "at most x". They find the 99th percentile with "the first x with at least 99% up to it".
+- **Percentiles from histograms:** monitoring systems do not store all times, but counts "at most x". They find the 99th percentile with "the first x with at least 99% up to it". And beware with several servers: the average of their 99th percentiles means nothing. **Histograms can be added, percentiles cannot.** So add the counts of all servers, border by border, and ask the sum. This only works if all use the same borders. If each border is 1.1 times the one before, the error stays below about 5%, and about 120 borders reach from 1 millisecond to 100 seconds.
 - **Real tests waver.** Repeat them, and don't trust one measurement.
 
 ## The same idea in other languages

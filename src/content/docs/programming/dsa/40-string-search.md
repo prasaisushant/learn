@@ -6,7 +6,7 @@ sidebar:
   order: 40
 ---
 
-*Tested with Python 3.14.6. Time: about 115 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 135 minutes with the lab.*
 
 ```story
 Lena covers the novel with one hand, and looks only at the pattern on the napkin: ABABC.
@@ -245,7 +245,50 @@ For "abcabcabc", k = 6, the shift is 3, and 9 % 3 = 0. A famous one-liner for th
 
 **Is b a rotation of a?** "erbecoffe" cut and joined differently (LeetCode 796). All rotations of a are contained in `a + a`. So: `len(a) == len(b) and b in a + a`. The first half is the trap: without it, "ab" would be a "rotation" of "abcabc".
 
-**Can a word cover the whole text?** Like a stamp whose prints may overlap: "aba" covers "ababaaba". The word must be at the beginning and at the end, so it is one of the texts from the chain "beginning = end" that the prefix table gives you. For one candidate: find all its places, and check that no gap from one to the next is longer than the word. If there are many candidates, begin with the shortest. As soon as one covers the text, it is the answer. If it fails, you can skip every candidate that is at most twice as long: the failed word is both its beginning and its end, so it covers it. If the longer one covered the text, the failed one would, too.
+**Can a word cover the whole text?** Think of a stamp whose prints may overlap. What is the shortest stamp for "ababaaba"?
+
+```algo
+title The stamp "aba" prints ababaaba
+grid a b a b a a b a / a b a _ _ _ _ _ / _ _ a b a _ _ _ / _ _ _ _ _ a b a
+cols 0 1 2 3 4 5 6 7
+names text print_1 print_2 print_3
+step The first print begins at place 0 and reaches up to place 2. | mark green 1:0-1:2
+step The next one may overlap, but it must not leave a hole. It begins at 2. | mark green 1:0-1:2; blue 2:2-2:4
+step It reached up to place 4. The third one begins at 5, directly behind it. No hole. | mark green 1:0-1:2; blue 2:2-2:4; orange 3:5-3:7 | note from one beginning to the next: at most 3, the length of the stamp
+```
+
+**Which stamps come into question?** The first print stands at the beginning, the last one at the end. So the stamp must be a beginning that is also the end. The prefix table gives you all of these: the last entry is the longest one, and `table[k - 1]` always leads to the next shorter one. Here: 3 ("aba"), then `table[2]` = 1 ("a"), then 0. And the whole text itself is always possible.
+
+**Does one stamp cover everything?** Go through its places in the text. Each print must begin at the latest where the one before it ended:
+
+```python title="shortest_stamp.py"
+from solutions.prefix_table import prefix_table
+
+def covers(stamp, text):
+    reached, place = 0, 0                          # everything in front of `reached` is printed
+    while place != -1 and place <= reached:
+        reached = place + len(stamp)
+        place = text.find(stamp, place + 1)        # the next place, or -1
+    return reached == len(text)
+
+def shortest_stamp(text):
+    table = prefix_table(text)
+    lengths, k = [len(text)], table[-1]
+    while k:
+        lengths.append(k)
+        k = table[k - 1]
+    for length in reversed(lengths):               # the shortest one first
+        if covers(text[:length], text):
+            return text[:length]
+
+print(shortest_stamp("ababaaba"), shortest_stamp("abcabc"), shortest_stamp("abcd"))
+```
+
+```text
+aba abc abcd
+```
+
+If there are very many candidates, one more observation saves time: if a stamp fails, you can skip every candidate that is at most twice as long. The failed stamp is both the beginning and the end of such a longer one, so it covers it. If the longer one covered the text, the failed one would, too.
 
 > You may only add letters in front. What is the shortest mirror text? "abcd" → "dcbabcd". (On LeetCode: 214, Shortest Palindrome. Hard.)
 
@@ -289,7 +332,7 @@ array a a b a a b
 names _
 step At place 3, compare letter by letter: a, a, b fit. z[3] = 3. The known piece now reaches from 3 up to the end. | at i=3 | mark blue 0-2; green 3-5 | row z: _ 1 0 3 _ _
 step Place 4 lies inside the known piece. It is the copy of place 4 - 3 = 1. | at i=4 | mark orange 1,4; green 3,5 | row z: _ 1 0 3 _ _
-step So take over z[1] = 1, without comparing anything. | at i=4 | mark orange 1,4 | row z: _ 1 0 3 1 _
+step So take over z[1] = 1. The first letter need not be compared again. Only the next one is tried: a against b, no. | at i=4 | mark orange 1,4 | row z: _ 1 0 3 1 _
 step Place 5 is the copy of place 2, and z[2] = 0. | at i=5 | mark orange 2,5 | row z: _ 1 0 3 1 0 | note each letter is compared successfully only once
 ```
 
@@ -344,6 +387,8 @@ For real letters, take a large base (instead of the 10) and the remainder modulo
 
 **Equal texts have equal numbers. But not the other way round:** different texts can have the same number by chance. So compare the letters themselves after a find, or use a number space so large that it practically never happens. If strangers may choose the texts, take a random base. Otherwise somebody can construct collisions.
 
+**Cost** of the search: O(n + m) on average, because a false alarm is rare. In the worst case O(n · m): if there are very many finds, for example "aaa" in "aaaaaaaa", and each one is compared letter by letter.
+
 ### All endings in order: the suffix array
 
 Sort all endings of a text alphabetically, and write down where each one begins. For "banana":
@@ -364,6 +409,18 @@ What is it good for?
 - **How many different pieces are there?** Each ending brings as many beginnings as it has letters. Those that the ending above already had are not new. So: n(n + 1)/2 minus the sum of the last column. 21 - 6 = 15.
 
 Sorting the endings directly compares long texts again and again. The trick is **doubling**: first sort by 1 letter, then by 2, 4, 8. For the first 2k letters, you need no letters any more, only two **ranks** that you already know: that of the first k, and that of the k after them.
+
+For "banana", the ranks look like this. In each round, the key of place i is the pair (its own rank, the rank k places further):
+
+| Sorted by | b (0) | a (1) | n (2) | a (3) | n (4) | a (5) |
+| --- | --- | --- | --- | --- | --- | --- |
+| 1 letter | 1 | 0 | 2 | 0 | 2 | 0 |
+| 2 letters | 2 | 1 | 3 | 1 | 3 | 0 |
+| 4 letters | 3 | 2 | 5 | 1 | 4 | 0 |
+
+Look at the places 1 and 3. After two letters, both are "an", rank 1. For four letters, compare the ranks **two places further**: place 3 has a 1 there, place 5 a 0. So 3 comes before 1 ("ana" before "anan"). All ranks are different now: finished.
+
+**The last column of the table above** ("in common with the one above") is calculated by the second function, from the longest ending to the shortest. "anana" has 3 letters in common with its neighbour "ana". Now take the first letter away from both: "nana" and "na". They still have 2 in common, and "na" also stands somewhere above "nana". The direct neighbour above "nana" lies between the two, or is "na" itself, so it has **at least** 2 letters in common. That is why the comparison may go on from `h - 1`, and does not begin at 0 again. (These two programs are for looking up. The idea is what you need to know.)
 
 ```python title="suffix_array.py"
 def suffix_array(text):
@@ -393,7 +450,7 @@ def common_with_above(text, order):
         while i + h < n and j + h < n and text[i + h] == text[j + h]:
             h += 1
         common[place[i]] = h
-        h = max(0, h - 1)                               # one letter less in front: at most one less
+        h = max(0, h - 1)                               # one letter less in front: at least h - 1 in common
     return common
 
 order = suffix_array("banana")
@@ -406,6 +463,7 @@ print(order, common, 6 * 7 // 2 - sum(common))
 ```
 
 O(n log² n) for the order, O(n) for the common letters. In an interview, the table and the three uses are enough.
+
 ## Worked example
 
 **Problem: The longest part that occurs twice.** For "banana", it is "ana", so 3. (On LeetCode: 1044, Longest Duplicate Substring. Hard.)
@@ -453,7 +511,7 @@ print(longest_twice("banana"), longest_twice("abcd"), longest_twice("aaaa"))
 ```
 
 5. **Cost:** O(n log n). Say aloud that the answer is right only "with a probability that borders on certainty", and how you would make it certain: compare the letters after each find.
-6. **An alternative** is the suffix array: sort all ends of the text. For "banana": `a`, `ana`, `anana`, `banana`, `na`, `nana`. A part that occurs twice is the beginning of two different ends, and sorted, these two stand side by side. So the longest common beginning of two **neighbours** is the answer: `ana` and `anana` share 3 letters. This is precise. Sorting the ends quickly for long texts takes more code.
+6. **An alternative** without chance is the suffix array from [All endings in order](#all-endings-in-order-the-suffix-array): the answer is the largest number of letters that two neighbours have in common.
 
 ### Many words at once
 
@@ -484,9 +542,139 @@ step The next letter is r. "she" has no way on with r. Go over the link to "he":
 step The s completes "hers". The text was never read twice. | mark green u | row found: she he hers
 ```
 
-The links are calculated with a BFS (lesson 26), from short beginnings to long ones, just as the table uses its own earlier values. The search costs O(length of the text + number of finds), however many words there are. Virus scanners and filters for log files work like this.
+**How do you find the links?** Level by level, with a BFS (lesson 26), so that the links of all shorter beginnings are already known. For the child of a node with the letter c: go to the link of the **parent**. Does it go on there with c? Then this is the link of the child. If not, take the link of that node, and ask again, up to the root. An example: "sh" is the child of "s" with the letter h. The link of "s" is the root. From the root it goes on with h: so the link of "sh" is "h". Then "she": the link of its parent "sh" is "h", and from there it goes on with e: "he".
 
-**The table as a state.** "How many texts of length n do **not** contain the word `aab`?" (Relative: LeetCode 1397. Hard.) Build the text letter by letter, as in digit DP (lesson 37). What must be remembered? Only how many letters of the word have just been matched: the number k from KMP. For each k and each next letter, the prefix table says what the new k is. If k reaches the full length, this text is thrown out.
+One more kind of link is needed. After reading "she", also "he" must be reported, and perhaps an even shorter word. Walking along all links at each letter could be slow. So each node remembers `also`: the next node on its chain that **is a word**.
+
+```python title="words_in_text.py"
+from collections import deque
+
+def words_in_text(text, words):
+    ways, link, also, word_at = [{}], [0], [0], [None]        # node 0 is the root
+    for word in words:                                         # 1. the trie
+        node = 0
+        for c in word:
+            if c not in ways[node]:
+                ways[node][c] = len(ways)
+                ways.append({})
+                link.append(0)
+                also.append(0)
+                word_at.append(None)
+            node = ways[node][c]
+        word_at[node] = word
+
+    def go(node, c):                                           # one step, over the links if necessary
+        while node and c not in ways[node]:
+            node = link[node]
+        return ways[node].get(c, 0)
+
+    queue = deque(ways[0].values())                            # 2. the links, level by level
+    while queue:
+        node = queue.popleft()
+        near = link[node]
+        also[node] = near if word_at[near] else also[near]
+        for c, child in ways[node].items():
+            link[child] = go(near, c)
+            queue.append(child)
+
+    found, node = [], 0                                        # 3. read the text once
+    for i, c in enumerate(text):
+        node = go(node, c)
+        hit = node if word_at[node] else also[node]
+        while hit:
+            found.append((i - len(word_at[hit]) + 1, word_at[hit]))
+            hit = also[hit]
+    return found
+
+print(words_in_text("shers", ["he", "she", "hers"]))
+```
+
+```text
+[(0, 'she'), (1, 'he'), (1, 'hers')]
+```
+
+Building costs the total length of all words. The search costs O(length of the text + number of finds), however many words there are. Virus scanners and filters for log files work like this.
+
+### The table as a state
+
+> How many texts of length n do **not** contain the word `aab`? (Relative: LeetCode 1397. Hard.)
+
+Build the text letter by letter, as in digit DP (lesson 37). What must be remembered? Only **how many letters of the word have just been matched**: the number k from KMP. For each k and each next letter, one line of KMP says what the new k is:
+
+| k: just matched | next letter a | next letter b | any other letter |
+| --- | --- | --- | --- |
+| 0: nothing | 1 | 0 | 0 |
+| 1: a | 2 | 0 | 0 |
+| 2: aa | 2 | 3: forbidden | 0 |
+
+The field with "aa" and another a is the interesting one. "aaa" is not a beginning of the word, but its last two letters are. So k stays 2, and does not fall to 0. This is exactly what the prefix table is for.
+
+So count, for each k, how many texts end in this situation. After each letter, all numbers move along the table:
+
+```python title="texts_without.py"
+from solutions.prefix_table import prefix_table
+
+def texts_without(word, n, letters):
+    table = prefix_table(word)
+
+    def step(k, c):                                  # one letter further, as in KMP
+        while k and word[k] != c:
+            k = table[k - 1]
+        return k + 1 if word[k] == c else 0
+
+    count = [1] + [0] * (len(word) - 1)              # the empty text: nothing matched
+    for _ in range(n):
+        new = [0] * len(word)
+        for k, ways in enumerate(count):
+            for c in letters:
+                further = step(k, c)
+                if further < len(word):              # the whole word would be forbidden
+                    new[further] += ways
+        count = new
+    return sum(count)
+
+print(texts_without("aab", 3, "abc"), texts_without("aab", 4, "abc"))
+```
+
+```text
+26 75
+```
+
+3 letters: 27 texts, minus "aab" itself. 4 letters: 81, minus 3 (aab at the front) and 3 (at the back).
+
+## For the second visit
+
+**The smallest rotation of a long text.** "cabab" can be cut and joined in five ways. Which one comes first in the dictionary? Trying all costs O(n²). Keep two candidates i and j, and compare them letter by letter. If k letters are equal, and then the letter of i is larger, then i has lost. And not only i: also i + 1, i + 2, up to i + k, because each of these loses in the same way against j + 1, j + 2, and so on. So i jumps by k + 1 at once. Every comparison is paid for by a jump: O(n).
+
+```python title="smallest_turn.py"
+def smallest_turn(text):
+    n, i, j, k = len(text), 0, 1, 0
+    while i < n and j < n and k < n:
+        a, b = text[(i + k) % n], text[(j + k) % n]
+        if a == b:
+            k += 1
+            continue
+        if a > b:
+            i += k + 1
+        else:
+            j += k + 1
+        if i == j:                       # two different candidates are needed
+            j += 1
+        k = 0
+    start = min(i, j)
+    return text[start:] + text[:start]
+
+print(smallest_turn("cabab"), smallest_turn("bbabb"), smallest_turn("aaaa"))
+```
+
+```text
+ababc abbbb aaaa
+```
+
+(Relatives on LeetCode: 899 with k = 1, and 1163.)
+
+**Does the beginning also occur in the middle?** Another way to read the prefix table: the beginning of length k stands at the end **and** somewhere inside exactly if an earlier entry of the table is at least k. This answers the question "how long is the longest piece that is the beginning, the end, and also in the middle?"
+
 ## Demo lab
 
 1. Calculate the prefix function of "abacabad" and "aabaab" by hand. Then check it with `prefix_table`.

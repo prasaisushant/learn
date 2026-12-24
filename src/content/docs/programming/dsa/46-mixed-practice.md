@@ -318,7 +318,7 @@ print(no_neighbours("aab"), no_neighbours("aabbcc"), repr(no_neighbours("aaab"))
 aba abcabc ''
 ```
 
-It is impossible exactly if one letter needs more than half of the places (rounded up). Why? k equal letters need at least k - 1 others between them. So with n places, k can be at most (n + 1) / 2. And as long as this holds, always taking the most frequent one keeps it true for the rest: the letter that is nearest to the limit is the one that becomes fewer. A second way without a heap: sort by frequency, and fill the places 0, 2, 4, ... first, then 1, 3, 5.
+It is impossible exactly if one letter needs more than half of the places (rounded up). Why? k equal letters need at least k - 1 others between them. So with n places, k can be at most (n + 1) / 2. And as long as this holds, always taking the most frequent one keeps it true for the rest: the letter that is nearest to the limit is the one that becomes fewer. (And the waiting letter, which may not be taken? If it is the critical one, it has just used one of its places. It is allowed again directly afterwards.) A second way without a heap: sort by frequency, and fill the places 0, 2, 4, ... first, then 1, 3, 5.
 
 </details>
 
@@ -744,7 +744,7 @@ Choose one of these three ways, for the next four weeks:
 8. The water cell touches the same island from four sides, 4 · 8 + 1 = 33. The set of island numbers is missing.
 9. `list.remove` destroys the order of the heap (and costs O(n)). Remove lazily, or call `heapify` afterwards.
 10. A sorted list of the points. A new house changes only the points between its left and right side. Or a segment tree over the places with "maximum of the range" (lesson 41).
-11. The first i jobs, and until when the **other** one is busy. In full: sort the jobs by their beginning. State: (number of the next job, end of the first worker, end of the second one). For each job there are three ways: leave it, or give it to one of the two, if they are free. The order of the two does not matter, so sort the two ends, and remember the states with `@cache`. For k workers, there are too many ends. For this, one takes a network in which each way also has a price ("flow with costs"). It is a relative of the flow in lesson 31, but this course does not cover it. The program from lesson 31 would only maximise the **number** of jobs, not the pay.
+11. The first i jobs, and until when the **other** one is busy. In full: sort the jobs by their beginning. State: (number of the next job, end of the first worker, end of the second one). For each job there are three ways: leave it, or give it to one of the two, if they are free. The order of the two does not matter, so sort the two ends, and remember the states with `@cache`. For k workers, there are too many ends. For this, one takes a network in which each way also has a price ("flow with costs"). It is a relative of the flow in lesson 31, but this course does not cover it. The program from lesson 31 only maximises **how much flows** (here: how many workers go through), and knows nothing about pay.
 12. If you find no quick solution: you have invented a real problem. Those are allowed too.
 
 </details>

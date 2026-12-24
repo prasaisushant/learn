@@ -74,6 +74,8 @@ while node:
 | Memory | Little, side by side | Extra for each link |
 | Search for a value | O(n) | O(n) |
 
+How much is "extra"? An entry in a Python list takes 8 bytes. A node with a value and a link takes about 50 to 100 bytes, so roughly ten times as much. (With `__slots__` in the class, it is less.)
+
 Inserting means changing two links, **in this order**:
 
 ```algo
@@ -415,7 +417,56 @@ print(common_node(long, short).val, common_node(ListNode(1), ListNode(2)))
 8 None
 ```
 
-With a = 2, b = 1 and the common tail c = 2: the first finger walks 2 + 2 + 1, the second 1 + 2 + 2. After 5 steps, both stand at the first common node. If there is none, both are None at the same time, and the loop ends as well. (Compare nodes with `is`, not values.)
+With a = 2, b = 1 and the common tail c = 2: the first finger walks 2 + 2 + 1, the second 1 + 2 + 2. Both also need one round for the step onto None, before they go over to the other list. So after 5 + 1 = 6 rounds, both stand at the first common node. If there is none, both are None at the same time, and the loop ends as well. (Compare nodes with `is`, not values.)
+
+**A stack that remembers all its old versions.** Common tails are not only a puzzle. They can be built on purpose:
+
+> `put(version, x)` and `take(version)` each return the number of a **new** version. All old versions can still be used.
+
+Copying the whole stack for each version would be expensive. With links, it costs O(1). Putting something on creates **one** node that points to the old top. The old version does not notice anything. Taking away changes nothing at all: the new version simply points one node lower.
+
+```algo
+title Versions share their lower nodes
+node n 10,2 "empty"
+node a 35,2 "a"
+node b 62,2 "b"
+node c 62,1 "c"
+step Version 1: put a on the empty stack. | link a>n | mark blue a | row top_of_version: 1:a
+step Version 2: put b on version 1. | link b>a | mark blue a,b | row top_of_version: 1:a 2:b
+step Version 3: take from version 2. No node is created. It points to a. | mark green a | row top_of_version: 1:a 2:b 3:a
+step Version 4: put c on version 3. Now b and c both point to a, and version 2 still exists as before. | link c>a | mark orange c; blue a,b | row top_of_version: 1:a 2:b 3:a 4:c | note four versions, three nodes
+```
+
+```python title="VersionStack.py"
+class VersionStack:
+    def __init__(self):
+        self.tops = [None]                         # version 0: empty. A node is (value, below)
+
+    def put(self, version, x):
+        self.tops.append((x, self.tops[version]))
+        return len(self.tops) - 1
+
+    def take(self, version):
+        self.tops.append(self.tops[version][1])
+        return len(self.tops) - 1
+
+    def look(self, version):
+        return self.tops[version][0]
+
+s = VersionStack()
+one = s.put(0, "a")
+two = s.put(one, "b")
+three = s.take(two)
+four = s.put(three, "c")
+print(s.look(two), s.look(three), s.look(four))
+```
+
+```text
+b a c
+```
+
+The picture is a **tree**: every node knows only the one below it. So "the k-th element from the top" is the question "who is my k-th ancestor?", and lesson 21 answers it in O(log n) with [jumps](/programming/dsa/21-tree-problems/). Structures that keep all old versions like this are called *persistent*. Git stores its commits in the same way.
+
 ### A fixed distance
 
 > Remove the n-th node from the end, with one walk. (On LeetCode: 19, Remove Nth Node From End of List. Medium.)
@@ -532,7 +583,10 @@ print(c.val, c.next.val, c.other is c.next, c is a)
 1 2 True False
 ```
 
+The keys of this dictionary are whole **nodes**, not values. This is allowed: an object of your own class is, if you do not say otherwise, equal only to itself. So two nodes with the same value are still two different keys, and that is exactly what we need here.
+
 The entry `None: None` saves all questions about the end. With O(1) extra memory, there is a trick: hang each copy directly **behind** its original (1, 1', 2, 2'). Then the copy of `node.other` is simply `node.other.next`. At the end, separate the two lists again. The dictionary version is the one to write first, and the same idea copies a graph (lesson 26).
+
 ## Worked example
 
 **Problem: Mirror list.** Do the values of a linked list read the same from both sides? With O(1) memory. (On LeetCode: 234, Palindrome Linked List. Easy, but only with a list as a copy.)

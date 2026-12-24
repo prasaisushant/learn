@@ -90,9 +90,10 @@ print(tree_values(insert_value(make_tree([8, 3, 10, 1]), 6)))
 
 `getattr(node, "left")` is the same as `node.left`, but with the name in a variable. `setattr` sets it. This saves us from writing everything twice.
 
-**Where does a new value land?** Always directly below one of its two neighbours in size: the next smaller or the next larger one that is already there, namely the one that lies deeper. So its depth is 1 + the larger depth of the two. This is enough to calculate all depths without building the tree, if you can find the neighbours quickly.
+**Where does a new value land?** Always directly below one of its two neighbours in size: the next smaller or the next larger one that is already there, namely the one that lies deeper. So its depth is 1 + the larger depth of the two. An example: into the tree 8, 3, 10, 1, 6 comes a 7. Its neighbours in size are 6 (depth 3) and 8 (depth 1). So it lands below the 6, at depth 4. Why? Whoever looks for 7 must pass both, because only they can say on which side of them it lies. So one of the two lies below the other, and the lower one has a free place on this side. (If there is only one neighbour, because the new value is the smallest or the largest, then this one counts.) This is enough to calculate all depths without building the tree, if you can find the neighbours quickly.
 
 **Equal values** are a trap. "Equal ones always to the right" makes a chain out of a thousand equal keys, and a rotation (lesson 24) can bring an equal one to the left. Better: one node per **different** key, with a counter or a list of entries. Then the height depends only on the different keys, and deleting lowers the counter first.
+
 ### The gift: inorder is sorted
 
 Left, node, right means here: everything smaller, me, everything larger. So **an inorder walk returns the values in sorted order**. This single fact solves half of all problems with search trees.
@@ -255,7 +256,7 @@ def kth(node, k):
             node = node.right
 ```
 
-Example: the left side has 3 nodes, and you want the 6th. 3 + 1 = 4 are smaller or me. So look for the 2nd one on the right. The question the other way round, "in which place is the value x?", works the same: go down to x, and each time you turn **right**, add `left + 1`.
+Example: the left side has 3 nodes, and you want the 6th. 3 + 1 = 4 are smaller or me. So look for the 2nd one on the right. The question the other way round, "in which place is the value x?", works the same: go down to x, and each time you turn **right**, add `left + 1`. At x itself, add `left + 1` once more: its smaller ones, and x.
 
 ### Delete
 
@@ -396,7 +397,10 @@ Python has no tree in its library. In practice, one uses `bisect` with a list (i
 - **Two keys with a given sum** (LeetCode 653): one inorder walk from the front and one from the back, as two fingers in a sorted list. Both with a pile, so O(height) memory.
 - **Throw out everything outside of low to high** (669): if the node is too small, its whole left side is too small as well: go on with the right one. Too large: with the left one.
 - **Build it from preorder alone** (1008): hand on an upper limit. The next value belongs here only if it is below the limit. O(n), without sorting.
+
+- **A search tree becomes a sorted list with links in both directions,** without new nodes (426): go through it inorder, and remember the node before. Tie the two together: `before.right = node`, `node.left = before`. At the end, connect the last one with the first.
 - **The largest search tree inside any tree** (333): each node reports four things: is it a search tree, how large, its smallest and its largest value.
+
 ## Worked example
 
 **Problem: Two values were exchanged.** In a search tree, exactly two values were exchanged by mistake. Repair it, without changing the shape. (On LeetCode: 99, Recover Binary Search Tree. Medium.)
@@ -411,6 +415,7 @@ Python has no tree in its library. In practice, one uses `bisect` with a list (i
    step The 2 is too small and stands too LATE. So there is a drop right before it: the 2 is the smaller one of this pair. | mark orange 3; red 4
    step Exchange them, and everything rises again. | set 1=2 4=5 | mark green 1,4 | note 1 2 3 4 5 6
    ```
+
 3. **What if both were neighbours?** `1 3 2 4`: only one place goes down, 3 → 2. The same rule gives 3 and 2. Good, so no special case.
 4. **Write it:** walk inorder, remember the node before.
 

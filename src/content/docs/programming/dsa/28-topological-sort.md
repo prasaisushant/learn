@@ -6,7 +6,7 @@ sidebar:
   order: 28
 ---
 
-*Tested with Python 3.14.6. Time: about 75 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 105 minutes with the lab.*
 
 ```story
 23 lines for the wedding cake. Lena writes each step on a slip, and draws an arrow for each rule. "Buy eggs → mix → bake → ice → decorate."
@@ -215,6 +215,39 @@ The longest chain that decides the time is called the **critical path**. The pro
 
 It is already dynamic programming (lesson 34): the topological order guarantees that everything you need is calculated before you need it.
 
+**How much time do the others have?** Walk through the order once more, **backwards**. A job must be finished at the latest when the first of its followers has to begin: `latest end = the smallest latest start of all followers` (or the end of the project). The difference between the latest and the earliest start is the **slack**. Whoever has slack 0 lies on the critical path:
+
+```python title="slack.py"
+from solutions.build_order import build_order
+
+def slack(minutes, rules):
+    n = len(minutes)
+    before, after = [[] for _ in range(n)], [[] for _ in range(n)]
+    for a, b in rules:
+        after[a].append(b)
+        before[b].append(a)
+    order = build_order(n, rules)
+    start = [0] * n
+    for x in order:                                      # forwards: the earliest start
+        start[x] = max((start[p] + minutes[p] for p in before[x]), default=0)
+    end = max(start[x] + minutes[x] for x in range(n))
+    latest = [0] * n
+    for x in reversed(order):                            # backwards: the latest start
+        latest[x] = min((latest[f] for f in after[x]), default=end) - minutes[x]
+    return [latest[x] - start[x] for x in range(n)]
+
+#       build lint test image deploy
+print(slack([4, 1, 3, 2, 2], [[0, 2], [0, 3], [1, 4], [2, 4], [3, 4]]))
+```
+
+```text
+[0, 6, 0, 1, 0]
+```
+
+Lint may begin up to 6 minutes later, image 1 minute later, without anybody noticing.
+
+**Why does the longest way work here at all?** Only because there are no circles. Then there is an order, and "the longest way to me" depends only on nodes before me. In a graph **with** circles, one would have to remember which nodes have already been used. "The longest way that visits no place twice" is one of the problems for which nobody knows a quick method (it is NP-hard).
+
 ### Circles by DFS, and print them
 
 Sometimes you want to **see** the circle. For this, a walk in depth is better. But one tick is not enough here. Look:
@@ -281,9 +314,85 @@ None
 
 If you write down each node when it turns black, and turn the list around, you also get a topological order. Why? A node turns black only when **everything behind it** is black. So it is written down after all that depend on it. Turned around, it stands before them. For the picture with a, b, c and d: the nodes turn black in the order d, b, c, a. Turned around: a, c, b, d. That is the second common method.
 
-(In an **undirected** graph, one tick is enough, as in lesson 26. There, a DFS can only meet nodes that are still on the present way, because it sees each link from both ends. In a directed graph, it can also meet a finished node by a side road, and that is no circle. That is why three colours are needed here.)
+(In an **undirected** graph, one tick is enough, as in lesson 26. There, each link is seen from both ends. So a ticked node, other than the one you just came from, always means a circle: when such a link is met for the first time, its other end still lies on the present way. In a directed graph, you can also meet a finished node by a side road, and that is no circle. That is why three colours are needed here.)
 
-**Exactly one arrow leaves each node.** This is a special case that comes up often: "each person has one favourite", "each place sends you to one other place". Then every group looks the same: exactly **one ring**, and chains that lead into it. So walk from each node that has no tick yet, and give all nodes of this walk the same number. If you meet a node with the number of **this** walk, you have found a new ring. If it has an older number, the ring was already counted. (Lesson 12 has the same for a single start.)
+(Whoever searches in depth and writes down the time of entering can name all four kinds of arrows. *Tree*: to a white node. *Back*: to a grey one, and only this kind means a circle. *Forward*: to a black one that was entered after me. *Cross*: to a black one that was entered before me.)
+
+**From the outside to the middle.** Kahn's idea also works in a tree without directions. Take away all leaves, then all new leaves, and so on. What is left at the end, one or two nodes, is the **middle** of the tree: the best place for a root if the tree is to be as low as possible. (On LeetCode: 310, Minimum Height Trees. Medium.)
+
+```python title="middle_places.py"
+def middle_places(n, links):
+    near = [set() for _ in range(n)]
+    for a, b in links:
+        near[a].add(b)
+        near[b].add(a)
+    leaves, left = [x for x in range(n) if len(near[x]) <= 1], n
+    while left > 2:
+        left -= len(leaves)
+        new = []
+        for leaf in leaves:
+            other = near[leaf].pop()                 # its only neighbour
+            near[other].remove(leaf)
+            if len(near[other]) == 1:
+                new.append(other)
+        leaves = new
+    return sorted(leaves)
+
+print(middle_places(6, [[0, 1], [1, 2], [2, 3], [3, 4], [2, 5]]), middle_places(4, [[0, 1], [1, 2], [2, 3]]))
+```
+
+```text
+[2] [1, 2]
+```
+
+**At most one arrow leaves each node.** This is a special case that comes up often: "each person has one favourite", "each place sends you to one other place". Then every group looks simple: at most **one ring**, and chains that lead into it:
+
+```algo
+title Everybody points to one other
+node a 20,0 "0"
+node b 50,0 "1"
+node c 35,1 "2"
+node d 5,1 "3"
+node e 80,0 "4"
+node f 80,1 "5"
+link a>b
+link b>c
+link c>a
+link d>a
+link e>f
+step Begin at 0, and count the steps: 0 at step 1, 1 at step 2, 2 at step 3. | mark blue a,b,c | label a=1 b=2 c=3
+step From 2, the arrow leads to 0. It was visited in THIS walk, at step 1. So a ring: 4 - 1 = 3 long. | mark green a,b,c | edge green a-b b-c c-a | label a=1 b=2 c=3
+step Begin at 3, step 4. The arrow leads to 0. It has a number, but from an earlier walk. So no new ring. | mark blue d; gray a,b,c | label a=1 b=2 c=3 d=4
+step 4 and 5: the way ends. No ring here. | mark blue e,f; gray a,b,c,d | label a=1 b=2 c=3 d=4 e=5 f=6 | note longest ring: 3
+```
+
+So keep one counter that runs on through all walks. If you meet a number that is at least as large as the one at which **this** walk began, you have found a new ring, and its length is a subtraction. (On LeetCode: 2360, Longest Cycle in a Graph. Hard. Relative: 2127.)
+
+```python title="longest_ring.py"
+def longest_ring(target):                      # target[i]: where the arrow of i leads, or -1
+    seen_at = [0] * len(target)                # 0: not visited yet
+    now, best = 1, -1
+    for start in range(len(target)):
+        node, began = start, now
+        while node != -1 and seen_at[node] == 0:
+            seen_at[node] = now
+            now += 1
+            node = target[node]
+        if node != -1 and seen_at[node] >= began:
+            best = max(best, now - seen_at[node])
+    return best
+
+print(longest_ring([1, 2, 0, 0, 5, -1]), longest_ring([1, 2, -1]))
+```
+
+```text
+3 -1
+```
+
+Each node gets its number once: O(n). (Lesson 12 has the same for a single start.)
+
+(Count also how many arrows **arrive** at each node. If it is exactly one everywhere, the graph consists only of pure rings. Question of this kind: "how few arrows must be changed so that everything becomes one single ring?" Each node can keep one arriving arrow. So change one for each node at which nobody arrives, and one more for each pure ring, because it must be opened. If it is already one single ring: 0.)
+
 ### Safe places
 
 > From which nodes does **every** way come to an end? (On LeetCode: 802, Find Eventual Safe States. Medium.)
@@ -319,7 +428,171 @@ print(safe_nodes([[1, 2], [2, 3], [5], [0], [5], [], []]))
 
 **Is it the only possible order?** Exactly if in the finished order each two **neighbours** are joined by an arrow. If two neighbours are not, you may swap them. (With Kahn: there must never be more than one node ready.)
 
-**What if one task disappears?** "How long does the project take without task v?" For each task, calculate the longest chain that ends in it, and the longest one that begins in it. Then each chain that avoids v lies either completely before v in the order, or completely behind it, or it jumps over v with one arrow. So it is enough to know the largest value of the front, the largest of the back, and the best arrow that jumps over v.
+**What if one task disappears?** "How long would the pipeline take without `test`? And without `build`?", for **each** task. (With its arrows gone, whoever waited for it need not wait for it any more.) Calculating everything anew for each task costs O(n · (n + arrows)). Better: calculate two numbers for each task, once.
+
+- `upto[v]`: the longest chain that **ends** with v, v included. For the pipeline: build 4, lint 1, test 7, image 6, deploy 9.
+- `onward[v]`: the longest chain that **begins** with v. build 9, lint 3, test 5, image 4, deploy 2.
+
+Now write the tasks down in topological order: build, lint, test, image, deploy. Which chains are left without `test`? Only three kinds:
+
+1. Chains that lie completely **in front of** test in this order: the largest `upto` there, 4.
+2. Chains that lie completely **behind** it: the largest `onward` there, 4 (image, deploy).
+3. Chains that **jump over** it with one arrow a → b: `upto[a] + onward[b]`. build → image gives 4 + 4 = 8, lint → deploy 1 + 2 = 3.
+
+So without test, 8 minutes. While v moves from left to right, arrows begin and end, and I always need the largest running one: a heap with lazy deletion (lesson 23).
+
+```python title="without_each.py"
+import heapq
+from solutions.build_order import build_order
+
+def without_each(minutes, rules):                # rule [a, b]: a before b
+    n = len(minutes)
+    after = [[] for _ in range(n)]
+    for a, b in rules:
+        after[a].append(b)
+    order = build_order(n, rules)
+    place = {v: i for i, v in enumerate(order)}
+
+    before, onward = [0] * n, [0] * n
+    for v in order:
+        for w in after[v]:
+            before[w] = max(before[w], before[v] + minutes[v])
+    upto = [before[v] + minutes[v] for v in range(n)]
+    for v in reversed(order):
+        onward[v] = minutes[v] + max((onward[w] for w in after[v]), default=0)
+
+    behind = [0] * (n + 1)                       # the largest onward from this place on
+    for i in range(n - 1, -1, -1):
+        behind[i] = max(behind[i + 1], onward[order[i]])
+
+    result, front, jumps = [0] * n, 0, []
+    for i, v in enumerate(order):
+        while jumps and jumps[0][1] <= i:        # these arrows have already ended
+            heapq.heappop(jumps)
+        over = -jumps[0][0] if jumps else 0
+        result[v] = max(front, behind[i + 1], over)
+        front = max(front, upto[v])
+        for w in after[v]:
+            heapq.heappush(jumps, (-(upto[v] + onward[w]), place[w]))
+    return result
+
+#        build lint test image deploy
+print(without_each([4, 1, 3, 2, 2], [[0, 2], [0, 3], [1, 4], [2, 4], [3, 4]]))
+```
+
+```text
+[5, 9, 8, 9, 7]
+```
+
+Without build, only 5 minutes are left: this is the job that pays off most. This part is for the second visit.
+
+### Games that can go round in circles
+
+> Two players move a stone along the arrows, in turns. Whoever cannot move loses. Both play perfectly. Who wins from which place? There may be circles, so a game can also go on for ever: a draw. (Relatives on LeetCode: 913, Cat and Mouse; 1728. Hard.)
+
+Without circles, a table is enough ([lesson 37](/programming/dsa/37-dp-advanced/#a-piece-from-i-to-j)): I win if one of my moves leads to a place at which the other one loses. With circles, there is no order in which to fill the table. So begin where everything is certain, at the **end**, and go backwards, like Kahn:
+
+- A place without an arrow: **lost**.
+- Whoever has an arrow to a lost place: **won**, at once.
+- Whoever has an arrow to a won place has one hope less. Count down. When **all** arrows lead to won places: **lost**.
+- Whatever is never decided is a **draw**: there, one can always avoid losing by going round in circles.
+
+```algo
+title Who is next at this place?
+node a 5,0 "a"
+node b 35,0 "b"
+node c 65,0 "c"
+node d 95,0 "d"
+node e 35,1.4 "e"
+node f 5,1.4 "f"
+link a>b
+link b>c
+link c>d
+link e>b
+link e>f
+link f>e
+step d has no arrow: lost. | mark red d
+step c can move to d: won. | mark green c; red d
+step b can only move to c, a won place. No hope is left: lost. | mark red d,b; green c
+step a and e can move to b, a lost place: both won. | mark red d,b; green c,a,e
+step f can only move to e: lost. | mark red d,b,f; green c,a,e | note without the arrow from e to b, e and f would be a draw
+```
+
+```python title="stone_game.py"
+from collections import deque
+
+def stone_game(after):
+    n = len(after)
+    before, open_moves = [[] for _ in range(n)], [len(row) for row in after]
+    for a, row in enumerate(after):
+        for b in row:
+            before[b].append(a)
+    result = ["draw"] * n
+    line = deque(x for x in range(n) if open_moves[x] == 0)
+    for x in line:
+        result[x] = "lost"
+    while line:
+        x = line.popleft()
+        for p in before[x]:                          # who can move to x?
+            if result[p] != "draw":
+                continue
+            if result[x] == "lost":
+                result[p] = "won"
+                line.append(p)
+            else:
+                open_moves[p] -= 1
+                if open_moves[p] == 0:
+                    result[p] = "lost"
+                    line.append(p)
+    return result
+
+print(stone_game([[1], [2], [3], [], [1, 5], [4]]))      # a b c d e f
+print(stone_game([[1], [2], [3], [], [5], [4]]))         # without the arrow from e to b
+```
+
+```text
+['won', 'lost', 'won', 'lost', 'won', 'lost']
+['won', 'lost', 'won', 'lost', 'draw', 'draw']
+```
+
+### Is the place of a task fixed?
+
+"Is this the **only** possible order?" is quickly answered: at every moment, only one is free. A finer question: "**which tasks** stand at the same place in every possible order?" The task x has a fixed place exactly if everybody else must come before it or after it, directly or through others. So: number of all predecessors + number of all successors = n - 1.
+
+For this, we need the set of **all** predecessors of each node. A set fits into one large number, with one bit per node ([lesson 38](/programming/dsa/38-bits/#a-number-as-a-set)). Walk through the topological order, and hand on everything that you have:
+
+```python title="fixed_places.py"
+from solutions.build_order import build_order
+
+def fixed_places(n, rules):
+    after = [[] for _ in range(n)]
+    for a, b in rules:
+        after[a].append(b)
+    before = [0] * n                                    # before[x]: bit y is on if y must come before x
+    for a in build_order(n, rules):
+        for b in after[a]:
+            before[b] |= before[a] | 1 << a             # everybody before a, and a itself
+    known = [mask.bit_count() for mask in before]       # predecessors ...
+    for mask in before:
+        for y in range(n):
+            known[y] += mask >> y & 1                   # ... and successors
+    return [x for x in range(n) if known[x] == n - 1]
+
+print(fixed_places(4, [[0, 1], [0, 2], [1, 3], [2, 3]]))
+```
+
+```text
+[0, 3]
+```
+
+Never add up the **numbers** of predecessors: with two ways to the same node, it would be counted twice. A union of sets counts it once.
+
+### Three more
+
+- **The free ones may be taken in any order.** So the line in Kahn's method can be a heap ("the smallest first"), or one pile per machine: work on the present machine until its pile is empty, and only then change. Taking a free task of the present machine at once never does harm.
+- **An arrow is new. Is the order still right?** For u → v, nothing must be done if u already stands before v. Otherwise only the part between the two is wrong: search from v, only within this part. If you find u, there is a circle. If not, move everything found behind u.
+- **Everything without me** (above): "the best arrow that jumps over v" can be found for all v in one walk. Go through the order, push each arrow into a max-heap together with the place where it lands, and throw away the top as long as it lands at v or before.
+
 ## Worked example
 
 **Problem: An unknown alphabet.** The words are sorted, in an alphabet that you don't know: `wrt, wrf, er, ett, rftt`. In which order do the letters stand? `wertf`. (On LeetCode: 269, Alien Dictionary. Hard.)
@@ -479,7 +752,7 @@ In your own programs use `graphlib`. In interviews, write it yourself.
 8. It has only one tick instead of three colours. d is reached a second time, but it is finished. This is not a circle.
 9. `waits_for["f"]` is 2, but `after["t"]` is a set and holds f only once. So f never gets to 0, and a circle is reported that does not exist.
 10. Only those on the critical path: the chain of jobs with the largest sum. If you make it shorter, another chain may become the longest. Then look again.
-11. Put the common part into a third module on which both depend. Or import inside the function that needs it, so later. Or turn the dependency around: hand over the needed thing as an argument.
+11. Put the common part into a third module on which both depend. Or import inside the function that needs it, so later. Or turn the dependency around: hand over the needed thing as an argument. (And with locks: two threads wait for each other only if a circle of waiting arises. If **all** threads take their locks in the same fixed order, for example by number, then along each chain of waiting the numbers only grow. So the chain can never close to a circle.)
 12. Walk from the changed cell along the arrows, collect all that depend on it, bring only these into topological order, and calculate them in this order. Cells that are calculated too early would work with old values.
 
 </details>

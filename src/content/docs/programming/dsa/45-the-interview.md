@@ -166,13 +166,17 @@ A complete interview. Read it as a play, and note where Lena asks, decides, and 
 **The problem:** *"Two people want to meet. Given are the free times of each, and a duration. Find the earliest time at which both can."* (On LeetCode: 1229, Meeting Scheduler. Medium.)
 
 **Lena (understand):** "So I get two lists with pieces of time, and a length. I look for the earliest beginning, such that both are free for the whole length. Are the lists sorted?"
+
 **Guest:** "Assume that they are."
+
 **Lena:** "Can the pieces of one person overlap?" **Guest:** "No." **Lena:** "And if there is none?" **Guest:** "What would you suggest?" **Lena:** "An empty list. Is it all right if they are free exactly as long as needed?" **Guest:** "Yes."
 
 **Lena (example):** "Mira: 10 to 50, and 60 to 120. I: 0 to 15, and 60 to 70. Length 8. Common are 10 to 15, that is only 5. And 60 to 70, that is 10. So 60 to 68."
 
 **Lena (plan):** "The simple way is to compare each piece with each. n times m. The common part of two pieces goes from the **larger** beginning to the **smaller** end. If it is long enough, I am finished. The waste: my piece from 0 to 15 is compared with all of Mira's, although everything after 15 cannot fit any more. So if one piece ends **earlier**, I will never need it again. I go through both lists with one finger each, and always move the one whose piece ends earlier. n + m."
+
 **Guest:** "Why the one that ends earlier, and not the one that begins earlier?"
+
 **Lena:** "Because all others in the other list begin even later. Whoever ends first has no chance with them. The other one still has."
 
 **Lena (agree):** "Shall I write it?" **Guest:** "Please."
@@ -250,6 +254,7 @@ step 9 to 12 begins after 7: a gap from 7 to 9. | mark blue 4:8-4:10; green 0:6,
 ```
 
 **Lena (check):** "What if an appointment lies completely inside another one? `[1, 10]` and `[2, 3]`: the end is 10, and then comes a 3. If I simply took the new end, I would report a gap from 3 on, although somebody is busy until 10. So `max`. And all empty: I return at once, because `busy[0]` would fail."
+
 The guest looks at the watch. 41 minutes. She writes one last line in her notebook, tears out the page, and gives it to Lena. It says: *"Asks. Decides. Checks. When can she start?"*
 
 Mira, behind the counter, has been polishing the same glass for 41 minutes.

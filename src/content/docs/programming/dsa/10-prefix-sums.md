@@ -234,7 +234,7 @@ The positions here count "how many values were read", so `first = {0: 0}`, and t
 
 The same trick solves "a sum that can be divided by k": two readings with the **same remainder** differ by a multiple of k. So put `now % k` into the table (LeetCode 974, and 523). The question is always: **what must be equal or known about two readings, so that the piece between them is good?**
 
-**The same trick finds a median.** The median (the middle value after sorting) of a piece looks as if you had to sort each piece. But turn the question round, as in lesson 17: "Is the median **at least x**?" Write +1 for each value that is at least x, and -1 for each smaller one. If the sum of a piece is greater than 0, then more than half of its values are at least x, so its middle one is, too:
+**The same trick finds a median.** The median (the middle value after sorting) of a piece looks as if you had to sort each piece. But turn the question round: "Is the median **at least x**?" Write +1 for each value that is at least x, and -1 for each smaller one. If the sum of a piece is greater than 0, then more than half of its values are at least x, so its middle one is, too:
 
 ```algo
 title Is the median of 3 1 4 1 5 at least 3? And at least 4?
@@ -245,42 +245,45 @@ step The sum is 1, greater than 0. So the median is at least 3. (Sorted: 1 1 3 4
 step Guess x = 4: now the 3 gets -1, too. The sum is -1. So no. | set 1:0=-1 | mark green 1:2,1:4; red 1:0,1:1,1:3 | note the median is 3
 ```
 
-> Among all pieces with **at least** `size` values: what is the greatest median? (For an even number of values, the lower one of the two in the middle.)
-
-If a median of at least 3 is possible, then at least 2 is possible as well. So binary search over the answer. The check: is there a piece of at least `size` values whose sum of +1 and -1 is greater than 0? For each end, take the **smallest** prefix sum that lies at least `size` places back:
-
-```python title="best_median.py"
-def best_median(nums, size):
-    def possible(x):
-        total, smallest = [0], 0
-        for i, value in enumerate(nums, 1):
-            total.append(total[-1] + (1 if value >= x else -1))
-            if i >= size:
-                smallest = min(smallest, total[i - size])
-                if total[i] - smallest > 0:
-                    return True
-        return False
-
-    values = sorted(set(nums))
-    low, high = 0, len(values) - 1                  # values[low] is possible for sure
-    while low < high:
-        middle = (low + high + 1) // 2
-        if possible(values[middle]):
-            low = middle
-        else:
-            high = middle - 1
-    return values[low]
-
-print(best_median([3, 1, 4, 1, 5], 3), best_median([1, 2, 3, 2, 1], 2))
-```
-
-```text
-4 2
-```
+So the question "is there a piece whose median is at least x?" becomes "is there a piece with a sum greater than 0?", and this you can do with prefix sums. Finding the **best** x is then a second step. It needs the search over the answer, so this problem waits for you in [lesson 17](/programming/dsa/17-search-the-answer/#the-greatest-median).
 
 **The signal:** "median", "at least half of them", "more ... than ...". You do not need the values any more, only on which side of a border they lie.
 
 **Two more things about the table of readings.** If the pieces must have a certain length, say between 3 and 10: an old reading enters the table only 3 steps later, and is taken out again after 10. And a reading need not be a number. "Equally many zeros and ones, **and** the number of twos divisible by 3" has the reading `(balance, twos % 3)`, a pair. Equal pairs, good piece.
+
+**Many values at once, as one number.** 
+
+> How many pieces are there in which **every** value occurs a multiple of 3 times? (Also: an even number of times.) `[1, 1, 1, 2, 2, 2]`: 3 pieces.
+
+The meter would now have to show, for each value, its count modulo 3. Two equal readings mean: between them, each value came a multiple of 3 times. But a reading with 100,000 numbers is much too long as a key for a dictionary.
+
+So give each value a **large random number**, and as the reading take only one sum: count modulo 3, times the random number, added up over all values. When a value comes in, only its own part changes. Equal readings give equal sums. And different readings give the same sum only by an incredible coincidence, because the numbers have 60 random bits.
+
+```python title="multiples_of.py"
+import random
+
+def multiples_of(nums, m):
+    number = {x: random.getrandbits(60) for x in set(nums)}
+    count = dict.fromkeys(nums, 0)
+    reading, result = 0, 0
+    seen = {0: 1}
+    for x in nums:
+        reading -= count[x] * number[x]              # take the old part out
+        count[x] = (count[x] + 1) % m
+        reading += count[x] * number[x]              # and put the new one in
+        result += seen.get(reading, 0)
+        seen[reading] = seen.get(reading, 0) + 1
+    return result
+
+print(multiples_of([1, 1, 1, 2, 2, 2], 3), multiples_of([1, 2, 1, 2], 2))
+```
+
+```text
+3 1
+```
+
+**The signal:** "every value occurs ... times", any number of different values, all pieces. Such a short number in place of a long description is called a **fingerprint** or a hash.
+
 ### From the left and from the right
 
 > Return for each position the product of all **other** values, without division. `[1, 2, 3, 4]` gives `[24, 12, 8, 6]`. (On LeetCode: 238, Product of Array Except Self. Medium.)
@@ -393,6 +396,77 @@ print(ramps(7, [[2, 3], [0, 4]]))
 ```
 
 (`accumulate` gives the running totals of a list.) How do you find the three notes? Write the wanted result for one small example, then its differences, then the differences of these. What is not 0 are the notes. If a range begins **before** place 0, put everything that has been collected until then into the first places.
+
+### Count places with a property
+
+Prefix sums do not need numbers. They also answer yes-or-no questions: write a **1** at each place that has a property, and a 0 everywhere else. Then the sum of a range is "how many such places are in it?", and "is there one at all?" means: is the sum larger than 0?
+
+> Shifts `[from, to]`, both included. Which of them could be cancelled without leaving an hour empty that is covered now?
+
+Trying each shift would mean checking all its hours. Think in three steps, each of which you already know:
+
+1. **How many people are there in each hour?** The difference array from above.
+2. **Which hours are critical?** Those with **exactly one** person. Write a 1 there.
+3. **A shift can be cancelled exactly if it contains no critical hour.** That is one subtraction in the prefix sums of these ones.
+
+```algo
+title Shifts 0-3, 2-5, 4-5
+grid 1 1 2 2 2 2 / 1 1 0 0 0 0 / 1 2 2 2 2 2
+cols 0 1 2 3 4 5
+names people alone sum
+step The people in each hour, from the difference array. | mark blue 0:0-0:5
+step A 1 where exactly one person is there: hours 0 and 1. Below, the running total. | mark orange 1:0,1:1; blue 2:0-2:5
+step Shift 0 to 3 contains two critical hours. It must stay. | mark red 1:0,1:1; blue 0:0-0:3
+step Shift 2 to 5: 2 - 2 = 0 critical hours. It can be cancelled. | mark green 0:2-0:5
+step Shift 4 to 5: also 0. (But not both of them at the same time.) | mark green 0:4-0:5
+```
+
+```python title="can_be_cancelled.py"
+from itertools import accumulate
+
+def can_be_cancelled(hours, shifts):
+    change = [0] * (hours + 1)
+    for a, b in shifts:
+        change[a] += 1
+        change[b + 1] -= 1
+    people = list(accumulate(change))[:hours]
+    alone = [0] + list(accumulate(1 if p == 1 else 0 for p in people))
+    return [i for i, (a, b) in enumerate(shifts) if alone[b + 1] - alone[a] == 0]
+
+print(can_be_cancelled(6, [[0, 3], [2, 5], [4, 5]]))
+```
+
+```text
+[1, 2]
+```
+
+**The signal:** "which one is superfluous?", "what if exactly this one is left out?"
+
+### When the weight begins at 1 in every question
+
+> Many questions l, r: what is `1 * a[l] + 2 * a[l + 1] + 3 * a[l + 2] + ...` up to place r?
+
+The weights begin anew for each question, so they do not fit into a fixed table. But look at the fixed weights `i * a[i]`. For l = 2, they are 2, 3, 4 in place of 1, 2, 3 (if places count from 0). So each number has been counted **l - 1 times too often**, all by the same amount. And "the same amount for all" is a plain sum:
+
+`wanted = (sum of i * a[i]) - (l - 1) * (sum of a[i])`
+
+```python title="weighted_sums.py"
+from itertools import accumulate
+
+def weighted_sums(a, questions):
+    plain = [0] + list(accumulate(a))
+    weighted = [0] + list(accumulate(i * x for i, x in enumerate(a)))
+    return [weighted[r + 1] - weighted[l] - (l - 1) * (plain[r + 1] - plain[l]) for l, r in questions]
+
+print(weighted_sums([5, 1, 4, 2], [(0, 3), (2, 3), (1, 1)]))
+```
+
+```text
+[27, 8, 1]
+```
+
+Check the second one: 1 · 4 + 2 · 2 = 8. **The trick in general:** split a weight such as `i - l + 1` into a part with i, which goes into the table, and a part with l, which waits until the question comes.
+
 ### Two dimensions
 
 For a table, `before[r][c]` holds the sum of the rectangle from the top left corner to there. The sum of any rectangle needs four numbers:
@@ -473,6 +547,7 @@ print(count_rectangles([[1, 2, -1], [0, 1, 3]], 5), count_rectangles([[0, 1, 0],
 O(rows² · columns). If there are more rows than columns, turn the table by a quarter first. **The signal:** "rectangle with ...", and you can solve the same question for a list. It works for each list problem: the greatest sum (Kadane, lesson 34), the largest sum that is at most k (LeetCode 363), the shortest one.
 
 **The difference array in a table** works like this, too: for "add v to the whole rectangle", note +v at its top left corner, -v to the right of the top right corner, -v below the bottom left one, and +v diagonally behind the bottom right one. At the end, one walk with the formula for prefix sums. If a command runs along a diagonal, note its start and the place diagonally behind its end, and add up along the diagonal.
+
 ### When the data changes
 
 Prefix sums have one weak point. If one value changes, all sums behind it are wrong: O(n) per change.

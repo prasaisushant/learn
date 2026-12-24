@@ -6,7 +6,7 @@ sidebar:
   order: 29
 ---
 
-*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 115 minutes with the lab.*
 
 ```story
 Lena writes the minutes on the streets. Café to bakery: 4. Café to school: 1. School to bakery: 2.
@@ -189,6 +189,7 @@ round 3 [0, 2, 5, 4]
 Round 1 finds the direct way to 1, with cost 4. Round 2 finds the better one: by way of 2, with 5 - 3 = 2. Round 3 brings the good news on to 3. Dijkstra would have declared the 4 final.
 
 Why are n - 1 rounds enough? The shortest way has at most n - 1 links (otherwise it would visit a place twice), and each round makes at least one more link right. So after n - 1 rounds, nothing may change any more. **If something does change in round n, there is a circle in which one gets cheaper with every lap.** Then there is no shortest way to all places that can be reached from this circle: one more lap always makes it cheaper. For places that the circle does not lead to, the values are still right.
+
 If you only want to know **whether** there is such a circle, begin with 0 everywhere: then you also find circles that cannot be reached from one certain start.
 
 ```python title="endless_gain.py"
@@ -216,6 +217,34 @@ Cost: O(nodes · links). Much slower than Dijkstra, but it can do more.
 **Where such circles are money:** if you exchange euros into dollars, into pounds, and back into euros, and have more than before, this is called arbitrage. Rates are multiplied, not added. With `-log(rate)` as the cost, a product becomes a sum, and a gain becomes a negative circle.
 
 The old routing protocol RIP is a distributed Bellman-Ford: each router tells its neighbours its distances, and they relax.
+
+**Conditions as roads.**
+
+> Find times x₀, x₁, x₂ so that x₁ - x₀ ≤ 5, x₂ - x₁ ≤ -2 and x₀ - x₂ ≤ 0. Or say that it is impossible.
+
+Compare this with what is true after a search for shortest ways: for each road from i to j with cost c, `best[j] <= best[i] + c`. That is the same as `best[j] - best[i] <= c`. So **draw a road i → j with cost c for each condition**. The distances then fulfil all conditions at once. And a circle that gets cheaper with every lap means: the conditions contradict each other.
+
+```python title="fulfil.py"
+def fulfil(n, conditions):                       # (i, j, c) means x[j] - x[i] <= c
+    x = [0] * n                                  # all begin with 0
+    for _ in range(n):
+        changed = False
+        for i, j, c in conditions:
+            if x[i] + c < x[j]:
+                x[j] = x[i] + c
+                changed = True
+        if not changed:
+            return x
+    return None                                  # still changing in round n: a contradiction
+
+print(fulfil(3, [(0, 1, 5), (1, 2, -2), (2, 0, 0)]), fulfil(2, [(0, 1, 2), (1, 0, -3)]))
+```
+
+```text
+[-2, 0, -2] None
+```
+
+"At least" turns the condition round: `x[j] - x[i] >= 3` is `x[i] - x[j] <= -3`. "Exactly" is both together. **The signal:** many conditions, each about the **difference** of two unknown numbers.
 
 ### A different "length"
 
@@ -312,7 +341,8 @@ print(count_ways(4, [[0, 1, 1], [0, 2, 1], [1, 3, 1], [2, 3, 1], [0, 3, 2]], 0, 
 
 **From both ends at once:** possible, but be careful about stopping. The first place that both sides have finished need not lie on the best way. Remember the best total over all roads that connect the two sides, and stop only when the smallest entries of both heaps together are at least as large.
 
-**Negative costs, repaired wrongly.** "Simply add 10 to each road, then nothing is negative any more." But a way with five roads then pays 50, and one with two roads 20. The comparison is destroyed. A correct repair must charge each way from a to b by the same amount, however many roads it has. Johnson's algorithm does this: a value h for each place (from one run of Bellman-Ford), and `cost + h[from] - h[to]` for each road. On a way, all h in the middle cancel out.
+**Negative costs, repaired wrongly.** "Simply add 10 to each road, then nothing is negative any more." But a way with five roads then pays 50, and one with two roads 20. The comparison is destroyed. A correct repair must charge each way from a to b by the same amount, however many roads it has. Johnson's algorithm does this: a value h for each place, and `cost + h[from] - h[to]` for each road. On a way, all h in the middle cancel out. Where does h come from? From one run of Bellman-Ford in which **all** places begin with 0 (as when looking for a circle). When it is finished, no road can improve anything any more: `h[to] <= h[from] + cost`. Move h[to] to the other side, and you see that each new cost is at least 0. So Dijkstra is allowed.
+
 ### All pairs: Floyd-Warshall
 
 > The distances between all pairs of nodes.
@@ -357,6 +387,46 @@ print(all_distances(3, [[0, 1, 4], [1, 2, 1], [0, 2, 7]]))
 
 O(n³): good for up to about 200 nodes in Python (400 take some seconds), and for more in C++ or Java. `via` must be on the **outside**. If you put it inside, some ways are calculated before their parts are finished. This is the only mistake that one can make here, and nearly everybody makes it once.
 
+**The way itself, and negative circles.** Keep a second table: `first[i][j]` is the first stop on the way from i to j. At the beginning, that is j. If the way over `via` is better, it begins like the way to `via`:
+
+```python title="all_ways.py"
+def all_ways(n, roads):                                 # one-way roads (from, to, cost)
+    far = float("inf")
+    d = [[0 if i == j else far for j in range(n)] for i in range(n)]
+    first = [[None] * n for _ in range(n)]
+    for a, b, cost in roads:
+        if cost < d[a][b]:
+            d[a][b], first[a][b] = cost, b
+    for via in range(n):
+        for i in range(n):
+            for j in range(n):
+                if d[i][via] + d[via][j] < d[i][j]:
+                    d[i][j] = d[i][via] + d[via][j]
+                    first[i][j] = first[i][via]
+    return d, first
+
+def way(first, a, b):
+    row = [a]
+    while a != b:
+        a = first[a][b]
+        if a is None:
+            return None
+        row.append(a)
+    return row
+
+d, first = all_ways(4, [(0, 1, 4), (1, 2, 1), (0, 2, 7), (2, 3, -2)])
+print(d[0][3], way(first, 0, 3), way(first, 3, 0))
+d, first = all_ways(3, [(0, 1, 1), (1, 2, -3), (2, 1, 1)])
+print([i for i in range(3) if d[i][i] < 0])
+```
+
+```text
+3 [0, 1, 2, 3] None
+[1, 2]
+```
+
+The last line finds the negative circles: whoever can come back to themselves for less than 0 lies on one. Then a pair (i, j) has no shortest way, if some such k can be reached from i, and j from k. (In this case, do not ask for the way: it would never end.)
+
 ### Which one when?
 
 | Algorithm | Links | Cost | Can do |
@@ -372,6 +442,8 @@ O(n³): good for up to about 200 nodes in Python (400 take some seconds), and fo
 (N = nodes, L = links.)
 
 **A\*** ("A star") is Dijkstra with a compass. The heap is ordered by "way until here + estimated rest", for example as the crow flies. As long as the estimate is never too large, and never falls by more than the length of a link when you go along it, the answer is correct, and the search does not run in the wrong direction. Both are true for the distance as the crow flies. Navigation devices and games use it.
+
+Where does a good estimate come from in a road network? From **landmarks**: calculate the distances from a few fixed places L once. Then `|d(L, goal) - d(L, here)|` is an estimate that is never too large, because the way from L to the goal cannot be longer than by way of me. If a road becomes slower, it stays valid. If one becomes quicker, it must be calculated anew.
 
 ## Worked example
 
@@ -417,6 +489,14 @@ print(cheapest_with_vouchers(4, roads, 0, 3, 0), cheapest_with_vouchers(4, roads
 6. **Cost:** the graph is (vouchers + 1) times as large.
 
 With "BFS or Dijkstra, and the right state", you solve nearly every way problem in interviews.
+
+## For the second visit
+
+- **The second best way.** (LeetCode 2045.) One value per place is not enough. Keep the two smallest **different** ones, and allow each place to come out of the heap twice.
+- **The k best ways** (places may be used again): let each place come out of the heap up to k times, and leave out the test "is this better than known?" When the goal comes out for the k-th time, that is the answer.
+- **You must keep moving, waiting is forbidden.** (LeetCode 2577.) You can still waste time by going back and forth, but only in pairs of seconds. So if a cell opens at second t, you enter it at t, or at t + 1 if the parity does not fit.
+- **Exactly k roads.** In a table product ([matrices, lesson 34](/programming/dsa/34-dynamic-programming/)), put `min` in place of adding, and `+` in place of multiplying. Then "table times table" means: all ways of two roads. With doubling, k = 1,000,000 takes only 20 products.
+- **Is my list of distances right?** If all steps cost 1, two tests are enough: neighbours differ by at most 1, and each place except the start has a neighbour that is exactly 1 nearer.
 
 ## Demo lab
 
@@ -529,6 +609,8 @@ print(way(near, "café", "hall"))
    ```
 
    Why does it stay in order? If the place at the front has distance d, there are only places with d or d + 1 in the line, first all with d, then all with d + 1. A step for 0 gives d again, and that belongs to the front. A step for 1 gives d + 1, and that belongs to the end. So nothing has to be sorted.
+
+   With costs 1 and 2, this no longer works: a step for 2 would have to go behind the end. But a simple trick helps: put an **extra node** into the middle of each link with cost 2. Then it is two links with cost 1, and a plain BFS is enough. For all small whole numbers up to C, take C + 1 lists in place of the heap, one per distance, and use them in turn (*Dial's algorithm*).
 
 7. The bakery is put in from the café with 4, and gets the tick. The better way by way of the school comes later, and is refused.
 8. In the same round, 0 → 1 is calculated, and then 1 → 2 and 2 → 3 already use the new values. So one round can contain three flights.

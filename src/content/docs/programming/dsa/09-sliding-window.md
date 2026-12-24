@@ -6,7 +6,7 @@ sidebar:
   order: 9
 ---
 
-*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 110 minutes with the lab.*
 
 ```story
 Which seven days in a row were the best of the year?
@@ -284,11 +284,90 @@ print(one_letter("aababba", 1), one_letter("abab", 2))
 
 With 26 letters, `max(count.values())` costs at most 26 steps, so this is O(26 · n), and that is O(n).
 
-**The window that never gets smaller.** In solutions of others, you will see `if` instead of `while` here. Usually that is a mistake. For the **longest** piece, it is a trick: we already have a window of length 5, so shorter ones are of no interest. Then the window only slides on or grows, and at the end its length is the answer. Use it only if you can explain it. The `while` is always right.
+**The window that never gets smaller.** In solutions of others, you will see `if` instead of `while` here. Usually that is a mistake. For the **longest** piece, it is a trick: we already have a window of length 5, so shorter ones are of no interest. Then the window only slides on or grows, and at the end its length is the answer. It is only right if each round tests the **whole** window, with counts that stay exact, as in this program. If you only test the new letter, or work with a set, it gives wrong answers. (The break-fix scenario of this lesson is exactly this mistake. There is one famous exception, which comes next.) So use it only if you can explain it. The `while` is always right.
 
-**Each letter in the piece at least k times.** (LeetCode 395. Medium.) Here the silent promise is missing: a window with a rare letter can become good again by growing. Trick: fix something else. Suppose that the piece has **exactly d different letters**. Then "at most d different ones" is a normal window, and I note its length whenever it has d letters and all of them occur at least k times. Do it for d = 1 to 26, and take the best. When a problem is not monotone, look for a quantity that you can fix so that it becomes so.
+**The version that most people write.** For the last problem (424), you will often see a program that never calculates `max(count.values())` again. It only keeps `top`, the largest count that has **ever** been reached:
 
-**Words in place of letters.** (LeetCode 30, Substring with Concatenation of All Words. Hard.) A text shall contain all given words, each of length w, one directly after the other, in any order. Then a window moves by **whole words**: a table of counts for words in place of letters. Since the piece may begin anywhere, run w windows, one for each start 0 to w - 1. Each window makes about n / w steps, so together n steps with words.
+```python title="mix_with_top.py"
+def longest_with_changes(text, k):
+    count, left, top = {}, 0, 0
+    for right, c in enumerate(text):
+        count[c] = count.get(c, 0) + 1
+        top = max(top, count[c])
+        if right - left + 1 - top > k:            # too long: slide on by one
+            count[text[left]] -= 1
+            left += 1
+    return len(text) - left
+
+print(longest_with_changes("AABABBA", 1), longest_with_changes("ABAB", 2))
+```
+
+```text
+4 4
+```
+
+When letters leave on the left, `top` can be too large for the present window. Why is that no mistake? The window only gets **longer** if `length - top <= k` with a **larger** `top`. And `top` only rises when a letter really has this count in the present window. So each new best length was really reached at that moment. A `top` that is too old can only make the window slide on with the same length. It never makes it longer.
+
+**Each letter in the piece at least k times.** (LeetCode 395. Medium.) `"ababbc"`, k = 2: `"ababb"`, so 5. Up to now, there was a silent promise: whatever is broken stays broken when it grows. Here it does not hold: `"aba"` is bad because of the single b, but `"abab"` is good. When should the left border move, then?
+
+The trick: **fix something else.** Suppose somebody told me: "the piece has exactly 2 different letters". Then "at most 2 different letters" is a normal window, for which the promise holds. While it moves, I count two things: how many different letters are in it, and how many of these have **reached k**. If both numbers are equal, every letter in the window occurs often enough:
+
+```algo
+title "ababbc", k = 2, with at most 2 different letters
+array a b a b b c
+row different: 0
+row reached_k: 0
+step a, b, a: two different letters. Only the a has come twice. | mark blue 0-2 | row different: 2 | row reached_k: 1
+step The second b: both have reached k. A good window, length 4. | mark green 0-3 | row different: 2 | row reached_k: 2
+step The next b: still good, length 5. | mark green 0-4 | row different: 2 | row reached_k: 2
+step The c is a third letter. Let go on the left until only two are left: b b c. The c has come only once. | mark gray 0-2; blue 3-5 | row different: 2 | row reached_k: 1 | note best: 5
+```
+
+I do not know the right number of different letters. But it can only be 1 to 26, so try all of them:
+
+```python title="each_often.py"
+def each_often(text, k):
+    best = 0
+    for allowed in range(1, len(set(text)) + 1):
+        count, left, reached = {}, 0, 0
+        for right, c in enumerate(text):
+            count[c] = count.get(c, 0) + 1
+            if count[c] == k:
+                reached += 1                    # c has just become frequent enough
+            while len(count) > allowed:
+                out = text[left]
+                if count[out] == k:
+                    reached -= 1                # and here it stops being so
+                count[out] -= 1
+                if count[out] == 0:
+                    del count[out]
+                left += 1
+            if len(count) == reached:
+                best = max(best, right - left + 1)
+    return best
+
+print(each_often("ababbc", 2), each_often("aaabb", 3))
+```
+
+```text
+5 3
+```
+
+At most 26 walks, so O(26 · n). Remember the thought: **if growing can repair a broken window, look for a quantity that you can fix,** so that growing can no longer repair anything.
+
+**Words in place of letters.** (LeetCode 30, Substring with Concatenation of All Words. Hard.) A text shall contain all given words, each of length w, one directly after the other, in any order. An example: `"axteacupx"` and the words `cup` and `tea`: found at place 2. Cut the text into blocks of w letters. Then each block is one "letter", and the window moves by whole blocks, with a table of counts as before:
+
+```algo
+title "axteacupx", words of 3 letters: cup, tea. Three ways to cut
+grid a x t e a c u p x / 1 1 1 2 2 2 3 3 3 / _ 1 1 1 2 2 2 _ _ / _ _ 1 1 1 2 2 2 _
+names text cut_at_0 cut_at_1 cut_at_2
+step Cut from place 0: axt, eac, upx. None of the words. | mark gray 1:0-1:8
+step Cut from place 1: xte, acu. Nothing either. | mark gray 2:1-2:6
+step Cut from place 2: tea, cup. Both words, each once. | mark green 0:2-0:7,3:2-3:7 | note found at place 2
+```
+
+A piece may begin anywhere, so there are w ways to cut the text, and each one gets its own window. Each has about n / w blocks. Together these are n steps.
+
 ### When it does not work
 
 The window rests on a silent promise: **if a window is broken, then it stays broken when it grows. If it is too long, throwing out helps.** For a sum, this is true only if all values are positive.

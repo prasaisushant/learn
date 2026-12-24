@@ -184,6 +184,8 @@ For the sack of beans, it was question 2: the cheapest price of yesterday helps 
 
 There is also a lower limit. To find the largest of n unsorted numbers, you must look at each one, because the one that you skip could be it. So O(n) is the best possible, and you can **stop searching** for something better. Always ask yourself what the least amount of work is.
 
+Sometimes you can even say it exactly. Think of a tournament: only the largest number has never lost a comparison. The other n - 1 have each lost at least once, and a comparison has only one loser. So at least n - 1 comparisons are needed, and the simple loop needs exactly that many. For the largest **and** the smallest number, two loops need about 2n. It goes with fewer: compare the numbers in pairs first. The largest is among the winners, the smallest among the losers. For 10 numbers: 5 pairs, then 4 comparisons among the winners and 4 among the losers. That is 13 in place of 18.
+
 ### Step 6: words before code
 
 Write the plan as comments, then fill in the code. A plan that you cannot say in simple words is not ready:
@@ -243,7 +245,7 @@ Everybody gets stuck. Good solvers have a list for it:
 3. **Imagine that the data was sorted.** Does it help?
 4. **Go through the structures:** what if I had a set, a dictionary, a stack, a heap of the values so far?
 5. **Turn the question around.** In place of "for each buying day, the best selling day", ask "for each selling day, the best buying day". In our problem, this was the whole trick.
-6. **Begin at the end.** What does the last step look like? What must be known before it?
+6. **Begin at the end.** What does the last step look like? What must be known before it? An example: a row of letters doubles in each of 60 steps, and you want to know the letter at one place. The finished row fits into no computer. But the last step only asks: does the place lie in the first or in the second half, and where was this letter **before** the step? After 60 such questions you are at the beginning. ([Where does one element end up?](/programming/dsa/04-recursion/#where-does-one-element-end-up))
 7. **Look at the limits again.** They tell you the cost of the wanted solution.
 8. **Guess the answer** and ask whether you can **check** it easily. (Lesson 17)
 

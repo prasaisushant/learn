@@ -46,6 +46,11 @@ class CountedList(list):
             CountedList.reads += 1
             yield value
 
+    def __reversed__(self):
+        for value in super().__reversed__():
+            CountedList.reads += 1
+            yield value
+
     def __contains__(self, value):
         self._count(len(self))
         return super().__contains__(value)

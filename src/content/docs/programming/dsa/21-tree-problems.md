@@ -6,7 +6,7 @@ sidebar:
   order: 21
 ---
 
-*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 120 minutes with the lab.*
 
 ```story
 "Who is furthest apart from whom?" Lena draws lines from cousin to cousin, and soon the picture looks like a spider's web.
@@ -188,6 +188,7 @@ In the second example, the longest way 5-3-2-4-6 does not touch the root at all.
 **More than two children?** Then the two best reports of all children count, not left and right. Keep the best and the second best, and update them child by child. (LeetCode 1245, 2246.)
 
 **Another way, without reports: walk twice.** Begin anywhere, and look for a node x that is farthest away (BFS, lesson 26). Then begin at x, and look for the farthest one from there. This second distance is the longest way in the tree. Why? In a tree, there is only one way between two nodes. From wherever you begin, the farthest node is always an end of a longest way: if a longest way ended elsewhere, you could exchange one of its ends for x without making it shorter. This only holds for trees. As soon as there are circles, it can be wrong.
+
 ### The best path
 
 > The largest sum on a path. Values may be negative. (On LeetCode: 124, Binary Tree Maximum Path Sum. Hard.)
@@ -327,6 +328,7 @@ The second case: 2 lies below 5. The function stops at 5 and never sees the 2. T
 Git asks the same question: the newest common commit of two branches is `git merge-base`. ([Git course](/programming/git/08-merging/))
 
 **What if one of the two may be missing?** (LeetCode 1644.) The short program stops as soon as it finds one of them, and never notices that the other one does not exist. So always visit **both** sides first, and only then look at the node itself. Count how many of the two you have seen. Only if the count is 2 at the end is the answer valid.
+
 **And with a million questions about the same tree?** Then O(n) for each is too much. Prepare the tree once: write down for each node its depth, and its ancestor 1, 2, 4, 8, ... steps above. The ancestor 4 steps above is simply the ancestor 2 steps above the ancestor 2 steps above. This is called **binary lifting**. A question then works in two stages:
 
 ```algo
@@ -372,7 +374,106 @@ print(t.common(9, 6), t.common(9, 8), t.common(9, 3), t.common(5, 6))
 0 3 3 2
 ```
 
+**Why from the largest jump to the smallest, and each one only once?** Every distance is a sum of different powers of two: 13 = 8 + 4 + 1. If you tried the small jumps first, you would not know how many of them you need. From the large end, it is clear: could a jump of 8 have been made twice? Then the jump of 16 would have been possible just before. So each size is needed at most once, and at the end the two nodes stand as high as possible **without** meeting. One step further up is the answer.
+
 The preparation costs O(n log n) time and memory, each question O(log n).
+
+**Any fixed jump can be doubled.** Binary lifting is not about trees. It works whenever each place has exactly **one** "next": `jump[k][i] = jump[k - 1][jump[k - 1][i]]`. Two jumps of 4 are a jump of 8.
+
+> A round fence with n posts. Each painter covers a fixed range `(start, length)`. How few painters cover the whole ring?
+
+In a row, this is greedy: from the first gap, always take the one who reaches farthest ([lesson 33](/programming/dsa/33-greedy/)). In a ring, there is no first gap, and a beginning chosen by chance can cost one painter too many. So test **all** beginnings. For each place i, "the farthest reach of all painters who cover i" is a fixed next. Write the ring twice, double the jumps, and ask from each beginning how many jumps are needed for a whole round:
+
+```python title="cover_ring.py"
+def cover_ring(n, painters):
+    reach = list(range(2 * n + 1))                       # nobody: no progress
+    for start, length in painters:
+        for s in (start, start + n):
+            if s <= 2 * n:
+                reach[s] = max(reach[s], min(2 * n, s + length))
+    for i in range(1, 2 * n + 1):                        # whoever began earlier may reach further
+        reach[i] = max(reach[i], reach[i - 1])
+    jump = [reach]
+    while 2 ** len(jump) < n:
+        last = jump[-1]
+        jump.append([last[last[i]] for i in range(2 * n + 1)])
+
+    best = float("inf")
+    for i in range(n):
+        place, used = i, 1
+        for k in reversed(range(len(jump))):             # as many jumps as possible WITHOUT arriving
+            if jump[k][place] < i + n:
+                place, used = jump[k][place], used + 2 ** k
+        if reach[place] >= i + n:                        # one more arrives
+            best = min(best, used)
+    return best if best < float("inf") else -1
+
+print(cover_ring(6, [(0, 3), (2, 3), (4, 3)]), cover_ring(6, [(5, 4), (3, 2)]), cover_ring(6, [(0, 3)]))
+```
+
+```text
+3 2 -1
+```
+
+It is the same "from the largest to the smallest" as with the ancestors, and "one more step is the answer". **The signal:** each place has a fixed next one, and many steps or many questions. (The same trick cuts a [circle into groups](/programming/dsa/17-search-the-answer/#cutting-a-circle).)
+
+### A subtree becomes a range
+
+> A company is a tree. Again and again: "add 5 to the whole department of x", "what is the total of the department of x?"
+
+Trees are awkward, and lists are easy. So number the nodes in the order in which a DFS **enters** them. Then something wonderful happens: all nodes below x get numbers **directly behind x**, without a gap, because the DFS does not leave the subtree before it is finished.
+
+```algo
+title Number on entering. The subtree of B is one block
+node a 45,0 "A 0"
+node b 20,1 "B 1"
+node c 75,1 "C 4"
+node d 5,2 "D 2"
+node e 35,2 "E 3"
+node f 75,2 "F 5"
+link a b
+link a c
+link b d
+link b e
+link c f
+step The DFS enters A, B, D, E, C, F. They get the numbers 0 to 5. | mark blue a,b,d,e,c,f
+step Below B lie D and E. B has the number 1, and there are 3 nodes in its subtree. | mark green b,d,e
+step So the subtree of B is the range from 1 to 1 + 3 - 1 = 3. | mark green b,d,e | note a question about a tree is now a question about a range
+```
+
+```python title="subtree_ranges.py"
+def subtree_ranges(parent):
+    """parent[i] < i, and parent[0] is -1. For each node: its first number, and the first one behind it."""
+    n = len(parent)
+    size = [1] * n
+    for i in range(n - 1, 0, -1):                    # children first
+        size[parent[i]] += size[i]
+    first, free = [0] * n, [1] * n                   # free[i]: the next free number below i
+    for i in range(1, n):
+        p = parent[i]
+        first[i] = free[p]
+        free[p] += size[i]                           # this child takes a whole block
+        free[i] = first[i] + 1
+    return [(first[i], first[i] + size[i]) for i in range(n)]
+
+ranges = subtree_ranges([-1, 0, 0, 1, 1, 2])         # A B C D E F
+print(ranges)
+a, b = ranges[1], ranges[4]
+print(a[0] <= b[0] < a[1])                           # is B above E?
+```
+
+```text
+[(0, 6), (1, 4), (4, 6), (2, 3), (3, 4), (5, 6)]
+True
+```
+
+What you gain:
+
+- **The sum of a subtree** is the sum of a range: prefix sums if nothing changes, a [Fenwick or segment tree](/programming/dsa/41-range-trees/) if it does. O(log n) in place of walking through the department.
+- **"Is x above y?"** in O(1): the number of y lies in the range of x.
+
+If links of the tree itself change, the numbers are no longer right. (This is called an *Euler tour*.)
+
 ### Build a tree again
 
 > Given are preorder and inorder, without duplicates. Build the tree. (On LeetCode: 105, Construct Binary Tree from Preorder and Inorder Traversal. Medium.)
@@ -424,7 +525,7 @@ print(tree_values(rebuild([8, 3, 6, 10], [3, 6, 8, 10])))
 [8, 3, 10, None, 6]
 ```
 
-With postorder and inorder (106), read postorder from the **end**, and build the right side first. From preorder and postorder alone, the tree is not always unique. (It is, if each node has 0 or 2 children, LeetCode 889.)
+With postorder and inorder (106), read postorder from the **end**, and build the right side first. From preorder and postorder alone, the tree is not always unique: if a node has only **one** child, nobody can tell whether it is the left or the right one. (It is, if each node has 0 or 2 children, LeetCode 889.)
 
 ### An answer for every node
 
@@ -486,6 +587,25 @@ This is called **rerooting**: every node becomes the root once, without starting
 2. **Second walk, downwards:** each parent tells each child: "this is the best of everything that does **not** lie below you".
 
 In the second walk there is one trap. "How far is it to the **farthest** node?" The parent wants to tell the child its best report. But perhaps this best report came from the child itself. So keep the **best and the second best** one. If the best one came from this child, pass on the second:
+
+```algo
+title (best, second best) in each node. Who is farthest?
+node a 50,0 "0"
+node b 20,1 "1"
+node c 80,1 "2"
+node d 60,2 "3"
+node e 100,2 "4"
+link a b
+link a c
+link c d
+link c e
+step First walk, from below: 2 gets the reports 1 and 1 from its children. 0 gets 1 from node 1, and 2 from node 2. | mark blue a,b,c,d,e | label a=2,1 b=0,0 c=1,1 d=0,0 e=0,0
+step 0 turns to 1. Its best, 2, came from the other side. So "beyond me, it is 2", and 1 adds one step: 3. | mark blue a; green b | edge green a-b | label a=2,1 b=3,0 c=1,1 d=0,0 e=0,0
+step 0 turns to 2. Its best, 2, came from 2 itself! That way would go down and up again. So it passes on the second best, 1. Plus one step: 2. | mark orange a; green c | edge orange a-c | label a=2,1 b=3,0 c=2,1 d=0,0 e=0,0
+step 2 turns to its children: its best is 2, and it came from above. Plus one step: 3 for both. | mark blue c; green d,e | edge green c-d c-e | label a=2,1 b=3,0 c=2,1 d=3,0 e=3,0 | note farthest: 2 3 2 3 3
+```
+
+In the program, `offer(node, length)` puts a new report into the pair, and keeps the two largest. The last line of the second walk says: did the parent's best come from me? Then take its second best, otherwise its best, and add one step. (And if **two** children gave the same best report? Then second and best are equal, and it does not matter which one is passed on.)
 
 ```python title="all_farthest.py"
 def all_farthest(n, links):
@@ -565,7 +685,50 @@ print(cameras(make_tree([0, 0, None, 0, 0])), cameras(make_tree([0])))
 
 It is again only "what must my children tell me?" This time, three words were enough. In lesson 37, the reports become numbers, and the same thing is called "dynamic programming on trees".
 
-**And if a camera sees k links far?** Then three words are no longer enough, but two numbers are. Each subtree reports: how far is it to the nearest camera, and how far to the farthest node that is **not** seen yet? If the two together are at most k, this camera sees everything below. If the farthest unseen node is exactly k away, a camera must be built **here**: one level higher would be too late. As late as possible, as before. At the root: if something is still unseen, one more.
+**And if a camera sees k links far?** Then three words are no longer enough, but two numbers are:
+
+- `near`: how far is it to the nearest camera below me?
+- `far`: how far is it to the farthest node below me (or me myself) that nobody sees yet? -1 means: all are seen.
+
+A missing child reports "no camera, nothing unseen": (infinite, -1). One level higher, both numbers grow by 1. For the node itself, this fits without an extra line: -1 + 1 = 0, "I myself am not seen yet, at a distance of 0". Then there are three cases:
+
+1. `near + far <= k`: the camera down there also sees the farthest unseen node, by way of me. So everything is seen: (near, -1).
+2. `far == k`: one level higher would be too late. Build a camera **here**: (0, -1).
+3. Otherwise, wait and pass on both numbers.
+
+```python title="cameras_far.py"
+from structures import make_tree
+
+def cameras_far(root, k):
+    count = 0
+    def report(node):
+        nonlocal count
+        if node is None:
+            return float("inf"), -1
+        a, b = report(node.left), report(node.right)
+        near = min(a[0], b[0]) + 1
+        far = max(a[1], b[1]) + 1
+        if near + far <= k:
+            return near, -1
+        if far == k:
+            count += 1
+            return 0, -1
+        return near, far
+
+    if report(root)[1] >= 0:                 # something is left over at the top
+        count += 1
+    return count
+
+chain = make_tree([1, 2, None, 3, None, 4, None, 5, None, 6])
+print(cameras_far(chain, 1), cameras_far(chain, 2), cameras_far(make_tree([0]), 2))
+```
+
+```text
+2 2 1
+```
+
+A chain of six nodes: with k = 2, the first camera is built two levels above the lowest node, and sees five of them. The root needs a second one.
+
 ## Demo lab
 
 1. Solve `is_balanced`, `longest_way` and `lowest_common` with the judge.

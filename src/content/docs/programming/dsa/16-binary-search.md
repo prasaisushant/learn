@@ -138,6 +138,8 @@ A program had worked for months. Since some day, it failed, and nobody knew whic
 
 The answers form a row: good, good, good, bad, bad, bad. Find the first bad one! 12 tests, one hour. Git has this built in: `git bisect` ([Git course](/programming/git/)). It is LeetCode 278, First Bad Version, word for word.
 
+In real life, two things are a bit different. Perhaps a version cannot be tested, because it does not even start. Then test a neighbour (`git bisect skip`), and keep the rule: `lo` is known to be good, `hi` is known to be bad. And with three machines, you test three versions at the same time, at a quarter, a half and three quarters. Then only a quarter is left after each round.
+
 And: every index of a database is a binary search with many branches (lesson 24). If somebody says "the query needs an index", they mean: "at present it looks at every row, instead of halving".
 
 ## Objectives
@@ -238,6 +240,8 @@ B
 - `insort` inserts in the right place. Finding it is O(log n), but moving the others is O(n).
 
 With `key=`, `bisect` can search by a part of each entry: `bisect_left(people, 30, key=lambda p: p.age)`. In interviews you may usually use `bisect`, but first ask whether you should write it yourself.
+
+**A trap with pairs.** In a list of `(time, value)`, you want the first entry **after** time 5. `bisect_right(a, (5,))` looks right, but it stops **before** the entry with time 5: a pair that ends earlier counts as smaller, so `(5,) < (5, "x")`. Search with `key=lambda p: p[0]` and the plain number 5, or keep the times in a list of their own.
 
 ### A list that was turned
 
@@ -441,7 +445,7 @@ def draw(weights, rnd):
     ends = list(accumulate(weights))            # [1, 3, 6] -> [1, 4, 10]
     return bisect_left(ends, rnd.randint(1, ends[-1]))
 
-rnd = random.Random(7)
+rnd = random.Random(7)              # a generator of its own. With the start number 7, each run gives the same
 print(sorted(Counter(draw([1, 3, 6], rnd) for _ in range(10_000)).items()))
 ```
 
@@ -476,6 +480,7 @@ print(nearest([1, 2, 3, 4, 5], 4, 3), nearest([1, 1, 2, 2, 2, 9], 2, 8))
 ```
 
 Do not write `abs(...)` here. If both values are equal, and x lies far to the right of them, their distances are equal, too, and the search would stop on the left. Without `abs`, `nums[m + k] - x` becomes negative, and the block rightly moves on. O(log(n - k) + k).
+
 ## Worked example
 
 **Problem: The value at a time.** A sensor sends `(time, value)`, always with growing times. Build `add(time, value)` and `at(time)`: the last value that was known at that time. (On LeetCode in similar form: 981, Time Based Key-Value Store. Medium.)

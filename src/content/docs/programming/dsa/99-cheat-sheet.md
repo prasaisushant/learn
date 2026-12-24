@@ -66,8 +66,13 @@ This page explains nothing new. Each block has a link to its lesson. Before an i
 | begins with, many words | trie | [25](/programming/dsa/25-tries/) |
 | all twice, only one once | XOR | [38](/programming/dsa/38-bits/) |
 | ranges, and changes in between | Fenwick or segment tree | [41](/programming/dsa/41-range-trees/) |
+| the next free one from here on | union-find that points to the right | [30](/programming/dsa/30-union-find/#the-next-free-place) |
+| exactly t steps, t is huge | BFS over (place, even or odd) | [27](/programming/dsa/27-grid-graphs/) |
+| two players, both perfect | win or lose from the end; several piles: XOR | [37](/programming/dsa/37-dp-advanced/#a-piece-from-i-to-j), [38](/programming/dsa/38-bits/#the-game-with-several-piles) |
+| many conditions `x - y <= c` | roads, Bellman-Ford | [29](/programming/dsa/29-shortest-paths/#negative-costs-bellman-ford) |
 
 ([Find the right pattern](/programming/dsa/44-pattern-finder/))
+
 ## The seven steps
 
 1. Say it in your own words. 2. Two examples by hand. 3. Edges and limits. 4. Simple solution and its cost. 5. Find the waste. 6. Words, then code. 7. Follow it by hand, test, say the cost. ([How to solve a problem](/programming/dsa/03-solving-method/))
@@ -524,6 +529,7 @@ True False False
 ```
 
 **Union-find with differences** ([lesson 30](/programming/dsa/30-union-find/#union-find-with-differences)): `more[x]` = value of x minus value of its boss. When joining "a = b + d": `more[top_a] = d + more[b] - more[a]`.
+
 | Question | Algorithm | Cost |
 | --- | --- | --- |
 | Fewest steps | BFS | V + E |
@@ -576,6 +582,9 @@ print(subsets([1, 1, 2]))
 | Whole group per step, sets | `group = (group - 1) & s`, 3ⁿ |
 | Game, two players | `f(i, j) = max(a[i] - f(i+1, j), a[j] - f(i, j-1))` |
 | Limit on the way | from the goal: `need = max(1, min(...) - cell)` |
+| Best k nodes of a tree | `row[a + b] = max(mine[a] + child[b])` |
+| Two players, who wins | `win[n] = any(not win[n - m] for m in moves)` |
+| Every cell of the row above | `left[c] = max(left[c], left[c-1] - 1)`, the same from the right |
 | For every node of a tree | `sum[child] = sum[parent] - size + (n - size)` |
 | Digits of numbers up to N | place, still at the limit?, begun?, property |
 
@@ -602,7 +611,10 @@ print(most_courses([(3, 4), (4, 7), (2, 8), (2, 9)]))
 3
 ```
 
+**Only the move at the edge can repair the edge:** then nothing has to be chosen, walk from the left ([lesson 33](/programming/dsa/33-greedy/#the-first-unfinished-place-decides)).
+
 **The fewest ranges that cover everything:** from the first gap, take the one that reaches farthest, among all that have begun.
+
 **The most appointments that do not overlap:** sort by the end, take each one that begins at or after the end of the last one taken.
 
 ## Tools for hard problems
@@ -675,6 +687,7 @@ print(list(c.data))
 | Skip list | a sorted list with quick search | 43 |
 | LSM tree | very many writes | 43 |
 | Merkle tree | where do two copies differ? | 43 |
+
 ## Bits and numbers
 
 | Goal | Code |
@@ -690,6 +703,8 @@ print(list(c.data))
 | Common beginning of low to high | `while high > low: high &= high - 1` |
 | Left or right turn | `(bx-ax)*(cy-ay) - (by-ay)*(cx-ax)`: > 0 is left |
 | Every value + d, or times -1 | one note: `real = sign * stored + offset` |
+| All multiples of all g | `for g in range(1, top + 1): for m in range(g, top + 1, g)`: top · log(top) steps |
+| Several piles, who wins | XOR of all piles; 0 loses |
 | Digits | `n, d = divmod(n, 10)` |
 | Round up | `-(-a // b)` |
 

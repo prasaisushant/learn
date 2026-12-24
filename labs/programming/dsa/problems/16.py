@@ -8,7 +8,7 @@ P("first_and_last", "def first_and_last(nums, target):",
   "nums is sorted and may contain duplicates. Return the first and the last position of target as a list, or [-1, -1].",
   [(([1, 3, 3, 3, 7, 9], 3), [1, 3]), (([1, 3], 2), [-1, -1]), (([], 0), [-1, -1]), (([5, 5], 5), [0, 1])],
   small=lambda r: (sorted(r.randint(0, 5) for _ in range(r.randint(0, 9))), r.randint(-1, 6)),
-  big=lambda r: ([7] * 1_000_000, 7), reads=200)
+  big=lambda r: ([1] * 300_000 + [7] * 400_000 + [9] * 300_000, 7), reads=200)
 
 def _turned(r):
     n = sorted(r.sample(range(14), r.randint(1, 9))); k = r.randrange(len(n))

@@ -364,6 +364,27 @@ print(different_orders([1, 2, 1]))
 [[1, 1, 2], [1, 2, 1], [2, 1, 1]]
 ```
 
+**Only the k-th order?** (LeetCode 60, Permutation Sequence. Hard.) For n = 20, nobody can go through all orders. But they come in blocks: with 4 numbers, 6 orders begin with 1, then 6 with 2, and so on, because the other three can be arranged in 3! = 6 ways. So a division says in which block the k-th one lies, and the remainder goes on inside the block:
+
+```python title="kth_order.py"
+from math import factorial
+
+def kth_order(n, k):
+    left, k, result = list(range(1, n + 1)), k - 1, []        # count from 0
+    for size in range(n - 1, -1, -1):
+        block, k = divmod(k, factorial(size))
+        result.append(left.pop(block))
+    return result
+
+print(kth_order(4, 9), kth_order(20, 10**18))
+```
+
+```text
+[2, 3, 1, 4] [9, 5, 4, 11, 17, 8, 14, 7, 18, 10, 19, 13, 3, 6, 20, 2, 15, 12, 16, 1]
+```
+
+For n = 4 and k = 9: 8 = 1 · 6 + 2, so the second block: the 2. From the numbers 1, 3, 4: 2 = 1 · 2 + 0, the 3. Then 1 and 4.
+
 ### Signs between digits
 
 > Put `+`, `-` or `*` between the digits of `"232"`, or nothing, so that the result is 8. `2*3+2` and `2+3*2`. (On LeetCode: 282, Expression Add Operators. Hard.)
@@ -410,14 +431,57 @@ print(put_signs("232", 8), put_signs("105", 5))
 ```
 
 **The general idea:** if a later step can change an earlier one, carry along exactly the part that may still change.
+
 ### Cut early
 
-The size of the tree decides. Four means, in the order in which you should try them:
+The size of the tree decides. Six means, in the order in which you should try them:
 
 1. **Check before going deeper**, and not at the bottom.
 2. **Sort**, so that `break` cuts off all the rest.
 3. **Begin with the most difficult decision:** the one with the fewest possibilities. If one cell in the sudoku has only one possible number, take it first.
 4. **Remember** states that already failed (then it turns into lesson 34).
+
+5. **Count what is still possible.** If exactly k things are wanted, stop as soon as fewer are left than are still needed. Without this, "38 of 40" walks through millions of hopeless ways to find 780 answers.
+6. **If the best is wanted, estimate the rest optimistically.** If even the most beautiful dream cannot beat the best result so far, go back. This is called **branch and bound**.
+
+An example for the last one: things with a weight and a value, a bag with a limit. The dream: things may be **cut into pieces**. Then the best filling is easy (greedy, the best value per kilogram first), and it is never worse than the real one:
+
+```python title="pack_with_bound.py"
+def pack_with_bound(things, limit):                        # (weight, value)
+    things = sorted(things, key=lambda t: t[1] / t[0], reverse=True)
+    best = visited = 0
+
+    def dream(i, room):                                    # the rest, cut into pieces if necessary
+        total = 0
+        for weight, value in things[i:]:
+            if weight > room:
+                return total + value * room / weight
+            total, room = total + value, room - weight
+        return total
+
+    def go(i, room, value):
+        nonlocal best, visited
+        visited += 1
+        best = max(best, value)
+        if i == len(things) or value + dream(i, room) <= best:
+            return                                         # not even the dream is better
+        weight, worth = things[i]
+        if weight <= room:
+            go(i + 1, room - weight, value + worth)
+        go(i + 1, room, value)
+
+    go(0, limit, 0)
+    return best, visited
+
+things = [(12, 24), (7, 13), (11, 23), (8, 15), (9, 16), (6, 11), (5, 9), (14, 28), (10, 19), (4, 7)] * 2
+print(pack_with_bound(things, 60), 2 ** (len(things) + 1) - 1)
+```
+
+```text
+(122, 11) 2097151
+```
+
+The second number says how many points of the tree were visited, the third how many there would be without any cutting. If something is to become as **small** as possible, turn it round: way so far + a lower limit for the rest (for a round trip, for example, the cheapest road out of each city that must still be left). Is this at least as much as the best so far? Then back.
 
 ## Worked example
 
@@ -485,7 +549,7 @@ if __name__ == "__main__":
 
 5. **Cost:** in theory 9 to the power of 60. In practice some milliseconds, because nearly every decision excludes many others. Backtracking is hard to estimate, and depends on how well you cut.
 
-The difference between "return **one**" and "return **all**" is only `if go(): return True`.
+The difference between "return **one**" and "return **all**" is only `if go(): return True`. There is a third question: "is there **exactly one** solution?" (A good sudoku must have only one.) Then count, and stop at the **second** one.
 
 ## Demo lab
 

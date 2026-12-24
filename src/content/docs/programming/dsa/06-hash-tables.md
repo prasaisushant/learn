@@ -74,6 +74,7 @@ list | "What belongs to this key?" | A dictionary: a count, a position, a group
 Nearly every use in problems is one of these two. The rest of this page shows them in different clothes.
 
 (A set can also be used as a **switch**: put a value in when you see it for the first time, take it out the next time, and so on. At the end, it contains exactly the values that occurred an **odd** number of times. If it is empty, everything came in pairs.)
+
 ### The most famous problem of all
 
 > Two values of a list add up to `target`. Return their positions. (On LeetCode: 1, Two Sum. Easy.)
@@ -252,7 +253,76 @@ print(ring("cab"), ring("bca"), ring("acb"))
 abc abc acb
 ```
 
-**Bring everything about i to one side.** Many pair problems hide the partner in an equation. "How many pairs have `nums[i] - i == nums[j] - j`?" is counted directly: the key is `value - position`. "`nums[i] + nums[j] = i + j`" looks different, but move the terms: `nums[i] - i = -(nums[j] - j)`. On the left stands only i, on the right only j. So the key is `value - position`, and I look up the negative one. And if there is an absolute value, split it into two cases: `|x - y| = k` means `x = y + k` **or** `x = y - k`. Look up both (for k = 0 only one, otherwise you count twice).
+**Bring everything about i to one side.** Many pair problems hide the partner in an equation. An example: how many pairs i < j have `nums[i] + nums[j] == i + j`? The partner of i seems to depend on everything at once. Move the terms: `nums[i] - i = -(nums[j] - j)`. Now on the left stands only i, and on the right only j. So each place gets **one** number, `value - position`, and two places fit together if their numbers are opposite:
+
+```algo
+title nums = 1 0 2 2. The key is value - position
+grid 1 0 2 2 / 0 1 2 3 / 1 -1 0 -1
+names value position key
+step Subtract the position from each value. | mark blue 2:0-2:3
+step Place 1 has the key -1. It needs a +1 from before: place 0. One pair. Check: 1 + 0 = 0 + 1. | mark green 2:0,2:1
+step Place 2 has the key 0. It needs another 0. There is none. | mark gray 2:2
+step Place 3 has the key -1. It needs a +1: place 0 again. Check: 1 + 2 = 0 + 3. | mark green 2:0,2:3 | note 2 pairs
+```
+
+```python title="opposite_keys.py"
+def opposite_keys(nums):
+    seen, pairs = {}, 0
+    for i, value in enumerate(nums):
+        key = value - i
+        pairs += seen.get(-key, 0)              # how often did the opposite one come?
+        seen[key] = seen.get(key, 0) + 1
+    return pairs
+
+print(opposite_keys([1, 0, 2, 2]))
+```
+
+```text
+2
+```
+
+Two relatives:
+
+- `nums[i] - i == nums[j] - j`: here the keys must be **equal**. So ask for `key` in place of `-key`.
+- **With an absolute value,** `|x - y| = k`: from 5 and k = 2, both 3 and 7 fit. So look up two partners, `x + k` and `x - k`. (For k = 0, both are the same one: look it up only once.)
+
+**And nearly equal values?** (For the second visit.)
+
+> Are there two values that differ by at most `t`, at places that are at most `k` apart? `[1, 5, 9, 2]`, k = 3, t = 1: yes, 1 and 2. (On LeetCode: 220, Contains Duplicate III. Hard.)
+
+A dictionary only finds equal keys. So make a key that is **nearly always equal for near values**: drawers with the width t + 1. For t = 3, the drawer 0 holds 0 to 3, drawer 1 holds 4 to 7, and so on.
+
+- **The same drawer:** the difference is at most t. A hit at once. That is why the width is t + 1, and one value per drawer is enough.
+- **The drawer next to it:** perhaps. 3 and 4 are close, 0 and 7 are not. So compare.
+- **Further away:** never.
+
+```python title="near_and_close.py"
+def near_and_close(nums, k, t):
+    drawers = {}
+    for i, x in enumerate(nums):
+        d = x // (t + 1)
+        if d in drawers:
+            return True
+        if d - 1 in drawers and x - drawers[d - 1] <= t:
+            return True
+        if d + 1 in drawers and drawers[d + 1] - x <= t:
+            return True
+        drawers[d] = x
+        if i >= k:
+            del drawers[nums[i - k] // (t + 1)]        # too far away from the next one
+    return False
+
+print(near_and_close([1, 5, 9, 2], 3, 1), near_and_close([1, 5, 9, 2], 2, 1), near_and_close([4, 4], 1, 0))
+```
+
+```text
+True False True
+```
+
+O(n). `//` always rounds down in Python, so negative values work too. (In languages that round towards zero, -1 and 1 would both land in drawer 0.)
+
+**What does removing each one save?** A last pattern with groups: "which value, if I delete all its occurrences, makes the result best?" Do not try each value in a walk of its own. Walk once, and add up in a dictionary, **for each value**, what its removal would save.
+
 ### Pattern 3: remember the last position
 
 > Does a value occur twice within a distance of k?
@@ -311,7 +381,7 @@ cols 0 1 2 3 4 5 6 7
 step tea: 3 % 8 = 3. Into bucket 3. juice: 5 % 8 = 5. | set 0:3=tea 0:5=juice | mark blue 0:3,0:5
 step milk: 11 % 8 = 3. Taken! A collision. Both now hang in bucket 3, one behind the other. | set 1:3=milk | mark orange 0:3,1:3
 step Search for milk: 11 % 8 = 3, so look only there. First entry: tea. Is it the key that I want? No. | mark red 0:3
-step Second entry: milk. Yes. Two comparisons, and six buckets were never touched. | mark green 1:3
+step Second entry: milk. Yes. Two comparisons, and seven buckets were never touched. | mark green 1:3
 ```
 
 This is the first larger class of the course. If `__init__` and `self` are new to you, read the [short explanation in lesson 1](/programming/dsa/01-what-is-an-algorithm/#python-that-you-will-meet) first. `_bucket` and `_grow` begin with an underscore: they are only for use inside the class.
@@ -362,6 +432,7 @@ seven 999 None
 ```
 
 The line with two `for` is read from left to right: for each bucket, for each entry in it, take the entry. `map(len, d.buckets)` gives the length of each bucket.
+
 Look at the four ideas in it:
 
 1. **`hash(key) % number of buckets`** gives the place.
@@ -380,20 +451,12 @@ step Search for cocoa, whose place is also 3: tea, milk, juice, and then 6 is em
 step Delete tea. If 3 became simply empty, the search for milk would stop there and miss it. So a mark stays: "somebody was here, go on". | set 3=x | mark gray 3; green 4
 ```
 
+**Which rules are allowed?** A rule must not miss a free place for ever. "First 1 further, then 4, then 9, then 16" jumps over some buckets again and again. With a prime number of buckets, and at most half of them taken, it always finds a free one. A prime also helps against **keys with a pattern**: if all keys are multiples of 10, and there are 10 buckets, everything lands in bucket 0. With 11 buckets, they are spread. The other way is to mix the hash thoroughly first.
+
 Python's `dict` works like this, with a cleverer rule than "the next one". So do the tables of Go and Rust, with tricks to check several places at once.
 
-**The other way: open addressing.** Instead of a list per bucket, each place holds only one entry. If the place is taken, go on to the next free one. A search goes the same way, and stops at the first **empty** place. This leads to a famous trap when deleting:
+Such a mark is called a **tombstone**. A new entry may use its place. Many tombstones make searches long, so the table is rebuilt from time to time.
 
-```algo
-title Anna, Ben and Cem all want place 2
-array _ _ Anna Ben Cem _
-step All three have the hash place 2. Ben moved on to 3, Cem to 4. | mark blue 2-4
-step Delete Ben, and simply empty the place. | set 3=_ | mark red 3
-step Search for Cem: begin at 2, that is Anna. Go on to 3: empty. "So Cem is not here." Wrong! | mark orange 2; red 3
-step So leave a mark "deleted" there. Searches walk past it, and a new entry may use the place. | set 3=x | mark gray 3; green 4 | note the mark is called a tombstone
-```
-
-Many tombstones make searches long, so the table is rebuilt from time to time. Python's `dict` works in this way (it does not jump to the next place, but in a mixed order).
 (A Python `dict` does keep the order in which you put things in. It stores the entries in a list beside the table, and the table only holds their positions.)
 
 ### The worst case, and attacks

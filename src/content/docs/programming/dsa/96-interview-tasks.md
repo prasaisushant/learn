@@ -150,6 +150,7 @@ print(quiet_alerts([[1, "disk"], [2, "cpu"], [5, "disk"], [11, "disk"], [12, "cp
 ```
 
 `allowed_from.get(name, time)` returns the present time for a name that has never occurred. Then the condition says `time >= time`, so the first alarm is always sent, without a special case.
+
 **Good to say.** The important question is at the beginning: does the pause count from the last one **sent**, or from the last one that **occurred**? In the second case, an alarm that comes every five seconds would be sent only once and then never again. The text says "sent". O(n).
 
 **They may ask next.** "The program runs for months. What about the memory?" (Names that never come again stay in the dictionary. Now and then, delete the entries whose time has passed.)
@@ -202,6 +203,8 @@ print(start_order({"a": ["b"], "b": ["a"]}))
 ```
 
 **Good to say.** O((V + E) log V), because of the heap. An order that is always the same is worth the log: otherwise, faults appear only sometimes.
+
+**They may ask next.** "And if service `a` should start **as early as possible**?" This is not the same. The smallest name first can still leave `a` far behind, if `a` waits for `z`, and the others are free. The trick: turn all arrows round, always take the **largest** free name, and write the list from the back to the front. So everything that is not needed for `a` moves to the end.
 
 **They may ask next.** "Start as many as possible at the same time." (Take out everything that is ready as one group, then the next group.) "Tell the user where the circle is." (DFS with three colours. The way on the stack is the circle.)
 
@@ -396,18 +399,21 @@ Right: the state is **(place, voucher still there?)**. Imagine the map twice, on
 
 ```algo
 title Two maps: above with the voucher, below without it
-node a 10,0 "0"
+node a 10,1 "0"
 node b 50,0 "1"
-node c 90,0 "2"
-node d 10,2 "0'"
-node e 50,2 "1'"
-node f 90,2 "2'"
+node c 90,1 "2"
+node d 10,3 "0'"
+node e 50,4 "1'"
+node f 90,3 "2'"
 link a b "30"
 link b c "30"
+link a c "80"
 link d e "30"
 link e f "30"
-step Start at the top left. Above, everything costs the full price. (The direct road from 0 to 2 for 80 comes in the next step.) | mark blue a; gray d,e,f
+link d f "80"
+step Start at the top left. Above, everything costs the full price. | mark blue a; gray d,e,f
 step Each road also exists as a way down, for half the price. The direct one: 80 / 2 = 40. | link a>f "40" | mark blue a; green f | edge green a-f
+
 step With the detour: 15 down to 1', then 30. Together 45. | link a>e "15" | mark blue a,e; orange f | edge orange a-e e-f | note 40 is less than 45
 ```
 

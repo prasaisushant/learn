@@ -497,6 +497,37 @@ True False True
 "Is it one?" is this simple walk. Only questions such as "the longest common one" or "how many ways?" need a table (lesson 35).
 :::
 
+**One long text, very many short ones.** With 100,000 short words, walking through the long text each time is too slow. Prepare it once: for each letter, a list of the places where it stands. These lists are sorted. For the next letter of a word, you need the first place **behind** the last one, and `bisect_right` finds it (more about it in [lesson 16](/programming/dsa/16-binary-search/)):
+
+```python title="many_inside.py"
+from bisect import bisect_right
+
+def many_inside(long, words):
+    places = {}
+    for i, c in enumerate(long):
+        places.setdefault(c, []).append(i)
+
+    def inside(word):
+        last = -1
+        for c in word:
+            row = places.get(c, [])
+            i = bisect_right(row, last)              # how many places are not behind `last`?
+            if i == len(row):
+                return False
+            last = row[i]
+        return True
+
+    return sum(inside(word) for word in words)
+
+print(many_inside("abcacb", ["acb", "bb", "cba", "aab"]))
+```
+
+```text
+3
+```
+
+Now a word costs only (its length) · log n.
+
 **And from both sides.** The same walk can answer more. Write down for each beginning of the short text **where in the long text it is finished at the earliest**. And from the right, for each end of the short text, **where it can begin at the latest**. With both lists, you can join any beginning with any end:
 
 > You may cut **one block** (a piece without gaps) out of `short`. How short can this block be, so that the rest is a subsequence of `long`? `short = "abcde"` and `long = "xabzde"`: cut out the "c", and "abde" fits. So 1. (Similar on LeetCode: 2565, Subsequence With the Minimum Score. Hard.)
@@ -539,6 +570,7 @@ print(shortest_cut("abcde", "xabzde"), shortest_cut("cde", "xyz"), shortest_cut(
 Follow the two lists for "abcde": `first` is 0, 2, 3, then "does not fit" (there is no c). `last` says for "de" 4, for "e" 5, and for the empty end 6. "ab" is finished after 3 letters, "de" begins at place 4: they fit together, and only the c is lost.
 
 O(n + m). The signal: a condition must hold for "a beginning and an end", or for each place where one could cut. Then calculate everything **from the left** and everything **from the right** beforehand, and only join the two in the last walk. You will meet the same idea in the next lessons as "product of all others".
+
 ## Worked example
 
 **Problem: Two bills.** You have a sorted list of prices and a voucher with the value `limit`. How many **pairs** can you buy together with it, so with a sum of at most `limit`? `[1, 2, 3, 4]`, limit 5.
@@ -666,7 +698,7 @@ print(affordable_pairs([1, 2, 3, 4], 5))
    [0, 1, 9, 16, 100]
    ```
 
-6. Both steps are on this page: `rain_lists` and `rain`. The judge accepts both. Try to explain step 4 aloud, with the two words "exactly" and "at least".
+6. Both steps are on this page: `rain_lists` and `rain`. The judge accepts both, if you call the function `rain` and leave out the `print`. Try to explain step 4 aloud, with the two words "exactly" and "at least".
 7. With `<=`, both can stand on the same position, and 5 is added to itself. For a pair, use `<`.
 8. `[1, 2, 0]` or `[2, 1, 2]`. In the first one, the 0 comes to position 1 by the swap, `i` jumps over it, and it stays behind the 1: `[1, 0, 2]`.
 9. `[2, 9, 1]` with target 11: 2 + 1 = 3 is too small, so left moves, and the 2 is lost. But 2 + 9 is the answer.

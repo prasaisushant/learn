@@ -6,7 +6,7 @@ sidebar:
   order: 30
 ---
 
-*Tested with Python 3.14.6. Time: about 85 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 105 minutes with the lab.*
 
 ```story
 Cable after cable, the cheapest first. "House 3 to house 7," says Lena. "Are they connected already?" She follows the lines on the plan with her finger. With each new cable, this takes longer.
@@ -192,15 +192,17 @@ In interviews, this short form is usually enough: only shortening, without sizes
 A normal union-find knows **whether** two belong together. Now we also want to know **how** they are related. So each node stores one number more: **by how much am I larger than my boss?** If two have the same top boss, both can be compared with this boss, and so with each other:
 
 ```algo
-title "A = B + 3", then "B = C + 2"
-node a 15,1 "A"
-node b 50,1 "B"
-node c 85,1 "C"
-step Nobody knows anything. Everybody is their own boss, with a difference of 0. | mark blue a,b,c | label a=0 b=0 c=0
-step A = B + 3: B becomes the boss of A. A stores +3. | link a>b | mark blue a; green b | label a=+3 b=0 c=0
-step B = C + 2: C becomes the boss of B. B stores +2. | link b>c | mark blue a,b; green c | label a=+3 b=+2 c=0
-step How much more than C does A weigh? Add up on the way to the top: 3 + 2 = 5. | mark orange a; green c | label a=+3 b=+2 c=0
-step When shortening the way, A gets C as its boss. So its number must become +5. | cut a>b | mark green a,c | link a>c | label a=+5 b=+2 c=0 | note the way gets shorter, the statement stays true
+title "A = B + 3", "C = D + 1", then "B = D + 2"
+node a 10,1 "A"
+node b 45,1 "B"
+node d 80,1 "D"
+node c 80,2 "C"
+step Nobody knows anything. Everybody is their own boss, with a difference of 0. | mark blue a,b,c,d | label a=0 b=0 c=0 d=0
+step A = B + 3: B becomes the boss of A. A stores +3. In the same way, C stores +1 below D. | link a>b ; c>d | mark blue a,c; green b,d | label a=+3 b=0 c=+1 d=0
+step B = D + 2: both are top bosses. D becomes the boss of B. B stores +2. | link b>d | mark blue a,b,c; green d | label a=+3 b=+2 c=+1 d=0
+step How much more than D does A weigh? Add up on the way to the top: 3 + 2 = 5. | mark orange a; green d | label a=+3 b=+2 c=+1 d=0
+step When shortening the way, A gets D as its boss. So its number must become +5. | cut a>b | mark green a,d | link a>d | label a=+5 b=+2 c=+1 d=0
+step And A against C? Both know their difference to the same boss: 5 - 1 = 4. | mark green a,c; orange d | label a=+5 b=+2 c=+1 d=0 | note A = C + 4
 ```
 
 ```python title="Differences.py"
@@ -208,6 +210,7 @@ class Differences:
     def __init__(self, n):
         self.boss = list(range(n))
         self.more = [0] * n                          # value of x minus value of its boss
+        self.size = [1] * n
 
     def find(self, x):
         if self.boss[x] != x:
@@ -222,8 +225,11 @@ class Differences:
         x, y = self.find(a), self.find(b)
         if x == y:
             return self.more[a] - self.more[b] == d
-        self.boss[x] = y
-        self.more[x] = d + self.more[b] - self.more[a]
+        gap = d + self.more[b] - self.more[a]        # value of x minus value of y
+        if self.size[x] > self.size[y]:              # the smaller group goes below the larger one
+            x, y, gap = y, x, -gap
+        self.boss[x], self.more[x] = y, gap
+        self.size[y] += self.size[x]
         return True
 
     def ask(self, a, b):
@@ -239,9 +245,61 @@ print(w.say(0, 1, 3), w.say(1, 2, 2), w.ask(0, 2), w.ask(0, 3), w.say(2, 0, 5))
 True True 5 None False
 ```
 
+(Hanging the smaller group below the larger one is important here. `find` is recursive, and without this rule a long chain of statements, 0 to 1, 1 to 2, 2 to 3 and so on, would run into the recursion limit. If the two bosses change roles, the difference changes its sign.)
+
 Where does the line in `say` come from? Do not learn it by heart, calculate it. Wanted: a = b + d. Known: a = x + more[a], and b = y + more[b]. Put these in: x + more[a] = y + more[b] + d. So x - y = d + more[b] - more[a].
 
 **The signal:** statements of the form "x is d more than y" or "x is k **times** y", something follows from earlier ones, and questions come in between. For "times", multiply and divide in place of adding and subtracting (399). If you need only "same kind or other kind", the number is 0 or 1, and you add modulo 2. And if all statements come **before** all questions, there is a simpler way: a graph with a link a to b (d) and b to a (-d), and add up along a BFS.
+
+### The next free place
+
+> Seats 0 to n - 1. One guest after the other names a seat. If it is taken, they get the **next free one to its right**. Which seat does each one get? 100,000 guests.
+
+Going seat by seat is slow: if the first 50,000 are taken, everybody walks along the whole row again. Everything taken should be jumped over at once. For this, union-find is perfect. **The boss of a seat is the next free seat from here on.** A free seat is its own boss. When it is taken, it joins its right neighbour:
+
+```algo
+title The wishes: 1, 1, 2, 1
+node a 5,0 "0"
+node b 28,0 "1"
+node c 52,0 "2"
+node d 76,0 "3"
+node e 98,0 "4"
+step Everything is free: each seat is its own boss. | mark green a,b,c,d,e
+step The first guest wants 1, and gets it. From now on, 1 points to 2: "go on asking there". | link b>c | mark red b; green a,c,d,e
+step The second one wants 1 as well. find(1) = 2. Now 2 points to 3. | link c>d | mark red b,c; green a,d,e
+step The third one wants 2: find(2) = 3. | link d>e | mark red b,c,d; green a,e
+step The fourth one wants 1: find(1) goes over 2 and 3 to 4. On the way, the arrows are shortened. | cut b>c | link b>e | mark red b,c,d; orange e; green a
+```
+
+```python title="next_free.py"
+def next_free(n, wishes):
+    boss = list(range(n + 1))                     # n: "nothing is free any more"
+
+    def find(x):
+        while boss[x] != x:
+            boss[x] = boss[boss[x]]
+            x = boss[x]
+        return x
+
+    seats = []
+    for wish in wishes:
+        seat = find(wish)
+        seats.append(seat if seat < n else -1)
+        if seat < n:
+            boss[seat] = seat + 1                 # taken: ask my right neighbour from now on
+    return seats
+
+print(next_free(5, [1, 1, 2, 1, 4, 0]))
+```
+
+```text
+[1, 2, 3, 4, -1, 0]
+```
+
+In a circle, the neighbour is `(seat + 1) % n`. Then stop when all are taken, otherwise `find` would run in circles.
+
+**The signal:** "the first free one from here on", and nothing ever becomes free again. A relative: "strips are painted over each other, what is visible at the end?" Go through them **backwards**: the last strip lies on top, and each earlier one only gets the places that are still free. So each place is painted once.
+
 ### The cheapest network
 
 > Cables with costs. Connect all, as cheaply as possible. (On LeetCode in similar form: 1584, Min Cost to Connect All Points, and 1135. Medium.)
@@ -302,6 +360,7 @@ print(cheapest_network(4, [[0, 1, 1], [1, 2, 2], [0, 2, 3], [2, 3, 4]]))
 Cost: O(L log L) for sorting.
 
 **Prim's method** begins at one node and always takes the cheapest cable that leads **out of the group so far**. This is Dijkstra with one change: in the heap lies only the cost of the cable, not the sum of the way. 
+
 Often you get **points** and no cables (1584, Min Cost to Connect All Points): each point can be connected with each other one, at the cost `abs(x1 - x2) + abs(y1 - y2)`. 1,000 points have about 500,000 such cables. Here Prim is simpler, because you need not store them. For each point outside, keep one number: its cheapest cable into the group. Each round takes the point with the smallest number, and then updates the numbers of the others. n rounds with n steps are O(n²), and only O(n) memory. (The version with a heap in the lab would put nearly all 500,000 cables into its heap.)
 
 ```python title="connect_points.py"
@@ -332,9 +391,39 @@ print(connect_points([[0, 0], [2, 2], [3, 10], [5, 2], [7, 0]]))
 **What else a cheapest network knows:**
 
 - **The way inside the tree has the smallest possible largest cable.** When Kruskal joins the groups of a and b, all cheaper cables together had not been enough. So for "is there a way from a to b on which every cable costs less than a limit?", the tree is enough. With many such questions, known in advance: sort them by their limit, let in all cables below it, and compare the bosses. (LeetCode 1697. Hard. Again [offline](/programming/dsa/19-sorting-to-solve/#how-many-rooms).)
+- **The sum over all pairs.** "Add up, for each pair of places, the largest cable on their way in the tree." With 100,000 places, there are 5 billion pairs. But look at Kruskal at the moment when a cable joins two groups with 3 and 4 places. It connects 3 · 4 = 12 pairs **for the first time**, and all other cables on their ways are cheaper. So it is the largest one for exactly these 12 pairs. Add 12 times its price:
+
+```python title="sum_of_largest.py"
+def sum_of_largest(n, cables):
+    boss, size, total = list(range(n)), [1] * n, 0
+
+    def find(x):
+        while boss[x] != x:
+            boss[x] = boss[boss[x]]
+            x = boss[x]
+        return x
+
+    for price, a, b in sorted(cables):
+        x, y = find(a), find(b)
+        if x != y:
+            total += price * size[x] * size[y]          # so many pairs meet here
+            boss[x] = y
+            size[y] += size[x]
+    return total
+
+print(sum_of_largest(4, [(1, 0, 1), (5, 1, 2), (2, 2, 3)]))
+```
+
+```text
+23
+```
+
+  0-1 costs 1, 2-3 costs 2, and the 5 joins two groups of two: 1 + 2 + 5 · 4 = 23. The same with the **smallest** cable: sort the other way round. This counting is worth remembering: **each successful join connects size · size new pairs.**
+
 - **A new cable is offered.** It closes a circle with the way in the tree. Throw out the dearest cable of this circle. Cables that were refused earlier stay refused.
 - **Which cables are indispensable?** (1489. Hard.) Leave one out: if the total gets dearer, it is in **every** cheapest network. Otherwise put it in first: if the total stays the same, it is in **some**, and if not, in **none**.
 - **From one spanning tree to any other,** you can go by exchanging one cable at a time. So if one network contains 2 red cables and another one 5, there are also networks with exactly 3 and 4.
+
 ### When do all know each other?
 
 > At certain times, two people get to know each other. When are all connected? (On LeetCode: 1101, The Earliest Moment When Everyone Become Friends. Medium.)
@@ -372,7 +461,70 @@ print(all_know(4, [[5, 2, 3], [1, 0, 1], [3, 1, 2], [9, 0, 3]]))
 
 Keep a counter `groups`. Each successful join makes it smaller by one. With this, you also solve "number of islands while land is being added" (305).
 
-**"Since when have a and b been connected?"** for many pairs. Then shortening the way is harmful, because it destroys the history. Leave it out, and always hang the **smaller** group below the larger one. So no way is longer than log n. Write the day on each new arrow. Going up, the days only become later. To answer, let both climb, always the one whose next arrow has the earlier day, until they meet. The last day is the answer.
+**"Since when have a and b been connected?"** Each day, one new link is made. Then come many questions. A normal union-find only knows the present. But we can make it remember: **write the day on each new arrow.** For this, two things must be different from usual:
+
+- **Do not shorten the ways.** That would destroy the history.
+- Therefore, always hang the **smaller** group below the larger one. So no way is longer than log n.
+
+```algo
+title Day 1: 0-1. Day 2: 2-3. Day 3: 1-3. Day 4: 3-4
+node a 40,0 "0"
+node b 10,1 "1"
+node c 55,1 "2"
+node e 90,1 "4"
+node d 55,2 "3"
+link b>a "1"
+link d>c "2"
+link c>a "3"
+link e>a "4"
+step The arrows with their days. On each way upwards, the days only get later, because a top is hung below another top only afterwards. | mark green a; blue b,c,d,e
+step Since when 1 and 3? The next arrow of 1 has day 1, the one of 3 has day 2. The earlier one goes first: 1 climbs to 0. | mark orange a,d | edge orange b-a
+step Now 0 is at the top, and 3 has day 2: climb to 2. | mark orange a,c | edge orange b-a d-c
+step 2 climbs with day 3, and both are at 0. The last day used is the answer. | mark green a | edge green b-a d-c c-a | note since day 3
+```
+
+```python title="Since.py"
+class Since:
+    def __init__(self, n):
+        self.boss, self.size = list(range(n)), [1] * n
+        self.day = [float("inf")] * n                # the day on the arrow to the boss
+
+    def top(self, x):
+        while self.boss[x] != x:                     # without shortening
+            x = self.boss[x]
+        return x
+
+    def join(self, a, b, day):                       # the days must come in order
+        a, b = self.top(a), self.top(b)
+        if a == b:
+            return
+        if self.size[a] < self.size[b]:
+            a, b = b, a
+        self.boss[b], self.day[b] = a, day
+        self.size[a] += self.size[b]
+
+    def since(self, a, b):
+        last = 0
+        while a != b:
+            if self.day[a] > self.day[b]:
+                a, b = b, a                          # a is the one with the earlier arrow
+            if self.boss[a] == a:
+                return None                          # both at a top, and not the same one
+            last, a = self.day[a], self.boss[a]
+        return last
+
+s = Since(6)
+for day, (a, b) in enumerate([(0, 1), (2, 3), (1, 3), (3, 4)], 1):
+    s.join(a, b, day)
+print(s.since(1, 3), s.since(2, 3), s.since(1, 4), s.since(0, 5))
+```
+
+```text
+3 2 4 None
+```
+
+Each question costs O(log n).
+
 ## Worked example
 
 **Problem: Accounts.** Each account has a name and addresses. If two accounts share an address, they belong to the same person. Put them together. (On LeetCode: 721, Accounts Merge. Medium.)
@@ -422,6 +574,14 @@ print(merge_accounts([["Ana", "a@x", "b@x"], ["Ana", "c@x"], ["Ana", "b@x", "d@x
 6. **Cost:** practically O(number of addresses), plus sorting.
 
 The step "remember the first owner of a property, and join with it" turns every "they share something" into a few lines. The largest group of numbers with a common factor (952) and stones in the same row or column (947) work like this.
+
+## For the second visit
+
+- **Taking back a join.** Without shortening the ways, and with "small below large", a join changes only one arrow and one size. Put both on a stack, and you can undo the last join. So links that exist only for a certain **time** can be handled as well, if all are known: put each one into a segment tree over the time ([lesson 41](/programming/dsa/41-range-trees/)), walk through this tree, join on the way down, undo on the way back.
+- **k groups that are as far apart as possible:** stop Kruskal when k groups are left. The next cable is then the smallest distance between two groups.
+- **A third method for the cheapest network** (*Borůvka*): in each round, **every** group takes its cheapest cable to another group, all at the same time. The number of groups at least halves each time, so there are at most log n rounds. Good for many computers. With equal prices, a fixed rule must decide, otherwise a circle can arise.
+- **Only for roads in both directions.** Kruskal and Prim are wrong for one-way roads. The cheapest tree of arrows from one root needs another method.
+- **Several meetings at the same time** (LeetCode 2092): treat all links with the same time together. Join them, look who is now connected with somebody who knows the secret, and set all others back to being alone.
 
 ## Demo lab
 

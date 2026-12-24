@@ -147,6 +147,9 @@ True True False
 ```
 
 Two tests, each O(n), and never more, since only one letter may go. A tempting shortcut is wrong: "look which neighbour fits, and delete accordingly". Take `cuucu`. The c and the last u do not fit. On the left, the next letter is a u, so it would fit the last u, and one deletes the c. But `uucu` is no mirror text. Deleting the last u gives `cuuc`, and that is one. So test **both** rests to the end.
+
+And if the whole text is already a mirror text? Then the loop only ends when the fingers meet. Both rests then have at most one letter, and such a text is always equal to itself backwards. So the answer is `True`, without a line of its own.
+
 ## Why this matters
 
 A service wrote a daily report as one long text: `report += line + "\n"`, for every line. In the first year, the report had 3,000 lines. After the company had grown, it had 900,000. In CPython, it stayed quick by luck. Then the program was started with PyPy, another Python that is usually quicker. The report took eleven hours. Nobody had changed the code.
@@ -401,9 +404,50 @@ anana bb
 
    Keep **positions** in `best`, and cut the text only once at the end. Each cut would be a copy.
 
-There is an algorithm in O(n), Manacher's algorithm. Interviewers do not expect it. Say that it exists.
-
 **Even O(n) is possible.** The method is called Manacher. The idea in short: inside a large mirror text, the right half is a copy of the left one. So if you stand in its right half, the mirror place on the left already knows how far you can grow at least, but only up to the border of the large one. You compare only what lies beyond this border, and the border only moves to the right. (A separator such as `#` between all letters makes even lengths odd.) Nobody expects the code in an interview. The sentence is enough.
+
+## For the second visit
+
+> Which pairs of words, written one after the other, give a mirror text? `["bat", "tab", "cat", "lls", "s", "sssll"]`: "bat" + "tab", "s" + "lls", and others. (On LeetCode: 336, Palindrome Pairs. Hard.)
+
+Trying all pairs costs n². Look at one word instead, and ask what its **partner** must look like. Cut the word "lls" into "ll" and "s". The front part is a mirror text by itself. So if a word stands in front of it that mirrors the rest, everything fits: "s" + "lls". In the same way, if the **back** part is a mirror text, the partner comes behind, and mirrors the front part.
+
+```algo
+title lls = ll + s
+grid s l l s
+step The word is "lls". Cut it into "ll" and "s". | mark blue 0:1,0:2; orange 0:3
+step "ll" is a mirror text by itself: it can lie in the middle. | mark green 0:1,0:2; orange 0:3
+step The rest is "s". Its mirror image must stand in front. Is there a word "s"? Look it up. | mark green 0:1,0:2; orange 0:0,0:3 | note s + lls
+```
+
+So for each word, try every cut, and look for the mirrored rest in a dictionary:
+
+```python title="mirror_pairs.py"
+def mirror_pairs(words):
+    place = {word: i for i, word in enumerate(words)}
+    pairs = []
+    for i, word in enumerate(words):
+        for cut in range(len(word) + 1):
+            left, right = word[:cut], word[cut:]
+            if left == left[::-1]:                       # the partner stands in front
+                j = place.get(right[::-1], i)
+                if j != i:
+                    pairs.append((j, i))
+            if right and right == right[::-1]:           # the partner stands behind
+                j = place.get(left[::-1], i)
+                if j != i:
+                    pairs.append((i, j))
+    return pairs
+
+print(mirror_pairs(["bat", "tab", "cat"]), mirror_pairs(["abcd", "dcba", "lls", "s", "sssll"]))
+```
+
+```text
+[(1, 0), (0, 1)] [(1, 0), (0, 1), (3, 2), (2, 4)]
+```
+
+O(n · L²) for words of length L. `if right` avoids counting the cut "nothing" twice: for "bat" and "tab", it would come up on both sides. And `j != i` forbids that a word is its own partner.
+
 ## Demo lab
 
 1. Write `is_mirror`, `shorten`, `read_number` and `longest_mirror` with the judge, each from an empty file.

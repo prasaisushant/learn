@@ -328,6 +328,7 @@ print(p.peek(), p.next(), p.peek(), p.next(), p.next(), p.has_next())
 ```
 
 Why not `None` as the sign for the end? Because `None` may be a real element, as here. An own `object()` cannot be confused with anything. You will need this pattern whenever you merge streams or read text (lesson 13).
+
 ### Values with history
 
 > `put(key, value, time)`, and `get(key, time)`: which value did the key have at that time? (On LeetCode: 981, Time Based Key-Value Store. Medium.)
@@ -424,7 +425,7 @@ A good question for the interview: put it together **when reading** (as here), o
 
 - `add_to_all(d)`: only `offset += d`.
 - `turn_all()`: -(sign · stored + offset). So `sign = -sign` and `offset = -offset`.
-- `add(x)`: here is the trap. The new value was **not there** during the earlier commands. So it must be stored in such a way that the note gives exactly x: calculate **backwards**, `stored = (x - offset) * sign`.
+- `add(x)`: here is the trap. The new value was **not there** during the earlier commands. So it must be stored in such a way that the note gives exactly x: calculate **backwards**, `stored = (x - offset) * sign`. (Backwards one would have to **divide** by the sign. But dividing by 1 or by -1 is the same as multiplying by it.)
 
 ```python title="NoteOnTheLid.py"
 from bisect import insort
@@ -542,6 +543,7 @@ milk
 ```
 
 First create the new group, **then** leave the old one: otherwise, the neighbour would already be gone. The two guards at the ends save all questions of the kind "is there anybody in front of me?", as with the cache at the beginning of this lesson.
+
 ## Worked example
 
 **Problem: LFU cache.** Like LRU, but the one goes that was used **least often**. If there are several, the one among them that was used longest ago. Both operations in O(1). (On LeetCode: 460, LFU Cache. Hard.)
@@ -620,7 +622,7 @@ print(c.get(2), c.get(3), c.get(1))
 
 6. **Check the invariant:** each key is in exactly one group, namely `uses[key]`. `least` is the smallest non-empty group. Go through `put` with a full cache, line by line: after `popitem`, the group may be empty, but then `least` is set to 1 at once.
 
-**LRU or LFU?** LRU forgets everything after one large scan through all data (each page once, and all the useful ones are gone). LFU keeps what was popular last year. Real caches mix both.
+**LRU or LFU?** LRU forgets everything after one large scan through all data (each page once, and all the useful ones are gone). LFU keeps what was popular last year. Real caches mix both. The best possible cache would throw out the entry whose next use lies **furthest in the future**. Nobody knows the future, so it cannot be built. But afterwards, with the log of a day, one can calculate how good it would have been. That is the yardstick for all others.
 
 ## Demo lab
 

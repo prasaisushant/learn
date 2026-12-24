@@ -342,9 +342,10 @@ Two details make it quick:
 
 ### Three variations
 
-- **"Ends with ..."** in place of "begins with": put all words in **turned round**. For questions about both ends, one trie for each direction, or both in one key.
+- **"Ends with ..."** in place of "begins with": put all words in **turned round**. For questions about both ends ("begins with `ap` **and** ends with `le`"), put both into one key: store `apple` as `e#apple`, `le#apple`, `ple#apple` and so on, each ending in front of the whole word. Then the question is a simple beginning: `le#ap`. (LeetCode 745.)
 - **How many?** Keep two numbers in each node: how many words go **through** it, and how many **end** in it. "How many words begin with te?" is then one look. Deleting a word goes along its way and subtracts 1 everywhere. Nodes at 0 can be cut off. (LeetCode 1804.)
-- **"... but only among the numbers up to m"** (LeetCode 1707, Maximum XOR With an Element From Array. Hard.): if all questions are known beforehand, sort them by m. Before answering each one, put in all numbers up to its m. Then the trie contains exactly the permitted ones. You know this trick as [answering offline](/programming/dsa/19-sorting-to-solve/#how-many-rooms).
+- **"... but only among the numbers up to m"** (LeetCode 1707, Maximum XOR With an Element From Array. Hard.): if all questions are known beforehand, sort them by m. Before answering each one, put in all numbers up to its m. Then the trie contains exactly the permitted ones. (What XOR is, and how a trie of bits finds the largest one, comes in [lesson 38](/programming/dsa/38-bits/). Here, only the order of the questions matters.) You know this trick as [answering offline](/programming/dsa/19-sorting-to-solve/#how-many-rooms). If the questions come one by one, put in all numbers beforehand, and store in each node the **smallest** number below it. Then a branch may be entered only if this number is at most m.
+
 ### What it costs
 
 | | Dictionary or set | Sorted list | Trie |
@@ -357,7 +358,7 @@ Two details make it quick:
 
 L is the length of the word, n the number of words. (A dictionary must read the whole word to calculate its hash, so O(L) as well.)
 
-The memory is the price: in Python, each letter can become a dictionary of its own, with 64 bytes and more. To save, ways without branches are put together into one link: "te" → "am breakfast". This is called a **radix tree** or compressed trie. Linux and many web servers use it.
+The memory is the price: in Python, each letter can become a dictionary of its own, with 64 bytes and more. To save, ways without branches are put together into one link: "te" → "am breakfast". This is called a **radix tree** or compressed trie. Linux and many web servers use it. For addresses of 32 bits, there is a second way to be quicker: take 8 bits per step. Then a node has 256 children, and 4 steps are enough in place of 32. This costs memory.
 
 ## Worked example
 

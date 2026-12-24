@@ -6,7 +6,7 @@ sidebar:
   order: 14
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 105 minutes with the lab.*
 
 ```story
 On the counter lies the forecast for six days: 18, 21, 20, 17, 19, 24 degrees.
@@ -176,7 +176,21 @@ Why does the one under it give the "previous larger"? Everything that was smalle
 
 **Positions or values?** Put positions on the pile. From the position you always get the value, but not the other way round.
 
-**The pattern 1-3-2.** Are there three values in this order, i < j < k, so that the first is the smallest and the second the largest, such as 1, 4, 2? (On LeetCode: 456, 132 Pattern. Medium.) Go from the **right** with a pile that throws out smaller values. If a value is thrown out, then the new one is a larger value to its left. So it can be the "2", and the new one the "3". Remember the largest value ever thrown out. As soon as a value comes that is smaller than this, it is the "1". Why the largest? Because it makes it easiest for the "1" to be smaller:
+**When the pile is not enough.** It works because the waiting ones lie in order: whoever answers a larger one, answers all smaller ones above it, too. If each one waits for something **of its own**, this order is lost. "The first later day that is at least `d[i]` degrees warmer", with a different `d[i]` for each day: then a day at the bottom may be satisfied, while the one above it is not. So put the waiting ones into a [heap](/programming/dsa/23-heaps/), ordered by the value that they need. A new value serves everybody on top who needs at most this.
+
+**The pattern 1-3-2.** Are there three values in this order, i < j < k, so that the first is the smallest and the second the largest, such as 1, 4, 2? (On LeetCode: 456, 132 Pattern. Medium.)
+
+Go from the **right**, with a pile that throws out smaller values. If x throws out a value, then x is larger and stands to its left. So we have found a "3" (x) and a "2" (the one thrown out). Only a "1" is still missing: any value further to the left that is **smaller than the 2**. So remember in `two` the largest value that was ever thrown out. The larger it is, the easier it is to be smaller:
+
+```algo
+title 3 1 4 2, from the right to the left
+array 3 1 4 2
+row pile:
+row two: _
+step 2: the pile is empty. It waits. | mark blue 3 | row pile: 2 | row two: _
+step 4 throws out the 2. So 4 is a "3", and 2 is a "2". | mark orange 2; green 3 | row pile: 4 | row two: 2
+step 1 is smaller than two. It is the "1". Found: 1 4 2. | mark green 1,2,3 | row pile: 4 | row two: 2 | note True
+```
 
 ```python title="has_132.py"
 def has_132(nums):
@@ -195,6 +209,8 @@ print(has_132([3, 1, 4, 2]), has_132([1, 2, 3, 4]))
 ```text
 True False
 ```
+
+The program writes `two = pile.pop()`, without `max`. Is it really always the largest one? Yes. One x throws out values from small to large, so the last one is the largest of them. And whatever is still on the pile was not smaller than the earlier ones that were thrown out, otherwise it would have gone with them. So `two` can only grow.
 
 ### In a circle
 
@@ -260,6 +276,80 @@ Look at the last line. The 75 throws out the 60 (1 day) and the 70, which had al
 
 A price that throws out another one takes over its days. The thrown-out one is never needed again: whoever is higher than today's price is higher than the old one, too.
 
+### Search inside the pile
+
+The pile is good for more than its top. At every moment, it is a **sorted list**, both by position and by value. So you may search in it with `bisect`.
+
+What does a pile contain, if smaller values throw out larger ones? Exactly the positions behind which **nothing smaller** has come. In other words: all beginnings s for which `nums[s]` is the smallest value of the piece from s to here.
+
+> How many pieces are there in which the **first** value is the smallest and the **last** one the largest? `[1, 3, 2, 4]`: 7.
+
+Stand at the end i. Two conditions for the beginning s:
+
+- `nums[s]` is the smallest up to here: s lies in the pile `low`.
+- `nums[i]` is the largest: s lies behind the previous larger value. This one is given by a second pile.
+
+So count how many entries of `low` lie behind this border. The positions are sorted: one `bisect`.
+
+```algo
+title [1, 3, 2, 4]: all pieces that end with the 4
+array 1 3 2 4
+row low: 0
+step At the 3: both beginnings are possible. | mark blue 0,1 | row low: 0 1
+step The 2 throws out the 3: with 3 in front, the first one would no longer be the smallest. | mark blue 0,2; red 1 | row low: 0 2
+step The 4 throws out nobody, and no larger value lies in front of it. All entries of the pile count: the pieces from 0, from 2 and from 3. | mark green 0,2,3 | row low: 0 2 3 | note 3 pieces end here
+```
+
+```python title="small_to_large.py"
+from bisect import bisect_right
+
+def small_to_large(nums):
+    low, high, total = [], [], 0
+    for i, x in enumerate(nums):
+        while low and nums[low[-1]] > x:           # keeps beginnings with nothing smaller behind
+            low.pop()
+        while high and nums[high[-1]] <= x:        # keeps larger values
+            high.pop()
+        border = high[-1] if high else -1
+        low.append(i)
+        high.append(i)
+        total += len(low) - bisect_right(low, border)
+    return total
+
+print(small_to_large([1, 3, 2, 4]), small_to_large([2, 2]))
+```
+
+```text
+7 3
+```
+
+**The records of a block.** A second example of the same kind: "Go from place l to the right. How many times does a new highest value come, up to place r?" For 100,000 questions. From l, the way leads to the next larger value, from there to the next larger one, and so on. This chain is **exactly the pile**, if you walk from the right to the left and have just put l on it. So sort the questions by l (all are known beforehand), and count by `bisect` how many entries lie up to r:
+
+```python title="records.py"
+from bisect import bisect_left
+
+def records(nums, questions):
+    at = {}
+    for q, (l, r) in enumerate(questions):
+        at.setdefault(l, []).append((r, q))
+    answers, pile = [0] * len(questions), []               # negative positions, so that they rise
+    for l in range(len(nums) - 1, -1, -1):
+        while pile and nums[-pile[-1]] <= nums[l]:
+            pile.pop()
+        pile.append(-l)
+        for r, q in at.get(l, []):
+            answers[q] = len(pile) - bisect_left(pile, -r)
+    return answers
+
+print(records([3, 1, 4, 1, 5, 9, 2, 6], [(0, 7), (1, 4), (6, 7)]))
+```
+
+```text
+[4, 3, 2]
+```
+
+From the 3: 3, 4, 5, 9, so four records. **The signal:** "beginnings with nothing smaller behind them", "the chain of next larger ones", and a number of them is wanted.
+
 ### The largest rectangle
 
 > Bars stand side by side, each one step wide. How large is the largest rectangle that fits into them? `[2, 4, 5, 3, 1]` gives 9. (On LeetCode: 84, Largest Rectangle in Histogram. Hard.)
@@ -312,7 +402,42 @@ The big brother is LeetCode 85, Maximal Rectangle: the largest rectangle full of
 
 **A chessboard pattern.** "What is the largest rectangle in which black and white **alternate**?" sounds completely different. But turn every second cell over, namely all with an odd `row + column`. Then an alternating rectangle becomes one with only **equal** cells. Now search the largest rectangle of ones, and then the largest one of zeros. The signal: "neighbours must be different". Turn every second one over, and look for equal ones. It also works for a list: the longest piece with alternating zeros and ones.
 
-**The widest pair.** "How far apart can i and j be with `nums[i] <= nums[j]`?" (LeetCode 962, Maximum Width Ramp. Medium.) As a start, only values are of interest that are smaller than everything before them: a falling pile, built in a first walk without popping. In a second walk from the right, each j asks the top: as long as it fits, note the width and pop. The popped one will never find a wider partner, because all further j lie more to the left.
+**The widest pair.** How far apart can i < j be with `nums[i] <= nums[j]`? (LeetCode 962, Maximum Width Ramp. Medium.) `[6, 0, 8, 2, 1, 5]`: the 0 and the 5, so 4.
+
+- **Which starts are of interest?** Only values that are smaller than everything before them. If an equal or smaller one stands further to the left, that one is the better start. This gives a falling pile, and nothing is popped while building it.
+- **Then the ends, from the right.** The first j that fits the top of the pile is the farthest one for it. So note the width, and pop it: all further j lie more to the left.
+
+```algo
+title 6 0 8 2 1 5
+array 6 0 8 2 1 5
+row starts: 6 0
+step First walk: 6 is a start. 0 is smaller than all before it: a start as well. No other one is. | mark blue 0,1 | row starts: 6 0
+step Second walk, from the right. 5: the top is 0, and 0 <= 5. Width 5 - 1 = 4. Pop the 0. | mark green 1,5 | row starts: 6
+step Now the 6 is on top. 5, 1 and 2 do not fit. | mark blue 0; red 3,4,5 | row starts: 6
+step 8 fits: width 2 - 0 = 2. Not better. | mark blue 0,2 | row starts: _ | note 4
+```
+
+```python title="widest_pair.py"
+def widest_pair(nums):
+    starts = []
+    for i, x in enumerate(nums):
+        if not starts or x < nums[starts[-1]]:
+            starts.append(i)
+    best = 0
+    for j in range(len(nums) - 1, -1, -1):
+        while starts and nums[starts[-1]] <= nums[j]:
+            best = max(best, j - starts.pop())
+    return best
+
+print(widest_pair([6, 0, 8, 2, 1, 5]), widest_pair([3, 2, 1]))
+```
+
+```text
+4 0
+```
+
+Two walks, and each start is popped at most once: O(n). (In the second walk, j can also reach the start itself: a width of 0, which does no harm.)
+
 ## Worked example
 
 **Problem: Remove digits.** Remove k digits from a number, so that the rest is as small as possible. `"52819"` with k = 2 gives `"219"`. (On LeetCode: 402, Remove K Digits. Medium.)

@@ -6,7 +6,7 @@ sidebar:
   order: 18
 ---
 
-*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 115 minutes with the lab.*
 
 ```story
 Two hundred receipts, not in order. Lena takes one after the other and puts each in the right place of a growing row. After the thirtieth, each new one takes longer, because so many must be pushed aside.
@@ -176,9 +176,9 @@ flowchart TB
 
 ### Quicksort: split around one value
 
-Choose any value, the **pivot**. Bring the smaller ones to the left, the larger ones to the right, and the equal ones into the middle. The pivot now has its final place. Then do the same with the left and the right part:
+Choose any value, the **pivot**. Bring the smaller ones to the left, the larger ones to the right, and the equal ones into the middle. The pivot now has its final place. Then do the same with the left and the right part.
 
-The idea first, with new lists. Take any value as the **pivot**. Everything smaller goes to the left, everything larger to the right. Then both sides are smaller problems of the same kind:
+The idea first, with new lists:
 
 ```python title="quick_sort_lists.py"
 def quick_sort_lists(nums):
@@ -253,6 +253,7 @@ print(a)
 3. **Recursion only for the smaller part**, a loop for the larger one. So the depth is at most log n.
 
 **Why is it n log n on average?** Look at two values, for example the 10th and the 15th smallest. They are compared only if one of them becomes the pivot before any value between them does. (If one between them comes first, it separates the two for ever.) These are 6 candidates, and 2 of them lead to a comparison: a chance of 2/6. Neighbours are always compared, distant ones rarely. Added up over all pairs, this gives about 2 · n · ln n (ln is the natural logarithm).
+
 It needs no second list: it sorts **in place**. And it walks through memory in a straight line, which processors like. So in many languages, the built-in sort for numbers is a relative of quicksort.
 
 ### The k-th largest
@@ -288,7 +289,21 @@ print(kth_largest([3, 2, 1, 5, 6, 4], 2))
 
 If k is small, or the values come one by one, a heap is better: O(n log k), lesson 23. In an interview, name both.
 
-**Without luck:** can quickselect be O(n) in the worst case, too? Yes, with a carefully chosen pivot. Make groups of five, take the median of each, and of these medians again the median, with the same method. This "median of medians" is larger than at least three tenths of all values, and smaller than at least three tenths. So at most 7/10 remain. The costs are T(n) = T(n/5) + T(7n/10) + n. Because 1/5 + 7/10 is **less than 1**, the levels get smaller, and the sum is O(n). In practice, a random pivot is quicker. But it is a good answer to "and in the worst case?"
+**Without luck:** can quickselect be O(n) in the worst case, too? Yes, with a carefully chosen pivot. Make groups of five, and take the median of each group. Of these medians, take the median again, with the same method. This "median of medians" is the pivot:
+
+```algo
+title 25 values in groups of five, each group sorted from top to bottom, the groups sorted by their median
+grid 1 2 4 6 3 / 5 7 8 9 11 / 10 12 13 14 17 / 20 15 16 18 19 / 25 21 22 24 23
+names _ _ medians _ _
+step The medians are in the middle row. The median of these is 13: the pivot. | mark blue 2:0-2:4; orange 2:2
+step The groups on the left have a smaller median. So everything from there upwards is smaller than 13 for sure. | mark orange 2:2; green 0:0-0:2,1:0-1:2,2:0-2:1
+step In the same way, everything at the bottom right is larger for sure. | mark orange 2:2; green 2:3-2:4,3:2-3:4,4:2-4:4 | note about 3/10 on each side
+```
+
+Half of the groups have a median that is not larger than the pivot. In each of them, 3 of 5 values are not larger. 1/2 · 3/5 = 3/10. So at least about 3/10 are certainly thrown out in each round, and at most 7/10 are left.
+
+What does it cost? The work for n values consists of n steps for making groups and splitting, plus the work for n/5 medians, plus the work for at most 7n/10 remaining values. The two smaller tasks together have only 2/10 + 7/10 = 9/10 of the size. So the work per level falls: n, then 9/10 of it, then 81/100, and so on. The sum of all this is at most 10n, so O(n). In practice, a random pivot is quicker. But it is a good answer to "and in the worst case?"
+
 ### Counting wrong pairs
 
 > How many pairs stand in the wrong order? `[2, 4, 1, 3]` has 3: (2,1), (4,1), (4,3). (On LeetCode in similar form: 315, Count of Smaller Numbers After Self, and 493. Hard.)
@@ -327,10 +342,13 @@ print(wrong_pairs([2, 4, 1, 3]))
 
 This number says how unsorted a list is, and how many steps insertion sort needs. It also compares two rankings: "how differently do two people order the same ten films?"
 
+**Exchanges of neighbours, or of any two?** The number of wrong pairs is also the smallest number of exchanges, if only **neighbours** may be exchanged: each such exchange repairs exactly one wrong pair. If **any** two places may be exchanged, fewer are enough: n minus the number of circles ([lesson 5](/programming/dsa/05-arrays/#the-position-as-a-memory)). For `[4, 3, 1, 2, 5]`: 5 with neighbours, 3 with any two.
+
 **A trap with a relative.** On LeetCode 493 (Reverse Pairs. Hard.), a pair counts only if the left value is more than **twice** the right one. Then you cannot count while merging, because merging compares by another rule. So walk through both sorted halves twice: first a walk with two fingers only for counting, then the normal merging.
+
 ### Can it be faster than n log n?
 
-With comparisons: **no.** Think of a guessing game. Three cards can lie in 6 orders. Each comparison has two results, so at best it excludes half of the orders. 6, 3, 2, 1: you need 3 questions. Ten cards have 3,628,800 orders, that is at least 22 questions. In general, it is about n log n: n cards have n! = 1 · 2 · ... · n orders, and halving a product until 1 is left takes log 1 + log 2 + ... + log n halvings. The larger half of these numbers are each at least log(n/2), so the sum grows like n log n. Nobody can ever find a better algorithm **that compares**.
+With comparisons: **no.** Think of a guessing game. Three cards can lie in 6 orders. Each comparison has two answers, and they divide the orders that are still possible into two groups. With bad luck, the larger group is left. So in the **worst case**, a question excludes at most half. 6, 3, 2, 1: you need 3 questions. (With luck it can be quicker. But nobody can promise it.) Ten cards have 3,628,800 orders, that is at least 22 questions. In general, it is about n log n: n cards have n! = 1 · 2 · ... · n orders, and halving a product until 1 is left takes log 1 + log 2 + ... + log n halvings. The larger half of these numbers are each at least log(n/2), so the sum grows like n log n. Nobody can ever find a better algorithm **that compares**.
 
 ### Without comparing: counting sort
 
@@ -382,9 +400,39 @@ print(radix_sort([170, 45, 75, 90, 2, 24]))
 [2, 24, 45, 75, 90, 170]
 ```
 
-Cost: O(digits × (n + 10)). For numbers up to a billion, that is 10 rounds. The 10 is the **base**, and you may choose it: with base 1,000, there are only 4 rounds, but 1,000 buckets. With a base of about n, numbers below n² need two rounds, below n³ three. That is O(n) as long as the numbers do not become enormous. If they do (say, with n digits), the number of rounds grows as well, and nothing is won. This version is for numbers from 0 up. It works only because each round **keeps the order of the round before** among equal digits. That property is so important that it has a name.
+Cost: O(digits × (n + 10)). For numbers up to a billion, that is 10 rounds. The 10 is the **base**, and you may choose it: with base 1,000, there are only 4 rounds, but 1,000 buckets. With a base of about n, numbers below n² need two rounds, below n³ three. That is O(n) as long as the numbers do not become enormous. If they do (say, with n digits), the number of rounds grows as well, and nothing is won. This version is for numbers from 0 up. (With negative numbers, first subtract the smallest number from all, and add it again at the end. The same for counting sort. Without this, `count[-1]` silently counts in the last box.) It works only because each round **keeps the order of the round before** among equal digits. That property is so important that it has a name.
 
 (A relative is **bucket sort**: values that are spread evenly go into n buckets by size, and each bucket is sorted by itself. O(n) on average, but O(n²) if everything lands in one bucket. And if you sort **texts** by comparing, remember that one comparison can cost as many steps as the texts are long.)
+
+**The largest gap, without sorting.**
+
+> How large is the largest gap between two neighbours, if the list were sorted? In O(n). `[3, 6, 9, 1]`: 3. (On LeetCode: 164, Maximum Gap. Medium.)
+
+Here buckets show what they are really good for. There are n numbers, so n - 1 gaps, from the smallest to the largest number. They cannot all be small: **the largest gap is at least the average**, `(max - min) / (n - 1)`. So make the buckets exactly this wide. Two numbers in the same bucket are less than this apart. So the largest gap never lies **inside** a bucket, but always between the largest of one bucket and the smallest of the next one that is not empty. Two numbers per bucket are enough, and nothing needs to be sorted inside:
+
+```python title="largest_gap.py"
+def largest_gap(nums):
+    low, high, n = min(nums), max(nums), len(nums)
+    if low == high:
+        return 0
+    lowest, highest = [None] * n, [None] * n
+    for x in nums:
+        b = (x - low) * (n - 1) // (high - low)          # bucket 0 to n - 1
+        lowest[b] = x if lowest[b] is None else min(lowest[b], x)
+        highest[b] = x if highest[b] is None else max(highest[b], x)
+    best, before = 0, low
+    for a, b in zip(lowest, highest):
+        if a is not None:
+            best = max(best, a - before)
+            before = b
+    return best
+
+print(largest_gap([3, 6, 9, 1]), largest_gap([10, 1000, 990, 12]))
+```
+
+```text
+3 978
+```
 
 ### Stable: equal ones keep their order
 
@@ -461,6 +509,56 @@ print(list_values(sort_chain(make_list([4, 2, 1, 3]))))
 
 4. **Trap:** with `fast = head` instead of `head.next`, two nodes would be cut into two and none. The recursion would never end.
 5. **Cost:** O(n log n), and O(log n) for the recursion.
+6. **And with really O(1) extra memory?** This is the usual follow-up. Then without recursion, from the bottom up: first merge neighbouring runs of length 1, then of length 2, 4, 8, and so on. Three things need care in each step: cut off both runs with None, remember the rest **before** that, and tie the merged run to the end of the finished part.
+
+```python title="sort_chain_loop.py"
+from structures import ListNode, make_list, list_values
+
+def cut(node, width):
+    """Cut the list after `width` nodes, and return the rest."""
+    while node and width > 1:
+        node, width = node.next, width - 1
+    if not node:
+        return None
+    rest, node.next = node.next, None
+    return rest
+
+def sort_chain_loop(head):
+    length, node = 0, head
+    while node:
+        length, node = length + 1, node.next
+    dummy, width = ListNode(0, head), 1
+    while width < length:
+        tail, rest = dummy, dummy.next
+        while rest:
+            a = rest
+            b = cut(a, width)
+            rest = cut(b, width)
+            while a and b:
+                if a.val <= b.val:
+                    tail.next, a = a, a.next
+                else:
+                    tail.next, b = b, b.next
+                tail = tail.next
+            tail.next = a or b
+            while tail.next:                       # to the end of the finished part
+                tail = tail.next
+        width *= 2
+    return dummy.next
+
+print(list_values(sort_chain_loop(make_list([4, 2, 5, 1, 3]))))
+```
+
+```text
+[1, 2, 3, 4, 5]
+```
+
+## For the second visit
+
+- **Are 199 comparisons really necessary** for merging two piles of 100? In the worst case, yes. If the two piles alternate perfectly, there are 199 pairs of neighbours in the result, and each pair consists of one from each pile. If one such pair was never compared, the two could be exchanged, and all other answers would stay the same. So nobody could know.
+- **Merging without a second list** is possible, but slower: take the middle of the longer block, find its place in the other one with binary search, exchange the two pieces in between by turning them round three times (as in [rotate a list](/programming/dsa/05-arrays/#problem-rotate-a-list)), and do the same with the left and the right part. O(n log n) per merge.
+- **Radix sort for texts** begins better with the **first** letter: put the texts into groups, and go on only inside the groups with more than one text. Texts that have ended form a group of their own at the front. For small groups, change to insertion sort. Beginning from the last letter would read all places of the longest text.
+- **Sorting on 100 computers:** take a random sample, sort it, and take 99 values at equal distances as borders. Each number is sent once to the computer that is responsible for its range. Then each one sorts for itself, and nothing needs to be merged.
 
 ## Demo lab
 

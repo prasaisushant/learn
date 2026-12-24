@@ -122,6 +122,8 @@ print(groups(5, [[0, 1], [1, 2], [3, 4]]))
 
 **Cost:** each node goes on the pile once, each link is looked at twice. **O(nodes + links).** This is the best possible, because you must look at everything at least once.
 
+"Each link is looked at twice" is a useful rule of its own: if you add up the number of neighbours of all nodes, you get **exactly two times the number of links**, because each link is counted at both of its ends. This has a surprising consequence: at a party, the number of people who have shaken an **odd** number of hands is always even.
+
 :::tip[First visit?]
 Learn to build the list of neighbours, and the BFS below, until you can write both without looking. They are the most frequent building blocks in interviews. "Words as nodes" shows what the pattern can do.
 :::
@@ -255,6 +257,7 @@ print(way("café", "station"))
 ```
 
 `came_from` is also the tick: whoever is in it has been seen. If the goal is not in it, there is no way. Without this check, going back would end in a `KeyError`.
+
 ### What is one step?
 
 BFS counts steps. So the most important question is: **what shall count as one step?**
@@ -318,7 +321,34 @@ Without `used`, a line with 10,000 stops would be walked through anew at each of
 
 **BFS from both ends.** If the **goal** is known exactly, and the steps can also be walked backwards, begin at both ends, always with the smaller of the two borders, and stop when they meet. What does it save? With 10 neighbours each and a distance of 6, one side looks at about 10⁶ nodes. Two sides with 3 steps each look at about 2 · 10³. It does not work if there are thousands of possible goals, or if you only know what the goal must be like.
 
-**When the missing links are given.** "Everybody knows everybody, except these pairs." With 100,000 people, you cannot write down all links. Keep a set of all who have not been visited yet. For the person whose turn it is, go through this set: whoever is not on their list of exceptions is reached, and leaves the set. Each look either takes somebody out of the set for ever, or is paid for by one of the given pairs. So O(people + pairs).
+**When the missing links are given.** "Everybody knows everybody, except these pairs. Into how many groups does everything fall?" With 100,000 people, you cannot write down all links. So turn the walk around. Do not go through the neighbours of a person, but through **all who have not been reached yet**. Whoever is not on this person's list of exceptions is reached now:
+
+```python title="almost_all_know.py"
+def almost_all_know(n, strangers):
+    exceptions = [set() for _ in range(n)]
+    for a, b in strangers:
+        exceptions[a].add(b)
+        exceptions[b].add(a)
+    free, groups = set(range(n)), 0             # free: not reached yet
+    while free:
+        groups += 1
+        todo = [free.pop()]
+        while todo:
+            person = todo.pop()
+            reached = free - exceptions[person]     # a new set: free itself is not changed while reading
+            free -= reached
+            todo.extend(reached)
+    return groups
+
+print(almost_all_know(4, [[0, 1], [0, 2], [0, 3]]), almost_all_know(4, [[0, 1], [2, 3]]))
+```
+
+```text
+2 1
+```
+
+In the first example, nobody knows person 0. Is it quick? `free - exceptions[person]` looks at everybody who is still free. Each look has one of two results: either the other one is reached, and leaves `free` for ever, or the pair stands in the list of strangers. So all looks together cost O(people + pairs).
+
 ### Can I get everywhere?
 
 > Room 0 is open. In each room lie keys for others. Do you get into all of them? (On LeetCode: 841, Keys and Rooms. Medium.)
@@ -407,7 +437,7 @@ In directed graphs, it is different, see lesson 28.
 
 This version assumes at most one street between two places. If there are **two** streets between a and b, they form a circle, but `other == before` ignores the second one. Then give the streets numbers, and ignore only the **number** on which you came.
 
-(The **shortest** circle needs more: one BFS from each node. If a link connects two nodes that have both been reached, with d1 and d2 steps, there is a circle with d1 + d2 + 1 links. One single BFS is not enough, because the first part of both ways may be the same and would be counted twice.)
+(The **shortest** circle needs more: one BFS from each node. If a link that is not the way back connects two nodes that have both been reached, with d1 and d2 steps, there is a circle with **at most** d1 + d2 + 1 links. At most, because the first part of both ways may be the same, and would be counted twice. The smallest of these numbers over all starts is the answer: if the start itself lies on the shortest circle, nothing is counted twice.)
 
 ### Recursion or a stack?
 
@@ -430,6 +460,8 @@ print(sorted(seen))
 ```
 
 But a chain of 100,000 nodes is no problem for the stack, and a `RecursionError` for recursion. On LeetCode, up to a few thousand nodes are fine in Python. In real programs, use the stack.
+
+**The best of both.** BFS finds the shortest way, but keeps a whole ring in memory. In a puzzle with 10 moves at each point, ring 9 has a billion positions. DFS only remembers the present way, but does not find the shortest one. So run DFS with a **limit on the depth**: first 1, then 2, then 3, each time from the beginning. The first limit at which the goal is found is the length of the shortest way. Is it not wasteful to begin again every time? Hardly: with 10 moves at each point, the last ring is ten times as large as the one before, so all earlier rounds together cost only about a tenth more. This is called **iterative deepening**. It is not suitable where many ways lead to the same position, because these are visited again and again.
 
 ## Worked example
 

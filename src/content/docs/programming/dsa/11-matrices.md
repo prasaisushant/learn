@@ -338,6 +338,55 @@ print(field)
 
 0 = dead and stays dead, 1 = alive and dies, 2 = dead and becomes alive, 3 = alive and stays alive. `% 2` reads the old state, `// 2` the new one. `max(0, r - 1)` and `min(rows, r + 2)` cut the 3 × 3 square at the borders.
 
+### The first row decides everything
+
+> A board of 0 and 1. A move turns round a **whole row** or a **whole column** (0 becomes 1, 1 becomes 0). How few moves make everything 0? (Relatives on LeetCode: 2128, 861.)
+
+With 20 rows and 20 columns, there are 2⁴⁰ selections of moves. But look at how little freedom there really is:
+
+- The order of the moves does not matter, and turning the same row twice changes nothing. So for each row and column, there is only the question **yes or no**.
+- Decide this for the **first row**. Then every column is decided as well: where a 1 is left in the first row, the column must be turned.
+- And then every other row is decided: it is now all 0 (leave it) or all 1 (turn it). If it is mixed, there is no solution.
+
+So there are only **two** possibilities. Try both:
+
+```algo
+title First possibility: leave row 0 as it is
+grid 0 1 0 / 1 0 1 / 0 1 0
+names 0 1 2
+step Row 0 stays. There is a 1 in column 1. Only turning this column can repair it. | mark blue 0:0-0:2; orange 0:1
+step Column 1 is turned. Now the other rows are fixed. | set 0:1=0 1:1=1 2:1=0 | mark green 0:0-0:2; orange 1:1,2:1
+step Row 1 is all 1: turn it. Row 2 is all 0. | set 1:0=0 1:1=0 1:2=0 | mark green 0:0-2:2 | note 2 moves
+```
+
+```python title="fewest_flips.py"
+def fewest_flips(board):
+    best = None
+    for turn_first in (0, 1):
+        columns = [cell ^ turn_first for cell in board[0]]       # 1: this column must be turned
+        moves = turn_first + sum(columns)
+        for row in board[1:]:
+            now = {cell ^ c for cell, c in zip(row, columns)}
+            if len(now) == 2:
+                break                                            # mixed: impossible
+            moves += now.pop()                                   # all 1: one more move
+        else:
+            best = moves if best is None else min(best, moves)
+    return best
+
+print(fewest_flips([[0, 1, 0], [1, 0, 1], [0, 1, 0]]), fewest_flips([[0, 1], [1, 1]]))
+```
+
+```text
+2 None
+```
+
+`cell ^ 1` turns a 0 into a 1 and back. (`^` gives 1 if the two are different.) The `else` belongs to the `for`: it only runs if there was no `break`. If "all 1" is allowed as well, ask the same question for the board with all cells turned round, and take the better answer.
+
+**The signal:** "whole rows and columns", or moves that influence each other. Ask: **if I fix the first line, is the rest forced?**
+
+**Very many turns of the same table.** A million commands, each one "turn right", "turn left" or "mirror", on a large picture. Do not move the pixels a million times. There are only **8** possible results: four directions, each mirrored or not. So carry out all commands on a tiny 2 × 2 table with the numbers 1 to 4, see which of the 8 it is, and move the large picture once at the end.
+
 ### Search in a sorted table
 
 > Each row is sorted from left to right, and each column from top to bottom. Is `wanted` in the table? (On LeetCode: 240, Search a 2D Matrix II. Medium.)

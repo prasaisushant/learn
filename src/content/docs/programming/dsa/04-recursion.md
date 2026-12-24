@@ -6,7 +6,7 @@ sidebar:
   order: 4
 ---
 
-*Tested with Python 3.14.6. Time: about 95 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 110 minutes with the lab.*
 
 ```story
 Lena looks at the drawing: a guest with a napkin, on which a guest sits with a napkin, on which a guest sits with a napkin ...
@@ -346,6 +346,58 @@ This is the **master theorem**, told without formulas.
 
 A famous case is the multiplication of two very long numbers. By hand, each digit meets each other one: n². If you split both numbers into halves, you need four products of half the size, and that is n² again. In 1960, Karatsuba found that **three** products are enough: `a·c`, `b·d` and `(a+b)·(c+d)`, because the last one minus the other two gives exactly the missing middle part. One call less on each level, and n² becomes n^1.58. Python does this with very long numbers.
 
+### Where does one element end up?
+
+> Words are built from smaller words. Word 1 is "a", word 2 is "b". Each further word is **the word before the last one, followed by the last one written backwards**. Which letter stands at place k of word 60? (Relatives on LeetCode: 779, 1545, 880.)
+
+| Word | Built from | Result | Length |
+| --- | --- | --- | --- |
+| 1 | | a | 1 |
+| 2 | | b | 1 |
+| 3 | "a" + "b" backwards | ab | 2 |
+| 4 | "b" + "ab" backwards | bba | 3 |
+| 5 | "ab" + "bba" backwards | ababb | 5 |
+
+Word 60 has more than a thousand billion letters. Nobody can build it. But we do not want the word. We want **one** letter, so we follow only this one. For this, the **lengths** are enough, and they are quickly calculated: each is the sum of the two before.
+
+Trust the smaller answer again: "if somebody can tell me every letter of the smaller words, what do I ask?" I only have to find out in which part my place lies, and which place it has there:
+
+```algo
+title Which letter stands at place 4 of word 5?
+grid a b a b b / b b a _ _ / b _ _ _ _
+cols 0 1 2 3 4
+names word_5 word_4 word_2
+step Word 5 begins with word 3, which has length 2. Place 4 lies behind it, so in word 4. | mark gray 0:0-0:1; blue 0:2-0:4; orange 0:4
+step There it would be place 4 - 2 = 2, counted from the left. But this part was written backwards. So count from its end: 3 - 1 - 2 = 0. | mark orange 0:4,1:0
+step Word 4, place 0. It begins with word 2, which has length 1. Place 0 lies in it. | mark green 1:0; gray 1:1-1:2
+step Word 2 is "b". Finished. | mark green 2:0,0:4 | note b
+```
+
+```python title="letter_at.py"
+def letter_at(n, place):
+    length = [0, 1, 1]
+    while len(length) <= n:
+        length.append(length[-2] + length[-1])
+    while n > 2:
+        first = length[n - 2]                       # so many letters come from the first part
+        if place < first:
+            n -= 2                                  # in the first part, the same place
+        else:
+            n -= 1
+            place = length[n] - 1 - (place - first) # in the second one, counted from its end
+    return "a" if n == 1 else "b"
+
+print("".join(letter_at(5, k) for k in range(5)), letter_at(60, 10**12))
+```
+
+```text
+ababb b
+```
+
+At most 60 steps. Each step asks three things: **In which part does my element lie? Which place does it have there** (minus those that come before the part)**? And was the part turned round** (then length - 1 - place)?
+
+**The signal:** the row is far too large to build, but each step is a simple rule, and only one place is asked for.
+
 ### Data that contains itself
 
 The best place for recursion is data with a depth that you do not know. A list in lists, for example:
@@ -471,6 +523,8 @@ print(flatten([1, [2, [3, 4]], 5]))
 
 In some languages, a function whose last action is the call to itself costs no stack ("tail call"). Python does **not** do this, on purpose, so that error messages stay complete.
 
+(The next part uses a class of its own. The short explanation is in [lesson 1](/programming/dsa/01-what-is-an-algorithm/#python-that-you-will-meet). You can also leave it out for now, and come back after lesson 13.)
+
 **The same as an iterator.** On LeetCode, there is this variant: do not unpack everything at once, but give out one number each time you are asked. (341, Flatten Nested List Iterator. Medium.) The pile becomes part of an object:
 
 ```python title="NestedWalk.py"
@@ -498,6 +552,7 @@ print()
 ```
 
 The unpacking must happen in `has_next`, and not only in `next`. The last entry is an empty list: the pile is not empty, and still nothing comes any more. Whoever only looks at `len(todo)` promises a number that does not exist.
+
 ## Worked example
 
 **Problem: The tower.** Three poles. On the first stand n discs, the largest at the bottom. Bring them all to the third pole. You may move one disc at a time, and never put a larger one on a smaller one. Print the moves.
@@ -545,6 +600,48 @@ moves: 7
 6. **The cost:** moves(n) = 2 · moves(n-1) + 1. This gives 1, 3, 7, 15: always 2ⁿ - 1. Here, the exponential cost is no mistake. It is the length of the answer, and nobody can do it in fewer moves.
 
 Without recursion, most people cannot solve this at all. With it, there are three sentences. **This is what recursion is for: you describe the solution, and the computer keeps the details in mind.**
+
+## For the second visit
+
+### A row in which neighbours differ in one bit
+
+> All rows of n zeros and ones, ordered so that from one to the next only **one** character changes. For n = 2: 00, 01, 11, 10. (On LeetCode: 89, Gray Code. Medium.)
+
+Trust the smaller answer: somebody gives me such a list for n - 1. If I put a 0 in front of all, it is still a good list. If I put a 1 in front of all, that is a second good list, with all rows that are missing. But may they be joined? The last one of the first and the first one of the second would differ in more than the front. The trick: use the second list **backwards**. Then the same old row stands on both sides of the joint, and only the front character changes.
+
+```python title="gray.py"
+def gray(n):
+    if n == 0:
+        return [""]
+    smaller = gray(n - 1)
+    return ["0" + row for row in smaller] + ["1" + row for row in reversed(smaller)]
+
+print(gray(2), gray(3))
+```
+
+```text
+['00', '01', '11', '10'] ['000', '001', '011', '010', '110', '111', '101', '100']
+```
+
+### Make the parts alike first
+
+> A board with 8 × 8 cells has one hole somewhere. Cover all other cells with pieces in the form of an L (three cells). Is this always possible?
+
+Cut the board into four quarters. Only one of them has a hole, the other three do not. So the smaller questions are not of the same kind. **Make them alike:** put one L in the middle, so that it covers one corner of each of the three quarters without a hole. These corners now count as holes. So there are four boards with one hole each, and trust does the rest:
+
+```algo
+title The first L makes four equal questions
+grid x _ _ _ / _ _ _ _ / _ _ _ _ / _ _ _ _
+step The hole is in the quarter at the top left. | mark red 0:0; blue 0:0-1:1
+step Put an L in the middle. It takes one corner of each of the other three quarters. | set 1:2=L 2:1=L 2:2=L | mark red 0:0; green 1:2,2:1,2:2
+step Now each quarter has exactly one cell that must not be covered. For 2 x 2 cells, that is exactly one L. | mark red 0:0; green 1:2,2:1,2:2; orange 0:1,1:0,1:1 | note 5 pieces for 15 cells
+```
+
+It is always possible for boards with 2ᵏ cells on each side, with (4ᵏ - 1) / 3 pieces.
+
+### Two halves, and something between them
+
+The **closest pair** of many points is found in the same way as in merge sort: solve both halves, and then look only at the pairs that cross the border. Why there are only few of these is an idea of its own. You will find it, with the program, in the lesson about [mathematics](/programming/dsa/39-mathematics/#the-two-closest-points).
 
 ## Demo lab
 

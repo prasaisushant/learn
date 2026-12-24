@@ -6,7 +6,7 @@ sidebar:
   order: 33
 ---
 
-*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 110 minutes with the lab.*
 
 ```story
 Coins of 1, 3 and 4, and the sum is 6. Lena takes the largest one, 4. Two are left. 1, and 1 again. "Three coins."
@@ -96,7 +96,41 @@ print(fewest_clips([[0, 4], [2, 8], [3, 6], [7, 10]], 10), fewest_clips([[0, 2],
 3 -1
 ```
 
-**The signal:** "as few ranges as possible", and each place must be covered. If each place needs **k** ranges, go from left to right, and as long as a place has too few, add the one with the latest end from a max-heap of all that have begun. Note at which place each chosen one stops counting (the differences from lesson 10).
+**The signal:** "as few ranges as possible", and each place must be covered.
+
+**And if each place needs k ranges?** "In each hour, k people must be on duty. Here are the shifts that are offered. How few must be booked?" The thought is the same. Go from hour to hour. As long as this hour has too few people, book the shift that lasts **longest**, among all that have begun. Now a shift that was not booked can still become useful later, so the offers wait in a heap, the latest end on top (lesson 23):
+
+```python title="fewest_shifts.py"
+import heapq
+
+def fewest_shifts(shifts, hours, k):                # shift [a, b]: on duty in the hours a to b - 1
+    shifts = sorted(shifts)
+    offers, i = [], 0                               # the ends, stored negative: the latest on top
+    leaves = [0] * (hours + 1)                      # how many booked ones stop at this hour
+    on_duty = booked = 0
+    for hour in range(hours):
+        on_duty -= leaves[hour]
+        while i < len(shifts) and shifts[i][0] <= hour:
+            heapq.heappush(offers, -shifts[i][1])
+            i += 1
+        while on_duty < k:
+            if not offers or -offers[0] <= hour:
+                return -1                           # nobody is left who is still here now
+            end = -heapq.heappop(offers)
+            leaves[min(end, hours)] += 1
+            on_duty += 1
+            booked += 1
+    return booked
+
+print(fewest_shifts([[0, 3], [0, 2], [1, 5], [2, 5], [3, 4]], 5, 2))
+```
+
+```text
+4
+```
+
+By hand: hour 0 needs the first two. In hour 2, the one until 2 has left: book `[1, 5]` or `[2, 5]`. In hour 3, the other one. Together 4.
+
 :::tip[First visit?]
 Take `fewest_jumps`, the proof by exchange, and the habit of looking for a counterexample. The sweets and the short code are for the second visit.
 :::
@@ -237,6 +271,46 @@ print(cut_text("ababcbacadefegdehijhklij"))
 
 `{c: i for i, c in enumerate(text)}` overwrites earlier places, so the last one remains. Why greedy? Cutting as early as possible never harms: what is left is longer, and can be cut at least as often.
 
+### The first unfinished place decides
+
+> A row of numbers must become all 0. One move subtracts 1 from k neighbours at once. How few moves? `[1, 2, 2, 1]`, k = 3: 2. (Relatives on LeetCode: 995, 1526.)
+
+It looks as if many orders were possible. But look at the **first** place. Only one move can change it: the one that begins there. (A move that begins earlier does not exist.) So the number of these moves is **forced**. After that, the first place is finished, and the second one is the first: the same again. If a number falls below 0, or a move no longer fits into the row, it is impossible.
+
+```algo
+title [1, 2, 2, 1], k = 3
+array 1 2 2 1
+step Place 0 needs 1. Only the move from place 0 can do it: once. | mark orange 0; blue 1,2
+step Then 1 and 1 are left behind it. | array 0 1 1 1 | mark green 0; blue 1,2
+step Place 1 needs 1: once from here. | mark green 0; orange 1; blue 2,3
+step Everything is 0. | array 0 0 0 0 | mark green 0-3 | note 2 moves
+```
+
+Subtracting from k numbers each time would cost n · k. But a move only affects places **further on**. So one variable says how much is being subtracted right now, and a list says where it ends. That is the difference array of lesson 10, written and read in the same walk:
+
+```python title="fewest_presses.py"
+def fewest_presses(nums, k):
+    ends = [0] * (len(nums) + k + 1)          # how many moves stop working at this place
+    now = moves = 0                           # now: so many moves work on the present place
+    for i, x in enumerate(nums):
+        now -= ends[i]
+        need = x - now
+        if need < 0 or need > 0 and i + k > len(nums):
+            return -1
+        now += need
+        ends[i + k] += need
+        moves += need
+    return moves
+
+print(fewest_presses([1, 2, 2, 1], 3), fewest_presses([1, 1, 1, 1], 3))
+```
+
+```text
+2 -1
+```
+
+**The signal:** the order of the moves does not matter, and only one of them can still repair the place at the edge. Then nothing has to be chosen: every step is forced.
+
 ### Pay every amount
 
 > You have some coins. How few must you add, so that every amount from 1 to n can be paid? `[1, 5, 10]`, n = 20: 2. (On LeetCode: 330, Patching Array. Hard.)
@@ -371,6 +445,7 @@ print(share_with_regret([2, 6, 9]), share_with_regret([2, 3, 6, 9]))
 ```
 
 In the first list, 2 → 9 is 7, and the 6 was only a stop on the way. In the second one, (9 - 2) + (6 - 3) = 10.
+
 ## Worked example
 
 **Problem: A short code.** A text consists of letters with these frequencies: A 5, B 1, C 1, D 2. Each letter gets a code of 0 and 1. Frequent letters should have short codes. And no code may be the beginning of another one, otherwise the text cannot be read back. What is the shortest total length?
@@ -394,6 +469,7 @@ In the first list, 2 → 9 is 7, and the 6 was only a stop on the way. In the se
    step Only A (5) and the 4 are left. Join them: 9. This is the root. | link z>A "0" ; z>y "1" | mark green z; gray A,B,C,D,x,y
    step Read the codes from the top: A = 0, D = 10, B = 110, C = 111. No code is the beginning of another one, because letters are only at the ends. | mark blue A,B,C,D | note 2 + 4 + 9 = 15 bits
    ```
+
 4. **Greedy step (Huffman, 1952):** the **two rarest** must lie at the very bottom, side by side. So put them together into one new "letter" with the sum of their frequencies. Repeat until one is left.
 5. **Why is this allowed?** Exchange: if somebody else lay at the bottom, exchange them with the rarest one. The frequent one moves up, the rare one down, and the text becomes shorter, or stays the same.
 6. **"Always the two smallest":** a heap.
@@ -429,6 +505,13 @@ This code is in ZIP, gzip, PNG and JPEG. The same pattern "always the two smalle
 
 - **Jobs with a length and an importance,** each waiting minute costs its importance. Which one first? Compare two **neighbours**: exchanging them changes nothing for all the others. A before B is better if `length_a * weight_b < length_b * weight_a`. So sort by weight / length, the largest first. This works for many questions of the form "in which order?": exchange two neighbours, and see when it gets better.
 - **Rebuilding a queue** from "how many taller ones stand in front of me?" (406): the tallest first, see [lesson 19](/programming/dsa/19-sorting-to-solve/).
+
+## For the second visit
+
+- **As few sets as possible that together contain everything** ("which 5 of 100 languages reach all guests?"): always take the one that brings the most **new** ones. This is not always the best. But one can prove how bad it is at worst. If k sets are enough, one of them contains at least 1/k of what is still missing. So each step makes the rest smaller by this share, and after about k · ln(n) steps, everything is covered. Finding the exact answer is NP-hard.
+- **As few exchanges of neighbours as possible until the text is a mirror text** (LeetCode 2193): take the leftmost letter, find its partner that stands furthest to the right, and bring it to the right end. Then both ends are finished. A letter without a partner belongs in the middle. The outermost pair first is right, because these two must pass all the others anyway.
+- **Duels** (LeetCode 870): your strongest against their strongest, if you win. If not, sacrifice your weakest there.
+- **From the goal back** (LeetCode 991, "double or subtract 1"): forwards, there are two choices at every step. Backwards, the step is often forced: an even number was doubled, an odd one was not.
 
 ## Demo lab
 
@@ -533,7 +616,7 @@ The function `best` is the topic of the next lesson. Such a hunt takes five minu
 <details>
 <summary>Solutions</summary>
 
-1. It never takes a decision back.
+1. In its simple form, it never takes a decision back. (The form with regret may exchange an earlier choice, with the help of a heap.)
 2. Take a best solution with a different beginning. Exchange its first step for mine, and it gets no worse. So one with my beginning is also a best one, and so on for the rest.
 3. The 4 leaves 2, which can only be paid with 1 + 1. Two threes are better.
 4. See [Sweets](#sweets-from-two-sides).

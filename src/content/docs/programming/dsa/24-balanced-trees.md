@@ -6,7 +6,7 @@ sidebar:
   order: 24
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 95 minutes with the lab.*
 
 ```story
 The line of cards reaches from the counter to the door. "Each new dish is more expensive than the last," says Lena. "So they all go to the right."
@@ -191,6 +191,8 @@ step So first rotate the 1 to the left. Now the weight lies outside, in one line
 step And then the 3 to the right. Finished. | tree 2 1 3 | mark green 2,1,3
 ```
 
+**Is one repair enough?** When inserting: yes. The rotation gives the subtree exactly the height that it had before, so nobody further up notices anything. When **deleting**, it is different. The subtree became lower, and after the repair it can still be one level lower than before. Then the parent may be crooked now, and its parent as well. So go on up to the root: up to O(log n) repairs. (Deleting itself works as in lesson 22: a node with two children is replaced by its next larger one.)
+
 ### Red-black trees
 
 An AVL tree is very exact, and so it rotates often. **Red-black trees** are a bit more relaxed. Each node has a colour, and there are these rules:
@@ -205,7 +207,7 @@ What follows from this? The shortest way has only black nodes. The longest one h
 title Red nodes are red, black ones are gray
 tree 8 4 12 2 6 10 14 1
 step Check the rules. The way 8, 12, 10 has two black nodes: 8 and 12 are black, 10 is red. | mark gray 8,12,2,6; red 4,1,10,14
-step The way 8, 4, 2, 1 is twice as long. But 4 and 1 are red, so it has two black nodes as well. All rules hold. | mark gray 8,12,2,6; red 4,1,10,14
+step The way 8, 4, 2, 1 is longer: four nodes in place of three. But 4 and 1 are red, so it has two black nodes as well. All rules hold. | mark gray 8,12,2,6; red 4,1,10,14
 step Insert 15. New nodes are red, so no way gets an additional black one. But now 14 and 15 are red, one below the other. Broken! | tree 8 4 12 2 6 10 14 1 - - - - - - 15 | mark gray 8,12,2,6; red 4,1,10; orange 14,15
 step The repair needs only colours: 10 and 14 become black, their parent 12 becomes red. | mark gray 8,2,6,10,14; red 4,1,12,15
 step Count again: 8, 12, 14, 15 has two black ones, 8 and 14. The other ways, too. No rotation was needed. | mark gray 8,2,6,10,14; red 4,1,12,15 | note balanced
@@ -213,11 +215,74 @@ step Count again: 8, 12, 14, 15 has two black ones, 8 and 14. The other ways, to
 
 You need not write one. You should know where they are: `TreeMap` in Java, `std::map` in C++, and the process scheduler of the Linux kernel.
 
-**A red-black tree is a B-tree in disguise.** (You will meet B-trees below: nodes with several keys.) Draw each red node at the height of its black parent. Then one black and up to two red ones form a single wide node with 1 to 3 keys. Suddenly all rules make sense: "the same number of black nodes on each way" means that all leaves of this wide tree are equally deep. A new value goes red into a wide node. Is there still space? Then arrange the keys inside it: that is a **rotation**. (The uncle, the parent's brother, is black.) Is it full? Then split it, and hand the middle key to the parent: that is **recolouring**. (The uncle is red.) A rotation finishes the work. A split can go on further up.
-
 **Why is an AVL tree so low?** Ask for the thinnest one. With h levels it needs a root, one side with h - 1 levels, and the other one with only h - 2: N(h) = 1 + N(h-1) + N(h-2). This gives 1, 2, 4, 7, 12, 20, 33. The number at least doubles with every two levels, so the height can only be O(log n).
 
-**A tree that is balanced by luck: the treap.** Each key also gets a **random priority**. By keys, it is a search tree. By priorities, it is a heap. There is exactly one tree that is both, and it has the same shape as if the keys had been inserted in random order into a simple search tree. So on average, it is O(log n) deep, whatever order they really come in. Inserting: hang it in as a leaf, then rotate it upwards as long as its priority is smaller than the parent's. A second strength: it can be cut at a key into two treaps, and joined again, both in O(log n). So a whole range is deleted by cut, cut, join.
+**A tree that is balanced by luck: the treap.** Each key also gets a **random priority**. By the keys, it is a search tree. By the priorities, it is a heap: the smaller priority stands above. There is exactly one tree that is both. It has the same shape as if the keys had been inserted into a simple search tree in the order of their priorities, so in random order. So on average it is O(log n) deep, whatever order the keys really come in.
+
+```algo
+title Insert the key 4. It draws the priority 1
+tree 6 3 8 - 4
+step The numbers below the nodes are the priorities. First hang in the 4 as in every search tree: as a leaf. | mark orange 4 | label 6=2 3=4 8=5 4=1
+step 1 is smaller than the 4 of its parent. So rotate it up. | tree 6 4 8 3 | mark orange 4 | label 6=2 3=4 8=5 4=1
+step 1 is also smaller than the 2 of the root. Rotate again. Now each parent has a smaller priority than its children. | tree 4 3 6 - - - 8 | mark green 4 | label 6=2 3=4 8=5 4=1 | note no colours, no heights
+```
+
+It can be programmed without any rotation, with two short functions. `split` cuts a tree at a key into two trees. `join` puts two trees together, if all keys of the first are smaller. Each of them only walks down **one** way, so O(log n) on average:
+
+```python title="treap.py"
+import random
+
+class Node:
+    def __init__(self, key):
+        self.key, self.priority = key, random.random()
+        self.left = self.right = None
+
+def split(node, key):
+    """Two trees: all keys smaller than key, and all others."""
+    if node is None:
+        return None, None
+    if node.key < key:                              # the node and its left side go to the left tree
+        node.right, rest = split(node.right, key)
+        return node, rest
+    rest, node.left = split(node.left, key)
+    return rest, node
+
+def join(a, b):
+    """All keys in a are smaller than all keys in b."""
+    if a is None or b is None:
+        return a or b
+    if a.priority < b.priority:                     # a stands on top, b goes into its right side
+        a.right = join(a.right, b)
+        return a
+    b.left = join(a, b.left)
+    return b
+
+def insert(root, key):
+    left, right = split(root, key)
+    return join(join(left, Node(key)), right)
+
+def delete_range(root, low, high):
+    """Take out all keys from low up to, but not including, high."""
+    left, rest = split(root, low)
+    _, right = split(rest, high)
+    return join(left, right)
+
+def keys(node):
+    return keys(node.left) + [node.key] + keys(node.right) if node else []
+
+root = None
+for key in range(1, 11):
+    root = insert(root, key)
+root = delete_range(root, 4, 8)
+print(keys(root))
+```
+
+```text
+[1, 2, 3, 8, 9, 10]
+```
+
+That is the strength of the treap: whole ranges are cut out, or put in elsewhere, in O(log n). A red-black tree cannot do this so easily.
+
 ### Make it straight afterwards
 
 > A search tree is crooked. Balance it. (On LeetCode: 1382, Balance a Binary Search Tree. Medium.)
@@ -324,16 +389,46 @@ step 35 and the new 40 form a new page on the right of 30. | set 1:8=35 1:9=40 |
 step The root now has two keys and three pages below it. All leaves are still at the same depth. | mark blue 0:3,0:7; green 1:0,1:1,1:4,1:8,1:9 | note balanced
 ```
 
+**And deleting?** The same backwards. If a page becomes too empty (less than half full), it first asks its neighbour:
+
+```algo
+title Every page needs at least 2 keys. Delete 25, then 20
+grid _ _ 20 _ _ _ 40 _ _ _ / 5 9 12 _ 25 30 _ 45 50 _
+names parent pages
+step Delete 25. Only the 30 is left on its page: too few. | set 1:4=30 1:5=_ | mark red 1:4
+step The left neighbour has three keys and can spare one. But 12 must not simply move over: the 20 lies between them. So 12 goes UP, and 20 comes DOWN. | set 0:2=12 1:2=_ 1:4=20 1:5=30 | mark orange 0:2; green 1:4,1:5
+step Delete 20. Again only the 30 is left. Now both neighbours have only two keys and cannot spare any. | set 1:4=30 1:5=_ | mark red 1:4; blue 1:0,1:1,1:7,1:8
+step So two pages become one, together with the key between them: 5 9 12 30. The parent loses the 12. | set 0:2=_ 1:2=12 1:3=30 1:4=_ | mark green 1:0-1:3; orange 0:6
+```
+
+If the parent becomes too empty now, the same happens one level higher. Only when the root loses its last key does the tree become one level lower. So all leaves always stay at the same depth.
+
 **B+ trees:** in databases, the rows (or the pointers to them) are only in the leaves, and the leaves are linked with each other. So `BETWEEN` finds the beginning, and then walks along the leaves like a linked list.
+
+### A red-black tree is a B-tree in disguise
+
+Now the rules for red and black make sense, too. Take the red-black tree from above, and draw each **red** node at the height of its black parent. Then one black node and its red children (at most two) form a single wide node with 1 to 3 keys. The result is a small B-tree:
+
+```algo
+title The tree from above, red nodes drawn beside their black parent
+grid _ _ 4 8 _ _ _ _ _ / 1 2 _ 6 _ 10 12 14 _
+names top below
+step 8 is black, and its red child 4 stands beside it. Below: 2 with its red child 1, then 6 alone, then 12 with 10 and 14. | mark gray 0:3,1:1,1:3,1:6; red 0:2,1:0,1:5,1:7
+step "Equally many black nodes on each way" means: all pages at the bottom are equally deep. | mark blue 0:2-0:3,1:0-1:1,1:3,1:5-1:7
+step Insert 15. It belongs into the page 10 12 14, but this one is full: three keys. | mark red 1:5-1:7
+step So the page splits, and the key in the middle, 12, goes up. In the red-black tree, this was the recolouring: 10 and 14 became black, 12 red. | grid _ 4 8 12 _ _ _ _ _ / 1 2 _ 6 _ 10 _ 14 15 | mark orange 0:3; green 1:5,1:7,1:8 | note the same step, two drawings
+```
+
+And if there is still **space** in the page? Then the keys only have to be arranged inside it: the middle one becomes black, the outer ones red. That is a **rotation**. After it, the work is finished. A split can go on further up, because the page above may be full as well.
 
 ### What follows for your indexes
 
 - **An index makes writing slower:** each `INSERT` changes each index of the table.
 - **Order of the columns:** an index on `(city, name)` is sorted by city first. It helps with `city = 'Bern'` and with `city = 'Bern' AND name = 'Ana'`, but hardly with `name = 'Ana'` alone. It is a telephone book: you do not find anyone by first name.
-- **Ascending keys** always hit the last page on the right, which is in memory. **Random keys** (UUID version 4) hit any page, so many more pages must be read, changed and written. UUID version 7 begins with the time, exactly for this reason.
 - **`LIKE 'An%'`** can use the index, a known beginning is a range. `LIKE '%na'` can't.
 
 **Random or growing keys?** If keys come in random order, each one lands in some page in the middle. Pages split everywhere, and afterwards they are only about two thirds full. Growing keys (1, 2, 3, ...) always land in the **last** page, so the pages behind it stay well filled, and only a few pages must be in memory. That speaks for growing numbers as ids. What speaks against them: with many writers at the same time, all of them want the same last page, and everybody can guess the next id. This is why there are ids that begin with the time and end with chance (UUID version 7).
+
 ## Worked example
 
 **Problem: Which index?** The query `WHERE customer = 7 AND day BETWEEN '2026-03-01' AND '2026-03-07' ORDER BY day` is slow. The table has 200 million rows, each customer has about 1,000. Which index, and what does it cost?
@@ -346,7 +441,7 @@ grid 6 6 7 7 7 7 8 / 02-27 03-09 02-20 03-02 03-05 03-11 03-01
 names customer day
 step Everything of customer 7 stands side by side, and within it, the days are sorted. | mark blue 0:2-1:5
 step Go down the tree to (7, 03-01). The first entry that is not smaller is (7, 03-02). | mark green 0:3-1:3
-step Walk on until the day is after 03-07. Two hits, already sorted, and nothing else was read. | mark green 0:3-1:4; red 0:5-1:5 | note 2 entries
+step Walk on until the day is after 03-07. Two hits, already sorted. Only one entry too many was read, the one that says stop. | mark green 0:3-1:4; red 0:5-1:5 | note 2 entries
 ```
 
 1. **Index on `(day)`:** the seven days contain perhaps 4 million rows of all customers. All of these must be looked through. Bad.
@@ -357,6 +452,20 @@ step Walk on until the day is after 03-07. Two hits, already sorted, and nothing
 6. **Check:** `EXPLAIN ANALYZE` must show `Index Scan`, and no `Sort`.
 
 You did not need to know any trick of a database for this. You only had to know that an index is a **sorted tree**.
+
+## For the second visit
+
+You will not have to write any of this in an interview. But it is good to know what exists.
+
+- **What may a node store?** Everything that it can calculate **from its two children and its own value**: size, sum, largest value, height. Then it stays right after rotations. The depth cannot be stored, because one rotation changes it for thousands of nodes.
+- **Interval tree:** ranges, sorted by their beginning, and each node also stores the **largest end** below it. "Which range contains the point p?" Go to the left if the largest end there is at least p. Otherwise nobody on the left can contain p, so go to the right.
+- **A treap by position:** take "how many nodes are on my left?" as the key. Then it is a list in which you can cut out a whole block, and put it in somewhere else, in O(log n) (two times `split`, two times `join`). Turning a block round is a note at its top node: "exchange left and right, and pass this on".
+- **Join two AVL trees** with a key between them: go down on the inner side of the higher one, until a subtree is about as high as the other tree. Hang the key above both, and repair on the way up.
+- **Deleting in a red-black tree:** a red leaf may simply go. If a black one goes, its ways have one black node too few. If the sibling has a red child, rotate: that is "asking the neighbour" from above. Otherwise the sibling becomes red, and the problem moves one level up: that is "two pages become one".
+- **Keep all old versions:** when changing something, copy only the nodes on the way from the root, O(log n), and share all others. Each version has its own root.
+- **B+ trees that never overwrite a page** (LMDB): write new pages for the whole way, and at the end exchange only the root. Whoever is reading keeps the old tree. After a power failure, either the old or the new one is valid.
+- **Splay tree:** each key that was looked for is rotated to the root. Good if a few keys are asked for all the time. But even reading changes the tree, so several threads need a lock.
+- **Without any rotation:** if one child holds more than 70% of the nodes, build this subtree anew, perfectly straight. This is rare enough: O(log n) per insertion on average.
 
 ## Demo lab
 

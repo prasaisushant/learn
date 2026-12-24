@@ -6,7 +6,7 @@ sidebar:
   order: 20
 ---
 
-*Tested with Python 3.14.6. Time: about 85 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 95 minutes with the lab.*
 
 ```story
 On the wall hangs the family of the owners. At the top stands Rosa, below her two daughters, below them their children.
@@ -251,6 +251,7 @@ print(postorder(root))
 ```
 
 **Postorder** is a small trick (LeetCode 145): write down node, right, left. Read from behind, this is left, right, node.
+
 **Inorder** needs a little more. Go left as far as possible, and remember everybody on the way. Then take the last one, handle it, and do the same with its right child:
 
 ```algo
@@ -290,7 +291,58 @@ print(inorder(make_tree([8, 3, 10, 1, 6])))
 
 This loop is worth learning. In lesson 22, you need it to find the k-th smallest value without walking through everything.
 
-**Inorder with O(1) extra memory** is possible, too. It is called Morris traversal. Before you go down to the left, you must remember the way back. The trick: the last node of the left tree has a free link on its right. Tie it for a while to the node to which you want to return. When you come over this link later, the left side is finished: remove the link, visit the node, go right. Each link is walked over only a few times, so it stays O(n). But the tree is changed for a while, so nobody else may read it at the same time.
+**Inorder with O(1) extra memory** is possible, too. It is called Morris traversal. Before you go down to the left, you must remember the way back, but you have no pile. The trick: the last node of the left tree has a free link on its right. Tie it for a while to the node to which you want to return:
+
+```algo
+title The way back is tied into the tree
+node a 50,0 "8"
+node b 25,1 "3"
+node c 75,1 "10"
+node d 10,2 "1"
+node e 40,2 "6"
+link a b
+link a c
+link b d
+link b e
+step At 8. The last node of its left tree is 6 (once left, then always right). Its right link is free: tie it to 8. Go left. | link e>a "tied" | mark blue a; orange e
+step At 3. The last node of its left tree is 1. Tie it to 3. Go left. | link e>a "tied" ; d>b "tied" | mark blue b; orange d
+step At 1. Nothing on the left: write 1. Go right. That is the tied link, so we are back at 3. | mark green d; blue b | row written: 1
+step At 3 again. The 1 is already tied to 3: so the left side is finished. Remove the link, write 3, go right to 6. | cut d>b | mark green d,b; blue e | row written: 1 3
+step Write 6. Its tied link leads back to 8. | mark green d,b,e; blue a | row written: 1 3 6
+step At 8 again. Remove the link, write 8, go right to 10. The tree is as it was before. | cut e>a | mark green d,b,e,a; blue c | row written: 1 3 6 8 | note no pile, no recursion
+```
+
+```python title="morris.py"
+from structures import make_tree
+
+def morris(root):
+    result, node = [], root
+    while node:
+        if node.left is None:
+            result.append(node.val)
+            node = node.right                    # a real link or a tied one
+            continue
+        last = node.left                         # the last node of the left tree
+        while last.right and last.right is not node:
+            last = last.right
+        if last.right is None:
+            last.right = node                    # first visit: tie it
+            node = node.left
+        else:
+            last.right = None                    # second visit: remove it
+            result.append(node.val)
+            node = node.right
+    return result
+
+print(morris(make_tree([8, 3, 10, 1, 6])))
+```
+
+```text
+[1, 3, 6, 8, 10]
+```
+
+Each link is walked over only a few times, so it stays O(n). But the tree is changed for a while, so nobody else may read it at the same time. In an interview, the idea is enough.
+
 ### Level by level
 
 > Return the values of each level in a list of its own. (On LeetCode: 102, Binary Tree Level Order Traversal. Medium.)
@@ -325,20 +377,75 @@ print(levels(make_tree([8, 3, 10, 1, 6, None, 14])))
 
 `range(len(line))` is calculated once, before the loop begins. So it does not matter that the line grows in the meantime.
 
-From this one function come many problems: the view from the right (`level[-1]`, 199), the average of each level (637), zigzag (103), the smallest depth (111: stop at the first leaf).
-
 **Three words that are easily mixed up:**
 
 - **Perfect:** every level is completely full. With h levels, it has 2^h - 1 nodes, and more than half of them are leaves.
 - **Complete:** all levels are full, except perhaps the last one, and that one is filled from the left. This is the shape of a heap (lesson 23).
 - **Full:** each node has either 0 or 2 children. This says nothing about the height. A full tree can be a long chain with one leaf at each node.
 
-**What else you can do with a walk level by level:**
+**What else you can do with this one function:**
+
+- **The average of each level** (LeetCode 637), and the **smallest depth** (111: stop at the first leaf).
 
 - **Zigzag** (LeetCode 103): keep the line in order as always, and only turn around every second finished row.
 - **The view from the right** (199): the last value of each row. Or with DFS: go to the right child first, and note the first value on each new depth.
 - **The width of a row, gaps included** (662): give the nodes numbers as in a heap, children 2i and 2i + 1. The width is last - first + 1.
 - **Columns** (314): put pairs (node, column) into the line, left -1, right +1. DFS would mix up the order from top to bottom here.
+
+**Level by level without a queue.** The follow-up of LeetCode 116 and 117: each node has an additional link `next`. Connect all nodes of a level from left to right, with O(1) extra memory. The trick: when I connect level 3, level 2 **is already connected**. So walk along level 2 by its `next` links, like along a linked list, and tie the children together:
+
+```algo
+title The upper level is the queue for the lower one
+node a 50,0 "1"
+node b 25,1 "2"
+node c 75,1 "3"
+node d 10,2 "4"
+node e 40,2 "5"
+node f 60,2 "6"
+node g 90,2 "7"
+link a b
+link a c
+link b d
+link b e
+link c f
+link c g
+step At 1: its two children belong together. | link b>c "next" | mark blue a; green b,c
+step Go down to 2. Inside: tie 4 to 5. | link d>e "next" | mark blue b; green d,e
+step Across: the right child 5 is tied to the left child of my neighbour. I know my neighbour, because level 2 is finished. | link e>f "next" | mark blue b,c; green e,f
+step Go to 3 by its next link: tie 6 to 7. | link f>g "next" | mark blue c; green f,g
+```
+
+```python title="connect_levels.py"
+class Node:
+    def __init__(self, val, left=None, right=None):
+        self.val, self.left, self.right, self.next = val, left, right, None
+
+def connect_levels(root):                        # for a perfect tree
+    first = root
+    while first and first.left:
+        node = first
+        while node:                              # along the finished level
+            node.left.next = node.right
+            if node.next:
+                node.right.next = node.next.left
+            node = node.next
+        first = first.left                       # one level down
+    return root
+
+root = connect_levels(Node(1, Node(2, Node(4), Node(5)), Node(3, Node(6), Node(7))))
+node, row = root.left.left, []
+while node:
+    row.append(node.val)
+    node = node.next
+print(row)
+```
+
+```text
+[4, 5, 6, 7]
+```
+
+If the tree has gaps (117), build each new level as a linked list with a dummy node ([lesson 12](/programming/dsa/12-linked-lists/#the-dummy-node)).
+
 **DFS or BFS?** If the answer is **near the root** (the smallest depth, the nearest one), BFS can stop early. If you need information **from below**, take DFS. Memory: DFS needs as much as the tree is high, BFS as much as it is wide. A perfect tree has half of all its nodes in the last level.
 
 ### Two trees at the same time

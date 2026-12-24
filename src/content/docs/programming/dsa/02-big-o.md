@@ -85,6 +85,7 @@ Big O keeps only what matters when n becomes large. There are two rules:
 2. **Keep only the largest part.** `n² + 50n + 1000` is O(n²). For n = 10,000, these are 100,000,000 and 500,000 and 1,000. Nobody sees the small ones.
 
 Strictly speaking, O is only an **upper limit**: "it grows at most like this". So "merge sort is O(n²)" is a true sentence, but a weak one, as if you said "the café is at most 500 km away". In interviews, everybody means the best limit you can name. If somebody wants to say "exactly like this, not more and not less", they write the Greek letter Theta: merge sort is Θ(n log n). A lower limit is written with Omega: Ω(n).
+
 ### In layman's terms
 
 You invite n people to a party.
@@ -249,6 +250,7 @@ for n in (100, 1_000, 10_000):
 It looks like n². But the inner loop makes n steps only in the first round. In the second it makes n/2, in the third n/3, and at the end 1. Together: n · (1 + 1/2 + 1/3 + ... + 1/n). The sum in brackets grows as slowly as a logarithm. You see it if you put the fractions into groups: 1/2, then 1/3 + 1/4, then 1/5 to 1/8. Each group is twice as long as the one before, its fractions are about half as large, so each group is at most 1. There are log n groups. So this is **O(n log n)**.
 
 Do not mix it up with **halving**: n + n/2 + n/4 + n/8 + ... stays below 2n, however long you go on. That is O(n).
+
 ### Hidden loops in Python
 
 Each of these looks like one step:
@@ -665,7 +667,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Slow queries:** a database without an index reads the whole table, O(n). With an index, it is O(log n). `EXPLAIN` shows you which one happens. ([Databases from Python](/programming/python/27-databases/))
 - **The N+1 problem:** a page loads 100 orders and then sends one query for each customer. This is a loop, in which each step costs a trip over the network.
 - **Load tests:** test with ten times the data of today, not only with ten times the users. Quadratic programs show themselves only then.
-- **Regular expressions** can take O(n²) or even O(2ⁿ) for unlucky texts. An expression whose work grew like a square took down a large part of the [Cloudflare network in 2019](https://blog.cloudflare.com/details-of-the-cloudflare-outage-on-july-2-2019/).
+- **Regular expressions** can take O(n²), O(n³) or even O(2ⁿ) for unlucky texts. An expression whose work grew much faster than the text took down a large part of the [Cloudflare network in 2019](https://blog.cloudflare.com/details-of-the-cloudflare-outage-on-july-2-2019/).
 
 ## The same idea in other languages
 

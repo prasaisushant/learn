@@ -6,7 +6,7 @@ sidebar:
   order: 13
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 115 minutes with the lab.*
 
 ```story
 Mira types a recipe into the till: `({coffee [large} + milk])`. The till says "error" and nothing more.
@@ -159,6 +159,27 @@ ac b
 
 The stack holds "what is valid now", and the newest is on top. The same form solves LeetCode 1047 (remove equal neighbours until none are left), and 735 (Asteroid Collision): a new thing comes, meets the top, and one of them, or both, disappear.
 
+**Can this order come from a stack?** 1, 2, 3, 4, 5 are put on in this order, and in between, somebody may take from the top at any time. Is it possible that they come off as 4, 5, 3, 2, 1? And as 4, 3, 5, 1, 2? (On LeetCode: 946, Validate Stack Sequences. Medium.) Just play it: put the next one on, and take off **as long as the top is the one that is wanted next**. Taking it at once never does harm: later, only new things would lie above it.
+
+```python title="possible_order.py"
+def possible_order(on, off):
+    stack, i = [], 0
+    for x in on:
+        stack.append(x)
+        while stack and stack[-1] == off[i]:
+            stack.pop()
+            i += 1
+    return not stack                     # what is left lies in the wrong order
+
+print(possible_order([1, 2, 3, 4, 5], [4, 5, 3, 2, 1]), possible_order([1, 2, 3, 4, 5], [4, 3, 5, 1, 2]))
+```
+
+```text
+True False
+```
+
+**Two stacks around a cursor.** In a text field, one stack holds everything to the left of the cursor, the other one everything to its right. Moving the cursor is one `pop` here and one `push` there. Typing and deleting are O(1). (LeetCode 2296, Design a Text Editor.)
+
 ### The longest valid block of brackets
 
 > A text of `(` and `)`. How long is the longest piece without gaps in which all brackets fit? `")()())"`: 4. (On LeetCode: 32, Longest Valid Parentheses. Hard.)
@@ -198,6 +219,53 @@ print(longest_block(")()())"), longest_block("(()"), longest_block(""))
 ```
 
 **What is on top after taking away?** The last place that is **not** covered. So the distance to it is the length of the block that ends here. You will meet the same sentence again in the next lesson.
+
+### Brackets with a joker
+
+> The text contains `(`, `)` and `*`. A star may be `(`, `)` or nothing at all. Can the text be correct? `"(*))"`: yes. (On LeetCode: 678, Valid Parenthesis String. Medium.)
+
+With one kind of bracket, a counter is enough: how many are open? But with a star, the counter could be one more, one less, or the same. After three stars, there are already many possibilities. Do not try them all. Look at which **numbers** are possible. They always lie side by side: from `lo` to `hi`. So carry only these two borders along.
+
+| Character | lo | hi | Why |
+| --- | --- | --- | --- |
+| `(` | +1 | +1 | one more is open in every case |
+| `)` | -1 | -1 | one fewer |
+| `*` | -1 | +1 | at worst it closes, at best it opens |
+
+- If `hi` falls below 0, there are too many closing ones, even if every star opens: impossible.
+- If `lo` falls below 0, set it to 0. Fewer than 0 open brackets is not allowed, so these possibilities drop out.
+- At the end, 0 must be among the possible numbers: `lo == 0`.
+
+```algo
+title "(*))"
+array ( * ) )
+row possible: 0
+step ( opens: exactly 1 is open. | mark blue 0 | row possible: 1
+step * may close, do nothing, or open: 0, 1 or 2. | mark orange 1 | row possible: 0 1 2
+step ) closes one: -1, 0 or 1. Less than 0 is not allowed. | mark blue 2 | row possible: 0 1
+step ) again: -1 or 0. What is left is 0. | mark green 3 | row possible: 0 | note 0 is possible: correct
+```
+
+```python title="joker_fits.py"
+def joker_fits(text):
+    lo = hi = 0
+    for c in text:
+        lo += 1 if c == "(" else -1
+        hi += -1 if c == ")" else 1
+        if hi < 0:
+            return False
+        lo = max(lo, 0)
+    return lo == 0
+
+print(joker_fits("(*))"), joker_fits("(*)("), joker_fits(")*"))
+```
+
+```text
+True False False
+```
+
+**The idea to keep:** if a choice stays open, carry the **range of everything that is possible** along, in place of trying every choice.
+
 ### Shorten a path
 
 > `/home//mira/./x/../logs/` becomes `/home/mira/logs`. (On LeetCode: 71, Simplify Path. Medium.)
@@ -262,7 +330,21 @@ class MinStack:
 
 The pattern is general: **store with each entry what you need to know when it is on top again.** It works for the maximum, the sum, or the greatest common divisor.
 
-**Can it be done with one number in place of the second pile?** Yes, with a trick that interviewers like. Keep the smallest value `m` in a variable. When a new smallest value x comes, do not push x, but the code `2x - m`, and then set m = x. The code is smaller than x, so smaller than every real value could be at this moment. When you pop a t that is smaller than m, you know that it was a code: the real value is m, and the old smallest one was `2m - t`. In languages with 32 bits, `2x - m` can overflow. That is why the second pile is the better answer in real life.
+**Can it be done with one number in place of the second pile?** Yes, with a trick that interviewers like. Keep the smallest value `m` in a variable. If a new smallest value x comes, the old m would be lost. So push a **code** in place of x, from which the old m can be calculated later: `2x - m`.
+
+```algo
+title push 5, push 3, push 8, pop, pop
+array 5 _ _
+row m: 5
+step push 5: the first one. m = 5. | mark blue 0 | row m: 5
+step push 3: smaller than m. Push the code 2 * 3 - 5 = 1, and set m = 3. | set 1=1 | mark blue 0; orange 1 | row m: 3
+step push 8: not a new smallest one, so push it as it is. | set 2=8 | mark blue 0,2; orange 1 | row m: 3
+step pop: 8 is not smaller than m = 3. So it is a real value. | set 2=_ | mark blue 0; orange 1 | row m: 3
+step pop: 1 is smaller than m = 3. So it is a code! The real value is m, 3. And the old m was 2 * 3 - 1 = 5. | set 1=_ | mark green 0 | row m: 5 | note no second pile
+```
+
+How can one be sure that a code is always smaller than m? x is smaller than the old m, so `x - m` is negative, and `2x - m = x + (x - m)` is smaller than x, the new m. Real values are never smaller than m. In languages with 32 bits, `2x - m` can overflow. That is why the second pile is the better answer in real life.
+
 ### Unpack a text
 
 > `3[ab]c` means `abababc`, and `2[a3[b]]` means `abbbabbb`. (On LeetCode: 394, Decode String. Medium.)
@@ -310,6 +392,8 @@ abababc abbbabbb
 In the program, `current` is not a text but a **list of letters** that is joined at the end (lesson 7). For lists, `["b"] * 3` gives `["b", "b", "b"]`, and `+` ties two lists together. The empty text in the picture is the empty list `[]` in the program.
 
 You see what a function call does: it puts away its variables, begins with empty ones, and picks them up again when the inner one returns. You could write it with recursion just as well. Do it as an exercise.
+
+If the unpacked text would be gigantic, and only its **length** is asked for (or the number of a certain letter), put pairs `(count so far, times)` on the pile in place of texts. The program stays the same.
 
 ### A calculator
 
@@ -365,7 +449,110 @@ In Python, `-7 // 2` is -4, because it rounds down. The problem wants "cut off t
 
 With brackets (LeetCode 224 and 772), at `(` you put the whole state away, as in `unpack`, and at `)` you pick it up. In real programming languages, this is done by a **parser**, and there is a stack in it, too.
 
-**The general method: a second pile for the operators.** With more operators and brackets, one uses two piles, one for numbers and one for operators that still wait. The rule is short: before a new operator goes onto the pile, all operators on top that bind **more strongly** are carried out. With **equal** strength it depends: minus works from the left, 8 - 3 - 2 is (8 - 3) - 2, so carry out the old one first. A power works from the right, 2 ^ 3 ^ 2 is 2 ^ (3 ^ 2), so let the old one wait. An opening bracket is a wall on the pile, and a closing one carries out everything down to the wall. (This method is called the shunting yard.)
+**The general method: a second pile for the operators.** With more operators and brackets, one uses two piles: one for numbers, and one for operators that **still wait**. An operator must wait, because a stronger one may follow: at `2 + 3`, nobody knows yet whether a `*` comes next. The rules:
+
+- **A number** goes onto the pile of numbers.
+- **A new operator** first carries out all waiting ones on top that bind **at least as strongly**. Then it waits itself.
+- **An opening bracket** is a wall on the pile of operators.
+- **A closing bracket** carries out everything down to the wall, and takes the wall away.
+- **At the end,** carry out whatever still waits.
+
+```algo
+title 2 * (3 + 4) - 1
+array 2 * ( 3 + 4 ) - 1
+row numbers:
+row waiting:
+step 2 is a number. * must wait. ( is a wall. 3 is a number. + waits, too: the wall protects the *. | mark blue 0-4 | row numbers: 2 3 | row waiting: * ( +
+step 4 is a number. | mark gray 0-4; blue 5 | row numbers: 2 3 4 | row waiting: * ( +
+step ) carries out everything down to the wall: 3 + 4 = 7. | mark gray 0-5; green 6 | row numbers: 2 7 | row waiting: *
+step - comes. The waiting * binds at least as strongly, so it is carried out: 2 * 7 = 14. Then - waits. | mark gray 0-6; orange 7 | row numbers: 14 | row waiting: -
+step 1 is a number. The end: 14 - 1 = 13. | mark gray 0-7; green 8 | row numbers: 13 | row waiting: _ | note 13
+```
+
+```python title="two_piles.py"
+def two_piles(text):
+    strength = {"+": 1, "-": 1, "*": 2}
+    numbers, waiting = [], []
+
+    def carry_out():
+        b, a, op = numbers.pop(), numbers.pop(), waiting.pop()       # b was pushed last
+        numbers.append(a + b if op == "+" else a - b if op == "-" else a * b)
+
+    for x in text.split():                       # here everything is separated by spaces
+        if x.isdigit():
+            numbers.append(int(x))
+        elif x == "(":
+            waiting.append(x)
+        elif x == ")":
+            while waiting[-1] != "(":
+                carry_out()
+            waiting.pop()
+        else:
+            while waiting and waiting[-1] != "(" and strength[waiting[-1]] >= strength[x]:
+                carry_out()
+            waiting.append(x)
+    while waiting:
+        carry_out()
+    return numbers[0]
+
+print(two_piles("2 * ( 3 + 4 ) - 1"), two_piles("8 - 3 - 2"))
+```
+
+```text
+13 3
+```
+
+Why "at least as strongly" and not only "more strongly"? Because of 8 - 3 - 2: minus works from the left, (8 - 3) - 2 = 3. A power works from the right, 2 ^ 3 ^ 2 is 2 ^ (3 ^ 2). For it, an equally strong old one must go on waiting. (This method is called the shunting yard.)
+
+**The other method: functions that call each other.** Many people find this one easier to read. Say what a calculation consists of, in three sentences:
+
+- An **expression** is a sum of terms: `term + term - term`.
+- A **term** is a product of factors: `factor * factor`.
+- A **factor** is a number, or an expression in brackets.
+
+Each sentence becomes a function. That is all:
+
+```python title="with_functions.py"
+def with_functions(text):
+    parts, place = text.split() + ["end"], 0
+
+    def take():                              # the next part, and go one further
+        nonlocal place
+        place += 1
+        return parts[place - 1]
+
+    def expression():
+        value = term()
+        while parts[place] in ("+", "-"):
+            value = value + term() if take() == "+" else value - term()
+        return value
+
+    def term():
+        value = factor()
+        while parts[place] == "*":
+            take()
+            value *= factor()
+        return value
+
+    def factor():
+        part = take()
+        if part != "(":
+            return int(part)
+        value = expression()                 # everything inside, with all its rules
+        take()                               # the closing bracket
+        return value
+
+    return expression()
+
+print(with_functions("2 * ( 3 + 4 ) - 1"), with_functions("8 - 3 - 2"), with_functions("2 + 3 * 4"))
+```
+
+```text
+13 3 14
+```
+
+Why does `*` bind more strongly here, although no strength is written anywhere? At `2 + 3 * 4`, `expression` asks for a term. `term` takes the 3, sees the `*`, and does not come back before it has finished the whole product. Only then can the `+` add anything. And a bracket simply begins again at the top. The pile is still there: it is the call stack, and it is as deep as the brackets are nested. This is called *recursive descent*, and many real compilers are built like this.
+
 ### Turned notation
 
 `3 2 4 * +` means the same as `3 + 2 * 4`. The operator stands **behind** its numbers. In this notation, no brackets are ever needed, and calculating is simple: put numbers on the pile, and for each operator take the two top ones (LeetCode 150, Evaluate Reverse Polish Notation):
@@ -428,6 +615,11 @@ print(run_times(log))
 
 5. **Edges:** a function that calls itself: `a, a, a, a`. It works, because the name is counted, and the stack holds it twice. An empty log: an empty dictionary.
 6. **In real life:** a profiler does exactly this, and calls it "own time". The time including all inner calls is the "total time".
+
+## For the second visit
+
+- **The value of brackets.** `()` is worth 1, neighbours are added, and a bracket around something doubles it. What is `(()(()))` worth? 6. (LeetCode 856.) With a stack: at `(` put a 0 on it. At `)` take the value v off, and add `max(2 * v, 1)` to the new top. Without a stack: only the pairs `()` that are closed at once count, each with 2 to the power of the number of brackets around it. Here, `()` with one around it gives 2, the other one with two around it gives 4.
+- **Two stacks in one array.** One grows from the left end to the right, the other one from the right end to the left. The array is only full when they meet. So each can use the space that the other one does not need.
 
 ## Demo lab
 

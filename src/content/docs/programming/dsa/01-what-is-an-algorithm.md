@@ -69,6 +69,7 @@ python3 best_day.py
 ```
 
 The first command makes the folder (`-p`: no complaint if it exists), the second one goes into it, and the third one runs a program. One folder matters, because `from best_day import best_day` looks for `best_day.py` beside the program that you run.
+
 ### A first problem
 
 > A list holds the sales of each day. On which day were they highest?
@@ -430,6 +431,7 @@ caught: list index out of range
 ```
 
 `Tally(5)` makes an object and calls `__init__` with `start = 5`. `cups.add(2)` calls `add` with `self = cups` and `n = 2`. You never hand over `self` yourself. A name that begins with an underscore, such as `self._place`, or a method `_grow`, means: only for use inside the class.
+
 ## Worked example
 
 **Problem: Second best.** Return the second largest **different** value of a list, or `None` if there is none. `[900, 900, 700]` gives `700`.

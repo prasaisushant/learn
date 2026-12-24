@@ -6,7 +6,7 @@ sidebar:
   order: 31
 ---
 
-*Tested with Python 3.14.6. Time: about 110 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 130 minutes with the lab.*
 
 ```story
 Two tables, twelve guests, and a list: Uncle Max not beside Aunt Rosa, Rosa not beside Tom, Tom not beside Max...
@@ -244,6 +244,7 @@ print(weak_links(3, [[0, 1], [0, 1], [1, 2]]))
 ```
 
 `iter(near[node])` remembers how far this node has got with its neighbours. So the pile can do exactly what recursion does: go on where it was interrupted. 
+
 One walk, O(N + L).
 
 Why does it compare the **number of the link**, and not simply the parent? Because of the second example. Between 0 and 1, there are **two** cables. If one fails, the other one is still there. With `if other == parent`, the second cable would be ignored as if it were the thread, and 0-1 would be reported as a bridge. (If you know that there are no double links, the parent is enough. You will often see it written that way.)
@@ -291,6 +292,9 @@ print(critical_nodes(5, [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 2]]))
 ```
 
 In the second network, two rings share the place 2. No link is a bridge, but place 2 is critical. (And if the walk also reports how many nodes lie below, you know how bad a bridge is: it separates `below * (all - below)` pairs.)
+
+(And if you take out **all** bridges, the pieces that are left are exactly the groups in which any two places stay connected, whichever single link fails.)
+
 ### Strong groups in one-way streets
 
 > Directed links. Who belongs to the same group, if each can reach the other? (Strongly connected components.)
@@ -301,7 +305,9 @@ In an undirected graph, one walk is enough: whoever I reach can reach me. With o
 2. Turn all arrows around.
 3. Take the nodes in the order "last finished first". From each one that is still free, walk through the turned graph: everything you reach is one strong group.
 
-Why does the order matter? The node that is finished **last** has reached everything it can reach. So it lies in a group into which **no other group leads**. Now turn the arrows: all ways that led **out** of this group now lead in. So from this node you cannot leave the group any more, and what you reach is exactly the group. Take it away, and the same is true for the next one.
+Why does the order matter? Look at the node that is finished **last**. I claim: no other group leads into its group. Suppose there were such a group B, with an arrow into our group A. There are two cases. If the walk reaches B first, it goes on from there into A, and A is finished before the walk comes back to B. If it reaches A first, it cannot get to B from there, so B is begun and finished later. In both cases, a node of B is finished after all of A. But the last one lies in A, a contradiction. So **no other group leads in**.
+
+Now turn the arrows: from the group of the last one, nothing leads **out** any more. So what you reach from this node is exactly its group. Take it away, and the same is true for the next one.
 
 ```algo
 title Links 0>1, 1>2, 2>0, 2>3, 3>4
@@ -374,7 +380,9 @@ print(strong_groups(5, [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4]]))
 
 **How many new links make one strong group out of everything?** Press the groups together. Then count the groups into which nothing leads, and those from which nothing leads out. The answer is the **larger** of the two numbers, because one new link can repair one of each kind. (If there is only one group, 0.)
 
-**Yes-or-no decisions with rules.** Ten guests, and rules of the form "Anna comes **or** Ben does not come". Is there a choice that fulfils all rules? If each rule has at most two parts, this is a graph problem called **2-SAT**. Each rule "p or q" says two things: if p is false, then q must be true, and if q is false, then p must be true. These are two arrows. So take two nodes for each guest, "comes" and "does not come". If in the end "Anna comes" and "Anna does not come" lie in the **same strong group**, each follows from the other: impossible. In all other cases, there is a solution:
+**Yes-or-no decisions with rules.** Ten guests, and rules of the form "Anna comes **or** Ben does not come". Is there a choice that fulfils all rules? If each rule has at most two parts, this is a graph problem called **2-SAT**. Each rule "p or q" says two things: if p is false, then q must be true, and if q is false, then p must be true. These are two arrows. So take two nodes for each guest, "comes" and "does not come". If in the end "Anna comes" and "Anna does not come" lie in the **same strong group**, each follows from the other: impossible. In all other cases, there is a solution. (That this is really always enough is a theorem. The proof is left out here. How to find the choice itself: press the groups together, and look at their topological order. For each guest, choose whichever of the two nodes comes **later** in this order.)
+
+The program needs a number for each node. Guest 0 gets the nodes 0 ("comes") and 1 ("does not come"), guest 1 gets 2 and 3, guest 2 gets 4 and 5. In general `2 * guest`, plus 1 for "does not come". (`p < 0` is `True` or `False`, and counts as 1 or 0.) So the opposite of an even number is the next one, and the opposite of an odd one is the one before it:
 
 ```python title="fits_together.py"
 from solutions.strong_groups import strong_groups
@@ -382,12 +390,15 @@ from solutions.strong_groups import strong_groups
 def fits_together(n, rules):                 # guest x comes: x + 1, does not come: -(x + 1)
     def node(p):
         return 2 * (abs(p) - 1) + (p < 0)
+    def opposite(x):
+        return x + 1 if x % 2 == 0 else x - 1
+
     arrows = []
     for p, q in rules:
         arrows += [[node(-p), node(q)], [node(-q), node(p)]]
     for group in strong_groups(2 * n, arrows):
         inside = set(group)
-        if any(x ^ 1 in inside for x in group):      # x ^ 1 is the opposite of x
+        if any(opposite(x) in inside for x in group):
             return False
     return True
 
@@ -399,6 +410,7 @@ True False
 ```
 
 The first rules: "1 or not 2" and "2 or 1". Guest 1 simply comes. The second ones: "1 or 1" and "not 1 or not 1", a contradiction. O(n + rules), whereas trying all choices would be 2ⁿ.
+
 ### Every link once
 
 > You have tickets, each from one place to another. Use **all** of them, each once. (On LeetCode: 332, Reconstruct Itinerary. Hard.)
@@ -440,9 +452,12 @@ Try it by hand: from A, B is first in the alphabet. But from B, there is no way 
 **Why an even number?** Whoever walks through a place uses up two links: one to come, one to go. So in the end, none is left over only if their number is even.
 
 **Codes as links.** A lock opens as soon as the last 3 digits typed were right. Digits are 0 and 1. Which is the shortest row of digits that contains **all** 3-digit codes? (LeetCode 753, Cracking the Safe. Hard.) If codes were nodes, you would have to visit each node once, and nobody knows a quick method for that. So make each code a **link**: the nodes are the last two digits, and the code 101 leads from 10 to 01. Now it says: use every link once. At each node, two links arrive and two leave, so a round trip exists. 8 codes, plus 2 digits at the start: 10 digits.
+
 ### Maximum flow
 
 > Pipes with a maximum number of litres per second. How much can flow from the source to the goal at most?
+
+A flow must keep two rules. **No pipe carries more than its limit.** And at each place except the source and the goal, **as much flows out as flows in**: nothing disappears, and nothing is stored.
 
 The method (Ford-Fulkerson, with BFS: Edmonds-Karp):
 
@@ -516,14 +531,34 @@ print(largest_flow(4, pipes, 0, 3))
 
 **Ways that have nothing in common.** How many ways from s to t do not share any **link**? Give each link the capacity 1, and calculate the maximum flow. And if they shall not even share a **place**? A place has no capacity. So make two nodes out of each place, an entrance and an exit, with a pipe of capacity 1 between them. All ways through this place must go through this pipe. The minimum cut then says how many places must fail until s and t are separated.
 
-**Choosing projects.** Project A brings 100, but needs machine M for 60. Project B brings 30, and needs M, too. Which ones do you take? Source → project (profit), project → its machine (infinite), machine → goal (price). The best profit is the sum of all profits minus the **minimum cut**: for each project, you either give up the profit (cut in front), or pay for the machines (cut behind). The infinite pipe forbids cheating.
+**Choosing projects.** (From here on, everything is for the second visit.) Project A brings 100, project B brings 30. Both need machine M, which costs 60. Which ones do you take?
+
+```algo
+title Projects on the left, the machine on the right
+node s 3,1 "source"
+node a 38,0 "A"
+node b 38,2 "B"
+node m 70,1 "M"
+node t 98,1 "goal"
+link s>a "100"
+link s>b "30"
+link a>m "∞"
+link b>m "∞"
+link m>t "60"
+step Source to project: its profit. Machine to goal: its price. In between: "needs", which may never be cut. | mark blue s,t; green a,b; orange m
+step Every cut is a decision. Cut the pipe to A: give up 100. Cut the pipe to B: give up 30. | edge red s-a s-b | mark blue s,t | note cut: 130, profit 0
+step Or cut behind M: buy the machine for 60, and keep both projects. | edge red m-t; green s-a s-b | mark green a,b; orange m | note cut: 60, profit 130 - 60 = 70
+```
+
+You begin with all profits, 130, and lose what the cut costs. So the best profit is the sum of all profits minus the **minimum cut**: 130 - 60 = 70. The infinite pipes forbid cheating: whoever keeps a project but does not pay for its machine has not separated source and goal. If the machine cost 150, the minimum cut would be 130: give up both, profit 0. With many projects that share many machines, nobody sees the answer any more, but the program is the same.
 
 **More about matching:**
 
 - **Its cost:** one search per person, so O(people · links). A quicker method (Hopcroft-Karp) finds many improvements in one round: O(links · √people).
 - **Simply taking the first free partner** gives at least half of the maximum. Each pair of a best solution is blocked by a pair that you chose, and each of yours can block at most two, one at each end.
-- **The fewest nodes that touch all links** are exactly as many as the largest matching (König's theorem, only for graphs with two sides). "How few rows and columns cover all ones of a table?" is therefore a matching between rows and columns.
+- **The fewest nodes that touch all links** are exactly as many as the largest matching (König's theorem, only for graphs with two sides). "How few rows and columns cover all ones of a table?" is therefore a matching between rows and columns: each row is a node on the left, each column one on the right, and each 1 is a link. An example: the table `1 1 1 / 1 0 0 / 1 0 0`. The largest matching has 2 pairs (row 0 with column 1, row 1 with column 0). And two lines are really enough: row 0 and column 0.
 - **With costs per pair** ("who does what most cheaply?"), it is the assignment problem. It has methods of its own (Hungarian method, flow with costs).
+
 ## Worked example
 
 **Problem: Two teams, and who is to blame?** Same question as at the beginning. But if it does not work, print a ring with an odd number of people, as a proof.
@@ -573,6 +608,69 @@ None
 5. `right[-2::-1]` means: from the last but one backwards. So the common meeting point is not named twice.
 
 A program that explains its "no" is worth much more than one that only says it.
+
+## For the second visit
+
+### Nobody wants to exchange
+
+> n students and n places for training. Each student has a list of favourites, and each place has a list, too. Assign them so that **nobody wants to run away**: there must be no student and no place that would both prefer each other to what they got.
+
+This is not the largest matching. Everybody gets something here anyway. It is about peace. The method of Gale and Shapley (1962) is surprisingly simple: every free student asks the next place on their list. A place says "maybe" to the best one so far. If a better one comes, it lets the old one go, and this one goes on asking further down on their list.
+
+```python title="stable_pairs.py"
+def stable_pairs(students, places):
+    """Both are lists of favourites, the best first. Returns the place of each student."""
+    n = len(students)
+    rank = [{s: i for i, s in enumerate(row)} for row in places]
+    asked, holds, free = [0] * n, [None] * n, list(range(n))
+    while free:
+        s = free.pop()
+        p = students[s][asked[s]]                      # the best one not asked yet
+        asked[s] += 1
+        old = holds[p]
+        if old is None or rank[p][s] < rank[p][old]:
+            holds[p] = s
+            if old is not None:
+                free.append(old)                       # must go on looking
+        else:
+            free.append(s)
+    result = [None] * n
+    for p, s in enumerate(holds):
+        result[s] = p
+    return result
+
+print(stable_pairs([[0, 1, 2], [0, 2, 1], [0, 1, 2]], [[2, 1, 0], [0, 1, 2], [0, 1, 2]]))
+```
+
+```text
+[1, 2, 0]
+```
+
+It ends after at most n² questions, since nobody asks the same place twice. Why is nobody unhappy? Suppose a student would prefer place p. Then they have asked p earlier, and p has let them go for somebody better. And places only ever become happier. So p does not want to exchange. Hospitals choose their young doctors with this method.
+
+### A board becomes a matching
+
+> A board with walls. Place as many towers as possible, so that no two see each other in a row or column. Walls block the view.
+
+Without walls, each row and each column can be used once. With walls, a row falls into **pieces**, and each piece can hold one tower. The same for columns. So: each row piece is a node on the left, each column piece a node on the right. Each free cell lies in exactly one row piece and one column piece: it is a **link** between the two. A tower takes both of its pieces, so nobody else may use them. The most towers are the largest matching.
+
+```algo
+title Row pieces and column pieces
+grid 1 1 x 2 / 3 3 3 3 / 4 x 5 5 / a b x d / a b c d / a x c d
+names rows0 rows1 rows2 cols0 cols1 cols2
+step Above: which row piece does each cell belong to? The wall x cuts row 0 into the pieces 1 and 2, and row 2 into 4 and 5. | mark blue 0:0,0:1,0:3; gray 0:2,2:1
+step Below: which column piece? | mark orange 3:0,3:1,3:3; gray 3:2,5:1
+step The cell at the top left is the link 1-a. A tower there takes the row piece 1 and the column piece a. | mark green 0:0,3:0 | note 5 row pieces, 4 column pieces: at most 4 towers
+```
+
+### Good to know
+
+- **Strong groups in one walk** (*Tarjan*): `low` as for the bridges, plus a pile of all nodes that have not been given to a group yet. `low` may be updated only from nodes that are **still on the pile**: a finished group must not count as a way back. When `low` is equal to one's own number, everything above on the pile is one group.
+- **Everybody has a job?** That is possible exactly if every group of k people knows at least k different jobs together (*Hall's theorem*).
+- **As many nodes as possible without a link between them:** in a graph with two sides, this is the number of nodes minus the largest matching. In general graphs, nobody knows a quick method.
+- **How few vehicles for all trips?** Draw an arrow if one vehicle can do the second trip after the first. Each trip stands on the left ("has a follower") and on the right ("has one before it"). Each pair of the matching saves one vehicle: n minus the matching.
+- **Everybody played against everybody.** Then there is always a row in which each one has beaten the next. Insert the players one by one, each directly before the first one whom they have beaten.
+- **Walk through every street at least once, and return** (the postman): places with an odd number of streets are the problem. Pair them, and walk the shortest ways between the pairs twice, so that everything becomes even.
 
 ## Demo lab
 

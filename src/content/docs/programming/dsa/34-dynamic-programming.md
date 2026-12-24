@@ -6,7 +6,7 @@ sidebar:
   order: 34
 ---
 
-*Tested with Python 3.14.6. Time: about 120 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 135 minutes with the lab.*
 
 ```story
 "Seven boxes," says Lena, "for the amounts 0 to 6. In each one, I write how few coins are enough."
@@ -55,6 +55,8 @@ print(quick(25), "with", quick.cache_info().misses, "calculations")
 `@cache` above a function remembers for each argument what came out. `misses` counts how often it really had to calculate.
 
 That is already **dynamic programming** (DP): **a recursion in which the same questions come again and again, and each is answered only once.** The name has no deeper meaning. Its inventor, Richard Bellman, chose it in the 1950s because it sounded good to the people who paid.
+
+In interviews, the two conditions have names. **Overlapping subproblems:** the same smaller questions come again. (In merge sort they do not: its two halves are always different, so a memory would never be used.) **Optimal substructure:** the best answer for the whole is made of the best answers for its smaller parts. If the cheapest way to pay 6 ends with the coin 3, then what was paid before it was the cheapest way to pay 3.
 
 ### From the recursion to the table
 
@@ -276,6 +278,37 @@ print(best_piece([-2, 1, -3, 4, -1, 2, 1, -5, 4]), best_piece([-3, -1, -2]))
 
 This is Kadane's algorithm. In plain words: if what I carry with me is negative, I throw it away. (By the way: "best share profit" from lesson 3 is this problem, with the daily changes.)
 
+**If one piece may be changed,** look only at the change. "You may triple the numbers of one piece. How large can the total get?" Tripling x adds 2x. So run `best_piece` on the list of the changes `2x`, and add the result to the old total (or leave everything as it is, if the result is negative). The **smallest** piece is the same program with `min` in place of `max`.
+
+**If the list is a ring** (LeetCode 918), the best piece may go over the end and continue at the front. Then what it **leaves out** is one normal piece in the middle, and this one must be as small as possible:
+
+```algo
+title [5, -3, 5] as a ring
+grid 5 -3 5
+step Without the ring, all three together are best: 5 - 3 + 5 = 7. | mark blue 0:0-0:2
+step Over the end: the last 5 and the first 5. Left out is the piece -3. | mark green 0:0,0:2; red 0:1
+step Total 7, minus the smallest piece -3: 7 - (-3) = 10. | mark green 0:0,0:2 | note 10
+```
+
+```python title="best_ring.py"
+from solutions.best_piece import best_piece
+
+def best_ring(nums):
+    normal = best_piece(nums)
+    if normal < 0:
+        return normal                                  # all are negative: at least one must stay
+    smallest = -best_piece([-x for x in nums])         # the smallest piece: turn all the signs
+    return max(normal, sum(nums) - smallest)
+
+print(best_ring([5, -3, 5]), best_ring([1, -2, 3, -2]), best_ring([-3, -1, -2]))
+```
+
+```text
+10 3 -1
+```
+
+The trap is the list with only negative numbers: "total minus the smallest piece" would be 0, and this is the empty piece.
+
 (In a **table** with numbers, the best rectangle is the same problem after one trick: fix the top and the bottom row, and press everything between them into one row of sums. Then run this program on it. You saw the pressing in [lesson 10](/programming/dsa/10-prefix-sums/).)
 
 ### Read the code
@@ -379,6 +412,9 @@ print(cheapest_boxes([1, 2, 3, 10, 11, 12, 13], 3), cheapest_boxes([1, 5, 9], 1)
 ```
 
 **The signal:** "divide the list into pieces" and a sum or a maximum over the pieces. First write the simple O(n²) version. Then ask: **can the cost be separated into a part with j and a part with i?** Then one variable is enough. (If j may also be too old, "at most k weights", it is the window minimum from lesson 15.)
+
+**Exactly k groups** need one more number in the state. "Split the list into exactly k pieces so that the largest sum is as small as possible": `best[g][i] = min over j of max(best[g - 1][j], sum of the places j to i - 1)`. That is O(k · n²). [Searching for the answer](/programming/dsa/17-search-the-answer/) is quicker for this, but only because filling greedily is right there. With negative numbers, or if the pieces are judged in another way (for example, the **sum** of all their costs), it no longer is. Then the table remains.
+
 ### Find the way, too
 
 "Two coins" is good. "Which ones?" is often the real question. There are two ways: remember in a second table **which** decision was the best. Or walk back at the end, and ask at each point where the value comes from:
@@ -407,6 +443,8 @@ print(which_coins([1, 3, 4], 6), which_coins([1, 3, 4], 11), which_coins([5, 9],
 ```
 
 This is the same trick as in the shortest paths: remember where you came from ("Print the way" in lesson 26).
+
+**And if the smallest solution in dictionary order is wanted?** Then turn the table round. First calculate for each state, from the end: "can the rest be done from here?" After that, walk forwards, and at each step take the smallest choice from which the rest is still possible. You never have to go back, because the table has already looked ahead.
 
 ## Worked example
 
@@ -439,6 +477,45 @@ True False
 5. **Cost:** n states, each with all words: O(n · words · length of a word). Trying everything: 2ⁿ for a text such as "aaaa...ab".
 
 And if **all** ways to cut it are wanted (LeetCode 140)? Then backtracking, because the number of answers itself can be huge. DP still helps: it says early where it is not worth going on.
+
+## For the second visit
+
+### Groups that cost their largest value
+
+> Parcels in a fixed order. A van takes neighbouring parcels with a total weight of at most `limit`. Its price is the weight of its **heaviest** parcel. How cheap can all vans together be? `[4, 1, 5, 2]`, limit 7: `[4, 1]` and `[5, 2]` cost 4 + 5 = 9. (`[4]`, `[1, 5]`, `[2]` would cost 11.)
+
+The cost "the largest from j to i - 1" cannot be separated into a part with j and a part with i. But it can be carried along, if the last group grows **backwards**, parcel by parcel:
+
+```python title="cheapest_vans.py"
+def cheapest_vans(weights, limit):
+    best = [0]
+    for i in range(1, len(weights) + 1):
+        total = heaviest = 0
+        cheapest = float("inf")
+        for j in range(i - 1, -1, -1):                       # the last van begins with parcel j
+            total += weights[j]
+            if total > limit:
+                break
+            heaviest = max(heaviest, weights[j])
+            cheapest = min(cheapest, best[j] + heaviest)
+        best.append(cheapest)
+    return best[-1]
+
+print(cheapest_vans([4, 1, 5, 2], 7), cheapest_vans([2, 2, 2, 8, 1, 8, 2, 1], 17))
+```
+
+```text
+9 12
+```
+
+For a few thousand parcels, this is enough. For 100,000, one more observation helps: `best` never falls. So among all beginnings j with the **same** heaviest parcel, only the first one is interesting. These beginnings are exactly the entries of a falling stack ([lesson 14](/programming/dsa/14-monotonic-stack/)), and each entry can keep its value `best[j] + heaviest` in a heap.
+
+### Two names you may hear
+
+You only need to know what these are for.
+
+- **The best j only ever moves to the right.** In some problems with k groups, the best beginning of the last group never moves to the left when i grows. Then solve the **middle** i first. Its best j is a border for both halves: everything on the left only looks at beginnings up to it, everything on the right only from it on. This is called *divide and conquer optimisation*: O(k · n log n) in place of O(k · n²).
+- **The cost multiplies something from j with something from i:** `best[i] = min over j of best[j] + b[j] * x[i]`. For each j, this is a **straight line**, with the slope b[j] and the height best[j]. Wanted is the lowest line at the place x[i]. Structures for this are called *convex hull trick* and *Li Chao tree*: O(n log n).
 
 ## Demo lab
 
@@ -534,29 +611,18 @@ amount 25  calls: 229970  states: 26
 7. It begins with 0, which means "take nothing". But at least one number is required. Begin with the first number.
 8. Write it as a table. Or call `f(300)`, `f(600)`, `f(900)` and so on first, so that the memory is already filled, and no single call goes deep. Raising the limit with `sys.setrecursionlimit` works only up to a point.
 9. The state is the whole way, and this never comes twice. Ask yourself what the rest really depends on: probably only on the place and a sum.
-10. Yes, if only a remainder is wanted, for example modulo 1,000,000,007. (The full number would have about 2 · 10¹⁷ digits.) The two values `(now, before)` become `(now + before, now)`. Write this step as a small table, a 2 × 2 **matrix**: the first row `1 1` says "one times now plus one times before", the second row `1 0` says "only now". Two steps one after the other are again such a table. So you can do 1, 2, 4, 8, ... steps at once, and put n together from them, as in `power` from lesson 4: about 60 rounds for 10¹⁸.
+10. Yes, if only a remainder is wanted, for example modulo 1,000,000,007. (The full number would have about 2 · 10¹⁷ digits.) One step makes `(now + before, now)` from the pair `(now, before)`. Write the step as a small table, a 2 × 2 **matrix**. The first row `1 1` says "one times now plus one times before". The second row `1 0` says "only now".
 
-    ```python title="fast_stairs.py"
-    def multiply(a, b, p):
-        return [[sum(a[r][k] * b[k][c] for k in range(len(b))) % p for c in range(len(b[0]))] for r in range(len(a))]
-
-    def fast_stairs(n, p=1_000_000_007):
-        result, step = [[1, 0], [0, 1]], [[1, 1], [1, 0]]      # result begins as "change nothing"
-        while n:
-            if n % 2:
-                result = multiply(result, step, p)
-            step = multiply(step, step, p)                     # 1, 2, 4, 8, ... steps
-            n //= 2
-        return result[0][0]
-
-    print([fast_stairs(n) for n in range(1, 8)], fast_stairs(10**18))
-    ```
+    **Two steps, one after the other, are again such a table.** Calculate it with "row times column": the cell in row r and column c is row r of the one table times column c of the other, number by number, added up.
 
     ```text
-    [1, 2, 3, 5, 8, 13, 21] 680057396
+    1 1     1 1     1*1 + 1*1   1*1 + 1*0     2 1
+    1 0  x  1 0  =  1*1 + 0*1   1*1 + 0*0  =  1 1
     ```
 
-    In general: if the next value depends on the last k values, the table is k × k, and the cost is O(k³ · log n). The simple loop costs O(k · n). So it only pays off for very large n and small k.
+    Read it: after two steps, `now` is 2 times the old `now` plus 1 time the old `before`. Check it by hand with (now, before) = (3, 2): one step gives (5, 3), two steps give (8, 5). And 2 · 3 + 2 = 8, 3 + 2 = 5.
+
+    From the table for two steps comes the one for 4, then for 8, 16 and so on. Put n together from these, as in `power` from lesson 4: about 60 rounds for 10¹⁸.
 
     ```python title="far_stairs.py"
     P = 1_000_000_007
@@ -584,7 +650,10 @@ amount 25  calls: 229970  states: 26
     680057396
     ```
 
-    This works for every state with a few numbers in which each new number is a fixed sum of the old ones.
+    Why `result[0][0]`? We begin at step 0 with now = 1 (one way to stand there) and before = 0. The new `now` is `result[0][0] * 1 + result[0][1] * 0`, so only the first number is left.
+
+    This works for every state with a few numbers in which each new number is a fixed sum of the old ones. If the next value depends on the last k values, the table is k × k, and the cost is O(k³ · log n). The simple loop costs O(k · n). So it only pays off for very large n and small k.
+
 11. Three states per day: I **have** a share, I have **just sold**, I am **free**. For each one, write from which it can come. This is DP with a state machine (lesson 37).
 12. `f(node)` = own time + the largest f of its predecessors. The order in which you calculate is the topological order. Every DP is a walk through such a graph of states.
 

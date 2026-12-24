@@ -27,7 +27,7 @@ Not all at once: there are nine sections, so take one per day, and mark the ques
 ```mermaid
 flowchart LR
   A["read the question"] --> B["answer aloud, 30 seconds"]
-  B --> Ccompare: are the facts there?
+  B --> C{"compare: are the facts there?"}
   C -->|yes| D["say the cost and one example too"]
   C -->|no| E["read the lesson behind the link"]
   E --> F["ask yourself again tomorrow"]
@@ -398,7 +398,7 @@ flowchart LR
 
 **Go deeper.** In a search tree, it is easier: go down as long as both are on the same side. [The lowest common ancestor](/programming/dsa/21-tree-problems/#the-lowest-common-ancestor).
 
-**They may ask next.** "And with a million questions about the same tree?" (Write down for each node its ancestor 1, 2, 4, 8 steps above. Bring the deeper node up to the same depth, then let both jump as long as they stay different. Each question costs O(log n).)
+**They may ask next.** "And with a million questions about the same tree?" (Write down for each node its ancestor 1, 2, 4, 8 steps above. Bring the deeper node up to the same depth, then let both jump, largest jumps first, whenever they stay different afterwards. At the end, their parent is the answer. (If they were already the same after the first step, it is this node.) Each question costs O(log n).)
 
 </details>
 
@@ -488,7 +488,7 @@ flowchart LR
 
 **Go deeper.** It fails with negative costs, because a later way could still become cheaper. Then Bellman-Ford. [Dijkstra](/programming/dsa/29-shortest-paths/#dijkstra).
 
-**They may ask next.** "What is A*?" (Dijkstra with an estimate of the remaining distance. If the estimate is never too large, the result is still the best.)
+**They may ask next.** "What is A*?" (Dijkstra with an estimate of the remaining distance. For the best result, the estimate must never be too large, and must never fall by more than the length of a link when one goes over it. If only the first is true, finished nodes must be allowed to open again.)
 
 </details>
 

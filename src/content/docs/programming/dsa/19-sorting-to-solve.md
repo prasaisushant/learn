@@ -6,7 +6,7 @@ sidebar:
   order: 19
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 105 minutes with the lab.*
 
 ```story
 Seven slips for the back room lie on the counter, in no order. "Does 13 to 15 still fit?" asks Mira. Lena compares it with all seven. "And 10 to 11?" Again all seven.
@@ -204,42 +204,45 @@ Look at the second example: at 5, one ends and another one begins. Pairs are sor
 
 This method is called a **sweep line**: a line sweeps over time and stops only at the moments when something changes. It is the sister of the difference array in lesson 10. There, each place had its own cell. Here, the times can be as large as they like, because only the events count.
 
+(One warning: the line counts **meetings**, not people. If somebody has two meetings at the same time, they count twice. So if the question is "at least 3 people are busy", first merge the ranges of each person.)
+
 Another solution uses a heap with the ends of the running meetings (lesson 23). It can also tell **which** room each meeting gets.
 
 **And for how long are they all in use?** Between two neighbouring event times, nothing changes. So when the count is at the maximum, add the distance to the next event time.
 
 **Questions that are known in advance.** Here is a trick that saves whole data structures:
 
-> Intervals, and many questions: "how long is the **shortest** interval that contains the time q?" (On LeetCode: 1851, Minimum Interval to Include Each Query. Hard.)
+> Guests come and go: `[1, 4]`, `[2, 4]`, `[3, 6]` (first and last minute, both included). Many questions: "how many are in the café at minute q?"
 
-You may answer the questions in **any order**, as long as you give out the answers in the right one. So sort them as well, and let one walk go over intervals and questions at the same time. A heap (lesson 23: always gives out the smallest) holds the intervals that have begun, the shortest on top. If the one on top has already ended, throw it away. For ever, because all later questions are even later:
+You may answer the questions in **any order**, as long as you give out the answers in the right one. So a question is simply one more event on the line. At the same minute, first the arrivals, then the questions, then the departures:
 
-```python title="shortest_around.py"
-import heapq
-
-def shortest_around(intervals, questions):
-    intervals = sorted(intervals)
-    answers = [-1] * len(questions)
-    open_ones, i = [], 0                                       # (length, end)
-    for q, place in sorted((q, place) for place, q in enumerate(questions)):
-        while i < len(intervals) and intervals[i][0] <= q:     # all that have begun
-            begin, end = intervals[i]
-            heapq.heappush(open_ones, (end - begin + 1, end))
-            i += 1
-        while open_ones and open_ones[0][1] < q:               # over for ever
-            heapq.heappop(open_ones)
-        if open_ones:
-            answers[place] = open_ones[0][0]
+```python title="guests_at.py"
+def guests_at(visits, questions):
+    events = []
+    for begin, end in visits:
+        events.append((begin, 0, None))          # 0: arrives
+        events.append((end, 2, None))            # 2: leaves, but only after the questions
+    for place, q in enumerate(questions):
+        events.append((q, 1, place))             # 1: a question, and its place in the list
+    answers, now = [0] * len(questions), 0
+    for time, kind, place in sorted(events, key=lambda e: (e[0], e[1])):
+        if kind == 0:
+            now += 1
+        elif kind == 2:
+            now -= 1
+        else:
+            answers[place] = now
     return answers
 
-print(shortest_around([[1, 4], [2, 4], [3, 6], [4, 4]], [5, 2, 4, 9]))
+print(guests_at([[1, 4], [2, 4], [3, 6]], [5, 2, 4, 9]))
 ```
 
 ```text
-[4, 3, 1, -1]
+[1, 2, 3, 0]
 ```
 
-**The signal:** all questions are given at once as a list, and they would be easy if they came sorted. This is called answering **offline**. You keep the old place of each question with it, as with `enumerate` here.
+**The signal:** all questions are given at once as a list, and they would be easy if they came sorted. This is called answering **offline**. Always keep the old place of each question with it: that is the third entry of the event here. (In [lesson 23](/programming/dsa/23-heaps/#the-shortest-interval-around-a-moment), the same thought solves a hard problem together with a heap.)
+
 ### By the beginning or by the end?
 
 > How many ranges must be removed at least so that no two of the rest overlap? (On LeetCode: 435, Non-overlapping Intervals. Medium.)
@@ -277,6 +280,8 @@ print(fewest_removed([[1, 2], [2, 3], [3, 4], [1, 3]]), fewest_removed([[1, 100]
 | How many at the same time | all moments |
 | Choose as many as possible | **end** |
 
+**And with k rooms?** As many meetings as possible in k rooms: again in the order of their ends. If several rooms are free, which one do you take? The one that became free **last**. A room that has been free for longer is more valuable: it also fits a later meeting that begins earlier.
+
 ### An order of your own
 
 > Put the numbers `[3, 30, 34, 5, 9]` in such an order that, written side by side, they form the largest number: 9534330. (On LeetCode: 179, Largest Number. Medium.)
@@ -310,6 +315,8 @@ An order of your own must be **free of contradictions**: if a comes before b, an
 
 Is our order free of contradictions? Yes, and you can see it if you write each text again and again: 3 becomes 3333..., 34 becomes 343434..., 30 becomes 303030.... The larger of these endless numbers comes first. (`a + b > b + a` asks exactly this.) So each text has **one fixed value**, and values that are compared as numbers cannot run in a circle.
 
+**A value that breaks every order:** `float("nan")`, "not a number". Each comparison with it is False, so `sorted([3.0, nan, 1.0])` simply stays as it is, without an error. Throw such values out first, or give them a fixed place: `key=lambda x: (x != x, x)`. (nan is the only value that is not equal to itself.)
+
 ### Rebuild a queue
 
 > Each person says `[height, k]`: "I am this tall, and k people in front of me are at least as tall." Rebuild the queue. (On LeetCode: 406, Queue Reconstruction by Height. Medium.)
@@ -340,6 +347,7 @@ print(rebuild_queue([[7, 0], [4, 4], [7, 1], [5, 0], [6, 1], [5, 2]]))
 ```
 
 O(n²) because of `insert`. **The thought to remember:** in which order can I place things so that the later ones do not disturb the earlier ones?
+
 ### Sort, then two pointers
 
 Many problems become short with this pair:
@@ -368,6 +376,62 @@ print(boats([3, 2, 2, 1], 3), boats([3, 5, 3, 4], 5))
 ```
 
 If not even the lightest one fits with the heaviest one, nobody does. So the heaviest one must go alone.
+
+- **Teams of three:** the difference in a team may be at most d. Sort, and look at the smallest one. If it does not fit with the next two, it fits with nobody: leave out only this one, and go on. If it fits, take the three.
+
+### Where do we meet?
+
+> Friends live along a street, at the places 1, 2, 6, 9 and 10. Where should they meet, so that they walk as little as possible **altogether**? (On LeetCode: 462, 296. Medium and Hard.)
+
+The average would be 5.6. But try it with small steps. Suppose the meeting point is 5, and we move it to 6. The two on the left must walk 1 further each. The three on the right save 1 each. So moving is worth it, **as long as more people are on that side**. It stops being worth it where both sides are equally strong: at the **median**, the middle one in the sorted list.
+
+```algo
+title Move the meeting point
+grid _ A B _ _ _ C _ _ D E
+cols 0 1 2 3 4 5 6 7 8 9 10
+names friends
+step The meeting point is 5. Altogether: 4 + 3 + 1 + 4 + 5 = 17. | mark orange 0:5; blue 0:1,0:2,0:6,0:9,0:10
+step One step to the right: A and B walk 1 more each, C, D and E save 1 each. 17 + 2 - 3 = 16. | mark orange 0:6; blue 0:1,0:2; green 0:9,0:10
+step Another step: now A, B and C walk more, only D and E save. 16 + 3 - 2 = 17. Worse. | mark red 0:7; blue 0:1,0:2,0:6; green 0:9,0:10 | note the best place is the middle one, 6
+```
+
+How far away somebody lives does not matter at all: if E moves to 1,000, the best place stays 6. With an even number of people, every place between the two middle ones is equally good. In a city with streets like a chessboard, solve x and y separately: the median of all x, and the median of all y. (The **average** is the answer to another question: the smallest sum of the **squares** of the distances.)
+
+"Make all values equal, one move changes one value by 1" is the same question, only in other words.
+
+**Side by side.** Now they do not want to meet at one point, but to stand next to each other: at p, p + 1, p + 2, and so on. In sorted order, person i goes to `p + i`. The distance is `|a[i] - (p + i)|`, and this is the same as `|(a[i] - i) - p|`. So **subtract its number from each place**, and it is the old question again.
+
+> A row of 0 and 1. One move exchanges two neighbours. How few moves bring k ones side by side? (On LeetCode: 1703. Hard.)
+
+The best k ones are neighbours in the list of ones, so go through all windows of k. In each, the median is the middle one, and prefix sums give the total of the distances in O(1): on the right "sum minus median", on the left "median minus sum".
+
+```python title="side_by_side.py"
+from itertools import accumulate
+
+def shortest_total(places):
+    middle = sorted(places)[len(places) // 2]
+    return sum(abs(x - middle) for x in places)
+
+def side_by_side(row, k):
+    ones = [p for p, x in enumerate(row) if x == 1]
+    a = [p - i for i, p in enumerate(ones)]                # never falls, so it is sorted
+    before = [0] + list(accumulate(a))
+    best = float("inf")
+    for l in range(len(a) - k + 1):
+        m, r = l + k // 2, l + k                           # the middle one, and the end
+        left = a[m] * (m - l) - (before[m] - before[l])
+        right = (before[r] - before[m]) - a[m] * (r - m)
+        best = min(best, left + right)
+    return best
+
+print(shortest_total([1, 2, 6, 9, 10]), side_by_side([1, 0, 0, 1, 0, 1], 2), side_by_side([1, 0, 0, 0, 1, 1], 3))
+```
+
+```text
+16 1 3
+```
+
+**The signal:** "everybody moves to one place", "make all equal", the smallest **sum** of ways.
 
 ## Worked example
 
@@ -402,6 +466,14 @@ print(common_free([[[1, 2], [5, 6]], [[1, 3]], [[4, 10]]]))
 6. **Cost:** O(n log n). Each person's list is already sorted, so merging with a heap would be O(n log people). Say it, but don't build it unless asked.
 
 It is marked as "hard". With the right order, it is ten lines.
+
+## For the second visit
+
+Three more uses of the sweep line, each with its program in another lesson:
+
+- **The area covered by overlapping rectangles:** the line stops at every left and right side. In between, the area is the width of the strip times the covered height. Simple with O(n²), quick with a [segment tree](/programming/dsa/41-range-trees/#the-area-of-overlapping-rectangles).
+- **The two closest points:** let the line go by x. Throw away points that lie further than d behind it, and compare each new point only with those that are at most d above or below. There are never more than about 8 of them. The [divide and conquer version](/programming/dsa/39-mathematics/#the-two-closest-points) uses the same argument.
+- **Do two rectangles overlap?** They overlap if their x ranges overlap **and** their y ranges overlap. The common area is `(min of the right ends - max of the left ends)` times the same for the heights, or 0 if one of them is not positive.
 
 ## Demo lab
 

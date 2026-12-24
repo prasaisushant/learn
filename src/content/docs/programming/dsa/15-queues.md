@@ -29,6 +29,7 @@ After twenty minutes, a man in the corner clears his throat. He was the first on
 A **queue** is a line of people: **add** at the end, **take** at the front. Who comes first goes first: FIFO, first in, first out. It is the opposite of a stack.
 
 "Queue" is a **promise**, not a way of building: you can add at the end, take at the front, and it comes out in the order in which it went in. Such a promise is called an **abstract data type**. How the memory is arranged to keep it is another question, the **implementation**. A queue can be a ring in an array, a linked list or two stacks, as you will see in this lesson. Whoever uses it only needs to know the promise. The same is true for "stack", and for "priority queue" in lesson 23.
+
 In Python, use a `deque` from `collections`. The word stands for "double-ended queue" and is pronounced "deck". It is quick at both ends:
 
 ```python title="line.py"
@@ -309,6 +310,8 @@ print(window_max([4, 2, 1, 5, 3, 2, 1], 3))
 
 Positions, not values, are in the line, otherwise you would not know when the front is too old. Each position comes in once and goes out once: O(n), no matter how large k is.
 
+**The smallest selection in order.** "Choose k values without changing their order, so that the resulting list comes first in a dictionary." The first value counts most, so make it as small as possible. But enough values must be left behind it: the first one may stand at most at place n - k, the second at most at n - k + 1, and so on. Among the allowed ones, take the smallest, and of equal ones the leftmost. That is a window whose right end moves by one each time, and whose left end jumps behind the last choice: the window minimum from above, with a deque, O(n).
+
 ## Worked example
 
 **Problem: The shortest piece with a sum of at least `target`. Numbers may be negative.** `[4, -3, 5, 2]` with 6 gives 2 (5 + 2). (On LeetCode: 862, Shortest Subarray with Sum at Least K. Hard.)
@@ -441,7 +444,7 @@ For k = 10, the slow way is about as quick, because `max` runs in C. For k = 1,0
 7. `% size` when the end is calculated.
 8. Whether the front is still inside the window.
 9. It was turned over while `outbox` still had the 2 in it. The 3 landed on top of it.
-10. **Say no** (the caller gets an error and tries again later): web requests, status 429 or 503. **Let the sender wait** (this is called backpressure): a program that reads a large file. **Throw away the oldest one:** measured values, a live picture, where only the newest counts. What is almost never right is to grow without a limit.
+10. **Say no** (the caller gets an error and tries again later): web requests, status 429 or 503. **Let the sender wait** (this is called backpressure): a program that reads a large file. **Throw away the oldest one:** measured values, a live picture, where only the newest counts. What is almost never right is to grow without a limit. And one trap: if people wait longer in the line than they have patience, the server only works on requests that nobody waits for any more. It is always busy and helps nobody, and it does not recover by itself. So throw away expired requests when taking them out. Or, during an overload, serve the **newest** first: unfair, but at least these answers are still useful.
 11. 1,000 times per customer, one million customers, 8 bytes each: 8 GB. Instead, count per minute, and mix the current and the last minute according to time (two numbers per customer). Or a **token bucket**: a number of tokens and the time of the last call. Not exact to the call, but 500 times smaller.
 12. A deque of pairs of time and value, and a running sum. New value: add it. Then remove at the front what is older than 10 minutes, and subtract it. Average = sum / length. With floats, recalculate the sum now and then, because small rounding errors add up.
 

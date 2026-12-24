@@ -6,7 +6,7 @@ sidebar:
   order: 43
 ---
 
-*Tested with Python 3.14.6. Time: about 120 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 135 minutes with the lab.*
 
 ```story
 Four times heads in a row happens about once in 16 attempts. Ten times, about once in a thousand.
@@ -108,7 +108,7 @@ print(f.size // 8 // 1024, "KB,", f.hashes, "places per text")
 
 The two formulas in `__init__` are known results: for an error of 1%, you need about 9.6 bits per element, **however long the texts are**. For 0.1%, 14.4 bits. The place comes from `hashlib`, because Python's own `hash()` for texts gives different numbers in each program run.
 
-**Why 7 places, and not 1 or 30?** With too few, a single accidental hit is already enough for a false alarm. With too many, each text turns on so many bits that soon nearly all are on. The best number lies in between, exactly where **half of all bits** are on at the end. This gives the formula in the second line: bits per element · ln 2. For 9.6 bits: 9.6 · 0.69 = 6.7, so 7.
+**Why 7 places, and not 1 or 30?** With too few, a single accidental hit is already enough for a false alarm. With too many, each text turns on so many bits that soon nearly all are on. The best number lies in between, exactly where **half of all bits** are on at the end. This gives the formula in the second line: bits per element · ln 2. For 9.6 bits: 9.6 · 0.69 = 6.6, so 7.
 
 You cannot delete: the 4 belongs to Mira **and** Lena. If you must, take a **counting** Bloom filter: a small counter (4 bits) at each place, instead of one bit. Adding is +1, deleting is -1, and "on" means larger than 0. This costs four times the memory. And you may only delete what was really added.
 
@@ -205,6 +205,7 @@ print(about_how_many(visits), "of really 50000")
 ```
 
 4,096 numbers below 64 fit into 3 KB. The error is about `1.04 / √groups`, so 1.6% here. Redis takes 16,384 groups: 12 KB and 0.8%. 
+
 What do the two formulas do?
 
 - **`sum(2.0 ** -r ...)`:** a group with the place r stands for about 2ʳ visitors. Adding up `1 / 2ʳ` instead of `2ʳ` makes the lucky groups with a very large r nearly disappear from the sum. (This is the harmonic mean.) `groups ** 2 / sum` is then the estimate for all groups together. The factor with 0.7213 comes from the authors' publication. It balances the remaining error, also that we store the zeros plus 1.
@@ -241,7 +242,7 @@ step Each key goes clockwise to the next server: x to B, y to C, z to A. | mark 
 step B fails. x simply goes on to the next one: C. For y and z, nothing changes. | mark red b; orange k1; blue a,c; green k2,k3 | edge orange k1-b b-k2 | note only the keys of B move
 ```
 
-With one place per server, the pieces would be of very different sizes. So each server gets 100 or more places ("virtual nodes"). And "the next one clockwise" is binary search in a sorted list:
+With one place per server, the pieces would be of very different sizes. So each server gets 100 or more places ("virtual nodes"). A server that is twice as strong simply gets twice as many. And "the next one clockwise" is binary search in a sorted list:
 
 ```python title="HashRing.py"
 import hashlib
@@ -338,6 +339,7 @@ print(differences(merkle(one), merkle(two)))
 It is a segment tree (lesson 41) with a hash instead of a sum. A changed block changes only the hashes on its way to the root. Cassandra compares its copies like this, and Git compares folders in this way: if the hash of a folder is the same, it does not look inside.
 
 **Proving that a block belongs to it.** You know only the root (32 bytes) from a trustworthy source. A stranger sends you a block, and says that it is number 5. To prove it, they also send the **neighbouring** hash on each level: here the ones of 4, F and A, each with the side on which it stands. You calculate upwards: 5 → E → B → R, and compare. For a million blocks, that is 20 hashes. Cheating would need two different inputs with the same hash, and nobody can find these for SHA-256. (This is why the words `leaf` and `node` stand in front: otherwise, somebody could pass off an inner node as a block.) Blockchains, and the public logs of TLS certificates, work with such proofs.
+
 ### Skip lists
 
 A sorted linked list has one disadvantage: to find something, you must go through it from the beginning. A **skip list** builds express lanes above it: on level 1, about every second node is present, on level 2 every fourth, and so on. You drive on the highest lane as far as possible, and change down when the next stop would be too far:
@@ -413,6 +415,7 @@ print([s.add(x) for x in (5, 2, 5)], s.contains(2), s.remove(2), s.contains(2))
 ```
 
 **The price:** O(log n) holds only **on average**. If the coin is very unlucky, all nodes stay on the slow lane, and the search is O(n). With many elements, this is so unlikely that nobody has to expect it. And it does not depend on the input: no order of insertion can provoke it, unlike in a simple search tree. Also, each step jumps to another place in the memory, while a B-tree reads many keys side by side. So for data on disk, B-trees win.
+
 (On LeetCode: 1206, Design Skiplist. Hard.) Redis uses it for sorted sets, because it is short, and because ranges are easy: find the beginning, and go on along the lowest lane. In programs with many threads, it is easier to protect than a tree, since a change touches only a few neighbours.
 
 ## Worked example
@@ -482,6 +485,76 @@ print(s.get("tea"), s.get("cake"), s.files[0][0])
 
 7. **The price:** each value is written several times during merging, and reading may have to look into several files. B-tree or LSM is the choice between quick reading and quick writing.
 8. **How to merge** is a choice again. *By size:* whenever there are a few files of similar size, make one of them. This writes little, but there are many files with overlapping keys, so reading must look into more of them, and old versions take up space for longer. *By level:* on each level, the files do not overlap, and each level is about ten times as large as the one above. Reading then needs at most one file per level, but the same value is written again and again while it moves down. More writing work, less reading work and less space.
+
+9. **The two words for it.** *Write amplification*: how many bytes really go to the disk, for each byte that the user writes. In an LSM store, the same value is written again at each merging. In a B-tree, a whole page of 8 KB is written for a small change, plus the log. *Read amplification*: how many pages or files must be read for one question. You cannot make both small at the same time.
+10. **How does one find a key in a file of 1 GB?** Beside each file there is a small index: the first key of each block of a few kilobytes. It stays in memory. Binary search in it says which **one** block must be read.
+
+## For the second visit
+
+### Who is near me?
+
+> A million people with their positions on a map. Again and again: "who is at most 1 km away from me?" And everybody moves.
+
+A sorted list helps with x or with y, but not with both. So put a **grid** over the map, with cells as wide as the search radius. A dictionary says who is in which cell. Whoever is at most one radius away can only be in my cell or in one of the 8 around it. So look at 9 cells, and measure the distance only for the people in them:
+
+```algo
+title Radius 1 cell: only the 3 x 3 cells around me can matter
+grid a _ _ _ b / _ c _ _ _ / _ _ me d _ / _ e _ _ _ / _ _ _ _ f
+step Which cell am I in? One division. | mark green 2:2
+step Everybody who is near enough lies in one of these 9 cells. | mark blue 1:1-3:3; green 2:2
+step Measure only c, d and e exactly. a, b and f are never looked at. | mark orange 1:1,2:3,3:1; green 2:2 | note 9 lookups, however many people there are
+```
+
+```python title="NearMe.py"
+class NearMe:
+    def __init__(self, radius):
+        self.radius, self.cells, self.at = radius, {}, {}
+
+    def _cell(self, x, y):
+        return int(x // self.radius), int(y // self.radius)
+
+    def move(self, name, x, y):
+        if name in self.at:
+            self.cells[self._cell(*self.at[name])].discard(name)
+        self.at[name] = (x, y)
+        self.cells.setdefault(self._cell(x, y), set()).add(name)
+
+    def near(self, x, y):
+        cx, cy = self._cell(x, y)
+        found = []
+        for i in (cx - 1, cx, cx + 1):
+            for j in (cy - 1, cy, cy + 1):
+                for name in self.cells.get((i, j), ()):
+                    a, b = self.at[name]
+                    if (a - x) ** 2 + (b - y) ** 2 <= self.radius ** 2:
+                        found.append(name)
+        return sorted(found)
+
+town = NearMe(1.0)
+town.move("Ana", 0.2, 0.3)
+town.move("Ben", 1.1, 0.4)
+town.move("Cem", 5.0, 5.0)
+print(town.near(0.3, 0.3))
+town.move("Cem", 0.4, 1.0)
+print(town.near(0.3, 0.3))
+```
+
+```text
+['Ana', 'Ben']
+['Ana', 'Ben', 'Cem']
+```
+
+In a city, a cell can hold thousands of people, and in the desert, thousands of cells are empty. A **quadtree** solves this: a cell with too many people is divided into four smaller ones, and these again. Databases often use a text code for the cell (*geohash*): near places usually have the same beginning. But two neighbours at the border of a cell can have quite different codes, so the 8 cells around must be asked here, too.
+
+### Similar articles
+
+Which of a million articles are nearly the same? Comparing all pairs is impossible. Think of each article as a set of words. Take a random hash function, and remember for each article only the word with the **smallest** hash. When do two articles have the same smallest word? Of all words in both together, each one is equally likely to be the smallest. So it happens with the probability **common words / all words**: exactly the similarity.
+
+With 100 different hash functions, each article becomes a list of 100 numbers, and the share of equal places is a good estimate. This is called **MinHash**. For the search, cut the list into 20 pieces of 5 numbers, and use each piece as a key in a dictionary. Only articles that share at least one key are compared.
+
+### Very many timers
+
+A server gives each connection a time limit of 30 seconds, and sets it again at every sign of life. With a heap, each change costs O(log n), and nearly no timer ever really runs out. A **timing wheel** is simpler: a ring of 60 buckets, one for each second. Setting a timer: put it into the bucket `(now + 30) % 60`. Moving it: out of one bucket, into another, O(1). Every second, the hand moves on by one, and whatever lies in this bucket has run out. It is only exact to a second, but nobody needs more here.
 
 ## Demo lab
 

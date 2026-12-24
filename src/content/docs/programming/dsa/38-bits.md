@@ -6,7 +6,7 @@ sidebar:
   order: 38
 ---
 
-*Tested with Python 3.14.6. Time: about 95 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 120 minutes with the lab.*
 
 ```story
 Click: the light is on. Click: it is off.
@@ -197,7 +197,18 @@ In normal code, simply write `x.bit_count()`.
 
 > All numbers from `low` to `high`, joined with `&`. What is left? (On LeetCode: 201, Bitwise AND of Numbers Range. Medium.)
 
-Walking through them can take two billion steps. But a bit only stays if it is on in **all** of them. Look at 26 to 30: `11010`, `11011`, `11100`, `11101`, `11110`. At the first place where low and high differ, the numbers in between jump from `0111..` to `1000..`. So this bit and everything to its right is 0 at least once. Only the **common beginning** stays, here `11000`:
+Walking through them can take two billion steps. But a bit only stays if it is on in **all** of them. Look at 26 to 30: `11010`, `11011`, `11100`, `11101`, `11110`. At the first place where low and high differ, the numbers in between jump from `0111..` to `1000..`. So this bit and everything to its right is 0 at least once. Only the **common beginning** stays, here `11000`.
+
+How do we get there? By switching off the last 1 of `high`, as long as `high` is still larger than `low`:
+
+```text
+low  = 11010
+high = 11110    larger than low, so the last 1 goes out
+high = 11100    still larger, once more
+high = 11000    not larger than low any more: finished
+```
+
+Why may this 1 go? As long as `high > low`, the number `high - 1` is in the range as well, and it has a 0 at exactly this place. So the bit cannot survive. And why may we stop? Then `high` is the common beginning followed by zeros, and `low` has the same beginning.
 
 ```python title="common_beginning.py"
 def common_beginning(low, high):
@@ -314,7 +325,23 @@ while part:
 
 Subtracting 1 turns the lowest 1 off and all places below it on. `& s` throws out what does not belong to s. Doing this for **all** sets of n things costs 3ⁿ steps in total, because each thing is either not in s, or in s only, or also in the part.
 
-**A sum over all parts, for all sets.** "For each x from the list: how many others have no common 1 with it?" With 100,000 numbers below 2²⁰, all pairs are too many. Having no common 1 with x means: being a part of the places in which x has **zeros**. So calculate for each mask how many numbers are part of it. The trick is to allow **one bit after the other** to be missing:
+**A sum over all parts, for all sets.** (For the second visit.) "For each x from the list: how many **others** have no common 1 with it?" With 100,000 numbers below 2²⁰, all pairs are too many. Having no common 1 with x means: being a part of the places in which x has **zeros**. So calculate for each mask how many numbers are a part of it.
+
+At the beginning, `parts[mask]` only counts the numbers that are exactly `mask`. Then allow **one bit after the other** to be missing. A mask with bit k on also takes in what the mask **without** bit k has collected:
+
+```algo
+title [1, 2, 3, 4, 4, 0] with 3 bits: how many numbers are a part of the mask?
+grid 1 1 1 1 2 0 0 0 / _ _ _ _ _ _ _ _ / _ _ _ _ _ _ _ _ / _ _ _ _ _ _ _ _
+cols 000 001 010 011 100 101 110 111
+names exact bit_0 bit_1 bit_2
+step How often does exactly this number occur? The 4 (100) twice. | mark blue 0:0-0:7
+step Bit 0 may be missing. 001 takes in 000, 011 takes in 010, 101 takes in 100. | set 1:0=1 1:1=2 1:2=1 1:3=2 1:4=2 1:5=2 1:6=0 1:7=0 | mark blue 0:0,0:2,0:4,0:6; green 1:1,1:3,1:5,1:7
+step Bit 1 may be missing too. 010 takes in 000, 011 takes in 001, and so on. | set 2:0=1 2:1=2 2:2=2 2:3=4 2:4=2 2:5=2 2:6=2 2:7=2 | mark blue 1:0,1:1,1:4,1:5; green 2:2,2:3,2:6,2:7
+step And bit 2. The right half takes in the left half. | set 3:0=1 3:1=2 3:2=2 3:3=4 3:4=3 3:5=4 3:6=4 3:7=6 | mark blue 2:0-2:3; green 3:4-3:7
+step How many numbers have no common 1 with 1 (001)? Look at the opposite mask, 110: the 0, the 2 and both 4s. | mark orange 3:6 | note 4
+```
+
+**What is true after round k:** `parts[mask]` counts the numbers in which only the bits 0 to k may be missing, and all higher bits are the same as in the mask. Nobody is counted twice, since each number arrives at a mask in exactly one way: its missing bits are switched off in the order of the rounds.
 
 ```python title="no_common_bit.py"
 def no_common_bit(nums, bits):
@@ -326,16 +353,50 @@ def no_common_bit(nums, bits):
             if mask >> k & 1:
                 parts[mask] += parts[mask ^ (1 << k)]      # those in which bit k is off
     full = (1 << bits) - 1
-    return [parts[full ^ x] for x in nums]
+    return [parts[full ^ x] - (x == 0) for x in nums]      # a 0 also finds itself, but is no OTHER
 
-print(no_common_bit([1, 2, 3, 4, 4], 3))
+print(no_common_bit([1, 2, 3, 4, 4, 0], 3))
 ```
 
 ```text
-[3, 3, 2, 3, 3]
+[4, 4, 3, 4, 4, 5]
 ```
 
-It is the prefix sum from lesson 10, once in each direction, and each direction is only 0 or 1 long. `bits` · 2^bits steps: 20 million for 20 bits. **The signal:** all pairs, a condition with `&` or `|`, and values that are not larger than about a million.
+(`x == 0` is True or False, and Python counts True as 1.) That takes `bits` · 2^bits steps: 20 million for 20 bits. **The signal:** all pairs, a condition with `&` or `|`, and values that are not larger than about a million.
+
+### All sums at once
+
+> Which sums can be made from the numbers 2, 3 and 7, each used at most once?
+
+In [lesson 36](/programming/dsa/36-knapsack/), this is a table of True and False. Such a table fits into **one large number**: bit s is on if the sum s is possible. And "add 3 to every sum" is then a single operation: move all bits by 3 places, `<< 3`.
+
+```algo
+title bits |= bits << x
+grid 1 0 0 0 0 0 0 0 0 0 0 0 0
+cols 0 1 2 3 4 5 6 7 8 9 10 11 12
+names bits
+step At the beginning, only the sum 0 is possible. | mark green 0:0
+step x = 2: the same bits, moved by 2. Together with the old ones. | set 0:2=1 | mark blue 0:0; green 0:2
+step x = 3: 0 and 2 become 3 and 5. | set 0:3=1 0:5=1 | mark blue 0:0,0:2; green 0:3,0:5
+step x = 7: 0, 2, 3, 5 become 7, 9, 10, 12. | set 0:7=1 0:9=1 0:10=1 0:12=1 | mark blue 0:0,0:2,0:3,0:5; green 0:7,0:9,0:10,0:12
+```
+
+```python title="all_sums.py"
+def all_sums(nums):
+    bits = 1                                   # only the sum 0
+    for x in nums:
+        bits |= bits << x
+    return [s for s in range(bits.bit_length()) if bits >> s & 1]
+
+print(all_sums([2, 3, 7]))
+```
+
+```text
+[0, 2, 3, 5, 7, 9, 10, 12]
+```
+
+Each x counts at most once, because the whole right side is calculated with the **old** bits. Python stores 30 bits of a large number in each of its pieces, so one step of the processor handles 30 sums. This is one of the best tricks for "equal halves" (416) in Python: the test is `bits >> half & 1`.
+
 ### Adding without a plus sign
 
 > Add two numbers without `+` and `-`. (On LeetCode: 371, Sum of Two Integers. Medium.)
@@ -365,7 +426,7 @@ def add_bits(a, b):
     while b & mask:                         # as long as there is a carry within 32 bits
         a, b = a ^ b, (a & b) << 1
     a &= mask
-    return a if a < 2 ** 31 else a - 2 ** 32
+    return a if a < 2 ** 31 else ~(a ^ mask)    # the topmost of the 32 bits is on: negative
 
 print(add_bits(5, 3), add_bits(-5, 3), add_bits(-1, 1))
 ```
@@ -374,7 +435,8 @@ print(add_bits(5, 3), add_bits(-5, 3), add_bits(-1, 1))
 8 -2 0
 ```
 
-The mask is only needed for negative numbers. In languages with 32 bits, the carry falls out at the left end at some point. In Python, numbers have no left end, so it would move on for ever. The last line turns the 32 bits back into a number with a sign: whatever has the topmost bit set is negative. A processor adds in the same way, only that its circuits pass on the carry in one go.
+The mask is only needed for negative numbers. In languages with 32 bits, the carry falls out at the left end at some point. In Python, numbers have no left end, so it would move on for ever. The last line turns the 32 bits back into a number with a sign: whatever has the topmost bit set is negative. `a ^ mask` turns the 32 bits round, and `~` turns all of them round again, also the endlessly many zeros in front, which become ones. The result is a - 2³², without writing a minus. A processor adds in the same way, only that its circuits pass on the carry in one go.
+
 ### Python's peculiarities
 
 ```python
@@ -477,9 +539,114 @@ print(pairs_below([1, 4, 2, 7], 6), pairs_between([1, 4, 2, 7], 2, 6))
 4 6
 ```
 
-O(n · bits). A trie with a counter in each node does the same. It is better if the numbers arrive one by one, or if some leave again.
+O(n · bits). A trie with a counter in each node does the same. If the numbers arrive one by one, or if some leave again, keep one `Counter` for each k (or the trie), and add or subtract 1.
 
 **For pieces of a list,** nothing new is needed: the XOR of a piece is the XOR of **two prefix values** (`before[j] ^ before[i]`, since the common part cancels out). So "how many pieces have a XOR below the limit?" is `pairs_below` with the list of prefix values, and "the piece with the largest XOR" is `largest_xor` with it.
+
+## For the second visit
+
+### The largest XOR of any selection
+
+> You may choose as many numbers of the list as you like. What is the largest XOR of all chosen ones? `[9, 5, 12, 3]` gives 15.
+
+With 40 numbers, there are a thousand billion selections. But many of them are superfluous: 9 ^ 5 = 12, so the 12 brings nothing new. Whatever you can build with it, you can also build with 9 and 5.
+
+So keep only a small **toolbox**, with at most one number for each **highest bit**. A new number x wants to come in:
+
+- Is there already a tool with the same highest bit? Then `x ^= tool`. The highest bit disappears, x becomes smaller. Ask again.
+- Is there none? Put x in.
+- Has x become 0? Then it was made of the others. Throw it away.
+
+```algo
+title [9, 5, 12, 3]: one tool for each highest bit
+grid _ _ _ _ / _ _ _ _ / _ _ _ _ / _ _ _ _
+names bit_8 bit_4 bit_2 bit_1
+step 9 = 1001: the box for bit 8 is empty. Put it in. | grid 1 0 0 1 / _ _ _ _ / _ _ _ _ / _ _ _ _ | mark green 0:0-0:3
+step 5 = 0101: the box for bit 4 is empty. | grid 1 0 0 1 / 0 1 0 1 / _ _ _ _ / _ _ _ _ | mark green 1:0-1:3
+step 12 = 1100: bit 8 is taken. 1100 ^ 1001 = 0101. Now bit 4: 0101 ^ 0101 = 0. Nothing new. | mark red 0:0-0:3,1:0-1:3
+step 3 = 0011: the box for bit 2 is empty. | grid 1 0 0 1 / 0 1 0 1 / 0 0 1 1 / _ _ _ _ | mark green 2:0-2:3
+step The largest: from the top down, take a tool if it makes the number larger. 1001, then 1100, then 1111. | mark orange 0:0-0:3,1:0-1:3,2:0-2:3 | note 15
+```
+
+```python title="xor_tools.py"
+def xor_tools(nums):
+    tools = {}                                  # highest bit -> number
+    for x in nums:
+        while x:
+            top = x.bit_length()
+            if top not in tools:
+                tools[top] = x
+                break
+            x ^= tools[top]
+    return tools
+
+def largest_selection_xor(nums):
+    tools, best = xor_tools(nums), 0
+    for top in sorted(tools, reverse=True):
+        best = max(best, best ^ tools[top])
+    return best
+
+def selections_with_xor(nums, goal):
+    """How many selections of the list have exactly the XOR goal?"""
+    tools = xor_tools(nums)
+    while goal and goal.bit_length() in tools:
+        goal ^= tools[goal.bit_length()]
+    return 0 if goal else 2 ** (len(nums) - len(tools))
+
+print(largest_selection_xor([9, 5, 12, 3]), selections_with_xor([9, 5, 12, 3], 15), selections_with_xor([9, 5], 1))
+```
+
+```text
+15 2 0
+```
+
+**Why is "take it if it becomes larger" right?** Only the tools from here on down can still change this bit, and only this one tool has it as its highest. A 1 here is worth more than everything below.
+
+**Why 2^(n - r)?** With r tools, there are 2ʳ different results. Each of the n - r numbers that were thrown away can be chosen freely: the tools can always repair what it changes. So each result that is possible at all comes up equally often. For 15: 9, 5, 3 and 12, 3.
+
+The cost is n · bits. **The signal:** "XOR" and "any selection", with far more than 40 numbers. (In mathematics, the toolbox is called an *XOR basis* or *linear basis*.)
+
+### The game with several piles
+
+> Several piles of coins. The two players take turns. Each takes as many coins as they like from **one** pile, at least one. Whoever takes the last coin wins. Who wins with 3, 4 and 5? (This is *Nim*.)
+
+In [lesson 37](/programming/dsa/37-dp-advanced/#a-piece-from-i-to-j), a table told whether a pile wins. With three piles of a million, no table is possible. But there is a wonderful rule: **XOR all piles. If the result is 0, whoever is next loses. Otherwise, they win.**
+
+```algo
+title 3, 4 and 5 coins in binary
+grid 0 1 1 / 1 0 0 / 1 0 1 / 0 1 0
+cols 4 2 1
+names 3 4 5 xor
+step The XOR is 010, so not 0. Whoever is next can win. | mark blue 3:0-3:2
+step The highest 1 of the XOR stands under "2". Take a pile that has a 1 there: the 3. | mark orange 3:1,0:1
+step 3 ^ 2 = 1. So take 2 coins, and 1 is left. | set 0:1=0 3:1=0 | mark green 0:0-0:2,3:0-3:2 | note 1, 4, 5: XOR 0
+step Now the other one is next. Each move changes exactly one row, so at least one column, and the XOR is no longer 0. You make it 0 again. At the end, no coins are left for the other one. | mark green 3:0-3:2
+```
+
+```python title="nim_move.py"
+def nim_move(piles):
+    """A winning move as (pile, coins to take), or None if every move loses."""
+    x = 0
+    for pile in piles:
+        x ^= pile
+    for i, pile in enumerate(piles):
+        if pile ^ x < pile:
+            return i, pile - (pile ^ x)
+    return None
+
+print(nim_move([3, 4, 5]), nim_move([1, 4, 5]), nim_move([7, 7]))
+```
+
+```text
+(0, 2) None None
+```
+
+With two equal piles, you can feel why: whatever the other one does to one pile, you do to the other one.
+
+### A row in which only one bit changes
+
+All numbers with n bits, ordered so that neighbours differ in exactly one bit: the **Gray code** (LeetCode 89). For 2 bits: 00, 01, 11, 10. In [lesson 4](/programming/dsa/04-recursion/), it is built with recursion. There is also a formula: place i holds `i ^ (i >> 1)`. Turning knobs use this code, so that a sensor that reads exactly between two positions is wrong by one step at most.
+
 ## Demo lab
 
 1. Solve `lonely_number`, `count_bits` and `turn_bits` with the judge.
