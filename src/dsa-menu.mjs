@@ -72,4 +72,15 @@ export const dsaGroups = [
       '37-dp-advanced',
     ],
   },
+  {
+    label: 'Expert tools',
+    pages: [
+      '38-bits',
+      '39-mathematics',
+      '40-string-search',
+      '41-range-trees',
+      '42-design-problems',
+      '43-structures-in-systems',
+    ],
+  },
 ];

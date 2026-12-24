@@ -1,0 +1,564 @@
+---
+title: Bits
+description: Numbers as rows of switches. XOR that cancels out, masks, sets in one number, and the tricks behind rights, flags and network masks.
+sidebar:
+  label: Bits
+  order: 38
+---
+
+*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+
+```story
+Click: the light is on. Click: it is off.
+"Pressed twice is the same as not pressed," says Lena. "So if I let each number press its own switches, the pairs cancel out by themselves."
+She goes through the list once. One single variable. At the end, a 4 stands there: the only number without a partner.
+Mira looks at the light switch as if she had never seen it before.
+```
+
+```guess
+? What is `5 ^ 3` in Python?
+- 125
+- 8
++ 6
+! `^` is not "to the power of" (that is `**`). It is XOR: it compares bit by bit, and gives 1 where the two are different. 101 and 011 become 110, and that is 6.
+```
+
+## The basics first
+
+### Switches with values
+
+A computer stores a number as a row of switches. Each switch is worth twice as much as its right neighbour: 1, 2, 4, 8, 16, ... The number is the sum of all that are on:
+
+| Switch worth | 16 | 8 | 4 | 2 | 1 | Number |
+| --- | --- | --- | --- | --- | --- | --- |
+| 13 | 0 | 1 | 1 | 0 | 1 | 8 + 4 + 1 |
+| 21 | 1 | 0 | 1 | 0 | 1 | 16 + 4 + 1 |
+
+One switch is a **bit**. They are numbered from the right, and beginning with 0: bit 0 is worth 1, bit 3 is worth 8 (2³).
+
+```python
+print(bin(13), format(13, "08b"), int("1101", 2))
+print(1 << 3, 13 >> 1, 13 << 1)
+```
+
+```text
+0b1101 00001101 13
+8 6 26
+```
+
+- `bin(13)` shows the bits, with `0b` in front. `format(13, "08b")` fills up to 8 places with zeros. `int("1101", 2)` reads them.
+- `1 << 3` pushes the 1 three places to the left: 8. So `1 << k` is the number in which **only bit k** is on.
+- `13 >> 1` pushes everything one place to the right, and the last bit falls out: half, rounded down. `<< 1` doubles.
+
+### Four operations
+
+They work on each bit position on its own:
+
+| | Name | The result is 1 if ... | `12` (1100) and `10` (1010) |
+| --- | --- | --- | --- |
+| `a & b` | AND | **both** are 1 | 1000 = 8 |
+| `a \| b` | OR | **at least one** is 1 | 1110 = 14 |
+| `a ^ b` | XOR | they are **different** | 0110 = 6 |
+| `~a` | NOT | it was 0 | see below |
+
+### Four things to do with one bit
+
+A set of switches, and `k` is the number of the switch:
+
+| Goal | Code |
+| --- | --- |
+| Is bit k on? | `x >> k & 1` |
+| Switch it on | `x \| (1 << k)` |
+| Switch it off | `x & ~(1 << k)` |
+| Press it (turn it round) | `x ^ (1 << k)` |
+
+### The number without a partner
+
+> Each number occurs twice, only one occurs once. Find it, with O(1) memory. (On LeetCode: 136, Single Number. Easy.)
+
+XOR has three properties: `x ^ x = 0`, `x ^ 0 = x`, and the order does not matter. So in a long chain, all pairs disappear:
+
+```algo
+title 4, 1, 2, 1, 2
+grid 0 0 0
+cols 4 2 1
+names x
+step All switches are off. | mark blue 0:0-0:2
+step The 4 presses the switch "4". | set 0:0=1 | mark orange 0:0
+step The 1 presses "1". | set 0:2=1 | mark orange 0:2
+step The 2 presses "2". | set 0:1=1 | mark orange 0:1
+step The second 1 presses "1" again: off. | set 0:2=0 | mark orange 0:2
+step The second 2 presses "2" again: off. The 4 is left. | set 0:1=0 | mark orange 0:1; green 0:0 | note 4
+```
+
+```python title="lonely_number.py"
+def lonely_number(nums):
+    x = 0
+    for number in nums:
+        x ^= number
+    return x
+
+print(lonely_number([4, 1, 2, 1, 2]))
+```
+
+```text
+4
+```
+
+Also for: "which number from 0 to n is missing?" (268). Take XOR over all numbers **and** all places: everything has a partner, only the missing one does not.
+
+:::tip[First visit?]
+Learn to read the table of the four operations, the four things with one bit, and this XOR trick. This is enough for most tasks. The largest XOR is a nice, hard extra.
+:::
+
+## Why this matters
+
+You already know bits from three places:
+
+- **Rights in Linux:** `chmod 754` is `111 101 100`: rwx r-x r--. The kernel checks "may the group read?" with one `&`.
+- **Networks:** `192.168.7.42/24`. The network is `address & mask`. A router does this for each packet.
+- **Flags:** `open(path, O_WRONLY | O_CREAT | O_APPEND)` packs three settings into one number.
+
+And in interviews, bit tasks are popular because they are short. Whoever knows XOR and `x & (x - 1)`, has already solved most of them.
+
+## Objectives
+
+After this page you can:
+
+- read and write numbers in binary form
+- test, set, delete and turn single bits
+- use XOR to cancel out pairs
+- count bits, and explain `x & (x - 1)`
+- use a number as a small set
+- avoid Python's traps with negative numbers and precedence
+
+## Prerequisites
+
+- [Big O](/programming/dsa/02-big-o/)
+- [Tries](/programming/dsa/25-tries/), for the worked example
+
+## Mental model
+
+```mermaid
+flowchart TB
+  A["number"] --> B["row of switches"]
+  B --> C["small set: which things are in it?"]
+  B --> D["XOR: pairs cancel out"]
+  B --> E["mask: look only at some of them"]
+```
+
+A light panel in a hall. `|` is a hand that only switches on. `&` with a mask is a cover with holes: only what is under the holes can still be seen. `^` is a hand that presses.
+
+**How you recognise it:** "each twice, except one", "without extra memory", "without + and -", powers of two, n ≤ 20 with "which ones are used", rights and options.
+
+## In depth
+
+### `x & (x - 1)`: the last one goes out
+
+What happens if you subtract 1? The last 1 becomes 0, and all zeros behind it become 1. `12 = 1100`, `11 = 1011`. With `&`, this part disappears: `1000`. So: **`x & (x - 1)` switches off the lowest bit that is on.**
+
+- **Power of two?** Exactly one bit is on: `x > 0 and x & (x - 1) == 0` (231).
+- **How many are on?** Repeat until 0 is left. The number of rounds is the number of ones (191).
+
+And its counterpart: **`x & -x`** leaves **only** the lowest bit that is on: `12 & -12 = 4`. You need this for the Fenwick tree (lesson 41).
+
+> For each number from 0 to n: how many ones? (On LeetCode: 338, Counting Bits. Easy.)
+
+With DP: `x & (x - 1)` is smaller, already calculated, and has exactly one less:
+
+```python title="count_bits.py"
+def count_bits(n):
+    ones = [0] * (n + 1)
+    for x in range(1, n + 1):
+        ones[x] = ones[x & (x - 1)] + 1
+    return ones
+
+print(count_bits(8))
+```
+
+```text
+[0, 1, 1, 2, 1, 2, 2, 3, 1]
+```
+
+In normal code, simply write `x.bit_count()`.
+
+### Two without a partner
+
+> Now **two** numbers occur only once. (On LeetCode: 260, Single Number III. Medium.)
+
+XOR over everything gives `a ^ b`. This is not the answer yet. But every 1 in it says: here, a and b are **different**. Take any such bit, for example the lowest one. It divides **all** numbers into two groups: a is in one, b in the other. The pairs are always together in the same group. So in each group, there is one lonely number:
+
+```python title="two_lonely.py"
+def two_lonely(nums):
+    both = 0
+    for x in nums:
+        both ^= x
+    bit = both & -both              # one place at which the two differ
+    a = 0
+    for x in nums:
+        if x & bit:
+            a ^= x
+    return [a, a ^ both]
+
+print(sorted(two_lonely([1, 2, 1, 3, 2, 5])))
+```
+
+```text
+[3, 5]
+```
+
+`a ^ both` is `a ^ a ^ b`, so b.
+
+### Bits from right to left
+
+> Return the number whose 32 bits stand in the opposite order. (On LeetCode: 190, Reverse Bits. Easy.)
+
+Take the last bit away 32 times, and push it into the result from the right:
+
+```python title="turn_bits.py"
+def turn_bits(n):
+    result = 0
+    for _ in range(32):
+        result = result << 1 | n & 1
+        n >>= 1
+    return result
+
+print(turn_bits(1) == 2 ** 31, turn_bits(43261596))
+```
+
+```text
+True 964176192
+```
+
+### A number as a set
+
+If there are only a few things (up to about 60), a set of them fits into one number:
+
+| Set | Number |
+| --- | --- |
+| Empty | `0` |
+| All n things | `(1 << n) - 1` |
+| Add k | `s \| 1 << k` |
+| k in it? | `s >> k & 1` |
+| Both sets | `a \| b` |
+| Common ones | `a & b` |
+| In a, but not in b | `a & ~b` |
+| How many | `s.bit_count()` |
+
+All selections of n things: count from 0 to 2ⁿ - 1. Each number is one selection:
+
+```python
+names = ["milk", "sugar", "cinnamon"]
+for s in range(1 << len(names)):
+    print(format(s, "03b"), [name for k, name in enumerate(names) if s >> k & 1])
+```
+
+```text
+000 []
+001 ['milk']
+010 ['sugar']
+011 ['milk', 'sugar']
+100 ['cinnamon']
+101 ['milk', 'cinnamon']
+110 ['sugar', 'cinnamon']
+111 ['milk', 'sugar', 'cinnamon']
+```
+
+This replaces the recursion from lesson 32, if you only need the simple case.
+
+### Python's peculiarities
+
+```python
+print(~5, -13 >> 1, 5 & 3 == 1, (5 & 3) == 1)
+print(-1 & 0xFFFFFFFF, (200 + 100) & 0xFF)
+```
+
+```text
+-6 -7 True True
+4294967295 44
+```
+
+- **`~x` is `-x - 1`.** Python's numbers have no fixed length, so there are infinitely many ones on the left of a negative number.
+- **`&` binds more weakly than `==`** in C, Java and JavaScript, and that is a famous trap. In Python, `5 & 3 == 1` means `(5 & 3) == 1`, since comparisons come last. Put brackets anyway, for the reader.
+- **32 bits:** languages such as C, Java and Go have fixed lengths, and numbers "overflow". In Python, you cut off with a mask: `& 0xFFFFFFFF` keeps the lowest 32 bits.
+
+## Worked example
+
+**Problem: The largest XOR.** Find two numbers in the list whose `a ^ b` is as large as possible. `[3, 10, 5, 25, 2, 8]`: 5 ^ 25 = 28. (On LeetCode: 421, Maximum XOR of Two Numbers in an Array. Medium.)
+
+1. **Simple:** all pairs, O(n²). With 20,000 numbers, 200 million: too slow.
+2. **What makes a XOR large?** A 1 as far left as possible. One high bit is worth more than all lower ones together (8 > 4 + 2 + 1). So decide from left to right: greedy, and it is provably right.
+3. **For one number x:** at each bit, I want a partner with the **opposite** bit. Does one exist whose beginning also fits my earlier decisions?
+4. **"Beginning"** is the keyword: a trie (lesson 25), with only two branches, 0 and 1.
+5. **Even simpler:** for each length of the beginning, a set. Ask: "Can the answer have a 1 at this place?" If p is a beginning and `p ^ wish` is also one, yes. (From `p ^ q = wish` follows `q = p ^ wish`. The trick from lesson 6: calculate the partner, and look for it.)
+
+```python title="largest_xor.py"
+def largest_xor(nums):
+    best = 0
+    for k in range(30, -1, -1):
+        beginnings = {x >> k for x in nums}
+        wish = best << 1 | 1                       # the next bit should be 1
+        if any(p ^ wish in beginnings for p in beginnings):
+            best = wish
+        else:
+            best = best << 1
+    return best
+
+print(largest_xor([3, 10, 5, 25, 2, 8]))
+```
+
+```text
+28
+```
+
+6. **Cost:** 31 rounds with n steps each: O(n). `^` binds more tightly than `in`, so `p ^ wish in beginnings` means `(p ^ wish) in beginnings`.
+
+## Demo lab
+
+1. Solve `lonely_number`, `count_bits` and `turn_bits` with the judge.
+2. Take an address and a mask, and calculate the network, as the router does.
+3. Pack the rights rwxr-x--- into one number, and check with `oct()` whether it is 750.
+
+<details>
+<summary>Solutions</summary>
+
+```python title="network.py"
+def to_number(address):
+    n = 0
+    for part in address.split("."):
+        n = n << 8 | int(part)
+    return n
+
+def to_text(n):
+    return ".".join(str(n >> shift & 255) for shift in (24, 16, 8, 0))
+
+length = 26
+mask = (0xFFFFFFFF << (32 - length)) & 0xFFFFFFFF
+address = to_number("192.168.7.142")
+print("mask     ", to_text(mask))
+print("network  ", to_text(address & mask))
+print("broadcast", to_text(address | ~mask & 0xFFFFFFFF))
+
+rights = 0
+for letter in "rwxr-x---":
+    rights = rights << 1 | (letter != "-")
+print(oct(rights), "group may write:", bool(rights & 0o020))
+```
+
+```text
+mask      255.255.255.192
+network   192.168.7.128
+broadcast 192.168.7.191
+0o750 group may write: False
+```
+
+More about addresses and masks is in the [networking notes](/networking/).
+
+</details>
+
+## Exercises
+
+**Recall**
+
+1. What are the three properties of XOR?
+2. What does `x & (x - 1)` do, and what `x & -x`?
+3. How do you check whether bit 5 is on?
+
+**Apply**
+
+4. **Medium: Two without a partner.** `python3 judge.py two_lonely`.
+5. **Easy:** Which number from 0 to n is missing in the list `[3, 0, 1]`? Without a sum, with XOR. (On LeetCode: 268)
+6. **Medium:** Each number occurs **three** times, only one occurs once. (On LeetCode: 137. Hint: for each bit, count how many numbers have it.)
+
+**Troubleshoot**
+
+7. `if x & 1 << k == 1:` is supposed to check bit k. For k = 0 it works, for k = 3 never. Why?
+8. A colleague exchanges two numbers with `a ^= b; b ^= a; a ^= b` in a list: `swap(list, i, j)`. If i and j are equal, a 0 is there afterwards. Explain.
+9. A program ported from Java gives 4294967295 instead of -1. Why, and what helps?
+
+**Design**
+
+10. A service has 12 permissions, and each user has a set of them. Compare: a list of texts, a set, a number with bits. What about the database and readable logs?
+11. How do you store for 100 million users whether each has read the news? Calculate the memory.
+12. RAID 5 has several data disks and one parity disk: the XOR of all others. Why can any **one** disk be restored, and not two?
+
+<details>
+<summary>Solutions</summary>
+
+1. `x ^ x = 0`, `x ^ 0 = x`, the order does not matter.
+2. It switches off the lowest bit that is on. The other one leaves only this one.
+3. `x >> 5 & 1`, or `x & (1 << 5) != 0` with brackets.
+4. See [Two without a partner](#two-without-a-partner).
+5. All numbers and all places are partners of each other:
+
+   ```python title="missing.py"
+   def missing(nums):
+       x = len(nums)
+       for i, number in enumerate(nums):
+           x ^= i ^ number
+       return x
+
+   print(missing([3, 0, 1]), missing([0, 1]))
+   ```
+
+   ```text
+   2 2
+   ```
+
+6. In each bit position, the number of ones is a multiple of 3, plus the bit of the lonely number. So the remainder when divided by 3:
+
+   ```python title="three_times.py"
+   def lonely_among_triples(nums):
+       result = 0
+       for k in range(32):
+           if sum(x >> k & 1 for x in nums) % 3:
+               result |= 1 << k
+       return result if result < 2 ** 31 else result - 2 ** 32
+
+   print(lonely_among_triples([2, 2, 3, 2]), lonely_among_triples([-1, 5, 5, 5]))
+   ```
+
+   ```text
+   3 -1
+   ```
+
+   The last line turns a number with 32 bits back into a negative one.
+7. `x & (1 << k)` is 0 or **2ᵏ**, and not 1. So compare with `!= 0`, or push first: `x >> k & 1`.
+8. If both are the same place, the first line calculates `x ^ x = 0`, and the value is lost. In Python: `a, b = b, a`.
+9. Java has 32 bits with a sign, Python has no fixed length. All 32 ones are -1 in Java, and 4294967295 without a sign. If the number is ≥ 2³¹, subtract 2³².
+10. The number is smallest, and a check is one `&`. But nobody can read `2561` in a log, and the meaning of each bit must never change. Usually: names in the interface, in logs and in configuration. Bits only inside, if there are very many checks.
+11. One bit each: 100,000,000 / 8 = 12.5 MB. A Python set would need several gigabytes. Redis offers this as `SETBIT` and `BITCOUNT`.
+12. `p = a ^ b ^ c`. If b fails: `a ^ c ^ p = b`, everything else cancels out. If two fail, one equation has two unknown values. RAID 6 therefore calculates a second, different checksum.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 10 minutes. The program is supposed to find the two lonely numbers. For `[0, 1]` it returns 0 and 1, correct. For `[3, 2]`, correct as well. For `[2, 4]`, it returns 0 and 6.
+
+```python title="broken.py"
+def two_lonely(nums):
+    both = 0
+    for x in nums:
+        both ^= x
+    a = 0
+    for x in nums:
+        if x & both == both:
+            a ^= x
+    return [a, a ^ both]
+```
+
+Test it with `python3 judge.py two_lonely broken/38.py`. What is `both` for `[2, 4]`?
+
+<details>
+<summary>Solution</summary>
+
+`both` is 6 (110): the two differ at **two** places. The condition `x & both == both` demands that a number has **all** these bits. Neither 2 nor 4 has. So nobody is in the group.
+
+In `[0, 1]` and `[3, 2]`, the two differ at only one place, so the mistake does not show.
+
+For the division, you need **exactly one** bit at which they differ: `bit = both & -both`, and then `if x & bit`.
+
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? Which number is `10110` in binary form? Type it.
+= 22
+
+? What is `6 ^ 3`? Type the number.
+= 5
+
+? What is `6 & 3`? Type the number.
+= 2
+
+? What is `1 << 6`? Type the number.
+= 64
+
+? What does `x & (x - 1)` do?
++ It switches off the lowest bit that is on
+- It halves the number
+- It switches off all bits
+
+? What is left of `7 ^ 9 ^ 7`? Type the number.
+= 9
+
+? How do you switch bit 2 on in `s`?
+- `s & 1 << 2`
++ `s | 1 << 2`
+- `s ^ 2`
+
+? How many selections do the numbers from 0 to `(1 << 5) - 1` describe? Type the number.
+= 32
+
+? What is `~0` in Python?
+- 0
+- 1
++ -1
+
+? How much memory do 80 million yes or no values need as single bits?
+- 80 MB
++ 10 MB
+- 1 MB
+```
+
+## Common mistakes
+
+- **`^` taken for "to the power of".**
+- **Comparing with 1** instead of with "not 0".
+- **Missing brackets.** `1 << k - 1` means `1 << (k - 1)`.
+- **`~x` without a mask** in Python.
+- **Clever instead of readable.** `x % 2 == 0` is just as quick as `x & 1 == 0` in practice, and everyone understands it.
+
+## In production
+
+- **`enum.Flag`** in Python gives the bits names: `Rights.READ | Rights.WRITE`, and prints them readably.
+- **Bitmap indexes** in databases answer "red AND large AND in stock" with `&` over millions of rows.
+- **Checksums** (CRC), encryption and random numbers consist mostly of XOR and shifting.
+- **Feature flags** as a number in a database column soon become a riddle. Use a table, or a list of names.
+
+## The same idea in other languages
+
+- **[Go](/programming/go/06-maps/):** `^x` is NOT, and `&^` means "switch off". `bits.OnesCount(x)`.
+- **[Rust](/programming/rust/16-collections/):** `!x` is NOT. `count_ones()`, `leading_zeros()`, `reverse_bits()` exist for all whole numbers. Overflow stops the program in debug mode.
+- **C and Java:** `if (x & 1 == 0)` is wrong, because `==` binds more tightly. Brackets!
+
+## Oral questions
+
+1. *How do you find the number without a partner with O(1) memory?* Strong answer: XOR, its three properties, example. ([The number without a partner](#the-number-without-a-partner))
+2. *How do you recognise a power of two?* Strong answer: exactly one bit, `x & (x - 1) == 0`, mind 0. ([The last one goes out](#x--x---1-the-last-one-goes-out))
+3. *And if two have no partner?* Strong answer: `a ^ b`, one bit that differs, two groups. ([Two without a partner](#two-without-a-partner))
+4. *How does a router find the network of an address?* Strong answer: `address & mask`, with an example such as /26. ([Demo lab](#demo-lab))
+5. *When do you use a number as a set?* Strong answer: few things, very many checks or as the state for DP; otherwise a real set. ([A number as a set](#a-number-as-a-set))
+
+## Cheat sheet
+
+| Goal | Code |
+| --- | --- |
+| Test bit k | `x >> k & 1` |
+| On, off, press | `x \| 1 << k`, `x & ~(1 << k)`, `x ^ 1 << k` |
+| Lowest one off | `x & (x - 1)` |
+| Only the lowest one | `x & -x` |
+| Power of two | `x > 0 and x & (x - 1) == 0` |
+| Number of ones | `x.bit_count()` |
+| Length | `x.bit_length()` |
+| Pairs cancel out | `^` over everything |
+| All of n | `(1 << n) - 1` |
+| 32 bits | `x & 0xFFFFFFFF` |
+| Show, read | `format(x, "08b")`, `int(s, 2)` |
+
+## Primary sources
+
+- [Python: bitwise operations on integers](https://docs.python.org/3/library/stdtypes.html#bitwise-operations-on-integer-types)
+- [Python: `enum.Flag`](https://docs.python.org/3/library/enum.html#enum.Flag)
+- [Redis: bitmaps](https://redis.io/docs/latest/develop/data-types/bitmaps/)
+
+```next
+You look into numbers as if they were rows of switches.
+Three machines in the café beep: one every 4 minutes, one every 6, one every 9. Just now, all three beeped together, and Mira spilled the milk. "When does this happen again?" she asks. Lena begins to count minutes, and stops. There must be a way to calculate this.
+/programming/dsa/39-mathematics/ | Mathematics for problems
+```

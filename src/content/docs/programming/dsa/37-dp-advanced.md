@@ -545,5 +545,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 Trying, being greedy, remembering: you have all three ways of making decisions, and you know when to use which.
 "You have written the 548 as if it were nothing," says the guest. "Do you really know what is inside it?" She writes a list of numbers on the napkin. Every one stands there twice, only one is alone. "Find it. Without a dictionary, without sorting, with a single variable." Lena looks at the light switch by the door, and presses it twice.
-/programming/dsa/ | The course overview
+/programming/dsa/38-bits/ | Bits
 ```

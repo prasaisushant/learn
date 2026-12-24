@@ -133,12 +133,12 @@ For hard problems and real systems.
 
 | Lesson | What you learn |
 | --- | --- |
-| Bits | XOR, masks, counting, sets in one number |
-| Mathematics for problems | Divisors, primes, powers, remainders, counting possibilities |
-| Searching in texts | KMP, the Z function, rolling hashes |
-| Fenwick and segment trees | Questions about ranges while the data changes |
-| Design a data structure | LRU and LFU caches, random sets, structures made of two others |
-| Structures of large systems | Bloom filters, HyperLogLog, consistent hashing, skip lists, LSM trees |
+| [Bits](/programming/dsa/38-bits/) | XOR, masks, counting, sets in one number |
+| [Mathematics for problems](/programming/dsa/39-mathematics/) | Divisors, primes, powers, remainders, counting possibilities |
+| [Searching in texts](/programming/dsa/40-string-search/) | KMP, the Z function, rolling hashes |
+| [Fenwick and segment trees](/programming/dsa/41-range-trees/) | Questions about ranges while the data changes |
+| [Design a data structure](/programming/dsa/42-design-problems/) | LRU and LFU caches, random sets, structures made of two others |
+| [Structures of large systems](/programming/dsa/43-structures-in-systems/) | Bloom filters, HyperLogLog, consistent hashing, skip lists, LSM trees |
 
 ### Stage 9: Interview preparation
 
