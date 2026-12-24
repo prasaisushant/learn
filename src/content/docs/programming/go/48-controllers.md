@@ -114,7 +114,7 @@ After this page you can:
 ## Prerequisites
 
 - [The Kubernetes client](/programming/go/47-kubernetes-client/): `spec` and `status`, conflicts, informers
-- [Generics](/programming/go/12-generics/) and logging help with reading
+- [Generics](/programming/go/12-generics/) and [logging](/programming/go/19-debugging/#logs-messages-to-your-future-self) help with reading
 - A cluster for practising
 
 ## Mental model
@@ -466,7 +466,7 @@ func run(leader bool, health, metrics string) error {
 }
 ```
 
-The **manager** holds together what all controllers need: a client with cache, health check, metrics, leader election, and an orderly end at SIGTERM. `ctrl.SetLogger` takes our slog.
+The **manager** holds together what all controllers need: a client with cache, health check, metrics, leader election, and an orderly end at SIGTERM. `ctrl.SetLogger` takes our [slog](/programming/go/19-debugging/#logs-messages-to-your-future-self).
 
 ### It heals itself
 

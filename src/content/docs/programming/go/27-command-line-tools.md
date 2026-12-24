@@ -1127,7 +1127,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/22-command-line-tools/):** `argparse` is on board and accepts options in any place. Typer and Click are the Cobra of Python.
-- **Rust:** `clap` builds options, help and completion out of a struct.
+- **[Rust](/programming/rust/35-command-line-tools/):** `clap` builds options, help and completion out of a struct.
 - **Shell:** `getopts` for short options, `$?` for the exit code of the last command.
 
 ## Oral questions

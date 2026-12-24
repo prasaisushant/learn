@@ -1200,7 +1200,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/41-failure/):** Celery, and its settings `acks_late` and `visibility_timeout`. Now you know what they mean, and why the defaults surprise many.
-- **Rust:** the same questions, with `rdkafka` or `lapin`. A compiler that proves your memory does not prove your delivery.
+- **[Rust](/programming/rust/41-grpc-and-queues/):** the same questions, with `rdkafka` or `lapin`. A compiler that proves your memory does not prove your delivery.
 - **Everywhere:** queue and language are independent. A Python shop and a Go kitchen get along fine if the format is agreed.
 
 ## Oral questions

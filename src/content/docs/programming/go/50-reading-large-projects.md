@@ -131,7 +131,7 @@ title What the two million lines are
 row lines of Go
 seg tests | 1.16 million | green | 53
 seg by people | 0.78 million | blue | 36
-seg generated | 0.24 million | gray | 11
+seg tools | generated, 0.24 million | gray | 11
 ```
 
 Then the directories. Almost all Go projects follow the [same order](/programming/go/13-packages-and-modules/):
@@ -794,5 +794,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 Half past six. In Reykjavík it gets light, and the till has been running for eleven minutes. Tom has read along the whole time. "So that's all just... programs," he says. "Written by people." Mira puts a cup in front of each of you. On the wall hangs a sheet of paper from the first day, with a single line on it: `fmt.Println("Welcome to the Blue Cup")`.
 There's one thing left. Somebody at the next table has heard you and asks whether you're looking for a job. Can you also **say** what you can do?
-/programming/go/ | Overview of the Go course
+/programming/go/95-interview-questions/ | Interview questions
 ```

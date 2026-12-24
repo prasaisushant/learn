@@ -967,7 +967,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/27-databases/):** the DB-API with `cursor.execute(sql, params)`, or SQLAlchemy, with a pool too. Transactions with `with engine.begin()`.
-- **Rust:** `sqlx` checks your SQL against a real database while compiling. A transaction that is dropped rolls back.
+- **[Rust](/programming/rust/39-databases/):** `sqlx` checks your SQL against a real database while compiling. A transaction that is dropped rolls back.
 - **Java:** JDBC with HikariCP as the pool. The names of the settings are different, the numbers are the same.
 
 ## Oral questions

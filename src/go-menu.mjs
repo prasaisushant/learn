@@ -91,4 +91,17 @@ export const goGroups = [
       { page: '50-reading-large-projects', label: 'Reading large projects' },
     ],
   },
+  {
+    label: 'Interview preparation',
+    pages: [
+      { page: '95-interview-questions', label: 'Interview questions' },
+      { page: '96-interview-tasks', label: 'Interview tasks' },
+    ],
+  },
+  {
+    label: 'To look things up',
+    pages: [
+      { page: '99-cheat-sheet', label: 'Go cheat sheet' },
+    ],
+  },
 ];

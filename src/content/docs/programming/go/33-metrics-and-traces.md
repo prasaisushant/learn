@@ -770,7 +770,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/21-logging/):** `prometheus_client` has the same three kinds, and OpenTelemetry can hook itself into FastAPI or Django without a change to the code.
-- **Rust:** the crates `metrics` and `tracing`. There, `tracing` is log and span in one.
+- **[Rust](/programming/rust/40-observability/):** the crates `metrics` and `tracing`. There, `tracing` is log and span in one.
 - **Java:** Micrometer, and an agent that instruments a running program from outside.
 
 ## Oral questions

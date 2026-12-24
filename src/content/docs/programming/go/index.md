@@ -87,6 +87,11 @@ page /programming/go/47-kubernetes-client/ | The Kubernetes client | How do you 
 page /programming/go/48-controllers/ | Controllers | How do you teach Kubernetes a new word?
 page /programming/go/49-terraform-providers/ | Terraform providers | Can Terraform order coffee?
 page /programming/go/50-reading-large-projects/ | Reading large projects | Two million lines. Where do you begin?
+stage star | Interview preparation | Show what you know | extra
+page /programming/go/95-interview-questions/ | Interview questions | "What happens if you append to a slice?" What do you say?
+page /programming/go/96-interview-tasks/ | Interview tasks | "Here is a program with a leak. Find it."
+stage book | To look things up | When you know what you are looking for | extra
+page /programming/go/99-cheat-sheet/ | Go cheat sheet | The most useful lines of all pages
 ```
 
 ## How to use these notes

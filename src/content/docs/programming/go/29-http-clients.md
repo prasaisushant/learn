@@ -985,7 +985,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/25-http-and-apis/):** `requests` also waits forever without `timeout=`. `httpx` has 5 seconds by default. A `Session` keeps the connections.
-- **Rust:** `reqwest::Client`, also made once and shared. `error_for_status()` turns a 500 into an error.
+- **[Rust](/programming/rust/37-http-clients/):** `reqwest::Client`, also made once and shared. `error_for_status()` turns a 500 into an error.
 - **JavaScript:** `fetch` does not regard 404 as an error either. Look at `response.ok`.
 
 ## Oral questions

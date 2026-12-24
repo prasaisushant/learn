@@ -1098,7 +1098,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/24-data-formats/):** `json.load`, and for checking `pydantic`. Safe writing goes the same way: temporary file and `os.replace`.
-- **Rust:** `serde` with `#[derive(Deserialize)]`. `deny_unknown_fields` makes it strict, and `Option<T>` stands for "perhaps not given".
+- **[Rust](/programming/rust/36-data-formats/):** `serde` with `#[derive(Deserialize)]`. `deny_unknown_fields` makes it strict, and `Option<T>` stands for "perhaps not given".
 - **Java and C#:** Jackson and `System.Text.Json` do the same with annotations.
 
 ## Oral questions

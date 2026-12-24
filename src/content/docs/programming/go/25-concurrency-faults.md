@@ -10,7 +10,7 @@ sidebar:
 
 ```story
 Monday 300 MB, Tuesday 600, Wednesday 900. On Thursday night at 03:14, the price service is killed because the memory is full. It starts again, everything is fine, and on Friday it says 300 MB.
-"Then we simply restart it every night," says Lena's cousin, who knows computers. That is how a certain Tom once solved a problem too.
+"Then we simply restart it every night," says Lena's cousin, who knows computers. That is how a certain [Tom](/linux/18-troubleshooting/) once solved a problem too.
 You ask the service a question that nobody has asked it before: "Who are you all waiting for?"
 ```
 

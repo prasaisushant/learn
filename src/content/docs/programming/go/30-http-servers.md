@@ -996,7 +996,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/36-web-services/):** FastAPI or Django, behind Uvicorn or Gunicorn as a server. There, the server is a program of its own, and several processes share the work.
-- **Rust:** `axum`, built on Tokio and Tower. Tower's layers are the middleware, and `with_graceful_shutdown` is the `Shutdown`.
+- **[Rust](/programming/rust/38-web-services/):** `axum`, built on Tokio and Tower. Tower's layers are the middleware, and `with_graceful_shutdown` is the `Shutdown`.
 - **Node.js:** Express with `app.use(...)` as middleware. One slow calculation blocks all guests, because there is only one thread.
 
 ## Oral questions
