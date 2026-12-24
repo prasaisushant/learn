@@ -598,7 +598,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - In one with a peak
 - In a table
 
-? Which is **not** possible with a binary search?
+? Which is not possible with a binary search?
 - Finding the first value of at least 50 in a sorted list
 - Finding a peak in an unsorted list
 + Finding the value 7 in an unsorted list
