@@ -6,7 +6,7 @@ sidebar:
   order: 29
 ---
 
-*Tested with Python 3.14.6. Time: about 85 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
 
 ```story
 Lena writes the minutes on the streets. Café to bakery: 4. Café to school: 1. School to bakery: 2.
@@ -188,8 +188,7 @@ round 3 [0, 2, 5, 4]
 
 Round 1 finds the direct way to 1, with cost 4. Round 2 finds the better one: by way of 2, with 5 - 3 = 2. Round 3 brings the good news on to 3. Dijkstra would have declared the 4 final.
 
-Why are n - 1 rounds enough? The shortest way has at most n - 1 links (otherwise it would visit a place twice), and each round makes at least one more link right. So after n - 1 rounds, nothing may change any more. **If something does change in round n, there is a circle in which one gets cheaper with every lap.** Then there is no shortest way.
-
+Why are n - 1 rounds enough? The shortest way has at most n - 1 links (otherwise it would visit a place twice), and each round makes at least one more link right. So after n - 1 rounds, nothing may change any more. **If something does change in round n, there is a circle in which one gets cheaper with every lap.** Then there is no shortest way to all places that can be reached from this circle: one more lap always makes it cheaper. For places that the circle does not lead to, the values are still right.
 If you only want to know **whether** there is such a circle, begin with 0 everywhere: then you also find circles that cannot be reached from one certain start.
 
 ```python title="endless_gain.py"
@@ -254,6 +253,66 @@ As soon as the goal comes **out of the heap**, its value is final. You may stop.
 
 The same in other clothes: 778 (Swim in Rising Water), 1514 (largest probability: multiply, and take the largest first). You can also search the answer (lesson 17): "Is there a way with an effort of at most x?" That is a BFS per guess.
 
+**A trap that looks harmless.** "The cost of a way is the **sum of its roads plus the largest single road** on it." This also never gets smaller. Still, Dijkstra with one value per place gives a wrong answer:
+
+```algo
+title Sum plus largest road. From 0 to 3
+node a 5,1 "0"
+node b 35,0 "1"
+node c 65,1 "2"
+node d 98,1 "3"
+link a b "5"
+link b c "5"
+link a c "9"
+link c d "100"
+step To place 2 there are two ways. By way of 1: 5 + 5 + 5 = 15. Directly: 9 + 9 = 18. | mark blue a,b; green c | edge green a-b b-c; orange a-c
+step So Dijkstra keeps 15 and forgets the direct road. | mark green c | edge green a-b b-c; gray a-c
+step But now comes the road with 100. The largest road is now 100 on both ways. By way of 1: 110 + 100 = 210. Directly: 109 + 100 = 209. | mark orange d | edge green a-c c-d; red a-b b-c | note the worse way has overtaken the better one
+```
+
+The second condition is broken: the better way to a place must **stay** the better one, whatever comes after it. So always ask: "Can the worse one still overtake?" If yes, one value per place is not enough. There are two remedies. Put what is missing into the state (as with the voucher in the worked example). Or **fix the annoying part**: decide beforehand that the largest road may be at most L, and run a normal Dijkstra with only the roads up to L. The answer is the smallest value of distance + L over all L that occur as a road.
+
+### More from the same algorithm
+
+**How many cheapest ways are there?** (LeetCode 1976. Medium.) Keep a second number for each place. If you find a cheaper way, take over the number of the place from which you come. If you find an **equally** cheap one, add its number. This needs roads that cost more than 0, otherwise a place could pass on its number too early.
+
+```python title="count_ways.py"
+import heapq
+
+def count_ways(n, roads, start, goal):
+    near = [[] for _ in range(n)]
+    for a, b, cost in roads:
+        near[a].append((b, cost))
+        near[b].append((a, cost))
+    best, ways = [float("inf")] * n, [0] * n
+    best[start], ways[start] = 0, 1
+    heap = [(0, start)]
+    while heap:
+        cost, node = heapq.heappop(heap)
+        if cost > best[node]:
+            continue
+        for other, more in near[node]:
+            if cost + more < best[other]:
+                best[other], ways[other] = cost + more, ways[node]
+                heapq.heappush(heap, (cost + more, other))
+            elif cost + more == best[other]:
+                ways[other] += ways[node]
+    return ways[goal]
+
+print(count_ways(4, [[0, 1, 1], [0, 2, 1], [1, 3, 1], [2, 3, 1], [0, 3, 2]], 0, 3))
+```
+
+```text
+3
+```
+
+**Does this road lie on a cheapest way?** Run Dijkstra twice, once from the start and once from the goal (with one-way roads: backwards). The road from u to v with cost w is on a cheapest way exactly if `from_start[u] + w + from_goal[v]` is equal to the total distance. In a two-way road, also try v to u.
+
+**Two people want to meet, and go on together to one goal** (LeetCode 2203. Hard.): the ways join at some place m. Run Dijkstra three times, from both starts and backwards from the goal, and take the m with the smallest sum. The same thought as before: **distances from several sides, then add them up for each place.**
+
+**From both ends at once:** possible, but be careful about stopping. The first place that both sides have finished need not lie on the best way. Remember the best total over all roads that connect the two sides, and stop only when the smallest entries of both heaps together are at least as large.
+
+**Negative costs, repaired wrongly.** "Simply add 10 to each road, then nothing is negative any more." But a way with five roads then pays 50, and one with two roads 20. The comparison is destroyed. A correct repair must charge each way from a to b by the same amount, however many roads it has. Johnson's algorithm does this: a value h for each place (from one run of Bellman-Ford), and `cost + h[from] - h[to]` for each road. On a way, all h in the middle cancel out.
 ### All pairs: Floyd-Warshall
 
 > The distances between all pairs of nodes.
@@ -468,6 +527,8 @@ print(way(near, "café", "hall"))
    ```text
    0 1
    ```
+
+   Why does it stay in order? If the place at the front has distance d, there are only places with d or d + 1 in the line, first all with d, then all with d + 1. A step for 0 gives d again, and that belongs to the front. A step for 1 gives d + 1, and that belongs to the end. So nothing has to be sorted.
 
 7. The bakery is put in from the café with 4, and gets the tick. The better way by way of the school comes later, and is refused.
 8. In the same round, 0 → 1 is calculated, and then 1 → 2 and 2 → 3 already use the new values. So one round can contain three flights.

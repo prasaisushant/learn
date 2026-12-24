@@ -340,6 +340,11 @@ Two details make it quick:
 
 "Mark, try, unmark" is called **backtracking**. Lesson 32 is all about it.
 
+### Three variations
+
+- **"Ends with ..."** in place of "begins with": put all words in **turned round**. For questions about both ends, one trie for each direction, or both in one key.
+- **How many?** Keep two numbers in each node: how many words go **through** it, and how many **end** in it. "How many words begin with te?" is then one look. Deleting a word goes along its way and subtracts 1 everywhere. Nodes at 0 can be cut off. (LeetCode 1804.)
+- **"... but only among the numbers up to m"** (LeetCode 1707, Maximum XOR With an Element From Array. Hard.): if all questions are known beforehand, sort them by m. Before answering each one, put in all numbers up to its m. Then the trie contains exactly the permitted ones. You know this trick as [answering offline](/programming/dsa/19-sorting-to-solve/#how-many-rooms).
 ### What it costs
 
 | | Dictionary or set | Sorted list | Trie |

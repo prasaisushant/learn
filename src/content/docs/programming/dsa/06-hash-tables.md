@@ -6,7 +6,7 @@ sidebar:
   order: 6
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
 
 ```story
 Lena tries the new coat rack. The rule: count the letters of the name, take the last digit, and hang the coat on that hook. "Lena" has 4 letters: hook 4. "Mira" has 4 as well. Hook 4 again.
@@ -73,6 +73,7 @@ list | "What belongs to this key?" | A dictionary: a count, a position, a group
 
 Nearly every use in problems is one of these two. The rest of this page shows them in different clothes.
 
+(A set can also be used as a **switch**: put a value in when you see it for the first time, take it out the next time, and so on. At the end, it contains exactly the values that occurred an **odd** number of times. If it is empty, everything came in pairs.)
 ### The most famous problem of all
 
 > Two values of a list add up to `target`. Return their positions. (On LeetCode: 1, Two Sum. Easy.)
@@ -229,6 +230,29 @@ Find the key, and you have the solution:
 | numbers with the same remainder | `x % k` |
 | files with the same content | the hash of the content |
 
+**How do you find a good key?** Ask: "What is the same for all members of a group, and different for all others?" Three typical answers:
+
+- **Throw away what does not count.** For mixed names, this was the order, so sort.
+- **Store differences.** "abc" and "xyz" are the same word if you may push the alphabet: b comes one after a, y one after x. So take each letter minus the first one, modulo 26: both give (0, 1, 2). (On LeetCode: 249, Group Shifted Strings.) The modulo is needed for "za": from z to a is one step.
+- **Choose one representative.** A necklace of beads can be turned, and a word may count as the same when read backwards. Then there are several equal forms of one thing. Calculate **all** of them, and take the smallest as the key: `min(word, word[::-1])`. All members of the group calculate the same smallest form.
+
+```python title="keys_for_groups.py"
+def pushed(word):
+    return tuple((ord(c) - ord(word[0])) % 26 for c in word)
+
+def ring(word):                                    # all turned forms, the smallest one
+    return min(word[i:] + word[:i] for i in range(len(word)))
+
+print(pushed("abc"), pushed("xyz"), pushed("az"), pushed("ba"))
+print(ring("cab"), ring("bca"), ring("acb"))
+```
+
+```text
+(0, 1, 2) (0, 1, 2) (0, 25) (0, 25)
+abc abc acb
+```
+
+**Bring everything about i to one side.** Many pair problems hide the partner in an equation. "How many pairs have `nums[i] - i == nums[j] - j`?" is counted directly: the key is `value - position`. "`nums[i] + nums[j] = i + j`" looks different, but move the terms: `nums[i] - i = -(nums[j] - j)`. On the left stands only i, on the right only j. So the key is `value - position`, and I look up the negative one. And if there is an absolute value, split it into two cases: `|x - y| = k` means `x = y + k` **or** `x = y - k`. Look up both (for k = 0 only one, otherwise you count twice).
 ### Pattern 3: remember the last position
 
 > Does a value occur twice within a distance of k?
@@ -358,6 +382,18 @@ step Delete tea. If 3 became simply empty, the search for milk would stop there 
 
 Python's `dict` works like this, with a cleverer rule than "the next one". So do the tables of Go and Rust, with tricks to check several places at once.
 
+**The other way: open addressing.** Instead of a list per bucket, each place holds only one entry. If the place is taken, go on to the next free one. A search goes the same way, and stops at the first **empty** place. This leads to a famous trap when deleting:
+
+```algo
+title Anna, Ben and Cem all want place 2
+array _ _ Anna Ben Cem _
+step All three have the hash place 2. Ben moved on to 3, Cem to 4. | mark blue 2-4
+step Delete Ben, and simply empty the place. | set 3=_ | mark red 3
+step Search for Cem: begin at 2, that is Anna. Go on to 3: empty. "So Cem is not here." Wrong! | mark orange 2; red 3
+step So leave a mark "deleted" there. Searches walk past it, and a new entry may use the place. | set 3=x | mark gray 3; green 4 | note the mark is called a tombstone
+```
+
+Many tombstones make searches long, so the table is rebuilt from time to time. Python's `dict` works in this way (it does not jump to the next place, but in a mixed order).
 (A Python `dict` does keep the order in which you put things in. It stores the entries in a list beside the table, and the table only holds their positions.)
 
 ### The worst case, and attacks

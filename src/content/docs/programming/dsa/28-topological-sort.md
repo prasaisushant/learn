@@ -6,7 +6,7 @@ sidebar:
   order: 28
 ---
 
-*Tested with Python 3.14.6. Time: about 70 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 75 minutes with the lab.*
 
 ```story
 23 lines for the wedding cake. Lena writes each step on a slip, and draws an arrow for each rule. "Buy eggs → mix → bake → ice → decorate."
@@ -281,6 +281,9 @@ None
 
 If you write down each node when it turns black, and turn the list around, you also get a topological order. Why? A node turns black only when **everything behind it** is black. So it is written down after all that depend on it. Turned around, it stands before them. For the picture with a, b, c and d: the nodes turn black in the order d, b, c, a. Turned around: a, c, b, d. That is the second common method.
 
+(In an **undirected** graph, one tick is enough, as in lesson 26. There, a DFS can only meet nodes that are still on the present way, because it sees each link from both ends. In a directed graph, it can also meet a finished node by a side road, and that is no circle. That is why three colours are needed here.)
+
+**Exactly one arrow leaves each node.** This is a special case that comes up often: "each person has one favourite", "each place sends you to one other place". Then every group looks the same: exactly **one ring**, and chains that lead into it. So walk from each node that has no tick yet, and give all nodes of this walk the same number. If you meet a node with the number of **this** walk, you have found a new ring. If it has an older number, the ring was already counted. (Lesson 12 has the same for a single start.)
 ### Safe places
 
 > From which nodes does **every** way come to an end? (On LeetCode: 802, Find Eventual Safe States. Medium.)
@@ -314,6 +317,9 @@ print(safe_nodes([[1, 2], [2, 3], [5], [0], [5], [], []]))
 [2, 4, 5, 6]
 ```
 
+**Is it the only possible order?** Exactly if in the finished order each two **neighbours** are joined by an arrow. If two neighbours are not, you may swap them. (With Kahn: there must never be more than one node ready.)
+
+**What if one task disappears?** "How long does the project take without task v?" For each task, calculate the longest chain that ends in it, and the longest one that begins in it. Then each chain that avoids v lies either completely before v in the order, or completely behind it, or it jumps over v with one arrow. So it is enough to know the largest value of the front, the largest of the back, and the best arrow that jumps over v.
 ## Worked example
 
 **Problem: An unknown alphabet.** The words are sorted, in an alphabet that you don't know: `wrt, wrf, er, ett, rftt`. In which order do the letters stand? `wertf`. (On LeetCode: 269, Alien Dictionary. Hard.)

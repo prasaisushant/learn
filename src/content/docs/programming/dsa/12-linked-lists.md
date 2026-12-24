@@ -6,7 +6,7 @@ sidebar:
   order: 12
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 105 minutes with the lab.*
 
 ```story
 Sugar cubes lie all over the café. On each is a note that says where the next one is: counter, window sill, coffee machine.
@@ -341,6 +341,81 @@ This is **Floyd's algorithm**. It also works without a list, whenever each thing
 - **287, Find the Duplicate Number.** The list holds n + 1 numbers from 1 to n. Read it as "position i points to position `nums[i]`". For `[1, 3, 4, 2, 2]`: 0 → 1 → 3 → 2 → 4 → 2 → 4 and so on. Two positions hold the value 2, so two arrows point to position 2. This is exactly the start of the circle, and the answer.
 - **202, Happy Number.** Each number points to the sum of the squares of its digits: 19 → 82 → 68 → 100 → 1. Either you reach 1, or you run in a circle. Slow and fast tell you which.
 
+**A very large number of steps.** This is where the circle becomes really useful:
+
+> Start at a place. From place i you always go to `next_place[i]`. Where are you after 10¹⁵ steps?
+
+Nobody can walk this. But there are only n places, so after at most n steps you stand on one for the second time. From then on, everything repeats. So the walk has a piece **before** the circle, and then a circle that you may skip as often as you like:
+
+```algo
+title 0 > 1 > 2 > 3 > 4 > 2: a way of length 2, a circle of length 3
+node a 5,0 "0"
+node b 30,0 "1"
+node c 55,0 "2"
+node d 80,0 "3"
+node e 67,1.4 "4"
+link a>b
+link b>c
+link c>d
+link d>e
+link e>c
+step Two steps lead into the circle. | mark blue a,b; green c | row steps: 100
+step 98 steps are left. The circle has length 3. | mark gray a,b; green c,d,e | row steps: 98
+step 98 = 32 · 3 + 2. The 32 full rounds change nothing. Only 2 steps count. | mark orange c; green d,e | row steps: 2
+step From 2 on, two steps: 3, then 4. | mark green e | row steps: 0 | note 5 steps written down in place of 100
+```
+
+```python title="after_steps.py"
+def after_steps(next_place, start, steps):
+    order, seen_at = [], {}
+    here = start
+    while here not in seen_at:
+        seen_at[here] = len(order)
+        order.append(here)
+        here = next_place[here]
+    before = seen_at[here]                      # so many places lie before the circle
+    if steps < before:
+        return order[steps]
+    circle = len(order) - before
+    return order[before + (steps - before) % circle]
+
+print(after_steps([1, 2, 3, 4, 2], 0, 100), after_steps([1, 2, 3, 4, 2], 0, 10 ** 15))
+```
+
+```text
+4 4
+```
+
+If you collect something on each step (money, points), store prefix sums of the amounts along `order`. The answer is: the way before + (number of full rounds) · (sum of one round) + the rest. `divmod(steps - before, circle)` gives both numbers at once.
+
+**The signal:** an enormous number of steps, but **few different situations**. A situation need not be a place. It can be a whole row of eight cells (LeetCode 957, Prison Cells After N Days), or a pair of numbers. What counts is that the next situation depends only on the present one.
+
+### Two lists with a common tail
+
+> Two lists join at some node, and from there on they are the same nodes. Find this node with O(1) memory, or None. (On LeetCode: 160, Intersection of Two Linked Lists. Easy.)
+
+If both were equally long, two fingers would arrive at the same time. They are not. The trick: when a finger reaches the end, it goes on at the start of the **other** list. Then both walk the same distance: own part + tail + other's part.
+
+```python title="common_node.py"
+def common_node(a, b):
+    x, y = a, b
+    while x is not y:
+        x = x.next if x else b                  # at the end: over to the other list
+        y = y.next if y else a
+    return x
+
+from structures import ListNode
+
+tail = ListNode(8, ListNode(9))
+long, short = ListNode(1, ListNode(2, tail)), ListNode(5, tail)
+print(common_node(long, short).val, common_node(ListNode(1), ListNode(2)))
+```
+
+```text
+8 None
+```
+
+With a = 2, b = 1 and the common tail c = 2: the first finger walks 2 + 2 + 1, the second 1 + 2 + 2. After 5 steps, both stand at the first common node. If there is none, both are None at the same time, and the loop ends as well. (Compare nodes with `is`, not values.)
 ### A fixed distance
 
 > Remove the n-th node from the end, with one walk. (On LeetCode: 19, Remove Nth Node From End of List. Medium.)
@@ -423,6 +498,41 @@ node.next.prev = node.prev
 
 With a dummy at each end, there is no special case at all. Python's `OrderedDict` works like this, and so does the LRU cache in lesson 42.
 
+### Copy a list with extra links
+
+> Besides `next`, each node has a link `other` to any node of the list, or to None. Make a complete copy. (On LeetCode: 138, Copy List with Random Pointer. Medium.)
+
+The difficulty: when you copy the first node, the copy of the node to which `other` points may not exist yet. So do it in two walks: first make all copies without links, and write in a dictionary which copy belongs to which old node. Then set the links by looking up:
+
+```python title="copy_list.py"
+class Node:
+    def __init__(self, val):
+        self.val, self.next, self.other = val, None, None
+
+def copy_list(head):
+    copy = {None: None}                         # old node -> new node
+    node = head
+    while node:
+        copy[node] = Node(node.val)
+        node = node.next
+    node = head
+    while node:
+        copy[node].next = copy[node.next]
+        copy[node].other = copy[node.other]
+        node = node.next
+    return copy[head]
+
+a, b = Node(1), Node(2)
+a.next, a.other, b.other = b, b, b
+c = copy_list(a)
+print(c.val, c.next.val, c.other is c.next, c is a)
+```
+
+```text
+1 2 True False
+```
+
+The entry `None: None` saves all questions about the end. With O(1) extra memory, there is a trick: hang each copy directly **behind** its original (1, 1', 2, 2'). Then the copy of `node.other` is simply `node.other.next`. At the end, separate the two lists again. The dictionary version is the one to write first, and the same idea copies a graph (lesson 26).
 ## Worked example
 
 **Problem: Mirror list.** Do the values of a linked list read the same from both sides? With O(1) memory. (On LeetCode: 234, Palindrome Linked List. Easy, but only with a list as a copy.)

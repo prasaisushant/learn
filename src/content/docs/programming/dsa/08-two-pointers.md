@@ -6,7 +6,7 @@ sidebar:
   order: 8
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
 
 ```story
 A sorted price list with 200,000 lines. Which two cost exactly 10 together, without a dictionary?
@@ -460,6 +460,85 @@ print(rain([0, 1, 0, 2, 1, 0, 1, 3, 2, 1, 2, 1]))
 
 What if the column itself is higher than `high_left`? Then `max` first raises `high_left` to its height, and the water is 0: right, nothing stands on top of the highest wall. O(n) time, O(1) memory. As the maximum is updated **before** the subtraction, the water is never negative. In an interview, go through steps 1 to 3 aloud. Most candidates who jump directly to step 4 learned it by heart, and the interviewer notices.
 
+### One finger in each text
+
+> Is `short` contained in `long`, if you may leave out letters? "ace" is in "abcde", "aec" is not. (On LeetCode: 392, Is Subsequence. Easy.)
+
+A **subsequence** keeps the order, but may have gaps. One finger stands in each text. The finger in the long text always moves, the one in the short text only when the letter fits:
+
+```algo
+title "ace" in "abcde"
+grid a b c d e / a c e _ _
+names long short
+step a fits a: both fingers move. | mark green 0:0,1:0
+step b does not fit c: only the upper finger moves. | mark green 1:0; gray 0:1; orange 1:1
+step c fits. Then d does not fit. | mark green 1:0,1:1,0:2; gray 0:3; orange 1:2
+step e fits. The short text is finished: yes. | mark green 0:0,0:2,0:4,1:0-1:2 | note O(length of the long text)
+```
+
+```python title="is_inside.py"
+def is_inside(short, long):
+    k = 0                                    # so many letters of short are found
+    for c in long:
+        if k < len(short) and short[k] == c:
+            k += 1
+    return k == len(short)
+
+print(is_inside("ace", "abcde"), is_inside("aec", "abcde"), is_inside("", "abc"))
+```
+
+```text
+True False True
+```
+
+**Why may I take the first letter that fits?** Because taking it earlier never does harm: all places that come after a later one also come after the earlier one. So the earliest place leaves the most room. This needs no trying, and no table.
+
+:::note[The word "subsequence" alone does not mean dynamic programming]
+"Is it one?" is this simple walk. Only questions such as "the longest common one" or "how many ways?" need a table (lesson 35).
+:::
+
+**And from both sides.** The same walk can answer more. Write down for each beginning of the short text **where in the long text it is finished at the earliest**. And from the right, for each end of the short text, **where it can begin at the latest**. With both lists, you can join any beginning with any end:
+
+> You may cut **one block** (a piece without gaps) out of `short`. How short can this block be, so that the rest is a subsequence of `long`? `short = "abcde"` and `long = "xabzde"`: cut out the "c", and "abde" fits. So 1. (Similar on LeetCode: 2565, Subsequence With the Minimum Score. Hard.)
+
+What remains is always a beginning `short[:i]` and an end `short[j:]`. They fit if the beginning is finished **before** the end begins: `first[i] <= last[j]`. If i grows, `first[i]` grows too, so j can only move to the right as well. That is two pointers again:
+
+```python title="shortest_cut.py"
+def shortest_cut(short, long):
+    n, m = len(short), len(long)
+    first = [0] + [m + 1] * n                # first[i]: after so many letters of long, short[:i] is found
+    k = 0
+    for p, c in enumerate(long):
+        if k < n and short[k] == c:
+            k += 1
+            first[k] = p + 1
+    last = [-1] * n + [m]                    # last[j]: short[j:] fits into long[last[j]:]
+    k = n
+    for p in range(m - 1, -1, -1):
+        if k > 0 and short[k - 1] == long[p]:
+            k -= 1
+            last[k] = p
+
+    best, j = n, 0
+    for i in range(n + 1):
+        if first[i] > m:                     # this beginning does not fit any more
+            break
+        j = max(j, i)
+        while first[i] > last[j]:
+            j += 1
+        best = min(best, j - i)
+    return best
+
+print(shortest_cut("abcde", "xabzde"), shortest_cut("cde", "xyz"), shortest_cut("abc", "aabbcc"))
+```
+
+```text
+1 3 0
+```
+
+Follow the two lists for "abcde": `first` is 0, 2, 3, then "does not fit" (there is no c). `last` says for "de" 4, for "e" 5, and for the empty end 6. "ab" is finished after 3 letters, "de" begins at place 4: they fit together, and only the c is lost.
+
+O(n + m). The signal: a condition must hold for "a beginning and an end", or for each place where one could cut. Then calculate everything **from the left** and everything **from the right** beforehand, and only join the two in the last walk. You will meet the same idea in the next lessons as "product of all others".
 ## Worked example
 
 **Problem: Two bills.** You have a sorted list of prices and a voucher with the value `limit`. How many **pairs** can you buy together with it, so with a sum of at most `limit`? `[1, 2, 3, 4]`, limit 5.

@@ -6,7 +6,7 @@ sidebar:
   order: 17
 ---
 
-*Tested with Python 3.14.6. Time: about 75 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
 
 ```story
 The napkin has a row on it now: no, no, no, yes, yes, yes.
@@ -95,6 +95,7 @@ print(slowest_speed([3, 6, 7, 11], 8))
 
 **Cost:** cost of one check, times log of the range. With 10,000 boxes and speeds up to a billion: 30 checks of 10,000 steps each. Trying all speeds: a billion checks.
 
+**What if you do not know a `hi` that surely works?** Double: try 1, 2, 4, 8, ... until the check says yes. After log(answer) steps you have a border that is at most twice too large, and the last "no" is a good `lo`.
 :::tip[First visit?]
 Learn the recipe and solve "speed" and "truck". Then read "The other way round", because it needs one small change that everybody gets wrong once.
 :::
@@ -277,6 +278,7 @@ print(round(root(2), 6))
 
 `while hi - lo > 0.000001` often works too, but for very large numbers it can run for ever, because two neighbouring floats are further apart than that.
 
+**Averages.** "Which piece of at least k values has the greatest average?" (LeetCode 644. Hard.) Averages are hard to add up. But the question "is an average of **at least x** possible?" becomes simple if you subtract x from each value: the average is at least x exactly if the sum of these differences is at least 0. And "is there a piece of at least k values with a sum of at least 0?" is a walk with prefix sums, in which you remember the smallest one that lies at least k places back. Then search for x with the 100 rounds from above.
 ### The k-th smallest without a list
 
 > A multiplication table with 20,000 rows and 30,000 columns has 600 million cells. What is the k-th smallest number in it? (On LeetCode: 668, Kth Smallest Number in Multiplication Table. Hard.)

@@ -181,7 +181,7 @@ flowchart LR
 
 **Short answer.** Count with a hash table, and keep the k best in a heap of size k: O(n log k). If the different values do not fit into memory, I split by hash into several files, and count each one on its own.
 
-**Go deeper.** Equal values always land in the same file, so the counts are right. If approximate values are enough: count-min sketch. [Top k](/programming/dsa/23-heaps/#top-k-the-small-heap), [structures of large systems](/programming/dsa/43-structures-in-systems/#mental-model).
+**Go deeper.** Equal values always land in the same file, so the counts are right. If the file is spread over many machines, one very frequent word would send everything to one of them. So each machine counts its own part first, and sends only (word, count). But it must send all its counts: putting together only the ten best of each machine is wrong, because a word can be in eleventh place everywhere and still win in total. If approximate values are enough: count-min sketch. [Top k](/programming/dsa/23-heaps/#top-k-the-small-heap), [structures of large systems](/programming/dsa/43-structures-in-systems/#mental-model).
 
 **They may ask next.** "Why a heap of the smallest ones?" (Its top is the weakest of the k best. So I know at once whether a new one gets in.)
 

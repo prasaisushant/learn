@@ -6,7 +6,7 @@ sidebar:
   order: 41
 ---
 
-*Tested with Python 3.14.6. Time: about 110 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 140 minutes with the lab.*
 
 ```story
 If Lena writes down only the days, "March to May" is long work. If she writes down running totals, each correction is.
@@ -159,6 +159,70 @@ A company: each manager knows the total of their department. If an employee sell
 
 ## In depth
 
+### What must a block report?
+
+Until now, each node held one number. It may hold several. That makes the segment tree much stronger, and there is one question that leads you there: **what must two neighbouring blocks tell me, so that I can calculate the answer for both together?**
+
+> Which piece has the largest sum? And numbers change in between. (Kadane from lesson 34, but "after each change".)
+
+The best piece of two blocks lies completely on the left, or completely on the right, or it **crosses the border**. In the last case, it is an end of the left block and a beginning of the right one. So a block must report four things: its sum, its best beginning, its best end, its best piece.
+
+```algo
+title Two blocks: 3 -5 4 and 2 -1 6
+array 3 -5 4 2 -1 6
+step Left block: sum 2, best beginning 3, best end 4, best piece 4. | mark blue 0-2 | row block: 1 1 1 2 2 2
+step Right block: sum 7, best beginning 7, best end 7, best piece 7. | mark blue 0-2; green 3-5 | row block: 1 1 1 2 2 2
+step Best piece of both: 4, or 7, or end + beginning = 4 + 7 = 11. | mark orange 2-5 | row block: 1 1 1 2 2 2 | note 11
+step Best beginning of both: 3, or the whole left block and the beginning of the right one: 2 + 7 = 9. | mark orange 0-5 | row block: 1 1 1 2 2 2
+```
+
+```python title="BestPieceTree.py"
+def one(x):
+    return (x, x, x, x)                            # sum, best beginning, best end, best piece
+
+def join(a, b):
+    if a is None or b is None:
+        return a or b                              # an empty block changes nothing
+    return (a[0] + b[0],
+            max(a[1], a[0] + b[1]),
+            max(b[2], b[0] + a[2]),
+            max(a[3], b[3], a[2] + b[1]))
+
+class BestPieceTree:
+    def __init__(self, nums):
+        self.n = 1
+        while self.n < len(nums):
+            self.n *= 2                            # fill up to a power of two: the order matters here
+        self.tree = [None] * (2 * self.n)
+        for i, x in enumerate(nums):
+            self.tree[self.n + i] = one(x)
+        for i in range(self.n - 1, 0, -1):
+            self.tree[i] = join(self.tree[2 * i], self.tree[2 * i + 1])
+
+    def change(self, i, x):
+        i += self.n
+        self.tree[i] = one(x)
+        while i > 1:
+            i //= 2
+            self.tree[i] = join(self.tree[2 * i], self.tree[2 * i + 1])
+
+    def best(self):
+        return self.tree[1][3]
+
+t = BestPieceTree([3, -5, 4, 2, -1, 6])
+print(t.best())
+t.change(3, -9)
+print(t.best())
+```
+
+```text
+11
+6
+```
+
+Two warnings. For a sum or a minimum, it does not matter in which order you join. Here it does: left is left. That is why the leaves are filled up to a power of two. And in a question about a range (`smallest` above), you would need two partial results, one for the left and one for the right side, and join them in the correct order at the end.
+
+**The same thought for brackets:** "Is this row of brackets still correct after each change?" A block reports how many `)` are left over on its left, and how many `(` on its right. When joining, `min(open of the left, closed of the right)` pairs disappear. Correct means: at the top, both are 0.
 ### If nothing changes: the sparse table
 
 Is there never a change, but very many questions about the minimum? Then even O(1) per question is possible. Calculate beforehand the minimum of each piece whose length is a **power of two**: 1, 2, 4, 8. Each piece is put together from two halves that are already known:
@@ -316,6 +380,39 @@ print(smaller_behind([5, 2, 6, 1]))
 
 O(n log n). The same thing solves "wrong pairs" from lesson 18 (there with merge sort), and gives you the place in a ranking list.
 
+**Triples: stand in the middle.** "How many triples i < j < k have a[i] < a[j] < a[k]?" (Relatives on LeetCode: 1395, 2179.) From the ends, it is a mess. But if I stand at the **middle** one, both sides are independent: (smaller ones on my left) · (larger ones on my right). Each factor is a question for the Fenwick tree:
+
+```python title="rising_triples.py"
+def rising_triples(nums):                            # all numbers different
+    order = sorted(nums)
+    rank = {x: i + 1 for i, x in enumerate(order)}
+    n = len(nums)
+    tree = [0] * (n + 1)
+    total = 0
+    for i, x in enumerate(nums):
+        r = j = rank[x]
+        smaller_left = 0
+        while j:
+            smaller_left += tree[j]
+            j -= j & -j
+        smaller_right = (r - 1) - smaller_left       # all smaller ones, minus those on the left
+        larger_right = (n - 1 - i) - smaller_right
+        total += smaller_left * larger_right
+        while r <= n:
+            tree[r] += 1
+            r += r & -r
+    return total
+
+print(rising_triples([2, 1, 3, 5, 4]))
+```
+
+```text
+4
+```
+
+**And if the middle one is not the one in between?** For "small, large, medium" (a[i] < a[k] < a[j]), stand at i. After i, there are g larger ones, and any two of them make a pair: g(g - 1)/2. Each pair is either in rising order or in falling order. The rising ones you can already count. So subtract them, and the falling ones are left. The trick is general: **count more than you want, then subtract what you can count.** (With equal values, their pairs must go out as well.)
+
+**The k-th smallest from a Fenwick tree** (it holds how often each rank occurs): do not search with `first` again and again, but walk down in steps of powers of two. From position 0, try the largest step: does the box there hold fewer than k? Then jump over it, and subtract its content from k. Halve the step. At the end, you stand directly in front of the answer. O(log n).
 ### Which tree when?
 
 | | Fenwick | Segment tree |
@@ -397,6 +494,16 @@ print(r.highest(1, 3))
 8. **Why `4 * n` places?** The tree has at most one level more than a full one. If n is not a power of two, the lowest level can be nearly empty, but its places are numbered all the same. 4n is always enough.
 9. **For My Calendar III,** the times go up to 10⁹, and nobody makes a list that long. Replace the times by their ranks (see above), if all of them are known beforehand. If they arrive one by one, keep `top` and `note` in dictionaries: only the nodes that were really visited exist. (For small numbers of appointments, the differences of lesson 10 (+1 at each beginning, -1 at each end, sorted by time) are enough.)
 
+10. **"Set the whole range to v"** instead of adding (falling squares, LeetCode 699; a whole range painted in one colour). A new note replaces an old one, so notes may not simply add up. Therefore, notes must be **passed on**: before you go below a node, hand its note to both children, and clear it in the parent. In the version above, the note could stay where it was, because with adding, the order does not matter.
+11. **Setting and adding together:** each node has two notes, `set` and `add`, and the fixed meaning "first set, then add". A new **set** clears the waiting add (it is painted over). A new **add** is added on top. When passing on, hand over the set first, then the add. And "no set" must be `None`, because 0 is a real value.
+
+    | Note on the node | A new command comes | Afterwards |
+    | --- | --- | --- |
+    | set -, add 3 | add 2 | set -, add 5 |
+    | set -, add 5 | set 7 | set 7, add 0 |
+    | set 7, add 0 | add 2 | set 7, add 2 |
+
+12. **Only sums, but whole ranges change?** Then two Fenwick trees are enough, and the code is short. Let D be the differences (lesson 10). The number at place j is D[0] + ... + D[j]. In the sum of the places 0 to k, D[j] is contained k + 1 - j times. So: sum = (k + 1) · (sum of D[j]) - (sum of j · D[j]). One tree holds D[j], the other one j · D[j]. Adding v to the range a to b changes both at a, and at b + 1.
 Watch the notes at work, with `[1, 2, 3, 4]`. Each box shows the maximum of the node, the row below shows the notes that are not 0:
 
 ```algo
@@ -411,6 +518,48 @@ step highest(2, 2): root, right half, leaf 2. No note on this way. The answer is
 step add(1, 3, -4): the right half lies completely in it: 4 - 4 = 0, note -4. | set 1:2=0 1:3=0 | mark orange 1:2,1:3 | row notes: left_half:+5 right_half:-4
 step The left half lies in it only partly. So down to leaf 1: 2 - 4 = -2. | set 2:1=-2 | mark orange 2:1 | row notes: left_half:+5 right_half:-4
 step Back up: max(1, -2) = 1, plus the own note 5 = 6. Then the root: max(6, 0) = 6. | set 1:0=6 1:1=6 0:0=6 0:1=6 0:2=6 0:3=6 | mark green 1:0,1:1,0:0-0:3 | row notes: left_half:+5 right_half:-4 | note nobody told the leaves about the +5
+```
+
+**If all questions are known beforehand,** you often need no large tree. "How many **different** values are in the range a to b?", 100,000 times. Two standard ways, both offline (lesson 19):
+
+- **Sort the questions by their end b.** Walk from left to right. A Fenwick tree has a 1 at the **last** place so far of each value. When a value comes again, move its 1. Then the answer for a to b is the sum from a to b. O((n + q) log n).
+- **Mo's algorithm:** a window from a to b with a dictionary of counts can be pushed by one place in O(1). So answer the questions in an order in which the window moves little: sort by the block of a (blocks of √n places), and within a block by b. In total O((n + q) · √n). It works for everything in which one can add and remove an element, for example "how many values occur exactly three times?"
+
+```python title="different_in_range.py"
+def different_in_range(nums, questions):
+    n = len(nums)
+    tree, last = [0] * (n + 1), {}
+
+    def add(i, v):
+        i += 1
+        while i <= n:
+            tree[i] += v
+            i += i & -i
+
+    def first(count):
+        total = 0
+        while count:
+            total += tree[count]
+            count -= count & -count
+        return total
+
+    answers, i = [0] * len(questions), 0
+    for q in sorted(range(len(questions)), key=lambda q: questions[q][1]):
+        a, b = questions[q]
+        while i <= b:
+            if nums[i] in last:
+                add(last[nums[i]], -1)               # only the last place counts
+            last[nums[i]] = i
+            add(i, 1)
+            i += 1
+        answers[q] = first(b + 1) - first(a)
+    return answers
+
+print(different_in_range([1, 2, 1, 3, 2], [[0, 4], [0, 2], [2, 4], [3, 3]]))
+```
+
+```text
+[3, 2, 3, 1]
 ```
 
 ## Demo lab

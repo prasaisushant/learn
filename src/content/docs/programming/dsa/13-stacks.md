@@ -6,7 +6,7 @@ sidebar:
   order: 13
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
 
 ```story
 Mira types a recipe into the till: `({coffee [large} + milk])`. The till says "error" and nothing more.
@@ -159,6 +159,45 @@ ac b
 
 The stack holds "what is valid now", and the newest is on top. The same form solves LeetCode 1047 (remove equal neighbours until none are left), and 735 (Asteroid Collision): a new thing comes, meets the top, and one of them, or both, disappear.
 
+### The longest valid block of brackets
+
+> A text of `(` and `)`. How long is the longest piece without gaps in which all brackets fit? `")()())"`: 4. (On LeetCode: 32, Longest Valid Parentheses. Hard.)
+
+The pile of open brackets knows whether everything fits. For a **length**, you need places. So put the positions on the pile. And one more idea: at the bottom lies a **barrier**, the last place that can never belong to a block:
+
+```algo
+title ")()())"
+array ) ( ) ( ) )
+step At the beginning, the barrier is the place before the text: -1. | row pile: -1
+step 0 is a ")". Take the top away: the barrier itself. So this bracket has no partner, and becomes the new barrier. | mark red 0 | row pile: 0
+step 1 opens: onto the pile. | mark blue 1 | row pile: 0 1
+step 2 closes: take away the 1. Now 0 is on top. The block reaches from behind 0 to 2: length 2 - 0 = 2. | mark green 1,2; red 0 | row pile: 0
+step 3 opens, 4 closes. On top is 0 again: 4 - 0 = 4. Both blocks have grown together by themselves. | mark green 1-4; red 0 | row pile: 0 | note the longest: 4
+step 5 closes without a partner: a new barrier. | mark red 5 | row pile: 5
+```
+
+```python title="longest_block.py"
+def longest_block(text):
+    pile, best = [-1], 0
+    for i, c in enumerate(text):
+        if c == "(":
+            pile.append(i)
+        else:
+            pile.pop()
+            if pile:
+                best = max(best, i - pile[-1])
+            else:
+                pile.append(i)                 # a new barrier
+    return best
+
+print(longest_block(")()())"), longest_block("(()"), longest_block(""))
+```
+
+```text
+4 2 0
+```
+
+**What is on top after taking away?** The last place that is **not** covered. So the distance to it is the length of the block that ends here. You will meet the same sentence again in the next lesson.
 ### Shorten a path
 
 > `/home//mira/./x/../logs/` becomes `/home/mira/logs`. (On LeetCode: 71, Simplify Path. Medium.)
@@ -223,6 +262,7 @@ class MinStack:
 
 The pattern is general: **store with each entry what you need to know when it is on top again.** It works for the maximum, the sum, or the greatest common divisor.
 
+**Can it be done with one number in place of the second pile?** Yes, with a trick that interviewers like. Keep the smallest value `m` in a variable. When a new smallest value x comes, do not push x, but the code `2x - m`, and then set m = x. The code is smaller than x, so smaller than every real value could be at this moment. When you pop a t that is smaller than m, you know that it was a code: the real value is m, and the old smallest one was `2m - t`. In languages with 32 bits, `2x - m` can overflow. That is why the second pile is the better answer in real life.
 ### Unpack a text
 
 > `3[ab]c` means `abababc`, and `2[a3[b]]` means `abbbabbb`. (On LeetCode: 394, Decode String. Medium.)
@@ -325,6 +365,7 @@ In Python, `-7 // 2` is -4, because it rounds down. The problem wants "cut off t
 
 With brackets (LeetCode 224 and 772), at `(` you put the whole state away, as in `unpack`, and at `)` you pick it up. In real programming languages, this is done by a **parser**, and there is a stack in it, too.
 
+**The general method: a second pile for the operators.** With more operators and brackets, one uses two piles, one for numbers and one for operators that still wait. The rule is short: before a new operator goes onto the pile, all operators on top that bind **more strongly** are carried out. With **equal** strength it depends: minus works from the left, 8 - 3 - 2 is (8 - 3) - 2, so carry out the old one first. A power works from the right, 2 ^ 3 ^ 2 is 2 ^ (3 ^ 2), so let the old one wait. An opening bracket is a wall on the pile, and a closing one carries out everything down to the wall. (This method is called the shunting yard.)
 ### Turned notation
 
 `3 2 4 * +` means the same as `3 + 2 * 4`. The operator stands **behind** its numbers. In this notation, no brackets are ever needed, and calculating is simple: put numbers on the pile, and for each operator take the two top ones (LeetCode 150, Evaluate Reverse Polish Notation):

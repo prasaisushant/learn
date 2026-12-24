@@ -6,7 +6,7 @@ sidebar:
   order: 24
 ---
 
-*Tested with Python 3.14.6. Time: about 75 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
 
 ```story
 The line of cards reaches from the counter to the door. "Each new dish is more expensive than the last," says Lena. "So they all go to the right."
@@ -213,6 +213,11 @@ step Count again: 8, 12, 14, 15 has two black ones, 8 and 14. The other ways, to
 
 You need not write one. You should know where they are: `TreeMap` in Java, `std::map` in C++, and the process scheduler of the Linux kernel.
 
+**A red-black tree is a B-tree in disguise.** (You will meet B-trees below: nodes with several keys.) Draw each red node at the height of its black parent. Then one black and up to two red ones form a single wide node with 1 to 3 keys. Suddenly all rules make sense: "the same number of black nodes on each way" means that all leaves of this wide tree are equally deep. A new value goes red into a wide node. Is there still space? Then arrange the keys inside it: that is a **rotation**. (The uncle, the parent's brother, is black.) Is it full? Then split it, and hand the middle key to the parent: that is **recolouring**. (The uncle is red.) A rotation finishes the work. A split can go on further up.
+
+**Why is an AVL tree so low?** Ask for the thinnest one. With h levels it needs a root, one side with h - 1 levels, and the other one with only h - 2: N(h) = 1 + N(h-1) + N(h-2). This gives 1, 2, 4, 7, 12, 20, 33. The number at least doubles with every two levels, so the height can only be O(log n).
+
+**A tree that is balanced by luck: the treap.** Each key also gets a **random priority**. By keys, it is a search tree. By priorities, it is a heap. There is exactly one tree that is both, and it has the same shape as if the keys had been inserted in random order into a simple search tree. So on average, it is O(log n) deep, whatever order they really come in. Inserting: hang it in as a leaf, then rotate it upwards as long as its priority is smaller than the parent's. A second strength: it can be cut at a key into two treaps, and joined again, both in O(log n). So a whole range is deleted by cut, cut, join.
 ### Make it straight afterwards
 
 > A search tree is crooked. Balance it. (On LeetCode: 1382, Balance a Binary Search Tree. Medium.)
@@ -328,6 +333,7 @@ step The root now has two keys and three pages below it. All leaves are still at
 - **Ascending keys** always hit the last page on the right, which is in memory. **Random keys** (UUID version 4) hit any page, so many more pages must be read, changed and written. UUID version 7 begins with the time, exactly for this reason.
 - **`LIKE 'An%'`** can use the index, a known beginning is a range. `LIKE '%na'` can't.
 
+**Random or growing keys?** If keys come in random order, each one lands in some page in the middle. Pages split everywhere, and afterwards they are only about two thirds full. Growing keys (1, 2, 3, ...) always land in the **last** page, so the pages behind it stay well filled, and only a few pages must be in memory. That speaks for growing numbers as ids. What speaks against them: with many writers at the same time, all of them want the same last page, and everybody can guess the next id. This is why there are ids that begin with the time and end with chance (UUID version 7).
 ## Worked example
 
 **Problem: Which index?** The query `WHERE customer = 7 AND day BETWEEN '2026-03-01' AND '2026-03-07' ORDER BY day` is slow. The table has 200 million rows, each customer has about 1,000. Which index, and what does it cost?

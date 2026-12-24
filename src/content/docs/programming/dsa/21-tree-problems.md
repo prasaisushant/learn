@@ -6,7 +6,7 @@ sidebar:
   order: 21
 ---
 
-*Tested with Python 3.14.6. Time: about 85 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
 
 ```story
 "Who is furthest apart from whom?" Lena draws lines from cousin to cousin, and soon the picture looks like a spider's web.
@@ -185,6 +185,9 @@ print(longest_way(make_tree([1, 2, None, 3, 4, 5, None, None, 6])))
 
 In the second example, the longest way 5-3-2-4-6 does not touch the root at all.
 
+**More than two children?** Then the two best reports of all children count, not left and right. Keep the best and the second best, and update them child by child. (LeetCode 1245, 2246.)
+
+**Another way, without reports: walk twice.** Begin anywhere, and look for a node x that is farthest away (BFS, lesson 26). Then begin at x, and look for the farthest one from there. This second distance is the longest way in the tree. Why? In a tree, there is only one way between two nodes. From wherever you begin, the farthest node is always an end of a longest way: if a longest way ended elsewhere, you could exchange one of its ends for x without making it shorter. This only holds for trees. As soon as there are circles, it can be wrong.
 ### The best path
 
 > The largest sum on a path. Values may be negative. (On LeetCode: 124, Binary Tree Maximum Path Sum. Hard.)
@@ -323,6 +326,7 @@ The second case: 2 lies below 5. The function stops at 5 and never sees the 2. T
 
 Git asks the same question: the newest common commit of two branches is `git merge-base`. ([Git course](/programming/git/08-merging/))
 
+**What if one of the two may be missing?** (LeetCode 1644.) The short program stops as soon as it finds one of them, and never notices that the other one does not exist. So always visit **both** sides first, and only then look at the node itself. Count how many of the two you have seen. Only if the count is 2 at the end is the answer valid.
 **And with a million questions about the same tree?** Then O(n) for each is too much. Prepare the tree once: write down for each node its depth, and its ancestor 1, 2, 4, 8, ... steps above. The ancestor 4 steps above is simply the ancestor 2 steps above the ancestor 2 steps above. This is called **binary lifting**. A question then works in two stages:
 
 ```algo
@@ -420,7 +424,102 @@ print(tree_values(rebuild([8, 3, 6, 10], [3, 6, 8, 10])))
 [8, 3, 10, None, 6]
 ```
 
-With postorder and inorder (106), read postorder from the **end**, and build the right side first. From preorder and postorder alone, the tree is not always unique.
+With postorder and inorder (106), read postorder from the **end**, and build the right side first. From preorder and postorder alone, the tree is not always unique. (It is, if each node has 0 or 2 children, LeetCode 889.)
+
+### An answer for every node
+
+> For **each** node of a tree: what is the sum of the distances to all others? (On LeetCode: 834, Sum of Distances in Tree. Hard. Similar: 310, Minimum Height Trees.)
+
+One walk per node gives O(n²). But look at two neighbours: how different can their answers be? Say, I stand at the parent and take one step down to a child. All nodes **below the child** come nearer by 1. All **others** move away by 1. Nothing else changes:
+
+```algo
+title The sum of the distances moves from node to node
+node a 50,0 "0"
+node b 20,1 "1"
+node c 80,1 "2"
+node d 55,2 "3"
+node e 80,2 "4"
+node f 100,2 "5"
+link a b
+link a c
+link c d
+link c e
+link c f
+step First walk, from below to above: how many nodes lie below each one, itself included? | mark blue a,b,c,d,e,f | label a=6 b=1 c=4 d=1 e=1 f=1
+step For the root, add up directly: 1 + 1 + 2 + 2 + 2 = 8. | mark green a | label a=8 b=1 c=4
+step Second walk, from above to below. Step from 0 to 2: 4 nodes come nearer, 6 - 4 = 2 move away. 8 - 4 + 2 = 6. | mark blue a; green c | edge green a-c | label a=8 c=6
+step From 0 to 1: 1 comes nearer, 5 move away. 8 - 1 + 5 = 12. | mark blue a; green b | edge green a-b | label a=8 b=12 c=6
+step From 2 to 3: 6 - 1 + 5 = 10. The same for 4 and 5. | mark blue c; green d,e,f | label a=8 b=12 c=6 d=10 e=10 f=10 | note two walks, O(n)
+```
+
+```python title="all_sums.py"
+def all_sums(n, links):
+    near = [[] for _ in range(n)]
+    for a, b in links:
+        near[a].append(b)
+        near[b].append(a)
+    parent, order = [-1] * n, [0]
+    for node in order:                          # the list grows: parents always before children
+        for other in near[node]:
+            if other != parent[node]:
+                parent[other] = node
+                order.append(other)
+
+    size, result = [1] * n, [0] * n
+    for node in reversed(order[1:]):            # 1. from below: children before parents
+        size[parent[node]] += size[node]
+        result[0] += size[node]                 # each link is walked over by all nodes below it
+    for node in order[1:]:                      # 2. from above
+        result[node] = result[parent[node]] - size[node] + (n - size[node])
+    return result
+
+print(all_sums(6, [[0, 1], [0, 2], [2, 3], [2, 4], [2, 5]]))
+```
+
+```text
+[8, 12, 6, 10, 10, 10]
+```
+
+This is called **rerooting**: every node becomes the root once, without starting anew. The general recipe:
+
+1. **First walk, upwards:** each node collects the reports of its children, as always.
+2. **Second walk, downwards:** each parent tells each child: "this is the best of everything that does **not** lie below you".
+
+In the second walk there is one trap. "How far is it to the **farthest** node?" The parent wants to tell the child its best report. But perhaps this best report came from the child itself. So keep the **best and the second best** one. If the best one came from this child, pass on the second:
+
+```python title="all_farthest.py"
+def all_farthest(n, links):
+    near = [[] for _ in range(n)]
+    for a, b in links:
+        near[a].append(b)
+        near[b].append(a)
+    parent, order = [-1] * n, [0]
+    for node in order:
+        for other in near[node]:
+            if other != parent[node]:
+                parent[other] = node
+                order.append(other)
+
+    best = [[0, 0] for _ in range(n)]           # the two longest ways, in different directions
+    def offer(node, length):
+        best[node] = sorted(best[node] + [length])[1:]
+
+    for node in reversed(order[1:]):
+        offer(parent[node], best[node][1] + 1)
+    for node in order[1:]:
+        second, first = best[parent[node]]
+        from_me = best[node][1] + 1             # my own report to the parent
+        offer(node, (second if from_me == first else first) + 1)
+    return [first for _, first in best]
+
+print(all_farthest(6, [[0, 1], [0, 2], [2, 3], [2, 4], [2, 5]]))
+```
+
+```text
+[2, 3, 2, 3, 3, 3]
+```
+
+**The signal:** a tree, and "for every node" or "which node is the best place for ...". One root is easy, all of them would be n times the work.
 
 ## Worked example
 
@@ -466,10 +565,11 @@ print(cameras(make_tree([0, 0, None, 0, 0])), cameras(make_tree([0])))
 
 It is again only "what must my children tell me?" This time, three words were enough. In lesson 37, the reports become numbers, and the same thing is called "dynamic programming on trees".
 
+**And if a camera sees k links far?** Then three words are no longer enough, but two numbers are. Each subtree reports: how far is it to the nearest camera, and how far to the farthest node that is **not** seen yet? If the two together are at most k, this camera sees everything below. If the farthest unseen node is exactly k away, a camera must be built **here**: one level higher would be too late. As late as possible, as before. At the root: if something is still unseen, one more.
 ## Demo lab
 
 1. Solve `is_balanced`, `longest_way` and `lowest_common` with the judge.
-2. Write a slow `is_balanced` that calls `height` at each node. Count the calls of `height` for a full tree with 1,023 nodes, and for a chain with 500.
+2. Write a slow `is_balanced` that calls `height` at each node. Count the calls of `height` for a perfect tree with 1,023 nodes, and for a chain with 500.
 3. Remove `nonlocal` from `longest_way`. Read the error message, so that you recognise it next time.
 
 <details>
@@ -492,18 +592,18 @@ def slow(node):
     return abs(a - b) <= 1 and x and y
 
 slow(make_tree(list(range(1023))))
-print("full tree, 1023 nodes:", calls)
+print("perfect tree, 1023 nodes:", calls)
 calls = 0
 slow(make_tree([0] + [x for i in range(499) for x in (i, None)]))
 print("chain, 500 nodes:", calls)
 ```
 
 ```text
-full tree, 1023 nodes: 18434
+perfect tree, 1023 nodes: 18434
 chain, 500 nodes: 250500
 ```
 
-For the full tree it is about n log n, for the chain about n². The version with one report needs one call per place.
+For the perfect tree it is about n log n, for the chain about n². The version with one report needs one call per place.
 
 Step 3: `UnboundLocalError: cannot access local variable 'best' where it is not associated with a value`.
 

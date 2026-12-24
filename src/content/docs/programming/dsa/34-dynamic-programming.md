@@ -6,7 +6,7 @@ sidebar:
   order: 34
 ---
 
-*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 120 minutes with the lab.*
 
 ```story
 "Seven boxes," says Lena, "for the amounts 0 to 6. In each one, I write how few coins are enough."
@@ -276,6 +276,8 @@ print(best_piece([-2, 1, -3, 4, -1, 2, 1, -5, 4]), best_piece([-3, -1, -2]))
 
 This is Kadane's algorithm. In plain words: if what I carry with me is negative, I throw it away. (By the way: "best share profit" from lesson 3 is this problem, with the daily changes.)
 
+(In a **table** with numbers, the best rectangle is the same problem after one trick: fix the top and the bottom row, and press everything between them into one row of sums. Then run this program on it. You saw the pressing in [lesson 10](/programming/dsa/10-prefix-sums/).)
+
 ### Read the code
 
 > A = 1, B = 2, up to Z = 26. In how many ways can "226" be read? BZ, VF, BBF: 3. (On LeetCode: 91, Decode Ways. Medium.)
@@ -308,6 +310,75 @@ It is the stairs, with a rule about which steps are allowed. Zeros are the trap:
 
 **Largest/smallest:** max or min of the decisions. **Number of ways:** sum. **Is it possible:** `any`. The rest stays the same.
 
+### How many trees?
+
+> How many different search trees are there with the keys 1 to n? For n = 3: 5. (On LeetCode: 96, Unique Binary Search Trees. Medium.)
+
+What is the **last** decision? (Or here: the first.) Which key is the root. If it is key r, then r - 1 keys must go to the left, and n - r to the right. Which keys exactly does not matter, only **how many**. Each left tree can be combined with each right one, so multiply. The roots exclude each other, so add:
+
+```python title="how_many_trees.py"
+def how_many_trees(n):
+    trees = [1] + [0] * n                  # the empty tree: one way
+    for size in range(1, n + 1):
+        for left in range(size):
+            trees[size] += trees[left] * trees[size - 1 - left]
+    return trees[n]
+
+print([how_many_trees(n) for n in range(8)])
+```
+
+```text
+[1, 1, 2, 5, 14, 42, 132, 429]
+```
+
+These are the **Catalan numbers**. They always appear when something is split into two independent parts at one place: the number of correct rows with n pairs of brackets, or the ways to cut a polygon into triangles. If you see 1, 2, 5, 14, 42 in your small examples, you know where you are.
+
+### Cut into groups
+
+> Sorted weights. Divide them into boxes with neighbouring weights, at least `m` in each. A box costs the difference between its heaviest and its lightest. What is the smallest total? `[1, 2, 3, 10, 11, 12, 13]`, m = 3: 2 + 3 = 5.
+
+This is the third large family, beside "take it or leave it" and "the last step": **the last group.** It ends at place i. Where does it begin? At every j that is allowed:
+
+`best[i] = min over j of best[j] + cost(j, i)`
+
+`best[i]` stands for the first i weights, and the last group consists of the places j to i - 1. As a loop in a loop, this is O(n²). It is correct, and often enough.
+
+**When n is large, look at the cost.** Here it is `a[i-1] - a[j]`. One part depends only on i, the other only on j:
+
+`best[i] = a[i-1] + min over j of (best[j] - a[j])`
+
+The minimum in the back no longer has anything to do with i. So nobody must search for it anew each time: carry it along, like the smallest price so far when buying a share. Only one thing is delayed: a group needs at least m weights, so a start j may only take part when i reaches j + m:
+
+```algo
+title a = 1 2 3 10 11 12 13, m = 3. best[i] = a[i-1] + smallest (best[j] - a[j])
+grid 0 _ _ _ _ _ _ _ / -1 _ _ _ _ _ _ _
+cols 0 1 2 3 4 5 6 7
+names best best-a
+step i = 3: only j = 0 may take part. 3 + (-1) = 2. | mark blue 1:0; green 0:3 | set 0:3=2 1:3=-8 | row smallest: -1
+step i = 4 and 5: j = 1 and 2 have no best (too few weights). So 10 - 1 = 9 and 11 - 1 = 10. | mark blue 1:0; green 0:4,0:5 | set 0:4=9 0:5=10 | row smallest: -1
+step i = 6: now j = 3 may take part. 2 - 10 = -8 is the new smallest. 12 - 8 = 4. | mark blue 1:3; green 0:6 | set 0:6=4 | row smallest: -8
+step i = 7: 13 - 8 = 5. | mark blue 1:3; green 0:7 | set 0:7=5 | row smallest: -8 | note 5, in one walk
+```
+
+```python title="cheapest_boxes.py"
+def cheapest_boxes(a, m):
+    n, inf = len(a), float("inf")
+    best = [0] + [inf] * n
+    smallest = inf                                    # the smallest best[j] - a[j] so far
+    for i in range(m, n + 1):
+        j = i - m                                     # this start is allowed from now on
+        smallest = min(smallest, best[j] - a[j])
+        best[i] = a[i - 1] + smallest
+    return best[n]
+
+print(cheapest_boxes([1, 2, 3, 10, 11, 12, 13], 3), cheapest_boxes([1, 5, 9], 1))
+```
+
+```text
+5 0
+```
+
+**The signal:** "divide the list into pieces" and a sum or a maximum over the pieces. First write the simple O(n²) version. Then ask: **can the cost be separated into a part with j and a part with i?** Then one variable is enough. (If j may also be too old, "at most k weights", it is the window minimum from lesson 15.)
 ### Find the way, too
 
 "Two coins" is good. "Which ones?" is often the real question. There are two ways: remember in a second table **which** decision was the best. Or walk back at the end, and ask at each point where the value comes from:
@@ -464,6 +535,28 @@ amount 25  calls: 229970  states: 26
 8. Write it as a table. Or call `f(300)`, `f(600)`, `f(900)` and so on first, so that the memory is already filled, and no single call goes deep. Raising the limit with `sys.setrecursionlimit` works only up to a point.
 9. The state is the whole way, and this never comes twice. Ask yourself what the rest really depends on: probably only on the place and a sum.
 10. Yes, if only a remainder is wanted, for example modulo 1,000,000,007. (The full number would have about 2 · 10¹⁷ digits.) The two values `(now, before)` become `(now + before, now)`. Write this step as a small table, a 2 × 2 **matrix**: the first row `1 1` says "one times now plus one times before", the second row `1 0` says "only now". Two steps one after the other are again such a table. So you can do 1, 2, 4, 8, ... steps at once, and put n together from them, as in `power` from lesson 4: about 60 rounds for 10¹⁸.
+
+    ```python title="fast_stairs.py"
+    def multiply(a, b, p):
+        return [[sum(a[r][k] * b[k][c] for k in range(len(b))) % p for c in range(len(b[0]))] for r in range(len(a))]
+
+    def fast_stairs(n, p=1_000_000_007):
+        result, step = [[1, 0], [0, 1]], [[1, 1], [1, 0]]      # result begins as "change nothing"
+        while n:
+            if n % 2:
+                result = multiply(result, step, p)
+            step = multiply(step, step, p)                     # 1, 2, 4, 8, ... steps
+            n //= 2
+        return result[0][0]
+
+    print([fast_stairs(n) for n in range(1, 8)], fast_stairs(10**18))
+    ```
+
+    ```text
+    [1, 2, 3, 5, 8, 13, 21] 680057396
+    ```
+
+    In general: if the next value depends on the last k values, the table is k × k, and the cost is O(k³ · log n). The simple loop costs O(k · n). So it only pays off for very large n and small k.
 
     ```python title="far_stairs.py"
     P = 1_000_000_007

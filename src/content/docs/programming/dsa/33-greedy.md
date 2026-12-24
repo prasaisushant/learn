@@ -6,7 +6,7 @@ sidebar:
   order: 33
 ---
 
-*Tested with Python 3.14.6. Time: about 75 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
 
 ```story
 Coins of 1, 3 and 4, and the sum is 6. Lena takes the largest one, 4. Two are left. 1, and 1 again. "Three coins."
@@ -27,7 +27,7 @@ Lena looks at them for a long time. "But with real coins, it has always worked."
 
 ### Take the best, and never look back
 
-A **greedy** algorithm decides step by step, takes what looks best at this moment, and never takes a decision back. So it is short and very quick. And it is often **wrong**.
+A **greedy** algorithm decides step by step, takes what looks best at this moment, and does not look ahead. In its simple form it also never takes a decision back. So it is short and very quick. And it is often **wrong**. (There is a stronger form that **may** correct itself, with the help of a heap: [greedy with regret](#greedy-with-regret).)
 
 You have already used it several times, where it is right:
 
@@ -72,6 +72,31 @@ print(fewest_jumps([2, 3, 1, 1, 4]), fewest_jumps([3, 2, 1, 0, 4]))
 
 **Why is it correct?** Greater reach is never a disadvantage: whoever gets as far as 4 also gets to every place before it. So for each number of jumps, only the greatest reach counts. It is a BFS in which each level is a piece of the list.
 
+**The same thought for ranges.** "Clips cover pieces of a film, from second a to second b. How few clips cover the whole film from 0 to `end`?" (LeetCode 1024. Also 1326, taps along a garden.) I stand at the first second that is not covered yet. Some clip must cover it, so it must have begun by now. Of all those, take the one that reaches **farthest**. The jumps above were exactly this: from place i, the range from i to i + jump.
+
+```python title="fewest_clips.py"
+def fewest_clips(clips, end):
+    clips = sorted(clips)
+    count = here = i = 0
+    while here < end:
+        farthest = here
+        while i < len(clips) and clips[i][0] <= here:     # all that have begun
+            farthest = max(farthest, clips[i][1])
+            i += 1
+        if farthest == here:
+            return -1                                     # a gap
+        here = farthest
+        count += 1
+    return count
+
+print(fewest_clips([[0, 4], [2, 8], [3, 6], [7, 10]], 10), fewest_clips([[0, 2], [3, 5]], 5))
+```
+
+```text
+3 -1
+```
+
+**The signal:** "as few ranges as possible", and each place must be covered. If each place needs **k** ranges, go from left to right, and as long as a place has too few, add the one with the latest end from a max-heap of all that have begun. Note at which place each chosen one stops counting (the differences from lesson 10).
 :::tip[First visit?]
 Take `fewest_jumps`, the proof by exchange, and the habit of looking for a counterexample. The sweets and the short code are for the second visit.
 :::
@@ -148,7 +173,7 @@ The second line should be `[3, 3]`, the third `[3, 3, 3]`. With euros or dollars
 - Let the greedy step leave something behind that is hard to use (the remaining 2).
 - Two medium ones against one large one.
 - Equal values, and values at the edge.
-- Best of all: a small program that tries everything, and compares with random small inputs (lesson 31).
+- Best of all: a small program that tries everything, and compares with random small inputs: the stress test from [lesson 1](/programming/dsa/01-what-is-an-algorithm/).
 
 ### The filling station
 
@@ -212,6 +237,31 @@ print(cut_text("ababcbacadefegdehijhklij"))
 
 `{c: i for i, c in enumerate(text)}` overwrites earlier places, so the last one remains. Why greedy? Cutting as early as possible never harms: what is left is longer, and can be cut at least as often.
 
+### Pay every amount
+
+> You have some coins. How few must you add, so that every amount from 1 to n can be paid? `[1, 5, 10]`, n = 20: 2. (On LeetCode: 330, Patching Array. Hard.)
+
+Keep one sentence true: **every amount below `gap` can be paid.** If the next coin is at most as large as `gap`, then with it, every amount below `gap + coin` works. If it is larger, `gap` itself cannot be paid. Then add the coin with exactly this value. No other one reaches farther, and `gap` doubles.
+
+```python title="add_coins.py"
+def add_coins(coins, n):
+    gap, i, added = 1, 0, 0
+    while gap <= n:
+        if i < len(coins) and coins[i] <= gap:        # coins are sorted
+            gap += coins[i]
+            i += 1
+        else:
+            gap += gap                                # add the coin `gap`
+            added += 1
+    return added
+
+print(add_coins([1, 5, 10], 20), add_coins([1, 3], 6))
+```
+
+```text
+2 1
+```
+
 ### Sweets: from two sides
 
 > Each child gets at least one sweet. Whoever has more points than a neighbour gets more sweets than this neighbour. How few are enough? (On LeetCode: 135, Candy. Hard.)
@@ -248,6 +298,79 @@ print(sweets([1, 0, 2, 3, 1]), sweets([1, 2, 2]))
 
 After the first walk, the left rule holds with as few as possible. The second one repairs the right rule, and `max` never destroys the left one. "From the left and from the right" is an old friend from lesson 10.
 
+### Greedy with regret
+
+> Each course has a length in days and a last day by which it must be finished. You can only do one at a time. How many can you complete? `[[3, 4], [4, 7], [2, 8], [2, 9]]` (length, last day): 3. (On LeetCode: 630, Course Schedule III. Hard.)
+
+In which order? By the last day, the earliest first: if a selection can be done at all, it can be done in this order. But **which ones** to take? "Always the shortest" and "always the next one" both have counterexamples. A choice that looks good today may block two others tomorrow.
+
+The way out: **take each one first. If it becomes too much, throw out the worst of all taken so far.** The worst is the longest one, and a max-heap knows it:
+
+```algo
+title Courses (length, last day): (3, 4) (4, 7) (2, 8) (2, 9)
+array 3 4 2 2
+row last day: 4 7 8 9
+step Take 3 days. The clock is at 3, allowed is 4. | mark green 0 | row last day: 4 7 8 9 | row clock: 3
+step Take 4 days. The clock is at 7, allowed is 7. | mark green 0,1 | row last day: 4 7 8 9 | row clock: 7
+step Take 2 days. The clock would be at 9, but only 8 is allowed. | mark green 0,1; red 2 | row last day: 4 7 8 9 | row clock: 9
+step Regret: throw out the longest, the 4. Still two courses, but the clock is only at 5 now. | mark green 0,2; gray 1 | row last day: 4 7 8 9 | row clock: 5
+step Take 2 days: 7, allowed is 9. | mark green 0,2,3; gray 1 | row last day: 4 7 8 9 | row clock: 7 | note three courses
+```
+
+```python title="most_courses.py"
+import heapq
+
+def most_courses(courses):
+    taken, clock = [], 0                          # a max-heap of lengths
+    for length, last_day in sorted(courses, key=lambda c: c[1]):
+        heapq.heappush(taken, -length)
+        clock += length
+        if clock > last_day:
+            clock += heapq.heappop(taken)         # the longest one goes out (it is stored negative)
+    return len(taken)
+
+print(most_courses([[3, 4], [4, 7], [2, 8], [2, 9]]))
+```
+
+```text
+3
+```
+
+**Why is it right?** The invariant is: after each course, I have the **largest possible number**, and among all selections with this number the one with the **least time used**. Throwing out the longest keeps the number and saves the most time. More free time is never a disadvantage for what comes later. This is the proof by exchange again.
+
+**How do you recognise it?** Three signs together:
+
+- Things come in a **fixed order** (by time, by place, by last day).
+- There is a **stock** that must not go below zero or above a limit (time, money, fuel, ladders).
+- You ask for "as many as possible" or "as little as possible", and a choice may turn out wrong **later**.
+
+Then ask: "Which of my earlier choices would I most like to exchange now?" This one must lie on top of a heap. Some relatives:
+
+- **Fuel on the way** (871, Minimum Number of Refueling Stops. Hard.): drive past every station, but put its fuel into a max-heap: "I could have filled up there." Only when the tank is empty, do it afterwards, with the largest one.
+- **Bricks and ladders** (1642): give each climb a ladder. If there are too few, exchange the smallest climb for bricks. (A min-heap of the climbs with ladders.)
+
+**A share with regret.** Each day, you may buy one share, sell one, or do nothing. You may hold many. With 200,000 days, a DP over "how many do I have?" is too slow. So: remember all prices at which I **could** have bought, in a min-heap. If today is dearer than the smallest of them, take the profit. But perhaps tomorrow is even better? Then I want to undo today's sale. The trick: put today's price into the heap **a second time**. Whoever later "buys" at this price has in truth only taken back the sale: (6 - 2) + (9 - 6) = 9 - 2.
+
+```python title="share_with_regret.py"
+import heapq
+
+def share_with_regret(prices):
+    could_buy, profit = [], 0
+    for price in prices:
+        heapq.heappush(could_buy, price)
+        if could_buy[0] < price:
+            profit += price - heapq.heappop(could_buy)
+            heapq.heappush(could_buy, price)          # so that this sale can be taken back
+    return profit
+
+print(share_with_regret([2, 6, 9]), share_with_regret([2, 3, 6, 9]))
+```
+
+```text
+7 10
+```
+
+In the first list, 2 → 9 is 7, and the 6 was only a stop on the way. In the second one, (9 - 2) + (6 - 3) = 10.
 ## Worked example
 
 **Problem: A short code.** A text consists of letters with these frequencies: A 5, B 1, C 1, D 2. Each letter gets a code of 0 and 1. Frequent letters should have short codes. And no code may be the beginning of another one, otherwise the text cannot be read back. What is the shortest total length?
@@ -299,6 +422,13 @@ print(shortest_code([5, 1, 1, 2]))
 By hand: 1 + 1 = 2. Then 2 + 2 = 4. Then 4 + 5 = 9. Together 15.
 
 This code is in ZIP, gzip, PNG and JPEG. The same pattern "always the two smallest" solves: join ropes as cheaply as possible (1167).
+
+**And if k pieces are joined at a time?** Each step takes k away and puts 1 back, so it removes k - 1. If this does not come out evenly at the end, one step must be a smaller one. It has to be the **first** one, where the pieces are cheapest. The trick: add pieces with 0 until `(n - 1) % (k - 1) == 0`. Then always join the k smallest.
+
+**Two more orders worth knowing:**
+
+- **Jobs with a length and an importance,** each waiting minute costs its importance. Which one first? Compare two **neighbours**: exchanging them changes nothing for all the others. A before B is better if `length_a * weight_b < length_b * weight_a`. So sort by weight / length, the largest first. This works for many questions of the form "in which order?": exchange two neighbours, and see when it gets better.
+- **Rebuilding a queue** from "how many taller ones stand in front of me?" (406): the tallest first, see [lesson 19](/programming/dsa/19-sorting-to-solve/).
 
 ## Demo lab
 

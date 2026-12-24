@@ -6,7 +6,7 @@ sidebar:
   order: 5
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
 
 ```story
 "Do you know what it costs to put a price at the front of your list?"
@@ -207,6 +207,7 @@ The steps themselves grow. This is the proportion.
 
 If you know the size beforehand, create the list at once: `[0] * n`. Then there is no copy at all.
 
+**And shrinking?** If an array is halved as soon as it is only half full, there is a trap: at exactly this border, one append doubles it, the next pop halves it, the next append doubles it again, and each single step costs O(n). So wait: halve only when it is a **quarter** full. Then after each change of size, about n/4 cheap steps must follow before the next expensive one can come, and it stays O(1) on average.
 ### What is really in the boxes
 
 In Python, the boxes do not hold the values. They hold **addresses** of the values, and each address is 8 bytes. So a list can mix numbers and texts, because all boxes stay equally wide. It costs memory and speed: for each value, the computer must follow an address.
@@ -316,6 +317,7 @@ print(a)
 
 Each value is moved twice: O(n) time, O(1) memory. If memory does not matter, Python has a shorter form: `items[:] = items[-k:] + items[:-k]`. Look at `items[:]` on the left. It writes **into** the existing list. `items = ...` would only give a new list to the local name, and the caller would see no change.
 
+**Another way that people like to ask about:** carry each value directly to its new place `(i + k) % n`, take the value that lies there, carry it on, and so on, until you are back at the start. With n = 6 and k = 2, this circle is 0, 2, 4, 0: the places 1, 3 and 5 have not moved yet. One circle visits n / gcd(n, k) places (gcd: greatest common divisor, lesson 39), so you need gcd(n, k) circles, here 2. Simpler: count the moved values, and begin a new circle at the next place until n have moved.
 ### Read from behind
 
 Sometimes the problem is easy from the other end. **A leader is a value that is larger than everything to its right.** From the left, you must look at the whole rest for each value: O(n²). From the right, you only remember the largest value so far:
@@ -340,6 +342,46 @@ print(leaders([16, 17, 4, 3, 5, 2]))
 
 The results come out in the wrong order. Append them all, and turn the list around **once** at the end. With `insert(0, value)` you would be back at O(n²). The rule: **if a question is about "everything to the right", walk from the right.**
 
+### The next larger order
+
+> The digits of a number, as a list: `[1, 3, 5, 4, 2]`. Which is the next larger number with the same digits? `[1, 4, 2, 3, 5]`. If there is none, return the smallest one. Change the list in place. (On LeetCode: 31, Next Permutation. Medium.)
+
+How does one find this? Think of a counter for kilometres. To get the **next** number, you change something as far to the **right** as possible. So look from the right: which end piece is already as large as it can be? One that only falls, seen from left to right:
+
+```algo
+title The next larger order after 1 3 5 4 2
+array 1 3 5 4 2
+step The end 5 4 2 falls. With these three digits, nothing larger is possible. | mark gray 2-4
+step So the digit in front of it must become larger: the 3. | mark orange 1; gray 2-4
+step By how much? As little as possible. The smallest digit behind it that is larger than 3 is the 4. In a falling end, it is the first one from the right that is larger. | mark orange 1; green 3
+step Swap both. The end still falls: 5 3 2. | set 1=4 3=3 | mark green 1; gray 2-4
+step Behind the changed digit, everything shall be as small as possible, so rising. A falling row turned around is a rising one. | set 2=2 3=3 4=5 | mark green 1; blue 2-4 | note O(n), no sorting needed
+```
+
+```python title="next_order.py"
+def next_order(nums):
+    i = len(nums) - 2
+    while i >= 0 and nums[i] >= nums[i + 1]:       # the falling end
+        i -= 1
+    if i >= 0:
+        j = len(nums) - 1
+        while nums[j] <= nums[i]:                  # the first larger one from the right
+            j -= 1
+        nums[i], nums[j] = nums[j], nums[i]
+    nums[i + 1:] = nums[i + 1:][::-1]              # turn the end around
+
+for a in ([1, 3, 5, 4, 2], [3, 2, 1], [1, 1, 5]):
+    next_order(a)
+    print(a)
+```
+
+```text
+[1, 4, 2, 3, 5]
+[1, 2, 3]
+[1, 5, 1]
+```
+
+If the whole list falls, `i` ends at -1. Then the whole list is turned around, and that is the smallest order. The case needs no line of its own.
 ### The position as a memory
 
 > Return the smallest whole number above 0 that is missing. `[3, 4, -1, 1]` gives 2. O(n) time, O(1) extra memory. (On LeetCode: 41, First Missing Positive. Hard.)

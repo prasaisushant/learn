@@ -6,7 +6,7 @@ sidebar:
   order: 18
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
 
 ```story
 Two hundred receipts, not in order. Lena takes one after the other and puts each in the right place of a growing row. After the thirtieth, each new one takes longer, because so many must be pushed aside.
@@ -249,9 +249,10 @@ print(a)
 **Cost:** if the pivot lies roughly in the middle, there are about log n floors, as in merge sort: O(n log n). If it is always the smallest or the largest one, there are n floors: O(n²). Three details protect you:
 
 1. **A random pivot.** Then no particular input is bad, not even a sorted one.
-2. **Equal values in the middle.** A split into only two parts is O(n²) for a list of equal values.
+2. **Equal values in the middle.** If all equal values go to the **same** side, a list of only equal values is O(n²). (There is also a split with two fingers from both ends, by Hoare, that stops at equal values and swaps them. It distributes them to both sides and stays at O(n log n).)
 3. **Recursion only for the smaller part**, a loop for the larger one. So the depth is at most log n.
 
+**Why is it n log n on average?** Look at two values, for example the 10th and the 15th smallest. They are compared only if one of them becomes the pivot before any value between them does. (If one between them comes first, it separates the two for ever.) These are 6 candidates, and 2 of them lead to a comparison: a chance of 2/6. Neighbours are always compared, distant ones rarely. Added up over all pairs, this gives about 2 · n · ln n (ln is the natural logarithm).
 It needs no second list: it sorts **in place**. And it walks through memory in a straight line, which processors like. So in many languages, the built-in sort for numbers is a relative of quicksort.
 
 ### The k-th largest
@@ -287,6 +288,7 @@ print(kth_largest([3, 2, 1, 5, 6, 4], 2))
 
 If k is small, or the values come one by one, a heap is better: O(n log k), lesson 23. In an interview, name both.
 
+**Without luck:** can quickselect be O(n) in the worst case, too? Yes, with a carefully chosen pivot. Make groups of five, take the median of each, and of these medians again the median, with the same method. This "median of medians" is larger than at least three tenths of all values, and smaller than at least three tenths. So at most 7/10 remain. The costs are T(n) = T(n/5) + T(7n/10) + n. Because 1/5 + 7/10 is **less than 1**, the levels get smaller, and the sum is O(n). In practice, a random pivot is quicker. But it is a good answer to "and in the worst case?"
 ### Counting wrong pairs
 
 > How many pairs stand in the wrong order? `[2, 4, 1, 3]` has 3: (2,1), (4,1), (4,3). (On LeetCode in similar form: 315, Count of Smaller Numbers After Self, and 493. Hard.)
@@ -325,6 +327,7 @@ print(wrong_pairs([2, 4, 1, 3]))
 
 This number says how unsorted a list is, and how many steps insertion sort needs. It also compares two rankings: "how differently do two people order the same ten films?"
 
+**A trap with a relative.** On LeetCode 493 (Reverse Pairs. Hard.), a pair counts only if the left value is more than **twice** the right one. Then you cannot count while merging, because merging compares by another rule. So walk through both sorted halves twice: first a walk with two fingers only for counting, then the normal merging.
 ### Can it be faster than n log n?
 
 With comparisons: **no.** Think of a guessing game. Three cards can lie in 6 orders. Each comparison has two results, so at best it excludes half of the orders. 6, 3, 2, 1: you need 3 questions. Ten cards have 3,628,800 orders, that is at least 22 questions. In general, it is about n log n: n cards have n! = 1 · 2 · ... · n orders, and halving a product until 1 is left takes log 1 + log 2 + ... + log n halvings. The larger half of these numbers are each at least log(n/2), so the sum grows like n log n. Nobody can ever find a better algorithm **that compares**.
@@ -379,7 +382,9 @@ print(radix_sort([170, 45, 75, 90, 2, 24]))
 [2, 24, 45, 75, 90, 170]
 ```
 
-Cost: O(digits × (n + 10)). For numbers up to a billion, that is 10 rounds. This version is for numbers from 0 up. It works only because each round **keeps the order of the round before** among equal digits. That property is so important that it has a name.
+Cost: O(digits × (n + 10)). For numbers up to a billion, that is 10 rounds. The 10 is the **base**, and you may choose it: with base 1,000, there are only 4 rounds, but 1,000 buckets. With a base of about n, numbers below n² need two rounds, below n³ three. That is O(n) as long as the numbers do not become enormous. If they do (say, with n digits), the number of rounds grows as well, and nothing is won. This version is for numbers from 0 up. It works only because each round **keeps the order of the round before** among equal digits. That property is so important that it has a name.
+
+(A relative is **bucket sort**: values that are spread evenly go into n buckets by size, and each bucket is sorted by itself. O(n) on average, but O(n²) if everything lands in one bucket. And if you sort **texts** by comparing, remember that one comparison can cost as many steps as the texts are long.)
 
 ### Stable: equal ones keep their order
 
@@ -403,6 +408,8 @@ Merge sort is stable because of `<=`: if both are equal, the left one goes first
 1. looks for sorted pieces ("runs"), and turns falling ones around,
 2. makes short runs longer with insertion sort,
 3. merges them as in merge sort, in a clever order.
+
+What is clever about the order? It merges only **neighbouring** runs, otherwise equal values could jump over each other and it would no longer be stable. And it takes care that the two runs are about equally long, because merging a giant with a dwarf again and again would be O(n²). For the same reason of stability, only runs that fall **strictly** are turned around.
 
 A sorted list takes O(n), everything else at most O(n log n), and it is stable. Java uses it for objects, too.
 
@@ -515,6 +522,27 @@ Step 3: insertion sort takes 100 to 200 times longer, merge sort only 15 to 25 t
        return h
 
    print(h_index([3, 0, 6, 1, 5]))
+   ```
+
+   ```text
+   3
+   ```
+
+   **Without sorting, in O(n):** the answer can never be larger than n. So a paper with 1,000 citations counts just like one with n. Count in n + 1 boxes how many papers have 0, 1, ..., "n or more" citations. Then add up from the top, until the number of papers reaches the number of the box:
+
+   ```python title="h_index_fast.py"
+   def h_index_fast(citations):
+       n = len(citations)
+       box = [0] * (n + 1)
+       for c in citations:
+           box[min(c, n)] += 1
+       papers = 0
+       for h in range(n, -1, -1):
+           papers += box[h]
+           if papers >= h:
+               return h
+
+   print(h_index_fast([3, 0, 6, 1, 5]))
    ```
 
    ```text

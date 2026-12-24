@@ -6,7 +6,7 @@ sidebar:
   order: 26
 ---
 
-*Tested with Python 3.14.6. Time: about 85 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
 
 ```story
 "From here to the station," says Lena, "you go past the bakery, then the bridge. Or past the school, then the bridge." She follows the streets with her finger. Bakery, bridge, school, café, bakery, bridge...
@@ -255,6 +255,70 @@ print(way("café", "station"))
 ```
 
 `came_from` is also the tick: whoever is in it has been seen. If the goal is not in it, there is no way. Without this check, going back would end in a `KeyError`.
+### What is one step?
+
+BFS counts steps. So the most important question is: **what shall count as one step?**
+
+> Bus lines are given as lists of stops. How many buses must you take at least to get from stop a to stop b? (On LeetCode: 815, Bus Routes. Hard.)
+
+If the nodes are stops, and neighbouring stops are linked, BFS finds the way with the fewest **stops**. But we want the fewest **buses**. So one step must be "take one line, and ride as far as you like":
+
+```algo
+title Line X: 1 2 7. Line Y: 3 6 7. From 1 to 6
+node a 0,1 "1"
+node x 25,1 "X"
+node b 45,0 "2"
+node c 50,2 "7"
+node y 75,1 "Y"
+node d 100,0 "3"
+node e 100,2 "6"
+link a x
+link x b
+link x c
+link c y
+link y d
+link y e
+step Lines and stops are both nodes. A line is linked to each of its stops. | mark orange x,y; blue a
+step Take X: all its stops are reached with one bus, no matter how far away they are. | mark orange x; green a,b,c | row buses: 1
+step At 7, one can change to Y. All its stops are reached with two buses. | mark orange x,y; green c,d,e | row buses: 2 | note found: 2
+```
+
+```python title="fewest_buses.py"
+from collections import defaultdict, deque
+
+def fewest_buses(lines, start, goal):
+    stops_at = defaultdict(list)                    # stop -> lines that stop there
+    for number, stops in enumerate(lines):
+        for stop in stops:
+            stops_at[stop].append(number)
+    buses, used = {start: 0}, set()
+    line = deque([start])
+    while line:
+        here = line.popleft()
+        if here == goal:
+            return buses[here]
+        for number in stops_at[here]:
+            if number in used:                      # each line only once
+                continue
+            used.add(number)
+            for stop in lines[number]:
+                if stop not in buses:
+                    buses[stop] = buses[here] + 1
+                    line.append(stop)
+    return -1
+
+print(fewest_buses([[1, 2, 7], [3, 6, 7]], 1, 6), fewest_buses([[1, 2], [3, 4]], 1, 4))
+```
+
+```text
+2 -1
+```
+
+Without `used`, a line with 10,000 stops would be walked through anew at each of its stops. With it, each entry is looked at once.
+
+**BFS from both ends.** If the **goal** is known exactly, and the steps can also be walked backwards, begin at both ends, always with the smaller of the two borders, and stop when they meet. What does it save? With 10 neighbours each and a distance of 6, one side looks at about 10⁶ nodes. Two sides with 3 steps each look at about 2 · 10³. It does not work if there are thousands of possible goals, or if you only know what the goal must be like.
+
+**When the missing links are given.** "Everybody knows everybody, except these pairs." With 100,000 people, you cannot write down all links. Keep a set of all who have not been visited yet. For the person whose turn it is, go through this set: whoever is not on their list of exceptions is reached, and leaves the set. Each look either takes somebody out of the set for ever, or is paid for by one of the given pairs. So O(people + pairs).
 ### Can I get everywhere?
 
 > Room 0 is open. In each room lie keys for others. Do you get into all of them? (On LeetCode: 841, Keys and Rooms. Medium.)
@@ -340,6 +404,10 @@ True
 ```
 
 In directed graphs, it is different, see lesson 28.
+
+This version assumes at most one street between two places. If there are **two** streets between a and b, they form a circle, but `other == before` ignores the second one. Then give the streets numbers, and ignore only the **number** on which you came.
+
+(The **shortest** circle needs more: one BFS from each node. If a link connects two nodes that have both been reached, with d1 and d2 steps, there is a circle with d1 + d2 + 1 links. One single BFS is not enough, because the first part of both ways may be the same and would be counted twice.)
 
 ### Recursion or a stack?
 
@@ -604,7 +672,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ? Links: 0-1, 1-2, 3-4, and node 5 alone. How many groups are there? Type the number.
 = 3
 
-? You want the way with the fewest changes of trains. What do you take?
+? The nodes are train lines, and two lines are linked if they share a station. You want the way with the fewest changes. What do you take?
 - DFS
 + BFS
 - Sorting

@@ -28,6 +28,7 @@ After twenty minutes, a man in the corner clears his throat. He was the first on
 
 A **queue** is a line of people: **add** at the end, **take** at the front. Who comes first goes first: FIFO, first in, first out. It is the opposite of a stack.
 
+"Queue" is a **promise**, not a way of building: you can add at the end, take at the front, and it comes out in the order in which it went in. Such a promise is called an **abstract data type**. How the memory is arranged to keep it is another question, the **implementation**. A queue can be a ring in an array, a linked list or two stacks, as you will see in this lesson. Whoever uses it only needs to know the promise. The same is true for "stack", and for "priority queue" in lesson 23.
 In Python, use a `deque` from `collections`. The word stands for "double-ended queue" and is pronounced "deck". It is quick at both ends:
 
 ```python title="line.py"
@@ -54,6 +55,7 @@ a person in a hurry | Cem
 | `append`, `pop` at the end | O(1) | O(1) |
 | at the front | `pop(0)`: O(n) | `popleft()`: O(1) |
 | `x[i]` in the middle | O(1) | O(n) |
+| turn by k places | | `rotate(k)`: O(k). With 1, the last one comes to the front. With -1, the first one goes to the end |
 
 Inside, a deque is a chain of blocks with 64 places each: a linked list (lesson 12) whose nodes are small arrays. So nothing has to move at either end, but the way to the middle is long.
 

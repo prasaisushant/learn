@@ -6,7 +6,7 @@ sidebar:
   order: 31
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 110 minutes with the lab.*
 
 ```story
 Two tables, twelve guests, and a list: Uncle Max not beside Aunt Rosa, Rosa not beside Tom, Tom not beside Max...
@@ -163,21 +163,21 @@ The short version with recursion shows the idea best. Number me, look at each ne
 ```python title="weak_links_short.py"
 def weak_links_short(n, links):
     near = [[] for _ in range(n)]
-    for a, b in links:
-        near[a].append(b)
-        near[b].append(a)
+    for i, (a, b) in enumerate(links):
+        near[a].append((b, i))                              # i is the number of the link
+        near[b].append((a, i))
     number, low = [None] * n, [None] * n
     result, count = [], 0
 
-    def walk(node, parent):
+    def walk(node, came):
         nonlocal count
         number[node] = low[node] = count
         count += 1
-        for other in near[node]:
-            if other == parent:
+        for other, i in near[node]:
+            if i == came:
                 continue                                    # only the thread
             if number[other] is None:
-                walk(other, node)                           # a child: ask it
+                walk(other, i)                              # a child: ask it
                 low[node] = min(low[node], low[other])
                 if low[other] > number[node]:               # no way back up
                     result.append(sorted([node, other]))
@@ -190,10 +190,12 @@ def weak_links_short(n, links):
     return sorted(result)
 
 print(weak_links_short(5, [[0, 1], [1, 2], [2, 0], [1, 3], [3, 4]]))
+print(weak_links_short(3, [[0, 1], [0, 1], [1, 2]]))
 ```
 
 ```text
 [[1, 3], [3, 4]]
+[[1, 2]]
 ```
 
 Learn this one. It fails only for long chains, because of the recursion limit. The second version does the same with a pile of its own:
@@ -201,9 +203,9 @@ Learn this one. It fails only for long chains, because of the recursion limit. T
 ```python title="weak_links.py"
 def weak_links(n, links):
     near = [[] for _ in range(n)]
-    for a, b in links:
-        near[a].append(b)
-        near[b].append(a)
+    for i, (a, b) in enumerate(links):
+        near[a].append((b, i))                              # i is the number of the link
+        near[b].append((a, i))
 
     number = [None] * n
     low = [0] * n
@@ -214,36 +216,81 @@ def weak_links(n, links):
             continue
         number[root] = low[root] = count
         count += 1
-        stack = [(root, -1, iter(near[root]))]
+        stack = [(root, None, None, iter(near[root]))]     # node, parent, link on which we came
         while stack:
-            node, parent, ways = stack[-1]
-            other = next(ways, None)
+            node, parent, came, ways = stack[-1]
+            other, i = next(ways, (None, None))
             if other is None:                             # finished: report to the parent
                 stack.pop()
-                if parent != -1:
+                if parent is not None:
                     low[parent] = min(low[parent], low[node])
                     if low[node] > number[parent]:
                         result.append(sorted([parent, node]))
             elif number[other] is None:                   # go down
                 number[other] = low[other] = count
                 count += 1
-                stack.append((other, node, iter(near[other])))
-            elif other != parent:                         # a way back up
+                stack.append((other, node, i, iter(near[other])))
+            elif i != came:                               # a way back up
                 low[node] = min(low[node], number[other])
     return sorted(result)
 
 print(weak_links(5, [[0, 1], [1, 2], [2, 0], [1, 3], [3, 4]]))
+print(weak_links(3, [[0, 1], [0, 1], [1, 2]]))
 ```
 
 ```text
 [[1, 3], [3, 4]]
+[[1, 2]]
 ```
 
 `iter(near[node])` remembers how far this node has got with its neighbours. So the pile can do exactly what recursion does: go on where it was interrupted. 
-One walk, O(N + L). Both versions assume **at most one link between two nodes**. If there is a double cable, the second one is a real way back, but `other != parent` ignores it. For this case, remember the number of the link on which you came, and not the parent.
+One walk, O(N + L).
 
-With a similar condition you find **nodes** that must not fail ("articulation points"): a node is one if some child has `low[child] >= number[node]`, so if the child gets back to me, but not past me. The start of the walk is a special case: it is one if it has at least two children in the walk.
+Why does it compare the **number of the link**, and not simply the parent? Because of the second example. Between 0 and 1, there are **two** cables. If one fails, the other one is still there. With `if other == parent`, the second cable would be ignored as if it were the thread, and 0-1 would be reported as a bridge. (If you know that there are no double links, the parent is enough. You will often see it written that way.)
 
+**Which places must not fail?** The same walk also finds nodes whose failure cuts the network. (They are called cut vertices or articulation points.) A child asks for a way back **above** me. If it can only get back to me myself, that does not help when I am the one who fails. So the comparison is `low[child] >= number[me]`, with the equals sign. And the start of the walk has a rule of its own, since nothing lies above it: it is critical if it has at least **two** children in the walk:
+
+```python title="critical_nodes.py"
+def critical_nodes(n, links):
+    near = [[] for _ in range(n)]
+    for a, b in links:
+        near[a].append(b)
+        near[b].append(a)
+    number, low = [None] * n, [None] * n
+    found, count = set(), 0
+
+    def walk(node, parent):
+        nonlocal count
+        number[node] = low[node] = count
+        count += 1
+        children = 0
+        for other in near[node]:
+            if number[other] is None:
+                children += 1
+                walk(other, node)
+                low[node] = min(low[node], low[other])
+                if parent is not None and low[other] >= number[node]:
+                    found.add(node)
+            elif other != parent:
+                low[node] = min(low[node], number[other])
+        if parent is None and children >= 2:
+            found.add(node)
+
+    for node in range(n):
+        if number[node] is None:
+            walk(node, None)
+    return sorted(found)
+
+print(critical_nodes(5, [[0, 1], [1, 2], [2, 0], [1, 3], [3, 4]]))
+print(critical_nodes(5, [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 2]]))
+```
+
+```text
+[1, 3]
+[2]
+```
+
+In the second network, two rings share the place 2. No link is a bridge, but place 2 is critical. (And if the walk also reports how many nodes lie below, you know how bad a bridge is: it separates `below * (all - below)` pairs.)
 ### Strong groups in one-way streets
 
 > Directed links. Who belongs to the same group, if each can reach the other? (Strongly connected components.)
@@ -325,6 +372,33 @@ print(strong_groups(5, [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4]]))
 
 **Why is this useful?** If you press each strong group into one node, a graph **without circles** remains, a DAG. Then everything from lesson 28 works again. Modules that import each other in a circle form a strong group: this is the piece that must be untangled.
 
+**How many new links make one strong group out of everything?** Press the groups together. Then count the groups into which nothing leads, and those from which nothing leads out. The answer is the **larger** of the two numbers, because one new link can repair one of each kind. (If there is only one group, 0.)
+
+**Yes-or-no decisions with rules.** Ten guests, and rules of the form "Anna comes **or** Ben does not come". Is there a choice that fulfils all rules? If each rule has at most two parts, this is a graph problem called **2-SAT**. Each rule "p or q" says two things: if p is false, then q must be true, and if q is false, then p must be true. These are two arrows. So take two nodes for each guest, "comes" and "does not come". If in the end "Anna comes" and "Anna does not come" lie in the **same strong group**, each follows from the other: impossible. In all other cases, there is a solution:
+
+```python title="fits_together.py"
+from solutions.strong_groups import strong_groups
+
+def fits_together(n, rules):                 # guest x comes: x + 1, does not come: -(x + 1)
+    def node(p):
+        return 2 * (abs(p) - 1) + (p < 0)
+    arrows = []
+    for p, q in rules:
+        arrows += [[node(-p), node(q)], [node(-q), node(p)]]
+    for group in strong_groups(2 * n, arrows):
+        inside = set(group)
+        if any(x ^ 1 in inside for x in group):      # x ^ 1 is the opposite of x
+            return False
+    return True
+
+print(fits_together(2, [[1, -2], [2, 1]]), fits_together(1, [[1, 1], [-1, -1]]))
+```
+
+```text
+True False
+```
+
+The first rules: "1 or not 2" and "2 or 1". Guest 1 simply comes. The second ones: "1 or 1" and "not 1 or not 1", a contradiction. O(n + rules), whereas trying all choices would be 2ⁿ.
 ### Every link once
 
 > You have tickets, each from one place to another. Use **all** of them, each once. (On LeetCode: 332, Reconstruct Itinerary. Hard.)
@@ -363,6 +437,9 @@ print(use_all_tickets([["A", "C"], ["A", "B"], ["C", "A"]], "A"))
 
 Try it by hand: from A, B is first in the alphabet. But from B, there is no way on. A simple "always the first in the alphabet" would fail here. The method writes down B as the last one, goes back to A, and uses the rest **before** it.
 
+**Why an even number?** Whoever walks through a place uses up two links: one to come, one to go. So in the end, none is left over only if their number is even.
+
+**Codes as links.** A lock opens as soon as the last 3 digits typed were right. Digits are 0 and 1. Which is the shortest row of digits that contains **all** 3-digit codes? (LeetCode 753, Cracking the Safe. Hard.) If codes were nodes, you would have to visit each node once, and nobody knows a quick method for that. So make each code a **link**: the nodes are the last two digits, and the code 101 leads from 10 to 01. Now it says: use every link once. At each node, two links arrive and two leave, so a round trip exists. 8 codes, plus 2 digits at the start: 10 digits.
 ### Maximum flow
 
 > Pipes with a maximum number of litres per second. How much can flow from the source to the goal at most?
@@ -437,6 +514,16 @@ print(largest_flow(4, pipes, 0, 3))
 
 **In other clothes:** people and shifts, each person can take one shift. Source → each person (1), person → possible shift (1), shift → goal (1). The maximum flow is the largest number of shifts that can be filled. This is called **matching**.
 
+**Ways that have nothing in common.** How many ways from s to t do not share any **link**? Give each link the capacity 1, and calculate the maximum flow. And if they shall not even share a **place**? A place has no capacity. So make two nodes out of each place, an entrance and an exit, with a pipe of capacity 1 between them. All ways through this place must go through this pipe. The minimum cut then says how many places must fail until s and t are separated.
+
+**Choosing projects.** Project A brings 100, but needs machine M for 60. Project B brings 30, and needs M, too. Which ones do you take? Source → project (profit), project → its machine (infinite), machine → goal (price). The best profit is the sum of all profits minus the **minimum cut**: for each project, you either give up the profit (cut in front), or pay for the machines (cut behind). The infinite pipe forbids cheating.
+
+**More about matching:**
+
+- **Its cost:** one search per person, so O(people · links). A quicker method (Hopcroft-Karp) finds many improvements in one round: O(links · √people).
+- **Simply taking the first free partner** gives at least half of the maximum. Each pair of a best solution is blocked by a pair that you chose, and each of yours can block at most two, one at each end.
+- **The fewest nodes that touch all links** are exactly as many as the largest matching (König's theorem, only for graphs with two sides). "How few rows and columns cover all ones of a table?" is therefore a matching between rows and columns.
+- **With costs per pair** ("who does what most cheaply?"), it is the assignment problem. It has methods of its own (Hungarian method, flow with costs).
 ## Worked example
 
 **Problem: Two teams, and who is to blame?** Same question as at the beginning. But if it does not work, print a ring with an odd number of people, as a proof.
@@ -539,7 +626,7 @@ Save it next to `judge.py`. "Slow but certainly right" against "quick but compli
 **Troubleshoot**
 
 7. `two_teams` checks only from node 0. For which input does it wrongly say True?
-8. In `weak_links`, somebody leaves out `other != parent`. What is then reported?
+8. In `weak_links`, somebody leaves out `i != came`. What is then reported?
 9. A flow program without the way back says 1 for a network in which 2 is possible. Draw such a network with four nodes.
 
 **Design**

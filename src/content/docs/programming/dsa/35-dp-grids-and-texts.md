@@ -6,7 +6,7 @@ sidebar:
   order: 35
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 110 minutes with the lab.*
 
 ```story
 Lena writes KITTEN down the side of the squared paper, and SITTING along the top. Into each cell goes a number.
@@ -137,6 +137,75 @@ Look at the line with `min`: on the right side, `best[c]` is still the old numbe
 
 In the interview: write the full table first. Then say "I only need the row above", and change it if asked.
 
+### Backwards, if there is a limit on the way
+
+> Each cell gives or takes health. You go right or down. Your health must never fall below 1. With how much must you start at least? (On LeetCode: 174, Dungeon Game. Hard.)
+
+From the **start**, this does not work. Two ways lead to a cell. One has the higher total now, the other one was never so deep in the red before. Which one is better? You cannot say, two numbers compete. From the **end**, one number is enough: **how much health do I need when I enter this cell, in order to reach the goal alive?**
+
+`need = max(1, min(need below, need on the right) - cell)`
+
+```algo
+title Health: what must I have when I enter?
+grid -2 -3 3 / -5 -10 1 / 10 30 -5
+step The goal takes 5. To still have 1 afterwards, you need 6. | mark blue 2:2 | array 6
+step Table of the needs, from the back. In the bottom row, 30 gives more than enough, but at least 1 is always needed. | grid _ _ _ / _ _ 5 / 1 1 6 | mark green 1:2,2:0,2:1,2:2
+step Top right: only the way down is left, so 5 - 3 = 2. In the middle: the smaller one of 1 and 5, plus 10, is 11. | grid _ _ 2 / _ 11 5 / 1 1 6 | mark green 0:2,1:1
+step The rest: 6 on the left, 5 above the middle, and 7 at the start. | grid 7 5 2 / 6 11 5 / 1 1 6 | mark green 0:0; blue 0:1,0:2,1:2,2:2 | note start with 7
+```
+
+```python title="needed_health.py"
+def needed_health(grid):
+    cols = len(grid[0])
+    need = [float("inf")] * (cols + 1)
+    need[cols - 1] = 1                            # behind the goal: 1 must be left
+    for row in reversed(grid):
+        for c in range(cols - 1, -1, -1):
+            need[c] = max(1, min(need[c], need[c + 1]) - row[c])
+        need[cols] = float("inf")
+    return need[0]
+
+print(needed_health([[-2, -3, 3], [-5, -10, 1], [10, 30, -5]]))
+```
+
+```text
+7
+```
+
+**The signal:** a limit that must hold **at every moment on the way** ("never below ..."). Then ask from the end: "what do I need from here on?"
+
+### Two ways at once
+
+> Go from the top left to the bottom right and pick up cherries, and then back again (up and left). Each cherry can be picked only once. How many at most? (On LeetCode: 741, Cherry Pickup. Hard. Relative: 1463.)
+
+The obvious idea is wrong: the best way there, and then the best way through what is left. The first one may take cherries in such a way that the second one gets nothing at all. The two ways must be planned **together**. So let **two walkers start at the same time**, both from the top left. (The way back, read backwards, is also a way there.) After each step, both have made the same number of steps. So if I know r1, c1 and r2, I also know c2 = r1 + c1 - r2:
+
+```python title="two_walkers.py"
+from functools import cache
+
+def two_walkers(grid):                               # 1: cherry, 0: nothing, -1: thorns
+    n = len(grid)
+
+    @cache
+    def f(r1, c1, r2):
+        c2 = r1 + c1 - r2
+        if max(r1, c1, r2, c2) == n or grid[r1][c1] == -1 or grid[r2][c2] == -1:
+            return float("-inf")
+        if r1 == c1 == n - 1:
+            return grid[r1][c1]
+        here = grid[r1][c1] + (grid[r2][c2] if r1 != r2 else 0)      # the same cell counts once
+        return here + max(f(r1 + 1, c1, r2 + 1), f(r1 + 1, c1, r2), f(r1, c1 + 1, r2 + 1), f(r1, c1 + 1, r2))
+
+    return max(0, f(0, 0, 0))
+
+print(two_walkers([[0, 1, -1], [1, 0, -1], [1, 1, 1]]))
+```
+
+```text
+5
+```
+
+O(n³) states with four decisions each. Can they meet at the same cell only at the same time? Yes: each cell is always reached after r + c steps. That is why counting once is as simple as `r1 != r2`.
 ### The largest square
 
 > A table of 0 and 1. How large is the largest square of only 1s? (On LeetCode: 221, Maximal Square. Medium.)
@@ -224,6 +293,37 @@ print(common_letters("abcde", "ace"), common_letters("abc", "def"))
 | Fewest letters to delete until both are equal (583) | `len(a) + len(b) - 2 * common` |
 | Longest palindrome with gaps (516) | Common letters of the text and its mirror image |
 
+### A pattern with a star
+
+> Does the whole text fit the pattern? `.` stands for any letter. `x*` stands for **any number of x**, also none. "aab" and `c*a*b`: yes. (On LeetCode: 10, Regular Expression Matching. Hard.)
+
+The star belongs to the letter **in front of it**. (In exercise 11, `*` alone stands for anything. This is a different problem.) `f(i, j)`: does the text from i on fit the pattern from j on?
+
+- **A star follows at j + 1.** Two possibilities: take none, `f(i, j + 2)`. Or, if the letter fits, use up one letter and **stay** at the star: `f(i + 1, j)`.
+- **Otherwise** the letter must fit: `f(i + 1, j + 1)`.
+
+```python title="fits_pattern.py"
+from functools import cache
+
+def fits_pattern(text, pattern):
+    @cache
+    def f(i, j):
+        if j == len(pattern):
+            return i == len(text)
+        fits = i < len(text) and pattern[j] in (text[i], ".")
+        if j + 1 < len(pattern) and pattern[j + 1] == "*":
+            return f(i, j + 2) or (fits and f(i + 1, j))
+        return fits and f(i + 1, j + 1)
+    return f(0, 0)
+
+print(fits_pattern("aab", "c*a*b"), fits_pattern("aa", "a*a"), fits_pattern("ab", ".*c"))
+```
+
+```text
+True True False
+```
+
+Why not simply let the star take as much as it can? For "aa" and `a*a`, it would eat both letters, and nothing would be left for the last `a`. So both possibilities must be tried, and since only (i, j) counts, each pair only once.
 ## Worked example
 
 **Problem: Edit distance.** (On LeetCode: 72, Edit Distance. Medium, formerly Hard.) How few steps (insert, delete, replace) turn "kitten" into "sitting"?

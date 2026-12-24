@@ -314,6 +314,7 @@ print(both_oceans([[1, 2, 3], [8, 9, 4], [7, 6, 5]]))
 [(0, 2), (1, 0), (1, 1), (1, 2), (2, 0), (2, 1), (2, 2)]
 ```
 
+**Which cells lie on some way from A to B?** Exactly those that A can reach **and** that can reach B. So one walk from A, one backwards from B, and take what both have ticked.
 ## Worked example
 
 **Problem: A maze with a hammer.** 0 is free, 1 a wall. From the upper left to the lower right corner, with as few steps as possible. You may break through at most `breaks` walls. (On LeetCode: 1293, Shortest Path in a Grid with Obstacles Elimination. Hard.)

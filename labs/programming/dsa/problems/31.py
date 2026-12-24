@@ -10,9 +10,9 @@ P("two_teams", "def two_teams(n, dislikes):",
   small=lambda r: (lambda n: (n, _und(r, n, r.randint(0, n))))(r.randint(1, 7)), big=lambda r: (100_000, [[i, i + 1] for i in range(99_999)]))
 
 P("weak_links", "def weak_links(n, links):",
-  "The network is connected in both directions, without double links. Return all links whose failure would split a connected part of it into two. Each as [smaller, larger], the list sorted.",
-  [((5, [[0, 1], [1, 2], [2, 0], [1, 3], [3, 4]]), [[1, 3], [3, 4]]), ((3, [[0, 1], [1, 2], [2, 0]]), []), ((2, [[0, 1]]), [[0, 1]]), ((5, [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 2]]), [])],
-  small=lambda r: (lambda n: (n, _und(r, n, r.randint(0, n + 2))))(r.randint(1, 7)), big=lambda r: (50_000, [[i, i + 1] for i in range(49_999)] + [[0, 25_000]]))
+  "The links work in both directions. There may be two links between the same nodes: then the other one is still there if one fails. Return all links whose failure would split a connected part of it into two. Each as [smaller, larger], the list sorted.",
+  [((5, [[0, 1], [1, 2], [2, 0], [1, 3], [3, 4]]), [[1, 3], [3, 4]]), ((3, [[0, 1], [1, 2], [2, 0]]), []), ((2, [[0, 1]]), [[0, 1]]), ((5, [[0, 1], [1, 2], [2, 0], [2, 3], [3, 4], [4, 2]]), []), ((3, [[0, 1], [0, 1], [1, 2]]), [[1, 2]])],
+  small=lambda r: (lambda n: (n, _und(r, n, r.randint(0, n + 2)) + _und(r, n, r.randint(0, 1))))(r.randint(1, 7)), big=lambda r: (50_000, [[i, i + 1] for i in range(49_999)] + [[0, 25_000]]))
 
 P("strong_groups", "def strong_groups(n, links):",
   "One-way links. Two nodes belong to the same strong group if each can reach the other. Return the groups, each sorted, and sorted among themselves.",

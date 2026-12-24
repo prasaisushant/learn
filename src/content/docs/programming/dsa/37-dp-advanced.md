@@ -6,7 +6,7 @@ sidebar:
   order: 37
 ---
 
-*Tested with Python 3.14.6. Time: about 110 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 140 minutes with the lab.*
 
 ```story
 "Thirteen places," says Lena. "If I stand at place 7 and have already been at 2, 5 and 9: does it still matter in which order?"
@@ -226,6 +226,9 @@ print(few_trades([3, 2, 6, 5, 0, 3], 2), few_trades([3, 2, 6, 5, 0, 3], 1))
 
 t runs backwards, so that `free[t - 1]` is still the value from yesterday. You know this from the knapsack.
 
+**If k is very large,** say a million, but there are only 1,000 days: a trade needs two days, a buy and a sell. So if `k >= len(prices) // 2`, the limit is never reached. Then simply add up all rises from one day to the next, in O(n).
+
+**If a situation lasts several days.** "You may start up to k runs, each at least 3 days long, and day i brings `gain[i]` (perhaps negative)." The gain of a whole run from day s to day i is a difference of prefix sums: `before[i + 1] - before[s]`. So the best run that ends on day i needs the largest value of `ready[s] - before[s]`, and this can be carried along in one variable, as in [cut into groups](/programming/dsa/34-dynamic-programming/#cut-into-groups). The minimum length only means that a start s enters **late**, when i reaches s + 2. A forced pause of 4 days after a run means: look at `ready` from 4 days earlier.
 ### A piece from i to j
 
 First an easy one of this kind.
@@ -301,6 +304,30 @@ O(n³) for up to a few hundred elements. **The order matters:** all shorter piec
 
 Further problems of this kind: multiplying matrices in the best order, longest palindrome with gaps (516), games in which two take turns from the ends (486).
 
+**A game from both ends.** Two players take turns. Each takes a number from the left or the right end. Who gets more? Do not store two totals, but only one number: **by how much is the one whose turn it is ahead at the end?** If I take a number, the other one is next, and what they win is my loss. That is the minus:
+
+```python title="ahead.py"
+from functools import cache
+
+def ahead(nums):
+    @cache
+    def f(i, j):
+        if i > j:
+            return 0
+        return max(nums[i] - f(i + 1, j), nums[j] - f(i, j - 1))
+    return f(0, len(nums) - 1)
+
+print(ahead([1, 5, 2]), ahead([1, 5, 233, 7]))
+```
+
+```text
+-2 222
+```
+
+-2: the first player loses by 2. 222: the first one wins. This one line, "my gain minus the best result of the other one", fits nearly all games with two players and open cards.
+
+(One more relative: a **search tree with the shortest average way**, if you know how often each key is asked for. The decision for the piece i to j is the root. Everything in the piece then lies one level deeper, so add the sum of all its frequencies once.)
+
 ### A tree
 
 > The houses are nodes of a tree. Two directly connected ones must not both be robbed. (On LeetCode: 337, House Robber III. Medium.)
@@ -340,6 +367,126 @@ print(loot_tree(make_tree([3, 2, 4, None, 5, None, 1])), loot_tree(make_tree([3,
 
 If I am taken, both children must stay "without". If I am not, each child may do what is better for it. O(n), and no table: the call stack is the table.
 
+Do you need the answer for **every** node as the root? Then do not start n times, but walk twice: [an answer for every node](/programming/dsa/21-tree-problems/#an-answer-for-every-node).
+
+### Digit by digit
+
+> How many numbers from 1 to N have only **different** digits? N can have 18 digits. (On LeetCode: 2376, Count Special Integers. Hard.)
+
+Counting them one by one is impossible. But a number is only a **row of digits**, and we can fill the places from left to right, like the wheels of a lock. What must I know when I stand at place i?
+
+1. **Am I still at the limit?** If N = 327 and I began with a 3, the next digit may only be 0 to 2. If I began with a 1 or 2, I am already smaller, and everything is allowed, for ever.
+2. **What matters for the property?** Here: which digits have been used (a set as a number with 10 bits, lesson 38). For "the digit sum is divisible by 7", it would be the sum modulo 7.
+3. **Has the number begun?** 27 is written as 027 here. This 0 in front is no digit of the number. It must not count as "used".
+
+```algo
+title All numbers up to 327, place by place
+node r 50,0 "???"
+node a 12,1 "0??"
+node b 40,1 "1??"
+node c 62,1 "2??"
+node d 90,1 "3??"
+node e 62,2 "30?"
+node f 80,2 "31?"
+node g 99,2 "32?"
+link r a
+link r b
+link r c
+link r d
+link d e
+link d f
+link d g
+step The first digit can be 0 to 3. | mark blue r | edge orange r-d
+step With 0, 1 or 2, we are below the limit. The other places are free: 0 to 9. | mark green a,b,c; orange d
+step With 3, we are still at the limit. The next digit can only be 0 to 2. | mark orange d; green e,f
+step Only one single way always stays at the limit: 3, 2, 7. All others become free sooner or later. | mark orange r,d,g | edge orange r-d d-g | note that is why there are so few states
+```
+
+```python title="different_digits.py"
+from functools import cache
+
+def up_to(limit):
+    """How many numbers from 1 to limit have only different digits, and what is their sum?"""
+    digits = str(limit)
+
+    @cache
+    def fill(i, used, at_limit, begun):
+        if i == len(digits):
+            return (1, 0) if begun else (0, 0)
+        count = total = 0
+        worth = 10 ** (len(digits) - 1 - i)                   # what a digit at this place is worth
+        top = int(digits[i]) if at_limit else 9
+        for d in range(top + 1):
+            now_begun = begun or d > 0
+            if now_begun and used >> d & 1:
+                continue                                      # already used
+            now_used = used | 1 << d if now_begun else 0
+            c, t = fill(i + 1, now_used, at_limit and d == top, now_begun)
+            count += c
+            total += t + d * worth * c                        # this digit stands in c numbers
+        return count, total
+
+    return fill(0, 0, True, False)
+
+def different_digits(low, high):
+    return up_to(high)[0] - up_to(low - 1)[0]
+
+print(up_to(20), different_digits(10, 327), up_to(10**18)[0])
+```
+
+```text
+(19, 199) 247 8877690
+```
+
+The recipe consists of parts that you can exchange:
+
+- **From low to high:** `up_to(high) - up_to(low - 1)`, as with prefix sums.
+- **Only the number of them:** return one value. **Their sum, too:** return a pair. A digit d at a place worth 100 gives 100 · d to **each** of the c numbers that follow.
+- **If zeros in front do no harm** (the digit sum, for example), leave out `begun`.
+
+**Cost:** places · states of the property · 2 · 2 · 10 digits. Here 18 · 1,024 · 40, and most of these states never come up.
+
+**The signal:** "how many numbers from low to high ...", limits like 10¹⁸, and a condition on the **digits**. Its small brother without the third flag is in exercise 11.
+
+### Whole groups at once
+
+> Tasks take `hours[i]`. One day has `limit` hours. A task must not be split over two days. How few days are enough? Up to 14 tasks. (On LeetCode: 1986, Minimum Number of Work Sessions to Finish the Tasks. Medium.)
+
+Few things, and you must know **which** have been done: a state per set, as with the courier in the worked example below. But here, one step is not a single task, but a **whole group** (one day). So go through all groups that can be taken from what is left:
+
+```python title="fewest_days.py"
+def fewest_days(hours, limit):
+    n = len(hours)
+    full = (1 << n) - 1
+    total = [0] * (full + 1)                          # the hours of each set
+    for s in range(1, full + 1):
+        low = s & -s                                  # its lowest member
+        total[s] = total[s ^ low] + hours[low.bit_length() - 1]
+
+    best = [0] + [n] * full
+    for s in range(1, full + 1):
+        low = s & -s
+        group = s
+        while group:                                  # every part of s
+            if group & low and total[group] <= limit:
+                best[s] = min(best[s], best[s ^ group] + 1)
+            group = (group - 1) & s
+    return best[full]
+
+print(fewest_days([1, 2, 3], 3), fewest_days([3, 1, 3, 1, 1], 8), fewest_days([5, 4, 3, 3], 8))
+```
+
+```text
+2 2 2
+```
+
+Three things to understand here:
+
+- **`(group - 1) & s` gives the next smaller part of s.** Subtracting 1 turns the lowest 1 off, and all bits below it on. `& s` keeps only those that belong to s. For s = 101: 101, 100, 001, 000.
+- **`group & low`:** the first task that is left must be done on some day. So let it be this one. Otherwise, the same division into days would be counted in every order.
+- **The cost is 3ⁿ,** and not 4ⁿ: for each task, there are three possibilities: not in s, in s but not in the group, in the group. 3¹⁴ is about 5 million, 3¹⁶ is 43 million. So up to about 15 things.
+
+**The signal:** "divide a few things into as few groups as possible", or "into exactly k teams", and whether a group is allowed can be checked for each group on its own. If the group can also be built up one by one (as here, with "how many hours are left today?"), the state (set, rest of the day) with 2ⁿ · n steps is even quicker.
 ## Worked example
 
 **Problem: The courier.** Begin at place 0, visit each of the n places once, and return. What is the shortest round? (The "travelling salesman problem". On LeetCode: 943 and 847 are relatives. Hard.)
@@ -514,7 +661,7 @@ Two more places: four times as many sets, and a bit more work for each. So about
 8. The second line already uses the new `free`, and the third the new `have`. So it buys and sells on the same day, or skips the waiting day. Save the old values first.
 9. `best[k][r]` with k > l is needed, but not calculated yet. The width guarantees that all shorter pieces are finished. (Going through l **backwards** would also work, as in exercise 6.)
 10. Which jobs have been given away: a number with 5 bits. How many people have been served is the number of set bits, so it need not be stored. Decision: which free job does the next person get?
-11. Digit by digit from the left. State: at which digit am I, and am I still exactly at the upper limit (then the next digit may not be larger than that of the limit) or already below it? About 18 · 2 states. This is **digit DP**, and it fits all questions of the form "how many numbers up to N have this property?" An example: how many of them do not contain the digit 4?
+11. Digit by digit from the left. State: at which digit am I, and am I still exactly at the upper limit (then the next digit may not be larger than that of the limit) or already below it? About 18 · 2 states. This is **digit DP** ([digit by digit](#digit-by-digit)), and it fits all questions of the form "how many numbers up to N have this property?" An example: how many of them do not contain the digit 4?
 
     ```python title="without_four.py"
     from functools import cache

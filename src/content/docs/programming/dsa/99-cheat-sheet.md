@@ -523,6 +523,7 @@ print(u.join(0, 1), u.join(1, 0), u.find(0) == u.find(2))
 True False False
 ```
 
+**Union-find with differences** ([lesson 30](/programming/dsa/30-union-find/#union-find-with-differences)): `more[x]` = value of x minus value of its boss. When joining "a = b + d": `more[top_a] = d + more[b] - more[a]`.
 | Question | Algorithm | Cost |
 | --- | --- | --- |
 | Fewest steps | BFS | V + E |
@@ -571,9 +572,37 @@ print(subsets([1, 1, 2]))
 | Knapsack, as often as you like | `for w in range(weight, limit + 1)` |
 | Longest growing | `ends`, `bisect_left`, replace or append |
 | Piece i to j | shorter ones first, which is the last step? |
+| Cut into groups | `best[i] = min(best[j] + cost(j, i))`, carry the part with j along |
+| Whole group per step, sets | `group = (group - 1) & s`, 3ⁿ |
+| Game, two players | `f(i, j) = max(a[i] - f(i+1, j), a[j] - f(i, j-1))` |
+| Limit on the way | from the goal: `need = max(1, min(...) - cell)` |
+| For every node of a tree | `sum[child] = sum[parent] - size + (n - size)` |
+| Digits of numbers up to N | place, still at the limit?, begun?, property |
 
 **Greedy:** only with a proof (exchange the first step), and after looking for a counterexample. ([Lesson 33](/programming/dsa/33-greedy/))
 
+**Greedy with regret** ([lesson 33](/programming/dsa/33-greedy/#greedy-with-regret)): a fixed order, a limit, "as many as possible".
+
+```python
+import heapq
+
+def most_courses(courses):                      # (length, last day)
+    taken, clock = [], 0
+    for length, last_day in sorted(courses, key=lambda c: c[1]):
+        heapq.heappush(taken, -length)          # take it first
+        clock += length
+        if clock > last_day:
+            clock += heapq.heappop(taken)       # too much: the longest one goes out
+    return len(taken)
+
+print(most_courses([(3, 4), (4, 7), (2, 8), (2, 9)]))
+```
+
+```text
+3
+```
+
+**The fewest ranges that cover everything:** from the first gap, take the one that reaches farthest, among all that have begun.
 **The most appointments that do not overlap:** sort by the end, take each one that begins at or after the end of the last one taken.
 
 ## Tools for hard problems
@@ -645,6 +674,7 @@ print(list(c.data))
 | Hash ring | which server, and few keys move | 43 |
 | Skip list | a sorted list with quick search | 43 |
 | LSM tree | very many writes | 43 |
+| Merkle tree | where do two copies differ? | 43 |
 ## Bits and numbers
 
 | Goal | Code |
@@ -655,6 +685,11 @@ print(list(c.data))
 | Common divisor, multiple | `math.gcd`, `math.lcm` |
 | Power with remainder, inverse | `pow(a, n, p)`, `pow(a, -1, p)` |
 | k of n | `math.comb(n, k)` |
+| All parts of a set s | `part = (part - 1) & s` |
+| Divisible by a or b, up to n | `n//a + n//b - n//lcm(a, b)` |
+| Common beginning of low to high | `while high > low: high &= high - 1` |
+| Left or right turn | `(bx-ax)*(cy-ay) - (by-ay)*(cx-ax)`: > 0 is left |
+| Every value + d, or times -1 | one note: `real = sign * stored + offset` |
 | Digits | `n, d = divmod(n, 10)` |
 | Round up | `-(-a // b)` |
 

@@ -6,7 +6,7 @@ sidebar:
   order: 16
 ---
 
-*Tested with Python 3.14.6. Time: about 85 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 95 minutes with the lab.*
 
 ```story
 "Later than page 500?" asks Lena. "Later." "Later than 750?" "Not later."
@@ -284,7 +284,35 @@ print(find_rotated([15, 18, 2, 3, 6, 12], 3), find_rotated([15, 18, 2, 3], 4))
 
 The third and fourth value of `bisect_left` say from where to where it searches. Cost: two searches, O(log n). The smallest value alone, `nums[cut]`, is LeetCode 153.
 
-With duplicates (LeetCode 81 and 154), the question can fail: in `[3, 1, 3, 3, 3]`, you cannot see from the middle 3 on which side the cut is. Then, in the worst case, only O(n) remains.
+**In one loop.** In solutions of others, you will usually see a different form. It rests on one observation: wherever you cut a turned list in the middle, **at least one half is sorted properly**. And in a sorted half, one look at its two ends tells you whether the value can be in it:
+
+```python title="find_in_one.py"
+def find_in_one(nums, target):
+    lo, hi = 0, len(nums) - 1
+    while lo <= hi:
+        middle = (lo + hi) // 2
+        if nums[middle] == target:
+            return middle
+        if nums[lo] <= nums[middle]:                     # the left half is sorted
+            if nums[lo] <= target < nums[middle]:
+                hi = middle - 1
+            else:
+                lo = middle + 1
+        else:                                            # the right half is sorted
+            if nums[middle] < target <= nums[hi]:
+                lo = middle + 1
+            else:
+                hi = middle - 1
+    return -1
+
+print(find_in_one([15, 18, 2, 3, 6, 12], 3), find_in_one([15, 18, 2, 3], 4))
+```
+
+```text
+3 -1
+```
+
+With duplicates (LeetCode 81 and 154), the question can fail: in `[3, 1, 3, 3, 3]`, you cannot see from the middle 3 on which side the cut is. If the first, the middle and the last value are all equal, only one thing is certain: neither end is the target (otherwise the middle would be, too). So throw away one value on each side, `lo += 1` and `hi -= 1`, and go on. In the worst case, with nearly all values equal, this is O(n).
 
 ### A table
 
@@ -397,6 +425,57 @@ print(median_of_two([1, 1, 9], [2, 3, 4, 10]), median_of_two([1, 2], [3, 4]))
 
 If you need fifteen minutes for this section, that is normal. Take the two short lists, a pencil, and move the cut.
 
+### Draw with different chances
+
+> Three prizes with the weights 1, 3 and 6. Draw one by chance, so that the prize with weight 6 comes six times as often as the first. (On LeetCode: 528, Random Pick with Weight. Medium.)
+
+Lay the weights side by side on a line from 1 to 10. The prefix sums 1, 4, 10 are the ends of the pieces. Now throw a dart: a random whole number from 1 to 10. In which piece did it land? "The first end that is at least as large as the number":
+
+```python title="draw.py"
+import random
+from bisect import bisect_left
+from collections import Counter
+from itertools import accumulate
+
+def draw(weights, rnd):
+    ends = list(accumulate(weights))            # [1, 3, 6] -> [1, 4, 10]
+    return bisect_left(ends, rnd.randint(1, ends[-1]))
+
+rnd = random.Random(7)
+print(sorted(Counter(draw([1, 3, 6], rnd) for _ in range(10_000)).items()))
+```
+
+```text
+[(0, 998), (1, 3109), (2, 5893)]
+```
+
+Calculate `ends` only once in real life. If the weights change all the time, take a Fenwick tree (lesson 41).
+
+### The k nearest values
+
+> A sorted list and a number x that need not be in it. Return the k values that are nearest to x, sorted. With equal distances, the smaller one wins. (On LeetCode: 658, Find K Closest Elements. Medium.)
+
+The k nearest ones stand side by side, so they are a block. Do not search for x, search for the **beginning of the block**. Compare the block at m with the one that lies one further to the right. They share all values but two: the first one has `nums[m]`, the second one has `nums[m + k]`. Whichever is nearer decides:
+
+```python title="nearest.py"
+def nearest(nums, k, x):
+    lo, hi = 0, len(nums) - k
+    while lo < hi:
+        m = (lo + hi) // 2
+        if x - nums[m] > nums[m + k] - x:       # the one on the right is nearer: move the block
+            lo = m + 1
+        else:
+            hi = m
+    return nums[lo:lo + k]
+
+print(nearest([1, 2, 3, 4, 5], 4, 3), nearest([1, 1, 2, 2, 2, 9], 2, 8))
+```
+
+```text
+[1, 2, 3, 4] [2, 9]
+```
+
+Do not write `abs(...)` here. If both values are equal, and x lies far to the right of them, their distances are equal, too, and the search would stop on the left. Without `abs`, `nums[m + k] - x` becomes negative, and the block rightly moves on. O(log(n - k) + k).
 ## Worked example
 
 **Problem: The value at a time.** A sensor sends `(time, value)`, always with growing times. Build `add(time, value)` and `at(time)`: the last value that was known at that time. (On LeetCode in similar form: 981, Time Based Key-Value Store. Medium.)

@@ -6,7 +6,7 @@ sidebar:
   order: 44
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
 
 ```story
 Lena spreads out the sheet from the envelope. Twelve problems. She reads the first one, and does not know where to begin.
@@ -77,6 +77,32 @@ The author of a problem has chosen the limits so that the wanted way just fits. 
 | "begins with", many words | trie | 25 |
 | "once, all others twice", "without memory" | XOR | 38 |
 | "after each change", ranges | Fenwick or segment tree | 41 |
+
+**The second row of signals.** These ideas decide the hard problems, because no single word gives them away. Look for the situation:
+
+| The situation | The idea | Where |
+| --- | --- | --- |
+| Things come in a fixed order, a stock or a deadline must hold, "as many as possible" | take everything, throw out the worst with a heap | [33](/programming/dsa/33-greedy/#greedy-with-regret) |
+| "as few ranges as possible", everything covered | from the first gap, take the one that reaches farthest | [33](/programming/dsa/33-greedy/) |
+| "is it a subsequence", letters in this order, gaps allowed | one finger in each text | [08](/programming/dsa/08-two-pointers/#one-finger-in-each-text) |
+| the median, or "at least half of them", over all pieces | search the answer, turn each value into +1 or -1 | [10](/programming/dsa/10-prefix-sums/) |
+| rectangles in a table | fix two rows, press them into one list | [10](/programming/dsa/10-prefix-sums/) |
+| numbers with 18 digits, a condition on the digits | digit DP | [37](/programming/dsa/37-dp-advanced/#digit-by-digit) |
+| the answer for **every** node of a tree | walk twice: up, then down | [21](/programming/dsa/21-tree-problems/#an-answer-for-every-node) |
+| up to 15 things, into as few groups as possible | DP over sets, a whole group per step | [37](/programming/dsa/37-dp-advanced/#whole-groups-at-once) |
+| divide a list into pieces, each with a cost | `best[j] + cost(j, i)`, then separate j from i | [34](/programming/dsa/34-dynamic-programming/#cut-into-groups) |
+| "divisible by one of", few conditions, huge n | inclusion and exclusion, with the lcm | [39](/programming/dsa/39-mathematics/#not-twice-inclusion-and-exclusion) |
+| huge board, few holes | all ways, minus the bad ones by their first hole | [39](/programming/dsa/39-mathematics/#a-huge-board-with-few-holes) |
+| "a is d more than b", "a is k times b" | union-find with differences | [30](/programming/dsa/30-union-find/#union-find-with-differences) |
+| pairs with a XOR below a limit | look at the first bit that differs, count beginnings | [38](/programming/dsa/38-bits/#counting-pairs-below-a-limit) |
+| pairs with `&` = 0, values up to a million | sums over all parts of a mask | [38](/programming/dsa/38-bits/#a-number-as-a-set) |
+| "never below ..." at every moment of a way | calculate from the goal backwards | [35](/programming/dsa/35-dp-grids-and-texts/#backwards-if-there-is-a-limit-on-the-way) |
+| the same way twice, nothing counts double | two walkers at the same time | [35](/programming/dsa/35-dp-grids-and-texts/#two-ways-at-once) |
+| the median of a window, a heap whose old values must leave | delete only when they come to the top | [23](/programming/dsa/23-heaps/#the-median-of-a-window) |
+| "every value in the box changes" | one note for all, new values calculated backwards | [42](/programming/dsa/42-design-problems/#one-note-for-the-whole-box) |
+| rules with "or" between two yes-or-no choices | 2-SAT with strong groups | [31](/programming/dsa/31-advanced-graphs/#strong-groups-in-one-way-streets) |
+| triples i < j < k | stand at the middle one | [41](/programming/dsa/41-range-trees/#counting-smaller-ones) |
+| all questions are known beforehand | sort them, answer in a better order | [19](/programming/dsa/19-sorting-to-solve/#how-many-rooms) |
 
 :::tip[First visit?]
 Do not learn the table by heart. Cover the right column, and guess. Whenever you are wrong, go back to that lesson for five minutes. This is the best repetition there is.

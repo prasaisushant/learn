@@ -6,7 +6,7 @@ sidebar:
   order: 19
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
 
 ```story
 Seven slips for the back room lie on the counter, in no order. "Does 13 to 15 still fit?" asks Mira. Lena compares it with all seven. "And 10 to 11?" Again all seven.
@@ -206,6 +206,40 @@ This method is called a **sweep line**: a line sweeps over time and stops only a
 
 Another solution uses a heap with the ends of the running meetings (lesson 23). It can also tell **which** room each meeting gets.
 
+**And for how long are they all in use?** Between two neighbouring event times, nothing changes. So when the count is at the maximum, add the distance to the next event time.
+
+**Questions that are known in advance.** Here is a trick that saves whole data structures:
+
+> Intervals, and many questions: "how long is the **shortest** interval that contains the time q?" (On LeetCode: 1851, Minimum Interval to Include Each Query. Hard.)
+
+You may answer the questions in **any order**, as long as you give out the answers in the right one. So sort them as well, and let one walk go over intervals and questions at the same time. A heap (lesson 23: always gives out the smallest) holds the intervals that have begun, the shortest on top. If the one on top has already ended, throw it away. For ever, because all later questions are even later:
+
+```python title="shortest_around.py"
+import heapq
+
+def shortest_around(intervals, questions):
+    intervals = sorted(intervals)
+    answers = [-1] * len(questions)
+    open_ones, i = [], 0                                       # (length, end)
+    for q, place in sorted((q, place) for place, q in enumerate(questions)):
+        while i < len(intervals) and intervals[i][0] <= q:     # all that have begun
+            begin, end = intervals[i]
+            heapq.heappush(open_ones, (end - begin + 1, end))
+            i += 1
+        while open_ones and open_ones[0][1] < q:               # over for ever
+            heapq.heappop(open_ones)
+        if open_ones:
+            answers[place] = open_ones[0][0]
+    return answers
+
+print(shortest_around([[1, 4], [2, 4], [3, 6], [4, 4]], [5, 2, 4, 9]))
+```
+
+```text
+[4, 3, 1, -1]
+```
+
+**The signal:** all questions are given at once as a list, and they would be easy if they came sorted. This is called answering **offline**. You keep the old place of each question with it, as with `enumerate` here.
 ### By the beginning or by the end?
 
 > How many ranges must be removed at least so that no two of the rest overlap? (On LeetCode: 435, Non-overlapping Intervals. Medium.)
@@ -276,6 +310,36 @@ An order of your own must be **free of contradictions**: if a comes before b, an
 
 Is our order free of contradictions? Yes, and you can see it if you write each text again and again: 3 becomes 3333..., 34 becomes 343434..., 30 becomes 303030.... The larger of these endless numbers comes first. (`a + b > b + a` asks exactly this.) So each text has **one fixed value**, and values that are compared as numbers cannot run in a circle.
 
+### Rebuild a queue
+
+> Each person says `[height, k]`: "I am this tall, and k people in front of me are at least as tall." Rebuild the queue. (On LeetCode: 406, Queue Reconstruction by Height. Medium.)
+
+Who is easiest to place? The tallest ones, because only equally tall ones count for them. And whoever is smaller can be put anywhere **later**, without disturbing the tall ones: for them, small people do not count. So sort from tall to small, and with equal height by k. Then put each person at place k:
+
+```algo
+title [7,0] [4,4] [7,1] [5,0] [6,1] [5,2], sorted from tall to small
+array 7,0 7,1 _ _ _ _
+step The two tallest: 7,0 at place 0, and 7,1 at place 1. | mark green 0,1
+step 6,1 wants one taller person in front: place 1. The 7,1 moves on. It does not notice the 6. | array 7,0 6,1 7,1 _ _ _ | mark orange 1; blue 0,2
+step 5,0 at place 0, then 5,2 at place 2. | array 5,0 7,0 5,2 6,1 7,1 _ | mark orange 0,2
+step 4,4 at place 4. Everybody who stands there already is taller, so exactly 4 count. | array 5,0 7,0 5,2 6,1 4,4 7,1 | mark orange 4 | note finished
+```
+
+```python title="rebuild_queue.py"
+def rebuild_queue(people):
+    queue = []
+    for height, k in sorted(people, key=lambda p: (-p[0], p[1])):
+        queue.insert(k, [height, k])
+    return queue
+
+print(rebuild_queue([[7, 0], [4, 4], [7, 1], [5, 0], [6, 1], [5, 2]]))
+```
+
+```text
+[[5, 0], [7, 0], [5, 2], [6, 1], [4, 4], [7, 1]]
+```
+
+O(n²) because of `insert`. **The thought to remember:** in which order can I place things so that the later ones do not disturb the earlier ones?
 ### Sort, then two pointers
 
 Many problems become short with this pair:

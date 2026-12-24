@@ -6,7 +6,7 @@ sidebar:
   order: 14
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
 
 ```story
 On the counter lies the forecast for six days: 18, 21, 20, 17, 19, 24 degrees.
@@ -176,6 +176,26 @@ Why does the one under it give the "previous larger"? Everything that was smalle
 
 **Positions or values?** Put positions on the pile. From the position you always get the value, but not the other way round.
 
+**The pattern 1-3-2.** Are there three values in this order, i < j < k, so that the first is the smallest and the second the largest, such as 1, 4, 2? (On LeetCode: 456, 132 Pattern. Medium.) Go from the **right** with a pile that throws out smaller values. If a value is thrown out, then the new one is a larger value to its left. So it can be the "2", and the new one the "3". Remember the largest value ever thrown out. As soon as a value comes that is smaller than this, it is the "1". Why the largest? Because it makes it easiest for the "1" to be smaller:
+
+```python title="has_132.py"
+def has_132(nums):
+    pile, two = [], float("-inf")               # two: the best "2" that already has its "3"
+    for x in reversed(nums):
+        if x < two:
+            return True
+        while pile and pile[-1] < x:
+            two = pile.pop()
+        pile.append(x)
+    return False
+
+print(has_132([3, 1, 4, 2]), has_132([1, 2, 3, 4]))
+```
+
+```text
+True False
+```
+
 ### In a circle
 
 > After the last number, the first one follows. For `[1, 2, 1]`, the next larger ones are `[2, -1, 2]`. (On LeetCode: 503, Next Greater Element II. Medium.)
@@ -290,6 +310,9 @@ Why `>=`? Of two equal bars, the first one gets too small an area when it is thr
 
 The big brother is LeetCode 85, Maximal Rectangle: the largest rectangle full of ones in a table. For each row, count how many ones stand on top of each other above each column. Then each row is a row of bars, and you call this function.
 
+**A chessboard pattern.** "What is the largest rectangle in which black and white **alternate**?" sounds completely different. But turn every second cell over, namely all with an odd `row + column`. Then an alternating rectangle becomes one with only **equal** cells. Now search the largest rectangle of ones, and then the largest one of zeros. The signal: "neighbours must be different". Turn every second one over, and look for equal ones. It also works for a list: the longest piece with alternating zeros and ones.
+
+**The widest pair.** "How far apart can i and j be with `nums[i] <= nums[j]`?" (LeetCode 962, Maximum Width Ramp. Medium.) As a start, only values are of interest that are smaller than everything before them: a falling pile, built in a first walk without popping. In a second walk from the right, each j asks the top: as long as it fits, note the width and pop. The popped one will never find a wider partner, because all further j lie more to the left.
 ## Worked example
 
 **Problem: Remove digits.** Remove k digits from a number, so that the rest is as small as possible. `"52819"` with k = 2 gives `"219"`. (On LeetCode: 402, Remove K Digits. Medium.)
@@ -332,6 +355,33 @@ print(remove_digits("52819", 2), remove_digits("10200", 1), remove_digits("1234"
 5. **Cost:** O(n), each digit is pushed once and popped at most once.
 
 This is also a **greedy** solution: take the best step now, and never regret it. When this is allowed, you learn in lesson 33.
+
+**A near twin with a different solution.** "Delete **one block** of exactly k digits, so that the rest is as small as possible." Here the rule above is wrong, because you may not choose the digits one by one. Compare instead **two neighbouring candidates**: delete from place i on, or from place i + 1 on. The two results differ only at one place: the first has `s[i + k]` there, the second `s[i]`.
+
+```algo
+title s = 2 1 9 3, k = 2: delete the block at 0 or at 1?
+grid 2 1 9 3 / _ _ 9 3 / 2 _ _ 3
+names s from_0 from_1
+step Without the places 0 and 1: 9 3. | mark red 0:0,0:1; blue 1:2,1:3
+step Without the places 1 and 2: 2 3. | mark red 0:1,0:2; blue 2:0,2:3
+step The end is the same. In front, s[2] = 9 stands against s[0] = 2. The second is better. | mark orange 1:2,2:0 | note compare s[i] with s[i + k]
+```
+
+So go on as long as `s[i] <= s[i + k]`, and stop at the first place at which `s[i] > s[i + k]`: from there on, moving further makes the front larger. That is O(n) without building a single result. **The method is general:** if there are n candidates that you could choose, write candidate i and candidate i + 1 below each other, and look at what really differs. It is usually very little.
+
+```python title="without_block.py"
+def without_block(s, k):
+    i = 0
+    while i + k < len(s) and s[i] <= s[i + k]:
+        i += 1
+    return s[:i] + s[i + k:]
+
+print(without_block("2193", 2), without_block("12345", 2), without_block("5123", 1))
+```
+
+```text
+21 123 123
+```
 
 ## Demo lab
 

@@ -6,7 +6,7 @@ sidebar:
   order: 40
 ---
 
-*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 115 minutes with the lab.*
 
 ```story
 Lena covers the novel with one hand, and looks only at the pattern on the napkin: ABABC.
@@ -243,6 +243,10 @@ True False
 
 For "abcabcabc", k = 6, the shift is 3, and 9 % 3 = 0. A famous one-liner for the same thing: `text in (text + text)[1:-1]`. Write the text twice, and it occurs at the beginning and in the middle, always. Cutting off the first and the last letter destroys exactly these two. If it is **still** to be found, then the text is equal to itself when pushed by less than its whole length and wrapped round, and only repetitions can do that.
 
+**Is b a rotation of a?** "erbecoffe" cut and joined differently (LeetCode 796). All rotations of a are contained in `a + a`. So: `len(a) == len(b) and b in a + a`. The first half is the trap: without it, "ab" would be a "rotation" of "abcabc".
+
+**Can a word cover the whole text?** Like a stamp whose prints may overlap: "aba" covers "ababaaba". The word must be at the beginning and at the end, so it is one of the texts from the chain "beginning = end" that the prefix table gives you. For one candidate: find all its places, and check that no gap from one to the next is longer than the word. If there are many candidates, begin with the shortest. As soon as one covers the text, it is the answer. If it fails, you can skip every candidate that is at most twice as long: the failed word is both its beginning and its end, so it covers it. If the longer one covered the text, the failed one would, too.
+
 > You may only add letters in front. What is the shortest mirror text? "abcd" → "dcbabcd". (On LeetCode: 214, Shortest Palindrome. Hard.)
 
 The question is: how long is the longest **beginning** that is already a mirror text? The rest must be put in front, turned round. A beginning is a mirror text if it is also the end of the text turned round. Beginning = end: that is the prefix function of `text + separator + text turned round`. For "aacecaaa":
@@ -340,6 +344,68 @@ For real letters, take a large base (instead of the 10) and the remainder modulo
 
 **Equal texts have equal numbers. But not the other way round:** different texts can have the same number by chance. So compare the letters themselves after a find, or use a number space so large that it practically never happens. If strangers may choose the texts, take a random base. Otherwise somebody can construct collisions.
 
+### All endings in order: the suffix array
+
+Sort all endings of a text alphabetically, and write down where each one begins. For "banana":
+
+| Rank | Begins at | Ending | Letters in common with the one above |
+| --- | --- | --- | --- |
+| 0 | 5 | a | 0 |
+| 1 | 3 | ana | 1 |
+| 2 | 1 | anana | 3 |
+| 3 | 0 | banana | 0 |
+| 4 | 4 | na | 0 |
+| 5 | 2 | nana | 2 |
+
+What is it good for?
+
+- **Every piece of a text is the beginning of an ending.** Endings that begin with "an" stand side by side. So two binary searches find **all** places of a word, and how often it occurs: O(m · log n), without reading the text again.
+- **The longest piece that occurs twice** is the largest number in the last column: "ana".
+- **How many different pieces are there?** Each ending brings as many beginnings as it has letters. Those that the ending above already had are not new. So: n(n + 1)/2 minus the sum of the last column. 21 - 6 = 15.
+
+Sorting the endings directly compares long texts again and again. The trick is **doubling**: first sort by 1 letter, then by 2, 4, 8. For the first 2k letters, you need no letters any more, only two **ranks** that you already know: that of the first k, and that of the k after them.
+
+```python title="suffix_array.py"
+def suffix_array(text):
+    n = len(text)
+    rank = [ord(c) for c in text]
+    order, k = list(range(n)), 1
+    while n > 1:
+        key = lambda i: (rank[i], rank[i + k] if i + k < n else -1)
+        order.sort(key=key)
+        new = [0] * n
+        for a, b in zip(order, order[1:]):
+            new[b] = new[a] + (key(a) != key(b))        # the same key, the same rank
+        rank = new
+        if rank[order[-1]] == n - 1:                    # all different: finished
+            break
+        k *= 2
+    return order
+
+def common_with_above(text, order):
+    n, place = len(text), {start: r for r, start in enumerate(order)}
+    common, h = [0] * n, 0
+    for i in range(n):                                  # endings from the longest to the shortest
+        if place[i] == 0:
+            h = 0
+            continue
+        j = order[place[i] - 1]
+        while i + h < n and j + h < n and text[i + h] == text[j + h]:
+            h += 1
+        common[place[i]] = h
+        h = max(0, h - 1)                               # one letter less in front: at most one less
+    return common
+
+order = suffix_array("banana")
+common = common_with_above("banana", order)
+print(order, common, 6 * 7 // 2 - sum(common))
+```
+
+```text
+[5, 3, 1, 0, 4, 2] [0, 1, 3, 0, 0, 2] 15
+```
+
+O(n log² n) for the order, O(n) for the common letters. In an interview, the table and the three uses are enough.
 ## Worked example
 
 **Problem: The longest part that occurs twice.** For "banana", it is "ana", so 3. (On LeetCode: 1044, Longest Duplicate Substring. Hard.)
@@ -420,6 +486,7 @@ step The s completes "hers". The text was never read twice. | mark green u | row
 
 The links are calculated with a BFS (lesson 26), from short beginnings to long ones, just as the table uses its own earlier values. The search costs O(length of the text + number of finds), however many words there are. Virus scanners and filters for log files work like this.
 
+**The table as a state.** "How many texts of length n do **not** contain the word `aab`?" (Relative: LeetCode 1397. Hard.) Build the text letter by letter, as in digit DP (lesson 37). What must be remembered? Only how many letters of the word have just been matched: the number k from KMP. For each k and each next letter, the prefix table says what the new k is. If k reaches the full length, this text is thrown out.
 ## Demo lab
 
 1. Calculate the prefix function of "abacabad" and "aabaab" by hand. Then check it with `prefix_table`.

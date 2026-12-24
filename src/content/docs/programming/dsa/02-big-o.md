@@ -6,7 +6,7 @@ sidebar:
   order: 2
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 85 minutes with the lab.*
 
 ```story
 "For a billion? And how did you know it without trying?"
@@ -84,6 +84,7 @@ Big O keeps only what matters when n becomes large. There are two rules:
 1. **Drop fixed factors.** `3n` steps are O(n). Whether each step takes one or three nanoseconds depends on the machine and the language. The **way it grows** does not.
 2. **Keep only the largest part.** `n² + 50n + 1000` is O(n²). For n = 10,000, these are 100,000,000 and 500,000 and 1,000. Nobody sees the small ones.
 
+Strictly speaking, O is only an **upper limit**: "it grows at most like this". So "merge sort is O(n²)" is a true sentence, but a weak one, as if you said "the café is at most 500 km away". In interviews, everybody means the best limit you can name. If somebody wants to say "exactly like this, not more and not less", they write the Greek letter Theta: merge sort is Θ(n log n). A lower limit is written with Omega: Ω(n).
 ### In layman's terms
 
 You invite n people to a party.
@@ -225,6 +226,29 @@ for x in items:
 - **C is O(n log n)**, if `n` is the length of the list: log n rounds with n steps each.
 - **D has two inputs**, so it gets two letters: a for `items`, b for `other_items`. It is **O(a · b)** if `other_items` is a **list**, and O(a) if it is a **set**. If both have about n entries, that is O(n²) against O(n). You see only one loop. The second one hides in the word `in`.
 
+**Loops with growing steps.** One more pattern surprises nearly everybody:
+
+```python title="growing_steps.py"
+def steps(n):
+    count = 0
+    for i in range(1, n + 1):
+        for k in range(0, n, i):        # 0, i, 2i, 3i ...
+            count += 1
+    return count
+
+for n in (100, 1_000, 10_000):
+    print(n, steps(n), n * n)
+```
+
+```text
+100 573 10000
+1000 8053 1000000
+10000 103643 100000000
+```
+
+It looks like n². But the inner loop makes n steps only in the first round. In the second it makes n/2, in the third n/3, and at the end 1. Together: n · (1 + 1/2 + 1/3 + ... + 1/n). The sum in brackets grows as slowly as a logarithm. You see it if you put the fractions into groups: 1/2, then 1/3 + 1/4, then 1/5 to 1/8. Each group is twice as long as the one before, its fractions are about half as large, so each group is at most 1. There are log n groups. So this is **O(n log n)**.
+
+Do not mix it up with **halving**: n + n/2 + n/4 + n/8 + ... stays below 2n, however long you go on. That is O(n).
 ### Hidden loops in Python
 
 Each of these looks like one step:

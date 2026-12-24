@@ -6,7 +6,7 @@ sidebar:
   order: 43
 ---
 
-*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 120 minutes with the lab.*
 
 ```story
 Four times heads in a row happens about once in 16 attempts. Ten times, about once in a thousand.
@@ -108,7 +108,9 @@ print(f.size // 8 // 1024, "KB,", f.hashes, "places per text")
 
 The two formulas in `__init__` are known results: for an error of 1%, you need about 9.6 bits per element, **however long the texts are**. For 0.1%, 14.4 bits. The place comes from `hashlib`, because Python's own `hash()` for texts gives different numbers in each program run.
 
-You cannot delete: the 4 belongs to Mira **and** Lena.
+**Why 7 places, and not 1 or 30?** With too few, a single accidental hit is already enough for a false alarm. With too many, each text turns on so many bits that soon nearly all are on. The best number lies in between, exactly where **half of all bits** are on at the end. This gives the formula in the second line: bits per element · ln 2. For 9.6 bits: 9.6 · 0.69 = 6.7, so 7.
+
+You cannot delete: the 4 belongs to Mira **and** Lena. If you must, take a **counting** Bloom filter: a small counter (4 bits) at each place, instead of one bit. Adding is +1, deleting is -1, and "on" means larger than 0. This costs four times the memory. And you may only delete what was really added.
 
 :::tip[First visit?]
 Take the Bloom filter and consistent hashing. Both come up in almost every conversation about large systems, and both can be explained in two minutes with a drawing. Read the others so that you know the names.
@@ -283,6 +285,59 @@ A detail in `where`: the ring contains pairs `(place, server)`, so we must searc
 
 For copies of the data, simply go on clockwise, and take the next two **different** servers as well. That is what Cassandra does, and what Amazon's Dynamo did, the system in whose publication this method became famous. (DynamoDB, the service that can be rented today, only has the name in common: it divides a table into parts, and keeps a list of where each part lies.)
 
+### Where do two copies differ?
+
+> Two servers hold copies of the same million blocks. Somewhere, a few of them differ. How do you find them without sending everything over the network?
+
+Sending a hash of each block would already be a million hashes. A **Merkle tree** is better. The leaves are the hashes of the blocks. Each node above is the hash of **its two children together**. So the root is a fingerprint of everything:
+
+```algo
+title Two copies, 8 blocks. Block 5 differs
+tree R A B C D E F 0 1 2 3 4 5 6 7
+step Compare the roots. Different! So something below is different. (If they were the same: finished, after a single comparison.) | mark red R
+step Compare the two children. The left one is the same, so blocks 0 to 3 need not be looked at. | mark red R,B; green A
+step Below B: E differs, F is the same. | mark red R,B,E; green A,F
+step Below E: 4 is the same, 5 differs. Only block 5 is sent. | mark red R,B,E,5; green A,F,4 | note a million blocks: about 40 comparisons
+```
+
+```python title="merkle.py"
+import hashlib
+
+def h(data):
+    return hashlib.sha256(data).digest()
+
+def merkle(blocks):
+    """The number of blocks is a power of two. Place 1 is the root, as in the segment tree."""
+    n = len(blocks)
+    tree = [b""] * n + [h(b"leaf" + b) for b in blocks]
+    for i in range(n - 1, 0, -1):
+        tree[i] = h(b"node" + tree[2 * i] + tree[2 * i + 1])
+    return tree
+
+def differences(a, b):
+    n, result, stack = len(a) // 2, [], [1]
+    while stack:
+        i = stack.pop()
+        if a[i] == b[i]:
+            continue                                   # everything below is the same
+        if i >= n:
+            result.append(i - n)
+        else:
+            stack += [2 * i + 1, 2 * i]
+    return result
+
+one = [f"block {i}".encode() for i in range(8)]
+two = one[:5] + [b"broken"] + one[6:]
+print(differences(merkle(one), merkle(two)))
+```
+
+```text
+[5]
+```
+
+It is a segment tree (lesson 41) with a hash instead of a sum. A changed block changes only the hashes on its way to the root. Cassandra compares its copies like this, and Git compares folders in this way: if the hash of a folder is the same, it does not look inside.
+
+**Proving that a block belongs to it.** You know only the root (32 bytes) from a trustworthy source. A stranger sends you a block, and says that it is number 5. To prove it, they also send the **neighbouring** hash on each level: here the ones of 4, F and A, each with the side on which it stands. You calculate upwards: 5 → E → B → R, and compare. For a million blocks, that is 20 hashes. Cheating would need two different inputs with the same hash, and nobody can find these for SHA-256. (This is why the words `leaf` and `node` stand in front: otherwise, somebody could pass off an inner node as a block.) Blockchains, and the public logs of TLS certificates, work with such proofs.
 ### Skip lists
 
 A sorted linked list has one disadvantage: to find something, you must go through it from the beginning. A **skip list** builds express lanes above it: on level 1, about every second node is present, on level 2 every fourth, and so on. You drive on the highest lane as far as possible, and change down when the next stop would be too far:
@@ -357,6 +412,7 @@ print([s.add(x) for x in (5, 2, 5)], s.contains(2), s.remove(2), s.contains(2))
 [True, True, False] True True False
 ```
 
+**The price:** O(log n) holds only **on average**. If the coin is very unlucky, all nodes stay on the slow lane, and the search is O(n). With many elements, this is so unlikely that nobody has to expect it. And it does not depend on the input: no order of insertion can provoke it, unlike in a simple search tree. Also, each step jumps to another place in the memory, while a B-tree reads many keys side by side. So for data on disk, B-trees win.
 (On LeetCode: 1206, Design Skiplist. Hard.) Redis uses it for sorted sets, because it is short, and because ranges are easy: find the beginning, and go on along the lowest lane. In programs with many threads, it is easier to protect than a tree, since a change touches only a few neighbours.
 
 ## Worked example
@@ -368,7 +424,7 @@ print([s.add(x) for x in (5, 2, 5)], s.contains(2), s.remove(2), s.contains(2))
 3. **The path of a write:** first append it to a log file (in case of a power failure). Then put it into a sorted structure in memory, the **memtable** (often a skip list). When it is full, write it to disk, sorted, as a file that is **never changed again** (SSTable).
 4. **The path of a read:** first the memtable. Then the files, from the newest to the oldest. The first find is the valid one.
 5. **Many files make reading slow.** Two remedies: a **Bloom filter** per file ("certainly not here") saves most of the ways to the disk. And in the background, files are **merged** (as in merge sort). Old versions disappear on this occasion.
-6. **Deleting:** the old files cannot be changed. So write a marker "deleted" (a tombstone), and it hides everything older. Only when merging does it really disappear.
+6. **Deleting:** the old files cannot be changed. So write a marker "deleted" (a tombstone), and it hides everything older. Only when merging does it really disappear. And only if **no older file** outside of this merge can still contain the key. If the marker is thrown away too early, the old value comes back from the dead. (The small program below always merges **all** files, so there it is safe.)
 
 This is the **LSM tree** (log-structured merge tree). In small:
 
@@ -425,6 +481,7 @@ print(s.get("tea"), s.get("cake"), s.files[0][0])
 ```
 
 7. **The price:** each value is written several times during merging, and reading may have to look into several files. B-tree or LSM is the choice between quick reading and quick writing.
+8. **How to merge** is a choice again. *By size:* whenever there are a few files of similar size, make one of them. This writes little, but there are many files with overlapping keys, so reading must look into more of them, and old versions take up space for longer. *By level:* on each level, the files do not overlap, and each level is about ten times as large as the one above. Reading then needs at most one file per level, but the same value is written again and again while it moves down. More writing work, less reading work and less space.
 
 ## Demo lab
 
@@ -537,6 +594,31 @@ A Bloom filter that is too full says "maybe" to nearly everything. So you must k
 10. It means: a page is wrongly regarded as visited, and is missing. With 1%, this is usually acceptable. The other way round (visiting some twice) would only cost time.
 11. One HyperLogLog per website and day, 12 KB each. Week and month arise by putting the days together. Exact sums of daily numbers would count returning visitors several times.
 12. A count-min sketch for each minute, plus a small heap with the current best candidates. Add up the last 60 minutes, and throw away the oldest. Or approximately with samples: 1% of the requests are enough for a top 10.
+
+    There is also a method with a **fixed number of counters** and a guarantee (Misra and Gries). It is the majority vote from lesson 3 with several candidates. With k - 1 counters, everything that occurs more than n/k times is certainly among them at the end:
+
+    ```python title="frequent.py"
+    from collections import Counter
+
+    def frequent(stream, k):
+        counters = {}
+        for x in stream:
+            if x in counters:
+                counters[x] += 1
+            elif len(counters) < k - 1:
+                counters[x] = 1
+            else:                                        # no room: everybody loses one
+                counters = {y: c - 1 for y, c in counters.items() if c > 1}
+        return counters
+
+    print(frequent("abacabadaeab", 3), Counter("abacabadaeab").most_common(2))
+    ```
+
+    ```text
+    {'a': 3} [('a', 6), ('b', 3)]
+    ```
+
+    Why? Whenever "everybody loses one" happens, k **different** elements disappear together: one from each counter, and the new one. That is possible at most n/k times. So whoever occurs more often cannot disappear completely. The counters themselves are too small, and there may be wrong candidates. A second walk counts the candidates exactly.
 
 </details>
 

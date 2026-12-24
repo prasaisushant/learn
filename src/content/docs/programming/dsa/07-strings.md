@@ -6,7 +6,7 @@ sidebar:
   order: 7
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 85 minutes with the lab.*
 
 ```story
 RACECAR. Lena reads it from the left, then from the right. "The same!" she says.
@@ -127,6 +127,26 @@ Time O(n), extra memory O(1), and it stops at the first difference.
 Learn the list-and-join rule, the letters as numbers, and the two fingers. The longest palindrome in the worked example is a favourite in interviews. Take your time for it.
 :::
 
+**One letter too many.** A favourite follow-up: may the text become a mirror text if you delete **at most one** letter? (On LeetCode: 680, Valid Palindrome II. Easy.) Go inwards as before. At the first pair that does not fit, one of these two letters must go, but you do not know which one. So try both:
+
+```python title="nearly_mirror.py"
+def nearly_mirror(text):
+    left, right = 0, len(text) - 1
+    while left < right and text[left] == text[right]:
+        left += 1
+        right -= 1
+    without_left = text[left + 1:right + 1]
+    without_right = text[left:right]
+    return without_left == without_left[::-1] or without_right == without_right[::-1]
+
+print(nearly_mirror("abca"), nearly_mirror("cuucu"), nearly_mirror("abcd"))
+```
+
+```text
+True True False
+```
+
+Two tests, each O(n), and never more, since only one letter may go. A tempting shortcut is wrong: "look which neighbour fits, and delete accordingly". Take `cuucu`. The c and the last u do not fit. On the left, the next letter is a u, so it would fit the last u, and one deletes the c. But `uucu` is no mirror text. Deleting the last u gives `cuuc`, and that is one. So test **both** rests to the end.
 ## Why this matters
 
 A service wrote a daily report as one long text: `report += line + "\n"`, for every line. In the first year, the report had 3,000 lines. After the company had grown, it had 900,000. In CPython, it stayed quick by luck. Then the program was started with PyPy, another Python that is usually quicker. The report took eleven hours. Nobody had changed the code.
@@ -383,6 +403,7 @@ anana bb
 
 There is an algorithm in O(n), Manacher's algorithm. Interviewers do not expect it. Say that it exists.
 
+**Even O(n) is possible.** The method is called Manacher. The idea in short: inside a large mirror text, the right half is a copy of the left one. So if you stand in its right half, the mirror place on the left already knows how far you can grow at least, but only up to the border of the large one. You compare only what lies beyond this border, and the border only moves to the right. (A separator such as `#` between all letters makes even lengths odd.) Nobody expects the code in an interview. The sentence is enough.
 ## Demo lab
 
 1. Write `is_mirror`, `shorten`, `read_number` and `longest_mirror` with the judge, each from an empty file.

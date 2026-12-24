@@ -6,7 +6,7 @@ sidebar:
   order: 22
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 85 minutes with the lab.*
 
 ```story
 63 dishes lie on the floor of the café, in the shape of a tree. Lena stands at the top card: 9.00. "7.40 is less. So left." 6.50: "More. Right." After six cards she holds a slice of leek tart in her hand.
@@ -90,6 +90,9 @@ print(tree_values(insert_value(make_tree([8, 3, 10, 1]), 6)))
 
 `getattr(node, "left")` is the same as `node.left`, but with the name in a variable. `setattr` sets it. This saves us from writing everything twice.
 
+**Where does a new value land?** Always directly below one of its two neighbours in size: the next smaller or the next larger one that is already there, namely the one that lies deeper. So its depth is 1 + the larger depth of the two. This is enough to calculate all depths without building the tree, if you can find the neighbours quickly.
+
+**Equal values** are a trap. "Equal ones always to the right" makes a chain out of a thousand equal keys, and a rotation (lesson 24) can bring an equal one to the left. Better: one node per **different** key, with a counter or a list of entries. Then the height depends only on the different keys, and deleting lowers the counter first.
 ### The gift: inorder is sorted
 
 Left, node, right means here: everything smaller, me, everything larger. So **an inorder walk returns the values in sorted order**. This single fact solves half of all problems with search trees.
@@ -387,6 +390,13 @@ You see that binary search and the search tree are the same thing. The tree is t
 
 Python has no tree in its library. In practice, one uses `bisect` with a list (inserting moves memory, which is very quick up to about 100,000 values), or the package `sortedcontainers`. On LeetCode, `sortedcontainers` is available.
 
+### More questions that the order answers
+
+- **How many keys lie between low and high?** If each node knows the size of its subtree: (number up to high) - (number below low). Two walks from the root down, O(height). The thought of prefix sums again.
+- **Two keys with a given sum** (LeetCode 653): one inorder walk from the front and one from the back, as two fingers in a sorted list. Both with a pile, so O(height) memory.
+- **Throw out everything outside of low to high** (669): if the node is too small, its whole left side is too small as well: go on with the right one. Too large: with the left one.
+- **Build it from preorder alone** (1008): hand on an upper limit. The next value belongs here only if it is below the limit. O(n), without sorting.
+- **The largest search tree inside any tree** (333): each node reports four things: is it a search tree, how large, its smallest and its largest value.
 ## Worked example
 
 **Problem: Two values were exchanged.** In a search tree, exactly two values were exchanged by mistake. Repair it, without changing the shape. (On LeetCode: 99, Recover Binary Search Tree. Medium.)

@@ -6,7 +6,7 @@ sidebar:
   order: 4
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 95 minutes with the lab.*
 
 ```story
 Lena looks at the drawing: a guest with a napkin, on which a guest sits with a napkin, on which a guest sits with a napkin ...
@@ -333,9 +333,18 @@ This idea, **cut the problem into parts, solve each of them, and combine the res
 | One half, little work | Binary search, `power` | O(1) | O(log n) |
 | Two halves, little work | Sum of a tree | Grows: 1, 2, 4, ..., n | O(n) |
 | Two halves, and O(n) to combine | Merge sort | O(n) on each of log n levels | O(n log n) |
+| Three halves, and O(n) to combine | Multiplying long numbers (below) | Grows by 3/2 per level | O(n^1.58) |
 | Two calls that are smaller by one | `climb_ways_slow` | Doubles, n levels | O(2ⁿ) |
 
-(The exact rule behind it is called the **master theorem**. The table is enough for interviews.)
+**How do you find such a cost yourself?** Write down the work of the first levels, and look at how it changes from level to level:
+
+- **It gets less:** the top level decides. Example: one half, and O(n) work: n + n/2 + n/4 + ... < 2n, so O(n).
+- **It stays the same:** one level times the number of levels. Example: merge sort, n · log n.
+- **It grows:** the lowest level decides, so count the smallest questions. With 3 calls of half the size there are 3 · 3 · 3 ... = 3^(log₂ n) of them. This is the same as n^(log₂ 3), about n^1.58. (Why the same? Take the logarithm of both: log₂ n · log₂ 3, only the order is different.)
+
+This is the **master theorem**, told without formulas.
+
+A famous case is the multiplication of two very long numbers. By hand, each digit meets each other one: n². If you split both numbers into halves, you need four products of half the size, and that is n² again. In 1960, Karatsuba found that **three** products are enough: `a·c`, `b·d` and `(a+b)·(c+d)`, because the last one minus the other two gives exactly the missing middle part. One call less on each level, and n² becomes n^1.58. Python does this with very long numbers.
 
 ### Data that contains itself
 
@@ -462,6 +471,33 @@ print(flatten([1, [2, [3, 4]], 5]))
 
 In some languages, a function whose last action is the call to itself costs no stack ("tail call"). Python does **not** do this, on purpose, so that error messages stay complete.
 
+**The same as an iterator.** On LeetCode, there is this variant: do not unpack everything at once, but give out one number each time you are asked. (341, Flatten Nested List Iterator. Medium.) The pile becomes part of an object:
+
+```python title="NestedWalk.py"
+class NestedWalk:
+    def __init__(self, items):
+        self.todo = list(reversed(items))
+
+    def has_next(self):
+        while self.todo and isinstance(self.todo[-1], list):
+            self.todo.extend(reversed(self.todo.pop()))      # unpack until a number is on top
+        return bool(self.todo)
+
+    def next(self):
+        self.has_next()
+        return self.todo.pop()
+
+w = NestedWalk([1, [[], [2, 3]], []])
+while w.has_next():
+    print(w.next(), end=" ")
+print()
+```
+
+```text
+1 2 3
+```
+
+The unpacking must happen in `has_next`, and not only in `next`. The last entry is an empty list: the pile is not empty, and still nothing comes any more. Whoever only looks at `len(todo)` promises a number that does not exist.
 ## Worked example
 
 **Problem: The tower.** Three poles. On the first stand n discs, the largest at the bottom. Bring them all to the third pole. You may move one disc at a time, and never put a larger one on a smaller one. Print the moves.

@@ -6,7 +6,7 @@ sidebar:
   order: 39
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 135 minutes with the lab.*
 
 ```story
 Every 4 minutes, every 6, every 9. Lena writes the multiples below one another, and at 36, all three rows meet.
@@ -90,6 +90,34 @@ print(gcd(48, 18), common_beat([4, 6, 9]))
 
 In real code: `math.gcd(a, b)` and `math.lcm(4, 6, 9)`.
 
+**A direction as a key.** "How many points lie on one line at most?" (LeetCode 149, Max Points on a Line. Hard.) Stand at one point, and look at all others: the same direction means the same line. As the key for the dictionary, `dy / dx` is tempting. But it divides by 0 for vertical lines, and rounds. Better: keep the two whole numbers, divided by their gcd. And since (1, 2) and (-1, -2) are the same line, fix the sign:
+
+```python title="on_one_line.py"
+from collections import Counter
+from math import gcd
+
+def on_one_line(points):
+    best = min(len(points), 1)
+    for i, (x, y) in enumerate(points):
+        directions = Counter()
+        for x2, y2 in points[i + 1:]:
+            dx, dy = x2 - x, y2 - y
+            g = gcd(dx, dy)                               # never negative
+            dx, dy = dx // g, dy // g
+            if dx < 0 or (dx == 0 and dy < 0):            # one of the two spellings
+                dx, dy = -dx, -dy
+            directions[dx, dy] += 1
+        best = max(best, max(directions.values(), default=0) + 1)
+    return best
+
+print(on_one_line([(1, 1), (2, 2), (3, 3), (0, 4), (2, 0), (1, 2)]))
+```
+
+```text
+3
+```
+
+(All points must be different.) O(n²). The general idea: **a key needs exactly one spelling for everything that is the same.**
 :::tip[First visit?]
 The remainder, the greatest common divisor, and the sieve for primes are enough. Counting possibilities and dividing with remainders are for the second visit.
 :::
@@ -204,6 +232,80 @@ print(prime_factors(360), prime_factors(97), prime_factors(2 * 1_000_003))
 
 Why is nobody caught who is not a prime, such as 4 or 6? Because the 2s and 3s are already gone when their turn comes. And why only up to √n? If n had two factors that are both larger than √n, their product would be larger than n. This also gives the test **"is n a prime?"**: yes, if `prime_factors(n) == [n]`. O(√n).
 
+**For many numbers,** this is too slow. Change the sieve a little: do not only strike out, but write down **by which prime** each number was struck out first. This is its smallest prime factor. Then each number is taken apart in a few steps, O(log x):
+
+```python title="smallest_factor.py"
+def smallest_factor(n):
+    small = list(range(n + 1))                      # at first, each one is its own
+    for p in range(2, int(n ** 0.5) + 1):
+        if small[p] == p:                           # a prime
+            for m in range(p * p, n + 1, p):
+                if small[m] == m:
+                    small[m] = p
+    return small
+
+small = smallest_factor(1000)
+x, factors = 360, []
+while x > 1:
+    factors.append(small[x])
+    x //= small[x]
+print(factors)
+```
+
+```text
+[2, 2, 2, 3, 3, 5]
+```
+
+**What the exponents tell.** 360 = 2³ · 3² · 5¹. A number is a **square** exactly if all exponents are even. So in the question "which pairs have a square as their product?", only one thing counts for each number: which primes have an **odd** exponent. For 360, these are 2 and 5, so its signature is 10. Two numbers fit together exactly if their signatures are the same. A dictionary, once again. (For cubes: exponents modulo 3, and the partner needs what is missing to 3.)
+
+### Not twice: inclusion and exclusion
+
+> How many numbers up to n are divisible by 4 **or** 6? And which is the n-th of them? (On LeetCode: 878, Nth Magical Number; 1201, Ugly Number III.)
+
+`n // 4` numbers are divisible by 4, `n // 6` by 6. If you add them, 12, 24, 36 are counted twice. So subtract them once. They are the multiples of the **least common multiple**, 12, and not of the product 24:
+
+```algo
+title Up to 24: divisible by 4 or 6
+array 4 6 8 12 16 18 20 24
+step Divisible by 4: six numbers. | mark blue 0,2,3,4,6,7 | row counted: 6
+step Divisible by 6: four numbers. 12 and 24 are counted a second time. | mark green 1,5; orange 3,7 | row counted: 6+4
+step Subtract the multiples of 12 once. | mark green 0-7 | row counted: 6+4-2=8 | note 24//4 + 24//6 - 24//12
+```
+
+With **three** numbers: add all single ones, subtract all pairs, and add the triple again. Why? A number that is divisible by all three was added three times and subtracted three times, so it is missing now. In general: **odd groups plus, even groups minus.**
+
+```python title="count_divisible.py"
+from itertools import combinations
+from math import lcm
+
+def count_divisible(n, divisors):
+    total = 0
+    for size in range(1, len(divisors) + 1):
+        sign = 1 if size % 2 else -1
+        for group in combinations(divisors, size):
+            total += sign * (n // lcm(*group))
+    return total
+
+def nth_divisible(n, divisors):
+    low, high = 1, n * min(divisors)
+    while low < high:                                  # the smallest x with at least n of them
+        middle = (low + high) // 2
+        if count_divisible(middle, divisors) >= n:
+            high = middle
+        else:
+            low = middle + 1
+    return low
+
+print(count_divisible(24, [4, 6]), count_divisible(30, [2, 3, 5]), nth_divisible(8, [4, 6]))
+```
+
+```text
+8 22 24
+```
+
+`nth_divisible` is lesson 17: finding the n-th one is difficult, counting is easy, so search the answer. **The signal:** "divisible by one of", "contains at least one of", few conditions (2ᵏ - 1 terms for k of them), and an n that is much too large to walk through.
+
+**Exactly one of the two?** Then the common ones must go out completely, so subtract them **twice**: `n//a + n//b - 2 * (n//lcm)`. With three: single ones - 2 · pairs + 3 · triple.
 ### Digits without zero
 
 > The columns of a spreadsheet: A, B, ..., Z, AA, AB, ... What is the name of column 703? AAA. (On LeetCode: 168, Excel Sheet Column Title. Easy, but full of traps.)
@@ -282,6 +384,29 @@ The last one is instructive: each way consists of the same steps, only in anothe
 
 **The birthday trick:** with N possible values, the first two equal ones are to be expected after about √N random attempts. Why the root? Count the **pairs**: k people form k(k-1)/2 pairs, and each pair is equal with the probability 1/N. So it becomes likely when k² is about as large as N. 23 people already form 253 pairs. That is why they are enough for 365 days (more likely than not). And a random number with 32 bits (4 billion) as an identifier already collides after about 80,000 pieces. This is why UUIDs have 122 random bits.
 
+**The simple way for small n** is a table without any division. Thing number n is either not in the selection, or it is: `C(n, k) = C(n-1, k) + C(n-1, k-1)`. Take it or leave it, as in lesson 36. This is Pascal's triangle:
+
+```python title="pascal.py"
+def pascal(n):
+    rows = [[1]]
+    for _ in range(n):
+        last = rows[-1]
+        rows.append([1] + [a + b for a, b in zip(last, last[1:])] + [1])
+    return rows
+
+print(*pascal(5), sep="\n")
+```
+
+```text
+[1]
+[1, 1]
+[1, 2, 1]
+[1, 3, 3, 1]
+[1, 4, 6, 4, 1]
+[1, 5, 10, 10, 5, 1]
+```
+
+**How long must I wait?** If something succeeds with probability p each time, you need **1/p** attempts on average. A six on a die: 6 throws. This also answers: "How many packets of cereal until I have all 6 pictures?" The first packet is always new (6/6). After that, 5 of 6 are new, so 6/5 packets on average, then 6/4, and so on: 1 + 6/5 + 6/4 + 6/3 + 6/2 + 6 = 14.7.
 ### Fair random
 
 > Mix a list so that each order is equally likely. (On LeetCode: 384, Shuffle an Array. Medium.)
@@ -328,6 +453,66 @@ print(sorted(Counter(fair_pick("abcd") for _ in range(40_000)).items()))
 
 About 10,000 for each letter: fair.
 
+**From one die to another.** You only have a die with 7 sides, and need fair numbers from 1 to 10. (LeetCode 470.) Adding two throws is not fair: a 7 comes more often than a 2. But two throws together are a **number with two digits** in base 7: `(a - 1) * 7 + b` gives 1 to 49, each equally likely. 49 cannot be divided evenly among 10. So **throw away** what is above 40 and begin again. The rest is fair:
+
+```python title="ten_from_seven.py"
+import random
+
+def ten_from_seven(seven):
+    while True:
+        x = (seven() - 1) * 7 + seven()             # 1 to 49
+        if x <= 40:
+            return x % 10 + 1
+
+random.seed(2)
+throws = [ten_from_seven(lambda: random.randint(1, 7)) for _ in range(100_000)]
+print(sorted(set(throws)), min(throws.count(k) for k in range(1, 11)), max(throws.count(k) for k in range(1, 11)))
+```
+
+```text
+[1, 2, 3, 4, 5, 6, 7, 8, 9, 10] 9892 10135
+```
+
+It works in 40 of 49 cases, so on average 49/40 = 1.2 rounds with two throws each. **Throw away what does not fit, and never bend it into place.** This is called rejection.
+
+**A random point in a circle** (478) can be drawn in the same way: a point in the square, and again if it lies outside (4/π = 1.27 attempts). The tempting shortcut "random angle, random distance" is wrong: half of all points would lie within half the radius, but only a quarter of the area is there. The right distance is `radius * sqrt(random())`.
+
+### Left or right? Points in the plane
+
+You walk from a to b, and then on to c. Do you turn left or right? One small calculation answers this, the **cross product**:
+
+```python title="convex_hull.py"
+def turn(a, b, c):
+    """> 0: to the left, < 0: to the right, 0: straight on."""
+    return (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])
+
+def convex_hull(points):
+    points = sorted(set(points))
+    if len(points) < 3:
+        return points
+
+    def half(row):
+        stack = []
+        for p in row:
+            while len(stack) >= 2 and turn(stack[-2], stack[-1], p) <= 0:
+                stack.pop()                             # this corner is not on the outside
+            stack.append(p)
+        return stack[:-1]                               # the last one begins the other half
+
+    return half(points) + half(points[::-1])
+
+print(turn((0, 0), (2, 0), (2, 1)), turn((0, 0), (1, 1), (2, 2)))
+print(convex_hull([(0, 0), (4, 0), (4, 3), (2, 1), (0, 3), (2, 3), (2, 0)]))
+```
+
+```text
+2 0
+[(0, 0), (4, 0), (4, 3), (0, 3)]
+```
+
+Only whole numbers, no division, no special case for vertical lines. Half of its value (without the sign) is the area of the triangle. This already decides: do three points lie on one line? Is a point inside a polygon? Do two sections cross?
+
+`convex_hull` puts a rubber band around all points. (LeetCode 587, Erect the Fence. Hard. There, points on the edge count too: then `< 0` instead of `<= 0`, and remove duplicates at the end.) Sorted from left to right, the lower half of the band may only turn left. Whoever makes a right turn is thrown off the pile, exactly as in the monotonic stack (lesson 14). Then the same backwards for the upper half. O(n log n) for the sorting.
 ## Worked example
 
 **Problem: Choose.** In how many ways can k of n people be chosen? Return the remainder when divided by 1,000,000,007. n is up to 200,000. (Needed in LeetCode 1569, 1916 and many others.)
@@ -359,6 +544,67 @@ print(ways_to_choose(5, 2), ways_to_choose(100, 50))
 
 6. **Cost:** O(k), and only a single "division" at the end. For many questions, calculate all factorials once in a table first.
 
+**When does an inverse exist?** `a` has an inverse modulo m exactly if `gcd(a, m) == 1`. If m is a prime, that is every number except multiples of m, and `pow(a, m - 2, m)` finds it. If m is **not** a prime, this formula is wrong, even if an inverse exists: modulo 8, the inverse of 3 is 3 (3 · 3 = 9 = 1), but 3⁶ mod 8 is 1. `pow(a, -1, m)` is always right, and raises an error if there is none.
+
+How does it do that? With Euclid, read **backwards** (extended Euclid). It finds x and y with `a * x + b * y = gcd(a, b)`. If the gcd is 1 and b is the modulus, then `a * x` is 1 more than a multiple of b: x is the inverse.
+
+```python title="extended.py"
+def extended(a, b):
+    """gcd g, and x and y with a * x + b * y == g"""
+    if b == 0:
+        return a, 1, 0
+    g, x, y = extended(b, a % b)          # b * x + (a % b) * y == g
+    return g, y, x - (a // b) * y         # because a % b == a - (a // b) * b
+
+print(extended(48, 18), extended(3, 8), pow(3, -1, 8))
+```
+
+```text
+(6, -1, 3) (1, 3, -1) 3
+```
+
+48 · (-1) + 18 · 3 = 6. And 3 · 3 + 8 · (-1) = 1.
+
+### A huge board with few holes
+
+> From the top left to the bottom right, only right and down. The board has 100,000 × 100,000 cells, but only 1,000 of them are blocked. How many ways, modulo a prime?
+
+The table from lesson 35 would have 10¹⁰ cells. But without holes, the number of ways is a formula: C(down + right, down). So: **all ways, minus the bad ones.** A bad way may go through several holes, and must be subtracted only **once**. The idea: sort the bad ways by the **first** hole that they hit. Each bad way has exactly one first hole.
+
+`clean[i]` = the ways to hole i that hit no other hole before = all ways to i, minus, for each earlier hole j, `clean[j]` · (all ways from j to i).
+
+```python title="few_holes.py"
+def few_holes(rows, cols, holes, p=1_000_000_007):
+    top = rows + cols
+    fact = [1] * top
+    for i in range(1, top):
+        fact[i] = fact[i - 1] * i % p
+    inverse = [1] * top
+    inverse[-1] = pow(fact[-1], p - 2, p)                 # only one expensive power
+    for i in range(top - 1, 0, -1):
+        inverse[i - 1] = inverse[i] * i % p               # 1/(i-1)! = 1/i! * i
+
+    def ways(a, b):
+        down, right = b[0] - a[0], b[1] - a[1]
+        if down < 0 or right < 0:
+            return 0
+        return fact[down + right] * inverse[down] % p * inverse[right] % p
+
+    points = sorted(holes) + [(rows - 1, cols - 1)]       # the goal comes last
+    clean = []
+    for i, here in enumerate(points):
+        bad = sum(clean[j] * ways(points[j], here) for j in range(i))
+        clean.append((ways((0, 0), here) - bad) % p)
+    return clean[-1]
+
+print(few_holes(3, 3, [(1, 1)]), few_holes(100_000, 100_000, [(5, 5), (70_000, 20)]))
+```
+
+```text
+2 865252544
+```
+
+O(size + holes²). The two tables of factorials are worth remembering: prepared once, each `C(n, k)` afterwards costs only three multiplications. **The signal:** an enormous board, and only a few exceptions. And the thought "divide the bad cases by the **first** one that goes wrong" is useful everywhere in counting.
 ## Demo lab
 
 1. Solve `common_beat`, `count_primes` and `column_name` with the judge.

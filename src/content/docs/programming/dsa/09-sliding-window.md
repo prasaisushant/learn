@@ -6,7 +6,7 @@ sidebar:
   order: 9
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
 
 ```story
 Which seven days in a row were the best of the year?
@@ -260,11 +260,42 @@ Each piece has exactly one end, so nothing is counted twice. **"Count what ends 
 
 A trick for "**exactly** k": windows can only do "at most". But exactly k = (at most k) - (at most k-1). Write one function for "at most", and call it twice.
 
+### Four relatives that are asked often
+
+**Replace at most k letters so that all are equal.** (LeetCode 424, Longest Repeating Character Replacement. Medium.) Which letter shall remain? The most frequent one in the window, of course. All others must be replaced. So the window is allowed if `length - (count of the most frequent letter) <= k`:
+
+```python title="one_letter.py"
+def one_letter(text, k):
+    count, left, best = {}, 0, 0
+    for right, c in enumerate(text):
+        count[c] = count.get(c, 0) + 1
+        while right - left + 1 - max(count.values()) > k:
+            count[text[left]] -= 1
+            left += 1
+        best = max(best, right - left + 1)
+    return best
+
+print(one_letter("aababba", 1), one_letter("abab", 2))
+```
+
+```text
+4 4
+```
+
+With 26 letters, `max(count.values())` costs at most 26 steps, so this is O(26 · n), and that is O(n).
+
+**The window that never gets smaller.** In solutions of others, you will see `if` instead of `while` here. Usually that is a mistake. For the **longest** piece, it is a trick: we already have a window of length 5, so shorter ones are of no interest. Then the window only slides on or grows, and at the end its length is the answer. Use it only if you can explain it. The `while` is always right.
+
+**Each letter in the piece at least k times.** (LeetCode 395. Medium.) Here the silent promise is missing: a window with a rare letter can become good again by growing. Trick: fix something else. Suppose that the piece has **exactly d different letters**. Then "at most d different ones" is a normal window, and I note its length whenever it has d letters and all of them occur at least k times. Do it for d = 1 to 26, and take the best. When a problem is not monotone, look for a quantity that you can fix so that it becomes so.
+
+**Words in place of letters.** (LeetCode 30, Substring with Concatenation of All Words. Hard.) A text shall contain all given words, each of length w, one directly after the other, in any order. Then a window moves by **whole words**: a table of counts for words in place of letters. Since the piece may begin anywhere, run w windows, one for each start 0 to w - 1. Each window makes about n / w steps, so together n steps with words.
 ### When it does not work
 
 The window rests on a silent promise: **if a window is broken, then it stays broken when it grows. If it is too long, throwing out helps.** For a sum, this is true only if all values are positive.
 
 `[2, -1, 2]`, goal 3: the window grows to 2, 1, 3, and all three are needed. Now take `[5, -10, 8]` with goal 8. After 5 and -10, the sum is -5. Then the 8 comes in: 3. The window says "not enough", but the 8 alone would do. The left border should have moved **although** the sum was too small. The rule is broken.
+
+If the word **subsequence** occurs, gaps are allowed, and a window is out of the question. For "is it contained?", take [one finger in each text](/programming/dsa/08-two-pointers/#one-finger-in-each-text), which is O(n).
 
 With negative values, you need prefix sums (the next lesson), for some questions together with a deque (lesson 15). So always look at the limits: `1 <= nums[i]` says "window is allowed", and `-10000 <= nums[i]` is a warning.
 
@@ -561,7 +592,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## Common mistakes
 
-- **`if` in place of `while`** when repairing.
+- **`if` in place of `while`** when repairing. (Only for the longest piece it can be a [deliberate trick](#four-relatives-that-are-asked-often).)
 - **Forgetting `+ 1`** in the length.
 - **Throwing out with the wrong position:** the value at `left`, and only then `left += 1`.
 - **Leaving counts of 0 in the table** when `len(count)` matters.

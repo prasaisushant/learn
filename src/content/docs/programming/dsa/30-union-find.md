@@ -6,7 +6,7 @@ sidebar:
   order: 30
 ---
 
-*Tested with Python 3.14.6. Time: about 70 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 85 minutes with the lab.*
 
 ```story
 Cable after cable, the cheapest first. "House 3 to house 7," says Lena. "Are they connected already?" She follows the lines on the plan with her finger. With each new cable, this takes longer.
@@ -185,6 +185,63 @@ print(extra_link(5, [[0, 1], [1, 2], [2, 3], [0, 3], [0, 4]]))
 
 In interviews, this short form is usually enough: only shortening, without sizes. It is O(log n) on average per action.
 
+### Union-find with differences
+
+> You hear statements one after the other: "A weighs 3 more than B", "B weighs 2 more than C". In between, questions: "How much more does A weigh than C?" And: is a new statement a contradiction to the earlier ones? (Relatives on LeetCode: 399, Evaluate Division; 990.)
+
+A normal union-find knows **whether** two belong together. Now we also want to know **how** they are related. So each node stores one number more: **by how much am I larger than my boss?** If two have the same top boss, both can be compared with this boss, and so with each other:
+
+```algo
+title "A = B + 3", then "B = C + 2"
+node a 15,1 "A"
+node b 50,1 "B"
+node c 85,1 "C"
+step Nobody knows anything. Everybody is their own boss, with a difference of 0. | mark blue a,b,c | label a=0 b=0 c=0
+step A = B + 3: B becomes the boss of A. A stores +3. | link a>b | mark blue a; green b | label a=+3 b=0 c=0
+step B = C + 2: C becomes the boss of B. B stores +2. | link b>c | mark blue a,b; green c | label a=+3 b=+2 c=0
+step How much more than C does A weigh? Add up on the way to the top: 3 + 2 = 5. | mark orange a; green c | label a=+3 b=+2 c=0
+step When shortening the way, A gets C as its boss. So its number must become +5. | cut a>b | mark green a,c | link a>c | label a=+5 b=+2 c=0 | note the way gets shorter, the statement stays true
+```
+
+```python title="Differences.py"
+class Differences:
+    def __init__(self, n):
+        self.boss = list(range(n))
+        self.more = [0] * n                          # value of x minus value of its boss
+
+    def find(self, x):
+        if self.boss[x] != x:
+            old = self.boss[x]
+            top = self.find(old)                     # now more[old] refers to the top
+            self.more[x] += self.more[old]
+            self.boss[x] = top
+        return self.boss[x]
+
+    def say(self, a, b, d):
+        """a is larger than b by d. Returns False if this contradicts what is known."""
+        x, y = self.find(a), self.find(b)
+        if x == y:
+            return self.more[a] - self.more[b] == d
+        self.boss[x] = y
+        self.more[x] = d + self.more[b] - self.more[a]
+        return True
+
+    def ask(self, a, b):
+        if self.find(a) != self.find(b):
+            return None                              # nothing connects them
+        return self.more[a] - self.more[b]
+
+w = Differences(4)
+print(w.say(0, 1, 3), w.say(1, 2, 2), w.ask(0, 2), w.ask(0, 3), w.say(2, 0, 5))
+```
+
+```text
+True True 5 None False
+```
+
+Where does the line in `say` come from? Do not learn it by heart, calculate it. Wanted: a = b + d. Known: a = x + more[a], and b = y + more[b]. Put these in: x + more[a] = y + more[b] + d. So x - y = d + more[b] - more[a].
+
+**The signal:** statements of the form "x is d more than y" or "x is k **times** y", something follows from earlier ones, and questions come in between. For "times", multiply and divide in place of adding and subtracting (399). If you need only "same kind or other kind", the number is 0 or 1, and you add modulo 2. And if all statements come **before** all questions, there is a simpler way: a graph with a link a to b (d) and b to a (-d), and add up along a BFS.
 ### The cheapest network
 
 > Cables with costs. Connect all, as cheaply as possible. (On LeetCode in similar form: 1584, Min Cost to Connect All Points, and 1135. Medium.)
@@ -245,7 +302,7 @@ print(cheapest_network(4, [[0, 1, 1], [1, 2, 2], [0, 2, 3], [2, 3, 4]]))
 Cost: O(L log L) for sorting.
 
 **Prim's method** begins at one node and always takes the cheapest cable that leads **out of the group so far**. This is Dijkstra with one change: in the heap lies only the cost of the cable, not the sum of the way. 
-Often you get **points** and no cables (1584, Min Cost to Connect All Points): each point can be connected with each other one, at the cost `abs(x1 - x2) + abs(y1 - y2)`. 1,000 points have about 500,000 such cables. Here Prim is simpler, because you need not store them. For each point outside, keep one number: its cheapest cable into the group.
+Often you get **points** and no cables (1584, Min Cost to Connect All Points): each point can be connected with each other one, at the cost `abs(x1 - x2) + abs(y1 - y2)`. 1,000 points have about 500,000 such cables. Here Prim is simpler, because you need not store them. For each point outside, keep one number: its cheapest cable into the group. Each round takes the point with the smallest number, and then updates the numbers of the others. n rounds with n steps are O(n²), and only O(n) memory. (The version with a heap in the lab would put nearly all 500,000 cables into its heap.)
 
 ```python title="connect_points.py"
 def connect_points(points):
@@ -272,6 +329,12 @@ print(connect_points([[0, 0], [2, 2], [3, 10], [5, 2], [7, 0]]))
 
 **Do not confuse them:** the cheapest network is not a collection of shortest ways. From A to C, it may take a long way round.
 
+**What else a cheapest network knows:**
+
+- **The way inside the tree has the smallest possible largest cable.** When Kruskal joins the groups of a and b, all cheaper cables together had not been enough. So for "is there a way from a to b on which every cable costs less than a limit?", the tree is enough. With many such questions, known in advance: sort them by their limit, let in all cables below it, and compare the bosses. (LeetCode 1697. Hard. Again [offline](/programming/dsa/19-sorting-to-solve/#how-many-rooms).)
+- **A new cable is offered.** It closes a circle with the way in the tree. Throw out the dearest cable of this circle. Cables that were refused earlier stay refused.
+- **Which cables are indispensable?** (1489. Hard.) Leave one out: if the total gets dearer, it is in **every** cheapest network. Otherwise put it in first: if the total stays the same, it is in **some**, and if not, in **none**.
+- **From one spanning tree to any other,** you can go by exchanging one cable at a time. So if one network contains 2 red cables and another one 5, there are also networks with exactly 3 and 4.
 ### When do all know each other?
 
 > At certain times, two people get to know each other. When are all connected? (On LeetCode: 1101, The Earliest Moment When Everyone Become Friends. Medium.)
@@ -309,6 +372,7 @@ print(all_know(4, [[5, 2, 3], [1, 0, 1], [3, 1, 2], [9, 0, 3]]))
 
 Keep a counter `groups`. Each successful join makes it smaller by one. With this, you also solve "number of islands while land is being added" (305).
 
+**"Since when have a and b been connected?"** for many pairs. Then shortening the way is harmful, because it destroys the history. Leave it out, and always hang the **smaller** group below the larger one. So no way is longer than log n. Write the day on each new arrow. Going up, the days only become later. To answer, let both climb, always the one whose next arrow has the earlier day, until they meet. The last day is the answer.
 ## Worked example
 
 **Problem: Accounts.** Each account has a name and addresses. If two accounts share an address, they belong to the same person. Put them together. (On LeetCode: 721, Accounts Merge. Medium.)
@@ -463,7 +527,7 @@ print(prim(4, [[0, 1, 1], [1, 2, 2], [0, 2, 3], [2, 3, 4]]))
 8. The counter goes down although both were in the same group already. Only a successful join counts.
 9. If both have different direct bosses, but the same top boss.
 10. Backwards: begin with the network after all failures, count the groups, and then add the cables in reverse order. Write down the number each time, and turn the list around.
-11. A node per cell. New land: +1 group. For each of the four neighbours that is land: `join`, and -1 for each success. (LeetCode 305.)
+11. A node per cell. New land: +1 group. For each of the four neighbours that is land: `join`, and -1 for each success. (LeetCode 305.) A trap: if the cell is already land, nothing may change, so no +1.
 12. No: each cable is a single point of failure. If one breaks, the network falls apart. Real networks have a few links more, so that there are circles, and then a protocol (Spanning Tree) that switches off the superfluous ones until they are needed.
 
 </details>

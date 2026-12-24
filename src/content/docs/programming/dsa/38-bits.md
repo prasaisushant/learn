@@ -6,7 +6,7 @@ sidebar:
   order: 38
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 95 minutes with the lab.*
 
 ```story
 Click: the light is on. Click: it is off.
@@ -195,6 +195,25 @@ print(count_bits(8))
 
 In normal code, simply write `x.bit_count()`.
 
+> All numbers from `low` to `high`, joined with `&`. What is left? (On LeetCode: 201, Bitwise AND of Numbers Range. Medium.)
+
+Walking through them can take two billion steps. But a bit only stays if it is on in **all** of them. Look at 26 to 30: `11010`, `11011`, `11100`, `11101`, `11110`. At the first place where low and high differ, the numbers in between jump from `0111..` to `1000..`. So this bit and everything to its right is 0 at least once. Only the **common beginning** stays, here `11000`:
+
+```python title="common_beginning.py"
+def common_beginning(low, high):
+    while high > low:
+        high &= high - 1            # the last 1 goes out
+    return high
+
+print(common_beginning(26, 30), common_beginning(5, 7), common_beginning(1, 2_147_483_647))
+```
+
+```text
+24 4 0
+```
+
+(And `(low ^ high).bit_length()` tells how many places at the end differ.)
+
 ### Two without a partner
 
 > Now **two** numbers occur only once. (On LeetCode: 260, Single Number III. Medium.)
@@ -279,6 +298,44 @@ for s in range(1 << len(names)):
 
 This replaces the recursion from lesson 32, if you only need the simple case.
 
+**All parts of a set** are needed when a set is to be divided (lesson 37). The next smaller part of s is `(part - 1) & s`:
+
+```python
+s = 0b1011
+part = s
+while part:
+    print(format(part, "04b"), end=" ")
+    part = (part - 1) & s
+```
+
+```text
+1011 1010 1001 1000 0011 0010 0001
+```
+
+Subtracting 1 turns the lowest 1 off and all places below it on. `& s` throws out what does not belong to s. Doing this for **all** sets of n things costs 3ⁿ steps in total, because each thing is either not in s, or in s only, or also in the part.
+
+**A sum over all parts, for all sets.** "For each x from the list: how many others have no common 1 with it?" With 100,000 numbers below 2²⁰, all pairs are too many. Having no common 1 with x means: being a part of the places in which x has **zeros**. So calculate for each mask how many numbers are part of it. The trick is to allow **one bit after the other** to be missing:
+
+```python title="no_common_bit.py"
+def no_common_bit(nums, bits):
+    parts = [0] * (1 << bits)                 # first: how often does exactly this number occur?
+    for x in nums:
+        parts[x] += 1
+    for k in range(bits):
+        for mask in range(1 << bits):
+            if mask >> k & 1:
+                parts[mask] += parts[mask ^ (1 << k)]      # those in which bit k is off
+    full = (1 << bits) - 1
+    return [parts[full ^ x] for x in nums]
+
+print(no_common_bit([1, 2, 3, 4, 4], 3))
+```
+
+```text
+[3, 3, 2, 3, 3]
+```
+
+It is the prefix sum from lesson 10, once in each direction, and each direction is only 0 or 1 long. `bits` · 2^bits steps: 20 million for 20 bits. **The signal:** all pairs, a condition with `&` or `|`, and values that are not larger than about a million.
 ### Adding without a plus sign
 
 > Add two numbers without `+` and `-`. (On LeetCode: 371, Sum of Two Integers. Medium.)
@@ -379,6 +436,50 @@ print(largest_xor([3, 10, 5, 25, 2, 8]))
 
 6. **Cost:** 31 rounds with n steps each: O(n). `^` binds more tightly than `in`, so `p ^ wish in beginnings` means `(p ^ wish) in beginnings`.
 
+### Counting pairs below a limit
+
+> How many pairs have `a ^ b` **smaller than** `limit`? And how many between low and high? (On LeetCode: 1803, Count Pairs With XOR in a Range. Hard.)
+
+"Smaller than" is decided at **one** place: at the first bit where two numbers differ. Above it, they are the same. At this bit, the limit has a 1, and `a ^ b` has a 0. Below it, everything is allowed. So go through all places where the limit has a **1**, and count the pairs that fall below the limit exactly there:
+
+```algo
+title limit = 6 = 110. When is a ^ b smaller?
+grid 1 1 0 / 0 _ _ / 1 0 _
+cols 4 2 1
+names limit first second
+step First 1 of the limit: a ^ b has a 0 here. Whatever comes behind it, it is smaller. These are the values 0 to 3. | mark orange 0:0; green 1:0; gray 1:1,1:2
+step Second 1: before it, a ^ b is the same as the limit. Here it has a 0. These are 4 and 5. | mark blue 0:0,2:0; orange 0:1; green 2:1; gray 2:2
+step The last bit of the limit is 0. Nothing can be smaller than 0 here. | mark gray 0:2 | note 0 to 3 and 4 to 5: all below 6, none counted twice
+```
+
+So for each x, the partner's **beginning** is known completely: `(x >> k) ^ (limit >> k) ^ 1`. The `^ 1` turns the 1 of the limit into a 0. And counting how often a beginning has already occurred is the dictionary from lesson 6:
+
+```python title="pairs_below.py"
+from collections import Counter
+
+def pairs_below(nums, limit):
+    pairs = 0
+    for k in range(limit.bit_length()):
+        if limit >> k & 1:
+            seen = Counter()
+            for x in nums:
+                pairs += seen[(x >> k) ^ (limit >> k) ^ 1]
+                seen[x >> k] += 1
+    return pairs
+
+def pairs_between(nums, low, high):
+    return pairs_below(nums, high + 1) - pairs_below(nums, low)
+
+print(pairs_below([1, 4, 2, 7], 6), pairs_between([1, 4, 2, 7], 2, 6))
+```
+
+```text
+4 6
+```
+
+O(n · bits). A trie with a counter in each node does the same. It is better if the numbers arrive one by one, or if some leave again.
+
+**For pieces of a list,** nothing new is needed: the XOR of a piece is the XOR of **two prefix values** (`before[j] ^ before[i]`, since the common part cancels out). So "how many pieces have a XOR below the limit?" is `pairs_below` with the list of prefix values, and "the piece with the largest XOR" is `largest_xor` with it.
 ## Demo lab
 
 1. Solve `lonely_number`, `count_bits` and `turn_bits` with the judge.

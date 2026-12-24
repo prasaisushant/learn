@@ -6,7 +6,7 @@ sidebar:
   order: 23
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 95 minutes with the lab.*
 
 ```story
 Forty orders, and Mira only ever asks: "What next?" Lena puts the slips on the floor like a pyramid. On top lies the most urgent one. Below it two, below them four. There is only one rule: **nobody lies above someone more urgent.**
@@ -295,6 +295,9 @@ For **words** (692) there is a trap: with equal counts, the word that comes **fi
 | Heap with k entries | O(n log k) | **O(k)** | Values come one by one, or do not fit into memory |
 | Quickselect (lesson 18) | O(n) on average | O(n) | Everything is in memory, once |
 
+**Without a heap, in O(n):** how often can a value occur in a list with n entries? At most n times. So the counts lie between 1 and n, and that calls for boxes, as in counting sort (lesson 18). Put each value into the box with the number of its count, and walk through the boxes from the largest number down, until you have k values. Compare: sorting all d different values O(d log d), a small heap O(d log k), boxes O(n).
+
+**Nearly sorted lists.** If each value stands at most k places away from its right place, a small heap is enough as well. The smallest value of all can only be among the first k + 1. So keep k + 1 values in the heap, give out the smallest, take in the next one: O(n log k).
 ### Merge many sorted lists
 
 > k sorted lists become one. (On LeetCode: 23, Merge k Sorted Lists. Hard.)
@@ -343,6 +346,9 @@ The number `which` in the middle has a second job. If two values are equal, Pyth
 
 This is how a 500 GB file is sorted: sorted pieces on the disk, and one heap that merges them. `heapq.merge` does it lazily.
 
+**With one number more, it answers another question.** "What is the smallest range that contains at least one value from each of k sorted lists?" (LeetCode 632. Hard.) Keep one value of each list in the heap, as when merging, and also remember the **largest** of them. The range goes from the top to this largest one. How can it get smaller? Only by moving the smallest one up: taking the next value of its list. Stop when this list is empty.
+
+**The k smallest values of a heap that already exists,** without destroying it: only the root can be the smallest. After that, only its two children come into question. So take a second small heap of candidates. It begins with the root. Whenever you take one out, put in its two children. O(k log k), however large the first heap is.
 ### A median that moves
 
 > Numbers come one by one. After each one, you want to know the median. (On LeetCode: 295, Find Median from Data Stream. Hard.)
@@ -386,6 +392,81 @@ The three lines in `add` avoid every special case: each new number goes through 
 
 `(high[0] - low[0]) / 2` looks wrong, but `low` holds negative numbers: minus minus is plus.
 
+### The median of a window
+
+> A window of k values slides over a list. Return the median for each position. (On LeetCode: 480, Sliding Window Median. Hard.)
+
+New values are no problem for the two heaps. But an old one must **leave**, and it lies somewhere in the middle of a heap, where nobody can find it. The way out: let it lie, and throw it away only when it comes to the **top**. Up there, it can do harm. Further down, nobody asks for it. This is called **lazy deletion**.
+
+One thing changes with it: `len(heap)` now also counts the dead ones. So the two halves need counters of their own for the **living** values:
+
+```algo
+title nums = 5 2 8 1, k = 3. The 5 leaves
+array 5 2 8 1
+step The window 5 2 8. low holds 2 and 5, high holds 8. The top of low is the median: 5. | mark blue 0-2 | row low: 5 2 | row high: 8 | row living: 2 1
+step The 5 leaves. It lies on top of low, so it can be thrown away at once. low has only one living value now. | mark gray 0; blue 1,2 | row low: 2 | row high: 8 | row living: 1 1
+step 1 comes. It is not larger than the top of low, so it goes into low. | mark gray 0; blue 1-3 | row low: 2 1 | row high: 8 | row living: 2 1 | note median 2
+```
+
+```python title="window_medians.py"
+import heapq
+
+def window_medians(nums, k):
+    low, high = [], []                              # (-value, place) and (value, place)
+    where, living = {}, [0, 0]                      # place -> 0 (low) or 1 (high)
+    result = []
+
+    def clean(first):                               # dead ones may not lie on top
+        while low and low[0][1] < first:
+            heapq.heappop(low)
+        while high and high[0][1] < first:
+            heapq.heappop(high)
+
+    for i, x in enumerate(nums):
+        first = i - k + 1                           # where the window begins now
+        if first > 0:
+            living[where[first - 1]] -= 1           # this one leaves
+        clean(first)
+        side = 0 if low and x <= -low[0][0] else 1
+        heapq.heappush(low, (-x, i)) if side == 0 else heapq.heappush(high, (x, i))
+        where[i] = side
+        living[side] += 1
+
+        want = (sum(living) + 1) // 2               # so many belong into low
+        while living[0] < want:                     # one over, from high to low
+            value, place = heapq.heappop(high)
+            heapq.heappush(low, (-value, place))
+            where[place] = 0
+            living[0] += 1; living[1] -= 1
+            clean(first)
+        while living[0] > want:
+            value, place = heapq.heappop(low)
+            heapq.heappush(high, (-value, place))
+            where[place] = 1
+            living[0] -= 1; living[1] += 1
+            clean(first)
+        if first >= 0:
+            result.append(-low[0][0] if k % 2 else (high[0][0] - low[0][0]) / 2)
+    return result
+
+print(window_medians([5, 2, 8, 1, 4], 3), window_medians([1, 4, 2, 3], 2))
+```
+
+```text
+[5, 2, 4] [2.5, 3.0, 2.5]
+```
+
+Three rules keep it right: **clean** the tops before you look at them, **count** only the living, and remember for each place **in which half** it lies, because one day it will leave there. O(n log n), since each entry goes in and out only a few times.
+
+### A heap that corrects mistakes
+
+A heap can do one more thing: it can take back the worst of all earlier decisions. "Take everything first, and if it becomes too much, throw out the largest one." This is a pattern of its own, and it is in [lesson 33](/programming/dsa/33-greedy/#greedy-with-regret). Three relatives that work with "sort by one thing, heap for the other":
+
+- **Who may start?** Tasks with a time of arrival: sort by arrival, put into the heap whoever has arrived, and let the shortest one run. If the heap is empty, jump to the next arrival. (LeetCode 1834.)
+- **What can I afford?** Projects that need capital and bring profit: sort by capital, put everything affordable into the heap, and take the largest profit. The new money makes more affordable. (502.)
+- **Hire k workers as cheaply as possible,** each with a quality and a lowest wage, all paid in proportion to quality (857. Hard.): the one with the largest ratio wage / quality sets the price for all. So sort by this ratio. For each worker as the "most expensive", take the k smallest qualities so far. A max-heap keeps them, and throws out the largest.
+
+(Heaps with 4 or 8 children per node in place of 2 are flatter. Adding is quicker, taking out has to compare more children. They pay off when many more values go in than out.)
 ## Worked example
 
 **Problem: Planning with pauses.** Tasks are letters. Between two tasks with the same letter, there must be at least `pause` units. `"AAABBB"`, pause 2: `A B _ A B _ A B`, 8 units. (On LeetCode: 621, Task Scheduler. Medium.)

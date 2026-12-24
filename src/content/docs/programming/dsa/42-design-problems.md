@@ -6,7 +6,7 @@ sidebar:
   order: 42
 ---
 
-*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 125 minutes with the lab.*
 
 ```story
 "The dictionary finds," says Lena, "but it does not know who was there first. The chain knows the order, but it cannot find anything."
@@ -255,6 +255,79 @@ True False True True 2
 
 The invariant: `items[place[x]] == x` for each x. Check it in your mind after each line.
 
+**And if elements may occur several times?** (LeetCode 381. Hard.) Then one place per element is not enough: keep a **set of places**. For removing, take any one of them:
+
+```python title="RandomBag.py"
+import random
+from collections import defaultdict
+
+class RandomBag:
+    def __init__(self):
+        self.items, self.places = [], defaultdict(set)
+
+    def add(self, x):
+        self.places[x].add(len(self.items))
+        self.items.append(x)
+
+    def remove(self, x):
+        if not self.places[x]:
+            return False
+        i, end = self.places[x].pop(), len(self.items) - 1
+        last = self.items.pop()
+        if i != end:                                 # the last one moves into the gap
+            self.items[i] = last
+            self.places[last].remove(end)
+            self.places[last].add(i)
+        return True
+
+    def pick(self):
+        return random.choice(self.items)
+
+b = RandomBag()
+for x in "aab":
+    b.add(x)
+print(b.remove("a"), sorted(b.items), dict(b.places))
+```
+
+```text
+True ['a', 'b'] {'a': {1}, 'b': {0}}
+```
+
+`pick` is fair on its own: whoever is in the list twice is drawn twice as often.
+
+### Look ahead without taking
+
+> An iterator only knows "give me the next one". Build one with `peek()`, which shows the next element without using it up. (On LeetCode: 284, Peeking Iterator. Medium.)
+
+Always be **one element ahead**: it has already been fetched, but not handed out yet.
+
+```python title="Peek.py"
+class Peek:
+    END = object()                                   # a sign that is equal to nothing else
+
+    def __init__(self, items):
+        self.items = iter(items)
+        self.ahead = next(self.items, self.END)
+
+    def has_next(self):
+        return self.ahead is not self.END
+
+    def peek(self):
+        return self.ahead
+
+    def next(self):
+        x, self.ahead = self.ahead, next(self.items, self.END)
+        return x
+
+p = Peek([1, None, 3])
+print(p.peek(), p.next(), p.peek(), p.next(), p.next(), p.has_next())
+```
+
+```text
+1 1 None None 3 False
+```
+
+Why not `None` as the sign for the end? Because `None` may be a real element, as here. An own `object()` cannot be confused with anything. You will need this pattern whenever you merge streams or read text (lesson 13).
 ### Values with history
 
 > `put(key, value, time)`, and `get(key, time)`: which value did the key have at that time? (On LeetCode: 981, Time Based Key-Value Store. Medium.)
@@ -343,6 +416,132 @@ print(f.feed(1), f.feed(2))
 
 A good question for the interview: put it together **when reading** (as here), or write each message into all feeds **when posting**? The second is quicker to read, but someone with 100 million followers causes 100 million entries with each message. Large services mix both.
 
+### One note for the whole box
+
+> A box of numbers. `add(x)`, `add_to_all(d)`, `turn_all()` (every value becomes its negative), `smallest()`. A million commands. (Relative on LeetCode: 1622, Fancy Sequence. Hard.)
+
+"Every value in the box changes" sounds like O(n) per command. But if **all** change in the same way, nobody has to touch them: write it on the lid. The real value is `sign * stored + offset`:
+
+- `add_to_all(d)`: only `offset += d`.
+- `turn_all()`: -(sign · stored + offset). So `sign = -sign` and `offset = -offset`.
+- `add(x)`: here is the trap. The new value was **not there** during the earlier commands. So it must be stored in such a way that the note gives exactly x: calculate **backwards**, `stored = (x - offset) * sign`.
+
+```python title="NoteOnTheLid.py"
+from bisect import insort
+
+class NoteOnTheLid:
+    def __init__(self):
+        self.stored, self.sign, self.offset = [], 1, 0
+
+    def add(self, x):
+        insort(self.stored, (x - self.offset) * self.sign)      # calculated backwards
+
+    def add_to_all(self, d):
+        self.offset += d
+
+    def turn_all(self):
+        self.sign, self.offset = -self.sign, -self.offset
+
+    def smallest(self):
+        x = self.stored[0] if self.sign == 1 else self.stored[-1]
+        return self.sign * x + self.offset
+
+box = NoteOnTheLid()
+box.add(5)
+box.add(2)
+box.add_to_all(10)                   # 15 and 12
+box.add(1)                           # 15, 12, 1
+print(box.smallest())
+box.turn_all()                       # -15, -12, -1
+print(box.smallest())
+```
+
+```text
+1
+-15
+```
+
+After turning, the smallest stored one is the **largest** real one, so the order is mirrored. (`insort` is only for short code. With a heap for each end, or a sorted structure from lesson 24, adding is O(log n) as well.)
+
+**The signal:** "all", "every value in the box". For multiplying, the note becomes `factor * stored + offset`, and "calculated backwards" becomes a division. Modulo a prime, this is the inverse from lesson 39. It is the lazy note of a segment tree (lesson 41), with a single node.
+
+### The most and the least frequent
+
+> `more(key)`, `less(key)`: count up and down by 1. `most()` and `least()` return a key with the largest and the smallest counter. All in O(1). (On LeetCode: 432, All O`one Data Structure. Hard.)
+
+A heap would be O(log n). But look at the operations: a counter only ever changes **by one**. So a key only moves to the **neighbour**. Keep a chain of groups, one group per counter, sorted by it:
+
+```algo
+title The chain of groups. The first row is the counter, below it are its keys
+grid 1 3 / tea cake / milk _
+names counter keys
+step Two groups. least: any key from the first group. most: any key from the last one. | mark blue 0:0,1:0,2:0; green 0:1,1:1
+step more("milk"): from 1 to 2. Is the next group the one for 2? No, it is 3. So put a new group in between. The neighbours are known: O(1). | grid 1 2 3 / tea milk cake | mark blue 0:0,1:0; orange 0:1,1:1; green 0:2,1:2
+step more("tea"): the next group is the one for 2. Move over. Group 1 is empty now, so it is taken out of the chain. | grid 2 3 / milk cake / tea _ | mark orange 0:0,1:0,2:0; green 0:1,1:1 | note least is always at the front, without searching
+```
+
+```python title="Counters.py"
+class Group:
+    def __init__(self, count):
+        self.count, self.keys = count, set()
+        self.before = self.after = None
+
+class Counters:
+    def __init__(self):
+        self.start, self.end = Group(0), Group(float("inf"))      # two guards, never empty places
+        self.start.after, self.end.before = self.end, self.start
+        self.group_of = {}
+
+    def _new_after(self, group, count):
+        new, after = Group(count), group.after
+        group.after = after.before = new
+        new.before, new.after = group, after
+        return new
+
+    def _leave(self, group, key):
+        group.keys.discard(key)
+        if not group.keys and group is not self.start:
+            group.before.after, group.after.before = group.after, group.before
+
+    def more(self, key):
+        old = self.group_of.get(key, self.start)
+        new = old.after
+        if new.count != old.count + 1:
+            new = self._new_after(old, old.count + 1)
+        new.keys.add(key)
+        self.group_of[key] = new
+        self._leave(old, key)
+
+    def less(self, key):                                          # the key must exist
+        old = self.group_of.pop(key)
+        if old.count > 1:
+            new = old.before
+            if new.count != old.count - 1:
+                new = self._new_after(old.before, old.count - 1)
+            new.keys.add(key)
+            self.group_of[key] = new
+        self._leave(old, key)
+
+    def most(self):
+        return next(iter(self.end.before.keys), "")
+
+    def least(self):
+        return next(iter(self.start.after.keys), "")
+
+c = Counters()
+for key in ("tea", "milk", "cake", "cake", "cake", "milk"):
+    c.more(key)
+print(c.most(), c.least())
+c.less("tea")
+print(c.least())
+```
+
+```text
+cake tea
+milk
+```
+
+First create the new group, **then** leave the old one: otherwise, the neighbour would already be gone. The two guards at the ends save all questions of the kind "is there anybody in front of me?", as with the cache at the beginning of this lesson.
 ## Worked example
 
 **Problem: LFU cache.** Like LRU, but the one goes that was used **least often**. If there are several, the one among them that was used longest ago. Both operations in O(1). (On LeetCode: 460, LFU Cache. Hard.)
@@ -535,6 +734,8 @@ LFU is better here, because it knows which keys are popular all the time. The sc
 10. Store the time of expiry with the value. In `get`, treat an expired entry as missing, and delete it ("lazy"). Additionally, clear up now and then: a heap by expiry time, or a few random samples, as Redis does.
 11. Two threads change links at the same time, and the chain breaks or becomes a circle. A lock around each operation. For many threads: several independent caches, chosen by `hash(key)`, each with its own lock.
 12. Two stacks. Each action goes onto the undo stack, and empties the redo stack. Undo takes it from the one to the other. (Lesson 13.)
+
+    If somebody wants to go back **k steps at once**, a million times back and forth, this is too slow. Then keep one list of all states, and a **pointer** to the present one. Undo and redo only move the pointer: `now = max(0, now - k)`, `now = min(len(states) - 1, now + k)`. A new action cuts off everything behind the pointer, and then appends. For a text that only grows and shrinks at its end, a "state" need not be a copy. A few numbers are enough, such as its length and where the last piece was added.
 
 </details>
 

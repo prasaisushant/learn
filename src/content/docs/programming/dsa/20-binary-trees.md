@@ -6,7 +6,7 @@ sidebar:
   order: 20
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 85 minutes with the lab.*
 
 ```story
 On the wall hangs the family of the owners. At the top stands Rosa, below her two daughters, below them their children.
@@ -290,6 +290,7 @@ print(inorder(make_tree([8, 3, 10, 1, 6])))
 
 This loop is worth learning. In lesson 22, you need it to find the k-th smallest value without walking through everything.
 
+**Inorder with O(1) extra memory** is possible, too. It is called Morris traversal. Before you go down to the left, you must remember the way back. The trick: the last node of the left tree has a free link on its right. Tie it for a while to the node to which you want to return. When you come over this link later, the left side is finished: remove the link, visit the node, go right. Each link is walked over only a few times, so it stays O(n). But the tree is changed for a while, so nobody else may read it at the same time.
 ### Level by level
 
 > Return the values of each level in a list of its own. (On LeetCode: 102, Binary Tree Level Order Traversal. Medium.)
@@ -326,7 +327,19 @@ print(levels(make_tree([8, 3, 10, 1, 6, None, 14])))
 
 From this one function come many problems: the view from the right (`level[-1]`, 199), the average of each level (637), zigzag (103), the smallest depth (111: stop at the first leaf).
 
-**DFS or BFS?** If the answer is **near the root** (the smallest depth, the nearest one), BFS can stop early. If you need information **from below**, take DFS. Memory: DFS needs as much as the tree is high, BFS as much as it is wide. A full tree has half of all its nodes in the last level.
+**Three words that are easily mixed up:**
+
+- **Perfect:** every level is completely full. With h levels, it has 2^h - 1 nodes, and more than half of them are leaves.
+- **Complete:** all levels are full, except perhaps the last one, and that one is filled from the left. This is the shape of a heap (lesson 23).
+- **Full:** each node has either 0 or 2 children. This says nothing about the height. A full tree can be a long chain with one leaf at each node.
+
+**What else you can do with a walk level by level:**
+
+- **Zigzag** (LeetCode 103): keep the line in order as always, and only turn around every second finished row.
+- **The view from the right** (199): the last value of each row. Or with DFS: go to the right child first, and note the first value on each new depth.
+- **The width of a row, gaps included** (662): give the nodes numbers as in a heap, children 2i and 2i + 1. The width is last - first + 1.
+- **Columns** (314): put pairs (node, column) into the line, left -1, right +1. DFS would mix up the order from top to bottom here.
+**DFS or BFS?** If the answer is **near the root** (the smallest depth, the nearest one), BFS can stop early. If you need information **from below**, take DFS. Memory: DFS needs as much as the tree is high, BFS as much as it is wide. A perfect tree has half of all its nodes in the last level.
 
 ### Two trees at the same time
 
@@ -610,7 +623,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 + A queue
 - A dictionary
 
-? A full tree has 1,000,000 nodes. How many are in the last level, about?
+? A perfect tree has about 1,000,000 nodes. How many are in the last level, about?
 - 20
 - 1,000
 + 500,000

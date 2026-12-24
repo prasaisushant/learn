@@ -6,7 +6,7 @@ sidebar:
   order: 10
 ---
 
-*Tested with Python 3.14.6. Time: about 80 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
 
 ```story
 Mira asks for sums all day. "From the 3rd to the 17th? From the 5th to the 9th? From the 1st to the 30th?" Each time, Lena adds up again.
@@ -234,6 +234,53 @@ The positions here count "how many values were read", so `first = {0: 0}`, and t
 
 The same trick solves "a sum that can be divided by k": two readings with the **same remainder** differ by a multiple of k. So put `now % k` into the table (LeetCode 974, and 523). The question is always: **what must be equal or known about two readings, so that the piece between them is good?**
 
+**The same trick finds a median.** The median (the middle value after sorting) of a piece looks as if you had to sort each piece. But turn the question round, as in lesson 17: "Is the median **at least x**?" Write +1 for each value that is at least x, and -1 for each smaller one. If the sum of a piece is greater than 0, then more than half of its values are at least x, so its middle one is, too:
+
+```algo
+title Is the median of 3 1 4 1 5 at least 3? And at least 4?
+grid 3 1 4 1 5 / 1 -1 1 -1 1
+names value sign
+step Guess x = 3: 3, 4 and 5 are at least 3, so +1. The two ones get -1. | mark green 1:0,1:2,1:4; red 1:1,1:3
+step The sum is 1, greater than 0. So the median is at least 3. (Sorted: 1 1 3 4 5.) | mark green 0:0,0:2,0:4
+step Guess x = 4: now the 3 gets -1, too. The sum is -1. So no. | set 1:0=-1 | mark green 1:2,1:4; red 1:0,1:1,1:3 | note the median is 3
+```
+
+> Among all pieces with **at least** `size` values: what is the greatest median? (For an even number of values, the lower one of the two in the middle.)
+
+If a median of at least 3 is possible, then at least 2 is possible as well. So binary search over the answer. The check: is there a piece of at least `size` values whose sum of +1 and -1 is greater than 0? For each end, take the **smallest** prefix sum that lies at least `size` places back:
+
+```python title="best_median.py"
+def best_median(nums, size):
+    def possible(x):
+        total, smallest = [0], 0
+        for i, value in enumerate(nums, 1):
+            total.append(total[-1] + (1 if value >= x else -1))
+            if i >= size:
+                smallest = min(smallest, total[i - size])
+                if total[i] - smallest > 0:
+                    return True
+        return False
+
+    values = sorted(set(nums))
+    low, high = 0, len(values) - 1                  # values[low] is possible for sure
+    while low < high:
+        middle = (low + high + 1) // 2
+        if possible(values[middle]):
+            low = middle
+        else:
+            high = middle - 1
+    return values[low]
+
+print(best_median([3, 1, 4, 1, 5], 3), best_median([1, 2, 3, 2, 1], 2))
+```
+
+```text
+4 2
+```
+
+**The signal:** "median", "at least half of them", "more ... than ...". You do not need the values any more, only on which side of a border they lie.
+
+**Two more things about the table of readings.** If the pieces must have a certain length, say between 3 and 10: an old reading enters the table only 3 steps later, and is taken out again after 10. And a reading need not be a number. "Equally many zeros and ones, **and** the number of twos divisible by 3" has the reading `(balance, twos % 3)`, a pair. Equal pairs, good piece.
 ### From the left and from the right
 
 > Return for each position the product of all **other** values, without division. `[1, 2, 3, 4]` gives `[24, 12, 8, 6]`. (On LeetCode: 238, Product of Array Except Self. Medium.)
@@ -315,6 +362,37 @@ print(busiest_hour([(0, 3), (1, 4)], 5))
 
 `hours + 1` places, because `end` may be equal to `hours`. O(1) for each command, O(n) at the end. If the hours are huge numbers (times in seconds), use a dictionary for the changes, and walk through its sorted keys.
 
+**What if each command adds something that grows?** For example "add 1, 2, 3 to the places 2, 3, 4". Then the note "from here on +1" is not enough, because the amount itself changes. But write down the differences of the wanted result: 1, 1, 1, and then -3, to come down again. **The differences are constant on a range.** And for constant values on a range you already have a tool: the difference array. So note the differences of the differences, and add up **twice**:
+
+```algo
+title Add 1, 2, 3 to the places 2, 3 and 4
+grid 0 0 1 0 0 -4 3 / _ _ _ _ _ _ _ / _ _ _ _ _ _ _
+cols 0 1 2 3 4 5 6
+names notes once twice
+step Three notes for one ramp of length 3: +1 at its start, -(3 + 1) one place behind its end, +3 one place later. | mark blue 0:2; red 0:5; green 0:6
+step Add up once: this is by how much the result changes from place to place. | set 1:0=0 1:1=0 1:2=1 1:3=1 1:4=1 1:5=-3 1:6=0 | mark blue 1:2-1:4; red 1:5
+step Add up again: the ramp. Behind it, everything is 0 again. | set 2:0=0 2:1=0 2:2=1 2:3=2 2:4=3 2:5=0 2:6=0 | mark green 2:2-2:4 | note each ramp costs three notes, however long it is
+```
+
+```python title="ramps.py"
+from itertools import accumulate
+
+def ramps(n, orders):                       # [start, length]: add 1, 2, ..., length from start on
+    notes = [0] * (n + 2)
+    for start, length in orders:
+        notes[start] += 1
+        notes[start + length] -= length + 1
+        notes[start + length + 1] += length
+    return list(accumulate(accumulate(notes)))[:n]
+
+print(ramps(7, [[2, 3], [0, 4]]))
+```
+
+```text
+[1, 2, 4, 6, 3, 0, 0]
+```
+
+(`accumulate` gives the running totals of a list.) How do you find the three notes? Write the wanted result for one small example, then its differences, then the differences of these. What is not 0 are the notes. If a range begins **before** place 0, put everything that has been collected until then into the first places.
 ### Two dimensions
 
 For a table, `before[r][c]` holds the sum of the rectangle from the top left corner to there. The sum of any rectangle needs four numbers:
@@ -358,6 +436,43 @@ print(area(before, 1, 1, 2, 2), area(before, 0, 0, 2, 2))
 
 Check the first one: 5 + 6 + 8 + 9 = 28. (On LeetCode: 304, Range Sum Query 2D. Medium.)
 
+**From a table to a list.** Many problems about rectangles are a list problem in disguise. Fix the top and the bottom row. Then a rectangle between them is only a piece "from column a to column b", and each column is one number: its sum between the two rows.
+
+> How many rectangles in the table have the sum k? (On LeetCode: 1074, Number of Submatrices That Sum to Target. Hard.)
+
+```algo
+title Top row 0, bottom row 0, then 1
+grid 1 2 -1 / 0 1 3 / _ _ _
+names row_0 row_1 columns
+step Top = 0, bottom = 0. The column sums are the row itself. How many pieces of 1 2 -1 have the sum k? That is count_sums from above. | set 2:0=1 2:1=2 2:2=-1 | mark blue 0:0-0:2; green 2:0-2:2
+step Bottom = 1. Add the new row to the column sums. The old work is not lost. | set 2:0=1 2:1=3 2:2=2 | mark blue 0:0-1:2; green 2:0-2:2
+step One piece of this list is a rectangle of the table: 3 2 is the block with 2 -1 1 3. | mark orange 2:1,2:2,0:1-1:2 | note 2 - 1 + 1 + 3 = 5
+```
+
+```python title="count_rectangles.py"
+def count_rectangles(table, k):
+    found = 0
+    for top in range(len(table)):
+        columns = [0] * len(table[0])
+        for row in table[top:]:                          # the bottom row moves down
+            columns = [c + x for c, x in zip(columns, row)]
+            seen, total = {0: 1}, 0                      # from here on: the list problem
+            for c in columns:
+                total += c
+                found += seen.get(total - k, 0)
+                seen[total] = seen.get(total, 0) + 1
+    return found
+
+print(count_rectangles([[1, 2, -1], [0, 1, 3]], 5), count_rectangles([[0, 1, 0], [1, 1, 1], [0, 1, 0]], 0))
+```
+
+```text
+1 4
+```
+
+O(rows² · columns). If there are more rows than columns, turn the table by a quarter first. **The signal:** "rectangle with ...", and you can solve the same question for a list. It works for each list problem: the greatest sum (Kadane, lesson 34), the largest sum that is at most k (LeetCode 363), the shortest one.
+
+**The difference array in a table** works like this, too: for "add v to the whole rectangle", note +v at its top left corner, -v to the right of the top right corner, -v below the bottom left one, and +v diagonally behind the bottom right one. At the end, one walk with the formula for prefix sums. If a command runs along a diagonal, note its start and the place diagonally behind its end, and add up along the diagonal.
 ### When the data changes
 
 Prefix sums have one weak point. If one value changes, all sums behind it are wrong: O(n) per change.
@@ -367,6 +482,8 @@ Prefix sums have one weak point. If one value changes, all sums behind it are wr
 | Plain list | O(n) | O(1) |
 | Prefix sums | O(1) | O(n) |
 | Fenwick tree, segment tree (lesson 41) | O(log n) | O(log n) |
+
+(There is a simple step in between: cut the list into blocks of about √n values, and store one sum per block. A question takes the whole blocks in the middle and single values at both ends, O(√n). A change touches one value and one block, O(1).)
 
 So: many questions and no changes, prefix sums. Many of both, lesson 41.
 

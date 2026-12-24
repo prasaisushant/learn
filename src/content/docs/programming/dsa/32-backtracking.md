@@ -6,7 +6,7 @@ sidebar:
   order: 32
 ---
 
-*Tested with Python 3.14.6. Time: about 90 minutes with the lab.*
+*Tested with Python 3.14.6. Time: about 100 minutes with the lab.*
 
 ```story
 Lena places the first queen in the corner. The second one in the next row, as far left as it is allowed. The third. For the fourth, there is no free place.
@@ -331,6 +331,85 @@ print([queens(n) for n in range(1, 9)])
 
 Three times added, three times removed. If you forget one `remove`, you get too few solutions, and no error.
 
+### Orders with equal values
+
+> All **different** orders of `[1, 1, 2]`. (On LeetCode: 47, Permutations II. Medium.)
+
+The simple program gives each order twice, because it tells the two ones apart. The remedy is a rule: **equal values are only taken from left to right.** So the second 1 is not allowed as long as the first one is still free. For this, sort first, so that equal ones stand side by side:
+
+```python title="different_orders.py"
+def different_orders(nums):
+    nums, used, way, result = sorted(nums), [False] * len(nums), [], []
+
+    def go():
+        if len(way) == len(nums):
+            result.append(way[:])
+            return
+        for i, x in enumerate(nums):
+            if used[i] or (i > 0 and nums[i - 1] == x and not used[i - 1]):
+                continue
+            used[i] = True
+            way.append(x)
+            go()
+            way.pop()
+            used[i] = False
+
+    go()
+    return result
+
+print(different_orders([1, 2, 1]))
+```
+
+```text
+[[1, 1, 2], [1, 2, 1], [2, 1, 1]]
+```
+
+### Signs between digits
+
+> Put `+`, `-` or `*` between the digits of `"232"`, or nothing, so that the result is 8. `2*3+2` and `2+3*2`. (On LeetCode: 282, Expression Add Operators. Hard.)
+
+Between any two digits there are four possibilities. The skeleton is clear. What is difficult is only the `*`, because it binds more strongly: after `2+3` the value is 5, but `2+3*2` is not 10. The 3 has been added too early, and must be **taken back**. So carry not only the value along, but also the **last term**:
+
+| Next | New value | New last term |
+| --- | --- | --- |
+| `+ n` | value + n | n |
+| `- n` | value - n | -n |
+| `* n` | value - last + last · n | last · n |
+
+For `2+3*2`: the value is 5, the last term 3. So 5 - 3 + 3 · 2 = 8.
+
+```python title="put_signs.py"
+def put_signs(digits, target):
+    result = []
+
+    def go(i, text, value, last):
+        if i == len(digits):
+            if value == target:
+                result.append(text)
+            return
+        for j in range(i + 1, len(digits) + 1):
+            part = digits[i:j]
+            if len(part) > 1 and part[0] == "0":      # 05 is no number
+                break
+            n = int(part)
+            if i == 0:
+                go(j, part, n, n)
+            else:
+                go(j, f"{text}+{part}", value + n, n)
+                go(j, f"{text}-{part}", value - n, -n)
+                go(j, f"{text}*{part}", value - last + last * n, last * n)
+
+    go(0, "", 0, 0)
+    return result
+
+print(put_signs("232", 8), put_signs("105", 5))
+```
+
+```text
+['2+3*2', '2*3+2'] ['1*0+5', '10-5']
+```
+
+**The general idea:** if a later step can change an earlier one, carry along exactly the part that may still change.
 ### Cut early
 
 The size of the tree decides. Four means, in the order in which you should try them:

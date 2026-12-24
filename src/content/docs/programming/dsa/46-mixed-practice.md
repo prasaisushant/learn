@@ -214,6 +214,8 @@ print(full_minutes([30, 20, 150, 100, 40]), full_minutes([60, 60, 60]))
 
 `-s % 60` is the missing remainder: for 20 it is 40, and for 60 it is 0 (and not 60: that is the trap with `60 - s % 60`). O(n), and a table with 60 numbers.
 
+And if the **product** should be divisible, for example by 6? Then only the factors 2 and 3 count. Make four groups: divisible by neither, by 2, by 3, by both (that is `gcd(s, 6)`), and count which groups fit together.
+
 </details>
 
 ### 4. Repair the brackets
