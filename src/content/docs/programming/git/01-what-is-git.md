@@ -423,7 +423,7 @@ Author identity unknown
 Git does not know your name on this computer. The commit was **not** made, but nothing is lost: everything that you have added is still waiting. Set `user.name` and `user.email` as above, and repeat the same `git commit -m "..."`.
 
 :::tip[Caught in an editor?]
-If you forget `-m "..."`, Git opens an editor and waits for your message. In *nano* (the keys are listed below), `Ctrl+O`, `Enter`, `Ctrl+X` saves and leaves. If you see many `~` at the left, it is *vi*: press `Esc`, type `:wq`, `Enter`. Leaving with an empty message stops the commit, and nothing is lost.
+If you forget `-m "..."`, Git opens an editor and waits for your message. In *nano* (it lists its keys at the bottom of the screen), `Ctrl+O`, `Enter`, `Ctrl+X` saves and leaves. If you see many `~` at the left, it is *vi*: press `Esc`, type `:wq`, `Enter`. Leaving with an empty message stops the commit, and nothing is lost.
 :::
 
 ### Get help

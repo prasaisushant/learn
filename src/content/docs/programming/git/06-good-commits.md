@@ -291,7 +291,7 @@ ebefe28 Add a script that lists old reports
 
 Three commits from one untidy file.
 
-- `e` opens the hunk in your editor. You need it if two changes stand in **neighbouring** lines, because `s` cannot separate those. Two rules are enough, see the picture. Leave all other lines alone, save and close. Your file on the disk stays as it is. If the result does not fit, Git asks again, and nothing is broken.
+- `e` opens the hunk in your editor. You need it if two changes stand in **neighbouring** lines, because `s` cannot separate those. Git shows all old lines first, then all new ones. Three rules are enough, see the picture: move the `+` line that you keep up to its `-` line, turn the `-` of the other pair into a space, and delete its `+` line. Without the first one, the lines change places in your commit, and nobody warns you. Save and close. Your file on the disk stays as it is. If the result does not fit, Git asks again, and nothing is broken.
 - New files are untracked, so `-p` does not show them. `git add -N FILE` ("intent to add") announces a file. After that, `-p` works for it, too. (Only the name is announced. The content still needs a real `git add`.)
 - The opposite is `git restore --staged -p`: take a part out of the index again.
 - `git commit -p` does both steps at once.
@@ -301,12 +301,12 @@ Three commits from one untidy file.
 title Editing a hunk: only the new price of coffee, not the one of tea
 row You see
 seg -Coffee 3.50 | | red
-seg +Coffee 3.70 | | green
 seg -Tea 2.90 | | red
+seg +Coffee 3.70 | | green
 seg +Tea 3.10 | | green
 row You make
-seg -Coffee 3.50 | | red
-seg +Coffee 3.70 | | green
+seg -Coffee 3.50 | stays | red
+seg +Coffee 3.70 | moved up | green
 seg Tea 2.90 | - becomes a space | gray
 seg (nothing) | delete the + line | gray
 ```
@@ -746,7 +746,7 @@ bash ~/learn/labs/programming/git/06-good-commits/break.sh
 Broken. Your repository is /home/you/broken-hour
 ```
 
-**What Mira reports:** "I tried the web shop on your computer. Since the last change, it says 'timeout' all the time. Please take it back. But the Nepali language must stay, the guests love it."
+**What Mira reports:** "I tried the web shop on your computer. Since the last change, it says 'timeout' all the time. Please take it back. But the Nepali language must stay, the guests have asked for it."
 
 In `~/broken-hour`, the last commit is called "Stuff". It is only in this repository, nobody else has it. Repair the settings, and leave a history that would have made this task easy: one commit for the language, with everything that belongs to it, and no commit named "Stuff". The timeout must be 30 again.
 

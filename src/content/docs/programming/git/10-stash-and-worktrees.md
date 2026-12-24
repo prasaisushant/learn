@@ -287,7 +287,9 @@ Dropped refs/stash@{0} (e8db9f96f6ab40cbcd2cef92e972aebe3e668528)
 
 The names at the markers are different from those of a merge. "Updated upstream" is what is in your folder now, so the newest commit. "Stash base" is the file as it was when you put your work away (you see this part because `zdiff3` from the [last page](/programming/git/09-conflicts/) is on). "Stashed changes" is what comes out of the drawer. The part of the base is empty here, because at this place there was no line yet: both soups are new.
 
-(`git restore --staged` marks the file as solved, without preparing it for a commit.) If there are many conflicts, there is an easier way: `git stash branch autumn`. It goes back to the commit where you made the stash. There, it always fits. You then bring the branch together with `main` when you have time.
+(`git restore --staged` marks the file as solved, without preparing it for a commit.) Do you want to give up the `pop` instead? `git reset --merge` takes away the conflict and what the `pop` has brought. The entry is still in the drawer, and other changes that are not staged stay. (`git reset --hard` would delete those, too.)
+
+If there are many conflicts, there is an easier way: `git stash branch autumn`. It goes back to the commit where you made the stash. There, it always fits. You then bring the branch together with `main` when you have time.
 
 Two more messages from this corner:
 
@@ -344,7 +346,7 @@ HEAD is now at cfdcbfb Finish the autumn menu
 /home/you/desk-release cfdcbfb [release]
 ```
 
-A second folder, with the branch `release` in it:
+Each line of the list is one desk: the folder, the commit, and the branch in brackets. So now there is a second folder, with the branch `release` in it:
 
 ```tree
 title Two folders, one repository
@@ -385,6 +387,19 @@ Other ways to open a desk:
 | `git worktree add ../login` | The branch `login` (the last part of the path). If there is none, Git makes it |
 | `git worktree add -b fix/hours ../fix main` | A new branch, starting from `main` |
 | `git worktree add --detach ../old HEAD~3` | An old commit, without a branch |
+| `git worktree add ../rev rev`, and `rev` is only on the server | A new branch `rev` that follows `origin/rev`. (With `origin/rev` as the last word, you get no branch, but a detached `HEAD`) |
+
+And what is still in your drawer? The stash is shared, so you can ask from each desk:
+
+```bash
+git stash list
+```
+
+```text
+stash@{0}: On main: Ideas for autumn
+```
+
+"Ideas for autumn", from the beginning of this page. Nobody has missed it. This is exactly how things get lost in a drawer. Take it out with `git stash pop`, or throw it away.
 
 <details>
 <summary>Something is wrong with a desk</summary>
@@ -397,7 +412,7 @@ Other ways to open a desk:
 | The desk is on a USB disk that is not always there | It may be tidied up by mistake | `git worktree lock --reason "on usb" ../DESK`. Before you remove it: `git worktree unlock ../DESK` |
 | A commit without a branch is missing after `remove` | The diary of `HEAD` belongs to the desk, and has gone with it | `git fsck` finds it, see [Recovery](/programming/git/18-recovery/) |
 
-In all of these cases, the commits themselves are safe.
+In all of these cases, the commits themselves are not lost at once. Only with the last one, be quick: Git may clean up a commit without a name after about two weeks.
 
 </details>
 
@@ -461,7 +476,7 @@ git worktree list
 
    ```text
    ## main
-   45c00a5 (release) Close on 1 May
+   ed5f1c3 (release) Close on 1 May
    ```
 
 5. **Bring the correction to `main`, too.** The mistake was in both versions. Merge `release` into `main` when the test has finished. And tidy up: `git worktree remove ../hotfix`.
@@ -551,8 +566,8 @@ Where a repository is needed, work in `~/stash-lab`.
 **Apply**
 
 4. Put only the file `menu.txt` aside, and leave your other changes as they are.
-5. Show the content of the second newest stash, without taking it out.
-6. Open the state of three commits ago in a second folder, without a branch.
+5. Make two stashes. Then show the content of the second newest one, without taking it out.
+6. Open the state before the last commit in a second folder, without a branch.
 
 **Troubleshoot**
 
@@ -581,10 +596,9 @@ Where a repository is needed, work in `~/stash-lab`.
    ```
 
    ```text
-   a714941 (HEAD) Add menu and hours
+   6cac9a5 (HEAD) Add menu and hours
    ```
 
-   (This lab has only two commits, so it is `HEAD~1` here instead of `HEAD~3`.)
 7. It was untracked, and the stash was made without `-u`: then it never left the folder, so look whether it was deleted or is on another path. Or there was an older stash, and `pop` took the newest one: `git stash list`.
 8. The branch is open in the other folder. Go there, or remove the worktree if nobody needs it: `git worktree remove /home/you/desk-release`.
 9. Do not panic, and do not run any cleaning. The stashes were commits, and they are still in the archive for some time, without a name. `git fsck --unreachable` lists them. The page about recovering lost work shows it.
@@ -611,6 +625,13 @@ Broken. Your repository is /home/you/broken-stash
 Work in `~/broken-stash`. Lena wanted the tea for 3.10 and the plum cake. Meanwhile, the tea on `main` was raised to 3.00. Mira says: 3.10 is right. At the end, both changes are in the file as an uncommitted change, and the stash is empty.
 
 <details>
+<summary>Hint</summary>
+
+Read the names at the markers: which side came out of the drawer? And remember what `pop` does with the entry if there is a conflict.
+
+</details>
+
+<details>
 <summary>Solution</summary>
 
 ```bash
@@ -632,7 +653,7 @@ Tea 3.10
 >>>>>>> Stashed changes
 Cocoa 3.90
 Plum cake 4.20
-stash@{0}: WIP on main: 287badd Add the menu
+stash@{0}: WIP on main: 7adc416 Add the menu
 ```
 
 The plum cake is there. `UU` means that both sides have changed the file, so there is a conflict, in the tea line. "Stashed changes" is the side that comes out of the drawer. Because of the conflict, `pop` did not delete the entry. This is a safety net and no mistake.

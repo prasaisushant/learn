@@ -712,7 +712,7 @@ Fast-forward
  1 file changed, 1 insertion(+)
 ```
 
-(`pull` with the name of the file and the branch, because this file is not the `origin` of the island.) For the same reason, there is no note `origin/main` to move. Git writes the result on a scratch paper with the name `FETCH_HEAD`: "what the last fetch has brought". `git -C FOLDER` runs a command in another folder.
+(`pull` with the name of the file and the branch, because this file is not the `origin` of the island.) For the same reason, the note `origin/main` of the island does not move. Git writes the result on a scratch paper with the name `FETCH_HEAD`: "what the last fetch has brought". `git -C FOLDER` runs a command in another folder.
 
 ## Worked example
 

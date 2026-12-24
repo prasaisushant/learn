@@ -67,6 +67,8 @@ eye | By content | `git log -S"Cocoa 3.60"`: only if this text came or went
 list | By number | `git log -3`: only the last three
 ```
 
+What stands behind a lonely `--` is a file name. The reason comes in a moment.
+
 `git log --reverse` turns the list around, the oldest first. Git first takes the number, and turns afterwards. So `git log --reverse -2` shows the **newest** two, the older one on top, and not the first two of the project.
 
 For example, everything about cocoa:
@@ -459,7 +461,7 @@ Add `-p` to either of them, and you see the lines themselves. Add `--all`, and G
 
 ### The history of a few lines
 
-`-L` follows a part of a file through all versions. Either by line numbers, `-L 1,3:menu.txt`, or from a pattern on. `/Cocoa/,+1` means: from the line with "Cocoa" on, one line:
+`-L` follows a part of a file through all versions. Either by line numbers, `-L 1,3:menu.txt`, or from a pattern on. `/Cocoa/,+1` means: from the line with "Cocoa" on, one line (`%h` prints the short hash, `%ad` the date, `%s` the message. All of them are in the [table below](#your-own-format).):
 
 ```bash
 git log --date=short --format='%h %ad %s' -L '/Cocoa/,+1:menu.txt'
@@ -483,7 +485,7 @@ diff --git a/menu.txt b/menu.txt
 +Cocoa 3.60
 ```
 
-This answers the question of the guest in **one** command: cocoa came for 3.60, and the day on which it became 3.90 stands beside it. (`-L` writes `,1` in the line with `@@`, although it could be left out, and shows only the lines that you asked for, without context.)
+This answers the question of the guest in **one** command: cocoa came for 3.60, and the day on which it became 3.90 stands beside it. (`-L` writes `,1` in the line with `@@`, although it could be left out, and shows only the lines that you asked for, without context. In the last block, `-3,0` only says that the line did not exist before. With a length of 0, you may ignore the number in front.)
 
 ### Follow a renamed file
 
@@ -526,7 +528,17 @@ book | In both | What came before the two went apart. No range shows it
 yes | Only in my-work | `main..my-work`: what is new in my work
 ```
 
-Several names are possible, too. With a `^` **before** a name, everything that you reach from it is left out: `git log main ^release` means "everything in `main`, without what is in `release`". And to leave out a **folder**, in `log` as in `diff`: `git diff -- . ':!vendor'`. The `:!` means "not this", and the quotes are needed because of the `!`.
+<details>
+<summary>Leave something out: a branch or a folder</summary>
+
+| You type | You get |
+| --- | --- |
+| `git log main ^release` | Everything in `main`, without what is in `release`. A `^` **before** a name means "leave this out" |
+| `git log -- . ':!vendor'` | Only commits that changed something outside of the folder `vendor` |
+
+In the second line, `.` means "everything from here on", and `:!` means "but not this". The quotes are needed because of the `!`. (`vendor` is a usual name for a folder with programs of other people. The same notation works for `git diff`.)
+
+</details>
 
 ### Your own format
 
@@ -556,9 +568,9 @@ git log -4 --date=short --format='%h %ad %<(5)%an %s'
 
 `--date=short` prints year, month and day. `iso` adds the time, `relative` says "3 days ago". With `--date=format:'%d.%m.%Y %H:%M'`, you build your own. The letters in it are those of the command `date` (day, month, year, hour, minute), and not those of the table above.
 
-Each date is shown in the time zone of its author. If you compare with the log of a server, bring all into one zone: `TZ=UTC git log --date=iso-local`. And in a script, always write your own `--format`, because the normal output depends on personal settings.
+Each date is shown in the time zone of its author. If you compare with the log of a server, bring all into one zone: `TZ=UTC git log --date=iso-local`. (`TZ=UTC` sets the time zone for this one command, and `-local` converts each date into it.) And in a script, always write your own `--format`, because the normal output depends on personal settings.
 
-With branches, a plain list is not enough: the commits of all branches are mixed and sorted by date, so the line below is not always the parent. `--graph` draws the real connections. You can give it a short name, an **alias**, and then type `git lg`:
+With branches, a plain list is not enough: the commits of all branches are mixed and sorted by date, so the line below is not always the parent. `--graph` draws the real connections. Each `*` is one commit. (Here they all stand in one line. The lines between them come with the first branch.) You can give it a short name, an **alias**, and then type `git lg`:
 
 ```bash
 git config --global alias.lg "log --oneline --graph --all --decorate"

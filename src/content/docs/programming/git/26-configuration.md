@@ -107,7 +107,7 @@ xxd windows.txt
 00000000: 436f 6666 6565 2033 2e37 300d 0a         Coffee 3.70..
 ```
 
-`xxd` shows the bytes of a file. At the left stands the position, in the middle the bytes as hexadecimal numbers, and at the right the same as text. A dot there stands for a sign that cannot be printed. Look at the end of each line:
+In `printf`, `\n` writes an `LF`, and `\r` a `CR`. `xxd` shows the bytes of a file. At the left stands the position, in the middle the bytes as hexadecimal numbers (each byte has a number, written with two signs, 0 to 9 and a to f: 37 is the number of the character "7"), and at the right the same as text. A dot there stands for a sign that cannot be printed. Look at the end of each line:
 
 ```boxes
 title The last bytes of the two files
@@ -185,7 +185,7 @@ Think of a restaurant with one kitchen language. The guests order as they like, 
 | 2 | `global` | `~/.gitconfig` or `~/.config/git/config` | `git config --global` |
 | 3 | `local` | `.git/config` | `git config` |
 | 4 | `worktree` | `.git/config.worktree` | `git config --worktree`, if turned on once with `git config extensions.worktreeConfig true` |
-| 5 | `command` | `git -c`, variables `GIT_CONFIG_...` | |
+| 5 | `command` | `git -c`, variables `GIT_CONFIG_...` (for pipelines, you can skip them) | |
 
 In addition, some environment variables are even stronger, for example `GIT_AUTHOR_NAME` and `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME` and `GIT_COMMITTER_EMAIL`, `GIT_EDITOR`, or `GIT_SSH_COMMAND`. If a setting "does not work", look with `env | grep GIT_`.
 
@@ -389,7 +389,12 @@ step On the way out (*smudge*), the rule decides again. `eol=crlf` gives Windows
 | `-text` | Do not translate |
 | `binary` | Short for `-text -diff -merge`: do not translate, compare, or join |
 
-**The last fitting line wins,** for each attribute separately. So the general rule `* text=auto` stands at the top, and the exceptions below it. A folder can have its own `.gitattributes`, and the closest one wins. Rules only for yourself stand in `.git/info/attributes`. And `!text` means "as if no rule had fitted", while `-text` is a clear no.
+**The last fitting line wins,** for each attribute separately. So the general rule `* text=auto` stands at the top, and the exceptions below it.
+
+<details>
+<summary>More rules: folders, private rules, and the old setting core.autocrlf</summary>
+
+A folder can have its own `.gitattributes`, and the closest one wins. Rules only for yourself stand in `.git/info/attributes`. And `!text` means "as if no rule had fitted", while `-text` is a clear no.
 
 **And `core.autocrlf`?** This is the old way, as a setting of each person:
 
@@ -397,10 +402,13 @@ step On the way out (*smudge*), the rule decides again. `eol=crlf` gives Windows
 | --- | --- | --- | --- |
 | `true` | LF | CRLF | Chosen by the installer on Windows |
 | `input` | LF | Nothing is changed | Linux and macOS |
+| `false`, not set | As it is in the folder | As it is in the archive | The default. Nothing is translated |
 
 If there is a `.gitattributes`, it wins. So you never have to discuss this setting again.
 
 You may also read `in the working copy of 'menu.txt', LF will be replaced by CRLF the next time Git touches it`. This is only a warning. With `core.safecrlf true`, Git refuses a translation that could not be taken back exactly.
+
+</details>
 
 :::caution[One large commit]
 In an old repository, `--renormalize` changes many files at once. Do it in **its own** commit, at a quiet moment, and write its hash into `.git-blame-ignore-revs`. Then `git blame` skips it: [Searching history](/programming/git/19-investigation/).
@@ -464,6 +472,8 @@ git diff prices.gz | tail -3
 -Coffee 3.70
 +Coffee 3.80
 ```
+
+`zip` is a name of your own choice. It connects the rule (**which** files) with the setting (**which** program).
 
 (`gzip -n` leaves out name and time, so that the same content always gives the same file. `-d` unpacks, and `-c` writes to the screen.)
 
@@ -597,7 +607,7 @@ ok     everything is committed
 **Apply**
 
 4. Find out from which file the setting `core.editor` comes.
-5. Write an alias `undo` that takes back the last commit, but keeps the changes prepared.
+5. Write an alias `staged` that shows the diff of what is prepared, and an alias `mine` that shows your own last five commits in one line each.
 6. Which attributes apply to `docs/plan.pdf`?
 
 **Troubleshoot**
@@ -619,7 +629,7 @@ ok     everything is committed
 2. Setting of a person or a computer, not committed. Rule of the project, committed.
 3. *Carriage return* and *line feed*. Windows: CR and LF. Linux and macOS: LF.
 4. `git config --show-origin core.editor`
-5. `git config --global alias.undo "reset --soft HEAD~1"`
+5. `git config --global alias.staged "diff --cached"` and `git config --global alias.mine '!git log --oneline -5 --author="$(git config user.email)"'`. (The `!` runs it as a line of the shell, so that `$( )` works.)
 6. `git check-attr -a docs/plan.pdf`
 7. The line endings: `git ls-files --eol FILE` or `file FILE`. With CRLF, the system looks for a program with the name `/bin/sh^M`.
 8. Only the ends of the lines differ, so line endings or spaces. `.gitattributes` and `--renormalize`.
@@ -713,7 +723,7 @@ In a real project, a check in the build should run the script once, or `shellche
 
 ### Clean up
 
-Put your own name and address back, and take away what this page has written into your global settings:
+Put your own name and address back, and take away the two conditions for folders:
 
 ```bash norun
 git config --global user.name "YOUR NAME"
@@ -724,7 +734,7 @@ rm ~/.gitconfig-work ~/.gitconfig-lab
 git config --global --list --show-origin
 ```
 
-The last line shows what is left. (`fatal: no such section`? Then you have not done this part, and there is nothing to remove.) The practice folders go with `teardown.sh`, and with `rm -rf ~/first ~/work/shop`.
+The last line shows what is left: the aliases (`st`, `last` and the others) and `init.defaultBranch` stay, because they are useful. You do not want one of them? `git config --global --unset alias.st`. (`fatal: no such section`? Then you have not done this part, and there is nothing to remove.) The practice folders go with `teardown.sh`, and with `rm -rf ~/first ~/work/shop`.
 
 ## Quiz
 

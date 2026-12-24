@@ -337,7 +337,7 @@ Total: 300 cents
 
 `sed -i '/-ge 3/d'` deletes the line that contains `-ge 3`. You can also do it in the editor. The harbour is repaired, and there is no `TODO` on the receipt. Now the switch:
 
-Open `till.sh` in the editor, and put an `if` around the last line:
+Go back to `main` first: `git switch -q main`. Then open `till.sh` in the editor, and put an `if` around the last line:
 
 ```bash norun
 if [ "${LOYALTY:-off}" = on ]; then

@@ -128,7 +128,7 @@ sudo chown -R git:git /srv/git
 | `--group` | It gets a group of its own, also called `git` |
 | `--shell /usr/bin/git-shell` | After the login, only the Git programs can be started. Whoever tries a normal login is sent away |
 | `--home /srv/git` | Its home folder, and the place of the repositories |
-| `mkdir -m 700` | A folder that only its owner can open. SSH insists on it |
+| `mkdir -m 700` | A folder that only its owner can open. SSH refuses the keys if others may **write** there |
 | `chown -R git:git` | `sudo` has made `root` the owner of the new things. This gives them to user and group `git` |
 
 So the three commands from the beginning no longer work like that. From now on, an administrator makes a new repository: `sudo -u git git init --bare /srv/git/NAME.git`. In `authorized_keys`, there is one line per person, with a restriction in front:

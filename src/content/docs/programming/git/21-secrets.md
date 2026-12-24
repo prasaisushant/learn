@@ -162,7 +162,7 @@ c4399e2 You 2026-03-02 Connect the payment service
 c4399e23:config/payment.conf:password=winter-harbour-4711
 ```
 
-`git rev-list --all` lists the hashes of all commits, and `git grep` searches in each of them. (`cut` only shortens the hashes.) So the secret was in **two** files: in the settings and in a test script. Who only removes the file `payment.conf` has done half of the work.
+(`curl` opens a web address, and `--user NAME:PASSWORD` logs in there.) `git rev-list --all` lists the hashes of all commits, and `git grep` searches in each of them. (`cut` only shortens the hashes.) So the secret was in **two** files: in the settings and in a test script. Who only removes the file `payment.conf` has done half of the work.
 
 If you do not know what to look for, take a scanner. gitleaks knows the patterns of many services:
 
@@ -267,6 +267,12 @@ NOTE: LFS object orphaning not checked (LFS not in use)
 
 Repacking your repo and cleaning out old unneeded objects
 HEAD is now at 938a5e7 Sell cocoa
+```
+
+<details>
+<summary>The rest of the report, with the next steps</summary>
+
+```text title="Example run"
 Enumerating objects: 16, done.
 Counting objects: 100% (16/16), done.
 Delta compression using up to 4 threads
@@ -293,6 +299,8 @@ NEXT STEPS FOR YOUR SENSITIVE DATA REMOVAL:
   * See the "Prevent repeats and avoid future sensitive data spills" section
     of the manual.
 ```
+
+</details>
 
 The report is long. These lines matter:
 
@@ -392,7 +400,7 @@ To /home/you/secret-lab/server.git
 
 `--mirror` sends all branches and tags exactly as they are here. On GitHub, a protection of `main` must be lifted for this moment, and errors for `refs/pull/...` are normal: these belong to GitHub, and only its support can remove them.
 
-**The most dangerous minute comes now.** Lena has an old clone. She runs `git pull`, as always, and her Git is set to merge (`pull.rebase false`). Git joins the old and the new history, she pushes, and the secret is back. So everybody has to clone **again**. Who still has unpushed work brings only the own commits over, with `git rebase --onto`, as you will do in the break-fix scenario.
+**The most dangerous minute comes now.** Lena has an old clone. She runs `git pull`, as always, and her Git is set to merge (`pull.rebase false`). Git joins the old and the new history, she pushes, and the secret is back. (With `pull.rebase true`, it often goes well: Git remembers which commits once came from the server, and carries only the own ones over. But do not rely on it. The old commits, with the secret, still lie in this clone, and in its other branches.) So everybody has to clone **again**. Who still has unpushed work brings only the own commits over, with `git rebase --onto`, as you will do in the break-fix scenario.
 
 ### What is still there?
 
@@ -407,7 +415,7 @@ On GitHub, all forks of a project share **one** store. A commit from a deleted f
 
 ### Really delete on your own server
 
-After the push, no sign leads to the old commits any more. But they are still there, and whoever knows the hash can read them. Two commands in the repository on the server delete them:
+After the push, no sign leads to the old commits any more. But they are still there, and whoever knows the hash can read them. Two commands in the repository on the server delete them. (This is for a plain Git server, as in our lab. An own GitLab keeps signs of its own, for merge requests and pipelines, so there the two commands are not enough. In the settings of the project, use **Remove blobs**, and then **Prune unreachable objects**.)
 
 ```bash norun
 git reflog expire --expire=now --all
@@ -421,7 +429,11 @@ git gc --prune=now
 | `gc --prune=now` | Delete everything to which no sign leads, at once, without the usual two weeks |
 
 :::danger[It cannot be undone]
-This is exactly what must never happen by mistake ([Recovering lost work](/programming/git/18-recovery/)). Here, you want it. If you do it in **your own** clone, look at `git stash list` before: this list is a diary, too, so all stashes but the newest are deleted with it.
+This is exactly what must never happen by mistake ([Recovering lost work](/programming/git/18-recovery/)). Here, you want it. But know three things:
+
+- It deletes **everything** without a sign, not only the secret.
+- **Nobody may push while it runs.** Without the two weeks, Git can also delete the objects of a push that is just arriving, and damage the repository. So do it in the time in which everybody has stopped.
+- In **your own** clone, look at `git stash list` before. This list is a diary, too, so all stashes but the newest are deleted with it. The list is then empty, but `git stash pop` still brings back the newest one.
 :::
 
 You will do it in the demo lab, and look at an old commit before and after.
@@ -439,7 +451,7 @@ seg 4 | The server refuses the push, and scans everything | red
 
 **1. The right place.** The program reads the secret when it starts, from an environment variable or a secret store (Vault, AWS Secrets Manager, Kubernetes Secrets). In the repository is only an example with invented values: `.env.example`.
 
-This is how it looks for the test script of Lena:
+This is how it looks for your test script. (In the lab, it is changed already, and the address does not exist. So this part is only for reading):
 
 ```text title="Before: test-payment.sh"
 curl --user till:winter-harbour-4711 https://pay.example.com/test
@@ -526,7 +538,7 @@ You write the report yourself. Asha reads it and adds a line: "I made the reposi
 
 ## Demo lab
 
-The files are in [`labs/programming/git/21-secrets`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/21-secrets). If you have followed the page, only steps 4 to 6 are missing. To start afresh:
+The files are in [`labs/programming/git/21-secrets`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/21-secrets). If you have followed the page, only steps 4 to 6 are missing. Then begin in the solution with the line `old=...`, and go on at `git clone -q server.git you2`. (The server is cleaned already, so look only at the end whether the commit is gone.) To start afresh:
 
 ```bash
 cd ~
@@ -551,7 +563,7 @@ Created /home/you/secret-lab with server.git and you
 
 ```bash
 cd ~/secret-lab
-old=$(git -C server.git log --format=%h -1 --grep="Connect the payment")
+old=$(git -C you log --format=%h -1 --grep="Connect the payment")
 git clone -q --no-local server.git clean
 cd clean
 echo 'winter-harbour-4711==>REMOVED' > ../words.txt

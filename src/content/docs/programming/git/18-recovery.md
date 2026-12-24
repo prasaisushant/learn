@@ -390,7 +390,7 @@ Go from the outside to the inside:
 
 You will repair three of these in the break-fix scenario: the index, a branch file and an object.
 
-Every object is checked by its hash. So Git cannot give you wrong content without noticing it: it is right, or there is a message.
+Every object has its hash as its name. So Git can always find wrong content: `git fsck` compares each content with its name. Most damage also shows at once when an object is read, but only `fsck` checks everything.
 
 ## Worked example
 
@@ -486,40 +486,44 @@ dangling blob 4f4a3e83fdae246d1dc91a284c4d66cc7ab834d8
 dangling commit 527df679d814eb6aa3e6850ccb6f0e96956a2a34
 ```
 
-The diary has the first two, `fsck` the other two:
+The diary has the first two, `fsck` the other two. **Your hashes are different**, so take them from your own output: `git branch winter-menu HASH`, and so on. Here, four lines look them up and keep each one under a name, so that you can also copy the block as it is:
 
 ```bash
-git branch winter-menu 19c5afa
-git cherry-pick 7be7d96
-git show --stat --format='%h %s' 51b64b6
-git stash apply -q 51b64b6
+ginger=$(git reflog | grep gingerbread | cut -d' ' -f1)
+hours=$(git reflog | grep Christmas | cut -d' ' -f1)
+stash=$(git fsck 2> /dev/null | grep 'dangling commit' | cut -d' ' -f3)
+vouchers=$(git fsck 2> /dev/null | grep 'dangling blob' | cut -d' ' -f3)
+
+git branch winter-menu $ginger
+git cherry-pick $hours
+git show --stat --format='%h %s' $stash
+git stash apply -q $stash
 git add loyalty.txt
 git commit -q -m "Begin with loyalty points"
-git show 4f4a3e8 > vouchers.txt
+git show $vouchers > vouchers.txt
 git add vouchers.txt
 git commit -q -m "Add the texts for the vouchers"
 bash ~/learn/labs/programming/git/18-recovery/check.sh
 ```
 
 ```text
-fatal: not a valid object name: '19c5afa'
-fatal: bad revision '7be7d96'
-fatal: ambiguous argument '51b64b6': unknown revision or path not in the working tree.
-Use '--' to separate paths from revisions, like this:
-'git <command> [<revision>...] -- [<file>...]'
-error: 51b64b6 is not a valid reference
-fatal: pathspec 'loyalty.txt' did not match any files
-On branch main
-nothing to commit, working tree clean
-WRONG  the branch winter-menu is back, with both commits
-WRONG  main has the opening hours for Christmas
-WRONG  main has loyalty.txt from the stash
+[main 43d2b96] Add the opening hours for Christmas
+ Date: Mon Mar 2 10:09:00 2026 +0000
+ 1 file changed, 1 insertion(+)
+ create mode 100644 hours.txt
+527df67 On main: Loyalty points, half finished
+
+ loyalty.txt | 1 +
+ 1 file changed, 1 insertion(+)
+ok     the branch winter-menu is back, with both commits
+ok     main has the opening hours for Christmas
+ok     main has loyalty.txt from the stash
 ok     main has vouchers.txt, which was never committed
 ok     everything is committed
-2 of 5 correct
+5 of 5 correct
 ```
 
-`git stash apply` also takes the hash of a stash that is no longer in the list. For the opening hours, `git reset --hard 7be7d96` would also have been right, as long as nothing new was on `main`.
+`git stash apply` also takes the hash of a stash that is no longer in the list. For the opening hours, `git reset --hard $hours` would also have been right, as long as nothing new was on `main`.
 
 </details>
 
@@ -632,10 +636,10 @@ cat .git/logs/refs/heads/main | cut -c1-120
 ```
 
 ```text title="Example run"
--rw-r--r-- 1 you you 0 Dec 24 12:49 .git/refs/heads/main
-0000000000000000000000000000000000000000 9355b6cf4c426c5392dd81894a80b0e560b7d0be Lena <lena@example.com> 1772447880 +00
-9355b6cf4c426c5392dd81894a80b0e560b7d0be 6a9c8c30159ceb0bcb62fa11a4f596a1cbe75819 Lena <lena@example.com> 1772447940 +00
-6a9c8c30159ceb0bcb62fa11a4f596a1cbe75819 f3737db17b2836d2ea87f803fb8074529d790f01 Lena <lena@example.com> 1772448060 +00
+-rw-r--r-- 1 you you 0 Dec 24 13:18 .git/refs/heads/main
+0000000000000000000000000000000000000000 81e5963339bce87d82a2011f5990a5f6a33fefb7 Lena <lena@example.com> 1772448120 +00
+81e5963339bce87d82a2011f5990a5f6a33fefb7 03c1650df9ab4763ef51d2faf5ee305253e7ea36 Lena <lena@example.com> 1772448180 +00
+03c1650df9ab4763ef51d2faf5ee305253e7ea36 132a2f016b20b234559800e9a2a400f16a438cb1 Lena <lena@example.com> 1772448300 +00
 ```
 
 Zero bytes. The last line of the diary has the way: from the old hash (first word) to the new one (second word). Then come the person and the time, as seconds since 1 January 1970, with the time zone (`cut` has shortened it here).
@@ -647,9 +651,9 @@ git log --oneline
 ```
 
 ```text
-f3737db (HEAD -> main) Sell cocoa
-6a9c8c3 (origin/main) Sell tea
-9355b6c Add the menu
+132a2f0 (HEAD -> main) Sell cocoa
+03c1650 (origin/main) Sell tea
+81e5963 Add the menu
 ```
 
 Everything is there, also the cocoa. Not finished yet: always ask `fsck` at the end.
@@ -676,9 +680,9 @@ git log --oneline --raw --find-object=6f610e2
 ```
 
 ```text
-f3737db (HEAD -> main) Sell cocoa
+132a2f0 (HEAD -> main) Sell cocoa
 :100644 100644 6f610e2 0bd027a M	menu.txt
-6a9c8c3 (origin/main) Sell tea
+03c1650 (origin/main) Sell tea
 :100644 100644 6b6e882 6f610e2 M	menu.txt
 ```
 

@@ -323,6 +323,8 @@ step With it, `gitsign` signs the commit. | c>p "signed" green | hi p
 step Signature, certificate and time are written into a public log. Nobody can change it later. | p>g "" orange | hi g
 ```
 
+On GitHub, such commits are shown as "Unverified", because GitHub does not know the issuer of these certificates. You check them with `gitsign verify`.
+
 The three ways side by side. (A *sub-key* is a second key that the main one has confirmed. It can be replaced alone. *Web of trust* means: people confirm each other's keys.)
 
 | | SSH | GPG | Sigstore (`gitsign`) |

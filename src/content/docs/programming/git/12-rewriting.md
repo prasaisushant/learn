@@ -353,7 +353,7 @@ Without `-m 1`, Git refuses a merge commit: `is a merge but no -m option was giv
 
 And a warning: "no conflict" does not mean "it works". The repair may use a function that only exists on `main`, because an earlier commit has added it. Then the old version is broken by your repair. Either pick this earlier commit first, or write the repair a little differently for the old version. In any case, run the tests **on the release branch**.
 
-A copy has another hash. Git does not know that both are "the same". `git cherry` compares the changes and tells you what is still missing over there:
+A copy has another hash. Git does not know that both are "the same". `git cherry` compares the changes (as a hash of the change alone, without line numbers, which `git show HASH | git patch-id --stable` prints. If the change or the lines around it are different, for example after a conflict, it does not recognise the copy) and tells you what is still missing over there:
 
 ```bash
 git cherry -v release-1 main

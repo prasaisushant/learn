@@ -116,7 +116,13 @@ Git can be **in the middle** of six things. `git status` names them in the first
 | `in the middle of an am session` | `git am --continue`, `--skip` | `git am --abort` | [Patches](/programming/git/15-pull-requests/#without-any-website-patches) |
 | `currently bisecting` | `git bisect good` or `bad` | `git bisect reset` | [Finding the cause](/programming/git/19-investigation/) |
 
-`--abort` brings you back to where you were before. (Only `bisect` has another word for it, `reset`.) **Careful:** what you have solved by hand in the present step is lost with it. (Steps of a rebase that were finished with `--continue` are commits. They are still in `git reflog`.) So look at `git diff HEAD` first (it also shows what you have already added), and copy what you want to keep. If you do not remember what you were doing on Friday, and nothing there is worth keeping, `--abort` is the right choice. (Lena, by the way, was in the middle of a rebase. She had begun it on Friday at 17:55.)
+**What had happened to Lena?** She was in the middle of a rebase. She had begun it on Friday at 17:55.
+
+`--abort` brings you back to where you were before. (Only `bisect` has another word for it, `reset`.) If you do not remember what you were doing on Friday, and nothing there is worth keeping, it is the right choice.
+
+:::caution[Before `--abort`, look at `git diff HEAD`]
+What you have solved by hand in the **present** step is lost with it. `git diff HEAD` also shows what you have already added. Copy what you want to keep. (Steps of a rebase that you have finished with `--continue` are commits. They are still in `git reflog`.)
+:::
 
 :::caution[Do not end a merge with `git reset`]
 A plain `git reset` in the middle of a merge looks harmless: the files stay. But it also deletes the note that a merge is running. Your next commit then has only **one** parent. The content is there, but for Git, the branch was never merged, and the same conflicts come back next time. (`git merge --quit` does the same on purpose.) So end it with `git commit` or `git merge --abort`.
@@ -317,9 +323,21 @@ All messages are sorted by the groups from the picture above. (For "in the middl
 | `Connection refused` | The computer answers, but nothing listens on this port | Port in the address, service on the server |
 | `Failed to connect to ... port 443`, but the browser works | The browser knows the proxy of the company, Git does not | `git config --global http.proxy http://proxy.example.com:8080`. No password in it |
 | `SSL certificate problem` | Your computer does not trust the certificate, often in company networks | Install the company's certificate in the system, or `git config --global http.sslCAInfo /path/company-ca.pem`. Never `http.sslVerify false`: then anybody on the way can read your token and give you false code |
+| `Authentication failed` | The token is wrong or has expired, and a helper sends it again and again | [Make the helper forget it](/programming/git/14-authentication/#where-does-git-keep-the-token) |
 | `The requested URL returned error: 403` | You are known, but not allowed. Or an old token | Renew the token |
 | `RPC failed`, `early EOF` | The connection broke off, often with large repositories | Use SSH, or fetch in small steps, see below |
 | `HTTP 413` at a push | The web server in front of Git refuses the size | Raise the limit there (nginx: `client_max_body_size`), use SSH, or push in parts |
+
+</details>
+
+<details>
+<summary>Environment: lock, owner, settings, speed</summary>
+
+| Message | Meaning | First step |
+| --- | --- | --- |
+| `Unable to create '.../index.lock': File exists` | Another Git is running, or one has crashed | [The lock](#the-lock) |
+| `detected dubious ownership in repository` | The folder belongs to another user | [Dubious ownership](#dubious-ownership) |
+| No message, but everything is slow | Many files, large contents, a slow disk or a hook | [Git is slow](#git-is-slow) |
 
 </details>
 
@@ -421,13 +439,13 @@ More about it in [Packs](/programming/git/24-packs-and-transfer/). And the remed
 | `git log`, `git blame` | A long history without a list of commits that is quick to search | `git maintenance start`: regular jobs in the background that build such a list. See [Packs](/programming/git/24-packs-and-transfer/) |
 | `git clone`, `git fetch` | Large files in the history | [Large repositories](/programming/git/30-large-repositories/) |
 | Everything | The repository is on a network drive, or in WSL (the Linux inside Windows) under `/mnt/c` | Move it to the local disk of the system |
-| `git commit` | A slow hook | `git commit --no-verify` as a test. Then repair the hook |
+| `git commit` | A slow hook | `git commit --no-verify` as a test: it leaves out the hooks before the commit, this one time. Then repair the hook |
 
 ## Worked example
 
 **Problem:** Asha says: "I have pulled, and now my commit from yesterday is gone."
 
-1. **Where am I?** `git where` on her computer:
+1. **Where am I?** She types the three commands of `git where`. (The alias itself exists only on your computer. The picture of the branches is left out here.)
 
    ```text title="Asha's screen"
    ## HEAD (no branch)

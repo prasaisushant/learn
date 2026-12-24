@@ -255,7 +255,8 @@ Exactly on a tag, only its name is shown. More questions that Git can answer:
 | --- | --- |
 | Are there changes that are not in any commit? Then `-dirty` stands at the end. (New, untracked files do not count) | `git describe --dirty` |
 | Is there a tag exactly here? If not, it is an error. Good at the beginning of a release script | `git describe --exact-match` |
-| Which tags are on this commit, if there are several? | `git tag --points-at HEAD` |
+| Which tags are on this commit, if there are several? (`describe` names only the newest annotated one) | `git tag --points-at HEAD` |
+| Is a **final** version exactly here, and no `-rc`? | `git describe --exact-match --match 'v*' --exclude '*-rc*'` |
 | One repository, several programs, such as `api/v1.2.0` and `till/v3.0.0`: only this one | `git describe --match 'api/v*'` |
 
 Build it into every program, so that `--version` can answer:

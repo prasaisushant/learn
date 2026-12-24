@@ -119,7 +119,7 @@ ok  menu.txt
 All checks have passed.
 ```
 
-On GitHub, you would now see a yellow bar, "Compare & pull request". You click on it and write what it is about. Above it stand two names: **base** is the branch that receives the change, here `main`, and only this one moves at the end. **compare** is the branch with your work. Our script shows the most important parts: the commits, the files, and the result of the check. (An alias is a short name for a long command. `web` stands for "website".)
+On GitHub, you would now see a yellow bar, "Compare & pull request". You click on it, and a form opens for the title and the description. At the top of the form stand two names: **base** is the branch that receives the change, here `main`, and only this one moves at the end. **compare** is the branch with your work. Our script shows the most important parts: the commits, the files, and the result of the check. (An alias is a short name for a long command. `web` stands for "website".)
 
 Press the button, and update your side:
 
@@ -219,7 +219,17 @@ How do you make a big change small?
 1. **Prepare first.** Moving and renaming files in one pull request, new behaviour in the next one. A move of 900 lines is checked in one minute, if nothing else is in it.
 2. **Along the layers:** first the table, then the interface, then the page.
 3. **Hidden:** the unfinished function is already in `main`, but switched off. This is a *feature flag*, see [Team workflows](/programming/git/16-workflows/).
-4. **Stacked:** the second branch starts at the first. In its pull request, choose the first branch as the **base**, not `main`. So the page shows only the new part. When the first one is merged **and its branch is deleted**, GitHub changes the base to `main` by itself. If the old branch stays, change the base by hand (**Edit** beside the title). Otherwise, your work goes into the old branch. This is fast, but it has a trap that you will solve in the break-fix scenario.
+4. **Stacked:** the second branch starts at the first. This is fast, but it has a trap that you will solve in the break-fix scenario.
+
+```scene
+title Stacked: two pull requests, one on top of the other
+m passport 50,1.7 "main"
+a passport 10,0.2 "branch 1" "the table"
+b passport 90,0.2 "branch 2" "the page"
+step Branch 2 starts at branch 1. In its pull request, choose **branch 1** as the base. So the page shows only the new part. | a>m "base: main" blue ; b>a "base: branch 1" orange | hi b,a
+step Branch 1 is merged, **and its branch is deleted**. GitHub now changes the base of the second one to `main` by itself. | b>m "base: main" green | hi b,m
+step The old branch stays? Then the base stays, too, and your work would go into the old branch. Change it by hand: **Edit** beside the title. | b>a "wrong base" red | hi a
+```
 
 ### Give a review
 
@@ -237,10 +247,12 @@ An "approval" is this second answer. In many teams, the merge button only works 
 | Order | Question |
 | --- | --- |
 | 1. Purpose | Does it solve the problem in the description? Is it needed at all? |
-| 2. Danger | What happens with wrong input, twice, at the same time, without network? Rights and secrets? In rules for a network: `0.0.0.0/0` means the whole internet. With port 22 beside it, everybody may knock at the SSH door |
+| 2. Danger | What happens with wrong input, twice, at the same time, without network? Rights and secrets? |
 | 3. Behaviour | Is there a test that would fail without this change? |
 | 4. Understanding | Would I understand it at three in the morning, during a fault? |
 | 5. Style | Leave it to a program. Do not waste people on spaces |
+
+One danger to recognise in rules for a network: `0.0.0.0/0` means the whole internet. With port 22 beside it, everybody may knock at the SSH door.
 
 Say how important something is. Then nobody has to guess:
 
@@ -457,8 +469,9 @@ The file `CODEOWNERS` says who has to look at what. The **last** line that fits 
 *.tf            @bluecup/platform
 ```
 
-GitHub reads this file from the branch **into** which you merge. So nobody can weaken it in the same pull request. But give the file itself an owner, too. Three details:
+GitHub reads this file from the branch **into** which you merge. So nobody can weaken it in the same pull request. But give the file itself an owner, too. Four details:
 
+- **Name a team, not one person.** Nobody can approve their own pull request. So a single owner blocks their own changes there, and everybody else's during a holiday. Two or three people are the least.
 - **Where?** GitHub looks in `.github/`, then at the top, then in `docs/`, and takes the first one that it finds.
 - **Paths** work nearly as in `.gitignore`: `/build/` is only the folder at the top, `build/` one at any depth.
 - **A name only counts if the person or team has write access** to the repository. Otherwise GitHub skips the line, and nobody is asked. If you open the file on the website, it shows such mistakes.
@@ -481,6 +494,17 @@ fi
 ### Without any website: patches
 
 The Linux kernel, PostgreSQL and Git itself do not use pull requests. There, changes travel as **e-mails**, and this works because Git can turn each commit into a file and back again. You will also need it if somebody sends you a file `fix.patch`.
+
+`git format-patch main` makes one file for each commit that `main` does not have. On the other side, there are two commands, and people mix them up:
+
+| | `git apply FILE` | `git am FILE` |
+| --- | --- | --- |
+| Reads | Any diff, also from `git diff > fix.diff` | Only mails from `format-patch` ("**a**pply **m**ail") |
+| Does | Changes the files. No commit | Makes one commit for each mail |
+| Author, date, message | Are not in a plain diff | Are taken over: the sender stays the author, you are the committer |
+
+<details>
+<summary>Practise it: from commits to files and back</summary>
 
 Try it. Four steps make a small repository, and a branch with two commits:
 
@@ -528,13 +552,7 @@ index 2e31e7d..abac968 100644
 
 A complete e-mail: hash, sender, date, subject, a short overview, the diff, and at the end the version of Git. (The date `Mon Sep 17 2001` in the first line is always the same. It only marks the file as made by Git.)
 
-On the other side, there are two commands, and people mix them up:
-
-| | `git apply FILE` | `git am FILE` |
-| --- | --- | --- |
-| Reads | Any diff, also from `git diff > fix.diff` | Only mails from `format-patch` ("**a**pply **m**ail") |
-| Does | Changes the files. No commit | Makes one commit for each mail |
-| Author, date, message | Are not in a plain diff | Are taken over: the sender stays the author, you are the committer |
+Now apply them on `main`:
 
 ```bash norun
 git switch main
@@ -546,7 +564,10 @@ Applying: Write the coffee price with two decimals
 Applying: Write the tea price with two decimals
 ```
 
-What `git apply` can do:
+</details>
+
+<details>
+<summary>What git apply can do</summary>
 
 | Option | Meaning |
 | --- | --- |
@@ -559,6 +580,8 @@ What `git apply` can do:
 | `-p0` | For a diff without `a/` and `b/` in front of the names, for example from another tool |
 
 Without `--reject`, it is all or nothing: if one place does not fit, `git apply` changes no file at all.
+
+</details>
 
 <details>
 <summary>It does not work: messages, pictures, merge commits</summary>
@@ -878,7 +901,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Infrastructure as code** profits most: a pull request for Terraform shows the plan as a comment, "3 to add, 1 to destroy". The reader sees what will happen, not only what is written.
+- **Infrastructure as code** profits most: Terraform builds servers and networks from text files (`.tf`), and its *plan* is the list of what it would change. A pull request shows this plan as a comment, "3 to add, 1 to destroy". The reader sees what will happen, not only what is written.
 - **An audit** often asks: "Who has approved this change?" With protected branches, the answer is there, without paper. Who has switched off a rule, or gone past it, stands in the *audit log* of the platform.
 - **The way back must be shorter than the way in.** The button *Revert* on a merged pull request opens a new one with the opposite. Practise it before you need it.
 - **Bots** also open pull requests, for example for updates. They need the same checks. Let small, well-tested ones merge themselves, otherwise people stop looking.

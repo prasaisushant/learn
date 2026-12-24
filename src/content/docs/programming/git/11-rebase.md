@@ -122,6 +122,18 @@ Learn the order: go to **your** branch, `git rebase main`, then `git switch main
 
 You copy your commits, and your sign moves to the copies. But your colleague still has the originals. When you both bring your work together, each commit is there twice, once in the old form and once in the new one.
 
+```scene
+title Every commit twice
+o tower 8,0.6 "X" "your commit"
+y laptop 45,0 "You" "rebase"
+c laptop 45,1.6 "Lena" "has X"
+n tower 88,0 "X'" "the copy"
+m tower 88,1.6 "main" "X and X'"
+step You have pushed X, and Lena has fetched it. Both of you have the same commit. | o>y "" blue ; o>c "" blue | hi o,y,c
+step You rebase. Now you have the copy, X'. Lena still has X, and does not know anything about it. | y>n "copies" orange | hi n
+step Lena pulls. For Git, X and X' are two different commits, so it joins both. The same change is there twice. | n>m "" orange ; c>m "X" red | hi m
+```
+
 ```cards
 yes | Allowed | Your own branch, on your own computer, before you push it
 yes | Allowed, if everybody knows | A branch on the server that surely only you use
@@ -181,7 +193,11 @@ The final files are the same after a merge and after a rebase, if you solve the 
 4. The same with the next one, up to the last.
 5. Put the sign `breakfast` on the result, and `HEAD` back on `breakfast`.
 
-If the same change is already in `main`, Git leaves the commit out and says so. **Merge commits** in your branch disappear, too: only the single commits are copied. Careful: what was changed only **in** the merge commit, such as the solution of a conflict, is not copied. You must solve the conflict again, and an extra change is lost without a message. `--rebase-merges` keeps the structure, if you need it, but there, too, you solve the conflicts again.
+If the same change is already in `main`, Git leaves the commit out and says so.
+
+:::caution[Merge commits in your branch disappear]
+Only the single commits are copied. What was changed only **in** the merge commit, such as the solution of a conflict, is not. You must solve the conflict again, and an extra change is lost **without a message**. `--rebase-merges` keeps the structure, if you need it, but there, too, you solve the conflicts again.
+:::
 
 ### Conflicts on the way
 
@@ -318,6 +334,8 @@ e198a58 (breakfast) Add eggs
 
 `offer@{1}` is the branch before its last move. `git reset --hard offer@{1}` would bring everything back. If you are not sure, make a sign **before** a difficult rebase: `git branch offer-backup`. It costs 41 bytes and gives you calm.
 
+### Compare old and new: `git range-diff`
+
 What has the rebase changed? `git range-diff` compares two series of commits, old and new, pair by pair. The old series began at `main~1`, because `main` had one commit less when you started `offer`. The new one begins at `main`:
 
 ```bash
@@ -419,16 +437,19 @@ seg fix | the branch that is moved | blue
 
 ## Worked example
 
-**Problem:** your branch `offer` is ready for the review. Meanwhile, another commit has come to `main`. The team wants a straight history.
+**Problem:** your branch `offer` is ready for the review. Meanwhile, another commit has come to `main`. The team wants a straight history. First, the news on `main`:
+
+```bash
+git switch -q main
+echo "Water 2.00" >> menu.txt
+git commit -q -am "Sell water"
+git switch -q offer
+```
 
 1. **Who has the branch?** Only you. A rebase is allowed.
 2. **Make a sign**, so that you can go back:
 
    ```bash
-   git switch -q main
-   echo "Water 2.00" >> menu.txt
-   git commit -q -am "Sell water"
-   git switch -q offer
    git branch offer-backup
    ```
 
@@ -457,7 +478,7 @@ seg fix | the branch that is moved | blue
    Successfully rebased and updated refs/heads/offer.
    ```
 
-   Each `Executing` line is one run after one copied commit. If one fails, the rebase stops there.
+   `grep -c` counts the lines that begin with `Coffee`, and the test succeeds if the number is 1. The single quotes outside hand the whole text to Git unchanged. Each `Executing` line is one run after one copied commit. If one fails, the rebase stops there.
 5. **Compare old and new:**
 
    ```bash
@@ -474,7 +495,12 @@ seg fix | the branch that is moved | blue
    2:  75fa835 = 2:  45b8554 Add bread
    ```
 
-   (`git range-diff BASE OLD NEW` is the short form of `BASE..OLD BASE..NEW`.) "Add bread" has a `=`: nothing has changed. The first pair has a `!`, so read the lines below it. Each line has two columns of signs in front:
+   (`git range-diff BASE OLD NEW` is the short form of `BASE..OLD BASE..NEW`.) "Add bread" has a `=`: nothing has changed. The first pair has a `!`, so look at it: the change itself is the same, but it has a new neighbour now, the water from `main`. That is what we expected. Now the backup may go: `git branch -D offer-backup`.
+
+   <details>
+   <summary>How to read the lines below the !</summary>
+
+   `@@ menu.txt` only names the file. After that, each line has two columns of signs in front:
 
    ```boxes
    title Two columns: what has changed between OLD and NEW, and the normal sign of the diff
@@ -488,7 +514,7 @@ seg fix | the branch that is moved | blue
    seg Water 2.00 | | gray
    ```
 
-   So the change itself is the same, but it has a new neighbour now: the water from `main`. That is what we expected. Now the backup may go: `git branch -D offer-backup`.
+   </details>
 
 ## Demo lab
 
@@ -585,7 +611,7 @@ ok     the three breakfast commits are at the top, in the old order
 **Apply**
 
 4. You are in the middle of a rebase and do not know what to do any more. What do you type?
-5. Bring the branch `docs` onto the newest `main`, and run `make test` after each commit.
+5. Bring the branch `docs` onto the newest `main`, and run `./test.sh` after each commit.
 6. The branch `b` was started from `a`. Move only the commits of `b` to `main`.
 
 **Troubleshoot**
@@ -607,7 +633,7 @@ ok     the three breakfast commits are at the top, in the old order
 2. Never rebase commits that others have. They would still have the originals, and both versions would come together again.
 3. The side of the new base, so usually `main`. Your own commit is "theirs".
 4. `git rebase --abort`. Everything is as before.
-5. `git switch docs`, `git rebase --exec "make test" main`.
+5. `git switch docs`, `git rebase --exec ./test.sh main`.
 6. `git rebase --onto main a b`.
 7. No. The server has the originals, and you have the copies. If only you use the branch: `git push --force-with-lease`. **Not** `git pull`: this would bring the originals back.
 8. `git rebase --skip` instead of `--continue`. The commit is still in the reflog: `git reflog show BRANCH`, then `git cherry-pick HASH`, or repeat the rebase.
@@ -768,7 +794,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **`git pull --rebase`** puts your commits, which are not pushed yet, on top of the news from the server. It avoids merge commits that say only "I was not quick enough". See [Remote repositories](/programming/git/13-remotes/).
 - **GitHub's button "Rebase and merge"** makes copies on `main`. Your local branch still has the originals, so delete it afterwards.
 - **Signatures** are lost when others rebase your commits: the copies are not signed by you. See [Signed commits](/programming/git/28-signing/).
-- **Stacks of small pull requests** (the second one builds on the first) are held together with rebase. `git rebase --update-refs` moves all signs in between, too. It does not move a branch that is open in another worktree. `rebase.updateRefs true` turns it on for always, but then it also moves a branch that you made as a safety copy.
+- **Stacks of small pull requests** (the second one builds on the first) are held together with rebase. `git rebase --update-refs` moves all signs in between, too. It does not move a branch that is open in another worktree. `rebase.updateRefs true` turns it on for always, but then it also moves a branch that you made as a safety copy. Take a tag for that.
 
 ## Oral questions
 

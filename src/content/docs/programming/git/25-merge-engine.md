@@ -815,7 +815,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Structured files:** for notebooks there is `nbdime`. For programs, there are tools that know the grammar of the language: `difftastic` shows differences, and `mergiraf` joins not lines, but parts of the program.
 - **Generated files** (lock files, compiled code) belong either not in Git, or they are made anew after each merge. Never join them by hand.
-- **Merge commits can hide something:** "evil merge" is the name for a merge that contains changes that are in neither side. `git show --remerge-diff HASH` repeats the merge and shows only what a person has done differently. It is easily overlooked, because `git log -p` shows **no** changes at all for merge commits. `git log -p --remerge-diff --merges` goes through all of them.
+- **Merge commits can hide something:** "evil merge" is the name for a merge that contains changes that are in neither side. `git show --remerge-diff HASH` repeats the merge and shows only what a person has done differently. It is easily overlooked, because `git log -p` shows **no** changes at all for merge commits. And `git show HASH` alone shows only places that differ from **both** parents. If it prints nothing, every place came from one of the two, but one side may have been thrown away. `git log -p --remerge-diff --merges` goes through all of them.
 
 ## Oral questions
 

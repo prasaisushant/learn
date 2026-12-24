@@ -112,6 +112,14 @@ size-pack: 14.33 MiB
 
 Three numbers tell you which of the three cases you have: how many files, how many commits, how much archive in comparison with the folder. In [Find what is large](/programming/git/24-packs-and-transfer/#find-what-is-large), there is the command for the largest contents.
 
+| Number | Here | When it counts as many (roughly) |
+| --- | --- | --- |
+| Files | 206: few | From about 100,000 on, `git status` becomes slow |
+| Commits | 6: few | From some 100,000 on, `git log --graph` becomes slow |
+| Archive and folder | 14 MB against 8 MB | The archive is larger than the folder, although it is compressed: old, large contents lie in it |
+
+So this repository has only the third problem: each clone fetches old contents that hardly anybody needs.
+
 ### Sparse checkout: only my folders
 
 Lena works on the kiosk page and needs the `library` for it. Nothing else:
@@ -256,20 +264,22 @@ To /home/you/large-lab/media.git
  * [new branch]      main -> main
 ```
 
-`git show` prints what is really in Git: the pointer. The hash is a SHA-256 of the film, so once again, the name is the content. In `git lfs ls-files`, the star means that the film itself is there. A minus would mean: only the pointer. During the push, the film goes to the LFS store first, then the commit to Git. On your computer, all films lie in `.git/lfs/objects`.
+`git show` prints what is really in Git: the pointer. The hash is a SHA-256 of the film, so once again, the name is the content. In `git lfs ls-files`, the star means that the film itself is there. A minus would mean: only the pointer. During the push, the film goes to the LFS store first, then the commit to Git. (`0 B` is no mistake: our server is only a folder on the same disk, so the film was copied and not sent. A real server shows the size. `head -c N /dev/urandom` takes the first N random bytes, so this is an invented film.) On your computer, all films lie in `.git/lfs/objects`.
 
 :::caution[The order matters]
-First `git lfs track` and `.gitattributes`, **then** `git add`. A file that is already in Git as a normal one does not become an LFS file by the rule, and the old versions stay in the history.
+First `git lfs track` and `.gitattributes`, **then** `git add`. A file that is already in Git as a normal one becomes an LFS file only when it is added again, for example by the next `git add .`. The old versions stay in the history.
 :::
 
 ### What LFS costs
 
-- **It needs a server that speaks LFS.** GitHub, GitLab and others can do it. The store often costs extra, by size and by download. A build that fetches 5 GB 60 times a day becomes visible on the bill.
-- **It needs an installed program** for everybody. If it is missing, people see the pointer instead of the picture.
-- **It normally needs HTTPS,** also if your remote is SSH: SSH only gets the permission. A network that lets only port 22 out clones the commits, but not the films.
-- **Files are not joined.** Two people change the same picture: one version wins. Locks help, see below.
-- **Limits:** on GitHub, a file in LFS may have 2 to 5 GB, depending on the plan. Without LFS, the end is at 100 MB.
-- **Backup:** a mirror of the Git repository contains only the pointers. `git lfs fetch --all` gets the films.
+```cards
+server | The server must speak LFS | GitHub, GitLab and others can do it. The store often costs extra, by size and by download. A build that fetches 5 GB 60 times a day becomes visible on the bill
+gear | A program for everybody | If `git-lfs` is not installed, people see the pointer instead of the picture
+cable | Normally HTTPS | Also if your remote is SSH: SSH only gets the permission. A network that lets only port 22 out clones the commits, but not the films
+letter | Files are not joined | Two people change the same picture: one version wins. Locks help, see below
+no | Limits | On GitHub, a file in LFS may have 2 to 5 GB, depending on the plan. Without LFS, the end is at 100 MB
+disk | Backup | A mirror of the Git repository contains only the pointers. `git lfs fetch --all` gets the films
+```
 
 For builds, first clone only pointers, then get only what is needed:
 
@@ -292,12 +302,12 @@ flowchart TD
 
 | You want | Command | Price |
 | --- | --- | --- |
-| Only new files go into LFS | `git lfs track "*.mp4"` | None. The past stays large |
+| New files go into LFS, and old ones as soon as they are added again (`git status` shows them as changed at once) | `git lfs track "*.mp4"` | None. The past stays large |
 | Also the files of today | `git lfs migrate import --no-rewrite FILE` | One new commit. The past stays large |
 | The whole history | `git lfs migrate import --include="*.mp4" --everything` | New hashes for everybody, as in [Secrets](/programming/git/21-secrets/) |
 | Back, away from LFS | `git lfs untrack "*.psd"`, `git add --renormalize .`, commit | One new commit |
 
-With `--no-rewrite`, the rule must already be in `.gitattributes`, and your other changes should be committed, because it may ask whether it may overwrite your folder. Afterwards, only the pointer lies in the folder. `git lfs checkout` brings the real file back.
+With `--no-rewrite`, the rule must already be committed in `.gitattributes`. Commit all your other changes first. Because of the new rule, `git status` still shows the file as changed, so the command asks whether it may overwrite your folder (`All uncommitted changes will be lost!`). If nothing else is open, answer `y`. After both kinds of import, only the pointer lies in the folder. `git lfs checkout` brings the real file back.
 
 :::caution[Two things that a rewrite does not do]
 - **It does not empty the LFS store of the server.** The films stay there, and cost money. On GitHub, the way without help is to delete the repository and make it anew. But then its issues, pull requests, stars and forks are gone, too! If you cannot do without them, ask the support to remove the films.
@@ -325,9 +335,20 @@ Ask three questions, before you take LFS:
 
 1. **Can it be made anew?** Then it does not belong in it (`.gitignore`): packages, compiled programs, thumbnails.
 2. **Must the version fit the code exactly?** Pictures of a page, test data: LFS is good for them.
-3. **Is it data?** Films for customers, backups, data sets: they belong into an object store such as S3, with versions turned on. In Git, there is only a small file with the address and the hash.
+3. **Is it data?** Films for customers, backups, data sets: they belong into an *object store*, with versions turned on. (This is a service on the internet for files of any size, each with an address. S3 is the one of Amazon. It has nothing to do with the objects of Git.) In Git, there is only a small file with the address and the hash.
 
 ### Settings that speed things up
+
+**The easiest way** is `scalar`, a program that comes with Git. It makes a partial, sparse clone, sets everything from the table below, and turns on the maintenance in the background:
+
+```bash norun
+scalar clone ADDRESS
+scalar register
+```
+
+The first line makes a new clone. (Your files are then in `NAME/src`, and at first only those at the top. `git sparse-checkout add FOLDER` brings more.) The second one, typed in a clone that you already have, sets it up in the same way.
+
+Here is what it does for you, one by one:
 
 ```bash
 cd ~/large-lab/all
@@ -350,8 +371,6 @@ commit-graph
 | `feature.manyFiles true` | Several of these settings at once |
 
 One thing is easily overlooked: the index itself. With 900,000 files, it is a file of many megabytes, and nearly each command reads it, also in a sparse checkout. `git sparse-checkout set --cone --sparse-index FOLDER` writes only **one** line for each folder that you do not see. (`--cone` means: only whole folders. This is the default, and the way that you have used above. The sparse index needs it.)
-
-The easiest way is `scalar`, a program that comes with Git. `scalar clone ADDRESS` makes a partial, sparse clone, sets all of these, and turns on the maintenance in the background. `scalar register` does it for an existing one.
 
 ### One repository or many?
 
@@ -552,7 +571,7 @@ edf3d2afd5 * trailer.mp4
 2000000
 ```
 
-The 2 MB from Ben's commit stay in the history. For one trailer, that is all right. So that it does not happen again, the server or the pipeline should check it: `git lfs fsck --pointers` ends with an error if a file should be a pointer and is not.
+Why ` M trailer.mp4`, although nobody has touched it? The rule now works on this computer and wants a pointer, but the commit holds 2 MB. So for Git, the two are different. `--renormalize` stores the pointer. The 2 MB from Ben's commit stay in the history. For one trailer, that is all right. So that it does not happen again, the server or the pipeline should check it: `git lfs fsck --pointers` ends with an error if a file should be a pointer and is not.
 
 </details>
 

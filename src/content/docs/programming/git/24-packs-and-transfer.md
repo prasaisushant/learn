@@ -11,7 +11,7 @@ sidebar:
 ```story
 Three percent. 212 MiB. The advertising agency has kept the posters of the café in Git: 40 small text files, together 90 kilobytes. You fetch a coffee. Seven percent.
 "What is in there?", asks Lena.
-"Everything that has ever been in there", you say, and in the same moment you have an idea. In 2022, there was a company party. Somebody made a video of it. And you know who deleted it afterwards, "because it is too large".
+"Everything that has ever been in there", you say, and in the same moment you have an idea. There was once a company party. Somebody made a video of it. And you know who deleted it afterwards, "because it is too large".
 ```
 
 ```guess
@@ -192,7 +192,7 @@ d book 36,0.7 "The diary" "still knows it"
 n bell 64,0.7 "Nothing" "leads to it"
 x no 92,0.7 "Deleted"
 step A branch, a tag, the stash or the index leads to it. It is safe, for ever. | s>d "" gray | hi s
-step You delete the branch. Now only a diary knows the commit, for 30 to 90 days. | s>d "branch -D" orange | hi d
+step You delete the branch. Now only a diary knows the commit, normally for 30 days. | s>d "branch -D" orange | hi d
 step The entry ends. Nothing leads to the object any more. `git fsck` still finds it. | d>n "entry ends" orange | hi n
 step `git gc` runs. Is the object older than two weeks? Then it is deleted. | n>x "gc" red | hi x
 ```
@@ -231,25 +231,6 @@ commit-graph  packs
 
 - `There are too many unreachable loose objects; run 'git prune'`: you have made many commits anew in the last two weeks, and they are still waiting. Wait, too. Or, if nothing is to be rescued and no other Git is running: `git prune`, and delete `.git/gc.log`. (`git prune` deletes what nobody needs, `git repack` makes the packs. `git gc` calls both, with safe waiting times.)
 - `gc is already running on machine ... pid ...`: look on that machine whether this process still lives. Only if not: `git gc --force`.
-
-</details>
-
-<details>
-<summary>For large repositories: many packs, strange files, and the controls of repack</summary>
-
-| You see or want | What it is |
-| --- | --- |
-| Many packs, and everything is slow | Git must look into the list of each one. `git multi-pack-index write` makes **one** list for all. `git repack -d --geometric=2` joins the small packs and leaves the big one alone |
-| `pack-HASH.keep` | "Do not touch this pack." Good for a huge old one |
-| `pack-HASH.mtimes` | Belongs to a pack of things that nobody needs any more, but that are too young to be deleted. It remembers how old each one is |
-| `tmp_pack_...` | Left over from an interrupted job. `count-objects` calls it `garbage`. If no Git is running, you may delete **these** files |
-| `refs/prefetch/` | The background job fetches in advance to this place, and not into `origin/main`. So your view of the server only changes when **you** fetch |
-| `git gc --aggressive` | Calculates for a long time and usually brings little |
-| `git repack --window=N` | With how many neighbours is each object compared? Normally 10. More costs time when packing |
-| `git repack --depth=N` | How long may a chain be? Normally 50. More costs time when reading |
-| `signal 9` when packing | The memory was not enough. `pack.windowMemory 100m` and `pack.threads 1` make it modest |
-
-A repack writes the new pack completely before it deletes the old ones. So it needs space for both.
 
 </details>
 
@@ -387,7 +368,14 @@ The first five lines come from the **partial** clone, although it has a `-q`. Fi
 | Without network | ✓ | ✓ | ✗ sometimes |
 | Good for | Daily work, small projects | Builds that throw everything away afterwards | Daily work with large projects |
 
-Two relatives: `--filter=tree:0` leaves out the trees, too. This is even smaller, and only good for builds that need the list of commits. And if you need exactly **one** old commit: `git fetch --depth 1 origin FULL-HASH`, then `git switch --detach FETCH_HEAD`. (This works with protocol version 2, the default today. Your own server speaks it over SSH only if `AcceptEnv GIT_PROTOCOL` is in its `sshd_config`. Otherwise, the server needs `uploadpack.allowAnySHA1InWant`.)
+Two relatives: `--filter=tree:0` leaves out the trees, too. This is even smaller, and only good for builds that need the list of commits. And if you need exactly **one** old commit: `git fetch --depth 1 origin FULL-HASH`, then `git switch --detach FETCH_HEAD`. 
+
+<details>
+<summary>Your own server refuses the single commit</summary>
+
+Fetching one hash works with protocol version 2, the default today. Over SSH, a server speaks it only if the line `AcceptEnv GIT_PROTOCOL` is in `/etc/ssh/sshd_config`, the settings of its SSH service. Otherwise, set `git config uploadpack.allowAnySHA1InWant true` in the repository on the server.
+
+</details>
 
 Look at how a partial clone fetches something later:
 
@@ -655,6 +643,25 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Caches in the pipeline:** some systems keep a clone and only fetch. This is fast, but then the folder must be cleaned properly: `git clean -ffdx` (two `f`: also folders that contain a repository of their own).
 - **Bitmaps:** servers prepare lists of which objects belong to which commit, so that a clone does not have to be calculated anew each time. `git repack -adb` makes them, for your own server: `-a` everything into one pack, `-d` delete the old ones, `-b` with a bitmap.
 - **`git clone --bundle-uri`** gets the large, old part from a normal web server or a *CDN* (servers near the user that deliver large files), and only the rest from Git.
+
+<details>
+<summary>For large repositories: many packs, strange files, and the controls of repack</summary>
+
+| You see or want | What it is |
+| --- | --- |
+| Many packs, and everything is slow | Git must look into the list of each one. `git multi-pack-index write` makes **one** list for all. `git repack -d --geometric=2` joins the small packs and leaves the big one alone |
+| `pack-HASH.keep` | "Do not touch this pack." Good for a huge old one |
+| `pack-HASH.mtimes` | Belongs to a pack of things that nobody needs any more, but that are too young to be deleted. It remembers how old each one is |
+| `tmp_pack_...` | Left over from an interrupted job. `count-objects` calls it `garbage`. If no Git is running, you may delete **these** files |
+| `refs/prefetch/` | The background job fetches in advance to this place, and not into `origin/main`. So your view of the server only changes when **you** fetch |
+| `git gc --aggressive` | Calculates for a long time and usually brings little |
+| `git repack --window=N` | With how many neighbours is each object compared? Normally 10. More costs time when packing |
+| `git repack --depth=N` | How long may a chain be? Normally 50. More costs time when reading |
+| `signal 9` when packing | The memory was not enough. `pack.windowMemory 100m` and `pack.threads 1` make it modest |
+
+A repack writes the new pack completely before it deletes the old ones. So it needs space for both.
+
+</details>
 
 ## Oral questions
 

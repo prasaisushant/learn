@@ -182,11 +182,16 @@ Then it no longer runs, and you read `Connection refused`. Start it again: `bash
 :::
 
 :::note[If you do the lab a second time]
-`teardown.sh` deletes the practice server, and `setup.sh` makes a new one, with a **new** key. So this time, the warning `REMOTE HOST IDENTIFICATION HAS CHANGED` is expected, and you know why. This removes the old line:
+`teardown.sh` deletes the practice server, and `setup.sh` makes a new one with a **new** key, which knows nobody yet. Your own keys and the nicknames in `~/.ssh/config` can stay: answer **no** if `ssh-keygen` asks whether to overwrite, and do not write the `Host` blocks a second time. Do these three things:
 
 ```bash norun
 ssh-keygen -R '[127.0.0.1]:2222'
+rm -rf ~/screen
 ```
+
+1. The first line removes the old key of the server from `~/.ssh/known_hosts`. Otherwise you get the warning `REMOTE HOST IDENTIFICATION HAS CHANGED`, which the next section explains. Here, it is expected.
+2. The second line deletes the clone of the menu screen, so that it can be made again.
+3. Run the two lines with `server.sh add-key` again, further down on this page, so that the new server knows your keys.
 :::
 
 ### Is this the right server?
@@ -311,7 +316,7 @@ The nickname stands in front of the colon, where GitHub has `git@github.com`. In
 
 ### How does `git@github.com` know that it is you?
 
-Millions of people log in there with the same user name, `git`. The name says nothing. The **key** decides. Our server does it in the same way. Look at its list:
+Millions of people log in there with the same user name, `git`. The name says nothing. The **key** decides. Our server does it in the same way. Look at its list. (`cut -c1-150` prints only the first 150 characters of each line, because a key is long):
 
 ```bash
 cut -c1-150 ~/ssh-lab/server/authorized_keys
@@ -412,7 +417,7 @@ step **403**? The server knows you, but you may not do this. | s>g "403" red | h
 
 ### Where does Git keep the token?
 
-There are several helpers, and one of them is a trap. Look at it with an invented token:
+There are several helpers, and one of them is a trap. Look at it with an invented token. Git and its helpers talk in simple lines, `NAME=VALUE`, so we write such a message ourselves:
 
 ```bash
 printf '%s\n' protocol=https host=git.example.com username=you password=not-a-real-token > /tmp/login
@@ -434,6 +439,14 @@ https://you:not-a-real-token@git.example.com
 | `cache --timeout=3600` | Only in memory, for one hour (without the option: 15 minutes) | Servers without a desktop |
 | `libsecret`, `osxkeychain`, `manager` | The password store of Linux, macOS, Windows | Your own computer |
 
+On an Ubuntu desktop, `libsecret` must be built once, because the package only contains its source. After that, it works for every server:
+
+```bash norun
+sudo apt install build-essential libsecret-1-0 libsecret-1-dev
+sudo make -C /usr/share/doc/git/contrib/credential/libsecret
+git config --global credential.helper /usr/share/doc/git/contrib/credential/libsecret/git-credential-libsecret
+```
+
 Clean up:
 
 ```bash
@@ -444,6 +457,7 @@ rm /tmp/demo-credentials /tmp/login
 <summary>It does not work: 401, 403, two tokens, several helpers</summary>
 
 - **401 or 403?** With 401, the server does not know you. Git then makes the helper forget the token and asks again next time. With 403, it knows you, but you may not do this. The token stays stored.
+- **`Authentication failed` again and again?** An old token is stored somewhere. First look at `git remote -v`: does it stand in the address? If not, make the helper forget it by hand, and Git asks you next time: `printf 'protocol=https\nhost=github.com\n\n' | git credential reject`.
 - **403, although the browser works?** Some companies on GitHub demand their own login (*single sign-on*). A classic token or an SSH key must then be released once for this company, in your settings, beside the key or token: **Configure SSO**.
 - **Two tokens for the same server?** Git remembers them only by the name of the server. `git config --global credential.useHttpPath true` keeps them apart by the path, too.
 - **Several helpers** are asked one after the other. An empty line `helper =` forgets all that were named before it. This is what `-c credential.helper=` did above.
@@ -477,7 +491,7 @@ A *pipeline* is a list of commands, such as test and build, that a machine runs 
 | A machine or a bot that needs several | A GitHub App |
 
 - **The token of a pipeline** is made for its own repository. At GitLab, a second project must allow it in its list before it can be read.
-- **A GitHub App** has separate rights for each repository, and its tokens live for one hour. What it does appears under the name `NAME[bot]`, so you can tell it from a person.
+- **A GitHub App** is an entry that you register at GitHub for a program, instead of a person's account. It has separate rights for each repository, and its tokens live for one hour. What it does appears under the name `NAME[bot]`, so you can tell it from a person.
 - **The older way is a *machine user***, an account without a person. It also needs somebody who is responsible, few rights, and an end.
 
 ### Two accounts on one computer
@@ -525,7 +539,7 @@ Please make sure you have the correct access rights
 and the repository exists.
 ```
 
-`-q` makes `ssh-keygen` quiet. `GIT_SSH_COMMAND` tells Git which SSH command to use, just for this one call. That is practical in scripts, without a change in `~/.ssh/config`. `-i` names the key.
+`-q` makes `ssh-keygen` quiet. `GIT_SSH_COMMAND` tells Git which SSH command to use, just for this one call. That is practical in scripts, without a change in `~/.ssh/config`. `-i` names the key, `-p 2222` the port, and `-o NAME=VALUE` sets one line of `~/.ssh/config` for this call only. (With `IdentitiesOnly=yes`, SSH offers only this key.)
 
 Reading works, writing does not. If the screen is stolen, somebody has a menu. A key for a machine has no passphrase, because nobody is there to type it. That is exactly why it may only do so little.
 
@@ -563,14 +577,17 @@ Read the message exactly:
 
 ## Worked example
 
-**Problem:** a colleague leaves the company. What has to be done with Git?
+**Problem:** Rosa from the web team leaves the Blue Cup and moves to the sea. There is cake. What has to be done with Git on the same afternoon?
 
-1. **Collect the ways in.** The account, its SSH keys, its tokens, and everything that was made *with* this account: pipelines, bots, servers.
-2. **Take the account out of the organisation.** With this, all its keys and tokens lose access to the company's private repositories at once.
-3. **What will break now?** Everything that secretly used the person's token. This is the painful moment, and it shows why machines need their own access.
-4. **Shared secrets** that the person has **seen** (deploy keys, passwords in the CI settings) must be replaced. You can take back an account, but not knowledge.
-5. **Look at the deploy keys** of the repositories: is there one that nobody can explain? The comment (`-C`) decides whether this takes one minute or one day.
-6. **Clones on private computers** cannot be taken back by technical means. This is a matter for the contract.
+First, collect all ways in. The account is only one of them:
+
+| Way in | Gone with the account? | What to do |
+| --- | --- | --- |
+| Her account, with its SSH keys and tokens | Yes | Take it out of the organisation. All its keys and tokens lose access to the private repositories at once |
+| Pipelines, bots and servers that secretly used **her** token | They stop working | This is the painful moment. Give each machine an access of its own |
+| Shared secrets that she has **seen**: deploy keys, passwords in the CI settings | No | Replace them. You can take back an account, but not knowledge |
+| A deploy key that nobody can explain | No | Find out whose it is. The comment (`-C`) decides whether this takes one minute or one day |
+| Clones on private computers | No | Cannot be taken back by technical means. A matter for the contract |
 
 The result for the next time: people log in as people, machines as machines, and both can be removed separately.
 
@@ -847,10 +864,24 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Two-factor login** protects your account in the browser, but not a stolen key or token. So look through your lists once a year, and delete what you do not know. GitHub shows for each key when it was last used.
 - **SSH certificates:** larger companies do not upload keys at all. An internal office signs each key for a few hours. OpenSSH can do this, and GitHub Enterprise Cloud supports it.
 - **Keys in hardware:** `ssh-keygen -t ed25519-sk` makes a key that only works together with a security key in the USB port.
-- **OIDC instead of stored secrets:** a pipeline can prove itself to a cloud with a signed statement, "I am the workflow X in the repository Y", and gets access for some minutes. Nothing is stored, so nothing can be stolen from the settings. But the cloud must check exactly **who** is speaking (which repository, which branch) and **for whom** the statement was made. If the rule there only says "somebody from GitHub", strangers get in. More about it in the DevOps section.
+- **OIDC instead of stored secrets:** a pipeline can prove itself to a cloud, without any stored password. See the picture below the list.
 - **Stars in the log are only a small protection.** The pipeline replaces a secret by `***` only where exactly the same text appears. Written in another form, cut into pieces, or in a file that is stored, it gets through. (Another form is for example *base64*: it writes any data with 64 simple characters, and everybody can turn it back.)
 - **Your own build machines** (*self-hosted runners*) keep files, tokens and programs of the last job, if you do not make them new each time. Never share one between a public and a private project: otherwise, a pull request of a stranger runs on a machine where your secrets lie.
+- **The checkout can leave its token behind.** The step that fetches the code in a pipeline may store the token of the job in the working folder, in `.git/config` or in a file to which it leads. So never keep the whole folder with `.git` as an *artifact* (a package of files that the job stores for download), but only the result of the build. In GitHub's `actions/checkout`, `persist-credentials: false` switches the storing off.
 - **If a secret has been published,** first make it invalid, then clean up. The order is important: [Secrets in the history](/programming/git/21-secrets/).
+
+```scene
+title OIDC: a pipeline shows its passport
+p gear 8,1.4 "Pipeline" "workflow X, repository Y"
+g passport 45,0 "GitHub" "signs who it is"
+c cloud 88,1.4 "Cloud" "has a rule"
+step The pipeline asks GitHub for a signed statement: "This is the workflow X in the repository Y." | p>g "who am I?" blue ; g>p "signed" green | hi g
+step It shows this statement to the cloud. | p>c "statement" blue | hi p,c
+step The cloud checks the signature, **who** is speaking (which repository, which branch), and **for whom** the statement was made. | c>g "real?" orange | hi c
+step It gives access for some minutes. Nothing is stored, so nothing can be stolen from the settings. | c>p "for 10 minutes" green | hi p
+```
+
+If the rule in the cloud only says "somebody from GitHub", strangers get in. More about it in the DevOps section.
 
 ## Oral questions
 

@@ -165,7 +165,7 @@ Do not ask "which side wins?" Ask: **"What did ours want? What did theirs want? 
 
 ### See the base, too: `zdiff3`
 
-The markers show you two versions. But you have learned that you need **three** to understand what has happened. Git can show it. Turn this on once, for always:
+The markers show you two versions. But you have learned that you need **three** to understand what has happened. Git can show it. Turn this on once, for always. Then go back to the state before the merge, and make the same conflict once more:
 
 ```bash
 git config --global merge.conflictStyle zdiff3
@@ -186,7 +186,7 @@ Coffee 3.80
 Tea 2.90
 ```
 
-Between `|||||||` and `=======` stands the common version. Now you can see what each side **did**: ours went from 3.50 to 3.70, so plus 20 cents. Theirs from 3.50 to 3.80, so plus 30. Both together: 4.00. Without the base, you would have seen only two numbers.
+Between `|||||||` and `=======` stands the common version. (`9eb55ec` is the hash of the common commit, "Add the menu".) Now you can see what each side **did**: ours went from 3.50 to 3.70, so plus 20 cents. Theirs from 3.50 to 3.80, so plus 30. Both together: 4.00. Without the base, you would have seen only two numbers.
 
 (`diff3` is an older form of the same thing. `zdiff3` also moves lines that are equal on both sides out of the block, so it stays smaller.)
 
@@ -340,7 +340,17 @@ index de51d63,dd7f0b7..0000000
   Tea 2.90
 ```
 
-This is a **combined diff**, with two columns at the left. The first is the comparison with ours, the second with theirs. So `-` in the first column is a line that ours had and the result does not have. `-` in the second column is the same for theirs. `+` in only one column is a line that this side did not have, but the other one had. `++` is a line that **neither** side had: you have written it now. So `++` lines are your own decisions, and you should be able to explain each of them.
+This is a **combined diff**, with two columns of signs at the left. The first compares the result with ours, the second with theirs:
+
+| Signs | Meaning |
+| --- | --- |
+| `-` in the first column | Ours had this line, the result does not |
+| `-` in the second column | Theirs had this line, the result does not |
+| `+` in the first column only | Ours did not have it. It came from theirs |
+| `+` in the second column only | Theirs did not have it. It came from ours |
+| `++` | **Neither** side had it: you have written it now |
+
+So `++` lines are your own decisions, and you should be able to explain each of them.
 
 The lines above it are as in every diff, only for two old versions:
 
@@ -480,7 +490,10 @@ index 0fa8135..53aa503 100644
  Tea 2.90
 ```
 
-Everything with `-` is what Git would have left for a person: the markers and both versions. The `+` line is what the person wrote. If a merge has no such output, nobody has decided anything by hand. If you see that somebody has simply thrown away one side, you have found the place where a change was lost.
+Everything with `-` is what Git would have left for a person: the markers and both versions. The `+` line is what the person wrote. (Git repeats the merge without your branches. So at the markers stand the two commits, with hash and message, instead of `HEAD` and `milk`.) If a merge has no such output, nobody has decided anything by hand. If you see that somebody has simply thrown away one side, you have found the place where a change was lost.
+
+<details>
+<summary>For later: why a lost change is hard to find</summary>
 
 Why such a special option? Because the ordinary commands show less than you expect from a merge:
 
@@ -499,6 +512,8 @@ git log -p --remerge-diff --merges -- menu.txt
 ```
 
 The second command shows the decisions in all merges that touched this file.
+
+</details>
 
 ## Worked example
 
@@ -749,7 +764,7 @@ The merge commit is bad, and nobody has it. Go back to the state before it, and 
 ```bash
 cd ~/broken-conflict
 git status -s
-git grep -n '^<<<<<<<\|^>>>>>>>'
+git grep -nE '^<<<<<<<|^>>>>>>>'
 git reset -q --hard HEAD~1
 git merge fast
 ```

@@ -164,7 +164,7 @@ pre-applypatch.sample	   pre-rebase.sample	    update.sample
 With the ending `.sample`, they do nothing. Without it, and executable, they would work. (The names that are not in the table are for patches by e-mail and for special cases. You can skip them.)
 
 :::caution[pre-commit does not see every commit]
-A merge without a conflict starts `pre-merge-commit` instead. The example `pre-merge-commit.sample` calls the `pre-commit` in `.git/hooks`, so remove the ending. (In a shared folder such as `.githooks`, see [below](#share-hooks-with-a-team), it finds nothing. There, write one with the line `exec "$(dirname "$0")/pre-commit"`.) And the commits that a rebase copies without a conflict are not checked at all. One more reason for a check on the server.
+A merge without a conflict starts `pre-merge-commit` instead. The example `pre-merge-commit.sample` calls your `pre-commit`, so remove the ending. And the commits that a rebase copies without a conflict are not checked at all. One more reason for a check on the server.
 :::
 
 A hook can be written in any language: the first line says which one. It runs in the top folder of the repository, on a server in the bare repository.
@@ -202,7 +202,7 @@ The file was corrected after `git add`, but not added again. The hook saw 3.10 i
 ```bash
 cat > .git/hooks/pre-commit <<'EOT'
 #!/usr/bin/env bash
-# Checks the prepared scripts, and only these.
+# Checks the prepared scripts and the prices, as they are in the index.
 set -uo pipefail
 copy="$(mktemp -d)"
 trap 'rm -rf "$copy"' EXIT
@@ -211,6 +211,10 @@ while IFS= read -r -d '' file; do
   git checkout-index --prefix="$copy/" -- "$file"
   bash -n "$copy/$file" || bad=1
 done < <(git diff --cached --name-only --diff-filter=ACMR -z -- '*.sh')
+if git show :menu.txt 2> /dev/null | grep -E ' 0\.[0-9]+$'; then
+  echo "This price is too low."
+  bad=1
+fi
 exit "$bad"
 EOT
 printf 'if then\n' > new.sh
@@ -232,7 +236,7 @@ Step by step:
 - `bash -n` only reads the script and reports mistakes in the grammar, without running it.
 - `mktemp -d` makes a new, empty folder with a random name and prints the name. `trap 'COMMAND' EXIT` runs the command when the script ends, no matter how. So the copy is always cleaned up.
 - `IFS=` and `-r` tell `read` to leave the name exactly as it is: no spaces cut off, no backslash interpreted.
-- `bad=1` only remembers that something was wrong. So the hook checks **all** files and shows all mistakes at once, and only then ends with 1.
+- `bad=1` only remembers that something was wrong. So the hook checks **all** files and shows all mistakes at once, and only then ends with 1. This is also how **several checks** live in one hook: the price check from the beginning is back, and now it reads the index.
 
 ### Checking the message
 
@@ -310,10 +314,17 @@ git ls-files -s .githooks
 
 ```text
 100755 9284fd13a39c34387d891da27f2ff7548b9e6815 0	.githooks/commit-msg
-100755 ca43cda7d0f42e12069ce35c772ca5603c971bb1 0	.githooks/pre-commit
+100755 17b670b4c8a640dc659e1ea0daa878b68927765c 0	.githooks/pre-commit
 ```
 
-`100755` is important: only executable files are started. (On Windows: `git update-index --chmod=+x`.) From now on, Git uses **only** this folder. What is in `.git/hooks` is ignored. So a `pre-merge-commit` for the merges must be put into `.githooks`, too.
+`100755` is important: only executable files are started. (On Windows: `git update-index --chmod=+x`.) From now on, Git uses **only** this folder. What is in `.git/hooks` is ignored. So a `pre-merge-commit` for the merges must be put into `.githooks`, too. Do not take the example for it: it still looks into `.git/hooks`, and finds nothing there, or an old version. Two lines are enough:
+
+```bash norun title=".githooks/pre-merge-commit"
+#!/usr/bin/env bash
+exec "$(dirname "$0")/pre-commit"
+```
+
+`dirname "$0"` is the folder in which this script lies, and `exec` runs the other hook in its place.
 
 So that nobody forgets it, the line goes into the command that everybody needs anyway, such as `make setup`. There are also tools that manage this for you:
 
@@ -333,11 +344,11 @@ repos:
       - id: shellcheck
 ```
 
-One entry for each source: its address, the fixed version (`rev`), and which of its checks you want.
+One entry for each source: its address, the fixed version (`rev`), and which of its checks you want. (This one starts ShellCheck in a container. So Docker must be installed and running, otherwise every commit with a script fails.)
 
 | You want | You type |
 | --- | --- |
-| Turn it on, once in each clone. If somebody forgets this, no check runs, and no message appears | `pre-commit install` |
+| Turn it on, once in each clone. If somebody forgets this, no check runs, and no message appears. It writes a small `.git/hooks/pre-commit`, so it refuses if `core.hooksPath` is set. Choose one of the two ways: `git config --unset core.hooksPath` | `pre-commit install` |
 | Also checks before the push | `pre-commit install --hook-type pre-push` |
 | Leave out one single check | `SKIP=shellcheck git commit ...` |
 | The same list in the pipeline. Then it does not matter who has skipped something | `pre-commit run --all-files` |
@@ -395,16 +406,10 @@ EOT
 chmod +x ~/menu.git/hooks/update
 git remote add origin ~/menu.git
 git commit -q --amend -m "Share all our hooks"
-git push --force origin main
+git push -q --force origin main
 ```
 
 ```text
-Enumerating objects: 6, done.
-Counting objects: 100% (6/6), done.
-Delta compression using up to 4 threads
-Compressing objects: 100% (5/5), done.
-Writing objects: 100% (5/5), 821 bytes | 821.00 KiB/s, done.
-Total 5 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
 remote: No force push to main, please. Use git revert.
 remote: error: hook declined to update refs/heads/main
 To /home/you/menu.git
@@ -442,16 +447,10 @@ git reset -q --hard HEAD@{1}
 git switch -q -c party
 head -c 9000000 /dev/zero > video.mp4
 git add . && git commit -q -m "Add the video"
-git push origin party
+git push -q origin party
 ```
 
 ```text
-Enumerating objects: 4, done.
-Counting objects: 100% (4/4), done.
-Delta compression using up to 4 threads
-Compressing objects: 100% (3/3), done.
-Writing objects: 100% (3/3), 8.86 KiB | 238.00 KiB/s, done.
-Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
 remote: video.mp4 has 9 MB. At most 5 MB are allowed.
 remote: Large files: use Git LFS.
 To /home/you/menu.git
@@ -502,11 +501,11 @@ Enumerating objects: 5, done.
 Counting objects: 100% (5/5), done.
 Delta compression using up to 4 threads
 Compressing objects: 100% (2/2), done.
-Writing objects: 100% (3/3), 315 bytes | 315.00 KiB/s, done.
+Writing objects: 100% (3/3), 314 bytes | 314.00 KiB/s, done.
 Total 3 (delta 0), reused 0 (delta 0), pack-reused 0 (from 0)
-remote: The website is now at 83bd7d8.
+remote: The website is now at 4964b8e.
 To /home/you/menu.git
-   fee04a0..83bd7d8  main -> main
+   aaed00d..4964b8e  main -> main
 Cocoa 3.90
 ```
 
@@ -634,7 +633,7 @@ ok     the server accepts a normal push
 **Apply**
 
 4. Write the condition that prevents commits directly on `main`, for `pre-commit`.
-5. Write a `prepare-commit-msg` that puts the ticket number from the branch name (`BC-17-new-menu`) at the end as `Refs: BC-17`. The hook gets the path of the message file as `$1`. Hint: `git interpret-trailers --in-place --trailer "KEY: VALUE" FILE` adds such a line at the end of a file.
+5. Write a `prepare-commit-msg` that puts the ticket number from the branch name (`BC-17-new-menu`) at the end as `Refs: BC-17`. The hook gets the path of the message file as `$1`. Hint: `git interpret-trailers --in-place --trailer "KEY: VALUE" FILE` adds such a line at the end of a file. With `--if-exists doNothing`, it does not add the line a second time.
 6. Test your `commit-msg` without making a commit.
 
 **Troubleshoot**
@@ -692,7 +691,7 @@ Work in `~/broken-hooks`. There is more than one fault. At the end, `git commit`
 <details>
 <summary>Hint</summary>
 
-Go through the five steps of the worked example. You will find four faults.
+The five steps of the worked example show three faults. The fourth one is the most common mistake in hooks written by oneself.
 
 </details>
 

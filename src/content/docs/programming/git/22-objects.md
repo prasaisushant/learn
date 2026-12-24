@@ -319,7 +319,7 @@ Coffee 3.70
 
 The commit exists, but no file has ever been in the folder. So Git believes that you have deleted it (`D`). `restore` brings it out of the archive.
 
-There is a second way, which goes through the index. You will see it in the [next lesson](/programming/git/23-refs-and-index/#look-into-the-index).
+There is a second way, which goes through the index. You will see it in the [next lesson](/programming/git/23-refs-and-index/#prepare-without-touching-the-folder), in the part "For scripts" that you can open.
 
 ### SHA-1, SHA-256 and safety
 

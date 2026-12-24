@@ -149,7 +149,7 @@ git show-ref --head
 673631e922ea5a7855657d4c24c53ca935e75f9e refs/tags/v1.0.0
 ```
 
-`git for-each-ref` lists hash, type and full name. `git show-ref` prints nearly the same, and `--head` adds the line for `HEAD`. (Does **one** branch exist? `git show-ref --verify --quiet refs/heads/NAME` answers a script with its exit code, 0 for yes.) In scripts, use it instead of `git branch`: with `--format`, you decide what comes out. `--sort` takes the name of a field, a minus in front turns the order round, and `--count` limits the number. So this shows the branch with the newest commit:
+`git for-each-ref` lists hash, type and full name. `git show-ref` prints nearly the same, and `--head` adds the line for `HEAD`. (Does **one** branch exist? `git show-ref --verify --quiet refs/heads/NAME` answers a script with its exit code, 0 for yes.) In scripts, use `git for-each-ref` instead of `git branch`: with `--format`, you decide what comes out. `--sort` takes the name of a field, a minus in front turns the order round, and `--count` limits the number. So this shows the branch with the newest commit:
 
 ```bash
 git for-each-ref --sort=-committerdate --count=1 --format='%(refname:short), last commit on %(committerdate:short)' refs/heads
@@ -357,6 +357,7 @@ git ls-files -s deliver.sh
 | --- | --- |
 | `git diff-tree A B` | Two commits |
 | `git diff-index HEAD` | A commit with the folder |
+| `git diff-index --cached HEAD` | A commit with the index |
 | `git diff-files` | The index with the folder |
 
 Their output does not depend on anybody's settings. (`diff-index` and `diff-files` trust the times in the index. In a script, first run `git update-index -q --refresh`.)

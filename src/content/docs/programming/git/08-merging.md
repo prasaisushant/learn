@@ -207,7 +207,7 @@ You can decide it:
 | (none) | Fast-forward if possible, otherwise a merge commit | The normal case |
 | `--no-ff` | Always a merge commit | You want to see later that these commits belonged together, and take them back as one |
 | `--ff-only` | Fast-forward, or stop with an error | You never want a surprise. Good for `git pull` |
-| `--squash` | All changes go into the index, as if you had made them yourself. **No** merge commit | One clean commit instead of ten small ones |
+| `--squash` | All changes go into the index, as if you had made them yourself. **No** merge commit. You then type `git commit` yourself | One clean commit instead of ten small ones |
 
 If you always want the same, make it a setting. Without `--global`, it counts only for this repository:
 
@@ -305,7 +305,7 @@ Start a merge only with a clean `git status`. If you have changes that are not c
 
 ### "No conflict" does not mean "correct"
 
-Git compares lines. It does not understand them. On one branch, somebody renames the function `price()` to `get_price()`, and everywhere it is used. On the other branch, somebody adds a new line that uses `price()`. Different lines, so no conflict. And the program is broken.
+Git compares lines. It does not understand them. On one branch, somebody renames `menu.txt` to `drinks.txt`. On the other one, somebody writes a new script that reads `menu.txt`. Different files, so no conflict. And after the merge, the script finds no menu. (In programs, it is the same: one branch renames a function, the other one uses it once more under its old name.)
 
 This is called a **semantic conflict**. No tool sees it, only a test. So: **run the tests after the merge, not only before it.**
 
@@ -784,16 +784,21 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Merge queues** (GitHub, GitLab "merge trains") solve the problem of semantic conflicts: each change is tested **together** with everything that is before it in the queue, and only then merged.
 - **Merge commits as an audit trail:** `git log --first-parent main` shows only the main line. This is one line per finished task, with the number of the pull request.
-
-  | Question | Command |
-  | --- | --- |
-  | Only merge commits, or none of them? | `git log --merges`, `git log --no-merges` |
-  | What has each merge brought? | `git log -p --first-parent` ("compared with the main line") |
-  | With which merge did this commit come to `main`? | `git log --oneline --merges --ancestry-path --reverse HASH..main \| head -1` |
-
-  With `git log -p` alone, a merge commit shows **no** changes: compared with which parent? `--ancestry-path` keeps only what descends from the commit. If the answer is `Merge branch 'main' into ...`, somebody had only updated the branch in between: leave out `| head -1`, and take the first merge that also stands in `git log --first-parent main`. On the website, the page of the commit has the link to its pull request.
 - **Rolling back a feature** of ten commits is one `git revert -m 1`, if it was merged with `--no-ff`. Or a normal `git revert`, if it was squashed.
-- **Terraform and Kubernetes files** merge without conflicts and are wrong afterwards more often than people think: two people take the same IP address or port, in two different files. Check with `terraform plan` or `kubectl diff` after the merge.
+- **Terraform and Kubernetes files** (texts from which a program creates servers and networks) merge without conflicts and are wrong afterwards more often than people think: two people take the same IP address or port, in two different files. Check with `terraform plan` or `kubectl diff` after the merge.
+
+<details>
+<summary>For later: ask the merges of a repository</summary>
+
+| Question | Command |
+| --- | --- |
+| Only merge commits, or none of them? | `git log --merges`, `git log --no-merges` |
+| What has each merge brought? | `git log -p --first-parent` ("compared with the main line") |
+| With which merge did this commit come to `main`? | `git log --oneline --merges --ancestry-path --reverse HASH..main \| head -1` |
+
+With `git log -p` alone, a merge commit shows **no** changes: compared with which parent? `--ancestry-path` keeps only what descends from the commit. If the answer is `Merge branch 'main' into ...`, somebody had only updated the branch in between: leave out `| head -1`, and take the first merge that also stands in `git log --first-parent main`. On the website, the page of the commit has the link to its pull request.
+
+</details>
 
 ## Oral questions
 

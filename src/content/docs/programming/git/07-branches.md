@@ -217,6 +217,7 @@ These six are enough for most days:
 | Create one and go there. If the name exists, Git refuses | `git switch -c NAME` |
 | Go to it | `git switch NAME` |
 | Go to the one before | `git switch -` |
+| Create one, but stay where you are. Without `COMMIT`, it points to the present commit | `git branch NAME COMMIT` |
 | Rename one. Without `OLD`, the present one | `git branch -m OLD NEW` |
 | Delete one that is merged | `git branch -d NAME` |
 
@@ -228,7 +229,6 @@ These six are enough for most days:
 | Task | Command |
 | --- | --- |
 | List with hash, last message and server branch | `git branch -vv` |
-| Create one here, without going there | `git branch NAME` |
 | Create one from another place | `git switch -c NAME COMMIT` |
 | Create one, or move an existing one here. It forgets its commits | `git switch -C NAME` |
 | Start again without any history, for example for generated files | `git switch --orphan NAME` |
@@ -237,7 +237,7 @@ These six are enough for most days:
 | Which branches contain this commit? (`-r`: branches of the server) | `git branch --contains COMMIT` |
 | Print only the present name | `git branch --show-current` |
 
-After `git switch --orphan`, the folder is empty, except for untracked files. Do not be frightened: the files are safe in the old branch, and `git switch -` brings them back.
+After `git switch --orphan`, the folder is empty, except for untracked files. Do not be frightened: the files are safe in the old branch, and `git switch NAME` with its name brings them back. (`git switch -` does not work here, because Git does not note this step.)
 
 </details>
 
@@ -256,6 +256,8 @@ hint: Disable this message with "git config set advice.forceDeleteBranch false"
 
 Git protects you. `trial` has a commit that is in no other branch, and if the sign goes, nobody finds it any more. `-D` would do it all the same, and prints the hash. Write this hash down, and you can bring the branch back with `git branch trial HASH`.
 
+Another message confuses nearly everybody: `cannot delete branch 'main' used by worktree at '/home/you/prices'`. A *worktree* is a folder in which a branch is open, here simply your folder. So it only means that you are **standing** on this branch. Go to another one first.
+
 The last line of the output only says how to turn this tip off. (`git config set NAME VALUE` is the newer spelling of `git config NAME VALUE`.) Leave the tips on, they are good.
 
 **Names:** no spaces, none of `~ ^ : ? * [ \`, no `..`, no `-` at the beginning (`git check-ref-format --branch NAME` tests one). And by custom small letters with `-`. A `/` groups them: `feature/matcha`, `fix/tea-price`. But then there cannot be a branch `feature` at the same time, because for Git, `feature` would be a file and a directory.
@@ -264,7 +266,6 @@ The last line of the output only says how to turn this tip off. (`git config set
 Before 2019, `git checkout NAME` was the command to change the branch, and `git checkout -b NAME` made a new one. You will see it in many instructions. It does the same as `git switch`.
 :::
 
-One message confuses nearly everybody: `cannot delete branch 'milk' used by worktree at '/home/you/first'`. This only means that you are **standing** on it. Go to another branch first.
 ### What happens to changes that are not committed?
 
 You are in the middle of something and switch the branch. There are two cases:
@@ -303,7 +304,7 @@ Please commit your changes or stash them before you switch branches.
 Aborting
 ```
 
-(Git says "checkout" here, the older name for `switch`. You will see it in the reflog, too.) Nothing has happened, and nothing is lost. You have three ways: commit, put it aside with `git stash` ([its own page](/programming/git/10-stash-and-worktrees/)), or throw it away. `git switch --discard-changes` does the last one, without asking. There is a fourth one for the brave: `git switch -m NAME` takes your changes along and joins them with the files over there. If they do not fit, you get conflict markers (marks in the file at the places that Git could not decide, see [Conflicts](/programming/git/09-conflicts/)).
+(Git says "checkout" here, the older name for `switch`. You will see it in the reflog, too.) Nothing has happened, and nothing is lost. You have three ways: commit, put it aside with `git stash` ([its own page](/programming/git/10-stash-and-worktrees/)), or throw it away. `git switch --discard-changes` does the last one, without asking. There is a fourth one for the brave: `git switch -m NAME` takes your changes along and joins them with the files over there. If they do not fit, you get conflict markers, although no merge is running (marks in the file at the places that Git could not decide, see [Conflicts](/programming/git/09-conflicts/)). So `git merge --abort` does not help there: correct the file, `git add` it, and it is still only your uncommitted change.
 
 Untracked files stay where they are. Git does not move what it does not know. But what if the other branch has a file of the **same name**? Normally, Git refuses: `untracked working tree files would be overwritten`.
 
@@ -371,7 +372,29 @@ Now only the matcha is there. This is what GitHub shows in a pull request.
 | `git log A..B`, `git log A...B` | In B, but not in A | In only one of the two, on either side |
 | `git diff A..B`, `git diff A...B` | Between A and B, the same as `git diff A B` | Between the common beginning and B |
 
-Yes, the dots mean something different in the two commands. Nobody can remember it. Look it up here, or in `git help diff`.
+As a picture. `main` and `trial` have both gone on since their common beginning:
+
+```boxes
+title Which part do you see?
+row git log main..trial
+seg main | not shown | gray
+seg common | not shown | gray
+seg trial | the commits | green
+row git log main...trial
+seg main | the commits | green
+seg common | not shown | gray
+seg trial | the commits | green
+row git diff main..trial
+seg main | seen backwards, as "removed" | orange
+seg common | equal in both | gray
+seg trial | the changes | green
+row git diff main...trial
+seg main | not shown | gray
+seg common | the point of comparison | blue
+seg trial | the changes | green
+```
+
+Yes, the dots mean something different in the two commands. Two of the four are enough for every day: `git log main..trial` and `git diff main...trial`. Both answer "what is new in `trial`?" Look up the rest here.
 
 How far have two branches gone apart? Two numbers answer it:
 
@@ -448,7 +471,7 @@ You come into this state also if you go to a tag (`git switch --detach v1.2`), d
 
 ## Worked example
 
-**Problem:** open the branch of Tom. What is in it, since when does it exist, and is it safe to look?
+**Problem:** open the branch of Tom. What is in it, where did it leave `main`, and is it safe to look? (The script puts a copy of his repository on your computer.)
 
 ```bash
 bash ~/learn/labs/programming/git/tom/setup.sh
@@ -486,6 +509,8 @@ Created /home/you/recipes-tom
    f8e3f02 2023-12-10 Add apple cake
    ```
 
+   Since when the branch exists, Git cannot tell: it stores no date for a branch. It is at least no older than this commit.
+
 3. **Read the file, without switching:**
 
    ```bash
@@ -505,6 +530,8 @@ Created /home/you/recipes-tom
    ```
 
 Mira reads it twice. "He was afraid," she says. "And he wrote it down, where only a curious person would look."
+
+(Do you want to see what Tom left in `buns.txt`, before he deleted it on `main`? `git show HEAD~1:buns.txt`.)
 
 "Nothing in Git is gone just because its name is gone." You know now what he means: a branch is only a name. He has deleted the sign, not the commit. How to find a commit **without** any sign and without a reflog is a job for [stage 4](/programming/git/18-recovery/). Keep the folder `~/recipes-tom`. Do not clean it up.
 
