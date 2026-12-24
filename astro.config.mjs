@@ -51,7 +51,7 @@ export default defineConfig({
         { icon: 'github', label: 'GitHub', href: 'https://github.com/prasaisushant/learn' },
       ],
       sidebar: [
-        groupedSection('Linux', 'linux', linuxGroups, ['99-cheat-sheet']),
+        groupedSection('Linux', 'linux', linuxGroups),
         groupedSection('Networking', 'networking', networkingGroups),
         {
           label: 'Programming and Git',

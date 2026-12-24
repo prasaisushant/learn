@@ -63,6 +63,9 @@ page /linux/17-tracing/ | Tracing and kernel tuning | How do you hear what a pro
 page /linux/18-troubleshooting/ | Troubleshooting method | 3:20 in the morning, the phone rings. What do you do first?
 stage book | To look things up | When you know what you are looking for | extra
 page /linux/99-cheat-sheet/ | Linux cheat sheet | The most useful commands of all pages
+stage star | Interview preparation | Show what you know | extra
+page /linux/95-interview-questions/ | Interview questions | The load is 50 and the CPU sleeps. What do you say?
+page /linux/96-interview-tasks/ | Interview tasks | "The service does not start. Please repair it."
 ```
 
 ## How to use these notes
@@ -160,7 +163,16 @@ or the content of a file, so you can copy them whole.
 | [Tracing and kernel tuning](/linux/17-tracing/) | strace, bpftrace, limits, sysctl, kernel modules |
 | [Troubleshooting method](/linux/18-troubleshooting/) | A repeatable method and a final lab |
 
+### To look things up
+
 The [Linux cheat sheet](/linux/99-cheat-sheet/) collects the most useful commands from all pages.
+
+### Interview preparation
+
+| Page | What it covers |
+| --- | --- |
+| [Interview questions](/linux/95-interview-questions/) | Questions from basic to advanced, each with a short answer and the details |
+| [Interview tasks](/linux/96-interview-tasks/) | Things to repair and to build, each with a check and a full solution |
 
 ## A first look at an unhealthy server
 

@@ -38,4 +38,12 @@ export const linuxGroups = [
     label: 'Performance and troubleshooting',
     pages: ['16-performance', '17-tracing', '18-troubleshooting'],
   },
+  {
+    label: 'To look things up',
+    pages: ['99-cheat-sheet'],
+  },
+  {
+    label: 'Interview preparation',
+    pages: ['95-interview-questions', '96-interview-tasks'],
+  },
 ];
