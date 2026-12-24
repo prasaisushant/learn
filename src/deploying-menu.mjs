@@ -21,4 +21,8 @@ export const deployingGroups = [
     label: 'JavaScript and the web',
     pages: ['09-nodejs-basics', '10-nodejs-production', '11-react', '12-nextjs'],
   },
+  {
+    label: 'More languages',
+    pages: ['13-php', '14-ruby', '15-c-and-cpp', { page: '16-more-languages', label: 'Field guide to other languages' }],
+  },
 ];

@@ -1,0 +1,12 @@
+services:
+  app:
+    build: { context: station, target: app }
+    image: station-app
+    environment:
+      BRANCH: ${BRANCH:-station}
+      FPM_CHILDREN: ${FPM_CHILDREN:-8}
+  web:
+    build: { context: station, target: web }
+    image: station-web
+    ports: ["8140:8080"]
+    depends_on: [app]

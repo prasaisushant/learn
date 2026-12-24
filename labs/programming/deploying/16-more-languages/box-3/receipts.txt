@@ -1,0 +1,3 @@
+{"item":"coffee","price":3.5}
+{"item":"tea","price":2.5}
+{"item":"coffee","price":3.5}

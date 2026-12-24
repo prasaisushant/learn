@@ -1,0 +1,582 @@
+---
+title: Ruby
+description: Bundler, gems with native parts, Puma with processes and threads, Rails with its master key, assets, host checks and background jobs.
+sidebar:
+  order: 14
+  label: Ruby and Rails
+---
+
+*Tested with Ruby 4.0.10, Rails 8.1.4 and Puma 8.2 in Docker 29.10.*
+
+```story
+The last small café takes reservations with a program in Ruby. Captain Ruben wrote it himself, and then bought a boat.
+The program starts, thinks for a second, and says: "Missing encryption key to decrypt file with. **Ask your team for your master key.**"
+"We are the team," says Lena. She writes to the captain. After nine days, a postcard arrives, with a picture of Bergen. On the back, in blue ink, stand 32 letters and numbers.
+```
+
+```guess
+? One Ruby process has 4 threads and a machine with 4 CPUs. Four guests each start a calculation of half a second. When is everything ready?
+- After half a second
++ After about two seconds
+- Never
+! Ruby lets only **one** thread of a process calculate at a time. The threads help with waiting, not with calculating. For more CPUs, you need more processes. Python has the same rule in its usual version.
+```
+
+## The basics first
+
+**Ruby** is a language that wants to be pleasant for people. Most Ruby on servers is **Ruby on Rails**, a framework for web applications with a clear order: everything has its usual place. This helps you: if you know one Rails application, you know where to look in the next one.
+
+The other names that you need:
+
+```cards
+parcel | Gem | A Ruby library
+list | Bundler | The package manager: `Gemfile`, `Gemfile.lock`
+server | Puma | The web server inside of the application
+key | Master key | Opens the file with all other secrets
+```
+
+And one picture explains the performance of Ruby:
+
+```scene
+title One microphone for each process
+t1 person 0,0 "Thread 1"
+t2 person 0,2 "Thread 2"
+g key 45,1 "GVL" "one microphone"
+c chip 100,0 "CPU"
+d db 100,2 "Database"
+step To calculate, a thread needs the lock of the process, the **GVL** (*global VM lock*). Think of a microphone: only one can speak. | t1>g>c "calculates" blue | hi t1
+step Thread 2 wants to calculate too, and must wait, even if three CPUs are free. | t2>g "waits" orange | hi t2
+step When thread 1 asks the database, it puts the microphone down while it waits. | t1>d "question" green | hi d
+step Now thread 2 may calculate. | t2>g>c "calculates" blue | hi t2
+```
+
+**Threads for waiting, processes for calculating.** All settings of Puma follow from this sentence.
+
+:::tip[First visit?]
+Do steps 1 to 4 of the [lab](#demo-lab). Then read [the master key](#the-master-key-and-its-file), because this is the usual reason why a Rails application does not start.
+:::
+
+## Why this matters
+
+A company takes over a shop in Rails. Everything is in the repository: the code, the Dockerfile, even the passwords, encrypted. Only the key is missing. The old agency has closed, the laptop is sold. All passwords, for payments, mail and storage, must be made new, and nobody knows which ones there are.
+
+A file `config/master.key` with 32 characters was worth two weeks of work. The lesson is not about Ruby: **ask for the keys on the first day.**
+
+## Objectives
+
+After this page you can:
+
+- install gems in the right way, and solve problems with native ones
+- explain and set processes and threads of Puma
+- handle the master key and the secret key base
+- write an image for a Rails application
+- prepare assets, the database and background jobs
+- explain a 403 with "Blocked host"
+
+## Prerequisites
+
+- [Container images](/programming/deploying/02-container-images/)
+- [Running it well](/programming/deploying/03-running-well/)
+
+## Mental model
+
+```mermaid
+flowchart LR
+  N["Proxy"] --> M["Puma master"]
+  M --> W1["Process 1<br/>3 threads"]
+  M --> W2["Process 2<br/>3 threads"]
+  W1 --> D[("Database")]
+  W2 --> D
+  W1 -->|"send mail later"| Q[("Queue<br/>database or Redis")]
+  Q --> J["Job process<br/>Solid Queue or Sidekiq"]
+```
+
+A Rails application is usually **two** services from **one** image: the web part and the jobs. If you forget the second one, pages work, but no mail ever leaves the house.
+
+## In depth
+
+### Versions
+
+| Version | State in December 2026 |
+| --- | --- |
+| Ruby 4.0 | Current, since December 2025 |
+| Ruby 3.4 | Normal updates |
+| Ruby 3.3 | Only security, expected until March 2027 |
+| Ruby 3.2 and older | Ended |
+| Rails 8.1 | Security updates until October 2027 |
+| Rails 8.0, 7.2 and older | Ended |
+
+A new Ruby appears each year **on December 25**. A project names its version in `.ruby-version` or in the `Gemfile`. If it does not fit: `Your Ruby version is 3.4.8, but your Gemfile specifies >= 4.0`.
+
+### Bundler and gems
+
+| Command | What it does |
+| --- | --- |
+| `bundle install` | Installs the gems. By default, it may change `Gemfile.lock` |
+| `bundle exec NAME` | Runs a program **with the versions of the lock file**. Without it, you may get another version, or "command not found" |
+| `bundle outdated` | Shows newer versions |
+
+In an image, Bundler gets its orders from variables:
+
+| Variable | Meaning |
+| --- | --- |
+| `BUNDLE_DEPLOYMENT=1` | Obey the lock file, or stop. Like `npm ci` |
+| `BUNDLE_WITHOUT=development` | Without the tools for developers. Several: `development:test` |
+| `BUNDLE_PATH=/gems` | Where to install |
+
+**These variables must also be set at run time.** Otherwise, Bundler searches in another place and says `Could not find rails-8.1.4 in locally installed gems`.
+
+**Native gems** have a part in C, for example `bcrypt`, `pg` (PostgreSQL) and `nokogiri`. Some bring finished files for your system. The others are compiled during the installation, and then you need a compiler:
+
+- `Failed to build gem native extension`: there is no compiler, or a header file is missing. Use the image `ruby:4.0` for the build, not `-slim`. For `pg`, also `libpq-dev`.
+- At run time, the library itself must be there: `libpq5` for `pg`.
+- `Your bundle only supports platforms ["arm64-darwin"]`: the lock file was made on a Mac. Repair: `bundle lock --add-platform x86_64-linux`.
+
+### Puma: processes and threads
+
+| Setting (usual names in Rails) | Meaning | Default |
+| --- | --- | --- |
+| `RAILS_MAX_THREADS` | Threads in each process | 3 |
+| `WEB_CONCURRENCY` | Number of processes | 1 or none |
+| `PORT` | Port | 3000 |
+
+These names come from `config/puma.rb`, so look there whether they are used.
+
+- **Processes:** about one for each CPU that the container may use.
+- **Threads:** 3 to 5. More only helps programs that wait a lot, and costs time for all others.
+- **Memory:** a middle-sized Rails process needs 200 to 500 MB. They share a part of it, because Puma loads the program first and then divides itself (`preload_app!`).
+- **Connections to the database:** processes × threads × containers. With 2 × 3 × 5, these are 30.
+
+**Memory that grows slowly** is often not a leak, but holes in the memory (*fragmentation*) by the C library. The usual remedy is another allocator, **jemalloc**: install `libjemalloc2`, and set `LD_PRELOAD` to its path. The Dockerfile that Rails writes does this already.
+
+**YJIT** is a JIT compiler inside of Ruby. Rails switches it on in production by itself. It makes the program 15 to 30 percent faster and needs some more memory.
+
+### The master key and its file
+
+Rails keeps secrets **encrypted in the repository**:
+
+```scene
+title One key, one box
+f file 0,1 "credentials.yml.enc" "in Git, encrypted"
+k key 50,0 "master.key" "never in Git"
+e gear 50,2 "RAILS_MASTER_KEY" "in production"
+r run 100,1 "Rails" "opens the box"
+step The file with the passwords is in Git. This is allowed, because nobody can read it. | f>r "encrypted" blue | hi f
+step The developer has the key in the file `config/master.key`. `.gitignore` keeps it out of Git. | k>r "key" green | hi k
+step On the server, you give the key as a variable. | e>r "key" green | hi e
+```
+
+| Situation | What you see |
+| --- | --- |
+| No key | `Missing encryption key to decrypt file with`, and it does not start |
+| **Wrong key** | It starts! The first request gives error 500, with `InvalidMessage` in the log |
+| Key lost | Nobody can open the file again. Make a new one, with new passwords |
+
+Show or change the content: `bin/rails credentials:edit`.
+
+In the box is also the **`secret_key_base`**. Rails protects the cookies with it. It must be the same in all copies. If it changes, everybody is logged out. An application without a credentials file wants it as `SECRET_KEY_BASE`.
+
+**For the build** (`assets:precompile`), Rails would also ask for the key. Do not give it. `SECRET_KEY_BASE_DUMMY=1` is made for this: Rails takes a throw-away value.
+
+### What a Rails application needs
+
+| Step | Command | When |
+| --- | --- | --- |
+| Build styles, scripts and pictures | `SECRET_KEY_BASE_DUMMY=1 bin/rails assets:precompile` | In the build |
+| Prepare the database | `bin/rails db:prepare` | Before the new version starts. Creates it, or runs the open migrations |
+| Web | `bin/rails server`, or `bundle exec puma` | Always |
+| Jobs | `bin/jobs` (Solid Queue), or `bundle exec sidekiq` | Always, as an own service |
+
+- `RAILS_ENV=production` must be set. The default is `development`.
+- **Several copies start at the same time?** Rails puts a lock on the database, so the migrations run only once. The others wait or stop with `ConcurrentMigrationError`. It is still better to have an own step for it.
+- **`bin/docker-entrypoint`**: Rails makes a Dockerfile and this script by itself. It runs `db:prepare` when the server starts.
+- **The health check** is `/up`. It only says "the program has started", nothing about the database.
+- **Solid Queue, Solid Cache, Solid Cable:** since Rails 8, jobs, cache and messages can live in the database. So a new application may have no Redis at all.
+
+### Host names and HTTPS
+
+Rails can check the name in the address. If `config.hosts` is set and the name is not in it, the answer is **403**, with `Blocked host` in the log. This happens with a new domain name, and with health checks that use the IP address.
+
+`config.force_ssl = true` sends every HTTP request to HTTPS. Behind a proxy that ends HTTPS, Rails must believe it, or you get an **endless circle**: "too many redirects". The proxy sends `X-Forwarded-Proto: https`, or the developers set `config.assume_ssl = true`.
+
+### Other ways to run Ruby
+
+| You see | It is |
+| --- | --- |
+| `config.ru` and no folder `config/` | A small application, for example with **Sinatra**. `config.ru` is the common start file of all Ruby web programs |
+| Unicorn, Passenger | Older web servers. Unicorn has only processes, one request for each |
+| Capistrano (`Capfile`) | The old way: copies releases over SSH, and switches a link |
+| **Kamal** (`config/deploy.yml`) | The new way from the makers of Rails: containers on normal servers, over SSH |
+| `Procfile` | The way of Heroku: one line for each service, for example `web:` and `worker:` |
+
+## Worked example
+
+**Problem:** the reservation page is slow at noon. The container has a limit of 4 CPUs. `docker stats` never shows more than 100 percent.
+
+1. **Exactly 100 percent** is suspicious. This is one CPU. The program would like to have more, and cannot.
+2. **Why?** The log at the start says `Puma starting in single mode`. So one process, and one microphone.
+3. More threads? No. They would wait for the same microphone.
+4. You set `WEB_CONCURRENCY=4`, and look at the memory: 280 MB before, 720 MB after. The limit is 1 GB. It fits.
+5. Connections: before 1 × 3, now 4 × 3 = 12 for each container. With 3 containers, 36. PostgreSQL allows 100. Good.
+6. At noon, the CPU goes up to 310 percent, and the page is fast.
+
+If the CPU had been at 10 percent, the answer would have been another one: then the threads wait for something, and more of them, or a faster database, would help.
+
+## Demo lab
+
+Files are in
+[`labs/programming/deploying/14-ruby`](https://github.com/prasaisushant/learn/tree/main/labs/programming/deploying/14-ruby).
+
+```bash norun
+cd ~/learn/labs/programming/deploying/14-ruby
+./setup.sh
+```
+
+`booking/` is a very small Rails application without a database. `postcard.txt` is the card of the captain.
+
+**1. Read the Dockerfile.** Everything in it is known to you:
+
+```bash
+cat booking/Dockerfile
+```
+
+```text
+FROM ruby:4.0 AS build
+WORKDIR /app
+ENV BUNDLE_DEPLOYMENT=1 BUNDLE_WITHOUT=development BUNDLE_PATH=/gems
+COPY Gemfile Gemfile.lock ./
+RUN bundle install
+
+FROM ruby:4.0-slim
+WORKDIR /app
+ENV RAILS_ENV=production BUNDLE_DEPLOYMENT=1 BUNDLE_WITHOUT=development BUNDLE_PATH=/gems
+RUN useradd --create-home rails
+COPY --from=build /gems /gems
+COPY . .
+USER rails
+EXPOSE 3000
+CMD ["bundle", "exec", "puma", "-C", "config/puma.rb"]
+```
+
+**2. Start it without a key, and with a wrong one.**
+
+```bash
+docker run --rm booking 2>&1 | grep key
+docker run -d --name booking -p 8150:3000 -e RAILS_MASTER_KEY=00000000000000000000000000000000 booking
+sleep 4
+curl -s -o /dev/null -w 'status %{http_code}\n' http://localhost:8150/
+docker logs booking 2>&1 | grep -m1 -o 'ActiveSupport.*'
+docker rm -f booking
+```
+
+```text
+Missing encryption key to decrypt file with. Ask your team for your master key and write it to /app/config/master.key or put it in the ENV['RAILS_MASTER_KEY'].
+2086d2edb53ef85941ecd81f938ba359ce8a24111f287320c0ff008ec7e15252
+status 500
+ActiveSupport::MessageEncryptor::InvalidMessage: AEAD authentication tag verification failed>
+booking
+```
+
+Without a key, it refuses. With a wrong key, it looks healthy until the first request.
+
+**3. Read the postcard.** `grep -E` finds the line that has exactly 32 characters of the digits 0 to 9 and the letters a to f:
+
+```bash
+KEY=$(grep -E '^[0-9a-f]{32}$' postcard.txt)
+docker run -d --name booking -p 8150:3000 -e RAILS_MASTER_KEY=$KEY booking
+sleep 4
+curl -s http://localhost:8150/
+docker logs booking | head -8
+```
+
+```text
+3fb6c6ec270ec5e40412c3c770851a156f831b2dcc81135c8f83e6debac67dbd
+Blue Cup tables, Ruby 4.0.10, Rails 8.1.4.1, owner: Captain Ruben
+Puma starting in single mode...
+* Puma version: 8.2.1 ("Windows 96")
+* Ruby version: ruby 4.0.10 (2026-11-19 revision a704b7cd95) +PRISM [x86_64-linux]
+*  Min threads: 3
+*  Max threads: 3
+*  Environment: production
+*          PID: 1
+* Listening on http://0.0.0.0:3000
+```
+
+The name of the owner was in the encrypted box.
+
+**4. One microphone.** `/slow` waits one second, `/work` calculates. `ask.sh` sends several requests at once. First six that wait, with three threads:
+
+```bash
+./ask.sh 6 /slow
+./ask.sh 1 /work
+./ask.sh 4 /work
+```
+
+```text
+      6 waited in process 1
+finished after 2.0 seconds
+      1 calculated in process 1
+finished after 0.5 seconds
+      4 calculated in process 1
+finished after 1.7 seconds
+```
+
+Waiting works in threes. But four calculations take four times as long as one, although there are three threads and more than one CPU. Now four processes:
+
+```bash
+docker rm -f booking
+docker run -d --name booking -p 8150:3000 -e RAILS_MASTER_KEY=$KEY -e WEB_CONCURRENCY=4 booking
+sleep 4
+./ask.sh 4 /work
+docker top booking -o pid,rss,args
+```
+
+```text
+booking
+bf998640f4d441510b4bffb70e17fc26914cf5251261f645250cf03dedca052d
+      1 calculated in process 12
+      1 calculated in process 16
+      1 calculated in process 22
+      1 calculated in process 8
+finished after 0.8 seconds
+PID                 RSS                 COMMAND
+17023               72084               puma 8.2.1 (tcp://0.0.0.0:3000) [app]
+17052               66400               puma: cluster worker 0: 1 [app]
+17056               66424               puma: cluster worker 1: 1 [app]
+17060               66452               puma: cluster worker 2: 1 [app]
+17066               66464               puma: cluster worker 3: 1 [app]
+```
+
+Twice as fast on our machine, whose 4 CPUs also had other work. Each process shows its own memory in KB (`RSS`). A part of it is shared, so the sum is too high.
+
+**5. A blocked host.** The program only accepts the name `booking.example.com`:
+
+```bash
+docker rm -f booking
+docker run -d --name booking -p 8150:3000 -e RAILS_MASTER_KEY=$KEY -e ALLOWED_HOST=booking.example.com booking
+sleep 4
+curl -s -o /dev/null -w 'status %{http_code}\n' http://localhost:8150/
+curl -s -H 'Host: booking.example.com' http://localhost:8150/
+curl -s http://localhost:8150/up
+docker logs booking 2>&1 | grep -o 'Blocked.*'
+```
+
+```text
+booking
+6647d9b595570f6cb0c739ca6ef70dd694138801670567ec608128cb5228ef38
+status 403
+Blue Cup tables, Ruby 4.0.10, Rails 8.1.4.1, owner: Captain Ruben
+ok
+Blocked hosts: localhost:8150
+```
+
+`-H 'Host: ...'` claims another name. The developers have excluded `/up` from the check, so that health checks work over the IP address.
+
+**6. Stop it.**
+
+```bash
+docker stop booking
+docker logs booking 2>&1 | tail -2
+docker inspect -f 'exit code {{.State.ExitCode}}' booking
+```
+
+```text
+booking
+Completed 200 OK in 0ms (Views: 0.3ms | GC: 0.0ms)
+- Gracefully stopping, waiting for requests to finish
+exit code 143
+```
+
+Puma finishes the running requests and then reports 143, "ended by SIGTERM". For Ruby, this is a clean end.
+
+**7. Clean up** when you have done the exercises: `./teardown.sh`.
+
+## Exercises
+
+**Recall**
+
+1. What is the GVL?
+2. What does `bundle exec` do?
+3. Which two services does a usual Rails application consist of?
+
+**Apply**
+
+4. A container has 2 CPUs and 1.5 GB. One process needs 350 MB. What do you set for `WEB_CONCURRENCY`?
+5. 3 processes, 5 threads, 6 containers. How many connections to the database are possible?
+6. Write the command for building the assets without the real key.
+
+**Troubleshoot**
+
+7. `Failed to build gem native extension` in the pipeline. The Dockerfile begins with `FROM ruby:4.0-slim AS build`. What do you change?
+8. The page says "too many redirects". Rails is behind a load balancer that ends HTTPS. Explain the circle.
+9. All pages work, but nobody gets the mail with the confirmation. What do you check?
+
+**Design**
+
+10. The master key is in a note on the wall. Suggest a better place, and a plan for the day when it gets lost.
+11. A team wants `db:prepare` at the start of each of 8 containers. What do you say?
+12. You take over an unknown Rails application. Write down the first five things that you ask for or look at.
+
+<details>
+<summary>Solutions</summary>
+
+1. A lock in each Ruby process. Only the thread that has it can run Ruby code.
+2. It runs a program with exactly the gem versions of `Gemfile.lock`.
+3. The web server and the process for background jobs.
+4. 2: one for each CPU. Memory would allow 4, but two CPUs can only drive two at a time.
+5. 90
+6. `SECRET_KEY_BASE_DUMMY=1 bin/rails assets:precompile`
+7. `FROM ruby:4.0 AS build`. This image has a compiler. The last stage stays `slim`.
+8. The user comes with HTTPS. The load balancer passes it on as HTTP. Rails sees HTTP and sends the user to HTTPS. And again. Solution: `X-Forwarded-Proto: https` from the load balancer, or `config.assume_ssl`.
+9. Whether the job process runs (`bin/jobs` or Sidekiq), and whether its queue grows.
+10. In the secret store of the company, with a second person who can reach it. Plan: a list of all secrets in the box, and for each one how to make a new one.
+11. It works, because the database has a lock. But the start gets slower, the web program needs rights to change tables, and a failed migration stops all copies. Better: an own step before the update.
+12. For example: the master key, the versions of Ruby and Rails, the database with its backup, the service for the jobs, `config/puma.rb`, and the last deployment, how it was done and by whom.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes. Run `./break.sh`.
+
+**What the user reports:** "I wanted a smaller image. Now it does not build. And when it builds, the page on port 8151 does not come."
+
+There are three faults, one in `broken/Dockerfile` and two in `broken/start.sh`. It is right when the page shows the name of the owner.
+
+```bash norun
+docker build -t booking:broken broken
+./broken/start.sh; sleep 4
+curl -s -w 'status %{http_code}\n' http://localhost:8151/; docker logs broken 2>&1 | tail -3
+```
+
+<details>
+<summary>Solution</summary>
+
+1. `Failed to build gem native extension`, and above it, something about a compiler that is missing. The build stage uses `ruby:4.0-slim`. Write `ruby:4.0`. The last stage stays slim, so the image stays small.
+2. `Missing encryption key`. A key is there, but the name of the variable is wrong: `RAILS_MASTERKEY` instead of `RAILS_MASTER_KEY`.
+3. Status 403, and in the log `Blocked hosts: localhost:8151`. `ALLOWED_HOST` allows only `booking.example.com`. Write `-e ALLOWED_HOST=localhost`, or leave the option out.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? A Ruby process with 5 threads calculates. How many CPUs can it use at most for Ruby code? Type the number.
+= 1
+! The GVL allows one thread at a time.
+
+? For which work do more threads help?
+- Calculating
++ Waiting for the database
+- Starting the program
+! While it waits, a thread gives the lock away.
+
+? Which variable sets the number of processes in most Rails applications? Type it.
+= WEB_CONCURRENCY
+! `RAILS_MAX_THREADS` is for the threads.
+
+? Rails starts, but the first request gives 500 with `InvalidMessage`. What is wrong?
+- The database is missing
++ The master key is the wrong one
+- The port is closed
+! Without any key, it would not have started.
+
+? May `credentials.yml.enc` be in Git?
++ Yes, it is encrypted
+- No, never
+! The key `master.key` must not be there.
+
+? `Failed to build gem native extension`. What is usually missing?
+- The master key
++ A compiler or a header file
+- Memory
+! Use the full image in the build stage.
+
+? Type the word that you write before a command, so that the gem versions of the lock file are used (two words).
+= bundle exec
+! For example `bundle exec puma`.
+
+? The page answers 403, and the log says `Blocked host`. What do you change?
+- The password
++ The list of allowed host names
+- The number of threads
+! `config.hosts`.
+
+? Pages work, but no mails are sent. Which part is probably not running?
+- Puma
++ The process for background jobs
+- The assets
+! `bin/jobs` or Sidekiq.
+
+? What does `SECRET_KEY_BASE_DUMMY=1` do?
++ Lets Rails build assets without the real secret
+- Makes cookies safer
+- Deletes the key
+! Only for the build, never for running.
+```
+
+## Common mistakes
+
+- **One process in a container with 4 CPUs.**
+- **The master key in the image**, or as a build argument. It stays in the history of the image.
+- **Forgetting the job process**, or running an old version of it beside a new web part.
+- **A health check without a `Host` name** that Rails accepts.
+- **`RAILS_ENV` not set.** Then Rails starts in the mode for developers: slow, and with long error pages.
+
+## In production
+
+- **Logs** should go to the output of the container. New applications do it. In old ones, `RAILS_LOG_TO_STDOUT=1` helps, or the log fills the file `log/production.log`.
+- **Puma has a control port** (`activate_control_app`) with numbers such as `backlog`, the number of waiting requests. This is the best number for an alarm.
+- **Sidekiq** gets SIGTERM and has 25 seconds to finish its jobs. After that, it puts them back into Redis. So give it at least 30 seconds.
+
+## The same idea in other languages
+
+- **One lock for each process:** the GIL of [Python](/programming/python/) is the same thing, and Gunicorn has the same settings for processes and threads. [Node.js](/programming/deploying/10-nodejs-production/) has one thread from the beginning. [Java](/programming/deploying/04-java-basics/), .NET and [Go](/programming/go/) use all CPUs with one process.
+- **A secret that all copies share:** the data protection keys of [.NET](/programming/deploying/08-dotnet-production/), `APP_KEY` of [Laravel](/programming/deploying/13-php/).
+- **Compiler in the build stage only:** the same for native modules in [Node.js](/programming/deploying/09-nodejs-basics/) and for packages in Python.
+
+## Oral questions
+
+1. *How do you choose processes and threads for Puma?* Strong answer: the lock, CPUs, memory, database connections. ([Puma](#puma-processes-and-threads))
+2. *How does Rails store secrets?* Strong answer: encrypted file in Git, key outside, what happens if it is missing, wrong or lost. ([The master key](#the-master-key-and-its-file))
+3. *What belongs to a complete deployment of a Rails application?* Strong answer: assets, database, web, jobs, one image. ([What a Rails application needs](#what-a-rails-application-needs))
+4. *A gem does not install in the image. What do you think of?* Strong answer: native part, compiler, headers, platform in the lock file. ([Bundler and gems](#bundler-and-gems))
+5. *Where do endless redirects come from?* Strong answer: `force_ssl`, HTTPS ended before, the forwarded header. ([Host names and HTTPS](#host-names-and-https))
+
+## Cheat sheet
+
+| Task | Command |
+| --- | --- |
+| Install exactly | `BUNDLE_DEPLOYMENT=1 bundle install` |
+| Assets | `SECRET_KEY_BASE_DUMMY=1 bin/rails assets:precompile` |
+| Database | `bin/rails db:prepare` |
+| Which migrations are open? | `bin/rails db:migrate:status` |
+| Web | `bundle exec puma -C config/puma.rb` |
+| Jobs | `bin/jobs` or `bundle exec sidekiq` |
+| Edit secrets | `bin/rails credentials:edit` |
+| Health | `GET /up` |
+
+| Sign | First thought |
+| --- | --- |
+| `Missing encryption key` | `RAILS_MASTER_KEY` |
+| 500 with `InvalidMessage` | Wrong key |
+| `Failed to build gem native extension` | Compiler, headers |
+| `Could not find ... in locally installed gems` | `BUNDLE_PATH` or `BUNDLE_WITHOUT` differ |
+| 403, `Blocked host` | `config.hosts` |
+| 100 percent CPU and not more | One process |
+
+## Primary sources
+
+- [Ruby maintenance branches](https://www.ruby-lang.org/en/downloads/branches/)
+- [Rails: tuning performance for deployment](https://guides.rubyonrails.org/tuning_performance_for_deployment.html)
+- [Rails: security guide, credentials](https://guides.rubyonrails.org/security.html#environmental-security)
+- [Puma: deployment](https://puma.io/puma/file.deployment.html)
+- [Bundler: how to deploy](https://bundler.io/guides/deploying.html)
+
+```next
+The tables can be booked again. Lena has put the key into the secret store, and the postcard on the wall, with the back side to the wall.
+Now only one machine is left: the grey box under the counter that weighs the coffee. Its program has no runtime, no package manager, and no lock file. It has one file of 20 KB, and it says: `No such file or directory`. The file is there. You can see it.
+/programming/deploying/15-c-and-cpp/ | C and C++
+```

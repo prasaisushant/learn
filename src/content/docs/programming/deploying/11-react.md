@@ -546,7 +546,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Built once, delivered as files:** this site here is made in the same way. Hugo and other generators do it too.
+- **Built once, delivered as files:** this site here is made in the same way. [Hugo and other generators](/programming/deploying/16-more-languages/) do it too.
 - **A frontend inside of a server:** Spring Boot in [Java](/programming/deploying/05-java-applications/), [.NET](/programming/deploying/07-dotnet-basics/) and [Go](/programming/go/) can hand out the `dist` folder themselves. Then it is one image, and the API has the same address. The rules for the cache stay the same.
 
 ## Oral questions

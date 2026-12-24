@@ -1,0 +1,607 @@
+---
+title: C and C++
+description: Compiling and linking, make and CMake, shared libraries and the loader, glibc versions, static programs, crashes and core dumps.
+sidebar:
+  order: 15
+  label: C and C++
+---
+
+*Tested with GCC 15.3 (glibc 2.41) in Docker 29.10. The programs also ran on Debian 12, Debian 13 and Alpine 3.23. The parts about CMake and GDB come from their documentation.*
+
+```story
+The grey box under the counter weighs the coffee and prints the price. Its program is one file of 17 KB, written in C.
+You copy it to a new machine. "error while loading shared libraries: libweigh.so: **No such file or directory**."
+"But here it is!" says Lena, and points at the file. It lies directly beside the program. "It is standing in front of it, and does not see it."
+```
+
+```guess
+? A program and its library are in the same folder. You start the program in this folder. Does Linux find the library?
+- Yes, it looks in the current folder first
++ No, it only looks in certain places, and the current folder is not one of them
+- Only for root
+! Windows looks beside the program. Linux does not, and for a good reason: somebody could put a false library into a folder and wait until you start a program there. The places are fixed, and you will learn all of them.
+```
+
+## The basics first
+
+**C** is over fifty years old, and nearly everything stands on it: the Linux kernel, nginx, PostgreSQL, Redis, and the inside of Python, PHP and Ruby. **C++** is its larger sister, with games, browsers and databases. They have **no runtime**: the compiler makes machine code for exactly one kind of computer.
+
+From the text to the running program, there are three steps. Each one has its own errors:
+
+```scene
+title Three steps, three kinds of errors
+s file 0,1 "weigh.c" "source code"
+o parcel 33,1 "weigh.o" "machine code, unfinished"
+p terminal 66,1 "scale" "the program"
+r run 100,1 "Running" "with its libraries"
+step **Compile:** each source file becomes an object file. Error: `fatal error: ... .h: No such file or directory`. | s>o "gcc -c" blue | hi o
+step **Link:** the object files are joined, and the libraries are noted. Error: `undefined reference to ...`. | o>p "gcc -o" orange | hi p
+step **Load:** at each start, a small helper finds the libraries. Error: `error while loading shared libraries`. | p>r "./scale" green | hi r
+```
+
+Look at the error, and you know the step. This saves most of the searching.
+
+:::tip[First visit?]
+Do steps 1 to 4 of the [lab](#demo-lab). Then read [where Linux searches for libraries](#where-linux-searches-for-libraries).
+:::
+
+## Why this matters
+
+You will seldom deploy a new service in C. But you meet it all the time:
+
+- A Python or Node.js package "cannot be built". What fails there is a C compiler.
+- A program from a supplier runs on one server and not on the other: `version 'GLIBC_2.38' not found`.
+- nginx, a database or a Python program ends with **exit code 139** and no text at all.
+
+In all three cases, people without this page reinstall the server. With it, you need a few minutes.
+
+## Objectives
+
+After this page you can:
+
+- tell compile, link and load errors apart
+- build programs with `make` and CMake, and install them into an image
+- say which libraries a program needs and where Linux searches for them
+- explain why a program does not start on an older system
+- decide between shared and static linking
+- collect what developers need after a crash
+
+## Prerequisites
+
+- [Container images](/programming/deploying/02-container-images/), above all the part about glibc and musl
+- [Running it well](/programming/deploying/03-running-well/): exit codes
+
+## Mental model
+
+```mermaid
+flowchart TB
+  K["Linux kernel"] -->|"starts"| L["Loader: ld-linux-x86-64.so.2"]
+  P["scale<br/>needs: libweigh.so, libc.so.6"] --> L
+  L -->|"searches"| A["libweigh.so<br/>of the program"]
+  L -->|"searches"| C["libc.so.6<br/>glibc, of the system"]
+  L --> R["All found: main() begins"]
+  L -.->|"one is missing"| E["Exit code 127"]
+```
+
+A **shared library** (`.so`, *shared object*) is a file with functions that many programs use. The program contains only its name. The **loader** brings both together at the start.
+
+## In depth
+
+### Reading a Makefile
+
+`make` reads the file `Makefile` and runs only what is necessary:
+
+```makefile
+scale: main.o libweigh.so
+	$(CC) -o $@ main.o -L. -lweigh $(LDFLAGS)
+```
+
+| Part | Meaning |
+| --- | --- |
+| `scale:` | The **target**: this file should be made |
+| `main.o libweigh.so` | It needs these files. If one of them is newer than the target, the command runs again |
+| The second line | The command. **It must begin with a tab**, not with spaces: otherwise `missing separator` |
+| `$(CC)`, `$@` | A variable, and the name of the target |
+
+| Command | What it does |
+| --- | --- |
+| `make` | Builds the first target |
+| `make -j4` | Four commands at the same time |
+| `make CC=clang CFLAGS="-O2 -g"` | Sets variables of the file from outside |
+| `make install DESTDIR=/out` | Copies the result, but below the folder `/out`. Perfect for a build stage |
+| `make clean` | Deletes the results |
+
+The options of the compiler that you meet most often:
+
+| Option | Meaning |
+| --- | --- |
+| `-c` | Only compile, do not link |
+| `-o NAME` | Name of the result |
+| `-O2` | Make it fast. `-O0` is without that, for developers |
+| `-g` | Add the names and line numbers for debugging. Does not make it slower |
+| `-I PATH` | Search for header files (`.h`) here too |
+| `-L PATH`, `-lNAME` | Search for libraries here, and use `libNAME.so` |
+| `-Wall -Wextra` | Show many warnings |
+
+### configure, CMake, Meson
+
+| You see | Commands |
+| --- | --- |
+| `configure` | `./configure --prefix=/usr/local && make -j4 && make install` |
+| `CMakeLists.txt` | `cmake -B build -DCMAKE_BUILD_TYPE=Release`, `cmake --build build -j4`, `cmake --install build` |
+| `meson.build` | `meson setup build --buildtype=release`, `meson compile -C build`, `meson install -C build` |
+
+All three first look at the system: is there a compiler, are the libraries there? Then they write files for `make` or for the faster `ninja`. If something is missing, the **first** error counts, not the last one.
+
+CMake without `CMAKE_BUILD_TYPE` often builds without `-O2`. The program works, and is several times slower.
+
+**Packages with `-dev`:** for compiling, you need the header files, and Debian puts them in a separate package. For `libpq`: `libpq-dev` in the build stage, `libpq5` in the final image. In Red Hat systems, it is `-devel`.
+
+**Package managers:** C and C++ have no common one. Some projects use **Conan** (`conanfile.txt`) or **vcpkg** (`vcpkg.json`). Many use the packages of the system.
+
+### Where Linux searches for libraries
+
+`ldd PROGRAM` shows what a program needs, and what was found:
+
+```text title="Example"
+libweigh.so => not found
+libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f6fead21000)
+```
+
+(The number at the end is the address in the memory, not interesting here.) Use `ldd` only with programs that you trust. For others, `objdump -p FILE | grep NEEDED` only reads the file.
+
+The loader searches in this order:
+
+```boxes
+title The search of the loader, from first to last
+row 1
+seg LD_LIBRARY_PATH | a variable, for tests | orange
+row 2
+seg a path inside of the program | RUNPATH, set when linking | blue
+row 3
+seg the list /etc/ld.so.cache | made by ldconfig | green
+row 4
+seg /lib and /usr/lib | the usual folders | green
+```
+
+(A very old form of the path in the program, called RPATH, comes even before the variable.)
+
+So there are three repairs:
+
+| Repair | When |
+| --- | --- |
+| Put the library into `/usr/local/lib` and run **`ldconfig`** | **The usual way in an image.** `ldconfig` writes the list new |
+| Link with `-Wl,-rpath,'$ORIGIN'` | The program should carry its library with it, in any folder. `$ORIGIN` means "the folder of the program" |
+| `LD_LIBRARY_PATH=/path` | For a test. As a permanent solution, it causes confusion, because it is valid for all programs |
+
+**`LD_PRELOAD`** loads a library before all others. With this, one exchanges the memory management, as you saw with [Ruby and jemalloc](/programming/deploying/14-ruby/#puma-processes-and-threads).
+
+### "GLIBC_2.38 not found": too new for this system
+
+glibc is the C library of most Linux systems. It keeps its promise in **one** direction:
+
+```scene
+title Built on the oldest, runs on all
+o server 0,1 "Debian 12" "glibc 2.36"
+n server 50,1 "Debian 13" "glibc 2.41"
+f server 100,1 "The future"
+step A program built on Debian 12 runs on Debian 13, and on newer systems too. | o>n>f "runs" green | hi o
+step A program built on Debian 13 may need functions that Debian 12 does not have. | n>o "GLIBC_2.38 not found" red | hi n
+```
+
+**So build on the oldest system on which the program must run.** Or build and run in the same version, as in a good Dockerfile. For C++, there is a second library with the same rule, `libstdc++`: `GLIBCXX_3.4.32 not found`.
+
+You cannot repair this by copying a newer `libc.so.6` onto the server. Every program there uses it, and you may lose the whole system.
+
+### Static: everything in one file
+
+With `-static`, the libraries are copied into the program. It then runs on every Linux with the same processor, even in the empty image `scratch`.
+
+| | Shared | Static |
+| --- | --- | --- |
+| Size of our program | 17 KB, and the libraries of the system | 939 KB, and nothing else |
+| Security update of a library | New base image, done | **The program must be built again** |
+| Runs on | Systems with the same or newer glibc | Everywhere |
+
+With glibc, static programs have limits: looking up host names can fail. For this, people use **musl** (Alpine), which is made for it.
+
+### When it crashes: 139
+
+C does not check much. If a program reads memory that does not belong to it, the kernel ends it with **SIGSEGV**: *segmentation fault*, exit code **139** (128 + 11). There is no further text.
+
+| Code | Signal | Meaning |
+| --- | --- | --- |
+| 139 | SIGSEGV | Forbidden memory |
+| 134 | SIGABRT | It noticed a fault itself, for example `free(): invalid pointer` |
+| 132 | SIGILL | An instruction that this processor does not have. Built for a newer CPU |
+| 135 | SIGBUS | Often a file that got shorter while it was used, or a too small `/dev/shm` in a container |
+
+What the developers need is a **core dump**: a picture of the memory at the moment of the crash.
+
+1. Allow it: `ulimit -c unlimited`, or `docker run --ulimit core=-1`.
+2. Find it: `cat /proc/sys/kernel/core_pattern` **of the host** says where it goes. With systemd, `coredumpctl list` and `coredumpctl info` show it.
+3. Read it with the debugger GDB: `gdb ./scale core`, then `bt` (*backtrace*, the list of functions, the last one first).
+
+This only shows names and lines if the program was built with `-g`. Many keep the names in a separate file and deliver the program without them (`strip`).
+
+A core dump contains the memory, so also **passwords**.
+
+A second way needs no core dump: the developers build a test version with **AddressSanitizer** (`-fsanitize=address`). It is about two times slower, and names the exact line. You try it in the lab.
+
+### Safety
+
+About two thirds of the serious weaknesses in large C and C++ projects come from faults with memory. That is why new projects often choose [Rust](/programming/rust/) or [Go](/programming/go/). For you:
+
+- Update the libraries of the system, above all OpenSSL, zlib and image libraries. All languages use them inside.
+- Options such as `-fstack-protector-strong`, `-D_FORTIFY_SOURCE=3` and `-pie` make attacks harder. The packages of the large distributions already use them.
+
+## Worked example
+
+**Problem:** a supplier sends a program. On your server: `./meter: /lib/x86_64-linux-gnu/libstdc++.so.6: version 'GLIBCXX_3.4.32' not found (required by ./meter)`.
+
+1. **Which step?** It was compiled and linked. It fails while **loading**. So the program is fine, and the surroundings are not.
+2. **What is missing?** The library is there, but not in the needed version. `GLIBCXX` is the C++ library, and it belongs to the version of GCC.
+3. **Which system do we have?** `cat /etc/os-release`: Debian 12. The supplier has built it on something newer.
+4. **Bad ideas:** copy a newer `libstdc++.so.6` to `/lib`. Or install packages of Debian 13 on Debian 12.
+5. **Good ideas:** the supplier builds on Debian 12 or older. Or you run it in a container with `debian:13-slim`: the container brings its own libraries, and only the kernel comes from the host.
+6. You choose the container, today, and write to the supplier, for next time.
+
+## Demo lab
+
+Files are in
+[`labs/programming/deploying/15-c-and-cpp`](https://github.com/prasaisushant/learn/tree/main/labs/programming/deploying/15-c-and-cpp).
+
+```bash norun
+cd ~/learn/labs/programming/deploying/15-c-and-cpp
+./setup.sh
+```
+
+`gcc.sh` runs a command in the image `gcc:15`, in the folder where you are.
+
+**1. Build it, twice.**
+
+```bash
+cd scale
+../gcc.sh make
+../gcc.sh make
+ls -l scale libweigh.so | awk '{print $5, $9}'
+```
+
+```text
+gcc -O2 -g -Wall -Wextra -fPIC -c -o main.o main.c
+gcc -O2 -g -Wall -Wextra -fPIC -c -o weigh.o weigh.c
+gcc -shared -o libweigh.so weigh.o
+gcc -o scale main.o -L. -lweigh 
+make: Nothing to be done for 'all'.
+16744 libweigh.so
+17336 scale
+```
+
+First two files are compiled, then the library is made, then the program. The second time, there is nothing to do. The last lines show the size in bytes and the name.
+
+**2. Lena's problem.**
+
+```bash
+../gcc.sh ./scale 250
+echo "exit code $?"
+../gcc.sh ldd ./scale
+```
+
+```text
+./scale: error while loading shared libraries: libweigh.so: cannot open shared object file: No such file or directory
+exit code 127
+	linux-vdso.so.1 (0x00007f049e0c9000)
+	libweigh.so => not found
+	libc.so.6 => /lib/x86_64-linux-gnu/libc.so.6 (0x00007f049dec5000)
+	/lib64/ld-linux-x86-64.so.2 (0x00007f049e0cb000)
+```
+
+The library is in the same folder, and still `not found`. For a test, tell the loader where to look. `env NAME=value` sets a variable for one command:
+
+```bash
+../gcc.sh env LD_LIBRARY_PATH=. ./scale 250
+```
+
+```text
+250 g cost 6.00 euros
+```
+
+**3. The same file on three other systems.**
+
+```bash
+for image in debian:13-slim debian:12-slim alpine:3.23; do
+  echo "== $image"
+  IMAGE=$image ../gcc.sh env LD_LIBRARY_PATH=. ./scale 250
+done
+```
+
+```text
+== debian:13-slim
+250 g cost 6.00 euros
+== debian:12-slim
+./scale: /lib/x86_64-linux-gnu/libc.so.6: version `GLIBC_2.38' not found (required by ./libweigh.so)
+== alpine:3.23
+env: can't execute './scale': No such file or directory
+```
+
+Three systems, three answers. Debian 13 has the same glibc as our compiler image. Debian 12 is too old. Alpine has no glibc at all. The last message speaks of `./scale`, but it means the **loader** that is missing, as you know from [Container images](/programming/deploying/02-container-images/).
+
+**4. Which function is the new one?**
+
+```bash
+../gcc.sh objdump -T libweigh.so | grep GLIBC_2.38
+```
+
+```text
+0000000000000000      DF *UND*	0000000000000000 (GLIBC_2.38) __isoc23_strtol
+```
+
+`objdump -T` lists the functions that a library offers and needs, with their version. In the source, there is only `strtol`, a function from the seventies. The new glibc gave it a new inner version, so everything that is built with it needs the new system.
+
+**5. Static.**
+
+```bash
+../gcc.sh make scale-static
+ls -l scale-static | awk '{print $5, $9}'
+IMAGE=alpine:3.23 ../gcc.sh ./scale-static 250
+IMAGE=debian:12-slim ../gcc.sh ./scale-static 250
+```
+
+```text
+gcc -static -o scale-static main.o weigh.o
+939056 scale-static
+250 g cost 6.00 euros
+250 g cost 6.00 euros
+```
+
+One file, and it runs everywhere.
+
+**6. A crash.** Somebody presses the button without a bag on the scale:
+
+```bash
+../gcc.sh env LD_LIBRARY_PATH=. ./scale
+echo "exit code $?"
+```
+
+```text
+exit code 139
+```
+
+139 and silence. Now the test version, built with AddressSanitizer:
+
+```bash
+../gcc.sh gcc -g -fsanitize=address -o scale-test main.c weigh.c
+../gcc.sh ./scale-test 2>&1 | grep -E 'ERROR|/src/' | cut -c1-110
+```
+
+```text
+==1==ERROR: AddressSanitizer: SEGV on unknown address 0x000000000000 (pc 0x7f91c21eb49d bp 0x00000000000a sp 0
+    #2 0x00000040127d in weigh /src/weigh.c:6
+    #3 0x0000004011d3 in main /src/main.c:7
+    #6 0x0000004010c0 in _start (/src/scale-test+0x4010c0)
+```
+
+Read it from top to bottom: `weigh`, in line 6 of `weigh.c`, was called by `main`, in line 7. There, the program uses `argv[1]`, although nobody has given an argument.
+
+**7. A clean image.**
+
+```bash
+cd ..
+cat scale/Dockerfile
+docker build -q -t scale scale
+docker run --rm scale 1000
+docker images scale --format '{{.Size}}'
+```
+
+```text
+FROM gcc:15 AS build
+WORKDIR /src
+COPY . .
+RUN make clean && make && make install DESTDIR=/out
+
+FROM debian:13-slim
+COPY --from=build /out /
+RUN ldconfig
+USER nobody
+ENTRYPOINT ["scale"]
+sha256:3c08af126e1ca5ee71a1f38bae311794f947b2d600695aa8e0e04711db4b816c
+1000 g cost 24.00 euros
+118MB
+```
+
+**8. Clean up** when you have done the exercises: `./teardown.sh`.
+
+## Exercises
+
+**Recall**
+
+1. Name the three steps from the source to the running program.
+2. What does the loader do?
+3. In which direction does glibc keep its promise?
+
+**Apply**
+
+4. Write the three CMake commands for a build in the folder `build` with the type `Release`.
+5. A program needs `libpq` in the final image. Which package do you install in the build stage, and which one in the last one (Debian)?
+6. Which command shows whether all libraries of `/usr/sbin/nginx` are found?
+
+**Troubleshoot**
+
+7. `undefined reference to 'compress'`. Which step is it, and what is probably missing?
+8. `Makefile:7: *** missing separator. Stop.` What is wrong in line 7?
+9. A Python program ends in production with 139. Python itself is stable. Where do you search?
+
+**Design**
+
+10. A program must run at customers with Debian 11 to 13 and Red Hat 9. How do you build it?
+11. Shared or static, for a tool that 200 servers use, and that contains OpenSSL?
+12. Plan what must be prepared **before** the first crash, so that a crash at night can be explained.
+
+<details>
+<summary>Solutions</summary>
+
+1. Compile, link, load.
+2. It finds the shared libraries at each start and connects them with the program.
+3. Programs that were built with an old version run with a newer one, not the other way round.
+4. `cmake -B build -DCMAKE_BUILD_TYPE=Release`, `cmake --build build`, `cmake --install build`
+5. `libpq-dev`, and `libpq5`.
+6. `ldd /usr/sbin/nginx`
+7. Linking. The library with this function was not given, here zlib: `-lz`.
+8. The command begins with spaces instead of a tab.
+9. In a package with a part in C, for example for numbers, pictures or a database. A core dump shows the name of the library.
+10. In a container with the oldest glibc of all of them, here Debian 11 (glibc 2.31). Or static with musl. Or deliver a container image.
+11. Shared, with the OpenSSL of the system. A weakness in OpenSSL is then repaired by the normal updates, without a new build of the tool.
+12. Core dumps are allowed and have a safe place with enough room. The programs are built with `-g`, or the names are kept for each version. Everybody can see which version runs. Somebody knows how to open the dump, and who may see it.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 15 minutes. Run `./break.sh`.
+
+**What the user reports:** "The new image of the scale does not build. I only took away an option in the Makefile that looked useless."
+
+There are three faults, one in `broken/Makefile` and two in `broken/Dockerfile`. It is right when this prints `500 g cost 12.00 euros`:
+
+```bash norun
+docker build -t scale:broken broken
+docker run --rm scale:broken 500
+```
+
+<details>
+<summary>Solution</summary>
+
+1. `undefined reference to 'weigh'`. A link error: the option `-lweigh` is missing in the line of `scale`. Write `-L. -lweigh` again.
+2. `error while loading shared libraries: libweigh.so`. The Dockerfile copies only the program. Copy the library too, and make the list new:
+   ```dockerfile
+   COPY --from=build /src/libweigh.so /usr/local/lib/
+   RUN ldconfig
+   ```
+3. `version 'GLIBC_2.38' not found`. The last stage is `debian:12-slim`, but `gcc:15` is based on Debian 13. Take `debian:13-slim`.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? `undefined reference to 'weigh'`. In which step did it fail?
+- Compile
++ Link
+- Load
+! The linker does not find a function in the given files and libraries.
+
+? Type the command that shows which shared libraries a program needs and finds.
+= ldd
+! `not found` marks the missing ones.
+
+? A library was copied to `/usr/local/lib`, but it is not found. Which command is missing? Type it.
+= ldconfig
+! It writes the list of the loader new.
+
+? `GLIBC_2.38 not found`. What is the reason?
+- The library is damaged
++ The program was built on a newer system than this one
+- The program needs root
+! Build on the oldest target system.
+
+? Exit code 139 means:
+- Not enough rights
++ The program has used forbidden memory
+- Stopped by an administrator
+! 128 + 11, SIGSEGV.
+
+? Which compiler option adds the line numbers for debugging? Type it.
+= -g
+! It does not make the program slower.
+
+? A static program contains OpenSSL. OpenSSL gets a security update. What must you do?
+- Nothing
+- Update the package on the server
++ Build the program again
+! The old code is inside of the file.
+
+? What must a command line in a Makefile begin with?
+- Four spaces
++ A tab
+- A dollar sign
+! Otherwise: `missing separator`.
+
+? A program gets its library with `$ORIGIN` in the path. What does this mean?
++ The folder in which the program is
+- The home folder
+- The folder of the source code
+! So program and library can be moved together.
+
+? Which file has a picture of the memory at the moment of a crash?
+- Log file
++ Core dump
+- Object file
+! It can contain passwords, too.
+```
+
+## Common mistakes
+
+- **Copying `libc.so.6`** from another system.
+- **`LD_LIBRARY_PATH` as a permanent setting** for the whole server.
+- **Reading the last error of a long build.** The first one is the reason.
+- **Build stage and last stage with different versions** of the system.
+- **`curl ... | sh` and `make install` on a server.** No package manager knows these files, and nobody updates them. Build a package or an image.
+
+## In production
+
+- **Shared memory:** databases and browsers in containers often need more than the 64 MB of `/dev/shm`. `--shm-size=1g` helps against 135 (SIGBUS).
+- **eBPF tools and `perf`** can look into C programs while they run, without a change. `perf top` shows the busiest functions, if the names are there.
+- **`ccache`** keeps results of the compiler between builds and makes pipelines much faster.
+
+## The same idea in other languages
+
+- **[Go](/programming/go/)** makes static programs by itself. If it uses C code (`cgo`), all rules of this page are back.
+- **[Rust](/programming/rust/)** normally needs glibc too, so the rule "build on the oldest" is valid. With the target `musl`, it is static.
+- **Python wheels** have names such as `manylinux_2_28`. This is exactly the promise "needs glibc 2.28 or newer".
+- **[.NET](/programming/deploying/07-dotnet-basics/)** native AOT and native images of [Java](/programming/deploying/05-java-applications/) make programs of this kind, with the same questions.
+
+## Oral questions
+
+1. *A program does not find a library that is there. Explain the search.* Strong answer: `ldd`, the order, `ldconfig`, `$ORIGIN`. ([Where Linux searches for libraries](#where-linux-searches-for-libraries))
+2. *A program of a supplier says `GLIBC_... not found`. What do you do?* Strong answer: direction of the promise, never copy glibc, container or older build. ([Too new for this system](#glibc_238-not-found-too-new-for-this-system))
+3. *Shared or static?* Strong answer: size, updates, where it runs, limits of glibc. ([Static](#static-everything-in-one-file))
+4. *A service ends with 139. What now?* Strong answer: the signal, core dump, where it lies, `bt`, names, test version. ([When it crashes](#when-it-crashes-139))
+5. *What belongs in the build stage and what in the last stage?* Strong answer: compiler and `-dev` packages against the libraries only, the same system version. ([configure, CMake, Meson](#configure-cmake-meson))
+
+## Cheat sheet
+
+| Task | Command |
+| --- | --- |
+| Build with make | `make -j4`, `make install DESTDIR=/out` |
+| Build with CMake | `cmake -B build -DCMAKE_BUILD_TYPE=Release && cmake --build build` |
+| Needed libraries | `ldd FILE` |
+| Needed glibc version | `objdump -T FILE \| grep GLIBC` |
+| Version of glibc here | `ldd --version` |
+| List of the loader new | `ldconfig` |
+| What kind of file is it? | `file FILE` |
+| Read a core dump | `gdb PROGRAM core`, then `bt` |
+
+| Error | Step and first thought |
+| --- | --- |
+| `fatal error: x.h: No such file` | Compile, `-dev` package missing |
+| `undefined reference` | Link, `-l` missing |
+| `cannot open shared object file` | Load, library missing or `ldconfig` |
+| `GLIBC_... not found` | Load, system too old |
+| `no such file or directory`, but it is there | Loader missing: other C library or other processor |
+| `exec format error` | Other processor |
+
+## Primary sources
+
+- [`ld.so`, the loader](https://man7.org/linux/man-pages/man8/ld.so.8.html) and [`ldconfig`](https://man7.org/linux/man-pages/man8/ldconfig.8.html)
+- [GNU make manual](https://www.gnu.org/software/make/manual/make.html)
+- [CMake: command line](https://cmake.org/cmake/help/latest/manual/cmake.1.html)
+- [GCC: options](https://gcc.gnu.org/onlinedocs/gcc/Option-Summary.html)
+- [Core dumps](https://man7.org/linux/man-pages/man5/core.5.html)
+
+```next
+`ldconfig`, and the scale weighs again: 250 grams, 6.00 euros. Lena knows now that Linux never looks beside the program.
+Every café is running. You close the last ticket, and Mira comes in with a box. "I have bought three more," she says. "One has something with 'mix.exs', one has 'deno.json', and for the third one, nobody knows." The file ends in `.pl`.
+/programming/deploying/16-more-languages/ | Field guide to more languages
+```

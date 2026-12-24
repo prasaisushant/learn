@@ -67,10 +67,10 @@ begin with the one that is on your desk today.
 
 | Lesson | What you learn |
 | --- | --- |
-| PHP | PHP-FPM and nginx, Composer, OPcache, Laravel, WordPress |
-| Ruby | Bundler, Puma, Rails, assets, background jobs |
-| C and C++ | `make`, CMake, shared libraries, core dumps |
-| Field guide to more languages | Kotlin, Scala, Elixir, Deno, Bun, Perl and others |
+| [PHP](/programming/deploying/13-php/) | PHP-FPM and nginx, Composer, OPcache, Laravel, WordPress |
+| [Ruby](/programming/deploying/14-ruby/) | Bundler, Puma, Rails, assets, background jobs |
+| [C and C++](/programming/deploying/15-c-and-cpp/) | `make`, CMake, shared libraries, core dumps |
+| [Field guide to more languages](/programming/deploying/16-more-languages/) | Kotlin, Scala, Elixir, Deno, Bun, Perl and others |
 
 ### Delivery and repair
 

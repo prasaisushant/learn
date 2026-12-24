@@ -1,0 +1,7 @@
+*.o
+*.so
+scale
+scale-static
+scale-test
+label
+core*

@@ -1,0 +1,9 @@
+{
+    "name": "bluecup/station",
+    "description": "The web page of the station café",
+    "require": {
+        "php": ">=8.4",
+        "monolog/monolog": "^3.0"
+    },
+    "autoload": { "psr-4": { "BlueCup\\": "src/" } }
+}

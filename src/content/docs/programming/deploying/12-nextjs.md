@@ -513,7 +513,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Drawing pages on the server** is the oldest way of all: PHP, Ruby on Rails and Django in [Python](/programming/python/) never did it differently.
+- **Drawing pages on the server** is the oldest way of all: [PHP](/programming/deploying/13-php/), [Ruby on Rails](/programming/deploying/14-ruby/) and Django in [Python](/programming/python/) never did it differently.
 - **A cache in each copy** gives contradictions in every language. In [.NET](/programming/deploying/08-dotnet-production/) it was the login, here it is the page.
 - **Values that the build fixes** exist in [Go](/programming/go/) too (`-ldflags`), and there it is a wanted trick for the version number.
 
@@ -557,5 +557,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 "Blue Cup, airport" stands on every page. Lena has learned to read the little circles in the build output, and finds a page that was drawn new for each of 4,000 visitors, although it changes once a year.
 Then you go to the oldest café of the company, at the station. Its web page has worked since 2009. There is no build, no process that you must start, and nobody has ever deployed anything: "We copy the file over with FTP, and it is online." It sounds terrible. Why did it work for so long?
-/programming/deploying/ | Overview of the course
+/programming/deploying/13-php/ | PHP
 ```
