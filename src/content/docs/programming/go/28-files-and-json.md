@@ -1,0 +1,1141 @@
+---
+title: Files, JSON and YAML
+description: Read files that are larger than your memory, write files that are never half, and turn JSON and YAML into Go values without surprises.
+sidebar:
+  label: Files, JSON and YAML
+  order: 28
+---
+
+*Tested with Go 1.27.5 and go.yaml.in/yaml/v3 on Linux (x86-64). Time: about 100 minutes with the exercises.*
+
+```story
+Somebody trips over the power cable while your program writes the settings. The light comes back, the program starts, and stops at once: `unexpected end of JSON input`. The file has 0 bytes.
+"But I only changed the price of the tea!" says Mira. Yes. For that, the old file was emptied, and then came the darkness, before the new content was on the disk.
+Between "old" and "new", there must not be a moment in which there is nothing. It costs three lines. Nearly nobody writes them before it has happened once.
+```
+
+```guess
+? A log file has 50 GB, your computer has 16 GB of memory. How much memory does a Go program need at least to count its lines?
+- 50 GB
+- A few GB
++ Some KB
+! It reads one small piece, counts, forgets it, and reads the next into the same place. The size of the file does not matter. The other way, `os.ReadFile`, wants everything at once.
+```
+
+## The basics first
+
+A small file: read it whole, write it whole.
+
+```bash
+mkdir -p ~/code/prices && cd ~/code/prices
+cat > main.go <<'END'
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"os"
+)
+
+type Item struct {
+	Name  string `json:"name"`
+	Cents int    `json:"cents"`
+	Hot   bool   `json:"hot"`
+}
+
+func main() {
+	data, err := os.ReadFile("menu.json")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "prices:", err)
+		os.Exit(1)
+	}
+	var menu []Item
+	if err := json.Unmarshal(data, &menu); err != nil {
+		fmt.Fprintln(os.Stderr, "prices: menu.json:", err)
+		os.Exit(1)
+	}
+	for i := range menu {
+		menu[i].Cents += 10
+	}
+	fmt.Printf("%+v\n", menu)
+
+	out, err := json.MarshalIndent(menu, "", "  ")
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "prices:", err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile("new.json", append(out, '\n'), 0o644); err != nil {
+		fmt.Fprintln(os.Stderr, "prices:", err)
+		os.Exit(1)
+	}
+}
+END
+echo '[{"name":"tea","cents":300,"hot":true},{"name":"cake","cents":520}]' > menu.json
+go run main.go && cat new.json
+```
+
+```text
+[{Name:tea Cents:310 Hot:true} {Name:cake Cents:530 Hot:false}]
+[
+  {
+    "name": "tea",
+    "cents": 310,
+    "hot": true
+  },
+  {
+    "name": "cake",
+    "cents": 530,
+    "hot": false
+  }
+]
+```
+
+What happened:
+
+1. **`os.ReadFile`** gives you the whole file as `[]byte`.
+2. **`json.Unmarshal(data, &menu)`** fills your value. It needs the address (`&`), or it could only fill a copy.
+3. **The tags** say which name in the JSON belongs to which field. The fields themselves must begin with a **capital letter**: the package `encoding/json` is another package and sees only exported fields.
+4. **`json.MarshalIndent`** goes the other way, with line breaks for people. `json.Marshal` writes it in one line.
+5. **`0o644`** are the rights of a new file: the owner may write, all others read.
+
+```boxes
+title Three ways through a file
+row os.ReadFile
+seg the whole file in memory | simple, for small files | blue
+row bufio.Scanner
+seg one line | line by line, for logs | green | 1
+seg not yet read | | gray | 4
+row io.Copy
+seg 32 KB | from here to there, any size | orange | 1
+seg not yet read | | gray | 4
+```
+
+:::tip[First visit?]
+Read the basics, [the file that is never half](#write-a-file-that-is-never-half) and [the traps of JSON](#what-the-json-does-not-say). Version 2 of the JSON package can wait.
+:::
+
+## Why this matters
+
+Nearly each operations tool reads settings, talks JSON with an API and writes a file. The three classic failures: the program that reads a log of 50 GB into memory and is killed. The file that is half after a power failure. The typing mistake in the settings that nobody notices, because the unknown name is quietly skipped.
+
+## Objectives
+
+After this page you can:
+
+- read files of any size with little memory
+- write a file that is always either old or new, never half
+- turn JSON into Go and back, with optional and unknown fields
+- read an endless stream of JSON
+- read YAML settings strictly and check them
+- keep file names from outside inside a directory
+
+## Prerequisites
+
+- [Structs](/programming/go/09-structs-and-methods/) with tags
+- [Interfaces](/programming/go/10-interfaces/): `io.Reader` and `io.Writer`
+- [Command-line tools](/programming/go/27-command-line-tools/)
+
+## Mental model
+
+```mermaid
+flowchart LR
+  F["file, network, stdin"] -->|"io.Reader: bytes"| D["Decoder"]
+  D -->|"rules: tags"| V["Go value"]
+  V --> C["check it"]
+  C --> W["work"]
+  W --> E["Encoder"] -->|"io.Writer: bytes"| G["file, network, stdout"]
+```
+
+Outside are bytes. Inside are types. At the border stands a check, **once**, and behind it all code may rely on the values. What you let in unchecked, you search for later in twenty places.
+
+## In depth
+
+### Large files: piece by piece
+
+```go title="pieces/main.go"
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"io"
+	"os"
+	"runtime"
+)
+
+// allocated says how much memory f asked for, in KB.
+func allocated(f func()) uint64 {
+	var a, b runtime.MemStats
+	runtime.ReadMemStats(&a)
+	f()
+	runtime.ReadMemStats(&b)
+	return (b.TotalAlloc - a.TotalAlloc) / 1024
+}
+
+func main() {
+	const name = "/tmp/big.log"
+	f, err := os.Create(name)
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer os.Remove(name)
+	w := bufio.NewWriter(f)
+	for i := range 2_000_000 {
+		fmt.Fprintf(w, "order %7d latte 450 cents\n", i)
+	}
+	if err := w.Flush(); err != nil {
+		fmt.Println(err)
+	}
+	f.Close()
+
+	fmt.Println("whole file over 50 MB:", allocated(func() {
+		data, _ := os.ReadFile(name)
+		fmt.Println(bytes.Count(data, []byte("\n")), "lines")
+	}) > 50_000)
+
+	fmt.Println("line by line under 80 KB:", allocated(func() {
+		f, _ := os.Open(name)
+		defer f.Close()
+		n := 0
+		s := bufio.NewScanner(f)
+		for s.Scan() {
+			n++
+		}
+		fmt.Println(n, "lines", s.Err())
+	}) < 80)
+
+	fmt.Println("copy under 80 KB:", allocated(func() {
+		f, _ := os.Open(name)
+		defer f.Close()
+		n, err := io.Copy(io.Discard, f)
+		fmt.Println(n, "bytes", err)
+	}) < 80)
+}
+```
+
+```text
+2000000 lines
+whole file over 50 MB: true
+2000000 lines <nil>
+line by line under 80 KB: true
+60000000 bytes <nil>
+copy under 80 KB: true
+```
+
+- **`bufio.NewWriter`** collects small pieces and writes them together. Without it, there would be two million calls to the system.
+- **`w.Flush()` at the end, and look at its error.** Whoever forgets it loses the last piece of the file.
+- **`s.Err()` after the loop.** The loop also ends if the disk is broken or a line is over 64 KB. More room: `s.Buffer(nil, 1<<20)` before the first `Scan`.
+
+### Readers can be put into each other
+
+A compressed file, read line by line. No step unpacks everything first:
+
+```go title="gz/main.go"
+package main
+
+import (
+	"bufio"
+	"compress/gzip"
+	"fmt"
+	"io"
+	"os"
+	"strings"
+)
+
+func write(name string) (err error) {
+	f, err := os.Create(name)
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if cerr := f.Close(); err == nil {
+			err = cerr
+		}
+	}()
+	z := gzip.NewWriter(f)
+	if _, err := io.WriteString(z, strings.Repeat("latte\ntea\n", 50_000)); err != nil {
+		return err
+	}
+	return z.Close() // writes the rest and the checksum
+}
+
+func count(name, word string) (int, error) {
+	f, err := os.Open(name)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	z, err := gzip.NewReader(f)
+	if err != nil {
+		return 0, err
+	}
+	n := 0
+	s := bufio.NewScanner(z)
+	for s.Scan() {
+		if s.Text() == word {
+			n++
+		}
+	}
+	return n, s.Err()
+}
+
+func main() {
+	const name = "/tmp/orders.gz"
+	defer os.Remove(name)
+	fmt.Println(write(name))
+	fmt.Println(count(name, "tea"))
+	info, _ := os.Stat(name)
+	fmt.Println("500000 bytes became less than 2000:", info.Size() < 2000)
+}
+```
+
+```text
+<nil>
+50000 <nil>
+500000 bytes became less than 2000: true
+```
+
+When reading, `defer f.Close()` is enough. When **writing**, the error of `Close` counts too: only then do some systems say that the disk is full.
+
+### Write a file that is never half
+
+`os.WriteFile` first empties the old file and then writes. In between, there is a moment with nothing. The cure is an old trick: write next to it, then rename. **Renaming on the same file system is one single step.** A reader sees the old file or the new one, never anything in between.
+
+```scene
+title Write next to it, then rename
+p gear 0,0.4 "your program" ""
+n file 50,0 "prices.json.tmp" "new"
+o file 50,0.9 "prices.json" "old"
+r person 100,0.9 "reader" ""
+step First: write everything into a new file beside the old one. Readers still get the old one. | p>n "write" blue; o>r "old" gray | hi n
+step Then: Sync. The system must bring it to the disk, not only into its memory. | p>n "sync" orange | hi n
+step Last: rename. One single step, and the name points to the new file. | n>o "rename" green; o>r "new" green | hi o
+```
+
+```go title="safe/main.go"
+package main
+
+import (
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+)
+
+// WriteFile replaces name with data. After a crash, name holds the old or the new content.
+func WriteFile(name string, data []byte, perm os.FileMode) (err error) {
+	dir := filepath.Dir(name)
+	f, err := os.CreateTemp(dir, filepath.Base(name)+".tmp-*")
+	if err != nil {
+		return err
+	}
+	defer func() {
+		if err != nil {
+			err = errors.Join(err, os.Remove(f.Name()))
+		}
+	}()
+	_, err = f.Write(data)
+	if err == nil {
+		err = f.Chmod(perm)
+	}
+	if err == nil {
+		err = f.Sync()
+	}
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	if err != nil {
+		return err
+	}
+	if err = os.Rename(f.Name(), name); err != nil {
+		return err
+	}
+	return syncDir(dir)
+}
+
+// syncDir makes the new name itself survive a power failure.
+func syncDir(dir string) error {
+	d, err := os.Open(dir)
+	if err != nil {
+		return err
+	}
+	return errors.Join(d.Sync(), d.Close())
+}
+
+func main() {
+	dir, _ := os.MkdirTemp("", "safe")
+	defer os.RemoveAll(dir)
+	name := filepath.Join(dir, "prices.json")
+	fmt.Println(WriteFile(name, []byte(`{"tea":300}`), 0o600))
+	fmt.Println(WriteFile(name, []byte(`{"tea":310}`), 0o600))
+	data, _ := os.ReadFile(name)
+	files, _ := os.ReadDir(dir)
+	info, _ := os.Stat(name)
+	fmt.Println(string(data), len(files), info.Mode())
+}
+```
+
+```text
+<nil>
+<nil>
+{"tea":310} 1 -rw-------
+```
+
+- **The new file must be in the same directory.** `/tmp` is often another file system, and `rename` does not work across the border (`invalid cross-device link`).
+- **`f.Sync()`** waits until the disk has it. Without it, after a power failure you may have the new name with an empty file. It costs some milliseconds. For settings, that does not matter. For a thousand orders per second, it does: more on this in A storage engine.
+- **`err` has a name** in the signature, so that the `defer` can see it and clean up.
+- If the file was a symbolic link, the link is now replaced by a real file.
+
+### File names from outside
+
+A web page lets people download reports: `/report?name=july`. Somebody asks for `../../etc/passwd`. Since Go 1.24, you don't have to check this by hand:
+
+```go title="root/main.go"
+package main
+
+import (
+	"fmt"
+	"os"
+)
+
+func main() {
+	os.MkdirAll("/tmp/reports", 0o755)
+	defer os.RemoveAll("/tmp/reports")
+	os.WriteFile("/tmp/reports/july", []byte("all sold"), 0o644)
+	os.Symlink("/etc", "/tmp/reports/trick")
+
+	root, err := os.OpenRoot("/tmp/reports")
+	if err != nil {
+		fmt.Println(err)
+		return
+	}
+	defer root.Close()
+
+	for _, name := range []string{"july", "../../etc/passwd", "trick/passwd"} {
+		data, err := root.ReadFile(name)
+		fmt.Printf("%q %v\n", data, err)
+	}
+}
+```
+
+```text
+"all sold" <nil>
+"" openat ../../etc/passwd: path escapes from parent
+"" openat trick/passwd: path escapes from parent
+```
+
+Not even a symbolic link leads out. Take `os.Root` **whenever a part of the path comes from a person, a network or an archive.**
+
+### What the JSON does not say
+
+Now the traps. Look closely at what is **not** reported:
+
+```go title="traps/main.go"
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+)
+
+type Order struct {
+	Table  int      `json:"table"`
+	Tip    *int     `json:"tip"`
+	Note   string   `json:"note,omitempty"`
+	Things []string `json:"things"`
+	secret string
+}
+
+func main() {
+	for _, s := range []string{
+		`{"table":4,"tip":0,"things":["latte"]}`,
+		`{"tabel":4}`,
+		`{"TABLE":7}`,
+		`{"table":"4"}`,
+		`{"table":4,}`,
+		`{"table":4`,
+	} {
+		var o Order
+		err := json.Unmarshal([]byte(s), &o)
+		tip := "no tip given"
+		if o.Tip != nil {
+			tip = fmt.Sprint("tip ", *o.Tip)
+		}
+		fmt.Println(o.Table, tip, o.Things, err)
+	}
+
+	out, _ := json.Marshal(Order{Table: 4, secret: "x"})
+	fmt.Println(string(out))
+
+	d := json.NewDecoder(strings.NewReader(`{"tabel":4}`))
+	d.DisallowUnknownFields()
+	fmt.Println(d.Decode(&Order{}))
+
+	var any map[string]any
+	json.Unmarshal([]byte(`{"id":9007199254740993}`), &any)
+	fmt.Printf("%.0f %T\n", any["id"], any["id"])
+}
+```
+
+```text
+4 tip 0 [latte] <nil>
+0 no tip given [] <nil>
+7 no tip given [] <nil>
+0 no tip given [] json: cannot unmarshal string into Go struct field Order.table of type int
+0 no tip given [] invalid character '}' looking for beginning of object key string
+0 no tip given [] unexpected end of JSON input
+{"table":4,"tip":null,"things":null}
+json: unknown field "tabel"
+9007199254740992 float64
+```
+
+1. **Nothing was there, or a zero was there?** In an `int`, both look like 0. A pointer (`*int`) can tell them apart: `nil` means "not given".
+2. **A typing mistake (`tabel`) is no error.** The field stays 0. For settings, always use `DisallowUnknownFields`.
+3. **Large and small letters don't matter** in this package.
+4. **A number in quotes is a text.** If an API really sends it so: `json:"table,string"`.
+5. **`omitempty`** leaves the field out when writing, if it is empty. For `time.Time` and structs, take **`omitzero`** (since 1.24).
+6. **A `nil` slice becomes `null`**, not `[]`. Some JavaScript page will stumble over it. Make it with `[]string{}` or `make` before sending.
+7. **In `map[string]any`, each number is a `float64`.** Large numbers lose their last digits: 9007199254740993 became ...992. Give a struct with `int64`, or `d.UseNumber()`.
+
+### Types that know their own JSON
+
+Money as `4.50` outside, as 450 cents inside? A type that can read and write itself as text works in JSON, in YAML, in options and in the keys of maps:
+
+```go title="money/main.go"
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"strconv"
+	"strings"
+)
+
+type Cents int64
+
+func (c Cents) MarshalText() ([]byte, error) {
+	return fmt.Appendf(nil, "%d.%02d", c/100, c%100), nil
+}
+
+func (c *Cents) UnmarshalText(b []byte) error {
+	whole, part, ok := strings.Cut(string(b), ".")
+	if !ok || len(part) != 2 {
+		return fmt.Errorf("price %q: want a form like 4.50", b)
+	}
+	n, err := strconv.ParseUint(whole+part, 10, 40)
+	if err != nil {
+		return fmt.Errorf("price %q: want a form like 4.50", b)
+	}
+	*c = Cents(n)
+	return nil
+}
+
+func main() {
+	var menu map[string]Cents
+	fmt.Println(json.Unmarshal([]byte(`{"latte":"4.50","tea":"3.05"}`), &menu))
+	fmt.Println(int(menu["latte"] + menu["tea"]))
+	out, _ := json.Marshal(menu)
+	fmt.Println(string(out))
+	fmt.Println(json.Unmarshal([]byte(`{"latte":"4,50"}`), &menu))
+}
+```
+
+```text
+<nil>
+755
+{"latte":"4.50","tea":"3.05"}
+price "4,50": want a form like 4.50
+```
+
+(This simple version knows no negative amounts.) `time.Time` and `netip.Addr` do it the same way. Only `time.Duration` does not: it becomes a number of nanoseconds. With a small type of your own around it, you can allow `"5s"`.
+
+### Different kinds in one stream
+
+Events come one after the other, each of its own kind. First read only the kind, and keep the rest raw:
+
+```go title="events/main.go"
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"strings"
+)
+
+type event struct {
+	Kind string          `json:"kind"`
+	Data json.RawMessage `json:"data"`
+}
+
+func main() {
+	stream := strings.NewReader(`
+		{"kind":"order","data":{"table":4,"thing":"latte"}}
+		{"kind":"temperature","data":91.5}
+		{"kind":"party","data":[1,2,3]}
+	`)
+	d := json.NewDecoder(stream)
+	for {
+		var e event
+		if err := d.Decode(&e); errors.Is(err, io.EOF) {
+			break
+		} else if err != nil {
+			fmt.Println("broken stream:", err)
+			break
+		}
+		switch e.Kind {
+		case "order":
+			var o struct {
+				Table int
+				Thing string
+			}
+			err := json.Unmarshal(e.Data, &o)
+			fmt.Println("order:", o.Table, o.Thing, err)
+		case "temperature":
+			var t float64
+			err := json.Unmarshal(e.Data, &t)
+			fmt.Println("temperature:", t, err)
+		default:
+			fmt.Println("unknown, skipped:", e.Kind)
+		}
+	}
+}
+```
+
+```text
+order: 4 latte <nil>
+temperature: 91.5 <nil>
+unknown, skipped: party
+```
+
+The `Decoder` reads one value after the other from any `io.Reader`. So this also works with a stream that never ends. This is how `kubectl get pods --watch` hears of changes. **Unknown kinds are skipped, not treated as errors:** then the other side may send something new tomorrow, and your program still runs.
+
+### Version 2 of the JSON package
+
+`encoding/json` is from 2009, and some of its habits can't be changed any more without breaking old programs. So Go 1.27 brought a second package beside it, `encoding/json/v2`. The same inputs again:
+
+```go title="v2/main.go"
+package main
+
+import (
+	"encoding/json/jsontext"
+	"encoding/json/v2"
+	"fmt"
+	"os"
+)
+
+type Order struct {
+	Table  int      `json:"table"`
+	Things []string `json:"things"`
+}
+
+func main() {
+	for _, s := range []string{
+		`{"TABLE":7}`,
+		`{"table":1,"table":2}`,
+		`{"table":"4"}`,
+	} {
+		var o Order
+		err := json.Unmarshal([]byte(s), &o)
+		fmt.Println(o.Table, err)
+	}
+	fmt.Println(json.Unmarshal([]byte(`{"tabel":4}`), &Order{}, json.RejectUnknownMembers(true)))
+
+	json.MarshalWrite(os.Stdout, Order{Table: 4}, jsontext.WithIndent("  "))
+	fmt.Println()
+}
+```
+
+```text
+0 <nil>
+1 jsontext: duplicate object member name "table"
+0 json: cannot unmarshal JSON string into Go int within "/table"
+json: cannot unmarshal JSON string into Go main.Order: unknown object member name "tabel"
+{
+  "table": 4,
+  "things": []
+}
+```
+
+| | `encoding/json` | `encoding/json/v2` |
+| --- | --- | --- |
+| Large and small letters | don't matter | must match |
+| The same name twice | the last one wins | error |
+| `nil` slice | `null` | `[]` |
+| Wrong UTF-8 | is replaced | error |
+| Order of map keys | sorted | open, `json.Deterministic(true)` sorts |
+| `time.Duration` | nanoseconds | error, until you choose a form |
+| Settings | on the decoder | as options of each call |
+| Stream | `NewDecoder` | `UnmarshalRead`, `UnmarshalDecode` |
+
+"The same name twice" is not a small thing: if two services read `{"user":"guest","user":"admin"}` differently, one checks the guest, and the other serves the admin.
+
+For new programs, take v2. In old ones, change one package at a time, with tests: what was `null` yesterday is `[]` today, and somebody may rely on it.
+
+### YAML for settings
+
+People like to write YAML, because it allows comments. The library doesn't contain it. Take the package of the YAML project, `go.yaml.in/yaml/v3`:
+
+```bash
+mkdir -p ~/code/yaml && cd ~/code/yaml
+go mod init example.com/yaml
+cat > main.go <<'END'
+package main
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"os"
+	"time"
+
+	"go.yaml.in/yaml/v3"
+)
+
+type Config struct {
+	Listen   string        `yaml:"listen"`
+	Timeout  time.Duration `yaml:"timeout"`
+	Branches []Branch      `yaml:"branches"`
+}
+
+type Branch struct {
+	Name string `yaml:"name"`
+	URL  string `yaml:"url"`
+}
+
+func parse(data []byte) (*Config, error) {
+	c := &Config{Listen: "127.0.0.1:8080", Timeout: 2 * time.Second} // defaults
+	d := yaml.NewDecoder(bytes.NewReader(data))
+	d.KnownFields(true)
+	if err := d.Decode(c); err != nil {
+		return nil, err
+	}
+	return c, c.check()
+}
+
+// check reports all mistakes at once, not only the first one.
+func (c *Config) check() error {
+	var errs []error
+	if c.Timeout <= 0 {
+		errs = append(errs, fmt.Errorf("timeout is %v, must be more than 0", c.Timeout))
+	}
+	if len(c.Branches) == 0 {
+		errs = append(errs, errors.New("branches: at least one, please"))
+	}
+	for i, b := range c.Branches {
+		if b.URL == "" {
+			errs = append(errs, fmt.Errorf("branches[%d] (%s): url is missing", i, b.Name))
+		}
+	}
+	return errors.Join(errs...)
+}
+
+func main() {
+	for _, name := range os.Args[1:] {
+		data, err := os.ReadFile(name)
+		if err != nil {
+			fmt.Println(err)
+			continue
+		}
+		c, err := parse(data)
+		if err != nil {
+			fmt.Printf("%s: %v\n", name, err)
+			continue
+		}
+		fmt.Printf("%s: %+v\n", name, *c)
+	}
+}
+END
+cat > good.yaml <<'END'
+# The branches of the Blue Cup
+timeout: 5s
+branches:
+  - name: harbour
+    url: http://harbour:8080
+END
+cat > typo.yaml <<'END'
+time_out: 5s
+END
+cat > bad.yaml <<'END'
+timeout: 0s
+branches:
+  - name: harbour
+END
+go mod tidy 2>/dev/null; go run . good.yaml typo.yaml bad.yaml
+```
+
+```text
+go: creating new go.mod: module example.com/yaml
+good.yaml: {Listen:127.0.0.1:8080 Timeout:5s Branches:[{Name:harbour URL:http://harbour:8080}]}
+typo.yaml: yaml: unmarshal errors:
+  line 1: field time_out not found in type main.Config
+bad.yaml: timeout is 0s, must be more than 0
+branches[0] (harbour): url is missing
+```
+
+Three habits make this reading robust:
+
+1. **Defaults first**, then read over them. What isn't in the file keeps its default.
+2. **Strict:** `KnownFields(true)` finds typing mistakes, with the number of the line.
+3. **Check at the start, and report everything at once.** Whoever has three mistakes does not want to restart three times.
+
+YAML has traps of its own: `version: 1.10` is the number 1.1, and `no` is the value "false" for some programs. If the field is a `string` in Go, you get what is written there. And indentation counts.
+
+### Walk through directories
+
+You know `filepath.WalkDir` from the [disk report](/programming/go/15-project-disk-report/). If your function takes an **`fs.FS`** instead of a path, it works with a real directory, with embedded files, with a ZIP file, and in tests with a map in memory:
+
+```go title="fsys/main.go"
+package main
+
+import (
+	"fmt"
+	"io/fs"
+	"path"
+	"testing/fstest"
+)
+
+func reports(fsys fs.FS) ([]string, error) {
+	var found []string
+	err := fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		if !d.IsDir() && path.Ext(p) == ".json" {
+			found = append(found, p)
+		}
+		return nil
+	})
+	return found, err
+}
+
+func main() {
+	fsys := fstest.MapFS{
+		"2026/july.json": {Data: []byte("{}")},
+		"2026/note.txt":  {},
+		"old/may.json":   {},
+	}
+	fmt.Println(reports(fsys))
+	// The real one: reports(os.DirFS("/var/reports")), or root.FS()
+}
+```
+
+```text
+[2026/july.json old/may.json] <nil>
+```
+
+## Worked example: one mistake in 2 GB
+
+A supplier sends a file with two million orders, one JSON per line. Somewhere in it, something is broken. **What must the program be able to do?** Little memory. Not stop at the first mistake. And say **where** it is.
+
+**Step 1: line by line or `Decoder`?** After a broken value, the `Decoder` does not know where the next one begins. With one JSON per line, a broken line harms only itself. So: scanner. **Step 2: count the lines** for the message. **Step 3: a limit for mistakes.** If each line is broken, it's the wrong file.
+
+```go title="import/main.go"
+package main
+
+import (
+	"bufio"
+	"encoding/json"
+	"fmt"
+	"io"
+	"strings"
+)
+
+type Order struct {
+	ID    int `json:"id"`
+	Cents int `json:"cents"`
+}
+
+func read(r io.Reader, maxBad int, use func(Order)) (good, bad int, err error) {
+	s := bufio.NewScanner(r)
+	s.Buffer(nil, 1<<20)
+	for line := 1; s.Scan(); line++ {
+		if len(s.Bytes()) == 0 {
+			continue
+		}
+		var o Order
+		err := json.Unmarshal(s.Bytes(), &o)
+		if err == nil && o.ID == 0 {
+			err = fmt.Errorf("id is missing")
+		}
+		if err != nil {
+			bad++
+			fmt.Printf("line %d: %v: %.40s\n", line, err, s.Text())
+			if bad > maxBad {
+				return good, bad, fmt.Errorf("stopped after %d broken lines", bad)
+			}
+			continue
+		}
+		good++
+		use(o)
+	}
+	return good, bad, s.Err()
+}
+
+func main() {
+	file := `{"id":1,"cents":450}
+{"id":2,"cents":300
+{"cents":520}
+
+{"id":5,"cents":100}`
+	sum := 0
+	fmt.Println(read(strings.NewReader(file), 10, func(o Order) { sum += o.Cents }))
+	fmt.Println("sum", sum)
+	fmt.Println(read(strings.NewReader("<html>\n<body>\n"), 1, func(Order) {}))
+}
+```
+
+```text
+line 2: unexpected end of JSON input: {"id":2,"cents":300
+line 3: id is missing: {"cents":520}
+2 2 <nil>
+sum 550
+line 1: invalid character '<' looking for beginning of value: <html>
+line 2: invalid character '<' looking for beginning of value: <body>
+0 2 stopped after 2 broken lines
+```
+
+**Step 4: remember the last message.** `invalid character '<'` nearly always means: you expected JSON and got an HTML page, usually an error page or a login. Now you will recognise it at once.
+
+## Demo lab: kill the writer
+
+Time: 20 minutes. You make the power failure yourself, with `kill -9`, and count half files.
+
+1. A program that writes the same file again and again, in the normal way or in the safe way:
+
+   ```bash
+   mkdir -p ~/code/power && cd ~/code/power
+   cat > main.go <<'END'
+   package main
+
+   import (
+   	"bytes"
+   	"os"
+   )
+
+   func main() {
+   	data := bytes.Repeat([]byte("price list\n"), 500_000)
+   	for {
+   		if os.Args[1] == "safe" {
+   			os.WriteFile("list.tmp", data, 0o644)
+   			os.Rename("list.tmp", "list")
+   		} else {
+   			os.WriteFile("list", data, 0o644)
+   		}
+   	}
+   }
+   END
+   go build -o writer main.go
+   ```
+
+2. Kill it 40 times at some moment, and look at the size each time:
+
+   ```bash
+   cd ~/code/power
+   for way in normal safe; do
+     half=0
+     for i in $(seq 40); do
+       ./writer $way & p=$!
+       sleep 0.0$((RANDOM % 8 + 2))
+       kill -9 $p; wait $p 2>/dev/null
+       [ -f list ] && [ "$(stat -c %s list)" != 5500000 ] && half=$((half+1))
+     done
+     echo "$way: $half of 40 are half"; rm -f list list.tmp
+   done 2>/dev/null
+   ```
+
+   ```text title="Example run"
+   normal: 40 of 40 are half
+   safe: 0 of 40 are half
+   ```
+
+   Your number for "normal" will be different. The one for "safe" will not.
+
+3. Why was no `Sync` needed here? Because only the program died, not the computer. What was written is in the memory of the system, and it still brings it to the disk. Only a power failure needs `Sync`.
+
+## Exercises
+
+**Recall**
+
+1. Why must struct fields begin with a capital letter for JSON?
+2. What does `rename` promise, and on what condition?
+3. How do you distinguish "tip 0" from "no tip given"?
+
+**Apply**
+
+4. Write a program that prints the longest line of a large file, with little memory.
+5. Write a type `Seconds` that reads `"5s"` from JSON as a duration.
+6. Extend [the settings from three places](/programming/go/27-command-line-tools/#settings-from-three-places) by a JSON file, whose name is in `CUP_CONFIG`.
+
+**Troubleshoot**
+
+7. After `json.Unmarshal`, all fields are empty, and there is no error. Name three possible reasons.
+8. `invalid character '<' looking for beginning of value`: what did the server send?
+9. A program writes 100 lines with `bufio.NewWriter`. The file contains 0 bytes. What is missing?
+
+**Design**
+
+10. A service writes its state every second. A crash may lose at most one second. With `Sync` or without?
+11. Settings: JSON, YAML, or only environment variables? For which program do you take which?
+12. An API of yours returns a new field tomorrow. What must the clients do so that they don't break?
+
+<details>
+<summary>Solutions</summary>
+
+1. `encoding/json` is another package and can only see exported names.
+2. The change of the name is one single step: a reader sees old or new. Condition: both are on the same file system.
+3. With a pointer, `*int`: `nil` is "not given".
+4. A `bufio.Scanner` with `s.Buffer(nil, 1<<20)`, and `if len(s.Bytes()) > len(longest) { longest = append(longest[:0], s.Bytes()...) }`. The copy is needed, because the scanner uses its memory again. `s.Err()` at the end.
+5. `type Seconds time.Duration`, `func (s *Seconds) UnmarshalText(b []byte) error { d, err := time.ParseDuration(string(b)); *s = Seconds(d); return err }`.
+6. In `load`, after the defaults and before the environment: if `getenv("CUP_CONFIG")` is not empty, open the file, a `Decoder` with `DisallowUnknownFields`, `Decode(&s)`. Wrap errors with the name of the file.
+7. Names or tags don't match, the fields begin with small letters, the JSON has one more level around it (`{"data": {...}}`). `DisallowUnknownFields` shows it.
+8. HTML: an error page of a proxy, a login page, a wrong address. Look at the status code and at the content type first.
+9. `w.Flush()`.
+10. If only the program can crash: without. If power failures count too: with `Sync`, once per second is cheap.
+11. Environment for programs in containers with few settings. YAML if people write lists and need comments. JSON if programs write it. Whatever you take: strict, with defaults and a check.
+12. Skip unknown fields. Strict reading is for your own settings, not for the answers of others.
+
+</details>
+
+## Break-fix scenario
+
+Time limit: 20 minutes. Run `bash ~/learn/labs/programming/go/28-files-and-json/break.sh`. It makes `~/code/broken28`. Start it with `go run .`
+
+**What Lena reports:** "The program raises all prices in `menu.json` by 10 cents. The tea is on the list with 0 cents, although it says 300 in the file. And in the new file, the last items are missing."
+
+It should print `4 items, 1660 cents`, and `new.json` should contain all four.
+
+<details>
+<summary>Solution</summary>
+
+1. The file says `"cent": 300` for the tea, a typing mistake. The program skips unknown names without a word. Put `d.DisallowUnknownFields()` in, then it says: `json: unknown field "cent"`. Repair `menu.json`.
+2. The result is written through a `bufio.Writer`, and nobody calls `Flush`. The file is empty or ends in the middle. Call `w.Flush()` before closing, and check both errors.
+3. While you are there: `os.Create("new.json")` empties the old file first. Write next to it and rename.
+
+</details>
+
+## Quiz
+
+Select or type your answers, then check them. Aim for at least 9 of 10 before you go on.
+
+```quiz
+? A file has 50 GB. Which one reads it with little memory?
+- `os.ReadFile`
++ `bufio.Scanner`
+- `io.ReadAll`
+! The two others want everything at once.
+
+? What is forgotten most often with a `bufio.Writer`? Type the method.
+= Flush
+! Without it, the last piece stays in memory.
+
+? How do you replace a file so that nobody ever sees half of it?
+- `os.WriteFile` with 0o644
++ Write a new file next to it, then `os.Rename`
+- Delete it first, then write
+! On the same file system, renaming is one single step.
+
+? The JSON contains `"tabel": 4`, your tag says `table`. What does `json.Unmarshal` do?
+- It returns an error
++ It skips the unknown name
+- It fills the field anyway
+! `DisallowUnknownFields` makes it strict.
+
+? What does `encoding/json` make of a nil slice?
++ null
+- []
+- Nothing
+! Version 2 writes `[]`.
+
+? Which type does a number get in a `map[string]any`? Type it.
+= float64
+! Large whole numbers lose their last digits.
+
+? What does `f.Sync()` do?
+- It closes the file
++ It waits until the content is really on the disk
+- It writes the buffer of `bufio`
+! Important if the power may fail.
+
+? A file name comes from a web request. What do you use?
+- `strings.Contains(name, "..")`
++ `os.OpenRoot`
+- `filepath.Join`
+! It does not even let symbolic links lead out.
+
+? The error is `invalid character '<' looking for beginning of value`. What did you probably get?
+- Damaged JSON
++ An HTML page
+- An empty answer
+! Often the error page of a proxy or a login.
+
+? What is new in `encoding/json/v2`?
++ The same name twice in an object is an error
+- It reads YAML too
+- Fields may begin with small letters
+! It also distinguishes large and small letters.
+```
+
+## Common mistakes
+
+- **`os.ReadFile` for anything.** For a log file or an upload, the size is decided by others.
+- **The error of `Close` thrown away when writing.**
+- **Settings read without strictness.** The typing mistake is found months later.
+- **`map[string]any` out of laziness.** Each access then needs a type check. A struct with the three fields you need is shorter.
+- **Temporary file in `/tmp`, then `rename`.** It often fails, or worse: only on the server.
+
+## In production
+
+- **Limit what you read.** `io.LimitReader(r, 10<<20)` in front of the decoder. Otherwise one request fills your memory.
+- **The content of a settings file is never quite right.** `tool -check-config` as an option saves nights: check it in the pipeline, before it goes to the server.
+- **Kubernetes mounts settings as symbolic links** and replaces them in one step, with exactly the trick from above.
+- **Secrets:** file mode `0o600`, and never print the whole settings struct into the log.
+
+## The same idea in other languages
+
+- **Python:** `json.load`, and for checking `pydantic`. Safe writing goes the same way: temporary file and `os.replace`.
+- **Rust:** `serde` with `#[derive(Deserialize)]`. `deny_unknown_fields` makes it strict, and `Option<T>` stands for "perhaps not given".
+- **Java and C#:** Jackson and `System.Text.Json` do the same with annotations.
+
+## Oral questions
+
+1. *How do you process a file that is larger than the memory?* Strong answer: `io.Reader`, scanner or copy, fixed buffer, `Err`. ([Large files](#large-files-piece-by-piece))
+2. *How do you write a file safely?* Strong answer: temporary file in the same directory, `Sync`, `Close`, `Rename`, sync the directory. ([Never half](#write-a-file-that-is-never-half))
+3. *Name some traps of JSON in Go.* Strong answer: unknown fields, zero or missing, `null` for nil slices, `float64`, small letters. ([Traps](#what-the-json-does-not-say))
+4. *How do you read settings?* Strong answer: defaults, strict, check everything, all mistakes at once, fail at the start. ([YAML](#yaml-for-settings))
+5. *What does JSON v2 change?* Strong answer: duplicate names, letters, nil slices, UTF-8, options per call, streams. ([Version 2](#version-2-of-the-json-package))
+
+## Cheat sheet
+
+| Task | Code |
+| --- | --- |
+| Read whole, write whole | `os.ReadFile(p)`, `os.WriteFile(p, b, 0o644)` |
+| Line by line | `s := bufio.NewScanner(f); for s.Scan() {...}; s.Err()` |
+| Copy | `io.Copy(dst, src)` |
+| Limit | `io.LimitReader(r, 10<<20)` |
+| Safe | `CreateTemp`, `Write`, `Sync`, `Close`, `Rename` |
+| Only inside a directory | `root, err := os.OpenRoot(dir)` |
+| JSON | `json.Unmarshal(b, &v)`, `json.Marshal(v)` |
+| Strict | `d := json.NewDecoder(r); d.DisallowUnknownFields()` |
+| Tags | `json:"name,omitempty"`, `omitzero`, `string`, `"-"` |
+| Later | `json.RawMessage` |
+| v2 | `json.UnmarshalRead(r, &v, json.RejectUnknownMembers(true))` |
+| YAML strict | `d := yaml.NewDecoder(r); d.KnownFields(true)` |
+
+## Primary sources
+
+- [Package `encoding/json`](https://pkg.go.dev/encoding/json) and [`encoding/json/v2`](https://pkg.go.dev/encoding/json/v2)
+- [Package `bufio`](https://pkg.go.dev/bufio), [`io`](https://pkg.go.dev/io), [`os`](https://pkg.go.dev/os)
+- [The Go blog: Traversal-resistant file APIs](https://go.dev/blog/osroot)
+- [RFC 8259: JSON](https://www.rfc-editor.org/rfc/rfc8259)
+- [The YAML package](https://pkg.go.dev/go.yaml.in/yaml/v3)
+
+```next
+Tom trips over the cable again, on purpose this time. The light comes back, the program starts, the tea costs 310 cents.
+Your files are safe. But the numbers in them come from others: from the supplier's server, 2,000 kilometres away. Today it answers in 80 ms, tomorrow in 40 seconds, and the day after tomorrow only with every third request. Your program waits politely. How long?
+/programming/go/29-http-clients/ | HTTP clients
+```

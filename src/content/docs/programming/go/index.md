@@ -59,6 +59,11 @@ page /programming/go/23-context/ | Context | The guest has left. Who tells the k
 page /programming/go/24-patterns/ | Patterns | How many workers are enough?
 page /programming/go/25-concurrency-faults/ | Typical faults | Everybody waits for everybody. Who began?
 page /programming/go/26-project-port-checker/ | Project: port checker | Are 1,000 doors open? You have three seconds
+stage server | Tools and services | Programs that others use, all day long
+page /programming/go/27-command-line-tools/ | Command-line tools | What makes a tool pleasant at 3 in the morning?
+page /programming/go/28-files-and-json/ | Files, JSON and YAML | How do you read 50 GB with 64 KB?
+page /programming/go/29-http-clients/ | HTTP clients | The other side is slow. What do you do?
+page /programming/go/30-http-servers/ | HTTP servers | How does a shop close without throwing guests out?
 ```
 
 ## How to use these notes
@@ -79,10 +84,6 @@ Everything was run with Go 1.27.5 on Linux. The outputs on the pages are real.
 
 | Lesson | What you learn |
 | --- | --- |
-| Command-line tools | Flags, exit codes, configuration, Cobra |
-| Files, JSON and YAML | Streams, struct tags, safe writing |
-| HTTP clients | Timeouts, connections, retries |
-| HTTP servers | Routing, middleware, limits, graceful stop |
 | gRPC | Protocol buffers, streaming, deadlines |
 | Databases | `database/sql`, pools, transactions |
 | Metrics and traces | Prometheus client, OpenTelemetry |

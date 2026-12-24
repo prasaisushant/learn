@@ -1052,7 +1052,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **`main` stays tiny.** It calls `run`, prints the error and sets the exit code. All real work can then be tested.
 - **Messages with a path.** `starting server: reading config: open app.yaml: no such file or directory` is a chain of `%w`. One line tells the whole story.
-- **A panic in a server** should not end the whole process because of one bad request. Web servers in Go catch it per request. More in HTTP servers.
+- **A panic in a server** should not end the whole process because of one bad request. Web servers in Go catch it per request. More in [HTTP servers](/programming/go/30-http-servers/).
 - **Leaks of open files** are usually a missing `defer`. `ls /proc/PID/fd | wc -l` shows the number of open files of a process.
 
 ## The same idea in other languages

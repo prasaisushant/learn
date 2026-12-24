@@ -497,7 +497,7 @@ func main() {
 
 The text in backquotes behind a field is a **tag**. Go itself ignores it. The package `encoding/json` reads it and learns how the field is called in JSON. `omitempty` leaves the field out if it is empty.
 
-`stock` is missing in the output. The JSON package is a different package, so it sees only fields with a **capital letter**. "Why is my JSON empty?" has this answer in nine of ten cases. More in Files, JSON and YAML.
+`stock` is missing in the output. The JSON package is a different package, so it sees only fields with a **capital letter**. "Why is my JSON empty?" has this answer in nine of ten cases. More in [Files, JSON and YAML](/programming/go/28-files-and-json/).
 
 ### A struct without a name, and an empty one
 

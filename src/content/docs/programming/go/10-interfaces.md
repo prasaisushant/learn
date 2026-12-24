@@ -1001,7 +1001,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/16-type-hints/):** "if it walks like a duck": the method is only searched while running. `typing.Protocol` is close to a Go interface, and is checked by a tool.
-- **Rust:** a `trait` is an interface, but a type must say `impl Notifier for Mail`. There is no nil trap, because there is no nil.
+- **[Rust](/programming/rust/18-trait-objects/):** a `trait` is an interface, but a type must say `impl Notifier for Mail`. There is no nil trap, because there is no nil.
 - **Java:** `class Mail implements Notifier`. A foreign class can never be made to fit later.
 - **Linux:** "everything is a file" is the same idea. `read` and `write` work on files, pipes and network connections.
 

@@ -541,7 +541,7 @@ largest files
   684.0 KB  web/img/latte.jpg
 ```
 
-New is only the package `flag`. `fl.Int("n", 5, "...")` makes an option `-n` with the default 5. It returns a **pointer**, because the value is known only after `Parse`. What remains after the options are the arguments: `fl.Arg(0)`. The lesson Command line tools goes into the depth.
+New is only the package `flag`. `fl.Int("n", 5, "...")` makes an option `-n` with the default 5. It returns a **pointer**, because the value is known only after `Parse`. What remains after the options are the arguments: `fl.Arg(0)`. The lesson [Command line tools](/programming/go/27-command-line-tools/) goes into the depth.
 
 `main` is short, and `run` gets everything it needs: arguments and two writers. So a test can call `run` without starting a program. You will do exactly this in the next lesson.
 
@@ -779,7 +779,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Shell:** `du -xk DIR | sort -n | tail` in one line. Quick, and hard to extend.
 - **[Python](/programming/python/09-files-and-paths/):** `os.walk` and `os.stat(path).st_blocks`. The same fields, because it is the same call to the kernel.
-- **Rust:** `walkdir` and `std::os::unix::fs::MetadataExt`. A finished relative of your tool is `dust`.
+- **[Rust](/programming/rust/22-project-grep/):** `walkdir` and `std::os::unix::fs::MetadataExt`. A finished relative of your tool is `dust`.
 
 ## Oral questions
 

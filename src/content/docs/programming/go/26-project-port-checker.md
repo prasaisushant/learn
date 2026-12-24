@@ -783,5 +783,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 At 11:40, Tom gets his list: one door open that should be shut. He is silent for a moment. "I closed that one," he says. "On the old firewall."
 You can now write programs that do thousands of things at once and still know what they are doing. Up to now, you were their only user. Next week, the tools go to all four branches, to people who don't know you, who type nonsense, and who will press `-h` first.
-/programming/go/ | Overview of the Go course
+/programming/go/27-command-line-tools/ | Command line tools
 ```

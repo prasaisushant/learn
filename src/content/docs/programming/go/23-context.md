@@ -386,7 +386,7 @@ exit code 0
 
 `signal.NotifyContext` turns the signal into a cancelled context. Since Go 1.26, `context.Cause` even names the signal. After the first signal, call `stop()`: then a **second** Ctrl+C ends the program at once, in case the cleaning up hangs.
 
-If the context is the root of your whole program, this one line stops everything in an orderly way, down to the last database question. This is called a **graceful shutdown**. You will finish it for a web server in HTTP servers.
+If the context is the root of your whole program, this one line stops everything in an orderly way, down to the last database question. This is called a **graceful shutdown**. You will finish it for a web server in [HTTP servers](/programming/go/30-http-servers/).
 
 ### Work that must go on
 

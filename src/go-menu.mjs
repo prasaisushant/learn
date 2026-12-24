@@ -47,4 +47,13 @@ export const goGroups = [
       { page: '26-project-port-checker', label: 'Project: port checker' },
     ],
   },
+  {
+    label: 'Tools and services',
+    pages: [
+      { page: '27-command-line-tools', label: 'Command-line tools' },
+      { page: '28-files-and-json', label: 'Files, JSON and YAML' },
+      { page: '29-http-clients', label: 'HTTP clients' },
+      { page: '30-http-servers', label: 'HTTP servers' },
+    ],
+  },
 ];

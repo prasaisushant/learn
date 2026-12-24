@@ -778,7 +778,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/16-type-hints/):** `def biggest[T](items: list[T]) -> T` exists, but it is only a hint for tools. While running, everything is allowed.
-- **Rust:** `fn biggest<T: PartialOrd>(list: &[T])` is very close. Constraints are traits, and there is one version of the code for each type.
+- **[Rust](/programming/rust/17-traits/):** `fn biggest<T: PartialOrd>(list: &[T])` is very close. Constraints are traits, and there is one version of the code for each type.
 - **Java:** `<T extends Comparable<T>>`. The types are removed while compiling, so `List<int>` is not possible.
 - **C++:** templates check only when they are used. So the error messages can be pages long.
 
