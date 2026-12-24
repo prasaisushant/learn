@@ -40,14 +40,14 @@ A lesson with a link is ready to read. The others follow in this order.
 
 | Lesson | What you learn |
 | --- | --- |
-| Files and paths | `pathlib`, text and binary files, `with`, large files |
-| Errors | `try`, `except`, `finally`, raising, your own exception types |
-| Modules and packages | Imports, the search path, `__main__`, project layout |
-| Comprehensions and generators | Compact loops, `yield`, working on data that does not fit in memory |
-| Classes | Attributes, methods, inheritance, composition, data classes |
-| The data model | Special methods, iterators, context managers, properties |
-| Decorators and closures | Functions that change functions: retry, cache, timing |
-| Type hints | Generics, protocols, checking with mypy or Pyright |
+| [Files and paths](/programming/python/09-files-and-paths/) | `pathlib`, text and binary files, `with`, large files |
+| [Errors](/programming/python/10-errors/) | `try`, `except`, `finally`, raising, your own exception types |
+| [Modules and packages](/programming/python/11-modules-and-packages/) | Imports, the search path, `__main__`, project layout |
+| [Comprehensions and generators](/programming/python/12-generators/) | Compact loops, `yield`, working on data that does not fit in memory |
+| [Classes](/programming/python/13-classes/) | Attributes, methods, inheritance, composition, data classes |
+| [The data model](/programming/python/14-data-model/) | Special methods, iterators, context managers, properties |
+| [Decorators and closures](/programming/python/15-decorators/) | Functions that change functions: retry, cache, timing |
+| [Type hints](/programming/python/16-type-hints/) | Generics, protocols, checking with mypy or Pyright |
 
 ### Stage 3: Code that others can trust
 

@@ -619,6 +619,13 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Containers** take a fixed version, such as `python:3.14-slim`, and not `latest`. Otherwise, a rebuild in October suddenly brings a new Python.
 - **systemd and cron** have a short `PATH` and another current directory. Use full paths for the interpreter and for files.
 
+## The same idea in other languages
+
+| Language | What is different |
+| --- | --- |
+| [Go: first program](/programming/go/01-first-program/) | `go run` translates and starts, `go build` makes a file. There is no `PATH` question for the finished program, since it brings everything along |
+| [Rust: first program](/programming/rust/01-first-program/) | `rustup` manages several versions, and `cargo` builds, starts and tests. The error messages have numbers that you can look up |
+
 ## Oral questions
 
 1. *A script works by hand but not from cron. What do you check?* Strong answer: which Python (`sys.executable`), `PATH`, current directory, user, modules, and where the output went. ([Which Python is this?](#which-python-is-this))

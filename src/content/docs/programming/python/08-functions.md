@@ -1058,8 +1058,8 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 | Language | What is different |
 | --- | --- |
-| Go | Types are required and checked before the start. A function often gives two values: the result and an error. There are no default values, so the trap of this page does not exist |
-| Rust | Types are required. The last expression is the result, without `return`. The signature also says whether a function borrows a value or takes it away for good |
+| [Go: functions](/programming/go/04-functions/) | Types are required and checked before the start. A function often gives two values: the result and an error. There are no default values, so the trap of this page does not exist |
+| [Rust: functions](/programming/rust/04-functions/) | Types are required. The last expression is the result, without `return`. The signature also says whether a function borrows a value or takes it away for good |
 | JavaScript | Functions as values are used even more than in Python. A default value is made at **each** call, so `items = []` is safe there |
 
 ## Oral questions
@@ -1096,5 +1096,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You have finished the first stage. You can write a real program: read, clean, decide, count, sort, and report, in parts that you can test one by one.
 But all data still comes from the keyboard or a pipe. On beans, there is a directory with 400 old reports. One of them is empty, one is broken, and one belongs to somebody else and says *Permission denied*. Files and errors are the first two topics of the next stage.
-/programming/python/ | The course overview
+/programming/python/09-files-and-paths/ | Files and paths
 ```

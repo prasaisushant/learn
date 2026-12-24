@@ -947,6 +947,13 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Retries need jitter.** If 500 clients all wait exactly 1, 2 and 4 seconds, they all come back at the same moment. Add a small random time to each pause: `time.sleep(wait + random.random())`, after `import random`.
 - **Batches:** a job over 10,000 servers prints its progress and can start again in the middle. Think of it before you write the loop.
 
+## The same idea in other languages
+
+| Language | What is different |
+| --- | --- |
+| [Go: decisions and loops](/programming/go/03-decisions-and-loops/) | Curly brackets instead of indentation, and only one word for all loops: `for`. An empty text is not "false", you must compare |
+| [Rust: decisions and loops](/programming/rust/05-decisions-and-loops/) | `if` and even `loop` can give a value. `match` must handle every case, or the program is not built |
+
 ## Oral questions
 
 1. *When `for`, when `while`?* Strong answer: known things or a number of rounds against an open condition, and that a `for` always ends. ([A repetition until something changes](#a-repetition-until-something-changes-while))

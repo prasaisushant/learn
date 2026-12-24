@@ -820,6 +820,13 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Labels in Kubernetes and names in DNS** allow only small letters, digits and `-`. Tools therefore clean names, as you did: `lower()`, `replace("_", "-")`.
 - **Secrets** must not get into an f-string that ends up in a log.
 
+## The same idea in other languages
+
+| Language | What is different |
+| --- | --- |
+| [Go: strings](/programming/go/07-strings/) | A text is a row of bytes, and `len` counts bytes, not letters. In Python, `len` counts characters |
+| [Rust: values and types](/programming/rust/02-values-and-types/) | Also bytes in UTF-8, but the compiler refuses an index such as `text[0]`, since it could cut a letter in half |
+
 ## Oral questions
 
 1. *What does "strings are immutable" mean, and what follows from it?* Strong answer: methods give new strings, names must be tied again, and joining thousands of pieces with `+` in a loop copies again and again, so use `join`. ([Change a text](#change-a-text))

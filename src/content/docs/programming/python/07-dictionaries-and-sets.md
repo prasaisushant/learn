@@ -856,6 +856,13 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Caches** are dictionaries: key is the question, value is the answer. A cache that only grows is a memory leak. Stage 2 shows one with a limit.
 - **Desired state against real state** is the `drift.py` of the lab. Now you know what `terraform plan` does at its core.
 
+## The same idea in other languages
+
+| Language | What is different |
+| --- | --- |
+| [Go: maps](/programming/go/06-maps/) | A missing key gives the zero value, such as 0, and no error. The order is random on purpose. There is no set, people use a map |
+| Rust | `HashMap` and `HashSet`. A lookup gives an `Option`, so you must say what happens if the key is missing |
+
 ## Oral questions
 
 1. *How does a dictionary find a value among a million?* Strong answer: hash, place in a table, compare the key, collisions, growing. ([Hashing](#how-it-can-be-so-fast-hashing))

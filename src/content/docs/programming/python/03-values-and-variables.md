@@ -780,6 +780,13 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Kubernetes** has its own spellings: `500m` CPU is 0.5, and `256Mi` is 256 times 1024 times 1024 bytes. A tool that reads them must convert them.
 - **Timestamps** are often seconds since 1970, and sometimes milliseconds. A number that is 1000 times too large is the typical sign.
 
+## The same idea in other languages
+
+| Language | What is different |
+| --- | --- |
+| [Go: values and types](/programming/go/02-values-and-types/) | Every variable has a fixed type. Whole numbers have a size and wrap around if they get too large. In Python, they simply grow |
+| [Rust: values and types](/programming/rust/02-values-and-types/) | Also with sizes. A number that does not fit stops a test build with an error. Variables cannot be changed, unless you write `mut` |
+
 ## Oral questions
 
 1. *Why is `0.1 + 0.2 != 0.3`?* Strong answer: binary fractions, 64 bits, the nearest value, not a bug of Python, and what to use instead. ([Numbers with decimals](#numbers-with-decimals-float))

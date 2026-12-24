@@ -578,6 +578,13 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - The interpreter is part of what you deliver. A container for a Python program contains Python in one fixed version, plus your files.
 - In a pipeline, a machine runs your program after each change, together with tests. That is the circle from the mental model, automated.
 
+## The same idea in other languages
+
+| Language | What is different |
+| --- | --- |
+| [Go: first program](/programming/go/01-first-program/) | A compiler translates everything once, before the start. You give away one finished file, and the other machine does not need Go |
+| [Rust: first program](/programming/rust/01-first-program/) | The same way, with a stricter compiler that refuses many mistakes that Python would show only while running |
+
 ## Oral questions
 
 1. *What happens between `python3 hello.py` and the output?* Strong answer: the shell starts the interpreter, which reads the file, checks the grammar, translates it to bytecode, and runs it from top to bottom. ([Your first program](#your-first-program))

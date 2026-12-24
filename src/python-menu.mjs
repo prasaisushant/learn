@@ -14,4 +14,17 @@ export const pythonGroups = [
       '08-functions',
     ],
   },
+  {
+    label: 'The language in depth',
+    pages: [
+      '09-files-and-paths',
+      '10-errors',
+      '11-modules-and-packages',
+      '12-generators',
+      '13-classes',
+      '14-data-model',
+      '15-decorators',
+      '16-type-hints',
+    ],
+  },
 ];

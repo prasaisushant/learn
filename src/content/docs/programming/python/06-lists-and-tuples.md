@@ -934,6 +934,13 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Memory:** an entry in a list needs 8 bytes for the arrow, plus the value itself. Ten million texts can need a gigabyte and hit the limit of a container.
 - **The order of results** from an API is often not promised. Sort before you compare two states, otherwise you see differences that are none.
 
+## The same idea in other languages
+
+| Language | What is different |
+| --- | --- |
+| [Go: slices](/programming/go/05-slices/) | A slice is a window onto an array. Two windows can share the same data, a trap like "two names, one list", but harder to see |
+| Rust | `Vec` is the list. The compiler allows either many readers or one writer, so the trap with two names cannot happen |
+
 ## Oral questions
 
 1. *What happens at `b = a` with a list, and at `b = a.copy()`?* Strong answer: a second name against a new outer list with the same entries, and shallow against deep. ([Two names, one list](#two-names-one-list))
