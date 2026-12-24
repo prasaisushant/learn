@@ -572,5 +572,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You know lists, chains, piles and lines, and who may leave at which end. The first toolbox is full.
 The line is gone, the café is quiet. The guest puts a book on the counter, 1,000 pages, closed. "I am thinking of a page. You may ask ten times, and I say 'earlier' or 'later'." Lena smiles. For ten questions, that is an awful lot of pages. Or is it?
-/programming/dsa/ | The course overview
+/programming/dsa/16-binary-search/ | Binary search
 ```

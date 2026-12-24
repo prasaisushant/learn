@@ -242,7 +242,7 @@ export function renderAlgo(source) {
     f.rows.forEach((row, i) => {
       const y = mainHeight + i * 34;
       const name = show(row.name.replace(/ /g, '_'));
-      const x0 = Math.max(64, name.length * 7 + 14);
+      const x0 = Math.max(64, name.length * 8 + 14);
       const w = Math.min((W - x0 - 4) / Math.max(1, row.values.length), Math.max(30, ...row.values.map((v) => v.length * 8.4 + 12)));
       out += text(4, y + 19, name, 13, ';text-anchor:start;font-weight:600');
       row.values.forEach((v, k) => { out += cell(x0 + k * w, y + 1, w - 3, 26, v, 'purple'); });

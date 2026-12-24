@@ -83,10 +83,10 @@ Order makes everything faster.
 
 | Lesson | What you learn |
 | --- | --- |
-| Binary search | Halve the work each time, and never again be wrong by one |
-| Binary search on the answer | Search among possible answers instead of values |
-| Sorting algorithms | Insertion sort, merge sort, quicksort, heapsort, counting sort, Timsort |
-| Sorting as a tool, intervals | Sort first, then the problem is easy: overlaps, meetings, own orders |
+| [Binary search](/programming/dsa/16-binary-search/) | Halve the work each time, and never again be wrong by one |
+| [Binary search on the answer](/programming/dsa/17-search-the-answer/) | Search among possible answers instead of values |
+| [Sorting algorithms](/programming/dsa/18-sorting-algorithms/) | Insertion sort, merge sort, quicksort, heapsort, counting sort, Timsort |
+| [Sorting as a tool, intervals](/programming/dsa/19-sorting-to-solve/) | Sort first, then the problem is easy: overlaps, meetings, own orders |
 
 ### Stage 5: Trees and heaps
 

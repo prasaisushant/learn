@@ -30,4 +30,13 @@ export const dsaGroups = [
       '15-queues',
     ],
   },
+  {
+    label: 'Search and sort',
+    pages: [
+      '16-binary-search',
+      '17-search-the-answer',
+      '18-sorting-algorithms',
+      '19-sorting-to-solve',
+    ],
+  },
 ];
