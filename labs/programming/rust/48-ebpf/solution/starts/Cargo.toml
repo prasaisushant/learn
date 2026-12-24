@@ -1,0 +1,13 @@
+[package]
+name = "starts"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+aya = "0.16"
+starts-common = { path = "../starts-common" }
+
+[build-dependencies]
+anyhow = "1"
+aya-build = "0.2"

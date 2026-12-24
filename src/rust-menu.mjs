@@ -73,4 +73,18 @@ export const rustGroups = [
       '42-building-and-releasing',
     ],
   },
+  {
+    label: 'Systems programming',
+    pages: [
+      '43-performance',
+      '44-unsafe-rust',
+      '45-working-with-c',
+      '46-macros',
+      '47-linux',
+      '48-ebpf',
+      '49-embedded',
+      '50-webassembly',
+      '51-project-container-starter',
+    ],
+  },
 ];

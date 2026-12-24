@@ -735,5 +735,5 @@ docker build --build-arg GIT_COMMIT=$(git rev-parse --short HEAD) -t till .
 ```next
 win One command, two files, forty cafés, and a way back. Even the old mill has the new till, and Mira's aunt has not called.
 hook Stage 7 goes down, below the comfortable surface. It begins with a bet. Zoë says that she can make the evaluation of the year ten times quicker, without understanding what it calculates. What does she know about memory that Lena does not?
-/programming/rust/#stage-7-systems-programming | Stage 7: Systems programming
+/programming/rust/43-performance/ | Performance
 ```

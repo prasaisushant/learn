@@ -1,0 +1,4 @@
+[workspace]
+members = ["starts", "starts-ebpf", "starts-common"]
+default-members = ["starts"]
+resolver = "3"

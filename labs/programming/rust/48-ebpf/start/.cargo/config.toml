@@ -1,0 +1,3 @@
+# The tests need root, because they load a program into the kernel.
+[target.x86_64-unknown-linux-gnu]
+runner = "sudo -E"

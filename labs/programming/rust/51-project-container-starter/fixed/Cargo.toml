@@ -1,0 +1,13 @@
+[package]
+name = "mug"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+anyhow = "1"
+caps = "0.5"
+clap = { version = "4", features = ["derive"] }
+libc = "0.2"
+nix = { version = "0.32", features = ["fs", "hostname", "mount", "process", "sched", "signal", "user"] }
+seccompiler = "0.5"
+signal-hook = "0.4"

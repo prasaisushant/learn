@@ -130,15 +130,15 @@ Below the comfortable surface.
 
 | Lesson | What you learn |
 | --- | --- |
-| Performance | Benchmarks, flame graphs, memory layout, avoiding copies |
-| Unsafe Rust | What it allows, the promises you must keep, Miri |
-| Working with C | Calling C from Rust and Rust from C |
-| Macros | Reading them, `macro_rules!`, derive macros |
-| Linux from Rust | System calls, signals, namespaces, cgroups |
-| eBPF | Small programs in the kernel with Aya |
-| Without an operating system | `no_std`, embedded programs, Bruna's own chip |
-| WebAssembly | Small, isolated programs for proxies and plugins |
-| Project: a container starter | Namespaces, limits and a root file system of its own |
+| [Performance](/programming/rust/43-performance/) | Benchmarks, flame graphs, memory layout, avoiding copies |
+| [Unsafe Rust](/programming/rust/44-unsafe-rust/) | What it allows, the promises you must keep, Miri |
+| [Working with C](/programming/rust/45-working-with-c/) | Calling C from Rust and Rust from C |
+| [Macros](/programming/rust/46-macros/) | Reading them, `macro_rules!`, derive macros |
+| [Linux from Rust](/programming/rust/47-linux/) | System calls, signals, namespaces, cgroups |
+| [eBPF](/programming/rust/48-ebpf/) | Small programs in the kernel with Aya |
+| [Without an operating system](/programming/rust/49-embedded/) | `no_std`, embedded programs, Bruna's own chip |
+| [WebAssembly](/programming/rust/50-webassembly/) | Small, isolated programs for proxies and plugins |
+| [Project: a container starter](/programming/rust/51-project-container-starter/) | Namespaces, limits and a root file system of its own |
 
 ### Stage 8: Complex systems
 
