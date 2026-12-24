@@ -473,7 +473,7 @@ GET /stock 200 true
 GET /prices 200 true
 ```
 
-The parts are put into each other like the readers in the last lesson. In production, the parts for metrics and traces are added in the same way.
+The parts are put into each other like the readers in the last lesson. In production, the parts for metrics and [traces](/programming/go/33-metrics-and-traces/) are added in the same way.
 
 One danger: this puts the token on **every** request of the client, also if a redirect leads to a foreign server. The normal client drops `Authorization` when it is redirected to another domain. Your wrapper does not. So check `r.URL.Host` before you give away the token.
 
@@ -984,7 +984,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** `requests` also waits forever without `timeout=`. `httpx` has 5 seconds by default. A `Session` keeps the connections.
+- **[Python](/programming/python/25-http-and-apis/):** `requests` also waits forever without `timeout=`. `httpx` has 5 seconds by default. A `Session` keeps the connections.
 - **Rust:** `reqwest::Client`, also made once and shared. `error_for_status()` turns a 500 into an error.
 - **JavaScript:** `fetch` does not regard 404 as an error either. Look at `response.ok`.
 

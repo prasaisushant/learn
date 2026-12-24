@@ -64,6 +64,10 @@ page /programming/go/27-command-line-tools/ | Command-line tools | What makes a 
 page /programming/go/28-files-and-json/ | Files, JSON and YAML | How do you read 50 GB with 64 KB?
 page /programming/go/29-http-clients/ | HTTP clients | The other side is slow. What do you do?
 page /programming/go/30-http-servers/ | HTTP servers | How does a shop close without throwing guests out?
+page /programming/go/31-grpc/ | gRPC | Two programs, one contract. Who writes it?
+page /programming/go/32-databases/ | Databases | Two guests, one last cake. Who gets it?
+page /programming/go/33-metrics-and-traces/ | Metrics and traces | Is it slow, or does it only feel slow?
+page /programming/go/34-project-exporter/ | Project: metrics exporter | What would the coffee machine say?
 ```
 
 ## How to use these notes
@@ -79,15 +83,6 @@ inside the directory `~/code`. Go there, and run it with `go run NAME/main.go`.
 Everything was run with Go 1.27.5 on Linux. The outputs on the pages are real.
 
 ## Further topics of this course
-
-### Tools and services
-
-| Lesson | What you learn |
-| --- | --- |
-| gRPC | Protocol buffers, streaming, deadlines |
-| Databases | `database/sql`, pools, transactions |
-| Metrics and traces | Prometheus client, OpenTelemetry |
-| Project: metrics exporter | A service for Prometheus with graceful stop |
 
 ### How Go works inside
 

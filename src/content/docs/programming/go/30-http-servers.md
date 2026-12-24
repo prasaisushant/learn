@@ -773,7 +773,7 @@ func main() {
 order 1 | order 2 | orders: 2
 ```
 
-**Step 5: what is still missing for production?** The list grows forever and is lost on a restart, and with three servers, each has its own. So it belongs in the database, in the same transaction as the order, and old keys are deleted after a day.
+**Step 5: what is still missing for production?** The list grows forever and is lost on a restart, and with three servers, each has its own. So it belongs in the [database](/programming/go/32-databases/), in the same transaction as the order, and old keys are deleted after a day.
 
 ## Demo lab: one letter per second
 
@@ -1033,5 +1033,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 Friday, 12:30. You install a new version, right in the middle of the lunch rush. Nobody writes to Lena. For the first time.
 Your shop speaks JSON with the world, and everybody can read along. But between your own programs, there are now 40,000 calls per minute, and last week somebody renamed the field `table` to `tableNo`. Only on one side. What if both sides had signed the same contract, and a program checked it?
-/programming/go/ | Overview of the Go course
+/programming/go/31-grpc/ | gRPC
 ```

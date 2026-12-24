@@ -54,6 +54,10 @@ export const goGroups = [
       { page: '28-files-and-json', label: 'Files, JSON and YAML' },
       { page: '29-http-clients', label: 'HTTP clients' },
       { page: '30-http-servers', label: 'HTTP servers' },
+      { page: '31-grpc', label: 'gRPC' },
+      { page: '32-databases', label: 'Databases' },
+      { page: '33-metrics-and-traces', label: 'Metrics and traces' },
+      { page: '34-project-exporter', label: 'Project: metrics exporter' },
     ],
   },
 ];
