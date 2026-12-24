@@ -8,29 +8,33 @@ sidebar:
 
 Python is easy to begin and takes long to master. A first useful script needs an
 hour. Knowing why it leaks memory, why threads do not make it faster, or how to
-ship it to 300 servers needs much more. This course covers both ends.
+ship it to 300 servers needs much more. This course covers both ends, and goes on to
+systems that must survive crashes, slow networks and many workers at once.
 
 You need no programming experience. You need the
 [shell](/linux/01-shell/) and a Linux machine.
 
 ```mermaid
 flowchart LR
-  a[First programs] --> b[The language] --> c[Reliable code] --> d[Automation] --> e[Concurrency] --> f[Internals] --> g[Production]
+  a[First programs] --> b[The language] --> c[Reliable code] --> d[Automation] --> e[Concurrency] --> f[Internals] --> g[Production] --> h[Complex systems]
 ```
 
 ## Course contents
+
+A lesson with a link is ready to read. The others follow in this order.
 
 ### Stage 1: First programs
 
 | Lesson | What you learn |
 | --- | --- |
-| Running Python | The interpreter, scripts, the `#!` line, reading an error message |
-| Values and variables | Numbers, text, `True` and `False`, `None`, names that point to values |
-| Text | Slicing, methods, f-strings, Unicode and bytes |
-| Decisions and loops | `if`, `for`, `while`, `match`, what counts as true |
-| Lists and tuples | Indexes, slices, sorting, changing a list while others use it |
-| Dictionaries and sets | Lookup by key, counting, grouping, removing duplicates |
-| Functions | Parameters, defaults, return values, scope, the trap of a mutable default |
+| [What is programming?](/programming/python/01-what-is-programming/) | Program, interpreter, compiler, kinds of mistakes, how to split a problem |
+| [Running Python](/programming/python/02-running-python/) | The interpreter, scripts, the `#!` line, reading an error message |
+| [Values and variables](/programming/python/03-values-and-variables/) | Numbers, text, `True` and `False`, `None`, names that point to values |
+| [Text](/programming/python/04-text/) | Slicing, methods, f-strings, Unicode and bytes |
+| [Decisions and loops](/programming/python/05-decisions-and-loops/) | `if`, `for`, `while`, `match`, what counts as true |
+| [Lists and tuples](/programming/python/06-lists-and-tuples/) | Indexes, slices, sorting, changing a list while others use it |
+| [Dictionaries and sets](/programming/python/07-dictionaries-and-sets/) | Lookup by key, counting, grouping, removing duplicates |
+| [Functions](/programming/python/08-functions/) | Parameters, defaults, return values, scope, the trap of a mutable default |
 
 ### Stage 2: The language in depth
 
@@ -93,6 +97,24 @@ flowchart LR
 | Containers | Small images, memory limits, signals, non-root users |
 | Security | Unsafe input, `pickle`, secrets, dependency scans |
 
+### Stage 8: Complex systems
+
+Up to here, you build programs that do one thing. Real systems have many parts, and
+some of them are always broken. In this stage, you build such systems yourself, in
+small steps.
+
+| Lesson | What you learn |
+| --- | --- |
+| Designing a larger program | Layers, dependencies in one direction, parts that can be exchanged, decisions written down |
+| Living with failure | Timeouts, retries, operations that are safe to repeat, circuit breakers |
+| A job queue, step by step | Workers, leases, jobs that survive a crash, dead letters |
+| Events and streams | Producers and consumers, order, back pressure, delivery at least once |
+| Several machines | Locks with an expiry, choosing a leader, what "consistent" means |
+| State and changes | Migrations, versions of an API, changing a running system without a stop |
+| Plugins and extensions | Entry points, clear contracts, code that others can extend |
+| Observing the whole | Metrics, traces and logs that belong together, finding a slow part |
+| Load and limits | Load tests, caches, pools, where the bottleneck is |
+
 ## Projects
 
 Each project uses only what the course has taught up to that point.
@@ -101,12 +123,16 @@ Each project uses only what the course has taught up to that point.
 2. **Backup checker:** a tested command-line tool that finds missing or old backups and returns the right exit code.
 3. **Cloud inventory:** ask several APIs at the same time, handle limits and failures, write one report.
 4. **Small service:** an API with a database, tests, metrics, a container image and a pipeline.
+5. **Job system:** a queue with several workers. You may kill any part at any time, and no job is lost.
+6. **Configuration tool:** a small Ansible. It describes how servers should look, connects with SSH, and changes only what differs.
+7. **Monitoring system:** agents, storage for measurements, rules, and alarms that do not wake people without need.
 
 ## When you have finished
 
 You can write, test and publish a tool without help, read unknown Python code,
 find a slow or leaking part with a profiler, and explain why you chose threads,
-processes or asyncio.
+processes or asyncio. You can also design a system of several parts, say what
+happens when each of them fails, and prove it by switching them off.
 
 ## Primary sources
 
