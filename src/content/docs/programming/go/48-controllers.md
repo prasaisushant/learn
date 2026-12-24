@@ -1175,5 +1175,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 Mira writes "a café in Reykjavík, with two tills", and there it is. She deletes the tills just to see it, three times in a row, and laughs each time.
 But the coffee beans still come by email to Jón, and the machines are ordered on a web page, by hand. "Can't I write that down as well?" There is a tool that has been making orders outside of the cluster from text files for years. It only doesn't know what coffee is. Not yet.
-/programming/go/ | Overview of the Go course
+/programming/go/49-terraform-providers/ | Terraform providers
 ```

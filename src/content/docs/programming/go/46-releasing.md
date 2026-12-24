@@ -703,7 +703,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** no single file. There, you ship a "wheel" or a container with an interpreter and all packages.
+- **[Python](/programming/python/37-packaging/):** no single file. There, you ship a "wheel" or a container with an interpreter and all packages.
 - **Rust:** also one file, for a static one the target `x86_64-unknown-linux-musl`. Cross compiling needs a bit more preparation.
 - **Everywhere:** the same questions: small, traceable, reproducible, signed.
 

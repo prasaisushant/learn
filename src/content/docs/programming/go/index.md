@@ -85,6 +85,8 @@ stage cloud | Cloud native Go | The world for which Go was made
 page /programming/go/46-releasing/ | Building and releasing | How small can a container be?
 page /programming/go/47-kubernetes-client/ | The Kubernetes client | How do you listen to a whole cluster?
 page /programming/go/48-controllers/ | Controllers | How do you teach Kubernetes a new word?
+page /programming/go/49-terraform-providers/ | Terraform providers | Can Terraform order coffee?
+page /programming/go/50-reading-large-projects/ | Reading large projects | Two million lines. Where do you begin?
 ```
 
 ## How to use these notes
@@ -98,15 +100,6 @@ mistakes teach you the error messages. The file name above each example is a pat
 inside the directory `~/code`. Go there, and run it with `go run NAME/main.go`.
 
 Everything was run with Go 1.27.5 on Linux. The outputs on the pages are real.
-
-## Further topics of this course
-
-### Cloud native Go
-
-| Lesson | What you learn |
-| --- | --- |
-| Terraform providers | Resources, state, acceptance tests |
-| Reading large projects | Finding your way through the source of Kubernetes |
 
 ## When you have finished
 

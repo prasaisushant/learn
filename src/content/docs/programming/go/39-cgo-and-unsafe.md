@@ -105,7 +105,7 @@ Read [the price](#the-price-of-cgo) and [how to do without it](#before-you-open-
 
 ## Why this matters
 
-You will meet both, even if you never use them: SQLite in the usual driver, graphics cards, encryption hardware, eBPF. You must be able to judge what a dependency costs you that brings cgo along. And `unsafe` is in the source of almost everything that is fast. Whoever wants to read large projects must be able to read it.
+You will meet both, even if you never use them: SQLite in the usual driver, graphics cards, encryption hardware, eBPF. You must be able to judge what a dependency costs you that brings cgo along. And `unsafe` is in the source of almost everything that is fast. Whoever wants to read [large projects](/programming/go/50-reading-large-projects/) must be able to read it.
 
 ## Objectives
 

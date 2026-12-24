@@ -87,6 +87,8 @@ export const goGroups = [
       { page: '46-releasing', label: 'Building and releasing' },
       { page: '47-kubernetes-client', label: 'The Kubernetes client' },
       { page: '48-controllers', label: 'Controllers' },
+      { page: '49-terraform-providers', label: 'Terraform providers' },
+      { page: '50-reading-large-projects', label: 'Reading large projects' },
     ],
   },
 ];
