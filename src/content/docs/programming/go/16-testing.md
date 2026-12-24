@@ -396,7 +396,7 @@ ok  	example.com/conf	0.003s
 
 **`t.Helper()`** says: "I am only a helper. If something fails, show the line that called me." Without it, all errors point into `writeFile`, and you do not know which test it was.
 
-More of this kind: `t.Setenv("PORT", "80")` sets an environment variable for one test, `t.Chdir(dir)` changes the directory for one test, and `t.Context()` gives a context that ends with the test.
+More of this kind: `t.Setenv("PORT", "80")` sets an environment variable for one test, `t.Chdir(dir)` changes the directory for one test, and `t.Context()` gives a [context](/programming/go/23-context/) that ends with the test.
 
 ### Test from outside or from inside?
 
@@ -468,7 +468,7 @@ The comment `// Output:` is compared with the real output. The example also appe
 | `go test -count=100` | a hundred times, to find unreliable ones |
 | `go test -failfast` | stop at the first failure |
 | `go test -short` | leave out slow ones, if the test asks for `testing.Short()` |
-| `go test -race` | looks for data races |
+| `go test -race` | looks for [data races](/programming/go/22-shared-memory/) |
 | `go test -shuffle=on` | random order, to find tests that depend on each other |
 | `go test -timeout 30s` | stop after 30 seconds, default is 10 minutes |
 
@@ -530,7 +530,7 @@ With the full table, every line was used: 100 percent. With only one case, 67 pe
 
 ### Tests with time
 
-A test that sleeps is slow and unreliable. You know the first way: hand in the clock, as in the [cache](/programming/go/12-generics/#worked-example-a-cache-that-forgets). For programs with goroutines and timers, there is `testing/synctest`: a bubble in which time jumps ahead as soon as everybody is waiting. An hour takes a millisecond. It comes in the lesson on concurrency faults.
+A test that sleeps is slow and unreliable. You know the first way: hand in the clock, as in the [cache](/programming/go/12-generics/#worked-example-a-cache-that-forgets). For programs with goroutines and timers, there is `testing/synctest`: a bubble in which time jumps ahead as soon as everybody is waiting. An hour takes a millisecond. It comes in the lesson on [concurrency faults](/programming/go/25-concurrency-faults/).
 
 ### Unreliable tests
 
@@ -845,7 +845,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** `pytest` with `assert` and `@pytest.mark.parametrize`, which is the table. Fixtures play the role of helpers with `Cleanup`.
+- **[Python](/programming/python/18-testing/):** `pytest` with `assert` and `@pytest.mark.parametrize`, which is the table. Fixtures play the role of helpers with `Cleanup`.
 - **Rust:** `#[test]` functions lie in the same file, and examples in the documentation are tested too.
 - **Java:** JUnit with annotations and many libraries around it. Go needs only `if`.
 

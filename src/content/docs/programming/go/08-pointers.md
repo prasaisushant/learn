@@ -736,7 +736,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Kubernetes objects** are full of pointers for optional fields: `*int32`, `*bool`. Always check them, or use the helper `ptr.Deref(p, defaultValue)` from `k8s.io/utils/ptr`.
 - **A panic at 3 in the morning:** the line in the stack plus the small `addr` lead you to the field. Many teams find the cause from the log alone.
-- **Shared data and several goroutines:** as soon as two of them have the same pointer and one writes, you need a lock. See Shared memory.
+- **Shared data and several goroutines:** as soon as two of them have the same pointer and one writes, you need a lock. See [Shared memory](/programming/go/22-shared-memory/).
 
 ## The same idea in other languages
 

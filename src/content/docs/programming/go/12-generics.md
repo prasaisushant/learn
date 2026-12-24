@@ -508,7 +508,7 @@ cache: load unicorn: unknown item
 - `var zero V`: the way to say "nothing" if you do not know the type.
 - `now` is a field with a function. So we can move the clock, and need not wait for two hours. You will do this in tests all the time.
 
-**Step 4: what is missing?** Old entries are never deleted, so the memory grows with each new key. And if two goroutines use the cache at the same time, the map breaks. The second problem is repaired in Shared memory.
+**Step 4: what is missing?** Old entries are never deleted, so the memory grows with each new key. And if two goroutines use the cache at the same time, the map breaks. The second problem is repaired in [Shared memory](/programming/go/22-shared-memory/).
 
 ## Demo lab: compare the wish with the truth
 

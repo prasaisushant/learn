@@ -607,7 +607,7 @@ For **small** collections, up to a few dozen values, the list is often just as f
 
 If two parts of a program use the same map at the same moment, and at least one of them writes, the program can end with `fatal error: concurrent map writes`. This is no normal panic. Nothing can catch it. Go checks this on purpose, because the map would be damaged otherwise.
 
-So far, your programs do one thing at a time, so you are safe. In a web server, it is the most frequent beginner's mistake. The cure is a **mutex**, in the lesson Shared memory.
+So far, your programs do one thing at a time, so you are safe. In a web server, it is the most frequent beginner's mistake. The cure is a **mutex**, in the lesson [Shared memory](/programming/go/22-shared-memory/).
 
 ## Worked example: who uses the web shop?
 

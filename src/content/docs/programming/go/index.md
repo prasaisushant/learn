@@ -51,6 +51,14 @@ page /programming/go/16-testing/ | Testing | How do you change old code without 
 page /programming/go/17-benchmarks-and-fuzzing/ | Benchmarks and fuzzing | Which input did nobody think of?
 page /programming/go/18-code-tools/ | Tools for your code | Who reads your code before your colleagues do?
 page /programming/go/19-debugging/ | Debugging and logs | What was the program thinking when it died?
+stage bolt | Doing many things at once | The part for which Go is famous
+page /programming/go/20-goroutines/ | Goroutines | Can one waiter serve ten thousand tables?
+page /programming/go/21-channels/ | Channels | How do two goroutines talk without shouting?
+page /programming/go/22-shared-memory/ | Shared memory | 1 + 1 = 1. How?
+page /programming/go/23-context/ | Context | The guest has left. Who tells the kitchen?
+page /programming/go/24-patterns/ | Patterns | How many workers are enough?
+page /programming/go/25-concurrency-faults/ | Typical faults | Everybody waits for everybody. Who began?
+page /programming/go/26-project-port-checker/ | Project: port checker | Are 1,000 doors open? You have three seconds
 ```
 
 ## How to use these notes
@@ -66,18 +74,6 @@ inside the directory `~/code`. Go there, and run it with `go run NAME/main.go`.
 Everything was run with Go 1.27.5 on Linux. The outputs on the pages are real.
 
 ## Further topics of this course
-
-### Doing many things at once
-
-| Lesson | What you learn |
-| --- | --- |
-| Goroutines | Starting, waiting, `sync.WaitGroup`, leaks |
-| Channels | Sending, closing, buffers, `select` |
-| Shared memory | Mutexes, atomics, the race detector, the memory model |
-| Context | Timeouts, cancelling, values |
-| Patterns | Worker pools, pipelines, limits, `errgroup` |
-| Typical faults | Deadlocks, leaks, races, `testing/synctest` |
-| Project: port checker | Limits, timeouts and tests in one tool |
 
 ### Tools and services
 

@@ -144,9 +144,9 @@ The usual ones:
 | `index out of range [5] with length 5` | `<=` in place of `<`, or an empty list |
 | `assignment to entry in nil map` | `make` was forgotten |
 | `interface conversion: ... is string, not int` | assertion without `ok` |
-| `close of closed channel`, `send on closed channel` | who closes? see Channels |
+| `close of closed channel`, `send on closed channel` | who closes? see [Channels](/programming/go/21-channels/) |
 | `all goroutines are asleep - deadlock!` | everybody is waiting for everybody |
-| `concurrent map writes` | a missing lock, see Shared memory |
+| `concurrent map writes` | a missing lock, see [Shared memory](/programming/go/22-shared-memory/) |
 
 ### Printing, but well
 
@@ -415,7 +415,7 @@ main.main.gowrap1()
 - **`chan receive`**: waits for a value from a channel. With `, 40 minutes` behind it, you have found your problem.
 - **`IO wait`**: waits for the network. **`select`**: for one of several things. **`sync.Mutex.Lock`**: for a lock.
 
-For services, there is a way that ends nothing: the package `net/http/pprof` shows the same list at an address. It comes in Concurrency faults.
+For services, there is a way that ends nothing: the package `net/http/pprof` shows the same list at an address. It comes in [Concurrency faults](/programming/go/25-concurrency-faults/).
 
 Delve can also enter a running process: `dlv attach PID`. Attention: **it stops the whole program** while you look. Never do this to a service with guests in it. (On many systems, you need `sudo`, because of the setting `kernel.yama.ptrace_scope`.)
 
@@ -756,7 +756,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## The same idea in other languages
 
-- **Python:** `breakpoint()` opens `pdb`. The stack trace there is printed the other way round, with the newest call at the **bottom**.
+- **[Python](/programming/python/19-debugging/):** `breakpoint()` opens `pdb`. The stack trace there is printed the other way round, with the newest call at the **bottom**.
 - **Rust:** `RUST_BACKTRACE=1` shows the stack, `dbg!(x)` prints a value with file and line. `lldb` and `gdb` are the debuggers.
 - **Linux:** `strace -p PID` shows what a process asks from the kernel. It works for programs in every language.
 
@@ -792,5 +792,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 The board at the harbour says 1 now, and both doors write names in the same way. You have not guessed a single time.
 Your code is tested, measured, checked, and you can look inside it. Now it may become dangerous. Four branches want to know if everything is fine, and each question takes two seconds. One after the other, that's eight. But why one after the other?
-/programming/go/ | Overview of the Go course
+/programming/go/20-goroutines/ | Goroutines
 ```

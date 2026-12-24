@@ -273,7 +273,7 @@ true <nil>
 4 <nil>
 ```
 
-`countLines` works with a text, a file, the first 100 bytes of a file, and a packed stream. It was written once. `bufio.Scanner` reads line by line. (The part with `go func()` runs at the same time as the rest. It is explained in the lesson on goroutines.)
+`countLines` works with a text, a file, the first 100 bytes of a file, and a packed stream. It was written once. `bufio.Scanner` reads line by line. (The part with `go func()` runs at the same time as the rest. It is explained in the lesson on [goroutines](/programming/go/20-goroutines/).)
 
 ```boxes
 title Bricks that are plugged together: each one is a Reader for the next one

@@ -618,7 +618,7 @@ step Then it calls your function `main`. | r>m "call" green | hi m
 step When `main` has done its last line, the program is over, with exit code 0. | m>x "" green | hi x
 ```
 
-When `main` ends, the whole program ends. It does not matter if something else is still busy. This becomes important in the lesson about goroutines.
+When `main` ends, the whole program ends. It does not matter if something else is still busy. This becomes important in the lesson about [goroutines](/programming/go/20-goroutines/).
 
 As every program, yours has an **exit code**. The shell keeps it in `$?`. 0 means success. If something went wrong, end the program with another number:
 

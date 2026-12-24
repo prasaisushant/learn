@@ -35,4 +35,16 @@ export const goGroups = [
       { page: '19-debugging', label: 'Debugging and logs' },
     ],
   },
+  {
+    label: 'Doing many things at once',
+    pages: [
+      { page: '20-goroutines', label: 'Goroutines' },
+      { page: '21-channels', label: 'Channels' },
+      { page: '22-shared-memory', label: 'Shared memory' },
+      { page: '23-context', label: 'Context' },
+      { page: '24-patterns', label: 'Patterns' },
+      { page: '25-concurrency-faults', label: 'Typical faults' },
+      { page: '26-project-port-checker', label: 'Project: port checker' },
+    ],
+  },
 ];
