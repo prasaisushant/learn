@@ -99,4 +99,12 @@ export const rustGroups = [
       '58-large-systems',
     ],
   },
+  {
+    label: 'Interview preparation',
+    pages: [
+      '95-interview-questions',
+      '96-interview-tasks',
+      '99-cheat-sheet',
+    ],
+  },
 ];

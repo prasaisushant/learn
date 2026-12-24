@@ -38,7 +38,7 @@ in the repository of this site. All examples were run with Rust 1.100.
 
 ## Course contents
 
-Lessons with a link are finished. The others follow in this order.
+Every stage builds on the one before. At the end, you find questions and tasks for interviews, and a cheat sheet.
 
 ### Stage 1: First programs
 
@@ -160,9 +160,9 @@ The last part of the course.
 
 | Lesson | What you learn |
 | --- | --- |
-| Interview questions | From basic to expert, with short and deep answers |
-| Interview tasks | Practical tasks with solutions |
-| Cheat sheet | The whole language on one page |
+| [Interview questions](/programming/rust/95-interview-questions/) | From basic to expert, with short and deep answers |
+| [Interview tasks](/programming/rust/96-interview-tasks/) | Practical tasks with solutions |
+| [Cheat sheet](/programming/rust/99-cheat-sheet/) | The whole language on one page |
 
 ## When you have finished
 

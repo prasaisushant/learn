@@ -1071,5 +1071,5 @@ And Bruna, who was once unable to count beyond 255, writes a number on her small
 ```next
 win You have gone all the way: from `println!` to storage engines, consensus, operators, and systems that come back on their own. There is no page after this one that you could not understand.
 hook Only one thing is missing. Somebody will sit opposite you, with a glass of water and a friendly face, and say: "So, tell me about ownership." Would you know where to begin?
-/programming/rust/ | Overview
+/programming/rust/95-interview-questions/ | Interview questions
 ```
