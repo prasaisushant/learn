@@ -1,0 +1,6 @@
+Ada: 4 stamps, 0 free
+Ada: 3 stamps, 2 free
+true true false
+Ada: 3 stamps, 0 free
+Ada: 1 stamps, 2 free
+1 2

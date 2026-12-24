@@ -1,0 +1,10 @@
+ 1 Latte, then 2 more
+ 2 station: 8
+ 3 [1, 2, 3, 4, 20, 40]
+ 4 Some("done") None
+ 5 Some("Ada") 3
+ 6 [LATTE]
+ 7 Maximiliane
+ 8 [0, 30, 12]
+ 9 open closed 5
+10 table 99: ["Ben"]

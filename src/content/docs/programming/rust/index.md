@@ -59,13 +59,13 @@ The idea that makes Rust different. Slowly, with pictures of the memory.
 
 | Lesson | What you learn |
 | --- | --- |
-| Stack and heap | Where values live, and why it matters here |
-| Ownership and moves | One owner, moving, `Clone` and `Copy`, when memory is freed |
-| Borrowing | Shared and mutable references, one writer or many readers |
-| Strings and slices | `String` and `&str`, UTF-8, parts of a list |
-| Structs and methods | Your own types with named parts, `impl`, constructors |
-| Lifetimes | What the compiler asks, reading `'a`, common solutions |
-| Working with the borrow checker | The most common errors, and how to change the design |
+| [Stack and heap](/programming/rust/07-stack-and-heap/) | Where values live, and why it matters here |
+| [Ownership and moves](/programming/rust/08-ownership/) | One owner, moving, `Clone` and `Copy`, when memory is freed |
+| [Borrowing](/programming/rust/09-borrowing/) | Shared and mutable references, one writer or many readers |
+| [Strings and slices](/programming/rust/10-strings-and-slices/) | `String` and `&str`, UTF-8, parts of a list |
+| [Structs and methods](/programming/rust/11-structs/) | Your own types with named parts, `impl`, constructors |
+| [Lifetimes](/programming/rust/12-lifetimes/) | What the compiler asks, reading `'a`, common solutions |
+| [Working with the borrow checker](/programming/rust/13-borrow-checker/) | The most common errors, and how to change the design |
 
 ### Stage 3: Types and traits
 

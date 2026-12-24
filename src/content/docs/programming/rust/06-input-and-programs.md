@@ -293,7 +293,7 @@ Some("Espresso")
 
 - `push` adds at the end, `pop` takes the last one away (`None` if the list is empty).
 - `vec![...]` creates a list with content.
-- `for order in &orders`: the `&` means "only look at them". Without it, the list would be used up by the loop. Why, you will learn in the page about [ownership](/programming/rust/#stage-2-ownership-the-heart-of-rust). It is the reason why this course has a stage 2.
+- `for order in &orders`: the `&` means "only look at them". Without it, the list would be used up by the loop. Why, you will learn in the page about [ownership](/programming/rust/08-ownership/). It is the reason why this course has a stage 2.
 
 ### Arguments
 
@@ -883,5 +883,5 @@ The large difference: in Python, you do not see from `int(text)` that it can fai
 ```next
 You can write a complete tool: it reads, checks, calculates, reports, and it does not fall over when a person types like a person. Stage 1 is finished.
 Three times, you met a strange little sign and had to believe us: `&line`, `&mut line`, `for order in &orders`. It is the door to the idea that makes Rust different from every other language, and to Bruna's third fault, the Tuesday on which she simply stops.
-/programming/rust/#stage-2-ownership-the-heart-of-rust | Ownership, the heart of Rust
+/programming/rust/07-stack-and-heap/ | Stack and heap
 ```

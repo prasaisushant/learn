@@ -1,0 +1,5 @@
+Ada hits Milk foam
+Ada hits Coffee ground
+a lucky punch for Coffee ground
+Milk foam: 10
+Coffee ground: 5

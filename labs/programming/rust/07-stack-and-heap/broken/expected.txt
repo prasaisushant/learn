@@ -1,0 +1,2 @@
+buffer: 16 MB
+kept 5 lines, the oldest is "log line 996"

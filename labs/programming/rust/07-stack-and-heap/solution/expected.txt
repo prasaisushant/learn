@@ -1,0 +1,2 @@
+200000 values, 0 moves
+kept 10, capacity 10

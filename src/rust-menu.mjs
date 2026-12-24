@@ -12,4 +12,16 @@ export const rustGroups = [
       '06-input-and-programs',
     ],
   },
+  {
+    label: 'Ownership',
+    pages: [
+      '07-stack-and-heap',
+      '08-ownership',
+      '09-borrowing',
+      '10-strings-and-slices',
+      '11-structs',
+      '12-lifetimes',
+      '13-borrow-checker',
+    ],
+  },
 ];

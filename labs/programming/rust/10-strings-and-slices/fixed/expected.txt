@@ -1,0 +1,5 @@
+|ready          |08:41|
+|orders: José   |08:41|
+|restart        |--:--|
+|café closed    |08:42|
+|ok             |08:43|
