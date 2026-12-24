@@ -463,7 +463,40 @@ Secrets are hidden in the log if they appear there in exactly the same form. For
 - **Fail early:** the check of ten seconds before the test of ten minutes.
 - **Repeat only what may be repeated.** Downloads with `curl --retry 3`. A test that "sometimes" fails is not repeated but repaired, because it says something about your program.
 - **A limit in time** for each job (`timeout-minutes`), otherwise a hanging step costs hours.
-- **A release may run twice.** `git commit` ends with 1 if there is nothing to commit, and `git tag v1.4.0` refuses a tag that exists. So ask first: `git diff --quiet HEAD` is "yes, nothing has changed". And compare `git rev-parse "v1.4.0^{commit}"` with `git rev-parse HEAD`. The same commit: go on, the work is done already. Another commit: stop with a message. Never move a tag that others have already used.
+- **A release may run twice.** `git commit` ends with 1 if there is nothing to commit, and `git tag v1.4.0` refuses a tag that exists. So ask first. (The tags must be there. In a pipeline, this needs `fetch-depth: 0`.)
+
+  ```bash title="release.sh"
+  #!/usr/bin/env bash
+  # release.sh VERSION: commit and tag. May run twice
+  set -euo pipefail
+  tag=v$1
+  git add -A
+  git diff --cached --quiet || git commit -q -m "release $1"
+  if old=$(git rev-parse -q --verify "refs/tags/$tag^{commit}"); then
+    [[ $old == "$(git rev-parse HEAD)" ]] || { echo "$tag is another commit" >&2; exit 1; }
+    echo "$tag is there already, nothing to do"
+  else
+    git tag "$tag"
+    echo "$tag created"
+  fi
+  ```
+
+  `git add` comes first, because `git diff` does not see **new** files. `git diff --cached --quiet` means "is there nothing to commit?". And `git rev-parse -q --verify` prints the commit of a tag, or fails if there is no such tag. So there are three cases: no tag yet, create it. The same commit, the work is done. Another commit, stop. Never move a tag that others have already used.
+
+  ```bash
+  mkdir rel; cd rel; git init -q
+  git config user.name Lena; git config user.email lena@cup.example
+  echo "first" > CHANGELOG
+  ../release.sh 1.4.0; ../release.sh 1.4.0
+  echo "more" >> CHANGELOG; ../release.sh 1.4.0; echo "code $?"; cd ..
+  ```
+
+  ```text
+  v1.4.0 created
+  v1.4.0 is there already, nothing to do
+  v1.4.0 is another commit
+  code 1
+  ```
 - **Clean up** what was started, with a trap, because on your own runners the next run finds the remains.
 
 ## Worked example

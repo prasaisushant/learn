@@ -777,6 +777,7 @@ echo "Total: $result"
 
 ```text
 Total: reading a.txt
+reading none.txt
 reading b.txt
 5
 ```

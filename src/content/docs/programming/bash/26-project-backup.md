@@ -235,11 +235,11 @@ if (( there != listed )); then
   echo "$there files, but $listed in the list"
   exit 1
 fi
-sha256sum -c --quiet ../SHA256SUMS
+sha256sum -c --strict --quiet ../SHA256SUMS
 echo "ok, $there files"
 ```
 
-`sha256sum -c` (check) reads the list, and compares each file. `--quiet` leaves out the lines for good files. Let us be nasty, and change the copy in two ways:
+`sha256sum -c` (check) reads the list, and compares each file. `--quiet` leaves out the lines for good files. `--strict` makes a damaged line in the **list** an error, too. Without it, there is only a warning, and the file of this line is not checked at all. Let us be nasty, and change the copy in two ways:
 
 ```bash
 all=(store1/*); v=${all[0]}
@@ -437,7 +437,7 @@ cmd_create() {
   (( now > 0 )) || die "$source has no files. Is the disk mounted?"
   if (( ${#versions[@]} > 0 )); then
     last=$(wc -l < "$store/${versions[-1]}/SHA256SUMS")
-    if (cd -- "$store/${versions[-1]}/data" && sha256sum -c --quiet ../SHA256SUMS) >&2; then
+    if (cd -- "$store/${versions[-1]}/data" && sha256sum -c --strict --quiet ../SHA256SUMS) >&2; then
       link=(--link-dest="$store/${versions[-1]}/data")
     else
       log "${versions[-1]} is DAMAGED. No links to it, this will be a full copy"
@@ -497,7 +497,7 @@ cmd_verify() {
     if (( there != $(wc -l < "$store/$v/SHA256SUMS") )); then
       log "$v: files are missing or were added"
       bad=1
-    elif (cd -- "$store/$v/data" && sha256sum -c --quiet ../SHA256SUMS) >&2; then
+    elif (cd -- "$store/$v/data" && sha256sum -c --strict --quiet ../SHA256SUMS) >&2; then
       log "$v: ok, $there files"
     else
       log "$v: DAMAGED"
@@ -638,10 +638,11 @@ Only in album-back: tom.jpg
 
 (`1c1`: line 1 was changed into line 1. `<` shows the left side, `album`, and `>` the right side, `album-back`.)
 
-Only the two damaged files are different. Now play evil, and damage the backup itself:
+Only the two damaged files are different. Now play evil, and damage the backup itself. We do it as a dying disk does it, silently: the content changes, but the size and the time stay the same. (`stat -c %y` prints the time of the last change, and `touch -d` sets it back.)
 
 ```bash
-echo "x" >> "store/2026-12-23T020000/data/tom.jpg"
+f=store/2026-12-23T020000/data/tom.jpg
+t=$(stat -c %y "$f"); echo "tom with a cat" > "$f"; touch -d "$t" "$f"
 ./backup.sh verify store; echo "code $?"
 ```
 
@@ -684,14 +685,14 @@ Therefore the old rule **3-2-1**: three copies, on two kinds of media, one of th
 
 ## Step 9: at night
 
-With the wrapper from the last page. Four scripts belong to it: `job.sh` and `alarm.sh` from there, and from here `backup.sh` and the small `tidy.sh`, which you see below. Copy them, and make the directory for the logs of `job.sh`:
+With the wrapper from the last page. Four scripts belong to it: `job.sh` and `alarm.sh` from there, and from here `backup.sh` and the small `tidy.sh`, which you see below. The first two are already in `/usr/local/bin`: `job.sh`, and as `alarm.sh` the one that really reaches a person. (Do not copy the `alarm.sh` from `~/bash` over it. This is the test version, and it only writes into a file.) So copy the two new ones, and make the directories:
 
 ```bash norun
-sudo install -m 755 job.sh alarm.sh backup.sh tidy.sh /usr/local/bin/
-sudo mkdir -p /var/lib/jobs
+sudo install -m 755 backup.sh tidy.sh /usr/local/bin/
+sudo install -d -o "$USER" /var/lib/jobs /backup /backup/photos
 ```
 
-(`install` copies files and sets their rights in one go.) In the table of `cron`, write the full paths, because `cron` may not search there:
+(`install` copies files and sets their rights in one go. With `-d`, it makes directories, and `-o` gives them to you. The jobs run in **your** `crontab`, so you must be allowed to write there.) In the table of `cron`, write the full paths, because `cron` may not search there:
 
 ```text title="Example run"
 JOB_ALARM=/usr/local/bin/alarm.sh
@@ -718,12 +719,13 @@ Each night a new version. On Sundays, everything is read, and only then all but 
 
 `tidy.sh` will now fail each Sunday, and the disk slowly fills. A person must do something. In this order:
 
-1. **Look which files are bad.** `backup.sh verify /backup/photos` names each version and each file.
+1. **Look which files are bad.** `backup.sh verify /backup/photos` names each version, and each file that has changed. If it says `files are missing or were added`, go into the directory `data` of this version, and call `sha256sum -c --quiet ../SHA256SUMS`. It names the missing ones.
 2. **Make sure that there is one good version.** `backup.sh create ...` by hand, then `backup.sh verify /backup/photos latest`. If the source is still fine, the worst is over.
 3. **Ask why.** One damaged file is often the first sign of a dying disk. `sudo dmesg | grep -i error` shows complaints of the kernel, `sudo smartctl -H /dev/sda` asks the disk itself (package `smartmontools`). If it is the disk, first of all copy the store to another one.
-4. **Get old content from the second copy**, if somebody needs it: 3-2-1 was made for this day.
-5. **Move the damaged versions out of the way**, do not delete them yet: `sudo mkdir -p /backup/damaged`, then `sudo mv /backup/photos/2026-12-22T020000 /backup/damaged/`. One bad photo does not make the other thousand worthless.
-6. **Start `tidy.sh` by hand.** It must end with 0 now.
+4. **Stop the nightly copy to the second place.** This is important: its `--delete` removes there everything that disappears here. If you tidy up here first, the last good content is deleted there in the next night.
+5. **Fetch the good content from the second place:** `rsync -a -H other-server:/backup/2026-12-22T020000 /backup/from-second/`, and check it with `sha256sum -c`, as in point 1. 3-2-1 was made for this day.
+6. **Move the damaged versions out of the way**, do not delete them yet: `sudo mkdir -p /backup/damaged`, then `sudo mv /backup/photos/2026-12-22T020000 /backup/damaged/`. One bad photo does not make the other thousand worthless.
+7. **Start `tidy.sh` by hand.** It must end with 0 now. Only when the good content is safe, switch the nightly copy on again.
 
 And twice a year, somebody practises the restore with a stopwatch in the hand. How long does it take? This number is the answer to the question that your boss will ask on the bad day.
 
@@ -852,7 +854,7 @@ Build your own `~/bash/backup.sh`. Close this page above, except for the table o
 7. **`verify STORE [VERSION]`**: code 0 if everything is good, otherwise another one.
 8. **`restore STORE VERSION TARGET`**: `VERSION` may be `latest`. If TARGET exists, nothing is changed, and the code is not 0.
 9. **`prune STORE KEEP`** keeps the newest KEEP. It refuses 0, and never touches directories that are not its versions.
-10. If a file in the last version was damaged, the next `create` must not take it over. The new version is good.
+10. If a file in the last version was damaged, the next `create` must not take it over, also if its size and its time are unchanged. The new version is good.
 11. Check it: `bash /labs/26-backup/check.sh ~/bash/backup.sh`. Expected: `13 of 13 correct`.
 
 The check also tries what nobody wants: an empty source, a stop in the middle, a second start at the same time, a damaged file, and `prune 0`.

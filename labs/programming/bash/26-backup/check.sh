@@ -53,7 +53,8 @@ b prune store 2 >/dev/null 2>&1
 check "prune: the newest two stay, foreign things too" "2 yes" "$(versions) $([[ -d store/keep-me ]] && echo yes || echo no)"
 b restore store latest back2 >/dev/null 2>&1
 check "the newest one is still complete" "" "$(diff -r src back2 2>&1)"
-f=$(find store -name x | tail -n 1); chmod u+w "$f"; echo damage >> "$f"
+# silent damage: another content, but the same size and the same time
+f=$(find store -name x | tail -n 1); chmod u+w "$f"; t=$(stat -c %y "$f"); echo TWO > "$f"; touch -d "$t" "$f"
 b verify store >/dev/null 2>&1; code=$?
 check "verify finds damage" "no" "$( (( code )) && echo no || echo yes)"
 echo 6 > day

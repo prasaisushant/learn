@@ -442,7 +442,7 @@ echo total $T
    total 5
    ```
 
-   For names without a space, both print the same. Rebuilding without changing the behaviour is called **refactoring**. But for `b b.csv`, the new script behaves **differently**: the quotes from step 2 have repaired a fault. This is good, and it is not refactoring. Say it openly, and make two commits: first the repair, then the rebuilding. Never mix either of them with a new feature.
+   For names without a space, both print the same, with one exception: if no file is large enough, the old one prints `total` with nothing behind it, and the new one `total 0`. Rebuilding without changing the behaviour is called **refactoring**. But for `b b.csv`, the new script behaves **differently**: the quotes from step 2 have repaired a fault. This is good, and it is not refactoring. Say it openly, and make two commits: first the repair, then the rebuilding. Never mix either of them with a new feature.
 
 ### When you read the script of somebody else
 

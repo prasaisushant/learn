@@ -684,7 +684,7 @@ Build your own `~/bash/queue.sh`. Do it with the picture of the states next to y
    ```
 
 4. **Several workers** at the same time: each job is done by exactly one of them.
-5. **A job that fails** is tried again, after `QUEUE_PAUSE` seconds, then after twice as many, and so on, at most `QUEUE_TRIES` times altogether. Then it is `dead`. What it prints goes into `$QUEUE/log/ID`.
+5. **A job that fails** is tried again, after `QUEUE_PAUSE` seconds, then after twice as many, and so on, at most `QUEUE_TRIES` times altogether. Then it is `dead`. What it prints is **appended** to `$QUEUE/log/ID`, so the log shows the output of all tries.
 6. **`retry ID`** brings a dead job back to `new`.
 7. **A worker that was killed** (`kill -9`): the next worker does its job again, but only when the old job has really ended. Never two at the same time.
 8. **A job that hangs** is stopped after `QUEUE_LIMIT` seconds, and the next job gets its turn.

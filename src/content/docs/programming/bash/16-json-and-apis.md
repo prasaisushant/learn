@@ -342,7 +342,7 @@ code 28
 | `-X DELETE` | Another method |
 | `--fail-with-body` | Like `-f`, but it still shows the answer, in which the reason often stands |
 
-In `-d`, and in a URL, `&` separates one parameter from the next, and in a URL, `?` begins the list: `/search?drink=tea&size=2`. So a value that contains `&` itself, such as `fish & chips`, would be cut in two. `--data-urlencode "drink=$text"` writes it in a safe way. A URL may not contain a space either (`curl` stops with code 3). There it is written as `%20`: a percent sign and the number of the character.
+In `-d`, and in a URL, `&` separates one parameter from the next, and in a URL, `?` begins the list: `/search?drink=tea&size=2`. So a value that contains `&` itself, such as `fish & chips`, would be cut in two. `--data-urlencode "drink=$text"` writes it in a safe way. A URL may not contain a space either (`curl` stops with code 3). There it is written as `%20`: a percent sign and the number of the character in hexadecimal. (The space has the number 32, and this is 20 in hexadecimal.)
 
 Exit codes that you meet: 6 name not found, 7 no connection, 22 error from `-f`, 28 too slow, 60 certificate not valid. (Please do not "repair" 60 with `-k`. This switches off the check of who you are talking to.)
 

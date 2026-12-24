@@ -528,7 +528,15 @@ run | Again | May run twice, may be stopped
    set -euo pipefail
    url=$(< /etc/cup/chat-url)
    text="$1"$'\n'"$(tail -n 5)"
-   jq -n --arg t "$text" '{text: $t}' | curl -fsS --max-time 10 --json @- "$url"
+   jq -n --arg t "$text" '{text: $t}' |
+     curl -fsS --max-time 10 --json @- -K <(printf 'url = "%s"\n' "$url")
+   ```
+
+   (`-K` reads options from a file. So the secret address is not on the command line, where everybody could see it with `ps`.) Write the address into a file `chat-url`, and put it where only you can read it. Then delete the first file:
+
+   ```bash norun
+   sudo install -D -m 600 -o "$USER" chat-url /etc/cup/chat-url
+   rm chat-url
    ```
 
    (The field `text` is the one that Slack and Mattermost expect. Other programs want another name.) Copy both scripts to their place:
