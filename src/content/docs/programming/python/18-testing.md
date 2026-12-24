@@ -50,7 +50,7 @@ def test_six_guests_get_ten_percent():
     assert discount(6, 1000) == 900
 ```
 
-The library **pytest** finds and runs it. It is not part of Python, so put it into the environment of your project: `uv add --dev pytest`, or `.venv/bin/pip install pytest`. Then:
+The library **pytest** finds and runs it. It is not part of Python, so put it into the environment of your project: `uv add --dev pytest`, or `.venv/bin/pip install pytest`. Then switch the environment on with `source .venv/bin/activate`, so that the shell finds the command (or write `.venv/bin/pytest`, or `uv run pytest`):
 
 ```bash
 pytest
@@ -81,8 +81,10 @@ FAILED test_bill.py::test_six_guests_get_ten_percent - assert 1000 == 900
 
 Read it slowly, since you will see it every day:
 
+The first lines are only about the surroundings: the versions (`pluggy` is a helper of pytest), `rootdir`, the directory of your project, and `plugins`, the installed extensions. `cov` is for coverage and comes later on this page, so your line may be missing. Then:
+
 1. `collected 2 items`: pytest has found two tests. It looks for files `test_*.py`, and in them for functions `test_*`. You do not have to register anything.
-2. `.F`: one character for each test. A dot is "passed", `F` is "failed".
+2. `.F`: one character for each test. A dot is "passed", `F` is "failed". You will also meet `E`, an error **outside** of the test itself, for example in its preparation, `s` for "skipped", and `x` for "failed, as expected".
 3. The line with `>` is the place, and the lines with `E` explain it: `assert 1000 == 900`. **On the left is what came out, on the right what was expected.** It even shows where the 1000 came from.
 4. The last line is the summary.
 
@@ -224,7 +226,61 @@ test_cases.py::test_discount[6-999-900] PASSED                           [100%]
 ============================== 6 passed in 0.02s ===============================
 ```
 
-`-v` ("verbose") shows each test with its name. The first argument of `parametrize` contains the names of the parameters, the second one a list of tuples. pytest calls the function once per tuple, and each one is a test of its own. So if one fails, you still see all the others.
+`-v` ("verbose") shows each test with its name. The first argument of `parametrize` contains the names of the parameters, the second one a list of tuples. pytest calls the function once per tuple, and each one is a test of its own. So if one fails, you still see all the others. Two `parametrize` above one function give **all combinations**: three regions and two sizes make six tests.
+
+:::caution[Two tests with the same name]
+You copy a test, change the body, and forget the name. Then the second `def` replaces the first, as with every function. pytest never sees the first one, and everything is green. Ruff finds this (rule `F811`), on the page about [style and checks](/programming/python/20-style-and-checks/).
+:::
+
+### Let the computer look for cases
+
+You only test cases that you think of. The library **Hypothesis** thinks of others. You describe which inputs are possible, and what must **always** be true:
+
+```python title="test_property.py"
+from hypothesis import given, strategies as st
+
+
+def pack(text):
+    """Write each letter with its number: 'aab' becomes 'a2b1'."""
+    result = ""
+    count = 0
+    for i, letter in enumerate(text):
+        count += 1
+        if i + 1 == len(text) or text[i + 1] != letter:
+            result += letter + str(count)
+            count = 0
+    return result
+
+
+def unpack(text):
+    return "".join([text[i] * int(text[i + 1]) for i in range(0, len(text), 2)])
+
+
+runs = st.lists(st.tuples(st.sampled_from("ab"), st.integers(1, 30)), max_size=5)
+
+
+@given(runs)
+def test_there_and_back(pairs):
+    text = "".join([letter * number for letter, number in pairs])
+    assert unpack(pack(text)) == text
+```
+
+```bash
+pytest -q test_property.py 2>&1 | grep -E "distinct|Error: "
+```
+
+```text title="Example run"
+  | ExceptionGroup: Hypothesis found 2 distinct failures. (2 sub-exceptions)
+    | ValueError: invalid literal for int() with base 10: 'b'
+    | IndexError: string index out of range
+```
+
+1. A *strategy* describes the inputs. `st.tuples(st.sampled_from("ab"), st.integers(1, 30))` is a pair of one of the two letters and a number from 1 to 30, and `runs` is a list of at most five such pairs. So we get texts with long rows of the same letter. The simple `st.text(alphabet="ab")` would nearly never produce them by chance, and the test would stay green. **Choose the strategy so that the interesting inputs are frequent.**
+2. `@given` calls the test about 100 times, each time with another text.
+3. What must always be true? "Pack, then unpack, gives the same again." Such a sentence is called a **property**. Other good ones: a sorted list has the same length as before. Doing it twice is the same as doing it once. No input leads to a crash.
+4. After a failure, Hypothesis searches for the **simplest** input that still fails. It found two different errors here. The complete output shows the smallest input for each, and both contain ten equal letters, `('a', 10)`: the number then has two digits, and `unpack` reads only one.
+
+Who would have thought of ten? Now write a normal test with exactly this case, so that it is checked every time.
 
 ### Compare the right things
 
@@ -276,7 +332,7 @@ FAILED test_errors.py::test_forgotten_check - Failed: DID NOT RAISE ValueError
 1 failed, 1 passed in 0.01s
 ```
 
-`pytest.raises` is a context manager. The test passes if exactly this kind of error comes in the block. `match` looks for a pattern in the message. If no error comes, the test fails, as the second one shows (it is wrong on purpose). Always give the message, too. `ValueError` alone can also come from a completely different place, such as `int("x")`.
+`pytest.raises` is a context manager. The test passes if an error of this kind, or of one of its children, comes in the block. So `pytest.raises(Exception)` accepts nearly everything, also a typing mistake. `match` looks for a pattern in the message. If no error comes, the test fails, as the second one shows (it is wrong on purpose). Always give the message, too. `ValueError` alone can also come from a completely different place, such as `int("x")`.
 
 ### Fixtures: what a test needs
 
@@ -332,7 +388,9 @@ pytest -q -s test_fixture.py
 | `capsys` | What was printed: `capsys.readouterr().out` and `.err` |
 | `caplog` | The log lines. You will need it on the page about logging |
 
-Fixtures for several files belong in a file named `conftest.py`. pytest finds it by itself. With `@pytest.fixture(scope="session")`, something expensive is prepared only once for all tests, such as a database. Then the tests must not disturb each other.
+Fixtures for several files belong in a file named `conftest.py`. pytest finds it by itself. With `@pytest.fixture(scope="session")`, something expensive is prepared only once for all tests, such as a database. (`scope="module"` means once per file.) Then the tests must not disturb each other. With a database, the usual trick is: begin a transaction before each test, and take it back afterwards.
+
+If fixtures need each other, they are cleaned up in the opposite order: what was prepared last goes first.
 
 ### Time, network, chance: fakes
 
@@ -439,6 +497,46 @@ pytest -q test_patch.py
 
 The standard library has `unittest.mock` for the same purpose. A `Mock()` accepts every call and remembers it: `mock.assert_called_once_with("web1")`. It is powerful and tempting. **A `Mock` says yes to everything, also to methods that do not exist.** Use `create_autospec(TheClass)`, which knows the real form, or write small fakes.
 
+You will often read them in other people's tests, so here are the most important settings:
+
+```python title="mocks.py"
+from unittest.mock import Mock
+
+ask = Mock(return_value="ok")
+print(ask("web1"), ask("web2"), ask.call_count)
+
+shaky = Mock(side_effect=[TimeoutError("too slow"), "ready"])
+try:
+    shaky()
+except TimeoutError as error:
+    print("first:", error)
+print("second:", shaky(), "calls:", shaky.call_count)
+shaky()
+```
+
+```text
+ok ok 2
+first: too slow
+second: ready calls: 2
+Traceback (most recent call last):
+  File "/home/mira/python/mocks.py", line 12, in <module>
+    shaky()
+    ~~~~~^^
+  File "/usr/lib/python3.14/unittest/mock.py", line 1176, in __call__
+    return self._mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/unittest/mock.py", line 1180, in _mock_call
+    return self._execute_mock_call(*args, **kwargs)
+           ~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/unittest/mock.py", line 1243, in _execute_mock_call
+    result = next(effect)
+StopIteration
+```
+
+- `return_value` is the answer to every call.
+- `side_effect` with a list gives one entry per call. If an entry is an exception, it is raised. When the list is empty, there is a `StopIteration`. With this, you test a retry in three lines.
+- `call_count` counts all calls, also those that raised.
+
 | Word | Meaning |
 | --- | --- |
 | Stub | Gives fixed answers |
@@ -471,11 +569,13 @@ pytest -q test_cli.py
 1 passed in 0.05s
 ```
 
-This test starts a second Python, as a user would. (`-c "..."` stands here for your program.) It is slower, but it checks arguments, exit code and messages together. Two or three of these for each program are enough. More about `subprocess` comes in stage 4.
+`subprocess.run` starts another program and waits for it. The list is the command with its arguments, and `sys.executable` is the path of the Python that is running now. `capture_output=True` collects what the program prints, `text=True` gives it as text instead of bytes, and `timeout=10` ends it after 10 seconds. In the result, `returncode` is the exit code.
+
+This test starts a second Python, as a user would. (`-c "..."` stands here for your program.) It is slower, but it checks arguments, exit code and messages together. Two or three of these for each program are enough. More about it is on the page about [other programs](/programming/python/23-other-programs/).
 
 ### Coverage: what was never run?
 
-`pytest-cov` notes which lines were run during the tests:
+`pytest-cov` notes which lines were run during the tests. It is an extension that you install like pytest itself: `uv add --dev pytest-cov`, or `pip install pytest-cov`.
 
 ```python title="fee.py"
 def fee(weight, express=False):
@@ -513,13 +613,15 @@ TOTAL        7      1      4      1    82%
 1 passed in 0.03s
 ```
 
+In the command, `--cov=fee` says which module is watched. `--cov-branch` also watches whether both ways of each `if` were taken. `--cov-report=term-missing` shows the missing line numbers in the terminal.
+
 | Column | Meaning |
 | --- | --- |
 | `Stmts` | Statements in the file |
 | `Miss` | Of these, never run |
 | `Branch`, `BrPart` | Ways at an `if`, and those of which only one side was tried |
 | `Cover` | The share that was run |
-| `Missing` | The line numbers. `6` was never reached |
+| `Missing` | The line numbers. `6` was never reached. An entry such as `4->6` means: the jump from line 4 to line 6 was never made |
 
 Nobody has ever tried `express`. That is the value of coverage: **it shows with certainty what is not tested.** It does not show what is tested **well**. A test without any `assert` also gives 100 percent. So do not hunt for the number. Look at the missing lines and ask: is this dangerous?
 
@@ -540,7 +642,7 @@ Try the opposite: put a mistake into the program on purpose, and see whether a t
 | Command | What it does |
 | --- | --- |
 | `pytest -q` | All tests, short output |
-| `pytest test_bill.py::test_discount` | Only this one |
+| `pytest test_cases.py::test_discount` | Only this one |
 | `pytest -k "fee and not express"` | Only those whose names fit |
 | `pytest -x` | Stop at the first failure |
 | `pytest --lf` | Only the ones that failed the last time ("last failed") |
@@ -557,7 +659,11 @@ addopts = ["-ra", "--strict-markers"]
 markers = ["slow: takes more than a second"]
 ```
 
+`testpaths` says where pytest searches, `addopts` which options are always added, and `markers` which marks are allowed, with their meaning.
+
 `-ra` lists at the end why tests were skipped or failed, `--strict-markers` complains about typing mistakes in marks. (In versions before 9, the table is called `[tool.pytest.ini_options]`.)
+
+Two marks come with pytest. `@pytest.mark.skip(reason="...")` does not run a test. `@pytest.mark.xfail(reason="bug 214")` runs it and **expects** it to fail: for a bug that is known and not repaired yet. The run stays green, with an `x`. If the test passes one day, you see `X`, and you can delete the mark.
 
 ```fact
 "Testing shows the presence, not the absence of bugs."
@@ -566,7 +672,7 @@ Edsger Dijkstra said this in 1969. Your 30 green tests prove 30 cases. That is w
 
 ## Worked example
 
-**Problem:** `rotate` from the lab about files should be tested. It keeps the newest files and packs the others. How do you get from "deletes files" to safe tests?
+**Problem:** a simpler relative of `rotate` from the lab about files should be tested. It keeps the newest files and deletes the others, without packing them. How do you get from "deletes files" to safe tests?
 
 1. **Separate thinking from doing.** Which files go? That is a pure function: names in, names out. No disk is needed.
 
@@ -594,14 +700,14 @@ Edsger Dijkstra said this in 1969. Your 30 green tests prove 30 cases. That is w
 
    from rotate import choose_old, rotate
 
-   NAMES = ["report-1.txt", "report-3.txt", "report-2.txt"]
+   NAMES = ["report-2026-12-01.txt", "report-2026-12-03.txt", "report-2026-12-02.txt"]
 
 
    @pytest.mark.parametrize(
        ("keep", "expected"),
        [
-           (0, ["report-3.txt", "report-2.txt", "report-1.txt"]),
-           (1, ["report-2.txt", "report-1.txt"]),
+           (0, ["report-2026-12-03.txt", "report-2026-12-02.txt", "report-2026-12-01.txt"]),
+           (1, ["report-2026-12-02.txt", "report-2026-12-01.txt"]),
            (3, []),
            (9, []),
        ],
@@ -629,7 +735,7 @@ Edsger Dijkstra said this in 1969. Your 30 green tests prove 30 cases. That is w
    def test_only_old_reports_are_deleted(reports):
        rotate(reports, 1)
 
-       assert sorted(p.name for p in reports.iterdir()) == ["notes.md", "report-3.txt"]
+       assert sorted(p.name for p in reports.iterdir()) == ["notes.md", "report-2026-12-03.txt"]
 
 
    def test_second_run_deletes_nothing(reports):
@@ -647,6 +753,7 @@ Edsger Dijkstra said this in 1969. Your 30 green tests prove 30 cases. That is w
    8 passed in 0.01s
    ```
 
+   The names in the table are sorted as texts, and this is the order in time **only** because the date is written as year, month, day. With `report-10.txt` and `report-2.txt`, the function would delete the wrong one.
 4. **Count:** six tests need no disk, two do. The dangerous part, `unlink`, is one line, and the second-to-last test looks at the **whole** directory afterwards. It would also notice if too much disappeared.
 5. **Test the tests.** Replace `[keep:]` by `[:-keep]` for a moment. Several become red. Good.
 
@@ -717,7 +824,7 @@ def test_negative_time_is_refused():
 **Recall**
 
 1. How does pytest find your tests?
-2. What do the characters `.`, `F` and `E` in the output mean? (Guess the `E` from the page about errors: something went wrong **outside** of the test itself.)
+2. What do the characters `.`, `F` and `E` in the output mean?
 3. What are the three parts of a test?
 
 **Apply**

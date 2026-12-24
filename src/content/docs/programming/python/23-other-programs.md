@@ -47,7 +47,7 @@ output: -rw-r--r-- 1 root root 6 Dec 24 08:01 /etc/hostname
 2. `run` starts it and **waits** until it has ended.
 3. `capture_output=True` collects what it writes. Without it, the output goes directly to your terminal.
 4. `text=True` gives you text. Without it, you get bytes.
-5. `returncode` is the exit code. You know from the last page: 0 is good.
+5. `returncode` is the exit code. You know from the last page: 0 is good. A **negative** number means that the program was ended by a signal: `-15` for `SIGTERM`, `-9` for `SIGKILL`. With -9 that you did not send yourself, think of the kernel, which was running out of memory. (A shell shows the same as 143 and 137, so 128 plus the number.)
 
 ### When it does not work
 
@@ -153,8 +153,12 @@ The other program is a closed box with one entrance and three exits. It shares *
 | `env={...}` | These environment variables, **instead of** yours |
 | `stdout=file` | Write directly into an open file |
 | `stderr=subprocess.STDOUT` | Mix the errors into the output |
+| `stdout=subprocess.PIPE` | Lay a pipe from its output to your program. `capture_output=True` does this for both outputs. With `Popen`, you read it through `process.stdout` |
 | `stdout=subprocess.DEVNULL` | Throw it away |
 | `start_new_session=True` | A process group of its own, see below |
+| `user="backup"`, `group=...` | Start it as another user. Only root may do that |
+
+The other program gets only the three standard connections. Your other open files and sockets are not passed on. (If one should be, there is `pass_fds`.) In older code, you will see `preexec_fn`, a function that runs shortly before the start. It can hang if your program has threads, so use the arguments above instead.
 
 For one additional variable, copy the environment and add to it: `env=os.environ | {"PGPASSFILE": "/run/secret"}`. If you hand over only `{"X": "1"}`, there is no `PATH` any more, and many programs fail in a strange way.
 
@@ -198,7 +202,9 @@ With a list, no shell is involved. The kernel receives the arguments one by one.
 
 There is a second, smaller trap, even with a list. If the name begins with a dash, such as `-rf`, the program takes it for an option. The `--` before it says: "from here on, only names." Most programs understand it.
 
-If you really need a shell, for a **fixed** text of your own, that is allowed. If foreign text must go into it, `shlex.quote(text)` makes it harmless for `sh`. And `shlex.split("ls -l 'my file'")` cuts a line into a list, as the shell would do it. **Never put a secret into the arguments:** everybody can read them with `ps`. Use `input`, a file, or `env`.
+In old programs, you will find `os.system("command")`. It starts a shell in the same way, prints directly to the terminal, knows no timeout, and gives you only a number. Replace it with `run`.
+
+If you really need a shell, for a **fixed** text of your own, that is allowed. Then it is `/bin/sh`, and on Ubuntu this is not Bash. `[[ ]]` and `file{1..3}` do not work there. If foreign text must go into it, `shlex.quote(text)` makes it harmless for `sh`. And `shlex.split("ls -l 'my file'")` cuts a line into a list, as the shell would do it. **Never put a secret into the arguments:** everybody can read them with `ps`. Use `input`, a file, or `env`.
 
 ### Too long: timeouts
 
@@ -241,8 +247,12 @@ def run_group(command, timeout):
         try:
             process.communicate(timeout=2)
         except subprocess.TimeoutExpired:
+            pass
+        try:
             os.killpg(process.pid, signal.SIGKILL)
-            process.communicate()
+        except ProcessLookupError:
+            pass
+        process.communicate()
         raise
     return subprocess.CompletedProcess(command, process.returncode, out, err)
 
@@ -275,8 +285,12 @@ after run_group: 0
 1. `Popen` is the general tool below `run`: it starts the program and returns **at once**. You decide when to wait.
 2. `start_new_session=True` puts the new process at the head of a group of its own. All its children belong to this group.
 3. `communicate` sends input, collects both outputs, and waits.
-4. `os.killpg` sends a signal to the **whole group**: first politely, `SIGTERM`, and after two seconds `SIGKILL`, which nobody can ignore.
-5. `pgrep -c -f` counts the processes whose command line fits (`^` and `$` mean the beginning and the end), and `pkill` ends them. After `run`, the `sleep` was still there.
+4. `os.killpg` sends a signal to the **whole group**: first politely, `SIGTERM`. Then it waits at most two seconds for the program itself, and sends `SIGKILL`, which nobody can ignore. This second signal is always sent, because a grandchild may have ignored the first one. If nobody is left in the group, there is a `ProcessLookupError`, and that is good news.
+5. `CompletedProcess` is the kind of object that `run` also gives back. So whoever calls `run_group` sees no difference.
+6. `sh -c TEXT` lets a shell run the text. It stands here for a script: the shell is our child, and `sleep` is **its** child. The text is fixed and our own, so this is allowed.
+7. `pgrep -c -f` counts the processes whose command line fits (`^` and `$` mean the beginning and the end), and `pkill` ends them. After `run`, the `sleep` was still there.
+
+While a process from `Popen` is running, `process.poll()` gives `None`, and later the exit code. It does not wait. And every child must be collected once, with `wait`, `poll` or `communicate`. Otherwise it stays in the table of the kernel as a *zombie*. A program that starts many others can collect any of them with `os.waitpid(-1, 0)`.
 
 ### Read while it is running
 
@@ -352,7 +366,30 @@ bad.gz exists: False
 
 `copyfileobj` copies in pieces, so 50 GB flow through a few kilobytes of memory. Only if the exit code is 0, the file gets its real name. **This is the backup program that would have saved the company from above.**
 
-If you do connect two processes, hand the output of the first one to the second one: `subprocess.run(["sort"], stdin=first.stdout)`. And check **both** exit codes. A shell also shows only the last one by default, which is why `set -o pipefail` exists.
+If you do connect two processes, hand the output of the first one to the second one:
+
+```python title="twoprograms.py"
+import subprocess
+
+first = subprocess.Popen(["printf", "%s\n", "station", "harbour", "market"], stdout=subprocess.PIPE)
+second = subprocess.Popen(["sort"], stdin=first.stdout, stdout=subprocess.PIPE, text=True)
+first.stdout.close()
+
+out, _ = second.communicate(timeout=10)
+print(out, end="")
+print("codes:", first.wait(timeout=10), second.returncode)
+```
+
+```text
+harbour
+market
+station
+codes: 0 0
+```
+
+1. Both are started with `Popen`, so they run at the same time. `stdin=first.stdout` lays the pipe from one to the other.
+2. **`first.stdout.close()` looks strange, but it is important.** Your program also holds an end of this pipe. If the second program ends early, as `head -1` does, the first one must notice that nobody reads any more. It notices only when **all** ends are closed. Without this line, `yes | head -1` would hang forever.
+3. Check **both** exit codes. A shell also shows only the last one by default, which is why `set -o pipefail` exists.
 
 ### Should you call it at all?
 
@@ -375,7 +412,7 @@ Unix has no command "start program X". It has `fork`, which doubles the running 
 **Problem:** a tool should show which services of systemd have failed, and `systemctl` sometimes hangs.
 
 1. **Which form of output?** `systemctl --failed` prints a nice table. In its manual, there is `--output=json` for `list-units`. We take this one.
-2. **Which things can go wrong?** The program does not exist (in a container). It hangs. It ends with an error. The output is no JSON. Each one should give a clear message.
+2. **Which things can go wrong?** The program does not exist (in a container). It hangs. It ends with an error. The output is no JSON. Each one should give a clear message. (In the code, `splitlines()[-1:]` gives an empty list if there was no message at all. `[-1]` would be an `IndexError`.)
 3. **Separate calling from understanding,** so that the second part can be tested without systemd:
 
    ```python title="failed_units.py"
@@ -464,12 +501,11 @@ def _kill_group(process):
         try:
             os.killpg(process.pid, number)
         except ProcessLookupError:
-            pass
+            return
         try:
             process.communicate(timeout=1)
-            return
         except subprocess.TimeoutExpired:
-            continue
+            pass
 
 
 def run(command, *, timeout=60, typed=None, extra_env=None):

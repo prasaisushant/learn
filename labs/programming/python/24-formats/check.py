@@ -114,13 +114,13 @@ def _():
         raise AssertionError(f"'Betrag' is not in the message: {error}")
 
 
-BAD = "Datum;Artikel;Menge;Betrag\n01.12.2026;tea;1;1,00\n31.02.2026;tea;1;1,00\n01.12.2026;tea;1;1,00\n01.12.2026;tea;many;1,00\n01.12.2026;tea;1;free\n"
+BAD = "Datum;Artikel;Menge;Betrag\n01.12.2026;tea;1;1,00\n31.02.2026;tea;1;1,00\n01.12.2026;tea;1;1,00\n01.12.2026;tea;many;1,00\n01.12.2026;tea;1;free\n01.12.2026;tea;1;12.50\n01.12.2026;tea\n"
 
 
 @check("all bad lines are named together")
 def _():
     text = str(raises(ValueError, convert, BAD))
-    for number in ["3", "5", "6"]:
+    for number in ["3", "5", "6", "7", "8"]:
         if f"line {number}" not in text:
             raise AssertionError(f"'line {number}' is not in the message:\n{text}")
     if "line 2" in text or "line 4" in text:

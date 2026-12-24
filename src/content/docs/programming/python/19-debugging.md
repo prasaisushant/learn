@@ -106,7 +106,7 @@ Now start it with `python3 stock2.py`. The program stops there, and you get the 
 Quitting pdb will kill the process. Quit anyway? [y/n]
 ```
 
-1. The line with `->` is where the program stands. Here, it is `breakpoint()` itself. When you move on with `n`, it is always the line that comes **next** and has not run yet.
+1. The line with `>` says where you are: the file, the line number in brackets, and the function. The line with `->` shows this line of the program. Here, it is `breakpoint()` itself. When you move on with `n`, it is always the line that comes **next** and has not run yet.
 2. `p` means "print". You can write any expression after it.
 3. `c` means "continue": go on until the next stop. In a loop, it is the next round.
 4. In the third round, you see `'cups '`, although `seen` contains `'cups'`. **There it is.**
@@ -269,7 +269,11 @@ In VS Code and PyCharm, you have the same with the mouse: click beside the line 
 
 ### After the crash
 
-The program has crashed after two hours. Do you have to start again? Not if it was started like this:
+The program has crashed after two hours. Do you have to start again? Not if it was started under the debugger. It then waits before the first line, and with `c` you let it run:
+
+```bash norun
+python3 -m pdb orders.py
+```
 
 ```text title="Example run"
 > orders.py(1)<module>()
@@ -306,7 +310,8 @@ Running 'cont' or 'step' will restart the program
 (Pdb) q
 ```
 
-`pdb` catches the exception, says `Entering post mortem debugging`. The first files in the traceback, `pdb.py` and `bdb.py`, are the debugger, skip them. Now you stand **at the place of the crash, with all variables**. `p order` shows the value that was a text. With `u`, you go up to the caller. With `python3 -m pdb -c continue PROGRAM`, it runs at once and stops only if it crashes.
+`pdb` catches the exception, says `Entering post mortem debugging`. The first files in the traceback, `pdb.py` and `bdb.py`, are the debugger, skip them. Now you stand **at the place of the crash, with all variables**. `p order` shows the value that was a text. With `u`, you go up to the caller. 
+For a long job, take `python3 -m pdb -c continue PROGRAM`. `-c` gives `pdb` its first command, so the program runs at once and stops if it crashes. If it ends **well**, `pdb` says `The program finished and will be restarted`, and waits at line 1. Leave with `q` there. `c` would run the whole job a second time.
 
 With pytest, it is `pytest --pdb`: at the first red test, you are in it. In a program of your own, `python3 -i PROGRAM` keeps the prompt open after the end, and there, `import pdb; pdb.pm()` leads to the last crash.
 
@@ -401,24 +406,6 @@ main()
 ```
 
 ```bash
-cat > hang.py <<'PY'
-import faulthandler
-import signal
-import time
-
-faulthandler.register(signal.SIGUSR1)
-
-
-def wait_for_answer():
-    time.sleep(60)
-
-
-def main():
-    wait_for_answer()
-
-
-main()
-PY
 python3 hang.py &
 sleep 1
 kill -USR1 $!
@@ -433,12 +420,14 @@ Current thread 0x00007fdfb3dbd740 [python3] (most recent call first):
   File "/home/mira/python/hang.py", line 16 in <module>
 ```
 
-The signal `USR1` does not end the program. `faulthandler` writes where each thread is at the moment ("most recent call **first**", so this time, the top line is the interesting one), and the program goes on. (Here, the last line ends it. `$!` is the process number of the last program started in the background.)
+Because of `faulthandler.register`, the signal `USR1` does not end the program. (A program that is **not** prepared like this is killed by it. So look into the source before you try it on a living service.) `faulthandler` writes where each thread is at the moment ("most recent call **first**", so this time, the top line is the interesting one), and the program goes on. (Here, the last line ends it. `$!` is the process number of the last program started in the background.)
+
+For a service, a file is better than the terminal: `stacks = open("stacks.txt", "a")`, and then `faulthandler.register(signal.SIGUSR1, file=stacks, all_threads=True)`. Keep the name `stacks` as long as the program lives, otherwise Python closes the file. This even works if the program is stuck deep inside a library written in C.
 
 If nothing is prepared, there are two ways from outside:
 
 - `py-spy dump --pid 1234` shows the stack of any running Python program. It must be installed (`uvx py-spy`), and it needs the right to look into other processes, so usually `sudo`.
-- `python3 -m pdb -p 1234`, since Python 3.14, connects the debugger to a running program of the same Python version. It really stops the program while you look, so be careful in production.
+- `python3 -m pdb -p 1234`, since Python 3.14, connects the debugger to a running program of the same Python version. It really stops the program while you look, so be careful in production. And it gets in only when Python runs its next instruction. If the program is blocked because it waits for the network or a disk, you see nothing. For such a hang, use `py-spy dump`.
 
 ### Strange cases
 
@@ -740,7 +729,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 | Language | What is different |
 | --- | --- |
-| Go | `delve` is the debugger. A program that receives `SIGQUIT` prints the stacks of all its goroutines, without preparation |
+| Go | `delve` is the debugger. A program that receives `SIGQUIT` prints the stacks of all its goroutines, without preparation, **and then ends** |
 | Rust | The compiler finds many of these mistakes before the start. `dbg!(x)` is like `{x=}`. For more, there are `gdb` and `lldb` |
 | Java | `jstack PID` shows all threads, and an IDE can connect to a running service |
 

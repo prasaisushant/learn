@@ -220,6 +220,8 @@ version = 3.14.6
 /home/mira/python/.venv/lib/python3.14/site-packages
 ```
 
+`home` is the directory of the real Python. `include-system-site-packages = false` means that the packages of the system are not visible in here.
+
 `.venv/bin/python` is only a link to the real Python. When it starts, it finds `pyvenv.cfg` next to it. So it sets `sys.prefix` to the environment and searches for packages there. The standard library still comes from the original (`base_prefix`). This explains three things:
 
 - An environment is small, since Python itself is not copied.
@@ -298,7 +300,7 @@ rich==15.0.0
 
 On the other machine: `pip install -r requirements.txt`. Now both have exactly the same.
 
-`pip freeze` has two weaknesses. It cannot tell what you wanted and what only came along. And it trusts that nobody has exchanged a file on the way. A real **lock file** solves both. This one is made by `uv`, which you will meet below (`pip-tools` can do the same):
+`pip freeze` has two weaknesses. It cannot tell what you wanted and what only came along. And it trusts that nobody has exchanged a file on the way. A real **lock file** solves both. This one is made by `uv`, which you will meet below (`pip-tools` can do the same). For now, install it into the environment with `.venv/bin/pip install uv`, and write `.venv/bin/uv` instead of `uv`:
 
 ```bash
 uv pip compile -q --generate-hashes requirements.in | sed -n "1,12p"
@@ -319,10 +321,11 @@ pygments==2.21.1 \
     --hash=sha256:25abec17e464ad42ce80606a0f2f9d9097c59868e168ec41f28620c1d74f15e6 \
 ```
 
+- In the command, `-q` means "quiet", and `--generate-hashes` "write the checksums, too". (`sed` shows only the first lines.)
 - `--hash=sha256:...` is the checksum of each allowed file. If one single bit is different, `pip` refuses to install it.
 - `# via` tells you **why** a package is there. That is priceless when you ask, two years later, "who needs this?"
 
-With `pip install --require-hashes -r requirements.txt`, a package without a checksum is an error.
+With `pip install --require-hashes -r requirements.txt`, a package without a checksum is an error. One single `--hash` in the file switches this on for **all** packages, also without the option. So it is all or nothing: either every package has its checksums, also the indirect ones, or none has.
 
 ```boxes
 title The same project, three lists
@@ -354,6 +357,8 @@ The conflict is caused by:
 2. Update the package that has the old requirement.
 3. Put the two parts into two environments, if they are separate programs.
 
+On the internet you will find a fourth one: `pip install --no-deps`. It installs only this one package and does not look at its wishes at all. The message is gone, and the conflict is still there. It now comes back as a strange error while the program runs.
+
 `pip` chooses versions for **everything together** only within one call. So always install from the complete list, and never "one more package" by hand, which nobody writes down.
 
 ### uv: everything in one tool
@@ -361,7 +366,7 @@ The conflict is caused by:
 `uv` is a newer tool, written in Rust. It does the work of `venv`, `pip`, `pip-tools`, `pipx`, and it can even fetch Python itself. It is many times faster, since it keeps each file only once on the disk. You install it as described on [its page](https://docs.astral.sh/uv/getting-started/installation/), or in an environment with `pip install uv`.
 
 ```bash
-uv init --name cup-report cup-report 2>&1
+uv init cup-report 2>&1
 cd cup-report
 uv add -q 'rich>=14'
 ls -A
@@ -389,7 +394,7 @@ dependencies = [
 ]
 ```
 
-`main.py` is a first program that says hello, `README.md` is an empty description, and `.python-version` contains the Python version that uv should use.
+`.git` is there because `uv init` also begins a Git repository. `main.py` is a first program that says hello, `README.md` is an empty description, and `.python-version` contains the Python version that uv should use.
 
 | Command | What it does |
 | --- | --- |
@@ -397,15 +402,16 @@ dependencies = [
 | `uv add NAME` | Writes the wish into `pyproject.toml`, updates `uv.lock`, installs |
 | `uv remove NAME` | The same in reverse, together with the dependencies that nobody else needs |
 | `uv add --dev pytest` | Only for developers, not for the server |
-| `uv lock` | Calculates `uv.lock` again. `--upgrade` takes newer versions |
+| `uv lock` | Calculates `uv.lock` again. `--upgrade` takes newer versions of everything, `--upgrade-package h11` only of this one |
 | `uv sync` | Makes `.venv` exactly as `uv.lock` says. Superfluous packages are removed |
 | `uv run COMMAND` | Runs something in the environment, and does `sync` before it |
 | `uv tree` | Shows who needs whom |
 | `uv python install 3.13` | Fetches another Python version |
 | `uvx ruff` | Runs a tool once, without installing it for good |
 
+Still in the directory `cup-report`:
+
 ```bash
-cd cup-report
 uv tree 2>/dev/null
 head -4 uv.lock
 ```
@@ -421,15 +427,26 @@ revision = 3
 requires-python = ">=3.14"
 ```
 
+(`version` and `revision` count the format of the lock file. They have nothing to do with the version of your project.)
+
 **`pyproject.toml`** is the file for all settings of a project, and its table `[project]` is a standard. So `pip install .` understands it, too. `dependencies` is your wish, `uv.lock` the exact list for **all** systems, with checksums. Both go into Git. `.venv` does not: `uv` has put it into `.gitignore`.
 
-In the pipeline and on the server, use:
+On the server, use:
 
 ```bash norun
 uv sync --locked --no-dev
 ```
 
-`--locked` ends with an error if `uv.lock` does not fit `pyproject.toml`. So nobody calculates new versions in secret. `--no-dev` leaves out the tools for developers.
+`--locked` ends with an error if `uv.lock` does not fit `pyproject.toml`. So nobody calculates new versions in secret. `--no-dev` leaves out the tools for developers. In the pipeline, leave out `--no-dev`, because the tests need pytest.
+
+There is a similar option with a dangerous difference: `--frozen` installs what `uv.lock` says and does **not** compare it with `pyproject.toml`. An outdated lock file then stays unnoticed.
+
+One package has a security hole, and another one forbids the repaired version? As a temporary way out, uv can overrule the wish of the other package. Write this into `pyproject.toml`, test well, and write down when it can go away again:
+
+```toml
+[tool.uv]
+override-dependencies = ["h11>=0.16"]
+```
 
 There is one more practical trick. A single script can carry its wish list in itself:
 
@@ -443,7 +460,9 @@ from rich import print
 print("[bold]Blue Cup[/bold]")
 ```
 
-`uv run hello_rich.py` reads the comment, creates an environment in the background, and starts the script.
+`uv run hello_rich.py` reads the comment, creates an environment in the background, and starts the script. (The `print` of `rich` replaces the normal one here. It understands marks such as `[bold]` for bold text.)
+
+Now go back with `cd ..`. The rest of the page belongs in the directory above.
 
 ### Updating: neither never nor always
 
@@ -492,6 +511,8 @@ In the world of JavaScript, the author of a tiny package that fills a text up wi
        table.add_row(branch, str(sales))
    Console(width=40).print(table)
    ```
+
+   `Table` gets the headlines of the columns, and `add_row` one row, as texts. `Console(width=40)` draws it, at most 40 characters wide.
 
    `json` and `sys` are in the standard library. `rich` is not. How do you find out? `python3 -c "import sys; print('json' in sys.stdlib_module_names)"` prints `True`.
 
@@ -692,7 +713,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 = uv sync
 = uv sync --locked
 = uv sync --frozen
-! It also removes packages that are not on the list.
+! It also removes packages that are not on the list. Best with `--locked`, so that an outdated lock file is noticed.
 
 ? You have renamed the project directory, and now `.venv` is broken. What do you do?
 - Repair the paths by hand

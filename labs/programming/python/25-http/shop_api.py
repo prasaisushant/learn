@@ -39,6 +39,7 @@ class Shop(ThreadingHTTPServer):
 
 class Handler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
+    disable_nagle_algorithm = True  # send each piece at once, do not collect
 
     def answer(self, code, data, headers=None, kind="application/json"):
         body = data.encode() if isinstance(data, str) else json.dumps(data).encode()

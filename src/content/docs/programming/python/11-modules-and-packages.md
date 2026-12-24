@@ -543,7 +543,11 @@ step For a guest in Berlin, one hour more. In summer it would be two. The zone k
 step In New York, it is still yesterday. So never cut off the date before you know who is asking. | u>n "-05:00" blue | hi n
 ```
 
-A job that should run every day at 7 in the morning, local time: put the wish together in the local zone, `datetime(2026, 3, 29, 7, 0, tzinfo=berlin)`, and turn it into UTC for waiting. Do not add 24 hours to the last run. Twice a year, this would be 6 or 8 o'clock.
+A job that should run every day at 7 in the morning, local time: put the wish together in the local zone, `datetime(2026, 3, 29, 7, 0, tzinfo=berlin)`, and turn it into UTC for waiting. Do not add 24 hours in UTC to the last run. Twice a year, this would be 6 or 8 o'clock.
+
+On a **local** date, `+ timedelta(days=1)` moves only the clock on the wall: the same time tomorrow, however long the night is. That is right for "every day at 7". For "in 24 hours", turn it into UTC, add, and turn it back.
+
+And in autumn, one hour happens twice. `2026-10-25 02:30` in Berlin can mean two moments. The attribute `fold` says which one: 0 is the first, 1 the second. It is easier not to plan anything at this time.
 
 ## Worked example
 

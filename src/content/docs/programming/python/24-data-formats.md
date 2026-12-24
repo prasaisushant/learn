@@ -128,10 +128,10 @@ print(json.dumps({"day": date(2026, 12, 24), "sum": Decimal("7.70")}, default=st
 | `str`, `int`, `float`, `bool`, `None` | string, number, true/false, null | the same |
 | `date`, `Decimal`, `Path`, `set`, own classes | does not exist: `TypeError` | with `default=str`, a text |
 
-- Two equal keys: the last one wins, silently.
+- Two equal keys: the last one wins, silently. Other programs take the first one, so two services can read different things out of the same text. If this matters, refuse it: `json.loads(text, object_pairs_hook=f)` gives your function `f` the list of all pairs.
 - **Money:** do not send it as a decimal number. Whole cents, or a text such as `"7.70"`. With `parse_float=Decimal`, you at least do not lose anything while reading.
 - **Large numbers:** Python can handle them. JavaScript cannot count exactly beyond 2 to the power of 53. That is why many APIs send long numbers as texts.
-- **Time:** always as ISO text with a time zone, `"2026-12-24T03:12:00+00:00"`. `datetime.fromisoformat` reads it.
+- **Time:** always as ISO text with a time zone, `"2026-12-24T03:12:00+00:00"`. `datetime.fromisoformat` reads it, also with a `Z` at the end instead of `+00:00`. If the zone is missing, you get a *naive* time, and comparing it with an aware one is a `TypeError`. So decide at the border: refuse it, or add the zone that you know for sure, with `value.replace(tzinfo=UTC)`. All about it is in [Dates and times](/programming/python/11-modules-and-packages/#dates-and-times).
 
 Useful arguments of `dumps`:
 
@@ -196,7 +196,50 @@ If a program dies in the middle of writing, only the last line is broken, and ev
 
 ### YAML: friendly, and full of traps
 
-YAML is not in the standard library. Install `pyyaml`; the name for the import is `yaml`.
+First, how it is written. The same data in Python and in YAML:
+
+```python title="yaml_first.py"
+import yaml
+
+TEXT = """
+name: Blue Cup
+open: true
+owner:
+  first: Mira
+  phones:
+    - "0123"
+    - "0456"
+branches: [station, harbour]
+menu:
+  - item: tea
+    cents: 250
+  - item: cake
+    cents: 450
+"""
+data = yaml.safe_load(TEXT)
+for name, value in data.items():
+    print(f"{name}: {value}")
+```
+
+```text
+name: Blue Cup
+open: True
+owner: {'first': 'Mira', 'phones': ['0123', '0456']}
+branches: ['station', 'harbour']
+menu: [{'item': 'tea', 'cents': 250}, {'item': 'cake', 'cents': 450}]
+```
+
+Five rules are enough to read nearly every file:
+
+1. **`name: value`** is an entry of a dictionary. After the colon, there must be a space. `shop:1.4` without a space is simply a text.
+2. **Indentation says what belongs inside.** `first` and `phones` stand further to the right than `owner`, so they are in it. Use two spaces, never tabs.
+3. **`- `** begins an entry of a list. In `menu`, each entry is a small dictionary: the `-` stands only before its first line, and `cents` stands exactly below `item`.
+4. `[a, b]` and `{a: 1, b: 2}` are the short forms on one line, as in JSON.
+5. `#` begins a comment.
+
+The most frequent error message is `mapping values are not allowed here`. It means: there is a `name: value` where no dictionary can begin. Nearly always, this line is indented too far, or a text contains a colon and needs quotation marks.
+
+YAML is not in the standard library. Install `pyyaml`; the name for the import is `yaml`. Now the traps:
 
 ```python title="traps.py"
 import yaml
@@ -260,14 +303,16 @@ b:
 a: 'no'
 ```
 
-- `&base` gives a piece a name, `*base` inserts it again, and `<<` merges it. `size` in `web` wins.
+- `&base` gives a piece a name (an *anchor*), `*base` inserts it again (an *alias*), and `<<` merges it. `size` in `web` wins. Be careful: without `<<`, both names lead to the **same** object in Python. If you change one, the other one changes, too.
 - `|` keeps line breaks, `>` makes one line out of several.
-- `---` separates several documents in one file, as in Kubernetes. For this, you need `safe_load_all`.
+- `---` separates several documents in one file, as in Kubernetes. For this, you need `safe_load_all`. With `safe_load`, you get the message `expected a single document in the stream`.
 - `safe_dump` sets quotation marks itself where they are necessary: `'no'`.
 - **Comments get lost** when you read and write again. The library `ruamel.yaml` keeps them.
+- For very large files, `yaml.load(file, Loader=yaml.CSafeLoader)` is just as safe as `safe_load` and many times faster, because it is written in C.
+- A date without quotation marks, `2026-12-24`, becomes a `date`.
 
 :::danger[Never `yaml.load` with foreign text]
-YAML can also describe Python objects, with `!!python/object/apply:os.system`. With an unsafe loader, a file can start programs on your machine while it is being **read**. Only use `safe_load`. For the same reason, never read foreign data with `pickle`. More in stage 7.
+YAML can also describe Python objects, with `!!python/object/apply:os.system`. With an unsafe loader, a file can start programs on your machine while it is being **read**. Only use `safe_load`. For the same reason, never read foreign data with `pickle`, a module that stores Python objects as bytes. More in stage 7.
 :::
 
 ### TOML: for settings
@@ -325,6 +370,8 @@ for row in csv.DictReader(io.StringIO(TEXT)):
 
 `DictReader` takes the names from the first line. So a new column does no harm. **With `row[3]`, the bank from above would still have the same problem, with `row["amount"]` not.** All values are texts, you convert them yourself.
 
+What if a line has too few fields? `DictReader` does not complain. It fills the missing ones with `None`, and the next `.replace(...)` ends with an `AttributeError`. So ask first: `if None in row.values()`. Two attributes of the reader help with messages: `reader.fieldnames` is the list of the names from the first line, and `reader.line_num` the number of the line in the file.
+
 Files from Excel in Europe have more surprises:
 
 ```python title="excel.py"
@@ -348,10 +395,45 @@ with open("excel.csv", encoding="utf-8-sig", newline="") as file:
 Café 1234.50
 ```
 
+- `Betrag` is German and means "amount". In Germany and Austria, the point separates the thousands and the comma the decimals. `1.234,50` is one thousand two hundred and thirty-four and a half. So the first `replace` removes the points, and the second one turns the comma into a point.
+- `csv.reader` gives each line as a list, without looking at the names. Here, you see with it what is really in the first line.
 - The separator is `;`, since the comma is needed for the decimals. Ask, or look at the file. (`csv.Sniffer` guesses, and sometimes wrongly.)
-- `\ufeff` is an invisible sign at the beginning, the *BOM*. `utf-8-sig` removes it. Otherwise your first column is called `'\ufeffName'`, and you get a mysterious `KeyError`.
+- `\ufeff` is an invisible sign at the beginning, the *BOM*. `utf-8-sig` removes it, and reads files without it just as well. Otherwise your first column is called `'\ufeffName'`, and you get a mysterious `KeyError`.
 - `newline=""` belongs to **every** CSV file, for reading and writing. The module handles the line ends itself.
 - Old files may be in `cp1252` instead of UTF-8. Then `é` is a `UnicodeDecodeError`.
+
+Before you convert, **check the form**. Otherwise a wrong text quietly becomes a wrong number:
+
+```python title="amounts.py"
+import re
+from datetime import datetime
+from decimal import Decimal, InvalidOperation
+
+AMOUNT = re.compile(r"(\d+|\d{1,3}(\.\d{3})+)(,\d{1,2})?")
+
+for text in ["1.234,50", "12,5", "12.50"]:
+    number = Decimal(text.replace(".", "").replace(",", "."))
+    print(f"{text:>9} -> {number:>8}  form is right: {AMOUNT.fullmatch(text) is not None}")
+
+try:
+    Decimal("free")
+except InvalidOperation as error:
+    print(type(error).__name__, isinstance(error, ValueError))
+
+print(datetime.strptime("03.11.2026", "%d.%m.%Y").date())
+```
+
+```text
+ 1.234,50 ->  1234.50  form is right: True
+     12,5 ->     12.5  form is right: True
+    12.50 ->     1250  form is right: False
+InvalidOperation False
+2026-11-03
+```
+
+- `12.50` comes from somebody with an English keyboard. Without the check, it would become 1250. The pattern (see [Regular expressions](/programming/python/56-regular-expressions/)) accepts only digits, or groups of three with points, and then at most two decimals.
+- For a text that is no number, `Decimal` raises `decimal.InvalidOperation`. This is **not** a `ValueError`, so `except ValueError` does not catch it.
+- `strptime` reads a date in the form that you describe: `%d` day, `%m` month, `%Y` year with four digits. A day that does not exist is a `ValueError`.
 
 Writing:
 
@@ -370,6 +452,8 @@ name,cents
 "tea, green",250
 cake,450
 ```
+
+`fieldnames` says which columns are written, in which order. The normal line end of CSV is `\r\n`, as in Windows, and `lineterminator="\n"` changes that.
 
 If your file is opened in Excel by others and contains texts of users, there is one more trap: a field that begins with `=`, `+`, `-` or `@` is a **formula** there. Put a `'` before it.
 
@@ -423,7 +507,7 @@ table: expected a number from 1 to 20, got '4'; items: expected a list of texts 
 3. **Unknown fields are reported.** Otherwise, the typing mistake `itmes` would be silent. For an API that will get new fields in the future, you would rather ignore them. Decide it consciously.
 4. The result is an `Order`, not a dictionary. From here on, everything is known.
 
-For larger structures, this becomes long. The library **Pydantic** builds it from type hints:
+For larger structures, this becomes long. The library **Pydantic** builds it from type hints. Install it with `pip install pydantic`:
 
 ```python title="with_pydantic.py"
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
@@ -457,7 +541,12 @@ table=4 items=[Item(name='tea', cents=250)] note=None
 ('tip',) Extra inputs are not permitted
 ```
 
-`ge` means "greater than or equal", `le` "less than or equal". `loc` is the way to the mistake: the first entry of `items`, there `cents`. Look at the `"250"`: Pydantic has turned the text into a number. That is comfortable, and if you do not want it, there is `strict=True`. FastAPI is built on it, see stage 7.
+- A class with the parent `BaseModel` describes the form. The hints are really checked here.
+- `Field(...)` adds rules to an attribute: `ge` means "greater than or equal", `le` "less than or equal", `gt` and `lt` the same without "or equal", and `min_length=1` "at least one entry".
+- `model_config` is a fixed name for the settings of the class. `extra="forbid"` refuses unknown fields. **Without it, Pydantic ignores them silently,** and the typing mistake `itmes` from above would be back.
+- `model_validate_json` takes a JSON text, `model_validate` a finished dictionary.
+- A `ValidationError` contains all problems. `error.errors()` is the list of them.
+ `loc` is the way to the mistake: the first entry of `items`, there `cents`. Look at the `"250"`: Pydantic has turned the text into a number. That is comfortable, and if you do not want it, write `ConfigDict(extra="forbid", strict=True)`. FastAPI is built on it, see stage 7.
 
 ```scene
 title Two doors at the border
@@ -507,6 +596,9 @@ That is how Douglas Crockford puts it, who gave it its name in 2001. The notatio
            raise ValueError("expected 'name: {...}' for each branch")
        problems = []
        for name, branch in data.items():
+           if not isinstance(branch, dict):
+               problems.append(f"{name}: expected opens and country, got {branch!r}")
+               continue
            for field in ("opens", "country"):
                value = branch.get(field)
                if not isinstance(value, str):
@@ -531,8 +623,8 @@ That is how Douglas Crockford puts it, who gave it its name in 2001. The notatio
    oslo.colour: unknown field
    ```
 
-3. **Look at the result:** `06:30` stayed a text (the leading zero makes it no number of base 60), but `08:00` too. Only `country: no` was caught. And `22:30` would have been a number. **Such "sometimes" is the worst about YAML,** and the reason for the rule with the quotation marks.
-4. **Test it** with a table: good, bad, empty, a list. Each case one line.
+3. **Look at the result:** `06:30` and `08:00` stayed texts, because of the zero at the beginning. Only `country: no` was caught. But `22:30` would have become a number. **Such "sometimes" is the worst about YAML,** and the reason for the rule with the quotation marks.
+4. **Test it** with a table: good, bad, empty, a list, and a branch with nothing behind it (`oslo:` alone gives `None`). Each case one line.
 
 ## Demo lab
 
@@ -544,8 +636,8 @@ The partner in Vienna sends a list of deliveries from Excel, and the central sys
 1. Look at `deliveries.csv` with `cat -A deliveries.csv | head`. (`-A` shows invisible signs.) You will recognize several things from this page.
 2. Write `convert(csv_path, jsonl_path)`. It returns the number of written lines.
 3. The columns are `Datum`, `Artikel`, `Menge` and `Betrag`, in **any** order. There may be additional ones, which are ignored.
-4. Each output line has the form `{"day": "2026-11-03", "item": "tea", "count": 12, "cents": 123450}`. In the input, the day is `03.11.2026`, and the amount `1.234,50`. No `float` for money.
-5. If something is wrong, raise a `ValueError` that names **all** bad lines, with their numbers in the file (the headline is line 1). Then no output file may be left behind, not even a half one.
+4. Each output line has the form `{"day": "2026-11-03", "item": "tea", "count": 12, "cents": 123450}`. In the input, the day (`Datum`) is `03.11.2026`, the item stands under `Artikel`, the count under `Menge`, and the amount (`Betrag`) is `1.234,50`. No `float` for money. An amount such as `12.50` is wrong here, and must not become 1,250.
+5. If something is wrong, raise a `ValueError` that names **all** bad lines, with their numbers in the file (the headline is line 1), for example `line 3: ...`. A line with too few columns is bad, too. Then no output file may be left behind, not even a half one.
 6. A missing column is a `ValueError` with its name.
 7. `python3 check.py ~/python/convert.py`. Expected: `7 of 7 correct`.
 
@@ -555,26 +647,26 @@ The partner in Vienna sends a list of deliveries from Excel, and the central sys
 ```python title="convert.py" norun
 import csv
 import json
+import re
 from datetime import datetime
-from decimal import Decimal, InvalidOperation
+from decimal import Decimal
 from pathlib import Path
 
 COLUMNS = ["Datum", "Artikel", "Menge", "Betrag"]
+AMOUNT = re.compile(r"(\d+|\d{1,3}(\.\d{3})+)(,\d{1,2})?")
 
 
 def to_cents(text):
     """Turn '1.234,50' into 123450."""
-    try:
-        cents = Decimal(text.replace(".", "").replace(",", ".")) * 100
-    except InvalidOperation as error:
-        raise ValueError(f"{text!r} is not an amount") from error
-    if cents != int(cents):
-        raise ValueError(f"{text!r} has more than two decimals")
-    return int(cents)
+    if not AMOUNT.fullmatch(text):
+        raise ValueError(f"{text!r} is not an amount such as 1.234,50")
+    return int(Decimal(text.replace(".", "").replace(",", ".")) * 100)
 
 
 def to_delivery(row):
     """Turn a row of the CSV file into a dictionary for the output."""
+    if None in row.values():
+        raise ValueError("too few columns")
     if not row["Artikel"]:
         raise ValueError("Artikel is empty")
     return {
@@ -597,7 +689,7 @@ def convert(csv_path, jsonl_path):
         for row in reader:
             try:
                 deliveries.append(to_delivery(row))
-            except (ValueError, TypeError) as error:
+            except ValueError as error:
                 problems.append(f"line {reader.line_num}: {error}")
     if problems:
         raise ValueError("\n".join(problems))
@@ -611,7 +703,7 @@ def convert(csv_path, jsonl_path):
     return len(deliveries)
 ```
 
-`reader.line_num` counts the lines of the file, also with line breaks inside of fields. `strptime` reads a date in the given form: `%d` day, `%m` month, `%Y` year with four digits.
+`reader.line_num` counts the lines of the file, also with line breaks inside of fields. The pattern `AMOUNT` lets only correct amounts through, so `Decimal` can no longer fail.
 
 </details>
 
@@ -791,7 +883,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - **Kubernetes manifests** are YAML with a strict schema. `kubectl apply --dry-run=server` validates them, without changing anything.
 - **Schemas** describe the form for all sides: JSON Schema, OpenAPI for web interfaces, Protobuf and Avro for messages. From them, you can create classes and checks.
 - **Versions:** formats change. A field `"version": 2` at the top costs nothing and will save you one day.
-- **A small file can be an attack:** with anchors in YAML, a few lines can grow to gigabytes. Limit the size and the time for foreign files.
+- **A small file can be an attack:** with aliases in YAML, ten lines can describe a billion entries, each line ten times the one before. Reading them is still harmless, because an alias is only a second name for the same object. But whoever goes through it, for example `json.dumps`, writes all of it out. A limit for the size of the file does not help. From strangers, accept only JSON, or refuse aliases, and limit memory and time.
 
 ## The same idea in other languages
 

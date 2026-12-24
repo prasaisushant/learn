@@ -72,6 +72,7 @@ Four calls, and you have a real tool. Look at them:
 4. `default=3` is used if the option is missing.
 5. `action="store_true"` makes a switch: `False`, and `True` if it is given.
 6. The result is an object with one attribute per argument: `args.month`, `args.top`.
+7. In a help text, `%(default)s` is replaced by the default value. This notation is older than f-strings, and `argparse` has kept it.
 
 And you get the best part for free:
 
@@ -121,13 +122,15 @@ step Progress, warnings and errors go to the standard error. So they do not end 
 step At the end, the tool says with a number whether it has worked. | t>x "0 or 1" red ; x>p "" red | hi x,p
 ```
 
+Learn to read the first line, since you meet it in every tool: what stands in square brackets may be missing. Capital letters such as `BRANCH` are a placeholder for your value. `month` has no brackets, so it must be there. Later you will also see `{text,json}` for "one of these", `[FILE ...]` for "any number", and `[--json | --csv]` for "at most one of them".
+
 :::tip[First visit?]
 Learn `add_argument` with a position, an option, a type and a switch, and `sys.exit` with a number. Then you can build useful tools. Subcommands, environment variables and the dry run make them professional.
 :::
 
 ## Why this matters
 
-A tool with the name `cleanup` deleted old snapshots in the cloud. It asked "Really delete? (y/n)". This was sensible, until it was started by cron at night, where nobody answers. So somebody built in an option `--yes`. A year later, a colleague wanted to see what the tool **would** do, and typed `cleanup --yes --help`... only without `--help`, since the arrow key had brought up an old line.
+A tool with the name `cleanup` deleted old snapshots in the cloud. It asked "Really delete? (y/n)". This was sensible, until it was started by cron at night, where nobody answers. So somebody built in an option `--yes`. A year later, a colleague wanted to see what the tool **would** do, and wanted to type `cleanup --help`. They pressed the arrow key to save some typing, and an old line came up: `cleanup --yes`. Enter.
 
 There was no `--dry-run`, the output did not say in which account it was working, and the exit code was always 0. Each of these three things costs ten lines. All three are on this page.
 
@@ -168,7 +171,7 @@ The knobs are at the edge, the machine is inside. `main` turns words into values
 | `default` | The value if it is missing | `default=3` |
 | `choices` | Only these values | `choices=["text", "json"]` |
 | `required` | An option that must be there | `required=True` |
-| `action` | What happens | `"store_true"`, `"append"`, `"count"`, `"version"` |
+| `action` | What happens | `"store_true"`, `"append"`, `"count"`, `"version"`, `argparse.BooleanOptionalAction` |
 | `nargs` | How many values | `"*"` any number, `"+"` at least one, `"?"` none or one |
 | `metavar` | The name in the help | `metavar="FILE"` |
 | `dest` | The name of the attribute | `dest="output"` |
@@ -215,7 +218,15 @@ usage: month_tool.py [-h] [--format {text,json}] [-v] [--skip BRANCH]
 month_tool.py: error: argument --format: invalid choice: 'xml' (choose from 'text', 'json')
 ```
 
+(`date.fromisoformat` turns a text such as `2026-11-01` into a date, and raises a `ValueError` for anything else.)
+
 `-vv` counts to 2: many tools use one `v` for INFO and two for DEBUG. `append` collects a list. **Check at the entrance:** behind `parse_args`, the month is a real date, and nobody has to think about wrong texts any more.
+
+Three details that surprise people later:
+
+- **`append` with a default adds to it.** With `default=["tmp"]`, `--skip logs` gives `["tmp", "logs"]`. If the default should only count when nobody says anything, give no default and write `skip = args.skip or ["tmp"]`.
+- **A switch with two sides:** `action=argparse.BooleanOptionalAction` makes both `--delete` and `--no-delete` out of one line. This is useful if the default is "on".
+- **Long options can be shortened.** `--verb` works, as long as only one option begins like this. That is a trap for scripts: a new option `--verbatim` in the next version, and `--verb` is suddenly wrong usage. `ArgumentParser(allow_abbrev=False)` switches it off.
 
 ### Subcommands: one tool, several jobs
 
@@ -298,7 +309,7 @@ options:
 | Code | Meaning |
 | --- | --- |
 | 0 | It has worked |
-| 1 | It has not worked, or "found something" (as with `grep`: nothing found) |
+| 1 | It has not worked, or the answer is no (as with `grep`: nothing found) |
 | 2 | Wrong usage |
 | 130 | Ended with Ctrl+C (128 + signal 2) |
 
@@ -413,7 +424,16 @@ python3 pipe.py | head -2
 1
 ```
 
-The line with `dup2` puts "nowhere" in the place of the closed output. Otherwise Python would complain once more while it cleans up. 141 is 128 + 13, the number of the signal `SIGPIPE`, and other tools do it in the same way.
+The line with `dup2` puts "nowhere" in the place of the closed output. From the inside to the outside:
+
+- `os.devnull` is the path `/dev/null`, where everything disappears.
+- `os.open(..., os.O_WRONLY)` opens it "only for writing". Unlike the normal `open`, it gives only the **number** of the open file, as the kernel knows it.
+- `sys.stdout.fileno()` is the number of the standard output, so 1.
+- `os.dup2(a, b)` makes the number `b` point to the same place as `a`.
+
+Otherwise Python would complain once more while it cleans up, and end with the strange exit code 120. 141 is 128 + 13, the number of the signal `SIGPIPE`. Ordinary programs such as `yes` are simply ended by this signal, and the shell shows 141. Python ignores the signal and gets an error instead.
+
+Remember for the lab: `BrokenPipeError` belongs to the family of `OSError`. An `except OSError` for files that cannot be read also catches this one.
 
 And if the output is a terminal, colours are nice. In a file, they are garbage. Ask `sys.stdout.isatty()`, and respect the environment variable `NO_COLOR`.
 
@@ -455,6 +475,8 @@ def main(argv=None):
     group.add_argument("-n", "--dry-run", action="store_true", help="only show what would happen")
     group.add_argument("-y", "--yes", action="store_true", help="do not ask")
     args = parser.parse_args(argv)
+    if args.keep < 0:
+        parser.error("--keep must not be negative")
     return clean(args.directory, args.keep, dry_run=args.dry_run, assume_yes=args.yes)
 
 
@@ -482,7 +504,8 @@ exit code: 2
 2. The question names the number and the full path, and wants the number as an answer. A "y" is typed too quickly.
 3. Without a terminal, the tool does not wait forever, but ends with a clear message.
 4. `add_mutually_exclusive_group` forbids both options together.
-5. `ask=input` is handed in, so that a test can answer.
+5. `ask=input` is handed in, so that a test can answer. `ask is input` means: nobody has handed in anything else, so there is a real human. Only then does the check for a terminal make sense. (Without a terminal, `input` can also end with an `EOFError`, because there is nothing to read.)
+6. `--keep -1` would turn the meaning around, because `[-1:]` is the **last** entry. So `main` refuses it. `parser.error(...)` prints your message below the usage and ends with exit code 2.
 
 ### Stop politely
 
@@ -673,8 +696,8 @@ def main(argv=None):
                         print(result)
         except BrokenPipeError:
             raise
-        except OSError as error:
-            print(f"pick: {name}: {error.strerror}", file=sys.stderr)
+        except (OSError, UnicodeDecodeError) as error:
+            print(f"pick: {name}: {getattr(error, 'strerror', None) or error}", file=sys.stderr)
             code = 1
     if skipped:
         print(f"pick: {skipped} lines skipped", file=sys.stderr)
@@ -692,7 +715,7 @@ if __name__ == "__main__":
     sys.exit(exit_code)
 ```
 
-`BrokenPipeError` is also an `OSError`. So it must be let through before the general case.
+`BrokenPipeError` is also an `OSError`. So it must be let through before the general case. A file that is not UTF-8 raises a `UnicodeDecodeError`. This is no `OSError` and has no `strerror`, so `getattr` takes the error itself for the message.
 
 </details>
 

@@ -270,7 +270,7 @@ Found 7 errors.
 2 unsafe fixes available with `--fix --unsafe-fixes`.
 ```
 
-(`--select` chooses groups of rules, `concise` shows one line for each finding.) Go through the list. Each line is a story from an earlier page:
+(`--select` chooses groups of rules, `concise` shows one line for each finding. An **unsafe** fix is a repair that may change what the program does, for example because it deletes a calculation. Ruff does it only if you ask for it with `--unsafe-fixes`. Read the difference with `git diff` afterwards.) Go through the list. Each line is a story from an earlier page:
 
 | Rule | The trap behind it |
 | --- | --- |
@@ -281,6 +281,8 @@ Found 7 errors.
 | `S101` | `assert` disappears with `python3 -O`. Not for checks of input. In tests, it is right |
 | `S602` | `shell=True` with foreign text: somebody can call the directory `; rm -r ~`. More in stage 4 |
 | `F841` | A result is calculated and never used. Usually a typing mistake: here, `return total` was meant |
+
+One more rule that you will see in every file: **all imports stand at the top**, directly after the docstring, in three groups with an empty line between them. First the standard library, then the installed packages, then your own modules. So everybody sees at a glance what the program needs, and a missing package is noticed at the start, not after an hour. The rules with `I` sort them for you.
 
 A helpful selection of groups for a start:
 
@@ -344,7 +346,7 @@ All checks passed!
 
 ### Automatically, before each commit
 
-Git can run a program before each commit. If it ends with an exit code other than 0, there is no commit. The simple version is a file `.git/hooks/pre-commit`:
+Git can run a program before each commit. If it ends with an exit code other than 0, there is no commit. The simple version is a file `.git/hooks/pre-commit`. (More about hooks is in the [Git course](/programming/git/).)
 
 ```bash title=".git/hooks/pre-commit" norun
 #!/bin/sh
@@ -352,6 +354,8 @@ set -e
 ruff format --check .
 ruff check .
 ```
+
+Make it executable with `chmod +x .git/hooks/pre-commit`. Otherwise Git only prints a hint, ignores the file, and commits. And `ruff` must be found: the environment must be active, or you write `uv run ruff`.
 
 `--check` changes nothing. It only says whether something would be changed. But `.git/hooks` is not part of the repository, so your colleagues do not have this file. The tool **pre-commit** solves this with a file that everybody gets:
 
@@ -378,6 +382,20 @@ repos:
 | `hooks`, `id` | Which of the hooks in that repository you want |
 | `args` | Additional arguments |
 
+You can also add a check of your own, from the same repository:
+
+```yaml
+  - repo: local
+    hooks:
+      - id: file-size
+        name: no large files
+        entry: python3 tools/check_size.py --max-kb 500
+        language: system
+        types: [python]
+```
+
+`entry` is the command. pre-commit adds the names of the changed files at its end, so your script finds them in `sys.argv`. `language: system` means "no environment of its own, use what is there", and `types` limits the hook to some kinds of files.
+
 Each person runs `uvx pre-commit install` once. After that, it runs at each commit, only for the changed files. `detect-private-key` stops you before a key gets into Git. That alone is worth it, because what was once published in Git must be regarded as stolen.
 
 Keep this gate **fast**, below five seconds. Otherwise, people go around it with `git commit --no-verify`. The slow tests belong into the pipeline.
@@ -388,7 +406,12 @@ The hook is a service for you. The pipeline is the rule for all:
 
 ```yaml title=".github/workflows/check.yml"
 name: check
-on: [push, pull_request]
+on:
+  pull_request:
+  push:
+    branches: [main]
+permissions:
+  contents: read
 jobs:
   check:
     runs-on: ubuntu-latest
@@ -402,12 +425,26 @@ jobs:
       - run: uv run pytest
 ```
 
+| Line | Meaning |
+| --- | --- |
+| `on` | When it runs: for each pull request, and for each push to `main` |
+| `permissions` | What the job may do with the repository. Here it may only read. If somebody smuggles a bad package into your checks, it cannot change anything |
+| `jobs` | One or more jobs. They run at the same time, each on its own machine |
+| `runs-on` | Which kind of machine |
+| `steps` | What happens, one after the other |
+| `uses` | Take a finished step that somebody has published. Behind the `@` is its version |
+| `run` | Run this command |
+
+The format of this file is YAML: the indentation says what belongs together, and a `-` begins an entry of a list. You learn it on the page about [data formats](/programming/python/24-data-formats/).
+
 First the fast and cheap checks, then the slow ones. Each `run` with an exit code other than 0 stops the job. **The same commands as on your computer,** with the same versions from the lock file. "Only the pipeline is red" then becomes rare.
+
+If it gets too slow, there are three ways. Several jobs, for example one for the style and one for the tests, run at the same time. `uv run pytest -n auto` (extension `pytest-xdist`) spreads the tests over all cores, if they are independent of each other. And a **cache** keeps the downloaded packages from one run to the next. `setup-uv` does this by itself, and the lock file is the key: if it changes, a new cache begins.
 
 ### Bring an old project into order
 
 1. **One** commit that contains only `ruff format .`, and nothing else. Agree on a day for it, so that nobody has open work.
-2. Write its number into a file `.git-blame-ignore-revs`. Then `git blame` skips it, and still shows who really wrote a line.
+2. Write its number into a file `.git-blame-ignore-revs`, and run `git config blame.ignoreRevsFile .git-blame-ignore-revs` once in each clone. Then `git blame` skips this commit, and still shows who really wrote a line. (GitHub reads the file without this setting.)
 3. Switch on `F` and `E`, and repair by hand. Read each finding. Among them, there are real bugs.
 4. For the next groups: `ruff check --add-noqa` marks all old places. From now on, only **new** ones are refused. Clean up the old ones little by little.
 
@@ -540,7 +577,7 @@ if __name__ == "__main__":
     print(low({"db1": 3, "web2": 90}, 10))
 ```
 
-The real bug is `B006`, the list as a default value. So `beans` appeared in the second list, too. `B904` wants the `from error`. The unused names and imports were removed by `--fix`.
+The real bug is `B006`, the list as a default value. So `beans` appeared in the second list, too. `B904` wants the `from error`. The unused imports were removed by `--fix`. The line with `count` you delete by hand, since its repair counts as unsafe.
 
 </details>
 

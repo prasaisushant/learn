@@ -34,7 +34,7 @@ For practising, you need a shop of your own. In the lab directory [`25-http`](ht
 python3 shop_api.py
 ```
 
-As a client, we use the library **httpx**. Install it in your environment: `.venv/bin/pip install httpx`. Then, in the first terminal:
+As a client, we use the library **httpx**. Install it in your environment: `.venv/bin/pip install httpx`. Then, in the first terminal, activate the environment with `source .venv/bin/activate`, so that `python3` is the right one:
 
 ```python title="first_call.py"
 import httpx
@@ -86,6 +86,8 @@ Client error '401 Unauthorized' for url 'http://127.0.0.1:8000/orders/17'
 For more information check: https://developer.mozilla.org/en-US/docs/Web/HTTP/Status/401
 ```
 
+Be careful with 3xx if you use the library `requests` instead: it follows by itself. And after 301, 302 or 303, a POST becomes a **GET without content**. So a wrong address can end with a friendly 200, and your data was never delivered. `response.history` shows the stops on the way, and `allow_redirects=False` forbids it.
+
 As with other programs: **a bad number is no exception**. `raise_for_status()` turns it into one. Make it a habit, directly after the call.
 
 ### With a key
@@ -116,7 +118,7 @@ http://127.0.0.1:8000/orders?item=tea&page=1
 {'id': 3, 'item': 'tea', 'cups': 4}
 ```
 
-`params` builds the part after the `?` and takes care of special characters. `Bearer` means: "whoever carries this key may come in." In a real program, the key comes from an environment variable or a file, never from the code.
+`params` builds the part after the `?` and takes care of special characters: `{"q": "tea & cake"}` becomes `q=tea+%26+cake`. The `&` would otherwise begin a new parameter. `Bearer` means: "whoever carries this key may come in." In a real program, the key comes from an environment variable or a file, never from the code.
 
 ```scene
 title A question, and what can go wrong
@@ -198,7 +200,8 @@ with httpx.Client(
 
 - `base_url` is put in front of each path.
 - `User-Agent` says who you are. Then the people of the API can contact you, before they block you.
-- `json=` turns the dictionary into JSON **and** sets the right header. `data=` would send a form, `files=` a file, `content=` raw bytes.
+- `json=` turns the dictionary into JSON **and** sets the right header. `data=` would send a form, as a web page does (`item=tea&cups=2`, with another header), `files=` a file, `content=` raw bytes.
+- `response.is_success` is true for every 2xx. (In `requests`, there is `response.ok`, which is also true for 3xx.) And `client.request("GET", url)` does the same as `client.get(url)`. It is useful if the method comes from a variable.
 
 | Method | For | May be repeated? |
 | --- | --- | --- |
@@ -240,6 +243,8 @@ ConnectError [Errno 111] Connection refused
 | `write` | sending the next piece |
 | `pool` | a free connection in the client |
 
+In `httpx.Timeout(1, connect=3)`, the first number counts for all four, and `connect=3` replaces it for this one.
+
 Note the `read`: a server that sends one byte every four seconds never reaches a limit of five seconds. If you need a limit for the whole, check the clock yourself. httpx uses 5 seconds if you say nothing. The library `requests` waits **forever** without `timeout`, and that has stopped many a night job.
 
 The family of exceptions: `httpx.HTTPError` is above all. Below it, there is `TransportError` for everything without an answer (with `TimeoutException`, `ConnectError` and others), and `HTTPStatusError` from `raise_for_status`.
@@ -263,8 +268,14 @@ def all_orders(client):
         url = data["next"]
 
 
-with httpx.Client(base_url="http://127.0.0.1:8000", headers={"Authorization": "Bearer blue-key"}) as client:
-    print(sum(1 for _ in all_orders(client)) >= 250)
+def main():
+    headers = {"Authorization": "Bearer blue-key"}
+    with httpx.Client(base_url="http://127.0.0.1:8000", headers=headers) as client:
+        print(sum(1 for _ in all_orders(client)) >= 250)
+
+
+if __name__ == "__main__":
+    main()
 ```
 
 ```text
@@ -329,10 +340,12 @@ attempt 1: 429, trying again
 {'status': 'ok'}
 ```
 
-Four rules are in it:
+A connection that breaks is not always harmless. `ConnectTimeout` and `ConnectError` mean: nobody has seen your question. After a `ReadTimeout`, the server may have done everything. For a GET, this does not matter. For a POST, read the next section.
+
+Four rules are in the program:
 
 1. **Growing pauses** (*exponential backoff*): at most 0.2, 0.4, 0.8 seconds and so on, `base * 2 ** attempt`. A service that is on the ground gets more and more air. `longest` limits it.
-2. **Chance** (*jitter*): `random.uniform(0, ...)`. If 1,000 clients fail at the same second, they must not come back at the same second.
+2. **Chance** (*jitter*): `random.uniform(0, ...)`. If 1,000 clients fail at the same second, they must not come back at the same second. Some prefer half fixed and half chance, `random.uniform(0.5, 1) * ...`. Then the pause is never close to zero.
 3. **`Retry-After` wins.** If the server says how long, then so long. (It can also be a date. Real libraries handle both.)
 4. **An end.** After five attempts, there is an error. Whoever has called you may also have a time limit.
 
@@ -340,11 +353,11 @@ And one more rule for large systems: **only one floor repeats.** If each of thre
 
 ```bars
 title Who comes back when? Wait at most, by attempt (base 0.1)
-attempt 1 | 6 | 0.2 s | green
-attempt 2 | 12 | 0.4 s | green
-attempt 3 | 25 | 0.8 s | blue
-attempt 4 | 50 | 1.6 s | orange
-attempt 5 | 100 | 3.2 s | red
+after attempt 1 | 12 | 0.2 s | green
+after attempt 2 | 25 | 0.4 s | green
+after attempt 3 | 50 | 0.8 s | blue
+after attempt 4 | 100 | 1.6 s | orange
+after attempt 5 | 0 | no pause, it gives up | red
 ```
 
 ### Never order twice
@@ -391,11 +404,13 @@ with client.stream("GET", "/backup.tar") as response:
             file.write(piece)
 ```
 
-Afterwards compare the size with the header `content-length`, or better a checksum, and only then rename the file.
+Afterwards compare a checksum, if the server offers one, and only then rename the file. The header `content-length` also helps, but only if nothing was packed on the way: with `content-encoding: gzip`, it counts the packed bytes. Send `Accept-Encoding: identity` to forbid that.
+
+The `with` is important here. As long as the answer is neither read to the end nor closed, it occupies its connection. A client has 100 of them. If you forget the `with`, everything works for a day, and then every call ends with `PoolTimeout`. A longer timeout only delays it.
 
 ### Safety
 
-- **HTTPS, and never `verify=False`.** It switches off the check whether you are really talking to the right server. For an internal certificate authority, hand over its certificate: `verify=ssl_context`.
+- **HTTPS, and never `verify=False`.** It switches off the check whether you are really talking to the right server. For an internal certificate authority, hand over its certificate: `context = ssl.create_default_context(cafile="company-ca.pem")`, and then `httpx.Client(verify=context)`.
 - **Keys never in the address:** `?key=...` lands in the logs of every proxy. In the header, it does not.
 - **Log the address and the number, not the headers.**
 - **Foreign addresses:** if users may tell your server which address to fetch, they can ask it for internal ones, such as `http://169.254.169.254/` with the keys of the cloud. This is called SSRF. Allow only known hosts.
@@ -439,10 +454,11 @@ pytest -q test_pages.py
 | --- | --- |
 | `requests` | The classic one. In countless programs. No default timeout, no async |
 | `httpx` | Nearly the same usage, timeouts by default, HTTP/2, and also with `asyncio` (stage 5) |
-| `urllib.request` | In the standard library. Enough for a simple GET without dependencies |
+| `httpx2` | The continuation of `httpx` by other people, since `httpx` itself changes only rarely. Used in nearly the same way, `import httpx2`. Look at both when you start something new |
+| `urllib.request` | In the standard library. Enough for a simple GET without dependencies. No default timeout either |
 | The SDK of the provider | For AWS, Azure, Kubernetes and others. It already knows pages, retries and signatures. Next page |
 
-With `requests`, it is `requests.Session()` instead of `httpx.Client()`, and nearly everything else is called the same.
+With `requests`, it is `requests.Session()` instead of `httpx.Client()`, and nearly everything else is called the same. Its exceptions are all below `requests.RequestException`: `ConnectTimeout` (never arrived), `ReadTimeout` (perhaps done), and `ConnectionError`.
 
 ```fact
 418: I'm a teapot.
@@ -602,6 +618,8 @@ class ShopClient:
         data = self._request("POST", "/orders", json={"item": item, "cups": cups}, headers=headers)
         return data["id"]
 ```
+
+The pauses are half fixed and half chance: `2**attempt / 2` is 0.5, 1, 2 and 4 seconds, and `uniform(0.5, 1)` takes something between half and all of it. So they always grow. `else` after `try` runs if there was no exception.
 
 The key for the order is created in `create_order`, outside of the loop in `_request`. So all attempts have the same one.
 

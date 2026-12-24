@@ -2,6 +2,7 @@
 """Check client.py of the lab 'HTTP and APIs'. It needs httpx."""
 import importlib.util
 import pathlib
+import random
 import sys
 
 results = []
@@ -63,6 +64,11 @@ if len(sys.argv) != 2 or not pathlib.Path(sys.argv[1]).is_file():
     sys.exit("Usage: python3 check.py YOUR_PROGRAM.py")
 if importlib.util.find_spec("httpx") is None:
     sys.exit(f"{sys.executable} has no httpx. Use the Python of the environment in which you installed it.")
+
+# The pauses may contain chance. For the check, chance always takes the largest value.
+random.uniform = lambda low, high: high
+random.random = lambda: 0.999
+
 program = load_module(sys.argv[1])
 
 

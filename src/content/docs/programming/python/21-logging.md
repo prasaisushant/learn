@@ -128,6 +128,23 @@ There are four parts, and each one has a single task:
 
 The names form a tree with dots, like packages. A message climbs up and is given to all handlers on the way. Usually, there is only one, at the very top. **Modules only talk to their logger. The setting is made in one single place: `main`.**
 
+Two rules explain nearly every surprise with levels:
+
+1. **A logger without a level of its own takes the level of the nearest one above it.** `shop.orders` asks `shop`, and `shop` asks the root. `log.getEffectiveLevel()` tells you the result.
+2. **The level is checked only once, at the logger that was called.** On its way up, the message is not checked again by the loggers above, only by the handlers.
+
+```scene
+title Who decides whether a line appears?
+a gear 0,0.7 "shop.orders" "own level: DEBUG"
+b gear 36,0.7 "shop" "no level"
+c gear 70,0.7 "root" "level: INFO"
+h terminal 100,0.7 "handler" "no level"
+step `log.debug(...)` in `shop.orders`. This logger has the level DEBUG, so the message may start. This is the only check of a logger. | | hi a
+step It climbs up. `shop` does not ask about the level. | a>b "" blue | hi b
+step The root has INFO, and still lets it through. The level of the root is only for messages that are given to the root itself, or to loggers without a level of their own. | b>c "" blue | hi c
+step The handler could stop it, if it had a level of its own. It has none, so the line appears. | c>h "" green | hi h
+```
+
 ## In depth
 
 ### A logger for each module
@@ -197,7 +214,7 @@ log.debug("order %s of %s", order_id, customer)     # good
 log.debug(f"order {order_id} of {customer}")        # works, but
 ```
 
-In the first form, the text is only put together **if** the line is really written. In the second one, always. The bigger advantage: the pattern `"order %s of %s"` stays the same for all orders. So a tool can count "how often did this message occur?" Inside the message, it is `%s`, for historical reasons. If a value is expensive to calculate, ask before: `if log.isEnabledFor(logging.DEBUG):`.
+In the first form, the text is only put together **if** the line is really written. In the second one, always. The bigger advantage: the pattern `"order %s of %s"` stays the same for all orders. So a tool can count "how often did this message occur?" Inside the message, it is `%s`, for historical reasons. (`%s` takes any value as text, `%d` a whole number, `%.1f` a number with one decimal, and `%r` shows the value as `repr` does, with quotation marks.) If a value is expensive to calculate, ask before: `if log.isEnabledFor(logging.DEBUG):`.
 
 ### Errors with a traceback
 
@@ -246,7 +263,32 @@ INFO finished, failed=1
 
 **Log or raise, but not both.** If each floor logs the error and raises it again, the same mistake appears five times in the log, and in the morning, you search for five mistakes. The rule: whoever **handles** the error logs it. Whoever passes it on is silent.
 
-And for everything that nobody caught, `sys.excepthook` can help: a function that gets each uncaught error before the program ends. So it also lands in the log, in the right format.
+And for everything that nobody caught, `sys.excepthook` can help: a function that gets each uncaught error before the program ends. So it also lands in the log, in the right format:
+
+```python title="uncaught.py"
+import logging
+import sys
+
+log = logging.getLogger("backup")
+
+
+def log_uncaught(kind, error, traceback):
+    log.critical("the program ends", exc_info=(kind, error, traceback))
+
+
+sys.excepthook = log_uncaught
+logging.basicConfig(format="%(levelname)s %(name)s %(message)s")
+int("ten")
+```
+
+```text title="Example run"
+CRITICAL backup the program ends
+Traceback (most recent call last):
+  File "/home/mira/python/uncaught.py", line 13, in <module>
+    int("ten")
+    ~~~^^^^^^^
+ValueError: invalid literal for int() with base 10: 'ten'
+```
 
 ### Structured logs: lines for machines
 
@@ -291,22 +333,23 @@ log.info("order accepted", extra={"order_id": 17, "branch": "harbour", "cents": 
 try:
     1 / 0
 except ZeroDivisionError:
-    log.exception("order failed", extra={"order_id": 18})
+    log.exception("order failed", extra={"order_id": 18, "branch": "harbour", "cents": 14000})
 ```
 
 ```text title="Example run"
 {"time": "2026-12-24T09:25:47.210+00:00", "level": "INFO", "logger": "shop", "message": "order accepted", "order_id": 17, "branch": "harbour", "cents": 12500}
-{"time": "2026-12-24T09:25:47.210+00:00", "level": "ERROR", "logger": "shop", "message": "order failed", "order_id": 18, "traceback": "Traceback (most recent call last):\n  File \"/home/mira/python/json_log.py\", line 37, in <module>\n    1 / 0\n    ~~^~~\nZeroDivisionError: division by zero"}
+{"time": "2026-12-24T09:25:47.210+00:00", "level": "ERROR", "logger": "shop", "message": "order failed", "order_id": 18, "branch": "harbour", "cents": 14000, "traceback": "Traceback (most recent call last):\n  File \"/home/mira/python/json_log.py\", line 37, in <module>\n    1 / 0\n    ~~^~~\nZeroDivisionError: division by zero"}
 ```
 
 1. For each message, `logging` creates a **LogRecord**, an object with all its details. The formatter makes a text out of it.
-2. `extra` adds fields of your own as attributes of the record. `STANDARD` contains the names that every record has. So what is left over is yours.
+2. `extra` adds fields of your own as attributes of the record. `STANDARD` contains the names that every record has: `makeLogRecord({})` creates an empty record, `vars(x)` gives the attributes of an object as a dictionary, like `x.__dict__`, and `set` keeps the names. So what is left over is yours. (Do not use one of the standard names for your own field. `extra={"name": "harbour"}` is a `KeyError`, and the same goes for `args`, `module` and `message`. Write `branch_name`.)
 3. `getMessage()` puts the values into the message. `created` is the time in seconds, `UTC` the time zone. **Servers write UTC**, so that logs from different places fit together.
 4. `default=str` turns everything that JSON does not know into text, such as a `Path`.
 5. The traceback is **one** field. So the error stays one line, with `\n` in it, and is not cut into 20 pieces.
-6. `force=True` removes handlers that were there before.
+6. `StreamHandler(sys.stdout)` writes to an open stream, here the standard output. `setFormatter` gives it our formatter. `handlers=[handler]` uses it instead of the usual one, and `force=True` removes handlers that were there before.
+7. `record.exc_info` contains the caught error, if there is one, and `formatException` makes the text of the traceback from it. `timespec="milliseconds"` cuts the time after three decimals.
 
-Now `jq 'select(.cents > 10000)'` answers the question, or the search of your log system. The message itself stays short and constant: `order accepted`. Everything that varies is a field. There are ready libraries for this, such as `structlog` and `python-json-logger`.
+Now `jq 'select(.message == "order failed" and .branch == "harbour" and .cents > 10000)' yesterday.log` answers the question. (`select` keeps only the objects for which the condition is true.) Or you type the same into the search of your log system. The message itself stays short and constant: `order accepted`. Everything that varies is a field. There are ready libraries for this, such as `structlog` and `python-json-logger`.
 
 ### All lines of one request
 
@@ -336,12 +379,12 @@ def pay():
 
 
 def handle(number):
-    token = request_id.set(number)
+    before = request_id.set(number)
     try:
         log.info("order received")
         pay()
     finally:
-        request_id.reset(token)
+        request_id.reset(before)
 
 
 log.info("service started")
@@ -357,7 +400,7 @@ b77c order received
 b77c payment sent
 ```
 
-`pay` knows nothing about the number, and it still appears in its line. A `ContextVar` is like a global variable, but **each request has its own value**, even with threads and `asyncio` (stage 5). The filter does not throw anything away here, since it returns `True`. It only adds a field.
+`pay` knows nothing about the number, and it still appears in its line. A `ContextVar` is like a global variable, but **each request has its own value**, even with threads and `asyncio` (stage 5). `set` gives you a kind of receipt that remembers the value from before. `reset` with this receipt puts it back. So one block can stand inside another. The filter does not throw anything away here, since it returns `True`. It only adds a field. And notice where it hangs: **at the handler**. A filter at a logger is asked only for messages that are given to exactly this logger, not for those that climb up from below.
 
 If the service calls another one, it passes the number on, in a header. Then you can follow a single order through ten systems. That is the basic idea of **tracing**.
 
@@ -367,9 +410,51 @@ If the service calls another one, it passes the number on, in a header. Then you
 | --- | --- |
 | Standard error, or standard output | In containers and with systemd. **The program only writes, and somebody else collects.** systemd puts it into the journal, Kubernetes into files that an agent reads |
 | A file with `RotatingFileHandler` or `TimedRotatingFileHandler` | On a server without such a system. They begin a new file by size or time, and delete old ones |
+| A file with `WatchedFileHandler` | If `logrotate` does this work. A normal `FileHandler` keeps writing into the renamed file. This one looks before each line whether the name still leads to the same file, and opens it again if not |
 | syslog, a network service | With handlers of the library. Be careful: what happens if the target is slow or gone? |
 
-Writing to the network directly from the program is tempting and risky. If the log server hangs, your shop hangs. `QueueHandler` and `QueueListener` separate this: the program puts the line into a queue, and a thread of its own sends it.
+Writing to the network directly from the program is tempting and risky. If the log server hangs, your shop hangs. `QueueHandler` and `QueueListener` separate this: the program puts the line into a queue, and a thread of its own sends it:
+
+```python title="queued.py"
+import logging
+import queue
+import time
+from logging.handlers import QueueHandler, QueueListener
+
+
+class SlowHandler(logging.StreamHandler):
+    """Play a log server that needs 0.2 seconds per line."""
+
+    def emit(self, record):
+        time.sleep(0.2)
+        super().emit(record)
+
+
+lines = queue.Queue(maxsize=1000)
+logging.basicConfig(level=logging.INFO, handlers=[QueueHandler(lines)])
+listener = QueueListener(lines, SlowHandler())
+listener.start()
+
+start = time.perf_counter()
+for number in range(3):
+    logging.info("order %d", number)
+print(f"the shop goes on after {time.perf_counter() - start:.2f} s")
+listener.stop()
+print(f"all lines are written after {time.perf_counter() - start:.2f} s")
+```
+
+```text title="Example run"
+the shop goes on after 0.00 s
+INFO:root:order 0
+INFO:root:order 1
+INFO:root:order 2
+all lines are written after 0.60 s
+```
+
+1. The root logger only has the `QueueHandler`. Putting something into a queue takes microseconds.
+2. The `QueueListener` has a thread of its own. It takes each line out of the queue and gives it to the slow handler.
+3. `listener.stop()` at the end writes everything that is still waiting. Without it, the last lines are lost, and those are often the interesting ones.
+4. `maxsize=1000` is the limit. If the queue is full, `QueueHandler` drops the line and reports a problem on standard error. For a shop, that is the right choice: losing a log line is better than losing an order.
 
 For larger programs, the setting can stand in a dictionary or a file, with `logging.config.dictConfig`:
 
@@ -409,6 +494,17 @@ ERROR shop printer is out of paper
 in the file: ERROR shop printer is out of paper
 ```
 
+| Key | Meaning |
+| --- | --- |
+| `version` | Always 1. It is the version of this format |
+| `formatters`, `handlers`, `loggers` | One entry per part. The name, such as `short` or `screen`, is chosen by you |
+| `class` | Which handler |
+| `formatter: short` | Points to the entry `short` above |
+| `level` at a handler | This handler only takes messages from this level on |
+| `filename`, `maxBytes`, `backupCount` | Arguments of the handler. Here: begin a new file at 1 MB, keep 5 old ones |
+| `loggers` | Settings for single loggers. Here, the library `urllib3` should only report warnings |
+| `root` | The top logger, with the list of its handlers |
+
 `disable_existing_loggers` is `True` by default, and then all loggers that were already created become silent. This has cost many people an afternoon. Always set it to `False`.
 
 ### What never belongs into a log
@@ -436,7 +532,33 @@ WARNING login failed: 'tom\nINFO login of admin successful'
 
 In the first case, the user has written a line into your logbook. With `%r`, or with JSON, the line break stays visible as `\n`, and it is one line.
 
-The best protection is **not to hand it over**. As a second net, a filter can blacken known patterns, as in the lab. But no filter knows all secrets. For your own classes, `field(repr=False)` in a data class helps: then the password does not appear when the object is logged.
+The best protection is **not to hand it over**. As a second net, a filter can blacken known patterns in the finished text:
+
+```python title="blacken.py"
+import logging
+import re
+
+SECRET = re.compile(r"\b(password|token|key)=\S+", re.IGNORECASE)
+
+
+class HideSecrets(logging.Filter):
+    def filter(self, record):
+        record.msg = SECRET.sub(r"\1=***", record.getMessage())
+        record.args = None
+        return True
+
+
+handler = logging.StreamHandler()
+handler.addFilter(HideSecrets())
+logging.basicConfig(level=logging.INFO, handlers=[handler], format="%(message)s")
+logging.info("calling %s?token=%s", "https://api.example/orders", "s3cr3t")
+```
+
+```text title="Example run"
+calling https://api.example/orders?token=***
+```
+
+`getMessage()` puts the values into the text, the pattern (see [Regular expressions](/programming/python/56-regular-expressions/)) replaces the secret, and the result becomes the new message. `args = None` is necessary, because the values are already in it. In the lab, you do the same for the fields in `extra`. But no filter knows all secrets. For your own classes, `field(repr=False)` in a data class helps: then the password does not appear when the object is logged.
 
 ### How much?
 
@@ -454,6 +576,9 @@ If a line appears 10,000 times per second, it is not a log line, but a **metric*
 | Lines multiply with each call | `addHandler` in a function that runs several times |
 | One module is silent | `disable_existing_loggers`, or its own level is too high |
 | Nothing in the test | pytest catches it. Use the fixture `caplog`: `assert "no paper" in caplog.text` |
+| A line such as `WARNING:root:disk 91 %` | No format was set. These are the level, the name of the logger, and the text. `root` means that somebody called `logging.warning(...)` directly |
+
+With `caplog`, you can also test more exactly. `caplog.records` is the list of the records, each with `.levelname`, `.name` and `.getMessage()`. And `with caplog.at_level(logging.INFO, logger="disk"):` sets the level for one block.
 
 ```fact
 The logbook got its name from a piece of wood.
@@ -673,7 +798,7 @@ login("tom\nINFO shop.login login user=admin", "red")
 pay(0)
 ```
 
-**What Lena reports:** "Many lines are there twice or three times. The INFO lines are missing. And I can read my password when I look at the right moment."
+**What Lena reports:** "Many lines are there twice or three times. The INFO lines are missing. And yesterday, when a colleague switched on INFO for a moment, I could read my password."
 
 The right output, for example (the traceback is allowed to look different):
 
