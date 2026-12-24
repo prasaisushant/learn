@@ -96,6 +96,9 @@ export const pythonGroups = [
       '50-project-backup-checker',
       '51-project-cloud-inventory',
       '52-project-small-service',
+      '53-project-job-system',
+      '54-project-configuration-tool',
+      '55-project-monitoring-system',
     ],
   },
 ];

@@ -123,9 +123,9 @@ The projects use what the lessons have taught, and go from small to large. Each 
 2. **[Backup checker](/programming/python/50-project-backup-checker/):** a tested command-line tool that finds missing or old backups and returns the right exit code.
 3. **[Cloud inventory](/programming/python/51-project-cloud-inventory/):** ask several APIs at the same time, handle limits and failures, write one report.
 4. **[Small service](/programming/python/52-project-small-service/):** an API with a database, tests, metrics, a container image and a pipeline.
-5. **Job system:** a queue with several workers. You may kill any part at any time, and no job is lost.
-6. **Configuration tool:** a small Ansible. It describes how servers should look, connects with SSH, and changes only what differs.
-7. **Monitoring system:** agents, storage for measurements, rules, and alarms that do not wake people without need.
+5. **[Job system](/programming/python/53-project-job-system/):** a queue with several workers. You may kill any part at any time, and no job is lost.
+6. **[Configuration tool](/programming/python/54-project-configuration-tool/):** a small Ansible. It describes how servers should look, connects with SSH, and changes only what differs.
+7. **[Monitoring system](/programming/python/55-project-monitoring-system/):** agents, storage for measurements, rules, and alarms that do not wake people without need.
 
 ## When you have finished
 

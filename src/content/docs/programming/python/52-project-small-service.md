@@ -769,5 +769,5 @@ Select or type your answers, then check them. Aim for at least 7 of 8 before you
 ```next
 The notebook lies in a drawer now. On Saturday, somebody tried it with a photo again. "Refused, 0 cents left," said the till at the harbour, quite politely.
 Your service answers within milliseconds. But some work takes minutes: sending 3,000 mails, calculating the year. Who does that, and what if they fall over in the middle?
-/programming/python/ | The course overview
+/programming/python/53-project-job-system/ | Project: job system
 ```
