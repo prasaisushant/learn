@@ -131,7 +131,7 @@ n tower 88,0 "X'" "the copy"
 m tower 88,1.6 "main" "X and X'"
 step You have pushed X, and Lena has fetched it. Both of you have the same commit. | o>y "" blue ; o>c "" blue | hi o,y,c
 step You rebase. Now you have the copy, X'. Lena still has X, and does not know anything about it. | y>n "copies" orange | hi n
-step Lena pulls. For Git, X and X' are two different commits, so it joins both. The same change is there twice. | n>m "" orange ; c>m "X" red | hi m
+step The server refuses a normal push, so you push with `--force`. Then Lena pulls, with a merge. For Git, X and X' are two different commits, so it joins both. The same change is there twice. | n>m "" orange ; c>m "X" red | hi m
 ```
 
 ```cards

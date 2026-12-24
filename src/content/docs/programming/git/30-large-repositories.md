@@ -339,16 +339,16 @@ Ask three questions, before you take LFS:
 
 ### Settings that speed things up
 
-**The easiest way** is `scalar`, a program that comes with Git. It makes a partial, sparse clone, sets everything from the table below, and turns on the maintenance in the background:
+**The easiest way** is `scalar`, a program that comes with Git. It makes a partial, sparse clone, chooses good settings (most of those in the table below), and turns on the maintenance in the background:
 
 ```bash norun
 scalar clone ADDRESS
 scalar register
 ```
 
-The first line makes a new clone. (Your files are then in `NAME/src`, and at first only those at the top. `git sparse-checkout add FOLDER` brings more.) The second one, typed in a clone that you already have, sets it up in the same way.
+The first line makes a new clone. (Your files are then in `NAME/src`, and at first only those at the top. `git sparse-checkout add FOLDER` brings more.) The second one, typed in a clone that you already have, brings only the settings and the maintenance. The clone stays complete: it does not become partial or sparse.
 
-Here is what it does for you, one by one:
+These are the settings, one by one:
 
 ```bash
 cd ~/large-lab/all

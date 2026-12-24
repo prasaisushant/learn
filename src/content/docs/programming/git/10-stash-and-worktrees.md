@@ -287,7 +287,10 @@ Dropped refs/stash@{0} (e8db9f96f6ab40cbcd2cef92e972aebe3e668528)
 
 The names at the markers are different from those of a merge. "Updated upstream" is what is in your folder now, so the newest commit. "Stash base" is the file as it was when you put your work away (you see this part because `zdiff3` from the [last page](/programming/git/09-conflicts/) is on). "Stashed changes" is what comes out of the drawer. The part of the base is empty here, because at this place there was no line yet: both soups are new.
 
-(`git restore --staged` marks the file as solved, without preparing it for a commit.) Do you want to give up the `pop` instead? `git reset --merge` takes away the conflict and what the `pop` has brought. The entry is still in the drawer, and other changes that are not staged stay. (`git reset --hard` would delete those, too.)
+(`git restore --staged` marks the file as solved, without preparing it for a commit.) Do you want to give up the `pop` instead? `git reset --merge` takes away the conflict and what the `pop` has changed in tracked files. The entry is still in the drawer. Two things to know:
+
+- Your other changes stay only if they are **not staged**. (`git reset --hard` would delete those, too.)
+- **New** files from a stash with `-u` stay in the folder. Delete them before the next `pop`, otherwise Git says `already exists, no checkout`. They are still in the entry.
 
 If there are many conflicts, there is an easier way: `git stash branch autumn`. It goes back to the commit where you made the stash. There, it always fits. You then bring the branch together with `main` when you have time.
 

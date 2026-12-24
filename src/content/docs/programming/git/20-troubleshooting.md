@@ -323,7 +323,7 @@ All messages are sorted by the groups from the picture above. (For "in the middl
 | `Connection refused` | The computer answers, but nothing listens on this port | Port in the address, service on the server |
 | `Failed to connect to ... port 443`, but the browser works | The browser knows the proxy of the company, Git does not | `git config --global http.proxy http://proxy.example.com:8080`. No password in it |
 | `SSL certificate problem` | Your computer does not trust the certificate, often in company networks | Install the company's certificate in the system, or `git config --global http.sslCAInfo /path/company-ca.pem`. Never `http.sslVerify false`: then anybody on the way can read your token and give you false code |
-| `Authentication failed` | The token is wrong or has expired, and a helper sends it again and again | [Make the helper forget it](/programming/git/14-authentication/#where-does-git-keep-the-token) |
+| `Authentication failed` | The token is wrong or has expired. Git makes the helper forget it, and asks you next time | Try again with a new token. Does it come back each time? Then the old one stands in the address (`git remote -v`), or [make the helper forget it by hand](/programming/git/14-authentication/#where-does-git-keep-the-token) |
 | `The requested URL returned error: 403` | You are known, but not allowed. Or an old token | Renew the token |
 | `RPC failed`, `early EOF` | The connection broke off, often with large repositories | Use SSH, or fetch in small steps, see below |
 | `HTTP 413` at a push | The web server in front of Git refuses the size | Raise the limit there (nginx: `client_max_body_size`), use SSH, or push in parts |
@@ -445,11 +445,10 @@ More about it in [Packs](/programming/git/24-packs-and-transfer/). And the remed
 
 **Problem:** Asha says: "I have pulled, and now my commit from yesterday is gone."
 
-1. **Where am I?** She types the three commands of `git where`. (The alias itself exists only on your computer. The picture of the branches is left out here.)
+1. **Where am I?** She types `git status -sb` and `git reflog -3`, two of the commands in `git where`. (The alias itself exists only on your computer.)
 
    ```text title="Asha's screen"
    ## HEAD (no branch)
-   --
    7c21e0a HEAD@{0}: checkout: moving from payment to origin/main
    3f9d8b2 HEAD@{1}: commit: Check the card number
    51aa0c4 HEAD@{2}: checkout: moving from main to payment

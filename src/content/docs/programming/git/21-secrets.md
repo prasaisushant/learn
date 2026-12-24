@@ -415,7 +415,7 @@ On GitHub, all forks of a project share **one** store. A commit from a deleted f
 
 ### Really delete on your own server
 
-After the push, no sign leads to the old commits any more. But they are still there, and whoever knows the hash can read them. Two commands in the repository on the server delete them. (This is for a plain Git server, as in our lab. An own GitLab keeps signs of its own, for merge requests and pipelines, so there the two commands are not enough. In the settings of the project, use **Remove blobs**, and then **Prune unreachable objects**.)
+After the push, no sign leads to the old commits any more. But they are still there, and whoever knows the hash can read them. Two commands in the repository on the server delete them. (This is for a plain Git server, as in our lab. An own GitLab keeps signs of its own, for merge requests and pipelines, so there the two commands are not enough. In the settings of the project, use **Remove blobs** (under Repository, Repository maintenance). Then, under General, Advanced: **Run housekeeping**, wait at least 30 minutes, and **Prune unreachable objects**.)
 
 ```bash norun
 git reflog expire --expire=now --all
@@ -538,7 +538,7 @@ You write the report yourself. Asha reads it and adds a line: "I made the reposi
 
 ## Demo lab
 
-The files are in [`labs/programming/git/21-secrets`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/21-secrets). If you have followed the page, only steps 4 to 6 are missing. Then begin in the solution with the line `old=...`, and go on at `git clone -q server.git you2`. (The server is cleaned already, so look only at the end whether the commit is gone.) To start afresh:
+The files are in [`labs/programming/git/21-secrets`](https://github.com/prasaisushant/learn/tree/main/labs/programming/git/21-secrets). If you have followed the page, only steps 4 to 6 are missing. Then type `cd ~/secret-lab` and the line `old=...` of the solution, and go on at `git clone -q server.git you2`. (The new history is on the server already, but the old commits still lie there. So you can look at one of them before and after.) To start afresh:
 
 ```bash
 cd ~

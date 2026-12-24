@@ -209,7 +209,7 @@ The other branch does not move. Only the sign under your feet does.
 
 ### All commands for branches
 
-These six are enough for most days:
+These seven are enough for most days:
 
 | Task | Command |
 | --- | --- |
@@ -256,9 +256,9 @@ hint: Disable this message with "git config set advice.forceDeleteBranch false"
 
 Git protects you. `trial` has a commit that is in no other branch, and if the sign goes, nobody finds it any more. `-D` would do it all the same, and prints the hash. Write this hash down, and you can bring the branch back with `git branch trial HASH`.
 
-Another message confuses nearly everybody: `cannot delete branch 'main' used by worktree at '/home/you/prices'`. A *worktree* is a folder in which a branch is open, here simply your folder. So it only means that you are **standing** on this branch. Go to another one first.
-
 The last line of the output only says how to turn this tip off. (`git config set NAME VALUE` is the newer spelling of `git config NAME VALUE`.) Leave the tips on, they are good.
+
+Another message confuses nearly everybody: `cannot delete branch 'main' used by worktree at '/home/you/prices'`. A *worktree* is a folder in which a branch is open, here simply your folder. So it only means that you are **standing** on this branch. Go to another one first.
 
 **Names:** no spaces, none of `~ ^ : ? * [ \`, no `..`, no `-` at the beginning (`git check-ref-format --branch NAME` tests one). And by custom small letters with `-`. A `/` groups them: `feature/matcha`, `fix/tea-price`. But then there cannot be a branch `feature` at the same time, because for Git, `feature` would be a file and a directory.
 
@@ -509,7 +509,7 @@ Created /home/you/recipes-tom
    f8e3f02 2023-12-10 Add apple cake
    ```
 
-   Since when the branch exists, Git cannot tell: it stores no date for a branch. It is at least no older than this commit.
+   Since when the branch exists, Git cannot tell: it stores no date for a branch. You only know that its own commits build on this one.
 
 3. **Read the file, without switching:**
 
