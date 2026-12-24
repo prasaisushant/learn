@@ -13,4 +13,17 @@ export const goGroups = [
       { page: '07-strings', label: 'Strings, bytes and runes' },
     ],
   },
+  {
+    label: 'The language in depth',
+    pages: [
+      { page: '08-pointers', label: 'Pointers' },
+      { page: '09-structs-and-methods', label: 'Structs and methods' },
+      { page: '10-interfaces', label: 'Interfaces' },
+      { page: '11-errors', label: 'Errors' },
+      { page: '12-generics', label: 'Generics' },
+      { page: '13-packages-and-modules', label: 'Packages and modules' },
+      { page: '14-iterators', label: 'Iterators' },
+      { page: '15-project-disk-report', label: 'Project: disk report' },
+    ],
+  },
 ];

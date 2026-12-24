@@ -37,6 +37,15 @@ page /programming/go/04-functions/ | Functions | Who cleans the table if the gue
 page /programming/go/05-slices/ | Slices | You change one list, and another one changes too. When?
 page /programming/go/06-maps/ | Maps | Why does nobody search in a cloakroom?
 page /programming/go/07-strings/ | Strings, bytes and runes | Why does the cup say `ÃžÃ³rdÃ­s`?
+stage gear | The language in depth | Your own types, and how they fit together
+page /programming/go/08-pointers/ | Pointers | How do two people change the same order?
+page /programming/go/09-structs-and-methods/ | Structs and methods | What if an order knew its own price?
+page /programming/go/10-interfaces/ | Interfaces | How can one function print to a screen, a file and a network?
+page /programming/go/11-errors/ | Errors | How does a message tell the whole story in one line?
+page /programming/go/12-generics/ | Generics | One function for all types: a gift or a trap?
+page /programming/go/13-packages-and-modules/ | Packages and modules | Whose code runs in your program?
+page /programming/go/14-iterators/ | Iterators | How do you walk through something that has no end?
+page /programming/go/15-project-disk-report/ | Project: disk report | Which directory eats the disk?
 ```
 
 ## How to use these notes
@@ -52,19 +61,6 @@ inside the directory `~/code`. Go there, and run it with `go run NAME/main.go`.
 Everything was run with Go 1.27.5 on Linux. The outputs on the pages are real.
 
 ## Further topics of this course
-
-### The language in depth
-
-| Lesson | What you learn |
-| --- | --- |
-| Pointers | Addresses, `nil`, copying or sharing a value |
-| Structs and methods | Your own types, embedding, value and pointer receivers |
-| Interfaces | Small interfaces, `io.Reader`, the nil interface trap |
-| Errors | Wrapping, `errors.Is`, `errors.AsType`, when to `panic` |
-| Generics | Type parameters, constraints, generic methods |
-| Packages and modules | Names, `internal`, versions, `go.sum`, workspaces |
-| Iterators | `range` over functions, `iter.Seq` |
-| Project: disk report | A complete tool from an empty file |
 
 ### Code that others can trust
 

@@ -292,7 +292,7 @@ reading the number of cups: strconv.Atoi: parsing "three": invalid syntax
 cups must not be negative, got -3
 ```
 
-`%w` puts the old error into the new one ("wrap"). So the message says what you were doing **and** what went wrong. The lesson Errors covers this in full.
+`%w` puts the old error into the new one ("wrap"). So the message says what you were doing **and** what went wrong. The lesson [Errors](/programming/go/11-errors/) covers this in full.
 
 ### Copies go in
 
@@ -320,7 +320,7 @@ outside: 700
 
 `addTip` has a box of its own with the name `cents`. It got a copy of 700. When it changes its box, `bill` does not notice.
 
-To bring a change out, **return** it: `bill = withTip(bill)`. This is the clearest way. The other way uses a pointer and comes in lesson 8.
+To bring a change out, **return** it: `bill = withTip(bill)`. This is the clearest way. The other way uses a pointer and comes in [lesson 8](/programming/go/08-pointers/).
 
 :::note[Always copies, but of what?]
 Some values contain a reference to other memory, for example slices and maps. Go copies them too, but the copy refers to the **same** data. It is like a copy of a key: two keys, one room. You will see it in the next lesson.
@@ -1058,7 +1058,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/08-functions/):** a function can return several values too. But errors are exceptions: they jump out of the function by themselves, up to the next `except`. In Go, you see each possible error in the code.
-- **Rust:** a function returns a `Result`, which is **either** a value **or** an error. The sign `?` after a call means "if it is an error, return it". It is Go's `if err != nil { return err }` in one letter.
+- **[Rust](/programming/rust/04-functions/):** a function returns a `Result`, which is **either** a value **or** an error. The sign `?` after a call means "if it is an error, return it". It is Go's `if err != nil { return err }` in one letter.
 - **`defer`:** Python uses `with open(...) as f:` for the same purpose. In Rust, a file closes itself when its variable ends.
 - **Closures** exist in all three, and also in JavaScript.
 

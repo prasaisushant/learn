@@ -962,7 +962,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 If you know only Go, read this as a preview. You need nothing of it here.
 
-| | Go | [Python](/programming/python/02-running-python/) | Rust |
+| | Go | [Python](/programming/python/02-running-python/) | [Rust](/programming/rust/01-first-program/) |
 | --- | --- | --- | --- |
 | Start a file | `go run main.go` | `python3 main.py` | `cargo run` in a project |
 | Project file | `go.mod` | `pyproject.toml` | `Cargo.toml` |

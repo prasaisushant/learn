@@ -437,7 +437,7 @@ step Round 3: a new text for three. Copy two, then add. | b>c "copy 2" orange | 
 step Round 50,000: copy 49,999 words to add a single one. | b>c "copy 49,999" red | hi c
 ```
 
-A `strings.Builder` is a growing slice of bytes inside, so it works like `append`. Its methods: `WriteString(s)`, `WriteRune(r)`, `WriteByte(b)`, and `String()` for the result. `fmt.Fprintf(&b, "%d cups\n", 3)` prints into it. (The `&` is explained in the next lesson.)
+A `strings.Builder` is a growing slice of bytes inside, so it works like `append`. Its methods: `WriteString(s)`, `WriteRune(r)`, `WriteByte(b)`, and `String()` for the result. `fmt.Fprintf(&b, "%d cups\n", 3)` prints into it. (The `&` is explained in the [next lesson](/programming/go/08-pointers/).)
 
 If you already have all parts in a slice, `strings.Join` is the shortest and just as quick. For three or four parts, `+` or `fmt.Sprintf` is fine.
 
@@ -898,5 +898,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You know what a letter is, what a byte is, and why Þórdís was angry with your printer. All building blocks of the first stage are in your hands.
 Two functions should change the same order. But a function always gets a copy, you said. How do two people work on one thing? They need its **address**.
-/programming/go/ | Overview of the Go course
+/programming/go/08-pointers/ | Pointers
 ```

@@ -231,7 +231,7 @@ func main() {
 | `string` | `""`, a text with no letters |
 | `bool` | `false` |
 
-This is useful. A counter can start without preparation. But be careful: from the value alone, you cannot see the difference between "zero cups sold" and "nobody has entered a number". You will learn an answer in the lesson about pointers.
+This is useful. A counter can start without preparation. But be careful: from the value alone, you cannot see the difference between "zero cups sold" and "nobody has entered a number". You will learn an answer in the lesson about [pointers](/programming/go/08-pointers/).
 
 ### Whole numbers
 
@@ -1081,7 +1081,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## The same idea in other languages
 
 - **[Python](/programming/python/03-values-and-variables/):** a name can hold a text now and a number later. Whole numbers grow without a limit, so there is no overflow. `7 / 2` is 3.5, and `7 // 2` is 3.
-- **Rust:** types are as strict as in Go. A too small box stops the program while you test, and must be handled on purpose. Variables cannot be changed unless you write `mut`.
+- **[Rust](/programming/rust/02-values-and-types/):** types are as strict as in Go. A too small box stops the program while you test, and must be handled on purpose. Variables cannot be changed unless you write `mut`.
 - **Bash:** everything is text. `$((7 / 2))` gives 3, and there are no numbers with a point.
 - **0.1 + 0.2** gives the same strange result in all of them (except Bash, which cannot do it at all).
 
