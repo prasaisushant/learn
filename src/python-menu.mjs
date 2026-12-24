@@ -57,4 +57,13 @@ export const pythonGroups = [
       '31-choosing',
     ],
   },
+  {
+    label: 'How Python works inside',
+    pages: [
+      '32-memory',
+      '33-bytecode',
+      '34-performance',
+      '35-extensions',
+    ],
+  },
 ];

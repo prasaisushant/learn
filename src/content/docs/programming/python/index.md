@@ -83,10 +83,10 @@ A lesson with a link is ready to read. The others follow in this order.
 
 | Lesson | What you learn |
 | --- | --- |
-| Objects and memory | Reference counts, the garbage collector, finding a leak |
-| Bytecode and the interpreter | `dis`, the adaptive interpreter, the JIT compiler |
-| Performance | Measuring first, `cProfile`, py-spy, choosing better data structures |
-| Beyond Python | C extensions, extensions in Rust with PyO3 |
+| [Objects and memory](/programming/python/32-memory/) | Reference counts, the garbage collector, finding a leak |
+| [Bytecode and the interpreter](/programming/python/33-bytecode/) | `dis`, the adaptive interpreter, the JIT compiler |
+| [Performance](/programming/python/34-performance/) | Measuring first, `cProfile`, py-spy, choosing better data structures |
+| [Beyond Python](/programming/python/35-extensions/) | C extensions, extensions in Rust with PyO3 |
 
 ### Stage 7: Production
 

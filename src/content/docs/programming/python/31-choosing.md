@@ -678,5 +678,5 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ```next
 You choose by measuring, and can explain it to everybody who has read another article.
 In doing so, you have often met something strange: counters on objects, a lock for the whole interpreter, "bytecode". What is really going on in there when a line of Python runs? And where does all the memory go? Time to unscrew the machine.
-/programming/python/ | The course overview
+/programming/python/32-memory/ | Objects and memory
 ```
