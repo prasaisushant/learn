@@ -654,7 +654,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **Kubernetes** removes a pod from the Service and sends SIGTERM at the same time. For a moment, new requests may still arrive. A short `preStop` sleep of about 5 seconds closes this gap. Kubernetes for applications shows it.
+- **Kubernetes** removes a pod from the Service and sends SIGTERM at the same time. For a moment, new requests may still arrive. A short `preStop` sleep of about 5 seconds closes this gap. [Kubernetes for applications](/programming/deploying/18-kubernetes/) shows it.
 - **Rolling updates** stop every copy once. So a service without a clean stop loses requests at each release, not only during faults.
 - **Monitoring:** watch restarts, `OOMKilled`, throttled time and the used share of the memory limit. These four show most of the problems on this page before users do.
 

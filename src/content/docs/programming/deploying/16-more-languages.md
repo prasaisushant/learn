@@ -570,5 +570,5 @@ The large table is [above](#the-table). The errors:
 ```next
 Three sheets of paper with five answers each hang on the wall. Under them, Lena has written: "Ask the files, not the experts."
 Twelve cafés, nine languages, and each new version is still built by hand, on your laptop. Last Tuesday, the laptop was at home, and the harbour café waited for its repair until the evening. "What if you are ill?" asks Mira. It is a very good question.
-/programming/deploying/ | Overview of the course
+/programming/deploying/17-pipelines/ | Pipelines
 ```

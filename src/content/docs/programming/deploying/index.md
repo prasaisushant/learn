@@ -76,9 +76,9 @@ begin with the one that is on your desk today.
 
 | Lesson | What you learn |
 | --- | --- |
-| Pipelines | Caches, tests, scans, private registries, one build for all stages |
-| Kubernetes for applications | Requests, probes, updates without lost requests, database changes |
-| Repair an unknown service | A method for faults in programs that you have never seen |
+| [Pipelines](/programming/deploying/17-pipelines/) | Caches, tests, scans, private registries, one build for all stages |
+| [Kubernetes for applications](/programming/deploying/18-kubernetes/) | Requests, probes, updates without lost requests, database changes |
+| [Repair an unknown service](/programming/deploying/19-unknown-service/) | A method for faults in programs that you have never seen |
 
 At the end: interview questions, practical tasks with solutions, and a cheat sheet for all languages.
 

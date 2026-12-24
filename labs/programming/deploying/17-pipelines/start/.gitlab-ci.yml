@@ -1,0 +1,41 @@
+stages: [check, build, test, production]
+
+variables:
+  IMAGE: $CI_REGISTRY_IMAGE:$CI_COMMIT_SHA
+
+check:
+  stage: check
+  image: node:24-slim
+  cache:
+    key:
+      files: [package-lock.json]
+    paths: [.npm/]
+  script:
+    - npm ci --cache .npm
+    - npm test
+    - npm audit --omit=dev --audit-level=high
+
+build:
+  stage: build
+  image: docker:29
+  services: [docker:29-dind]
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script:
+    - echo "$CI_REGISTRY_PASSWORD" | docker login -u "$CI_REGISTRY_USER" --password-stdin "$CI_REGISTRY"
+    - docker build --build-arg BASE=node:24-slim --build-arg COMMIT="$CI_COMMIT_SHA" -t "$IMAGE" --push .
+
+deploy-test:
+  stage: test
+  environment: test
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+  script: ./deploy.sh test "$IMAGE"
+
+deploy-production:
+  stage: production
+  environment: production
+  rules:
+    - if: $CI_COMMIT_BRANCH == $CI_DEFAULT_BRANCH
+      when: manual
+  script: ./deploy.sh prod "$IMAGE"

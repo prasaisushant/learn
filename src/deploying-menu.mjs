@@ -25,4 +25,8 @@ export const deployingGroups = [
     label: 'More languages',
     pages: ['13-php', '14-ruby', '15-c-and-cpp', { page: '16-more-languages', label: 'Field guide to other languages' }],
   },
+  {
+    label: 'Delivery and repair',
+    pages: ['17-pipelines', { page: '18-kubernetes', label: 'Kubernetes for applications' }, { page: '19-unknown-service', label: 'Repair an unknown service' }],
+  },
 ];

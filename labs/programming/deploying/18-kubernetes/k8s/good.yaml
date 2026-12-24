@@ -1,0 +1,38 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: ginger
+spec:
+  replicas: 3
+  selector:
+    matchLabels: { app: ginger }
+  strategy:
+    rollingUpdate: { maxSurge: 1, maxUnavailable: 0 }
+  template:
+    metadata:
+      labels: { app: ginger }
+    spec:
+      terminationGracePeriodSeconds: 40
+      containers:
+        - name: ginger
+          image: ginger:1
+          envFrom: [{ secretRef: { name: database } }]
+          ports: [{ containerPort: 8000 }]
+          startupProbe:
+            httpGet: { path: /live, port: 8000 }
+            periodSeconds: 1
+            failureThreshold: 60
+          readinessProbe:
+            httpGet: { path: /ready, port: 8000 }
+            periodSeconds: 5
+            timeoutSeconds: 3
+          livenessProbe:
+            httpGet: { path: /live, port: 8000 }
+            periodSeconds: 10
+            timeoutSeconds: 3
+            failureThreshold: 3
+          lifecycle:
+            preStop: { sleep: { seconds: 5 } }
+          resources:
+            requests: { cpu: 100m, memory: 128Mi }
+            limits: { memory: 256Mi }

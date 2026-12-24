@@ -245,7 +245,7 @@ What you should know about it:
 
 - A long change makes a long start. The liveness check must not interrupt it, so use a startup probe.
 - If a copy is killed in the middle, Liquibase may leave its lock behind. The next start then says `Waiting for changelog lock`. The lock is a row in the table `databasechangeloglock`. Release it only when you are sure that no change is running.
-- During an update, the old program meets the new tables. So a column is first added, and removed only in a **later** release. Kubernetes for applications shows this step by step.
+- During an update, the old program meets the new tables. So a column is first added, and removed only in a **later** release. [Kubernetes for applications](/programming/deploying/18-kubernetes/) shows this step by step.
 
 ### An image with good layers
 

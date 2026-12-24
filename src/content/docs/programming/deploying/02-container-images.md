@@ -167,7 +167,7 @@ the rest:
 
 **In a pipeline the cache is often empty**, because each run gets a new machine.
 Then you must store it somewhere, for example with `--cache-to` and `--cache-from`
-in a registry. Pipelines shows it.
+in a registry. [Pipelines](/programming/deploying/17-pipelines/) shows it.
 
 **A cache for downloads.** Even when the list has changed, most libraries are the
 same as before. A **cache mount** keeps the download folder of the package manager
