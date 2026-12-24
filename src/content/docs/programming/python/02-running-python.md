@@ -175,7 +175,9 @@ And `python3 -m http.server 8000` shares the current directory over HTTP until y
 
 **Then stay.** With `-i` (interactive), Python runs the script and then gives you the `>>>`, with all names still there: `python3 -i total.py`. Type `station`, and you see 910. That is a quick way to look inside after an error.
 
-The options that you will meet:
+JSON is a way to write data as text, with names and values in braces. Many programs exchange data in this form.
+
+The options that you will meet later. You do not need them today, so just remember that this table is here:
 
 | Option | Meaning |
 | --- | --- |
@@ -184,7 +186,7 @@ The options that you will meet:
 | `-i` | Go to the interactive mode afterwards |
 | `-V`, `--version` | Show the version and end |
 | `-u` | Unbuffered: send each output at once. See [In production](#in-production) |
-| `-X importtime` | Show how long each import takes, for slow starts |
+| `-X importtime` | Show how long the loading of each module takes, for slow starts |
 | `-I` | Isolated: ignore settings of the user and the current directory. Good for system jobs |
 
 ### The interactive mode, with its tools
@@ -201,9 +203,25 @@ Since Python 3.13, it has colours, a history over several lines, and useful keys
 | Ctrl+C | Forget the current line, or stop what is running |
 | Ctrl+D, or `exit` | Leave |
 
+Did you notice that Python answered `'BlueCup'` with quotes, although `print` shows none? After `>>>`, Python shows a text the way you would type it, so that you see at once that it is a text. `print` shows only the content. Single quotes `'...'` and double quotes `"..."` mean the same.
+
 One name is special: `_` (underscore) holds the last result. After `1240 * 0.13`, you can type `_ + 1240`.
 
 And there is `...`. This prompt means: "I am still waiting, the line is not finished." You see it when a bracket is open. If you are lost, press Ctrl+C.
+
+Play with it for two minutes. Nothing can break: try `7 * 24 * 60`, `"ha" * 20`, `len("Blue Cup")` and `10 / 3`. What does `"ha" * 0` give?
+
+You also see `...` when a line ends with a colon, and a block belongs to it (from [page 5](/programming/python/05-decisions-and-loops/) on). Python cannot know when your block is complete. So **a block ends with an empty line: press Enter once more.**
+
+```text
+>>> for name in ["Mira", "Lena"]:
+...     print(name)
+...
+Mira
+Lena
+```
+
+(You will learn what `for` does soon. This is only about the empty line.)
 
 ### Ask Python for help
 
@@ -219,6 +237,8 @@ Help on built-in function len in module builtins:
 len(obj, /)
     Return the number of items in a container.
 ```
+
+*Built-in* means that `len` is always there, without fetching anything. Such functions live in a module that is called `builtins`.
 
 How to read this:
 
@@ -302,7 +322,7 @@ step So this is a text for another program. The kernel starts that one, and give
 step Python reads the file. For Python, the first line begins with `#`, so it is only a comment. | | hi p
 ```
 
-Why `/usr/bin/env python3`, and not `/usr/bin/python3`? `env` searches `PATH` for `python3` and starts the first one that it finds. So it also works if somebody uses a virtual environment, which has its own Python (you will learn this in stage 3). For a system job that must always use the Python of the system, write the full path `/usr/bin/python3`.
+Why `/usr/bin/env python3`, and not `/usr/bin/python3`? `env` searches `PATH` for `python3` and starts the first one that it finds. So it also works if somebody uses a virtual environment, which has its own Python (you will learn this on the page [Environments](/programming/python/17-environments/)). For a system job that must always use the Python of the system, write the full path `/usr/bin/python3`.
 
 The three rules together:
 
@@ -416,7 +436,7 @@ python3 which.py station 910
 ['which.py', 'station', '910']
 ```
 
-- `sys.executable`: the path of the interpreter that is running right now. **Put this line at the top of a script if you are in doubt.**
+- `sys.executable`: the path of the interpreter that is running right now. If you are in doubt, put these two lines at the top of a script: `import sys` and `print(sys.executable)`.
 - `sys.version`: the version, then the build and its date, then the compiler that built Python itself.
 - `sys.argv`: the words from the command line, first the name of the script, then your **arguments**. This is how a script gets input from the shell. You will use it as soon as you know [lists](/programming/python/06-lists-and-tuples/).
 

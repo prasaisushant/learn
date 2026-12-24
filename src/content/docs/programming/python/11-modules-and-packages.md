@@ -403,7 +403,7 @@ Python brings about 300 modules. Before you write something or install something
 | Paths, files, temporary files | `pathlib`, `shutil`, `tempfile` |
 | Date and time | `datetime`, `time`, `zoneinfo` |
 | JSON, CSV, TOML | `json`, `csv`, `tomllib` |
-| Search patterns in text | `re` |
+| [Search patterns](/programming/python/56-regular-expressions/) in text | `re` |
 | Other programs | `subprocess` |
 | Command line | `argparse` |
 | Logs | `logging` |

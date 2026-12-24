@@ -152,6 +152,7 @@ After this page you can:
 - [Choosing between them](/programming/python/31-choosing/): waiting or calculating
 - [Dictionaries and sets](/programming/python/07-dictionaries-and-sets/)
 - For the tools: `pip install py-spy numpy`
+- [Regular expressions](/programming/python/56-regular-expressions/), for the search patterns
 
 ## Mental model
 

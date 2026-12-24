@@ -195,7 +195,7 @@ A list may contain values of different types. But if you need that, a tuple or a
 | `a.extend(b)` | Adds **each** entry of `b` at the end | `None` |
 | `a.insert(i, x)` | Puts `x` before index `i` | `None` |
 | `a.pop()`, `a.pop(i)` | Removes the last one, or the one at `i` | The removed value |
-| `a.remove(x)` | Removes the first `x`. Error if there is none | `None` |
+| `a.remove(x)` | Removes the first `x`. `ValueError` if there is none | `None` |
 | `del a[i]`, `del a[1:3]` | Removes by index or slice | (no value) |
 | `a.clear()` | Removes everything | `None` |
 | `a.sort()`, `a.reverse()` | Changes the order | `None` |
@@ -247,7 +247,7 @@ print(sorted(sales))
 print(sorted(sales, reverse=True))
 print(sales)
 
-files = ["log10", "log9", "Log1"]
+files = ["market", "Station", "harbour"]
 print(sorted(files))
 print(sorted(files, key=str.lower))
 ```
@@ -256,11 +256,11 @@ print(sorted(files, key=str.lower))
 [640, 910, 1002]
 [1002, 910, 640]
 [910, 640, 1002]
-['Log1', 'log10', 'log9']
-['Log1', 'log10', 'log9']
+['Station', 'harbour', 'market']
+['harbour', 'market', 'Station']
 ```
 
-Texts are sorted character by character: capitals come before small letters, and `log10` before `log9`, since `1` comes before `9`.
+Texts are sorted character by character, and capitals come before small letters. Numbers in a text are only characters, too: `log10` comes before `log9`, since `1` comes before `9`.
 
 `key` is the important part. It is a function that Python uses on each entry **only for comparing**. The entries themselves stay as they are. `key=str.lower` means: compare as if all were small. You write the name of the function without `()`, because you do not call it. You hand it over, and Python calls it.
 
@@ -293,9 +293,11 @@ print(sorted(days, key=lambda day: (-day[1], day[0]))[:3])
 [('Fri', 1002), ('Wed', 1002), ('Mon', 910)]
 ```
 
-`lambda day: day[1]` means: "take a `day`, give back `day[1]`". The last line sorts by **two** rules. It compares tuples, and tuples are compared entry by entry: first the amount, and only if they are equal, the name. The minus turns the order of the numbers around, so the largest comes first while the names still go from A to Z.
+`lambda day: day[1]` means: "take a `day`, give back `day[1]`". The last line sorts by **two** rules. It compares tuples, and tuples are compared entry by entry: first the amount, and only if they are equal, the name. The minus turns the order of the numbers around, so the largest comes first while the names still go from A to Z. (If one tuple is the beginning of the other, the shorter one is smaller: `(3, 14) < (3, 14, 1)`.)
 
 Sorting in Python is **stable**: entries that are equal for the `key` keep their earlier order. That is why Wednesday stayed before Friday in the first line.
+
+One thing silently breaks `sort`, `min` and `max`: a [`nan`](/programming/python/03-values-and-variables/#numbers-with-decimals-float) in the list. Since every comparison with it is false, the result is simply wrong, without an error. Take these values out first.
 
 ### Two names, one list
 
@@ -341,6 +343,24 @@ print(sales, backup, backup is sales)
 ```
 
 Why did this never happen with numbers and texts? Because they cannot change. Two names for one 910 are harmless, since nobody can turn this 910 into something else. **Only things that can change make a second name dangerous.** Lists, dictionaries and sets can change (they are **mutable**). Numbers, texts and tuples cannot (they are **immutable**).
+
+**The trap of `+=`.** With a list, `a += [5]` adds to the **existing** list, like `extend`. `a = a + [5]` makes a **new** list, and moves only the name `a`:
+
+```python title="plus.py"
+sales = [910, 640]
+backup = sales
+sales += [1002]
+print(backup)
+sales = sales + [443]
+print(backup)
+```
+
+```text
+[910, 640, 1002]
+[910, 640, 1002]
+```
+
+The 1002 is in the backup, the 443 is not. With numbers, texts and tuples, both forms always make a new value.
 
 The same happens if you hand a list to a function. The function gets a name tag for your list, not a copy:
 
@@ -563,6 +583,10 @@ harbour 1240
 Sale(branch='harbour', amount=1240)
 ```
 
+The `Sale` on the left is your name for this new kind of tuple. The text `"Sale"` is what it shows when it is printed. The list names the parts. And `s.branch`, with a dot, reads one of them.
+
+One trap: a tuple cannot change, but a list **in** it can. `entry = (["web"], 5)` allows `entry[0].append("db")`. With `entry[0] += ["db"]`, there is even an error **and** the list has changed, since Python first extends the list, and then fails at putting it back into the tuple. So use `append` there.
+
 ### What is fast, what is slow
 
 A list lies in memory as one row of arrows, without gaps. So Python can jump to index 500,000 at once. But to put something in **at the front**, all others must move by one place. And to answer `x in a`, it must look at one entry after the other.
@@ -586,6 +610,8 @@ python3 -m timeit -s 'a = set(range(100000))' '99999 in a'
 500 loops, best of 5: 662 usec per loop
 10000000 loops, best of 5: 22.5 nsec per loop
 ```
+
+After `-s` (setup) stands the preparation, here making the list. It is not measured. The last text is what is measured. "500 loops, best of 5" means: `timeit` ran it 500 times in a row, did this 5 times, and shows the best attempt, divided by 500.
 
 `usec` is a millionth of a second, `nsec` a thousandth of that. The second line uses a **set**, and it is about 30,000 times faster. You get to know it on the next page.
 

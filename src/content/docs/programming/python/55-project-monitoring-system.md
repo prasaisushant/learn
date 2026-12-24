@@ -58,6 +58,7 @@ Each part gets the time as an argument, `now`, and never asks the clock itself. 
 - [Watching a program: traces and metrics](/programming/python/47-observing/), [Living with failure](/programming/python/41-failure/)
 - [Threads](/programming/python/28-threads/), [HTTP and APIs](/programming/python/25-http-and-apis/)
 - [Project: backup checker](/programming/python/50-project-backup-checker/) for the idea of "too old"
+- [Regular expressions](/programming/python/56-regular-expressions/), for the search patterns
 
 ## Step 1: the store
 

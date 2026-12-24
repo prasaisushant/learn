@@ -169,7 +169,7 @@ market: 655.00 EUR
 
 1. `currency="EUR"` in the `def` line is a **default value**. The caller may leave it out. Parameters with a default come after those without.
 2. The third argument by position goes to the third parameter.
-3. `decimals=0` names the parameter. So you can skip `currency`.
+3. `decimals=0` names the parameter. So you can skip `currency`. After the first argument with a name, all others need one, too. Otherwise: `SyntaxError: positional argument follows keyword argument`.
 4. With names, the order does not matter.
 
 (In an f-string, a format can contain braces, too: `{decimals}` puts the 2 or the 0 there.)
@@ -480,7 +480,7 @@ print(food(100), wine(100))
 
 `make_tax` makes a new function and gives it back. The call of `make_tax` is long over, but the inner function still knows its `rate`. Such a function with its envelope is a **closure**. On this rests a very useful tool, the **decorator**, which gets its own page in stage 2.
 
-The trap: the envelope contains the **name**, not the value at that time.
+The trap: the envelope contains the **name**, not the value at that time. For the example, you need two forms of `lambda`. `lambda: n` takes nothing and gives back `n`. `lambda n=n: n` has a parameter `n` with a default value: the left `n` is the parameter, the right one is the value of the loop at this moment.
 
 ```python title="late.py"
 later = [lambda: n for n in range(3)]
@@ -520,7 +520,17 @@ print(size(tree))
 78
 ```
 
-(`isinstance(x, dict)` asks: is `x` a dictionary?) Every recursion needs a case that does **not** call again. Here it is the file. Without it, Python stops after about 1000 levels with `RecursionError: maximum recursion depth exceeded`. Use recursion for things that are trees. For everything else, a loop is simpler.
+(`isinstance(x, dict)` asks: is `x` a dictionary?) How can one function run three times at once? Each call has its own `total`, and waits until the inner one has answered:
+
+| Call | What it sees | Waits for | Gives back |
+| --- | --- | --- | --- |
+| `size(tree)` | `logs`, and `notes.txt` with 3 | `size(logs)` | 75 + 3 = **78** |
+| `size(logs)` | `app.log` with 40, and `old` | `size(old)` | 40 + 35 = **75** |
+| `size(old)` | two files, 25 and 10 | nobody | **35** |
+
+Read the first two columns from top to bottom: this is the way down. Then read the last column from bottom to top: this is how the answers travel back up. If you would like to see more of this, there is [a whole page about it](/programming/dsa/04-recursion/) in the course on algorithms.
+
+Every recursion needs a case that does **not** call again. Here it is the file. Without it, Python stops after about 1000 levels with `RecursionError: maximum recursion depth exceeded`. Use recursion for things that are trees. For everything else, a loop is simpler.
 
 ### Type hints
 
@@ -548,6 +558,10 @@ abab
 
 - `price: float` is the expected type, and `-> float` the type of the result.
 - `list[str]` is a list of texts. `int | None` means: a whole number or nothing.
+- `tuple[str, int]` is a tuple with exactly two parts, a text and then a number.
+- `dict[str, int]` is a dictionary: the keys are texts, the values are numbers.
+- Read nested hints from the outside to the inside: `list[tuple[str, int]]` is a list, in it are tuples, in them a text and a number.
+- `-> None` means that the function gives nothing back.
 
 Now look at the last line of the output. We handed over a text, and Python **did not complain**. It ignores the hints while running. They are for people, for your editor, and for checking tools such as mypy, which find the mistake before the start. Write them from today on. They force you to think about what goes in and what comes out.
 
@@ -564,7 +578,7 @@ import sys
 def parse(line: str) -> tuple[str, int] | None:
     """Return branch and amount, or None for a bad line."""
     branch, _, amount = line.partition(";")
-    if not amount.strip().isdigit():
+    if not amount.strip().isdecimal():
         return None
     return branch.strip().lower(), int(amount)
 
@@ -619,8 +633,9 @@ What is new, and why:
 
 1. **`parse`, `add_up` and `show` are pure.** They get values and give values. No `input`, no `print`. You can try each one alone.
 2. **`main` does the talking with the world.** `sys.stdin.read()` reads everything that comes through the pipe. The bad lines go to the standard error (`file=sys.stderr`), so they do not mix with the report.
-3. **`return 1 if bad else 0`** becomes the exit code through `sys.exit`. So a pipeline notices the bad line.
-4. **`if __name__ == "__main__":`** Every file has a name in the variable `__name__`. If you **run** the file, it is `"__main__"`. If another program **imports** it, it is the name of the file, `"evening"`. So `main` starts only if you run it, and others can use `parse` without starting the whole report:
+3. **`totals: dict[str, int] = {}`.** A variable can have a hint, too. Python ignores it. It tells the reader and the checker what will be in this empty dictionary. In most cases, such as `bad = []`, you can leave it out: whoever reads the next lines sees it.
+4. **`return 1 if bad else 0`** becomes the exit code through `sys.exit`. So a pipeline notices the bad line.
+5. **`if __name__ == "__main__":`** Every file has a name in the variable `__name__`. If you **run** the file, it is `"__main__"`. If another program **imports** it, it is the name of the file, `"evening"`. So `main` starts only if you run it, and others can use `parse` without starting the whole report:
 
 ```bash
 python3 -c 'from evening import parse; print(parse(" Market ; 655"))'
@@ -816,7 +831,7 @@ After the loop, `unit` still has its last value. In Python, a `for` block is no 
 **Troubleshoot**
 
 7. `result = sorted_names(names)` gives `None`, although the function prints the right list. What is missing?
-8. A function `def log(text, when=time.time())` writes the same time for hours. Why?
+8. A function `def log(text, when=datetime.now())` writes the same time for hours. Why?
 9. `UnboundLocalError` for `total`, although `total = 0` stands at the top of the file. Explain it, and repair it without `global`.
 
 **Design**
@@ -833,7 +848,7 @@ After the loop, `unit` still has its last value. In Python, a `for` block is no 
 3. It is true only if the file is run directly. If it is imported, the block is skipped.
 4. ```python
    def is_valid_port(text: str) -> bool:
-       return text.isdigit() and 1 <= int(text) <= 65535
+       return text.isdecimal() and 1 <= int(text) <= 65535
 
    print(is_valid_port("443"), is_valid_port("0"), is_valid_port("http"), is_valid_port("70000"))
    ```
@@ -842,7 +857,7 @@ After the loop, `unit` still has its last value. In Python, a `for` block is no 
    True False False False
    ```
 
-   The short-circuit protects `int` from a text that is not a number.
+   The short-circuit protects `int` from a text that is not a number. `isdecimal` fits here, while `isdigit` would let a `²` through, and `int` would fail.
 
 5. ```python
    def average(numbers: list[float]) -> float | None:
@@ -934,7 +949,7 @@ served: 2
 <details>
 <summary>Solution</summary>
 
-1. `orders=[]`: both tables share the default list. Use `orders=None` and `orders or []`, or an `if`.
+1. `orders=[]`: both tables share the default list. Use `orders=None`, and in the function `if orders is None: orders = []`. (Not `orders or []`: if somebody hands over a list that is still empty, `or` would replace it by another one, and the orders would never arrive.)
 2. `order` prints the number instead of returning it. So numbers appear on the screen, and `count` is `None`. Use `return len(table["orders"])`.
 3. The `return total` in `bill` is in the loop, so it leaves after the first round. Move it to the left, under the `for`.
 4. `serve` assigns `served`, so the name is local: `UnboundLocalError`. Let the function return the number, and calculate outside: `served += serve(one)`.
@@ -1050,7 +1065,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 ## In production
 
-- **AWS Lambda** and other "functions as a service" are exactly this: `def handler(event, context):`. The platform calls your function with a dictionary. What stands **outside** the function runs only at a cold start and stays between calls, so the shared list from the trap above can mix the data of two customers there.
+- **AWS Lambda** and other "functions as a service" are exactly this: `def handler(event, context):`. The platform calls your function with a dictionary. What stands **outside** the function runs only at a cold start (the first call, for which the platform must start a new Python) and stays between calls, so the shared list from the trap above can mix the data of two customers there.
 - **Dry run first:** tools that change servers have a mode that only shows what they would do. It is one parameter.
 - **Exit codes** from `main` decide whether a pipeline goes on, or whether a Kubernetes Job is repeated.
 

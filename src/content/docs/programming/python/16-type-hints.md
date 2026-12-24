@@ -884,7 +884,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 - [The typing specification](https://typing.python.org/en/latest/spec/)
 
 ```next
-The second stage is done. You read and write files safely, handle errors honestly, build packages, stream data of any size, and write classes that a machine can check.
-Sam sends you a program: "It works on my machine." On yours, `import requests` fails. You install it, and now another program is broken, because it needs an older version. How do hundreds of projects live on one computer without killing each other?
-/programming/python/17-environments/ | Environments and dependencies
+A machine now reads your classes and functions, and finds the wrong type before a guest does.
+But most of what an administrator reads has no types at all: logs, output of commands, configuration files. `split` cuts at a sign. What do you do if you do not know the sign, but only what the thing **looks like**?
+/programming/python/56-regular-expressions/ | Regular expressions
 ```

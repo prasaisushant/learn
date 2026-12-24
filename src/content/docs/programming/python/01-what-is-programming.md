@@ -9,7 +9,7 @@ sidebar:
 *You need no knowledge of programming for this page. Tested with Python 3.14.6. Time: about 60 minutes with the exercises.*
 
 ```story
-The Blue Cup has four branches now. Every evening, each branch sends its sales in a small list. Lena copies the numbers into one table, adds them up, and writes the total to Mira. It takes her two hours. Every evening.
+The Blue Cup is a small café. Mira owns it, Lena looks after the money and the shifts, and you look after the computers. By now, the Blue Cup has four branches: station, harbour, market and airport. Every evening, each branch sends its sales in a small list. Lena copies the numbers into one table, adds them up, and writes the total to Mira. It takes her two hours. Every evening.
 "Last Tuesday I typed 9100 instead of 910," she says. "Nobody noticed for three days."
 You look at the lists. They look the same every day. The work is the same every day. Why is a **person** doing this?
 ```
@@ -293,6 +293,12 @@ print("Sales of today"
 SyntaxError: '(' was never closed
 ```
 
+(In your output, the path of your own directory stands in the first line. That is the case in all examples.)
+
+```text title="The last line again"
+SyntaxError: '(' was never closed
+```
+
 Notice what is **not** there: "Good morning". Python reads the whole file first. If the grammar is wrong anywhere, it runs nothing at all.
 
 **2. The runtime error: Python can read it, but cannot do it.** Also called an **exception**:
@@ -312,6 +318,8 @@ Traceback (most recent call last):
 ZeroDivisionError: division by zero
 ```
 
+This looks worse than it is. Read it from the bottom: the **last line** says what is wrong. The line with `File` says **where**: in line 2. Below it stands this line of your program, and the marks `~~~~^~~` point at the exact place. The next page explains such messages completely.
+
 Now the first line did run. Then came a division by zero, which has no result, and Python stopped. "Good evening" was never printed.
 
 **3. The logic error: Python does it, and it is wrong.** This is the worst one, because nobody tells you:
@@ -324,6 +332,8 @@ print(910 + 1240 + 655 + 1080 / 4)
 ```text
 3075.0
 ```
+
+(The `.0` is normal: a division in Python always gives a number with decimals.)
 
 An average of 3075, although the best branch sold only 1240? Python did exactly what is written there. A division comes before an addition, as in school, so only 1080 was divided. Right is `(910 + 1240 + 655 + 1080) / 4`, which is 971.25.
 

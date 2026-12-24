@@ -92,6 +92,24 @@ market       655
 
 `items()` gives pairs of key and value, and you unpack them at once. The order is the one in which the keys were added.
 
+Without `.items()`, you only get the **keys**:
+
+```python title="keys.py"
+sales = {"station": 910, "harbour": 1240, "market": 655}
+for branch in sales:
+    print(branch)
+print(list(sales), max(sales))
+```
+
+```text
+station
+harbour
+market
+['station', 'harbour', 'market'] station
+```
+
+This is true everywhere: `list(...)`, `sorted(...)`, `max(...)` and `in` all look at the keys. (`max` of texts is the last one in the alphabet, not the best branch. For that, you write `max(sales, key=sales.get)`: "compare the keys by their values".)
+
 ### The set: only keys
 
 A **set** is a dictionary without values. It answers one question very quickly: "is it in there?" And everything is in it only once:
@@ -119,7 +137,7 @@ Learn to create a dictionary, to read with `[ ]` and `.get()`, to go through it 
 
 ## Why this matters
 
-A script compared the accounts of two systems: 60,000 on each side. For every account of the first list, it searched the second list. It took 25 minutes, and it ran every hour. As the company grew, it needed 70 minutes for an hourly job. A colleague changed one line and made a set out of the second list. Now it takes less than a second.
+A script compared the accounts of two systems: 300,000 on each side. For every account of the first list, it searched the second list. It took 25 minutes, and it ran every hour. As the company grew, it needed 70 minutes for an hourly job. A colleague changed one line and made a set out of the second list. Now it takes less than a second.
 
 And there is a second reason. Nearly all data that you meet in operations **is** made of dictionaries: JSON from an API, a YAML file for Kubernetes, the tags of a cloud server, the labels of a metric. If you can move through dictionaries, you can read all of them.
 
@@ -170,6 +188,13 @@ print(squares)
 True
 {1: 1, 2: 4, 3: 9, 4: 16}
 ```
+
+`a` to `d` are the same dictionary, made in four ways:
+
+- `a` is the normal way.
+- `b` is short, if all keys are valid names. They then stand without quotes, like settings of a function.
+- `c` makes it out of a list of pairs, for example from a file.
+- `d` is for two lists that belong together. `zip` makes pairs of them.
 
 The last form is a **dict comprehension**, like that for lists, with `key: value` at the front.
 
@@ -270,7 +295,7 @@ print(counts["10.0.0.99"])
 0
 ```
 
-`most_common(2)` gives the two most frequent, as a list of tuples. And for a missing key, a `Counter` says 0 instead of an error. In the shell, you would write `sort | uniq -c | sort -rn | head -2`.
+`most_common(2)` gives the two most frequent, as a list of tuples. And for a missing key, a `Counter` says 0 instead of an error. You can also calculate with them: `today - yesterday` gives what has increased, and leaves out everything that is 0 or less. In the shell, you would write `sort | uniq -c | sort -rn | head -2`.
 
 ### Group
 
@@ -376,6 +401,8 @@ import json
 print(json.dumps({"name": "beans", "tags": ["cafe", "old"]}, indent=2))
 ```
 
+(`dumps` means "dump to a string": it returns a text. `indent=2` indents each level by two spaces, so that people can read it.)
+
 ```text
 {
   "name": "beans",
@@ -413,7 +440,7 @@ sales = {"station": 910, "closed": 0}
 for branch in sales:
     if sales[branch] == 0:
         del sales[branch]
-        sales["note"] = "removed one"
+        sales["note"] = "removed one"  # one removed, one added: still two entries
 ```
 
 ```text
@@ -423,6 +450,8 @@ Traceback (most recent call last):
                   ^^^^^
 RuntimeError: dictionary keys changed during iteration
 ```
+
+If you only delete, without adding anything, the message is `dictionary changed size during iteration`. It is the same mistake.
 
 ```python title="shrink.py"
 sales = {"station": 910, "closed": 0, "empty": 0}
@@ -485,13 +514,13 @@ True
 
 `{}` is an empty **dictionary**. The empty set is `set()`. And `set("cup")` takes the text apart into its characters.
 
-To change a set: `s.add(x)`, `s.discard(x)` (no error if it is missing), `s.remove(x)` (an error if it is missing).
+To change a set: `s.add(x)`, `s.discard(x)` (no error if it is missing), `s.remove(x)` (an error if it is missing). `s.update(others)` adds each entry of a list. Watch out: a text is also a row of things, so `ips.update("10.0.0.1")` adds `1`, `0` and `.`. For a single text, take `add`.
 
-Remove double entries: `set(names)` loses the order. `list(dict.fromkeys(names))` keeps it, because a dictionary keeps the order of its keys.
+Remove double entries: `set(names)` loses the order. `list(dict.fromkeys(names))` keeps it, because a dictionary keeps the order of its keys. (`fromkeys` makes a dictionary with these keys. All values are `None`, and nobody looks at them.)
 
 ### How it can be so fast: hashing
 
-**In plain words.** Imagine a wardrobe with 8 hooks and a clever attendant. Instead of searching, the attendant has a fixed rule: "I add up the letters of the name and take the last digit." For "Mira", the rule always gives 5. So the coat goes on hook 5. When Mira comes back, the attendant uses the same rule, gets 5 again, and goes directly there. The other coats do not matter.
+**In plain words.** Imagine a wardrobe with 8 hooks and a clever attendant. Instead of searching, the attendant has a fixed rule: "I turn the letters of the name into numbers, add them up, divide by 8, and take the remainder." The hooks are numbered from 0 to 7, so the remainder is always one of them. For "Mira", let us say it is 5. The rule always gives 5 for her. So the coat goes on hook 5. When Mira comes back, the attendant uses the same rule, gets 5 again, and goes directly there. The other coats do not matter.
 
 This rule is a **hash function**. It turns any key into a number:
 
@@ -593,7 +622,7 @@ These are the bytes of the tables alone, without the numbers in them.
 
    for line in log.splitlines():
        parts = line.split()
-       if len(parts) != 3 or not parts[2].isdigit():
+       if len(parts) != 3 or not parts[2].isdecimal():
            bad_lines += 1
            continue
        address, page, status = parts

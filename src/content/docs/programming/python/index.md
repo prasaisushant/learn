@@ -48,6 +48,7 @@ A lesson with a link is ready to read. The others follow in this order.
 | [The data model](/programming/python/14-data-model/) | Special methods, iterators, context managers, properties |
 | [Decorators and closures](/programming/python/15-decorators/) | Functions that change functions: retry, cache, timing |
 | [Type hints](/programming/python/16-type-hints/) | Generics, protocols, checking with mypy or Pyright |
+| [Regular expressions](/programming/python/56-regular-expressions/) | Search patterns, groups with names, replacing, patterns that hang |
 
 ### Stage 3: Code that others can trust
 

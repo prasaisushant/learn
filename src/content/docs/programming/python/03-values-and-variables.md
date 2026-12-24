@@ -199,7 +199,7 @@ print(open_at, close_at)
 ```
 
 1. `total = total + 1240` looks wrong if you read `=` as "is equal". Read it as an order: calculate the right side with the old value, then tie the name to the result.
-2. `total += 655` is the short form of the same thing. It exists for the others, too: `-=`, `*=`, `/=`.
+2. `total += 655` is the short form of the same thing. It exists for the others, too: `-=`, `*=`, `/=`. (For numbers and texts, both forms do exactly the same. With [lists](/programming/python/06-lists-and-tuples/#two-names-one-list), there is a difference that you will see there.)
 3. `open_at, close_at = 7, 18` gives two names at once.
 4. And so, two names can swap their values in one line. The right side is complete before any name changes.
 
@@ -248,7 +248,7 @@ print(minutes // 60, "hours and", minutes % 60, "minutes")
 `//` always goes **down**, not towards zero: `-7 // 2` is `-4`. And `-7 % 2` is `1`. In C and Go, both are different. Remember it when you move code between languages.
 :::
 
-**The order of operations** is as in school: first `**`, then `*`, `/`, `//` and `%`, then `+` and `-`. With the same rank, it goes from left to right. If you have to think about it, set brackets. They cost nothing.
+**The order of operations** is as in school: first `**`, then `*`, `/`, `//` and `%`, then `+` and `-`. With the same rank, it goes from left to right. (Only `**` goes from right to left: `2 ** 3 ** 2` is `2 ** 9`, so 512.) If you have to think about it, set brackets. They cost nothing.
 
 **Other number systems.** Permissions, addresses and masks are often written in other systems. `0o` means octal, `0x` hexadecimal, and `0b` binary:
 
@@ -300,8 +300,25 @@ Python normally hides this, because it prints the shortest number that leads to 
 
 Two rules follow from it:
 
-1. **Never compare two floats with `==`.** Ask whether they are close: `math.isclose(a, b)`.
+1. **Never compare two floats with `==`.** Ask whether they are close: `math.isclose(a, b)`. "Close" means: the difference is at most a billionth of the larger number. That is made for rounding mistakes. If you mean something else by it, say so: `math.isclose(a, b, abs_tol=0.01)` accepts a difference of up to 0.01. You also need `abs_tol` when you compare with 0, since a billionth of nothing is nothing.
 2. **Never use `float` for money.** See below.
+
+There is one special `float` that you should have seen once: `nan`, "not a number". Sensors and data tools use it for "the measurement is missing or broken". It is not equal to anything, and not larger or smaller either:
+
+```python title="nan.py"
+import math
+
+temperature = float("nan")
+print(temperature > 80, temperature <= 80, temperature == temperature)
+print(math.isnan(temperature))
+```
+
+```text
+False False False
+True
+```
+
+The danger: `if temperature > 80:` raises no alarm, although nobody knows how hot it is. So first ask `math.isnan(x)`.
 
 For temperatures, load or distances, `float` is perfect. It has about 15 to 17 correct digits. No thermometer is as exact as that.
 
@@ -339,11 +356,23 @@ print(round(2.5), round(3.5))
 
 The second value of `round` is the number of decimals. And look at the last line: 2.5 becomes 2, and 3.5 becomes 4. Python rounds a half to the nearest **even** number. If it always went up, the sum of many rounded numbers would become too large. This is called *banker's rounding*.
 
+And there is one more surprise:
+
+```python
+print(round(2.675, 2))
+```
+
+```text
+2.67
+```
+
+Not 2.68, and that has nothing to do with even numbers. 2.675 cannot be stored exactly as a `float`. What is stored is 2.67499999999999982, so a little **less** than the half. If you need the rounding that people do on paper, take `Decimal`, as you will see in a moment.
+
 `round` changes the value. If you only want to **show** fewer decimals, format the text instead. The page about [text](/programming/python/04-text/) shows how.
 
 ### Money
 
-A cent is not a tenth or a hundredth part for Python if you simply count in cents. There are two correct ways:
+All the trouble comes from the places after the point. If you count in whole cents, there are none, and nothing can be inexact. There are two correct ways:
 
 **Way 1: whole numbers in the smallest unit.** Payment systems do it like this. 3.50 is stored as `350`:
 
@@ -376,6 +405,35 @@ print(Decimal(0.10))
 
 Look at the last line. Here somebody forgot the quotes. Then Python makes a `float` first, and the damage is done before `Decimal` sees the number. **Always give `Decimal` a text or a whole number.** It is slower than `float`, but for money this does not matter.
 
+**`Decimal` has to round, too.** One third has no end, on paper either. `Decimal` stops after 28 digits. So for money, you say yourself when you want two places, with `quantize`:
+
+```python title="cents.py"
+from decimal import ROUND_HALF_UP, Decimal
+
+print(Decimal(1) / 3)
+print(Decimal(1) / 3 * 3)
+
+cent = Decimal("0.01")
+tax = Decimal("2.65") * Decimal("0.13")
+print(tax)
+print(tax.quantize(cent, rounding=ROUND_HALF_UP))
+print(Decimal("2.675").quantize(cent, rounding=ROUND_HALF_UP))
+```
+
+```text
+0.3333333333333333333333333333
+0.9999999999999999999999999999
+0.3445
+0.34
+2.68
+```
+
+- The second line is not 1, since the third was already cut off.
+- `quantize(cent)` means "with as many places as `0.01` has". `ROUND_HALF_UP` rounds a half up, as at school. If you leave it out, a half goes to the even digit, as with `round`.
+- A `Decimal` and a `float` do not mix: `Decimal("2.65") * 0.13` is a `TypeError`. This is on purpose, so write the rate as `Decimal("0.13")`.
+
+**When do you round?** That is not a question for Python, but for the accountant. If you round the tax on each line of a bill, the sum can be a cent different from rounding once at the end. Both are possible. Ask which rule applies, write it down, and use it everywhere.
+
 ### True and False: `bool`
 
 A comparison gives a `bool`:
@@ -396,6 +454,8 @@ False
 True
 False
 ```
+
+`500 <= station < 1000` is two questions in one: `500 <= station and station < 1000`. You can chain all comparisons in this way.
 
 | Sign | Question |
 | --- | --- |
@@ -425,6 +485,24 @@ True
 - `and`: both must be true.
 - `or`: at least one must be true.
 - `not`: turns it around.
+
+If you mix them, Python first does the comparisons, then `not`, then `and`, and `or` last:
+
+```python
+print(True or False and False)
+print((True or False) and False)
+print(not 7 <= 20 < 18)
+```
+
+```text
+True
+False
+True
+```
+
+In the first line, `False and False` is done first. The last line means `not (7 <= 20 < 18)`: "it is not between 7 and 18". When `and` and `or` stand together, set brackets, and nobody has to think about it.
+
+And something practical: `True` counts as 1, and `False` as 0. So `sum([True, False, True])` is 2. In this way, you can count how many answers were yes.
 
 You will need all of this on the page [Decisions and loops](/programming/python/05-decisions-and-loops/).
 
@@ -481,6 +559,8 @@ Sales of today: 910
 ```
 
 `"910" * 2` repeats the text twice. That is no error, only nonsense. `int(answer)` makes a number out of the text.
+
+(If nobody can type, because the program is started by a timer or the input is at its end, `input` stops with `EOFError: EOF when reading a line`. EOF means "end of file".)
 
 | Function | Makes | Example | Result |
 | --- | --- | --- | --- |
@@ -549,7 +629,7 @@ The numbers are bytes. A whole number in C or Go needs 8 of them, or less. That 
 
 ## Worked example
 
-**Problem:** the backup of beans has 187,904,819,200 bytes. The line can copy 40 MB per second. Mira asks: "Is it finished when we open at 7:00, if it starts at 5:30?"
+**Problem:** the backup of `beans`, the server of the café, has 187,904,819,200 bytes. The line can copy 40 MB per second. Mira asks: "Is it finished when we open at 7:00, if it starts at 5:30?"
 
 1. **Estimate first.** 188 billion bytes are about 188 GB. At 40 MB per second, 1 GB takes 25 seconds. 188 times 25 is about 4700 seconds, a little less than 80 minutes. There are 90. It will be close.
 2. **Units.** A MB in network speeds has 1,000,000 bytes. (A MiB, 1024 times 1024 bytes, would be another unit. See [Bits, bytes and number systems](/networking/00-2-bits-and-numbers/).)

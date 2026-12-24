@@ -53,6 +53,7 @@ This project is written **tests first**. So with each step, look at the test, th
 
 - [Testing](/programming/python/18-testing/), [Files and paths](/programming/python/09-files-and-paths/)
 - [Command-line tools](/programming/python/22-command-line-tools/), [Data formats](/programming/python/24-data-formats/)
+- [Regular expressions](/programming/python/56-regular-expressions/), for the search patterns
 
 ## Step 0: what can be wrong with a backup?
 

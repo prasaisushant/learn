@@ -25,6 +25,7 @@ export const pythonGroups = [
       '14-data-model',
       '15-decorators',
       '16-type-hints',
+      '56-regular-expressions',
     ],
   },
   {

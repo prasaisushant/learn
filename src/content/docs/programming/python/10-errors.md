@@ -394,7 +394,7 @@ not there (tried it)
 
 For files, the second one is better. Between `exists()` and `read_text()`, another program can delete the file. The question was answered, but the answer is old already. This gap is called a **race condition**. If you try it directly, there is no gap: the kernel does it or says no.
 
-For simple values, the question is often easier to read, such as `if key in d` or `text.isdigit()`. Both are allowed. In Python, trying is common and not slow.
+For simple values, the question is often easier to read, such as `if key in d` or `text.isdecimal()`. Both are allowed. In Python, trying is common and not slow.
 
 ### Errors in a loop: go on, but do not hide
 

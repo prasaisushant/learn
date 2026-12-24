@@ -236,7 +236,21 @@ closed
 
 The typical mistake: `if day == "Saturday" or "Sunday":`. It sounds right in English. Python reads it as `(day == "Saturday") or ("Sunday")`, and a text that is not empty counts as true. So the condition is **always** true. Write the comparison twice, or use `in`.
 
-Python is lazy, in a good sense. In `a and b`, if `a` is false, the result is clear, and `b` is not looked at. In `a or b`, the same happens if `a` is true. This is called **short-circuit**, and it can protect you:
+Python is lazy, in a good sense. In `a and b`, if `a` is false, the result is clear, and `b` is not looked at. In `a or b`, the same happens if `a` is true. This is called **short-circuit**. The result is the value at which Python stopped, and not always `True` or `False`:
+
+```python
+print("" or "nobody")
+print("Lena" or "nobody")
+print("prod" and "eu-west")
+```
+
+```text
+nobody
+Lena
+eu-west
+```
+
+So `name or "nobody"` means "the name, or if it is empty, `nobody`". You will see this often. The short-circuit can also protect you:
 
 ```python
 days = 0
@@ -290,7 +304,7 @@ line = "station;910"
 if line:
     if ";" in line:
         branch, sales = line.split(";")
-        if sales.isdigit():
+        if sales.isdecimal():
             print("ok", branch, sales)
         else:
             print("not a number")
@@ -304,7 +318,7 @@ else:
 ok station 910
 ```
 
-(`isdigit()` is true if a text consists only of digits.) Turn the questions around, and ask for the **problems** first. Then the normal case stands at the end, without nesting:
+(`isdecimal()` is true if a text consists only of the digits 0 to 9, or the digits of another script. A minus sign or a decimal point makes it false, so it fits only whole numbers from 0 on. A better way comes on the page about [errors](/programming/python/10-errors/). There is also `isdigit()`. It accepts characters such as `²` too, with which `int()` then fails.) Turn the questions around, and ask for the **problems** first. Then the normal case stands at the end, without nesting:
 
 ```python title="flat.py"
 line = "station;910"
@@ -313,7 +327,7 @@ if not line:
     print("empty")
 elif ";" not in line:
     print("no separator")
-elif not line.split(";")[1].strip().isdigit():
+elif not line.split(";")[1].strip().isdecimal():
     print("not a number")
 else:
     branch, sales = line.split(";")
@@ -476,7 +490,7 @@ This is the loop that you will write most often in operations: ask again until a
 ```python title="wait.py"
 import time
 
-answers = ["down", "down", "up"]  # stands for a real check
+answers = ["down", "down", "up", "up", "up"]  # stands for a real check
 limit = 5
 wait = 0.1
 
@@ -515,7 +529,7 @@ while True:
     answer = input("Sales (empty line to end): ")
     if not answer:
         break
-    if not answer.isdigit():
+    if not answer.isdecimal():
         print("Please type a whole number.")
         continue
     print("Thank you:", int(answer))
@@ -543,7 +557,9 @@ for status in [200, 204, 404, 503, 999]:
     match status:
         case 200:
             text = "ok"
-        case 201 | 204:
+        case 201 | 202:
+            text = "accepted"
+        case 204:
             text = "ok, without content"
         case 404:
             text = "not found"
@@ -590,6 +606,8 @@ I do not know dance
 
 `["start", name]` fits a list with exactly two entries whose first one is `"start"`. The second gets the name `name`. `*rest` takes everything that is left.
 
+After you know [dictionaries](/programming/python/07-dictionaries-and-sets/), come back for one more form. `case {"type": "alert", "host": str(host)}:` fits a dictionary that has these two keys, in which `type` is `"alert"` and `host` is a text. Other keys in it do not matter. This is very practical for messages from other programs. (So `case {}:` fits **every** dictionary, not only an empty one.)
+
 :::caution[A trap with names]
 `case limit:` does **not** compare with your variable `limit`. It fits everything, and ties the name `limit` to it. In a `case`, write real values, or use `case x if x == limit:`.
 :::
@@ -611,7 +629,7 @@ cafe2 -> web
 cafe2 -> mail
 ```
 
-For each of the 2 outer values, the inner loop runs 3 times: 6 rounds. With 10 servers and 10 targets, it is 100. With 10,000 and 10,000, it is 100 million, and a program that was quick in the test needs minutes. When something becomes slow, look for a loop in a loop first. The page about [dictionaries](/programming/python/07-dictionaries-and-sets/) shows how to get rid of most of them.
+For each of the 2 outer values, the inner loop runs 3 times: 6 rounds. With 10 servers and 10 targets, it is 100. With 10,000 and 10,000, it is 100 million. That takes several seconds even if nothing happens in it, and minutes or hours if each round does real work. The program was quick in the test. When something becomes slow, look for a loop in a loop first. The page about [dictionaries](/programming/python/07-dictionaries-and-sets/) shows how to get rid of most of them.
 
 ## Worked example
 
@@ -644,7 +662,7 @@ For each of the 2 outer values, the inner loop runs 3 times: 6 rounds. With 10 s
        if not separator:
            print(f"line {number}: no separator: {line!r}")
            continue
-       if not sales.isdigit():
+       if not sales.isdecimal():
            print(f"line {number}: not a number: {sales!r}")
            continue
 
@@ -705,7 +723,7 @@ while True:
     answer = input("Price in cents: ").strip()
     if not answer:
         break
-    if not answer.isdigit():
+    if not answer.isdecimal():
         print("Not a number")
         continue
     total += int(answer)
@@ -834,7 +852,7 @@ for disk in disks:
     if not disk:
         break
     name, used = disk.split()
-    if not used.isdigit():
+    if not used.isdecimal():
         print(name, "unknown")
     used = int(used)
     if used >= 60:

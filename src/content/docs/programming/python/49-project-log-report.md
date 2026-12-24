@@ -50,6 +50,7 @@ Read the description of a step, and try it yourself first. Then compare. Your so
 
 - [Generators](/programming/python/12-generators/), [Command-line tools](/programming/python/22-command-line-tools/)
 - [Data formats](/programming/python/24-data-formats/), [Processes](/programming/python/29-processes/), [Performance](/programming/python/34-performance/)
+- [Regular expressions](/programming/python/56-regular-expressions/), for the search patterns
 
 ## Step 0: a log to practise with
 

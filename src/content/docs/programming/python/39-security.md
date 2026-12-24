@@ -154,6 +154,8 @@ So: `pickle` only for data that nobody else could write to. It also hides in oth
 
 ### Check at the edge
 
+Patterns and `fullmatch` are explained in [Regular expressions](/programming/python/56-regular-expressions/).
+
 **Allow, do not forbid.** A list of what is allowed can be complete. A list of what is forbidden never is.
 
 ```python title="edge.py"

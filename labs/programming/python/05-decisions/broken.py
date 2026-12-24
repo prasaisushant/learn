@@ -5,7 +5,7 @@ for disk in disks:
     if not disk:
         break
     name, used = disk.split()
-    if not used.isdigit():
+    if not used.isdecimal():
         print(name, "unknown")
     used = int(used)
     if used >= 60:

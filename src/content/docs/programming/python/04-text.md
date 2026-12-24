@@ -94,7 +94,9 @@ print(line[11:])
 harbour
 ```
 
-If you leave out the start, it begins at the first character. If you leave out the stop, it goes to the end.
+If you leave out the start, it begins at the first character. If you leave out the stop, it goes to the end. Negative numbers count from the end here, too: `line[-7:]` is "the last seven", so `harbour`.
+
+A slice never fails. What lies beyond the end is simply left out: `"abc"[1:99]` is `"bc"`, and `"abc"[10:]` is an empty text. Only a single index such as `"abc"[10]` is an error.
 
 Why is the stop not included? Imagine that the numbers stand on the **cuts between** the characters. Then `[0:4]` is what lies between cut 0 and cut 4. And there is a nice result: the length of the piece is stop minus start.
 
@@ -209,7 +211,9 @@ The backslash `\` begins a special character, a so-called **escape sequence**:
 | `\\` | One real backslash |
 | `\"` | A quote inside a text with the same quotes |
 
-With an `r` before the quote (raw), the backslash means nothing special. It is common for Windows paths and for search patterns.
+With an `r` before the quote (raw), the backslash means nothing special. It is common for Windows paths and for [search patterns](/programming/python/56-regular-expressions/), a small language for finding things in texts. It has a page of its own.
+
+Two texts directly next to each other are joined, without any sign: `"Blue " "Cup"` is `"Blue Cup"`. This is practical for long texts in brackets. It is also a trap: if you forget a comma in `["web1" "web2"]`, the list has one entry, `web1web2`, and nobody complains.
 
 For several lines, use three quotes:
 
@@ -230,7 +234,7 @@ the backup is finished.
 
 The empty line before the dashes comes from the end of the text: it has its own line end, and `print` adds one more. `"-" * 20` repeats a text.
 
-`print` itself has two settings that you will want. `end` is what it writes at the end, normally `\n`. `sep` is what it writes between the values, normally a space:
+`print` itself has two settings that you will want. `end` is what it writes at the end, normally `\n`. `sep` is what it writes between the values, normally a space. You write such a setting as `name=value` in the brackets. This is not a variable: it only tells `print` which of its settings you mean. If you leave it out, the normal value is used. Many functions have such settings, and you will meet them all the time from now on.
 
 ```python
 print("Copying", end=" ... ")
@@ -326,6 +330,8 @@ harbour
 harbour 2026-12-24
 ```
 
+`split` can also stop early: `"a:b:c".split(":", 1)` cuts only once, at the first place: `['a', 'b:c']`. `rsplit(":", 1)` does the same from the right: `['a:b', 'c']`. This is right for an address with a port, where only the last `:` counts.
+
 The last form gives each piece its own name. The number of names must be right. With another number of pieces, you get `ValueError: too many values to unpack` or `not enough values to unpack`. That is good: a broken line does not slip through.
 
 **Without a separator**, `split()` behaves in a special way. It cuts at every amount of spaces, tabs and line ends, and it never gives empty pieces. This fits the output of commands:
@@ -344,6 +350,8 @@ print("2026-12-24 05:30 backup: disk full on beans".split(maxsplit=2))
 ```
 
 Look at the difference in the second line. And `maxsplit=2` stops after two cuts, so the message at the end stays in one piece.
+
+The opposite of `split` is `", ".join(parts)`. Use it when you put many pieces together. In a loop with `text = text + piece`, Python has to make a new, longer text each time, since a text cannot change. With thousands of pieces, that becomes slow.
 
 If you want exactly one cut, `partition` is the safest tool. It always gives three pieces: before, the separator, and after:
 
@@ -425,6 +433,16 @@ print(f"{'harbour':<10}{1240:>10,.2f}")
 print(f"{'station':<10}{910:>10,.2f}")
 ```
 
+Two things are new here. First: Python code stands in the braces, so a fixed text such as `'Branch'` needs quotes of its own there, and different ones from those outside. It only stands in braces so that it gets a width. Second: the parts of a pattern can be combined, always in this order:
+
+| Part of `>10,.2f` | Meaning |
+| --- | --- |
+| `>` | to the right |
+| `10` | 10 characters wide |
+| `,` | commas between the thousands |
+| `.2` | two places after the point |
+| `f` | written as a normal decimal number |
+
 ```text
 Branch         Sales
 harbour     1,240.00
@@ -440,6 +458,8 @@ moment = datetime(2026, 12, 24, 5, 30)
 print(f"{moment:%Y-%m-%d %H:%M}")
 print(f"backup-{moment:%Y%m%d}.tar.gz")
 ```
+
+The numbers in `datetime(2026, 12, 24, 5, 30)` are year, month, day, hour and minute. What you leave out, such as the seconds, is 0. The word stands twice in the first line because the module is called `datetime`, and the tool in it has the same name.
 
 ```text
 2026-12-24 05:30
@@ -468,7 +488,7 @@ print("a" < "b", "Z" < "a")
 True True
 ```
 
-`ord` gives the number of a character, and `chr` goes back. This also explains why the comparison of texts is not a dictionary: all capital letters have smaller numbers than all small ones, so `"Z"` comes before `"a"`.
+`ord` gives the number of a character, and `chr` goes back. This also explains why the comparison of texts is not a dictionary: the capitals A to Z have smaller numbers than the small letters a to z, so `"Z"` comes before `"a"`. And letters such as `ö` or `É` come after `z`.
 
 ### Text and bytes
 
@@ -504,7 +524,7 @@ airpÃ¶rt
 ```
 
 1. `encode` turns a `str` into `bytes`. The `b` before the quote marks this type. `\xc3\xb6` are two bytes in hexadecimal: the packed `ö`.
-2. The text has 7 characters, but 8 bytes. In UTF-8, the English letters need one byte, `ö` needs two, and `☕` needs three.
+2. The text has 7 characters, but 8 bytes. In UTF-8, the English letters need one byte, `ö` needs two, `€` and `☕` need three, and most emoji need four.
 3. `decode` with the right rule gives the text back.
 4. With the wrong rule, you get the famous `Ã¶`. **Now you can read this sign: somebody has unpacked UTF-8 as Latin-1.** Nothing is lost yet. The bytes are still right.
 
@@ -524,11 +544,30 @@ UnicodeDecodeError: 'utf-8' codec can't decode byte 0xf6 in position 4: invalid 
 
 The error names the byte (`0xf6`) and the position. `0xf6` is `ö` in Latin-1, so the file probably comes from an old system. The right answer is to decode it with `latin-1` or `cp1252` (Windows), and not to throw the character away.
 
+Sometimes only single bytes are broken, in a log for example, and you still want to read the rest. Then say what should happen to them, with `errors=`:
+
+```python title="broken_bytes.py"
+data = b"caf\xe9 opened, 5\xe2\x82\xac"
+print(data.decode("utf-8", errors="replace"))
+print(data.decode("utf-8", errors="backslashreplace"))
+print(data.decode("utf-8", errors="ignore"))
+```
+
+```text
+caf� opened, 5€
+caf\xe9 opened, 5€
+caf opened, 5€
+```
+
+`replace` puts a sign there that everybody recognises, good for showing logs. `backslashreplace` shows which byte it was, good for searching. `ignore` drops it silently, and is almost never right. When you import data, stay with the normal behaviour, the error. `open(...)` and `subprocess.run(...)` have the same setting.
+
 Three rules:
 
 1. Decode **once**, when data comes in. Work with `str` inside. Encode **once**, when it goes out.
 2. Always say which encoding you mean, for example `"utf-8"`.
-3. `bytes` and `str` never mix. `"a" + b"b"` is a `TypeError`.
+3. `bytes` and `str` never mix. `"a" + b"b"` is a `TypeError`. But comparing them is allowed, and always gives `False`: `b"OK" == "OK"`. If a comparison never fits although both look right, check whether one of them is `bytes`.
+
+If you take single parts out of `bytes`, you get numbers: `b"GET"[0]` is `71`. A slice gives `bytes` again: `b"GET"[0:2]` is `b"GE"`. And like texts, `bytes` cannot be changed.
 
 ### Letters that look the same
 
@@ -562,6 +601,18 @@ The flag of a country is two characters for Unicode, and the family emoji with t
 ```text title="Example run"
 203.0.113.7 - - [24/Dec/2026:05:30:11 +0000] "GET /menu?lang=en HTTP/1.1" 200 5123 0.184
 ```
+
+What the parts mean, from left to right:
+
+| Part | Meaning |
+| --- | --- |
+| `203.0.113.7` | the address of the visitor |
+| `- -` | two fields for a user name, empty here |
+| `[24/Dec/2026:05:30:11 +0000]` | date, time, and the distance to UTC |
+| `GET /menu?lang=en HTTP/1.1` | what was asked for: method, path, version of the protocol |
+| `200` | the status: all good |
+| `5123` | size of the answer in bytes |
+| `0.184` | how long it took, in seconds |
 
 1. **Look for borders that are always there.** The quotes are. They cut the line into three parts: before, the request, after.
 2. **Cut there first**, and look at the pieces before you go on:
@@ -630,7 +681,20 @@ Write `parse.py`. It asks for one line of a branch and prints it in a clean form
    ```
 
 6. Test it with `market`, without a number. Expected: `ValueError: not enough values to unpack (expected 2, got 1)`.
-7. Run the check from the lab directory. It starts your program with several lines and tells you which ones are wrong: `python3 check.py ~/python/parse.py`. Expected: `6 of 6 correct`.
+7. Now let a program check yours. It starts your program with several lines, and tells you which ones are wrong. It is in the lab files. If you do not have them yet, fetch them once, for all lessons:
+
+   ```bash norun
+   git clone https://github.com/prasaisushant/learn.git ~/learn
+   ```
+
+   This makes the directory `~/learn`. The labs of this course are in `~/learn/labs/programming/python`. Then go there, and start the check:
+
+   ```bash norun
+   cd ~/learn/labs/programming/python/04-text
+   python3 check.py ~/python/parse.py
+   ```
+
+   Expected: `6 of 6 correct`.
 
 <details>
 <summary>Solution</summary>
@@ -817,7 +881,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **Log lines** are often JSON today, because splitting free text breaks with each new message. The skills of this page are still needed for the other half of the world.
 - **Containers** without a language setting: Python 3 uses UTF-8 in this case, but other programs in the same image may not. `LANG=C.UTF-8` helps.
-- **Labels in Kubernetes and names in DNS** allow only small letters, digits and `-`. Tools therefore clean names, as you did: `lower()`, `replace("_", "-")`.
+- **Names in DNS, and names of many objects in Kubernetes** (for example Services) allow only small letters, digits and `-`. Tools therefore clean names, as you did: `lower()`, `replace("_", "-")`. **Labels** in Kubernetes are less strict: their values may also contain capitals, `_` and `.`. Do not change those, or they no longer match.
 - **Secrets** must not get into an f-string that ends up in a log.
 
 ## The same idea in other languages

@@ -57,6 +57,7 @@ This tool changes files. For practising, only take paths under `/tmp`, a contain
 
 - [Servers, cloud and Kubernetes](/programming/python/26-servers-and-cloud/), [Other programs](/programming/python/23-other-programs/)
 - [Files and paths](/programming/python/09-files-and-paths/), [Living with failure](/programming/python/41-failure/)
+- [Regular expressions](/programming/python/56-regular-expressions/), for the search patterns
 
 ## Step 1: the agent
 
