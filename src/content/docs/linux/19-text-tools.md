@@ -1352,7 +1352,10 @@ rsync -am --include='*/' --include='*.conf' --exclude='*' /etc/ /backup/etc/
 | `--retry 5` | Try again after an error that may pass, five times |
 | `--retry-connrefused` | Also if nobody listens yet |
 | `--connect-timeout 10` | At most 10 seconds for the connection |
-| `-m 60` | At most 60 seconds for **everything** |
+| `-m 60` | At most 60 seconds for **each try**, with everything in it |
+| `--retry-max-time 300` | With `--retry`: no new try after 300 seconds. So this limits the whole time |
+
+(We tried it with a server that never answers. `-m 2` ended after 2 seconds, but `-m 2 --retry 2` only after 9: three tries of 2 seconds, and pauses of 1 and 2 seconds between them.)
 
 **Do not write a password into the command.** Everybody can see it in `ps`. Put it into a file with mode 600:
 
