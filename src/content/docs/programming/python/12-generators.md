@@ -218,6 +218,10 @@ StopIteration
 - An **iterator** is the finger that moves through it. `next` gives the next value and moves on.
 - At the end, `next` raises `StopIteration`. A `for` loop catches it for you and ends quietly. With a second argument, `next` gives this instead.
 
+There is a trap here. If you call `next(it)` yourself **inside a generator** and it is at its end, the `StopIteration` must not get out. The loop outside would take it for a normal end, and data would be lost without a word. Python therefore makes a loud error of it: `RuntimeError: generator raised StopIteration`. In a generator, write `next(it, None)` and check, or catch the `StopIteration` and leave with `return`.
+
+`iter` has a second form with two arguments. `iter(function, end)` calls the function again and again, until it gives `end`. So `for piece in iter(lambda: file.read(4096), b""):` does the same as `while piece := file.read(4096):`.
+
 A list can give out as many fingers as you like. A generator **is** its own finger. There is only one, and it only moves forward.
 
 ### The trap: a generator is used up
@@ -266,7 +270,36 @@ Compare it with `chunks` in the lab about functions. That one needed `len(items)
 The second `if` sends out the last, incomplete piece. Forgetting it is a classic bug: with 7 entries, one is lost, and with 6 in the test, nobody notices it.
 
 :::note[Nothing happens until somebody asks]
-Calling `chunks(...)` runs **not one line** of it. It only creates the generator. If you check the arguments in it and raise an error, the error appears only at the first `next`, perhaps far away. Therefore, some programs have a normal function that checks, and gives back an inner generator.
+Calling `chunks(...)` runs **not one line** of it. It only creates the generator. If you check the arguments in it and raise an error, the error appears only at the first `next`, perhaps far away. Therefore, some programs have a normal function that checks, and gives back an inner generator:
+
+```python title="early.py"
+def chunks(items, size):
+    if size < 1:
+        raise ValueError(f"size must be at least 1, got {size}")
+    return _chunks(items, size)
+
+
+def _chunks(items, size):
+    for start in range(0, len(items), size):
+        yield items[start:start + size]
+
+
+print(list(chunks("abcde", 2)))
+chunks("abcde", 0)
+```
+
+```text
+['ab', 'cd', 'e']
+Traceback (most recent call last):
+  File "/home/mira/python/early.py", line 13, in <module>
+    chunks("abcde", 0)
+    ~~~~~~^^^^^^^^^^^^
+  File "/home/mira/python/early.py", line 3, in chunks
+    raise ValueError(f"size must be at least 1, got {size}")
+ValueError: size must be at least 1, got 0
+```
+
+There is no `yield` in `chunks`, so it is a normal function and runs at once. The error comes in the line that made the mistake.
 :::
 
 ### Connect them like pipes
@@ -352,6 +385,30 @@ notes.txt 3
 
 It is short for `for x in files(...): yield x`. With trees, it is very practical.
 
+It can do a little more. A generator may end with `return value`. A `for` loop never sees this value, but `yield from` gives it to you:
+
+```python title="returned.py"
+def rows(name, lines):
+    count = 0
+    for line in lines:
+        yield f"{name}: {line}"
+        count += 1
+    return count
+
+
+def everything():
+    total = yield from rows("a.txt", ["one", "two"])
+    total += yield from rows("b.txt", ["three"])
+    yield f"{total} lines"
+
+
+print(list(everything()))
+```
+
+```text
+['a.txt: one', 'a.txt: two', 'b.txt: three', '3 lines']
+```
+
 ### `itertools`: ready parts for pipes
 
 ```python title="iter.py"
@@ -386,6 +443,7 @@ a ['a3']
 | `islice(x, n)` | The first `n` |
 | `takewhile(f, x)` | As long as `f` is true. Then it stops for good |
 | `groupby(x, key)` | Groups of **neighbours** with the same key |
+| `tee(x, 2)` | Two iterators out of one. It keeps everything that the slower one has not taken yet. If one runs to the end first, all data are in memory, and a list would have been simpler |
 
 Look at the last three lines of the output: `a` appears twice. `groupby` does not sort. It is like `uniq` in the shell: sort first, or use a dictionary as on the page about [dictionaries](/programming/python/07-dictionaries-and-sets/#group).
 
@@ -412,11 +470,15 @@ ValueError: I/O operation on closed file.
 
 The generator expression is created, the function returns, `with` closes the file, and only **then** somebody asks for the first line. Too late. The cure is `yield` in the `with` block, as in `read_lines` above. There, the function is not over between two values, so the file stays open until the end.
 
-And if nobody reads to the end? Then the file is closed when the generator is thrown away. Python raises a `GeneratorExit` at the paused `yield`, and `with` and `finally` do their work.
+And if nobody reads to the end? Then the file is closed when the generator is thrown away. Python raises a `GeneratorExit` at the paused `yield`, and `with` and `finally` do their work. You can also do it yourself, at once, with `generator.close()`.
+
+`GeneratorExit` is not a child of `Exception`, so `except Exception` around a `yield` is fine. A bare `except:` is not. It would swallow the wish to stop, and Python complains with `RuntimeError: generator ignored GeneratorExit`.
+
+One detail of the short form in round brackets: the source of its first `for` is looked up **at once**, and all the rest only when somebody asks. So `(x * rate for x in prices)` takes the `prices` of now, but the `rate` of later.
 
 ### Send values in: only to recognise it
 
-A `yield` can also receive something: `x = yield`, with `gen.send(5)` from outside. Early asynchronous Python was built on this. Today, `async` and `await` do that job, and you will rarely write `send` yourself. But the idea "a function that pauses and goes on later" comes back in stage 5, and there it is the heart of everything.
+A `yield` can also receive something: `x = yield`, with `gen.send(5)` from outside. `send` continues the generator, `x` becomes 5, and `send` gives back what the next `yield` hands out. (The generator must first be brought to its first `yield`, with `next(gen)`.) Early asynchronous Python was built on this. Today, `async` and `await` do that job, and you will rarely write `send` yourself. But the idea "a function that pauses and goes on later" comes back in stage 5, and there it is the heart of everything.
 
 ```fact
 A generator can be endless, and that is perfectly normal.
@@ -466,7 +528,20 @@ A generator can be endless, and that is perfectly normal.
    ('10:08', 3, 9.9)
    ```
 
-4. **Check by hand:** the first run has only two values, so no alarm. The second one has three. The third one ends with the data, and is found only because of the last `if`.
+4. **Check by hand,** with a table. What is in `values` after each measurement?
+
+   | Time | Degrees | `values` after it | Comes out |
+   | --- | --- | --- | --- |
+   | 10:00 | 4.1 | empty | |
+   | 10:01 | 8.5 | 8.5. `start` is 10:01 | |
+   | 10:02 | 9.0 | 8.5, 9.0 | |
+   | 10:03 | 4.0 | empty again | Nothing: only two values |
+   | 10:04 | 8.1 | 8.1. `start` is 10:04 | |
+   | 10:05 | 8.9 | 8.1, 8.9 | |
+   | 10:06 | 9.4 | 8.1, 8.9, 9.4 | |
+   | 10:07 | 5.0 | empty again | `('10:04', 3, 9.4)` |
+
+   `continue` jumps to the next measurement, so the lower half of the loop is reached only by a low value: a run has ended. The first run has only two values, so no alarm. The second one has three. The third one ends with the data, and is found only because of the last `if`.
 5. **Use it for the real file:** `alarms(parse(read_lines("cold.log")))`. Not one character in `alarms` changes. That is the reward for separating "where the data come from" from "what is done with them".
 
 ## Demo lab
@@ -549,7 +624,7 @@ def without_repeats(items):
 
 **Design**
 
-10. An API gives 100 entries per page and a number for the next page. Sketch a generator `all_entries()` that hides this from the user.
+10. An API gives 100 entries per page and a number for the next page. You have a function `get_page(number)`. It gives `{"entries": [...], "next": 2}`, and on the last page, `next` is `None`. Sketch a generator `all_entries()` that hides this from the user.
 11. When is a list the better choice, although a generator would save memory?
 12. A colleague wants to write one large function that reads, filters, converts and uploads. Which parts do you suggest, and what becomes easier?
 

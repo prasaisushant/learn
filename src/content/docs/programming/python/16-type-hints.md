@@ -100,7 +100,7 @@ Learn the hints for simple types, for lists and dictionaries, and `X | None`. Th
 
 A provider library changed: `list_servers()` used to give a list of texts, and now it gives a list of objects. A cleaning tool compared `if server in keep_list`. An object is never equal to a text, so **no** server was in the list of those to keep. The tool wanted to delete everything. A limit of 10 deletions per run was the only thing that saved the company.
 
-A type checker would have shown one red line: comparison between things that can never be equal. It takes seconds, and it runs before anything happens.
+A type checker in its strict mode (`mypy --strict`, you will see it below) would have shown one red line: comparison between things that can never be equal. It takes seconds, and it runs before anything happens.
 
 ## Objectives
 
@@ -188,6 +188,10 @@ port 80
 
 `Sequence` and `Mapping` also say: **"I will not change what you give me."** mypy checks that you keep this promise.
 
+This promise has a practical side. A function with `values: list[float]` refuses a `list[int]`, and that surprises everybody. The reason: the function could append `2.5`, and the owner's list of whole numbers would be spoiled. With `Sequence[float]`, a `list[int]` is welcome, since nothing can be put in. So if mypy refuses a list, take `Sequence`.
+
+These names are not only hints. They are real parents. If your class inherits from `collections.abc.Sequence` and has `__getitem__` and `__len__`, you get the loop, `in`, `reversed`, `index` and `count` for free.
+
 ### Variables: usually no hint needed
 
 mypy finds out most things by itself. `count = 0` is an `int`, everybody sees that. A hint is needed when an empty container begins:
@@ -229,7 +233,9 @@ narrow.py:6: note: Revealed type is "str"
 Success: no issues found in 1 source file
 ```
 
-`reveal_type` is a question to mypy: "What do you think this is?" (Remove it afterwards. It is only for looking.) Before the `if`, `text` is a text or `None`. After it, `None` is impossible, because then the function would be over. mypy has understood this. It is called **narrowing**. It works with `is None`, `isinstance`, `==`, `in`, `match`, and an early `return` or `raise`.
+`reveal_type` is a question to mypy: "What do you think this is?" Only mypy knows this name. If you run the file with `python3`, you get a `NameError`. So remove it after looking. Before the `if`, `text` is a text or `None`. After it, `None` is impossible, because then the function would be over. mypy has understood this. It is called **narrowing**. It works with `is None`, `isinstance`, `==`, `in`, `match`, and an early `return` or `raise`.
+
+If you put the test into a function of your own, mypy does not see it. Then say it in the hint of the result: `def is_text(x: object) -> TypeIs[str]:` (from `typing`) means "if this gives `True`, `x` is a `str`, and otherwise it is not". mypy believes you and does not check the body. The older `TypeGuard[str]` says something only about the `True` case.
 
 So the usual answer to an error with `None` is not a trick, but an honest question: **what should happen if there is nothing?** Decide, write it down, and mypy is satisfied.
 
@@ -272,8 +278,11 @@ Found 2 errors in 1 file (checked 1 source file)
 
 - `Literal[...]` allows only these values. A typing mistake is found at once.
 - `TypedDict` describes a dictionary with fixed keys, for example the answer of an API. At runtime, it is a completely normal dictionary.
+- If a key may be missing, write `note: NotRequired[str]` (from `typing`), and read it with `alarm.get("note")`. This is not the same as `note: str | None`: there, the key must be present, and its value may be `None`.
 
 For your own data inside the program, a data class is usually better. `TypedDict` is for dictionaries that somebody else gives you.
+
+Two whole numbers can mean very different things. `NewType` keeps them apart: after `TableId = NewType("TableId", int)`, a function with the parameter `table: TableId` refuses a simple `int`, and you must write `TableId(7)`. When the program runs, it is only an `int`.
 
 A name for a longer type, as `Level` here, can also be written with the statement `type`: `type Level = Literal["ok", "warning"]`, since Python 3.12.
 
@@ -304,7 +313,7 @@ all_cases.py:13: error: Argument 1 to "assert_never" has incompatible type "Lite
 Found 1 error in 1 file (checked 1 source file)
 ```
 
-`assert_never` says: "Nobody can arrive here." mypy checks this claim and finds that `"critical"` still can. If somebody adds a new level next year, mypy shows **all** places that must be extended. For large programs, this is worth gold.
+`assert_never` says: "Nobody can arrive here." mypy checks this claim and finds that `"critical"` still can. (`Never` in the message is the type without any value. "Expected Never" means: something can still arrive.) If it happens while the program runs, `assert_never` raises an `AssertionError`. If somebody adds a new level next year, mypy shows **all** places that must be extended. For large programs, this is worth gold.
 
 ### Protocols: the type of a duck
 
@@ -352,10 +361,14 @@ Found 1 error in 1 file (checked 1 source file)
 
 `Mail` does not mention `Channel` anywhere. It fits, because it has the right method. That is duck typing, but checked. For a program that should be easy to test, protocols are the best way to describe what a part **needs** from the outside. (`...` as a body means: "nothing here, only the form counts".)
 
+A method also fits if it accepts **more** than the protocol asks for, for example with an extra argument that has a default.
+
+Can you ask at runtime? `isinstance(x, Channel)` is an error at first. With `@runtime_checkable` (from `typing`) above the protocol, it works. But then Python only looks whether there is something with the **name** `send`. It does not look at the arguments. `Broken` would pass this test, and fail at the call. So this is a help for messages and no replacement for mypy.
+
 ### Generics: the same type comes out
 
 ```python title="generic.py"
-from collections.abc import Callable, Iterable
+from collections.abc import Iterable
 
 
 def first[T](items: Iterable[T], default: T) -> T:
@@ -394,11 +407,53 @@ generic.py:26: error: Argument 1 to "push" of "Stack" has incompatible type "int
 Found 1 error in 1 file (checked 1 source file)
 ```
 
-**In plain words:** with `Any`, you would say "something goes in, something comes out". `T` says "**the same** kind that goes in comes out". `T` is a placeholder, and mypy fills it in at each call. The brackets `[T]` behind the name exist since Python 3.12. In older code, you see `T = TypeVar("T")`.
+**In plain words:** with `Any`, you would say "something goes in, something comes out". `T` says "**the same** kind that goes in comes out". `T` is a placeholder. With a function, mypy fills it in at each call. With a class, you say it yourself: `Stack[str]()` is a stack for texts. (Python itself ignores the `[str]`.) The brackets `[T]` behind the name exist since Python 3.12. In older code, you see `T = TypeVar("T")`.
 
 A limit is possible: `def largest[T: (int, float)](...)` allows only these two, and `[T: Sized]` everything that has a `len`.
 
-A decorator needs one more thing. The wrapper should accept the same arguments as the original. `P` stands for all of them:
+Generic types have a direction, and there are names for it, which you will find in messages and documentation:
+
+| Name | Which types | In plain words |
+| --- | --- | --- |
+| Covariant | Only give something out: `Iterable`, `Sequence` | A source of apples is also a source of fruit |
+| Contravariant | Only take something in: the arguments of a `Callable` | A bin for all fruit is also a bin for apples |
+| Invariant | Both: `list`, `dict` | A box for apples is not a box for fruit, since somebody would put a pear in |
+
+The same thinking applies to a method in a child class: it must accept at least everything that the method of the parent accepts. Otherwise mypy reports `[override]`.
+
+Sometimes the type of the result depends on the arguments. Then write several heads with `@overload`, and one body:
+
+```python title="overloads.py"
+from typing import overload
+
+SETTINGS = {"port": "8080"}
+
+
+@overload
+def setting(name: str) -> str | None: ...
+@overload
+def setting(name: str, default: str) -> str: ...
+def setting(name: str, default: str | None = None) -> str | None:
+    return SETTINGS.get(name, default)
+
+
+reveal_type(setting("port"))
+reveal_type(setting("port", "80"))
+```
+
+```bash
+mypy overloads.py
+```
+
+```text
+overloads.py:14: note: Revealed type is "str | None"
+overloads.py:15: note: Revealed type is "str"
+Success: no issues found in 1 source file
+```
+
+The heads are only for mypy. When the program runs, only the last function counts.
+
+A decorator needs one more thing. The wrapper should accept the same arguments as the original. `P` stands for all of them. `P.args` are the ones by position, `P.kwargs` the ones by name, and `R` is the type of the result:
 
 ```python title="deco_types.py"
 import functools
@@ -431,6 +486,8 @@ Found 1 error in 1 file (checked 1 source file)
 ```
 
 You do not have to write this from memory. Copy it when you need it.
+
+If the decorator hands in an extra first argument, such as a connection, this is `Callable[Concatenate[Connection, P], R]` for the function that comes in, and `Callable[P, R]` for the one that goes out. And in quick code, you will see `Callable[..., Any]`: any arguments, any result, nothing is checked.
 
 ### How strict?
 
@@ -467,6 +524,20 @@ module = "old_reports.*"
 ignore_errors = true
 ```
 
+This format is called TOML, and it looks like this:
+
+| Line | Meaning |
+| --- | --- |
+| `[tool.mypy]` | Here begin the settings for mypy |
+| `strict = true` | One setting: name, `=`, value |
+| `[[tool.mypy.overrides]]` | Double brackets: here begins **one entry of a list**. You can have several such blocks |
+| `module = "old_reports.*"` | For which modules this entry is. `*` means everything below |
+| `ignore_errors = true` | Show no messages for them |
+
+More about TOML is on the page about [data formats](/programming/python/24-data-formats/).
+
+`strict` is a bundle of about a dozen switches. One of them is `warn_unused_ignores`: it reports each `# type: ignore` that is no longer needed. So old exceptions do not pile up.
+
 For a new project, begin with `strict = true`. For an old one, go in steps:
 
 1. Run mypy as it is, and repair what it finds. There are usually real bugs among it.
@@ -499,7 +570,12 @@ print(Server(name=5, cpus="many"))
 Server(name=5, cpus='many')
 ```
 
-Even a data class accepts nonsense. But some libraries use the hints to really check and convert data: **Pydantic** and **FastAPI**. You will use them in stage 7, at the border to the outside.
+`fields` gives a description of each attribute of a data class, with its name and type. Even a data class accepts nonsense.
+
+Two more things about the runtime:
+
+- What is **in** a list cannot be asked. `isinstance(x, list[int])` is a `TypeError`. Write `isinstance(x, list) and all([isinstance(i, int) for i in x])`.
+- Since Python 3.14, hints are evaluated only when somebody asks for them. So a class can use its own name in a hint, without quotes. The other side: a hint with a typing mistake, such as `name: strr`, is no error at the start. mypy finds it. But some libraries use the hints to really check and convert data: **Pydantic** and **FastAPI**. You will use them in stage 7, at the border to the outside.
 
 ```fact
 The largest programs in Python would hardly be possible without this.
@@ -647,7 +723,7 @@ The three bugs: `describe` crashed for an unknown table. `total_minutes` gave a 
 
 **Troubleshoot**
 
-7. mypy says: `Item "None" of "Match[str] | None" has no attribute "group"`. What does it want from you?
+7. mypy says: `Item "None" of "Match[str] | None" has no attribute "group"`. What does it want from you? (`re.search` looks for a form in a text, and gives a `Match` or `None`. The next page is about it.)
 8. mypy says "Success", although a function is obviously wrong. Name two possible reasons.
 9. A function has the parameter `names: list[str]`, and mypy refuses a tuple. What do you change?
 
@@ -783,7 +859,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 = Optional[str]
 ! `Optional[str]` is the older spelling.
 
-? A function only loops over its argument. Which hint is the most generous one?
+? A function only loops over its argument. Which hint accepts as much as possible, and still lets mypy check the call?
 - `list[str]`
 + `Iterable[str]`
 - `Any`
@@ -828,7 +904,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ? Type the special function that asks mypy which type it sees at a place. Only its name.
 = reveal_type
 = reveal_type()
-! Remove it before you run the program with older versions of Python.
+! Remove it before you run the program. Python itself does not know this name.
 ```
 
 ## Common mistakes
@@ -841,7 +917,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ## In production
 
 - **In the pipeline**, mypy runs next to the tests. It checks **all** paths, also those for which nobody has written a test.
-- **Libraries** often bring their types with them. For others, there are packages such as `types-PyYAML` or `boto3-stubs`.
+- **Libraries** often bring their types with them. For others, there are packages such as `types-PyYAML` or `boto3-stubs`. If you write a library with hints yourself, put an empty file `py.typed` into the package. Without it, checkers do not trust the hints inside and report `import-untyped`. For a foreign library without any types, set `ignore_missing_imports = true` for exactly this module, not for all.
 - **Infrastructure tools** such as Pulumi use the hints to show you in the editor which settings a cloud resource has.
 
 ## The same idea in other languages

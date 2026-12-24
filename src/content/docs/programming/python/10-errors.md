@@ -74,7 +74,7 @@ The most important word is the one behind `except`. It says **which** error you 
 ```python title="read.py"
 from pathlib import Path
 
-for name in ["missing.txt", "/root"]:
+for name in ["missing.txt", "/etc"]:
     try:
         print(Path(name).read_text(encoding="utf-8"))
     except FileNotFoundError:
@@ -85,10 +85,12 @@ for name in ["missing.txt", "/root"]:
 
 ```text
 missing.txt is not there, I use an empty report
-skipped: [Errno 21] Is a directory: '/root'
+skipped: [Errno 21] Is a directory: '/etc'
 ```
 
-You can have several plans, one below the other. `as error` ties a name to the exception, so you can look at it or show it.
+`Errno` is the number that the kernel uses for this kind of problem: 2 is "no such file", 13 is "no permission", 21 is "is a directory". The words behind it say the same. In the program, the number is in `error.errno`, and the module `errno` has names for all of them. So `if error.errno == errno.ENOSPC` asks for "the disk is full", for which there is no exception of its own.
+
+You can have several plans, one below the other. `as error` ties a name to the exception, so you can look at it or show it. Python **deletes this name** at the end of the `except` block. If you need the error later, keep it under another name inside the block: `problem = error`. Otherwise, you get a `NameError`.
 
 ```cards
 yes | Catch it | You know this error, and you have a sensible plan: another value, the next file, a second try
@@ -101,7 +103,7 @@ Learn `try`, `except` with an exact kind, `raise`, and the rule "no plan, no `ex
 
 ## Why this matters
 
-A job copied customer data into a new system. The central loop had `except Exception: pass`, which means "whatever happens, ignore it". It had been added because of three broken entries. Months later, the password of the database changed. Each write failed now, and each failure was ignored. The job ran for nine days, "successfully", and copied nothing at all.
+A job copied customer data into a new system. The central loop had `except Exception: pass`, which means "whatever happens, ignore it". (`pass` is the word for "do nothing". A block needs at least one line, and `pass` fills the place.) It had been added because of three broken entries. Months later, the password of the database changed. Each write failed now, and each failure was ignored. The job ran for nine days, "successfully", and copied nothing at all.
 
 Handling errors is not about making them invisible. It is about deciding, for each kind: **who can do something about it, and what must this person know?**
 
@@ -158,7 +160,8 @@ folder BaseException
       file FileExistsError
       file TimeoutError
       folder ConnectionError
-        file ConnectionRefusedError
+        file ConnectionRefusedError | nobody listens there
+        file ConnectionResetError | the other side hung up
 ```
 
 So `except OSError` catches all of the problems with files and the network at once. Python takes the **first** `except` that fits, from top to bottom. Therefore, the children must stand above their parents.
@@ -346,6 +349,8 @@ Read it from the bottom, as always: the clear message for the human is at the en
 
 If you raise an error in an `except` block **without** `from`, Python writes "During handling of the above exception, another exception occurred". This usually means that your repair itself has a bug.
 
+A program can also look at the chain. After `raise ... from error`, the original is in the attribute `__cause__` of the new error. The error that was being handled is always in `__context__`, with or without `from`.
+
 To hand on the **same** exception after you have noted something, write only `raise`:
 
 ```python title="again.py"
@@ -401,12 +406,12 @@ For simple values, the question is often easier to read, such as `if key in d` o
 Now your 400 reports. The program should go on after a bad one, and people must hear about it. **Collect** the failures:
 
 ```bash
-mkdir -p reports
-printf 'harbour;1240\n' > reports/1.txt
-: > reports/2.txt
-printf 'market;ten\n' > reports/3.txt
-printf 'station;910\n' > reports/4.txt
-mkdir -p reports/5.txt
+mkdir -p inbox
+printf 'harbour;1240\n' > inbox/1.txt
+: > inbox/2.txt
+printf 'market;ten\n' > inbox/3.txt
+printf 'station;910\n' > inbox/4.txt
+mkdir -p inbox/5.txt
 ```
 
 ```python title="collect.py"
@@ -424,7 +429,7 @@ def total_of(path):
 def main():
     total = 0
     failed = []
-    for path in sorted(Path("reports").glob("*.txt")):
+    for path in sorted(Path("inbox").glob("*.txt")):
         try:
             total += total_of(path)
         except (OSError, ValueError, IndexError) as error:
@@ -447,9 +452,9 @@ echo "exit code: $?"
 
 ```text
 total: 2150
-skipped reports/2.txt: ValueError: the file is empty
-skipped reports/3.txt: ValueError: invalid literal for int() with base 10: 'ten'
-skipped reports/5.txt: IsADirectoryError: [Errno 21] Is a directory: 'reports/5.txt'
+skipped inbox/2.txt: ValueError: the file is empty
+skipped inbox/3.txt: ValueError: invalid literal for int() with base 10: 'ten'
+skipped inbox/5.txt: IsADirectoryError: [Errno 21] Is a directory: 'inbox/5.txt'
 exit code: 1
 ```
 
@@ -459,7 +464,7 @@ Three things together make this honest:
 2. Each failure is shown with **what** and **why**.
 3. The exit code is 1, so a timer or a pipeline notices it.
 
-(`reports/5.txt` is a directory. You could avoid it with `is_file()`, but here it shows an `OSError`.)
+(`inbox/5.txt` is a directory. You could avoid it with `is_file()`, but here it shows an `OSError`.)
 
 ```boxes
 title The same bad file, three ways to deal with it
@@ -495,6 +500,41 @@ cannot read the settings: [Errno 2] No such file or directory: 'nothing.conf'
 exit code: 1
 ```
 
+### Keep the traceback as text
+
+A program that runs at night must write the whole traceback somewhere, and then perhaps go on. The module `traceback` gives it to you as text. And with a few more lines, you can write what the variables were at that moment:
+
+```python title="crashreport.py"
+import traceback
+
+
+def total(line):
+    branch, amount = line.split(";")
+    return int(amount)
+
+
+try:
+    total("market;ten")
+except ValueError as error:
+    text = traceback.format_exc()
+    print(text.splitlines()[-1])
+    for frame, number in traceback.walk_tb(error.__traceback__):
+        code = frame.f_code
+        if code.co_name != "<module>":
+            print(f"in {code.co_name}, line {number}: {frame.f_locals}")
+```
+
+```text
+ValueError: invalid literal for int() with base 10: 'ten'
+in total, line 6: {'line': 'market;ten', 'branch': 'market', 'amount': 'ten'}
+```
+
+1. `traceback.format_exc()` is the complete traceback of the error that is being handled, as one text. This is what you write into a log. (With `logging`, `log.exception` does it for you, see [Logging](/programming/python/21-logging/).)
+2. `error.__traceback__` is the way of the error through the functions. `walk_tb` goes through it, step by step, from the outside to the inside.
+3. Each step has a *frame*: `f_code.co_name` is the name of the function, and `f_locals` its variables at the moment of the crash.
+
+Be careful with the variables. There may be a password in them. Error trackers such as Sentry work exactly like this, and they have lists of names that must be hidden.
+
 ### `assert` is not for users
 
 `assert condition, "message"` stops the program if the condition is false. It is for tests and for things that can **never** happen if your own code is right. Never check input with it. If Python runs with `-O` (optimize), all `assert` lines are left out:
@@ -508,6 +548,8 @@ python3 -O -c 'assert 1 > 2, "wrong"; print("still here")'
 AssertionError: wrong
 still here
 ```
+
+(Your program can ask which case it is: `__debug__` is true normally, and false with `-O`.)
 
 ### Several errors at once: exception groups
 
@@ -528,7 +570,7 @@ values: (ValueError('bad number in 3.txt'),)
 files: (PermissionError('4.txt'),)
 ```
 
-Unlike with `except`, **several** blocks can run here. You will meet these groups with `asyncio` in stage 5. For now, it is enough to recognise them.
+Unlike with `except`, **several** blocks can run here. `except*` also looks into groups inside the group. What fits no block travels on as a smaller `ExceptionGroup`. You will meet these groups with `asyncio` in stage 5. For now, it is enough to recognise them.
 
 ```fact
 "Errors should never pass silently."
@@ -584,6 +626,7 @@ This is a line from the "Zen of Python", a poem with the principles of the langu
    ready
    ```
 
+   In the list `answers`, there are two exceptions that nobody has raised yet. `TimeoutError("no answer")` only **builds** the object, like any other value. Only `raise` sets it off. And `except ConnectionError` also catches the `ConnectionResetError`, since it is a child of it.
 3. **Read the last attempt.** `raise` hands on the real error. The caller gets it after three attempts, instead of a mysterious `None`.
 4. **Which errors are not in the `except`?** `KeyError` for an unknown order goes up at once. Good.
 5. **One question remains:** is it safe to repeat the action? Asking for a state is. "Pay 20" is not, because perhaps the first attempt had worked, and only the answer was lost. Stage 8 comes back to this.
@@ -835,7 +878,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 ? A script skips 5 bad files out of 100. Which exit code is right?
 - 0, because most files worked
 + Not 0, because something needs attention
-- 5
+- 0, if fewer than 10 percent failed
 ! Then a pipeline or a timer notices it.
 
 ? Type the exception that `int("abc")` raises.

@@ -289,7 +289,13 @@ seg does the work | runs at each call | green
 
 Read `@retry(times=3)` as `count_orders = retry(times=3)(count_orders)`. First, `retry(times=3)` is called and gives back `decorator`. Then this one gets the function.
 
-The typical mistake is `@retry` **without** brackets, if they are needed. Then your function lands in the parameter `times`, and the error message is confusing.
+The typical mistake is `@retry` **without** brackets, if they are needed. Then your function lands in the parameter `times`, and the name `count_orders` now belongs to `decorator`, which still waits for a function. So the call ends with this confusing message:
+
+```text
+TypeError: retry.<locals>.decorator() missing 1 required positional argument: 'function'
+```
+
+When you read `decorator() missing ... 'function'`, think of forgotten brackets.
 
 ### Several decorators
 
@@ -342,7 +348,7 @@ us
 CacheInfo(hits=1, misses=2, maxsize=100, currsize=2)
 ```
 
-The second question for `beans` was not asked any more. `lru_cache` keeps the result for each combination of arguments in a dictionary. *LRU* means "least recently used": if there are more than `maxsize` entries, the one that was not used for the longest time is dropped. `hits` counts answers from the cache, `misses` real calls. `region_of.cache_clear()` empties it.
+The second question for `beans` was not asked any more. `lru_cache` keeps the result for each combination of arguments in a dictionary. *LRU* means "least recently used": if there are more than `maxsize` entries, the one that was not used for the longest time is dropped. `hits` counts answers from the cache, `misses` real calls. `currsize` is the number of results that are stored now. `region_of.cache_clear()` empties it.
 
 What you must know before you use it:
 
@@ -351,6 +357,10 @@ What you must know before you use it:
 3. **Everybody gets the same object.** If the function returns a list, and somebody changes it, the cache is damaged. Return tuples.
 4. **Never without a limit for unlimited input.** `@functools.cache` and `maxsize=None` keep everything forever. With user names as arguments, this is a memory leak.
 5. **On methods, `self` is part of the key.** The cache keeps the objects alive. For one value per object, there is `@functools.cached_property`.
+6. **Results are kept, errors are not.** If the function raises an exception, the next call tries again. That is good. But if it catches the error itself and gives back `None`, this `None` is a result and stays in the cache.
+7. **Several threads can calculate the same thing at the same time.** The cache is not damaged by this. But while the first call is still running, there is no result yet, so a second one starts, too. If this hurts, see [Threads](/programming/python/28-threads/).
+
+`cached_property` puts the value into the object itself. You refresh it with `del server.region`, and it disappears together with the object. It needs the dictionary of the object, so it does not work with `slots=True`.
 
 ### Ready to use: other friends
 
@@ -388,7 +398,64 @@ print(to_text([1, True, ["a", False]]))
 1, yes, a, no
 ```
 
-Also useful is `functools.partial`. It is no decorator, but a close relative. It fills in some arguments in advance: `to_int = partial(int, base=16)`, and then `to_int("ff")` is 255.
+1. `@singledispatch` makes `to_text` the standard version, for all types without their own.
+2. `@to_text.register` adds a version. Here, Python really reads a type hint: `value: list` says that this version is for lists. Normally, hints change nothing when the program runs. This is an exception.
+3. Both new functions are called `_`, "a name that nobody needs". Everybody calls `to_text`, and it chooses the version by the type of the first argument.
+
+Also useful is `functools.partial`. It is no decorator, but a close relative. It fills in some arguments in advance:
+
+```python title="partly.py"
+from functools import partial
+
+
+def connect(host, port=5432, timeout=5):
+    return f"{host}:{port}, {timeout} s"
+
+
+to_int = partial(int, base=16)
+database = partial(connect, "db1", timeout=1)
+print(to_int("ff"), database(), database(6432), database(timeout=30), sep="\n")
+print(database.func.__name__, database.args, database.keywords)
+```
+
+```text
+255
+db1:5432, 1 s
+db1:6432, 1 s
+db1:5432, 30 s
+connect ('db1',) {'timeout': 1}
+```
+
+New arguments by position come **behind** the stored ones. An argument with a name replaces the stored one. And unlike with a closure, you can look into it, as the last line shows.
+
+**A decorator for a class** works in the same way: it gets the class, changes it, and gives it back.
+
+```python title="classdeco.py"
+def with_repr(cls):
+    """Add a readable __repr__, if the class has none of its own."""
+    def show(self):
+        values = ", ".join([f"{k}={v!r}" for k, v in self.__dict__.items()])
+        return f"{type(self).__name__}({values})"
+    if "__repr__" not in cls.__dict__:
+        cls.__repr__ = show
+    return cls
+
+
+@with_repr
+class Server:
+    def __init__(self, name, port):
+        self.name = name
+        self.port = port
+
+
+print(Server("beans", 443))
+```
+
+```text
+Server(name='beans', port=443)
+```
+
+`cls.__dict__` contains only what stands in this class itself. `hasattr(cls, "__repr__")` would be useless here. It is always true, since every class inherits one from `object`. `@dataclass` does nothing else, only with more methods.
 
 ### Change values in the envelope: `nonlocal`
 
@@ -426,9 +493,56 @@ call 2 of ring
 
 Without `nonlocal`, `calls += 1` would make `calls` a local name of `wrapper`, and you would get an `UnboundLocalError`. `nonlocal` says: "I mean the one in the function around me." It is the little sister of `global`, and it is much less harmful, since only this one closure sees the value.
 
+How can somebody outside read this number? A function is an object, too, so you can attach an attribute to it. If you write `wrapper.calls = calls` after the counting, then `ring.calls` gives the number. `wraps` has used the same way since the beginning of this page: `__name__` is also only an attribute.
+
 ### A decorator as a class
 
-If there is more to remember, a class with `__call__` is often clearer than three nested functions:
+If there is more to remember, a class with `__call__` is often clearer. The object **is** then the wrapper, and what it remembers lies in `self`, where everybody can read it:
+
+```python title="countclass.py"
+import functools
+
+
+class Counted:
+    """Count calls and errors of a function."""
+
+    def __init__(self, function):
+        functools.update_wrapper(self, function)
+        self.function = function
+        self.calls = 0
+        self.errors = 0
+
+    def __call__(self, *args, **kwargs):
+        self.calls += 1
+        try:
+            return self.function(*args, **kwargs)
+        except Exception:
+            self.errors += 1
+            raise
+
+
+@Counted
+def parse(text):
+    return int(text)
+
+
+parse("5")
+try:
+    parse("x")
+except ValueError:
+    pass
+print(parse.__name__, parse.calls, parse.errors)
+```
+
+```text
+parse 2 1
+```
+
+`@Counted` calls `Counted(parse)`, so `parse` is now an object of this class. `parse("5")` calls its `__call__`. No `nonlocal`, no nested functions. `update_wrapper` does the same as `wraps`.
+
+This form has one weakness: above a **method**, it loses `self`. Normal functions bring the object along, [with their `__get__`](/programming/python/14-data-model/#behind-the-scenes-descriptors-__new__-metaclasses), and our object has none. For methods, write the decorator as a function.
+
+If the decorator has a setting, the object keeps the setting, and `__call__` gets the function:
 
 ```python title="limit.py"
 import functools
@@ -491,7 +605,7 @@ The idea is older than the sign.
 **Problem:** three functions call an external service. We want a log line for each call, with the arguments, the result or the error, and the time. The password must not appear.
 
 1. **Is it the same for all, and independent of the content?** Yes. A good case for a decorator.
-2. **Which setting is needed?** The names of the arguments to hide. So three layers.
+2. **Which settings are needed?** The names of the arguments to hide. And whether the result may be shown: `login` gives back a token, and for whoever reads the log, a token is as good as the password. So three layers.
 3. **What must not change?** The result, the errors, and the name of the function.
 
    ```python title="audit.py"
@@ -499,8 +613,8 @@ The idea is older than the sign.
    import time
 
 
-   def audited(hide=()):
-       """Print one line for each call, without the hidden arguments."""
+   def audited(hide=(), show_result=True):
+       """Print one line for each call, without the hidden parts."""
        def decorator(function):
            @functools.wraps(function)
            def wrapper(*args, **kwargs):
@@ -514,13 +628,14 @@ The idea is older than the sign.
                    print(f"{call} failed with {type(error).__name__}")
                    raise
                millis = (time.perf_counter() - start) * 1000
-               print(f"{call} -> {result!r} in {millis:.0f} ms")
+               shown_result = repr(result) if show_result else "***"
+               print(f"{call} -> {shown_result} in {millis:.0f} ms")
                return result
            return wrapper
        return decorator
 
 
-   @audited(hide={"password"})
+   @audited(hide={"password"}, show_result=False)
    def login(user, *, password):
        if password != "blue":
            raise PermissionError("wrong password")
@@ -535,7 +650,7 @@ The idea is older than the sign.
    ```
 
    ```text
-   login('lena', password=***) -> 'token-1' in 0 ms
+   login('lena', password=***) -> *** in 0 ms
    login('tom', password=***) failed with PermissionError
    the caller sees: wrong password
    ```
@@ -607,7 +722,7 @@ def cache_for(seconds, clock=time.monotonic):
     return decorator
 ```
 
-This cache never removes old keys. For a few hundred keys, that is fine. For unlimited input, add a limit. (An `OrderedDict` or a cleaning at each hundredth call would do.)
+This cache never removes old keys. For a few hundred keys, that is fine. For unlimited input, add a limit. (For example: if there are more than 1000 entries, delete the oldest one with `del saved[next(iter(saved))]`. A dictionary keeps the order in which the keys came.)
 
 </details>
 
@@ -684,7 +799,7 @@ This cache never removes old keys. For a few hundred keys, that is fine. For unl
 
 ## Break-fix scenario
 
-Time limit: 25 minutes. `broken.py` in the lab directory counts calls and limits them per minute:
+Time limit: 25 minutes. `broken.py` in the lab directory contains two decorators. One counts the calls, and the other one puts a text in front of the result:
 
 ```python title="broken.py" norun
 import functools
@@ -884,6 +999,6 @@ def name(setting):                        # leave out this layer without setting
 
 ```next
 You read `@` without fear, and add timing, retries and caching to a function with one line.
-A new colleague calls `with_retry("3", action)` instead of `with_retry(action, 3)`. The program starts, runs for two hours, and fails at the first problem with the network. An editor could have shown this before the first start.
+A new colleague calls `with_retry("3", action)` instead of `with_retry(action, 3)`. The program starts, runs for two hours, and crashes when it reaches this line for the first time. An editor could have shown this before the first start.
 /programming/python/16-type-hints/ | Type hints
 ```

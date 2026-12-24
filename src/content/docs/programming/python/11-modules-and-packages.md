@@ -92,6 +92,8 @@ print(clean(" STATION"), bluecup.names.__name__)
 station bluecup.names
 ```
 
+`import bluecup.names` loads the module inside, but your file only gets the **first** name, `bluecup`. A name `names` does not exist, so you always write the full path. With `import bluecup.names as names`, you get the module directly under a short name.
+
 ```tree
 title The dot goes into the directory
 folder your project
@@ -136,8 +138,8 @@ flowchart TB
   A["import helpers"] --> B{"already loaded? (sys.modules)"}
   B -->|yes| D["tie the name"]
   B -->|no| C["search the directories in sys.path"]
-  C -->|found| E["run the file from top to bottom, once"]
-  E --> F["remember it in sys.modules"] --> D
+  C -->|found| F["write it into sys.modules"]
+  F --> E["run the file from top to bottom, once"] --> D
   C -->|not found| G["ModuleNotFoundError"]
 ```
 
@@ -165,10 +167,16 @@ loud.py is running
 value: 42
 ```
 
-Three imports, one run. Python keeps all loaded modules in a dictionary, `sys.modules`. From this follow two pieces of advice:
+Three imports, one run. Python keeps all loaded modules in a dictionary, `sys.modules`. A module is written into it **before** its file runs, so that a second import in the meantime does not begin again. If the file ends with an exception, the module is taken out, and the next import runs the file once more from the top.
+
+From this follow two pieces of advice:
 
 1. A module should do nothing when it is imported, except define things. No connection to a database, no reading of files, no `print`. Everybody who imports it would have to pay for it, tests included. Work belongs into functions, and the start belongs under `if __name__ == "__main__":`.
 2. The values in a module exist **once** for the whole program. If one part changes `helpers.CURRENCY`, all others see it. For a constant, this is good. For data that changes, it is a global variable in disguise.
+
+:::caution[The started file has two names]
+The file that you start is in `sys.modules` only under the name `__main__`. If `app.py` is started, and another module writes `from app import JobFailed`, Python does not find `app` and runs the file **a second time**. Now there are two classes with the name `JobFailed`, and `except JobFailed` does not catch the other one. So whatever several files need belongs into a file of its own, such as `errors.py`, and never into the one that you start.
+:::
 
 ### A copy of the name, not of the module
 
@@ -252,7 +260,26 @@ step Is the name right, with large and small letters? Is the file really there? 
 step And how was the program started? A script in a package must be started with `-m`, from the project directory. | c>q "" green | hi q
 ```
 
-The error `ImportError: cannot import name 'x' from 'y'` is a different one. The module was found, but it does not contain this name. Perhaps you have another version of it, or it is a circular import.
+The error `ImportError: cannot import name 'x' from 'y'` is a different one. The module was found, but it does not contain this name. Perhaps you have another version of it, or it is a circular import. `ModuleNotFoundError` is a child of `ImportError`. This matters in a pattern that you will often see, for a library that may be missing:
+
+```python title="maybe.py"
+import json
+
+try:
+    import superjson
+except ModuleNotFoundError as error:
+    if error.name != "superjson":
+        raise
+    superjson = json
+
+print(superjson.dumps({"table": 7}))
+```
+
+```text
+{"table": 7}
+```
+
+With `except ImportError` and without the `if`, a mistake **inside** the fast library would also count as "not installed". The program would quietly take the slow way, and nobody would know.
 
 ### Run a module inside a package
 
@@ -295,7 +322,7 @@ from bluecup.names import clean   # absolute: the full path
 from .names import clean          # relative: "from the same package"
 ```
 
-One dot means "this package", two dots mean "the package above". Both are good. Absolute imports are easier to find with a search, and relative ones survive when the package gets another name. Choose one style for a project. Relative imports work only inside a package. In a script that you start directly, they end with `ImportError: attempted relative import with no known parent package`.
+One dot means "this package", two dots mean "the package above". Both are good. Absolute imports are easier to find with a search, and relative ones survive when the package gets another name. Choose one style for a project. Relative imports work only inside a package. In a script that you start directly, they end with `ImportError: attempted relative import with no known parent package`. The reason is a variable that Python sets for each file: `__package__`. With `python3 -m bluecup.show`, it is `"bluecup"`, and `bluecup/__init__.py` runs first. With `python3 bluecup/show.py`, it is `None`: the file does not know that it lives in a package.
 
 ### What `__init__.py` is for
 
@@ -315,7 +342,7 @@ python3 -c 'import bluecup; print(bluecup.clean(" Harbour"))'
 harbour
 ```
 
-Now the user writes `bluecup.clean` and does not need to know in which file it is. You can move it later without breaking anything. `__all__` is the list of names that are meant for others. A name that begins with an underscore, such as `_parse`, says: "internal, do not use from outside". Python does not forbid it. It is an agreement between grown-ups.
+Now the user writes `bluecup.clean` and does not need to know in which file it is. You can move it later without breaking anything. `__all__` is the list of names that are meant for others. It works in every module, and it decides only one thing: what `from bluecup import *` brings along. Names that are not in the list can still be imported one by one. A name that begins with an underscore, such as `_parse`, says: "internal, do not use from outside". Python does not forbid it. It is an agreement between grown-ups.
 
 A directory **without** `__init__.py` can also be imported. It is then a *namespace package*, a special case in which one package can be spread over several places. For your own packages, always create the file. Tools find them more reliably.
 
@@ -370,6 +397,8 @@ The message does not always say it clearly. Here, Python suspects a wrong file n
 2. Write `import orders`, and use `orders.price()` only **inside** a function. At the time of the call, both modules are complete.
 3. Put the import into the function that needs it.
 
+There is a special case. If you need the other module **only for a type hint**, put the import below `if TYPE_CHECKING:` (from `typing`). This name is always false when the program runs, and only the tool that checks types reads the block. You will use it on the page about [type hints](/programming/python/16-type-hints/). It does not help if the class is really needed while the program runs, for example for `isinstance`.
+
 Good programs have a direction: `main` knows `report`, `report` knows `names`, and `names` knows nobody. Think of floors in a house. Each one stands on the floor below, and never the other way round.
 
 ### A layout for a project
@@ -412,23 +441,116 @@ Python brings about 300 modules. Before you write something or install something
 | IP addresses | `ipaddress` |
 | Counting, queues, tools for loops | `collections`, `itertools`, `functools` |
 
-```python
+An example with IP addresses, because you need it in the lab:
+
+```python title="addresses.py"
 import ipaddress
 
 network = ipaddress.ip_network("10.0.4.0/22")
 print(network.num_addresses, ipaddress.ip_address("10.0.7.9") in network)
+for text in ["10.0.0.5", "10.0.0.300"]:
+    try:
+        print(ipaddress.ip_address(text), "is fine")
+    except ValueError as error:
+        print("ValueError:", error)
 ```
 
 ```text
 1024 True
+10.0.0.5 is fine
+ValueError: '10.0.0.300' does not appear to be an IPv4 or IPv6 address
 ```
+
+- `10.0.4.0/22` is a block of addresses that belong together. `/22` says how large it is, here 1024 addresses. (The Networking course explains it in [Subnetting](/networking/04-subnetting/).) `num_addresses` counts them.
+- `in` asks whether an address belongs to the block. Comparing texts could not do that.
+- `ip_address` makes an address of a text. If there cannot be such an address, you get a `ValueError`. So this is the way to check input.
+
+### Dates and times
+
+Nearly every program needs `datetime`, and nearly every program gets it wrong once. The reason is one question: **whose clock?**
+
+```python title="when.py"
+from datetime import UTC, datetime, timedelta
+
+start = datetime(2026, 12, 24, 9, 30)
+print(start)
+print(start + timedelta(hours=36))
+print(start.strftime("%d.%m.%Y %H:%M"), start.weekday(), start.date())
+print(datetime.strptime("24.12.2026 09:30", "%d.%m.%Y %H:%M") == start)
+
+aware = datetime(2026, 12, 24, 9, 30, tzinfo=UTC)
+print(aware.isoformat(), datetime.fromisoformat("2026-12-24T09:30:00+00:00") == aware)
+print(aware - start)
+```
+
+```text
+2026-12-24 09:30:00
+2026-12-25 21:30:00
+24.12.2026 09:30 3 2026-12-24
+True
+2026-12-24T09:30:00+00:00 True
+Traceback (most recent call last):
+  File "/home/mira/python/when.py", line 11, in <module>
+    print(aware - start)
+          ~~~~~~^~~~~~~
+TypeError: can't subtract offset-naive and offset-aware datetimes
+```
+
+- A `timedelta` is a length of time. A point in time plus a length is a new point. One point minus another gives a length.
+- `strftime` makes a text from a date, and `strptime` a date from a text (`f` for *format*, `p` for *parse*). `%d` is the day, `%m` the month, `%Y` the year, `%H:%M:%S` the time. `weekday()` counts from Monday as 0. In the next example you will also see `%b`, the short name of the month, and `%z`, the distance from UTC.
+- `isoformat` and `fromisoformat` use the form `2026-12-24T09:30:00+00:00`. Every other language can read it, and texts of this form sort correctly, as long as all have the same time zone. Use it for files and for APIs.
+- The last line fails, and that is a good thing. There are **two kinds** of `datetime`. A *naive* one, like `start`, has no time zone. It is like a note "come at half past nine", without the city. An *aware* one knows its distance from UTC. Python refuses to mix them.
+
+So the rule is: **inside the program, everything aware and in UTC. Local time only when a human reads it.** `datetime.now(UTC)` instead of `datetime.now()`, and `datetime.fromtimestamp(x, UTC)` instead of `datetime.fromtimestamp(x)`.
+
+For showing it, there is `zoneinfo`, with the time zones of the world and all their rules for summer time:
+
+```python title="zones.py"
+from datetime import UTC, datetime, timedelta
+from zoneinfo import ZoneInfo
+
+now = datetime(2026, 12, 24, 3, 45, tzinfo=UTC)
+for zone in ["Asia/Kathmandu", "Europe/Berlin", "America/New_York"]:
+    print(f"{zone:<18}{now.astimezone(ZoneInfo(zone)):%d %b %H:%M %z}")
+
+berlin = ZoneInfo("Europe/Berlin")
+evening = datetime(2026, 3, 28, 22, 0, tzinfo=berlin)
+morning = datetime(2026, 3, 29, 6, 0, tzinfo=berlin)
+print("on the wall:", morning - evening)
+print("really:     ", morning.astimezone(UTC) - evening.astimezone(UTC))
+```
+
+```text
+Asia/Kathmandu    24 Dec 09:30 +0545
+Europe/Berlin     24 Dec 04:45 +0100
+America/New_York  23 Dec 22:45 -0500
+on the wall: 8:00:00
+really:      7:00:00
+```
+
+- `astimezone(zone)` gives the **same moment**, as the clocks in this zone show it.
+- In the night to 29 March, the clocks in Berlin jump from 2 to 3. The night shift lasted seven hours, not eight. If two times have the same `ZoneInfo`, Python only compares the clocks on the wall, and is wrong by an hour. So turn both into UTC **before** you calculate.
+
+```scene
+title One moment, three clocks
+u clock 50,0 "UTC" "03:45"
+k clock 0,1.4 "Kathmandu" "09:30"
+b clock 50,1.4 "Berlin" "04:45"
+n clock 100,1.4 "New York" "22:45, the day before"
+step The program keeps only this one. It is the same everywhere in the world, and it never jumps. | | hi u
+step For Mira in Kathmandu, it is shown with 5 hours and 45 minutes more. | u>k "+05:45" blue | hi k
+step For a guest in Berlin, one hour more. In summer it would be two. The zone knows that, a fixed number does not. | u>b "+01:00" blue | hi b
+step In New York, it is still yesterday. So never cut off the date before you know who is asking. | u>n "-05:00" blue | hi n
+```
+
+A job that should run every day at 7 in the morning, local time: put the wish together in the local zone, `datetime(2026, 3, 29, 7, 0, tzinfo=berlin)`, and turn it into UTC for waiting. Do not add 24 hours to the last run. Twice a year, this would be 6 or 8 o'clock.
 
 ## Worked example
 
 **Problem:** a script with 60 lines reads, checks and prints reports. Split it, so that a second program can use the same rules.
 
-1. **List the functions, and what each one needs.** `clean` and `parse`: only text. `read_all`: the disk, and `parse`. `show`: only numbers. `main`: all.
-2. **Draw the direction.** `main` → `reading` → `lines`. And `main` → `output`. No arrow goes back.
+1. **List the functions, and what each one needs.** `clean` and `parse`: only text. `read_all`: the disk, and `parse`. `main`: all of them, and it prints.
+2. **Draw the direction.** `main` → `reading` → `lines`. No arrow goes back.
 3. **Create the package, from the bottom.** The parts that need nobody come first, so I can test each step:
 
    ```bash
@@ -483,7 +605,8 @@ print(network.num_addresses, ipaddress.ip_address("10.0.7.9") in network)
            print(f"{branch:<10}{amount:>8}")
 
 
-   main()
+   if __name__ == "__main__":
+       main()
    EOF
    printf 'Harbour;1240\nstation;910\n' > cup/data/1.txt
    printf 'harbour;60\n' > cup/data/2.txt
@@ -513,7 +636,7 @@ You turn the program `monolith.py` into a package.
    - `__main__.py` with `main`
 3. No module may print or do anything when it is imported.
 4. `errors.py` and `output.py` must not import anything from the package.
-5. From `~/python/lab11`, run `python3 -m portlist '10.0.0.5 80' '10.0.0.300 80' '10.0.0.7 http'`. Expected: the same output as in step 1.
+5. From `~/python/lab11`, run `python3 -m portlist '10.0.0.5 80' '10.0.0.300 80' '10.0.0.7 http'`. Expected: the same output as in step 1, and the same exit code: 1 if a target is bad, otherwise 0. Look at it with `echo $?` directly afterwards.
 6. `python3 check.py ~/python/lab11`. Expected: `6 of 6 correct`.
 
 <details>
@@ -618,7 +741,7 @@ if __name__ == "__main__":
 <details>
 <summary>Solutions</summary>
 
-1. The first time, it searches, runs the file, and keeps the module in `sys.modules`. The second time, it only takes it from there.
+1. The first time, it searches, enters the module in `sys.modules`, and runs the file. The second time, it only takes it from there.
 2. Already loaded modules and built-in ones, and then the directories in `sys.path`: first that of the script, then the standard library, then installed packages.
 3. It makes a directory a package, and it runs at the first import. It can offer the important names.
 4. `python3 -c 'import shutil; print(shutil.__file__)'`

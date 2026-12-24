@@ -63,7 +63,7 @@ Step by step:
 1. `class Table:` begins the form. Class names are written with capital letters and without `_`: `TableOrder`.
 2. A function in a class is a **method**.
 3. `Table(1)` makes a new object. Python then calls the method `__init__` by itself, so that the object gets its first data. The name has two underscores on each side.
-4. `self.number = number` stores a value **in this object**. Such a value is called an **attribute**.
+4. `self.number = number` stores a value **in this object**. Such a value is called an **attribute**. `__init__` only fills the form in and gives nothing back. A `return self` at its end is an error.
 5. `one.order("coffee", 350)` calls a method for the object `one`.
 
 ### What is `self`?
@@ -136,7 +136,7 @@ flowchart LR
   C -->|"its parent"| O["object"]
 ```
 
-If you write `one.x`, Python searches in this order: first in the object itself, then in its class, then in the parents of the class. The first hit wins. Nearly everything on this page follows from this one rule.
+If you write `one.x`, Python searches in this order: first in the object itself, then in its class, then in the parents of the class. The first hit wins. (There is one exception: a [property](#properties-a-value-that-is-calculated-or-checked) in the class goes before the object.) Nearly everything on this page follows from this one rule.
 
 ## In depth
 
@@ -171,7 +171,7 @@ AttributeError: 'Table' object has no attribute 'nubmer'. Did you mean: 'number'
 
 - You can change attributes from outside, and even add new ones. Python does not forbid it.
 - `isinstance(x, C)` asks if `x` is an object of the class `C`.
-- `getattr` with a third value is like `.get()` of a dictionary.
+- `hasattr(x, "size")` asks if there is such an attribute. `getattr(x, "size")` is the same as `x.size`, but the name is a text, so it can come from a variable. With a third value, it is like `.get()` of a dictionary: this value is the answer if there is no such attribute.
 - A typing mistake while **reading** gives an `AttributeError`, with a suggestion. A typing mistake while **writing**, such as `one.nubmer = 7`, silently creates a new attribute. Type checkers find that.
 
 ### Rules: check at the door
@@ -362,7 +362,7 @@ Three options that are worth knowing:
 
 | Option | Effect |
 | --- | --- |
-| `frozen=True` | Attributes cannot be changed. Then the object can be a key in a dictionary |
+| `frozen=True` | Attributes cannot be changed. Then the object can be a key in a dictionary, if all its values are hashable, too (so a tuple instead of a list) |
 | `kw_only=True` | At creation, every value must be named: `Order(item="tea", price=300)` |
 | `slots=True` | No dictionary per object. Less memory, and a typing mistake while writing is an error |
 
@@ -392,6 +392,10 @@ Traceback (most recent call last):
   File "<string>", line 16, in __setattr__
 dataclasses.FrozenInstanceError: cannot assign to field 'port'
 ```
+
+(The entry `File "<string>"` in the traceback is code that `@dataclass` has written for you. In general, skip entries that are not your files, and look for the lowest one that is. Here, this is line 13 of `frozen.py`.)
+
+`frozen` is only as deep as the first floor. If an attribute is a list, nobody can replace the list, but `x.items.append(2)` still works.
 
 `replace` makes a changed **copy**. Data that never change are easier to understand: whoever has them knows that nobody will change them behind their back. For a check or a conversion after the creation, there is the method `__post_init__`.
 
@@ -429,6 +433,32 @@ ValueError: 'runing' is not a valid State
 ```
 
 The mistake is found at the border, when the text comes in, and not later in some comparison.
+
+If two names have the same value, the second one is only another name for the first (an *alias*). A loop shows it once, and there is no error. Write `@enum.unique` above the class if this should be forbidden.
+
+When **several** choices can be true at once, such as permissions, take `Flag`:
+
+```python title="flags.py"
+from enum import Flag, auto
+
+
+class Right(Flag):
+    READ = auto()
+    WRITE = auto()
+    DELETE = auto()
+
+
+lena = Right.READ | Right.WRITE
+print(lena, lena.value, Right.WRITE in lena, Right.DELETE in lena)
+print(lena & ~Right.WRITE)
+```
+
+```text
+Right.READ|WRITE 3 True False
+Right.READ
+```
+
+`auto()` gives the numbers 1, 2, 4 and so on, one bit for each. `|` puts them together, `in` asks, and `& ~` takes one away. It is the same idea as the permissions `rwx` of a file.
 
 ### Inheritance: a special kind of something
 
@@ -477,7 +507,19 @@ web: ok
 1. `class DiskCheck(Check)` means: a `DiskCheck` **is a** `Check`. It has the method `report`, although it is not written there.
 2. `super().__init__(name)` calls the method of the parent. If you forget it, `self.name` is missing.
 3. `report` stands in the parent and calls `self.run()`. Python searches from the **object** upwards, so it finds the `run` of the child. That is the trick of this pattern: the parent knows the course of events, and the child fills in one step.
-4. The loop at the end does not care which kind of check it has. Everything that has a `report` fits. This is called **polymorphism**, a big word for a simple thing.
+4. `raise NotImplementedError` in the parent means "a child must write this". If a child forgets it, the call of `run` ends with this error.
+5. The loop at the end does not care which kind of check it has. Everything that has a `report` fits. This is called **polymorphism**, a big word for a simple thing.
+
+```scene
+title check.report(): the search always begins at the bottom
+o box 0,0 "the object" "DiskCheck, name=root"
+d gear 50,0 "DiskCheck" "has run"
+p gear 100,0 "Check" "has report"
+step `check.report()`: Python asks the object, and then its class `DiskCheck`. There is no `report`. | o>d "report?" gray | hi d
+step So it asks the parent. `Check` has it, and it runs, with our object as `self`. | d>p "report?" blue | hi p
+step In `report` stands `self.run()`. The search begins **again at the object**, not in `Check`. | p>o "self.run()" orange | hi o
+step `DiskCheck` has a `run`. It wins, although `Check` has one, too. | o>d "run!" green | hi d
+```
 
 A parent with missing parts is better written with the module `abc` (*abstract base class*). Then Python refuses to create an incomplete object, and not only the call fails:
 
@@ -504,6 +546,103 @@ Traceback (most recent call last):
     ~~~~^^
 TypeError: Can't instantiate abstract class Lazy without an implementation for abstract method 'run'
 ```
+
+The three dots in `def run(self): ...` are not something that was cut out. `...` is a real value in Python and stands here for an empty body, like `pass`. A block of one short line may stand directly behind the colon.
+
+`NotImplementedError` is still right in two cases: if the method is **optional** and only some children have it, or if objects of the parent itself are needed.
+
+### Several parents, and what `super()` really means
+
+A class may have more than one parent. This is mostly used for **mixins**: small classes that add one ability and are no complete thing themselves.
+
+```python title="mixins.py"
+class Store:
+    def save(self, item):
+        print("  store:", item)
+
+
+class Logged(Store):
+    def save(self, item):
+        print("  log: saving")
+        super().save(item)
+
+
+class Checked(Store):
+    def save(self, item):
+        if not item:
+            raise ValueError("nothing to save")
+        print("  check: fine")
+        super().save(item)
+
+
+class OrderStore(Logged, Checked):
+    pass
+
+
+print([c.__name__ for c in OrderStore.__mro__])
+OrderStore().save("2 coffee")
+```
+
+```text
+['OrderStore', 'Logged', 'Checked', 'Store', 'object']
+  log: saving
+  check: fine
+  store: 2 coffee
+```
+
+Look at the output closely. `Logged` calls `super().save(...)`, and its parent is `Store`. But `Checked` runs next! So `super()` does **not** mean "my parent".
+
+For each class, Python makes one fixed list: in which order it searches. This is the **MRO**, the *method resolution order*. You see it in `__mro__`. The rules are simple: a child before its parents, parents from left to right, and a common parent only once, after all its children. **`super()` means: the next one in this list**, and it is the list of the real object, here an `OrderStore`.
+
+```scene
+title One list, and everybody calls the next one
+a gear 0,0 "OrderStore" "has no save"
+b gear 25,1 "Logged" "log, super()"
+c gear 50,0 "Checked" "check, super()"
+d disk 78,1 "Store" "saves"
+o box 100,0 "object" "the end"
+step `save` is not in `OrderStore`. The next one in the list is `Logged`. | a>b "" blue | hi b
+step `super()` in `Logged` means "the next one in the list". For this object, it is `Checked`, a class that `Logged` does not even know. | b>c "super()" orange | hi c
+step The next one is `Store`, the common parent. It comes only once, although two classes have it as a parent. | c>d "super()" green | hi d
+```
+
+Three pieces of advice:
+
+- Every class in such a chain calls `super()`, with the same arguments. If one forgets it, all behind it are skipped without an error.
+- The order matters. With `class OrderStore(Checked, Logged)`, the check comes first, and nothing is logged for an empty order.
+- If the wishes contradict each other, for example `class User(Model, Audited)` where `Audited` is itself a child of `Model`, Python refuses: `TypeError: Cannot create a consistent method resolution order (MRO)`. Write the more special class first.
+
+:::caution[Do not inherit from `dict` or `list`]
+It looks so easy: a dictionary that makes all names small. But the built-in types are written in C, and their other methods do not call your version:
+
+```python title="lowerdict.py"
+from collections import UserDict
+
+
+class Lower(dict):
+    def __setitem__(self, name, value):
+        super().__setitem__(name.lower(), value)
+
+
+class Better(UserDict):
+    def __setitem__(self, name, value):
+        super().__setitem__(name.lower(), value)
+
+
+for kind in [Lower, Better]:
+    settings = kind(HOST="a")
+    settings["Port"] = 80
+    settings.update(DEBUG=True)
+    print(kind.__name__, dict(settings))
+```
+
+```text
+Lower {'HOST': 'a', 'port': 80, 'DEBUG': True}
+Better {'host': 'a', 'port': 80, 'debug': True}
+```
+
+Only one of three ways went through `Lower.__setitem__`. `collections.UserDict` and `UserList` are made for inheriting. Or use the next idea: contain a dictionary instead of being one.
+:::
 
 ### Composition: something has something
 
@@ -610,6 +749,8 @@ Write a class when **several functions share the same data**, and rules must hol
 
 4. **Check by hand:** at 0 and 1, allowed. At 2 and 9, there are already two calls in the last 10 seconds, so no. At 10.5, the call from 0 has fallen out: yes. At 11.5, the one from 1 has fallen out, too: yes.
 5. **Why `time.monotonic` and not `time.time`?** The normal clock can jump, when somebody or a time server sets it. `monotonic` only goes forward. For durations, always use it.
+
+   The same clock solves another problem. A job that works and then does `sleep(60)` does not run every 60 seconds. It runs every 60 seconds **plus the time of the work**, and drifts away. Calculate the next moment instead: `next_run = start + n * 60`, and sleep only for `next_run - time.monotonic()`, if this is still more than 0.
 
 This is a real part of real systems: a *sliding window rate limiter*. In stage 8, you build one for several machines.
 
@@ -891,7 +1032,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 + Object, class, parents
 - Parents, class, object
 - Class, object, parents
-! The first hit wins.
+! The first hit wins. Only a property in the class goes before the object.
 
 ? When do you not need a class?
 - When several functions share data with rules
@@ -911,7 +1052,7 @@ Select or type your answers, then check them. Aim for at least 9 of 10 before yo
 
 - **The Kubernetes and AWS libraries** are full of classes. With `type(x)`, `help(type(x))` and `dir(x)` (all names in an object), you find your way without documentation.
 - **Settings** as a frozen data class, read once at the start: then there is one place where they are checked, and nobody can change them while the program runs.
-- **Memory:** with millions of small objects, `slots=True` often saves more than half. Stage 6 measures it.
+- **Memory:** with millions of small objects, `slots=True` often saves about a third. Stage 6 measures it.
 
 ## The same idea in other languages
 

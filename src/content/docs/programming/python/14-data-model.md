@@ -109,7 +109,7 @@ Learn `__repr__`, `__len__`, `__iter__`, and the pair `__enter__` and `__exit__`
 
 A tool took a lock before it changed a cluster, and released it at the end. In one of 14 places, an error jumped over the release. The lock stayed, and on Monday morning, nobody could deploy. People "solved" it with a job that deleted old locks every hour. That job later deleted a lock that was still in use.
 
-With a context manager, forgetting would have been impossible: `with cluster_lock():`, and the release is guaranteed. Writing one takes about eight lines. You learn it here.
+With a context manager, forgetting would have been impossible: `with cluster_lock():`, and the release also runs after an error. (Only if the process itself is killed does the lock stay. Against that, such a lock needs an expiry time, see [Several machines](/programming/python/44-several-machines/).) Writing one takes about eight lines. You learn it here.
 
 ## Objectives
 
@@ -170,11 +170,13 @@ print(list(rack), dict(rack), len(list(rack)))
 
 One method, and the rack works with `for`, `list`, `dict`, `sorted`, comprehensions, and unpacking. And because each `__iter__` makes a **new** generator, you can loop several times, unlike with a bare generator.
 
+You may also meet old classes without `__iter__` that work in a `for` loop. Then Python calls `x[0]`, `x[1]`, `x[2]` and so on, until an `IndexError` comes. `in` uses the same way out. And `reversed(x)` needs `__reversed__`, or `__len__` together with `__getitem__`.
+
 ### Access with brackets: `__getitem__`
 
 `x[key]` calls `x.__getitem__(key)`, `x[key] = v` calls `__setitem__`, and `del x[key]` calls `__delitem__`:
 
-```python title="settings.py"
+```python title="caseless.py"
 class Settings:
     """Settings whose names do not care about large and small letters."""
 
@@ -199,10 +201,10 @@ print(settings["hots"])
 ```text
 8080 True
 Traceback (most recent call last):
-  File "/home/mira/python/settings.py", line 19, in <module>
+  File "/home/mira/python/caseless.py", line 19, in <module>
     print(settings["hots"])
           ~~~~~~~~^^^^^^^^
-  File "/home/mira/python/settings.py", line 11, in __getitem__
+  File "/home/mira/python/caseless.py", line 11, in __getitem__
     raise KeyError(f"{name!r}, known are: {', '.join(sorted(self._values))}") from None
 KeyError: "'hots', known are: debug, port"
 ```
@@ -240,7 +242,7 @@ Two rules belong together. You know the reason from [hashing](/programming/pytho
 1. **Equal objects must have the same hash.** Otherwise a dictionary looks on the wrong hook.
 2. If you write `__eq__` and no `__hash__`, Python removes the hash. The object cannot be a key any more: `TypeError: unhashable type`. This protects you.
 
-`NotImplemented` is a special value: "I cannot compare myself with this, ask the other one." Do not mix it up with the exception `NotImplementedError`. In an output, a `False` comes from it when both have no answer.
+`NotImplemented` is a special value: "I cannot compare myself with this, ask the other one." Do not mix it up with the exception `NotImplementedError`. In the example, `a == "1.10"` goes like this: `Version` says `NotImplemented`. Then Python asks the text, and the text does not know a `Version` either. When both have no answer, `==` gives `False`.
 
 ### Order: `__lt__`
 
@@ -278,7 +280,7 @@ Version('1.10') False
 
 `sorted` and `max` need only `__lt__` (*less than*, the sign `<`). `total_ordering` derives `<=`, `>` and `>=` from the two methods. And the last line shows why anybody would do this: as texts, version 1.10 would stand before 1.9. This mistake has rolled back real systems to old versions.
 
-For data classes, `@dataclass(order=True)` compares the attributes in the order in which they are written.
+For data classes, `@dataclass(order=True)` compares the attributes in the order in which they are written. An attribute with `field(compare=False)` is left out of this and of `==`, for example a note or a time of reading.
 
 ### Calculating: `__add__` and friends
 
@@ -386,6 +388,19 @@ with timer("waiting"):
 waiting: 0.2 s
 ```
 
+A `yield` in the middle, but no loop anywhere: this looks strange at first. Here, `yield` only means "now the block runs, wake me up afterwards":
+
+```scene
+title The function sleeps while the block runs
+w gear 0,0.7 "with" "conducts"
+f terminal 50,0 "timer()" "the generator"
+b person 100,0.7 "your block"
+step `with` starts the function. It runs down to the `yield` and falls asleep there. If it says `yield x`, this `x` gets the name behind `as`. | w>f "start" blue | hi f
+step Now your block runs. The function waits, with all its variables. | w>b "run" green | hi b
+step The block is finished. `with` wakes the function up, and it goes on behind the `yield`. | b>w "done" gray ; w>f "wake up" blue | hi f
+step If the block ended with an error, `with` throws this error into the function, exactly at the `yield`. `finally` cleans up, and the error goes on. | w>f "error!" red | hi f
+```
+
 **The `try` and `finally` are necessary.** If an error happens in the block, it appears at the `yield`. Without `finally`, the function would end there, and nothing would be cleaned up. `time.perf_counter()` is the most exact clock for short durations.
 
 Good things for a context manager: everything with a pair of "open and close", "take and release", "change and restore". The module `contextlib` brings some, for example `suppress(FileNotFoundError)`, which ignores exactly this error in its block.
@@ -429,6 +444,8 @@ class Box:
         self._data = data
 
     def __getattr__(self, name):
+        if name.startswith("_"):
+            raise AttributeError(name)
         try:
             return self._data[name]
         except KeyError:
@@ -443,7 +460,128 @@ print(pod.name, pod.phase, hasattr(pod, "node"))
 web-1 Running False
 ```
 
+The first two lines of `__getattr__` look unnecessary, but they prevent an endless loop. `copy.copy(pod)` creates an object **without** `__init__`, and then asks it for some special methods. At this moment, there is no `_data` yet. Without the two lines, `self._data` would call `__getattr__` again, which asks for `self._data`, and so on until a `RecursionError`.
+
+A module can have such a function, too. `def __getattr__(name):` at the outermost level of a file is called when somebody asks for a name that is not there. Libraries use it to load large parts only when they are needed, and to warn about old names.
+
 It is good to know when you search for an attribute in a library and find it nowhere in the source. In your own code, use it rarely. Editors and type checkers cannot see such attributes.
+
+### Special methods belong to the class
+
+`len(x)`, `x + y`, `x[k]` and `for` look for their method **only in the class**, not in the object itself and not through `__getattr__`. This surprises people who build a wrapper around something:
+
+```python title="wrapper.py"
+class Wrapper:
+    def __init__(self, inner):
+        self.inner = inner
+
+    def __getattr__(self, name):
+        return getattr(self.inner, name)
+
+
+orders = Wrapper(["tea", "coffee"])
+print(orders.count("tea"))
+print(len(orders))
+```
+
+```text
+1
+Traceback (most recent call last):
+  File "/home/mira/python/wrapper.py", line 11, in <module>
+    print(len(orders))
+          ~~~^^^^^^^^
+TypeError: object of type 'Wrapper' has no len()
+```
+
+`count` was not found and went through `__getattr__` to the list. But `len` did not ask there. A wrapper needs its own `__len__`, `__iter__` and so on, even if each has only one line.
+
+### Behind the scenes: descriptors, `__new__`, metaclasses
+
+You can skip this section and still write good programs for years. Read it when you want to know how `property` works, or when a library such as SQLAlchemy or Django does something that looks like magic.
+
+**Descriptors.** Put an object with `__get__` and `__set__` into a class, and Python lets it decide what happens when somebody reads or writes this attribute. `property` is built exactly like this. Here is one of your own, a check that you can use for many attributes:
+
+```python title="descriptor.py"
+class Range:
+    """An attribute that accepts only numbers from low to high."""
+
+    def __init__(self, low, high):
+        self.low = low
+        self.high = high
+
+    def __set_name__(self, owner, name):
+        self.name = name
+
+    def __get__(self, obj, owner):
+        if obj is None:
+            return self
+        return obj.__dict__[self.name]
+
+    def __set__(self, obj, value):
+        if not self.low <= value <= self.high:
+            raise ValueError(f"{self.name} must be from {self.low} to {self.high}, got {value}")
+        obj.__dict__[self.name] = value
+
+
+class Server:
+    port = Range(1, 65535)
+    load = Range(0, 100)
+
+    def __init__(self, port, load):
+        self.port = port
+        self.load = load
+
+
+a, b = Server(443, 20), Server(80, 95)
+print(a.port, b.port, a.__dict__)
+a.load = 101
+```
+
+```text
+443 80 {'port': 443, 'load': 20}
+Traceback (most recent call last):
+  File "/home/mira/python/descriptor.py", line 33, in <module>
+    a.load = 101
+    ^^^^^^
+  File "/home/mira/python/descriptor.py", line 18, in __set__
+    raise ValueError(f"{self.name} must be from {self.low} to {self.high}, got {value}")
+ValueError: load must be from 0 to 100, got 101
+```
+
+1. `port = Range(1, 65535)` stands in the class, so there is **one** `Range` object for all servers. Therefore, the value must be stored in the server (`obj`) and never in `self`. Otherwise all servers would share one port.
+2. `__set_name__` is called once, when the class is built. It tells the object under which name it stands there.
+3. `__get__` runs at `a.port`. If somebody asks the class, `Server.port`, then `obj` is `None`.
+4. `__set__` runs at `a.port = ...`, also in `__init__`.
+
+A descriptor with `__set__` goes before the attributes of the object. That is the exception to the search order from the page about [classes](/programming/python/13-classes/#mental-model). One with only `__get__` comes after them. Normal functions are of this second kind: their `__get__` is what puts the object into the first place, as `self`. So now you know where `self` comes from. A function that you store in **one object**, `job.run = f`, does not go this way and gets no `self`.
+
+**`__new__`.** `Server(443, 20)` does two things: `__new__` creates the empty object, and `__init__` fills it. You nearly never write `__new__`. One trap is well known: some people use it to give back always the same object. Then `__init__` runs again each time and resets the data. A module with functions is simpler.
+
+**Metaclasses.** A class is an object, too, and it has a class of its own, normally `type`. This "class of a class" is called a metaclass. `ABC` uses one, `ABCMeta`, to refuse incomplete objects. You will meet them in an error message: `metaclass conflict`. It means that two parents have different metaclasses, and Python cannot choose. The way out is nearly always composition instead of a second parent. And if you want to do something whenever a child class is written, for example keep a list of plugins, there is the simple method `__init_subclass__`:
+
+```python title="plugins.py"
+class Check:
+    known = {}
+
+    def __init_subclass__(cls, **kwargs):
+        super().__init_subclass__(**kwargs)
+        Check.known[cls.__name__] = cls
+
+
+class Disk(Check):
+    pass
+
+
+class Port(Check):
+    pass
+
+
+print(list(Check.known))
+```
+
+```text
+['Disk', 'Port']
+```
 
 ### All together
 
@@ -529,7 +667,7 @@ You write `inventory.py`. The check imports it.
 5. `a + b` gives a **new** inventory with the servers of both. For the same name, the right one wins. `a` and `b` stay as they are.
 6. `a == b` is true if they contain the same, no matter in which order they were added.
 7. `repr(inv)` looks like `Inventory([('beans', 4), ('web1', 2)])`, sorted by name.
-8. A context manager `inv.draft()`: in the block, `inv.set(name, cpus)` can be used. If the block ends well, the changes stay. If it ends with an error, everything is as before, and the error goes on.
+8. A context manager `inv.draft()`: in the block, `inv.set(name, cpus)` can be used. If the block ends well, the changes stay. If it ends with an error, everything is as before, and the error goes on. (`@contextmanager` also works above a method with `self`. Keep a copy of the old state before the `yield`. And remember `raise` alone, from the page about errors.)
 9. `python3 check.py ~/python/inventory.py`. Expected: `8 of 8 correct`.
 
 <details>
@@ -728,7 +866,7 @@ volume: 5
 <details>
 <summary>Solution</summary>
 
-1. `__len__` and `__repr__` print instead of returning. The messages are `'NoneType' object cannot be interpreted as an integer` and `__repr__ returned non-string`.
+1. `__len__` and `__repr__` print instead of returning. The messages are `'NoneType' object cannot be interpreted as an integer` and `__str__ returned non-string (type NoneType)`. (`print` asks for `__str__`, and if there is none, `__repr__` steps in.)
 2. `__iter__` must return an **iterator**, not a list: `return iter(self.songs)`. The message is `iter() returned non-iterator of type 'list'`.
 3. `__eq__` compares a list with a `Playlist`. Then Python asks the other side, too, and the two ask each other until one of them compares two lists. In fact, it happens to give `True` here, by luck. Write it clearly: check with `isinstance`, and compare `self.songs == other.songs`.
 4. `quiet` has no `try` and `finally` around the `yield`.

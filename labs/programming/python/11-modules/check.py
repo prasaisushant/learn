@@ -39,9 +39,9 @@ def exit_codes():
 
 def silent():
     for name in ["portlist", "portlist.errors", "portlist.parsing", "portlist.output", "portlist.__main__"]:
-        result = python("-c", f"import {name}")
-        if result.returncode or result.stdout or result.stderr:
-            return f"import {name} is not silent:\n{result.stdout}{result.stderr}"
+        result = python("-c", f"import {name}; print('imported')", "10.0.0.5 80")
+        if result.returncode or result.stdout != "imported\n" or result.stderr:
+            return f"import {name} does more than define things. Is the start below 'if __name__'?\n{result.stdout}{result.stderr}"
     return None
 
 

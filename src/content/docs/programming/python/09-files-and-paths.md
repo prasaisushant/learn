@@ -213,9 +213,14 @@ The sign `/` joins paths. It is the division sign, with a new meaning for this t
 | `suffix` | The last ending, with the dot |
 | `parent` | The directory above |
 | `with_suffix`, `with_name` | A new path with another ending or name |
+| `suffixes` | All endings, as a list |
+| `parts` | All pieces, as a tuple |
+| `relative_to(x)` | The path as seen from `x`. A `ValueError` if it does not lie below `x` |
+
+A name that only **begins** with a dot has no ending: `Path(".env").suffix` is an empty text, and its `stem` is `.env`.
 
 :::caution[An absolute part wins]
-`Path("/srv/files") / "/etc/passwd"` is `/etc/passwd`. If the second part comes from a user, this is a security hole. The same goes for `../../etc/passwd`. Resolve the path and check it: `target = (base / name).resolve()`, and then `target.is_relative_to(base.resolve())` must be true.
+`Path("/srv/files") / "/etc/passwd"` is `/etc/passwd`. If the second part comes from a user, this is a security hole. The same goes for `../../etc/passwd`. Resolve the path and check it: `target = (base / name).resolve()`, and then `target.is_relative_to(base.resolve())` must be true. `resolve()` makes the path absolute, removes each `..` and follows symbolic links. So you see where it really leads.
 :::
 
 ### Ask the disk
@@ -240,7 +245,7 @@ True True False
 True
 ```
 
-`stat` asks the kernel for the details that `ls -l` shows. `st_size` is the size. `st_mode` contains the kind of the file and the permissions: `0o100644` means a normal file (`100`) with `644`. `st_mtime` is the time of the last change, in seconds since 1970, and `fromtimestamp` makes a date of it.
+`stat` asks the kernel for the details that `ls -l` shows. `st_size` is the size. `st_mode` contains the kind of the file and the permissions: `0o100644` means a normal file (`100`) with `644`. `st_mtime` is the time of the last change, in seconds since 1970, and `fromtimestamp` makes a date of it. This date is in local time and does not know its time zone. As soon as you compare times of several machines, write `datetime.fromtimestamp(info.st_mtime, UTC)`. Why, the page about modules explains in [Dates and times](/programming/python/11-modules-and-packages/#dates-and-times).
 
 ### Make, move, delete
 
@@ -249,7 +254,7 @@ True
 | Make a directory | `path.mkdir(parents=True, exist_ok=True)`, like `mkdir -p` |
 | Rename or move | `path.rename(new)`. **Replaces** an existing file without asking, on Linux |
 | Move with this promise on all systems | `path.replace(new)` |
-| Copy | `path.copy(new)` since Python 3.14, before that `shutil.copy2(path, new)` |
+| Copy | `path.copy(new, preserve_metadata=True)` since Python 3.14, before that `shutil.copy2(path, new)`. Without `preserve_metadata`, the permissions and the time are not copied, and a script can no longer be started |
 | Delete a file | `path.unlink(missing_ok=True)` |
 | Delete an empty directory | `path.rmdir()` |
 | Delete a whole tree | `shutil.rmtree(path)`, like `rm -r`. No way back |
@@ -283,23 +288,24 @@ print([str(p) for p in sorted(base.rglob("*.txt"))])
 - `iterdir()` gives everything directly in the directory, files and directories.
 - `glob("*.txt")` gives what fits the pattern. `*` stands for any characters, `?` for one.
 - `rglob` also goes into all directories below (*recursive*).
+- In the shell, `*.log` leaves out hidden files. `glob` does **not**: `Path(".").glob("*.log")` also finds `.hidden.log`.
 
-None of them promises an order, so `sorted` stands around them. Now Mira's question is a small loop:
+None of them promises an order, so `sorted` stands around them. Now Mira's question from the beginning, the best month, is a small loop. The first seven characters of the name are the month:
 
 ```python title="best.py"
 from collections import Counter
 from pathlib import Path
 
-years = Counter()
+months = Counter()
 for path in Path("reports").rglob("*.txt"):
-    year = path.stem[:4]
+    month = path.stem[:7]
     for line in path.read_text(encoding="utf-8").splitlines():
-        years[year] += int(line.split(";")[1])
-print(years.most_common())
+        months[month] += int(line.split(";")[1])
+print(months.most_common())
 ```
 
 ```text
-[('2026', 2805), ('2025', 1100)]
+[('2026-12', 2805), ('2025-12', 1100)]
 ```
 
 ### The modes of `open`
@@ -336,7 +342,52 @@ b'start\nba'
 
 `print(..., file=file)` writes into the file and adds the line end for you. `write` does not.
 
-`"x"` is useful when two copies of a program must not run at the same time: whoever creates the file first wins, and the second one gets an error. The kernel guarantees that only one succeeds.
+You will also meet `open(path, "w", encoding="utf-8")`. This is a function that is always there, and `path.open("w", ...)` is the same as a method. Both take the same settings, and `open` accepts a text or a `Path`.
+
+`"r+"` needs care. It overwrites only as many characters as you write, and the old rest stays behind them:
+
+```python title="rest.py"
+from pathlib import Path
+
+path = Path("count.txt")
+path.write_text("total=10000\n", encoding="utf-8")
+with path.open("r+", encoding="utf-8") as file:
+    file.write("total=7\n")
+print(repr(path.read_text(encoding="utf-8")))
+with path.open("r+", encoding="utf-8") as file:
+    file.write("total=7\n")
+    file.truncate()
+print(repr(path.read_text(encoding="utf-8")))
+```
+
+```text
+'total=7\n000\n'
+'total=7\n'
+```
+
+`truncate()` cuts the file off at the present position. Usually, it is simpler to write the whole file anew.
+
+`"x"` is useful when two copies of a program must not run at the same time: whoever creates the file first wins, and the second one gets an error. The kernel guarantees that only one succeeds. Delete the file at the end.
+
+But this lock has a weakness: after a crash or a power failure, the file **stays**, and no copy can start any more until somebody deletes it. A lock with `flock` does not have this problem, because the kernel itself removes it when the process ends:
+
+```python title="onlyone.py"
+import fcntl
+import sys
+
+lock = open("backup.lock", "w")
+try:
+    fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+except BlockingIOError:
+    sys.exit("another copy is running")
+print("I am the only one")
+```
+
+```text
+I am the only one
+```
+
+`LOCK_EX` means "only for me", and `LOCK_NB` "do not wait, tell me at once" (*non-blocking*). The file stays there, and it does not matter: the lock is not the file, but the note of the kernel about the open file. So `lock` must stay open until the end of the program. (`try` and `except` come on the next page.)
 
 :::note[Always name the encoding]
 Until Python 3.14, `open` without `encoding` takes the encoding of the system. On nearly every Linux, this is UTF-8, on many Windows machines it is not. From Python 3.15 on, UTF-8 is the default everywhere. Until all your machines have that, write `encoding="utf-8"`.
@@ -429,7 +480,43 @@ sha256sum reports/2026-12-01.txt
 3e0fe8d2da46d5a388e74ca3d8eb97ee1e202d3705afca0580e86460e0d42a56  reports/2026-12-01.txt
 ```
 
+`hashlib.sha256()` begins an empty checksum. `update` feeds in one more piece, and `hexdigest` gives the result as text. 65536 bytes are 64 KiB, a usual size: large enough to be fast, small enough for every memory.
+
 The new sign `:=` gives a name to a value **and** uses the value at once, here as the condition. At the end of the file, `read` gives empty bytes, which count as false, and the loop ends. (`file_digest` in `hashlib` does this in one line. But the pattern with pieces is useful in many places.) The second line of the output comes from the tool of the system, and it agrees.
+
+### File names that are not text
+
+For the kernel, a file name is only a row of bytes. Nearly always they are UTF-8. But an old backup or a camera can bring a name that is not. Python then hides the strange byte in a special character, so that you can still open the file. Only writing the name somewhere goes wrong:
+
+```python title="oddname.py"
+import os
+from pathlib import Path
+
+folder = Path("odd")
+folder.mkdir(exist_ok=True)
+with open(b"odd/caf\xe9.txt", "w", encoding="utf-8") as file:
+    file.write("still readable\n")
+
+for path in folder.iterdir():
+    print(ascii(path.name), os.fsencode(path.name))
+    print(path.read_text(encoding="utf-8"), end="")
+    Path("names.txt").write_text(path.name, encoding="utf-8")
+```
+
+```text
+'caf\udce9.txt' b'caf\xe9.txt'
+still readable
+Traceback (most recent call last):
+  File "/home/mira/python/oddname.py", line 12, in <module>
+    Path("names.txt").write_text(path.name, encoding="utf-8")
+    ~~~~~~~~~~~~~~~~~~~~~~~~~~~~^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+  File "/usr/lib/python3.14/pathlib/__init__.py", line 810, in write_text
+    return f.write(data)
+           ~~~~~~~^^^^^^
+UnicodeEncodeError: 'utf-8' codec can't encode character '\udce9' in position 3: surrogates not allowed
+```
+
+The byte `e9` became `\udce9`. Opening works, because Python turns it back into the byte. But `\udce9` is no real character, so it cannot be written as UTF-8. On many systems, `print` fails in the same way. So in a program that lists strange directories, show names with `ascii(name)` or `f"{name!r}"`. `os.fsencode` gives you the real bytes.
 
 ### Write without losing anything
 
@@ -466,7 +553,7 @@ config = Path("app.conf")
 write_safely(config, "port=8080\n")
 write_safely(config, "port=9090\n")
 print(config.read_text(encoding="utf-8"), end="")
-print(sorted(p.name for p in Path(".").glob("app.conf*")))
+print(sorted([p.name for p in Path(".").glob("app.conf*")]))
 ```
 
 ```text
@@ -478,7 +565,9 @@ port=9090
 2. `flush` empties the basket of Python to the kernel. `os.fsync` asks the kernel to really put it on the disk. Without it, a power failure directly after the rename could leave an empty file. `fileno()` is the number of the open file for the kernel.
 3. `replace` swaps.
 
-What gets lost: the new file has the owner and the permissions of a **new** file. If the old one was `600`, set it again with `temporary.chmod(0o600)` before the swap.
+What gets lost: the new file has the owner and the permissions of a **new** file. If the old one was `600`, because there is a password in it, set this with `temporary.chmod(0o600)` directly after opening the temporary file, **before** you write into it. If you do it only before the swap, everybody could read the secret for a moment.
+
+And this function is made for **one** writer. If several programs may write the same file at the same time, they would share the same `.tmp`. Then each one needs its own temporary name in the same directory, for example from `tempfile.NamedTemporaryFile(dir=path.parent, delete=False)`.
 
 ### Temporary files
 
@@ -580,8 +669,9 @@ Here, the `t` for text is necessary, because `gzip.open` works with bytes by def
    ```
 
 5. **What is `walk`?** `base.walk()` visits each directory below `base`. For each, it gives three things: its path, the names of its directories, and the names of its files. Directories that may not be read are silently skipped.
-6. **Check by hand:** `a` has 3000 plus 5000 from `deep`. Right. The link was not counted.
-7. **What is still missing?** A file can vanish between `walk` and `stat`. Then the program ends with `FileNotFoundError`, after ten minutes of work. For this, you need the next page.
+6. **What do the two lines with `parents` do?** The size of a file counts for its own directory and for all above it. `parents` (with an `s`) gives all of them, the nearest first. For `data/a/deep`, these are `data/a`, `data` and `.`, the current directory. `is_relative_to(base)` asks whether a directory is `base` or lies below it. So `.` does not count, because it is above our start.
+7. **Check by hand:** `a` has 3000 plus 5000 from `deep`. Right. The link was not counted.
+8. **What is still missing?** A file can vanish between `walk` and `stat`. Then the program ends with `FileNotFoundError`, after ten minutes of work. For this, you need the next page.
 
 Compare with `du -s --apparent-size -B1`. It gives larger numbers, because it also counts the directories themselves.
 
@@ -672,10 +762,10 @@ Sorted from new to old, `files[keep:]` is everything after the ones that stay. T
 4. ```python norun
    def count_lines(path):
        with open(path, "rb") as file:
-           return sum(1 for _ in file)
+           return sum([1 for _ in file])
    ```
 
-   `sum(1 for _ in file)` adds a 1 for each line. A `for` loop with a counter is just as good. With `"rb"`, you save the decoding.
+   This adds a 1 for each line. (It keeps all these ones in a list for a moment. On the page about [generators](/programming/python/12-generators/) you will leave out the square brackets, and the list is gone.) A `for` loop with a counter is just as good. With `"rb"`, you save the decoding.
 
 5. ```python norun
    from pathlib import Path
